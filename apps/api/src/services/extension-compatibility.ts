@@ -23,6 +23,7 @@ import {
   serializeExtensionChecks,
 } from "./extension-state";
 import { jobRunner } from "./job-runner";
+import { readReleaseStatus } from "./release-status";
 import { getServiceRegistry } from "./service-registry";
 
 /**
@@ -297,6 +298,10 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
     // This process is still completing the update, and the agent may still
     // hold its maintenance lease.
     if (await jobRunner.findActive("system.update")) return notNow;
+    // An open update is finished or reverted first; one the agent cannot
+    // report on may be open.
+    const release = await readReleaseStatus();
+    if ("unavailable" in release || release.open) return notNow;
     const community = await readCommunityServices();
     const selection = await getServiceSelectionSummary(getServiceRegistry());
     const result: ExtensionReconciliation = { disabled: [], resumed: [], retry: false };

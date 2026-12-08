@@ -248,6 +248,7 @@ async function main(): Promise<void> {
       candidateSource: configurationCandidateSource(paths.infraDir),
       apiToken,
       leases: leaseStore,
+      ...(controlStartup.installation ? { controlInstallation: controlStartup.installation } : {}),
     });
     const transferPolicy = loadArtifactTransferPolicy();
     const artifactTransfers =

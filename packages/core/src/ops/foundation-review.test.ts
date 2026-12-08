@@ -46,6 +46,7 @@ const requiredKinds = [
   "serviceConfig.apply",
   "integrationConfig.apply",
   "vault.apply",
+  "release.status",
 ] as const;
 
 describe("reviewed ops foundation contract", () => {
@@ -93,6 +94,12 @@ describe("reviewed ops foundation contract", () => {
       timeoutMs: RELEASE_MAINTENANCE_BUDGET_MS,
     });
     expect(OPS_KIND_POLICIES["configurationMaintenance.apply"].timeoutMs).toBe(60 * 60_000);
+    expect(OPS_KIND_POLICIES["release.status"]).toMatchObject({
+      role: "api",
+      execution: "sync",
+      timeoutMs: 15_000,
+      maxResultBytes: 64 * 1024,
+    });
     for (const kind of [
       "service.logs.follow",
       "service.pull",

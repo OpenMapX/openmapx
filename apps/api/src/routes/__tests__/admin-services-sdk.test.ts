@@ -94,6 +94,9 @@ vi.mock("../../services/service-registry", () => ({ getServiceRegistry: () => re
 const enqueue = vi.fn().mockResolvedValue("job-accepted");
 const cancelJob = vi.fn();
 const composeStart = vi.fn();
+vi.mock("../../services/release-status", () => ({
+  readReleaseStatus: async () => ({ update: null, progress: null, open: false }),
+}));
 vi.mock("../../services/job-runner", () => ({
   jobRunner: {
     enqueue: (...args: unknown[]) => enqueue(...args),

@@ -79,7 +79,7 @@ export const CANDIDATE_BODY_LIMIT = 800 * 1024;
 const DEFAULT_CLAIM_TIMEOUT_MS = 5_000;
 const MAX_JOB_ID_ATTEMPTS = 8;
 // Conservative read-only surface while the release cache cannot be read safely.
-const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
+export const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   "configurationMaintenance.inspect",
   "system.diagnostics",
   "docker.status",
@@ -91,6 +91,7 @@ const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   "service.logs.follow",
   "dawarich.provisioning.inspect",
   "release.inspect",
+  "release.status",
   "backup.list",
   "system.inspect",
   "host.storage.inspect",
@@ -106,11 +107,12 @@ const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   // The API's recovery reads its prepared candidate while a handoff is pending.
   "configuration.candidate.read",
 ]);
-const MONITORING_READ_KINDS = new Set<OpsOperationKind>([
+export const MONITORING_READ_KINDS = new Set<OpsOperationKind>([
   "services.inspect",
   "system.inspect",
   "backup.list",
   "host.storage.inspect",
+  "release.status",
 ]);
 const FALLBACK_REQUEST_ID = "ops1_unavailable000000";
 const OPERATION_KIND_SET = new Set<string>(OPS_OPERATION_KINDS);

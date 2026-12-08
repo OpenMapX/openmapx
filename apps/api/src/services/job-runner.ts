@@ -65,6 +65,7 @@ import { extensionJobPendingRecovery, isPendingRecoveryRow } from "./extension-r
 import { EXTENSION_WORKFLOW_JOB_TYPES, hasRetainedExtensionWorkflow } from "./extension-workflow";
 import { IntegrationBindingConflict as RetainedBindingConflict } from "./integration-binding-participant";
 import { type JobStatusEvent, jobEventBus, TERMINAL_JOB_STATUSES } from "./job-events";
+import { refuseWhileUpdateOpen } from "./open-update-guard";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
 import { guardedSystemReleasePayloadSchema } from "./platform-configuration-job";
 import { retainedMaintenanceJob } from "./retained-maintenance-authorization";
@@ -284,7 +285,10 @@ class AdminJobRunner {
   /**
    * Queues a job. Given a caller's transaction, the row is written in it and
    * no pump is scheduled: a pump before the commit would not see the row, so
-   * the caller calls `wake()` once its transaction has committed.
+   * the caller calls `wake()` once its transaction has committed. Without one,
+   * a host change an actor asks for is refused while an update is open
+   * (`refuseWhileUpdateOpen`); a caller with a transaction checks before it
+   * opens it, since the check asks the operations agent.
    */
   async enqueue(
     type: AdminJobType,
@@ -292,6 +296,7 @@ class AdminJobRunner {
     createdBy?: string | null,
     transaction?: Pick<typeof db, "insert">,
   ): Promise<string> {
+    if (!transaction) await refuseWhileUpdateOpen(type, payload, createdBy ?? null);
     const durablePayload =
       type === "extension.install" ? normalizeExtensionInstallPayload(payload) : payload;
     let created: { id: string } | undefined;
@@ -432,6 +437,8 @@ class AdminJobRunner {
         )
         .limit(2);
     const prior = await find(db);
+    // A new host change waits for an open update; a retained request is observed as it is.
+    if (!prior.length) await refuseWhileUpdateOpen(options.type, {}, options.actorId ?? null);
     const retained = prior.length
       ? prior
       : await db.transaction(async (tx) => {

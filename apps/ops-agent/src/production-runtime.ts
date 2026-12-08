@@ -1,6 +1,10 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { type LeaseStore, leasedUntilByService } from "@openmapx/core/build-artifacts";
+import {
+  type ControlInstallation,
+  type LeaseStore,
+  leasedUntilByService,
+} from "@openmapx/core/build-artifacts";
 import { type OpsOperation, SERVICE_ACTIONS, type ServiceActionDecision } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import {
@@ -43,6 +47,7 @@ import {
   ownedServiceRevisionId,
 } from "./owned-services";
 import { serviceActionForOperation } from "./policy";
+import { installReleaseStatusRuntime } from "./release-status-runtime";
 import { type OpsExecutionContext, OpsExecutionFailure, type OpsRuntime } from "./runtime";
 import {
   decideRetiredServiceOperation,
@@ -74,6 +79,8 @@ export interface ProductionOpsRuntimeOptions {
   /** The API's token, which keys the backup prune proof and the transit credentials revision. */
   apiToken?: string;
   leases?: Pick<LeaseStore, "list">;
+  /** The agent's control installation, whose maintenance records `release.status` reads. */
+  controlInstallation?: ControlInstallation;
 }
 const registeredServiceSources = new WeakMap<
   OpsRuntime,
@@ -397,6 +404,11 @@ export async function createProductionOpsRuntime(
     options.docker?.execFile ?? runContainedProcess,
     options.loadAuthority,
   );
+  installReleaseStatusRuntime(runtime, {
+    infraDir: options.stack.infraDir,
+    execFile: options.docker?.execFile ?? runContainedProcess,
+    ...(options.controlInstallation ? { installation: options.controlInstallation } : {}),
+  });
   createTransitousLockRuntime(runtime, { rootDir: options.rootDir });
   installTransitCredentialsRuntime(runtime, {
     rootDir: options.rootDir,

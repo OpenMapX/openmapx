@@ -355,6 +355,7 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
   },
   "release.inspect": { kind: "release.inspect" },
   "release.clear": { kind: "release.clear", releaseId: "checked-release" },
+  "release.status": { kind: "release.status", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
   "backup.list": { kind: "backup.list" },
   "backup.create": { kind: "backup.create", backupId: "pre-update-20260823" },
   "backup.restore": {
@@ -1650,6 +1651,84 @@ describe("ops contract", () => {
         parseReceivedOpsResult("release.inspect", {
           configuredSelector: "stable",
           refusal: { code: "unknown_reason", message: "Refused" },
+        }),
+      ).toThrow();
+    });
+
+    it("the agent's own result check refuses an unknown release.status field, and only update, progress and open are required", () => {
+      const schema = OPS_RESULT_SCHEMAS["release.status"];
+      expect(
+        schema.safeParse({ update: null, progress: null, open: false, extra: 1 }).success,
+      ).toBe(false);
+      expect(schema.safeParse({ update: null, progress: null, open: false }).success).toBe(true);
+      const update = {
+        version: 1,
+        updateId: "11111111-1111-4111-8111-111111111111",
+        apiJobId: null,
+        maintenanceId: null,
+        from: {
+          releaseId: "1.0.0",
+          manifestDigest: `sha256:${"1".repeat(64)}`,
+          ociDigest: null,
+          revisionId: `cfg1_${"0".repeat(43)}`,
+          agentImageId: `sha256:${"2".repeat(64)}`,
+        },
+        to: {
+          releaseId: "1.1.0",
+          manifestDigest: `sha256:${"3".repeat(64)}`,
+          ociDigest: null,
+          imagePrefix: "ghcr.io/openmapx",
+          helperImageId: `sha256:${"4".repeat(64)}`,
+        },
+        backupId: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+      };
+      const progress = {
+        version: 1,
+        updateId: update.updateId,
+        attemptId: "22222222-2222-4222-8222-222222222222",
+        outcome: "partial",
+        phase: "",
+        fingerprintBefore: null,
+        committedRevisionId: null,
+        failedService: null,
+        message: null,
+        services: [
+          {
+            id: "api",
+            phase: "replaced",
+            imageId: null,
+            containerId: null,
+            generation: null,
+            state: null,
+            health: null,
+          },
+        ],
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      };
+      const status = { update, progress, open: true, hardlinks: "failed" };
+      expect(parseOpsResult("release.status", status)).toEqual(status);
+      expect(
+        schema.safeParse({ ...status, update: { ...update, to: { ...update.to, manifest: "{}" } } })
+          .success,
+      ).toBe(false);
+      expect(
+        schema.safeParse({ ...status, progress: { ...progress, laterField: 1 } }).success,
+      ).toBe(false);
+      const received = parseReceivedOpsResult("release.status", {
+        ...status,
+        engineHolds: [],
+        update: { ...update, laterField: 1 },
+      });
+      expect(received).toEqual(status);
+      expect("engineHolds" in received).toBe(false);
+      expect(() =>
+        parseReceivedOpsResult("release.status", { ...status, hardlinks: "skipped" }),
+      ).toThrow();
+      expect(() =>
+        parseReceivedOpsResult("release.status", {
+          ...status,
+          progress: { ...progress, outcome: "sideways" },
         }),
       ).toThrow();
     });

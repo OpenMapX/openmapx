@@ -38,6 +38,7 @@ import {
   PLATFORM_CREDENTIAL_MANAGED_ERROR,
   TRANSIT_CREDENTIAL_MANAGED_CODE,
 } from "../services/managed-service-credentials";
+import { refuseWhileUpdateOpen } from "../services/open-update-guard";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
 import { osmExtractFor, readDataManagerDatasets } from "../services/osm-extract";
 import { lookupMaintenanceJob } from "../services/retained-maintenance-job";
@@ -253,6 +254,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
           return { error: "Core service restart is not available" };
         }
       }
+      await refuseWhileUpdateOpen(type, payload, adminSession.user.id);
       const jobId = await jobRunner.enqueueMaintenance(type, payload, adminSession.user.id, key);
       await writeAuditLog({
         actorId: adminSession.user.id,
@@ -394,6 +396,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     }
 
     const region = "region" in req.body ? req.body.region?.trim() || undefined : undefined;
+    await refuseWhileUpdateOpen("service.batch.run", {}, adminSession.user.id);
     const jobId = await jobRunner.enqueueMaintenance(
       "service.batch.run",
       {
@@ -950,6 +953,11 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     }
 
     const adminSession = getAdminSession(req);
+    await refuseWhileUpdateOpen(
+      "backup.operation.run",
+      { operation: "create" },
+      adminSession.user.id,
+    );
     const jobId = await jobRunner.enqueueMaintenance(
       "backup.operation.run",
       { operation: "create", name: name || undefined },
@@ -1010,6 +1018,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       };
     }
 
+    await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
     const jobId = await jobRunner.enqueueMaintenance(
       "backup.operation.run",
       payload,
@@ -1057,6 +1066,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       return { error: `Backup not found: ${name}` };
     }
 
+    await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
     const jobId = await jobRunner.enqueueMaintenance(
       "backup.operation.run",
       payload,

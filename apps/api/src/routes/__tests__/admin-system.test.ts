@@ -66,6 +66,11 @@ vi.mock("../../services/job-runner", () => ({
 vi.mock("../../services/storage-status", () => ({
   readStorageStatus: () => readStorageStatus(),
 }));
+const closedRelease = { update: null, progress: null, open: false };
+const readReleaseStatus = vi.fn().mockResolvedValue(closedRelease);
+vi.mock("../../services/release-status", () => ({
+  readReleaseStatus: (...args: unknown[]) => readReleaseStatus(...args),
+}));
 
 let app: FastifyInstance;
 
@@ -82,9 +87,51 @@ afterEach(() => {
   findActive.mockReset().mockResolvedValue(null);
   audit.mockClear();
   readStorageStatus.mockReset();
+  readReleaseStatus.mockReset().mockResolvedValue(closedRelease);
 });
 
 describe("admin system routes", () => {
+  it.each([
+    ["/admin/system/updates/check", {}],
+    ["/admin/system/diagnostics", {}],
+    [
+      "/admin/system/updates/apply",
+      {
+        confirmation: "UPDATE OPENMAPX",
+        createBackup: true,
+        releaseId: "release-123",
+        expectedDigest: "a".repeat(64),
+      },
+    ],
+  ])("refuses %s with 409 while an update is open", async (url, payload) => {
+    readReleaseStatus.mockResolvedValue({
+      update: {
+        updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f",
+        from: { releaseId: "1.0.0" },
+        to: { releaseId: "1.1.0" },
+      },
+      progress: null,
+      open: true,
+    });
+    const response = await app.inject({ method: "POST", url, payload });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error).toBe(
+      "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
+    );
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("refuses with 409 when the agent does not report whether an update is open", async () => {
+    readReleaseStatus.mockResolvedValue({ unavailable: true });
+    const response = await app.inject({ method: "POST", url: "/admin/system/diagnostics" });
+    expect(response.statusCode).toBe(409);
+    expect(response.json().error).toBe(
+      "The operations agent did not report whether an update is open; try again.",
+    );
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["/admin/system/updates/check", { image: "attacker/image:latest" }],
     ["/admin/system/diagnostics", { argv: ["--host", "/"] }],

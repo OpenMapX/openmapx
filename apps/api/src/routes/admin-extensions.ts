@@ -71,6 +71,7 @@ import {
 } from "../services/extension-store";
 import { ExtensionStoreError } from "../services/extension-store-error";
 import { jobRunner } from "../services/job-runner";
+import { refuseWhileUpdateOpen } from "../services/open-update-guard";
 import {
   lookupMaintenanceJob,
   MaintenanceRequestConflict,
@@ -976,6 +977,8 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     // this one and then find it. Every step runs on the lock's transaction.
     const digest = extensionSettingsRequestDigest(manifest.id, values);
     const intent = (serviceId: string) => ({ service: serviceId, request: digest });
+    // Asked before the request's transaction opens, since it asks the agent.
+    if (applied.length > 0) await refuseWhileUpdateOpen("service.apply", {}, actorId);
     try {
       const jobIds = await withExtensionSettingsRequestLock(actorId, idempotencyKey, async (tx) => {
         let earlier = await findRecordedExtensionSettingsRequest(

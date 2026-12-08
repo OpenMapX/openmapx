@@ -22,6 +22,9 @@ vi.mock("../../utils/rate-limit.js", () => ({
 
 const mockEnqueue = vi.fn().mockResolvedValue("job-ext-1");
 const mockEnqueueMaintenance = vi.fn().mockResolvedValue("job-apply-1");
+vi.mock("../../services/release-status.js", () => ({
+  readReleaseStatus: async () => ({ update: null, progress: null, open: false }),
+}));
 vi.mock("../../services/job-runner.js", () => ({
   jobRunner: {
     enqueue: (...a: unknown[]) => mockEnqueue(...a),

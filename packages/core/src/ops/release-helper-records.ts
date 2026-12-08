@@ -263,6 +263,48 @@ export function parseReleaseProgress(raw: unknown): ReleaseProgress {
   };
 }
 
+const { manifest: _manifest, ...releaseTargetStatusShape } = releaseTarget.shape;
+
+/**
+ * `update.json` as the agent reports it in `release.status`: only the fields
+ * this release knows, and the target without its manifest. A reporter picks
+ * these fields with `knownFields` before it sends them.
+ */
+export const releaseUpdateStatusSchema = z.strictObject({
+  ...releaseUpdateRecordSchema.shape,
+  from: z.strictObject(releaseUpdateRecordSchema.shape.from.shape),
+  to: z.strictObject(releaseTargetStatusShape),
+});
+export type ReleaseUpdateStatus = z.infer<typeof releaseUpdateStatusSchema>;
+
+/**
+ * `progress.json` as the agent reports it in `release.status`: the fields
+ * {@link parseReleaseProgress} returns, so a phase it could not read is the
+ * empty text.
+ */
+export const releaseProgressStatusSchema = z.strictObject({
+  ...releaseProgressSchema.shape,
+  phase: z.string().max(RELEASE_PROGRESS_PHASE_LENGTH),
+  fingerprintBefore: z
+    .strictObject({
+      newestMigrationAt: databaseFingerprint.shape.newestMigrationAt,
+      extensionMigrations: z.strictObject(databaseFingerprint.shape.extensionMigrations.shape),
+    })
+    .nullable(),
+  services: z.array(z.strictObject(progressService.shape)).max(RELEASE_PLAN_ENTRIES),
+});
+export type ReleaseProgressStatus = z.infer<typeof releaseProgressStatusSchema>;
+
+/** The update as `release.status` reports it: its known fields, without the manifest. */
+export function reportedReleaseUpdate(update: ReleaseUpdateRecord): ReleaseUpdateStatus {
+  return releaseUpdateStatusSchema.parse(knownFields(releaseUpdateStatusSchema, update));
+}
+
+/** Parsed progress as `release.status` reports it: its known fields only. */
+export function reportedReleaseProgress(progress: ReleaseProgress): ReleaseProgressStatus {
+  return releaseProgressStatusSchema.parse(knownFields(releaseProgressStatusSchema, progress));
+}
+
 export const UPDATE_STATUS_STATES = ["updating", "failed", "none"] as const;
 export type UpdateStatusState = (typeof UPDATE_STATUS_STATES)[number];
 

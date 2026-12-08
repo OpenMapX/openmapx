@@ -70,7 +70,12 @@ import { ignoringUnknownKeys } from "./ignore-unknown-keys";
 import { dataWorkflowReceiptSchema } from "./job-evidence";
 import { type OpsSettlement, opsSettlementSchema } from "./journal-settlement";
 import { leaseOperationSchemas, leaseResultSchemas } from "./lease-records";
-import { RELEASE_MAINTENANCE_BUDGET_MS, releasePlanRecordSchema } from "./release-helper-records";
+import {
+  RELEASE_MAINTENANCE_BUDGET_MS,
+  releasePlanRecordSchema,
+  releaseProgressStatusSchema,
+  releaseUpdateStatusSchema,
+} from "./release-helper-records";
 import {
   standaloneIntegrationOperationSchemas,
   standaloneIntegrationResultSchemas,
@@ -176,6 +181,7 @@ export const OPS_OPERATION_KINDS = [
   "release.images.pull",
   "release.inspect",
   "release.clear",
+  "release.status",
   "backup.list",
   "backup.create",
   "backup.restore",
@@ -336,6 +342,7 @@ export const OPS_KIND_POLICIES = {
   "release.images.pull": asyncEffect("api", 60 * 60_000),
   "release.inspect": sync("api", 30_000, 256 * 1024),
   "release.clear": asyncEffect("api", 30_000),
+  "release.status": sync("api", 15_000, 64 * 1024),
   "backup.list": sync("api", 30_000, 256 * 1024),
   "backup.create": asyncEffect("api", 30 * 60_000),
   "backup.restore": asyncEffect("api", 30 * 60_000),
@@ -636,6 +643,8 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   }),
   kindOnly("release.inspect"),
   z.strictObject({ kind: z.literal("release.clear"), releaseId: stableIdSchema }),
+  // The newest update, or the one named.
+  z.strictObject({ kind: z.literal("release.status"), updateId: z.uuid().optional() }),
   kindOnly("backup.list"),
   z.strictObject({
     kind: z.literal("backup.create"),
@@ -1514,6 +1523,20 @@ export const OPS_RESULT_SCHEMAS = {
     ...availableExtensionCompatibilityShape,
   }),
   "release.clear": z.strictObject({ releaseId: stableIdSchema, cleared: z.literal(true) }),
+  "release.status": z.strictObject({
+    /** The update's record without the candidate's manifest; null when no update was recorded. */
+    update: releaseUpdateStatusSchema.nullable(),
+    /** The helper's progress as the agent parsed it; null before any was written. */
+    progress: releaseProgressStatusSchema.nullable(),
+    /** Whether this update is the open one: finishing or reverting it is the only way on. */
+    open: z.boolean(),
+    /**
+     * Whether the committed generation's data links were applied after the
+     * update's maintenance settled; null until then, absent when that
+     * maintenance cannot be read.
+     */
+    hardlinks: z.enum(["unchanged", "applied", "failed"]).nullable().optional(),
+  }),
   "backup.list": z.strictObject({
     backups: z.array(backupInventoryEntry).max(OPS_MAX_BACKUP_INVENTORY_ENTRIES),
     warningCount: z.number().int().min(0).max(OPS_MAX_BACKUP_INVENTORY_ENTRIES),

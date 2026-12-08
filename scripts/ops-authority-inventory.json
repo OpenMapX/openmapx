@@ -104,6 +104,7 @@
       "release.images.pull",
       "release.inspect",
       "release.resolve",
+      "release.status",
       "service.build",
       "service.image.stage",
       "service.logs",
@@ -571,6 +572,15 @@
       "callSiteIds": [],
       "semanticSources": ["apps/api/src/services/storage-status.ts#readStorageStatus"],
       "typedKinds": ["host.storage.inspect"]
+    },
+    {
+      "id": "api.release-status",
+      "callSiteIds": [],
+      "semanticSources": [
+        "apps/api/src/services/release-status.ts#readReleaseStatus",
+        "apps/ops-agent/src/release-status-runtime.ts#installReleaseStatusRuntime"
+      ],
+      "typedKinds": ["release.status"]
     }
   ],
   "mounts": [

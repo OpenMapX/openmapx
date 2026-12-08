@@ -1,0 +1,159 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parseOpsResult, type ReleaseOutcome } from "@openmapx/core/ops";
+import { services } from "@openmapx/core/server";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MONITORING_READ_KINDS, RELEASE_RECOVERY_READ_KINDS } from "./admission";
+import { type ReleaseStatusDeps, releaseStatus } from "./release-status-runtime";
+import { OpsExecutionFailure } from "./runtime";
+
+const fixtures = new URL(
+  "../../../packages/core/src/ops/__fixtures__/release-helper-v1/",
+  import.meta.url,
+);
+const fixture = (name: string) => JSON.parse(readFileSync(new URL(name, fixtures), "utf8"));
+
+const u1 = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
+const u2 = "1a7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
+const a1 = "1c8e9b2f-3e5d-4c7b-8f4a-2b3c4d5e6f70";
+const m1 = "63ffd66e-b614-48ed-9549-b87b64cfd4a8";
+
+let root: string;
+let infraDir: string;
+let running: string[];
+let hardlinks: Map<string, "unchanged" | "applied" | "failed" | null>;
+let dockerFails: boolean;
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "omx-release-status-"));
+  infraDir = join(root, "infra", "docker");
+  mkdirSync(infraDir, { recursive: true });
+  running = [];
+  hardlinks = new Map();
+  dockerFails = false;
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+const deps = (): ReleaseStatusDeps => ({
+  infraDir,
+  runningHelperAttempts: async () => {
+    if (dockerFails) throw Error("docker is unavailable");
+    return running;
+  },
+  maintenanceHardlinks: (maintenanceId) => hardlinks.get(maintenanceId),
+});
+
+const status = (operation: { updateId?: string } = {}) =>
+  releaseStatus(deps(), { kind: "release.status", ...operation }, AbortSignal.timeout(5000));
+
+const file = (updateId: string, name: string) =>
+  join(services.releaseUpdateDirectory(infraDir, updateId), name);
+
+function progress(outcome: ReleaseOutcome | null): Record<string, unknown> {
+  return { ...fixture("progress-partial-later.json"), attemptId: a1, outcome };
+}
+
+/** An update with one attempt, and the attempt's progress when one is given. */
+function writeUpdate(
+  updateId: string,
+  value: Record<string, unknown> | null,
+  createdAt = "2026-12-01T05:00:00.000Z",
+): void {
+  services.writeReleaseRecordAtomically(file(updateId, "update.json"), {
+    ...fixture("update.json"),
+    updateId,
+    maintenanceId: m1,
+    createdAt,
+  });
+  services.writeReleaseRecordAtomically(file(updateId, "attempt-1.json"), {
+    ...fixture("attempt-apply.json"),
+    updateId,
+    attemptId: a1,
+  });
+  // Written as a later helper would, with fields this release does not know.
+  if (value)
+    writeFileSync(file(updateId, "progress.json"), JSON.stringify({ ...value, updateId }), {
+      mode: 0o600,
+    });
+}
+
+function maintenanceRelease(value: { hardlinks: "unchanged" | "applied" | "failed" | null }) {
+  hardlinks.set(m1, value.hardlinks);
+}
+
+describe("release.status", () => {
+  it("returns { update: null } without any update record", async () => {
+    await expect(status({})).resolves.toEqual({ update: null, progress: null, open: false });
+  });
+
+  it("returns the newest update without its manifest, its progress, open and the settle's hardlink result", async () => {
+    writeUpdate(u1, progress("partial"));
+    maintenanceRelease({ hardlinks: "failed" });
+    const result = await status({});
+    expect(result.update?.to).not.toHaveProperty("manifest");
+    expect(result).toMatchObject({
+      update: { updateId: u1, to: { releaseId: "v1.0.1" } },
+      progress: { outcome: "partial" },
+      open: true,
+      hardlinks: "failed",
+    });
+    expect(result.progress?.services[0]).not.toHaveProperty("restartCount");
+    expect(result.progress?.fingerprintBefore?.extensionMigrations).not.toHaveProperty("checksum");
+    expect(result.progress).not.toHaveProperty("queueDrain");
+    expect(parseOpsResult("release.status", result)).toEqual(result);
+  });
+
+  it("reports a committed update as closed, and an update without an outcome as open only while no helper of it runs", async () => {
+    writeUpdate(u1, progress("committed"));
+    await expect(status()).resolves.toMatchObject({ open: false });
+    rmSync(file(u1, "progress.json"));
+    await expect(status()).resolves.toMatchObject({ progress: null, open: true });
+    running = [a1];
+    await expect(status()).resolves.toMatchObject({ open: false });
+  });
+
+  it("reports a named update, which is open only when it is the open one", async () => {
+    writeUpdate(u1, progress("partial"), "2026-12-01T05:00:00.000Z");
+    await expect(status({ updateId: u1 })).resolves.toMatchObject({
+      update: { updateId: u1 },
+      open: true,
+    });
+    writeUpdate(u2, progress("committed"), "2026-12-02T05:00:00.000Z");
+    await expect(status()).resolves.toMatchObject({ update: { updateId: u2 }, open: false });
+    await expect(status({ updateId: u1 })).resolves.toMatchObject({
+      update: { updateId: u1 },
+      open: false,
+    });
+    await expect(status({ updateId: "2b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" })).resolves.toEqual({
+      update: null,
+      progress: null,
+      open: false,
+    });
+  });
+
+  it("leaves hardlinks out when the maintenance cannot be read, and reports null before the settle", async () => {
+    writeUpdate(u1, progress("committed"));
+    await expect(status()).resolves.not.toHaveProperty("hardlinks");
+    maintenanceRelease({ hardlinks: null });
+    await expect(status()).resolves.toMatchObject({ hardlinks: null });
+  });
+
+  it("fails as needing recovery when an update record cannot be read", async () => {
+    writeUpdate(u1, progress("partial"));
+    writeFileSync(file(u1, "update.json"), "{", { mode: 0o600 });
+    await expect(status()).rejects.toMatchObject({ errorClass: "recovery_required" });
+    await expect(status()).rejects.toBeInstanceOf(OpsExecutionFailure);
+  });
+
+  it("fails as needing recovery when Docker cannot tell whether a helper runs", async () => {
+    writeUpdate(u1, null);
+    dockerFails = true;
+    await expect(status()).rejects.toMatchObject({ errorClass: "recovery_required" });
+  });
+
+  it("is admitted while a handoff is pending and during release recovery, as a monitoring read", () => {
+    expect(RELEASE_RECOVERY_READ_KINDS).toContain("release.status");
+    expect(MONITORING_READ_KINDS).toContain("release.status");
+  });
+});

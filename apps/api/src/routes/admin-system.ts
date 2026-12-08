@@ -6,6 +6,11 @@ import { ActiveMaintenanceConflict } from "../services/active-maintenance-confli
 import { hostControlConfigured } from "../services/deployment-mode";
 import { extensionManifestIncompatibilities } from "../services/extension-compatibility";
 import { jobRunner } from "../services/job-runner";
+import {
+  refuseWhileUpdateOpen,
+  UpdateOpenConflict,
+  UpdateOpenUnknown,
+} from "../services/open-update-guard";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
 import { readStorageStatus } from "../services/storage-status";
 import { writeAuditLog } from "../utils/audit-log";
@@ -138,14 +143,31 @@ function maintenanceConflict(reply: FastifyReply, active: { id: string } | null)
   return { error: "A maintenance operation is already active", jobId: active?.id };
 }
 
+function updateOpenConflict(reply: FastifyReply, refusal: UpdateOpenConflict | UpdateOpenUnknown) {
+  reply.status(409);
+  return { error: refusal.message };
+}
+
 /** The pre-check gives the common case a precise answer; the job table's
- * unique active-maintenance index decides concurrent requests. */
+ * unique active-maintenance index decides concurrent requests. While an update
+ * is open the request is refused with 409 (`refuseWhileUpdateOpen`). */
 async function enqueueMaintenance(
   reply: FastifyReply,
   type: (typeof SYSTEM_MAINTENANCE_JOB_TYPES)[number],
   payload: Record<string, unknown>,
   actorId: string,
-): Promise<{ jobId: string } | { conflict: ReturnType<typeof maintenanceConflict> }> {
+): Promise<
+  | { jobId: string }
+  | {
+      conflict: ReturnType<typeof maintenanceConflict> | ReturnType<typeof updateOpenConflict>;
+    }
+> {
+  try {
+    await refuseWhileUpdateOpen(type, payload, actorId);
+  } catch (error) {
+    if (!(error instanceof UpdateOpenConflict || error instanceof UpdateOpenUnknown)) throw error;
+    return { conflict: updateOpenConflict(reply, error) };
+  }
   try {
     return { jobId: await jobRunner.enqueue(type, payload, actorId) };
   } catch (error) {
