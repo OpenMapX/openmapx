@@ -181,11 +181,16 @@ export const adminBackupStatusSchema = z.strictObject({
       startedAt: adminTimestampSchema.nullable(),
     })
     .nullable(),
-  /** Whether a restore test runs now. */
-  verifying: z.boolean(),
-  /** Backups that are not corrupt, and their size. */
-  count: adminCountSchema,
-  totalBytes: adminCountSchema,
+  /** Whether a restore test runs now; null when the store cannot be listed. */
+  verifying: z.boolean().nullable(),
+  /** Backups that are not corrupt, and their size; null when the store cannot be listed. */
+  count: adminCountSchema.nullable(),
+  totalBytes: adminCountSchema.nullable(),
+  /**
+   * False when the operations agent cannot list the backup store: only the
+   * schedule, the last run and the slot holder are known then.
+   */
+  inventoryAvailable: z.boolean(),
 });
 export const adminServiceBackupRestoreSchema = z
   .strictObject({

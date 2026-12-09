@@ -18,15 +18,9 @@ export type GetAdminBackupStatus200 = {
   lastPrune: GetAdminBackupStatus200LastPrune;
   stale: GetAdminBackupStatus200Stale;
   slotHolder: GetAdminBackupStatus200SlotHolder;
-  verifying: boolean;
-  /**
-   * @minimum 0
-   * @maximum 9007199254740991
-   */
-  count: number;
-  /**
-   * @minimum 0
-   * @maximum 9007199254740991
-   */
-  totalBytes: number;
+  /** @nullable */
+  verifying: boolean | null;
+  count: number | null;
+  totalBytes: number | null;
+  inventoryAvailable: boolean;
 };

@@ -183,6 +183,22 @@ function isPending(error: unknown): boolean {
   );
 }
 
+/**
+ * The extension's services a backup before its update covers, in the order
+ * given: those enabled whose manifest flags a volume for backup, as the
+ * backup's own service discovery selects them.
+ */
+function extensionBackupServiceIds(enabledServiceIds: readonly string[]): string[] {
+  const registry = getServiceRegistry();
+  return enabledServiceIds.filter((id) => {
+    const service = registry.get(id);
+    return (
+      service?.enabled === true &&
+      (service.manifest.volumes ?? []).some((volume) => volume.backup === true)
+    );
+  });
+}
+
 function committedEnabledServiceIds(value: unknown): string[] | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const entry = value as { outcome?: unknown; enabledServiceIds?: unknown };
@@ -780,14 +796,32 @@ async function installExtensionNow(
       });
     }
 
-    // The update's safety net: today's full backup, before anything changes.
+    // The update's safety net, before anything changes: the database and the
+    // volumes the extension's enabled services flag for backup. The job holds
+    // no lease on those services here: each agent operation leases a service
+    // only until it settles, and every step so far has only read, so the
+    // create can stop them under leases of its own.
     if (installedBefore && opts.backup !== false) {
       step = "backup";
       await extensionStep(workflow, "backup", { backupId: ctx.jobId }, async () => {
         try {
           await executeAdminJobOperation(
             ctx,
-            { kind: "backup.create", backupId: `pre-extension-update-${ctx.jobId}` },
+            {
+              kind: "backup.create",
+              backupId: `pre-extension-update-${ctx.jobId}`,
+              scope: {
+                serviceIds: [
+                  coreServices.CORE_SERVICE_ID.postgis,
+                  ...extensionBackupServiceIds(ledger.previouslyEnabledServiceIds),
+                ],
+              },
+              labels: {
+                [coreServices.BACKUP_RESERVED_LABELS.purpose]: "pre-extension-update",
+                [coreServices.BACKUP_RESERVED_LABELS.job]: ctx.jobId,
+                [coreServices.BACKUP_RESERVED_LABELS.extension]: manifest.id,
+              },
+            },
             "extension.update.backup",
           );
         } catch (error) {

@@ -140137,17 +140137,37 @@
                       ]
                     },
                     "verifying": {
-                      "type": "boolean"
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
                     },
                     "count": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "totalBytes": {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9007199254740991
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "inventoryAvailable": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -140164,7 +140184,8 @@
                     "slotHolder",
                     "verifying",
                     "count",
-                    "totalBytes"
+                    "totalBytes",
+                    "inventoryAvailable"
                   ],
                   "additionalProperties": false
                 }

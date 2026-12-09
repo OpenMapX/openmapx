@@ -2057,7 +2057,16 @@ describe("installExtension", () => {
     await installExtension(update, { manifest: MANIFEST, sourceTrust: "community" });
     expect(executeAdminJobOperation).toHaveBeenCalledWith(
       expect.anything(),
-      { kind: "backup.create", backupId: `pre-extension-update-${update.jobId}` },
+      {
+        kind: "backup.create",
+        backupId: `pre-extension-update-${update.jobId}`,
+        scope: { serviceIds: ["postgis"] },
+        labels: {
+          "openmapx.purpose": "pre-extension-update",
+          "openmapx.job": update.jobId,
+          "openmapx.extension": "bundle-x",
+        },
+      },
       "extension.update.backup",
     );
     expect(stepOrder(update).slice(0, 7)).toEqual([
@@ -2075,6 +2084,90 @@ describe("installExtension", () => {
       backup: false,
     });
     expect(executeAdminJobOperation).toHaveBeenCalledTimes(1);
+  });
+
+  it("backs up the database and the extension's backup volumes before an update", async () => {
+    const svcOne = (enabled: boolean, backup: boolean) =>
+      ({
+        manifest: {
+          id: "svc-one",
+          container: { digest: `sha256:${"b".repeat(64)}` },
+          volumes: [{ name: "svc-one-cache" }, { name: "svc-one-data", backup, backupMode: "tar" }],
+        },
+        isBuiltIn: false,
+        enabled,
+      }) as never;
+    const registryWith = (svc: never) =>
+      vi.mocked(getServiceRegistry).mockReturnValue({
+        list: () => [svc, SVC_TWO_DEF],
+        get: (id: string) => (id === "svc-one" ? svc : id === "svc-two" ? SVC_TWO_DEF : undefined),
+        applyEnabledIds,
+      } as never);
+    installedState.manifest = MANIFEST;
+    const scopes: unknown[] = [];
+    vi.mocked(executeAdminJobOperation).mockImplementation(async (_ctx, operation) => {
+      scopes.push((operation as { scope?: unknown }).scope);
+      return {} as never;
+    });
+    const update = makeCtx();
+    registryWith(svcOne(true, true));
+    await installExtension(update, { manifest: MANIFEST, sourceTrust: "community" });
+    expect(vi.mocked(executeAdminJobOperation).mock.calls[0]?.[1]).toEqual({
+      kind: "backup.create",
+      backupId: `pre-extension-update-${update.jobId}`,
+      scope: { serviceIds: ["postgis", "svc-one"] },
+      labels: {
+        "openmapx.purpose": "pre-extension-update",
+        "openmapx.job": update.jobId,
+        "openmapx.extension": "bundle-x",
+      },
+    });
+    // A service without a backup volume, or one not enabled, is not stopped for the backup.
+    registryWith(svcOne(true, false));
+    await installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
+    registryWith(svcOne(false, true));
+    await installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
+    expect(scopes).toEqual([
+      { serviceIds: ["postgis", "svc-one"] },
+      { serviceIds: ["postgis"] },
+      { serviceIds: ["postgis"] },
+    ]);
+  });
+
+  it("holds no lease on the extension's services when it backs them up", async () => {
+    installedState.manifest = MANIFEST;
+    const svcOne = {
+      manifest: {
+        id: "svc-one",
+        container: { digest: `sha256:${"b".repeat(64)}` },
+        volumes: [{ name: "svc-one-data", backup: true, backupMode: "tar" }],
+      },
+      isBuiltIn: false,
+      enabled: true,
+    } as never;
+    vi.mocked(getServiceRegistry).mockReturnValue({
+      list: () => [svcOne, SVC_TWO_DEF],
+      get: (id: string) => (id === "svc-one" ? svcOne : id === "svc-two" ? SVC_TWO_DEF : undefined),
+      applyEnabledIds,
+    } as never);
+    // Each agent operation that leases a service (publish, settle, start, stop,
+    // recreate through Compose) holds it only until the operation settles. The
+    // backup runs before the first of them, and every earlier step only reads,
+    // so the create can stop the extension's services under its own leases.
+    const leasingCallsAtBackup: number[] = [];
+    vi.mocked(executeAdminJobOperation).mockImplementation(async () => {
+      leasingCallsAtBackup.push(
+        publishMock.mock.calls.length +
+          settleMock.mock.calls.length +
+          serviceStartMock.mock.calls.length +
+          composeMock.mock.calls.length +
+          removeRepositoryMock.mock.calls.length,
+      );
+      return {} as never;
+    });
+    await installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
+    expect(leasingCallsAtBackup).toEqual([0]);
+    expect(publishMock).toHaveBeenCalled();
   });
 
   it("stops an update whose backup fails, with nothing changed", async () => {

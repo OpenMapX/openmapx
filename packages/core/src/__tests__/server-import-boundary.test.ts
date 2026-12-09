@@ -26,8 +26,8 @@ describe("server HTTP import boundaries", () => {
     expect(result.errors).toEqual([]);
     const inputs = Object.keys(result.metafile.inputs);
     // The pure platform/release value schemas, the backup label vocabulary and
-    // the import-free core service IDs live beside host services. Their precise exceptions below must never
-    // introduce a Node builtin.
+    // the import-free core service IDs live beside host services. Their precise
+    // exceptions below must never introduce a Node builtin.
     expect(
       Object.values(result.metafile.outputs)
         .flatMap((output) => output.imports)

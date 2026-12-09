@@ -1,18 +1,23 @@
 import { randomUUID } from "node:crypto";
 import type { AdminBackupStatus } from "@openmapx/core/api-contracts";
+import { services } from "@openmapx/core/server";
 import { filesystemFor } from "@openmapx/core/storage";
+import { eq } from "drizzle-orm";
+import { db } from "../db";
+import { systemSetting } from "../db/schema";
 import { newestRestorableInstance, readBackupStaleness } from "./backup-attention";
 import { type BackupInventory, readBackupInventoryPages } from "./backup-inventory";
 import {
   readActiveBackupJob,
   readLastCreateRun,
   readLastFailedCreateAt,
-  readOldestJobCreatedAt,
   readRecentScheduledRuns,
+  readStaleFallbackSince,
   SCHEDULED_RUNS_READ,
 } from "./backup-job-reads";
 import { nextSlot } from "./backup-schedule";
-import { resolveSettingValues } from "./settings";
+import { PLATFORM_CONFIGURATION_SETTING } from "./setting-defs";
+import { resolveSetting, resolveSettingValues } from "./settings";
 import { readStorageStatus } from "./storage-status";
 
 /** How long a read of the agent's backup inventory answers later readers. */
@@ -175,7 +180,13 @@ async function readBackupsFilesystem(): Promise<AdminBackupStatus["backupsFilesy
  * What the Backups page shows above the list: the summary, the schedule, the
  * newest run, the backups filesystem (on a one-disk host the shared one), the
  * agent's last prune, the stale reading `backup-stale` is raised from and the
- * backup job holding the backup slot. Throws when the agent does not answer.
+ * backup job holding the backup slot.
+ *
+ * When the agent cannot list the store, `inventoryAvailable` is false and only
+ * what the database and the settings hold is stated: the slot holder, the last
+ * run and the schedule, with the next slot only for a configured time (the
+ * default slot depends on the instance id the inventory carries). Throws when
+ * the database does not answer.
  */
 export async function readAdminBackupStatus(): Promise<AdminBackupStatus> {
   const now = new Date();
@@ -186,40 +197,133 @@ export async function readAdminBackupStatus(): Promise<AdminBackupStatus> {
     lastRun,
     slotHolder,
     scheduledRuns,
-    oldestJobCreatedAt,
+    staleFallbackSince,
     backupsFilesystem,
   ] = await Promise.all([
-    readBackupInventory(),
+    readBackupInventory().catch(() => null),
     readBackupSettings(),
     readLastFailedCreateAt(),
     readLastCreateRun(),
     readActiveBackupJob(),
     readRecentScheduledRuns(SCHEDULED_RUNS_READ),
-    readOldestJobCreatedAt(),
+    readStaleFallbackSince(),
     readBackupsFilesystem(),
   ]);
+  const schedule = {
+    lastFailedAt,
+    lastRun,
+    scheduleEnabled: settings.scheduleEnabled,
+    scheduleTime: settings.scheduleTime,
+    backupsFilesystem,
+    slotHolder,
+  };
+  if (inventory === null) {
+    const slot = settings.scheduleTime
+      ? nextSlot({
+          now,
+          scheduleEnabled: settings.scheduleEnabled,
+          scheduleTime: settings.scheduleTime,
+          instanceId: null,
+        })
+      : null;
+    return {
+      ...schedule,
+      lastSucceededAt: null,
+      lastInstanceBackupAt: null,
+      nextScheduledAt: slot?.toISOString() ?? null,
+      lastPrune: null,
+      stale: null,
+      verifying: null,
+      count: null,
+      totalBytes: null,
+      inventoryAvailable: false,
+    };
+  }
   const summary = summarise(inventory, settings, lastFailedAt, now);
   const staleness = readBackupStaleness({
     now,
     scheduleEnabled: settings.scheduleEnabled,
     inventory,
     scheduledRuns,
-    staleFallbackSince: oldestJobCreatedAt,
+    staleFallbackSince,
   });
   return {
+    ...schedule,
     lastSucceededAt: summary.lastSucceededAt,
     lastInstanceBackupAt: newestRestorableInstance(inventory.backups)?.createdAt ?? null,
-    lastFailedAt,
-    lastRun,
-    scheduleEnabled: settings.scheduleEnabled,
-    scheduleTime: settings.scheduleTime,
     nextScheduledAt: summary.schedule,
-    backupsFilesystem,
     lastPrune: inventory.lastPrune,
     stale: staleness?.stale ? { severity: staleness.severity, since: staleness.since } : null,
-    slotHolder,
     verifying: inventory.verifying,
     count: summary.count,
     totalBytes: summary.totalBytes,
+    inventoryAvailable: true,
+  };
+}
+
+/** How long the applied retention waits for the agent before it states the configured value. */
+const RETENTION_AGENT_WAIT_MS = 5_000;
+
+/** The agent's applied retention from the cached inventory, or null when it is not known within the wait. */
+async function agentRetentionDays(): Promise<number | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), RETENTION_AGENT_WAIT_MS);
+  });
+  try {
+    const inventory = await Promise.race([
+      readBackupInventory({ maxAgeMs: BACKUP_INVENTORY_CACHE_MS }),
+      waited,
+    ]);
+    return inventory?.retentionDays ?? null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The stored platform configuration document, unparsed, or undefined when none is saved. */
+async function readStoredPlatformConfiguration(database: typeof db): Promise<unknown> {
+  const rows = await database
+    .select({ key: systemSetting.key, value: systemSetting.value })
+    .from(systemSetting)
+    .where(eq(systemSetting.key, PLATFORM_CONFIGURATION_SETTING));
+  return rows.find((row) => row.key === PLATFORM_CONFIGURATION_SETTING)?.value;
+}
+
+/**
+ * The retention the agent applies once the saved configuration is applied:
+ * the adopted platform value, else the host default (`retention.backupDays`,
+ * which refuses an invalid `RETENTION_BACKUP_DAYS`).
+ */
+async function configuredRetentionDays(database: typeof db | null): Promise<number> {
+  if (database) {
+    const saved = services.platformConfigurationSchema.safeParse(
+      await readStoredPlatformConfiguration(database),
+    );
+    if (saved.success && saved.data.backupRetentionDays?.source === "database")
+      return services.resolvePlatformConfiguration({ saved: saved.data }).values
+        .backupRetentionDays;
+  }
+  return Number(await resolveSetting("retention.backupDays", { database }));
+}
+
+/**
+ * The backup retention in days that is applied: the agent's, from the cached
+ * inventory (waiting at most five seconds), or, when the agent does not
+ * answer or cannot read its configuration, the value it applies once the
+ * saved configuration is applied. Reads the database outside any transaction;
+ * `database` is where the saved configuration and the host default are read
+ * (null reads neither from a database).
+ */
+export async function readBackupRetentionDays(
+  options: { database?: typeof db | null } = {},
+): Promise<{ days: number; source: "agent" | "configuration" }> {
+  const days = await agentRetentionDays();
+  if (days !== null) return { days, source: "agent" };
+  return {
+    days: await configuredRetentionDays(options.database === undefined ? db : options.database),
+    source: "configuration",
   };
 }

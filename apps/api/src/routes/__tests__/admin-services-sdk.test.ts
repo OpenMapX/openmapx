@@ -1754,6 +1754,7 @@ it("serves the backup status and the extended backup listing through the SDK", a
           verifying: false,
           count: 1,
           totalBytes: 42,
+          inventoryAvailable: true,
         },
       }),
     );
@@ -1785,7 +1786,7 @@ vi.mock("../../services/backup-job-reads", () => ({
   readActiveBackupJob: async () => null,
   readLastCreateRun: async () => null,
   readLastFailedCreateAt: async () => null,
-  readOldestJobCreatedAt: async () => null,
+  readStaleFallbackSince: async () => null,
   readRecentScheduledRuns: async () => [],
 }));
 

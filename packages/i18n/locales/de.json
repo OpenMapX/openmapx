@@ -4574,7 +4574,7 @@
         },
         "backupDays": {
           "label": "Aufbewahrung von Sicherungen (Tage)",
-          "description": "Wie lange lokale Sicherungen aufbewahrt werden. Wird in der Plattformkonfiguration festgelegt, die der Betriebsagent und die CLI gemeinsam nutzen. Standard: 30."
+          "description": "Der Standardwert des Hosts (RETENTION_BACKUP_DAYS). Die Datenschutzseite nennt die Aufbewahrung, die der Betriebsagent anwendet; ein übernommener Plattformwert hat Vorrang."
         }
       },
       "email": {
@@ -6812,7 +6812,7 @@
         },
         "backupDays": {
           "label": "Aufbewahrung von Sicherungen (Tage)",
-          "description": "Wie lange lokale Sicherungen aufbewahrt werden. Wird in der Plattformkonfiguration festgelegt, die der Betriebsagent und die CLI gemeinsam nutzen. Standard: 30."
+          "description": "Der Standardwert des Hosts (RETENTION_BACKUP_DAYS). Die Datenschutzseite nennt die Aufbewahrung, die der Betriebsagent anwendet; ein übernommener Plattformwert hat Vorrang."
         }
       },
       "extensions": {

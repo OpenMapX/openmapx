@@ -23,9 +23,9 @@ import {
   readActiveJobs,
   readFailedRetentionDeletesSince,
   readLatestRunWhere,
-  readOldestJobCreatedAt,
   readRecentScheduledRuns,
   readScheduleSlotServed,
+  readStaleFallbackSince,
   SCHEDULED_RUNS_READ,
   type TickJob,
 } from "./backup-job-reads";
@@ -64,8 +64,12 @@ export interface BackupsTickDeps {
   scheduleSlotServed(slot: Date): Promise<boolean>;
   /** The names of backups whose retention delete failed at or after `since`. */
   failedRetentionDeletesSince(since: Date): Promise<string[]>;
-  /** When the oldest admin job still recorded was created; the stale reading's start when no scheduled run exists. */
-  oldestJobCreatedAt(): Promise<string | null>;
+  /**
+   * The later of when the oldest admin job still recorded was created and
+   * when the daily backup was stored as on; the stale reading's start when no
+   * scheduled run exists.
+   */
+  staleFallbackSince(): Promise<string | null>;
   /** Finished or parked (`recoveryRequired`) `backup.schedule.run` rows, newest first, at most `limit`. */
   recentScheduledRuns(limit: number): Promise<TickJob[]>;
   /**
@@ -93,7 +97,7 @@ export function backupsTickDeps(): BackupsTickDeps {
     activeJobs: readActiveJobs,
     scheduleSlotServed: readScheduleSlotServed,
     failedRetentionDeletesSince: readFailedRetentionDeletesSince,
-    oldestJobCreatedAt: readOldestJobCreatedAt,
+    staleFallbackSince: readStaleFallbackSince,
     recentScheduledRuns: readRecentScheduledRuns,
     latestOperationRuns: async () => {
       const ofOperation = (operation: string) =>
@@ -251,10 +255,10 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
 
   if (signal.aborted) return;
   try {
-    const [scheduledRuns, operationRuns, oldestJobCreatedAt] = await Promise.all([
+    const [scheduledRuns, operationRuns, staleFallbackSince] = await Promise.all([
       deps.recentScheduledRuns(SCHEDULED_RUNS_READ),
       deps.latestOperationRuns(),
-      deps.oldestJobCreatedAt(),
+      deps.staleFallbackSince(),
     ]);
     const { raise, resolve } = evaluateBackupAttention({
       now,
@@ -267,7 +271,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
         finishedAt: run.finishedAt,
         jobId: run.id,
       })),
-      staleFallbackSince: oldestJobCreatedAt,
+      staleFallbackSince,
       operationRuns,
     });
     for (const input of raise) await deps.raiseAttention(input);

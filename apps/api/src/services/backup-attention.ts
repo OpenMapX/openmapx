@@ -49,8 +49,9 @@ export interface BackupAttentionInput {
   }>;
   /**
    * Where "no backup for so long" starts when there is neither a restorable
-   * instance backup nor a scheduled run: the oldest recorded admin job, so an
-   * instance that never made a backup is still told. Null gives no reading.
+   * instance backup nor a scheduled run: the oldest recorded admin job, or
+   * when the daily backup was stored as on if that is later, so an instance
+   * that never made a backup is still told. Null gives no reading.
    */
   staleFallbackSince?: string | null;
   /** The most recent finished (or parked) run of each operation. */

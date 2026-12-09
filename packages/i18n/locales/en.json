@@ -4574,7 +4574,7 @@
         },
         "backupDays": {
           "label": "Backup retention (days)",
-          "description": "How long local backups are kept. Set by the platform configuration, which the operations agent and the CLI share. Defaults to 30."
+          "description": "The host default (RETENTION_BACKUP_DAYS). The privacy page states the retention the operations agent applies, which an adopted platform value overrides."
         }
       },
       "email": {
@@ -6812,7 +6812,7 @@
         },
         "backupDays": {
           "label": "Backup retention (days)",
-          "description": "How long local backups are kept. Set by the platform configuration, which the operations agent and the CLI share. Defaults to 30."
+          "description": "The host default (RETENTION_BACKUP_DAYS). The privacy page states the retention the operations agent applies, which an adopted platform value overrides."
         }
       },
       "extensions": {

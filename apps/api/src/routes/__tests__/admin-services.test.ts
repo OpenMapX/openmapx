@@ -738,6 +738,7 @@ describe("backup administration", () => {
     verifying: false,
     count: 3,
     totalBytes: 300,
+    inventoryAvailable: true,
   };
 
   it("serves the backup status to an admin with every field", async () => {
@@ -752,8 +753,26 @@ describe("backup administration", () => {
     expect(mockRequireAdmin).toHaveBeenCalled();
   });
 
+  it("serves the database fields when the agent cannot list the store", async () => {
+    const partial = {
+      ...status,
+      lastSucceededAt: null,
+      lastInstanceBackupAt: null,
+      lastPrune: null,
+      stale: null,
+      verifying: null,
+      count: null,
+      totalBytes: null,
+      inventoryAvailable: false,
+    };
+    mockReadAdminBackupStatus.mockResolvedValueOnce(partial);
+    const response = await app.inject({ method: "GET", url: "/admin/services/backups/status" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(partial);
+  });
+
   it("answers 503 when the backup status cannot be read", async () => {
-    mockReadAdminBackupStatus.mockRejectedValueOnce(new Error("agent unavailable"));
+    mockReadAdminBackupStatus.mockRejectedValueOnce(new Error("database unavailable"));
     const response = await app.inject({ method: "GET", url: "/admin/services/backups/status" });
     expect(response.statusCode).toBe(503);
     expect(response.json()).toEqual({ error: "The backup status is not available" });

@@ -546,7 +546,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "retention.backupDays",
     label: "Backup retention (days)",
     description:
-      "How long local backups are kept. Set by the platform configuration, which the operations agent and the CLI share, so it cannot be changed here. Defaults to 30.",
+      "The host default (RETENTION_BACKUP_DAYS). The privacy page states the retention the operations agent applies, which an adopted platform value overrides.",
     type: "number",
     envOnly: true,
     default: 30,

@@ -14,6 +14,7 @@ import {
 import { and, asc, desc, eq, gte, inArray, min, or, type SQL, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
+import { systemSetting } from "../db/system-setting-schema";
 
 /** One admin job row as the backup tick reads it. */
 export interface TickJob {
@@ -156,6 +157,38 @@ export async function readFailedRetentionDeletesSince(since: Date): Promise<stri
 export async function readOldestJobCreatedAt(): Promise<string | null> {
   const [row] = await db.select({ at: min(adminJob.createdAt) }).from(adminJob);
   return row?.at ? new Date(row.at).toISOString() : null;
+}
+
+/** When the daily backup was last stored as on, or null when the stored setting is off or was never stored. */
+export async function readScheduleEnabledSince(): Promise<string | null> {
+  const [row] = await db
+    .select({ at: systemSetting.updatedAt })
+    .from(systemSetting)
+    .where(
+      and(
+        eq(systemSetting.key, "backups.scheduleEnabled"),
+        sql`${systemSetting.value} = 'true'::jsonb`,
+      ),
+    )
+    .limit(1);
+  return row?.at ? new Date(row.at).toISOString() : null;
+}
+
+/**
+ * Where the stale reading starts for an instance with neither a restorable
+ * instance backup nor a scheduled run: the later of the oldest recorded job
+ * and when the daily backup was stored as on, so switching the schedule on
+ * over old job history gives the first slot its time. Null when no job is
+ * recorded.
+ */
+export async function readStaleFallbackSince(): Promise<string | null> {
+  const [oldestJob, enabledSince] = await Promise.all([
+    readOldestJobCreatedAt(),
+    readScheduleEnabledSince(),
+  ]);
+  if (oldestJob === null) return null;
+  if (enabledSince === null) return oldestJob;
+  return Date.parse(enabledSince) > Date.parse(oldestJob) ? enabledSince : oldestJob;
 }
 
 /** A job that creates a backup: a scheduled run or a manual create. */

@@ -7,14 +7,23 @@ vi.mock("../ops-client", () => ({
   executeAndWait: (...args: unknown[]) => executeAndWait(...args),
 }));
 const resolveSettingValues = vi.fn();
+const resolveSetting = vi.fn();
 vi.mock("../settings", () => ({
   resolveSettingValues: (...args: unknown[]) => resolveSettingValues(...args),
+  resolveSetting: (...args: unknown[]) => resolveSetting(...args),
+}));
+/** The stored settings rows a keyed select answers with. */
+const stored = vi.hoisted(() => ({ rows: [] as Array<{ key: string; value: unknown }> }));
+vi.mock("../../db", () => ({
+  db: {
+    select: () => ({ from: () => ({ where: async () => stored.rows }) }),
+  },
 }));
 const jobReads = vi.hoisted(() => ({
   readActiveBackupJob: vi.fn(),
   readLastCreateRun: vi.fn(),
   readLastFailedCreateAt: vi.fn(),
-  readOldestJobCreatedAt: vi.fn(),
+  readStaleFallbackSince: vi.fn(),
   readRecentScheduledRuns: vi.fn(),
 }));
 vi.mock("../backup-job-reads", () => ({ ...jobReads, SCHEDULED_RUNS_READ: 8 }));
@@ -28,6 +37,7 @@ const {
   invalidateBackupInventory,
   readAdminBackupStatus,
   readBackupInventory,
+  readBackupRetentionDays,
   readBackupSettings,
   readBackupSummary,
 } = await import("../backup-status");
@@ -235,7 +245,7 @@ describe("the backup summary and status", () => {
     jobReads.readActiveBackupJob.mockResolvedValue(null);
     jobReads.readLastCreateRun.mockResolvedValue(null);
     jobReads.readLastFailedCreateAt.mockResolvedValue(null);
-    jobReads.readOldestJobCreatedAt.mockResolvedValue(null);
+    jobReads.readStaleFallbackSince.mockResolvedValue(null);
     jobReads.readRecentScheduledRuns.mockResolvedValue([]);
   });
 
@@ -352,13 +362,14 @@ describe("the backup summary and status", () => {
       verifying: true,
       count: 2,
       totalBytes: 18,
+      inventoryAvailable: true,
     });
     expect(jobReads.readRecentScheduledRuns).toHaveBeenCalledWith(8);
   });
 
-  it("reads an instance that never made a backup as stale from its oldest job, but not with the schedule off", async () => {
+  it("reads an instance that never made a backup as stale from the fallback time, but not with the schedule off", async () => {
     inventory([]);
-    jobReads.readOldestJobCreatedAt.mockResolvedValue("2026-12-01T00:00:00.000Z");
+    jobReads.readStaleFallbackSince.mockResolvedValue("2026-12-01T00:00:00.000Z");
     expect((await readAdminBackupStatus()).stale).toEqual({
       severity: "critical",
       since: "2026-12-01T00:00:00.000Z",
@@ -371,9 +382,126 @@ describe("the backup summary and status", () => {
     });
   });
 
-  it("fails when the agent does not answer", async () => {
+  it("raises nothing while the schedule, switched on over old job history, is young", async () => {
+    inventory([]);
+    jobReads.readStaleFallbackSince.mockResolvedValue("2026-12-10T11:00:00.000Z");
+    expect((await readAdminBackupStatus()).stale).toBeNull();
+  });
+
+  it("keeps the database fields when the agent cannot list the store", async () => {
     executeAndWait.mockRejectedValue(new Error("agent unavailable"));
-    await expect(readAdminBackupStatus()).rejects.toThrow("agent unavailable");
+    settings({ "backups.scheduleTime": "02:30" });
+    const slotHolder = {
+      jobId: "job-run",
+      type: "backup.schedule.run",
+      operation: null,
+      status: "running",
+      startedAt: "2026-12-10T02:30:00.000Z",
+    };
+    const lastRun = {
+      jobId: "job-old",
+      type: "backup.schedule.run",
+      outcome: "succeeded",
+      at: "2026-12-09T03:00:00.000Z",
+    };
+    jobReads.readActiveBackupJob.mockResolvedValue(slotHolder);
+    jobReads.readLastCreateRun.mockResolvedValue(lastRun);
+    jobReads.readStaleFallbackSince.mockResolvedValue("2026-12-01T00:00:00.000Z");
+    await expect(readAdminBackupStatus()).resolves.toEqual({
+      lastSucceededAt: null,
+      lastInstanceBackupAt: null,
+      lastFailedAt: null,
+      lastRun,
+      scheduleEnabled: true,
+      scheduleTime: "02:30",
+      nextScheduledAt: "2026-12-11T02:30:00.000Z",
+      backupsFilesystem: null,
+      lastPrune: null,
+      stale: null,
+      slotHolder,
+      verifying: null,
+      count: null,
+      totalBytes: null,
+      inventoryAvailable: false,
+    });
+    settings();
+    expect((await readAdminBackupStatus()).nextScheduledAt).toBeNull();
     await expect(readBackupSummary()).rejects.toThrow("agent unavailable");
+  });
+
+  it("fails when the database does not answer", async () => {
+    jobReads.readActiveBackupJob.mockRejectedValue(new Error("database unavailable"));
+    inventory([]);
+    await expect(readAdminBackupStatus()).rejects.toThrow("database unavailable");
+  });
+});
+
+describe("the applied backup retention", () => {
+  const ENV = "RETENTION_BACKUP_DAYS";
+
+  beforeEach(() => {
+    stored.rows = [];
+    resolveSetting.mockReset();
+    resolveSetting.mockImplementation(async () => Number(process.env[ENV] || 30));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function storedPlatform(value: unknown) {
+    stored.rows = [{ key: "platform.configuration", value }];
+  }
+
+  it("takes the retention from the agent, and from the saved configuration when the agent is unreachable", async () => {
+    inventory([], { retentionDays: 60 });
+    vi.stubEnv(ENV, "30");
+    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 60, source: "agent" });
+    invalidateBackupInventory();
+    executeAndWait.mockRejectedValue(new Error("agent unavailable"));
+    storedPlatform({ version: 1, backupRetentionDays: { source: "database", value: 45 } });
+    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 45, source: "configuration" });
+  });
+
+  it("falls back to the host default when no value is adopted or the agent cannot read the configuration", async () => {
+    vi.stubEnv(ENV, "21");
+    inventory([], { retentionDays: null });
+    storedPlatform({ version: 1, backupRetentionDays: { source: "host" } });
+    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 21, source: "configuration" });
+    storedPlatform({ version: 2 });
+    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 21, source: "configuration" });
+    expect(resolveSetting).toHaveBeenCalledWith("retention.backupDays", expect.anything());
+  });
+
+  it("answers from the cached inventory", async () => {
+    inventory([], { retentionDays: 60 });
+    await readBackupInventory();
+    await readBackupRetentionDays();
+    expect(listCalls()).toHaveLength(1);
+  });
+
+  it("gives up on the agent after five seconds", async () => {
+    vi.useFakeTimers();
+    executeAndWait.mockImplementation(() => new Promise(() => {}));
+    storedPlatform({ version: 1, backupRetentionDays: { source: "database", value: 45 } });
+    const read = readBackupRetentionDays();
+    await vi.advanceTimersByTimeAsync(4_999);
+    let settled = false;
+    void read.then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(read).resolves.toEqual({ days: 45, source: "configuration" });
+  });
+
+  it("reads the saved configuration and the host default from the given database", async () => {
+    executeAndWait.mockRejectedValue(new Error("agent unavailable"));
+    await expect(readBackupRetentionDays({ database: null })).resolves.toEqual({
+      days: 30,
+      source: "configuration",
+    });
+    expect(resolveSetting).toHaveBeenCalledWith("retention.backupDays", { database: null });
   });
 });

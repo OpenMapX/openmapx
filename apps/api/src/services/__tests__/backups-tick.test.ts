@@ -65,7 +65,7 @@ let state: {
   inventory: BackupInventory | Error;
   release: ReleaseStatus | ReleaseStatusUnavailable;
   jobs: StoredJob[];
-  oldestJobCreatedAt: string | null;
+  staleFallbackSince: string | null;
   operationRuns: Awaited<ReturnType<BackupsTickDeps["latestOperationRuns"]>>;
   enqueueCalls: Array<[AdminJobType, Record<string, unknown>, string | null]>;
   enqueueError: Error | null;
@@ -196,7 +196,7 @@ const deps: BackupsTickDeps = {
         ? [payload.name]
         : [];
     }),
-  oldestJobCreatedAt: async () => state.oldestJobCreatedAt,
+  staleFallbackSince: async () => state.staleFallbackSince,
   recentScheduledRuns: async (limit) =>
     state.jobs
       .filter(
@@ -249,7 +249,7 @@ beforeEach(() => {
     inventory: inventoryOf([backupEntry("scheduled-10", "scheduled", 10)]),
     release: { update: null, progress: null, open: false } as ReleaseStatus,
     jobs: [],
-    oldestJobCreatedAt: null,
+    staleFallbackSince: null,
     operationRuns: { create: null, restore: null, delete: null, prune: null },
     enqueueCalls: [],
     enqueueError: null,
@@ -652,13 +652,22 @@ describe("runBackupsTick", () => {
     ]);
   });
 
-  it("reports an instance that never made a backup as stale from its oldest job", async () => {
+  it("reports an instance that never made a backup as stale from the fallback time", async () => {
     state.inventory = inventoryOf([]);
     settings({ scheduleEnabled: true });
     releaseStatusUnavailable();
-    state.oldestJobCreatedAt = "2026-12-05T12:00:00.000Z";
+    state.staleFallbackSince = "2026-12-05T12:00:00.000Z";
     await runBackupsTick(deps, signal);
     expect(raisedKeys()).toContain("backup-stale");
+  });
+
+  it("raises no stale item while a schedule switched on over old history is young", async () => {
+    state.inventory = inventoryOf([]);
+    settings({ scheduleEnabled: true });
+    releaseStatusUnavailable();
+    state.staleFallbackSince = new Date(state.now.getTime() - 3_600_000).toISOString();
+    await runBackupsTick(deps, signal);
+    expect(raisedKeys()).not.toContain("backup-stale");
   });
 
   it("plans no count deletion when release.status cannot be read", async () => {
