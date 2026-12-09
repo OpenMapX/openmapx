@@ -14,6 +14,7 @@ import {
   AGE_RECIPIENT_PATTERN,
   ageRecipientKind,
   assertEncryptableRecipients,
+  assertRenderableRecipients,
   assertWritableRecipients,
   BackupRecipientsRefusal,
   backupRecipientsSchema,
@@ -277,6 +278,18 @@ describe("recipient list", () => {
       expect(String(refusal)).toContain(problem);
       for (const recipient of list) expect(String(refusal)).not.toContain(recipient);
     }
+  });
+
+  it("renders a newer release's kind, but not a bad known-kind key or a known-kind mix", () => {
+    const badX25519 = `${VALID.slice(0, -1)}${VALID.at(-1) === "q" ? "p" : "q"}`;
+    for (const list of [[TAG], [VALID, TAG], [MADE_UP, HYBRID], [HYBRID, HYBRID], []])
+      expect(() => assertRenderableRecipients(list, "BACKUP_RECIPIENTS")).not.toThrow();
+    expect(() => assertRenderableRecipients([TAG, badX25519], "BACKUP_RECIPIENTS")).toThrow(
+      "BACKUP_RECIPIENTS entry 2 is not a valid age public key",
+    );
+    expect(() => assertRenderableRecipients([VALID, HYBRID], "BACKUP_RECIPIENTS")).toThrow(
+      `BACKUP_RECIPIENTS: ${MIXED_RECIPIENTS_MESSAGE}`,
+    );
   });
 
   it("refuses a key whose checksum or bytes the age implementation rejects", () => {

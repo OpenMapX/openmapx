@@ -30,7 +30,7 @@ import {
   trustedConfigurationPayloadSchema,
 } from "../ops/trusted-config";
 import { ensureTraefikDynamicDirectory } from "./agent-state";
-import { assertEncryptableRecipients } from "./backup-encryption";
+import { assertRenderableRecipients } from "./backup-encryption";
 import { BACKUP_RECIPIENTS_ENV, parseRecipientList } from "./backup-recipients";
 import { withBackupRetentionPolicyChange } from "./backup-retention-store";
 import { CAPABILITY_SECRET_PREFIX, PLATFORM_CAPABILITY_CONSUMERS } from "./capability-endpoints";
@@ -1930,12 +1930,12 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
   const extensionsSubnet =
     options.extensionsSubnet ?? readDeploymentSetting(infraDir, EXTENSIONS_SUBNET_ENV);
   // The agent receives the operator's own recipient list unchecked through
-  // Compose interpolation, so a host-owned list this release could not
-  // encrypt to refuses the render. An adopted list is not checked here: it
-  // was checked when it was adopted, and one a later release adopted must
-  // only refuse the copy.
+  // Compose interpolation, so a malformed list, a known-kind key that does
+  // not decode or a mix of the known kinds refuses the render. A key of a
+  // kind a newer release knows passes and only refuses the copy, as does an
+  // adopted list, which was checked when it was adopted.
   if (input.platform?.backupRecipients?.source !== "database")
-    assertEncryptableRecipients(
+    assertRenderableRecipients(
       parseRecipientList(
         (options.env === undefined
           ? readDeploymentSetting(infraDir, BACKUP_RECIPIENTS_ENV)

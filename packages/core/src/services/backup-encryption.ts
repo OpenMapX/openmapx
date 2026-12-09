@@ -67,6 +67,24 @@ export function assertEncryptableRecipients(
   });
 }
 
+/**
+ * The render's check of the operator's own list: a key of a kind this release
+ * knows must decode, and a list of known kinds only must not mix them. A
+ * well-formed key of another kind passes, alone or mixed, so a newer
+ * release's key left in `.env` never blocks a render; `encryptStream`
+ * refuses it when a copy is made.
+ */
+export function assertRenderableRecipients(recipients: readonly string[], subject: string): void {
+  recipients.forEach((recipient, index) => {
+    if (knownRecipientKind(recipient) !== null && ageRecipientKind(recipient) === null)
+      throw new BackupRecipientsRefusal(
+        `${subject} entry ${index + 1} is not a valid age public key`,
+      );
+  });
+  if (recipients.every((recipient) => knownRecipientKind(recipient) !== null))
+    assertWritableRecipients(recipients, subject);
+}
+
 /** A stream that reports its own length for a plaintext of `plainLength` bytes, header included. */
 export type SizedStream = ReadableStream<Uint8Array> & { size(plainLength: number): number };
 

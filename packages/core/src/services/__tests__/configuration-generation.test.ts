@@ -810,18 +810,28 @@ it("refuses a render while .env holds a bad recipient list the host owns, never 
   expect(() =>
     render({ version: 1, backupRecipients: { source: "database", value: [recipient] } }),
   ).not.toThrow();
-  // The operator's own list is written for this release, so it must hold
-  // keys this release encrypts to, decoded, of one kind.
+  // A typo in a key of a known kind, or a mix of the known kinds, in the
+  // operator's own list refuses the render.
   const tag = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
   const badChecksum = `${recipient.slice(0, -1)}${recipient.at(-1) === "q" ? "p" : "q"}`;
+  const hybrid = readFileSync(
+    join(import.meta.dirname, "fixtures", "portable", "fixture-identity-pq.txt"),
+    "utf8",
+  ).match(/^# public key: (age1pq1\S+)$/m)?.[1] as string;
   for (const [value, problem] of [
-    [`${recipient},${tag}`, "BACKUP_RECIPIENTS entry 2 is not a recipient this release can"],
     [badChecksum, "BACKUP_RECIPIENTS entry 1 is not a valid age public key"],
-    [`${recipient},age1pq1${"q".repeat(1952)}`, "BACKUP_RECIPIENTS: Backup recipients mix"],
+    [`${tag},${badChecksum}`, "BACKUP_RECIPIENTS entry 2 is not a valid age public key"],
+    [`${recipient},${hybrid}`, "BACKUP_RECIPIENTS: Backup recipients mix"],
   ]) {
     writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${value}\n`, { mode: 0o600 });
     expect(() => render()).toThrow(problem);
-    expect(() => render()).not.toThrow(tag);
+    expect(() => render()).not.toThrow(badChecksum);
+  }
+  // A key of a kind a newer release knows, left in `.env` by a revert, never
+  // blocks a render, alone or mixed; only the copy refuses it.
+  for (const value of [tag, `${recipient},${tag}`, `${tag},${hybrid}`]) {
+    writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${value}\n`, { mode: 0o600 });
+    expect(() => render()).not.toThrow();
   }
   // A list adopted by a later release is read as it is; only the copy refuses it.
   expect(() =>

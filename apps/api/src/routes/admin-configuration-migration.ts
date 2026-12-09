@@ -1,3 +1,4 @@
+import { services } from "@openmapx/core/server";
 import type { FastifyInstance } from "fastify";
 import { configurationMigrationOperations } from "../../../../packages/core/src/api/contracts/integration-admin/configuration-migration";
 import { configurationMigrationInventory } from "../services/configuration-migration/inventory";
@@ -54,7 +55,10 @@ export async function adminConfigurationMigrationRoute(app: FastifyInstance) {
           ),
           document: request.body,
         });
-      } catch {
+      } catch (error) {
+        // Names the entry and the problem, never a key, as the platform preview does.
+        if (error instanceof services.BackupRecipientsRefusal)
+          return reply.code(400).send({ error: error.message });
         return reply
           .code(503)
           .send({ error: "Migration validation is unavailable; no configuration was applied" });
