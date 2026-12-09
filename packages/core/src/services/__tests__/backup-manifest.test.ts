@@ -184,6 +184,10 @@ describe("backup manifest format 1", () => {
       { createdAt: "2026-13-40T04:23:00Z" },
       TIMESTAMPS,
     ],
+    ["a creation time on 30 February", { createdAt: "2026-02-30T00:00:00Z" }, TIMESTAMPS],
+    ["a creation time at hour 24", { createdAt: "2026-12-01T24:00:00Z" }, TIMESTAMPS],
+    ["a creation time at second 60", { createdAt: "2026-12-01T04:23:60.000Z" }, TIMESTAMPS],
+    ["an expiry on 31 April", { expiresAt: "2027-04-31T00:00:00.000Z" }, TIMESTAMPS],
     ["an expiry of 1", { expiresAt: "1" }, TIMESTAMPS],
     ["an expiry in prose", { expiresAt: "Dec 31 2026" }, TIMESTAMPS],
     ["a name with a slash", { name: "a/b" }, IDENTITY],
@@ -406,6 +410,12 @@ describe("backup manifest format 1", () => {
       JOURNAL,
     ],
     [
+      "a recovery kit journal starting on 29 February of a common year",
+      2,
+      { journal: { coverageStartedAt: "2026-02-29T00:00:00.000Z", requests: 1 } },
+      JOURNAL,
+    ],
+    [
       "a recovery kit journal with negative requests",
       2,
       { journal: { coverageStartedAt: "2026-10-01T00:00:00.000Z", requests: -1 } },
@@ -492,6 +502,18 @@ describe("backup manifest format 1", () => {
       "x",
     );
     expect(manifest.createdAt).toBe("2026-12-01T04:23:00Z");
+  });
+
+  it("accepts 29 February of a leap year and a two-digit fraction", () => {
+    const manifest = parseBackupManifest(
+      {
+        ...read("backup-manifest-format-1.json"),
+        createdAt: "2028-02-29T23:59:59.25Z",
+        expiresAt: "2028-03-31T00:00:00Z",
+      },
+      "x",
+    );
+    expect(manifest.createdAt).toBe("2028-02-29T23:59:59.25Z");
   });
 
   it("accepts an extension version of 256 characters and 512 extensions", () => {

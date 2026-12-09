@@ -148,10 +148,15 @@ function matches(value: unknown, pattern: RegExp, maxLength = Number.MAX_SAFE_IN
   return typeof value === "string" && value.length <= maxLength && pattern.test(value);
 }
 
+// A real calendar instant: `Date.parse` rolls `02-30` into March and accepts
+// hour 24, so the parsed instant must write back as the same text, with the
+// fraction normalised to milliseconds.
 function isTimestamp(value: unknown): value is string {
-  return (
-    typeof value === "string" && TIMESTAMP_REGEX.test(value) && Number.isFinite(Date.parse(value))
-  );
+  if (typeof value !== "string" || !TIMESTAMP_REGEX.test(value)) return false;
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) return false;
+  const [whole, fraction = ""] = value.slice(0, -1).split(".");
+  return new Date(parsed).toISOString() === `${whole}.${fraction.padEnd(3, "0")}Z`;
 }
 
 function isCount(value: unknown): value is number {
