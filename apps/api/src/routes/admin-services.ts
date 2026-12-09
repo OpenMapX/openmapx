@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs";
 import type { AuditAction } from "@openmapx/core/api-contracts";
 import { SERVICE_RESOURCE_FIELDS } from "@openmapx/core/configuration-values";
+import { BACKUP_STORE_JOB_TYPES } from "@openmapx/core/jobs";
 import { trustedConfigurationPayloadSchema } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { isValidSecretKey } from "@openmapx/core/services/secret-key";
 import { getSharedMobilityOperationsState } from "@openmapx/mobility-core/shared-mobility-orchestrator";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import {
   assertValidBackupName,
   getServiceSelectionSummary,
@@ -104,6 +105,29 @@ async function extensionManagedServiceKey(
   if (managed) return { code: EXTENSION_SETTING_MANAGED_CODE, ...managed };
   if (credential && key.startsWith(coreServices.CAPABILITY_SECRET_PREFIX))
     return { code: PLATFORM_CREDENTIAL_MANAGED_CODE, error: PROVIDER_TOKEN_MANAGED_ERROR };
+  return null;
+}
+
+const BACKUP_STORE_JOB_LABELS: Record<(typeof BACKUP_STORE_JOB_TYPES)[number], string> = {
+  "backup.schedule.run": "A scheduled backup",
+  "backup.verify.run": "A backup verification",
+};
+
+/**
+ * Refuses a manual backup operation while a job holds the backup store, with
+ * a 409 naming that job; the operation would otherwise wait a minute for the
+ * store lock and then fail busy. Null when no such job is active.
+ */
+async function backupStoreConflict(reply: FastifyReply) {
+  for (const type of BACKUP_STORE_JOB_TYPES) {
+    const active = await jobRunner.findActive(type);
+    if (!active) continue;
+    reply.status(409);
+    return {
+      error: `${BACKUP_STORE_JOB_LABELS[type]} is running; try again when it has finished`,
+      jobId: active.id,
+    };
+  }
   return null;
 }
 
@@ -952,6 +976,8 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         key,
       );
     if (retained) return { ok: true, jobId: retained };
+    const busy = await backupStoreConflict(reply);
+    if (busy) return busy;
     await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
     const jobId = await jobRunner.enqueueMaintenance(
       "backup.operation.run",
@@ -999,6 +1025,8 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         key,
       );
     if (retained) return { ok: true, jobId: retained };
+    const busy = await backupStoreConflict(reply);
+    if (busy) return busy;
 
     const inventory = await readBackupInventory({ maxAgeMs: 0 });
     const target = inventory.backups.find((backup) => backup.backupId === name);
@@ -1059,11 +1087,20 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         key,
       );
     if (retained) return { ok: true, jobId: retained };
+    const busy = await backupStoreConflict(reply);
+    if (busy) return busy;
 
     const inventory = await readBackupInventory({ maxAgeMs: 0 });
-    if (!inventory.backups.some((backup) => backup.backupId === name)) {
+    const target = inventory.backups.find((backup) => backup.backupId === name);
+    if (!target) {
       reply.status(404);
       return { error: `Backup not found: ${name}` };
+    }
+    if (target.corruptReason === "unsafe_entry") {
+      reply.status(409);
+      return {
+        error: `'${name}' is a link or a file, not a backup directory; remove it on the host`,
+      };
     }
 
     let jobId: string;

@@ -469,8 +469,11 @@ lists each **corrupt** entry with its reason: no manifest, a malformed or
 unsupported manifest, a missing file, or an unsafe entry (a symlink or another
 entry that is not a directory, under a backup's name). Leftovers of an
 interrupted import follow. `openmapx backup list --json` prints the same as
-JSON, for scripts. A corrupt entry can't be restored (the CLI errors, and the
-admin API returns a conflict), but you can still delete it to clean up.
+JSON, for scripts. The admin console lists the same corrupt entries. A corrupt
+entry can't be restored (the CLI errors, and the admin API returns a conflict).
+You can still delete a corrupt backup directory to clean up, but `backup delete`
+refuses an unsafe entry: inspect it, then remove it by hand from
+`infra/docker/backups/` while no backup command runs.
 
 ## Restoring
 

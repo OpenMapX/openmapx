@@ -1657,9 +1657,10 @@ export const OPS_RESULT_SCHEMAS = {
     /** The cursor of the next page: this page's last backup; null when no names follow. */
     nextCursor: backupIdSchema.nullable(),
     /**
-     * Store entries that cannot be a backup, other than the store lock and
-     * import leftovers: names outside the backup-name pattern and anything
-     * that is not a directory. Counted up to the bound.
+     * Store entries with a name outside the backup-name pattern, other than
+     * the store lock and import leftovers. A link, file or other entry with a
+     * backup's name is listed among the backups as an `unsafe_entry` instead.
+     * Counted up to the bound.
      */
     warningCount: z.number().int().min(0).max(BACKUP_STORE_MAX_ENTRIES),
     /** Extraction directories an interrupted import left; the next prune removes them. */

@@ -6134,7 +6134,7 @@
     "size": "Größe",
     "noBackupsFoundYet": "Noch keine Sicherungen gefunden.",
     "noBackupsMatchYourSearch": "Keine Sicherungen entsprechen Ihrer Suche oder Ihrem Filter.",
-    "cannotBeRestored": "Kann nicht wiederhergestellt werden: {reason, select, missing_manifest {Das Manifest fehlt} invalid_manifest {Das Manifest ist fehlerhaft} unsafe_entry {Das Archiv enthält einen unsicheren Eintrag} other {Das Manifest fehlt oder ist fehlerhaft}}",
+    "cannotBeRestored": "Kann nicht wiederhergestellt werden: {reason, select, missing_manifest {Das Manifest fehlt} invalid_manifest {Das Manifest ist fehlerhaft} unsafe_entry {Es ist ein Link oder eine Datei, kein Sicherungsverzeichnis} other {Das Manifest fehlt oder ist fehlerhaft}}",
     "corruptChip": "beschädigt",
     "expiresAt": "Läuft ab am {expiresAt}",
     "corruptBackupCannotBeRestored": "Beschädigte Sicherung — kann nicht wiederhergestellt werden",

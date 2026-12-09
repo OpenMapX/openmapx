@@ -8,7 +8,8 @@ import type { ReceivedOpsResultFor } from "@openmapx/core/ops";
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify";
 import { ActiveMaintenanceConflict } from "../services/active-maintenance-conflict";
 import type { AdminJobProtocol } from "../services/admin-job-state";
-import { readBackupInventory } from "../services/backup-status";
+import type { BackupInventory } from "../services/backup-inventory";
+import { BACKUP_INVENTORY_CACHE_MS, readBackupInventory } from "../services/backup-status";
 import { hostControlConfigured } from "../services/deployment-mode";
 import { DIRECT_OPS_IDEMPOTENCY_HEADER } from "../services/direct-ops-idempotency";
 import { extensionManifestIncompatibilities } from "../services/extension-compatibility";
@@ -135,11 +136,30 @@ type StatusUpdateFields = Pick<
   | "revertEnvironmentChanged"
 >;
 
-/** The pre-update backup's time from the agent's backup list; null when it cannot be read there. */
+/** The backup a fresh read of the backup list last did not find, and when. */
+let freshBackupMiss: { backupId: string; at: number } | null = null;
+
+/**
+ * The pre-update backup's time from the agent's backup list; null when it
+ * cannot be read there. The shared list can predate a backup the update has
+ * just made, so a backup missing from it is looked up once more in a fresh
+ * read, at most once per cache period while it stays missing.
+ */
 async function backupCreatedAt(backupId: string): Promise<string | null> {
+  const createdAtIn = (inventory: BackupInventory) =>
+    inventory.backups.find((backup) => backup.backupId === backupId)?.createdAt ?? null;
   try {
-    const inventory = await readBackupInventory();
-    return inventory.backups.find((backup) => backup.backupId === backupId)?.createdAt ?? null;
+    const cached = createdAtIn(await readBackupInventory());
+    if (cached !== null) return cached;
+    if (
+      freshBackupMiss?.backupId === backupId &&
+      Date.now() - freshBackupMiss.at < BACKUP_INVENTORY_CACHE_MS
+    )
+      return null;
+    const startedAt = Date.now();
+    const fresh = createdAtIn(await readBackupInventory({ maxAgeMs: 0 }));
+    freshBackupMiss = fresh === null ? { backupId, at: startedAt } : null;
+    return fresh;
   } catch {
     return null;
   }

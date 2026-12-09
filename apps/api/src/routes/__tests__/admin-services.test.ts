@@ -38,10 +38,14 @@ vi.mock("../../services/service-registry.js", () => ({
 
 // Job runner
 const mockJobRunnerEnqueue = vi.fn().mockResolvedValue("job-123");
+const mockJobRunnerFindActive = vi
+  .fn<(type: string) => Promise<{ id: string; status: string } | null>>()
+  .mockResolvedValue(null);
 vi.mock("../../services/job-runner.js", () => ({
   jobRunner: {
     enqueue: (...args: unknown[]) => mockJobRunnerEnqueue(...args),
     enqueueMaintenance: (...args: unknown[]) => mockJobRunnerEnqueue(...args),
+    findActive: (type: string) => mockJobRunnerFindActive(type),
   },
 }));
 
@@ -587,6 +591,110 @@ describe("backup administration", () => {
     const after = await app.inject({ method: "GET", url: "/admin/services/backups" });
     expect(after.json().backups).toEqual([]);
     expect(lists()).toBe(4);
+  });
+
+  describe("while a job holds the backup store", () => {
+    afterEach(() => mockJobRunnerFindActive.mockResolvedValue(null));
+
+    const requests = [
+      {
+        operation: "create",
+        method: "POST" as const,
+        url: "/admin/services/backups",
+        payload: { name: "manual-1" },
+      },
+      {
+        operation: "restore",
+        method: "POST" as const,
+        url: "/admin/services/backups/nightly/restore",
+        payload: { serviceIds: [] },
+      },
+      {
+        operation: "delete",
+        method: "DELETE" as const,
+        url: "/admin/services/backups/nightly",
+        payload: {},
+      },
+    ];
+
+    it.each(
+      requests.flatMap((request) => [
+        { ...request, holder: "backup.schedule.run", label: "A scheduled backup" },
+        { ...request, holder: "backup.verify.run", label: "A backup verification" },
+      ]),
+    )(
+      "refuses a manual $operation behind $holder with a 409 naming it",
+      async ({ method, url, payload, holder, label }) => {
+        mockJobRunnerFindActive.mockImplementation(async (type) =>
+          type === holder ? { id: "holder-job", status: "running" } : null,
+        );
+        mockExecuteAndWait.mockClear();
+        const response = await app.inject({
+          method,
+          url,
+          headers: { "idempotency-key": "route-retained-mutation-fixture-0004" },
+          payload,
+        });
+        expect(response.statusCode).toBe(409);
+        expect(response.json()).toEqual({
+          error: `${label} is running; try again when it has finished`,
+          jobId: "holder-job",
+        });
+        expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+        expect(mockWriteAuditLog).not.toHaveBeenCalled();
+        expect(mockReadReleaseStatus).not.toHaveBeenCalled();
+        expect(mockExecuteAndWait).not.toHaveBeenCalled();
+      },
+    );
+
+    it("admits a manual create when no job holds the store", async () => {
+      const response = await app.inject({
+        method: "POST",
+        url: "/admin/services/backups",
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0005" },
+        payload: { name: "manual-1" },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(mockJobRunnerFindActive.mock.calls.map(([type]) => type)).toEqual([
+        "backup.schedule.run",
+        "backup.verify.run",
+      ]);
+      expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
+        "backup.operation.run",
+        { operation: "create", name: "manual-1" },
+        fakeSession.user.id,
+        expect.any(String),
+      );
+    });
+  });
+
+  it("refuses to delete a link or file listed under a backup's name", async () => {
+    mockExecuteAndWait.mockResolvedValueOnce({
+      backups: [
+        {
+          backupId: "linked",
+          createdAt: "1970-01-01T00:00:00.000Z",
+          serviceCount: 0,
+          volumeCount: 0,
+          totalBytes: 0,
+          corrupt: true,
+          corruptReason: "unsafe_entry",
+        },
+      ],
+      nextCursor: null,
+      warningCount: 0,
+    });
+    const response = await app.inject({
+      method: "DELETE",
+      url: "/admin/services/backups/linked",
+      headers: { "idempotency-key": "route-retained-mutation-fixture-0006" },
+      payload: {},
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({
+      error: "'linked' is a link or a file, not a backup directory; remove it on the host",
+    });
+    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
   });
 });
 

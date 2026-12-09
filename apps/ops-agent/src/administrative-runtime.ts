@@ -247,7 +247,7 @@ export function readBackupLabels(rootDir: string, backupId: string): Record<stri
 
 function corruptEntry(
   backupId: string,
-  reason: "missing_manifest" | "invalid_manifest",
+  reason: "missing_manifest" | "invalid_manifest" | "unsafe_entry",
 ): BackupInventoryEntry {
   return {
     backupId,
@@ -269,6 +269,8 @@ function resultTime(at: string): string {
 interface BackupStoreListing {
   /** Every directory with a backup's name, in code-unit order. */
   names: string[];
+  /** Every link, file or other entry with a backup's name, in code-unit order, up to the bound. */
+  unsafeNames: string[];
   importLeftovers: string[];
   /** Entries left out other than the store lock and import leftovers, up to the bound. */
   strays: number;
@@ -281,13 +283,15 @@ function codeUnitOrder(left: string, right: string): number {
 
 /**
  * Lists the backups in the store's root: the directories with a backup's
- * name. The store lock, which exists for the whole of every backup operation,
- * import leftovers and every other entry (a name outside the backup-name
- * pattern, a file, a link) are left out, and none of them fails the listing;
- * more backups than the store's bound does.
+ * name. A link, file or other entry with a backup's name is listed apart as
+ * unsafe. The store lock, which exists for the whole of every backup
+ * operation, import leftovers and every other entry (a name outside the
+ * backup-name pattern) are left out, and none of them fails the listing; more
+ * backups than the store's bound does.
  */
 function listBackupStore(rootDir: string): BackupStoreListing {
   const importLeftovers: string[] = [];
+  const unsafeNames: string[] = [];
   let strays = 0;
   const entries = listDescriptorAnchoredDirectory(backupRoot(rootDir), [], {
     maximumEntries: coreServices.BACKUP_STORE_MAX_ENTRIES,
@@ -298,14 +302,25 @@ function listBackupStore(rootDir: string): BackupStoreListing {
           importLeftovers.push(name);
         return true;
       }
-      if (type === "directory" && BACKUP_ID.test(name) && name.length <= OPS_MAX_BACKUP_ID_LENGTH)
-        return false;
+      if (BACKUP_ID.test(name) && name.length <= OPS_MAX_BACKUP_ID_LENGTH) {
+        if (type === "directory") return false;
+        if (unsafeNames.length < coreServices.BACKUP_STORE_MAX_ENTRIES) {
+          unsafeNames.push(name);
+          return true;
+        }
+      }
       strays = Math.min(strays + 1, coreServices.BACKUP_STORE_MAX_ENTRIES);
       return true;
     },
   });
   importLeftovers.sort(codeUnitOrder);
-  return { names: entries.map(({ name }) => name).sort(codeUnitOrder), importLeftovers, strays };
+  unsafeNames.sort(codeUnitOrder);
+  return {
+    names: entries.map(({ name }) => name).sort(codeUnitOrder),
+    unsafeNames,
+    importLeftovers,
+    strays,
+  };
 }
 
 /** Whether nothing at all, not even a stray file, has this name in the store's root. */
@@ -493,15 +508,19 @@ function inspectBackupInventory(
   const root = backupRoot(rootDir);
   if (!strictDirectory(root))
     return { backups: [], nextCursor: null, warningCount: 0, importLeftovers: [], ...store };
-  const { names, importLeftovers, strays } = listBackupStore(rootDir);
+  const { names, unsafeNames, importLeftovers, strays } = listBackupStore(rootDir);
+  const unsafe = new Set(unsafeNames);
+  const listed = [...names, ...unsafeNames].sort(codeUnitOrder);
   const { cursor } = page;
-  const following = cursor === undefined ? names : names.filter((name) => name > cursor);
+  const following = cursor === undefined ? listed : listed.filter((name) => name > cursor);
   const limit = page.limit ?? OPS_MAX_BACKUP_INVENTORY_ENTRIES;
   const backups: BackupInventoryEntry[] = [];
   let entryBytes = 0;
   for (const name of following) {
     if (backups.length >= limit) break;
-    const entry = inventoryEntry(rootDir, name, record);
+    const entry = unsafe.has(name)
+      ? corruptEntry(name, "unsafe_entry")
+      : inventoryEntry(rootDir, name, record);
     // The entry and, after the first, the comma that separates it.
     const bytes = Buffer.byteLength(JSON.stringify(entry)) + (backups.length > 0 ? 1 : 0);
     if (

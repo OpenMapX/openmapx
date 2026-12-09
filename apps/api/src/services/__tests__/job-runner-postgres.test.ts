@@ -204,26 +204,41 @@ describe.skipIf(
       /already active/,
     );
     await expect(
+      jobRunner.enqueue("system.revert", { updateId: randomUUID(), admissionMarker }, null),
+    ).rejects.toThrow(/already active/);
+    await expect(
       jobRunner.enqueue("backup.schedule.run", { slot: `${slot}x`, admissionMarker }, null),
     ).rejects.toThrow(/already active/);
     expect(await jobsMarked(admissionMarker)).toHaveLength(1);
   });
 
-  it("admits diagnostics and an update check beside a scheduled backup, in either order", async () => {
+  it.each([
+    ["diagnostics", "after"],
+    ["diagnostics", "before"],
+    ["an update check", "after"],
+    ["an update check", "before"],
+  ] as const)("admits %s beside a scheduled backup, enqueued %s it", async (reader, order) => {
     holdPump();
-    const first = randomUUID();
-    await jobRunner.enqueue("backup.schedule.run", { slot: first, admissionMarker: first }, null);
-    await jobRunner.enqueue("system.diagnostics.collect", { admissionMarker: first }, null);
-    expect(await jobsMarked(first)).toHaveLength(2);
-    await state.db
-      .update(adminJob)
-      .set({ status: "succeeded" })
-      .where(sql`${adminJob.payload}->>'admissionMarker' = ${first}`);
-
-    const second = randomUUID();
-    await jobRunner.enqueue("system.update", { operation: "check", admissionMarker: second }, null);
-    await jobRunner.enqueue("backup.schedule.run", { slot: second, admissionMarker: second }, null);
-    expect(await jobsMarked(second)).toHaveLength(2);
+    const admissionMarker = randomUUID();
+    const enqueueBackup = () =>
+      jobRunner.enqueue("backup.schedule.run", { slot: admissionMarker, admissionMarker }, null);
+    const enqueueReader = () =>
+      reader === "diagnostics"
+        ? jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null)
+        : jobRunner.enqueue("system.update", { operation: "check", admissionMarker }, null);
+    try {
+      if (order === "after") {
+        await enqueueBackup();
+        await enqueueReader();
+      } else {
+        await enqueueReader();
+        await enqueueBackup();
+      }
+    } finally {
+      // Registers every job this case made for removal, whatever happened.
+      await jobsMarked(admissionMarker);
+    }
+    expect(await jobsMarked(admissionMarker)).toHaveLength(2);
   });
 
   it("admits a verification and a scheduled backup one at a time, without holding back an update", async () => {

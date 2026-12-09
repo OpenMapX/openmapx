@@ -6134,7 +6134,7 @@
     "size": "Size",
     "noBackupsFoundYet": "No backups found yet.",
     "noBackupsMatchYourSearch": "No backups match your search or filter.",
-    "cannotBeRestored": "Cannot be restored: {reason, select, missing_manifest {the manifest is missing} invalid_manifest {the manifest is malformed} unsafe_entry {the archive holds an unsafe entry} other {the manifest is missing or malformed}}",
+    "cannotBeRestored": "Cannot be restored: {reason, select, missing_manifest {the manifest is missing} invalid_manifest {the manifest is malformed} unsafe_entry {it is a link or a file, not a backup directory} other {the manifest is missing or malformed}}",
     "corruptChip": "corrupt",
     "expiresAt": "Expires {expiresAt}",
     "corruptBackupCannotBeRestored": "Corrupt backup — cannot be restored",

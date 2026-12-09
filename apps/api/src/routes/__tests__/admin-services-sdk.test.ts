@@ -103,6 +103,7 @@ vi.mock("../../services/job-runner", () => ({
     enqueueMaintenance: (...args: unknown[]) => enqueue(...args),
     cancel: (...args: unknown[]) => cancelJob(...args),
     startImmediateCompose: (...args: unknown[]) => composeStart(...args),
+    findActive: async () => null,
   },
 }));
 const apply = vi.fn().mockResolvedValue({ revisionId: "revision_1" });

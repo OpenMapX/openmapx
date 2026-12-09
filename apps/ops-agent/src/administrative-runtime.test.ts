@@ -1081,31 +1081,50 @@ describe("administrative backup runtime", () => {
       expect(second.nextCursor).toBeNull();
     });
 
-    it("never fails over stray entries and counts them", async () => {
+    it("lists a link or file with a backup's name as unsafe and counts other strays", async () => {
       const { rootDir, backupsRoot, list } = await store();
       writeFileSync(join(backupsRoot, "notes.txt"), "not a backup", { mode: 0o600 });
       writeFileSync(join(backupsRoot, "has space"), "", { mode: 0o600 });
       const { symlinkSync } = await import("node:fs");
       symlinkSync(join(backupsRoot, "b1"), join(backupsRoot, "b1-link"));
-      await expect(list()).resolves.toMatchObject({
-        backups: [{ backupId: "b1" }, { backupId: "b2" }],
+      symlinkSync(join(backupsRoot, "missing"), join(backupsRoot, "dangling"));
+      const result = await list();
+      expect(result).toMatchObject({
+        backups: [
+          { backupId: "b1" },
+          { backupId: "b1-link", corrupt: true, corruptReason: "unsafe_entry" },
+          { backupId: "b2" },
+          { backupId: "dangling", corrupt: true, corruptReason: "unsafe_entry" },
+          { backupId: "notes.txt", corrupt: true, corruptReason: "unsafe_entry" },
+        ],
         nextCursor: null,
-        warningCount: 3,
+        warningCount: 1,
       });
-      // A stray file still holds its name against a new backup.
-      await expect(inspectBackupAuthority(rootDir, "backup.create", "notes.txt")).resolves.toBe(
-        false,
-      );
-      await expect(inspectBackupAuthority(rootDir, "backup.delete", "notes.txt")).resolves.toBe(
-        false,
-      );
+      expect(result.backups[0]?.corrupt).toBeUndefined();
+      expect(parseOpsResult("backup.list", result)).toEqual(result);
+      // An unsafe entry still holds its name against a new backup and is not deleted.
+      for (const name of ["notes.txt", "b1-link", "dangling"]) {
+        await expect(inspectBackupAuthority(rootDir, "backup.create", name)).resolves.toBe(false);
+        await expect(inspectBackupAuthority(rootDir, "backup.delete", name)).resolves.toBe(false);
+      }
+    });
+
+    it("pages unsafe entries among the backups by name", async () => {
+      const { backupsRoot, list } = await store();
+      writeFileSync(join(backupsRoot, "b10"), "", { mode: 0o600 });
+      const first = await list({ limit: 2 });
+      expect(first.backups.map(({ backupId }) => backupId)).toEqual(["b1", "b10"]);
+      expect(first.nextCursor).toBe("b10");
+      const second = await list({ cursor: "b10" });
+      expect(second.backups.map(({ backupId }) => backupId)).toEqual(["b2"]);
+      expect(second.nextCursor).toBeNull();
     });
 
     it("lists every backup of a store past its bound with strays beside them", async () => {
       const { backupsRoot, list } = await store();
       const names = Array.from({ length: 512 }, (_, index) => `c${String(index).padStart(3, "0")}`);
       for (const name of names) mkdirSync(join(backupsRoot, name), { mode: 0o700 });
-      writeFileSync(join(backupsRoot, "notes.txt"), "", { mode: 0o600 });
+      writeFileSync(join(backupsRoot, "has space"), "", { mode: 0o600 });
       const listed: string[] = [];
       let cursor: string | undefined;
       for (let page = 0; page < 4; page += 1) {
