@@ -116,6 +116,13 @@ describe("reviewed ops foundation contract", () => {
       execution: "async",
       timeoutMs: 12 * 3600_000,
     });
+    // Opening a stream answers at once; the bytes travel on the stream route.
+    expect(OPS_KIND_POLICIES["backup.export.open"]).toMatchObject({
+      role: "api",
+      execution: "sync",
+      timeoutMs: 30_000,
+      maxResultBytes: 64 * 1024,
+    });
     expect(OPS_KIND_POLICIES["backup.prune.preview"]).toMatchObject({
       execution: "sync",
       maxResultBytes: 256 * 1024,

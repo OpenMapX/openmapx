@@ -46,6 +46,9 @@ import { createImportRecovery } from "./artifact-transfer/import-recovery";
 import { registerArtifactTransferLifecycle } from "./artifact-transfer/lifecycle";
 import { registerArtifactTransferRoutes } from "./artifact-transfer/routes";
 import type { ArtifactTransferStore } from "./artifact-transfer/store";
+import { BACKUP_STREAM_SOCKET_IDLE_MS, type BackupClaims } from "./backup-claims";
+import { registerBackupStreamRoutes } from "./backup-streams/routes";
+import type { BackupStreams } from "./backup-streams/store";
 import { readCommittedCatalogApproval } from "./catalog-approval-runtime";
 import {
   type DawarichSubjectExportRouteOptions,
@@ -88,6 +91,10 @@ export interface OpsAuditEvent {
 
 export interface BuildOpsAgentServerOptions {
   artifactTransfers?: ArtifactTransferStore;
+  /** The agent's read claims on backups; a prepared update ends them. */
+  backupClaims?: BackupClaims;
+  /** Backup streams `backup.export.open` opened, served on their own route. */
+  backupStreams?: BackupStreams;
   controlInstallation?: ControlInstallation;
   /** The agent's lease store, for the leases data-manager and the host CLI hold. */
   leaseStore?: LeaseStore;
@@ -129,12 +136,23 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
   });
   registerOpsIngressRateLimit(app);
   app.addHook("onRequest", async (request, reply) => {
-    const streaming =
-      (request.routeOptions.config as { artifactTransferBytes?: boolean }).artifactTransferBytes ===
-      true;
+    const config = request.routeOptions.config as {
+      artifactTransferBytes?: boolean;
+      backupStreamBytes?: boolean;
+    };
+    const backupStream = config.backupStreamBytes === true;
+    const streaming = config.artifactTransferBytes === true || backupStream;
     // Fastify's injected transport has a minimal socket. Real connections keep
     // their idle timeout; admission also retains its independent destroy timer.
-    request.raw.socket.setTimeout?.(streaming ? 5 * 60_000 : DEFAULT_ADMISSION_TIMEOUT_MS);
+    // A backup stream's reader may read nothing while it uploads one buffered
+    // part over a slow uplink, longer than an artifact stream's idle limit.
+    request.raw.socket.setTimeout?.(
+      backupStream
+        ? BACKUP_STREAM_SOCKET_IDLE_MS
+        : streaming
+          ? 5 * 60_000
+          : DEFAULT_ADMISSION_TIMEOUT_MS,
+    );
     if (streaming) return;
     const timer = setTimeout(() => request.raw.destroy(), DEFAULT_ADMISSION_TIMEOUT_MS);
     timer.unref?.();
@@ -162,6 +180,12 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
         !options.controlInstallation || pendingHandoffs(options.controlInstallation).size === 0,
     });
   }
+  if (options.backupStreams)
+    registerBackupStreamRoutes(app, {
+      streams: options.backupStreams,
+      apiToken: options.tokens.api,
+    });
+  const backupClaims = options.backupClaims ?? options.backupStreams?.claims;
   const runtime = options.runtime ?? createUnavailableRuntime();
   const dispatch =
     options.dispatch ??
@@ -210,6 +234,7 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
         runtime,
         installation: options.controlInstallation,
         journal,
+        ...(backupClaims ? { backupClaims } : {}),
         lifetime: maintenanceLifetime.signal,
         ...(options.now ? { now: options.now } : {}),
         otherActiveOperations: () => otherActiveOperations(table, activeStreams),

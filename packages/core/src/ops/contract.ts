@@ -212,6 +212,7 @@ export const OPS_OPERATION_KINDS = [
   "backup.prune.preview",
   "backup.prune",
   "backup.verify",
+  "backup.export.open",
   "system.diagnostics",
   "system.inspect",
   "host.storage.inspect",
@@ -383,6 +384,8 @@ export const OPS_KIND_POLICIES = {
   "backup.prune": asyncEffect("api", 5 * 60_000, 128 * 1024),
   // Re-reading every file of a large backup takes as long as writing it.
   "backup.verify": asyncEffect("api", 12 * 3600_000),
+  // Opens the stream and returns; the bytes travel on the stream route.
+  "backup.export.open": sync("api", 30_000),
   "system.diagnostics": asyncEffect("api", 10 * 60_000, 256 * 1024),
   "system.inspect": sync("api", 30_000, 256 * 1024),
   "host.storage.inspect": sync("api", 15_000, 16 * 1024),
@@ -710,6 +713,8 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     backupId: backupIdSchema,
     level: z.enum(["integrity", "restore"]),
   }),
+  // Opens a backup's portable file for one read on the agent's stream route.
+  z.strictObject({ kind: z.literal("backup.export.open"), backupId: backupIdSchema }),
   kindOnly("system.diagnostics"),
   kindOnly("system.inspect"),
   kindOnly("host.storage.inspect"),
@@ -1028,7 +1033,12 @@ export interface OpsResourcePolicy {
   allowGlobal?: (kind: OpsOperationKind) => PolicyResult;
   allowService?: (kind: OpsOperationKind, serviceId: string) => PolicyResult;
   allowBackup?: (
-    kind: "backup.create" | "backup.restore" | "backup.delete" | "backup.verify",
+    kind:
+      | "backup.create"
+      | "backup.restore"
+      | "backup.delete"
+      | "backup.verify"
+      | "backup.export.open",
     backupId: string,
     serviceIds?: readonly string[],
   ) => PolicyResult;
@@ -1085,6 +1095,7 @@ export async function authorizeOpsResources(
       );
     case "backup.delete":
     case "backup.verify":
+    case "backup.export.open":
       return allowed(policy.allowBackup?.(operation.kind, operation.backupId));
     case "backup.restore":
       return allowed(
@@ -1179,6 +1190,26 @@ const backupRestoreTestCheck = z.strictObject({
   durationMs: z.number().int().min(0).safe(),
   skipped: z.enum(["disk"]).nullable(),
 });
+/**
+ * What an exported backup's manifest says about it. The scope is checked by
+ * its form, not against the scopes this release knows: the manifest parser
+ * keeps a scope a later release wrote, and such a backup still exports.
+ */
+export const backupExportManifestSchema = z.strictObject({
+  name: backupIdSchema,
+  createdAt: backupTimestampSchema,
+  expiresAt: backupTimestampSchema,
+  scope: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+  labels: backupLabelsSchema,
+  release: z
+    .strictObject({
+      release: z.string().max(128),
+      manifestDigest: backupSha256,
+      ociDigest: backupSha256.nullable(),
+    })
+    .nullable(),
+});
+export type BackupExportManifest = z.infer<typeof backupExportManifestSchema>;
 const backupInventoryEntry = z
   .strictObject({
     backupId: backupIdSchema,
@@ -1700,6 +1731,22 @@ export const OPS_RESULT_SCHEMAS = {
   "backup.verify": z.strictObject({
     integrity: backupIntegrityCheck,
     restoreTest: backupRestoreTestCheck.optional(),
+  }),
+  /**
+   * One read of the backup's portable file on `GET /v1/backup-streams/:streamId`,
+   * authenticated by the API token and `capability`. `contentLength` is the
+   * exact byte count of the file as served, encrypted to `recipients` when
+   * `encrypted`; `manifestSha256` is the digest of the manifest bytes the file
+   * starts with.
+   */
+  "backup.export.open": z.strictObject({
+    streamId: z.uuid(),
+    capability: z.string().max(8192),
+    contentLength: z.number().int().min(0).safe(),
+    encrypted: z.boolean(),
+    recipients: backupRecipientsSchema,
+    manifestSha256: backupSha256,
+    manifest: backupExportManifestSchema,
   }),
   "system.diagnostics": z.strictObject({
     ok: z.boolean(),

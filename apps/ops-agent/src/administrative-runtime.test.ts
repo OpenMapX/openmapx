@@ -31,6 +31,7 @@ import {
   runScheduledBackupRetention,
 } from "./administrative-runtime";
 import { classify } from "./admission";
+import { BACKUP_DELETE_CLAIM_WAIT_MS, BackupClaims } from "./backup-claims";
 import { hashDescriptorAnchoredFileAsync } from "./descriptor-file";
 import {
   createUnavailableRuntime,
@@ -292,7 +293,9 @@ describe("scheduled backup retention", () => {
     });
     await acquired;
     try {
-      await expect(runScheduledBackupRetention(rootDir, run, 50)).resolves.toBe("busy");
+      await expect(runScheduledBackupRetention(rootDir, run, { lockWaitMs: 50 })).resolves.toBe(
+        "busy",
+      );
       expect(run).not.toHaveBeenCalled();
       expect(checksOf(rootDir).lastPrune).toBeNull();
       expect(stderr).not.toHaveBeenCalled();
@@ -334,6 +337,148 @@ describe("scheduled backup retention", () => {
     await expect(runScheduledBackupRetention(rootDir, run)).resolves.toBe("done");
     expect(run).not.toHaveBeenCalled();
     expect(checksOf(rootDir).lastPrune).toMatchObject({ ok: false });
+  });
+});
+
+describe("backup read claims", () => {
+  function writeManifest(rootDir: string, name: string, fields: Record<string, unknown>): void {
+    const backup = join(rootDir, "infra", "docker", "backups", name);
+    mkdirSync(backup, { mode: 0o700, recursive: true });
+    writeFileSync(join(backup, "manifest.json"), backupManifest({ name, ...fields }), {
+      mode: 0o600,
+    });
+  }
+
+  it("lets a delete wait for a reader to finish, then deletes under the store lock", async () => {
+    const rootDir = temporaryRoot();
+    const lock = coreServices.backupStoreLockPath(join(rootDir, "infra", "docker"));
+    const claims = new BackupClaims();
+    const calls: Array<{ args: string[]; locked: boolean }> = [];
+    const runtime = createUnavailableRuntime();
+    createAdministrativeRuntime(runtime, {
+      rootDir,
+      backupClaims: claims,
+      runFixedCli: async (args) => {
+        calls.push({ args: [...args], locked: existsSync(lock) });
+      },
+    });
+    const claim = claims.claim("b1", "export", () => {});
+    let lockedWhileWaiting: boolean | undefined;
+    setTimeout(() => {
+      lockedWhileWaiting = existsSync(lock);
+      claim.release();
+    }, 20);
+    await dispatchOpsOperation(
+      runtime,
+      { kind: "backup.delete", backupId: "b1" },
+      context("backup.delete"),
+    );
+    expect(lockedWhileWaiting).toBe(false);
+    expect(calls).toEqual([{ args: ["backup", "delete", "b1"], locked: true }]);
+  });
+
+  it("refuses a delete as busy when a reader holds the backup for a minute", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const rootDir = temporaryRoot();
+      const claims = new BackupClaims();
+      const run = vi.fn();
+      const runtime = createUnavailableRuntime();
+      createAdministrativeRuntime(runtime, { rootDir, backupClaims: claims, runFixedCli: run });
+      claims.claim("b1", "export", () => {});
+      const deleted = dispatchOpsOperation(
+        runtime,
+        { kind: "backup.delete", backupId: "b1" },
+        context("backup.delete"),
+      ).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(BACKUP_DELETE_CLAIM_WAIT_MS + 1);
+      const failure = await deleted;
+      expect(failure).toBeInstanceOf(OpsExecutionFailure);
+      expect((failure as OpsExecutionFailure).errorClass).toBe("busy");
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves claims alone while it creates a backup", async () => {
+    const rootDir = temporaryRoot();
+    const claims = new BackupClaims();
+    const cancel = vi.fn();
+    claims.claim("b1", "export", cancel);
+    const runtime = createUnavailableRuntime();
+    createAdministrativeRuntime(runtime, {
+      rootDir,
+      backupClaims: claims,
+      runFixedCli: async () => undefined,
+    });
+    await dispatchOpsOperation(
+      runtime,
+      { kind: "backup.create", backupId: "b2" },
+      context("backup.create"),
+    );
+    expect(cancel).not.toHaveBeenCalled();
+    expect(claims.isClaimed("b1")).toBe(true);
+  });
+
+  // Restore revalidates the manifest through the descriptor-anchored reader.
+  it.runIf(process.platform === "linux")(
+    "cancels every claim before the restore's CLI starts",
+    async () => {
+      const rootDir = temporaryRoot();
+      writeManifest(rootDir, "b1", { createdAt: "2026-08-23T18:00:00.000Z" });
+      const claims = new BackupClaims();
+      const cancel = vi.fn();
+      claims.claim("b1", "restore-test", cancel);
+      claims.claim("other", "export", cancel);
+      let claimedAtStart: boolean | undefined;
+      const runtime = createUnavailableRuntime();
+      createAdministrativeRuntime(runtime, {
+        rootDir,
+        backupClaims: claims,
+        runFixedCli: async () => {
+          claimedAtStart = claims.isClaimed("b1") || claims.isClaimed("other");
+        },
+      });
+      await dispatchOpsOperation(
+        runtime,
+        { kind: "backup.restore", backupId: "b1" },
+        context("backup.restore"),
+      );
+      expect(cancel).toHaveBeenCalledTimes(2);
+      expect(cancel).toHaveBeenCalledWith("restore");
+      expect(claimedAtStart).toBe(false);
+    },
+  );
+
+  it("cancels the claims on the backups the scheduled prune deletes before it starts", async () => {
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
+    const rootDir = temporaryRoot();
+    writeManifest(rootDir, "old", {
+      createdAt: "2026-01-01T00:00:00.000Z",
+      expiresAt: "2026-01-31T00:00:00.000Z",
+    });
+    writeManifest(rootDir, "new", {
+      createdAt: new Date().toISOString().replace(/\.\d+Z$/, ".000Z"),
+    });
+    const claims = new BackupClaims();
+    const old = vi.fn();
+    const kept = vi.fn();
+    claims.claim("old", "export", old);
+    claims.claim("new", "export", kept);
+    let oldClaimedAtStart: boolean | undefined;
+    await expect(
+      runScheduledBackupRetention(
+        rootDir,
+        async () => {
+          oldClaimedAtStart = claims.isClaimed("old");
+        },
+        { claims },
+      ),
+    ).resolves.toBe("done");
+    expect(old).toHaveBeenCalledWith("deletion");
+    expect(kept).not.toHaveBeenCalled();
+    expect(oldClaimedAtStart).toBe(false);
   });
 });
 
@@ -712,6 +857,12 @@ describe("administrative backup runtime", () => {
       );
       await expect(inspectBackupAuthority(rootDir, "backup.delete", "present")).resolves.toBe(true);
       await expect(inspectBackupAuthority(rootDir, "backup.restore", "fresh")).resolves.toBe(false);
+      await expect(inspectBackupAuthority(rootDir, "backup.export.open", "present")).resolves.toBe(
+        true,
+      );
+      await expect(inspectBackupAuthority(rootDir, "backup.export.open", "fresh")).resolves.toBe(
+        false,
+      );
     },
   );
 

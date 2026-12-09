@@ -8,6 +8,7 @@ import {
 } from "@openmapx/core/build-artifacts";
 import { type BackupPruneProof, canonicalJson, opsOperationFingerprint } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
+import type { BackupClaims } from "./backup-claims";
 import { OpsExecutionFailure, OpsNotWiredError, type OpsRuntime } from "./runtime";
 
 const lifetime = 15 * 60 * 1000;
@@ -42,7 +43,12 @@ export function assertBackupPrunePreview(
 }
 export function installBackupPruneRuntime(
   runtime: OpsRuntime,
-  options: { infraDir: string; token?: string },
+  options: {
+    infraDir: string;
+    token?: string;
+    /** Read claims on the backups a prune deletes are cancelled before it deletes them. */
+    claims?: Pick<BackupClaims, "cancel">;
+  },
 ): void {
   const policy = () => {
     const resolved = services.resolvePlatformConfiguration({
@@ -168,6 +174,10 @@ export function installBackupPruneRuntime(
         throw error;
       }
       await beginControlEffect(authority);
+      options.claims?.cancel(
+        inventory.candidates.map((candidate) => candidate.backupId),
+        "deletion",
+      );
       const infra = new AnchoredDirectory(options.infraDir),
         deleted: string[] = [],
         failedDeletions: string[] = [];

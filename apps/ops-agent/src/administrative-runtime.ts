@@ -35,6 +35,8 @@ import {
   type OpsResultFor,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
+import { BACKUP_DELETE_CLAIM_WAIT_MS, BackupClaims } from "./backup-claims";
+import type { BackupStreams } from "./backup-streams/store";
 import { inspectReleaseExtensionCompatibility } from "./configuration-release-preflight";
 import { inspectDataInventory } from "./data-inventory";
 import {
@@ -78,7 +80,12 @@ const DATA_TYPE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   tiles: ["tile-mbtiles", "tile-fonts"],
 };
 
-type BackupKind = "backup.create" | "backup.restore" | "backup.delete" | "backup.verify";
+type BackupKind =
+  | "backup.create"
+  | "backup.restore"
+  | "backup.delete"
+  | "backup.verify"
+  | "backup.export.open";
 type BackupInventoryEntry = OpsResultFor<"backup.list">["backups"][number];
 
 interface FixedCliOptions {
@@ -99,6 +106,10 @@ export type FixedCliRunner = (args: readonly string[], options: FixedCliOptions)
 
 export interface AdministrativeRuntimeOptions {
   rootDir: string;
+  /** The agent's read claims on backups; a restore cancels them, a delete waits for them. */
+  backupClaims?: BackupClaims;
+  /** Without it `backup.export.open` is not wired. */
+  backupStreams?: BackupStreams;
   runFixedCli?: FixedCliRunner;
   releaseEffects?: AdministrativeReleaseEffects;
   loadBuildAuthority?: () => Promise<readonly BuildAuthorityService[]>;
@@ -567,7 +578,7 @@ export async function inspectBackupAuthority(
     if (!present) return false;
     if (kind === "backup.delete") return true;
     const { manifest } = parseManifest(rootDir, backupId);
-    if (kind === "backup.verify") return true;
+    if (kind === "backup.verify" || kind === "backup.export.open") return true;
     const available = new Set(manifest.services.map((service) => service.id));
     return serviceIds.every((serviceId) => available.has(serviceId));
   } catch {
@@ -622,14 +633,19 @@ function withBackupStoreLock<T>(
  * The scheduled ceiling prune: `backup prune` under the store lock with the
  * applied retention. `"busy"` when another backup operation holds the store,
  * and nothing is recorded; a later run tries again. Any other failure is
- * recorded as a failed prune unless the CLI recorded this run itself.
+ * recorded as a failed prune unless the CLI recorded this run itself. Read
+ * claims on the backups the prune deletes are cancelled before it starts.
  */
 export async function runScheduledBackupRetention(
   rootDir: string,
   runFixedCli: FixedCliRunner,
-  /** How long to wait for the store lock; a minute unless a test shortens it. */
-  lockWaitMs?: number,
+  options: {
+    /** How long to wait for the store lock; a minute unless a test shortens it. */
+    lockWaitMs?: number;
+    claims?: Pick<BackupClaims, "cancel">;
+  } = {},
 ): Promise<"done" | "busy"> {
+  const { lockWaitMs, claims } = options;
   const infraDir = infraDirectory(rootDir);
   const startedAt = Date.now();
   try {
@@ -642,6 +658,17 @@ export async function runScheduledBackupRetention(
       async () => {
         if (coreServices.readAppliedPlatformValues(infraDir).backupRetentionDays !== retentionDays)
           throw Error("Backup retention changed before the scheduled prune");
+        if (claims) {
+          let deleted: string[] = [];
+          try {
+            deleted = coreServices
+              .backupPruneInventory(infraDir, retentionDays)
+              .candidates.map((candidate) => candidate.backupId);
+          } catch {
+            // The prune reads the same store and reports what it could not read.
+          }
+          claims.cancel(deleted, "deletion");
+        }
         await runFixedCli(["backup", "prune", "--retention-days", String(retentionDays)], {
           storeLockHeld: true,
           signal: new AbortController().signal,
@@ -1229,6 +1256,7 @@ export function createAdministrativeRuntime(
   options: AdministrativeRuntimeOptions,
 ): OpsRuntime {
   const runFixedCli = options.runFixedCli ?? createDefaultFixedCli(options.rootDir);
+  const claims = options.backupClaims ?? options.backupStreams?.claims ?? new BackupClaims();
   const releaseEffects = options.releaseEffects ?? createDefaultReleaseEffects(options.rootDir);
   const loadBuildAuthority = options.loadBuildAuthority ?? (async () => []);
   const buildArgs = (serviceId: string, regionId?: string): string[] => [
@@ -1364,6 +1392,8 @@ export function createAdministrativeRuntime(
       if (!(operation.serviceIds ?? []).every((serviceId) => available.has(serviceId))) {
         throw new Error("Backup authority rejected");
       }
+      // A restore replaces what every reader reads from; none of them waits.
+      claims.cancel("all", "restore");
       await runFixedCli(
         [
           "backup",
@@ -1382,14 +1412,25 @@ export function createAdministrativeRuntime(
     return { backupId: operation.backupId };
   };
   runtime["backup.delete"] = async (operation, context) => {
-    await withBackupStoreLock(options.rootDir, () =>
-      runFixedCli(["backup", "delete", operation.backupId], {
+    // Readers get a minute to finish before the store is locked, so a delete
+    // waiting for them never holds up a backup.
+    if (!(await claims.waitReleased(operation.backupId, BACKUP_DELETE_CLAIM_WAIT_MS)))
+      throw new OpsExecutionFailure("busy", {});
+    await withBackupStoreLock(options.rootDir, () => {
+      if (claims.isClaimed(operation.backupId)) throw new OpsExecutionFailure("busy", {});
+      return runFixedCli(["backup", "delete", operation.backupId], {
         ...context,
         operationKind: context.claim.operation.kind,
         storeLockHeld: true,
-      }),
-    );
+      });
+    });
     return { backupId: operation.backupId };
+  };
+  runtime["backup.export.open"] = async (operation) => {
+    const streams = options.backupStreams;
+    if (!streams) throw new OpsNotWiredError();
+    assertBackupId(operation.backupId);
+    return streams.open(options.rootDir, operation.backupId);
   };
   runtime["backup.verify"] = async (operation, context) => {
     // The restore test arrives with a later agent.

@@ -25,6 +25,7 @@ export {
   readBackupChecks,
   updateBackupChecks,
 } from "./backup-checks";
+export { encryptStream, isAgeEncrypted, type SizedStream } from "./backup-encryption";
 export { BACKUP_FORMAT_VERSION, defaultBackupName } from "./backup-format";
 export {
   BACKUP_LABEL_KEY_MAX_LENGTH,

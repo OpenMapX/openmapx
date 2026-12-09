@@ -45,6 +45,7 @@
       "artifactTransfer.validate",
       "backup.create",
       "backup.delete",
+      "backup.export.open",
       "backup.list",
       "backup.prune",
       "backup.prune.preview",
@@ -170,6 +171,7 @@
     "backup.restore",
     "backup.delete",
     "backup.verify",
+    "backup.export.open",
     "motis.primary.promote",
     "feedProxy.validateAndReload",
     "data.generateApiKeys"
@@ -584,6 +586,15 @@
         "apps/ops-agent/src/administrative-runtime.ts#createAdministrativeRuntime"
       ],
       "typedKinds": ["backup.verify"]
+    },
+    {
+      "id": "api.backup-export",
+      "callSiteIds": [],
+      "semanticSources": [
+        "apps/ops-agent/src/administrative-runtime.ts#createAdministrativeRuntime",
+        "apps/ops-agent/src/backup-streams/store.ts#BackupStreams"
+      ],
+      "typedKinds": ["backup.export.open"]
     },
     {
       "id": "api.artifact-publication",

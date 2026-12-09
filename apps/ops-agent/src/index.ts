@@ -41,6 +41,7 @@ import { pendingHandoffs } from "./maintenance";
 import { createProductionRegistryResourceClaimer } from "./policy";
 import {
   createProductionOpsRuntime,
+  productionBackupReads,
   productionOwnedServices,
   productionReleaseEffects,
 } from "./production-runtime";
@@ -278,10 +279,13 @@ async function main(): Promise<void> {
         store: artifactTransfers,
       });
     const releaseEffects = productionReleaseEffects(runtime);
+    const backupReads = productionBackupReads(runtime);
     // A prune that found the store busy runs again an hour later, until it runs.
     let retentionRetry: NodeJS.Timeout | undefined;
     const runBackupRetention = () => {
-      void runScheduledBackupRetention(config.rootDir, administrativeCli).then(
+      void runScheduledBackupRetention(config.rootDir, administrativeCli, {
+        claims: backupReads.claims,
+      }).then(
         (outcome) => {
           if (outcome !== "busy" || retentionRetry) return;
           retentionRetry = setTimeout(
@@ -359,6 +363,8 @@ async function main(): Promise<void> {
         controlInstallation: controlStartup.installation,
         runtime,
         artifactTransfers,
+        backupClaims: backupReads.claims,
+        ...(backupReads.streams ? { backupStreams: backupReads.streams } : {}),
         audit: (event) => process.stdout.write(`${JSON.stringify(event)}\n`),
         ...(dawarichCollector && dawarichInspector
           ? {
