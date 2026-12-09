@@ -1,4 +1,5 @@
 /** Node-only migration of portable expiry ceilings under the backup-store lock. */
+import { type Dirent, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { AnchoredDirectory, sameInode } from "../build-artifacts/filesystem";
 import { BACKUP_INVENTORY_MAX_ENTRIES } from "../ops/backup-prune";
@@ -15,6 +16,26 @@ const IMPORT_ENTRY = /^\.import-[a-f0-9]{16}$/;
  * lock and its reclaim file, and sixteen import leftovers.
  */
 export const BACKUP_STORE_MAX_ENTRIES = BACKUP_INVENTORY_MAX_ENTRIES + 18;
+
+/**
+ * Refuses a new backup when the store already holds as many backups as its
+ * inventories account for. Lock files, import leftovers and entries that are
+ * not backup directories do not count.
+ */
+export function assertBackupStoreHasRoom(infraDir: string): void {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(join(infraDir, "backups"), { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  const backups = entries.filter((entry) => entry.isDirectory() && namePattern.test(entry.name));
+  if (backups.length >= BACKUP_INVENTORY_MAX_ENTRIES)
+    throw Error(
+      `The backup store already holds ${BACKUP_INVENTORY_MAX_ENTRIES} backups; prune or delete backups first`,
+    );
+}
 
 /** Whether a name in the backups directory is an import's extraction directory. */
 export function isBackupImportEntry(name: string): boolean {

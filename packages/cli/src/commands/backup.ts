@@ -398,6 +398,8 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   if (existsSync(backupDir)) {
     throw new Error(`Backup directory already exists: ${backupDir}`);
   }
+  // The store's inventories account for a bounded number of backups.
+  coreServices.assertBackupStoreHasRoom(repoPaths(opts.rootDir).infraDir);
 
   const targets = await discoverBackupableServices({
     rootDir: opts.rootDir,

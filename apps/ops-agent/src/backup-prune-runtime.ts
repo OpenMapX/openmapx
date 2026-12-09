@@ -173,7 +173,12 @@ export function installBackupPruneRuntime(
         failedDeletions: string[] = [];
       // Entries the inventory could not trust are never candidates; they are
       // reported in the recorded prune, as the scheduled prune reports them.
-      const skipped = inventory.skipped.map((entry) => entry.backupId ?? "unlisted entry");
+      // Import leftovers stay for the scheduled prune to remove, and are
+      // reported until it has, so this record never clears its problem.
+      const skipped = [
+        ...inventory.skipped.map((entry) => entry.backupId ?? "unlisted entry"),
+        ...inventory.importLeftovers.map(() => "unlisted entry"),
+      ];
       const record = (ok: boolean) =>
         services.updateBackupChecks(options.infraDir, (checks) => {
           const problems = [...new Set([...skipped, ...failedDeletions])].slice(

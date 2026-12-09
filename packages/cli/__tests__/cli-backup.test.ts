@@ -1180,6 +1180,30 @@ describe("backup volume modes", () => {
     expect(readdirSync(join(tmp, "infra", "docker", "backups"))).toEqual([]);
   });
 
+  it("refuses a backup before any dump or stop when the store already holds 512 backups", async () => {
+    writeManifest("postgis", {
+      ...baseService,
+      id: "postgis",
+      container: {
+        ...baseService.container,
+        environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "openmapx" },
+      },
+      volumes: [{ name: "openmapx-pgdata", mountAt: "/db", backup: true, backupMode: "pg_dump" }],
+    });
+    process.env.OPENMAPX_ENABLED_SERVICES = "postgis";
+    mockSuccessfulDocker();
+    const backups = join(tmp, "infra", "docker", "backups");
+    for (let index = 0; index < 512; index++)
+      mkdirSync(join(backups, `kept-${index}`), { recursive: true });
+
+    await expect(createBackup({ rootDir: tmp, name: "one-too-many" })).rejects.toThrow(
+      "The backup store already holds 512 backups; prune or delete backups first",
+    );
+    expect(pgDumpToFile).not.toHaveBeenCalled();
+    expect(execa).not.toHaveBeenCalled();
+    expect(existsSync(join(backups, "one-too-many"))).toBe(false);
+  });
+
   it("refuses to start when a key file cannot be read", async () => {
     writeManifest("timeline", {
       ...baseService,

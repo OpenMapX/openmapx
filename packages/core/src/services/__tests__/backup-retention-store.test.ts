@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { backupPruneInventory } from "../backup-prune-plan";
 import {
+  assertBackupStoreHasRoom,
   BACKUP_STORE_MAX_ENTRIES,
   backupStoreLockPath,
   isBackupImportEntry,
@@ -128,4 +129,21 @@ it("serialises backup effects on one lock file that inventories skip", async () 
   releaseFirst();
   await Promise.all([first, second]);
   expect(order).toEqual(["first", "first done", "second"]);
+});
+
+it("admits a backup below 512 backups and refuses one at 512, counting only backups", () => {
+  rmSync(join(root, "backups"), { recursive: true });
+  expect(() => assertBackupStoreHasRoom(root)).not.toThrow();
+  mkdirSync(join(root, "backups"));
+  for (let index = 0; index < 511; index++) mkdirSync(join(root, "backups", `b-${index}`));
+  mkdirSync(join(root, "backups", ".import-0123456789abcdef"));
+  mkdirSync(join(root, "backups", "has space"));
+  writeFileSync(join(root, "backups", ".backup-store.lock.stale-0123"), "");
+  writeFileSync(join(root, "backups", "stray-file"), "");
+  symlinkSync(join(root, "backups", "b-0"), join(root, "backups", "linked"));
+  expect(() => assertBackupStoreHasRoom(root)).not.toThrow();
+  mkdirSync(join(root, "backups", "b-511"));
+  expect(() => assertBackupStoreHasRoom(root)).toThrow(
+    "The backup store already holds 512 backups; prune or delete backups first",
+  );
 });

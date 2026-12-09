@@ -365,8 +365,9 @@ export const OPS_KIND_POLICIES = {
   "backup.create": asyncEffect("api", 12 * 3600_000),
   "backup.restore": asyncEffect("api", 12 * 3600_000),
   "backup.delete": asyncEffect("api", 5 * 60_000),
-  "backup.prune.preview": sync("api", 30_000, 128 * 1024),
-  "backup.prune": asyncEffect("api", 5 * 60_000, 64 * 1024),
+  // Both hold a full store of backups with the longest names; never lowered.
+  "backup.prune.preview": sync("api", 30_000, 256 * 1024),
+  "backup.prune": asyncEffect("api", 5 * 60_000, 128 * 1024),
   "system.diagnostics": asyncEffect("api", 10 * 60_000, 256 * 1024),
   "system.inspect": sync("api", 30_000, 256 * 1024),
   "host.storage.inspect": sync("api", 15_000, 16 * 1024),

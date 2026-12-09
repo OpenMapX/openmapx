@@ -63,6 +63,7 @@ export {
 } from "./backup-prune-plan";
 export { backupRetentionExpiry } from "./backup-retention";
 export {
+  assertBackupStoreHasRoom,
   BACKUP_STORE_MAX_ENTRIES,
   backupStoreLockPath,
   isBackupImportEntry,

@@ -2,8 +2,9 @@
  * The agent's record of each backup's checks and of its last ceiling prune,
  * `infra/docker/state/ops-agent/backup-checks.json`. Version 1 is a contract
  * between agent releases: a later agent reads what an earlier one wrote, so
- * the reader ignores every field it does not know, and an entry is only
- * dropped when a field it knows is malformed.
+ * the reader ignores every field it does not know. A malformed check or prune
+ * problem drops only itself; an entry is dropped only when its component list
+ * is malformed, and the prune record only when its time or outcome is.
  */
 import { mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -54,11 +55,13 @@ const entrySchema = z.object({
   integrity: integritySchema.nullable(),
   restoreTest: restoreTestSchema.nullable(),
 });
+const problemSchema = z.string().min(1).max(128);
 const pruneSchema = z.object({
   at: timestamp,
   ok: z.boolean(),
-  problems: z.array(z.string().min(1).max(128)).optional(),
+  problems: z.array(problemSchema).optional(),
 });
+const pruneHeadSchema = z.object({ at: timestamp, ok: z.boolean() });
 
 const empty = (): BackupCheckRecord => ({ version: 1, backups: {}, lastPrune: null });
 
@@ -66,10 +69,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function entryOf(value: unknown): BackupCheckEntry | null {
-  const parsed = entrySchema.safeParse(value);
-  if (!parsed.success) return null;
-  const { components, integrity, restoreTest } = parsed.data;
+function copyEntry(
+  components: string[],
+  integrity: z.infer<typeof integritySchema> | null,
+  restoreTest: z.infer<typeof restoreTestSchema> | null,
+): BackupCheckEntry {
   return {
     components: [...components],
     integrity: integrity && { at: integrity.at, ok: integrity.ok },
@@ -82,7 +86,31 @@ function entryOf(value: unknown): BackupCheckEntry | null {
   };
 }
 
-function pruneOf(value: unknown): BackupPruneRecord | null {
+/** A written entry, every known field well formed. */
+function strictEntryOf(value: unknown): BackupCheckEntry | null {
+  const parsed = entrySchema.safeParse(value);
+  if (!parsed.success) return null;
+  return copyEntry(parsed.data.components, parsed.data.integrity, parsed.data.restoreTest);
+}
+
+/**
+ * A read entry. Its checks are read one by one, so a value a later release
+ * added to a closed set drops only that check, not the entry.
+ */
+function entryOf(value: unknown): BackupCheckEntry | null {
+  if (!isRecord(value)) return null;
+  const components = entrySchema.shape.components.safeParse(value.components);
+  if (!components.success) return null;
+  const integrity = integritySchema.safeParse(value.integrity);
+  const restoreTest = restoreTestSchema.safeParse(value.restoreTest);
+  return copyEntry(
+    components.data,
+    integrity.success ? integrity.data : null,
+    restoreTest.success ? restoreTest.data : null,
+  );
+}
+
+function strictPruneOf(value: unknown): BackupPruneRecord | null {
   const parsed = pruneSchema.safeParse(value);
   if (!parsed.success) return null;
   const { at, ok, problems } = parsed.data;
@@ -91,6 +119,19 @@ function pruneOf(value: unknown): BackupPruneRecord | null {
     ok,
     ...(problems ? { problems: problems.slice(0, BACKUP_PRUNE_MAX_PROBLEMS) } : {}),
   };
+}
+
+/** A read prune record; a problem it cannot hold is dropped alone. */
+function pruneOf(value: unknown): BackupPruneRecord | null {
+  if (!isRecord(value)) return null;
+  const head = pruneHeadSchema.safeParse(value);
+  if (!head.success) return null;
+  const { at, ok } = head.data;
+  if (!Array.isArray(value.problems)) return { at, ok };
+  const problems = value.problems
+    .filter((problem): problem is string => problemSchema.safeParse(problem).success)
+    .slice(0, BACKUP_PRUNE_MAX_PROBLEMS);
+  return { at, ok, problems };
 }
 
 function parse(raw: unknown): BackupCheckRecord {
@@ -178,13 +219,13 @@ function serialize(record: BackupCheckRecord, keep: Set<string>): string {
   const backups: Record<string, BackupCheckEntry> = {};
   for (const [name, value] of Object.entries(record.backups)) {
     if (!BACKUP_NAME.test(name) || !keep.has(name)) continue;
-    const entry = entryOf(value);
+    const entry = strictEntryOf(value);
     if (!entry) throw Error(`Backup check entry ${name} is malformed`);
     backups[name] = entry;
   }
   let lastPrune: BackupPruneRecord | null = null;
   if (record.lastPrune !== null) {
-    lastPrune = pruneOf(record.lastPrune);
+    lastPrune = strictPruneOf(record.lastPrune);
     if (!lastPrune) throw Error("Backup prune record is malformed");
   }
   return `${JSON.stringify({ version: 1, backups, lastPrune }, null, 2)}\n`;

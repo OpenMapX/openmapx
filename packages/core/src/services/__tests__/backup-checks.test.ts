@@ -110,6 +110,42 @@ describe("backup check record version 1", () => {
     expect(Object.keys(readBackupChecks(infra).backups)).toEqual(["2026-12-01T04-23-00Z"]);
   });
 
+  it("drops only a restore test whose skip reason it does not know and keeps the integrity check", () => {
+    const record = JSON.parse(readFixture("backup-checks-v1.json"));
+    const name = "2026-12-01T04-23-00Z";
+    record.backups[name].restoreTest.skipped = "busy";
+    writeChecks(JSON.stringify(record));
+    const entry = readBackupChecks(infra).backups[name];
+    expect(entry?.integrity).toEqual({ at: "2026-12-01T04:30:00.000Z", ok: true });
+    expect(entry?.restoreTest).toBeNull();
+    expect(entry?.components).toEqual(record.backups[name].components);
+    record.backups[name].restoreTest.skipped = null;
+    record.backups[name].integrity = { at: "yesterday", ok: true };
+    writeChecks(JSON.stringify(record));
+    expect(readBackupChecks(infra).backups[name]).toMatchObject({
+      integrity: null,
+      restoreTest: { ok: true, skipped: null },
+    });
+  });
+
+  it("drops only a prune problem it cannot hold and keeps the rest of the prune record", () => {
+    const record = JSON.parse(readFixture("backup-checks-v1.json"));
+    record.lastPrune.problems = ["kept-backup", "x".repeat(129), "", 7, "unlisted entry"];
+    writeChecks(JSON.stringify(record));
+    expect(readBackupChecks(infra).lastPrune).toEqual({
+      at: "2026-12-02T04:00:00.000Z",
+      ok: false,
+      problems: ["kept-backup", "unlisted entry"],
+    });
+    record.lastPrune.problems = "not a list";
+    writeChecks(JSON.stringify(record));
+    expect(readBackupChecks(infra).lastPrune).toEqual({
+      at: "2026-12-02T04:00:00.000Z",
+      ok: false,
+    });
+    expect(Object.keys(readBackupChecks(infra).backups)).toEqual(["2026-12-01T04-23-00Z"]);
+  });
+
   it("keeps checks across a manifest rewrite with an earlier expiry and drops them when a file changes", async () => {
     await updateBackupChecks(infra, (r) => {
       r.backups.b1 = {

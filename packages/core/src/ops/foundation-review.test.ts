@@ -105,6 +105,15 @@ describe("reviewed ops foundation contract", () => {
       timeoutMs: 15_000,
       maxResultBytes: 256 * 1024,
     });
+    // Kind maxima hold a full store of backups and are never lowered.
+    expect(OPS_KIND_POLICIES["backup.prune.preview"]).toMatchObject({
+      execution: "sync",
+      maxResultBytes: 256 * 1024,
+    });
+    expect(OPS_KIND_POLICIES["backup.prune"]).toMatchObject({
+      execution: "async",
+      maxResultBytes: 128 * 1024,
+    });
     for (const kind of [
       "service.logs.follow",
       "service.pull",

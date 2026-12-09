@@ -18,12 +18,22 @@ import { assertBackupPrunePreview } from "./backup-prune-runtime";
 import { openOpsJobJournal } from "./journal";
 import { buildOpsAgentServer } from "./server";
 
-const removal = vi.hoisted(() => ({ active: false, entered: () => {}, held: Promise.resolve() }));
+const removal = vi.hoisted(() => ({
+  active: false,
+  entered: () => {},
+  held: Promise.resolve(),
+  refusing: false,
+}));
+// Deletion goes through the directory's descriptor path, so the member that
+// cannot be deleted is recognized by its name alone.
+const REFUSED_MEMBER = "undeletable.bin";
 vi.mock("node:fs/promises", async (original) => {
   const actual = await original<typeof import("node:fs/promises")>();
   return {
     ...actual,
     unlink: async (...args: Parameters<typeof actual.unlink>) => {
+      if (removal.refusing && String(args[0]).endsWith(`/${REFUSED_MEMBER}`))
+        throw Object.assign(Error("operation not permitted"), { code: "EPERM" });
       if (removal.active && String(args[0]).endsWith("/manifest.json")) {
         removal.active = false;
         removal.entered();
@@ -34,7 +44,131 @@ vi.mock("node:fs/promises", async (original) => {
   };
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  removal.refusing = false;
+});
+
+/** A production agent over an owned host whose store holds the given archives. */
+async function pruningAgent(archives: Array<{ name: string; ageDays: number }>) {
+  vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
+  const host = await ownedServiceHost(),
+    root = join(host.infraDir, "backups");
+  for (const { name, ageDays } of archives) {
+    const dir = join(root, name);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(
+      join(dir, "manifest.json"),
+      JSON.stringify({
+        formatVersion: 1,
+        name,
+        createdAt: new Date(Date.now() - ageDays * 86400000).toISOString(),
+        scope: "instance",
+        labels: {},
+        services: [],
+      }),
+      { mode: 0o600 },
+    );
+    writeFileSync(join(dir, "archive.tar.gz"), "synthetic prepared backup", { mode: 0o600 });
+  }
+  const tokenFile = join(host.root, "api-token");
+  writeFileSync(tokenFile, host.token, { mode: 0o600 });
+  const installation = openControlInstallation({
+      infraDir: host.infraDir,
+      role: "ops-agent",
+      serviceIds: ["motis"],
+    }),
+    journal = await openOpsJobJournal(services.agentStatePaths(host.infraDir).journal),
+    app = buildOpsAgentServer({
+      runtime: host.runtime,
+      resourceClaimer: host.claimer,
+      journal,
+      controlInstallation: installation,
+      tokens: { api: host.token, "data-manager": "d".repeat(43) },
+    });
+  const client = new OpsClient({
+    baseUrl: await app.listen({ host: "127.0.0.1", port: 0 }),
+    tokenFile,
+  });
+  const previewAndPrune = async () => {
+    const preview = await client.execute({ kind: "backup.prune.preview" });
+    if (preview.execution !== "sync") throw Error("Preview must be synchronous");
+    const deadline = Date.now() + 30000,
+      submitted = await client.execute(
+        { kind: "backup.prune", proof: preview.value.proof },
+        {
+          operationKey: createControlRootOperationKey({
+            notAfter: deadline,
+            nonce: randomBytes(16),
+          }),
+          execution: { requestedDeadlineAt: deadline },
+        },
+      );
+    if (submitted.execution !== "async") throw Error("Prune must retain an execution");
+    await vi.waitFor(
+      async () =>
+        expect(["succeeded", "failed"]).toContain(
+          (await client.status("backup.prune", submitted.operationId)).state,
+        ),
+      { timeout: 10000 },
+    );
+    return client.status("backup.prune", submitted.operationId);
+  };
+  const close = async () => {
+    await app.close();
+    closeControlInstallation(installation);
+    rmSync(host.cleanupRoot, { recursive: true, force: true });
+  };
+  return { host, root, previewAndPrune, close };
+}
+
+it("goes on past a backup it cannot delete, records it and fails naming it", async () => {
+  const agent = await pruningAgent([
+    { name: "a-refused", ageDays: 40 },
+    { name: "b-expired", ageDays: 40 },
+    { name: "c-fresh", ageDays: 2 },
+  ]);
+  try {
+    writeFileSync(join(agent.root, "a-refused", REFUSED_MEMBER), "", { mode: 0o600 });
+    removal.refusing = true;
+    const status = await agent.previewAndPrune();
+    expect(status.state).toBe("failed");
+    expect(JSON.stringify(status)).toContain("Could not prune backup a-refused");
+    expect(existsSync(join(agent.root, "a-refused"))).toBe(true);
+    expect(existsSync(join(agent.root, "b-expired"))).toBe(false);
+    expect(existsSync(join(agent.root, "c-fresh"))).toBe(true);
+    expect(services.readBackupChecks(agent.host.infraDir).lastPrune).toMatchObject({
+      ok: false,
+      problems: ["a-refused"],
+    });
+  } finally {
+    await agent.close();
+  }
+}, 60000);
+
+it("keeps reporting an import leftover the scheduled prune has not removed", async () => {
+  const agent = await pruningAgent([{ name: "old", ageDays: 40 }]);
+  try {
+    mkdirSync(join(agent.root, ".import-0123456789abcdef"), { mode: 0o700 });
+    await services.updateBackupChecks(agent.host.infraDir, (record) => {
+      record.lastPrune = {
+        at: new Date().toISOString(),
+        ok: false,
+        problems: ["unlisted entry"],
+      };
+    });
+    const status = await agent.previewAndPrune();
+    expect(status.state).toBe("succeeded");
+    expect(status.result).toMatchObject({ deleted: ["old"] });
+    expect(existsSync(join(agent.root, ".import-0123456789abcdef"))).toBe(true);
+    expect(services.readBackupChecks(agent.host.infraDir).lastPrune).toMatchObject({
+      ok: false,
+      problems: ["unlisted entry"],
+    });
+  } finally {
+    await agent.close();
+  }
+}, 60000);
 it.each([7, 30, 365])(
   "uses host retention %i while awaiting held deletion and preserving completed cancellation",
   async (retentionDays) => {

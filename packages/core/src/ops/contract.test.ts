@@ -15,6 +15,7 @@ import {
   OPS_ENVELOPE_SCHEMAS,
   OPS_KIND_POLICIES,
   OPS_MAX_BACKUP_ID_LENGTH,
+  OPS_MAX_BACKUP_INVENTORY_ENTRIES,
   OPS_OPERATION_KINDS,
   OPS_RECEIVED_ENVELOPE_SCHEMAS,
   OPS_RECEIVED_RESULT_SCHEMAS,
@@ -2599,5 +2600,57 @@ it("accepts backup.restore with optional leaveStopped", () => {
     serviceIds: ["postgis"],
     stopRunning: true,
     leaveStopped: true,
+  });
+});
+
+describe("backup prune result budgets", () => {
+  const ids = Array.from(
+    { length: OPS_MAX_BACKUP_INVENTORY_ENTRIES },
+    (_, index) => `${String(index).padStart(3, "0")}${"b".repeat(OPS_MAX_BACKUP_ID_LENGTH - 3)}`,
+  );
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
+  const digest = "f".repeat(64);
+
+  it("holds a prune of a full store of backups with the longest names", () => {
+    const result = {
+      deleted: ids,
+      retainedCount: Number.MAX_SAFE_INTEGER,
+      inventoryDigest: digest,
+    };
+    const size = bytes(parseOpsResult("backup.prune", result));
+    expect(size).toBeGreaterThan(64 * 1024);
+    expect(size).toBeLessThanOrEqual(OPS_KIND_POLICIES["backup.prune"].maxResultBytes);
+    expect(OPS_KIND_POLICIES["backup.prune"].maxResultBytes).toBe(128 * 1024);
+    expect(parseBoundedOpsResult("backup.prune", result)).toEqual(result);
+  });
+
+  it("holds a preview in which every backup of a full store has the longest name and is corrupt", () => {
+    const at = "2026-12-01T00:00:00.000Z";
+    const preview = {
+      proof: {
+        inventoryDigest: digest,
+        policyRevision: digest,
+        previewedAt: at,
+        expiresAt: at,
+        authenticator: digest,
+      },
+      cutoff: at,
+      retentionDays: 36500,
+      policySource: "database" as const,
+      candidates: ids.map((backupId) => ({
+        backupId,
+        createdAt: at,
+        expiresAt: at,
+        totalBytes: Number.MAX_SAFE_INTEGER,
+        corrupt: true,
+      })),
+      retainedCount: Number.MAX_SAFE_INTEGER,
+      corruptBackups: ids,
+    };
+    const size = bytes(parseOpsResult("backup.prune.preview", preview));
+    expect(size).toBeGreaterThan(128 * 1024);
+    expect(size).toBeLessThanOrEqual(OPS_KIND_POLICIES["backup.prune.preview"].maxResultBytes);
+    expect(OPS_KIND_POLICIES["backup.prune.preview"].maxResultBytes).toBe(256 * 1024);
+    expect(parseBoundedOpsResult("backup.prune.preview", preview)).toEqual(preview);
   });
 });
