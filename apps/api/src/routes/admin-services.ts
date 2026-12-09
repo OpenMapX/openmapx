@@ -1099,7 +1099,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     if (target.corruptReason === "unsafe_entry") {
       reply.status(409);
       return {
-        error: `'${name}' is a link or a file, not a backup directory; remove it on the host`,
+        error: `'${name}' is not a backup directory (for example a link or a file); remove it on the host`,
       };
     }
 

@@ -692,7 +692,8 @@ describe("backup administration", () => {
     });
     expect(response.statusCode).toBe(409);
     expect(response.json()).toEqual({
-      error: "'linked' is a link or a file, not a backup directory; remove it on the host",
+      error:
+        "'linked' is not a backup directory (for example a link or a file); remove it on the host",
     });
     expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
   });

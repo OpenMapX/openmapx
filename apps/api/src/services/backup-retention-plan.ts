@@ -11,14 +11,9 @@ export interface RetentionCandidate {
 export const PRE_UPDATE_KEEP = 2;
 export const PRE_EXTENSION_UPDATE_KEEP_PER_EXTENSION = 2;
 
-function createdAtMs(candidate: RetentionCandidate): number {
-  const ms = Date.parse(candidate.createdAt);
-  return Number.isNaN(ms) ? Number.NEGATIVE_INFINITY : ms;
-}
-
 function oldestFirst(a: RetentionCandidate, b: RetentionCandidate): number {
-  const byTime = createdAtMs(a) - createdAtMs(b);
-  if (byTime !== 0 && !Number.isNaN(byTime)) return byTime;
+  const byTime = Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  if (byTime !== 0) return byTime;
   if (a.name < b.name) return -1;
   if (a.name > b.name) return 1;
   return 0;
@@ -37,26 +32,34 @@ function groupKey(candidate: RetentionCandidate): string | null {
   }
 }
 
-/** Local backups count retention would delete, oldest first. Never touches corrupt entries or the one an open update names. */
+/**
+ * Local backups count retention would delete, oldest first. Never touches corrupt entries, entries whose creation
+ * time cannot be read, or the one an open update names. A `keepLocal` that is not an integer of at least 1 deletes
+ * no scheduled backup.
+ */
 export function planLocalCountRetention(input: {
   backups: readonly RetentionCandidate[];
   keepLocal: number;
   openUpdateBackupId: string | null;
 }): string[] {
+  const keepScheduled =
+    Number.isInteger(input.keepLocal) && input.keepLocal >= 1 ? input.keepLocal : null;
   const groups = new Map<string, { keep: number; members: RetentionCandidate[] }>();
   for (const candidate of input.backups) {
     if (candidate.corrupt || candidate.name === input.openUpdateBackupId) continue;
+    if (Number.isNaN(Date.parse(candidate.createdAt))) continue;
+    if (candidate.purpose === "scheduled" && keepScheduled === null) continue;
     const key = groupKey(candidate);
     if (key === null) continue;
     let group = groups.get(key);
     if (!group) {
       const keep =
         candidate.purpose === "scheduled"
-          ? input.keepLocal
+          ? (keepScheduled ?? Number.POSITIVE_INFINITY)
           : candidate.purpose === "pre-update"
             ? PRE_UPDATE_KEEP
             : PRE_EXTENSION_UPDATE_KEEP_PER_EXTENSION;
-      group = { keep: Math.max(0, Math.floor(keep)), members: [] };
+      group = { keep, members: [] };
       groups.set(key, group);
     }
     group.members.push(candidate);

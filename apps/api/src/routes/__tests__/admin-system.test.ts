@@ -538,6 +538,48 @@ describe("admin system routes", () => {
       expect(backupListReads()).toBe(2);
     });
 
+    it("does not read afresh again within the cache period after a fresh read fails", async () => {
+      const open = {
+        update: recordedUpdate("pre-update-7"),
+        progress: progressOf("unknown"),
+        open: true,
+      };
+      const usual = executeAndWait.getMockImplementation();
+      let listReads = 0;
+      executeAndWait.mockImplementation(async (client, operation) => {
+        if (operation.kind === "backup.list") {
+          listReads += 1;
+          if (listReads > 1) throw new Error("agent busy");
+        }
+        return usual?.(client, operation);
+      });
+      try {
+        for (let poll = 0; poll < 3; poll += 1) {
+          readReleaseStatus.mockResolvedValueOnce(open);
+          expect(
+            (await app.inject({ method: "GET", url: "/admin/system" })).json().update,
+          ).toMatchObject({ backup: { name: "pre-update-7", createdAt: null } });
+        }
+        expect(backupListReads()).toBe(2);
+      } finally {
+        if (usual) executeAndWait.mockImplementation(usual);
+      }
+    });
+
+    it("starts one fresh read for overlapping polls", async () => {
+      const open = {
+        update: recordedUpdate("pre-update-6"),
+        progress: progressOf("unknown"),
+        open: true,
+      };
+      readReleaseStatus.mockResolvedValueOnce(open).mockResolvedValueOnce(open);
+      await Promise.all([
+        app.inject({ method: "GET", url: "/admin/system" }),
+        app.inject({ method: "GET", url: "/admin/system" }),
+      ]);
+      expect(backupListReads()).toBe(2);
+    });
+
     it("reads no backup list for an update in progress, and reports its phase without an outcome", async () => {
       readReleaseStatus.mockResolvedValueOnce({
         update: recordedUpdate("pre-update-1"),

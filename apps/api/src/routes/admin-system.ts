@@ -143,7 +143,8 @@ let freshBackupMiss: { backupId: string; at: number } | null = null;
  * The pre-update backup's time from the agent's backup list; null when it
  * cannot be read there. The shared list can predate a backup the update has
  * just made, so a backup missing from it is looked up once more in a fresh
- * read, at most once per cache period while it stays missing.
+ * read, at most once per cache period while it stays missing or the read
+ * fails.
  */
 async function backupCreatedAt(backupId: string): Promise<string | null> {
   const createdAtIn = (inventory: BackupInventory) =>
@@ -156,9 +157,11 @@ async function backupCreatedAt(backupId: string): Promise<string | null> {
       Date.now() - freshBackupMiss.at < BACKUP_INVENTORY_CACHE_MS
     )
       return null;
-    const startedAt = Date.now();
+    // Recorded before the read, so a failing read or overlapping polls do not each start another.
+    const miss = { backupId, at: Date.now() };
+    freshBackupMiss = miss;
     const fresh = createdAtIn(await readBackupInventory({ maxAgeMs: 0 }));
-    freshBackupMiss = fresh === null ? { backupId, at: startedAt } : null;
+    if (fresh !== null && freshBackupMiss === miss) freshBackupMiss = null;
     return fresh;
   } catch {
     return null;

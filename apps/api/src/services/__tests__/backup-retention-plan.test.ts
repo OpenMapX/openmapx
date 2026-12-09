@@ -137,6 +137,39 @@ describe("planLocalCountRetention", () => {
     ).toEqual(["s2"]);
   });
 
+  it("neither counts nor deletes an entry whose creation time cannot be read", () => {
+    expect(
+      planLocalCountRetention({
+        keepLocal: 1,
+        openUpdateBackupId: null,
+        backups: [
+          { ...b("s0", "scheduled", 1), createdAt: "not a time" },
+          b("s1", "scheduled", 2),
+          b("s2", "scheduled", 3),
+        ],
+      }),
+    ).toEqual(["s1"]);
+  });
+
+  it.each([0, -1, -5, Number.NaN, 1.5, Number.POSITIVE_INFINITY])(
+    "deletes no scheduled backup when the count to keep is %s",
+    (keepLocal) => {
+      expect(
+        planLocalCountRetention({
+          keepLocal,
+          openUpdateBackupId: null,
+          backups: [
+            b("s1", "scheduled", 1),
+            b("s2", "scheduled", 2),
+            b("p1", "pre-update", 1),
+            b("p2", "pre-update", 2),
+            b("p3", "pre-update", 3),
+          ],
+        }),
+      ).toEqual(["p1"]);
+    },
+  );
+
   it("deletes nothing when every purpose is within its count", () => {
     expect(
       planLocalCountRetention({
