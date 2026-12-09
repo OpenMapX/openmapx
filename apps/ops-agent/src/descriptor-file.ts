@@ -395,6 +395,11 @@ export function listDescriptorAnchoredDirectory(
     maximumEntries: number;
     descriptorAnchorRoot?: string;
     hooks?: DescriptorReadHooks;
+    /**
+     * Names left out of the listing. A skipped name is neither checked nor
+     * counted toward `maximumEntries`.
+     */
+    skip?: (name: string) => boolean;
   },
 ): DescriptorDirectoryEntry[] {
   const descriptors: number[] = [];
@@ -449,6 +454,7 @@ export function listDescriptorAnchoredDirectory(
       for (;;) {
         const entry = directory.readSync();
         if (!entry) break;
+        if (options.skip?.(entry.name)) continue;
         if (entries.length >= options.maximumEntries)
           throw new Error("directory entry limit exceeded");
         if (

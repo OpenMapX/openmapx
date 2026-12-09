@@ -251,13 +251,29 @@ const backupInventory = {
       volumeCount: 3,
       totalBytes: 42,
       formatVersion: 1 as const,
-      verified: true,
       manifestDigest: "a".repeat(64),
-      volumes: [],
+      scope: "instance",
+      labels: {},
+      components: [],
+      extensions: [],
+      checks: { integrity: null, restoreTest: null },
+      restorable: true,
     },
   ],
   warningCount: 1,
+  ...backupListing(),
 };
+
+/** What a backup listing reports beside its backups. */
+function backupListing() {
+  return {
+    importLeftovers: [],
+    lastPrune: null,
+    retentionDays: 30,
+    verifying: false,
+    instanceId: null,
+  };
+}
 // The execution identity every admission and status carries.
 const identity = {
   version: 1 as const,
@@ -1548,7 +1564,7 @@ it("retains public corrupt backup metadata, admission failures and intentional r
     execute.mockResolvedValueOnce({
       execution: "sync",
       kind: "backup.list",
-      value: { backups: [corrupt], warningCount: 1 },
+      value: { backups: [corrupt], warningCount: 1, ...backupListing() },
     });
     expect(await sdk.listAdminServiceBackups(options)).toMatchObject({
       status: 200,
@@ -1569,7 +1585,7 @@ it("retains public corrupt backup metadata, admission failures and intentional r
     execute.mockResolvedValueOnce({
       execution: "sync",
       kind: "backup.list",
-      value: { backups: [corrupt], warningCount: 1 },
+      value: { backups: [corrupt], warningCount: 1, ...backupListing() },
     });
     expect(
       await sdk.restoreAdminServiceBackup(

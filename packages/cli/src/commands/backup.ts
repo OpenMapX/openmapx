@@ -27,6 +27,7 @@ import {
   type BackupDatabaseMigration,
   type BackupManifest,
   type BackupVolumeMode,
+  backupIntegrityProblems,
   type ComposeContext,
   configuredBackupRetentionDays,
   ctxFromRepo,
@@ -34,6 +35,7 @@ import {
   isValidBackupName,
   manifestTotalBytes,
   readBackupManifest,
+  recordBackupIntegrity,
   resolveBackupDir,
   sha256File,
 } from "../lib/backup-common";
@@ -739,6 +741,10 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     assertForward();
     publicationAttempted = true;
     writeBackupManifestAtomically(join(backupDir, "manifest.json"), manifest);
+    // Each digest was computed by reading the finished file, so the new backup
+    // starts verified without a second read.
+    if (!(await recordBackupIntegrity(infraDir, manifest, true)))
+      log.warn("Backup created but its integrity could not be recorded");
 
     log.ok(
       `Backup ${kleur.bold(name)} created — ${components.length} components, ${formatBytes(manifestTotalBytes(manifest))} total`,
@@ -930,6 +936,38 @@ export async function pruneExpiredBackups(
     record.lastPrune = { at: now.toISOString(), ok: problems.length === 0, problems };
   });
   return { deleted, retained, problems };
+}
+
+export interface VerifyBackupResult {
+  integrity: { at: string; ok: boolean };
+  /** What did not match, one line each; empty when the backup is intact. */
+  problems: string[];
+  /** Whether the result is in the backup check record. */
+  recorded: boolean;
+}
+
+/**
+ * Checks a backup's integrity: re-reads every component file, known and
+ * foreign, against the size and SHA-256 in its manifest and reads the
+ * recovery kit, then records the result. The caller holds the store lock.
+ */
+export async function verifyBackup(
+  name: string,
+  opts: { rootDir?: string } = {},
+): Promise<VerifyBackupResult> {
+  assertValidBackupName(name);
+  const backupDir = resolveBackupDir(opts.rootDir, name);
+  const manifest = readBackupManifest(join(backupDir, "manifest.json"));
+  if (manifest.name !== name)
+    throw new Error(`The manifest of backup ${name} names another backup`);
+  const problems = await backupIntegrityProblems(backupDir, manifest);
+  const ok = problems.length === 0;
+  const recorded = await recordBackupIntegrity(repoPaths(opts.rootDir).infraDir, manifest, ok);
+  return {
+    integrity: recorded ?? { at: new Date().toISOString(), ok },
+    problems,
+    recorded: recorded !== null,
+  };
 }
 
 // ─── Delete ────────────────────────────────────────────────────────────────

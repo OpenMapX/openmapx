@@ -108,6 +108,91 @@ export async function sha256File(filePath: string): Promise<string> {
 }
 
 /**
+ * Records the integrity of a backup's component files, as last checked, in
+ * the backup check record. A restore test recorded for the same files is
+ * kept. Never throws: the record is advisory, and the backup is what it is
+ * whether or not its check could be written down.
+ */
+export async function recordBackupIntegrity(
+  infraDir: string,
+  manifest: BackupManifest,
+  ok: boolean,
+): Promise<{ at: string; ok: boolean } | null> {
+  const integrity = { at: new Date().toISOString(), ok };
+  try {
+    const components = coreServices.componentDigests(manifest);
+    await coreServices.updateBackupChecks(infraDir, (record) => {
+      const kept = coreServices.checksFor(record, manifest);
+      record.backups[manifest.name] = {
+        components,
+        integrity,
+        restoreTest: kept?.restoreTest ?? null,
+      };
+    });
+    return integrity;
+  } catch {
+    return null;
+  }
+}
+
+/** Why one component file of a backup does not match its manifest, or null when it does. */
+export async function componentFileProblem(
+  backupDir: string,
+  component: { file: string; sizeBytes: number; sha256: string },
+): Promise<string | null> {
+  const file = resolve(backupDir, component.file);
+  if (!file.startsWith(`${resolve(backupDir)}/`)) return `${component.file} is outside the backup`;
+  let descriptor: number;
+  try {
+    descriptor = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch {
+    return `${component.file} is missing or not a regular file`;
+  }
+  try {
+    const stats = fstatSync(descriptor);
+    if (!stats.isFile() || stats.nlink !== 1) return `${component.file} is not a regular file`;
+    if (stats.size !== component.sizeBytes)
+      return `${component.file} has ${stats.size} bytes, not ${component.sizeBytes}`;
+    const hash = createHash("sha256");
+    for await (const chunk of createReadStream("", { fd: descriptor, autoClose: false, start: 0 }))
+      hash.update(chunk as Buffer);
+    if (hash.digest("hex") !== component.sha256) return `${component.file} has another digest`;
+    return null;
+  } finally {
+    closeSync(descriptor);
+  }
+}
+
+/**
+ * Re-reads every component file of a backup, known and foreign, and compares
+ * size and SHA-256 with its manifest; the recovery kit must also read as a
+ * kit. Returns what does not match; nothing is changed.
+ */
+export async function backupIntegrityProblems(
+  backupDir: string,
+  manifest: BackupManifest,
+  skip: ReadonlySet<string> = new Set(),
+): Promise<string[]> {
+  const problems: string[] = [];
+  for (const component of [...manifest.components, ...manifest.foreignComponents]) {
+    if (skip.has(component.file)) continue;
+    const problem = await componentFileProblem(backupDir, component);
+    if (problem) problems.push(problem);
+  }
+  for (const component of manifest.components) {
+    if (component.kind !== "recovery-kit" || problems.length > 0) continue;
+    try {
+      await coreServices.readRecoveryKit(resolve(backupDir, component.file));
+    } catch (error) {
+      problems.push(
+        `${component.file} does not read as a recovery kit: ${(error as Error).message}`,
+      );
+    }
+  }
+  return problems;
+}
+
+/**
  * Filter a manifest down to a subset of services and the components that
  * belong to them; components of no service are left out. Throws if any id is
  * unknown.

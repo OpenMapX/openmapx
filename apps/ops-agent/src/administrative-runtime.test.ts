@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -26,11 +27,23 @@ import {
   inspectRegionAuthority,
   inspectReleaseAuthority,
   loadConfiguredResourceAuthority,
-  pruneBackupRetention,
   readBackupLabels,
+  runScheduledBackupRetention,
 } from "./administrative-runtime";
 import { classify } from "./admission";
-import { createUnavailableRuntime, dispatchOpsOperation, OpsExecutionFailure } from "./runtime";
+import { hashDescriptorAnchoredFile } from "./descriptor-file";
+import {
+  createUnavailableRuntime,
+  dispatchOpsOperation,
+  OpsExecutionFailure,
+  OpsNotWiredError,
+} from "./runtime";
+
+// The hashing reader, observed: listing must not read file contents.
+vi.mock("./descriptor-file", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./descriptor-file")>();
+  return { ...actual, hashDescriptorAnchoredFile: vi.fn(actual.hashDescriptorAnchoredFile) };
+});
 
 const temporaryRoots: string[] = [];
 
@@ -172,25 +185,90 @@ describe("default fixed CLI live output", () => {
   });
 });
 
-describe("administrative backup runtime", () => {
-  it("refuses a stale scheduled retention value before dispatching the CLI", async () => {
+describe("scheduled backup retention", () => {
+  const checksOf = (rootDir: string) =>
+    coreServices.readBackupChecks(join(rootDir, "infra", "docker"));
+
+  it("runs the fixed CLI prune with the applied retention under the store lock", async () => {
     vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
-    const run = vi.fn();
-    await expect(pruneBackupRetention(temporaryRoot(), 5, run)).rejects.toThrow(
-      /retention.*changed/i,
-    );
-    expect(run).not.toHaveBeenCalled();
-  });
-  it("runs scheduled retention through the fixed CLI under validated bounds", async () => {
-    vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
-    const calls: string[][] = [];
-    await pruneBackupRetention(temporaryRoot(), 30, async (args) => {
-      calls.push([...args]);
-    });
-    expect(calls).toEqual([["backup", "prune", "--retention-days", "30"]]);
-    await expect(pruneBackupRetention(temporaryRoot(), 0, vi.fn())).rejects.toThrow(/retention/i);
+    const rootDir = temporaryRoot();
+    const lock = coreServices.backupStoreLockPath(join(rootDir, "infra", "docker"));
+    const calls: Array<{ args: string[]; locked: boolean }> = [];
+    await expect(
+      runScheduledBackupRetention(rootDir, async (args) => {
+        calls.push({ args: [...args], locked: existsSync(lock) });
+      }),
+    ).resolves.toBe("done");
+    expect(calls).toEqual([{ args: ["backup", "prune", "--retention-days", "30"], locked: true }]);
+    expect(existsSync(lock)).toBe(false);
   });
 
+  it("returns busy and records nothing when the store is locked, without writing to stderr", async () => {
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
+    const rootDir = temporaryRoot();
+    const infraDir = join(rootDir, "infra", "docker");
+    const stderr = vi.spyOn(process.stderr, "write");
+    const run = vi.fn();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const acquired = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holder = coreServices.withBackupStoreLock(infraDir, async () => {
+      locked();
+      await held;
+    });
+    await acquired;
+    try {
+      await expect(runScheduledBackupRetention(rootDir, run, 50)).resolves.toBe("busy");
+      expect(run).not.toHaveBeenCalled();
+      expect(checksOf(rootDir).lastPrune).toBeNull();
+      expect(stderr).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await holder;
+      stderr.mockRestore();
+    }
+  });
+
+  it("records a failed prune the CLI could not record", async () => {
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
+    const rootDir = temporaryRoot();
+    await expect(
+      runScheduledBackupRetention(rootDir, async () => {
+        throw new Error("Contained process failed");
+      }),
+    ).resolves.toBe("done");
+    expect(checksOf(rootDir).lastPrune).toMatchObject({ ok: false });
+  });
+
+  it("keeps the outcome the CLI recorded for this run", async () => {
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
+    const rootDir = temporaryRoot();
+    const infraDir = join(rootDir, "infra", "docker");
+    await runScheduledBackupRetention(rootDir, async () => {
+      await coreServices.updateBackupChecks(infraDir, (record) => {
+        record.lastPrune = { at: new Date().toISOString(), ok: false, problems: ["old1"] };
+      });
+      throw new Error("Contained process failed");
+    });
+    expect(checksOf(rootDir).lastPrune).toEqual(expect.objectContaining({ problems: ["old1"] }));
+  });
+
+  it("does not prune with an applied retention it cannot use, and records the failure", async () => {
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "0");
+    const rootDir = temporaryRoot();
+    const run = vi.fn();
+    await expect(runScheduledBackupRetention(rootDir, run)).resolves.toBe("done");
+    expect(run).not.toHaveBeenCalled();
+    expect(checksOf(rootDir).lastPrune).toMatchObject({ ok: false });
+  });
+});
+
+describe("administrative backup runtime", () => {
   it("maps typed backup effects to exact fixed CLI argv without a path or general runner", async () => {
     const rootDir = temporaryRoot();
     // Restore revalidates the exact manifest bytes before dispatch, so the
@@ -370,7 +448,7 @@ describe("administrative backup runtime", () => {
       createAdministrativeRuntime(runtime, { rootDir, runFixedCli: async () => undefined });
       await expect(
         dispatchOpsOperation(runtime, { kind: "backup.list" }, context("backup.list")),
-      ).resolves.toEqual({
+      ).resolves.toMatchObject({
         backups: [expect.objectContaining({ backupId: "nightly-20260823", serviceCount: 0 })],
         warningCount: 0,
       });
@@ -445,21 +523,25 @@ describe("administrative backup runtime", () => {
         { kind: "backup.list" },
         context("backup.list"),
       );
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         backups: [
           expect.objectContaining({
             backupId: "nightly-20260823",
             release: "2026.11.0",
-            verified: false,
-            volumes: [
+            components: [
               {
+                kind: "database",
                 serviceId: "postgis",
                 volumeId: "db",
-                mode: "pg_dump",
                 sizeBytes: 42,
                 sha256: "a".repeat(64),
               },
+              { kind: "search-index", sizeBytes: 8, sha256: "c".repeat(64) },
             ],
+            restorable: false,
+            // Its files were never written.
+            corrupt: true,
+            corruptReason: "missing_file",
             serviceCount: 1,
             volumeCount: 1,
             totalBytes: 50,
@@ -477,7 +559,7 @@ describe("administrative backup runtime", () => {
             corruptReason: "missing_manifest",
           }),
         ],
-        warningCount: 1,
+        warningCount: 2,
       });
       expect(JSON.stringify(result)).not.toContain(rootDir);
     },
@@ -551,6 +633,283 @@ describe("administrative backup runtime", () => {
     },
   );
 
+  describe("a store with two instance backups", () => {
+    const DUMP = "postgis__openmapx-pgdata.dump";
+    const ARCHIVE = "traefik__openmapx-traefik-acme.tar.gz";
+
+    function writeBackup(rootDir: string, name: string, createdAt: string): void {
+      const directory = join(rootDir, "infra", "docker", "backups", name);
+      mkdirSync(directory, { mode: 0o700 });
+      const component = (file: string, contents: string) => {
+        writeFileSync(join(directory, file), contents, { mode: 0o400 });
+        return {
+          file,
+          sizeBytes: Buffer.byteLength(contents),
+          sha256: createHash("sha256").update(contents).digest("hex"),
+        };
+      };
+      writeFileSync(
+        join(directory, "manifest.json"),
+        backupManifest({
+          name,
+          createdAt,
+          labels: { "openmapx.purpose": "scheduled" },
+          services: [
+            { id: "postgis", version: "1.0.0" },
+            { id: "traefik", version: "1.0.0" },
+          ],
+          components: [
+            {
+              kind: "database",
+              service: "postgis",
+              volume: "openmapx-pgdata",
+              ...component(DUMP, `dump of ${name}`),
+              postgresUser: "postgres",
+              postgresDb: "openmapx",
+            },
+            {
+              kind: "volume",
+              service: "traefik",
+              volume: "openmapx-traefik-acme",
+              resolvedName: "openmapx_openmapx-traefik-acme",
+              ...component(ARCHIVE, `archive of ${name}`),
+            },
+          ],
+        }),
+        { mode: 0o400 },
+      );
+    }
+
+    function manifestOf(rootDir: string, name: string): coreServices.BackupManifest {
+      return coreServices.parseBackupManifest(
+        JSON.parse(
+          readFileSync(join(rootDir, "infra", "docker", "backups", name, "manifest.json"), "utf8"),
+        ),
+        name,
+      );
+    }
+
+    /** b1 (newer, its integrity recorded) and b2, with an instance id and a 30-day retention. */
+    async function store() {
+      vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
+      const rootDir = temporaryRoot();
+      const infraDir = join(rootDir, "infra", "docker");
+      const backupsRoot = join(infraDir, "backups");
+      writeBackup(rootDir, "b1", "2026-12-02T04:23:00.000Z");
+      writeBackup(rootDir, "b2", "2026-12-01T04:23:00.000Z");
+      coreServices.ensureInstanceId(infraDir);
+      await coreServices.updateBackupChecks(infraDir, (record) => {
+        record.backups.b1 = {
+          components: coreServices.componentDigests(manifestOf(rootDir, "b1")),
+          integrity: { at: "2026-12-02T04:30:00.000Z", ok: true },
+          restoreTest: null,
+        };
+      });
+      const runtime = createUnavailableRuntime();
+      createAdministrativeRuntime(runtime, { rootDir, runFixedCli: async () => undefined });
+      const list = () =>
+        dispatchOpsOperation(runtime, { kind: "backup.list" }, context("backup.list"));
+      const verify = (backupId: string, level: "integrity" | "restore" = "integrity") =>
+        dispatchOpsOperation(
+          runtime,
+          { kind: "backup.verify", backupId, level },
+          context("backup.verify"),
+        );
+      return { rootDir, infraDir, backupsRoot, list, verify };
+    }
+
+    it.runIf(process.platform === "linux")("lists without reading file contents", async () => {
+      const { list } = await store();
+      vi.mocked(hashDescriptorAnchoredFile).mockClear();
+      const result = await list();
+      expect(result.backups.map((backup) => backup.backupId)).toEqual(["b1", "b2"]);
+      expect(hashDescriptorAnchoredFile).not.toHaveBeenCalled();
+      expect(parseOpsResult("backup.list", result)).toEqual(result);
+    });
+
+    it.runIf(process.platform === "linux")(
+      "lists while the backup-store lock is held",
+      async () => {
+        const { rootDir, backupsRoot, list } = await store();
+        writeFileSync(join(backupsRoot, ".backup-store.lock"), "{}", { mode: 0o600 });
+        writeFileSync(join(backupsRoot, ".backup-store.lock.reclaim"), "", { mode: 0o600 });
+        await expect(list()).resolves.toMatchObject({
+          backups: [{ backupId: "b1" }, { backupId: "b2" }],
+          warningCount: 0,
+          importLeftovers: [],
+        });
+        await expect(inspectBackupAuthority(rootDir, "backup.create", "b3")).resolves.toBe(true);
+        await expect(inspectBackupAuthority(rootDir, "backup.create", "b1")).resolves.toBe(false);
+        await expect(inspectBackupAuthority(rootDir, "backup.verify", "b1")).resolves.toBe(true);
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "lists an import leftover instead of failing and counts an odd name",
+      async () => {
+        const { backupsRoot, list } = await store();
+        mkdirSync(join(backupsRoot, ".import-0123456789abcdef"), { mode: 0o700 });
+        mkdirSync(join(backupsRoot, "has space"), { mode: 0o700 });
+        await expect(list()).resolves.toMatchObject({
+          backups: [{ backupId: "b1" }, { backupId: "b2" }],
+          importLeftovers: [".import-0123456789abcdef"],
+          warningCount: 1,
+        });
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "reports a backup whose file is missing as corrupt and lists the rest",
+      async () => {
+        const { backupsRoot, list } = await store();
+        rmSync(join(backupsRoot, "b1", DUMP));
+        const { backups, warningCount } = await list();
+        expect(backups.find((backup) => backup.backupId === "b1")).toMatchObject({
+          corrupt: true,
+          corruptReason: "missing_file",
+          scope: "instance",
+        });
+        expect(backups.find((backup) => backup.backupId === "b2")?.corrupt).toBeUndefined();
+        expect(warningCount).toBe(1);
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "reports a backup whose file has another size as corrupt",
+      async () => {
+        const { backupsRoot, list } = await store();
+        chmodSync(join(backupsRoot, "b2", ARCHIVE), 0o600);
+        writeFileSync(join(backupsRoot, "b2", ARCHIVE), "a longer archive than recorded");
+        const { backups } = await list();
+        expect(backups.find((backup) => backup.backupId === "b2")).toMatchObject({
+          corrupt: true,
+          corruptReason: "missing_file",
+        });
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "reports labels, scope, recorded checks, retention and the instance id",
+      async () => {
+        const { list } = await store();
+        const { backups, retentionDays, instanceId, lastPrune, verifying } = await list();
+        expect(backups[0]).toMatchObject({
+          backupId: "b1",
+          scope: "instance",
+          labels: { "openmapx.purpose": "scheduled" },
+          checks: { integrity: { at: "2026-12-02T04:30:00.000Z", ok: true }, restoreTest: null },
+          restorable: true,
+          extensions: [],
+        });
+        expect(backups[1]).toMatchObject({
+          backupId: "b2",
+          checks: { integrity: null, restoreTest: null },
+        });
+        expect(retentionDays).toBe(30);
+        expect(instanceId).toMatch(/^[0-9a-f-]{36}$/);
+        expect(lastPrune).toBeNull();
+        expect(verifying).toBe(false);
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "reports the last prune with its times to the millisecond",
+      async () => {
+        const { infraDir, list } = await store();
+        await coreServices.updateBackupChecks(infraDir, (record) => {
+          record.lastPrune = { at: "2026-12-02T05:00:00.123456Z", ok: false, problems: ["b2"] };
+        });
+        await expect(list()).resolves.toMatchObject({
+          lastPrune: { at: "2026-12-02T05:00:00.123Z", ok: false, problems: ["b2"] },
+        });
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "verifies integrity on demand under the store lock and records the result",
+      async () => {
+        const { rootDir, infraDir, verify } = await store();
+        const lock = coreServices.backupStoreLockPath(infraDir);
+        const lockedDuringHash: boolean[] = [];
+        const hash = vi.mocked(hashDescriptorAnchoredFile);
+        const original = hash.getMockImplementation();
+        assert(original);
+        hash.mockImplementation((...args) => {
+          lockedDuringHash.push(existsSync(lock));
+          return original(...args);
+        });
+        try {
+          const result = await verify("b2");
+          expect(result).toEqual({ integrity: { at: expect.any(String), ok: true } });
+          expect(parseOpsResult("backup.verify", result)).toEqual(result);
+          expect(lockedDuringHash).toEqual([true, true]);
+          expect(existsSync(lock)).toBe(false);
+          const recorded = coreServices.readBackupChecks(infraDir).backups.b2;
+          expect(recorded).toEqual({
+            components: coreServices.componentDigests(manifestOf(rootDir, "b2")),
+            integrity: result.integrity,
+            restoreTest: null,
+          });
+        } finally {
+          hash.mockImplementation(original);
+        }
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "records a failed verification of a changed file and keeps the other checks",
+      async () => {
+        const { infraDir, backupsRoot, verify, list } = await store();
+        const archive = join(backupsRoot, "b1", ARCHIVE);
+        const bytes = readFileSync(archive);
+        bytes[0] = (bytes[0] ?? 0) ^ 0xff;
+        chmodSync(archive, 0o600);
+        writeFileSync(archive, bytes);
+        chmodSync(archive, 0o400);
+        await expect(verify("b1")).resolves.toMatchObject({ integrity: { ok: false } });
+        expect(coreServices.readBackupChecks(infraDir).backups.b1?.integrity?.ok).toBe(false);
+        expect((await list()).backups[0]).toMatchObject({
+          backupId: "b1",
+          checks: { integrity: { ok: false } },
+        });
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "fails the integrity of a recovery kit that does not read as a kit",
+      async () => {
+        const { rootDir, infraDir, backupsRoot, verify } = await store();
+        const directory = join(backupsRoot, "b2");
+        const kit = "not a tar archive";
+        writeFileSync(join(directory, "recovery-kit.tar"), kit, { mode: 0o400 });
+        const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
+        manifest.components.push({
+          kind: "recovery-kit",
+          file: "recovery-kit.tar",
+          sizeBytes: Buffer.byteLength(kit),
+          sha256: createHash("sha256").update(kit).digest("hex"),
+          journal: { coverageStartedAt: "2026-10-01T00:00:00.000Z", requests: 0 },
+        });
+        chmodSync(join(directory, "manifest.json"), 0o600);
+        writeFileSync(join(directory, "manifest.json"), JSON.stringify(manifest));
+        expect(manifestOf(rootDir, "b2").components).toHaveLength(3);
+        await expect(verify("b2")).resolves.toMatchObject({ integrity: { ok: false } });
+        expect(coreServices.readBackupChecks(infraDir).backups.b2?.integrity?.ok).toBe(false);
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "refuses the restore level, which a later agent implements, and records nothing",
+      async () => {
+        const { infraDir, verify } = await store();
+        const failure = await verify("b2", "restore").catch((error: unknown) => error);
+        expect(failure).toBeInstanceOf(OpsNotWiredError);
+        expect(classify(failure).errorClass).toBe("not_wired");
+        expect(coreServices.readBackupChecks(infraDir).backups.b2).toBeUndefined();
+      },
+    );
+  });
+
   describe("the committed format 1 manifest, which every later release must read", () => {
     const fixture = JSON.parse(readFileSync(FORMAT_ONE_FIXTURE, "utf8")) as Record<string, unknown>;
     const backupId = String(fixture.name);
@@ -585,7 +944,7 @@ describe("administrative backup runtime", () => {
     );
 
     it.runIf(process.platform === "linux")(
-      "lists it with its database and volume components as volumes",
+      "lists it with its components, extensions, labels and scope",
       async () => {
         const rootDir = copyFixture();
         const runtime = createUnavailableRuntime();
@@ -600,12 +959,20 @@ describe("administrative backup runtime", () => {
             backupId,
             release: "v1.0.0",
             formatVersion: 1,
-            verified: false,
+            scope: "instance",
+            labels: expect.objectContaining({ "openmapx.purpose": "pre-update" }),
             serviceCount: 2,
-            volumes: [
-              expect.objectContaining({ serviceId: "postgis", mode: "pg_dump" }),
-              expect.objectContaining({ serviceId: "traefik", mode: "tar" }),
+            components: [
+              expect.objectContaining({ kind: "database", serviceId: "postgis" }),
+              expect.objectContaining({ kind: "volume", serviceId: "traefik" }),
+              expect.objectContaining({ kind: "recovery-kit" }),
+              expect.objectContaining({ kind: "extension-state" }),
             ],
+            extensions: [{ id: "openconditions", version: "0.9.0" }],
+            checks: { integrity: null, restoreTest: null },
+            restorable: true,
+            // The fixture is a manifest without its files.
+            corruptReason: "missing_file",
           }),
         ]);
         expect(parseOpsResult("backup.list", result)).toEqual(result);

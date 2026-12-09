@@ -69,6 +69,7 @@ describe("reviewed ops foundation contract", () => {
       "artifactTransfer.export": 72 * 3600_000,
       "backup.create": 12 * 3600_000,
       "backup.restore": 12 * 3600_000,
+      "backup.verify": 12 * 3600_000,
       "service.build": 12 * 3600_000,
       "services.buildAll": 24 * 3600_000,
       "data.downloadOsm": 24 * 3600_000,
@@ -106,6 +107,15 @@ describe("reviewed ops foundation contract", () => {
       maxResultBytes: 256 * 1024,
     });
     // Kind maxima hold a full store of backups and are never lowered.
+    expect(OPS_KIND_POLICIES["backup.list"]).toMatchObject({
+      execution: "sync",
+      maxResultBytes: 1024 * 1024,
+    });
+    expect(OPS_KIND_POLICIES["backup.verify"]).toMatchObject({
+      role: "api",
+      execution: "async",
+      timeoutMs: 12 * 3600_000,
+    });
     expect(OPS_KIND_POLICIES["backup.prune.preview"]).toMatchObject({
       execution: "sync",
       maxResultBytes: 256 * 1024,

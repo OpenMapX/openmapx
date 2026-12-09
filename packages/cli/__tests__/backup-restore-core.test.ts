@@ -11,7 +11,11 @@ import { initializeErasureJournal } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BackupManifest, BackupServiceComponent } from "../src/lib/backup-common";
+import {
+  type BackupManifest,
+  type BackupServiceComponent,
+  readBackupManifest,
+} from "../src/lib/backup-common";
 import { restoreBackup } from "../src/lib/backup-restore";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
@@ -402,6 +406,57 @@ describe("restoreBackup core", () => {
       expect(existsSync(path)).toBe(false);
     }
     expect(existsSync(coreServices.backupStoreLockPath(infraDir))).toBe(false);
+  });
+
+  it("records the integrity a full restore checked", async () => {
+    running(["postgis"]);
+    await restoreBackup(infraDir, {
+      backupId: "pre-update-1",
+      stopRunning: true,
+      leaveStopped: false,
+    });
+    const manifest = readBackupManifest(join(infraDir, "backups", "pre-update-1", "manifest.json"));
+    expect(coreServices.readBackupChecks(infraDir).backups["pre-update-1"]).toEqual({
+      components: coreServices.componentDigests(manifest),
+      integrity: { at: expect.any(String), ok: true },
+      restoreTest: null,
+    });
+  });
+
+  it("records a failed integrity when a file changed, and changes nothing", async () => {
+    running(["postgis", "api"]);
+    writeFileSync(
+      join(infraDir, "backups", "pre-update-1", "postgis__openmapx-pgdata.dump"),
+      "DUMP",
+    );
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(
+        restoreBackup(infraDir, {
+          backupId: "pre-update-1",
+          serviceIds: ["postgis"],
+          stopRunning: true,
+          leaveStopped: false,
+        }),
+      ).rejects.toThrow("Backup file digest changed");
+    } finally {
+      errorSpy.mockRestore();
+    }
+    expect(composeStops()).toEqual([]);
+    expect(coreServices.readBackupChecks(infraDir).backups["pre-update-1"]?.integrity?.ok).toBe(
+      false,
+    );
+  });
+
+  it("records nothing after a restore of selected services, which checked only their files", async () => {
+    running(["postgis"]);
+    await restoreBackup(infraDir, {
+      backupId: "pre-update-1",
+      serviceIds: ["postgis"],
+      stopRunning: true,
+      leaveStopped: false,
+    });
+    expect(coreServices.readBackupChecks(infraDir).backups).toEqual({});
   });
 
   it("refuses an infra directory that is not the instance's", async () => {

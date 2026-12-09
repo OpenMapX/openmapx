@@ -17,6 +17,7 @@ import {
   type BackupManifest,
   type BackupServiceComponent,
   type BackupVolumeComponent,
+  backupIntegrityProblems,
   type ComposeContext,
   configuredBackupRetentionDays,
   ctxFromRepo,
@@ -25,6 +26,7 @@ import {
   isServiceComponent,
   listRunningServices,
   readBackupManifest,
+  recordBackupIntegrity,
   resolveBackupDir,
   sha256File,
 } from "./backup-common";
@@ -55,6 +57,8 @@ export interface RestoreTarget {
 
 export interface RestorePreflight {
   manifest: BackupManifest;
+  /** The manifest as stored, before any `--services` filter. */
+  stored: BackupManifest;
   backupDir: string;
   /** Services from the (possibly --services-filtered) manifest. */
   targets: RestoreTarget[];
@@ -416,7 +420,8 @@ export function preflightRestore(
   assertValidBackupName(input.backupId);
   const backupDir = resolveBackupDir(rootDir, input.backupId);
   const manifestPath = join(backupDir, "manifest.json");
-  let manifest = readBackupManifest(manifestPath);
+  const stored = readBackupManifest(manifestPath);
+  let manifest = stored;
 
   if (input.serviceIds && input.serviceIds.length > 0) {
     manifest = filterManifestServices(manifest, input.serviceIds);
@@ -443,6 +448,7 @@ export function preflightRestore(
 
   return {
     manifest,
+    stored,
     backupDir,
     targets: restoreTargets(manifest),
     versionError,
@@ -493,11 +499,29 @@ export async function restoreBackup(
   // deployment as it was.
   const plans = new Map<BackupDatabaseComponent, coreServices.RestorePass[] | null>();
   try {
+    const verified = new Set<string>();
     for (const svc of pre.targets) {
       for (const component of [...svc.databases, ...svc.volumes]) {
-        backupFilePath(pre.backupDir, component);
-        await verifyBackupComponentFile(component, pre.backupDir);
+        try {
+          backupFilePath(pre.backupDir, component);
+          await verifyBackupComponentFile(component, pre.backupDir);
+        } catch (error) {
+          await recordBackupIntegrity(infraDir, pre.stored, false);
+          throw error;
+        }
+        verified.add(component.file);
       }
+    }
+    // A full restore has checked the files it restores; the rest are checked
+    // too, so the whole backup's integrity can be recorded. The kit and the
+    // extension state are not restored here, so a problem there is reported
+    // and does not refuse the restore.
+    if (!input.serviceIds?.length) {
+      const problems = await backupIntegrityProblems(pre.backupDir, pre.stored, verified);
+      for (const problem of problems) log.warn(`Backup integrity: ${problem}`);
+      await recordBackupIntegrity(infraDir, pre.stored, problems.length === 0);
+    }
+    for (const svc of pre.targets) {
       for (const vol of svc.databases) {
         const file = backupFilePath(pre.backupDir, vol);
         // Database restores require a live server. A service can hold a

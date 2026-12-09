@@ -1186,7 +1186,15 @@ describe("monitoring reads have their own capacity", () => {
           services: [],
         };
       case "backup.list":
-        return { backups: [], warningCount: 0 };
+        return {
+          backups: [],
+          warningCount: 0,
+          importLeftovers: [],
+          lastPrune: null,
+          retentionDays: 30,
+          verifying: false,
+          instanceId: null,
+        };
       case "host.storage.inspect":
         return { measuredAt: new Date(baseTime).toISOString(), filesystems: [] };
       default:

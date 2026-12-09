@@ -10,15 +10,15 @@ import { mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { readBoundedRegularFile } from "../bounded-regular-file";
+import { BACKUP_PRUNE_MAX_PROBLEMS } from "../ops/backup-prune";
 import { atomicWrite } from "../release-files";
 import type { BackupManifest } from "./backup-manifest";
 import { withRecoverableLock } from "./recoverable-lock";
 
+export { BACKUP_PRUNE_MAX_PROBLEMS };
+
 /** Relative to `infra/docker`. */
 export const BACKUP_CHECKS_FILE = "state/ops-agent/backup-checks.json";
-
-/** A prune records at most this many problems. */
-export const BACKUP_PRUNE_MAX_PROBLEMS = 16;
 
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const BACKUP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;

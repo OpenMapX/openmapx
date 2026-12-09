@@ -74,6 +74,47 @@ function request(operation: unknown, extra: Record<string, unknown> = {}) {
   };
 }
 
+/** An inventory entry of an instance backup as the agent lists it. */
+function inventoryEntry(backupId: string) {
+  const at = "2026-08-23T18:00:00.000Z";
+  return {
+    backupId,
+    createdAt: at,
+    expiresAt: "2026-09-22T18:00:00.000Z",
+    release: "2026.11.0",
+    manifestDigest: "f".repeat(64),
+    formatVersion: 1 as const,
+    scope: "instance",
+    labels: { "openmapx.purpose": "scheduled" },
+    components: [
+      {
+        kind: "database",
+        serviceId: "postgis",
+        volumeId: "db",
+        sizeBytes: 42,
+        sha256: "a".repeat(64),
+      },
+      { kind: "recovery-kit", sizeBytes: 8, sha256: "b".repeat(64) },
+    ],
+    extensions: [{ id: "openconditions", version: "0.9.0" }],
+    checks: { integrity: { at, ok: true }, restoreTest: null },
+    restorable: true,
+    serviceCount: 1,
+    volumeCount: 1,
+    totalBytes: 50,
+  };
+}
+
+const emptyInventory = {
+  backups: [],
+  warningCount: 0,
+  importLeftovers: [],
+  lastPrune: null,
+  retentionDays: 30,
+  verifying: false,
+  instanceId: "0b6a3f0e-6a8f-4c3e-9f4a-2d8c1e7b5a90",
+};
+
 const transferIdentity = {
   executionId: "job1_abcdefghijklmnop",
   operationKey: "opk1_abcdefghijklmnop",
@@ -380,6 +421,7 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
       authenticator: "c".repeat(64),
     },
   },
+  "backup.verify": { kind: "backup.verify", backupId: "pre-update-20260823", level: "integrity" },
   "system.diagnostics": { kind: "system.diagnostics" },
   "system.inspect": { kind: "system.inspect" },
   "host.storage.inspect": { kind: "host.storage.inspect" },
@@ -877,28 +919,11 @@ describe("ops contract", () => {
       parseOpsRequest(request({ kind: "backup.list", path: "/host/backups" }), { role: "api" }),
     ).toThrow(OpsContractError);
 
+    const usable = inventoryEntry("nightly-20260823");
     const inventory = {
+      ...emptyInventory,
       backups: [
-        {
-          backupId: "nightly-20260823",
-          createdAt: "2026-08-23T18:00:00.000Z",
-          release: "2026.11.0",
-          manifestDigest: "f".repeat(64),
-          formatVersion: 1,
-          verified: true,
-          volumes: [
-            {
-              serviceId: "postgis",
-              volumeId: "db",
-              mode: "pg_dump",
-              sizeBytes: 42,
-              sha256: "a".repeat(64),
-            },
-          ],
-          serviceCount: 1,
-          volumeCount: 1,
-          totalBytes: 42,
-        },
+        usable,
         {
           backupId: "corrupt-entry",
           createdAt: "2026-08-23T19:00:00.000Z",
@@ -908,6 +933,7 @@ describe("ops contract", () => {
           corrupt: true,
           corruptReason: "missing_manifest",
         },
+        { ...inventoryEntry("missing-file"), corrupt: true, corruptReason: "missing_file" },
       ],
       warningCount: 1,
     };
@@ -919,18 +945,179 @@ describe("ops contract", () => {
       }),
     ).toThrow();
     for (const invalidEntry of [
-      { ...inventory.backups[0], formatVersion: 2 },
-      { ...inventory.backups[0], formatVersion: undefined },
-      { ...inventory.backups[0], release: undefined },
-      { ...inventory.backups[0], verified: undefined },
-      { ...inventory.backups[0], manifestDigest: undefined },
-      {
-        ...inventory.backups[0],
-        volumes: [{ ...inventory.backups[0]?.volumes?.[0], sha256: null }],
-      },
+      { ...usable, formatVersion: 2 },
+      { ...usable, formatVersion: undefined },
+      { ...usable, release: undefined },
+      { ...usable, manifestDigest: undefined },
+      { ...usable, scope: undefined },
+      { ...usable, labels: undefined },
+      { ...usable, components: undefined },
+      { ...usable, extensions: undefined },
+      { ...usable, checks: undefined },
+      { ...usable, restorable: undefined },
+      { ...usable, corruptReason: "missing_file" },
+      { ...usable, verified: true },
+      { ...usable, components: [{ ...usable.components[0], sha256: null }] },
+      { ...usable, components: [{ ...usable.components[0], mode: "tar" }] },
+      { ...usable, checks: { ...usable.checks, integrity: { at: usable.createdAt, ok: "yes" } } },
     ]) {
       expect(() =>
-        parseOpsResult("backup.list", { backups: [invalidEntry], warningCount: 0 }),
+        parseOpsResult("backup.list", { ...emptyInventory, backups: [invalidEntry] }),
+      ).toThrow();
+    }
+  });
+
+  it("bounds the backup inventory at a full store and its listing extras", () => {
+    const entries = (count: number) =>
+      Array.from({ length: count }, (_, index) => inventoryEntry(`b${index}`));
+    expect(
+      parseOpsResult("backup.list", {
+        ...emptyInventory,
+        backups: entries(OPS_MAX_BACKUP_INVENTORY_ENTRIES),
+      }).backups,
+    ).toHaveLength(512);
+    expect(() =>
+      parseOpsResult("backup.list", {
+        ...emptyInventory,
+        backups: entries(OPS_MAX_BACKUP_INVENTORY_ENTRIES + 1),
+      }),
+    ).toThrow();
+    const leftovers = Array.from(
+      { length: 17 },
+      (_, index) => `.import-${index.toString(16).padStart(16, "0")}`,
+    );
+    expect(
+      parseOpsResult("backup.list", { ...emptyInventory, importLeftovers: leftovers.slice(0, 16) })
+        .importLeftovers,
+    ).toHaveLength(16);
+    for (const invalid of [
+      { importLeftovers: leftovers },
+      { importLeftovers: [".import-xyz"] },
+      { lastPrune: { at: "2026-12-01T00:00:00.000Z", ok: false, problems: Array(17).fill("b1") } },
+      { lastPrune: { at: "2026-12-01T00:00:00.000Z", ok: true, extra: 1 } },
+      { retentionDays: 0 },
+      { verifying: undefined },
+      { instanceId: "not-a-uuid" },
+      { instanceId: undefined },
+    ])
+      expect(() => parseOpsResult("backup.list", { ...emptyInventory, ...invalid })).toThrow();
+  });
+
+  it("drops a key a later agent adds to the backup inventory, and refuses it in its own check", () => {
+    const later = {
+      ...emptyInventory,
+      futureTop: 1,
+      backups: [{ ...inventoryEntry("b1"), futureEntry: true }],
+    };
+    expect(() => parseOpsResult("backup.list", later)).toThrow();
+    const received = parseReceivedOpsResult("backup.list", later);
+    expect(received).not.toHaveProperty("futureTop");
+    expect(received.backups[0]).not.toHaveProperty("futureEntry");
+    expect(received.backups[0]?.backupId).toBe("b1");
+  });
+
+  it("accepts both verification levels and refuses unknown keys in the request and result", () => {
+    for (const level of ["integrity", "restore"] as const)
+      expect(
+        parseOpsRequest(request({ kind: "backup.verify", backupId: "b1", level }), { role: "api" })
+          .operation,
+      ).toEqual({ kind: "backup.verify", backupId: "b1", level });
+    for (const operation of [
+      { kind: "backup.verify", backupId: "b1", level: "integrity", force: true },
+      { kind: "backup.verify", backupId: "b1", level: "full" },
+      { kind: "backup.verify", backupId: "b1" },
+      { kind: "backup.verify", backupId: "../b1", level: "integrity" },
+    ])
+      expect(() => parseOpsRequest(request(operation), { role: "api" })).toThrow(OpsContractError);
+    const at = "2026-12-01T04:30:00.000Z";
+    const result = {
+      integrity: { at, ok: true },
+      restoreTest: { at, ok: false, durationMs: 12, skipped: "disk" },
+    };
+    expect(parseOpsResult("backup.verify", result)).toEqual(result);
+    expect(parseOpsResult("backup.verify", { integrity: { at, ok: false } })).toEqual({
+      integrity: { at, ok: false },
+    });
+    for (const invalid of [
+      { ...result, extra: 1 },
+      { integrity: { at, ok: true, extra: 1 } },
+      { integrity: { at, ok: true }, restoreTest: { ...result.restoreTest, skipped: "busy" } },
+      {},
+    ])
+      expect(() => parseOpsResult("backup.verify", invalid)).toThrow();
+  });
+
+  it("accepts backup times only as toISOString writes them, at most to the millisecond", () => {
+    const precise = "2026-12-01T04:30:00.1234Z";
+    const offset = "2026-12-01T04:30:00.123+01:00";
+    const preview = (at: string) => ({
+      proof: {
+        inventoryDigest: "a".repeat(64),
+        policyRevision: "b".repeat(64),
+        previewedAt: at,
+        expiresAt: at,
+        authenticator: "c".repeat(64),
+      },
+      cutoff: at,
+      retentionDays: 30,
+      policySource: "host" as const,
+      candidates: [{ backupId: "b1", createdAt: at, expiresAt: at, totalBytes: 1, corrupt: false }],
+      retainedCount: 0,
+      corruptBackups: [],
+    });
+    for (const at of [
+      "2026-12-01T04:30:00Z",
+      "2026-12-01T04:30:00.1Z",
+      "2026-12-01T04:30:00.123Z",
+    ]) {
+      expect(parseOpsResult("backup.verify", { integrity: { at, ok: true } })).toBeTruthy();
+      expect(parseOpsResult("backup.prune.preview", preview(at))).toEqual(preview(at));
+    }
+    for (const at of [precise, offset]) {
+      for (const field of ["previewedAt", "expiresAt"] as const)
+        expect(() =>
+          parseOpsResult("backup.prune.preview", {
+            ...preview("2026-12-01T04:30:00.123Z"),
+            proof: { ...preview("2026-12-01T04:30:00.123Z").proof, [field]: at },
+          }),
+        ).toThrow();
+      const valid = preview("2026-12-01T04:30:00.123Z");
+      expect(() => parseOpsResult("backup.prune.preview", { ...valid, cutoff: at })).toThrow();
+      expect(() =>
+        parseOpsResult("backup.prune.preview", {
+          ...valid,
+          candidates: [{ ...valid.candidates[0], createdAt: at }],
+        }),
+      ).toThrow();
+      expect(() =>
+        parseOpsResult("backup.prune.preview", {
+          ...valid,
+          candidates: [{ ...valid.candidates[0], expiresAt: at }],
+        }),
+      ).toThrow();
+      expect(() => parseOpsResult("backup.verify", { integrity: { at, ok: true } })).toThrow();
+      expect(() =>
+        parseOpsResult("backup.list", {
+          ...emptyInventory,
+          backups: [{ ...inventoryEntry("b1"), createdAt: at }],
+        }),
+      ).toThrow();
+      expect(() =>
+        parseOpsResult("backup.list", { ...emptyInventory, lastPrune: { at, ok: true } }),
+      ).toThrow();
+      expect(() =>
+        parseOpsResult("backup.list", {
+          ...emptyInventory,
+          backups: [
+            {
+              ...inventoryEntry("b1"),
+              checks: {
+                integrity: null,
+                restoreTest: { at, ok: true, durationMs: 1, skipped: null },
+              },
+            },
+          ],
+        }),
       ).toThrow();
     }
   });
@@ -2600,6 +2787,72 @@ it("accepts backup.restore with optional leaveStopped", () => {
     serviceIds: ["postgis"],
     stopRunning: true,
     leaveStopped: true,
+  });
+});
+
+describe("backup inventory result budget", () => {
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
+  const at = "2026-12-01T04:23:00.000Z";
+  const digest = "f".repeat(64);
+  const longest = (index: number, length: number) =>
+    `${String(index).padStart(3, "0")}${"b".repeat(length - 3)}`;
+
+  it("holds a full store of instance backups with the longest names and their components", () => {
+    const serviceId = (index: number) => `s${String(index).padStart(2, "0")}${"x".repeat(29)}`;
+    const backups = Array.from({ length: OPS_MAX_BACKUP_INVENTORY_ENTRIES }, (_, index) => ({
+      backupId: longest(index, OPS_MAX_BACKUP_ID_LENGTH),
+      createdAt: at,
+      expiresAt: at,
+      release: "r".repeat(128),
+      manifestDigest: digest,
+      formatVersion: 1 as const,
+      scope: "instance",
+      labels: {
+        "openmapx.purpose": "pre-extension-update",
+        "openmapx.job": "0b6a3f0e-6a8f-4c3e-9f4a-2d8c1e7b5a90",
+        "openmapx.targetRelease": "v".repeat(32),
+      },
+      components: [
+        { kind: "database", serviceId: "postgis", volumeId: "openmapx-pgdata" },
+        ...[1, 2].map((volume) => ({
+          kind: "volume",
+          serviceId: serviceId(volume),
+          volumeId: `${serviceId(volume)}-data`,
+        })),
+        { kind: "extension-state" },
+        { kind: "recovery-kit" },
+      ].map((component) => ({
+        ...component,
+        sizeBytes: Number.MAX_SAFE_INTEGER,
+        sha256: digest,
+      })),
+      extensions: [{ id: "openconditions", version: "0.9.0" }],
+      checks: {
+        integrity: { at, ok: true },
+        restoreTest: { at, ok: true, durationMs: Number.MAX_SAFE_INTEGER, skipped: null },
+      },
+      restorable: true,
+      serviceCount: 3,
+      volumeCount: 3,
+      totalBytes: Number.MAX_SAFE_INTEGER,
+    }));
+    const inventory = {
+      backups,
+      warningCount: 18,
+      importLeftovers: Array.from(
+        { length: 16 },
+        (_, index) => `.import-${index.toString(16).padStart(16, "0")}`,
+      ),
+      lastPrune: { at, ok: false, problems: Array.from({ length: 16 }, (_, i) => longest(i, 128)) },
+      retentionDays: 36500,
+      verifying: false,
+      instanceId: "0b6a3f0e-6a8f-4c3e-9f4a-2d8c1e7b5a90",
+    };
+    const size = bytes(parseOpsResult("backup.list", inventory));
+    expect(size).toBeGreaterThan(256 * 1024);
+    expect(size).toBeLessThanOrEqual(OPS_KIND_POLICIES["backup.list"].maxResultBytes);
+    expect(OPS_KIND_POLICIES["backup.list"].maxResultBytes).toBe(1024 * 1024);
+    expect(parseBoundedOpsResult("backup.list", inventory)).toEqual(inventory);
   });
 });
 

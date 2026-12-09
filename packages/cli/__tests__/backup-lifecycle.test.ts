@@ -26,6 +26,7 @@ import {
   createBackup,
   discoverBackupableServices,
   pruneExpiredBackups,
+  verifyBackup,
 } from "../src/commands/backup";
 import {
   BackupWriterUnresolvedError,
@@ -1151,4 +1152,99 @@ it("records a failed deletion and still deletes the rest", async () => {
 it("records a create's closing prune as a prune", async () => {
   await createBackup({ rootDir: root, name: "b1", serviceIds: ["postgis"] });
   expect(coreServices.readBackupChecks(infraDir()).lastPrune).toMatchObject({ ok: true });
+});
+
+it("records the integrity of a new backup, which it computed by reading each finished file", async () => {
+  dumpAndTwoTarServices();
+  const before = Date.now();
+  const { manifest } = await createBackup({ rootDir: root, name: "fresh" });
+  const record = coreServices.readBackupChecks(infraDir());
+  expect(record.backups.fresh).toEqual({
+    components: coreServices.componentDigests(manifest),
+    integrity: { at: expect.any(String), ok: true },
+    restoreTest: null,
+  });
+  expect(Date.parse(record.backups.fresh?.integrity?.at ?? "")).toBeGreaterThanOrEqual(before);
+  expect(coreServices.checksFor(record, manifest)?.integrity?.ok).toBe(true);
+});
+
+it("verifies a backup's files and its recovery kit on demand and records the result", async () => {
+  dumpAndTwoTarServices();
+  await createBackup({ rootDir: root, name: "checked" });
+  await coreServices.updateBackupChecks(infraDir(), (record) => {
+    delete record.backups.checked;
+  });
+  const result = await verifyBackup("checked", { rootDir: root });
+  expect(result).toMatchObject({ integrity: { ok: true }, problems: [], recorded: true });
+  expect(coreServices.readBackupChecks(infraDir()).backups.checked?.integrity).toEqual(
+    result.integrity,
+  );
+});
+
+it("records a failed verification naming the changed file and keeps the restore test", async () => {
+  dumpAndTwoTarServices();
+  const { manifest } = await createBackup({ rootDir: root, name: "changed" });
+  const restoreTest = { at: "2026-12-01T00:00:00.000Z", ok: true, durationMs: 5, skipped: null };
+  await coreServices.updateBackupChecks(infraDir(), (record) => {
+    const entry = record.backups.changed;
+    if (entry) entry.restoreTest = restoreTest;
+  });
+  const archive = manifest.components.find((component) => component.kind === "volume");
+  if (!archive) throw Error("Missing archive");
+  const path = join(backupsRoot(), "changed", archive.file);
+  const bytes = readFileSync(path);
+  bytes[0] = (bytes[0] ?? 0) ^ 0xff;
+  chmodSync(path, 0o600);
+  writeFileSync(path, bytes);
+  const result = await verifyBackup("changed", { rootDir: root });
+  expect(result.integrity.ok).toBe(false);
+  expect(result.problems).toEqual([`${archive.file} has another digest`]);
+  expect(coreServices.readBackupChecks(infraDir()).backups.changed).toMatchObject({
+    integrity: { ok: false },
+    restoreTest,
+  });
+});
+
+it("fails the integrity of a backup whose kit does not read as a kit, or whose foreign file is missing", async () => {
+  dumpAndTwoTarServices();
+  await createBackup({ rootDir: root, name: "kit" });
+  const directory = join(backupsRoot(), "kit");
+  const kit = Buffer.from("not a tar archive");
+  chmodSync(join(directory, "recovery-kit.tar"), 0o600);
+  writeFileSync(join(directory, "recovery-kit.tar"), kit);
+  const raw = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
+  for (const component of raw.components)
+    if (component.kind === "recovery-kit") {
+      component.sizeBytes = kit.length;
+      component.sha256 = createHash("sha256").update(kit).digest("hex");
+    }
+  raw.components.push({
+    kind: "search-index",
+    file: "search-index.bin",
+    sizeBytes: 1,
+    sha256: "c".repeat(64),
+  });
+  chmodSync(join(directory, "manifest.json"), 0o600);
+  writeFileSync(join(directory, "manifest.json"), JSON.stringify(raw));
+  const result = await verifyBackup("kit", { rootDir: root });
+  expect(result.integrity.ok).toBe(false);
+  expect(result.problems).toEqual(["search-index.bin is missing or not a regular file"]);
+  rmSync(join(directory, "manifest.json"));
+  raw.components.pop();
+  writeFileSync(join(directory, "manifest.json"), JSON.stringify(raw));
+  const kitOnly = await verifyBackup("kit", { rootDir: root });
+  expect(kitOnly.integrity.ok).toBe(false);
+  expect(kitOnly.problems).toEqual([
+    expect.stringMatching(/^recovery-kit\.tar does not read as a recovery kit: /),
+  ]);
+});
+
+it("refuses to verify a backup whose manifest names another backup", async () => {
+  dumpAndTwoTarServices();
+  await createBackup({ rootDir: root, name: "named" });
+  const directory = join(backupsRoot(), "named");
+  const raw = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
+  rmSync(join(directory, "manifest.json"));
+  writeFileSync(join(directory, "manifest.json"), JSON.stringify({ ...raw, name: "other" }));
+  await expect(verifyBackup("named", { rootDir: root })).rejects.toThrow("names another backup");
 });

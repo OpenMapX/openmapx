@@ -32,11 +32,18 @@ function fixture(contents = "trusted"): { root: string; file: string } {
   return { root, file };
 }
 
-function listTestDirectory(root: string, components: readonly string[], maximumEntries: number) {
+function listTestDirectory(
+  root: string,
+  components: readonly string[],
+  maximumEntries: number,
+  skip?: (name: string) => boolean,
+) {
   if (process.platform === "linux") {
-    return listDescriptorAnchoredDirectory(root, components, { maximumEntries });
+    return listDescriptorAnchoredDirectory(root, components, { maximumEntries, skip });
   }
-  const anchor = mkdtempSync(join(root, ".test-list-anchor-"));
+  // Outside the listed directory, so the listing never meets it.
+  const anchor = mkdtempSync(join(tmpdir(), "openmapx-test-list-anchor-"));
+  roots.push(anchor);
   const targets = [
     root,
     ...components.map((_component, index) => join(root, ...components.slice(0, index + 1))),
@@ -44,6 +51,7 @@ function listTestDirectory(root: string, components: readonly string[], maximumE
   let opened = 0;
   return listDescriptorAnchoredDirectory(root, components, {
     maximumEntries,
+    skip,
     descriptorAnchorRoot: anchor,
     hooks: {
       descriptorOpened: (descriptor) => {
@@ -99,6 +107,25 @@ describe("descriptor-anchored bounded reads", () => {
       { name: "value.json", type: "file" },
     ]);
     expect(() => listTestDirectory(root, ["one", "two"], 1)).toThrow(
+      "Trusted directory listing rejected",
+    );
+  });
+
+  it("leaves skipped names out unchecked and uncounted", () => {
+    const { root } = fixture();
+    const store = join(root, "one", "two");
+    writeFileSync(join(store, ".backup-store.lock"), "{}", { mode: 0o600 });
+    mkdirSync(join(store, ".import-0123456789abcdef"), { mode: 0o700 });
+    rmSync(join(store, "value.json"));
+    mkdirSync(join(store, "b1"), { mode: 0o700 });
+    const skip = (name: string) => name.startsWith(".");
+    expect(listTestDirectory(root, ["one", "two"], 3, skip)).toEqual([
+      { name: "b1", type: "directory" },
+    ]);
+    expect(listTestDirectory(root, ["one", "two"], 1, skip)).toEqual([
+      { name: "b1", type: "directory" },
+    ]);
+    expect(() => listTestDirectory(root, ["one", "two"], 3)).toThrow(
       "Trusted directory listing rejected",
     );
   });

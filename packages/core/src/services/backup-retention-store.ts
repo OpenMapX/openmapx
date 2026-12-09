@@ -2,20 +2,16 @@
 import { type Dirent, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { AnchoredDirectory, sameInode } from "../build-artifacts/filesystem";
-import { BACKUP_INVENTORY_MAX_ENTRIES } from "../ops/backup-prune";
+import { BACKUP_INVENTORY_MAX_ENTRIES, BACKUP_STORE_MAX_ENTRIES } from "../ops/backup-prune";
 import { BACKUP_FORMAT_VERSION } from "./backup-format";
 import { backupRetentionExpiry } from "./backup-retention";
 import { withRecoverableLock } from "./recoverable-lock";
 
+export { BACKUP_STORE_MAX_ENTRIES };
+
 const namePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const BACKUP_STORE_LOCK_FILE = ".backup-store.lock";
 const IMPORT_ENTRY = /^\.import-[a-f0-9]{16}$/;
-
-/**
- * The most entries the backups directory may hold: every backup, the store
- * lock and its reclaim file, and sixteen import leftovers.
- */
-export const BACKUP_STORE_MAX_ENTRIES = BACKUP_INVENTORY_MAX_ENTRIES + 18;
 
 /**
  * Refuses a new backup when the store already holds as many backups as its
@@ -61,10 +57,11 @@ export function withBackupStoreLock<T>(
   infraDir: string,
   run: () => Promise<T> | T,
   signal?: AbortSignal,
+  waitMs = 60_000,
 ): Promise<T> {
   return withRecoverableLock(
     backupStoreLockPath(infraDir),
-    { purpose: "backup-store", waitMs: 60_000, ...(signal ? { signal } : {}) },
+    { purpose: "backup-store", waitMs, ...(signal ? { signal } : {}) },
     run,
   );
 }

@@ -21,12 +21,12 @@ import {
   verifyControlEffectSettlement,
 } from "@openmapx/core/build-artifacts";
 import {
+  BACKUP_INVENTORY_MAX_IMPORT_LEFTOVERS,
   compareServiceBuildOrder,
   createServiceBatchResult,
   type ExecutionRef,
   executionRefSchema,
   OPS_MAX_BACKUP_ID_LENGTH,
-  OPS_MAX_BACKUP_INVENTORY_ENTRIES,
   type OpsOperationKind,
   type OpsResultFor,
 } from "@openmapx/core/ops";
@@ -34,6 +34,7 @@ import { services as coreServices } from "@openmapx/core/server";
 import { inspectReleaseExtensionCompatibility } from "./configuration-release-preflight";
 import { inspectDataInventory } from "./data-inventory";
 import {
+  type DescriptorDirectoryEntry,
   hashDescriptorAnchoredFile,
   listDescriptorAnchoredDirectory,
   readDescriptorAnchoredUtf8,
@@ -74,7 +75,7 @@ const DATA_TYPE_ALIASES: Readonly<Record<string, readonly string[]>> = {
   tiles: ["tile-mbtiles", "tile-fonts"],
 };
 
-type BackupKind = "backup.create" | "backup.restore" | "backup.delete";
+type BackupKind = "backup.create" | "backup.restore" | "backup.delete" | "backup.verify";
 type BackupInventoryEntry = OpsResultFor<"backup.list">["backups"][number];
 
 interface FixedCliOptions {
@@ -250,26 +251,169 @@ function corruptEntry(
   };
 }
 
-function inspectBackupInventory(rootDir: string): OpsResultFor<"backup.list"> {
-  const root = backupRoot(rootDir);
-  if (!strictDirectory(root)) return { backups: [], warningCount: 0 };
+/** A recorded time as the result writes it, to the millisecond. */
+function resultTime(at: string): string {
+  return new Date(at).toISOString();
+}
+
+/** The listing of the store's root, and what it left out by name. */
+interface BackupStoreListing {
+  entries: DescriptorDirectoryEntry[];
+  importLeftovers: string[];
+  /** Names left out other than the store lock and import leftovers. */
+  oddNames: number;
+}
+
+/**
+ * Lists the store's root without the names no backup can have: the store
+ * lock, which exists for the whole of every backup operation, import
+ * leftovers and any other name outside the backup-name pattern. None of them
+ * fails the listing; the root holding more entries than the store's bound does.
+ */
+function listBackupStore(rootDir: string): BackupStoreListing {
+  const importLeftovers: string[] = [];
+  let oddNames = 0;
+  let skipped = 0;
   const entries = listDescriptorAnchoredDirectory(backupRoot(rootDir), [], {
-    maximumEntries: OPS_MAX_BACKUP_INVENTORY_ENTRIES,
+    maximumEntries: coreServices.BACKUP_STORE_MAX_ENTRIES,
+    skip: (name) => {
+      const lock = coreServices.isBackupStoreLockEntry(name);
+      const leftover = coreServices.isBackupImportEntry(name);
+      if (!lock && !leftover && BACKUP_ID.test(name) && name.length <= OPS_MAX_BACKUP_ID_LENGTH)
+        return false;
+      skipped += 1;
+      if (skipped > coreServices.BACKUP_STORE_MAX_ENTRIES)
+        throw new Error("Backup store holds too many entries");
+      if (leftover) {
+        if (importLeftovers.length < BACKUP_INVENTORY_MAX_IMPORT_LEFTOVERS)
+          importLeftovers.push(name);
+      } else if (!lock) oddNames += 1;
+      return true;
+    },
   });
-  const backups: BackupInventoryEntry[] = [];
-  let warningCount = 0;
-  for (const entry of entries) {
-    if (!BACKUP_ID.test(entry.name) || entry.name.length > OPS_MAX_BACKUP_ID_LENGTH) {
-      throw new Error("Backup authority rejected");
+  importLeftovers.sort();
+  return { entries, importLeftovers, oddNames };
+}
+
+/**
+ * Whether each component file is listed in the backup's directory as a
+ * regular file with its recorded size. Nothing is read.
+ */
+function componentFilesPresent(
+  rootDir: string,
+  backupId: string,
+  manifest: coreServices.BackupManifest,
+  children: readonly DescriptorDirectoryEntry[],
+): boolean {
+  const files = new Set(children.filter((child) => child.type === "file").map(({ name }) => name));
+  const directory = join(backupRoot(rootDir), backupId);
+  for (const component of [...manifest.components, ...manifest.foreignComponents]) {
+    if (!files.has(component.file)) return false;
+    try {
+      const stats = lstatSync(join(directory, component.file));
+      if (!stats.isFile() || stats.size !== component.sizeBytes) return false;
+    } catch {
+      return false;
     }
+  }
+  return true;
+}
+
+function inventoryComponents(
+  manifest: coreServices.BackupManifest,
+): NonNullable<BackupInventoryEntry["components"]> {
+  const byFile = new Map<
+    string,
+    coreServices.BackupComponent | coreServices.ForeignBackupComponent
+  >();
+  for (const component of [...manifest.components, ...manifest.foreignComponents])
+    byFile.set(component.file, component);
+  return manifest.componentOrder.flatMap((file) => {
+    const component = byFile.get(file);
+    if (!component) return [];
+    const ids =
+      component.kind === "database" || component.kind === "volume"
+        ? {
+            serviceId: (component as coreServices.BackupDatabaseComponent).service,
+            volumeId: (component as coreServices.BackupDatabaseComponent).volume,
+          }
+        : {};
+    return [
+      {
+        kind: component.kind,
+        ...ids,
+        sizeBytes: component.sizeBytes,
+        sha256: component.sha256,
+      },
+    ];
+  });
+}
+
+function inventoryChecks(
+  record: coreServices.BackupCheckRecord,
+  manifest: coreServices.BackupManifest,
+): NonNullable<BackupInventoryEntry["checks"]> {
+  const checks = coreServices.checksFor(record, manifest);
+  return {
+    integrity: checks?.integrity
+      ? { at: resultTime(checks.integrity.at), ok: checks.integrity.ok }
+      : null,
+    restoreTest: checks?.restoreTest
+      ? {
+          at: resultTime(checks.restoreTest.at),
+          ok: checks.restoreTest.ok,
+          durationMs: checks.restoreTest.durationMs,
+          skipped: checks.restoreTest.skipped,
+        }
+      : null,
+  };
+}
+
+function lastPruneOf(
+  record: coreServices.BackupCheckRecord,
+): OpsResultFor<"backup.list">["lastPrune"] {
+  const prune = record.lastPrune;
+  if (!prune) return null;
+  return {
+    at: resultTime(prune.at),
+    ok: prune.ok,
+    ...(prune.problems ? { problems: [...prune.problems] } : {}),
+  };
+}
+
+function readInstanceIdOrNull(infraDir: string): string | null {
+  try {
+    return coreServices.readInstanceId(infraDir);
+  } catch {
+    return null;
+  }
+}
+
+function inspectBackupInventory(rootDir: string): OpsResultFor<"backup.list"> {
+  const infraDir = infraDirectory(rootDir);
+  const record = coreServices.readBackupChecks(infraDir);
+  const listing = {
+    retentionDays: coreServices.readAppliedPlatformValues(infraDir).backupRetentionDays,
+    verifying: false,
+    instanceId: readInstanceIdOrNull(infraDir),
+    lastPrune: lastPruneOf(record),
+  };
+  const root = backupRoot(rootDir);
+  if (!strictDirectory(root))
+    return { backups: [], warningCount: 0, importLeftovers: [], ...listing };
+  const { entries, importLeftovers, oddNames } = listBackupStore(rootDir);
+  const backups: BackupInventoryEntry[] = [];
+  let warningCount = oddNames;
+  for (const entry of entries) {
     if (entry.type !== "directory") {
       backups.push(corruptEntry(entry.name, "unsafe_entry"));
       warningCount += 1;
       continue;
     }
     let parsed: ParsedBackupManifest;
+    let children: DescriptorDirectoryEntry[];
     try {
-      const children = listDescriptorAnchoredDirectory(backupRoot(rootDir), [entry.name], {
+      children = listDescriptorAnchoredDirectory(backupRoot(rootDir), [entry.name], {
         maximumEntries: MAX_BACKUP_VOLUMES + 1,
       });
       if (!children.some((child) => child.name === "manifest.json" && child.type === "file")) {
@@ -284,60 +428,39 @@ function inspectBackupInventory(rootDir: string): OpsResultFor<"backup.list"> {
       continue;
     }
     const { manifest } = parsed;
-    // Until the inventory reports components, database and volume components
-    // keep the volume entries of its result.
-    const volumeDetails = manifest.components.flatMap((component) =>
-      component.kind === "database" || component.kind === "volume"
-        ? [
-            {
-              serviceId: component.service,
-              volumeId: component.volume,
-              mode: component.kind === "database" ? ("pg_dump" as const) : ("tar" as const),
-              sizeBytes: component.sizeBytes,
-              sha256: component.sha256,
-            },
-          ]
-        : [],
-    );
     const files = [...manifest.components, ...manifest.foreignComponents];
-    let verified = true;
-    for (const component of files) {
-      try {
-        const measured = hashDescriptorAnchoredFile(
-          backupRoot(rootDir),
-          [entry.name, component.file],
-          {
-            maximumBytes: Number.MAX_SAFE_INTEGER,
-            expectedBytes: component.sizeBytes,
-            expectedSha256: component.sha256,
-          },
-        );
-        if (measured.sizeBytes !== component.sizeBytes || measured.sha256 !== component.sha256)
-          verified = false;
-      } catch {
-        verified = false;
-      }
-      if (!verified) break;
-    }
+    const present = componentFilesPresent(rootDir, entry.name, manifest, children);
+    if (!present) warningCount += 1;
     backups.push({
       backupId: entry.name,
-      createdAt: new Date(manifest.createdAt).toISOString(),
-      expiresAt: manifest.expiresAt,
+      createdAt: resultTime(manifest.createdAt),
+      expiresAt: resultTime(manifest.expiresAt),
       release: manifest.release?.release ?? null,
       manifestDigest: parsed.manifestDigest,
       formatVersion: manifest.formatVersion,
-      verified,
-      volumes: volumeDetails,
+      scope: manifest.scope,
+      labels: { ...manifest.labels },
+      components: inventoryComponents(manifest),
+      extensions: manifest.components.flatMap((component) =>
+        component.kind === "extension-state"
+          ? component.extensions.map(({ id, version }) => ({ id, version }))
+          : [],
+      ),
+      checks: inventoryChecks(record, manifest),
+      restorable: coreServices.fullRestoreRefusal(manifest) === null,
       serviceCount: manifest.services.length,
-      volumeCount: volumeDetails.length,
+      volumeCount: manifest.components.filter(
+        (component) => component.kind === "database" || component.kind === "volume",
+      ).length,
       totalBytes: files.reduce((total, component) => total + component.sizeBytes, 0),
+      ...(present ? {} : { corrupt: true, corruptReason: "missing_file" as const }),
     });
   }
   backups.sort(
     (left, right) =>
       right.createdAt.localeCompare(left.createdAt) || left.backupId.localeCompare(right.backupId),
   );
-  return { backups, warningCount };
+  return { backups, warningCount, importLeftovers, ...listing };
 }
 
 export async function inspectBackupAuthority(
@@ -351,14 +474,13 @@ export async function inspectBackupAuthority(
     const root = backupRoot(rootDir);
     const rootStats = strictDirectory(root);
     if (!rootStats) return kind === "backup.create";
-    const entries = listDescriptorAnchoredDirectory(backupRoot(rootDir), [], {
-      maximumEntries: OPS_MAX_BACKUP_INVENTORY_ENTRIES,
-    });
+    const { entries } = listBackupStore(rootDir);
     const entry = entries.find((candidate) => candidate.name === backupId);
     if (kind === "backup.create") return entry === undefined;
     if (entry?.type !== "directory") return false;
     if (kind === "backup.delete") return true;
     const { manifest } = parseManifest(rootDir, backupId);
+    if (kind === "backup.verify") return true;
     const available = new Set(manifest.services.map((service) => service.id));
     return serviceIds.every((serviceId) => available.has(serviceId));
   } catch {
@@ -400,30 +522,93 @@ export function inspectReleaseAuthority(rootDir: string, releaseId: string): boo
   }
 }
 
-function withBackupStoreLock<T>(rootDir: string, run: () => Promise<T>): Promise<T> {
+function withBackupStoreLock<T>(
+  rootDir: string,
+  run: () => Promise<T>,
+  waitMs?: number,
+): Promise<T> {
   mkdirSync(backupRoot(rootDir), { recursive: true, mode: 0o700 });
-  return coreServices.withBackupStoreLock(infraDirectory(rootDir), run);
+  return coreServices.withBackupStoreLock(infraDirectory(rootDir), run, undefined, waitMs);
 }
 
-export async function pruneBackupRetention(
+/**
+ * The scheduled ceiling prune: `backup prune` under the store lock with the
+ * applied retention. `"busy"` when another backup operation holds the store,
+ * and nothing is recorded; a later run tries again. Any other failure is
+ * recorded as a failed prune unless the CLI recorded this run itself.
+ */
+export async function runScheduledBackupRetention(
   rootDir: string,
-  retentionDays: number,
   runFixedCli: FixedCliRunner,
-): Promise<void> {
-  if (!Number.isSafeInteger(retentionDays) || retentionDays <= 0 || retentionDays > 36_500) {
-    throw new Error("Backup retention days must be an integer between 1 and 36500");
+  /** How long to wait for the store lock; a minute unless a test shortens it. */
+  lockWaitMs?: number,
+): Promise<"done" | "busy"> {
+  const infraDir = infraDirectory(rootDir);
+  const startedAt = Date.now();
+  try {
+    const retentionDays = coreServices.readAppliedPlatformValues(infraDir).backupRetentionDays;
+    if (!Number.isSafeInteger(retentionDays) || retentionDays <= 0 || retentionDays > 36_500) {
+      throw new Error("Backup retention days must be an integer between 1 and 36500");
+    }
+    await withBackupStoreLock(
+      rootDir,
+      async () => {
+        if (coreServices.readAppliedPlatformValues(infraDir).backupRetentionDays !== retentionDays)
+          throw Error("Backup retention changed before the scheduled prune");
+        await runFixedCli(["backup", "prune", "--retention-days", String(retentionDays)], {
+          signal: new AbortController().signal,
+          emitLog: () => {},
+        });
+      },
+      lockWaitMs,
+    );
+    return "done";
+  } catch (error) {
+    if (error instanceof coreServices.LockBusyError) return "busy";
+    try {
+      const recorded = coreServices.readBackupChecks(infraDir).lastPrune;
+      if (!recorded || Date.parse(recorded.at) < startedAt)
+        await coreServices.updateBackupChecks(infraDir, (record) => {
+          record.lastPrune = { at: new Date().toISOString(), ok: false };
+        });
+    } catch {
+      // The record is read back by every listing; one that cannot be written
+      // leaves the previous outcome in place until the next run.
+    }
+    return "done";
   }
-  await withBackupStoreLock(rootDir, async () => {
-    if (
-      coreServices.readAppliedPlatformValues(join(rootDir, "infra", "docker"))
-        .backupRetentionDays !== retentionDays
-    )
-      throw Error("Backup retention changed before the scheduled prune");
-    await runFixedCli(["backup", "prune", "--retention-days", String(retentionDays)], {
-      signal: new AbortController().signal,
-      emitLog: () => {},
-    });
-  });
+}
+
+/**
+ * Re-reads every component file of a backup, known and foreign, and compares
+ * size and SHA-256 with its manifest; for the recovery kit also checks that
+ * it reads as a kit. Nothing is changed.
+ */
+async function inspectBackupIntegrity(
+  rootDir: string,
+  backupId: string,
+  manifest: coreServices.BackupManifest,
+): Promise<boolean> {
+  for (const component of [...manifest.components, ...manifest.foreignComponents]) {
+    try {
+      hashDescriptorAnchoredFile(backupRoot(rootDir), [backupId, component.file], {
+        maximumBytes: Number.MAX_SAFE_INTEGER,
+        expectedBytes: component.sizeBytes,
+        expectedSha256: component.sha256,
+      });
+    } catch {
+      return false;
+    }
+  }
+  for (const component of manifest.components) {
+    if (component.kind !== "recovery-kit") continue;
+    try {
+      await coreServices.readRecoveryKit(join(backupRoot(rootDir), backupId, component.file));
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -1105,6 +1290,24 @@ export function createAdministrativeRuntime(
       }),
     );
     return { backupId: operation.backupId };
+  };
+  runtime["backup.verify"] = async (operation) => {
+    // The restore test arrives with a later agent.
+    if (operation.level !== "integrity") throw new OpsNotWiredError();
+    return withBackupStoreLock(options.rootDir, async () => {
+      const { manifest } = parseManifest(options.rootDir, operation.backupId);
+      const ok = await inspectBackupIntegrity(options.rootDir, operation.backupId, manifest);
+      const integrity = { at: new Date().toISOString(), ok };
+      await coreServices.updateBackupChecks(infraDirectory(options.rootDir), (record) => {
+        const kept = coreServices.checksFor(record, manifest);
+        record.backups[operation.backupId] = {
+          components: coreServices.componentDigests(manifest),
+          integrity,
+          restoreTest: kept?.restoreTest ?? null,
+        };
+      });
+      return { integrity };
+    });
   };
   runtime["data.inspect"] = async (operation) => inspectDataInventory(options.rootDir, operation);
   async function runMatchingDataCommand(
