@@ -267,6 +267,7 @@ const backupInventory = {
 /** What a backup listing reports beside its backups. */
 function backupListing() {
   return {
+    nextCursor: null,
     importLeftovers: [],
     lastPrune: null,
     retentionDays: 30,

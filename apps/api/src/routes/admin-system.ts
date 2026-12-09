@@ -4,6 +4,7 @@ import type { ReceivedOpsResultFor } from "@openmapx/core/ops";
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify";
 import { ActiveMaintenanceConflict } from "../services/active-maintenance-conflict";
 import type { AdminJobProtocol } from "../services/admin-job-state";
+import { readBackupInventoryPages } from "../services/backup-inventory";
 import { hostControlConfigured } from "../services/deployment-mode";
 import { DIRECT_OPS_IDEMPOTENCY_HEADER } from "../services/direct-ops-idempotency";
 import { extensionManifestIncompatibilities } from "../services/extension-compatibility";
@@ -133,12 +134,7 @@ type StatusUpdateFields = Pick<
 /** The pre-update backup's time from the agent's backup list; null when it cannot be read there. */
 async function backupCreatedAt(backupId: string, identity: string): Promise<string | null> {
   try {
-    const inventory = await executeAndWait(
-      createApiOpsClient(),
-      { kind: "backup.list" },
-      createDurableOpsKey("admin.system.backup.list", identity),
-      { signal: AbortSignal.timeout(30_000) },
-    );
+    const inventory = await readBackupInventoryPages("admin.system.backup.list", identity);
     return inventory.backups.find((backup) => backup.backupId === backupId)?.createdAt ?? null;
   } catch {
     return null;

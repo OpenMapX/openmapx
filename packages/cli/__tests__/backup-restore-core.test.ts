@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -19,6 +19,25 @@ import {
 import { restoreBackup } from "../src/lib/backup-restore";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
+
+// A file whose reads fail after it opened, as on a disk with read errors.
+const unreadable = vi.hoisted(() => ({ inode: undefined as number | undefined }));
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    createReadStream: ((path, options) => {
+      const descriptor = typeof options === "object" ? options?.fd : undefined;
+      if (
+        unreadable.inode !== undefined &&
+        typeof descriptor === "number" &&
+        actual.fstatSync(descriptor).ino === unreadable.inode
+      )
+        throw Object.assign(new Error("EIO: i/o error, read"), { code: "EIO" });
+      return actual.createReadStream(path, options);
+    }) as typeof actual.createReadStream,
+  };
+});
 
 const ERASURE_KEY = Buffer.from("0123456789abcdef0123456789abcdef");
 const HELPER_IMAGE = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
@@ -446,6 +465,76 @@ describe("restoreBackup core", () => {
     expect(coreServices.readBackupChecks(infraDir).backups["pre-update-1"]?.integrity?.ok).toBe(
       false,
     );
+  });
+
+  describe("a full restore of a backup whose extension state it does not restore", () => {
+    const STATE = "extension-state.tar.gz";
+
+    function addExtensionState(backupId: string, contents: string): string {
+      const directory = join(infraDir, "backups", backupId);
+      writeFileSync(join(directory, STATE), contents);
+      const manifest = readBackupManifest(join(directory, "manifest.json"));
+      manifest.components.push({
+        kind: "extension-state",
+        file: STATE,
+        sizeBytes: Buffer.byteLength(contents),
+        sha256: createHash("sha256").update(contents).digest("hex"),
+        extensions: [],
+      });
+      manifest.componentOrder.push(STATE);
+      writeFileSync(
+        join(directory, "manifest.json"),
+        coreServices.serializeBackupManifest(manifest),
+      );
+      return join(directory, STATE);
+    }
+
+    async function restoreLoggingWarnings(): Promise<string[]> {
+      const warnings: string[] = [];
+      const errorSpy = vi.spyOn(console, "error").mockImplementation((message: unknown) => {
+        warnings.push(String(message));
+      });
+      try {
+        await restoreBackup(infraDir, {
+          backupId: "pre-update-1",
+          stopRunning: true,
+          leaveStopped: false,
+        });
+      } finally {
+        errorSpy.mockRestore();
+      }
+      return warnings;
+    }
+
+    afterEach(() => {
+      unreadable.inode = undefined;
+    });
+
+    it("restores past a changed file there and records the failed integrity", async () => {
+      running(["postgis"]);
+      const state = addExtensionState("pre-update-1", "state");
+      writeFileSync(state, "STATE");
+      const warnings = await restoreLoggingWarnings();
+      expect(warnings).toEqual([
+        expect.stringContaining(`Backup integrity: ${STATE} has another digest`),
+      ]);
+      expect(coreServices.readBackupChecks(infraDir).backups["pre-update-1"]?.integrity?.ok).toBe(
+        false,
+      );
+    });
+
+    it("restores past a file there it cannot read and records the failed integrity", async () => {
+      running(["postgis"]);
+      const state = addExtensionState("pre-update-1", "state");
+      unreadable.inode = statSync(state).ino;
+      const warnings = await restoreLoggingWarnings();
+      expect(warnings).toEqual([
+        expect.stringContaining(`Backup integrity: ${STATE} could not be read: EIO`),
+      ]);
+      expect(coreServices.readBackupChecks(infraDir).backups["pre-update-1"]?.integrity?.ok).toBe(
+        false,
+      );
+    });
   });
 
   it("records nothing after a restore of selected services, which checked only their files", async () => {

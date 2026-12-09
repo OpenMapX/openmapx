@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import type { AuditAction } from "@openmapx/core/api-contracts";
 import { SERVICE_RESOURCE_FIELDS } from "@openmapx/core/configuration-values";
-import { type OpsResultFor, trustedConfigurationPayloadSchema } from "@openmapx/core/ops";
+import { trustedConfigurationPayloadSchema } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { isValidSecretKey } from "@openmapx/core/services/secret-key";
 import { getSharedMobilityOperationsState } from "@openmapx/mobility-core/shared-mobility-orchestrator";
@@ -11,6 +11,7 @@ import {
   getServiceSelectionSummary,
   validateServiceSelectionForWrite,
 } from "../services/admin-cli";
+import { type BackupInventory, readBackupInventoryPages } from "../services/backup-inventory";
 import { inspectServiceConfiguration } from "../services/configuration-ownership-view";
 import {
   DAWARICH_CREDENTIAL_MANAGED_CODE,
@@ -105,18 +106,13 @@ async function extensionManagedServiceKey(
   return null;
 }
 
-type BackupInventory = OpsResultFor<"backup.list">;
-
 async function loadBackupInventory(durableIdentity: string): Promise<BackupInventory> {
-  return executeAndWait(
-    createApiOpsClient(),
-    { kind: "backup.list" },
-    createDurableOpsKey("admin.backup.list", durableIdentity),
-    { signal: AbortSignal.timeout(30_000) },
-  );
+  return readBackupInventoryPages("admin.backup.list", durableIdentity);
 }
 
 function presentBackupInventory(inventory: BackupInventory) {
+  const warnings =
+    inventory.warningCount + inventory.backups.filter((backup) => backup.corrupt === true).length;
   return {
     backups: inventory.backups.map((backup) => ({
       name: backup.backupId,
@@ -128,10 +124,7 @@ function presentBackupInventory(inventory: BackupInventory) {
       totalBytes: backup.totalBytes,
       ...(backup.corrupt === true ? { corrupt: true, corruptReason: backup.corruptReason } : {}),
     })),
-    warnings:
-      inventory.warningCount === 0
-        ? []
-        : [`${inventory.warningCount} backup entries could not be validated`],
+    warnings: warnings === 0 ? [] : [`${warnings} backup entries could not be validated`],
     root: "ops-agent-managed",
   };
 }

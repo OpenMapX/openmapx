@@ -73,7 +73,9 @@ vi.mock("../../services/extension-settings.js", () => ({
   managedCapabilityTokenFor: (...args: unknown[]) => mockManagedCapabilityTokenFor(...args),
 }));
 
-const mockExecuteAndWait = vi.fn().mockResolvedValue({ backups: [], warningCount: 0 });
+const mockExecuteAndWait = vi
+  .fn()
+  .mockResolvedValue({ backups: [], nextCursor: null, warningCount: 0 });
 const mockOpsClient = {};
 vi.mock("../../services/ops-client.js", () => ({
   createApiOpsClient: () => mockOpsClient,
@@ -471,6 +473,7 @@ describe("backup administration", () => {
           totalBytes: 42,
         },
       ],
+      nextCursor: null,
       warningCount: 0,
     });
 
@@ -511,6 +514,7 @@ describe("backup administration", () => {
           totalBytes: 42,
         },
       ],
+      nextCursor: null,
       warningCount: 0,
     });
     const response = await app.inject({
@@ -772,11 +776,14 @@ describe("host changes while an update is open", () => {
         totalBytes: 42,
       },
     ],
+    nextCursor: null,
     warningCount: 0,
   };
   afterEach(() => {
     mockReadReleaseStatus.mockReset().mockResolvedValue(closedRelease);
-    mockExecuteAndWait.mockReset().mockResolvedValue({ backups: [], warningCount: 0 });
+    mockExecuteAndWait
+      .mockReset()
+      .mockResolvedValue({ backups: [], nextCursor: null, warningCount: 0 });
   });
 
   const requests: Array<[string, () => InjectOptions]> = [

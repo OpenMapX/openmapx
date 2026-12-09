@@ -48,6 +48,7 @@ const backupInventory = {
     { backupId: "pre-update-0", createdAt: "2026-11-30T04:23:00.000Z" },
     { backupId: "pre-update-1", createdAt: "2026-12-01T04:23:00.000Z" },
   ],
+  nextCursor: null,
 };
 const executeAndWait = vi.fn(
   async (_client: unknown, operation: { kind: string }): Promise<unknown> =>

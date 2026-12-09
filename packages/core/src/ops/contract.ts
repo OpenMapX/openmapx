@@ -137,6 +137,12 @@ export const OPS_MAX_REQUEST_TTL_MS = 30_000;
 export const OPS_MAX_CLOCK_SKEW_MS = 5_000;
 export const OPS_MAX_BACKUP_ID_LENGTH = 128;
 export const OPS_MAX_BACKUP_INVENTORY_ENTRIES = BACKUP_INVENTORY_MAX_ENTRIES;
+/**
+ * The bytes a `backup.list` page keeps free of entries for everything else it
+ * carries: the store-wide fields and its cursor. The agent adds an entry only
+ * while the page and this reserve fit the result budget.
+ */
+export const OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES = 16 * 1024;
 
 export const OPS_OPERATION_KINDS = [
   "integration.inventory",
@@ -675,7 +681,13 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   // Finishes or reverts the open update with an attempt of the candidate's helper.
   z.strictObject({ kind: z.literal("release.finish"), updateId: z.uuid() }),
   z.strictObject({ kind: z.literal("release.revert"), updateId: z.uuid() }),
-  kindOnly("backup.list"),
+  z.strictObject({
+    kind: z.literal("backup.list"),
+    /** The last backup of the previous page; the page lists only names after it. */
+    cursor: backupIdSchema.optional(),
+    /** The most backups the page lists; all of a full store unless given. */
+    limit: z.number().int().min(1).max(OPS_MAX_BACKUP_INVENTORY_ENTRIES).optional(),
+  }),
   z.strictObject({
     kind: z.literal("backup.create"),
     backupId: backupIdSchema,
@@ -1187,7 +1199,11 @@ const backupInventoryEntry = z
         z.strictObject({
           kind: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
           serviceId: serviceIdSchema.optional(),
-          volumeId: z.string().min(1).max(255).optional(),
+          volumeId: z
+            .string()
+            .max(255)
+            .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/)
+            .optional(),
           sizeBytes: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
           sha256: backupSha256,
         }),
@@ -1632,9 +1648,19 @@ export const OPS_RESULT_SCHEMAS = {
   /** The attempt the agent launched; its outcome is read through `release.status`. */
   "release.finish": z.strictObject({ attemptId: z.uuid() }),
   "release.revert": z.strictObject({ attemptId: z.uuid() }),
+  /**
+   * One page of the store, in code-unit order of the backup names. Every
+   * other field describes the whole store and is the same on every page.
+   */
   "backup.list": z.strictObject({
     backups: z.array(backupInventoryEntry).max(OPS_MAX_BACKUP_INVENTORY_ENTRIES),
-    /** Entries skipped by name, other than the store lock and import leftovers. */
+    /** The cursor of the next page: this page's last backup; null when no names follow. */
+    nextCursor: backupIdSchema.nullable(),
+    /**
+     * Store entries that cannot be a backup, other than the store lock and
+     * import leftovers: names outside the backup-name pattern and anything
+     * that is not a directory. Counted up to the bound.
+     */
     warningCount: z.number().int().min(0).max(BACKUP_STORE_MAX_ENTRIES),
     /** Extraction directories an interrupted import left; the next prune removes them. */
     importLeftovers: z
@@ -1647,8 +1673,12 @@ export const OPS_RESULT_SCHEMAS = {
         problems: z.array(z.string().min(1).max(128)).max(BACKUP_PRUNE_MAX_PROBLEMS).optional(),
       })
       .nullable(),
-    retentionDays: z.number().int().min(1).max(36_500),
-    /** Whether a verification of a backup runs now. */
+    /** The applied retention ceiling; null when the platform configuration cannot be read. */
+    retentionDays: z.number().int().min(1).max(36_500).nullable(),
+    /**
+     * Whether a restore test runs now. An integrity verification, which only
+     * reads the backup's files, does not count.
+     */
     verifying: z.boolean(),
     instanceId: z
       .string()

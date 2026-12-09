@@ -31,7 +31,7 @@ import {
   runScheduledBackupRetention,
 } from "./administrative-runtime";
 import { classify } from "./admission";
-import { hashDescriptorAnchoredFile } from "./descriptor-file";
+import { hashDescriptorAnchoredFileAsync } from "./descriptor-file";
 import {
   createUnavailableRuntime,
   dispatchOpsOperation,
@@ -39,10 +39,65 @@ import {
   OpsNotWiredError,
 } from "./runtime";
 
-// The hashing reader, observed: listing must not read file contents.
+// The descriptor-anchored readers need `/proc/self/fd`. Elsewhere each opened
+// descriptor is linked into a temporary anchor directory under its path, so
+// the same readers run. The hashing reader is observed: listing must not
+// read file contents.
+const descriptorAnchors = vi.hoisted((): string[] => []);
 vi.mock("./descriptor-file", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./descriptor-file")>();
-  return { ...actual, hashDescriptorAnchoredFile: vi.fn(actual.hashDescriptorAnchoredFile) };
+  const { mkdtempSync: makeAnchor, symlinkSync } = await import("node:fs");
+  const { tmpdir: temporaryDirectory } = await import("node:os");
+  const { join: joinPath } = await import("node:path");
+  const anchored = <O extends { descriptorAnchorRoot?: string; hooks?: object }>(
+    root: string,
+    components: readonly string[],
+    options: O,
+  ): O => {
+    if (process.platform === "linux" || options.descriptorAnchorRoot) return options;
+    const anchor = makeAnchor(joinPath(temporaryDirectory(), "openmapx-test-anchor-"));
+    descriptorAnchors.push(anchor);
+    const targets = [
+      root,
+      ...components.map((_component, index) => joinPath(root, ...components.slice(0, index + 1))),
+    ];
+    let opened = 0;
+    const hooks = options.hooks as { descriptorOpened?(descriptor: number): void } | undefined;
+    return {
+      ...options,
+      descriptorAnchorRoot: anchor,
+      hooks: {
+        ...hooks,
+        descriptorOpened: (descriptor: number) => {
+          const target = targets[opened];
+          opened += 1;
+          if (target !== undefined) symlinkSync(target, joinPath(anchor, String(descriptor)));
+          hooks?.descriptorOpened?.(descriptor);
+        },
+      },
+    };
+  };
+  return {
+    ...actual,
+    listDescriptorAnchoredDirectory: ((root, components, options) =>
+      actual.listDescriptorAnchoredDirectory(
+        root,
+        components,
+        anchored(root, components, options),
+      )) as typeof actual.listDescriptorAnchoredDirectory,
+    readDescriptorAnchoredUtf8: ((root, components, options) =>
+      actual.readDescriptorAnchoredUtf8(
+        root,
+        components,
+        anchored(root, components, options),
+      )) as typeof actual.readDescriptorAnchoredUtf8,
+    hashDescriptorAnchoredFileAsync: vi.fn(((root, components, options) =>
+      actual.hashDescriptorAnchoredFileAsync(
+        root,
+        components,
+        anchored(root, components, options),
+      )) as typeof actual.hashDescriptorAnchoredFileAsync),
+  };
 });
 
 const temporaryRoots: string[] = [];
@@ -140,7 +195,11 @@ function context(kind: string) {
 afterEach(async () => {
   vi.unstubAllEnvs();
   const { rm } = await import("node:fs/promises");
-  await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true })));
+  await Promise.all(
+    [...temporaryRoots.splice(0), ...descriptorAnchors.splice(0)].map((root) =>
+      rm(root, { recursive: true }),
+    ),
+  );
 });
 
 describe("default fixed CLI live output", () => {
@@ -464,7 +523,7 @@ describe("administrative backup runtime", () => {
   );
 
   it.runIf(process.platform === "linux")(
-    "loads a bounded newest-first agent-owned inventory and never returns a host path",
+    "loads a bounded agent-owned inventory in name order and never returns a host path",
     async () => {
       const rootDir = temporaryRoot();
       const valid = join(rootDir, "infra", "docker", "backups", "nightly-20260823");
@@ -526,6 +585,18 @@ describe("administrative backup runtime", () => {
       expect(result).toMatchObject({
         backups: [
           expect.objectContaining({
+            backupId: "corrupt-entry",
+            corrupt: true,
+            corruptReason: "missing_manifest",
+          }),
+          expect.objectContaining({
+            backupId: "nightly-20260822",
+            release: null,
+            serviceCount: 0,
+            volumeCount: 0,
+            totalBytes: 0,
+          }),
+          expect.objectContaining({
             backupId: "nightly-20260823",
             release: "2026.11.0",
             components: [
@@ -546,20 +617,10 @@ describe("administrative backup runtime", () => {
             volumeCount: 1,
             totalBytes: 50,
           }),
-          expect.objectContaining({
-            backupId: "nightly-20260822",
-            release: null,
-            serviceCount: 0,
-            volumeCount: 0,
-            totalBytes: 0,
-          }),
-          expect.objectContaining({
-            backupId: "corrupt-entry",
-            corrupt: true,
-            corruptReason: "missing_manifest",
-          }),
         ],
-        warningCount: 2,
+        nextCursor: null,
+        // Each corrupt backup says so itself; the count is of entries that are no backup.
+        warningCount: 0,
       });
       expect(JSON.stringify(result)).not.toContain(rootDir);
     },
@@ -622,7 +683,7 @@ describe("administrative backup runtime", () => {
         context("backup.list"),
       );
 
-      expect(result.warningCount).toBe(3);
+      expect(result.warningCount).toBe(0);
       expect(result.backups).toEqual(
         expect.arrayContaining(
           ["omitted", "zero", "unknown"].map((backupId) =>
@@ -707,23 +768,27 @@ describe("administrative backup runtime", () => {
       });
       const runtime = createUnavailableRuntime();
       createAdministrativeRuntime(runtime, { rootDir, runFixedCli: async () => undefined });
-      const list = () =>
-        dispatchOpsOperation(runtime, { kind: "backup.list" }, context("backup.list"));
-      const verify = (backupId: string, level: "integrity" | "restore" = "integrity") =>
+      const list = (page: { cursor?: string; limit?: number } = {}) =>
+        dispatchOpsOperation(runtime, { kind: "backup.list", ...page }, context("backup.list"));
+      const verify = (
+        backupId: string,
+        level: "integrity" | "restore" = "integrity",
+        signal = new AbortController().signal,
+      ) =>
         dispatchOpsOperation(
           runtime,
           { kind: "backup.verify", backupId, level },
-          context("backup.verify"),
+          { ...context("backup.verify"), signal },
         );
       return { rootDir, infraDir, backupsRoot, list, verify };
     }
 
     it.runIf(process.platform === "linux")("lists without reading file contents", async () => {
       const { list } = await store();
-      vi.mocked(hashDescriptorAnchoredFile).mockClear();
+      vi.mocked(hashDescriptorAnchoredFileAsync).mockClear();
       const result = await list();
       expect(result.backups.map((backup) => backup.backupId)).toEqual(["b1", "b2"]);
-      expect(hashDescriptorAnchoredFile).not.toHaveBeenCalled();
+      expect(hashDescriptorAnchoredFileAsync).not.toHaveBeenCalled();
       expect(parseOpsResult("backup.list", result)).toEqual(result);
     });
 
@@ -770,7 +835,7 @@ describe("administrative backup runtime", () => {
           scope: "instance",
         });
         expect(backups.find((backup) => backup.backupId === "b2")?.corrupt).toBeUndefined();
-        expect(warningCount).toBe(1);
+        expect(warningCount).toBe(0);
       },
     );
 
@@ -831,10 +896,10 @@ describe("administrative backup runtime", () => {
         const { rootDir, infraDir, verify } = await store();
         const lock = coreServices.backupStoreLockPath(infraDir);
         const lockedDuringHash: boolean[] = [];
-        const hash = vi.mocked(hashDescriptorAnchoredFile);
+        const hash = vi.mocked(hashDescriptorAnchoredFileAsync);
         const original = hash.getMockImplementation();
         assert(original);
-        hash.mockImplementation((...args) => {
+        hash.mockImplementation(async (...args) => {
           lockedDuringHash.push(existsSync(lock));
           return original(...args);
         });
@@ -908,6 +973,185 @@ describe("administrative backup runtime", () => {
         expect(coreServices.readBackupChecks(infraDir).backups.b2).toBeUndefined();
       },
     );
+
+    it("pages by an exclusive cursor and carries the store-wide fields on every page", async () => {
+      const { backupsRoot, list } = await store();
+      mkdirSync(join(backupsRoot, ".import-0123456789abcdef"), { mode: 0o700 });
+      const first = await list({ limit: 1 });
+      expect(first.backups.map(({ backupId }) => backupId)).toEqual(["b1"]);
+      expect(first.nextCursor).toBe("b1");
+      const second = await list({ cursor: "b1", limit: 1 });
+      expect(second.backups.map(({ backupId }) => backupId)).toEqual(["b2"]);
+      expect(second.nextCursor).toBeNull();
+      await expect(list({ cursor: "b2" })).resolves.toMatchObject({
+        backups: [],
+        nextCursor: null,
+      });
+      // A cursor need not name a backup that exists.
+      expect((await list({ cursor: "a" })).backups.map(({ backupId }) => backupId)).toEqual([
+        "b1",
+        "b2",
+      ]);
+      const { backups: _first, nextCursor: _next, ...store1 } = first;
+      const { backups: _second, nextCursor: _none, ...store2 } = second;
+      expect(store2).toEqual(store1);
+      expect(store1).toMatchObject({
+        importLeftovers: [".import-0123456789abcdef"],
+        retentionDays: 30,
+        verifying: false,
+      });
+      for (const page of [first, second]) expect(parseOpsResult("backup.list", page)).toEqual(page);
+    });
+
+    it("pages a store that changes between pages without repeating a backup", async () => {
+      const { rootDir, backupsRoot, list } = await store();
+      const first = await list({ limit: 1 });
+      expect(first.backups.map(({ backupId }) => backupId)).toEqual(["b1"]);
+      writeBackup(rootDir, "a0", "2026-12-03T04:23:00.000Z");
+      writeBackup(rootDir, "b3", "2026-12-03T04:23:00.000Z");
+      rmSync(join(backupsRoot, "b2"), { recursive: true, force: true });
+      const second = await list({ cursor: first.nextCursor ?? undefined });
+      // A backup created before the cursor appears on the next full read.
+      expect(second.backups.map(({ backupId }) => backupId)).toEqual(["b3"]);
+      expect(second.nextCursor).toBeNull();
+    });
+
+    it("never fails over stray entries and counts them", async () => {
+      const { rootDir, backupsRoot, list } = await store();
+      writeFileSync(join(backupsRoot, "notes.txt"), "not a backup", { mode: 0o600 });
+      writeFileSync(join(backupsRoot, "has space"), "", { mode: 0o600 });
+      const { symlinkSync } = await import("node:fs");
+      symlinkSync(join(backupsRoot, "b1"), join(backupsRoot, "b1-link"));
+      await expect(list()).resolves.toMatchObject({
+        backups: [{ backupId: "b1" }, { backupId: "b2" }],
+        nextCursor: null,
+        warningCount: 3,
+      });
+      // A stray file still holds its name against a new backup.
+      await expect(inspectBackupAuthority(rootDir, "backup.create", "notes.txt")).resolves.toBe(
+        false,
+      );
+      await expect(inspectBackupAuthority(rootDir, "backup.delete", "notes.txt")).resolves.toBe(
+        false,
+      );
+    });
+
+    it("lists every backup of a store past its bound with strays beside them", async () => {
+      const { backupsRoot, list } = await store();
+      const names = Array.from({ length: 512 }, (_, index) => `c${String(index).padStart(3, "0")}`);
+      for (const name of names) mkdirSync(join(backupsRoot, name), { mode: 0o700 });
+      writeFileSync(join(backupsRoot, "notes.txt"), "", { mode: 0o600 });
+      const listed: string[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 4; page += 1) {
+        const result = await list(cursor === undefined ? {} : { cursor });
+        expect(result.backups.length).toBeLessThanOrEqual(512);
+        expect(result.warningCount).toBe(1);
+        listed.push(...result.backups.map(({ backupId }) => backupId));
+        if (result.nextCursor === null) break;
+        cursor = result.nextCursor;
+      }
+      expect(listed).toEqual(["b1", "b2", ...names]);
+    });
+
+    it("fills each page by bytes within the result budget", async () => {
+      const { rootDir, backupsRoot, list } = await store();
+      // Ten backups of 1,024 components each list about 1.2 MiB in all.
+      const names = Array.from({ length: 10 }, (_, index) => `wide-${index}`);
+      for (const name of names) {
+        mkdirSync(join(backupsRoot, name), { mode: 0o700 });
+        writeFileSync(
+          join(backupsRoot, name, "manifest.json"),
+          backupManifest({
+            name,
+            createdAt: "2026-12-01T04:23:00.000Z",
+            components: Array.from({ length: 1_024 }, (_, index) => ({
+              kind: "later-kind",
+              file: `part-${index}.bin`,
+              sizeBytes: 1_000_000_000_000,
+              sha256: "d".repeat(64),
+            })),
+          }),
+          { mode: 0o600 },
+        );
+      }
+      const pages: Array<Awaited<ReturnType<typeof list>>> = [];
+      let cursor: string | undefined;
+      do {
+        const page = await list(cursor === undefined ? {} : { cursor });
+        pages.push(page);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor !== undefined && pages.length < 20);
+      expect(pages.length).toBeGreaterThan(1);
+      for (const page of pages) {
+        expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(1024 * 1024);
+        expect(page.backups.length).toBeGreaterThan(0);
+      }
+      expect(pages.flatMap((page) => page.backups.map(({ backupId }) => backupId))).toEqual([
+        "b1",
+        "b2",
+        ...names,
+      ]);
+      expect(JSON.stringify(pages)).not.toContain(rootDir);
+    });
+
+    it("reports no retention when the platform configuration cannot be read", async () => {
+      const { list } = await store();
+      vi.stubEnv("RETENTION_BACKUP_DAYS", "0");
+      await expect(list()).resolves.toMatchObject({
+        backups: [{ backupId: "b1" }, { backupId: "b2" }],
+        retentionDays: null,
+      });
+    });
+
+    it("answers a listing while a verification is hashing", async () => {
+      const { list, verify } = await store();
+      const hash = vi.mocked(hashDescriptorAnchoredFileAsync);
+      const original = hash.getMockImplementation();
+      assert(original);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let started!: () => void;
+      const hashing = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      hash.mockImplementationOnce(async (...args) => {
+        started();
+        await gate;
+        return original(...args);
+      });
+      let verified = false;
+      const verification = verify("b2").finally(() => {
+        verified = true;
+      });
+      await hashing;
+      await expect(list()).resolves.toMatchObject({
+        backups: [{ backupId: "b1" }, { backupId: "b2" }],
+      });
+      expect(verified).toBe(false);
+      release();
+      await expect(verification).resolves.toMatchObject({ integrity: { ok: true } });
+    });
+
+    it("ends a verification cancelled mid-hash without recording or keeping the lock", async () => {
+      const { infraDir, verify } = await store();
+      const hash = vi.mocked(hashDescriptorAnchoredFileAsync);
+      const original = hash.getMockImplementation();
+      assert(original);
+      const controller = new AbortController();
+      const reason = new Error("cancelled");
+      hash.mockImplementationOnce((root, components, options) =>
+        original(root, components, {
+          ...options,
+          hooks: { ...options.hooks, afterRead: () => controller.abort(reason) },
+        }),
+      );
+      await expect(verify("b2", "integrity", controller.signal)).rejects.toBe(reason);
+      expect(coreServices.readBackupChecks(infraDir).backups.b2).toBeUndefined();
+      expect(existsSync(coreServices.backupStoreLockPath(infraDir))).toBe(false);
+    });
   });
 
   describe("the committed format 1 manifest, which every later release must read", () => {

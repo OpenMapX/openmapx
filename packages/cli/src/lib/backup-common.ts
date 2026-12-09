@@ -158,6 +158,8 @@ export async function componentFileProblem(
       hash.update(chunk as Buffer);
     if (hash.digest("hex") !== component.sha256) return `${component.file} has another digest`;
     return null;
+  } catch (error) {
+    return `${component.file} could not be read: ${(error as Error).message}`;
   } finally {
     closeSync(descriptor);
   }

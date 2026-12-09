@@ -1188,6 +1188,7 @@ describe("monitoring reads have their own capacity", () => {
       case "backup.list":
         return {
           backups: [],
+          nextCursor: null,
           warningCount: 0,
           importLeftovers: [],
           lastPrune: null,
