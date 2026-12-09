@@ -184,6 +184,8 @@ export function buildOpsAgentServer(options: BuildOpsAgentServerOptions): Fastif
     registerBackupStreamRoutes(app, {
       streams: options.backupStreams,
       apiToken: options.tokens.api,
+      admissionsOpen: () =>
+        !options.controlInstallation || pendingHandoffs(options.controlInstallation).size === 0,
     });
   const backupClaims = options.backupClaims ?? options.backupStreams?.claims;
   const runtime = options.runtime ?? createUnavailableRuntime();

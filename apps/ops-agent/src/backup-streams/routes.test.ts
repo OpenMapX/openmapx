@@ -15,8 +15,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decryptStream } from "../../../../packages/core/src/services/backup-encryption";
 import { testExecution } from "../__fixtures__/execution";
 import { createAdministrativeRuntime } from "../administrative-runtime";
-import { BACKUP_STREAM_UNREAD_TTL_MS, BackupClaims } from "../backup-claims";
-import { createUnavailableRuntime, dispatchOpsOperation, OpsNotWiredError } from "../runtime";
+import {
+  BACKUP_DELETE_CLAIM_WAIT_MS,
+  BACKUP_STREAM_UNREAD_TTL_MS,
+  BackupClaims,
+} from "../backup-claims";
+import {
+  createUnavailableRuntime,
+  dispatchOpsOperation,
+  type OpsExecutionFailure,
+  OpsNotWiredError,
+} from "../runtime";
 import { registerBackupStreamRoutes } from "./routes";
 import { BackupStreams } from "./store";
 
@@ -309,6 +318,114 @@ describe("backup export stream", () => {
     await expect(open("b4")).rejects.toThrow("Backup b4 is missing future__state.bin");
     expect(claims.isClaimed("b3")).toBe(false);
     expect(claims.isClaimed("b4")).toBe(false);
+  });
+
+  it("starts no read while admissions are closed, and keeps the stream for later", async () => {
+    let accepting = false;
+    const draining = Fastify({ logger: false });
+    registerBackupStreamRoutes(draining, { streams, apiToken, admissionsOpen: () => accepting });
+    await draining.ready();
+    try {
+      const opened = await open();
+      const request = () =>
+        draining.inject({
+          method: "GET",
+          url: `/v1/backup-streams/${opened.streamId}`,
+          headers: auth(opened.capability),
+        });
+      expect((await request()).statusCode).toBe(503);
+      expect(claims.isClaimed("b1")).toBe(true);
+      expect(streams.size).toBe(1);
+      accepting = true;
+      const read = await request();
+      expect(read.statusCode).toBe(200);
+      expect(read.rawPayload.length).toBe(opened.contentLength);
+    } finally {
+      await draining.close();
+    }
+  });
+
+  describe("an open in progress", () => {
+    /** Streams whose encryption waits until the test lets it go on. */
+    function heldStreams() {
+      let proceed!: () => void;
+      const held = new Promise<void>((resolve) => {
+        proceed = resolve;
+      });
+      let entered!: () => void;
+      const reached = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const store = new BackupStreams({
+        apiToken,
+        claims,
+        encrypt: async (plain, recipients) => {
+          entered();
+          await held;
+          return coreServices.encryptStream(plain, recipients);
+        },
+      });
+      const heldRuntime = createUnavailableRuntime();
+      const run = vi.fn();
+      createAdministrativeRuntime(heldRuntime, {
+        rootDir,
+        backupClaims: claims,
+        backupStreams: store,
+        runFixedCli: run,
+      });
+      vi.stubEnv("BACKUP_RECIPIENTS", R1);
+      return { streams: store, runtime: heldRuntime, run, reached, proceed };
+    }
+
+    it("holds its claim from the start, so a delete during it is refused as busy", async () => {
+      const held = heldStreams();
+      const opening = dispatchOpsOperation(
+        held.runtime,
+        { kind: "backup.export.open", backupId: "b1" },
+        context(),
+      );
+      await held.reached;
+      expect(claims.isClaimed("b1")).toBe(true);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const deleted = dispatchOpsOperation(
+        held.runtime,
+        { kind: "backup.delete", backupId: "b1" },
+        {
+          ...context(),
+          claim: { ...context().claim, operation: { kind: "backup.delete" } as never },
+        },
+      ).catch((error: unknown) => error);
+      held.proceed();
+      const opened = await opening;
+      await vi.advanceTimersByTimeAsync(BACKUP_DELETE_CLAIM_WAIT_MS + 1);
+      const failure = await deleted;
+      vi.useRealTimers();
+      expect((failure as OpsExecutionFailure).errorClass).toBe("busy");
+      expect(held.run).not.toHaveBeenCalled();
+      expect(opened.encrypted).toBe(true);
+      expect(held.streams.size).toBe(1);
+    });
+
+    it("gives up and releases its claim when a restore cancels it", async () => {
+      const held = heldStreams();
+      const opening = dispatchOpsOperation(
+        held.runtime,
+        { kind: "backup.export.open", backupId: "b1" },
+        context(),
+      ).catch((error: unknown) => error);
+      await held.reached;
+      claims.cancel("all", "restore");
+      held.proceed();
+      expect(await opening).toBeInstanceOf(Error);
+      expect(claims.isClaimed("b1")).toBe(false);
+      expect(held.streams.size).toBe(0);
+    });
+
+    it("releases its claim when it fails", async () => {
+      vi.stubEnv("BACKUP_RECIPIENTS", `age1${"q".repeat(70)}`);
+      await expect(open()).rejects.toThrow();
+      expect(claims.isClaimed("b1")).toBe(false);
+    });
   });
 
   it("returns a result the contract accepts as sent", async () => {

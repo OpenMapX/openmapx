@@ -11,7 +11,15 @@ import type { BackupStreams } from "./store";
  */
 export function registerBackupStreamRoutes(
   app: FastifyInstance,
-  options: { streams: BackupStreams; apiToken: string },
+  options: {
+    streams: BackupStreams;
+    apiToken: string;
+    /**
+     * False while a handoff that may replace the agent is pending: a read
+     * started then would be cut mid-body, so the stream stays unread instead.
+     */
+    admissionsOpen?: () => boolean;
+  },
 ): void {
   registerOpsIngressRateLimit(app);
   app.register(async (scoped) => {
@@ -44,6 +52,8 @@ export function registerBackupStreamRoutes(
       "/v1/backup-streams/:streamId",
       { config: { backupStreamBytes: true } },
       async (request, reply) => {
+        if (options.admissionsOpen?.() === false)
+          return reply.code(503).send({ error: "Backup stream admission is draining" });
         const stream = options.streams.take((request.params as { streamId: string }).streamId);
         if (!stream) return reply.code(410).send({ error: "Backup stream is no longer available" });
         reply.hijack();

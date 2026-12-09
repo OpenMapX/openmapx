@@ -35,6 +35,40 @@ import {
   type OpsAuditEvent,
 } from "./server";
 
+// The real maintenance runtime, with each one the server builds kept for the
+// tests that check what the server gives it.
+const maintenanceRuntimes = vi.hoisted(
+  () =>
+    [] as Array<{
+      deps: import("./maintenance-runtime").MaintenanceRuntimeDeps;
+      runtime: import("./maintenance-runtime").MaintenanceRuntime;
+    }>,
+);
+vi.mock("./maintenance-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./maintenance-runtime")>();
+  return {
+    ...actual,
+    createMaintenanceRuntime: (deps: import("./maintenance-runtime").MaintenanceRuntimeDeps) => {
+      const runtime = actual.createMaintenanceRuntime(deps);
+      maintenanceRuntimes.push({ deps, runtime });
+      return runtime;
+    },
+  };
+});
+
+// A handoff the agent reports as pending while a test sets it.
+const pendingHandoff = vi.hoisted(() => ({ id: null as string | null }));
+vi.mock("./maintenance", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./maintenance")>();
+  return {
+    ...actual,
+    pendingHandoffs: (...args: Parameters<typeof actual.pendingHandoffs>) =>
+      pendingHandoff.id === null
+        ? actual.pendingHandoffs(...args)
+        : new Set([...actual.pendingHandoffs(...args), pendingHandoff.id]),
+  };
+});
+
 const apiToken = Buffer.alloc(32, 1).toString("base64url");
 const dataManagerToken = Buffer.alloc(32, 2).toString("base64url");
 const baseTime = Date.now();
@@ -349,6 +383,19 @@ describe("ops-agent backup stream route", () => {
         expect(result).toMatchObject({ execution: "sync", kind: "backup.export.open" });
         const value = parseOpsResult("backup.export.open", result.value);
         expect(claims.isClaimed("b1")).toBe(true);
+        // While a handoff that may replace the agent is pending, no read starts.
+        pendingHandoff.id = "handoff-1";
+        try {
+          const draining = await app.inject({
+            method: "GET",
+            url: `/v1/backup-streams/${value.streamId}`,
+            headers: { ...auth(apiToken), "x-openmapx-backup-capability": value.capability },
+          });
+          expect(draining.statusCode).toBe(503);
+        } finally {
+          pendingHandoff.id = null;
+        }
+        expect(claims.isClaimed("b1")).toBe(true);
         const read = await app.inject({
           method: "GET",
           url: `/v1/backup-streams/${value.streamId}`,
@@ -363,6 +410,64 @@ describe("ops-agent backup stream route", () => {
     } finally {
       vi.unstubAllEnvs();
       rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives the maintenance runtime the agent's read claims", async () => {
+    const claims = new BackupClaims();
+    for (const options of [
+      { backupClaims: claims },
+      { backupStreams: new BackupStreams({ apiToken, claims }) },
+    ]) {
+      maintenanceRuntimes.length = 0;
+      const app = await buildOpsAgentServer({
+        tokens: { api: apiToken, "data-manager": dataManagerToken },
+        ...options,
+      });
+      try {
+        expect(maintenanceRuntimes).toHaveLength(1);
+        expect(maintenanceRuntimes[0]?.deps.backupClaims).toBe(claims);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
+  it("ends every read claim once a release maintenance is prepared, and only then", async () => {
+    const claims = new BackupClaims();
+    maintenanceRuntimes.length = 0;
+    const app = await buildOpsAgentServer({
+      tokens: { api: apiToken, "data-manager": dataManagerToken },
+      backupClaims: claims,
+    });
+    try {
+      const built = maintenanceRuntimes[0];
+      assert(built);
+      const prepared = vi.spyOn(built.runtime.maintenance, "prepare");
+      const prepare = (record: { state: string; steps: Array<{ phase: string }> }) => {
+        prepared.mockResolvedValueOnce(record as never);
+        return built.runtime
+          .prepare(
+            {
+              kind: "configurationMaintenance.prepare",
+              maintenanceId: "31111111-1111-4111-8111-111111111111",
+            } as never,
+            { ownedTargetLease: {}, signal: new AbortController().signal } as never,
+          )
+          .catch(() => undefined);
+      };
+      const cancel = vi.fn();
+      claims.claim("b1", "export", cancel);
+      await prepare({ state: "prepared", steps: [{ phase: "configuration-render" }] });
+      await prepare({ state: "settled", steps: [{ phase: "release-handoff" }] });
+      expect(cancel).not.toHaveBeenCalled();
+      expect(claims.isClaimed("b1")).toBe(true);
+      await prepare({ state: "prepared", steps: [{ phase: "release-handoff" }] });
+      expect(prepared).toHaveBeenCalledTimes(3);
+      expect(cancel).toHaveBeenCalledWith("update");
+      expect(claims.isClaimed("b1")).toBe(false);
+    } finally {
+      await app.close();
     }
   });
 

@@ -71,10 +71,19 @@ export class BackupStreams {
   readonly #now: () => number;
   readonly #open = new Map<string, OpenStream>();
 
-  constructor(options: { apiToken: string; claims: BackupClaims; now?: () => number }) {
+  readonly #encrypt: typeof coreServices.encryptStream;
+
+  constructor(options: {
+    apiToken: string;
+    claims: BackupClaims;
+    now?: () => number;
+    /** The age encryption; a test may hold it to observe an open in progress. */
+    encrypt?: typeof coreServices.encryptStream;
+  }) {
     this.#apiToken = options.apiToken;
     this.claims = options.claims;
     this.#now = options.now ?? Date.now;
+    this.#encrypt = options.encrypt ?? coreServices.encryptStream;
   }
 
   /** Streams opened and not yet ended, read or unread. */
@@ -86,9 +95,42 @@ export class BackupStreams {
    * Opens the backup in the instance's store for one read. Nothing of a
    * component is read here: the open checks that each member file exists
    * with its recorded size, and the bytes are read and hashed as the reader
-   * pulls them.
+   * pulls them. The claim is taken before anything is read, so a delete
+   * that checks for readers while an open is in progress sees it; an open
+   * that fails or is cancelled before it returns releases it.
    */
   async open(rootDir: string, backupId: string): Promise<BackupExportOpened> {
+    const streamId = randomUUID();
+    const abort = new AbortController();
+    let opened = false;
+    let cancelled: BackupClaimCancelReason | undefined;
+    const claim = this.claims.claim(backupId, "export", (reason) => {
+      if (opened) this.#cancel(streamId, reason);
+      else {
+        cancelled = reason;
+        abort.abort(new Error(`Backup stream ended for ${reason}`));
+      }
+    });
+    try {
+      const result = await this.#openClaimed(rootDir, backupId, streamId, abort, claim.release);
+      if (cancelled) throw new Error(`Backup stream ended for ${cancelled}`);
+      opened = true;
+      return result;
+    } catch (error) {
+      this.#end(streamId);
+      claim.release();
+      abort.abort(error);
+      throw error;
+    }
+  }
+
+  async #openClaimed(
+    rootDir: string,
+    backupId: string,
+    streamId: string,
+    abort: AbortController,
+    release: () => void,
+  ): Promise<BackupExportOpened> {
     const infraDir = join(rootDir, "infra", "docker");
     const source = coreServices.openPortableSource(join(infraDir, "backups", backupId));
     if (source.manifest.name !== backupId) throw new Error("Backup authority rejected");
@@ -107,8 +149,6 @@ export class BackupStreams {
     const recipients = [
       ...(coreServices.readAppliedPlatformValues(infraDir).backupRecipients ?? []),
     ];
-    const abort = new AbortController();
-    const streamId = randomUUID();
     let entry: OpenStream | undefined;
     const plain = watchDigest(coreServices.portableStream(source, abort.signal), () => {
       if (entry) entry.digestFailed = true;
@@ -117,7 +157,7 @@ export class BackupStreams {
     let body: ReadableStream<Uint8Array>;
     let contentLength: number;
     if (recipients.length > 0) {
-      const encrypted = await coreServices.encryptStream(plain, recipients);
+      const encrypted = await this.#encrypt(plain, recipients);
       body = encrypted;
       contentLength = encrypted.size(plainLength);
     } else {
@@ -132,7 +172,7 @@ export class BackupStreams {
       issuedAt,
       expiresAt: issuedAt + BACKUP_STREAM_UNREAD_TTL_MS,
     });
-    const claim = this.claims.claim(backupId, "export", (reason) => this.#cancel(streamId, reason));
+    abort.signal.throwIfAborted();
     const timer = setTimeout(() => {
       if (entry && !entry.reading) this.#end(streamId);
     }, BACKUP_STREAM_UNREAD_TTL_MS);
@@ -144,7 +184,7 @@ export class BackupStreams {
       body,
       contentLength,
       abort,
-      release: claim.release,
+      release,
       timer,
       reading: false,
       digestFailed: false,
