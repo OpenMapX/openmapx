@@ -12,7 +12,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { backupPruneInventory } from "../backup-prune-plan";
 import {
+  BACKUP_STORE_MAX_ENTRIES,
   backupStoreLockPath,
+  isBackupImportEntry,
   retainBackupExpiryCeilings,
   withBackupRetentionPolicyChange,
   withBackupStoreLock,
@@ -65,7 +67,7 @@ it("keeps a stricter expiry when the later configuration commit fails", async ()
   ).toBe("2026-08-06T00:00:00.000Z");
 });
 it.each(["symlink", "hardlink"])(
-  "refuses a %s manifest before publishing the policy",
+  "leaves a %s manifest untouched, reports it and still publishes the policy",
   async (mode) => {
     const path = join(root, "backups", "original", "manifest.json"),
       other = join(root, "foreign.json"),
@@ -74,16 +76,39 @@ it.each(["symlink", "hardlink"])(
     rmSync(path);
     if (mode === "symlink") symlinkSync(other, path);
     else linkSync(other, path);
+    expect(retainBackupExpiryCeilings(root, 30)).toEqual({ skipped: ["original"] });
     let published = false;
-    await expect(
-      withBackupRetentionPolicyChange(root, 30, 60, async () => {
-        published = true;
-      }),
-    ).rejects.toThrow();
-    expect(published).toBe(false);
+    await withBackupRetentionPolicyChange(root, 30, 60, async () => {
+      published = true;
+    });
+    expect(published).toBe(true);
     expect(readFileSync(other)).toEqual(before);
   },
 );
+it("changes retention beside an import leftover, a stray file and the lock, and reports the stray file", async () => {
+  const backups = join(root, "backups");
+  mkdirSync(join(backups, ".import-0123456789abcdef"), { mode: 0o700 });
+  writeFileSync(join(backups, "notes.txt"), "notes", { mode: 0o600 });
+  writeFileSync(join(backups, ".backup-store.lock"), "{}", { mode: 0o600 });
+  mkdirSync(join(backups, "has space"), { mode: 0o700 });
+  expect(retainBackupExpiryCeilings(root, 30)).toEqual({ skipped: ["has space", "notes.txt"] });
+  rmSync(join(backups, ".backup-store.lock"));
+  await withBackupRetentionPolicyChange(root, 60, 10, async () => {});
+  expect(
+    JSON.parse(readFileSync(join(backups, "original", "manifest.json"), "utf8")).expiresAt,
+  ).toBe("2026-08-11T00:00:00.000Z");
+});
+it("recognises only the import leftover name", () => {
+  expect(isBackupImportEntry(".import-0123456789abcdef")).toBe(true);
+  for (const name of [
+    ".import-0123456789ABCDEF",
+    ".import-0123",
+    ".import-0123456789abcdef0",
+    "import-0123456789abcdef",
+  ])
+    expect(isBackupImportEntry(name)).toBe(false);
+  expect(BACKUP_STORE_MAX_ENTRIES).toBe(530);
+});
 it("serialises backup effects on one lock file that inventories skip", async () => {
   const order: string[] = [];
   let releaseFirst!: () => void;

@@ -44,6 +44,13 @@ describe("refuseWhileUpdateOpen", () => {
     expect(readReleaseStatus).not.toHaveBeenCalled();
   });
 
+  it("refuses an administrator's backup prune while an update is open", async () => {
+    open();
+    await expect(refuseWhileUpdateOpen("backup.prune", {}, "admin")).rejects.toBeInstanceOf(
+      UpdateOpenConflict,
+    );
+  });
+
   it("refuses applying configuration drift while an update is open", async () => {
     open();
     await expect(refuseWhileUpdateOpen("system.converge", {}, "admin")).rejects.toBeInstanceOf(

@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import filesystem, {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -23,6 +25,7 @@ import {
   BackupPreflightError,
   createBackup,
   discoverBackupableServices,
+  pruneExpiredBackups,
 } from "../src/commands/backup";
 import {
   BackupWriterUnresolvedError,
@@ -1068,4 +1071,84 @@ it("measures the backups filesystem through the host's statfs", async () => {
 it("passes the archive helper the pinned image it resolved", async () => {
   await createBackup({ rootDir: root, name: "b", serviceIds: ["postgis"] });
   expect(vi.mocked(tarVolumeToFile).mock.calls[0]?.[4]).toEqual({ helperImage: HELPER });
+});
+
+/** A backup whose retention ended, with one archive beside its manifest. */
+function writeExpiredBackup(name: string) {
+  writeManifestFixture(
+    name,
+    formatOneManifest({ name, createdAt: "2026-01-01T00:00:00.000Z", services: [] }),
+  );
+  writeFileSync(join(backupsRoot(), name, "x.tar.gz"), "synthetic archive", { mode: 0o600 });
+}
+
+/**
+ * A member the prune inventory refuses. Others may write it, which stands in
+ * for a member owned by another user: creating one of those needs root.
+ */
+function unsafeMember(name: string, file: string) {
+  chmodSync(join(backupsRoot(), name, file), 0o666);
+}
+
+it("deletes every other expired backup when one cannot be inspected, and records the problem", async () => {
+  writeExpiredBackup("old1");
+  writeExpiredBackup("old2");
+  unsafeMember("old1", "x.tar.gz");
+  const result = await pruneExpiredBackups({ rootDir: root, retentionDays: 30 });
+  expect(result).toMatchObject({ deleted: ["old2"], problems: ["old1"] });
+  expect(existsSync(join(backupsRoot(), "old1"))).toBe(true);
+  expect(coreServices.readBackupChecks(infraDir()).lastPrune).toMatchObject({
+    ok: false,
+    problems: ["old1"],
+  });
+});
+
+it("records an entry outside the backup-name pattern as an unlisted entry and leaves it", async () => {
+  writeExpiredBackup("old2");
+  mkdirSync(join(backupsRoot(), "has space"), { mode: 0o700 });
+  const result = await pruneExpiredBackups({ rootDir: root, retentionDays: 30 });
+  expect(result).toMatchObject({ deleted: ["old2"], problems: ["unlisted entry"] });
+  expect(existsSync(join(backupsRoot(), "has space"))).toBe(true);
+});
+
+it("removes import leftovers it finds under the lock", async () => {
+  mkdirSync(join(backupsRoot(), ".import-0123456789abcdef"), { recursive: true, mode: 0o700 });
+  writeFileSync(join(backupsRoot(), ".import-0123456789abcdef", "manifest.json"), "{}");
+  writeFileSync(join(backupsRoot(), ".backup-store.lock"), "{}", { mode: 0o600 });
+  const result = await pruneExpiredBackups({ rootDir: root, retentionDays: 30 });
+  expect(existsSync(join(backupsRoot(), ".import-0123456789abcdef"))).toBe(false);
+  expect(existsSync(join(backupsRoot(), ".backup-store.lock"))).toBe(true);
+  expect(result.problems).toEqual([]);
+  expect(coreServices.readBackupChecks(infraDir()).lastPrune).toMatchObject({ ok: true });
+});
+
+it("leaves an import leftover that is a link and records it", async () => {
+  mkdirSync(join(root, "elsewhere"), { mode: 0o700 });
+  mkdirSync(backupsRoot(), { recursive: true, mode: 0o700 });
+  symlinkSync(join(root, "elsewhere"), join(backupsRoot(), ".import-0123456789abcdef"));
+  const result = await pruneExpiredBackups({ rootDir: root, retentionDays: 30 });
+  expect(result.problems).toEqual(["unlisted entry"]);
+  expect(existsSync(join(root, "elsewhere"))).toBe(true);
+});
+
+it("records a failed deletion and still deletes the rest", async () => {
+  writeExpiredBackup("old1");
+  writeExpiredBackup("old2");
+  const real = filesystem.rmSync;
+  vi.spyOn(filesystem, "rmSync").mockImplementation((path, options) => {
+    if (String(path).endsWith(join("backups", "old1"))) throw Error("busy");
+    return real(path, options);
+  });
+  syncBuiltinESMExports();
+  const result = await pruneExpiredBackups({ rootDir: root, retentionDays: 30 });
+  expect(result).toMatchObject({ deleted: ["old2"], problems: ["old1"] });
+  expect(coreServices.readBackupChecks(infraDir()).lastPrune).toMatchObject({
+    ok: false,
+    problems: ["old1"],
+  });
+});
+
+it("records a create's closing prune as a prune", async () => {
+  await createBackup({ rootDir: root, name: "b1", serviceIds: ["postgis"] });
+  expect(coreServices.readBackupChecks(infraDir()).lastPrune).toMatchObject({ ok: true });
 });

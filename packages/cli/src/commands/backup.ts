@@ -743,10 +743,12 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     );
 
     try {
-      const pruned = pruneExpiredBackups({ rootDir: opts.rootDir, retentionDays });
+      const pruned = await pruneExpiredBackups({ rootDir: opts.rootDir, retentionDays });
       if (pruned.deleted.length > 0) {
         log.info(`Pruned ${pruned.deleted.length} backup(s) outside the retention period`);
       }
+      for (const problem of pruned.problems)
+        log.warn(`Backup created but the retention prune left ${problem}`);
     } catch (error) {
       // The completed backup remains valid; the scheduled operations-agent
       // prune will retry instead of rolling back the new backup.
@@ -839,9 +841,47 @@ export interface PruneExpiredBackupsOptions {
 export interface PruneExpiredBackupsResult {
   deleted: string[];
   retained: string[];
+  /**
+   * Entries the prune could not handle: skipped entries, failed deletions and
+   * import leftovers it could not remove. At most sixteen; a name outside the
+   * backup-name pattern is given as "unlisted entry".
+   */
+  problems: string[];
 }
 
-export function pruneExpiredBackups(opts: PruneExpiredBackupsOptions): PruneExpiredBackupsResult {
+/**
+ * Removes the import leftovers in the backups directory. An import holds the
+ * store lock for its whole run, so a leftover seen under the lock is never in
+ * use. Returns the names it could not remove: anything that is not a real
+ * directory owned by this process's user is left alone.
+ */
+function removeImportLeftovers(backupsRoot: string): string[] {
+  const failed: string[] = [];
+  const uid = process.getuid?.();
+  for (const name of readdirSync(backupsRoot).sort()) {
+    if (!coreServices.isBackupImportEntry(name)) continue;
+    const path = join(backupsRoot, name);
+    try {
+      const stats = lstatSync(path);
+      if (!stats.isDirectory() || (uid !== undefined && stats.uid !== uid))
+        throw Error("Import leftover is not a directory this user owns");
+      rmSync(path, { recursive: true });
+    } catch {
+      failed.push(name);
+    }
+  }
+  return failed;
+}
+
+/**
+ * Deletes every backup whose expiry ceiling has passed. The caller holds the
+ * store lock. One entry the inventory cannot trust, or one deletion that
+ * fails, stops nothing else: each is reported in `problems`, and the outcome
+ * is recorded as the last prune in the backup check record.
+ */
+export async function pruneExpiredBackups(
+  opts: PruneExpiredBackupsOptions,
+): Promise<PruneExpiredBackupsResult> {
   if (
     !Number.isSafeInteger(opts.retentionDays) ||
     opts.retentionDays <= 0 ||
@@ -852,24 +892,42 @@ export function pruneExpiredBackups(opts: PruneExpiredBackupsOptions): PruneExpi
   const now = opts.now ?? new Date();
   const deleted: string[] = [];
   const retained: string[] = [];
+  const failures: string[] = [];
   const infraDir = repoPaths(opts.rootDir).infraDir;
   const backupsRoot = join(infraDir, "backups");
-  if (!existsSync(backupsRoot)) return { deleted, retained };
-  coreServices.retainBackupExpiryCeilings(infraDir, opts.retentionDays);
-  const plan = coreServices.backupPruneInventory(infraDir, opts.retentionDays, now);
-  for (const name of plan.corruptBackups)
-    opts.onWarning?.(`using directory age for ${name}: unreadable expiry metadata`);
-  const candidates = new Set(plan.candidates.map((entry) => entry.backupId));
-  for (const entry of readdirSync(backupsRoot, { withFileTypes: true })) {
-    if (!isValidBackupName(entry.name) || !entry.isDirectory()) continue;
-    if (candidates.has(entry.name)) {
-      deleteBackup({ rootDir: opts.rootDir, name: entry.name });
-      deleted.push(entry.name);
-    } else retained.push(entry.name);
+  if (existsSync(backupsRoot)) {
+    failures.push(...removeImportLeftovers(backupsRoot));
+    failures.push(...coreServices.retainBackupExpiryCeilings(infraDir, opts.retentionDays).skipped);
+    const plan = coreServices.backupPruneInventory(infraDir, opts.retentionDays, now);
+    for (const name of plan.corruptBackups)
+      opts.onWarning?.(`using directory age for ${name}: unreadable expiry metadata`);
+    for (const entry of plan.skipped) failures.push(entry.backupId ?? "unlisted entry");
+    const candidates = new Set(plan.candidates.map((entry) => entry.backupId));
+    const skipped = new Set(plan.skipped.map((entry) => entry.backupId));
+    for (const entry of readdirSync(backupsRoot, { withFileTypes: true })) {
+      if (!isValidBackupName(entry.name) || !entry.isDirectory() || skipped.has(entry.name))
+        continue;
+      if (!candidates.has(entry.name)) {
+        retained.push(entry.name);
+        continue;
+      }
+      try {
+        deleteBackup({ rootDir: opts.rootDir, name: entry.name });
+        deleted.push(entry.name);
+      } catch {
+        failures.push(entry.name);
+      }
+    }
   }
   deleted.sort();
   retained.sort();
-  return { deleted, retained };
+  const problems = [
+    ...new Set(failures.map((name) => (isValidBackupName(name) ? name : "unlisted entry"))),
+  ].slice(0, coreServices.BACKUP_PRUNE_MAX_PROBLEMS);
+  await coreServices.updateBackupChecks(infraDir, (record) => {
+    record.lastPrune = { at: now.toISOString(), ok: problems.length === 0, problems };
+  });
+  return { deleted, retained, problems };
 }
 
 // ─── Delete ────────────────────────────────────────────────────────────────
@@ -980,16 +1038,21 @@ export function registerBackupCommands(program: Command): void {
     .command("prune")
     .description("Delete backups older than the configured retention period")
     .option("--retention-days <days>", "Retention period in days")
-    .action((options: { retentionDays?: string }) => {
+    .action(async (options: { retentionDays?: string }) => {
+      let result: PruneExpiredBackupsResult;
       try {
         const retentionDays =
           options.retentionDays === undefined
             ? configuredBackupRetentionDays()
             : Number(options.retentionDays);
-        const result = pruneExpiredBackups({ retentionDays });
-        log.ok(`Pruned ${result.deleted.length} expired backup(s)`);
+        result = await pruneExpiredBackups({ retentionDays });
       } catch (err) {
         log.err((err as Error).message);
+        process.exit(1);
+      }
+      log.ok(`Pruned ${result.deleted.length} expired backup(s)`);
+      if (result.problems.length > 0) {
+        for (const problem of result.problems) log.err(`Could not prune ${problem}`);
         process.exit(1);
       }
     });

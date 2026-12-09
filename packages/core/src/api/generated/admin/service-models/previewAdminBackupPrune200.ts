@@ -14,7 +14,7 @@ export type PreviewAdminBackupPrune200 = {
    */
   retentionDays: number;
   policySource: PreviewAdminBackupPrune200PolicySource;
-  /** @maxItems 128 */
+  /** @maxItems 512 */
   candidates: PreviewAdminBackupPrune200CandidatesItem[];
   /**
    * @minimum 0
@@ -22,7 +22,7 @@ export type PreviewAdminBackupPrune200 = {
    */
   retainedCount: number;
   /**
-   * @maxItems 128
+   * @maxItems 512
    * @items.pattern ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$
    */
   corruptBackups: string[];

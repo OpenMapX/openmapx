@@ -169,35 +169,41 @@ export function installBackupPruneRuntime(
       }
       await beginControlEffect(authority);
       const infra = new AnchoredDirectory(options.infraDir),
-        deleted: string[] = [];
+        deleted: string[] = [],
+        failedDeletions: string[] = [];
+      // Entries the inventory could not trust are never candidates; they are
+      // reported in the recorded prune, as the scheduled prune reports them.
+      const skipped = inventory.skipped.map((entry) => entry.backupId ?? "unlisted entry");
+      const record = (ok: boolean) =>
+        services.updateBackupChecks(options.infraDir, (checks) => {
+          const problems = [...new Set([...skipped, ...failedDeletions])].slice(
+            0,
+            services.BACKUP_PRUNE_MAX_PROBLEMS,
+          );
+          checks.lastPrune = {
+            at: new Date().toISOString(),
+            ok: ok && problems.length === 0,
+            problems,
+          };
+        });
       let root: AnchoredDirectory | undefined;
       try {
         if (inventory.candidates.length) root = infra.directory("backups");
         for (const candidate of inventory.candidates) {
           context.signal.throwIfAborted();
           if (!root) throw Error("Backup store disappeared");
-          const directory = root.directory(candidate.backupId);
           try {
-            directory.check();
-            const expected = inventory.candidateIdentities[candidate.backupId];
-            if (
-              !expected ||
-              String(directory.stat.dev) !== expected.dev ||
-              String(directory.stat.ino) !== expected.ino
-            )
-              throw Error("Backup directory changed before prune");
-            // Backup format2 is flat. Await each filesystem request so a failed
-            // recursive fan-out cannot outlive the store lock. Once this archive
-            // starts, finish its bounded deletion before honoring cancellation.
-            for (const name of directory.listBounded(1025)) {
-              directory.fileIdentity(name, false);
-              await unlink(directory.name(name));
-            }
-            directory.check();
-            await rmdir(root.name(candidate.backupId));
-            fsyncSync(root.fd);
-          } finally {
-            directory.close();
+            await deleteCandidate(root, candidate.backupId, inventory);
+          } catch (error) {
+            // One backup that changed or failed to delete stops no other; a
+            // store root that changed stops the prune below.
+            root.check();
+            failedDeletions.push(candidate.backupId);
+            context.emitLog(
+              "stderr",
+              `Could not prune backup ${candidate.backupId}: ${(error as Error).message}`,
+            );
+            continue;
           }
           root.check();
           deleted.push(candidate.backupId);
@@ -206,14 +212,51 @@ export function installBackupPruneRuntime(
             `Pruned backup ${candidate.backupId} (${deleted.length}/${inventory.candidates.length})`,
           );
         }
-        return {
-          deleted,
-          retainedCount: inventory.retainedCount,
-          inventoryDigest: inventory.inventoryDigest,
-        };
-      } finally {
+      } catch (error) {
         root?.close();
         infra.close();
+        await record(false).catch(() => {});
+        throw error;
       }
+      root?.close();
+      infra.close();
+      await record(true);
+      if (failedDeletions.length)
+        throw Error(`Could not prune backup ${failedDeletions.join(", ")}`);
+      return {
+        deleted,
+        retainedCount: inventory.retainedCount,
+        inventoryDigest: inventory.inventoryDigest,
+      };
     });
+}
+
+async function deleteCandidate(
+  root: AnchoredDirectory,
+  backupId: string,
+  inventory: ReturnType<typeof services.backupPruneInventory>,
+): Promise<void> {
+  const directory = root.directory(backupId);
+  try {
+    directory.check();
+    const expected = inventory.candidateIdentities[backupId];
+    if (
+      !expected ||
+      String(directory.stat.dev) !== expected.dev ||
+      String(directory.stat.ino) !== expected.ino
+    )
+      throw Error("Backup directory changed before prune");
+    // Backup format2 is flat. Await each filesystem request so a failed
+    // recursive fan-out cannot outlive the store lock. Once this archive
+    // starts, finish its bounded deletion before honoring cancellation.
+    for (const name of directory.listBounded(1025)) {
+      directory.fileIdentity(name, false);
+      await unlink(directory.name(name));
+    }
+    directory.check();
+    await rmdir(root.name(backupId));
+    fsyncSync(root.fd);
+  } finally {
+    directory.close();
+  }
 }

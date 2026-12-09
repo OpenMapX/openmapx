@@ -14,6 +14,17 @@ export {
   prepareAgentStateDirectories,
 } from "./agent-state";
 export { prepareAgentStores } from "./agent-stores";
+export {
+  BACKUP_CHECKS_FILE,
+  BACKUP_PRUNE_MAX_PROBLEMS,
+  type BackupCheckEntry,
+  type BackupCheckRecord,
+  type BackupPruneRecord,
+  checksFor,
+  componentDigests,
+  readBackupChecks,
+  updateBackupChecks,
+} from "./backup-checks";
 export { BACKUP_FORMAT_VERSION } from "./backup-format";
 export {
   BACKUP_LABEL_KEY_MAX_LENGTH,
@@ -44,10 +55,18 @@ export {
   RECOVERY_KIT_FILE,
   serializeBackupManifest,
 } from "./backup-manifest";
-export { type BackupPruneCandidate, backupPruneInventory } from "./backup-prune-plan";
+export {
+  type BackupPruneCandidate,
+  type BackupPruneSkipped,
+  type BackupPruneSkipReason,
+  backupPruneInventory,
+} from "./backup-prune-plan";
 export { backupRetentionExpiry } from "./backup-retention";
 export {
+  BACKUP_STORE_MAX_ENTRIES,
   backupStoreLockPath,
+  isBackupImportEntry,
+  isBackupStoreLockEntry,
   retainBackupExpiryCeilings,
   withBackupStoreLock,
 } from "./backup-retention-store";

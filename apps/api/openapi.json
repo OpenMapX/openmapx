@@ -138918,7 +138918,7 @@
                       ]
                     },
                     "candidates": {
-                      "maxItems": 128,
+                      "maxItems": 512,
                       "type": "array",
                       "items": {
                         "type": "object",
@@ -138962,7 +138962,7 @@
                       "maximum": 9007199254740991
                     },
                     "corruptBackups": {
-                      "maxItems": 128,
+                      "maxItems": 512,
                       "type": "array",
                       "items": {
                         "type": "string",

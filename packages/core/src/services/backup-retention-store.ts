@@ -1,12 +1,25 @@
 /** Node-only migration of portable expiry ceilings under the backup-store lock. */
 import { join } from "node:path";
 import { AnchoredDirectory, sameInode } from "../build-artifacts/filesystem";
+import { BACKUP_INVENTORY_MAX_ENTRIES } from "../ops/backup-prune";
 import { BACKUP_FORMAT_VERSION } from "./backup-format";
 import { backupRetentionExpiry } from "./backup-retention";
 import { withRecoverableLock } from "./recoverable-lock";
 
 const namePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const BACKUP_STORE_LOCK_FILE = ".backup-store.lock";
+const IMPORT_ENTRY = /^\.import-[a-f0-9]{16}$/;
+
+/**
+ * The most entries the backups directory may hold: every backup, the store
+ * lock and its reclaim file, and sixteen import leftovers.
+ */
+export const BACKUP_STORE_MAX_ENTRIES = BACKUP_INVENTORY_MAX_ENTRIES + 18;
+
+/** Whether a name in the backups directory is an import's extraction directory. */
+export function isBackupImportEntry(name: string): boolean {
+  return IMPORT_ENTRY.test(name);
+}
 
 /** The lock every backup create, restore, delete, prune and retention change holds. */
 export function backupStoreLockPath(infraDir: string): string {
@@ -34,69 +47,90 @@ export function withBackupStoreLock<T>(
     run,
   );
 }
-export function retainBackupExpiryCeilings(infraDir: string, retentionDays: number): void {
+function retainEntryCeiling(root: AnchoredDirectory, name: string, retentionDays: number): void {
+  const directory = root.directory(name);
+  try {
+    let bytes: Buffer;
+    try {
+      bytes = directory.read("manifest.json", 1024 * 1024, false);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+    let manifest: Record<string, unknown>;
+    try {
+      manifest = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    } catch {
+      return;
+    } // Corrupt entries remain separate from restorable archives.
+    if (
+      !manifest ||
+      typeof manifest !== "object" ||
+      Array.isArray(manifest) ||
+      manifest.name !== name ||
+      manifest.formatVersion !== BACKUP_FORMAT_VERSION ||
+      typeof manifest.createdAt !== "string" ||
+      !Array.isArray(manifest.services)
+    )
+      return;
+    let expiresAt: string;
+    try {
+      expiresAt = backupRetentionExpiry(manifest.createdAt, retentionDays, manifest.expiresAt);
+    } catch {
+      return;
+    } // Invalid expiry metadata is not a restorable manifest.
+    if (expiresAt === manifest.expiresAt) return;
+    const original = directory.fileIdentity("manifest.json", false);
+    directory.write(
+      "manifest.json",
+      `${JSON.stringify({ ...manifest, expiresAt }, null, 2)}\n`,
+      false,
+      () => {
+        if (
+          !sameInode(original, directory.fileIdentity("manifest.json", false)) ||
+          !directory.read("manifest.json", 1024 * 1024, false).equals(bytes)
+        )
+          throw Error("Backup changed during expiry migration");
+      },
+    );
+  } finally {
+    directory.close();
+  }
+}
+
+/**
+ * Lowers every backup's stamped expiry to the ceiling `retentionDays` gives.
+ * The lock and import leftovers are passed over; any other entry that has an
+ * unsafe name, is not a directory, or cannot be read or rewritten is left as
+ * it is and returned in `skipped`, so one bad entry stops no retention change.
+ * Only a store root that cannot be trusted throws.
+ */
+export function retainBackupExpiryCeilings(
+  infraDir: string,
+  retentionDays: number,
+): { skipped: string[] } {
   backupRetentionExpiry(new Date(0).toISOString(), retentionDays);
   const infra = new AnchoredDirectory(infraDir);
+  const skipped: string[] = [];
   let root: AnchoredDirectory | undefined;
   try {
     try {
       root = infra.directory("backups");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { skipped };
       throw error;
     }
-    for (const name of root.listBounded(129)) {
-      if (isBackupStoreLockEntry(name)) continue;
-      if (!namePattern.test(name)) throw Error("Backup retention inventory is unsafe");
-      const directory = root.directory(name);
+    for (const name of root.listBounded(BACKUP_STORE_MAX_ENTRIES).sort()) {
+      if (isBackupStoreLockEntry(name) || isBackupImportEntry(name)) continue;
       try {
-        let bytes: Buffer;
-        try {
-          bytes = directory.read("manifest.json", 1024 * 1024, false);
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-          throw error;
-        }
-        let manifest: Record<string, unknown>;
-        try {
-          manifest = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-        } catch {
-          continue;
-        } // Corrupt entries remain separate from restorable archives.
-        if (
-          !manifest ||
-          typeof manifest !== "object" ||
-          Array.isArray(manifest) ||
-          manifest.name !== name ||
-          manifest.formatVersion !== BACKUP_FORMAT_VERSION ||
-          typeof manifest.createdAt !== "string" ||
-          !Array.isArray(manifest.services)
-        )
-          continue;
-        let expiresAt: string;
-        try {
-          expiresAt = backupRetentionExpiry(manifest.createdAt, retentionDays, manifest.expiresAt);
-        } catch {
-          continue;
-        } // Invalid expiry metadata is not a restorable manifest.
-        if (expiresAt === manifest.expiresAt) continue;
-        const original = directory.fileIdentity("manifest.json", false);
-        directory.write(
-          "manifest.json",
-          `${JSON.stringify({ ...manifest, expiresAt }, null, 2)}\n`,
-          false,
-          () => {
-            if (
-              !sameInode(original, directory.fileIdentity("manifest.json", false)) ||
-              !directory.read("manifest.json", 1024 * 1024, false).equals(bytes)
-            )
-              throw Error("Backup changed during expiry migration");
-          },
-        );
-      } finally {
-        directory.close();
+        if (!namePattern.test(name)) throw Error("Backup entry name is unsafe");
+        retainEntryCeiling(root, name, retentionDays);
+      } catch {
+        skipped.push(name);
       }
     }
+    root.check();
+    return { skipped };
   } finally {
     root?.close();
     infra.close();

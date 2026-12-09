@@ -39,6 +39,7 @@ import {
   artifactTransferResultSchemas,
 } from "./artifact-transfer";
 import {
+  BACKUP_INVENTORY_MAX_ENTRIES,
   backupPrunePreviewSchema,
   backupPruneProofSchema,
   backupPruneResultSchema,
@@ -131,7 +132,7 @@ export const OPS_MAX_HTTP_RESPONSE_BYTES = OPS_MAX_RESULT_BYTES + 32 * 1024;
 export const OPS_MAX_REQUEST_TTL_MS = 30_000;
 export const OPS_MAX_CLOCK_SKEW_MS = 5_000;
 export const OPS_MAX_BACKUP_ID_LENGTH = 128;
-export const OPS_MAX_BACKUP_INVENTORY_ENTRIES = 128;
+export const OPS_MAX_BACKUP_INVENTORY_ENTRIES = BACKUP_INVENTORY_MAX_ENTRIES;
 
 export const OPS_OPERATION_KINDS = [
   "integration.inventory",
@@ -365,7 +366,7 @@ export const OPS_KIND_POLICIES = {
   "backup.restore": asyncEffect("api", 12 * 3600_000),
   "backup.delete": asyncEffect("api", 5 * 60_000),
   "backup.prune.preview": sync("api", 30_000, 128 * 1024),
-  "backup.prune": asyncEffect("api", 5 * 60_000, 16384),
+  "backup.prune": asyncEffect("api", 5 * 60_000, 64 * 1024),
   "system.diagnostics": asyncEffect("api", 10 * 60_000, 256 * 1024),
   "system.inspect": sync("api", 30_000, 256 * 1024),
   "host.storage.inspect": sync("api", 15_000, 16 * 1024),

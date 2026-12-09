@@ -31,12 +31,15 @@ export class UpdateOpenUnknown extends Error {
 /**
  * The job types refused while an update is open: the shared host-changing
  * list, plus starting the whole stack (it renders a new generation and
- * starts it) and restarting a core service, which the list leaves out.
+ * starts it), restarting a core service and the administrator's backup
+ * prune, which the list leaves out. The host CLI refuses its own prune the
+ * same way.
  */
 const REFUSED_WHILE_OPEN = new Set<string>([
   ...HOST_MUTATING_JOB_TYPES,
   "compose.start",
   "service.core.restart",
+  "backup.prune",
 ] satisfies AdminJobType[]);
 
 /**
@@ -56,8 +59,8 @@ function endsOpenUpdate(type: AdminJobType, payload: Record<string, unknown>): b
 
 /**
  * Refuses a host change an administrator asks for while an update is open:
- * every job in `HOST_MUTATING_JOB_TYPES`, starting the stack and restarting a
- * core service, except an update's finish, the return to the previous release
+ * every job in `HOST_MUTATING_JOB_TYPES`, starting the stack, restarting a
+ * core service and pruning backups, except an update's finish, the return to the previous release
  * and collecting diagnostics. Jobs the system enqueues without an actor
  * (retention deletes, watchdog restarts) need no configuration maintenance
  * and are not refused. Throws {@link UpdateOpenConflict}, or

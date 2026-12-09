@@ -320,14 +320,14 @@ describe("backup retention", () => {
       );
     }
   });
-  it("does not extend a backup's stamped expiry when retention increases", () => {
+  it("does not extend a backup's stamped expiry when retention increases", async () => {
     writeBackup("stamped", {
       name: "stamped",
       createdAt: "2026-08-01T00:00:00.000Z",
       expiresAt: "2026-08-15T00:00:00.000Z",
       services: [],
     });
-    const result = pruneExpiredBackups({
+    const result = await pruneExpiredBackups({
       rootDir: tmp,
       retentionDays: 365,
       now: new Date("2026-08-31T00:00:00.000Z"),
@@ -359,7 +359,7 @@ describe("backup retention", () => {
     });
     expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(/expiry/i);
   });
-  it("deletes only valid backups strictly older than the retention boundary", () => {
+  it("deletes only valid backups strictly older than the retention boundary", async () => {
     writeBackup("old", { name: "old", createdAt: "2026-07-01T00:00:00.000Z", services: [] });
     writeBackup("boundary", {
       name: "boundary",
@@ -368,7 +368,7 @@ describe("backup retention", () => {
     });
     writeBackup("fresh", { name: "fresh", createdAt: "2026-08-02T00:00:00.000Z", services: [] });
 
-    const result = pruneExpiredBackups({
+    const result = await pruneExpiredBackups({
       rootDir: tmp,
       retentionDays: 30,
       now: new Date("2026-08-31T00:00:00.000Z"),
@@ -380,20 +380,22 @@ describe("backup retention", () => {
     expect(existsSync(join(tmp, "infra", "docker", "backups", "fresh"))).toBe(true);
   });
 
-  it("rejects invalid retention values without deleting anything", () => {
+  it("rejects invalid retention values without deleting anything", async () => {
     writeBackup("old", { name: "old", createdAt: "2026-01-01T00:00:00.000Z", services: [] });
-    expect(() => pruneExpiredBackups({ rootDir: tmp, retentionDays: 0 })).toThrow(/retention/i);
+    await expect(pruneExpiredBackups({ rootDir: tmp, retentionDays: 0 })).rejects.toThrow(
+      /retention/i,
+    );
     expect(existsSync(join(tmp, "infra", "docker", "backups", "old"))).toBe(true);
   });
 
-  it("expires an old incomplete backup directory that has no readable manifest", () => {
+  it("expires an old incomplete backup directory that has no readable manifest", async () => {
     const incomplete = join(tmp, "infra", "docker", "backups", "incomplete");
     mkdirSync(incomplete);
     writeFileSync(join(incomplete, "partial.sql.gz"), "sensitive partial dump");
     const old = new Date("2026-07-01T00:00:00.000Z");
     utimesSync(incomplete, old, old);
 
-    const result = pruneExpiredBackups({
+    const result = await pruneExpiredBackups({
       rootDir: tmp,
       retentionDays: 30,
       now: new Date("2026-08-31T00:00:00.000Z"),

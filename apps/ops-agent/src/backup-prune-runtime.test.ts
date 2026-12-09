@@ -1,5 +1,13 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { closeControlInstallation, openControlInstallation } from "@openmapx/core/build-artifacts";
 import { createControlRootOperationKey, OpsClient } from "@openmapx/core/ops";
@@ -259,6 +267,104 @@ it("previews and prunes only the unchanged original eligible set through the pro
         (args) => args.includes("up") || args.includes("stop") || args.includes("pull"),
       ),
     ).toBe(false);
+  } finally {
+    await app.close();
+    closeControlInstallation(installation);
+    rmSync(host.cleanupRoot, { recursive: true, force: true });
+  }
+}, 60000);
+it("prunes past entries it cannot trust, binds them into the proof and records the prune", async () => {
+  vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
+  const host = await ownedServiceHost(),
+    root = join(host.infraDir, "backups");
+  function archive(name: string, ageDays: number) {
+    const dir = join(root, name);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(
+      join(dir, "manifest.json"),
+      JSON.stringify({
+        formatVersion: 1,
+        name,
+        createdAt: new Date(Date.now() - ageDays * 86400000).toISOString(),
+        scope: "instance",
+        labels: {},
+        services: [],
+      }),
+      { mode: 0o600 },
+    );
+    writeFileSync(join(dir, "archive.tar.gz"), "synthetic prepared backup", { mode: 0o600 });
+    return dir;
+  }
+  const old = archive("old", 40),
+    unsafe = archive("unsafe", 40),
+    leftover = join(root, ".import-0123456789abcdef"),
+    odd = join(root, "has space");
+  chmodSync(join(unsafe, "archive.tar.gz"), 0o666);
+  mkdirSync(leftover, { mode: 0o700 });
+  mkdirSync(odd, { mode: 0o700 });
+  writeFileSync(join(root, ".backup-store.lock.reclaim"), "", { mode: 0o600 });
+  const tokenFile = join(host.root, "api-token");
+  writeFileSync(tokenFile, host.token, { mode: 0o600 });
+  const installation = openControlInstallation({
+      infraDir: host.infraDir,
+      role: "ops-agent",
+      serviceIds: ["motis"],
+    }),
+    journal = await openOpsJobJournal(services.agentStatePaths(host.infraDir).journal),
+    app = buildOpsAgentServer({
+      runtime: host.runtime,
+      resourceClaimer: host.claimer,
+      journal,
+      controlInstallation: installation,
+      tokens: { api: host.token, "data-manager": "d".repeat(43) },
+    });
+  const client = new OpsClient({
+    baseUrl: await app.listen({ host: "127.0.0.1", port: 0 }),
+    tokenFile,
+  });
+  const preview = async () => {
+    const result = await client.execute({ kind: "backup.prune.preview" });
+    if (result.execution !== "sync") throw Error("Preview must be synchronous");
+    return result.value;
+  };
+  const prune = async (proof: Awaited<ReturnType<typeof preview>>["proof"]) => {
+    const deadline = Date.now() + 30000,
+      submitted = await client.execute(
+        { kind: "backup.prune", proof },
+        {
+          operationKey: createControlRootOperationKey({
+            notAfter: deadline,
+            nonce: randomBytes(16),
+          }),
+          execution: { requestedDeadlineAt: deadline },
+        },
+      );
+    if (submitted.execution !== "async") throw Error("Prune must retain an execution");
+    await vi.waitFor(
+      async () =>
+        expect(["succeeded", "failed"]).toContain(
+          (await client.status("backup.prune", submitted.operationId)).state,
+        ),
+      { timeout: 10000 },
+    );
+    return client.status("backup.prune", submitted.operationId);
+  };
+  try {
+    const stale = await preview();
+    expect(stale.candidates.map((entry) => entry.backupId)).toEqual(["old"]);
+    mkdirSync(join(root, "another odd"), { mode: 0o700 });
+    expect((await prune(stale.proof)).state).toBe("failed");
+    expect(services.readBackupChecks(host.infraDir).lastPrune).toBeNull();
+    const current = await preview();
+    const completed = await prune(current.proof);
+    expect(completed.state).toBe("succeeded");
+    expect(completed.result).toMatchObject({ deleted: ["old"] });
+    expect(existsSync(old)).toBe(false);
+    for (const kept of [unsafe, leftover, odd]) expect(existsSync(kept)).toBe(true);
+    expect(services.readBackupChecks(host.infraDir).lastPrune).toMatchObject({
+      ok: false,
+      problems: ["unlisted entry", "unsafe"],
+    });
   } finally {
     await app.close();
     closeControlInstallation(installation);

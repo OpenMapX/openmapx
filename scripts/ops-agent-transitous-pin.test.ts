@@ -73,7 +73,10 @@ describe.skipIf(!supported)("the agent's Transitous pin", () => {
   afterAll(() => {
     for (const agent of agents.splice(0)) agent.kill("SIGKILL");
     if (outdir) rmSync(outdir, { recursive: true, force: true });
-    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+    // A fixed CLI the agent started, such as its scheduled backup prune, can
+    // outlive the killed agent for a moment and still record its outcome.
+    for (const root of roots.splice(0))
+      rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   });
 
   const secret = () => randomBytes(24).toString("base64url");
