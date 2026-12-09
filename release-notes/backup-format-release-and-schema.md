@@ -7,8 +7,11 @@ impacts: [breaking]
 Backup manifests start at backup format 1. A manifest lists the backed-up
 services as `services` (`id`, `version`) and every file as one flat
 `components` list: a `database` dump (`.dump`, with its PostgreSQL user and
-database) or a `volume` archive (`.tar.gz`, with its Docker volume name), each
-with its size and SHA-256. It also records its `scope` (`instance` or
+database), a `volume` archive (`.tar.gz`, with its Docker volume name) and, in
+an instance backup, the `recovery-kit` (`recovery-kit.tar`, with the erasure
+journal's coverage) and the `extension-state` (`extension-state.tar.gz`, with
+the installed extensions and their versions), each with its size and SHA-256.
+It also records its `scope` (`instance` or
 `services`), its `labels`, its `expiresAt` and the SHA-256 fingerprints of the
 secrets key and the erasure journal key (`keys`), never the keys themselves.
 Every reader, in the CLI, the release helper and the operations agent, reads a
@@ -42,4 +45,6 @@ Operators who create or restore backups, and clients of the admin backup list.
 ## Required action
 
 None. Readers accept only format 1, so backups written by earlier development
-builds are refused; take a new backup after updating.
+builds are refused with "Unsupported backup format in …: the backup was written
+before backup format 1; restore it with the release that wrote it"; take a new
+backup after updating.

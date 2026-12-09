@@ -275,7 +275,8 @@ setting or an integration, adds code that runs in the API or in the browser to
 an integration that had none, or comes from a source of another trust level;
 the failure names what was added. With `--confirmation`, the update is checked
 against that review before it is queued. By default an update first takes a
-full backup named `pre-extension-update-<job id>`.
+backup named `pre-extension-update-<job id>` of the OpenMapX database and of the
+backup-enabled volumes of the extension's services.
 
 Use the `confirmation` fingerprint from the inspected output. Preview shows the
 complete extension identity, source and source trust, each service's full

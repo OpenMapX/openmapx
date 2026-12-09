@@ -636,7 +636,8 @@ has to replace. `update revert` makes the configuration the update started
 from current, restores the database from the pre-update backup, and recreates
 the services; it asks first, naming the backup's time and any change to
 `.env` since that configuration, unless you pass `--yes`. Everything written to
-the database after the backup is lost. An update applied without a backup
+the database after the backup is lost, and every user is signed out, because
+backups hold no sessions. An update applied without a backup
 cannot be reverted. See the [CLI reference](../developer/cli-reference.md#update)
 for how both commands wait for other work on the update and take over one that
 was killed. When the operations agent is not running, for example after a
