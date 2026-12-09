@@ -54,6 +54,7 @@ export {
   parseBackupManifest,
   RECOVERY_KIT_FILE,
   serializeBackupManifest,
+  serializeRecordableBackupManifest,
 } from "./backup-manifest";
 export {
   type BackupPruneCandidate,

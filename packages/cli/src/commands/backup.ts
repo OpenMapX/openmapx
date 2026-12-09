@@ -62,6 +62,7 @@ const {
   backupLabelsSchema,
   isSafePostgresIdentifier,
   serializeBackupManifest,
+  serializeRecordableBackupManifest,
 } = coreServices;
 
 type BackupScope = coreServices.BackupScope;
@@ -208,12 +209,16 @@ function fsyncDirectory(directory: string): void {
  * manifest must never be mistaken for a valid inventory entry, and a reader
  * must never observe a half-written JSON document. */
 export function writeBackupManifestAtomically(filePath: string, manifest: BackupManifest): void {
+  publishSerializedManifest(filePath, serializeBackupManifest(manifest));
+}
+
+/** Publishes a manifest serialized beforehand, so a serializer error never follows the decision to publish. */
+function publishSerializedManifest(filePath: string, serialized: string): void {
   const directory = dirname(filePath);
   const temporary = join(
     directory,
     `.manifest-${process.pid}-${randomBytes(16).toString("hex")}.partial`,
   );
-  const serialized = serializeBackupManifest(manifest);
   let descriptor: number | undefined;
   try {
     descriptor = openSync(
@@ -482,6 +487,37 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     coreServices.checkExtensionStateSources(infraDir, installedExtensions);
   }
 
+  const createdAt = new Date().toISOString();
+  const components: BackupComponent[] = [];
+  const manifest: BackupManifest = {
+    formatVersion: BACKUP_FORMAT_VERSION,
+    name,
+    createdAt,
+    expiresAt: coreServices.backupRetentionExpiry(createdAt, retentionDays),
+    scope,
+    labels,
+    release: appliedRelease
+      ? {
+          release: appliedRelease.manifest.release,
+          manifestDigest: appliedRelease.manifestDigest,
+          ociDigest: appliedRelease.ociDigest,
+        }
+      : null,
+    databaseMigration,
+    keys,
+    services: targets.map((svc) => ({ id: svc.id, version: svc.version })),
+    components,
+    foreignComponents: [],
+    componentOrder: [],
+  };
+  // The manifest without its components must already be one format 1 can
+  // record, or the backup would fail only after every service was stopped.
+  try {
+    serializeRecordableBackupManifest(manifest);
+  } catch (error) {
+    throw new BackupPreflightError((error as Error).message, { cause: error });
+  }
+
   const authoritySignal = cliProcessOptions().cancelSignal;
   mkdirSync(backupDir, { recursive: true, mode: 0o700 });
 
@@ -543,30 +579,6 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
       }
     })();
     return rollbackPromise;
-  };
-
-  const createdAt = new Date().toISOString();
-  const components: BackupComponent[] = [];
-  const manifest: BackupManifest = {
-    formatVersion: BACKUP_FORMAT_VERSION,
-    name,
-    createdAt,
-    expiresAt: coreServices.backupRetentionExpiry(createdAt, retentionDays),
-    scope,
-    labels,
-    release: appliedRelease
-      ? {
-          release: appliedRelease.manifest.release,
-          manifestDigest: appliedRelease.manifestDigest,
-          ociDigest: appliedRelease.ociDigest,
-        }
-      : null,
-    databaseMigration,
-    keys,
-    services: targets.map((svc) => ({ id: svc.id, version: svc.version })),
-    components,
-    foreignComponents: [],
-    componentOrder: [],
   };
 
   try {
@@ -739,10 +751,12 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     }
 
     // No await between this final check and publication. A post-rename error
-    // is ambiguous, so never delete the directory after attempting publication.
+    // is ambiguous, so never delete the directory after attempting publication;
+    // a serializer error comes before that decision and removes the directory.
     assertForward();
+    const serializedManifest = serializeBackupManifest(manifest);
     publicationAttempted = true;
-    writeBackupManifestAtomically(join(backupDir, "manifest.json"), manifest);
+    publishSerializedManifest(join(backupDir, "manifest.json"), serializedManifest);
     // Each digest was computed by reading the finished file, so the new backup
     // starts verified without a second read.
     if (!(await recordBackupIntegrity(infraDir, manifest, true)))

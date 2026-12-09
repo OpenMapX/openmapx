@@ -126,7 +126,9 @@ const VERSION_REGEX = /^[\x20-\x7E]{1,256}$/;
 // would leave validity to the engine's `Date.parse` heuristics.
 const TIMESTAMP_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 const MAX_SERVICES = 256;
-const MAX_COMPONENTS = 1024;
+/** The most components, known and foreign, one manifest lists. */
+export const BACKUP_MAX_COMPONENTS = 1024;
+const MAX_COMPONENTS = BACKUP_MAX_COMPONENTS;
 // One installed extension per community repository (at most 256) plus one per
 // integration record (at most 256).
 const MAX_EXTENSIONS = 512;
@@ -551,4 +553,33 @@ export function serializeBackupManifest(manifest: BackupManifest): string {
   };
   parseBackupManifest(written, `backup manifest ${manifest.name}`);
   return `${JSON.stringify(written, null, 2)}\n`;
+}
+
+function describeValue(value: string): string {
+  const shown = value.length > 64 ? `${value.slice(0, 64)}…` : value;
+  return `${JSON.stringify(shown)} (${value.length} characters)`;
+}
+
+/**
+ * Serializes a manifest, first refusing a service version or migration tag
+ * format 1 cannot record with a message that names the service or migration
+ * and the value. A backup runs this on its manifest before it stops or writes
+ * anything, so such a value refuses the backup instead of failing it after
+ * every service was stopped and archived.
+ */
+export function serializeRecordableBackupManifest(manifest: BackupManifest): string {
+  for (const { id, version } of manifest.services) {
+    if (!matches(version, VERSION_REGEX)) {
+      throw new Error(
+        `Service ${id} has the version ${describeValue(version)}, which this backup format cannot record; it records 1 to 256 printable ASCII characters`,
+      );
+    }
+  }
+  const tag = manifest.databaseMigration?.tag;
+  if (typeof tag === "string" && !matches(tag, MIGRATION_TAG_REGEX)) {
+    throw new Error(
+      `The API database's newest migration has the tag ${describeValue(tag)}, which this backup format cannot record`,
+    );
+  }
+  return serializeBackupManifest(manifest);
 }

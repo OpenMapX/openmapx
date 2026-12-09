@@ -24,6 +24,7 @@ import { Command } from "commander";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  BackupPreflightError,
   createBackup,
   defaultBackupName,
   deleteBackup,
@@ -1266,6 +1267,94 @@ describe("backup volume modes", () => {
     );
     expect(pgDumpToFile).not.toHaveBeenCalled();
     expect(existsSync(join(tmp, "infra", "docker", "backups", "no-keys"))).toBe(false);
+  });
+
+  // Community admission already bounds versions to semantic versions of at
+  // most 256 characters; a service manifest's own schema does not.
+  it("refuses a service whose version the manifest cannot record before any stop", async () => {
+    writeManifest("notes", {
+      ...baseService,
+      id: "notes",
+      version: `1.0.0-${"x".repeat(251)}`,
+      volumes: [
+        { name: "openmapx-notes-files", mountAt: "/files", backup: true, backupMode: "tar" },
+      ],
+    });
+    process.env.OPENMAPX_ENABLED_SERVICES = "notes";
+    mockSuccessfulDocker();
+
+    const backup = createBackup({ rootDir: tmp, name: "long-version", serviceIds: ["notes"] });
+    await expect(backup).rejects.toBeInstanceOf(BackupPreflightError);
+    await expect(backup).rejects.toThrow(
+      `Service notes has the version "1.0.0-${"x".repeat(58)}…" (257 characters), which this backup format cannot record`,
+    );
+    expect(mockedCommandCalls().filter(([, args]) => args.includes(" stop "))).toEqual([]);
+    expect(tarVolumeToFile).not.toHaveBeenCalled();
+    expect(readdirSync(join(tmp, "infra", "docker", "backups"))).toEqual([]);
+  });
+
+  it("removes the directory when a component the manifest cannot record fails the backup at publication", async () => {
+    writeManifest("notes", {
+      ...baseService,
+      id: "notes",
+      volumes: [
+        { name: "openmapx-notes-files", mountAt: "/files", backup: true, backupMode: "tar" },
+      ],
+    });
+    process.env.OPENMAPX_ENABLED_SERVICES = "notes";
+    mockSuccessfulDocker();
+    const docker = vi.mocked(execa).getMockImplementation();
+    vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) =>
+      command === "docker" && args.includes("config")
+        ? Promise.resolve({
+            exitCode: 0,
+            stdout: JSON.stringify({
+              name: "openmapx",
+              volumes: { "openmapx-notes-files": { name: "not/a-volume-name" } },
+            }),
+            stderr: "",
+          })
+        : (docker as (...values: unknown[]) => unknown)(command, args, options)) as never);
+
+    await expect(
+      createBackup({ rootDir: tmp, name: "unrecordable", serviceIds: ["notes"] }),
+    ).rejects.toThrow("Invalid docker volume name");
+    expect(tarVolumeToFile).toHaveBeenCalledTimes(1);
+    expect(readdirSync(join(tmp, "infra", "docker", "backups"))).toEqual([]);
+  });
+
+  it("refuses an applied migration whose tag the manifest cannot record before any dump or stop", async () => {
+    writeManifest("postgis", {
+      ...baseService,
+      id: "postgis",
+      container: {
+        ...baseService.container,
+        environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "openmapx" },
+      },
+      volumes: [{ name: "openmapx-pgdata", mountAt: "/db", backup: true, backupMode: "pg_dump" }],
+    });
+    const meta = join(tmp, "apps", "api", "src", "db", "migrations", "meta");
+    mkdirSync(meta, { recursive: true });
+    writeFileSync(
+      join(meta, "_journal.json"),
+      JSON.stringify({ entries: [{ tag: "0001_bad\u0007tag", when: 2000 }] }),
+    );
+    process.env.OPENMAPX_ENABLED_SERVICES = "postgis";
+    mockSuccessfulDocker();
+    const docker = vi.mocked(execa).getMockImplementation();
+    vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) =>
+      command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
+        ? Promise.resolve({ exitCode: 0, stdout: "2000|f|f|\n", stderr: "" })
+        : (docker as (...values: unknown[]) => unknown)(command, args, options)) as never);
+
+    const backup = createBackup({ rootDir: tmp, name: "bad-tag" });
+    await expect(backup).rejects.toBeInstanceOf(BackupPreflightError);
+    await expect(backup).rejects.toThrow(
+      `The API database's newest migration has the tag "0001_bad\\u0007tag" (12 characters), which this backup format cannot record`,
+    );
+    expect(pgDumpToFile).not.toHaveBeenCalled();
+    expect(mockedCommandCalls().filter(([, args]) => args.includes(" stop "))).toEqual([]);
+    expect(readdirSync(join(tmp, "infra", "docker", "backups"))).toEqual([]);
   });
 
   it("records the API database's newest migration, named from the checkout journal", async () => {

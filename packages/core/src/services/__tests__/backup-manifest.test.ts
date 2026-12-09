@@ -11,6 +11,7 @@ import {
   parseBackupManifest,
   RECOVERY_KIT_FILE,
   serializeBackupManifest,
+  serializeRecordableBackupManifest,
 } from "../backup-manifest";
 import { findServiceManifestDirs } from "../manifest-discovery";
 
@@ -759,6 +760,42 @@ describe("serializeBackupManifest", () => {
     const manifest = { ...built(), components: [...built().components, tiles] };
     expect(() => serializeBackupManifest(manifest)).toThrow(
       `Malformed component entry in backup manifest ${manifest.name}`,
+    );
+  });
+});
+
+describe("serializeRecordableBackupManifest", () => {
+  const skeleton = (): BackupManifest => ({
+    ...parseBackupManifest(read("backup-manifest-format-1.json"), "fixture"),
+    components: [],
+    componentOrder: [],
+  });
+
+  it("serializes a manifest without components as serializeBackupManifest does", () => {
+    expect(serializeRecordableBackupManifest(skeleton())).toBe(serializeBackupManifest(skeleton()));
+  });
+
+  it("names the service and the version it cannot record", () => {
+    const [first] = skeleton().services;
+    if (!first) throw Error("The fixture lists no service");
+    expect(() =>
+      serializeRecordableBackupManifest({
+        ...skeleton(),
+        services: [{ id: first.id, version: "2.0.0-β" }],
+      }),
+    ).toThrow(
+      `Service ${first.id} has the version "2.0.0-β" (7 characters), which this backup format cannot record`,
+    );
+  });
+
+  it("names the migration tag it cannot record", () => {
+    expect(() =>
+      serializeRecordableBackupManifest({
+        ...skeleton(),
+        databaseMigration: { tag: "0001_Add-Column", when: 1 },
+      }),
+    ).toThrow(
+      `The API database's newest migration has the tag "0001_Add-Column" (15 characters), which this backup format cannot record`,
     );
   });
 });
