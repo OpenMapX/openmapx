@@ -2,7 +2,9 @@ import {
   type OpsOperation,
   type OpsResourcePolicy,
   opsOperationFingerprint,
+  parseOpsJobStatus,
 } from "@openmapx/core/ops";
+import { services } from "@openmapx/core/server";
 import { assert, describe, expect, it, vi } from "vitest";
 import {
   buildControlTestServer as buildOpsAgentServer,
@@ -662,6 +664,50 @@ describe("ops-agent async foundation", () => {
       (result) => result.state === "failed",
     );
     expect(status).toMatchObject({ state: "failed", errorClass: "host_update_required" });
+    await app.close();
+  });
+
+  it("reports a refused release pull as the release refusal class through the async protocol", async () => {
+    const app = await buildOpsAgentServer({
+      tokens: { api: apiToken, "data-manager": dataManagerToken },
+      resourcePolicy: allowAllResources,
+      now: () => new Date(baseTime),
+      dispatch: async () => {
+        throw new services.ReleaseRefusedError({
+          code: "helper_interface",
+          message: "The candidate's release helper speaks no interface this agent knows.",
+        });
+      },
+    });
+    const admitted = await app.inject({
+      method: "POST",
+      url: "/v1/operations",
+      headers: auth(),
+      payload: request(
+        { kind: "release.images.pull", releaseId: "test-release", manifestDigest: "a".repeat(64) },
+        "ops1_releaseRefusedPull",
+        key("opk1_releaseRefusedPull"),
+      ),
+    });
+    expect(admitted.statusCode).toBe(202);
+    const operationId = admitted.json().result.operationId as string;
+    const status = await eventually(
+      async () =>
+        (
+          await app.inject({
+            method: "GET",
+            url: `/v1/operations/${operationId}`,
+            headers: auth(),
+          })
+        ).json().result,
+      (result) => result.state === "failed",
+    );
+    expect(status).toMatchObject({ state: "failed", errorClass: "release_refused" });
+    // The API reads the class under the received-status rule and keeps it.
+    expect(parseOpsJobStatus(status)).toMatchObject({
+      state: "failed",
+      errorClass: "release_refused",
+    });
     await app.close();
   });
 
