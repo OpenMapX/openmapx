@@ -343,6 +343,12 @@ export {
   immutableImageStageReference,
 } from "./image-stage";
 export {
+  ensureInstanceId,
+  INSTANCE_ID_FILE,
+  parseInstanceId,
+  readInstanceId,
+} from "./instance-id";
+export {
   acceptedManifestDigests,
   INTEGRATION_RECORD_VERSION,
   type IntegrationFileDigest,
@@ -410,6 +416,16 @@ export {
   readLockHolder,
   withRecoverableLock,
 } from "./recoverable-lock";
+export {
+  RECOVERY_KIT_OPTIONAL_PATHS,
+  RECOVERY_KIT_PATHS,
+  type RecoveryKit,
+  type RecoveryKitEntry,
+  type RecoveryKitJournalSummary,
+  readKeyFile,
+  readRecoveryKit,
+  writeRecoveryKit,
+} from "./recovery-kit";
 export { ServiceRegistry, type ServiceRegistryOptions } from "./registry";
 export {
   type BuiltInServiceReadOptions,

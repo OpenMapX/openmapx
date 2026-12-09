@@ -546,6 +546,26 @@ describe("renderComposeForRepo", () => {
     expect(readFileSync(secretPath, "utf8")).toBe(key);
   });
 
+  it("writes the instance id once beside the key files and keeps it across renders", async () => {
+    for (const id of ["api", "data-manager", "ops-agent", "motis", "postgis", "redis"]) {
+      const manifest = JSON.parse(
+        readFileSync(join(REPO_ROOT, "services", id, "service.json"), "utf8"),
+      ) as Record<string, unknown>;
+      writeManifest(id, manifest);
+    }
+    const idPath = join(tmp, "infra", "docker", "state", "instance-id");
+    expect(() => readFileSync(idPath)).toThrow(/ENOENT/);
+    const render = () =>
+      renderComposeForRepo({ rootDir: tmp, domain: "example.com", services: ["api,data-manager"] });
+
+    await render();
+    const id = readFileSync(idPath, "utf8");
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\n$/);
+    expect(statSync(idPath).mode & 0o777).toBe(0o644);
+    await render();
+    expect(readFileSync(idPath, "utf8")).toBe(id);
+  });
+
   it("generates the API's secrets key once and mounts it into the API only", async () => {
     for (const id of ["api", "data-manager", "ops-agent", "motis", "postgis", "redis"]) {
       const manifest = JSON.parse(

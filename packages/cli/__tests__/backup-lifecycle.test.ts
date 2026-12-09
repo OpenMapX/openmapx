@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as control from "@openmapx/core/build-artifacts";
+import { appendErasureRequest } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
 import type { measureStorage } from "@openmapx/core/storage";
 import { execa } from "execa";
@@ -31,6 +32,7 @@ import {
 import { readBackupManifest } from "../src/lib/backup-common";
 import { databaseClientExec } from "../src/lib/database-session";
 import { copyFormatOneFixture, formatOneManifest } from "./helpers/backup-manifest";
+import { RECOVERY_KIT_TEST_KEYS, writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
 vi.mock("../src/commands/backup-processes", async (original) => ({
@@ -204,7 +206,12 @@ function composeCalls(): string[][] {
       let cursor = composeIndex + 1;
       while (cursor < list.length) {
         const token = list[cursor];
-        if (token === "-f" || token === "-p" || token === "--project-directory") {
+        if (
+          token === "-f" ||
+          token === "-p" ||
+          token === "--project-directory" ||
+          token === "--env-file"
+        ) {
           cursor += 2;
         } else {
           break;
@@ -248,9 +255,7 @@ function withoutScope(): string {
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "openmapx-backup-lifecycle-"));
-  mkdirSync(join(root, "infra/docker/secrets"), { recursive: true });
-  writeFileSync(join(root, "infra/docker/secrets/secrets-key"), "fixture secrets key");
-  writeFileSync(join(root, "infra/docker/secrets/erasure-journal-key"), "fixture journal key");
+  writeRecoveryKitSources(join(root, "infra/docker"));
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
   service("postgis");
   vi.stubEnv("OPENMAPX_ROOT_DIR", root);
@@ -582,6 +587,7 @@ it("writes a manifest every reader parses back unchanged, with a volume componen
       resolvedName: "fixture_openmapx-postgis-data",
       file: "postgis__openmapx-postgis-data.tar.gz",
     }),
+    expect.objectContaining({ kind: "recovery-kit", file: "recovery-kit.tar" }),
   ]);
   expect(result.manifest.release).toBeNull();
   expect(readBackupManifest(join(root, "infra/docker/backups/round-trip/manifest.json"))).toEqual(
@@ -606,6 +612,78 @@ it("refuses a manifest of format 2 with the newer release hint", () => {
   expect(() => readBackupManifest(path)).toThrow(
     "This backup was written by a newer release (format 2); restore it with that release",
   );
+});
+
+it("puts one recovery kit, last, in an instance backup and records its digest and journal", async () => {
+  dumpAndTwoTarServices();
+  await appendErasureRequest(
+    join(infraDir(), "data/erasure/journal.jsonl"),
+    Buffer.from(RECOVERY_KIT_TEST_KEYS.erasureJournalKey, "base64url"),
+    "erased-user",
+  );
+  const result = await createBackup({ rootDir: root, name: "with-kit" });
+  const kits = result.manifest.components.filter((component) => component.kind === "recovery-kit");
+  expect(kits).toHaveLength(1);
+  const kit = kits[0] as coreServices.BackupRecoveryKitComponent;
+  const file = join(root, "infra/docker/backups/with-kit/recovery-kit.tar");
+  expect(kit.sha256).toBe(createHash("sha256").update(readFileSync(file)).digest("hex"));
+  expect(kit.sizeBytes).toBe(readFileSync(file).length);
+  expect(kit.journal).toEqual({ coverageStartedAt: "2000-01-01T00:00:00.000Z", requests: 1 });
+  expect(result.manifest.componentOrder.at(-1)).toBe("recovery-kit.tar");
+  expect(steps.at(-1)).toBe("start:traefik[traefik]");
+  const read = await coreServices.readRecoveryKit(file);
+  expect(read.instanceId).toBe(coreServices.readInstanceId(infraDir()));
+  expect(readBackupManifest(join(root, "infra/docker/backups/with-kit/manifest.json"))).toEqual(
+    result.manifest,
+  );
+});
+
+it("puts no recovery kit in a services backup", async () => {
+  dumpAndTwoTarServices();
+  const result = await createBackup({ rootDir: root, name: "no-kit", serviceIds: ["postgis"] });
+  expect(result.manifest.components.some((component) => component.kind === "recovery-kit")).toBe(
+    false,
+  );
+  expect(existsSync(join(root, "infra/docker/backups/no-kit/recovery-kit.tar"))).toBe(false);
+});
+
+it("removes the directory when the recovery kit cannot be written, after starting every service", async () => {
+  dumpAndTwoTarServices();
+  rmSync(join(infraDir(), ".env"));
+  await expect(createBackup({ rootDir: root, name: "kit-fails" })).rejects.toThrow(
+    "The deployment environment infra/docker/.env cannot be read",
+  );
+  expect(existsSync(join(root, "infra/docker/backups/kit-fails"))).toBe(false);
+  expect(steps.at(-1)).toBe("start:traefik[traefik]");
+  expect(held()).toEqual([]);
+});
+
+it("refuses key files that are links, have a second link or are oversized before stopping anything", async () => {
+  const key = join(infraDir(), "secrets/secrets-key");
+  for (const replace of [
+    () => {
+      rmSync(key);
+      writeFileSync(join(root, "elsewhere"), RECOVERY_KIT_TEST_KEYS.secretsKey);
+      filesystem.symlinkSync(join(root, "elsewhere"), key);
+    },
+    () => {
+      rmSync(key);
+      writeFileSync(key, RECOVERY_KIT_TEST_KEYS.secretsKey);
+      filesystem.linkSync(key, join(root, "second-link"));
+    },
+    () => {
+      rmSync(key);
+      writeFileSync(key, "A".repeat(4097));
+    },
+  ]) {
+    rmSync(join(root, "elsewhere"), { force: true });
+    rmSync(join(root, "second-link"), { force: true });
+    replace();
+    await expect(createBackup({ rootDir: root, name: "unsafe-key" })).rejects.toThrow(
+      /The key file secrets\/secrets-key (must be a regular file|must have exactly one link|exceeds the size limit)/,
+    );
+    expect(events.some((event) => event.startsWith("stop"))).toBe(false);
+  }
 });
 
 it("writes scope instance and empty labels without options", async () => {

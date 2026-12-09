@@ -9,7 +9,6 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
-  readFileSync,
   renameSync,
   rmSync,
   statSync,
@@ -257,14 +256,7 @@ export function writeBackupManifestAtomically(filePath: string, manifest: Backup
 function readKeyFingerprints(rootDir?: string): BackupManifest["keys"] {
   const secrets = join(repoPaths(rootDir).infraDir, "secrets");
   const fingerprint = (file: string) => {
-    let bytes: Buffer;
-    try {
-      bytes = readFileSync(join(secrets, file));
-    } catch {
-      throw new Error(
-        `The key file secrets/${file} cannot be read; render the configuration first`,
-      );
-    }
+    const { bytes } = coreServices.readKeyFile(join(secrets, file), `The key file secrets/${file}`);
     return createHash("sha256").update(bytes).digest("hex");
   };
   return {
@@ -687,6 +679,25 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
           if (failure) throw failure.error;
         },
       );
+    }
+
+    // An instance backup carries what a fresh host needs beyond the database,
+    // with the journal read last so it covers every erasure in the dump.
+    if (scope === "instance") {
+      assertForward();
+      const file = coreServices.RECOVERY_KIT_FILE;
+      const out = join(backupDir, file);
+      log.dim(`  recovery kit → ${file}`);
+      const kit = await coreServices.writeRecoveryKit(infraDir, out);
+      assertForward();
+      components.push({
+        kind: "recovery-kit",
+        file,
+        sizeBytes: safeSize(out),
+        sha256: await sha256File(out),
+        journal: kit.journal,
+      });
+      manifest.componentOrder.push(file);
     }
 
     // No await between this final check and publication. A post-rename error

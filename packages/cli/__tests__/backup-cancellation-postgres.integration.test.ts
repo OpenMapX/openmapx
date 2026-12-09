@@ -18,6 +18,7 @@ import { execa } from "execa";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createBackup } from "../src/commands/backup";
 import { tarVolumeToFile } from "../src/commands/backup-processes";
+import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 const enabled = process.env.OPENMAPX_RUN_RESTORE_DATABASE_TESTS === "1";
 const IMAGE =
@@ -86,9 +87,7 @@ describe.runIf(enabled)("backup cancellation through real Docker", () => {
     if (!realDocker.startsWith("/")) throw Error("Fixture Docker executable must be absolute");
     project = `openmapx-backup-proof-${randomUUID()}`;
     const infra = join(root, "infra/docker");
-    mkdirSync(join(infra, "secrets"), { recursive: true });
-    writeFileSync(join(infra, "secrets/secrets-key"), "fixture secrets key");
-    writeFileSync(join(infra, "secrets/erasure-journal-key"), "fixture journal key");
+    writeRecoveryKitSources(infra);
     mkdirSync(join(root, "services/postgis"), { recursive: true });
     mkdirSync(join(root, "bin"));
     writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");

@@ -53,6 +53,7 @@ import {
   validateRestoreDataProtection,
 } from "../src/lib/backup-restore";
 import { copyFormatOneFixture, formatOneManifest } from "./helpers/backup-manifest";
+import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
 vi.mock("../src/commands/backup-processes", async (original) => ({
@@ -84,7 +85,7 @@ vi.mock("../src/lib/backup-restore", async (original) => {
 
 let tmp: string;
 const ERASURE_KEY = Buffer.from("0123456789abcdef0123456789abcdef");
-const SECRETS_KEY = "secrets-key-value-for-the-backup-tests";
+const SECRETS_KEY = Buffer.alloc(32, 5).toString("base64url");
 const HELPER_IMAGE = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
 
 function setupRepo(): void {
@@ -163,14 +164,9 @@ beforeEach(() => {
     mode: 0o700,
   });
   initializeErasureJournal(journalPath, ERASURE_KEY, new Date("2000-01-01T00:00:00.000Z"));
-  mkdirSync(join(tmp, "infra", "docker", "secrets"), { recursive: true });
-  writeFileSync(
-    join(tmp, "infra", "docker", "secrets", "erasure-journal-key"),
-    ERASURE_KEY.toString("base64url"),
-    { mode: 0o444 },
-  );
-  writeFileSync(join(tmp, "infra", "docker", "secrets", "secrets-key"), SECRETS_KEY, {
-    mode: 0o444,
+  writeRecoveryKitSources(join(tmp, "infra", "docker"), {
+    secretsKey: SECRETS_KEY,
+    erasureJournalKey: ERASURE_KEY.toString("base64url"),
   });
 });
 
@@ -1134,6 +1130,7 @@ describe("backup volume modes", () => {
     expect(result.manifest.components.map((component) => component.kind)).toEqual([
       "database",
       "volume",
+      "recovery-kit",
     ]);
     expect(result.manifest.components[0]).toMatchObject({
       service: "timeline",

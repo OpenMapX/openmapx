@@ -4,13 +4,14 @@ import {
   mkdtempSync as makeTemp,
   mkdirSync,
   readFileSync,
+  readSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, assert, describe, expect, it } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import {
   appendErasureCompleted,
   appendErasureRequest,
@@ -18,9 +19,17 @@ import {
   compactErasureJournal,
   initializeErasureJournal,
   isErasedSubject,
+  JournalChangedError,
+  parseErasureJournal,
   readErasureJournal,
+  readErasureJournalBytes,
   readErasureJournalKeyFile,
 } from "./erasure-journal";
+
+vi.mock("node:fs", async (original) => {
+  const actual = await original<typeof import("node:fs")>();
+  return { ...actual, readSync: vi.fn(actual.readSync) };
+});
 
 const temporaryDirectories: string[] = [];
 function mkdtempSync(prefix: string) {
@@ -219,5 +228,32 @@ describe("erasure journal", () => {
     writeFileSync(path, "x".repeat(4 * 1024 * 1024 + 1), { mode: 0o600 });
 
     expect(() => readErasureJournal(path, KEY)).toThrow(/size limit/i);
+  });
+
+  it("reads the journal's bytes without its lock and parses them bound to the key", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "openmapx-erasure-"));
+    const path = join(directory, "journal.jsonl");
+    initializeErasureJournal(path, KEY);
+    await appendErasureRequest(path, KEY, "user-1");
+    mkdirSync(`${path}.lock`, { mode: 0o700 });
+
+    const bytes = readErasureJournalBytes(path);
+    expect(bytes).toEqual(readFileSync(path));
+    expect(parseErasureJournal(bytes, KEY).requests).toHaveLength(1);
+    expect(() => parseErasureJournal(bytes, WRONG_KEY)).toThrow(/cryptographic binding/);
+  });
+
+  it("throws JournalChangedError when the journal grows during the read", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "openmapx-erasure-"));
+    const path = join(directory, "journal.jsonl");
+    initializeErasureJournal(path, KEY);
+    const actual = await vi.importActual<typeof import("node:fs")>("node:fs");
+    vi.mocked(readSync).mockImplementationOnce((...args: Parameters<typeof readSync>) => {
+      actual.appendFileSync(path, '{"grown":true}\n');
+      return actual.readSync(...args);
+    });
+
+    expect(() => readErasureJournalBytes(path)).toThrow(JournalChangedError);
+    expect(() => readErasureJournalBytes(path)).not.toThrow();
   });
 });

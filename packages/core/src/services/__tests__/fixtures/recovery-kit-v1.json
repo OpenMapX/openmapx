@@ -1,0 +1,57 @@
+[
+  {
+    "path": "env",
+    "mode": 384,
+    "base64": "RE9NQUlOPW1hcHMuZXhhbXBsZS50ZXN0CkFDTUVfRU1BSUw9YWRtaW5AZXhhbXBsZS50ZXN0ClVJRD0xMDAwCkdJRD0xMDAwCkJFVFRFUl9BVVRIX1NFQ1JFVD1maXh0dXJlLXNpZ24taW4tc2VjcmV0ClBPU1RHUkVTX1BBU1NXT1JEPWZpeHR1cmUtZGF0YWJhc2UtcGFzc3dvcmQK"
+  },
+  {
+    "path": "platform.json",
+    "mode": 384,
+    "base64": "ewogICJ2ZXJzaW9uIjogMSwKICAiYmFja3VwUmV0ZW50aW9uRGF5cyI6IHsKICAgICJzb3VyY2UiOiAiZGF0YWJhc2UiLAogICAgInZhbHVlIjogMTQKICB9Cn0K"
+  },
+  {
+    "path": "instance-id",
+    "mode": 420,
+    "base64": "NWIwZjJjM2UtOGE0ZC00YzFlLTlmN2EtMmQ2YjhlMWM0YTkwCg=="
+  },
+  {
+    "path": "service-selection.json",
+    "mode": 384,
+    "base64": "ewogICJzZWxlY3RlZCI6IFsKICAgICJwb3N0Z2lzIiwKICAgICJ0cmFlZmlrIgogIF0KfQo="
+  },
+  {
+    "path": "secrets/secrets-key",
+    "mode": 292,
+    "base64": "QVFJREJBVUdCd2dKQ2dzTURRNFBFQkVTRXhRVkZoY1lHUm9iSEIwZUh5QQ=="
+  },
+  {
+    "path": "secrets/erasure-journal-key",
+    "mode": 292,
+    "base64": "SVNJakpDVW1KeWdwS2lzc0xTNHZNREV5TXpRMU5qYzRPVG83UEQwLVAwQQ=="
+  },
+  {
+    "path": "secrets/offline-package-principal-key",
+    "mode": 292,
+    "base64": "UVVKRFJFVkdSMGhKU2t0TVRVNVBVRkZTVTFSVlZsZFlXVnBiWEYxZVgyQQ=="
+  },
+  {
+    "path": "data/erasure/journal.jsonl",
+    "mode": 384,
+    "base64": "eyJ2ZXJzaW9uIjoxLCJwaGFzZSI6ImNvdmVyYWdlIiwiYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwLjAwMFoiLCJrZXlCaW5kaW5nIjoiMjczNDkzMWMxOWM5MmRhMDg4NGYwMjFjNTk5OTNhMTIzY2Y4ZGVmZjEwNDBmOTE0NTA2MGI3ZDkyMGI0NWRhMyJ9CnsidmVyc2lvbiI6MSwicGhhc2UiOiJyZXF1ZXN0ZWQiLCJyZWNlaXB0SWQiOiJlYzBmZDgyZS03MGY1LTRkZWQtYTA3MS1lZWY5ZWQ1N2YzZjciLCJzdWJqZWN0RGlnZXN0IjoiMWM0MzQ5MTdhMWM5Y2YwNDNhZWU0YzZiZTJkZTY1ODE2MjM3YjYwYTk3M2IwMjcyNjIwY2QzN2IyY2VkZGYxNyIsImF0IjoiMjAyNi0xMi0wMlQwMDowMDowMC4wMDBaIn0K"
+  },
+  {
+    "path": "secrets/transitous-api-keys/api-keys.json",
+    "mode": 384,
+    "base64": "ewogICJrZXlzIjogW10KfQo="
+  },
+  {
+    "path": "secrets/transitous-feed-proxy.age",
+    "mode": 384,
+    "base64": "YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBmaXh0dXJlCi0tLSBmaXh0dXJlCg=="
+  },
+  {
+    "path": "artifact-transfer-policy.json",
+    "mode": 420,
+    "base64": "ewogICJ2ZXJzaW9uIjogMQp9Cg=="
+  }
+]

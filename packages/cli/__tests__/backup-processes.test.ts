@@ -23,6 +23,7 @@ import {
   tarVolumeToFile,
 } from "../src/commands/backup-processes";
 import { withCliExecutionDeadline } from "../src/lib/execution-deadline";
+import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 vi.mock("@openmapx/core/storage", async (original) => ({
   ...(await original<typeof import("@openmapx/core/storage")>()),
@@ -56,9 +57,7 @@ function fixtureMode(mode: string) {
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "openmapx-backup-transport-"));
   mkdirSync(join(root, "services/postgis"), { recursive: true });
-  mkdirSync(join(root, "infra/docker/secrets"), { recursive: true });
-  writeFileSync(join(root, "infra/docker/secrets/secrets-key"), "fixture secrets key");
-  writeFileSync(join(root, "infra/docker/secrets/erasure-journal-key"), "fixture journal key");
+  writeRecoveryKitSources(join(root, "infra/docker"));
   mkdirSync(join(root, "bin"));
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
   mkdirSync(join(root, "apps/api/src/db/migrations/meta"), { recursive: true });
