@@ -55361,6 +55361,49 @@
                               "additionalProperties": false
                             }
                           ]
+                        },
+                        "backupRecipients": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "source": {
+                                  "type": "string",
+                                  "enum": [
+                                    "host"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "source"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "source": {
+                                  "type": "string",
+                                  "enum": [
+                                    "database"
+                                  ]
+                                },
+                                "value": {
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "source",
+                                "value"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -56768,6 +56811,49 @@
                                       "type": "integer",
                                       "minimum": 1,
                                       "maximum": 36500
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "value"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
+                            },
+                            "backupRecipients": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "enum": [
+                                        "host"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "source"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "enum": [
+                                        "database"
+                                      ]
+                                    },
+                                    "value": {
+                                      "maxItems": 8,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                      }
                                     }
                                   },
                                   "required": [
@@ -58307,6 +58393,49 @@
                             "additionalProperties": false
                           }
                         ]
+                      },
+                      "backupRecipients": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "type": "string",
+                                "enum": [
+                                  "host"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "source"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "type": "string",
+                                "enum": [
+                                  "database"
+                                ]
+                              },
+                              "value": {
+                                "maxItems": 8,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                }
+                              }
+                            },
+                            "required": [
+                              "source",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -58937,6 +59066,49 @@
                                   "additionalProperties": false
                                 }
                               ]
+                            },
+                            "backupRecipients": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "enum": [
+                                        "host"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "source"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "enum": [
+                                        "database"
+                                      ]
+                                    },
+                                    "value": {
+                                      "maxItems": 8,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "value"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -58978,6 +59150,14 @@
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 36500
+                            },
+                            "backupRecipients": {
+                              "maxItems": 8,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                              }
                             }
                           },
                           "required": [
@@ -58985,7 +59165,8 @@
                             "acmeEmail",
                             "releaseSelector",
                             "defaultRegion",
-                            "backupRetentionDays"
+                            "backupRetentionDays",
+                            "backupRecipients"
                           ],
                           "additionalProperties": false
                         },
@@ -59026,6 +59207,13 @@
                                 "host",
                                 "database"
                               ]
+                            },
+                            "backupRecipients": {
+                              "type": "string",
+                              "enum": [
+                                "host",
+                                "database"
+                              ]
                             }
                           },
                           "required": [
@@ -59033,7 +59221,8 @@
                             "acmeEmail",
                             "releaseSelector",
                             "defaultRegion",
-                            "backupRetentionDays"
+                            "backupRetentionDays",
+                            "backupRecipients"
                           ],
                           "additionalProperties": false
                         },
@@ -124026,6 +124215,49 @@
                               "additionalProperties": false
                             }
                           ]
+                        },
+                        "backupRecipients": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "source": {
+                                  "type": "string",
+                                  "enum": [
+                                    "host"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "source"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "source": {
+                                  "type": "string",
+                                  "enum": [
+                                    "database"
+                                  ]
+                                },
+                                "value": {
+                                  "maxItems": 8,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string",
+                                    "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "source",
+                                "value"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
                         }
                       },
                       "required": [
@@ -124067,6 +124299,14 @@
                           "type": "integer",
                           "minimum": 1,
                           "maximum": 36500
+                        },
+                        "backupRecipients": {
+                          "maxItems": 8,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                          }
                         }
                       },
                       "required": [
@@ -124074,7 +124314,8 @@
                         "acmeEmail",
                         "releaseSelector",
                         "defaultRegion",
-                        "backupRetentionDays"
+                        "backupRetentionDays",
+                        "backupRecipients"
                       ],
                       "additionalProperties": false
                     },
@@ -124115,6 +124356,13 @@
                             "host",
                             "database"
                           ]
+                        },
+                        "backupRecipients": {
+                          "type": "string",
+                          "enum": [
+                            "host",
+                            "database"
+                          ]
                         }
                       },
                       "required": [
@@ -124122,7 +124370,8 @@
                         "acmeEmail",
                         "releaseSelector",
                         "defaultRegion",
-                        "backupRetentionDays"
+                        "backupRetentionDays",
+                        "backupRecipients"
                       ],
                       "additionalProperties": false
                     },
@@ -126205,6 +126454,49 @@
                             "additionalProperties": false
                           }
                         ]
+                      },
+                      "backupRecipients": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "type": "string",
+                                "enum": [
+                                  "host"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "source"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "source": {
+                                "type": "string",
+                                "enum": [
+                                  "database"
+                                ]
+                              },
+                              "value": {
+                                "maxItems": 8,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                }
+                              }
+                            },
+                            "required": [
+                              "source",
+                              "value"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -126513,6 +126805,49 @@
                                   "additionalProperties": false
                                 }
                               ]
+                            },
+                            "backupRecipients": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "enum": [
+                                        "host"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "source"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "source": {
+                                      "type": "string",
+                                      "enum": [
+                                        "database"
+                                      ]
+                                    },
+                                    "value": {
+                                      "maxItems": 8,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "string",
+                                        "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "value"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -126554,6 +126889,14 @@
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 36500
+                            },
+                            "backupRecipients": {
+                              "maxItems": 8,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                              }
                             }
                           },
                           "required": [
@@ -126561,7 +126904,8 @@
                             "acmeEmail",
                             "releaseSelector",
                             "defaultRegion",
-                            "backupRetentionDays"
+                            "backupRetentionDays",
+                            "backupRecipients"
                           ],
                           "additionalProperties": false
                         },
@@ -126602,6 +126946,13 @@
                                 "host",
                                 "database"
                               ]
+                            },
+                            "backupRecipients": {
+                              "type": "string",
+                              "enum": [
+                                "host",
+                                "database"
+                              ]
                             }
                           },
                           "required": [
@@ -126609,7 +126960,8 @@
                             "acmeEmail",
                             "releaseSelector",
                             "defaultRegion",
-                            "backupRetentionDays"
+                            "backupRetentionDays",
+                            "backupRecipients"
                           ],
                           "additionalProperties": false
                         },

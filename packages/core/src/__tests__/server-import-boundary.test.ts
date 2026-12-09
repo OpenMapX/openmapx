@@ -25,8 +25,8 @@ describe("server HTTP import boundaries", () => {
 
     expect(result.errors).toEqual([]);
     const inputs = Object.keys(result.metafile.inputs);
-    // The pure platform/release value schemas, the backup label vocabulary and
-    // the import-free core service IDs live beside host services. Their precise
+    // The pure platform/release value schemas, the backup label and recipient
+    // vocabularies and the import-free core service IDs live beside host services. Their precise
     // exceptions below must never introduce a Node builtin.
     expect(
       Object.values(result.metafile.outputs)
@@ -36,7 +36,7 @@ describe("server HTTP import boundaries", () => {
     expect(inputs.some((path) => path.endsWith("/api/client.ts"))).toBe(true);
     expect(
       inputs.filter((path) =>
-        /(?:^|\/)(?:react|react-dom|@tanstack)(?:\/|@)|packages\/core\/src\/(?:index\.ts|hooks\/|stores\/|server(?:\.ts|\/)|services\/(?!data-manager\/contracts\/|platform-configuration\.ts$|release-selection\.ts$|core-service-ids\.ts$|backup-labels\.ts$))|\/admin\/serviceAdmin\.ts/.test(
+        /(?:^|\/)(?:react|react-dom|@tanstack)(?:\/|@)|packages\/core\/src\/(?:index\.ts|hooks\/|stores\/|server(?:\.ts|\/)|services\/(?!data-manager\/contracts\/|platform-configuration\.ts$|release-selection\.ts$|core-service-ids\.ts$|backup-labels\.ts$|backup-recipients\.ts$))|\/admin\/serviceAdmin\.ts/.test(
           path,
         ),
       ),

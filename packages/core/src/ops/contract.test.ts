@@ -2898,6 +2898,7 @@ describe("backup inventory result budget", () => {
     // A control character is written as six bytes.
     lastPrune: { at, ok: false, problems: Array.from({ length: 16 }, () => "\u0001".repeat(128)) },
     retentionDays: 36_500,
+    recipients: Array.from({ length: 8 }, () => `age1${"q".repeat(58)}`),
     verifying: false,
     instanceId: "0b6a3f0e-6a8f-4c3e-9f4a-2d8c1e7b5a90",
   };

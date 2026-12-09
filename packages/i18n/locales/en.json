@@ -6690,6 +6690,10 @@
         "backupRetentionDays": {
           "label": "Backup retention (days)",
           "help": "1–36500 days. Existing backup expiry can shorten but never extend; longer retention applies to new backups."
+        },
+        "backupRecipients": {
+          "label": "Backup recipients",
+          "help": "Paste one or more `age1…` public keys, one per line, at most 8. Create a key with `age-keygen -o openmapx-backup-key.txt` and keep it off this host. Store the target's endpoint, bucket, prefix and access key together with your backup key: without them you cannot fetch a copy after losing this host. Without recipients, downloads and off-host copies are not encrypted."
         }
       },
       "fieldHelp": "{help} Current source: {source, select, host {host} database {database} other {{source}}}.",

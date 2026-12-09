@@ -2182,14 +2182,16 @@
       "acmeEmail": "ops@example.test",
       "releaseSelector": "main",
       "defaultRegion": "europe/germany/berlin",
-      "backupRetentionDays": 30
+      "backupRetentionDays": 30,
+      "backupRecipients": []
     },
     "sources": {
       "domain": "host",
       "acmeEmail": "database",
       "releaseSelector": "database",
       "defaultRegion": "host",
-      "backupRetentionDays": "database"
+      "backupRetentionDays": "database",
+      "backupRecipients": "host"
     },
     "pending": []
   },

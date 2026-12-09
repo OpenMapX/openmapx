@@ -23,4 +23,9 @@ export type GetAdminPlatformConfiguration200Values = {
    * @maximum 36500
    */
   backupRetentionDays: number;
+  /**
+   * @maxItems 8
+   * @items.pattern ^age1[02-9ac-hj-np-z]{58}$
+   */
+  backupRecipients: string[];
 };

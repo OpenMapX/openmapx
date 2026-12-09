@@ -10,6 +10,7 @@ const baseline = {
     releaseSelector: "main",
     defaultRegion: null,
     backupRetentionDays: 30,
+    backupRecipients: [] as string[],
   },
   sources: {
     domain: "database",
@@ -17,6 +18,7 @@ const baseline = {
     releaseSelector: "host",
     defaultRegion: "host",
     backupRetentionDays: "host",
+    backupRecipients: "host",
   },
 } as const;
 const candidate = buildPlatformCandidate(
@@ -53,6 +55,26 @@ it.each(["configuration", "values", "sources"] as const)(
     expect(platformPreviewWithinScope(changed, baseline, candidate, "retention")).toBe(false);
   },
 );
+it("lets the retention scope change the backup recipients, and no other scope", () => {
+  const recipients = ["age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz"];
+  const edits = { backupRecipients: { source: "database", value: recipients } } as const;
+  const withRecipients = (scope: "retention" | "deployment") => {
+    const next = buildPlatformCandidate(baseline.configuration, edits, scope);
+    return platformPreviewWithinScope(
+      {
+        ...preview,
+        configuration: { ...next, backupRecipients: edits.backupRecipients },
+        values: { ...baseline.values, backupRecipients: recipients },
+        sources: { ...baseline.sources, backupRecipients: "database" },
+      } as AdminPlatformPreview,
+      baseline,
+      next,
+      scope,
+    );
+  };
+  expect(withRecipients("retention")).toBe(true);
+  expect(withRecipients("deployment")).toBe(false);
+});
 it("refuses an unrelated origin change or release selection in retention", () => {
   expect(
     platformPreviewWithinScope(

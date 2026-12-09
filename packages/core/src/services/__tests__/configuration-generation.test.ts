@@ -791,6 +791,35 @@ it("keeps host-owned Compose interpolation equivalent to legacy generations", ()
   expect(after.rendered.composeYaml).toBe(before.rendered.composeYaml);
 });
 
+it("refuses a render while .env holds a bad recipient list the host owns, never naming its value", () => {
+  const { infraDir } = checkout();
+  const recipient = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
+  const render = (platform?: ConfigurationInput["platform"]) =>
+    renderConfiguration({
+      infraDir,
+      services: [service("alpha")],
+      input: input(platform ? { platform } : {}),
+    });
+  writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${recipient}\n`, { mode: 0o600 });
+  expect(() => render()).not.toThrow();
+  writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${recipient},age1secret\n`, {
+    mode: 0o600,
+  });
+  expect(() => render()).toThrow("BACKUP_RECIPIENTS entry 2 is not an age X25519 public key");
+  expect(() => render()).not.toThrow(/age1secret/);
+  expect(() =>
+    render({ version: 1, backupRecipients: { source: "database", value: [recipient] } }),
+  ).not.toThrow();
+  expect(() =>
+    renderConfiguration({
+      infraDir,
+      services: [service("alpha")],
+      input: input(),
+      env: { BACKUP_RECIPIENTS: recipient },
+    }),
+  ).not.toThrow();
+});
+
 it("applied selector and retention follow the current generation and explicit return to host", async () => {
   const { infraDir } = checkout();
   const { readAppliedPlatformValues, readAppliedReleaseSelection } = await import(

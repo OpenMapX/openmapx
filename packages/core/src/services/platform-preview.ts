@@ -25,6 +25,7 @@ const variables = {
   releaseSelector: "OPENMAPX_RELEASE",
   defaultRegion: "OPENMAPX_REGION",
   backupRetentionDays: "RETENTION_BACKUP_DAYS",
+  backupRecipients: "BACKUP_RECIPIENTS",
 } as const;
 export function buildPlatformConfigurationPreview(input: {
   actorId: string;
@@ -85,7 +86,7 @@ export function buildPlatformConfigurationPreview(input: {
   const before = resolvePlatformConfiguration({ saved: input.currentPlatform, env: input.env });
   const after = resolvePlatformConfiguration({ saved: configuration, env: input.env });
   const changedFields = (Object.keys(variables) as (keyof typeof variables)[]).filter(
-    (key) => before.values[key] !== after.values[key],
+    (key) => canonicalJson(before.values[key]) !== canonicalJson(after.values[key]),
   );
   const domain = before.values.domain !== after.values.domain;
   const additional = z

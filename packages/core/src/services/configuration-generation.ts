@@ -30,6 +30,7 @@ import {
   trustedConfigurationPayloadSchema,
 } from "../ops/trusted-config";
 import { ensureTraefikDynamicDirectory } from "./agent-state";
+import { BACKUP_RECIPIENTS_ENV, parseRecipientList } from "./backup-recipients";
 import { withBackupRetentionPolicyChange } from "./backup-retention-store";
 import { CAPABILITY_SECRET_PREFIX, PLATFORM_CAPABILITY_CONSUMERS } from "./capability-endpoints";
 import {
@@ -1925,6 +1926,14 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
   // network and the API's proxy exclusion must come from this one render.
   const extensionsSubnet =
     options.extensionsSubnet ?? readDeploymentSetting(infraDir, EXTENSIONS_SUBNET_ENV);
+  // The agent receives the host's recipient list unchecked through Compose
+  // interpolation, so a list it could not encrypt to refuses the render.
+  if (input.platform?.backupRecipients?.source !== "database")
+    parseRecipientList(
+      (options.env === undefined
+        ? readDeploymentSetting(infraDir, BACKUP_RECIPIENTS_ENV)
+        : options.env[BACKUP_RECIPIENTS_ENV]) ?? "",
+    );
   const context: RenderContext = {
     ...(release
       ? {

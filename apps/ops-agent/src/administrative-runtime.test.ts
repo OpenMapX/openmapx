@@ -922,7 +922,8 @@ describe("administrative backup runtime", () => {
       "reports labels, scope, recorded checks, retention and the instance id",
       async () => {
         const { list } = await store();
-        const { backups, retentionDays, instanceId, lastPrune, verifying } = await list();
+        const { backups, retentionDays, recipients, instanceId, lastPrune, verifying } =
+          await list();
         expect(backups[0]).toMatchObject({
           backupId: "b1",
           scope: "instance",
@@ -936,6 +937,7 @@ describe("administrative backup runtime", () => {
           checks: { integrity: null, restoreTest: null },
         });
         expect(retentionDays).toBe(30);
+        expect(recipients).toEqual([]);
         expect(instanceId).toMatch(/^[0-9a-f-]{36}$/);
         expect(lastPrune).toBeNull();
         expect(verifying).toBe(false);
@@ -1186,6 +1188,19 @@ describe("administrative backup runtime", () => {
         backups: [{ backupId: "b1" }, { backupId: "b2" }],
         retentionDays: null,
       });
+      expect(await list()).not.toHaveProperty("recipients");
+    });
+
+    it("reports the applied backup recipients", async () => {
+      const { list } = await store();
+      const recipients = [
+        "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz",
+        "age14g25eupeta6p0dk329dnvv9r0ayez2w78w49czy6w52vk2t2juzse76ye9",
+      ];
+      vi.stubEnv("BACKUP_RECIPIENTS", recipients.join(", "));
+      const page = await list();
+      expect(page.recipients).toEqual(recipients);
+      expect(parseOpsResult("backup.list", page)).toEqual(page);
     });
 
     it("answers a listing while a verification is hashing", async () => {

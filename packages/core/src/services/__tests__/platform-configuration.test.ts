@@ -4,6 +4,9 @@ import {
   resolvePlatformConfiguration,
 } from "../platform-configuration";
 
+const R1 = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
+const R2 = "age14g25eupeta6p0dk329dnvv9r0ayez2w78w49czy6w52vk2t2juzse76ye9";
+
 describe("platform ownership", () => {
   it("keeps legacy host defaults and excludes unrelated credentials", () => {
     expect(resolvePlatformConfiguration({ env: { BETTER_AUTH_SECRET: "never-copy" } })).toEqual({
@@ -13,6 +16,7 @@ describe("platform ownership", () => {
         releaseSelector: "stable",
         defaultRegion: null,
         backupRetentionDays: 30,
+        backupRecipients: [],
       },
       sources: {
         domain: "host",
@@ -20,6 +24,7 @@ describe("platform ownership", () => {
         releaseSelector: "host",
         defaultRegion: "host",
         backupRetentionDays: "host",
+        backupRecipients: "host",
       },
       warnings: [],
     });
@@ -61,6 +66,10 @@ describe("platform ownership", () => {
     ["defaultRegion", "https://data.test"],
     ["backupRetentionDays", 0],
     ["backupRetentionDays", 36501],
+    ["backupRecipients", "age1"],
+    ["backupRecipients", ["age1short"]],
+    ["backupRecipients", [`age1pq1${"q".repeat(58)}`]],
+    ["backupRecipients", Array.from({ length: 9 }, () => R1)],
   ])("rejects malformed %s", (key, value) => {
     expect(
       platformConfigurationSchema.safeParse({ version: 1, [key]: { source: "database", value } })
@@ -75,5 +84,38 @@ describe("platform ownership", () => {
       }).success,
     ).toBe(false);
     expect(() => resolvePlatformConfiguration({ env: { DOMAIN: "bad/path" } })).toThrow();
+  });
+  it("reads backup recipients from the host variable unless they are adopted", () => {
+    expect(
+      resolvePlatformConfiguration({ env: { BACKUP_RECIPIENTS: `${R1}, ${R2}` } }).values
+        .backupRecipients,
+    ).toEqual([R1, R2]);
+    const adopted = resolvePlatformConfiguration({
+      saved: { version: 1, backupRecipients: { source: "database", value: [R2] } },
+      env: { BACKUP_RECIPIENTS: R1 },
+    });
+    expect(adopted.values.backupRecipients).toEqual([R2]);
+    expect(adopted.sources.backupRecipients).toBe("database");
+    expect(
+      resolvePlatformConfiguration({
+        saved: { version: 1, backupRecipients: { source: "database", value: [] } },
+        env: { BACKUP_RECIPIENTS: R1 },
+      }).values.backupRecipients,
+    ).toEqual([]);
+  });
+  it("refuses a bad host recipient list by naming the variable, and ignores it once adopted", () => {
+    const bad = `${R1},ssh-ed25519 AAAA`;
+    expect(() => resolvePlatformConfiguration({ env: { BACKUP_RECIPIENTS: bad } })).toThrow(
+      /BACKUP_RECIPIENTS/,
+    );
+    expect(() => resolvePlatformConfiguration({ env: { BACKUP_RECIPIENTS: bad } })).not.toThrow(
+      /ssh-ed25519/,
+    );
+    expect(
+      resolvePlatformConfiguration({
+        saved: { version: 1, backupRecipients: { source: "database", value: [R1] } },
+        env: { BACKUP_RECIPIENTS: bad },
+      }).values.backupRecipients,
+    ).toEqual([R1]);
   });
 });

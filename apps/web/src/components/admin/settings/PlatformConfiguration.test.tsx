@@ -39,6 +39,7 @@ const values = {
   releaseSelector: "main",
   defaultRegion: null,
   backupRetentionDays: 30,
+  backupRecipients: [],
 };
 const sources = {
   domain: "host",
@@ -46,7 +47,10 @@ const sources = {
   releaseSelector: "host",
   defaultRegion: "host",
   backupRetentionDays: "host",
+  backupRecipients: "host",
 };
+const R1 = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
+const R2 = "age14g25eupeta6p0dk329dnvv9r0ayez2w78w49czy6w52vk2t2juzse76ye9";
 const initial = {
   expectedCurrentRevisionId: null,
   configuration: { version: 1 },
@@ -158,6 +162,46 @@ it("exposes only the fields owned by retention and refuses a hidden domain chang
   fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
   await screen.findByText(/Preview unavailable/);
   expect(screen.queryByRole("button", { name: "Apply reviewed changes" })).toBeNull();
+});
+it("edits backup recipients one per line in the retention scope", async () => {
+  const user = userEvent.setup();
+  mount("retention");
+  const field = await screen.findByLabelText("Backup recipients");
+  expect(field.tagName).toBe("TEXTAREA");
+  expect(field).toBeDisabled();
+  expect(
+    screen.getByText(
+      /Create a key with `age-keygen -o openmapx-backup-key\.txt` and keep it off this host\./,
+    ),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Manage Backup recipients in UI" }));
+  await user.type(field, `${R1}{Enter}`);
+  expect(field).toHaveValue(`${R1}\n`);
+  await user.type(field, "age1short");
+  expect(screen.getByRole("button", { name: "Preview changes" })).toBeDisabled();
+  await user.clear(field);
+  await user.type(field, `${R1}{Enter}${R2}`);
+  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+  await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(1));
+  expect(nth(mocks.preview.mock.calls, 0)[0]).toMatchObject({
+    changes: { version: 1, backupRecipients: { source: "database", value: [R1, R2] } },
+  });
+});
+it("shows an adopted recipient list on its own lines", async () => {
+  mocks.get.mockResolvedValue({
+    status: 200,
+    data: {
+      ...initial,
+      configuration: { version: 1, backupRecipients: { source: "database", value: [R1, R2] } },
+      values: { ...values, backupRecipients: [R1, R2] },
+      sources: { ...sources, backupRecipients: "database" },
+      pending: [],
+    },
+  });
+  mount("retention");
+  const field = await screen.findByLabelText("Backup recipients");
+  expect(field).toHaveValue(`${R1}\n${R2}`);
+  expect(field).toBeEnabled();
 });
 it("offers stable, preview, main and an exact selector", async () => {
   const user = userEvent.setup();

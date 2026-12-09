@@ -191,6 +191,25 @@ describe("platform configuration preview", () => {
     expect(preview.requiredConfirmation.domain).toBe(false);
     expect(preview.affectedServiceIds).toEqual(["api", "ops-agent"]);
   });
+  it("applies adopted backup recipients to the operations agent only when the list changes", () => {
+    const recipients = [
+      "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz",
+      "age14g25eupeta6p0dk329dnvv9r0ayez2w78w49czy6w52vk2t2juzse76ye9",
+    ];
+    const changed = buildPlatformConfigurationPreview({
+      ...input(),
+      changes: { version: 1, backupRecipients: { source: "database", value: recipients } },
+    });
+    expect(changed.values.backupRecipients).toEqual(recipients);
+    expect(changed.sources.backupRecipients).toBe("database");
+    expect(changed.affectedServiceIds).toEqual(["ops-agent"]);
+    const unchanged = buildPlatformConfigurationPreview({
+      ...input(),
+      env: { ...input().env, BACKUP_RECIPIENTS: recipients.join(",") },
+      changes: { version: 1, backupRecipients: { source: "database", value: [...recipients] } },
+    });
+    expect(unchanged.affectedServiceIds).toEqual([]);
+  });
   it("can explicitly return a field to host ownership without changing the host", () => {
     const preview = buildPlatformConfigurationPreview({
       ...input(),

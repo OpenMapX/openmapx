@@ -436,6 +436,15 @@ function readRetentionDaysOrNull(infraDir: string): number | null {
   }
 }
 
+/** The applied backup recipients, or undefined when the platform configuration cannot be read. */
+function readRecipientsOrUndefined(infraDir: string): string[] | undefined {
+  try {
+    return coreServices.readAppliedPlatformValues(infraDir).backupRecipients;
+  } catch {
+    return undefined;
+  }
+}
+
 /** One backup as the inventory lists it, from its directory listing and manifest. */
 function inventoryEntry(
   rootDir: string,
@@ -497,8 +506,10 @@ function inspectBackupInventory(
 ): OpsResultFor<"backup.list"> {
   const infraDir = infraDirectory(rootDir);
   const record = coreServices.readBackupChecks(infraDir);
+  const recipients = readRecipientsOrUndefined(infraDir);
   const store = {
     retentionDays: readRetentionDaysOrNull(infraDir),
+    ...(recipients === undefined ? {} : { recipients }),
     // This agent runs no restore test.
     verifying: false,
     instanceId: readInstanceIdOrNull(infraDir),

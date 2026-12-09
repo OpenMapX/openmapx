@@ -60,6 +60,7 @@ const FIELDS: Field[] = [
   "releaseSelector",
   "defaultRegion",
   "backupRetentionDays",
+  "backupRecipients",
 ];
 const emptyConfirmations = {
   domain: false,
@@ -133,6 +134,46 @@ function ReleaseChannelField({
   );
 }
 
+const recipientEntries = (text: string) => text.split(/[\s,]+/).filter(Boolean);
+
+/**
+ * Backup recipients as a multi-line field, one public key per line. The typed
+ * text is kept while it still spells the current list, so a new empty line or
+ * a separator stays where the administrator put it.
+ */
+function RecipientsField({
+  label,
+  value,
+  disabled,
+  helperText,
+  onChange,
+}: {
+  label: string;
+  value: readonly string[];
+  disabled: boolean;
+  helperText: string;
+  onChange: (recipients: string[]) => void;
+}) {
+  const [text, setText] = useState(() => value.join("\n"));
+  const shown = recipientEntries(text).join("\n") === value.join("\n") ? text : value.join("\n");
+  return (
+    <TextField
+      label={label}
+      value={shown}
+      disabled={disabled}
+      helperText={helperText}
+      multiline
+      minRows={2}
+      autoComplete="off"
+      slotProps={{ htmlInput: { spellCheck: false } }}
+      onChange={(event) => {
+        setText(event.target.value);
+        onChange(recipientEntries(event.target.value));
+      }}
+    />
+  );
+}
+
 /** Effective ownership and retained job links stay available after a browser reconnect. */
 class PlatformScopeError extends AdminDisplayError {}
 export function PlatformConfiguration({ scope = "deployment" }: { scope?: PlatformScope } = {}) {
@@ -200,7 +241,7 @@ function PlatformForm({
     const id = window.location.hash.slice(1);
     if (
       !(
-        (scope === "retention" && id === "backup-retention") ||
+        (scope === "retention" && (id === "backup-retention" || id === "backup-recipients")) ||
         (scope === "release" && id === "release-selector")
       )
     )
@@ -209,7 +250,9 @@ function PlatformForm({
       const field = document.getElementById(id);
       field?.scrollIntoView?.({ block: "center" });
       (
-        field?.querySelector<HTMLElement>("input:not(:disabled),button:not(:disabled)") ?? field
+        field?.querySelector<HTMLElement>(
+          "input:not(:disabled),textarea:not(:disabled),button:not(:disabled)",
+        ) ?? field
       )?.focus();
     }, 0);
     return () => clearTimeout(timer);
@@ -444,13 +487,28 @@ function PlatformForm({
             id={
               key === "backupRetentionDays"
                 ? "backup-retention"
-                : key === "releaseSelector"
-                  ? "release-selector"
-                  : undefined
+                : key === "backupRecipients"
+                  ? "backup-recipients"
+                  : key === "releaseSelector"
+                    ? "release-selector"
+                    : undefined
             }
             sx={{ gap: 0.75, maxWidth: 560, scrollMarginTop: 80 }}
           >
-            {key === "releaseSelector" ? (
+            {key === "backupRecipients" ? (
+              <RecipientsField
+                label={label}
+                value={Array.isArray(value) ? value : []}
+                disabled={!managed || working || busy}
+                helperText={t("fieldHelp", {
+                  help: t(`fields.${key}.help`),
+                  source: view.sources[key],
+                })}
+                onChange={(recipients) =>
+                  edit(key, { source: "database", value: recipients } as Configuration[Field])
+                }
+              />
+            ) : key === "releaseSelector" ? (
               <ReleaseChannelField
                 label={label}
                 value={typeof value === "string" ? value : ""}

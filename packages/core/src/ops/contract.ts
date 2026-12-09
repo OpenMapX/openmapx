@@ -24,6 +24,7 @@ import { catalogRuntimeInputsSchema } from "../catalog-pins/review-schemas";
 import { catalogPinSetSchema } from "../catalog-pins/schemas";
 import { BACKUP_FORMAT_VERSION } from "../services/backup-format";
 import { backupLabelsSchema } from "../services/backup-labels";
+import { AGE_RECIPIENT_PATTERN, MAX_BACKUP_RECIPIENTS } from "../services/backup-recipients";
 import { CORE_RESTART_SERVICE_IDS, RELEASE_PINNED_SERVICE_IDS } from "../services/core-service-ids";
 import { MAX_RECORDED_FILES } from "../services/integration-records";
 import { platformConfigurationSchema } from "../services/platform-configuration";
@@ -142,7 +143,7 @@ export const OPS_MAX_BACKUP_INVENTORY_ENTRIES = BACKUP_INVENTORY_MAX_ENTRIES;
  * carries: the store-wide fields and its cursor. The agent adds an entry only
  * while the page and this reserve fit the result budget.
  */
-export const OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES = 16 * 1024;
+export const OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES = 32 * 1024;
 
 export const OPS_OPERATION_KINDS = [
   "integration.inventory",
@@ -1676,6 +1677,14 @@ export const OPS_RESULT_SCHEMAS = {
       .nullable(),
     /** The applied retention ceiling; null when the platform configuration cannot be read. */
     retentionDays: z.number().int().min(1).max(36_500).nullable(),
+    /**
+     * The applied backup recipients; empty when none are set, absent when the
+     * platform configuration cannot be read.
+     */
+    recipients: z
+      .array(z.string().regex(AGE_RECIPIENT_PATTERN))
+      .max(MAX_BACKUP_RECIPIENTS)
+      .optional(),
     /**
      * Whether a restore test runs now. An integrity verification, which only
      * reads the backup's files, does not count.
