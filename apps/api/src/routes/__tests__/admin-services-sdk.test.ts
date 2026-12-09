@@ -690,7 +690,8 @@ describe("actual service producers through final exported SDK", () => {
         status: 200,
         data: {
           root: "ops-agent-managed",
-          warnings: ["1 backup entries could not be validated"],
+          warnings: ["1 backup entry could not be validated"],
+          invalidEntryCount: 1,
           backups: [
             {
               name: "nightly",

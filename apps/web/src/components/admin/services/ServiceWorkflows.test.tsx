@@ -142,7 +142,7 @@ const backup = {
   totalBytes: 1024,
 };
 /** What the list route adds to every answer. */
-const listExtras = { importLeftovers: [], retentionDays: 30 };
+const listExtras = { invalidEntryCount: 0, importLeftovers: [], retentionDays: 30 };
 const backupStatus = {
   lastSucceededAt: at,
   lastInstanceBackupAt: null,
@@ -299,6 +299,7 @@ describe("service workflows through actual generated transport", () => {
             warnings: ["Synthetic warning"],
             root: "ops-agent-managed",
             ...listExtras,
+            invalidEntryCount: 1,
           })
         : undefined,
     );
@@ -306,8 +307,9 @@ describe("service workflows through actual generated transport", () => {
     const row = (await screen.findByText("snapshot-1")).closest("tr");
     expect(row).not.toBeNull();
     expect(within(row as HTMLElement).getByText("17 services, 23 volumes")).toBeInTheDocument();
-    expect(screen.getByText("Synthetic warning")).toBeInTheDocument();
-    expect(screen.getByText(/ops-agent-managed/)).toBeInTheDocument();
+    expect(screen.getByText("1 backup entry could not be validated")).toBeInTheDocument();
+    expect(screen.queryByText("Synthetic warning")).toBeNull();
+    expect(screen.getByText(/managed by the operations agent/)).toBeInTheDocument();
     const corrupt = screen.getByText("broken").closest("tr");
     expect(within(corrupt as HTMLElement).getByText("corrupt")).toBeInTheDocument();
     expect(within(corrupt as HTMLElement).getByText("Invalid manifest")).toBeInTheDocument();

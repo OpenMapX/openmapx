@@ -58,6 +58,7 @@ function serve(
   {
     statusBody = status,
     importLeftovers = [] as string[],
+    invalidEntryCount = 0,
     deleteResponse = () => Response.json({ ok: true, jobId: "delete-job" }),
   } = {},
 ) {
@@ -72,7 +73,8 @@ function serve(
       return backups
         ? Response.json({
             backups,
-            warnings: [],
+            warnings: invalidEntryCount ? ["English diagnostic the page does not show"] : [],
+            invalidEntryCount,
             root: "ops-agent-managed",
             importLeftovers,
             retentionDays: 30,
@@ -160,6 +162,71 @@ describe("BackupsPage", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/Remove it on the host/);
     const valid = screen.getByText("backup-scheduled").closest("tr") as HTMLElement;
     expect(within(valid).getByRole("button", { name: "Delete backup" })).toBeEnabled();
+  });
+
+  it.each([
+    [1, "1 backup entry could not be validated"],
+    [3, "3 backup entries could not be validated"],
+  ])("counts %i entries that could not be validated", async (count, text) => {
+    serve([scheduled], { invalidEntryCount: count });
+    mount();
+    expect(await screen.findByText(text)).toBeVisible();
+    expect(screen.queryByText("English diagnostic the page does not show")).toBeNull();
+  });
+
+  it("says where backups are stored in words, not as the store's identifier", async () => {
+    serve([scheduled]);
+    mount();
+    expect(
+      await screen.findByText("Backup storage: managed by the operations agent"),
+    ).toBeVisible();
+    expect(screen.queryByText(/ops-agent-managed/)).toBeNull();
+  });
+
+  it("shows when a backup expires beside its creation time", async () => {
+    serve([scheduled]);
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    expect(within(row).getByText(/^Expires /)).toBeVisible();
+  });
+
+  it("keeps the row actions in a column that stays in view while the table scrolls", async () => {
+    serve([scheduled]);
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    const cell = within(row).getByRole("button", { name: "Restore backup" }).closest("td");
+    expect(cell).not.toBeNull();
+    expect(getComputedStyle(cell as HTMLElement).position).toBe("sticky");
+  });
+
+  it("lists backups as cards with their actions on a narrow screen", async () => {
+    const user = userEvent.setup();
+    const matchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    try {
+      serve([scheduled, unsafe]);
+      mount();
+      const card = (await screen.findByText("backup-scheduled")).closest("li") as HTMLElement;
+      expect(screen.queryByRole("table")).toBeNull();
+      expect(within(card).getByText("Scheduled")).toBeVisible();
+      expect(within(card).getByText(/^Verified /)).toBeVisible();
+      expect(within(card).getByRole("button", { name: "Delete backup" })).toBeEnabled();
+      const broken = screen.getByText("backup-link").closest("li") as HTMLElement;
+      expect(within(broken).getByRole("button", { name: "Delete backup" })).toBeDisabled();
+      await user.click(within(card).getByRole("button", { name: "Restore backup" }));
+      expect(await screen.findByRole("dialog")).toBeVisible();
+    } finally {
+      window.matchMedia = matchMedia;
+    }
   });
 
   it("notes import leftovers under the table", async () => {

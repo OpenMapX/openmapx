@@ -153,7 +153,11 @@ function presentBackupInventory(inventory: BackupInventory) {
       totalBytes: backup.totalBytes,
       ...(backup.corrupt === true ? { corrupt: true, corruptReason: backup.corruptReason } : {}),
     })),
-    warnings: warnings === 0 ? [] : [`${warnings} backup entries could not be validated`],
+    warnings:
+      warnings === 0
+        ? []
+        : [`${warnings} backup ${warnings === 1 ? "entry" : "entries"} could not be validated`],
+    invalidEntryCount: warnings,
     root: "ops-agent-managed",
     importLeftovers: inventory.importLeftovers,
     retentionDays: inventory.retentionDays,

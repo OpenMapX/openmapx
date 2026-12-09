@@ -6,6 +6,11 @@ import type { ListAdminServiceBackups200Root } from "./listAdminServiceBackups20
 export type ListAdminServiceBackups200 = {
   backups: ListAdminServiceBackups200BackupsItem[];
   warnings: string[];
+  /**
+   * @minimum 0
+   * @maximum 9007199254740991
+   */
+  invalidEntryCount: number;
   root: ListAdminServiceBackups200Root;
   importLeftovers: string[];
   retentionDays: number | null;

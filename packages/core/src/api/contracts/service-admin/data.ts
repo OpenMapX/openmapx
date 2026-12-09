@@ -112,7 +112,10 @@ export const adminServiceBackupSchema = z.strictObject({
 });
 export const adminServiceBackupsSchema = z.strictObject({
   backups: z.array(adminServiceBackupSchema),
+  /** English diagnostics for logs and scripts; clients show {@link invalidEntryCount} instead. */
   warnings: z.array(z.string()),
+  /** Store entries that could not be validated, corrupt listed backups included. */
+  invalidEntryCount: z.number().int().nonnegative(),
   root: z.literal("ops-agent-managed"),
   /** Directories an interrupted import left; the next prune removes them. */
   importLeftovers: z.array(z.string()),

@@ -17,6 +17,7 @@ import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
 import Select from "@mui/material/Select";
 import Stack from "@mui/material/Stack";
+import { type Theme, useTheme } from "@mui/material/styles";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
@@ -26,12 +27,13 @@ import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import * as sdk from "@openmapx/core/api-admin-sdk";
 import type { AdminServiceBackup } from "@openmapx/core/api-contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminJobHref } from "@/lib/admin/adminJobNavigation";
@@ -52,7 +54,7 @@ import { BackupRestoreDialog } from "./BackupRestoreDialog";
 import { BackupScheduleSettings } from "./BackupScheduleSettings";
 import { BACKUP_STATUS_REFETCH_MS, BackupStatusStrip, useBackupStatus } from "./BackupStatusStrip";
 
-const COLUMNS = 9;
+const COLUMNS = 8;
 
 function isExpired(backup: AdminServiceBackup): boolean {
   return !!backup.expiresAt && Date.parse(backup.expiresAt) < Date.now();
@@ -93,6 +95,249 @@ function BackupChecks({ backup, format }: { backup: AdminServiceBackup; format: 
         </Typography>
       )}
     </>
+  );
+}
+
+function BackupName({ backup }: { backup: AdminServiceBackup }) {
+  const t = useTranslations("adminServices");
+  return (
+    <Stack direction="row" sx={{ alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+      <Typography
+        variant="body2"
+        sx={{ fontFamily: "monospace", fontWeight: 600, overflowWrap: "anywhere" }}
+      >
+        {backup.name}
+      </Typography>
+      {backup.corrupt && (
+        <Chip label={t("corruptChip")} size="small" color="warning" variant="outlined" />
+      )}
+      {!backup.corrupt && backup.restorable === false && (
+        <Tooltip title={t("backupsPage.table.notFullyRestorableHelp")}>
+          <Chip
+            label={t("backupsPage.table.notFullyRestorable")}
+            size="small"
+            variant="outlined"
+            sx={{
+              height: "auto",
+              maxWidth: "100%",
+              "& .MuiChip-label": { whiteSpace: "normal", py: 0.25 },
+            }}
+          />
+        </Tooltip>
+      )}
+    </Stack>
+  );
+}
+
+function BackupCreated({
+  backup,
+  format,
+}: {
+  backup: AdminServiceBackup;
+  format: AdminFormatters;
+}) {
+  const t = useTranslations("adminServices");
+  return (
+    <>
+      {format.dateTime(backup.createdAt)}
+      {backup.expiresAt && (
+        <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+          {isExpired(backup)
+            ? t("backupsPage.table.expired")
+            : t("backupsPage.table.expiresValue", { at: format.dateTime(backup.expiresAt) })}
+        </Typography>
+      )}
+    </>
+  );
+}
+
+function BackupCorruptReason({ backup }: { backup: AdminServiceBackup }) {
+  const t = useTranslations("adminServices");
+  return (
+    <>
+      <Typography variant="body2" sx={{ color: "warning.main" }}>
+        {t("backupsPage.table.corruptReason", { reason: backup.corruptReason ?? "" })}
+      </Typography>
+      <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+        {t("backupsPage.table.corruptReasonHelp", { reason: backup.corruptReason ?? "" })}
+      </Typography>
+    </>
+  );
+}
+
+function BackupScope({ backup }: { backup: AdminServiceBackup }) {
+  const t = useTranslations("adminServices");
+  return (
+    <>
+      {backup.scope ? t("backupsPage.table.scopeValue", { scope: backup.scope }) : "—"}
+      <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+        {t("backupsPage.table.componentCounts", {
+          services: backup.serviceCount,
+          volumes: backup.volumeCount,
+        })}
+      </Typography>
+    </>
+  );
+}
+
+function backupPurpose(backup: AdminServiceBackup, t: ReturnType<typeof useTranslations>) {
+  return t("backupsPage.table.purposeValue", {
+    purpose: (backup.purpose ?? "manual").replaceAll("-", "_"),
+  });
+}
+
+function BackupActions({
+  backup,
+  onRestore,
+  onDelete,
+}: {
+  backup: AdminServiceBackup;
+  onRestore: (backup: AdminServiceBackup) => void;
+  onDelete: (backup: AdminServiceBackup) => void;
+}) {
+  const t = useTranslations("adminServices");
+  const expired = isExpired(backup);
+  const unsafe = backup.corruptReason === "unsafe_entry";
+  return (
+    <Stack direction="row" spacing={0.5} sx={{ justifyContent: "flex-end" }}>
+      <Tooltip
+        title={
+          backup.corrupt
+            ? t("corruptBackupCannotBeRestored")
+            : expired
+              ? t("expiredBackupCannotBeRestored")
+              : t("restoreBackup")
+        }
+      >
+        <span>
+          <IconButton
+            size="small"
+            color="primary"
+            aria-label={t("restoreBackup")}
+            onClick={() => onRestore(backup)}
+            disabled={backup.corrupt || expired}
+          >
+            <RestoreIcon fontSize="small" />
+          </IconButton>
+        </span>
+      </Tooltip>
+      <Tooltip title={unsafe ? t("backupsPage.table.unsafeDeleteRefused") : t("deleteBackup")}>
+        <span>
+          <IconButton
+            size="small"
+            color="error"
+            aria-label={t("deleteBackup")}
+            disabled={unsafe}
+            onClick={() => onDelete(backup)}
+          >
+            <DeleteIcon fontSize="small" />
+          </IconButton>
+        </span>
+      </Tooltip>
+    </Stack>
+  );
+}
+
+/** Keeps the row actions in view while the rest of a wide row scrolls. */
+const STICKY_ACTIONS_SX = {
+  position: "sticky",
+  right: 0,
+  zIndex: 1,
+  bgcolor: "background.paper",
+  boxShadow: (theme: Theme) => `inset 1px 0 0 ${theme.palette.divider}`,
+} as const;
+
+function BackupFact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <>
+      <Typography component="dt" variant="caption" sx={{ color: "text.secondary", pt: 0.25 }}>
+        {label}
+      </Typography>
+      <Typography component="dd" variant="body2" sx={{ m: 0, minWidth: 0 }}>
+        {children}
+      </Typography>
+    </>
+  );
+}
+
+/** One backup per list item, for screens too narrow for the table. */
+function BackupCards({
+  backups,
+  emptyMessage,
+  format,
+  onRestore,
+  onDelete,
+}: {
+  backups: AdminServiceBackup[];
+  emptyMessage: string;
+  format: AdminFormatters;
+  onRestore: (backup: AdminServiceBackup) => void;
+  onDelete: (backup: AdminServiceBackup) => void;
+}) {
+  const t = useTranslations("adminServices");
+  if (backups.length === 0)
+    return (
+      <Typography variant="body2" sx={{ color: "text.secondary", px: 1.5, py: 3 }}>
+        {emptyMessage}
+      </Typography>
+    );
+  return (
+    <Box component="ul" aria-label={t("backups")} sx={{ listStyle: "none", m: 0, p: 0 }}>
+      {backups.map((backup) => (
+        <Box
+          component="li"
+          key={backup.name}
+          sx={{
+            px: 1.5,
+            py: 1.25,
+            borderBottom: "1px solid",
+            borderColor: "divider",
+            "&:last-child": { borderBottom: 0 },
+          }}
+        >
+          <Stack direction="row" sx={{ alignItems: "flex-start", gap: 1 }}>
+            <Box sx={{ minWidth: 0, flex: 1 }}>
+              <BackupName backup={backup} />
+            </Box>
+            <BackupActions backup={backup} onRestore={onRestore} onDelete={onDelete} />
+          </Stack>
+          <Box
+            component="dl"
+            sx={{
+              display: "grid",
+              gridTemplateColumns: "auto minmax(0, 1fr)",
+              columnGap: 1.5,
+              rowGap: 0.5,
+              m: 0,
+              mt: 1,
+            }}
+          >
+            <BackupFact label={t("created")}>
+              <BackupCreated backup={backup} format={format} />
+            </BackupFact>
+            {backup.corrupt ? (
+              <BackupFact label={t("backupsPage.table.checks")}>
+                <BackupCorruptReason backup={backup} />
+              </BackupFact>
+            ) : (
+              <>
+                <BackupFact label={t("backupsPage.table.purpose")}>
+                  {backupPurpose(backup, t)}
+                </BackupFact>
+                <BackupFact label={t("backupsPage.table.scope")}>
+                  <BackupScope backup={backup} />
+                </BackupFact>
+                <BackupFact label={t("size")}>{format.bytes(backup.totalBytes)}</BackupFact>
+                <BackupFact label={t("release")}>{backup.release ?? "—"}</BackupFact>
+                <BackupFact label={t("backupsPage.table.checks")}>
+                  <BackupChecks backup={backup} format={format} />
+                </BackupFact>
+              </>
+            )}
+          </Box>
+        </Box>
+      ))}
+    </Box>
   );
 }
 
@@ -199,6 +444,19 @@ function BackupsView() {
   );
   const { paged, paginationProps } = useClientPagination(filtered);
   const importLeftovers = data?.importLeftovers ?? [];
+  const wide = useMediaQuery(useTheme().breakpoints.up("sm"), { defaultMatches: true });
+  const emptyMessage =
+    sortedBackups.length === 0 ? t("noBackupsFoundYet") : t("noBackupsMatchYourSearch");
+  const openRestore = (backup: AdminServiceBackup) => {
+    setDialogGeneration((n) => n + 1);
+    setRestoreTarget(backup);
+  };
+  const openDelete = (backup: AdminServiceBackup) => {
+    deleteMutation.reset();
+    setDeleteError(null);
+    setDialogGeneration((n) => n + 1);
+    setDeleteTarget(backup);
+  };
 
   return (
     <Stack
@@ -271,7 +529,7 @@ function BackupsView() {
           {t("allowedLettersNumbersDotDash")}
         </Typography>
       </Paper>
-      {data && <Typography variant="caption">{t("backupStorage", { path: data.root })}</Typography>}
+      {data && <Typography variant="caption">{t("backupStorageManaged")}</Typography>}
       <BackupPruneControls />
       {isLoading && (
         <Box
@@ -287,13 +545,9 @@ function BackupsView() {
       {isError && !inventoryUnavailable && (
         <Alert severity="error">{t("failedToLoadBackups")}</Alert>
       )}
-      {!!data?.warnings.length && (
+      {!!data?.invalidEntryCount && (
         <Alert severity="warning">
-          {data.warnings.map((warning) => (
-            <Typography key={warning} variant="body2">
-              {warning}
-            </Typography>
-          ))}
+          {t("backupsPage.table.invalidEntries", { count: data.invalidEntryCount })}
         </Alert>
       )}
       {!isLoading && !isError && (
@@ -321,111 +575,44 @@ function BackupsView() {
           }
           pagination={<AdminTablePagination {...paginationProps} />}
         >
-          <TableContainer>
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>{t("name")}</TableCell>
-                  <TableCell>{t("created")}</TableCell>
-                  <TableCell>{t("backupsPage.table.purpose")}</TableCell>
-                  <TableCell>{t("backupsPage.table.scope")}</TableCell>
-                  <TableCell>{t("size")}</TableCell>
-                  <TableCell>{t("release")}</TableCell>
-                  <TableCell>{t("backupsPage.table.checks")}</TableCell>
-                  <TableCell>{t("backupsPage.table.expires")}</TableCell>
-                  <TableCell align="right">{t("actions")}</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {filtered.length === 0 ? (
-                  <TableEmptyState
-                    colSpan={COLUMNS}
-                    message={
-                      sortedBackups.length === 0
-                        ? t("noBackupsFoundYet")
-                        : t("noBackupsMatchYourSearch")
-                    }
-                  />
-                ) : (
-                  paged.map((backup) => {
-                    const expired = isExpired(backup);
-                    const unsafe = backup.corruptReason === "unsafe_entry";
-                    return (
-                      <TableRow key={backup.name} hover>
-                        <TableCell>
-                          <Stack
-                            direction="row"
-                            sx={{
-                              alignItems: "center",
-                              gap: 1,
-                              flexWrap: "wrap",
-                            }}
-                          >
-                            <Typography
-                              variant="body2"
-                              sx={{
-                                fontFamily: "monospace",
-                                fontWeight: 600,
-                              }}
-                            >
-                              {backup.name}
-                            </Typography>
-                            {backup.corrupt && (
-                              <Chip
-                                label={t("corruptChip")}
-                                size="small"
-                                color="warning"
-                                variant="outlined"
-                              />
-                            )}
-                            {!backup.corrupt && backup.restorable === false && (
-                              <Tooltip title={t("backupsPage.table.notFullyRestorableHelp")}>
-                                <Chip
-                                  label={t("backupsPage.table.notFullyRestorable")}
-                                  size="small"
-                                  variant="outlined"
-                                />
-                              </Tooltip>
-                            )}
-                          </Stack>
+          {wide ? (
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>{t("name")}</TableCell>
+                    <TableCell>{t("created")}</TableCell>
+                    <TableCell>{t("backupsPage.table.purpose")}</TableCell>
+                    <TableCell>{t("backupsPage.table.scope")}</TableCell>
+                    <TableCell>{t("size")}</TableCell>
+                    <TableCell>{t("release")}</TableCell>
+                    <TableCell>{t("backupsPage.table.checks")}</TableCell>
+                    <TableCell align="right" sx={STICKY_ACTIONS_SX}>
+                      {t("actions")}
+                    </TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {filtered.length === 0 ? (
+                    <TableEmptyState colSpan={COLUMNS} message={emptyMessage} />
+                  ) : (
+                    paged.map((backup) => (
+                      <TableRow key={backup.name}>
+                        <TableCell sx={{ minWidth: 150 }}>
+                          <BackupName backup={backup} />
                         </TableCell>
-                        <TableCell>{format.dateTime(backup.createdAt)}</TableCell>
+                        <TableCell>
+                          <BackupCreated backup={backup} format={format} />
+                        </TableCell>
                         {backup.corrupt ? (
                           <TableCell colSpan={2}>
-                            <Typography variant="body2" sx={{ color: "warning.main" }}>
-                              {t("backupsPage.table.corruptReason", {
-                                reason: backup.corruptReason ?? "",
-                              })}
-                            </Typography>
-                            <Typography
-                              variant="caption"
-                              sx={{ display: "block", color: "text.secondary" }}
-                            >
-                              {t("backupsPage.table.corruptReasonHelp", {
-                                reason: backup.corruptReason ?? "",
-                              })}
-                            </Typography>
+                            <BackupCorruptReason backup={backup} />
                           </TableCell>
                         ) : (
                           <>
+                            <TableCell>{backupPurpose(backup, t)}</TableCell>
                             <TableCell>
-                              {t("backupsPage.table.purposeValue", {
-                                purpose: (backup.purpose ?? "manual").replaceAll("-", "_"),
-                              })}
-                            </TableCell>
-                            <TableCell>
-                              {backup.scope
-                                ? t("backupsPage.table.scopeValue", { scope: backup.scope })
-                                : "—"}
-                              <Typography
-                                variant="caption"
-                                sx={{ display: "block", color: "text.secondary" }}
-                              >
-                                {t("backupsPage.table.componentCounts", {
-                                  services: backup.serviceCount,
-                                  volumes: backup.volumeCount,
-                                })}
-                              </Typography>
+                              <BackupScope backup={backup} />
                             </TableCell>
                           </>
                         )}
@@ -436,78 +623,28 @@ function BackupsView() {
                         <TableCell>
                           {backup.corrupt ? "—" : <BackupChecks backup={backup} format={format} />}
                         </TableCell>
-                        <TableCell>
-                          {backup.expiresAt
-                            ? expired
-                              ? t("backupsPage.table.expired")
-                              : format.dateTime(backup.expiresAt)
-                            : "—"}
-                        </TableCell>
-                        <TableCell align="right">
-                          <Stack
-                            direction="row"
-                            spacing={0.5}
-                            sx={{
-                              justifyContent: "flex-end",
-                            }}
-                          >
-                            <Tooltip
-                              title={
-                                backup.corrupt
-                                  ? t("corruptBackupCannotBeRestored")
-                                  : expired
-                                    ? t("expiredBackupCannotBeRestored")
-                                    : t("restoreBackup")
-                              }
-                            >
-                              <span>
-                                <IconButton
-                                  size="small"
-                                  color="primary"
-                                  aria-label={t("restoreBackup")}
-                                  onClick={() => {
-                                    setDialogGeneration((n) => n + 1);
-                                    setRestoreTarget(backup);
-                                  }}
-                                  disabled={backup.corrupt || expired}
-                                >
-                                  <RestoreIcon fontSize="small" />
-                                </IconButton>
-                              </span>
-                            </Tooltip>
-                            <Tooltip
-                              title={
-                                unsafe
-                                  ? t("backupsPage.table.unsafeDeleteRefused")
-                                  : t("deleteBackup")
-                              }
-                            >
-                              <span>
-                                <IconButton
-                                  size="small"
-                                  color="error"
-                                  aria-label={t("deleteBackup")}
-                                  disabled={unsafe}
-                                  onClick={() => {
-                                    deleteMutation.reset();
-                                    setDeleteError(null);
-                                    setDialogGeneration((n) => n + 1);
-                                    setDeleteTarget(backup);
-                                  }}
-                                >
-                                  <DeleteIcon fontSize="small" />
-                                </IconButton>
-                              </span>
-                            </Tooltip>
-                          </Stack>
+                        <TableCell align="right" sx={STICKY_ACTIONS_SX}>
+                          <BackupActions
+                            backup={backup}
+                            onRestore={openRestore}
+                            onDelete={openDelete}
+                          />
                         </TableCell>
                       </TableRow>
-                    );
-                  })
-                )}
-              </TableBody>
-            </Table>
-          </TableContainer>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          ) : (
+            <BackupCards
+              backups={paged}
+              emptyMessage={emptyMessage}
+              format={format}
+              onRestore={openRestore}
+              onDelete={openDelete}
+            />
+          )}
         </AdminTableSurface>
       )}
       {importLeftovers.length > 0 && (

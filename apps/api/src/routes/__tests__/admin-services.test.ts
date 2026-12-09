@@ -510,6 +510,7 @@ describe("backup administration", () => {
         },
       ],
       warnings: [],
+      invalidEntryCount: 0,
       root: "ops-agent-managed",
       importLeftovers: [],
       retentionDays: 30,
@@ -904,6 +905,7 @@ describe("backup administration", () => {
     expect(body.importLeftovers).toEqual([".import-0123456789abcdef"]);
     expect(body.retentionDays).toBe(14);
     expect(body.warnings).toEqual(["4 backup entries could not be validated"]);
+    expect(body.invalidEntryCount).toBe(4);
   });
 
   it("reads a backup without a purpose label as manual", async () => {

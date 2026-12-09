@@ -6120,7 +6120,7 @@
     "createBackup": "Create backup",
     "openActivityLink": "Open activity",
     "allowedLettersNumbersDotDash": "Allowed: letters, numbers, dot, dash, underscore.",
-    "backupStorage": "Backup storage: {path}",
+    "backupStorageManaged": "Backup storage: managed by the operations agent",
     "failedToLoadBackups": "Failed to load backups.",
     "searchBackupsByName": "Search backups by name…",
     "allBackups": "All backups",
@@ -6184,7 +6184,6 @@
         "purpose": "Purpose",
         "scope": "Scope",
         "checks": "Checks",
-        "expires": "Expires",
         "purposeValue": "{purpose, select, manual {Manual} scheduled {Scheduled} pre_update {Before an update} pre_extension_update {Before an extension update} other {{purpose}}}",
         "scopeValue": "{scope, select, instance {Instance} services {Services} other {{scope}}}",
         "componentCounts": "{services, plural, one {# service} other {# services}}, {volumes, plural, one {# volume} other {# volumes}}",
@@ -6198,7 +6197,9 @@
         "notFullyRestorable": "Partial restore only",
         "notFullyRestorableHelp": "This release cannot restore the whole backup; its services can still be restored.",
         "unsafeDeleteRefused": "This entry is not a backup directory, so it cannot be deleted here. Remove it on the host.",
-        "importLeftovers": "{count, plural, one {An interrupted import left a directory} other {Interrupted imports left # directories}}: {names}. The next scheduled prune removes them."
+        "importLeftovers": "{count, plural, one {An interrupted import left a directory} other {Interrupted imports left # directories}}: {names}. The next scheduled prune removes them.",
+        "invalidEntries": "{count, plural, one {# backup entry could not be validated} other {# backup entries could not be validated}}",
+        "expiresValue": "Expires {at}"
       },
       "restore": {
         "components": "Services to restore",

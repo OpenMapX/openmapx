@@ -136614,6 +136614,11 @@
                         "type": "string"
                       }
                     },
+                    "invalidEntryCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "root": {
                       "type": "string",
                       "enum": [
@@ -136642,6 +136647,7 @@
                   "required": [
                     "backups",
                     "warnings",
+                    "invalidEntryCount",
                     "root",
                     "importLeftovers",
                     "retentionDays"

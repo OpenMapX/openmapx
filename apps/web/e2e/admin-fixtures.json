@@ -2074,7 +2074,8 @@
         "corruptReason": "invalid_manifest"
       }
     ],
-    "warnings": ["1 backup entries could not be validated"],
+    "warnings": ["1 backup entry could not be validated"],
+    "invalidEntryCount": 1,
     "root": "ops-agent-managed",
     "importLeftovers": [],
     "retentionDays": 30

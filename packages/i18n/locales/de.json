@@ -6120,7 +6120,7 @@
     "createBackup": "Sicherung erstellen",
     "openActivityLink": "Aktivität öffnen",
     "allowedLettersNumbersDotDash": "Erlaubt: Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich.",
-    "backupStorage": "Speicherort der Sicherungen: {path}",
+    "backupStorageManaged": "Speicherort der Sicherungen: vom Betriebs-Agenten verwaltet",
     "failedToLoadBackups": "Sicherungen konnten nicht geladen werden.",
     "searchBackupsByName": "Sicherungen nach Name suchen…",
     "allBackups": "Alle Sicherungen",
@@ -6184,7 +6184,6 @@
         "purpose": "Anlass",
         "scope": "Umfang",
         "checks": "Prüfungen",
-        "expires": "Läuft ab",
         "purposeValue": "{purpose, select, manual {Manuell} scheduled {Geplant} pre_update {Vor einem Update} pre_extension_update {Vor einem Erweiterungsupdate} other {{purpose}}}",
         "scopeValue": "{scope, select, instance {Instanz} services {Dienste} other {{scope}}}",
         "componentCounts": "{services, plural, one {# Dienst} other {# Dienste}}, {volumes, plural, one {# Volume} other {# Volumes}}",
@@ -6198,7 +6197,9 @@
         "notFullyRestorable": "Nur teilweise wiederherstellbar",
         "notFullyRestorableHelp": "Diese Version kann die Sicherung nicht vollständig wiederherstellen; ihre Dienste lassen sich weiterhin wiederherstellen.",
         "unsafeDeleteRefused": "Dieser Eintrag ist kein Sicherungsverzeichnis und kann daher hier nicht gelöscht werden. Entfernen Sie ihn auf dem Host.",
-        "importLeftovers": "{count, plural, one {Ein abgebrochener Import hat ein Verzeichnis hinterlassen} other {Abgebrochene Importe haben # Verzeichnisse hinterlassen}}: {names}. Die nächste geplante Bereinigung entfernt sie."
+        "importLeftovers": "{count, plural, one {Ein abgebrochener Import hat ein Verzeichnis hinterlassen} other {Abgebrochene Importe haben # Verzeichnisse hinterlassen}}: {names}. Die nächste geplante Bereinigung entfernt sie.",
+        "invalidEntries": "{count, plural, one {# Sicherungseintrag konnte nicht validiert werden} other {# Sicherungseinträge konnten nicht validiert werden}}",
+        "expiresValue": "Läuft ab am {at}"
       },
       "restore": {
         "components": "Wiederherzustellende Dienste",
