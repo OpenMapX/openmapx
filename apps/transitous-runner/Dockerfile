@@ -100,9 +100,10 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # pinned base image ships that version.
 # libssl3t64, openssl and openssl-provider-legacy 3.5.10-1~deb13u1 fix
 # CVE-2026-107494 and CVE-2026-124709.
+# libc6 and libc-bin 2.41-12+deb13u6 fix CVE-2026-136270.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-      ca-certificates curl git python3 python3-pip python3-venv age tini apt libapt-pkg7.0 libpcre2-8-0 libexpat1 libssl3t64 openssl openssl-provider-legacy zlib1g libzstd1 \
+      ca-certificates curl git python3 python3-pip python3-venv age tini apt libapt-pkg7.0 libpcre2-8-0 libexpat1 libssl3t64 openssl openssl-provider-legacy zlib1g libzstd1 libc6 libc-bin \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 3.0.4 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libapt-pkg7.0)" ge 3.0.4 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libexpat1)" ge 2.9.0-1~deb13u1 \
@@ -111,6 +112,8 @@ RUN apt-get update \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' openssl-provider-legacy)" ge 3.5.10-1~deb13u1 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib1g)" ge 1:1.3.dfsg+really1.3.1-1+deb13u1 \
     && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libzstd1)" ge 1.5.7+dfsg-1+deb13u1 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.41-12+deb13u6 \
+    && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc-bin)" ge 2.41-12+deb13u6 \
     && apt-get clean -y \
     && rm -rf /var/lib/apt/lists/* \
     && rm -f /usr/lib/python3.*/EXTERNALLY-MANAGED
