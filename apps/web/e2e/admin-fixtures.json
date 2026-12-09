@@ -1622,6 +1622,62 @@
             "envOverride": false
           }
         ]
+      },
+      {
+        "id": "backups",
+        "label": "Backups",
+        "settings": [
+          {
+            "group": "backups",
+            "key": "backups.scheduleEnabled",
+            "label": "Daily backup",
+            "type": "boolean",
+            "secret": false,
+            "value": true,
+            "source": "default",
+            "envOverride": false
+          },
+          {
+            "group": "backups",
+            "key": "backups.scheduleTime",
+            "label": "Backup time (UTC)",
+            "type": "string",
+            "secret": false,
+            "value": "",
+            "source": "default",
+            "envOverride": false
+          },
+          {
+            "group": "backups",
+            "key": "backups.keepLocal",
+            "label": "Daily backups kept on this host",
+            "type": "number",
+            "secret": false,
+            "value": 3,
+            "source": "default",
+            "envOverride": false
+          },
+          {
+            "group": "backups",
+            "key": "backups.keepOffHost",
+            "label": "Daily backups kept off the host",
+            "type": "number",
+            "secret": false,
+            "value": 14,
+            "source": "default",
+            "envOverride": false
+          },
+          {
+            "group": "backups",
+            "key": "backups.verifyWeekly",
+            "label": "Weekly restore test",
+            "type": "boolean",
+            "secret": false,
+            "value": true,
+            "source": "database",
+            "envOverride": false
+          }
+        ]
       }
     ]
   },
@@ -1924,22 +1980,86 @@
   "/api/admin/services/backups": {
     "backups": [
       {
-        "name": "backup-2026-11-19T03-00-00",
-        "createdAt": "2026-11-19T03:00:00.000Z",
-        "expiresAt": "2026-12-19T03:00:00.000Z",
+        "name": "backup-2026-11-19T04-23-00",
+        "createdAt": "2026-11-19T04:23:00.000Z",
+        "expiresAt": "2099-12-19T04:23:00.000Z",
         "release": "2026.11.1",
-        "serviceCount": 6,
-        "volumeCount": 9,
-        "totalBytes": 18734219264
+        "purpose": "scheduled",
+        "scope": "instance",
+        "labels": { "openmapx.purpose": "scheduled" },
+        "components": [
+          { "kind": "database", "serviceId": "postgis", "sizeBytes": 6442450944 },
+          {
+            "kind": "volume",
+            "serviceId": "valhalla",
+            "volumeId": "valhalla-tiles",
+            "sizeBytes": 10737418240
+          },
+          {
+            "kind": "volume",
+            "serviceId": "motis",
+            "volumeId": "motis-data",
+            "sizeBytes": 1610612736
+          },
+          { "kind": "recovery-kit", "sizeBytes": 8192 },
+          { "kind": "extension-state", "sizeBytes": 524288 }
+        ],
+        "checks": {
+          "integrity": { "at": "2026-11-19T05:02:00.000Z", "ok": true },
+          "restoreTest": {
+            "at": "2026-11-19T06:10:00.000Z",
+            "ok": true,
+            "durationMs": 412000,
+            "skipped": null
+          }
+        },
+        "restorable": true,
+        "extensions": [{ "id": "example-extension", "version": "1.2.0" }],
+        "serviceCount": 3,
+        "volumeCount": 2,
+        "totalBytes": 18790481920
+      },
+      {
+        "name": "pre-upgrade-2026-11-18",
+        "createdAt": "2026-11-18T16:40:00.000Z",
+        "expiresAt": "2099-12-18T16:40:00.000Z",
+        "release": "2026.11.1",
+        "purpose": "manual",
+        "scope": "services",
+        "labels": {},
+        "components": [
+          {
+            "kind": "volume",
+            "serviceId": "valhalla",
+            "volumeId": "valhalla-tiles",
+            "sizeBytes": 10737418240
+          }
+        ],
+        "checks": {
+          "integrity": { "at": "2026-11-18T16:52:00.000Z", "ok": true },
+          "restoreTest": null
+        },
+        "restorable": true,
+        "extensions": [],
+        "serviceCount": 1,
+        "volumeCount": 1,
+        "totalBytes": 10737418240
       },
       {
         "name": "backup-2026-11-12T03-00-00",
         "createdAt": "2026-11-12T03:00:00.000Z",
-        "expiresAt": "2026-12-12T03:00:00.000Z",
+        "expiresAt": "2099-12-12T03:00:00.000Z",
         "release": "2026.10.3",
-        "serviceCount": 6,
-        "volumeCount": 9,
-        "totalBytes": 17982101504
+        "purpose": "pre-update",
+        "scope": "services",
+        "labels": { "openmapx.purpose": "pre-update", "openmapx.targetRelease": "2026.11.1" },
+        "components": [{ "kind": "database", "serviceId": "postgis", "sizeBytes": 6174015488 }],
+        "checks": { "integrity": null, "restoreTest": null },
+        "restorable": false,
+        "extensions": [],
+        "serviceCount": 1,
+        "volumeCount": 0,
+        "totalBytes": 6174015488
       },
       {
         "name": "backup-2026-11-05T03-00-00",
@@ -1951,8 +2071,36 @@
         "corruptReason": "invalid_manifest"
       }
     ],
-    "warnings": [],
-    "root": "ops-agent-managed"
+    "warnings": ["1 backup entries could not be validated"],
+    "root": "ops-agent-managed",
+    "importLeftovers": [],
+    "retentionDays": 30
+  },
+  "/api/admin/services/backups/status": {
+    "lastSucceededAt": "2026-11-19T04:23:00.000Z",
+    "lastInstanceBackupAt": "2026-11-19T04:23:00.000Z",
+    "lastFailedAt": null,
+    "lastRun": {
+      "jobId": "aaaaaaaa-0000-4000-8000-000000000101",
+      "type": "backup.schedule.run",
+      "outcome": "succeeded",
+      "at": "2026-11-19T04:51:00.000Z"
+    },
+    "scheduleEnabled": true,
+    "scheduleTime": "",
+    "nextScheduledAt": "2026-11-20T04:23:00.000Z",
+    "backupsFilesystem": {
+      "freeBytes": 343597383680,
+      "totalBytes": 1099511627776,
+      "level": "ok"
+    },
+    "lastPrune": { "at": "2026-11-19T05:00:00.000Z", "ok": true },
+    "stale": null,
+    "slotHolder": null,
+    "verifying": false,
+    "count": 3,
+    "totalBytes": 35701915648,
+    "inventoryAvailable": true
   },
   "/api/privacy/admin/requests/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": {
     "request": {

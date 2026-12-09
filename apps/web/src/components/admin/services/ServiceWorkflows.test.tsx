@@ -129,9 +129,36 @@ const inventory = {
 const backup = {
   name: "snapshot-1",
   createdAt: at,
+  purpose: "manual",
+  scope: "services",
+  components: [
+    { kind: "database", serviceId: "postgis", sizeBytes: 512 },
+    { kind: "volume", serviceId: "valhalla", volumeId: "tiles", sizeBytes: 256 },
+    { kind: "volume", serviceId: "motis", volumeId: "data", sizeBytes: 256 },
+  ],
+  restorable: true,
   serviceCount: 17,
   volumeCount: 23,
   totalBytes: 1024,
+};
+/** What the list route adds to every answer. */
+const listExtras = { importLeftovers: [], retentionDays: 30 };
+const backupStatus = {
+  lastSucceededAt: at,
+  lastInstanceBackupAt: null,
+  lastFailedAt: null,
+  lastRun: null,
+  scheduleEnabled: false,
+  scheduleTime: "",
+  nextScheduledAt: null,
+  backupsFilesystem: null,
+  lastPrune: null,
+  stale: null,
+  slotHolder: null,
+  verifying: false,
+  count: 1,
+  totalBytes: 1024,
+  inventoryAvailable: true,
 };
 const operation: AdminOperationContract = {
   id: "update",
@@ -207,7 +234,10 @@ function setup(
         backups: [backup],
         warnings: ["Synthetic warning"],
         root: "ops-agent-managed",
+        ...listExtras,
       });
+    if (url.pathname.endsWith("/backups/status")) return Response.json(backupStatus);
+    if (url.pathname === "/api/admin/settings") return Response.json({ groups: [] });
     if (url.pathname.endsWith("/services/data")) return Response.json(inventory);
     if (url.pathname.endsWith("/shared-mobility")) return Response.json({ decisions: [] });
     if (url.pathname.endsWith("/operations")) return Response.json({ operations: [operation] });
@@ -259,25 +289,28 @@ afterEach(() => {
 
 describe("service workflows through actual generated transport", () => {
   it("renders producer backup counts, warnings, managed root and corruption", async () => {
-    setup(() =>
-      Response.json({
-        backups: [
-          backup,
-          { ...backup, name: "broken", corrupt: true, corruptReason: "invalid_manifest" },
-        ],
-        warnings: ["Synthetic warning"],
-        root: "ops-agent-managed",
-      }),
+    setup((url) =>
+      url.pathname.endsWith("/backups")
+        ? Response.json({
+            backups: [
+              backup,
+              { ...backup, name: "broken", corrupt: true, corruptReason: "invalid_manifest" },
+            ],
+            warnings: ["Synthetic warning"],
+            root: "ops-agent-managed",
+            ...listExtras,
+          })
+        : undefined,
     );
     mount(<BackupsPage />);
     const row = (await screen.findByText("snapshot-1")).closest("tr");
     expect(row).not.toBeNull();
-    expect(within(row as HTMLElement).getByText("17")).toBeInTheDocument();
-    expect(within(row as HTMLElement).getByText("23")).toBeInTheDocument();
+    expect(within(row as HTMLElement).getByText("17 services, 23 volumes")).toBeInTheDocument();
     expect(screen.getByText("Synthetic warning")).toBeInTheDocument();
     expect(screen.getByText(/ops-agent-managed/)).toBeInTheDocument();
     const corrupt = screen.getByText("broken").closest("tr");
     expect(within(corrupt as HTMLElement).getByText("corrupt")).toBeInTheDocument();
+    expect(within(corrupt as HTMLElement).getByText("Invalid manifest")).toBeInTheDocument();
   });
   it.each([403, 500, 200])(
     "renders an inventory error for JSON %s instead of mounting broken inventory",
@@ -610,14 +643,11 @@ describe("backup dialog and input ownership", () => {
       fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape", code: "Escape" });
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       open();
-      if (kind === "restore")
-        fireEvent.change(screen.getByLabelText("Service IDs (optional)"), {
-          target: { value: "new-service" },
-        });
+      if (kind === "restore") fireEvent.click(screen.getByRole("checkbox", { name: /motis/ }));
       await act(async () => deferred.resolve(Response.json({ ok: true, jobId: "job-1" })));
       expect(await screen.findByRole("dialog")).toBeInTheDocument();
       if (kind === "restore")
-        expect(screen.getByLabelText("Service IDs (optional)")).toHaveValue("new-service");
+        expect(screen.getByRole("checkbox", { name: /motis/ })).not.toBeChecked();
       expect(toast).not.toHaveBeenCalled();
     },
   );
@@ -641,6 +671,7 @@ describe("accepted jobs refresh concrete workflows", () => {
             backups: [{ ...backup, serviceCount: 17 + done.size }],
             warnings: [],
             root: "ops-agent-managed",
+            ...listExtras,
           });
         if (url.pathname.endsWith("/services/data"))
           return Response.json({
@@ -690,11 +721,11 @@ describe("accepted jobs refresh concrete workflows", () => {
           </>,
         ),
       );
-      await screen.findByText("18");
+      await screen.findByText(/^18 services/);
       done.add("job-2");
       await act(() => qc.invalidateQueries({ queryKey: ["admin", "jobs", "detail"] }));
       await screen.findByText("generation-2");
-      await screen.findByText("19");
+      await screen.findByText(/^19 services/);
     },
   );
   it.each(["wrong-id", "wrong-source"])(
@@ -837,32 +868,29 @@ describe("accepted jobs refresh concrete workflows", () => {
 });
 
 describe("wire intent, validation, polling and policy", () => {
-  it.each([{ serviceIds: [] }, { serviceIds: ["valhalla", "motis"] }])(
-    "sends explicit restore serviceIds %j with stopRunning",
-    async ({ serviceIds }) => {
-      const calls = setup((url) =>
-        url.pathname.endsWith("/restore")
-          ? Response.json({ ok: true, jobId: "restore-job" })
-          : undefined,
-      );
-      mount(<BackupsPage />);
-      const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
-      fireEvent.click(within(row).getByRole("button", { name: "Restore backup" }));
-      fireEvent.change(screen.getByLabelText("Service IDs (optional)"), {
-        target: { value: serviceIds.join(", ") },
-      });
-      fireEvent.click(
-        screen.getByLabelText("Stop currently running target services before restore"),
-      );
-      fireEvent.click(screen.getByRole("button", { name: "Restore" }));
-      await waitFor(() =>
-        expect(toast).toHaveBeenCalledWith("Restore queued for snapshot-1 (restore-job)"),
-      );
-      const request = calls.find((r) => r.url.pathname.endsWith("/restore"));
-      expect(request?.init.method).toBe("POST");
-      expect(JSON.parse(String(request?.init.body))).toEqual({ serviceIds, stopRunning: true });
-    },
-  );
+  it.each([
+    { untick: [], serviceIds: ["postgis", "valhalla", "motis"] },
+    { untick: ["postgis"], serviceIds: ["valhalla", "motis"] },
+  ])("sends explicit restore serviceIds %j with stopRunning", async ({ untick, serviceIds }) => {
+    const calls = setup((url) =>
+      url.pathname.endsWith("/restore")
+        ? Response.json({ ok: true, jobId: "restore-job" })
+        : undefined,
+    );
+    mount(<BackupsPage />);
+    const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
+    fireEvent.click(within(row).getByRole("button", { name: "Restore backup" }));
+    for (const serviceId of untick)
+      fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(serviceId) }));
+    fireEvent.click(screen.getByLabelText("Stop currently running target services before restore"));
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith("Restore queued for snapshot-1 (restore-job)"),
+    );
+    const request = calls.find((r) => r.url.pathname.endsWith("/restore"));
+    expect(request?.init.method).toBe("POST");
+    expect(JSON.parse(String(request?.init.body))).toEqual({ serviceIds, stopRunning: true });
+  });
   it("encodes backup names through the generated path and preserves a server refusal", async () => {
     const calls = setup((url, init) => {
       if (init.method === "DELETE")
@@ -872,6 +900,7 @@ describe("wire intent, validation, polling and policy", () => {
           backups: [{ ...backup, name: "unsafe/name %?" }],
           warnings: [],
           root: "ops-agent-managed",
+          ...listExtras,
         });
       return undefined;
     });
@@ -1008,12 +1037,10 @@ describe("pending form inputs and malformed operation acceptance", () => {
     fireEvent.click(within(row).getByRole("button", { name: "Restore backup" }));
     fireEvent.click(screen.getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(calls.some((r) => r.url.pathname.endsWith("/restore"))).toBe(true));
-    fireEvent.change(screen.getByLabelText("Service IDs (optional)"), {
-      target: { value: "replacement" },
-    });
+    fireEvent.click(screen.getByRole("checkbox", { name: /valhalla/ }));
     await act(async () => deferred.resolve(Response.json({ ok: true, jobId: "job-1" })));
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
-    expect(screen.getByLabelText("Service IDs (optional)")).toHaveValue("replacement");
+    expect(screen.getByRole("checkbox", { name: /valhalla/ })).not.toBeChecked();
     expect(toast).not.toHaveBeenCalled();
   });
   it.each([{ ok: true }, { ok: false, jobId: "invented" }])(

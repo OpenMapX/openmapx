@@ -83,6 +83,12 @@ export function serviceAdminQueries(client: ApiClient, apiUrl: string) {
         queryKey: [...key, "backups"],
         queryFn: ({ signal }) => serviceOrThrow(sdk.listAdminServiceBackups(options(signal))),
       }),
+    /** Under the list's key, so whatever refreshes the list refreshes the status too. */
+    backupStatus: () =>
+      queryOptions({
+        queryKey: [...key, "backups", "status"],
+        queryFn: ({ signal }) => serviceOrThrow(sdk.getAdminBackupStatus(options(signal))),
+      }),
     data: (page: { osmLimit?: number; osmOffset?: number } = {}) =>
       queryOptions({
         queryKey: [...key, "data", String(page.osmLimit ?? 50), String(page.osmOffset ?? 0)],

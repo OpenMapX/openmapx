@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
+import type { AdminBackupStatus, AdminServiceBackup } from "@openmapx/core/api-contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createQueryWrapper, render, screen, userEvent } from "@/test";
+import { createQueryWrapper, render, screen, userEvent, within } from "@/test";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 
@@ -17,7 +18,7 @@ import { AdminJobEffectsProvider } from "@/lib/admin/adminJobEffects";
 import { BackupsPage } from "../BackupsPage";
 
 /** Build N backups, oldest first, so we can verify sort-then-slice ordering. */
-function makeBackups(count: number) {
+function makeBackups(count: number): AdminServiceBackup[] {
   return Array.from({ length: count }, (_, i) => {
     // Monotonic ISO timestamps that sort lexicographically by index: index i
     // maps to minute i, so the highest index is the newest backup. createdAt
@@ -34,25 +35,165 @@ function makeBackups(count: number) {
   });
 }
 
+const status: AdminBackupStatus = {
+  lastSucceededAt: "2026-12-01T04:23:00.000Z",
+  lastInstanceBackupAt: "2026-12-01T04:23:00.000Z",
+  lastFailedAt: null,
+  lastRun: null,
+  scheduleEnabled: true,
+  scheduleTime: "04:23",
+  nextScheduledAt: "2026-12-02T04:23:00.000Z",
+  backupsFilesystem: null,
+  lastPrune: null,
+  stale: null,
+  slotHolder: null,
+  verifying: false,
+  count: 2,
+  totalBytes: 4096,
+  inventoryAvailable: true,
+};
+
+function serve(
+  backups: AdminServiceBackup[] | null,
+  { statusBody = status, importLeftovers = [] as string[] } = {},
+) {
+  fetchMock.mockImplementation(async (input: string) => {
+    const url = new URL(input);
+    if (url.pathname === "/api/admin/services/backups/status") return Response.json(statusBody);
+    if (url.pathname === "/api/admin/services/backups")
+      return backups
+        ? Response.json({
+            backups,
+            warnings: [],
+            root: "ops-agent-managed",
+            importLeftovers,
+            retentionDays: 30,
+          })
+        : Response.json({ error: "Internal Server Error" }, { status: 500 });
+    if (url.pathname === "/api/admin/settings") return Response.json({ groups: [] });
+    return Response.json({ error: "No fixture" }, { status: 404 });
+  });
+}
+
+function mount() {
+  return render(
+    <AdminJobEffectsProvider>
+      <BackupsPage />
+    </AdminJobEffectsProvider>,
+    { wrapper: createQueryWrapper() },
+  );
+}
+
+const scheduled: AdminServiceBackup = {
+  name: "backup-scheduled",
+  createdAt: "2026-12-01T04:23:00.000Z",
+  expiresAt: "2099-12-31T04:23:00.000Z",
+  release: "2026.12.0",
+  purpose: "scheduled",
+  scope: "instance",
+  labels: { "openmapx.purpose": "scheduled" },
+  components: [{ kind: "database", serviceId: "postgis", sizeBytes: 2048 }],
+  checks: { integrity: { at: "2026-12-01T05:00:00.000Z", ok: true }, restoreTest: null },
+  restorable: true,
+  extensions: [],
+  serviceCount: 1,
+  volumeCount: 0,
+  totalBytes: 2048,
+};
+const missingFile: AdminServiceBackup = {
+  name: "backup-broken",
+  createdAt: "2026-11-30T04:23:00.000Z",
+  serviceCount: 0,
+  volumeCount: 0,
+  totalBytes: 0,
+  corrupt: true,
+  corruptReason: "missing_file",
+};
+const unsafe: AdminServiceBackup = {
+  name: "backup-link",
+  createdAt: "2026-11-29T04:23:00.000Z",
+  serviceCount: 0,
+  volumeCount: 0,
+  totalBytes: 0,
+  corrupt: true,
+  corruptReason: "unsafe_entry",
+};
+
 afterEach(() => {
   fetchMock.mockReset();
 });
 
+describe("BackupsPage", () => {
+  it("lists purpose, scope and checks per row and corrupt entries with their reason", async () => {
+    serve([scheduled, missingFile]);
+    mount();
+    expect(await screen.findByText("Scheduled")).toBeVisible();
+    expect(screen.getByText(/missing file/i)).toBeVisible();
+    const row = screen.getByText("backup-scheduled").closest("tr") as HTMLElement;
+    expect(within(row).getByText("Instance")).toBeVisible();
+    expect(within(row).getByText(/^Verified /)).toBeVisible();
+    expect(within(row).getByText("2026.12.0")).toBeVisible();
+  });
+
+  it("disables Delete for an unsafe entry and says what to do instead", async () => {
+    const user = userEvent.setup();
+    serve([scheduled, unsafe]);
+    mount();
+    const row = (await screen.findByText("backup-link")).closest("tr") as HTMLElement;
+    expect(within(row).getByText("Unsafe entry")).toBeVisible();
+    const remove = within(row).getByRole("button", { name: "Delete backup" });
+    expect(remove).toBeDisabled();
+    await user.hover(remove.parentElement as HTMLElement);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/Remove it on the host/);
+    const valid = screen.getByText("backup-scheduled").closest("tr") as HTMLElement;
+    expect(within(valid).getByRole("button", { name: "Delete backup" })).toBeEnabled();
+  });
+
+  it("notes import leftovers under the table", async () => {
+    serve([scheduled], { importLeftovers: [".import-123"] });
+    mount();
+    expect(
+      await screen.findByText(/An interrupted import left a directory: \.import-123\. The next/),
+    ).toBeVisible();
+  });
+
+  it("explains a store that cannot be listed instead of a load failure", async () => {
+    serve(null, {
+      statusBody: {
+        ...status,
+        inventoryAvailable: false,
+        lastSucceededAt: null,
+        lastInstanceBackupAt: null,
+        count: null,
+        totalBytes: null,
+        verifying: null,
+      },
+    });
+    mount();
+    expect(await screen.findByText(/The backup store cannot be listed right now/)).toBeVisible();
+    expect(screen.getByText("Daily at 04:23 UTC")).toBeVisible();
+    expect(screen.queryByText("Failed to load backups.")).toBeNull();
+  });
+
+  it("offers the restore dialog with the backup's services", async () => {
+    const user = userEvent.setup();
+    serve([scheduled]);
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Restore backup" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("checkbox", { name: /postgis/ })).toBeChecked();
+  });
+});
+
 describe("BackupsPage pagination", () => {
   beforeEach(() => {
-    fetchMock.mockImplementation(async () =>
-      Response.json({ backups: makeBackups(60), warnings: [], root: "ops-agent-managed" }),
-    );
+    serve(makeBackups(60));
   });
 
   it("shows the next slice when paging forward", async () => {
     const user = userEvent.setup();
-    render(
-      <AdminJobEffectsProvider>
-        <BackupsPage />
-      </AdminJobEffectsProvider>,
-      { wrapper: createQueryWrapper() },
-    );
+    mount();
 
     await screen.findByText("backup-059");
     expect(screen.getAllByText(/^backup-\d{3}$/)).toHaveLength(25);

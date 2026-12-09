@@ -1,0 +1,185 @@
+// @vitest-environment jsdom
+
+import type { AdminBackupStatus } from "@openmapx/core/api-contracts";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, createQueryWrapper, render, screen, within } from "@/test";
+
+vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
+vi.mock("@/integration-api/runtime/EnvProvider", () => ({
+  useEnv: () => ({ apiUrl: "http://test.local" }),
+}));
+
+const fetchMock = vi.fn();
+vi.stubGlobal("fetch", fetchMock);
+
+import { BackupStatusStrip } from "./BackupStatusStrip";
+
+const GiB = 1024 ** 3;
+const baseStatus: AdminBackupStatus = {
+  lastSucceededAt: "2026-12-01T04:23:00.000Z",
+  lastInstanceBackupAt: "2026-12-01T04:23:00.000Z",
+  lastFailedAt: null,
+  lastRun: {
+    jobId: "job-run",
+    type: "backup.schedule.run",
+    outcome: "succeeded",
+    at: "2026-12-01T04:40:00.000Z",
+  },
+  scheduleEnabled: true,
+  scheduleTime: "",
+  nextScheduledAt: "2026-12-02T04:23:00.000Z",
+  backupsFilesystem: { freeBytes: 50 * GiB, totalBytes: 100 * GiB, level: "ok" },
+  lastPrune: { at: "2026-12-01T05:00:00.000Z", ok: true },
+  stale: null,
+  slotHolder: null,
+  verifying: false,
+  count: 3,
+  totalBytes: 12 * GiB,
+  inventoryAvailable: true,
+};
+
+function serveStatus(overrides: Partial<AdminBackupStatus> = {}, status = 200) {
+  fetchMock.mockImplementation(async (input: string) => {
+    expect(new URL(input).pathname).toBe("/api/admin/services/backups/status");
+    return status === 200
+      ? Response.json({ ...baseStatus, ...overrides })
+      : Response.json({ error: "The backup status is not available" }, { status });
+  });
+}
+
+let wrapper: ({ children }: { children: ReactNode }) => ReactNode;
+beforeEach(() => {
+  wrapper = createQueryWrapper();
+});
+
+afterEach(() => {
+  cleanup();
+  fetchMock.mockReset();
+});
+
+describe("BackupStatusStrip", () => {
+  it("shows the next slot and the free space", async () => {
+    serveStatus({
+      nextScheduledAt: "2026-12-02T04:23:00.000Z",
+      scheduleEnabled: true,
+      backupsFilesystem: { freeBytes: 50 * GiB, totalBytes: 100 * GiB, level: "ok" },
+    });
+    render(<BackupStatusStrip />, { wrapper });
+    expect(await screen.findByText(/Next backup/)).toBeVisible();
+    expect(screen.getByText(/50(\.0)? GB free/)).toBeVisible();
+    expect(screen.getByText("Daily, at this instance's default time")).toBeVisible();
+  });
+
+  it("says when the schedule is off", async () => {
+    serveStatus({ scheduleEnabled: false, nextScheduledAt: null });
+    render(<BackupStatusStrip />, { wrapper });
+    expect(await screen.findByText("Schedule off")).toBeVisible();
+  });
+
+  it("names a running scheduled backup and keeps diagnostics and the update check available", async () => {
+    serveStatus({
+      slotHolder: {
+        jobId: "job-scheduled",
+        type: "backup.schedule.run",
+        operation: null,
+        status: "running",
+        startedAt: "2026-12-02T04:23:05.000Z",
+      },
+    });
+    render(<BackupStatusStrip />, { wrapper });
+    const notice = (await screen.findByText(/A scheduled backup has been running since/)).closest(
+      "[role=alert]",
+    ) as HTMLElement;
+    expect(
+      within(notice).getByText(
+        "Diagnostics and the update check stay available while a backup runs.",
+      ),
+    ).toBeVisible();
+    expect(within(notice).getByRole("link", { name: "Open job" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("job-scheduled"),
+    );
+  });
+
+  it("names a queued manual restore", async () => {
+    serveStatus({
+      slotHolder: {
+        jobId: "job-restore",
+        type: "backup.operation.run",
+        operation: "restore",
+        status: "queued",
+        startedAt: null,
+      },
+    });
+    render(<BackupStatusStrip />, { wrapper });
+    expect(await screen.findByText("A restore is queued.")).toBeVisible();
+  });
+
+  it("warns when no instance backup succeeded for two days", async () => {
+    serveStatus({ stale: { severity: "critical", since: "2026-11-29T04:23:00.000Z" } });
+    render(<BackupStatusStrip />, { wrapper });
+    expect(await screen.findByText(/No instance backup has succeeded since/)).toBeVisible();
+  });
+
+  it("reports a failed last run with its job", async () => {
+    serveStatus({
+      lastFailedAt: "2026-12-01T04:30:00.000Z",
+      lastRun: {
+        jobId: "job-failed",
+        type: "backup.schedule.run",
+        outcome: "failed",
+        at: "2026-12-01T04:30:00.000Z",
+      },
+    });
+    render(<BackupStatusStrip />, { wrapper });
+    const alert = (await screen.findByText(/The last backup failed on/)).closest(
+      "[role=alert]",
+    ) as HTMLElement;
+    expect(within(alert).getByRole("link", { name: "Open job" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("job-failed"),
+    );
+    expect(screen.getByText(/^Failed, /)).toBeVisible();
+  });
+
+  it("names the problems of a failed prune", async () => {
+    serveStatus({
+      lastPrune: { at: "2026-12-01T05:00:00.000Z", ok: false, problems: ["disk full"] },
+    });
+    render(<BackupStatusStrip />, { wrapper });
+    expect(await screen.findByText(/The last prune .* failed: disk full/)).toBeVisible();
+  });
+
+  it("keeps the schedule, the last run and the running job when the store cannot be listed", async () => {
+    serveStatus({
+      inventoryAvailable: false,
+      lastSucceededAt: null,
+      lastInstanceBackupAt: null,
+      lastPrune: null,
+      backupsFilesystem: null,
+      verifying: null,
+      count: null,
+      totalBytes: null,
+      slotHolder: {
+        jobId: "job-scheduled",
+        type: "backup.schedule.run",
+        operation: null,
+        status: "running",
+        startedAt: "2026-12-02T04:23:05.000Z",
+      },
+    });
+    render(<BackupStatusStrip />, { wrapper });
+    expect(await screen.findByText(/The backup store cannot be listed right now/)).toBeVisible();
+    expect(screen.getByText(/A scheduled backup has been running since/)).toBeVisible();
+    expect(screen.getByText(/^Succeeded, /)).toBeVisible();
+    expect(screen.getByText("Daily, at this instance's default time")).toBeVisible();
+    expect(screen.queryByText("None yet")).toBeNull();
+  });
+
+  it("says when the status cannot be read", async () => {
+    serveStatus({}, 503);
+    render(<BackupStatusStrip />, { wrapper });
+    expect(await screen.findByText("The backup status could not be loaded.")).toBeVisible();
+  });
+});
