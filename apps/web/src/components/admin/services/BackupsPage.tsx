@@ -190,6 +190,8 @@ function backupPurpose(backup: AdminServiceBackup, t: ReturnType<typeof useTrans
 }
 
 interface BackupRowActions {
+  /** False while the page does not yet know whether a download would be encrypted. */
+  downloadReady: boolean;
   onDownload: (backup: AdminServiceBackup) => void;
   onRestore: (backup: AdminServiceBackup) => void;
   onDelete: (backup: AdminServiceBackup) => void;
@@ -197,6 +199,7 @@ interface BackupRowActions {
 
 function BackupActions({
   backup,
+  downloadReady,
   onDownload,
   onRestore,
   onDelete,
@@ -216,7 +219,7 @@ function BackupActions({
             size="small"
             aria-label={t("backupsPage.download.action")}
             onClick={() => onDownload(backup)}
-            disabled={backup.corrupt}
+            disabled={backup.corrupt || !downloadReady}
           >
             <DownloadIcon fontSize="small" />
           </IconButton>
@@ -505,8 +508,9 @@ function BackupsView() {
     }
   };
   const rowActions: BackupRowActions = {
+    downloadReady: !recipients.isPending,
     onDownload: (backup) => {
-      if (recipients.data?.length) void startDownload(backup);
+      if (recipients.isSuccess && recipients.data.length > 0) void startDownload(backup);
       else setDownloadTarget(backup);
     },
     onRestore: openRestore,
@@ -754,9 +758,9 @@ function BackupsView() {
         <DialogTitle>{t("backupsPage.download.plainTitle")}</DialogTitle>
         <DialogContent>
           <Alert severity="warning" variant="outlined" sx={{ mb: 1.5 }}>
-            {recipients.isError
-              ? t("backupsPage.download.unknownWarning")
-              : t("backupsPage.download.plainWarning")}
+            {recipients.isSuccess
+              ? t("backupsPage.download.plainWarning")
+              : t("backupsPage.download.unknownWarning")}
           </Alert>
           <Typography variant="body2" sx={{ mb: 1 }}>
             {t.rich("backupsPage.download.target", {

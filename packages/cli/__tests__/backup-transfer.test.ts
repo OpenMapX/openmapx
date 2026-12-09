@@ -176,6 +176,38 @@ it("removes the partial file when a component does not match its digest", async 
   expect(readdirSync(cwd).filter((entry) => entry.includes(".partial-"))).toEqual([]);
 });
 
+it("stops waiting for the store lock on Ctrl-C and exits 130", async () => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let holding = () => {};
+  const acquired = new Promise<void>((resolve) => {
+    holding = resolve;
+  });
+  const holder = coreServices.withBackupStoreLock(join(cwd, "infra", "docker"), async () => {
+    holding();
+    await held;
+  });
+  await acquired;
+  try {
+    const out = join(cwd, "b1.omxbackup");
+    const started = Date.now();
+    const running = runCli(["backup", "export", NAME, "--out", out]);
+    await vi.waitFor(() => expect(storeLock.calls).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    process.emit("SIGINT");
+    const result = await running;
+    expect(result.code).toBe(130);
+    expect(result.stderr).toContain("The export was interrupted");
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(existsSync(out)).toBe(false);
+  } finally {
+    release();
+    await holder;
+  }
+});
+
 it("refuses an unknown backup", async () => {
   const result = await runCli(["backup", "export", "missing", "--out", join(cwd, "x.omxbackup")]);
   expect(result.code).toBe(1);

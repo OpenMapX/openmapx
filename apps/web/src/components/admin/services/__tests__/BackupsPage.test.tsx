@@ -2,7 +2,7 @@
 
 import type { AdminBackupStatus, AdminServiceBackup } from "@openmapx/core/api-contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, createQueryWrapper, render, screen, userEvent, within } from "@/test";
+import { createQueryWrapper, render, screen, userEvent, within } from "@/test";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 
@@ -100,15 +100,17 @@ function serve(
     importLeftovers = [] as string[],
     invalidEntryCount = 0,
     deleteResponse = () => Response.json({ ok: true, jobId: "delete-job" }),
-    recipients = [] as string[] | null,
+    recipients = [] as string[] | null | "pending",
   } = {},
 ) {
   fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
     const url = new URL(input);
-    if (url.pathname === "/api/admin/platform/configuration")
+    if (url.pathname === "/api/admin/platform/configuration") {
+      if (recipients === "pending") return new Promise<Response>(() => {});
       return recipients
         ? Response.json(platformConfiguration(recipients))
         : Response.json({ error: "Platform configuration is unavailable" }, { status: 503 });
+    }
     if (init?.method === "DELETE" && url.pathname.startsWith("/api/admin/services/backups/"))
       return deleteResponse();
     if (url.pathname.startsWith("/api/admin/jobs/"))
@@ -333,7 +335,9 @@ describe("BackupsPage", () => {
     serve([scheduled], { recipients: [] });
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: "Download backup" }));
+    const button = within(row).getByRole("button", { name: "Download backup" });
+    await vi.waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/so this file is not encrypted/)).toBeVisible();
     expect(download.navigate).not.toHaveBeenCalled();
@@ -350,15 +354,7 @@ describe("BackupsPage", () => {
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
     const button = within(row).getByRole("button", { name: "Download backup" });
-    await vi.waitFor(() =>
-      expect(
-        fetchMock.mock.calls.some(([input]) =>
-          String(input).endsWith("/api/admin/platform/configuration"),
-        ),
-      ).toBe(true),
-    );
-    // Lets the recipients answer settle before the click reads it.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    await vi.waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
     await vi.waitFor(() =>
       expect(download.navigate).toHaveBeenCalledWith(
@@ -374,9 +370,20 @@ describe("BackupsPage", () => {
     serve([scheduled], { recipients: null });
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: "Download backup" }));
+    const button = within(row).getByRole("button", { name: "Download backup" });
+    await vi.waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/The backup recipients could not be read/)).toBeVisible();
+    expect(within(dialog).queryByText(/No backup recipients are configured/)).toBeNull();
+  });
+
+  it("offers no download until it knows whether the file would be encrypted", async () => {
+    serve([scheduled], { recipients: "pending" });
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    expect(within(row).getByRole("button", { name: "Download backup" })).toBeDisabled();
+    expect(within(row).getByRole("button", { name: "Restore backup" })).toBeEnabled();
   });
 
   it("offers no download of a corrupt entry", async () => {

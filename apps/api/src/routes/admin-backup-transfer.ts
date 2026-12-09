@@ -98,6 +98,10 @@ export async function adminBackupTransferRoute(app: FastifyInstance) {
             controller.signal,
           );
         } catch {
+          // A browser that left before or during the read never reaches the
+          // agent's stream; closing it now ends the claim instead of the
+          // unread lifetime.
+          if (controller.signal.aborted) await discard(stream);
           // Before the headers went out the browser gets an answer; after
           // that only a cut connection tells it the file is incomplete.
           if (!reply.sent && !reply.raw.headersSent)

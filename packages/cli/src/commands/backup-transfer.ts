@@ -69,56 +69,72 @@ export async function exportBackup(input: {
   if (exists(out)) throw new Error(`${out} already exists; choose another --out`);
   const infraDir = repoPaths().infraDir;
   mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
-  return coreServices.withBackupStoreLock(infraDir, async () => {
-    const source = coreServices.openPortableSource(resolveBackupDir(undefined, input.name));
-    if (source.manifest.name !== input.name)
-      throw new Error(`Backup ${input.name} names another backup in its manifest`);
-    // A configuration that cannot be read refuses the export: it may name
-    // recipients, and the file is never written in plain text in their place.
-    const recipients = [
-      ...(coreServices.readAppliedPlatformValues(infraDir).backupRecipients ?? []),
-    ];
-    const abort = new AbortController();
-    const forward = () => abort.abort(input.signal?.reason);
-    input.signal?.addEventListener("abort", forward, { once: true });
-    if (input.signal?.aborted) forward();
-    const partial = `${out}.partial-${randomBytes(8).toString("hex")}`;
+  try {
+    // The signal also ends the wait for the store lock, so Ctrl-C stops an
+    // export that is queued behind a running backup.
+    return await coreServices.withBackupStoreLock(
+      infraDir,
+      () => writePortableFile(infraDir, out, input),
+      input.signal,
+    );
+  } catch (error) {
+    if (input.signal?.aborted && !(error instanceof BackupExportInterruptedError))
+      throw new BackupExportInterruptedError();
+    throw error;
+  }
+}
+
+async function writePortableFile(
+  infraDir: string,
+  out: string,
+  input: { name: string; signal?: AbortSignal },
+): Promise<ExportBackupResult> {
+  const source = coreServices.openPortableSource(resolveBackupDir(undefined, input.name));
+  if (source.manifest.name !== input.name)
+    throw new Error(`Backup ${input.name} names another backup in its manifest`);
+  // A configuration that cannot be read refuses the export: it may name
+  // recipients, and the file is never written in plain text in their place.
+  const recipients = [...(coreServices.readAppliedPlatformValues(infraDir).backupRecipients ?? [])];
+  const abort = new AbortController();
+  const forward = () => abort.abort(input.signal?.reason);
+  input.signal?.addEventListener("abort", forward, { once: true });
+  if (input.signal?.aborted) forward();
+  const partial = `${out}.partial-${randomBytes(8).toString("hex")}`;
+  try {
+    const plain = coreServices.portableStream(source, abort.signal);
+    const body =
+      recipients.length > 0 ? await coreServices.encryptStream(plain, recipients) : plain;
+    const expected =
+      recipients.length > 0
+        ? (body as coreServices.SizedStream).size(coreServices.portableLength(source))
+        : coreServices.portableLength(source);
+    const file = createWriteStream(partial, { flags: "wx", mode: 0o600 });
+    await pipeline(
+      Readable.fromWeb(body as NodeReadableStream<Uint8Array>, { signal: abort.signal }),
+      file,
+      { signal: abort.signal },
+    );
+    chmodSync(partial, 0o600);
+    fsyncPath(partial);
+    const written = lstatSync(partial).size;
+    if (written !== expected)
+      throw new Error(`The export wrote ${written} bytes instead of ${expected}`);
+    if (exists(out)) throw new Error(`${out} already exists; choose another --out`);
+    renameSync(partial, out);
     try {
-      const plain = coreServices.portableStream(source, abort.signal);
-      const body =
-        recipients.length > 0 ? await coreServices.encryptStream(plain, recipients) : plain;
-      const expected =
-        recipients.length > 0
-          ? (body as coreServices.SizedStream).size(coreServices.portableLength(source))
-          : coreServices.portableLength(source);
-      const file = createWriteStream(partial, { flags: "wx", mode: 0o600 });
-      await pipeline(
-        Readable.fromWeb(body as NodeReadableStream<Uint8Array>, { signal: abort.signal }),
-        file,
-        { signal: abort.signal },
-      );
-      chmodSync(partial, 0o600);
-      fsyncPath(partial);
-      const written = lstatSync(partial).size;
-      if (written !== expected)
-        throw new Error(`The export wrote ${written} bytes instead of ${expected}`);
-      if (exists(out)) throw new Error(`${out} already exists; choose another --out`);
-      renameSync(partial, out);
-      try {
-        fsyncPath(dirname(out));
-      } catch {
-        // Some filesystems cannot sync a directory; the file itself is synced.
-      }
-      return { out, bytes: written, encrypted: recipients.length > 0 };
-    } catch (error) {
-      rmSync(partial, { force: true });
-      if (abort.signal.aborted && abort.signal.reason instanceof BackupExportInterruptedError)
-        throw abort.signal.reason;
-      throw error;
-    } finally {
-      input.signal?.removeEventListener("abort", forward);
+      fsyncPath(dirname(out));
+    } catch {
+      // Some filesystems cannot sync a directory; the file itself is synced.
     }
-  });
+    return { out, bytes: written, encrypted: recipients.length > 0 };
+  } catch (error) {
+    rmSync(partial, { force: true });
+    if (abort.signal.aborted && abort.signal.reason instanceof BackupExportInterruptedError)
+      throw abort.signal.reason;
+    throw error;
+  } finally {
+    input.signal?.removeEventListener("abort", forward);
+  }
 }
 
 export function registerBackupTransferCommands(backup: Command): void {

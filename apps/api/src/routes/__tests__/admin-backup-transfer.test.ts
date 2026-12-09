@@ -52,6 +52,8 @@ function opened(options: {
     manifestSha256: "a".repeat(64),
     manifest,
     async read<T>(use: (stream: ReadableStream<Uint8Array>) => Promise<T>, signal: AbortSignal) {
+      // As the real reader: an aborted signal never reaches the agent.
+      signal.throwIfAborted();
       const record: ReadRecord = { signal, cancelled: false };
       options.reads?.push(record);
       const source = body();
@@ -224,9 +226,14 @@ function agentStreamThatNeverEnds(): ReadRecord[] {
   return reads;
 }
 
+let listening: Promise<string> | undefined;
+async function serverPort(): Promise<string> {
+  listening ??= app.listen({ port: 0, host: "127.0.0.1" });
+  return new URL(await listening).port;
+}
+
 async function disconnectAfterHeaders(path: string): Promise<void> {
-  const address = await app.listen({ port: 0, host: "127.0.0.1" });
-  const { port } = new URL(address);
+  const port = await serverPort();
   await new Promise<void>((resolve, reject) => {
     const request = httpRequest({ host: "127.0.0.1", port, path, method: "GET" }, (response) => {
       response.once("data", () => {
@@ -247,4 +254,30 @@ it("aborts the agent request when the browser disconnects", async () => {
   await disconnectAfterHeaders(url);
   await vi.waitFor(() => expect(reads[0]?.signal.aborted).toBe(true));
   expect(mocks.open.mock.calls[0]?.[1]).toBe(reads[0]?.signal);
+});
+
+it("closes an opened stream when the browser leaves before the read", async () => {
+  const reads: ReadRecord[] = [];
+  mocks.open.mockResolvedValue(opened({ reads }));
+  let entered = () => {};
+  const auditing = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  let finishAudit = () => {};
+  auth.writeAuditLog.mockImplementationOnce(async () => {
+    entered();
+    await new Promise<void>((resolve) => {
+      finishAudit = resolve;
+    });
+  });
+  const port = await serverPort();
+  const request = httpRequest({ host: "127.0.0.1", port, path: url, method: "GET" });
+  request.on("error", () => {});
+  request.end();
+  await auditing;
+  request.destroy();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  finishAudit();
+  await vi.waitFor(() => expect(reads).toHaveLength(1));
+  expect(reads[0]?.cancelled).toBe(true);
 });
