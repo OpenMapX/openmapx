@@ -282,7 +282,8 @@ interface SidecarDigests {
  * The digests the sidecar lying beside the file records, as a copy's download
  * leaves it: the file's name without `.age`, plus `.json`. Null when there is
  * no such file or it holds no sidecar this release reads; nothing is checked
- * then.
+ * then. Only digests are compared, so a downloaded pair keeps its check when
+ * the operator renames it; it is not bound to a target object name.
  */
 async function readSidecarBeside(file: string): Promise<SidecarDigests | null> {
   const path = `${file.replace(/\.age$/, "")}.json`;

@@ -7,6 +7,7 @@ import {
   buildBackupSidecar,
   objectInstance,
   parseBackupSidecar,
+  parseBackupSidecarObject,
   payloadObjectName,
   sidecarObjectName,
   TARGET_OBJECT_NAME_PATTERN,
@@ -176,6 +177,52 @@ describe("backup sidecar", () => {
       { payload: { ...payload, sha256: "A".repeat(64) } },
     ])
       expect(parseBackupSidecar({ ...raw, ...change }).ok).toBe(false);
+  });
+
+  it("refuses a calendar date that does not exist", () => {
+    for (const createdAt of ["2026-02-30T00:00:00Z", "2026-12-01T24:00:00Z"])
+      expect(parseBackupSidecar({ ...fixture(), createdAt })).toMatchObject({
+        ok: false,
+        createdAt: null,
+      });
+  });
+
+  it("reads the sidecar of its own object", () => {
+    const objectName = sidecarObjectName(FIXTURE_INSTANCE, FIXTURE_NAME);
+    expect(sidecar(parseBackupSidecarObject(objectName, fixture()))).toEqual(fixture());
+  });
+
+  it("refuses a sidecar listed under a neighbour's object and acts only for the object's owner", () => {
+    const objectName = sidecarObjectName(ID, "x");
+    expect(parseBackupSidecarObject(objectName, fixture())).toEqual({
+      ok: false,
+      reason: "Backup sidecar does not belong to its object",
+      instance: ID,
+      name: "x",
+      createdAt: FIXTURE_CREATED_AT,
+      expiresAt: FIXTURE_EXPIRES_AT,
+    });
+    expect(parseBackupSidecarObject(objectName, { ...fixture(), version: 2 })).toMatchObject({
+      ok: false,
+      instance: ID,
+      name: "x",
+    });
+  });
+
+  it("refuses a renamed sidecar object", () => {
+    for (const objectName of [
+      sidecarObjectName(FIXTURE_INSTANCE, "renamed"),
+      `${FIXTURE_INSTANCE}.${FIXTURE_NAME}.json`,
+      `${FIXTURE_NAME}.omxbackup.json`,
+    ])
+      expect(parseBackupSidecarObject(objectName, fixture())).toMatchObject({
+        ok: false,
+        reason: "Backup sidecar does not belong to its object",
+      });
+    expect(parseBackupSidecarObject(`${FIXTURE_NAME}.omxbackup.json`, fixture())).toMatchObject({
+      instance: null,
+      name: null,
+    });
   });
 
   it("reads a release without a registry digest as null", () => {

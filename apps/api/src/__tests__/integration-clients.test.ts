@@ -592,6 +592,44 @@ describe("createHttpClient send", () => {
     expect(target.requests.at(-1)?.body.length).toBe(10);
   });
 
+  it.each([
+    ["byte body", (size: number) => bytes(size)],
+    ["stream of one large chunk", (size: number) => streamOf(bytes(size))],
+  ])("keeps a large %s alive while a slow receiver takes it", async (_label, bodyOf) => {
+    const received: number[] = [];
+    const slow = createServer((req, res) => {
+      let length = 0;
+      req.on("data", (chunk: Buffer) => {
+        length += chunk.length;
+        req.pause();
+        setTimeout(() => req.resume(), 1);
+      });
+      req.on("end", () => {
+        received.push(length);
+        res.writeHead(200, { "Content-Type": "application/xml" }).end("<ok/>");
+      });
+    });
+    await new Promise<void>((resolve) => slow.listen(0, "127.0.0.1", resolve));
+    const started = Date.now();
+    try {
+      // Large enough that the transfer outlasts the idle limit several times
+      // over, while the loopback buffers' tail drains well within it.
+      const size = 32 * 1024 * 1024;
+      const response = await client().send(
+        "PUT",
+        `http://127.0.0.1:${(slow.address() as AddressInfo).port}/obj`,
+        { ...xml, body: bodyOf(size), contentLength: size, timeoutMs: "none", idleTimeoutMs: 200 },
+      );
+      expect(response.status).toBe(200);
+      await response.stream.cancel();
+      expect(received).toEqual([size]);
+      expect(Date.now() - started).toBeGreaterThan(200);
+    } finally {
+      slow.closeAllConnections();
+      await new Promise((resolve) => slow.close(resolve));
+    }
+  });
+
   it("applies a total deadline", async () => {
     const target = await listen();
     const stalled = new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) });

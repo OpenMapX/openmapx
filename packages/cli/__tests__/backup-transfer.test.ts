@@ -371,6 +371,41 @@ describe("backup import", () => {
     writeFileSync(`${file.replace(/\.age$/, "")}.json`, JSON.stringify(sidecar));
   }
 
+  it("imports the encrypted fixture beside the committed sidecar, which describes it", async () => {
+    // The frozen sidecar's digests, size and recipient are those of the
+    // frozen encrypted fixture and its manifest member, byte for byte.
+    const directory = mkdtempSync(join(cwd, "download-"));
+    const file = join(directory, "copy.omxbackup.age");
+    cpSync(fixture("fixture-backup.omxbackup.age"), file);
+    cpSync(join(FIXTURES, "..", "backup-sidecar-v1.json"), join(directory, "copy.omxbackup.json"));
+    await expect(
+      importBackup({
+        infraDir,
+        file,
+        identityFile: fixture("fixture-identity.txt"),
+        now: FIXTURE_NOW,
+      }),
+    ).resolves.toMatchObject({ name: NAME, fileSha256: fixtureSidecar().payload.sha256 });
+    expect(statSync(file).size).toBe(fixtureSidecar().payload.sizeBytes);
+
+    rmSync(backupDir(NAME), { recursive: true, force: true });
+    const sidecar = fixtureSidecar();
+    const sha256 = String(sidecar.payload.sha256);
+    writeSidecarBeside(file, {
+      ...sidecar,
+      payload: { ...sidecar.payload, sha256: `${sha256[0] === "0" ? "1" : "0"}${sha256.slice(1)}` },
+    });
+    await expect(
+      importBackup({
+        infraDir,
+        file,
+        identityFile: fixture("fixture-identity.txt"),
+        now: FIXTURE_NOW,
+      }),
+    ).rejects.toThrow("This file does not match its sidecar");
+    expect(leftovers()).toEqual([]);
+  });
+
   it("imports a file that matches the sidecar beside it", async () => {
     const file = fixture("fixture-backup.omxbackup.age");
     writeSidecarBeside(file, fixtureSidecar());

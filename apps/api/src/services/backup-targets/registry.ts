@@ -17,41 +17,36 @@ export interface BackupTargetOwner {
 interface Registration {
   id: string;
   provider: BackupTargetProvider;
-  owner: BackupTargetOwner | null;
 }
 
-// Keyed by the owning integration generation, so a reload's new generation
-// and the one it replaces each remove only their own registration.
-const registrations = new Map<BackupTargetOwner | string, Registration>();
+// Keyed by the owning integration generation, in registration order, so a
+// reload's new generation wins as soon as it registers and the generation it
+// replaces removes only its own registration when it shuts down.
+const registrations = new Map<BackupTargetOwner, Registration>();
 
-/**
- * Registers an integration's provider, replacing the same owner's earlier
- * one; another integration's is refused. Without its `owner` it is never the
- * active target.
- */
+/** Registers an integration generation's provider, replacing its earlier one; another integration's is refused. */
 export function registerBackupTargetProvider(
   integrationId: string,
   provider: BackupTargetProvider,
-  owner?: BackupTargetOwner,
+  owner: BackupTargetOwner,
 ): void {
   for (const registered of registrations.values())
     if (registered.id !== integrationId) throw new Error(ONLY_ONE_BACKUP_TARGET_MESSAGE);
-  registrations.set(owner ?? integrationId, { id: integrationId, provider, owner: owner ?? null });
+  registrations.delete(owner);
+  registrations.set(owner, { id: integrationId, provider });
 }
 
-/** Removes the integration's registrations, or with `owner` only that owner's. */
+/** Removes the registration of this integration generation. */
 export function unregisterBackupTargetProvider(
   integrationId: string,
-  owner?: BackupTargetOwner,
+  owner: BackupTargetOwner,
 ): void {
-  for (const [key, registered] of registrations)
-    if (registered.id === integrationId && (owner === undefined || registered.owner === owner))
-      registrations.delete(key);
+  if (registrations.get(owner)?.id === integrationId) registrations.delete(owner);
 }
 
-/** The enabled built-in integration with a registered provider; at most one in version 1. */
+/** The newest registration of an enabled built-in integration; at most one integration in version 1. */
 export function activeBackupTarget(): { id: string; provider: BackupTargetProvider } | null {
-  for (const { id, provider, owner } of registrations.values())
-    if (owner?.isBuiltIn && owner.enabled) return { id, provider };
+  for (const [owner, { id, provider }] of [...registrations].reverse())
+    if (owner.isBuiltIn && owner.enabled) return { id, provider };
   return null;
 }

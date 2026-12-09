@@ -97,6 +97,7 @@ export {
   buildBackupSidecar,
   objectInstance,
   parseBackupSidecar,
+  parseBackupSidecarObject,
   payloadObjectName,
   type SidecarParse,
   sidecarObjectName,

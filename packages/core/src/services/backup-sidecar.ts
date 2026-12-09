@@ -1,7 +1,15 @@
 import z from "zod/v4";
-import type { BackupExportManifest } from "../ops/contract";
+import { type BackupExportManifest, OPS_MAX_BACKUP_ID_LENGTH } from "../ops/contract";
 import { backupLabelsSchema } from "./backup-labels";
+import {
+  BACKUP_DIGEST_PATTERN,
+  BACKUP_NAME_PATTERN,
+  BACKUP_RELEASE_ID_PATTERN,
+  BACKUP_SCOPE_PATTERN,
+  isBackupTimestamp,
+} from "./backup-manifest";
 import { backupRecipientsSchema } from "./backup-recipients";
+import { INSTANCE_ID_PATTERN } from "./instance-id";
 
 /**
  * The sidecar `openmapx-backup-copy` version 1: the plaintext object written
@@ -16,6 +24,9 @@ import { backupRecipientsSchema } from "./backup-recipients";
  * later release adds; a different `version`, or a field it cannot read,
  * makes the sidecar unparsed, with the four fields retention needs read
  * loosely so an expired copy can still be removed.
+ *
+ * Copy and retention code reads a sidecar listed on a target only through
+ * `parseBackupSidecarObject`, which binds it to the object it was read from.
  */
 
 export const BACKUP_SIDECAR_FORMAT = "openmapx-backup-copy";
@@ -56,25 +67,17 @@ export type SidecarParse =
       expiresAt: string | null;
     };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const INSTANCE_PREFIX = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\./;
-// The backup name grammar of manifest format 1 and the agent contract.
-const BACKUP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const BACKUP_NAME_MAX_LENGTH = 128;
-const SHA256 = /^[a-f0-9]{64}$/;
-const SCOPE = /^[a-z][a-z0-9-]{0,31}$/;
-const RELEASE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+const UUID = INSTANCE_ID_PATTERN;
+const INSTANCE_ID_LENGTH = 36;
 const PAYLOAD_SUFFIX = ".omxbackup";
 const ENCRYPTED_PAYLOAD_SUFFIX = ".omxbackup.age";
 const SIDECAR_SUFFIX = ".omxbackup.json";
 
-const isTimestamp = (value: string) => TIMESTAMP.test(value) && !Number.isNaN(Date.parse(value));
 const isBackupName = (value: string) =>
-  value.length <= BACKUP_NAME_MAX_LENGTH && BACKUP_NAME.test(value);
+  value.length <= OPS_MAX_BACKUP_ID_LENGTH && BACKUP_NAME_PATTERN.test(value);
 
-const timestampSchema = z.string().refine(isTimestamp, "Invalid timestamp");
-const sha256Schema = z.string().regex(SHA256);
+const timestampSchema = z.string().refine(isBackupTimestamp, "Invalid timestamp");
+const sha256Schema = z.string().regex(BACKUP_DIGEST_PATTERN);
 
 // Plain objects drop keys they do not declare, so a field a later release
 // adds is ignored rather than refused.
@@ -85,11 +88,11 @@ const sidecarSchema = z.object({
   name: z.string().refine(isBackupName, "Invalid backup name"),
   createdAt: timestampSchema,
   expiresAt: timestampSchema,
-  scope: z.string().regex(SCOPE),
+  scope: z.string().regex(BACKUP_SCOPE_PATTERN),
   labels: backupLabelsSchema,
   release: z
     .object({
-      release: z.string().regex(RELEASE_ID),
+      release: z.string().regex(BACKUP_RELEASE_ID_PATTERN),
       manifestDigest: sha256Schema,
       ociDigest: sha256Schema.nullable().default(null),
     })
@@ -130,7 +133,15 @@ export function sidecarObjectName(instance: string, name: string): string {
 
 /** The instance id a target object name carries, or null when it carries none in this form. */
 export function objectInstance(objectName: string): string | null {
-  return INSTANCE_PREFIX.exec(objectName)?.[1] ?? null;
+  const instance = objectName.slice(0, INSTANCE_ID_LENGTH);
+  return objectName[INSTANCE_ID_LENGTH] === "." && UUID.test(instance) ? instance : null;
+}
+
+/** The backup name a sidecar object name carries, or null when it is no sidecar name. */
+function sidecarObjectBackupName(objectName: string): string | null {
+  if (objectInstance(objectName) === null || !objectName.endsWith(SIDECAR_SUFFIX)) return null;
+  const name = objectName.slice(INSTANCE_ID_LENGTH + 1, -SIDECAR_SUFFIX.length);
+  return isBackupName(name) ? name : null;
 }
 
 const looseString = (
@@ -159,8 +170,8 @@ export function parseBackupSidecar(raw: unknown): SidecarParse {
   const loose = {
     instance: looseString(raw, "instance", (value) => UUID.test(value)),
     name: looseString(raw, "name", isBackupName),
-    createdAt: looseString(raw, "createdAt", isTimestamp),
-    expiresAt: looseString(raw, "expiresAt", isTimestamp),
+    createdAt: looseString(raw, "createdAt", isBackupTimestamp),
+    expiresAt: looseString(raw, "expiresAt", isBackupTimestamp),
   };
   if (raw.version !== BACKUP_SIDECAR_VERSION)
     return {
@@ -186,6 +197,30 @@ export function parseBackupSidecar(raw: unknown): SidecarParse {
       ...loose,
     };
   return { ok: true, sidecar };
+}
+
+/**
+ * The sidecar read from the target object `objectName`. Copy and retention
+ * code reads target sidecars only through this function: the object's own
+ * name decides whose copy it is, never its content. A sidecar whose
+ * `instance` and `name` do not spell `objectName` is unparsed, and every
+ * unparsed result takes `instance` and `name` from the object name (null when
+ * it is no sidecar name), so an instance never acts on another's objects.
+ */
+export function parseBackupSidecarObject(objectName: string, raw: unknown): SidecarParse {
+  const parsed = parseBackupSidecar(raw);
+  const owned = { instance: objectInstance(objectName), name: sidecarObjectBackupName(objectName) };
+  if (!parsed.ok) return { ...parsed, ...owned };
+  const { sidecar } = parsed;
+  if (objectName !== sidecarObjectName(sidecar.instance, sidecar.name))
+    return {
+      ok: false,
+      reason: "Backup sidecar does not belong to its object",
+      ...owned,
+      createdAt: sidecar.createdAt,
+      expiresAt: sidecar.expiresAt,
+    };
+  return parsed;
 }
 
 /** The sidecar of one copy, checked by the reader before it is returned. */

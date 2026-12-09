@@ -16,6 +16,7 @@ import {
 } from "../../integration-host.js";
 import {
   activeBackupTarget,
+  type BackupTargetOwner,
   registerBackupTargetProvider,
   unregisterBackupTargetProvider,
 } from "./registry";
@@ -78,6 +79,15 @@ function captured(id: string): IntegrationContext {
   return ctx;
 }
 
+const directOwners: Array<[string, BackupTargetOwner]> = [];
+
+/** An owner for a registration made without the host, removed after the test. */
+function ownerOf(id: string, isBuiltIn = true, enabled = true) {
+  const owner = { isBuiltIn, enabled };
+  directOwners.push([id, owner]);
+  return owner;
+}
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "omx-backup-targets-"));
   g.__omxBackupContexts = {};
@@ -86,7 +96,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await shutdownIntegrations().catch(() => {});
-  unregisterBackupTargetProvider("direct-a");
+  for (const [id, owner] of directOwners.splice(0)) unregisterBackupTargetProvider(id, owner);
   rmSync(root, { recursive: true, force: true });
   delete g.__omxBackupContexts;
   delete g.__omxBackupProvider;
@@ -118,9 +128,13 @@ describe("backup target registry", () => {
     const trusted = captured("trusted");
     expect(hasBackupTargetHost(trusted)).toBe(true);
     expect(hasBackupTargetHost(trusted) && trusted.backupTargets.http).toBe(trusted.http);
+    expect("send" in trusted.http).toBe(true);
     const untrusted = captured("untrusted");
     expect(hasBackupTargetHost(untrusted)).toBe(false);
     expect("backupTargets" in untrusted).toBe(false);
+    expect("send" in untrusted.http).toBe(false);
+    expect(Object.isFrozen(untrusted.http)).toBe(true);
+    expect(typeof untrusted.http.getStream).toBe("function");
   });
 
   it("makes the registered provider the active target until the integration shuts down", async () => {
@@ -152,14 +166,30 @@ describe("backup target registry", () => {
     expect(activeBackupTarget()).toEqual({ id: "backup-target-test", provider: reloaded });
   });
 
+  it("lets the newest generation win while the one it replaces shuts down", () => {
+    const outgoing = ownerOf("direct-a");
+    const incoming = ownerOf("direct-a");
+    const old = provider("old");
+    const next = provider("new");
+    registerBackupTargetProvider("direct-a", old, outgoing);
+    registerBackupTargetProvider("direct-a", next, incoming);
+    expect(activeBackupTarget()).toEqual({ id: "direct-a", provider: next });
+    unregisterBackupTargetProvider("direct-a", outgoing);
+    expect(activeBackupTarget()).toEqual({ id: "direct-a", provider: next });
+    unregisterBackupTargetProvider("direct-a", incoming);
+    expect(activeBackupTarget()).toBeNull();
+  });
+
   it("refuses a second target", async () => {
-    registerBackupTargetProvider("direct-a", provider("a"));
-    expect(() => registerBackupTargetProvider("direct-b", provider("b"))).toThrow(
-      "Only one backup target is supported",
-    );
-    unregisterBackupTargetProvider("direct-a");
-    registerBackupTargetProvider("direct-b", provider("b"));
-    unregisterBackupTargetProvider("direct-b");
+    const a = ownerOf("direct-a");
+    registerBackupTargetProvider("direct-a", provider("a"), a);
+    expect(() =>
+      registerBackupTargetProvider("direct-b", provider("b"), ownerOf("direct-b")),
+    ).toThrow("Only one backup target is supported");
+    unregisterBackupTargetProvider("direct-a", a);
+    const b = ownerOf("direct-b");
+    registerBackupTargetProvider("direct-b", provider("b"), b);
+    unregisterBackupTargetProvider("direct-b", b);
 
     writeBuiltIn("first-target", "ctx.backupTargets.register(globalThis.__omxBackupProvider);");
     writeBuiltIn("second-target", "ctx.backupTargets.register(globalThis.__omxBackupProvider);");
@@ -173,11 +203,11 @@ describe("backup target registry", () => {
 
   it("offers a target only while its integration is built in and enabled", () => {
     const a = provider("a");
-    registerBackupTargetProvider("direct-a", a);
+    const installed = ownerOf("direct-a", false, true);
+    registerBackupTargetProvider("direct-a", a, installed);
     expect(activeBackupTarget()).toBeNull();
-    registerBackupTargetProvider("direct-a", a, { isBuiltIn: false, enabled: true });
-    expect(activeBackupTarget()).toBeNull();
-    const owner = { isBuiltIn: true, enabled: false };
+    unregisterBackupTargetProvider("direct-a", installed);
+    const owner = ownerOf("direct-a", true, false);
     registerBackupTargetProvider("direct-a", a, owner);
     expect(activeBackupTarget()).toBeNull();
     owner.enabled = true;

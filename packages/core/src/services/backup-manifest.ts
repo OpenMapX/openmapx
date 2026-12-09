@@ -167,6 +167,18 @@ function isTimestamp(value: unknown): value is string {
   return new Date(parsed).toISOString() === `${whole}.${fraction.padEnd(3, "0")}Z`;
 }
 
+/**
+ * The manifest's grammars, shared with the sidecar written beside each
+ * off-host copy, which must never be stricter than the manifest it copies.
+ */
+export {
+  DIGEST_REGEX as BACKUP_DIGEST_PATTERN,
+  isTimestamp as isBackupTimestamp,
+  NAME_REGEX as BACKUP_NAME_PATTERN,
+  RELEASE_ID_REGEX as BACKUP_RELEASE_ID_PATTERN,
+  SCOPE_REGEX as BACKUP_SCOPE_PATTERN,
+};
+
 function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
