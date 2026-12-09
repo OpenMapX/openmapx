@@ -338,12 +338,43 @@ it("leaves rebuildable data-manager data out of the platform database's dump onl
       "--exclude-table-data=overture_places.poi_conflation_component",
       "--exclude-table-data=overture_places.poi_conflation_link_next",
       "--exclude-table-data=overture_embeddings.*",
+      "--exclude-table-data=public.session",
+      "--exclude-table-data=public.session_auth_assurance",
+      "--exclude-table-data=public.verification",
+      "--exclude-table-data=public.oauth_access_token",
+      "--exclude-table-data=public.oauth_refresh_token",
+      "--exclude-table-data=public.jwks",
       "-U",
       "postgres",
       "synthetic",
     ],
     ["pg_dump", "--format=custom", "-U", "postgres", "dawarich"],
   ]);
+});
+
+it("leaves the bearer tables' rows out of the platform dump", async () => {
+  await pgDumpToFile(
+    { cwd: root, composeArgs: ["compose"] },
+    "postgis",
+    "postgres",
+    "openmapx",
+    join(root, "platform.dump"),
+  );
+  const args = readFileSync(join(root, "commands"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as string[])
+    .find((command) => command.includes("pg_dump"));
+  for (const table of [
+    "session",
+    "session_auth_assurance",
+    "verification",
+    "oauth_access_token",
+    "oauth_refresh_token",
+    "jwks",
+  ]) {
+    expect(args).toContain(`--exclude-table-data=public.${table}`);
+  }
 });
 
 it("gives the tar writer an init process and a non-recreating backup bind", async () => {

@@ -9,9 +9,10 @@ import filesystem, {
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { execa } from "execa";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createBackup } from "../src/commands/backup";
+import { createBackup, discoverBackupableServices } from "../src/commands/backup";
 import {
   BackupWriterUnresolvedError,
   pgDumpToFile,
@@ -412,6 +413,16 @@ it("reads a manifest labelled openmapx.targetRelease", () => {
       "openmapx.targetRelease"
     ],
   ).toBe("v1.4.0");
+});
+
+it("leaves Redis out of the backupable built-in services", async () => {
+  const repository = fileURLToPath(new URL("../../..", import.meta.url));
+  vi.stubEnv("OPENMAPX_ROOT_DIR", repository);
+  vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis,redis");
+  const targets = await discoverBackupableServices({ rootDir: repository });
+  const ids = targets.map((target) => target.id);
+  expect(ids).toContain("postgis");
+  expect(ids).not.toContain("redis");
 });
 
 it("refuses a manifest without scope and one with a malformed label", () => {

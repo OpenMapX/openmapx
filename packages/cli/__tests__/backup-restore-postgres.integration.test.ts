@@ -747,12 +747,9 @@ describe.skipIf(!runIntegration)("backup restore erasure replay with real Postgr
         `SELECT access_token || ':' || refresh_token || ':' || id_token FROM account WHERE user_id = '${UNRELATED_USER_ID}';`,
       ),
     ).toBe("unrelated-access:unrelated-refresh:unrelated-id");
-    expect(
-      await psql(`SELECT token FROM session WHERE user_id = '${UNRELATED_USER_ID}' ORDER BY id;`),
-    ).toBe("unrelated-session-token");
-    expect(
-      await psql(`SELECT value FROM verification WHERE id = 'unrelated-suffix-verification';`),
-    ).toBe("unrelated-code");
+    // Sessions and verification tokens are never in a backup, whoever they belong to.
+    expect(await psql("SELECT count(*) FROM session;")).toBe("0");
+    expect(await psql("SELECT count(*) FROM verification;")).toBe("0");
     expect(
       await psql(
         `SELECT status || ':' || account_state || ':' || coalesce(user_id, 'null') || ':' || coalesce(actor_user_id, 'null') FROM data_subject_request WHERE id = '${ACTIVE_REQUEST_ID}';`,
@@ -959,6 +956,52 @@ VALUES (
 
     expect(await psql('SELECT count(*) FROM "user";')).toBe("0");
     expect(await psql("SELECT count(*) FROM verification;")).toBe("0");
+    expect(await isServiceRunning("api")).toBe(true);
+  }, 120_000);
+
+  it("restores no sign-in token and keeps a privacy request's acting session id", async () => {
+    await resetMigratedDatabase();
+    await psql(`
+BEGIN;
+INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at)
+VALUES ('restore-sign-in-user', 'Sign-in Restore User', 'sign-in@example.test', true, now(), now());
+INSERT INTO session (id, expires_at, token, created_at, updated_at, user_id)
+VALUES ('restore-sign-in-session', now() + interval '1 day', 'restore-sign-in-token', now(), now(), 'restore-sign-in-user');
+INSERT INTO oauth_client (id, client_id, redirect_uris)
+VALUES ('restore-oauth-client', 'restore-oauth-client', ARRAY['https://client.example.test/callback']);
+INSERT INTO oauth_access_token (id, token, client_id, session_id, user_id, expires_at, created_at, scopes)
+VALUES ('restore-access-token', 'restore-access-token-value', 'restore-oauth-client', 'restore-sign-in-session', 'restore-sign-in-user', now() + interval '1 hour', now(), ARRAY['openid']);
+INSERT INTO jwks (id, public_key, private_key, created_at)
+VALUES ('restore-signing-key', 'fixture-public-key', 'fixture-private-key', now());
+INSERT INTO data_subject_request
+  (id, kind, channel, user_id, actor_user_id, actor_session_id, locator_type, account_state, locale, time_zone, status, received_at, due_at, identity_method, identity_verified_at)
+VALUES
+  ('${ACTIVE_REQUEST_ID}', 'access', 'self_service', 'restore-sign-in-user', 'restore-sign-in-user', 'restore-sign-in-session', 'user_id', 'current', 'en', 'UTC', 'in_progress', now(), now() + interval '30 days', 'account_session', now());
+COMMIT;
+`);
+    await createDatabaseBackup("sign-in-data");
+    await resetJournal(GOOD_KEY);
+
+    await restoreBackup(fixture.infra, {
+      backupId: "sign-in-data",
+      stopRunning: true,
+      leaveStopped: false,
+    });
+
+    expect(await psql("SELECT count(*) FROM session;")).toBe("0");
+    expect(await psql("SELECT count(*) FROM oauth_access_token;")).toBe("0");
+    expect(await psql("SELECT count(*) FROM jwks;")).toBe("0");
+    expect(await psql("SELECT count(*) FROM oauth_client;")).toBe("1");
+    expect(
+      await psql(
+        `SELECT actor_session_id FROM data_subject_request WHERE id = '${ACTIVE_REQUEST_ID}';`,
+      ),
+    ).toBe("restore-sign-in-session");
+    expect(
+      await psql(
+        "SELECT count(*) FROM pg_constraint WHERE conname = 'data_subject_request_actor_session_id_fkey';",
+      ),
+    ).toBe("0");
     expect(await isServiceRunning("api")).toBe(true);
   }, 120_000);
 
@@ -1191,8 +1234,6 @@ VALUES
 DROP TABLE data_subject_request CASCADE;
 INSERT INTO "user" (id, name, email, email_verified, created_at, updated_at)
 VALUES ('${DELETED_USER_ID}', 'Unsupported Schema User', '${DELETED_EMAIL}', true, now(), now());
-INSERT INTO verification (id, identifier, value, expires_at, created_at, updated_at)
-VALUES ('unsupported-schema-verification', '${DELETED_EMAIL}', '${DELETED_USER_ID}', now() + interval '1 day', now(), now());
 INSERT INTO admin_audit_log (actor_user_id, target_id, target_type, action, details, ip_address, user_agent)
 VALUES ('${DELETED_USER_ID}', '${DELETED_USER_ID}', 'user', 'user.ban', jsonb_build_object('subject', '${DELETED_USER_ID}'), '192.0.2.20', 'unsupported-schema-fixture-agent');
 INSERT INTO app_log (level, source, message, metadata)
@@ -1210,9 +1251,6 @@ VALUES ('warn', 'unsupported-schema-fixture', 'event for ${DELETED_EMAIL}', json
     ).rejects.toThrow(/replay|erasure/i);
 
     expect(await psql(`SELECT count(*) FROM "user" WHERE id = '${DELETED_USER_ID}';`)).toBe("1");
-    expect(
-      await psql("SELECT count(*) FROM verification WHERE id = 'unsupported-schema-verification';"),
-    ).toBe("1");
     expect(
       await psql(
         "SELECT (actor_user_id IS NOT NULL)::text || ':' || (target_id IS NOT NULL)::text || ':' || (details IS NOT NULL)::text FROM admin_audit_log WHERE user_agent = 'unsupported-schema-fixture-agent';",

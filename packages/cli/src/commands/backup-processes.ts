@@ -69,6 +69,12 @@ const PLATFORM_DATABASE_SERVICE = "postgis";
  * - Overture conflation's workspace and the embedding cache keep their tables
  *   and lose their rows. Conflation starts afresh after a restore taken during
  *   a run.
+ *
+ * Sign-in data keeps its tables and loses its rows: sessions, their assurance
+ * records, verification tokens, OAuth access and refresh tokens and the JWT
+ * signing keys. A backup therefore carries no bearer credential, everyone
+ * signs in again after a restore, and the API issues a new signing key the
+ * first time one is needed.
  */
 const PLATFORM_DATABASE_EXCLUSIONS: readonly string[] = [
   ...["osm_search", "notable_places", "overture_places"].flatMap((schema) => [
@@ -87,6 +93,12 @@ const PLATFORM_DATABASE_EXCLUSIONS: readonly string[] = [
     "overture_places.poi_conflation_component",
     "overture_places.poi_conflation_link_next",
     "overture_embeddings.*",
+    "public.session",
+    "public.session_auth_assurance",
+    "public.verification",
+    "public.oauth_access_token",
+    "public.oauth_refresh_token",
+    "public.jwks",
   ].map((table) => `--exclude-table-data=${table}`),
 ];
 

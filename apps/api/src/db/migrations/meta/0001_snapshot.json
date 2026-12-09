@@ -1,6 +1,6 @@
 {
-  "id": "f297c4cd-2f64-4129-9b31-b1ca82519195",
-  "prevId": "d9965d13-0589-44ae-acd5-ebd2cf7f7379",
+  "id": "a01ddab2-cbc5-44c8-a0ba-a0666a70e054",
+  "prevId": "6eeee229-db33-409a-b843-cd0316df3409",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3413,19 +3413,6 @@
             "actor_user_id"
           ],
           "tableTo": "user",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
-        },
-        "data_subject_request_actor_session_id_fkey": {
-          "name": "data_subject_request_actor_session_id_fkey",
-          "tableFrom": "data_subject_request",
-          "columnsFrom": [
-            "actor_session_id"
-          ],
-          "tableTo": "session",
           "columnsTo": [
             "id"
           ],

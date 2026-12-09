@@ -45,8 +45,7 @@
     {
       "name": "openmapx-redisdata",
       "mountAt": "/data",
-      "backup": true,
-      "backupMode": "tar"
+      "backup": false
     }
   ],
   "exposure": {
