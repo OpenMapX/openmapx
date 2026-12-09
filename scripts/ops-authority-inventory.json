@@ -232,6 +232,7 @@
       "callSiteIds": [],
       "semanticSources": [
         "apps/api/src/services/admin-job-handlers.ts#BackupOperation",
+        "apps/api/src/services/admin-job-handlers.ts#handleBackupScheduleJob",
         "apps/api/src/services/extension-installer.ts#installExtension"
       ],
       "typedKinds": ["backup.create", "backup.restore", "backup.delete", "backup.list"]
@@ -579,6 +580,7 @@
       "id": "api.backup-verify",
       "callSiteIds": [],
       "semanticSources": [
+        "apps/api/src/services/admin-job-handlers.ts#handleBackupVerifyJob",
         "apps/ops-agent/src/administrative-runtime.ts#createAdministrativeRuntime"
       ],
       "typedKinds": ["backup.verify"]

@@ -552,6 +552,58 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     default: 30,
     validate: boundedInteger(1, 36_500),
   },
+  {
+    group: "backups",
+    key: "backups.scheduleEnabled",
+    label: "Daily backup",
+    description: "Take an instance backup once a day, at the time below.",
+    type: "boolean",
+    env: true,
+    default: true,
+  },
+  {
+    group: "backups",
+    key: "backups.scheduleTime",
+    label: "Backup time (UTC)",
+    description:
+      "When the daily backup starts, as HH:MM in UTC. Leave blank for a time between 04:00 and 04:59 UTC that is fixed for this instance.",
+    type: "string",
+    env: true,
+    default: "",
+    validate: (value) => typeof value === "string" && /^(|([01]\d|2[0-3]):[0-5]\d)$/.test(value),
+  },
+  {
+    group: "backups",
+    key: "backups.keepLocal",
+    label: "Daily backups kept on this host",
+    description:
+      "How many daily backups the local store keeps; older ones are deleted. The backup retention period still applies. Defaults to 3.",
+    type: "number",
+    env: true,
+    default: 3,
+    validate: boundedInteger(1, 1000),
+  },
+  {
+    group: "backups",
+    key: "backups.keepOffHost",
+    label: "Daily backups kept off the host",
+    description:
+      "How many daily backups the off-host target keeps; older ones are deleted. The backup retention period still applies. Defaults to 14.",
+    type: "number",
+    env: true,
+    default: 14,
+    validate: boundedInteger(1, 1000),
+  },
+  {
+    group: "backups",
+    key: "backups.verifyWeekly",
+    label: "Weekly restore test",
+    description:
+      "Once a week, load the newest instance backup's database into a throwaway container to prove it restores. The instance is not touched.",
+    type: "boolean",
+    env: true,
+    default: true,
+  },
 ];
 
 /** Keys a `system_setting` row may have: every stored non-secret setting and the platform configuration. */

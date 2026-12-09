@@ -15,6 +15,7 @@ afterAll(() => {
 const dbMock = vi.hoisted(() => {
   const rows: Array<{ id: string; result: unknown }> = [];
   const updates: Array<Record<string, unknown>> = [];
+  const conditions: unknown[] = [];
   const emptyResult = () => Promise.resolve([]);
   const selectResult = () =>
     Object.assign(Promise.resolve([...rows]), {
@@ -23,19 +24,21 @@ const dbMock = vi.hoisted(() => {
   return {
     rows,
     updates,
+    conditions,
     db: {
       select: vi.fn(() => ({
         from: vi.fn(() => ({ where: vi.fn(selectResult) })),
       })),
       update: vi.fn(() => ({
         set: vi.fn((values: Record<string, unknown>) => {
-          updates.push(values);
+          const index = updates.push(values) - 1;
           return {
-            where: vi.fn(() =>
-              Object.assign(emptyResult(), {
+            where: vi.fn((condition: unknown) => {
+              conditions[index] = condition;
+              return Object.assign(emptyResult(), {
                 returning: async () => rows.map((row) => ({ ...row, status: "running" })),
-              }),
-            ),
+              });
+            }),
           };
         }),
       })),
@@ -50,6 +53,7 @@ const { INTERRUPTED_BY_RESTART_ERROR, jobRunner } = await import("../job-runner"
 afterEach(() => {
   dbMock.rows.length = 0;
   dbMock.updates.length = 0;
+  dbMock.conditions.length = 0;
   vi.clearAllMocks();
 });
 
@@ -115,5 +119,43 @@ describe("job runner restart initialization", () => {
     );
     expect(RESTART_FAILS_ADMIN_JOB_TYPES).toContain("system.diagnostics.collect");
     expect(AGENT_RECOVERABLE_ADMIN_JOB_TYPES).not.toContain("system.diagnostics.collect");
+  });
+
+  it("lists the backup types in the restart lists", async () => {
+    const { AGENT_RECOVERABLE_ADMIN_JOB_TYPES, RESTART_FAILS_ADMIN_JOB_TYPES } = await import(
+      "../job-runner"
+    );
+    expect(RESTART_FAILS_ADMIN_JOB_TYPES).toEqual(
+      expect.arrayContaining(["backup.copy.run", "backup.verify.run"]),
+    );
+    expect(AGENT_RECOVERABLE_ADMIN_JOB_TYPES).toEqual(
+      expect.arrayContaining(["backup.schedule.run"]),
+    );
+    expect(AGENT_RECOVERABLE_ADMIN_JOB_TYPES).not.toEqual(
+      expect.arrayContaining(["backup.copy.run"]),
+    );
+    expect(AGENT_RECOVERABLE_ADMIN_JOB_TYPES).not.toEqual(
+      expect.arrayContaining(["backup.verify.run"]),
+    );
+  });
+
+  it("fails interrupted copies and verifications instead of parking them", async () => {
+    await jobRunner.initialize();
+    const params = (index: number) => {
+      const condition = dbMock.conditions[index];
+      return isSql(condition) ? new PgDialect().sqlToQuery(condition).params : [];
+    };
+    const failing = dbMock.updates.findIndex(
+      (values) => values.status === "failed" && values.error === INTERRUPTED_BY_RESTART_ERROR,
+    );
+    const transport = dbMock.updates.findIndex((values) =>
+      sqlText(values.result).includes("'transport'"),
+    );
+    expect(params(failing)).toEqual(
+      expect.arrayContaining(["backup.copy.run", "backup.verify.run"]),
+    );
+    expect(params(failing)).not.toContain("backup.schedule.run");
+    expect(params(transport)).toContain("backup.schedule.run");
+    expect(params(transport)).not.toEqual(expect.arrayContaining(["backup.copy.run"]));
   });
 });

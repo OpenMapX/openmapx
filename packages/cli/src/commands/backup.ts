@@ -67,12 +67,7 @@ const {
 type BackupScope = coreServices.BackupScope;
 
 /** Default backup name = ISO timestamp with `:` replaced by `-`. */
-export function defaultBackupName(now: Date = new Date()): string {
-  return now
-    .toISOString()
-    .replace(/:/g, "-")
-    .replace(/\.\d{3}/, "");
-}
+export const defaultBackupName = coreServices.defaultBackupName;
 
 // ─── Service discovery ─────────────────────────────────────────────────────
 

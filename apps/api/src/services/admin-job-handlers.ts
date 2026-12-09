@@ -3,12 +3,14 @@ import {
   type OpsResultFor,
   serviceBatchResultSchema,
 } from "@openmapx/core/ops";
+import { services } from "@openmapx/core/server";
 import { assertValidBackupName } from "./admin-cli";
-import { JobObservationPending } from "./admin-job-failure";
+import { AdminJobFailure, JobObservationPending } from "./admin-job-failure";
 import { executeAdminJobOperation } from "./admin-job-ops";
 import { JobOwnershipLost } from "./admin-job-state";
 import { getAdminOperation, parseAdminOperationInput } from "./admin-operation-catalog";
 import { assertKnownServiceIds, assertRegion } from "./admin-operation-input";
+import { invalidateBackupInventory, readBackupInventory } from "./backup-status";
 import type { JobContext } from "./job-runner";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
 import { checkpointServiceBatch, finishServiceBatch } from "./service-batch-result";
@@ -69,12 +71,36 @@ export async function handleDataOperationJob(ctx: JobContext): Promise<Record<st
   };
 }
 
+/** The labels the API gives a backup it creates for a job. */
+function backupJobLabels(purpose: "manual" | "scheduled", jobId: string): Record<string, string> {
+  return {
+    [services.BACKUP_RESERVED_LABELS.purpose]: purpose,
+    [services.BACKUP_RESERVED_LABELS.job]: jobId,
+  };
+}
+
+/**
+ * A `backup.operation.run` job: a manual create, a restore, or a delete,
+ * manual or for count retention. Whatever its outcome, it drops the cached
+ * backup inventory when it settles.
+ */
 export async function handleBackupOperationJob(ctx: JobContext): Promise<Record<string, unknown>> {
+  try {
+    return await runBackupOperation(ctx);
+  } finally {
+    invalidateBackupInventory();
+  }
+}
+
+async function runBackupOperation(ctx: JobContext): Promise<Record<string, unknown>> {
   const payload = ctx.payload as {
     operation?: BackupOperation;
     name?: string;
+    scope?: { serviceIds?: unknown };
     serviceIds?: string[];
     stopRunning?: boolean;
+    leaveStopped?: boolean;
+    reason?: unknown;
   };
 
   const op = payload.operation;
@@ -84,9 +110,18 @@ export async function handleBackupOperationJob(ctx: JobContext): Promise<Record<
     case "create": {
       const backupId = nonEmptyString(payload.name) ?? `job-${ctx.jobId}`;
       assertValidBackupName(backupId);
+      const scopeIds = payload.scope === undefined ? [] : toIdList(payload.scope?.serviceIds);
+      if (payload.scope !== undefined && scopeIds.length === 0)
+        throw new Error("A scoped backup names at least one service");
+      assertKnownServiceIds(scopeIds);
       const result = await executeAdminJobOperation(
         ctx,
-        { kind: "backup.create", backupId },
+        {
+          kind: "backup.create",
+          backupId,
+          ...(scopeIds.length > 0 ? { scope: { serviceIds: scopeIds } } : {}),
+          labels: backupJobLabels("manual", ctx.jobId),
+        },
         "admin-job.backup.create",
       );
       return { operation: op, backupId: result.backupId };
@@ -104,6 +139,7 @@ export async function handleBackupOperationJob(ctx: JobContext): Promise<Record<
           backupId,
           ...(serviceIds.length > 0 ? { serviceIds } : {}),
           ...(payload.stopRunning === true ? { stopRunning: true } : {}),
+          ...(payload.leaveStopped === true ? { leaveStopped: true } : {}),
         },
         "admin-job.backup.restore",
       );
@@ -113,15 +149,96 @@ export async function handleBackupOperationJob(ctx: JobContext): Promise<Record<
       const backupId = nonEmptyString(payload.name);
       if (!backupId) throw new Error("delete operation requires name");
       assertValidBackupName(backupId);
+      if (payload.reason !== undefined && payload.reason !== "retention")
+        throw new Error(`Unsupported backup delete reason: ${String(payload.reason)}`);
       const result = await executeAdminJobOperation(
         ctx,
         { kind: "backup.delete", backupId },
         "admin-job.backup.delete",
       );
-      return { operation: op, backupId: result.backupId };
+      return {
+        operation: op,
+        backupId: result.backupId,
+        ...(payload.reason === "retention" ? { reason: "retention" } : {}),
+      };
     }
     default:
       throw new Error(`Unsupported backup operation: ${String(op)}`);
+  }
+}
+
+/**
+ * A `backup.schedule.run` job: the instance backup of one schedule slot,
+ * named after the slot. The inventory is read outside the job's journal, so
+ * the journal holds only the one `backup.create` and an API restart recovers
+ * the job from that operation's retained result. A slot whose backup exists
+ * already, as after the database was restored to before the slot's job,
+ * succeeds without asking the agent for anything.
+ */
+export async function handleBackupScheduleJob(
+  ctx: JobContext,
+): Promise<{ backupId: string; slot: string }> {
+  try {
+    const slot = ctx.payload.slot;
+    const slotTime = typeof slot === "string" ? new Date(slot) : null;
+    if (
+      typeof slot !== "string" ||
+      !slotTime ||
+      Number.isNaN(slotTime.getTime()) ||
+      slotTime.toISOString() !== slot
+    )
+      throw new Error(`Invalid backup schedule slot: ${String(slot)}`);
+    const backupId = services.defaultBackupName(slotTime);
+    const inventory = await readBackupInventory({ maxAgeMs: 0 });
+    if (inventory.backups.some((backup) => backup.backupId === backupId)) {
+      await ctx.log(`The backup ${backupId} of this slot exists already`);
+      return { backupId, slot };
+    }
+    const result = await executeAdminJobOperation(
+      ctx,
+      { kind: "backup.create", backupId, labels: backupJobLabels("scheduled", ctx.jobId) },
+      "admin-job.backup.schedule",
+    );
+    return { backupId: result.backupId, slot };
+  } finally {
+    invalidateBackupInventory();
+  }
+}
+
+/**
+ * A `backup.verify.run` job: one `backup.verify` of the named backup. The
+ * agent holds its backup-store lock for the whole verification, so the job
+ * shares an admission slot with the scheduled backup (`BACKUP_STORE_JOB_TYPES`)
+ * instead of letting a create wait behind it and fail busy. The job fails when
+ * the backup does not pass; the agent has recorded the check either way.
+ */
+export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<string, unknown>> {
+  try {
+    const payload = ctx.payload as { name?: unknown; level?: unknown };
+    const backupId = nonEmptyString(payload.name);
+    if (!backupId) throw new Error("A backup verification requires name");
+    assertValidBackupName(backupId);
+    const level = payload.level;
+    if (level !== "integrity" && level !== "restore")
+      throw new Error(`Unsupported backup verification level: ${String(level)}`);
+    const result = await executeAdminJobOperation(
+      ctx,
+      { kind: "backup.verify", backupId, level },
+      "admin-job.backup.verify",
+    );
+    const outcome = {
+      backupId,
+      level,
+      integrity: result.integrity,
+      ...(result.restoreTest ? { restoreTest: result.restoreTest } : {}),
+    };
+    if (!result.integrity.ok)
+      throw new AdminJobFailure(`Backup ${backupId} failed its integrity check`, outcome);
+    if (result.restoreTest && !result.restoreTest.ok && result.restoreTest.skipped === null)
+      throw new AdminJobFailure(`Backup ${backupId} failed its restore test`, outcome);
+    return outcome;
+  } finally {
+    invalidateBackupInventory();
   }
 }
 

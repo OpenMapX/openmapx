@@ -263,7 +263,8 @@ beforeAll(async () => {
 });
 
 afterAll(() => app?.close());
-afterEach(() => {
+afterEach(async () => {
+  (await import("../../services/backup-status")).invalidateBackupInventory();
   vi.clearAllMocks();
   mockRegistryGet.mockReset();
   mockRegistryGet.mockReturnValue(null);
@@ -536,6 +537,56 @@ describe("backup administration", () => {
       expect.any(String),
     );
     expect(mockListBackupSummaries).not.toHaveBeenCalled();
+  });
+
+  it("lists from the shared inventory cache but checks a restore or delete against a fresh read", async () => {
+    const { invalidateBackupInventory } = await import("../../services/backup-status");
+    invalidateBackupInventory();
+    const listing = (backupIds: string[]) => ({
+      backups: backupIds.map((backupId) => ({
+        backupId,
+        createdAt: "2026-08-25T00:00:00.000Z",
+        serviceCount: 1,
+        volumeCount: 1,
+        totalBytes: 42,
+      })),
+      nextCursor: null,
+      warningCount: 0,
+    });
+    const lists = () =>
+      mockExecuteAndWait.mock.calls.filter((call) => call[1]?.kind === "backup.list").length;
+    mockExecuteAndWait.mockClear();
+    mockExecuteAndWait.mockResolvedValueOnce(listing(["nightly"]));
+    await app.inject({ method: "GET", url: "/admin/services/backups" });
+    await app.inject({ method: "GET", url: "/admin/services/backups" });
+    expect(lists()).toBe(1);
+
+    // The cached list still names the backup; the agent no longer has it.
+    mockExecuteAndWait.mockResolvedValueOnce(listing([]));
+    const missing = await app.inject({
+      method: "DELETE",
+      url: "/admin/services/backups/nightly",
+      headers: { "idempotency-key": "route-retained-mutation-fixture-0002" },
+      payload: {},
+    });
+    expect(missing.statusCode).toBe(404);
+    expect(lists()).toBe(2);
+
+    mockExecuteAndWait.mockResolvedValueOnce(listing(["nightly"]));
+    const deleted = await app.inject({
+      method: "DELETE",
+      url: "/admin/services/backups/nightly",
+      headers: { "idempotency-key": "route-retained-mutation-fixture-0003" },
+      payload: {},
+    });
+    expect(deleted.statusCode).toBe(200);
+    expect(lists()).toBe(3);
+
+    // The delete dropped the cache, so the next listing asks the agent.
+    mockExecuteAndWait.mockResolvedValueOnce(listing([]));
+    const after = await app.inject({ method: "GET", url: "/admin/services/backups" });
+    expect(after.json().backups).toEqual([]);
+    expect(lists()).toBe(4);
   });
 });
 

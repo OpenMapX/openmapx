@@ -6832,6 +6832,28 @@
           "label": "Erweiterungen mit Vorabversionen",
           "description": "IDs der Erweiterungen, deren Vorabversionen der Store anbietet."
         }
+      },
+      "backups": {
+        "scheduleEnabled": {
+          "label": "Tägliche Sicherung",
+          "description": "Einmal am Tag eine Sicherung der Instanz erstellen, zur unten angegebenen Uhrzeit."
+        },
+        "scheduleTime": {
+          "label": "Uhrzeit der Sicherung (UTC)",
+          "description": "Wann die tägliche Sicherung beginnt, als HH:MM in UTC. Leer lassen für eine feste Uhrzeit dieser Instanz zwischen 04:00 und 04:59 UTC."
+        },
+        "keepLocal": {
+          "label": "Auf diesem Host aufbewahrte tägliche Sicherungen",
+          "description": "Wie viele tägliche Sicherungen der lokale Speicher aufbewahrt; ältere werden gelöscht. Die Aufbewahrungsfrist für Sicherungen gilt weiterhin. Standard: 3."
+        },
+        "keepOffHost": {
+          "label": "Außerhalb des Hosts aufbewahrte tägliche Sicherungen",
+          "description": "Wie viele tägliche Sicherungen das externe Ziel aufbewahrt; ältere werden gelöscht. Die Aufbewahrungsfrist für Sicherungen gilt weiterhin. Standard: 14."
+        },
+        "verifyWeekly": {
+          "label": "Wöchentlicher Wiederherstellungstest",
+          "description": "Einmal pro Woche die Datenbank der neuesten Instanzsicherung in einen Wegwerf-Container laden, um zu zeigen, dass sie sich wiederherstellen lässt. Die Instanz selbst bleibt unberührt."
+        }
       }
     }
   },

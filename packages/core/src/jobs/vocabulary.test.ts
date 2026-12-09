@@ -3,7 +3,10 @@ import { HOST_MUTATING_JOB_TYPES } from "../api/contracts/host-maintenance";
 import {
   ADMIN_JOB_TYPES,
   BACKUP_JOB_TYPES,
+  BACKUP_MAINTENANCE_JOB_TYPES,
+  BACKUP_STORE_JOB_TYPES,
   JOB_TYPES_WITH_OWN_ATTENTION,
+  MAINTENANCE_READER_JOB_TYPES,
   MONITORING_PAUSE_JOB_TYPES,
   type MonitoringPauseCandidate,
   pausesMonitoring,
@@ -126,6 +129,28 @@ describe("administrative job vocabulary", () => {
       MONITORING_PAUSE_JOB_TYPES,
     ])
       expect(list).toEqual(expect.arrayContaining(["system.converge", "system.revert"]));
+  });
+
+  it("shares the maintenance slot with the update types", () => {
+    expect(SYSTEM_MAINTENANCE_JOB_TYPES).toEqual(
+      expect.arrayContaining([
+        "system.update",
+        "system.converge",
+        "system.revert",
+        "backup.schedule.run",
+      ]),
+    );
+    for (const type of [...BACKUP_MAINTENANCE_JOB_TYPES, ...MAINTENANCE_READER_JOB_TYPES])
+      expect(SYSTEM_MAINTENANCE_JOB_TYPES).toContain(type);
+    expect(MAINTENANCE_READER_JOB_TYPES).toEqual(["system.diagnostics.collect"]);
+  });
+
+  it("keeps the scheduled backup out of the host-mutating list, so route pre-checks never refuse because of it", () => {
+    expect(HOST_MUTATING_JOB_TYPES).not.toContain("backup.schedule.run");
+  });
+
+  it("admits the scheduled backup and a verification to the backup store one at a time", () => {
+    expect(BACKUP_STORE_JOB_TYPES).toEqual(["backup.schedule.run", "backup.verify.run"]);
   });
 
   it.each(["system.converge", "system.revert"])("pauses monitoring while a %s job runs", (type) => {

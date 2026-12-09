@@ -93,6 +93,8 @@ import {
 } from "./services/activity-retention";
 import {
   handleBackupOperationJob,
+  handleBackupScheduleJob,
+  handleBackupVerifyJob,
   handleDataOperationJob,
   handleServiceBulkJob,
 } from "./services/admin-job-handlers";
@@ -600,6 +602,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   jobRunner.register("data.operation.run", handleDataOperationJob);
   jobRunner.register("backup.operation.run", handleBackupOperationJob);
+  jobRunner.register("backup.schedule.run", handleBackupScheduleJob);
+  jobRunner.register("backup.verify.run", handleBackupVerifyJob);
   jobRunner.register("service.batch.run", handleServiceBulkJob);
   jobRunner.register("release.clear", handleReleaseClearJob);
   jobRunner.register("service.image.pull", handleImageStageJob);

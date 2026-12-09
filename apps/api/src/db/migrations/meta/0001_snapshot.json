@@ -1,6 +1,6 @@
 {
-  "id": "a01ddab2-cbc5-44c8-a0ba-a0666a70e054",
-  "prevId": "6eeee229-db33-409a-b843-cd0316df3409",
+  "id": "2bbd023e-9e0c-4da9-894a-a546d41accb2",
+  "prevId": "210775a9-18c6-4f99-b3b0-bd23b411e495",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1079,6 +1079,38 @@
           "with": {},
           "method": "btree",
           "where": "\"admin_job\".\"type\" IN ('system.update', 'system.converge', 'system.revert', 'system.diagnostics.collect') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
+          "concurrently": false
+        },
+        "admin_job_active_backup_maintenance_key": {
+          "name": "admin_job_active_backup_maintenance_key",
+          "columns": [
+            {
+              "expression": "(true)",
+              "isExpression": true,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"admin_job\".\"type\" IN ('system.update', 'system.converge', 'system.revert', 'backup.schedule.run') AND NOT (\"admin_job\".\"type\" = 'system.update' AND (\"admin_job\".\"payload\" ->> 'operation') IS NOT DISTINCT FROM 'check') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
+          "concurrently": false
+        },
+        "admin_job_active_backup_store_key": {
+          "name": "admin_job_active_backup_store_key",
+          "columns": [
+            {
+              "expression": "(true)",
+              "isExpression": true,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "with": {},
+          "method": "btree",
+          "where": "\"admin_job\".\"type\" IN ('backup.schedule.run', 'backup.verify.run') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
           "concurrently": false
         }
       },
@@ -8826,7 +8858,7 @@
       "checkConstraints": {
         "system_setting_key_check": {
           "name": "system_setting_key_check",
-          "value": "\"system_setting\".\"key\" in ('auth.emailVerificationRequired','auth.sessionDurationHours','auth.twoFaEnabled','auth.passwordMinLength','email.fromAddress','emaillabs.smtpAccount','smtp.host','smtp.port','smtp.user','smtp.security','basemap.provider','dataUse.allowNonCommercial','dataUse.allowGreyArea','extensions.catalogSource','extensions.revocationCheck','extensions.remoteDisable','extensions.prereleaseOptIn','updates.automaticCheck','legal.controller.name','legal.controller.street','legal.controller.postalCode','legal.controller.city','legal.controller.country','legal.controller.email','legal.controller.phone','legal.dataRequestEmail','legal.hosting.provider','legal.hosting.locations','legal.supervisoryAuthority.name','legal.supervisoryAuthority.url','legal.deploymentJurisdiction','legal.privacySources','retention.serverLogDays','retention.privacyCaseDays','retention.auditLogDays','retention.adminJobDays','platform.configuration')"
+          "value": "\"system_setting\".\"key\" in ('auth.emailVerificationRequired','auth.sessionDurationHours','auth.twoFaEnabled','auth.passwordMinLength','email.fromAddress','emaillabs.smtpAccount','smtp.host','smtp.port','smtp.user','smtp.security','basemap.provider','dataUse.allowNonCommercial','dataUse.allowGreyArea','extensions.catalogSource','extensions.revocationCheck','extensions.remoteDisable','extensions.prereleaseOptIn','updates.automaticCheck','legal.controller.name','legal.controller.street','legal.controller.postalCode','legal.controller.city','legal.controller.country','legal.controller.email','legal.controller.phone','legal.dataRequestEmail','legal.hosting.provider','legal.hosting.locations','legal.supervisoryAuthority.name','legal.supervisoryAuthority.url','legal.deploymentJurisdiction','legal.privacySources','retention.serverLogDays','retention.privacyCaseDays','retention.auditLogDays','retention.adminJobDays','backups.scheduleEnabled','backups.scheduleTime','backups.keepLocal','backups.keepOffHost','backups.verifyWeekly','platform.configuration')"
         }
       },
       "isRLSEnabled": false

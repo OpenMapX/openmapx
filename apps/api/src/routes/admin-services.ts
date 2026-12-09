@@ -11,7 +11,8 @@ import {
   getServiceSelectionSummary,
   validateServiceSelectionForWrite,
 } from "../services/admin-cli";
-import { type BackupInventory, readBackupInventoryPages } from "../services/backup-inventory";
+import type { BackupInventory } from "../services/backup-inventory";
+import { invalidateBackupInventory, readBackupInventory } from "../services/backup-status";
 import { inspectServiceConfiguration } from "../services/configuration-ownership-view";
 import {
   DAWARICH_CREDENTIAL_MANAGED_CODE,
@@ -104,10 +105,6 @@ async function extensionManagedServiceKey(
   if (credential && key.startsWith(coreServices.CAPABILITY_SECRET_PREFIX))
     return { code: PLATFORM_CREDENTIAL_MANAGED_CODE, error: PROVIDER_TOKEN_MANAGED_ERROR };
   return null;
-}
-
-async function loadBackupInventory(durableIdentity: string): Promise<BackupInventory> {
-  return readBackupInventoryPages("admin.backup.list", durableIdentity);
 }
 
 function presentBackupInventory(inventory: BackupInventory) {
@@ -924,10 +921,9 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
   });
 
   // GET /admin/services/backups — list on-disk backup manifests
-  registerServiceAdminRoute(app, "listAdminServiceBackups", async (req) => {
-    const session = getAdminSession(req);
-    return presentBackupInventory(await loadBackupInventory(`${session.user.id}:${req.id}`));
-  });
+  registerServiceAdminRoute(app, "listAdminServiceBackups", async () =>
+    presentBackupInventory(await readBackupInventory()),
+  );
 
   // POST /admin/services/backups — create backup job
   registerServiceAdminRoute(app, "createAdminServiceBackup", async (req, reply) => {
@@ -1004,7 +1000,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       );
     if (retained) return { ok: true, jobId: retained };
 
-    const inventory = await loadBackupInventory(`${getAdminSession(req).user.id}:${req.id}`);
+    const inventory = await readBackupInventory({ maxAgeMs: 0 });
     const target = inventory.backups.find((backup) => backup.backupId === name);
     if (!target) {
       reply.status(404);
@@ -1017,13 +1013,18 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       };
     }
 
-    await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
-    const jobId = await jobRunner.enqueueMaintenance(
-      "backup.operation.run",
-      payload,
-      adminSession.user.id,
-      key,
-    );
+    let jobId: string;
+    try {
+      await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
+      jobId = await jobRunner.enqueueMaintenance(
+        "backup.operation.run",
+        payload,
+        adminSession.user.id,
+        key,
+      );
+    } finally {
+      invalidateBackupInventory();
+    }
     await writeAuditLog({
       actorId: adminSession.user.id,
       targetId: name,
@@ -1059,19 +1060,24 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       );
     if (retained) return { ok: true, jobId: retained };
 
-    const inventory = await loadBackupInventory(`${getAdminSession(req).user.id}:${req.id}`);
+    const inventory = await readBackupInventory({ maxAgeMs: 0 });
     if (!inventory.backups.some((backup) => backup.backupId === name)) {
       reply.status(404);
       return { error: `Backup not found: ${name}` };
     }
 
-    await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
-    const jobId = await jobRunner.enqueueMaintenance(
-      "backup.operation.run",
-      payload,
-      adminSession.user.id,
-      key,
-    );
+    let jobId: string;
+    try {
+      await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
+      jobId = await jobRunner.enqueueMaintenance(
+        "backup.operation.run",
+        payload,
+        adminSession.user.id,
+        key,
+      );
+    } finally {
+      invalidateBackupInventory();
+    }
     await writeAuditLog({
       actorId: adminSession.user.id,
       targetId: name,

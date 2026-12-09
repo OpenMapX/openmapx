@@ -25,7 +25,7 @@ export {
   readBackupChecks,
   updateBackupChecks,
 } from "./backup-checks";
-export { BACKUP_FORMAT_VERSION } from "./backup-format";
+export { BACKUP_FORMAT_VERSION, defaultBackupName } from "./backup-format";
 export {
   BACKUP_LABEL_KEY_MAX_LENGTH,
   BACKUP_LABEL_KEY_PATTERN,

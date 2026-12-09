@@ -36,6 +36,18 @@ vi.mock("../admin-cli", () => ({
 vi.mock("../admin-job-ops", () => ({
   executeAdminJobOperation: runAdminOperationMock,
 }));
+const inventory = vi.hoisted(() => ({
+  backups: [] as Array<{ backupId: string }>,
+  read: vi.fn(),
+  invalidate: vi.fn(),
+}));
+vi.mock("../backup-status", () => ({
+  readBackupInventory: (...args: unknown[]) => {
+    inventory.read(...args);
+    return Promise.resolve({ backups: inventory.backups });
+  },
+  invalidateBackupInventory: () => inventory.invalidate(),
+}));
 vi.mock("../service-registry", () => ({
   getServiceRegistry: () => ({
     list: () => [
@@ -59,9 +71,30 @@ vi.mock("../../utils/require-admin", () => ({
 }));
 const { adminOperationsRoute } = await import("../../routes/admin-operations");
 
-const { handleBackupOperationJob, handleDataOperationJob, handleServiceBulkJob } = await import(
-  "../admin-job-handlers"
-);
+const {
+  handleBackupOperationJob,
+  handleBackupScheduleJob,
+  handleBackupVerifyJob,
+  handleDataOperationJob,
+  handleServiceBulkJob,
+} = await import("../admin-job-handlers");
+
+const BACKUP_JOB_ID = "1d2b29cd-23de-4b19-8c32-86c196833b79";
+function backupCtx(payload: Record<string, unknown>) {
+  return {
+    jobId: BACKUP_JOB_ID,
+    payload,
+    signal: new AbortController().signal,
+    log: vi.fn(),
+    setProgress: vi.fn(),
+    checkpoint: vi.fn(),
+  };
+}
+function agentCalls(kind: string) {
+  return runAdminOperationMock.mock.calls
+    .map((call) => call[1] as { kind: string })
+    .filter((operation) => operation.kind === kind);
+}
 
 describe("admin job handlers", () => {
   describe("backup operations", () => {
@@ -116,9 +149,165 @@ describe("admin job handlers", () => {
         {
           kind: "backup.create",
           backupId: "job-1d2b29cd-23de-4b19-8c32-86c196833b79",
+          labels: { "openmapx.purpose": "manual", "openmapx.job": BACKUP_JOB_ID },
         },
         "admin-job.backup.create",
       );
+    });
+
+    it("labels a manual backup and passes its scope", async () => {
+      runAdminOperationMock.mockClear();
+      await handleBackupOperationJob(
+        backupCtx({ operation: "create", name: "before-change", scope: { serviceIds: ["osrm"] } }),
+      );
+      expect(agentCalls("backup.create")[0]).toEqual({
+        kind: "backup.create",
+        backupId: "before-change",
+        scope: { serviceIds: ["osrm"] },
+        labels: { "openmapx.purpose": "manual", "openmapx.job": BACKUP_JOB_ID },
+      });
+    });
+
+    it("refuses a scope naming an unknown service", async () => {
+      runAdminOperationMock.mockClear();
+      await expect(
+        handleBackupOperationJob(
+          backupCtx({ operation: "create", name: "b", scope: { serviceIds: ["nope"] } }),
+        ),
+      ).rejects.toThrow();
+      expect(agentCalls("backup.create")).toEqual([]);
+    });
+
+    it("deletes for retention and says so in the result", async () => {
+      runAdminOperationMock.mockClear();
+      await expect(
+        handleBackupOperationJob(
+          backupCtx({ operation: "delete", name: "2026-12-01T04-23-00Z", reason: "retention" }),
+        ),
+      ).resolves.toEqual({
+        operation: "delete",
+        backupId: "2026-12-01T04-23-00Z",
+        reason: "retention",
+      });
+      expect(agentCalls("backup.delete")).toEqual([
+        { kind: "backup.delete", backupId: "2026-12-01T04-23-00Z" },
+      ]);
+      await expect(
+        handleBackupOperationJob(backupCtx({ operation: "delete", name: "b", reason: "other" })),
+      ).rejects.toThrow(/reason/);
+    });
+
+    it("passes leaveStopped to a restore", async () => {
+      runAdminOperationMock.mockClear();
+      await handleBackupOperationJob(
+        backupCtx({ operation: "restore", name: "nightly", leaveStopped: true }),
+      );
+      expect(agentCalls("backup.restore")).toEqual([
+        { kind: "backup.restore", backupId: "nightly", leaveStopped: true },
+      ]);
+    });
+
+    it.each([
+      ["create", { operation: "create", name: "b" }],
+      ["restore", { operation: "restore", name: "b" }],
+      ["delete", { operation: "delete", name: "b" }],
+    ])("drops the cached inventory when a %s settles, also on failure", async (_name, payload) => {
+      runAdminOperationMock.mockClear();
+      inventory.invalidate.mockClear();
+      await handleBackupOperationJob(backupCtx(payload));
+      expect(inventory.invalidate).toHaveBeenCalledTimes(1);
+      runAdminOperationMock.mockRejectedValueOnce(new Error("agent failed"));
+      await expect(handleBackupOperationJob(backupCtx(payload))).rejects.toThrow("agent failed");
+      expect(inventory.invalidate).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("scheduled backups", () => {
+    it("creates a scheduled instance backup named after the slot", async () => {
+      runAdminOperationMock.mockClear();
+      inventory.backups = [];
+      inventory.read.mockClear();
+      const ctx = backupCtx({ slot: "2026-12-01T04:23:00.000Z" });
+      await expect(handleBackupScheduleJob(ctx)).resolves.toEqual({
+        backupId: "2026-12-01T04-23-00Z",
+        slot: "2026-12-01T04:23:00.000Z",
+      });
+      expect(inventory.read).toHaveBeenCalledWith({ maxAgeMs: 0 });
+      expect(runAdminOperationMock).toHaveBeenCalledTimes(1);
+      expect(runAdminOperationMock).toHaveBeenCalledWith(
+        ctx,
+        {
+          kind: "backup.create",
+          backupId: "2026-12-01T04-23-00Z",
+          labels: { "openmapx.purpose": "scheduled", "openmapx.job": BACKUP_JOB_ID },
+        },
+        "admin-job.backup.schedule",
+      );
+    });
+
+    it("does not create again when the slot's backup exists", async () => {
+      runAdminOperationMock.mockClear();
+      inventory.backups = [{ backupId: "2026-12-01T04-23-00Z" }];
+      await expect(
+        handleBackupScheduleJob(backupCtx({ slot: "2026-12-01T04:23:00.000Z" })),
+      ).resolves.toEqual({ backupId: "2026-12-01T04-23-00Z", slot: "2026-12-01T04:23:00.000Z" });
+      expect(agentCalls("backup.create")).toEqual([]);
+      inventory.backups = [];
+    });
+
+    it.each([undefined, "", "yesterday", "2026-12-01T04:23:00Z"])(
+      "refuses a slot that is not an ISO time: %s",
+      async (slot) => {
+        runAdminOperationMock.mockClear();
+        await expect(handleBackupScheduleJob(backupCtx({ slot }))).rejects.toThrow(/slot/);
+        expect(runAdminOperationMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it("drops the cached inventory when it settles", async () => {
+      inventory.invalidate.mockClear();
+      await handleBackupScheduleJob(backupCtx({ slot: "2026-12-02T04:23:00.000Z" }));
+      expect(inventory.invalidate).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("backup verification", () => {
+    it("asks the agent to verify the named backup at the given level", async () => {
+      runAdminOperationMock.mockClear();
+      runAdminOperationMock.mockResolvedValueOnce({
+        integrity: { at: "2026-12-01T05:00:00.000Z", ok: true },
+      });
+      const ctx = backupCtx({ name: "nightly", level: "integrity" });
+      await expect(handleBackupVerifyJob(ctx)).resolves.toEqual({
+        backupId: "nightly",
+        level: "integrity",
+        integrity: { at: "2026-12-01T05:00:00.000Z", ok: true },
+      });
+      expect(runAdminOperationMock).toHaveBeenCalledWith(
+        ctx,
+        { kind: "backup.verify", backupId: "nightly", level: "integrity" },
+        "admin-job.backup.verify",
+      );
+    });
+
+    it("fails when the backup does not pass, keeping the check", async () => {
+      runAdminOperationMock.mockResolvedValueOnce({
+        integrity: { at: "2026-12-01T05:00:00.000Z", ok: false },
+      });
+      await expect(
+        handleBackupVerifyJob(backupCtx({ name: "nightly", level: "integrity" })),
+      ).rejects.toMatchObject({
+        message: "Backup nightly failed its integrity check",
+        result: { integrity: { ok: false } },
+      });
+    });
+
+    it("refuses an unknown level", async () => {
+      runAdminOperationMock.mockClear();
+      await expect(
+        handleBackupVerifyJob(backupCtx({ name: "nightly", level: "deep" })),
+      ).rejects.toThrow(/level/);
+      expect(runAdminOperationMock).not.toHaveBeenCalled();
     });
   });
 
