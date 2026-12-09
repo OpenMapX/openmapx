@@ -65,7 +65,8 @@ export function readBoundedRegularFile(
     }
     if (stats.size < 1) throw new Error(`${label} file is empty`);
     if (stats.size > maxBytes) throw new Error(`${label} exceeds the size limit`);
-    const bytes = Buffer.alloc(maxBytes + 1);
+    // One byte past the size it had, so growth while it is read is seen.
+    const bytes = Buffer.alloc(stats.size + 1);
     let bytesRead = 0;
     while (bytesRead < bytes.length) {
       const count = readSync(fd, bytes, bytesRead, bytes.length - bytesRead, bytesRead);

@@ -1,10 +1,19 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BACKUP_CHECKS_FILE,
+  BACKUP_CHECKS_MAX_BYTES,
   checksFor,
   componentDigests,
   readBackupChecks,
@@ -219,5 +228,68 @@ describe("backup check record version 1", () => {
       };
     });
     expect(readBackupChecks(infra).lastPrune?.problems).toHaveLength(16);
+  });
+
+  it("writes and reads back a record of 512 backups at every maximum within the read bound", async () => {
+    const at = `2026-12-01T04:30:00.${"9".repeat(43)}Z`;
+    expect(at).toHaveLength(64);
+    const names = Array.from(
+      { length: 512 },
+      (_, i) => `${String(i).padStart(3, "0")}${"n".repeat(125)}`,
+    );
+    for (const name of names) mkdirSync(join(infra, "backups", name));
+    const components = Array.from({ length: 1024 }, (_, i) =>
+      createHash("sha256").update(String(i)).digest("hex"),
+    );
+    await updateBackupChecks(infra, (r) => {
+      for (const name of names)
+        r.backups[name] = {
+          components,
+          integrity: { at, ok: false },
+          restoreTest: { at, ok: false, durationMs: Number.MAX_SAFE_INTEGER, skipped: "disk" },
+        };
+      r.lastPrune = {
+        at,
+        ok: false,
+        problems: Array.from({ length: 16 }, (_, i) => `${i}`.padEnd(128, "p")),
+      };
+    });
+    const size = statSync(checksPath()).size;
+    expect(size).toBeGreaterThan(38_000_000);
+    expect(size).toBeLessThanOrEqual(BACKUP_CHECKS_MAX_BYTES);
+    const read = readBackupChecks(infra);
+    expect(Object.keys(read.backups)).toHaveLength(512);
+    expect(read.backups[names[511] as string]).toEqual({
+      components,
+      integrity: { at, ok: false },
+      restoreTest: { at, ok: false, durationMs: Number.MAX_SAFE_INTEGER, skipped: "disk" },
+    });
+    expect(read.lastPrune?.problems).toHaveLength(16);
+  });
+
+  it("logs a record above the read bound, reads no checks from it and refuses to replace it", async () => {
+    await updateBackupChecks(infra, (r) => {
+      r.backups.b1 = {
+        components: componentDigests(m),
+        integrity: { at: T, ok: true },
+        restoreTest: null,
+      };
+    });
+    truncateSync(checksPath(), BACKUP_CHECKS_MAX_BYTES + 1);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      expect(checksFor(readBackupChecks(infra), m)).toBeNull();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("The backup check record holds 67108865 bytes"),
+      );
+      await expect(
+        updateBackupChecks(infra, (r) => {
+          r.lastPrune = { at: T, ok: true };
+        }),
+      ).rejects.toThrow("every backup's integrity is unknown");
+      expect(statSync(checksPath()).size).toBe(BACKUP_CHECKS_MAX_BYTES + 1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

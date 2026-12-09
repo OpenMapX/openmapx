@@ -6,13 +6,13 @@
  * problem drops only itself; an entry is dropped only when its component list
  * is malformed, and the prune record only when its time or outcome is.
  */
-import { mkdirSync, readdirSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { readBoundedRegularFile } from "../bounded-regular-file";
 import { BACKUP_PRUNE_MAX_PROBLEMS } from "../ops/backup-prune";
 import { atomicWrite } from "../release-files";
-import type { BackupManifest } from "./backup-manifest";
+import { BACKUP_MAX_COMPONENTS, type BackupManifest } from "./backup-manifest";
 import { withRecoverableLock } from "./recoverable-lock";
 
 export { BACKUP_PRUNE_MAX_PROBLEMS };
@@ -20,7 +20,13 @@ export { BACKUP_PRUNE_MAX_PROBLEMS };
 /** Relative to `infra/docker`. */
 export const BACKUP_CHECKS_FILE = "state/ops-agent/backup-checks.json";
 
-const MAX_FILE_BYTES = 8 * 1024 * 1024;
+/**
+ * The read bound. A record of 512 backups at every maximum (128-character
+ * names, 1,024 component digests, 64-character timestamps) is about 40 MB;
+ * this leaves room for that to grow. A later release may raise it, never
+ * lower it, and the writer refuses a record above it.
+ */
+export const BACKUP_CHECKS_MAX_BYTES = 64 * 1024 * 1024;
 const BACKUP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 export interface BackupCheckEntry {
@@ -42,7 +48,7 @@ export interface BackupCheckRecord {
   lastPrune: BackupPruneRecord | null;
 }
 
-const timestamp = z.iso.datetime();
+const timestamp = z.iso.datetime().max(64);
 const integritySchema = z.object({ at: timestamp, ok: z.boolean() });
 const restoreTestSchema = z.object({
   at: timestamp,
@@ -51,7 +57,7 @@ const restoreTestSchema = z.object({
   skipped: z.enum(["disk"]).nullable(),
 });
 const entrySchema = z.object({
-  components: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(4096),
+  components: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(BACKUP_MAX_COMPONENTS),
   integrity: integritySchema.nullable(),
   restoreTest: restoreTestSchema.nullable(),
 });
@@ -147,21 +153,45 @@ function parse(raw: unknown): BackupCheckRecord {
   return record;
 }
 
-/**
- * The record, ignoring unknown fields at every level. A missing file, one
- * that cannot be read or parsed, and one of another version give an empty
- * record; this never throws.
- */
-export function readBackupChecks(infraDir: string): BackupCheckRecord {
+/** The refusal for a record above the read bound, or null when it is within it or absent. */
+function oversizeRefusal(infraDir: string): string | null {
+  let size: number;
+  try {
+    size = lstatSync(join(infraDir, BACKUP_CHECKS_FILE)).size;
+  } catch {
+    return null;
+  }
+  return size > BACKUP_CHECKS_MAX_BYTES
+    ? `The backup check record holds ${size} bytes, more than the ${BACKUP_CHECKS_MAX_BYTES} it may; every backup's integrity is unknown until it is removed`
+    : null;
+}
+
+function readRecord(infraDir: string): BackupCheckRecord {
   try {
     const { bytes } = readBoundedRegularFile(join(infraDir, BACKUP_CHECKS_FILE), {
-      maxBytes: MAX_FILE_BYTES,
+      maxBytes: BACKUP_CHECKS_MAX_BYTES,
       label: "The backup check record",
     });
     return parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
   } catch {
     return empty();
   }
+}
+
+/**
+ * The record, ignoring unknown fields at every level. A missing file, one
+ * that cannot be read or parsed, and one of another version give an empty
+ * record. A record above the read bound is logged and read as holding no
+ * checks, so every backup's integrity is unknown; `updateBackupChecks`
+ * refuses to replace it. This never throws.
+ */
+export function readBackupChecks(infraDir: string): BackupCheckRecord {
+  const oversize = oversizeRefusal(infraDir);
+  if (oversize) {
+    console.warn(oversize);
+    return empty();
+  }
+  return readRecord(infraDir);
 }
 
 /**
@@ -228,14 +258,18 @@ function serialize(record: BackupCheckRecord, keep: Set<string>): string {
     lastPrune = strictPruneOf(record.lastPrune);
     if (!lastPrune) throw Error("Backup prune record is malformed");
   }
-  return `${JSON.stringify({ version: 1, backups, lastPrune }, null, 2)}\n`;
+  const text = `${JSON.stringify({ version: 1, backups, lastPrune }, null, 2)}\n`;
+  if (Buffer.byteLength(text, "utf8") > BACKUP_CHECKS_MAX_BYTES)
+    throw Error(`The backup check record would exceed ${BACKUP_CHECKS_MAX_BYTES} bytes`);
+  return text;
 }
 
 /**
  * Reads the record, lets `change` edit it and writes it back by
  * write-then-rename with mode 0600, serialized by a lock file beside it.
  * Only known fields are written, and entries of backups no longer in the
- * store are dropped.
+ * store are dropped. A record above the read bound is refused rather than
+ * replaced by one that lost every check.
  */
 export async function updateBackupChecks(
   infraDir: string,
@@ -244,7 +278,9 @@ export async function updateBackupChecks(
   const path = join(infraDir, BACKUP_CHECKS_FILE);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   await withRecoverableLock(`${path}.lock`, { purpose: "backup-checks" }, () => {
-    const record = readBackupChecks(infraDir);
+    const oversize = oversizeRefusal(infraDir);
+    if (oversize) throw Error(oversize);
+    const record = readRecord(infraDir);
     change(record);
     atomicWrite(path, serialize(record, existingBackups(infraDir)), 0o600);
   });
