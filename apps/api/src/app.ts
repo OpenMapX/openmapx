@@ -101,6 +101,7 @@ import {
 import { validateAdminOperationCatalog } from "./services/admin-operation-catalog";
 import { serviceApply, serviceRestart, serviceStart, serviceStop } from "./services/admin-ops";
 import { readLoadableIntegrations } from "./services/agent-integrations";
+import { registerBackupsTick } from "./services/backups-tick";
 import { cacheInvalidation } from "./services/cache-invalidation";
 import {
   startMigrationStagePruning,
@@ -733,6 +734,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     if (stopping) return;
     registerExtensionRevocationCheck();
     registerUpdateCheck();
+    registerBackupsTick();
     startPeriodicTasks();
     // Extensions this release cannot run are disabled once no system update is
     // active. An update completes through the job observation pass started
