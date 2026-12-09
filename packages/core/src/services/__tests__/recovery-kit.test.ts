@@ -1,10 +1,13 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
+  appendFileSync,
   chmodSync,
+  copyFileSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -17,8 +20,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import * as journalModule from "../../erasure-journal";
 import { appendErasureRequest, initializeErasureJournal } from "../../erasure-journal";
 import { commitConfigurationGeneration } from "../configuration-generation";
+import { serviceSelectionPath, writeServiceSelectionFile } from "../deployment";
 import { ensureInstanceId, readInstanceId } from "../instance-id";
 import {
+  checkRecoveryKitSources,
   RECOVERY_KIT_OPTIONAL_PATHS,
   RECOVERY_KIT_PATHS,
   readKeyFile,
@@ -27,6 +32,11 @@ import {
 } from "../recovery-kit";
 import type { LoadedService } from "../types";
 
+vi.mock("node:fs", async (original) => {
+  const actual = await original<typeof import("node:fs")>();
+  return { ...actual, readSync: vi.fn(actual.readSync) };
+});
+
 vi.mock("../../erasure-journal", async (original) => {
   const actual = await original<typeof import("../../erasure-journal")>();
   return { ...actual, readErasureJournalBytes: vi.fn(actual.readErasureJournalBytes) };
@@ -34,15 +44,22 @@ vi.mock("../../erasure-journal", async (original) => {
 
 // Frozen once released: every later release must read this kit. Never edit
 // the fixture; a new kit file is added as an optional path instead.
+const PINNED_FIXTURE_DIGESTS = {
+  "recovery-kit-v1.json": "5b0ef738144b7ec6c0f130e10c2d3937e1d06ff7850840096a2ba70949bcb002",
+} as const;
+
 interface FixtureEntry {
   path: string;
   mode: number;
   base64: string;
 }
 
-const fixture = (name: string): FixtureEntry[] =>
-  JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8"));
-const fixturePaths = (name: string) => fixture(name).map((entry) => entry.path);
+const rawFixture = (name: keyof typeof PINNED_FIXTURE_DIGESTS) =>
+  readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
+const fixture = (name: keyof typeof PINNED_FIXTURE_DIGESTS): FixtureEntry[] =>
+  JSON.parse(rawFixture(name).toString("utf8"));
+const fixturePaths = (name: keyof typeof PINNED_FIXTURE_DIGESTS) =>
+  fixture(name).map((entry) => entry.path);
 
 const KEYS = {
   secrets: Buffer.alloc(32, 7).toString("base64url"),
@@ -51,11 +68,13 @@ const KEYS = {
 };
 
 let actualReadJournalBytes: typeof journalModule.readErasureJournalBytes;
+let actualReadSync: typeof readSync;
 let tmp: string;
 beforeAll(async () => {
   actualReadJournalBytes = (
     await vi.importActual<typeof import("../../erasure-journal")>("../../erasure-journal")
   ).readErasureJournalBytes;
+  actualReadSync = (await vi.importActual<typeof import("node:fs")>("node:fs")).readSync;
 });
 beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), "openmapx-recovery-kit-"));
@@ -130,7 +149,7 @@ class TarBuilder {
   }
 }
 
-const fixtureBuilder = (name: string) =>
+const fixtureBuilder = (name: keyof typeof PINNED_FIXTURE_DIGESTS) =>
   new TarBuilder(
     fixture(name).map((entry) => ({
       path: entry.path,
@@ -140,7 +159,7 @@ const fixtureBuilder = (name: string) =>
   );
 
 async function kitFromFixture(
-  name: string,
+  name: keyof typeof PINNED_FIXTURE_DIGESTS,
   change: { add?: Record<string, string>; platform?: Record<string, unknown> } = {},
 ): Promise<string> {
   const builder = fixtureBuilder(name);
@@ -233,6 +252,13 @@ function journalChangesDuringRead(times: number) {
 }
 
 describe("the recovery kit", () => {
+  it("keeps the committed fixture byte for byte", () => {
+    for (const [name, digest] of Object.entries(PINNED_FIXTURE_DIGESTS)) {
+      const bytes = rawFixture(name as keyof typeof PINNED_FIXTURE_DIGESTS);
+      expect(createHash("sha256").update(bytes).digest("hex"), name).toBe(digest);
+    }
+  });
+
   it("reads the committed v1 kit that every later release must read", async () => {
     const kit = await readRecoveryKit(await kitFromFixture("recovery-kit-v1.json"));
     expect([...kit.entries.keys()].sort()).toEqual(fixturePaths("recovery-kit-v1.json").sort());
@@ -241,6 +267,10 @@ describe("the recovery kit", () => {
     expect(kit.instanceId).toBe("5b0f2c3e-8a4d-4c1e-9f7a-2d6b8e1c4a90");
     expect(kit.journal).toEqual({ coverageStartedAt: "2026-12-01T00:00:00.000Z", requests: 1 });
     expect(kit.entries.get(RECOVERY_KIT_PATHS.secretsKey)?.mode).toBe(0o444);
+    expect(kit.entries.get(RECOVERY_KIT_PATHS.env)?.mode).toBe(0o600);
+    expect(JSON.parse(kit.entries.get("service-selection.json")?.bytes.toString() ?? "")).toEqual({
+      selected: ["postgis", "traefik"],
+    });
   });
 
   it("pins the kit's paths, the optional files and their order", () => {
@@ -248,6 +278,14 @@ describe("the recovery kit", () => {
       ...Object.values(RECOVERY_KIT_PATHS),
       ...RECOVERY_KIT_OPTIONAL_PATHS,
     ]);
+    expect(Object.values(RECOVERY_KIT_PATHS)).toHaveLength(7);
+    expect(RECOVERY_KIT_OPTIONAL_PATHS).toHaveLength(4);
+  });
+
+  it("reads a kit without a service selection, which means the release defaults", async () => {
+    const kit = await readRecoveryKit(await buildKit((k) => k.drop("service-selection.json")));
+    expect(kit.entries.has("service-selection.json")).toBe(false);
+    expect(kit.unknownPaths).toEqual([]);
   });
 
   it("accepts a kit a later release extended and reports what it does not know", async () => {
@@ -284,7 +322,7 @@ describe("the recovery kit", () => {
     expect(statSync(out).mode & 0o777).toBe(0o600);
   });
 
-  it("records version 1 alone without a generation, the default selection without a file, and present optional files", async () => {
+  it("records version 1 alone without a generation, no selection without the file, and present optional files", async () => {
     const infra = await infraWithKeysJournalAndGeneration();
     mkdirSync(join(infra, "secrets", "transitous-api-keys"), { recursive: true });
     writeFileSync(join(infra, "secrets", "transitous-api-keys", "api-keys.json"), "{}\n", {
@@ -294,14 +332,74 @@ describe("the recovery kit", () => {
     await writeRecoveryKit(infra, out);
     const kit = await readRecoveryKit(out);
     expect(kit.platform).toEqual({ version: 1 });
-    const selection = JSON.parse(
-      kit.entries.get(RECOVERY_KIT_PATHS.serviceSelection)?.bytes.toString() ?? "",
-    );
-    expect(Array.isArray(selection.selected)).toBe(true);
+    expect(kit.entries.has("service-selection.json")).toBe(false);
     expect([...kit.entries.keys()]).toEqual([
       ...Object.values(RECOVERY_KIT_PATHS),
       "secrets/transitous-api-keys/api-keys.json",
     ]);
+  });
+
+  it("records the operator's service selection file as it is on the host", async () => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    writeServiceSelectionFile(infra, ["traefik", "postgis"]);
+    const out = join(tmp, "recovery-kit.tar");
+    await writeRecoveryKit(infra, out);
+    const kit = await readRecoveryKit(out);
+    expect(kit.entries.get("service-selection.json")).toEqual({
+      path: "service-selection.json",
+      mode: 0o600,
+      bytes: readFileSync(serviceSelectionPath(infra)),
+    });
+    expect([...kit.entries.keys()]).toEqual([
+      ...Object.values(RECOVERY_KIT_PATHS),
+      "service-selection.json",
+    ]);
+  });
+
+  it.each([
+    [0o644, 0o600],
+    [0o600, 0o600],
+    [0o400, 0o400],
+  ])("records an .env of mode %o with mode %o", async (hostMode, kitMode) => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    chmodSync(join(infra, ".env"), hostMode);
+    const out = join(tmp, "recovery-kit.tar");
+    await writeRecoveryKit(infra, out);
+    expect((await readRecoveryKit(out)).entries.get(RECOVERY_KIT_PATHS.env)?.mode).toBe(kitMode);
+  });
+
+  it("checks every source but the journal before a backup stops anything", async () => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    writeFileSync(journalPath(infra), "not a journal\n", { mode: 0o600 });
+    vi.mocked(journalModule.readErasureJournalBytes).mockClear();
+    expect(() => checkRecoveryKitSources(infra)).not.toThrow();
+    expect(journalModule.readErasureJournalBytes).not.toHaveBeenCalled();
+
+    mkdirSync(join(infra, "secrets", "transitous-feed-proxy.age"));
+    expect(() => checkRecoveryKitSources(infra)).toThrow(
+      "The file secrets/transitous-feed-proxy.age must be a regular file",
+    );
+    rmSync(join(infra, "secrets", "transitous-feed-proxy.age"), { recursive: true });
+
+    rmSync(join(infra, ".env"));
+    expect(() => checkRecoveryKitSources(infra)).toThrow(
+      "The deployment environment infra/docker/.env cannot be read",
+    );
+  });
+
+  it("refuses a malformed instance id and a non-canonical key in the check", async () => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    mkdirSync(join(infra, "state"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(infra, "state", "instance-id"), "abc\n", { mode: 0o644 });
+    expect(() => checkRecoveryKitSources(infra)).toThrow(
+      "state/instance-id does not hold an instance id",
+    );
+    rmSync(join(infra, "state", "instance-id"));
+    rmSync(join(infra, "secrets", "secrets-key"));
+    writeFileSync(join(infra, "secrets", "secrets-key"), `${KEYS.secrets}\n`, { mode: 0o444 });
+    expect(() => checkRecoveryKitSources(infra)).toThrow(
+      "The key file secrets/secrets-key is not canonical base64url-encoded 32-byte data",
+    );
   });
 
   it("refuses to write a kit whose key the render would refuse", async () => {
@@ -325,18 +423,41 @@ describe("the recovery kit", () => {
     );
   });
 
-  it("does not take the journal lock, so a concurrent erasure succeeds", async () => {
+  it("does not take the journal lock, so a journal operation in progress does not fail it", async () => {
     const infra = await infraWithKeysJournalAndGeneration();
-    const key = Buffer.from(KEYS.journal, "base64url");
     // A journal operation holds the lock throughout the write.
     mkdirSync(`${journalPath(infra)}.lock`, { mode: 0o700 });
     await expect(writeRecoveryKit(infra, join(tmp, "kit.tar"))).resolves.toBeDefined();
-    rmSync(`${journalPath(infra)}.lock`, { recursive: true });
-    const writing = writeRecoveryKit(infra, join(tmp, "kit2.tar"));
-    await expect(
-      appendErasureRequest(journalPath(infra), key, randomUUID()),
-    ).resolves.toBeDefined();
-    await writing;
+  });
+
+  it("reads the journal again when an erasure is appended during the read, and keeps it", async () => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    const key = Buffer.from(KEYS.journal, "base64url");
+    // The line an erasure appends, prepared on a copy of the journal.
+    const copyDirectory = join(tmp, "copy");
+    mkdirSync(copyDirectory, { mode: 0o700 });
+    const copy = join(copyDirectory, "journal.jsonl");
+    copyFileSync(journalPath(infra), copy);
+    chmodSync(copy, 0o600);
+    await appendErasureRequest(copy, key, randomUUID());
+    const appended = readFileSync(copy).subarray(readFileSync(journalPath(infra)).length);
+
+    let reads = 0;
+    vi.mocked(journalModule.readErasureJournalBytes).mockImplementation((path: string) => {
+      reads += 1;
+      if (reads === 1) {
+        // The append lands after the reader checked the file and before it read it.
+        vi.mocked(readSync).mockImplementationOnce((...args: Parameters<typeof readSync>) => {
+          appendFileSync(path, appended);
+          return actualReadSync(...args);
+        });
+      }
+      return actualReadJournalBytes(path);
+    });
+    const result = await writeRecoveryKit(infra, join(tmp, "kit.tar"));
+    expect(reads).toBe(2);
+    expect(result.journal.requests).toBe(1);
+    expect((await readRecoveryKit(join(tmp, "kit.tar"))).journal.requests).toBe(1);
   });
 
   it.each([
@@ -377,6 +498,26 @@ describe("the recovery kit", () => {
     expect(first).toMatch(/^[0-9a-f-]{36}$/);
     expect(ensureInstanceId(infra)).toBe(first);
     expect(statSync(join(infra, "state", "instance-id")).mode & 0o777).toBe(0o644);
+  });
+
+  it("removes a temporary file a stopped render left linked to the id, and keeps the id", async () => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    const first = ensureInstanceId(infra);
+    const leftover = join(infra, "state", `.instance-id.${"a".repeat(32)}.tmp`);
+    linkSync(join(infra, "state", "instance-id"), leftover);
+    expect(() => readInstanceId(infra)).toThrow("The instance id file must have exactly one link");
+    expect(ensureInstanceId(infra)).toBe(first);
+    expect(() => statSync(leftover)).toThrow();
+    expect(statSync(join(infra, "state", "instance-id")).nlink).toBe(1);
+  });
+
+  it("still refuses an id with a second link that no render left", async () => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    ensureInstanceId(infra);
+    linkSync(join(infra, "state", "instance-id"), join(infra, "state", "copy-of-instance-id"));
+    expect(() => ensureInstanceId(infra)).toThrow(
+      "The instance id file must have exactly one link",
+    );
   });
 });
 

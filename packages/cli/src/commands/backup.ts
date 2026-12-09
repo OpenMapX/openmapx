@@ -461,6 +461,8 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     ? await resolveBackupHelperImage(infraDir)
     : undefined;
   const keys = readKeyFingerprints(opts.rootDir);
+  // A kit that cannot be written fails the backup here, before any service stops.
+  if (scope === "instance") coreServices.checkRecoveryKitSources(infraDir);
 
   const authoritySignal = cliProcessOptions().cancelSignal;
   mkdirSync(backupDir, { recursive: true, mode: 0o700 });

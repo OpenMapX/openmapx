@@ -5,18 +5,22 @@ import {
   fchmodSync,
   fsyncSync,
   linkSync,
+  lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   unlinkSync,
   writeSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { readBoundedRegularFile } from "../bounded-regular-file";
+import { BoundedRegularFileLinkCountError, readBoundedRegularFile } from "../bounded-regular-file";
 
 /** This instance's identity on a shared backup target, relative to `infra/docker`. */
 export const INSTANCE_ID_FILE = "state/instance-id";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const TEMPORARY_FILE = /^\.instance-id\.[0-9a-f]{32}\.tmp$/;
+const PUBLICATION_ATTEMPTS = 25;
 
 /** The id in an `instance-id` file's text: one lowercase UUID, an optional final newline. */
 export function parseInstanceId(text: string): string | null {
@@ -60,13 +64,81 @@ function fsyncDirectory(directory: string): void {
   }
 }
 
+function unlinkIfPresent(path: string): void {
+  try {
+    unlinkSync(path);
+  } catch (error) {
+    if (errorCode(error) !== "ENOENT") throw error;
+  }
+}
+
+function waitForPublication(): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2);
+}
+
+/**
+ * Removes the temporary files that are still linked to the published id: a
+ * render that stopped between publishing and removing its temporary file.
+ * Returns whether one was removed.
+ */
+function removeLeftoverTemporaryFiles(path: string): boolean {
+  let published: ReturnType<typeof lstatSync>;
+  try {
+    published = lstatSync(path);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return false;
+    throw error;
+  }
+  const directory = dirname(path);
+  let removed = false;
+  for (const name of readdirSync(directory)) {
+    if (!TEMPORARY_FILE.test(name)) continue;
+    const candidate = join(directory, name);
+    let stats: ReturnType<typeof lstatSync>;
+    try {
+      stats = lstatSync(candidate);
+    } catch (error) {
+      if (errorCode(error) === "ENOENT") continue;
+      throw error;
+    }
+    if (stats.isFile() && stats.dev === published.dev && stats.ino === published.ino) {
+      unlinkIfPresent(candidate);
+      removed = true;
+    }
+  }
+  if (removed) fsyncDirectory(directory);
+  return removed;
+}
+
+/**
+ * The published id. While another render is between publishing its id and
+ * removing its temporary file, the id has two links; the read waits for that.
+ * A temporary file still linked after the wait was left by a render that
+ * stopped there, and is removed.
+ */
+function readPublishedInstanceId(infraDir: string): string | null {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return readInstanceId(infraDir);
+    } catch (error) {
+      if (!(error instanceof BoundedRegularFileLinkCountError)) throw error;
+      if (attempt < PUBLICATION_ATTEMPTS) {
+        waitForPublication();
+        continue;
+      }
+      if (!removeLeftoverTemporaryFiles(join(infraDir, INSTANCE_ID_FILE))) throw error;
+      return readInstanceId(infraDir);
+    }
+  }
+}
+
 /**
  * Writes a random id when none exists and returns the instance's id. The id
  * is written to a temporary file, synced and published without replacing an
  * id another render published first.
  */
 export function ensureInstanceId(infraDir: string): string {
-  const existing = readInstanceId(infraDir);
+  const existing = readPublishedInstanceId(infraDir);
   if (existing !== null) return existing;
   const path = join(infraDir, INSTANCE_ID_FILE);
   const directory = dirname(path);
@@ -95,9 +167,10 @@ export function ensureInstanceId(infraDir: string): string {
       throw error;
     }
   }
-  unlinkSync(temporary);
+  // A concurrent render may already have removed it as a leftover.
+  unlinkIfPresent(temporary);
   fsyncDirectory(directory);
-  const id = readInstanceId(infraDir);
+  const id = readPublishedInstanceId(infraDir);
   if (id === null) throw new Error(`${INSTANCE_ID_FILE} disappeared after it was written`);
   return id;
 }

@@ -417,6 +417,7 @@ export {
   withRecoverableLock,
 } from "./recoverable-lock";
 export {
+  checkRecoveryKitSources,
   RECOVERY_KIT_OPTIONAL_PATHS,
   RECOVERY_KIT_PATHS,
   type RecoveryKit,

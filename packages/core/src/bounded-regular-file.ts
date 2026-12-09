@@ -18,6 +18,14 @@ export interface BoundedRegularFile {
   mode: number;
 }
 
+/** A file with more than one link; a writer that publishes by link may still be finishing. */
+export class BoundedRegularFileLinkCountError extends Error {
+  constructor(label: string) {
+    super(`${label} must have exactly one link`);
+    this.name = "BoundedRegularFileLinkCountError";
+  }
+}
+
 function errorCode(error: unknown): string | undefined {
   return error && typeof error === "object" && "code" in error
     ? String((error as { code?: unknown }).code)
@@ -46,7 +54,7 @@ export function readBoundedRegularFile(
   try {
     const stats = fstatSync(fd);
     if (!stats.isFile()) throw new Error(`${label} must be a regular file`);
-    if (stats.nlink !== 1) throw new Error(`${label} must have exactly one link`);
+    if (stats.nlink !== 1) throw new BoundedRegularFileLinkCountError(label);
     if (expectedUid !== undefined && stats.uid !== expectedUid) {
       throw new Error(`${label} has an unexpected owner`);
     }

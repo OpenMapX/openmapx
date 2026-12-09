@@ -647,43 +647,72 @@ it("puts no recovery kit in a services backup", async () => {
   expect(existsSync(join(root, "infra/docker/backups/no-kit/recovery-kit.tar"))).toBe(false);
 });
 
-it("removes the directory when the recovery kit cannot be written, after starting every service", async () => {
+it("refuses an instance backup without .env before stopping anything", async () => {
   dumpAndTwoTarServices();
   rmSync(join(infraDir(), ".env"));
   await expect(createBackup({ rootDir: root, name: "kit-fails" })).rejects.toThrow(
     "The deployment environment infra/docker/.env cannot be read",
   );
   expect(existsSync(join(root, "infra/docker/backups/kit-fails"))).toBe(false);
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
+  expect(held()).toEqual([]);
+});
+
+it("refuses an instance backup with an unreadable optional kit file before stopping anything", async () => {
+  dumpAndTwoTarServices();
+  mkdirSync(join(infraDir(), "secrets/transitous-feed-proxy.age"));
+  await expect(createBackup({ rootDir: root, name: "kit-fails" })).rejects.toThrow(
+    "The file secrets/transitous-feed-proxy.age must be a regular file",
+  );
+  expect(existsSync(join(root, "infra/docker/backups/kit-fails"))).toBe(false);
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
+});
+
+it("removes the directory when the kit's journal cannot be read, after starting every service", async () => {
+  dumpAndTwoTarServices();
+  writeFileSync(join(infraDir(), "data/erasure/journal.jsonl"), "not a journal\n", {
+    mode: 0o600,
+  });
+  await expect(createBackup({ rootDir: root, name: "kit-fails" })).rejects.toThrow(
+    "Invalid erasure journal",
+  );
+  expect(existsSync(join(root, "infra/docker/backups/kit-fails"))).toBe(false);
+  expect(events.some((event) => event.startsWith("stop"))).toBe(true);
   expect(steps.at(-1)).toBe("start:traefik[traefik]");
   expect(held()).toEqual([]);
 });
 
-it("refuses key files that are links, have a second link or are oversized before stopping anything", async () => {
-  const key = join(infraDir(), "secrets/secrets-key");
-  for (const replace of [
-    () => {
+it.each([
+  [
+    "a symbolic link",
+    (key: string) => {
       rmSync(key);
       writeFileSync(join(root, "elsewhere"), RECOVERY_KIT_TEST_KEYS.secretsKey);
       filesystem.symlinkSync(join(root, "elsewhere"), key);
     },
-    () => {
+    "The key file secrets/secrets-key must be a regular file",
+  ],
+  [
+    "a second link",
+    (key: string) => {
       rmSync(key);
       writeFileSync(key, RECOVERY_KIT_TEST_KEYS.secretsKey);
       filesystem.linkSync(key, join(root, "second-link"));
     },
-    () => {
+    "The key file secrets/secrets-key must have exactly one link",
+  ],
+  [
+    "an oversized file",
+    (key: string) => {
       rmSync(key);
       writeFileSync(key, "A".repeat(4097));
     },
-  ]) {
-    rmSync(join(root, "elsewhere"), { force: true });
-    rmSync(join(root, "second-link"), { force: true });
-    replace();
-    await expect(createBackup({ rootDir: root, name: "unsafe-key" })).rejects.toThrow(
-      /The key file secrets\/secrets-key (must be a regular file|must have exactly one link|exceeds the size limit)/,
-    );
-    expect(events.some((event) => event.startsWith("stop"))).toBe(false);
-  }
+    "The key file secrets/secrets-key exceeds the size limit",
+  ],
+])("refuses a key file that is %s before stopping anything", async (_name, replace, message) => {
+  replace(join(infraDir(), "secrets/secrets-key"));
+  await expect(createBackup({ rootDir: root, name: "unsafe-key" })).rejects.toThrow(message);
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
 });
 
 it("writes scope instance and empty labels without options", async () => {

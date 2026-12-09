@@ -17,10 +17,8 @@ import {
   readErasureJournalBytes,
 } from "../erasure-journal";
 import { readAppliedPlatformConfiguration } from "./configuration-generation";
-import { DEFAULT_SELECTED_SERVICE_IDS } from "./core-service-ids";
 import { serviceSelectionPath } from "./deployment";
 import { ensureInstanceId, INSTANCE_ID_FILE, parseInstanceId } from "./instance-id";
-import { normalizeServiceIds } from "./selection";
 
 /**
  * The kit's paths. Every later release's `restore-instance` reads them, so a
@@ -30,19 +28,26 @@ export const RECOVERY_KIT_PATHS = {
   env: "env",
   platform: "platform.json",
   instanceId: "instance-id",
-  serviceSelection: "service-selection.json",
   secretsKey: "secrets/secrets-key",
   erasureJournalKey: "secrets/erasure-journal-key",
   offlinePackagePrincipalKey: "secrets/offline-package-principal-key",
   journal: "data/erasure/journal.jsonl",
 } as const;
 
-/** Operator-authored files the render cannot regenerate, in the kit when present. */
+/**
+ * Files in the kit only when the host has them. `service-selection.json` is
+ * the operator's service selection; without it the restored release's
+ * defaults apply. The others are operator-authored files the render cannot
+ * regenerate.
+ */
 export const RECOVERY_KIT_OPTIONAL_PATHS = [
+  "service-selection.json",
   "secrets/transitous-api-keys/api-keys.json",
   "secrets/transitous-feed-proxy.age",
   "artifact-transfer-policy.json",
 ] as const;
+
+type RecoveryKitOptionalPath = (typeof RECOVERY_KIT_OPTIONAL_PATHS)[number];
 
 export interface RecoveryKitEntry {
   path: string;
@@ -126,17 +131,25 @@ function readOptionalFile(path: string, label: string, maxBytes: number) {
   }
 }
 
-function readServiceSelection(infraDir: string): { bytes: Buffer; mode: number } {
-  const file = readOptionalFile(
-    serviceSelectionPath(infraDir),
-    "The service selection file",
-    MAX_SELECTION_BYTES,
-  );
-  if (file !== null) return file;
-  // Without the file the default selection applies; the kit records it in the file's own form.
-  const selected = normalizeServiceIds(DEFAULT_SELECTED_SERVICE_IDS);
-  return { bytes: Buffer.from(`${JSON.stringify({ selected }, null, 2)}\n`), mode: 0o600 };
-}
+/** Where each optional file lives on the host, below `infra/docker`, and its size bound. */
+const OPTIONAL_SOURCES: Record<
+  RecoveryKitOptionalPath,
+  { source: (infraDir: string) => string; maxBytes: number }
+> = {
+  "service-selection.json": { source: serviceSelectionPath, maxBytes: MAX_SELECTION_BYTES },
+  "secrets/transitous-api-keys/api-keys.json": {
+    source: (infraDir) => join(infraDir, "secrets/transitous-api-keys/api-keys.json"),
+    maxBytes: MAX_OPTIONAL_BYTES,
+  },
+  "secrets/transitous-feed-proxy.age": {
+    source: (infraDir) => join(infraDir, "secrets/transitous-feed-proxy.age"),
+    maxBytes: MAX_OPTIONAL_BYTES,
+  },
+  "artifact-transfer-policy.json": {
+    source: (infraDir) => join(infraDir, "artifact-transfer-policy.json"),
+    maxBytes: MAX_OPTIONAL_BYTES,
+  },
+};
 
 function readJournalWithRetries(path: string, attempts: number): Buffer {
   for (let attempt = 1; ; attempt += 1) {
@@ -196,19 +209,15 @@ function writeNewFile(path: string, bytes: Buffer, mode: number): void {
   }
 }
 
-/**
- * Writes `recovery-kit.tar`: what an instance needs beyond its database to
- * read its own data, with each file's mode as read. The journal is read
- * last, without its lock, so a concurrent erasure never fails; a journal
- * that changed during the read is read again, up to `readAttempts` times.
- * The written journal must be bound to the written key.
- */
-export async function writeRecoveryKit(
-  infraDir: string,
-  outFile: string,
-  options: { readAttempts?: number } = {},
-): Promise<{ journal: RecoveryKitJournalSummary }> {
-  const attempts = options.readAttempts ?? 3;
+interface RecoveryKitSources {
+  /** The required entries in path order, without the journal. */
+  entries: RecoveryKitEntry[];
+  optional: RecoveryKitEntry[];
+  erasureKey: Buffer;
+}
+
+/** Every file the kit holds apart from the journal, checked as the writer checks it. */
+function readRecoveryKitSources(infraDir: string): RecoveryKitSources {
   const entries: RecoveryKitEntry[] = [];
   const add = (path: string, file: { bytes: Buffer; mode: number }) =>
     entries.push({ path, mode: file.mode & 0o7777, bytes: file.bytes });
@@ -225,7 +234,8 @@ export async function writeRecoveryKit(
     }
     throw error;
   }
-  add(RECOVERY_KIT_PATHS.env, env);
+  // It holds the sign-in secret and the database password: never wider than 0600 in the kit.
+  add(RECOVERY_KIT_PATHS.env, { bytes: env.bytes, mode: env.mode & 0o600 });
 
   const platform = readAppliedPlatformConfiguration(infraDir) ?? { version: 1 };
   add(RECOVERY_KIT_PATHS.platform, {
@@ -242,8 +252,6 @@ export async function writeRecoveryKit(
     throw new Error(`${INSTANCE_ID_FILE} changed while the backup was written`);
   }
   add(RECOVERY_KIT_PATHS.instanceId, instanceFile);
-
-  add(RECOVERY_KIT_PATHS.serviceSelection, readServiceSelection(infraDir));
 
   let erasureKey: Buffer | undefined;
   for (const path of KEY_PATHS) {
@@ -262,14 +270,42 @@ export async function writeRecoveryKit(
 
   const optional: RecoveryKitEntry[] = [];
   for (const path of RECOVERY_KIT_OPTIONAL_PATHS) {
-    const file = readOptionalFile(join(infraDir, path), `The file ${path}`, MAX_OPTIONAL_BYTES);
+    const { source, maxBytes } = OPTIONAL_SOURCES[path];
+    const file = readOptionalFile(source(infraDir), `The file ${path}`, maxBytes);
     if (file !== null) optional.push({ path, mode: file.mode & 0o7777, bytes: file.bytes });
   }
+  return { entries, optional, erasureKey };
+}
+
+/**
+ * Reads every file the kit holds apart from the journal and refuses what
+ * `writeRecoveryKit` would refuse, so a backup fails before it stops any
+ * service rather than after.
+ */
+export function checkRecoveryKitSources(infraDir: string): void {
+  readRecoveryKitSources(infraDir);
+}
+
+/**
+ * Writes `recovery-kit.tar`: what an instance needs beyond its database to
+ * read its own data, with each file's mode as read (`env` at most 0600). The
+ * journal is read last, without its lock, so a concurrent erasure never
+ * fails; a journal that changed during the read is read again, up to
+ * `readAttempts` times. The written journal must be bound to the written key.
+ */
+export async function writeRecoveryKit(
+  infraDir: string,
+  outFile: string,
+  options: { readAttempts?: number } = {},
+): Promise<{ journal: RecoveryKitJournalSummary }> {
+  const attempts = options.readAttempts ?? 3;
+  // The files may have changed since `checkRecoveryKitSources`, so they are read again.
+  const { entries, optional, erasureKey } = readRecoveryKitSources(infraDir);
 
   // Last, after every dump and archive: an erasure appended before now is in the kit.
   const journalBytes = readJournalWithRetries(join(infraDir, RECOVERY_KIT_PATHS.journal), attempts);
   const journal = parseErasureJournal(journalBytes, erasureKey);
-  add(RECOVERY_KIT_PATHS.journal, { bytes: journalBytes, mode: 0o600 });
+  entries.push({ path: RECOVERY_KIT_PATHS.journal, mode: 0o600, bytes: journalBytes });
 
   writeNewFile(outFile, await packEntries([...entries, ...optional]), 0o600);
   return {

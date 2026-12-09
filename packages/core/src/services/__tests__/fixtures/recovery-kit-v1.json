@@ -15,11 +15,6 @@
     "base64": "NWIwZjJjM2UtOGE0ZC00YzFlLTlmN2EtMmQ2YjhlMWM0YTkwCg=="
   },
   {
-    "path": "service-selection.json",
-    "mode": 384,
-    "base64": "ewogICJzZWxlY3RlZCI6IFsKICAgICJwb3N0Z2lzIiwKICAgICJ0cmFlZmlrIgogIF0KfQo="
-  },
-  {
     "path": "secrets/secrets-key",
     "mode": 292,
     "base64": "QVFJREJBVUdCd2dKQ2dzTURRNFBFQkVTRXhRVkZoY1lHUm9iSEIwZUh5QQ=="
@@ -40,9 +35,14 @@
     "base64": "eyJ2ZXJzaW9uIjoxLCJwaGFzZSI6ImNvdmVyYWdlIiwiYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwLjAwMFoiLCJrZXlCaW5kaW5nIjoiMjczNDkzMWMxOWM5MmRhMDg4NGYwMjFjNTk5OTNhMTIzY2Y4ZGVmZjEwNDBmOTE0NTA2MGI3ZDkyMGI0NWRhMyJ9CnsidmVyc2lvbiI6MSwicGhhc2UiOiJyZXF1ZXN0ZWQiLCJyZWNlaXB0SWQiOiJlYzBmZDgyZS03MGY1LTRkZWQtYTA3MS1lZWY5ZWQ1N2YzZjciLCJzdWJqZWN0RGlnZXN0IjoiMWM0MzQ5MTdhMWM5Y2YwNDNhZWU0YzZiZTJkZTY1ODE2MjM3YjYwYTk3M2IwMjcyNjIwY2QzN2IyY2VkZGYxNyIsImF0IjoiMjAyNi0xMi0wMlQwMDowMDowMC4wMDBaIn0K"
   },
   {
+    "path": "service-selection.json",
+    "mode": 384,
+    "base64": "ewogICJzZWxlY3RlZCI6IFsKICAgICJwb3N0Z2lzIiwKICAgICJ0cmFlZmlrIgogIF0KfQo="
+  },
+  {
     "path": "secrets/transitous-api-keys/api-keys.json",
     "mode": 384,
-    "base64": "ewogICJrZXlzIjogW10KfQo="
+    "base64": "e30K"
   },
   {
     "path": "secrets/transitous-feed-proxy.age",
@@ -52,6 +52,6 @@
   {
     "path": "artifact-transfer-policy.json",
     "mode": 420,
-    "base64": "ewogICJ2ZXJzaW9uIjogMQp9Cg=="
+    "base64": "ewogICJhcnRpZmFjdFRyYW5zZmVyIjogewogICAgIm1heENvbmN1cnJlbnRUcmFuc2ZlcnMiOiAyCiAgfQp9Cg=="
   }
 ]

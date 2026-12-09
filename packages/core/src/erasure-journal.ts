@@ -17,6 +17,11 @@ import {
 import { dirname } from "node:path";
 import { readBoundedRegularFile } from "./bounded-regular-file";
 
+// Every instance backup's recovery kit carries this journal, and every later
+// release's kit reader parses it with `parseErasureJournal`, after a revert
+// too. Records therefore stay at version 1 with the phases coverage,
+// requested and completed, readers ignore unknown record fields, and the
+// size bound never shrinks.
 const VERSION = 1;
 const MAX_JOURNAL_BYTES = 4 * 1024 * 1024;
 const MAX_JOURNAL_KEY_BYTES = 4_096;
@@ -297,6 +302,10 @@ export async function appendErasureCompleted(
   });
 }
 
+/**
+ * The record grammar every later release's recovery kit reader depends on:
+ * a new phase or record version would make an older release refuse the kit.
+ */
 function parseRecord(value: unknown, line: number): ErasureJournalRecord {
   if (!value || typeof value !== "object") throw new Error(`Invalid erasure journal line ${line}`);
   const record = value as Record<string, unknown>;
