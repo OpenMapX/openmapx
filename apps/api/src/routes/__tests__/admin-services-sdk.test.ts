@@ -622,6 +622,7 @@ describe("actual service producers through final exported SDK", () => {
         ...Object.keys(auditAdminOperations),
         ...Object.keys(systemAdminOperations),
         ...Object.keys(coverageAdminOperations),
+        "downloadAdminServiceBackup", // admin-backup-transfer.test.ts
       ]);
       expect([...registered.keys()].sort()).toEqual(
         Object.keys(serviceAdminOperations)

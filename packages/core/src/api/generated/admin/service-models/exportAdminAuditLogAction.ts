@@ -14,6 +14,7 @@ export const ExportAdminAuditLogAction = {
   authpolicyapply: "auth.policy.apply",
   backupcreate: "backup.create",
   backupdelete: "backup.delete",
+  backupdownload: "backup.download",
   backupprune: "backup.prune",
   backuprestore: "backup.restore",
   cacheclear: "cache.clear",

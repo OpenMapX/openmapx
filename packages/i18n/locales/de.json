@@ -6180,6 +6180,19 @@
         "unavailable": "Der Stand der Sicherungen konnte nicht geladen werden.",
         "storeUnavailable": "Der Sicherungsspeicher kann gerade nicht aufgelistet werden. Zeitplan, letzter Lauf und laufender Auftrag werden weiter angezeigt; die Liste erscheint wieder, sobald der Betriebs-Agent den Speicher lesen kann."
       },
+      "download": {
+        "action": "Sicherung herunterladen",
+        "corrupt": "Beschädigte Sicherung – kann nicht heruntergeladen werden",
+        "plainTitle": "Unverschlüsselte Sicherung herunterladen",
+        "plainWarning": "Es sind keine Sicherungsempfänger eingerichtet, daher ist diese Datei nicht verschlüsselt. Sie enthält die Daten der Instanz und die Schlüssel, die sie schützen: Wer eine Kopie erhält, kann beides lesen. Bewahren Sie sie so auf, dass nur Sie darauf zugreifen können, oder richten Sie zuerst Sicherungsempfänger in der Plattformkonfiguration ein.",
+        "unknownWarning": "Die Sicherungsempfänger konnten nicht gelesen werden. Wenn keine eingerichtet sind, ist diese Datei nicht verschlüsselt: Sie enthält die Daten der Instanz und die Schlüssel, die sie schützen, und wer eine Kopie erhält, kann beides lesen.",
+        "target": "Sicherung: <strong>{name}</strong>",
+        "reauthentication": "Ein Download setzt eine Anmeldung in den letzten zehn Minuten voraus. Ist Ihre älter, melden Sie sich erneut an und kehren zu dieser Seite zurück; starten Sie den Download dann noch einmal.",
+        "confirm": "Herunterladen",
+        "started": "Der Download von {name} wurde an Ihren Browser übergeben.",
+        "unavailable": "Über diese Browserverbindung kann der Download nicht starten. Öffnen Sie die Verwaltung unter der eigenen Adresse der Instanz, oder exportieren Sie die Sicherung auf dem Host mit openmapx backup export.",
+        "failed": "Der Download konnte nicht gestartet werden."
+      },
       "table": {
         "purpose": "Anlass",
         "scope": "Umfang",
@@ -7130,6 +7143,7 @@
       "auth_policy_apply": "Anmelderichtlinie angewendet",
       "backup_create": "Sicherung erstellt",
       "backup_delete": "Sicherung gelöscht",
+      "backup_download": "Sicherung heruntergeladen",
       "backup_prune": "Abgelaufene Sicherungen bereinigt",
       "backup_restore": "Sicherung wiederhergestellt",
       "cache_clear": "Cache geleert",

@@ -591,6 +591,7 @@
       "id": "api.backup-export",
       "callSiteIds": [],
       "semanticSources": [
+        "apps/api/src/services/backup-streams.ts#openBackupStream",
         "apps/ops-agent/src/administrative-runtime.ts#createAdministrativeRuntime",
         "apps/ops-agent/src/backup-streams/store.ts#BackupStreams"
       ],

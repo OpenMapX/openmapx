@@ -250,6 +250,13 @@ export async function downloadAdminArtifactTransferContentRequest<T>(
 ): Promise<T> {
   return downloadAdminArtifactTransferContentBound<T>(url, options);
 }
+const downloadAdminServiceBackupBound = bindAdminByteOperation("downloadAdminServiceBackup");
+export async function downloadAdminServiceBackupRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return downloadAdminServiceBackupBound<T>(url, options);
+}
 const enableAdminExtensionBound = bindAdminOperation("enableAdminExtension");
 export async function enableAdminExtensionRequest<T>(
   url: string,

@@ -29,7 +29,9 @@ export * from "./platform";
 import z from "zod/v4";
 import {
   type AdminOperation,
+  adminBytes,
   adminCommonResponses,
+  adminEmpty,
   adminJson,
   adminStream,
   adminText,
@@ -50,6 +52,8 @@ import {
   adminServiceValidationErrorSchema,
 } from "./common";
 import {
+  adminBackupDownloadHeadersSchema,
+  adminBackupDownloadRedirectHeadersSchema,
   adminBackupStatusSchema,
   adminServiceBackupCreateSchema,
   adminServiceBackupParamsSchema,
@@ -376,6 +380,20 @@ export const serviceAdminOperations = {
       200: adminJson(adminServiceAcceptedSchema),
       409: adminJson(httpErrorSchema),
       404: adminJson(httpErrorSchema),
+    },
+  },
+  downloadAdminServiceBackup: {
+    method: "GET",
+    path: "/api/admin/services/backups/:name/download",
+    auth: "admin",
+    request: { params: adminServiceBackupParamsSchema },
+    responses: {
+      ...adminCommonResponses,
+      200: adminBytes("application/octet-stream", adminBackupDownloadHeadersSchema, true),
+      303: adminEmpty(adminBackupDownloadRedirectHeadersSchema),
+      404: adminJson(httpErrorSchema),
+      409: adminJson(httpErrorSchema),
+      503: adminJson(httpErrorSchema),
     },
   },
   getAdminDeployment: {

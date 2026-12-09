@@ -44,6 +44,7 @@ export const AUDIT_ACTIONS = {
   "auth.policy.apply": target("auth_policy"),
   "backup.create": target("backup"),
   "backup.delete": target("backup"),
+  "backup.download": target("backup"),
   "backup.prune": target("backup"),
   "backup.restore": target("backup"),
   "cache.clear": target("cache"),

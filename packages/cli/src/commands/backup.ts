@@ -54,6 +54,7 @@ import { cliComposeRunner } from "../lib/rollback";
 import { applyServiceSelection } from "../lib/service-selection";
 
 import { BackupWriterUnresolvedError, pgDumpToFile, tarVolumeToFile } from "./backup-processes";
+import { registerBackupTransferCommands } from "./backup-transfer";
 
 const {
   BACKUP_FORMAT_VERSION,
@@ -1399,4 +1400,6 @@ export function registerBackupCommands(program: Command): void {
         process.exit(1);
       }
     });
+
+  registerBackupTransferCommands(backup);
 }

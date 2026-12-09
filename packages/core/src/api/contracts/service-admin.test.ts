@@ -78,6 +78,7 @@ const inventory = [
   ["createAdminServiceBackup", "POST", "/services/backups"],
   ["restoreAdminServiceBackup", "POST", "/services/backups/:name/restore"],
   ["deleteAdminServiceBackup", "DELETE", "/services/backups/:name"],
+  ["downloadAdminServiceBackup", "GET", "/services/backups/:name/download"],
   ["getAdminDeployment", "GET", "/deployment"],
   ["getAdminComposePreview", "GET", "/compose/preview"],
   ["startAdminCompose", "POST", "/compose/up"],

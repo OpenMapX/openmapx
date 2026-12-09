@@ -1,6 +1,7 @@
 "use client";
 
 import DeleteIcon from "@mui/icons-material/Delete";
+import DownloadIcon from "@mui/icons-material/Download";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import RestoreIcon from "@mui/icons-material/Restore";
 import Alert from "@mui/material/Alert";
@@ -28,6 +29,7 @@ import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
+import { ApiNativeDownloadUnavailableError } from "@openmapx/core";
 import * as sdk from "@openmapx/core/api-admin-sdk";
 import type { AdminServiceBackup } from "@openmapx/core/api-contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -35,6 +37,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useMemo, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { navigateAdminDocument } from "@/lib/admin/adminDocumentExit";
 import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
@@ -186,20 +189,39 @@ function backupPurpose(backup: AdminServiceBackup, t: ReturnType<typeof useTrans
   });
 }
 
-function BackupActions({
-  backup,
-  onRestore,
-  onDelete,
-}: {
-  backup: AdminServiceBackup;
+interface BackupRowActions {
+  onDownload: (backup: AdminServiceBackup) => void;
   onRestore: (backup: AdminServiceBackup) => void;
   onDelete: (backup: AdminServiceBackup) => void;
-}) {
+}
+
+function BackupActions({
+  backup,
+  onDownload,
+  onRestore,
+  onDelete,
+}: BackupRowActions & { backup: AdminServiceBackup }) {
   const t = useTranslations("adminServices");
   const expired = isExpired(backup);
   const unsafe = backup.corruptReason === "unsafe_entry";
   return (
     <Stack direction="row" spacing={0.5} sx={{ justifyContent: "flex-end" }}>
+      <Tooltip
+        title={
+          backup.corrupt ? t("backupsPage.download.corrupt") : t("backupsPage.download.action")
+        }
+      >
+        <span>
+          <IconButton
+            size="small"
+            aria-label={t("backupsPage.download.action")}
+            onClick={() => onDownload(backup)}
+            disabled={backup.corrupt}
+          >
+            <DownloadIcon fontSize="small" />
+          </IconButton>
+        </span>
+      </Tooltip>
       <Tooltip
         title={
           backup.corrupt
@@ -265,14 +287,12 @@ function BackupCards({
   backups,
   emptyMessage,
   format,
-  onRestore,
-  onDelete,
+  actions,
 }: {
   backups: AdminServiceBackup[];
   emptyMessage: string;
   format: AdminFormatters;
-  onRestore: (backup: AdminServiceBackup) => void;
-  onDelete: (backup: AdminServiceBackup) => void;
+  actions: BackupRowActions;
 }) {
   const t = useTranslations("adminServices");
   if (backups.length === 0)
@@ -299,7 +319,7 @@ function BackupCards({
             <Box sx={{ minWidth: 0, flex: 1 }}>
               <BackupName backup={backup} />
             </Box>
-            <BackupActions backup={backup} onRestore={onRestore} onDelete={onDelete} />
+            <BackupActions backup={backup} {...actions} />
           </Stack>
           <Box
             component="dl"
@@ -456,6 +476,41 @@ function BackupsView() {
     setDeleteError(null);
     setDialogGeneration((n) => n + 1);
     setDeleteTarget(backup);
+  };
+  // The applied recipients decide whether a download is encrypted. When they
+  // cannot be read, the page warns as if the file were plain.
+  const recipients = useQuery({
+    queryKey: ["admin", "platform", "backupRecipients", apiUrl],
+    retry: false,
+    queryFn: async ({ signal }) =>
+      sdk.unwrapAdminResponse(await sdk.getAdminPlatformConfiguration({ client, signal })).values
+        .backupRecipients,
+  });
+  const [downloadTarget, setDownloadTarget] = useState<AdminServiceBackup | null>(null);
+  const startDownload = async (backup: AdminServiceBackup) => {
+    setDownloadTarget(null);
+    try {
+      // The browser saves the file itself, straight to disk; a sign-in older
+      // than ten minutes takes it through the sign-in-again page first.
+      const target = await sdk.getDownloadAdminServiceBackupTarget(backup.name, { client });
+      navigateAdminDocument(target.url, "download");
+      showToast(t("backupsPage.download.started", { name: backup.name }));
+    } catch (failure) {
+      showToast(
+        failure instanceof ApiNativeDownloadUnavailableError
+          ? t("backupsPage.download.unavailable")
+          : adminErrorText(failure, t("backupsPage.download.failed")),
+        "error",
+      );
+    }
+  };
+  const rowActions: BackupRowActions = {
+    onDownload: (backup) => {
+      if (recipients.data?.length) void startDownload(backup);
+      else setDownloadTarget(backup);
+    },
+    onRestore: openRestore,
+    onDelete: openDelete,
   };
 
   return (
@@ -624,11 +679,7 @@ function BackupsView() {
                           {backup.corrupt ? "—" : <BackupChecks backup={backup} format={format} />}
                         </TableCell>
                         <TableCell align="right" sx={STICKY_ACTIONS_SX}>
-                          <BackupActions
-                            backup={backup}
-                            onRestore={openRestore}
-                            onDelete={openDelete}
-                          />
+                          <BackupActions backup={backup} {...rowActions} />
                         </TableCell>
                       </TableRow>
                     ))
@@ -641,8 +692,7 @@ function BackupsView() {
               backups={paged}
               emptyMessage={emptyMessage}
               format={format}
-              onRestore={openRestore}
-              onDelete={openDelete}
+              actions={rowActions}
             />
           )}
         </AdminTableSurface>
@@ -692,6 +742,41 @@ function BackupsView() {
             onClick={() => deleteTarget && deleteMutation.mutate(deleteTarget.name)}
           >
             {deleteMutation.isPending ? t("queueing") : t("delete")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog
+        open={!!downloadTarget}
+        onClose={() => setDownloadTarget(null)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle>{t("backupsPage.download.plainTitle")}</DialogTitle>
+        <DialogContent>
+          <Alert severity="warning" variant="outlined" sx={{ mb: 1.5 }}>
+            {recipients.isError
+              ? t("backupsPage.download.unknownWarning")
+              : t("backupsPage.download.plainWarning")}
+          </Alert>
+          <Typography variant="body2" sx={{ mb: 1 }}>
+            {t.rich("backupsPage.download.target", {
+              name: downloadTarget?.name ?? "",
+              strong: (chunks) => <strong>{chunks}</strong>,
+            })}
+          </Typography>
+          <Typography variant="body2" sx={{ color: "text.secondary" }}>
+            {t("backupsPage.download.reauthentication")}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDownloadTarget(null)}>{tCommon("cancel")}</Button>
+          <Button
+            variant="contained"
+            color="warning"
+            disabled={!downloadTarget}
+            onClick={() => downloadTarget && void startDownload(downloadTarget)}
+          >
+            {t("backupsPage.download.confirm")}
           </Button>
         </DialogActions>
       </Dialog>

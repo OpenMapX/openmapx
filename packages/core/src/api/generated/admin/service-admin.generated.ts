@@ -23,6 +23,7 @@ import {
   deleteAdminServiceBackupRequest,
   deleteAdminServiceCredentialRequest,
   downloadAdminArtifactTransferContentRequest,
+  downloadAdminServiceBackupRequest,
   exportAdminArtifactTransferRequest,
   exportAdminAuditLogRequest,
   finishAdminSystemUpdateRequest,
@@ -235,6 +236,16 @@ import type {
   DownloadAdminArtifactTransferContent500,
   DownloadAdminArtifactTransferContent503,
   DownloadAdminArtifactTransferContent507,
+  DownloadAdminServiceBackup400,
+  DownloadAdminServiceBackup401,
+  DownloadAdminServiceBackup403,
+  DownloadAdminServiceBackup404,
+  DownloadAdminServiceBackup409,
+  DownloadAdminServiceBackup413,
+  DownloadAdminServiceBackup415,
+  DownloadAdminServiceBackup429,
+  DownloadAdminServiceBackup500,
+  DownloadAdminServiceBackup503,
   ExportAdminArtifactTransfer202,
   ExportAdminArtifactTransfer400,
   ExportAdminArtifactTransfer401,
@@ -5227,6 +5238,128 @@ export const deleteAdminServiceBackup = async (
     },
   );
 };
+
+export type downloadAdminServiceBackupResponse200 = {
+  data: undefined;
+  status: 200;
+};
+
+export type downloadAdminServiceBackupResponse303 = {
+  data: void;
+  status: 303;
+};
+
+export type downloadAdminServiceBackupResponse400 = {
+  data: DownloadAdminServiceBackup400;
+  status: 400;
+};
+
+export type downloadAdminServiceBackupResponse401 = {
+  data: DownloadAdminServiceBackup401;
+  status: 401;
+};
+
+export type downloadAdminServiceBackupResponse403 = {
+  data: DownloadAdminServiceBackup403;
+  status: 403;
+};
+
+export type downloadAdminServiceBackupResponse404 = {
+  data: DownloadAdminServiceBackup404;
+  status: 404;
+};
+
+export type downloadAdminServiceBackupResponse409 = {
+  data: DownloadAdminServiceBackup409;
+  status: 409;
+};
+
+export type downloadAdminServiceBackupResponse413 = {
+  data: DownloadAdminServiceBackup413;
+  status: 413;
+};
+
+export type downloadAdminServiceBackupResponse415 = {
+  data: DownloadAdminServiceBackup415;
+  status: 415;
+};
+
+export type downloadAdminServiceBackupResponse429 = {
+  data: DownloadAdminServiceBackup429;
+  status: 429;
+};
+
+export type downloadAdminServiceBackupResponse500 = {
+  data: DownloadAdminServiceBackup500;
+  status: 500;
+};
+
+export type downloadAdminServiceBackupResponse503 = {
+  data: DownloadAdminServiceBackup503;
+  status: 503;
+};
+
+export type downloadAdminServiceBackupResponseSuccess = downloadAdminServiceBackupResponse200 & {
+  headers: Headers;
+};
+export type downloadAdminServiceBackupResponseError = (
+  | downloadAdminServiceBackupResponse303
+  | downloadAdminServiceBackupResponse400
+  | downloadAdminServiceBackupResponse401
+  | downloadAdminServiceBackupResponse403
+  | downloadAdminServiceBackupResponse404
+  | downloadAdminServiceBackupResponse409
+  | downloadAdminServiceBackupResponse413
+  | downloadAdminServiceBackupResponse415
+  | downloadAdminServiceBackupResponse429
+  | downloadAdminServiceBackupResponse500
+  | downloadAdminServiceBackupResponse503
+) & {
+  headers: Headers;
+};
+
+export type downloadAdminServiceBackupResponse =
+  | downloadAdminServiceBackupResponseSuccess
+  | downloadAdminServiceBackupResponseError;
+
+const downloadAdminServiceBackupClient = (() => {
+  const getDownloadAdminServiceBackupUrl = (name: string) => {
+    return `/api/admin/services/backups/${encodeURIComponent(String(name))}/download`;
+  };
+
+  const downloadAdminServiceBackup = async (
+    name: string,
+    options?: Parameters<typeof downloadAdminServiceBackupRequest>[1],
+  ): Promise<downloadAdminServiceBackupResponse> => {
+    return downloadAdminServiceBackupRequest<downloadAdminServiceBackupResponse>(
+      getDownloadAdminServiceBackupUrl(name),
+      {
+        ...options,
+        method: "GET",
+      },
+    );
+  };
+
+  return { downloadAdminServiceBackup, getDownloadAdminServiceBackupUrl };
+})();
+export const getDownloadAdminServiceBackupUrl =
+  downloadAdminServiceBackupClient.getDownloadAdminServiceBackupUrl;
+type downloadAdminServiceBackupArguments = Parameters<
+  typeof downloadAdminServiceBackupClient.downloadAdminServiceBackup
+>;
+export const downloadAdminServiceBackup: (
+  name: downloadAdminServiceBackupArguments[0],
+  options: AdminByteResponseRequestOptions,
+) => ReturnType<typeof downloadAdminServiceBackupClient.downloadAdminServiceBackup> =
+  downloadAdminServiceBackupClient.downloadAdminServiceBackup;
+export const getDownloadAdminServiceBackupTarget = (
+  name: downloadAdminServiceBackupArguments[0],
+  options?: AdminNativeDownloadTargetOptions,
+): Promise<AdminNativeDownloadTarget> =>
+  bindAdminDownloadTarget("downloadAdminServiceBackup")(
+    getDownloadAdminServiceBackupUrl(name),
+    options,
+  );
 
 export type restoreAdminServiceBackupResponse200 = {
   data: RestoreAdminServiceBackup200;

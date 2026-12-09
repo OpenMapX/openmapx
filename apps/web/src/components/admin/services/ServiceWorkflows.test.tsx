@@ -17,7 +17,6 @@ import {
   cleanup,
   createTestQueryClient,
   fireEvent,
-  nth,
   render,
   screen,
   waitFor,
@@ -632,7 +631,11 @@ describe("backup dialog and input ownership", () => {
       mount(<BackupsPage />);
       const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
       const open = () =>
-        fireEvent.click(nth(within(row).getAllByRole("button"), kind === "restore" ? 0 : 1));
+        fireEvent.click(
+          within(row).getByRole("button", {
+            name: kind === "restore" ? "Restore backup" : "Delete backup",
+          }),
+        );
       open();
       fireEvent.click(
         screen.getByRole("button", { name: kind === "restore" ? "Restore" : "Delete" }),

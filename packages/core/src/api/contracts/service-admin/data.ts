@@ -53,6 +53,22 @@ export const adminServiceBackupNameSchema = z
 export const adminServiceBackupParamsSchema = z.strictObject({
   name: adminServiceBackupNameSchema,
 });
+/** Where a download whose sign-in is not recent sends the browser: the sign-in-again page, which returns to the Backups page. */
+export const ADMIN_BACKUP_DOWNLOAD_FRESH_SIGN_IN_LOCATION =
+  "/auth/confirm?return=%2Fadmin%2Fsystem%2Fbackups";
+/** A backup's portable file, `<name>.omxbackup`, or `<name>.omxbackup.age` when it is encrypted. */
+export const adminBackupDownloadHeadersSchema = z.object({
+  "content-type": z.literal("application/octet-stream"),
+  "content-length": z.string().regex(/^(0|[1-9][0-9]*)$/),
+  "content-disposition": z
+    .string()
+    .regex(/^attachment; filename="[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}\.omxbackup(\.age)?"$/),
+  "cache-control": z.literal("no-store"),
+  "x-content-type-options": z.literal("nosniff"),
+});
+export const adminBackupDownloadRedirectHeadersSchema = z.object({
+  location: z.literal(ADMIN_BACKUP_DOWNLOAD_FRESH_SIGN_IN_LOCATION),
+});
 const adminBackupIntegrityCheckSchema = z.strictObject({
   at: adminTimestampSchema,
   ok: z.boolean(),

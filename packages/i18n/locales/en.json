@@ -6180,6 +6180,19 @@
         "unavailable": "The backup status could not be loaded.",
         "storeUnavailable": "The backup store cannot be listed right now. The schedule, the last run and the running job are still shown; the list returns once the operations agent can read the store."
       },
+      "download": {
+        "action": "Download backup",
+        "corrupt": "Corrupt backup — cannot be downloaded",
+        "plainTitle": "Download an unencrypted backup",
+        "plainWarning": "No backup recipients are configured, so this file is not encrypted. It holds the instance's data and the keys that protect it: whoever gets a copy can read both. Keep it where only you can reach it, or add backup recipients in the platform configuration first.",
+        "unknownWarning": "The backup recipients could not be read. If none are configured, this file is not encrypted: it holds the instance's data and the keys that protect it, and whoever gets a copy can read both.",
+        "target": "Backup: <strong>{name}</strong>",
+        "reauthentication": "A download needs a sign-in from the last ten minutes. If yours is older, you sign in again and return to this page; then start the download again.",
+        "confirm": "Download",
+        "started": "The download of {name} was handed to your browser.",
+        "unavailable": "This browser connection cannot start the download. Open the admin pages at the instance's own address, or export the backup on the host with openmapx backup export.",
+        "failed": "The download could not be started."
+      },
       "table": {
         "purpose": "Purpose",
         "scope": "Scope",
@@ -7130,6 +7143,7 @@
       "auth_policy_apply": "Authentication policy applied",
       "backup_create": "Backup created",
       "backup_delete": "Backup deleted",
+      "backup_download": "Backup downloaded",
       "backup_prune": "Expired backups pruned",
       "backup_restore": "Backup restored",
       "cache_clear": "Cache cleared",
