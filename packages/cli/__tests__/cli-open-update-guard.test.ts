@@ -186,6 +186,8 @@ const admitted: [string, string[]][] = [
   ["backup list", []],
   ["backup list", ["--json"]],
   ["backup verify", ["pre-update-0193"]],
+  ["backup export", ["pre-update-0193", "--out", "b.omxbackup"]],
+  ["backup import", ["b.omxbackup", "--identity", "key.txt"]],
 ];
 
 describe("host commands while an update is open", () => {

@@ -149,6 +149,27 @@ describe("backup encryption (fixture from the stock age CLI v1.4.0)", () => {
     );
   });
 
+  it("names the line of a malformed secret key and never repeats the key", async () => {
+    const secret = "AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQSECRETXYZ";
+    const hybrid = "AGE-SECRET-KEY-PQ-1ABCSECRET";
+    for (const [text, line] of [
+      [`# created: today\n${secret}\n`, 2],
+      [`${fixtureIdentity()}\n${hybrid}\n`, 5],
+    ] as const) {
+      const refusal = await decryptStream(
+        streamOf(fromBase64("fixture-backup.omxbackup.age.b64")),
+        text,
+      ).then(
+        () => null,
+        (error: Error) => error,
+      );
+      expect(refusal?.message).toBe(
+        `Line ${line} of the identity file is not a valid age secret key`,
+      );
+      expect(refusal?.message).not.toContain("SECRET");
+    }
+  });
+
   it("refuses a passphrase-encrypted file", async () => {
     const encrypter = new Encrypter();
     encrypter.setPassphrase("correct horse battery staple");

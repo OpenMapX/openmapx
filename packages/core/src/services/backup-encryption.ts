@@ -129,7 +129,9 @@ const passphraseRefusal: Identity = {
  * Decrypts with every `AGE-SECRET-KEY-1…` (X25519) and `AGE-SECRET-KEY-PQ-1…`
  * (hybrid) line of an age identity file; comments, blank lines and other
  * lines are ignored. The header is checked before the promise resolves; a
- * truncated or changed payload fails the returned stream.
+ * truncated or changed payload fails the returned stream. A malformed key is
+ * refused by its line number: the age implementation's own message repeats
+ * the key, and a secret must never reach a terminal or a log.
  */
 export async function decryptStream(
   cipher: ReadableStream<Uint8Array>,
@@ -137,9 +139,9 @@ export async function decryptStream(
 ): Promise<ReadableStream<Uint8Array>> {
   const keys = identityFileText
     .split(/\r?\n/)
-    .map((line) => line.trim())
+    .map((line, index) => ({ key: line.trim(), line: index + 1 }))
     .filter(
-      (line) => line.startsWith("AGE-SECRET-KEY-1") || line.startsWith("AGE-SECRET-KEY-PQ-1"),
+      ({ key }) => key.startsWith("AGE-SECRET-KEY-1") || key.startsWith("AGE-SECRET-KEY-PQ-1"),
     );
   if (keys.length === 0)
     throw new Error(
@@ -147,6 +149,12 @@ export async function decryptStream(
     );
   const decrypter = new Decrypter();
   decrypter.addIdentity(passphraseRefusal);
-  for (const key of keys) decrypter.addIdentity(key);
+  for (const { key, line } of keys) {
+    try {
+      decrypter.addIdentity(key);
+    } catch {
+      throw new Error(`Line ${line} of the identity file is not a valid age secret key`);
+    }
+  }
   return decrypter.decrypt(cipher);
 }

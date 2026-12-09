@@ -1,15 +1,18 @@
-import { randomBytes } from "node:crypto";
+import { createHash, type Hash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
+  constants,
   createWriteStream,
   fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   renameSync,
   rmSync,
 } from "node:fs";
+import { type FileHandle, open } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -137,6 +140,221 @@ async function writePortableFile(
   }
 }
 
+export class BackupImportInterruptedError extends Error {
+  constructor() {
+    super("The import was interrupted; nothing was imported");
+    this.name = "BackupImportInterruptedError";
+  }
+}
+
+export interface ImportBackupResult {
+  name: string;
+  createdAt: string;
+  release: string | null;
+  /** SHA-256 of the file's bytes as they were read, encrypted or not. */
+  fileSha256: string;
+}
+
+export const ENCRYPTED_WITHOUT_IDENTITY_MESSAGE =
+  "This file is encrypted; pass --identity <age identity file>";
+// The age v1 header line, `age-encryption.org/v1\n`.
+const AGE_HEADER_LENGTH = 22;
+const IDENTITY_MAX_BYTES = 64 * 1024;
+const IMPORT_READ_CHUNK = 1024 * 1024;
+// Without an applied platform configuration, as on a fresh host before its
+// restore, only the ceiling stamped in the backup's own manifest decides.
+const FRESH_HOST_RETENTION_DAYS = 36_500;
+
+/** Opens a regular file to read; a FIFO or device is refused without blocking on it. */
+async function openRegularFile(path: string): Promise<FileHandle> {
+  let handle: FileHandle;
+  try {
+    handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      throw new Error(`${path} does not exist`);
+    throw error;
+  }
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) throw new Error(`${path} is not a regular file`);
+    return handle;
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
+}
+
+/** The identity file's text, read once and kept only for this import. */
+async function readIdentityFile(path: string): Promise<string> {
+  const handle = await openRegularFile(path);
+  try {
+    const buffer = Buffer.alloc(IDENTITY_MAX_BYTES + 1);
+    let length = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+      if (length > IDENTITY_MAX_BYTES)
+        throw new Error(`The identity file ${path} is larger than ${IDENTITY_MAX_BYTES} bytes`);
+    }
+    return buffer.subarray(0, length).toString("utf8");
+  } finally {
+    await handle.close();
+  }
+}
+
+/** The file's bytes from its start, hashed as they are read, failing once `signal` aborts. */
+function hashedFileStream(
+  handle: FileHandle,
+  hash: Hash,
+  signal: AbortSignal | undefined,
+): { stream: ReadableStream<Uint8Array>; read: () => number } {
+  let position = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (signal?.aborted) {
+        controller.error(signal.reason ?? new BackupImportInterruptedError());
+        return;
+      }
+      const buffer = Buffer.allocUnsafe(IMPORT_READ_CHUNK);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
+      if (bytesRead === 0) {
+        controller.close();
+        return;
+      }
+      const chunk = buffer.subarray(0, bytesRead);
+      position += bytesRead;
+      hash.update(chunk);
+      controller.enqueue(chunk);
+    },
+  });
+  return { stream, read: () => position };
+}
+
+/**
+ * The retention an import applies: the applied platform configuration's when
+ * a generation applies one, otherwise none beyond the backup's own ceiling.
+ */
+function importRetentionDays(infraDir: string): number {
+  if (coreServices.readAppliedPlatformConfiguration(infraDir) === undefined)
+    return FRESH_HOST_RETENTION_DAYS;
+  return coreServices.readAppliedPlatformValues(infraDir).backupRetentionDays;
+}
+
+function removeImportLeftovers(backupsRoot: string): void {
+  for (const entry of readdirSync(backupsRoot))
+    if (coreServices.isBackupImportEntry(entry))
+      rmSync(join(backupsRoot, entry), { recursive: true, force: true });
+}
+
+/**
+ * Adds a portable backup file to the store: decrypted with the identity when
+ * it is encrypted, extracted into a private `.import-<random>` directory with
+ * every member checked against the manifest, and renamed to the backup's name
+ * only when it is complete, not expired and not already in the store. The
+ * store lock is held throughout, and earlier import leftovers are removed
+ * under it. On any refusal the store is left as it was.
+ */
+export async function importBackup(input: {
+  infraDir: string;
+  file: string;
+  identityFile?: string;
+  now?: Date;
+  retentionDays?: number;
+  signal?: AbortSignal;
+}): Promise<ImportBackupResult> {
+  const file = resolveInvocationPath(input.file);
+  const identityFile =
+    input.identityFile === undefined ? undefined : resolveInvocationPath(input.identityFile);
+  const handle = await openRegularFile(file);
+  try {
+    const head = Buffer.alloc(AGE_HEADER_LENGTH);
+    const { bytesRead } = await handle.read(head, 0, head.length, 0);
+    const encrypted = coreServices.isAgeEncrypted(head.subarray(0, bytesRead));
+    if (encrypted && identityFile === undefined)
+      throw new Error(ENCRYPTED_WITHOUT_IDENTITY_MESSAGE);
+    const identity =
+      encrypted && identityFile !== undefined ? await readIdentityFile(identityFile) : undefined;
+    const retentionDays = input.retentionDays ?? importRetentionDays(input.infraDir);
+    const size = (await handle.stat()).size;
+    mkdirSync(join(input.infraDir, "backups"), { recursive: true, mode: 0o700 });
+    return await coreServices.withBackupStoreLock(
+      input.infraDir,
+      () =>
+        extractIntoStore(input.infraDir, handle, size, {
+          identity,
+          retentionDays,
+          now: input.now ?? new Date(),
+          signal: input.signal,
+        }),
+      input.signal,
+    );
+  } catch (error) {
+    if (input.signal?.aborted) throw new BackupImportInterruptedError();
+    throw error;
+  } finally {
+    await handle.close();
+  }
+}
+
+async function extractIntoStore(
+  infraDir: string,
+  handle: FileHandle,
+  size: number,
+  options: {
+    identity: string | undefined;
+    retentionDays: number;
+    now: Date;
+    signal: AbortSignal | undefined;
+  },
+): Promise<ImportBackupResult> {
+  const backupsRoot = join(infraDir, "backups");
+  removeImportLeftovers(backupsRoot);
+  coreServices.assertBackupStoreHasRoom(infraDir);
+  const hash = createHash("sha256");
+  const source = hashedFileStream(handle, hash, options.signal);
+  const plain =
+    options.identity === undefined
+      ? source.stream
+      : await coreServices.decryptStream(source.stream, options.identity);
+  const staging = join(backupsRoot, `.import-${randomBytes(8).toString("hex")}`);
+  // Removes the staging directory itself when any member is refused.
+  const { manifest } = await coreServices.extractPortable(plain, staging);
+  try {
+    if (source.read() !== size)
+      throw new Error("The file changed while it was read; nothing was imported");
+    assertValidBackupName(manifest.name);
+    const expiresAt = coreServices.backupRetentionExpiry(
+      manifest.createdAt,
+      options.retentionDays,
+      manifest.expiresAt,
+    );
+    if (Date.parse(expiresAt) < options.now.getTime())
+      throw new Error(`This backup expired on ${expiresAt} and cannot be imported`);
+    const target = join(backupsRoot, manifest.name);
+    if (exists(target))
+      throw new Error(
+        `A backup named ${manifest.name} already exists; delete it before importing this file`,
+      );
+    renameSync(staging, target);
+  } catch (error) {
+    rmSync(staging, { recursive: true, force: true });
+    throw error;
+  }
+  try {
+    fsyncPath(backupsRoot);
+  } catch {
+    // Some filesystems cannot sync a directory; every file was synced.
+  }
+  return {
+    name: manifest.name,
+    createdAt: manifest.createdAt,
+    release: manifest.release?.release ?? null,
+    fileSha256: hash.digest("hex"),
+  };
+}
+
 export function registerBackupTransferCommands(backup: Command): void {
   backup
     .command("export <name>")
@@ -164,5 +382,36 @@ export function registerBackupTransferCommands(backup: Command): void {
         log.warn(
           "The file is not encrypted: whoever holds it can read the instance's data and its keys. Set backup recipients in the platform configuration to encrypt exports.",
         );
+    });
+
+  backup
+    .command("import <file>")
+    .description(
+      "Add a portable backup file to this host's backups, decrypting it with an age identity when it is encrypted",
+    )
+    .option("--identity <file>", "age identity file that opens an encrypted backup file")
+    .action(async (file: string, options: { identity?: string }) => {
+      const interrupt = new AbortController();
+      const onSignal = () => interrupt.abort(new BackupImportInterruptedError());
+      process.once("SIGINT", onSignal);
+      process.once("SIGTERM", onSignal);
+      let result: ImportBackupResult;
+      try {
+        result = await importBackup({
+          infraDir: repoPaths().infraDir,
+          file,
+          ...(options.identity === undefined ? {} : { identityFile: options.identity }),
+          signal: interrupt.signal,
+        });
+      } catch (error) {
+        log.err((error as Error).message);
+        process.exit(error instanceof BackupImportInterruptedError ? 130 : 1);
+      } finally {
+        process.off("SIGINT", onSignal);
+        process.off("SIGTERM", onSignal);
+      }
+      log.ok(
+        `Imported ${kleur.bold(result.name)}, created ${result.createdAt}, release ${result.release ?? "not recorded"}`,
+      );
     });
 }
