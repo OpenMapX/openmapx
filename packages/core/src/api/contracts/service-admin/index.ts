@@ -50,6 +50,7 @@ import {
   adminServiceValidationErrorSchema,
 } from "./common";
 import {
+  adminBackupStatusSchema,
   adminServiceBackupCreateSchema,
   adminServiceBackupParamsSchema,
   adminServiceBackupRestoreSchema,
@@ -320,6 +321,16 @@ export const serviceAdminOperations = {
     path: "/api/admin/services/backups",
     auth: "admin",
     responses: { ...adminCommonResponses, 200: adminJson(adminServiceBackupsSchema) },
+  },
+  getAdminBackupStatus: {
+    method: "GET",
+    path: "/api/admin/services/backups/status",
+    auth: "admin",
+    responses: {
+      ...adminCommonResponses,
+      200: adminJson(adminBackupStatusSchema),
+      503: adminJson(httpErrorSchema),
+    },
   },
   createAdminServiceBackup: {
     method: "POST",

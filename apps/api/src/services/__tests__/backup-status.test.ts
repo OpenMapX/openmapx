@@ -10,12 +10,26 @@ const resolveSettingValues = vi.fn();
 vi.mock("../settings", () => ({
   resolveSettingValues: (...args: unknown[]) => resolveSettingValues(...args),
 }));
+const jobReads = vi.hoisted(() => ({
+  readActiveBackupJob: vi.fn(),
+  readLastCreateRun: vi.fn(),
+  readLastFailedCreateAt: vi.fn(),
+  readOldestJobCreatedAt: vi.fn(),
+  readRecentScheduledRuns: vi.fn(),
+}));
+vi.mock("../backup-job-reads", () => ({ ...jobReads, SCHEDULED_RUNS_READ: 8 }));
+const readStorageStatus = vi.fn();
+vi.mock("../storage-status", () => ({
+  readStorageStatus: (...args: unknown[]) => readStorageStatus(...args),
+}));
 
 const {
   BACKUP_INVENTORY_CACHE_MS,
   invalidateBackupInventory,
+  readAdminBackupStatus,
   readBackupInventory,
   readBackupSettings,
+  readBackupSummary,
 } = await import("../backup-status");
 
 function page(backupIds: string[]) {
@@ -129,5 +143,237 @@ describe("the backup settings", () => {
       keepOffHost: 14,
       verifyWeekly: false,
     });
+  });
+});
+
+const GiB = 2 ** 30;
+const NOW = "2026-12-10T12:00:00.000Z";
+const T1 = "2026-12-08T04:00:00.000Z";
+const T2 = "2026-12-09T04:00:00.000Z";
+
+interface EntrySketch {
+  backupId: string;
+  scope?: string;
+  createdAt?: string;
+  totalBytes: number;
+  corrupt?: boolean;
+  restorable?: boolean;
+}
+
+function entryOf(sketch: EntrySketch) {
+  if (sketch.corrupt)
+    return {
+      backupId: sketch.backupId,
+      createdAt: sketch.createdAt ?? "1970-01-01T00:00:00.000Z",
+      serviceCount: 0,
+      volumeCount: 0,
+      totalBytes: sketch.totalBytes,
+      corrupt: true,
+      corruptReason: "missing_file",
+    };
+  return {
+    backupId: sketch.backupId,
+    createdAt: sketch.createdAt ?? T1,
+    expiresAt: "2027-01-08T04:00:00.000Z",
+    release: null,
+    manifestDigest: "a".repeat(64),
+    formatVersion: 1,
+    scope: sketch.scope ?? "instance",
+    labels: { "openmapx.purpose": "scheduled" },
+    components: [],
+    extensions: [],
+    checks: { integrity: null, restoreTest: null },
+    restorable: sketch.restorable ?? true,
+    serviceCount: 1,
+    volumeCount: 0,
+    totalBytes: sketch.totalBytes,
+  };
+}
+
+function inventory(entries: EntrySketch[], store: Record<string, unknown> = {}) {
+  executeAndWait.mockImplementation(async () => ({
+    ...page([]),
+    ...store,
+    backups: entries.map(entryOf),
+  }));
+}
+
+function settings(values: Record<string, unknown> = {}) {
+  resolveSettingValues.mockResolvedValue({
+    "backups.scheduleEnabled": true,
+    "backups.scheduleTime": "",
+    "backups.keepLocal": 7,
+    "backups.keepOffHost": 30,
+    "backups.verifyWeekly": true,
+    ...values,
+  });
+}
+
+function storage(
+  status: { filesystems: Array<Record<string, unknown>> } | { unavailable: string },
+) {
+  readStorageStatus.mockResolvedValue(
+    "unavailable" in status
+      ? status
+      : {
+          measuredAt: NOW,
+          filesystems: status.filesystems.map((filesystem) => ({
+            totalInodes: null,
+            freeInodes: null,
+            sharedWith: [],
+            ...filesystem,
+          })),
+        },
+  );
+}
+
+describe("the backup summary and status", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(NOW), toFake: ["Date"] });
+    settings();
+    storage({ unavailable: "unreachable" });
+    jobReads.readActiveBackupJob.mockResolvedValue(null);
+    jobReads.readLastCreateRun.mockResolvedValue(null);
+    jobReads.readLastFailedCreateAt.mockResolvedValue(null);
+    jobReads.readOldestJobCreatedAt.mockResolvedValue(null);
+    jobReads.readRecentScheduledRuns.mockResolvedValue([]);
+  });
+
+  it("summarises the inventory and the next slot", async () => {
+    inventory([
+      { backupId: "s2", scope: "instance", createdAt: T2, totalBytes: 200 },
+      { backupId: "s1", scope: "instance", createdAt: T1, totalBytes: 100 },
+      { backupId: "c", corrupt: true, totalBytes: 0 },
+    ]);
+    await expect(readBackupSummary()).resolves.toEqual({
+      lastSucceededAt: T2,
+      lastFailedAt: null,
+      count: 2,
+      totalBytes: 300,
+      newestInstanceBytes: 200,
+      schedule: expect.stringMatching(/T04:\d{2}:00\.000Z$/),
+    });
+  });
+
+  it("takes the newest instance backup's size and the newest failed create", async () => {
+    inventory([
+      { backupId: "pre-update-x", scope: "services", createdAt: T2, totalBytes: 50 },
+      { backupId: "s1", scope: "instance", createdAt: T1, totalBytes: 100 },
+    ]);
+    jobReads.readLastFailedCreateAt.mockResolvedValue("2026-12-09T05:00:00.000Z");
+    await expect(readBackupSummary()).resolves.toMatchObject({
+      lastSucceededAt: T2,
+      lastFailedAt: "2026-12-09T05:00:00.000Z",
+      newestInstanceBytes: 100,
+    });
+  });
+
+  it("reports the schedule as null when it is off", async () => {
+    inventory([]);
+    settings({ "backups.scheduleEnabled": false });
+    expect((await readBackupSummary()).schedule).toBeNull();
+  });
+
+  it("reports a shared device's entry as the backups filesystem", async () => {
+    inventory([]);
+    storage({
+      filesystems: [
+        {
+          id: "data",
+          sharedWith: ["backups", "state", "docker"],
+          freeBytes: 50 * GiB,
+          totalBytes: 100 * GiB,
+          level: "ok",
+        },
+      ],
+    });
+    expect((await readAdminBackupStatus()).backupsFilesystem).toEqual({
+      freeBytes: 50 * GiB,
+      totalBytes: 100 * GiB,
+      level: "ok",
+    });
+  });
+
+  it("reports no backups filesystem when storage cannot be read or none covers backups", async () => {
+    inventory([]);
+    expect((await readAdminBackupStatus()).backupsFilesystem).toBeNull();
+    storage({
+      filesystems: [{ id: "data", freeBytes: 1, totalBytes: 2, level: "critical" }],
+    });
+    expect((await readAdminBackupStatus()).backupsFilesystem).toBeNull();
+  });
+
+  it("states the schedule, the last run, the last prune, the slot holder and the stale reading", async () => {
+    inventory(
+      [
+        { backupId: "s1", scope: "instance", createdAt: "2026-12-07T04:00:00.000Z", totalBytes: 9 },
+        {
+          backupId: "s0",
+          scope: "instance",
+          createdAt: "2026-12-09T04:00:00.000Z",
+          totalBytes: 9,
+          restorable: false,
+        },
+      ],
+      {
+        lastPrune: { at: "2026-12-10T03:00:00.000Z", ok: false, problems: ["old-1"] },
+        verifying: true,
+      },
+    );
+    settings({ "backups.scheduleTime": "02:30" });
+    const lastRun = {
+      jobId: "job-run",
+      type: "backup.schedule.run",
+      outcome: "failed",
+      at: "2026-12-10T02:45:00.000Z",
+    };
+    const slotHolder = {
+      jobId: "job-verify",
+      type: "backup.verify.run",
+      operation: null,
+      status: "running",
+      startedAt: "2026-12-10T11:00:00.000Z",
+    };
+    jobReads.readLastCreateRun.mockResolvedValue(lastRun);
+    jobReads.readActiveBackupJob.mockResolvedValue(slotHolder);
+    jobReads.readLastFailedCreateAt.mockResolvedValue(lastRun.at);
+    await expect(readAdminBackupStatus()).resolves.toEqual({
+      lastSucceededAt: "2026-12-09T04:00:00.000Z",
+      lastInstanceBackupAt: "2026-12-07T04:00:00.000Z",
+      lastFailedAt: lastRun.at,
+      lastRun,
+      scheduleEnabled: true,
+      scheduleTime: "02:30",
+      nextScheduledAt: "2026-12-11T02:30:00.000Z",
+      backupsFilesystem: null,
+      lastPrune: { at: "2026-12-10T03:00:00.000Z", ok: false, problems: ["old-1"] },
+      stale: { severity: "warning", since: "2026-12-07T04:00:00.000Z" },
+      slotHolder,
+      verifying: true,
+      count: 2,
+      totalBytes: 18,
+    });
+    expect(jobReads.readRecentScheduledRuns).toHaveBeenCalledWith(8);
+  });
+
+  it("reads an instance that never made a backup as stale from its oldest job, but not with the schedule off", async () => {
+    inventory([]);
+    jobReads.readOldestJobCreatedAt.mockResolvedValue("2026-12-01T00:00:00.000Z");
+    expect((await readAdminBackupStatus()).stale).toEqual({
+      severity: "critical",
+      since: "2026-12-01T00:00:00.000Z",
+    });
+    settings({ "backups.scheduleEnabled": false });
+    await expect(readAdminBackupStatus()).resolves.toMatchObject({
+      stale: null,
+      nextScheduledAt: null,
+      scheduleEnabled: false,
+    });
+  });
+
+  it("fails when the agent does not answer", async () => {
+    executeAndWait.mockRejectedValue(new Error("agent unavailable"));
+    await expect(readAdminBackupStatus()).rejects.toThrow("agent unavailable");
+    await expect(readBackupSummary()).rejects.toThrow("agent unavailable");
   });
 });

@@ -77,14 +77,28 @@ vi.mock("../../services/extension-settings.js", () => ({
   managedCapabilityTokenFor: (...args: unknown[]) => mockManagedCapabilityTokenFor(...args),
 }));
 
-const mockExecuteAndWait = vi
-  .fn()
-  .mockResolvedValue({ backups: [], nextCursor: null, warningCount: 0 });
+/** What a `backup.list` page reports beside its backups. */
+const BACKUP_STORE = {
+  nextCursor: null,
+  warningCount: 0,
+  importLeftovers: [] as string[],
+  lastPrune: null,
+  retentionDays: 30,
+  verifying: false,
+  instanceId: null,
+};
+const mockExecuteAndWait = vi.fn().mockResolvedValue({ backups: [], ...BACKUP_STORE });
 const mockOpsClient = {};
 vi.mock("../../services/ops-client.js", () => ({
   createApiOpsClient: () => mockOpsClient,
   createDurableOpsKey: () => `opk1_${"a".repeat(43)}`,
   executeAndWait: (...args: unknown[]) => mockExecuteAndWait(...args),
+}));
+
+const mockReadAdminBackupStatus = vi.hoisted(() => vi.fn());
+vi.mock("../../services/backup-status.js", async (importActual) => ({
+  ...(await importActual<typeof import("../../services/backup-status.js")>()),
+  readAdminBackupStatus: (...args: unknown[]) => mockReadAdminBackupStatus(...args),
 }));
 
 // DB (needed for service config routes)
@@ -478,8 +492,7 @@ describe("backup administration", () => {
           totalBytes: 42,
         },
       ],
-      nextCursor: null,
-      warningCount: 0,
+      ...BACKUP_STORE,
     });
 
     const response = await app.inject({ method: "GET", url: "/admin/services/backups" });
@@ -498,6 +511,8 @@ describe("backup administration", () => {
       ],
       warnings: [],
       root: "ops-agent-managed",
+      importLeftovers: [],
+      retentionDays: 30,
     });
     expect(mockExecuteAndWait).toHaveBeenCalledWith(
       mockOpsClient,
@@ -554,8 +569,7 @@ describe("backup administration", () => {
         volumeCount: 1,
         totalBytes: 42,
       })),
-      nextCursor: null,
-      warningCount: 0,
+      ...BACKUP_STORE,
     });
     const lists = () =>
       mockExecuteAndWait.mock.calls.filter((call) => call[1]?.kind === "backup.list").length;
@@ -696,6 +710,207 @@ describe("backup administration", () => {
         "'linked' is not a backup directory (for example a link or a file); remove it on the host",
     });
     expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+  });
+
+  const status = {
+    lastSucceededAt: "2026-12-09T04:23:00.000Z",
+    lastInstanceBackupAt: "2026-12-09T04:23:00.000Z",
+    lastFailedAt: null,
+    lastRun: {
+      jobId: "job-run",
+      type: "backup.schedule.run",
+      outcome: "succeeded",
+      at: "2026-12-09T05:00:00.000Z",
+    },
+    scheduleEnabled: true,
+    scheduleTime: "",
+    nextScheduledAt: "2026-12-10T04:23:00.000Z",
+    backupsFilesystem: { freeBytes: 50, totalBytes: 100, level: "ok" },
+    lastPrune: { at: "2026-12-09T03:00:00.000Z", ok: false, problems: ["old-1"] },
+    stale: { severity: "warning", since: "2026-12-07T04:23:00.000Z" },
+    slotHolder: {
+      jobId: "job-verify",
+      type: "backup.verify.run",
+      operation: null,
+      status: "running",
+      startedAt: "2026-12-09T10:00:00.000Z",
+    },
+    verifying: false,
+    count: 3,
+    totalBytes: 300,
+  };
+
+  it("serves the backup status to an admin with every field", async () => {
+    mockReadAdminBackupStatus.mockResolvedValueOnce(status);
+    const response = await app.inject({ method: "GET", url: "/admin/services/backups/status" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      scheduleEnabled: true,
+      backupsFilesystem: { level: "ok" },
+    });
+    expect(response.json()).toEqual(status);
+    expect(mockRequireAdmin).toHaveBeenCalled();
+  });
+
+  it("answers 503 when the backup status cannot be read", async () => {
+    mockReadAdminBackupStatus.mockRejectedValueOnce(new Error("agent unavailable"));
+    const response = await app.inject({ method: "GET", url: "/admin/services/backups/status" });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({ error: "The backup status is not available" });
+  });
+
+  it("labels a backup created from the panel as manual and passes its scope", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/admin/services/backups",
+      headers: { "idempotency-key": "route-retained-mutation-fixture-0007" },
+      payload: { scope: { serviceIds: ["postgis", "postgis"] } },
+    });
+    expect(response.statusCode).toBe(200);
+    const [type, payload] = mockJobRunnerEnqueue.mock.calls[0] ?? [];
+    expect(type).toBe("backup.operation.run");
+    expect(payload).toEqual({
+      operation: "create",
+      name: undefined,
+      scope: { serviceIds: ["postgis"] },
+    });
+    expect(callArg(mockWriteAuditLog, 0, 0)).toMatchObject({
+      action: "backup.create",
+      details: { name: null, serviceIds: ["postgis"], jobId: "job-123" },
+    });
+  });
+
+  it.each([
+    { scope: { serviceIds: [] } },
+    { scope: { serviceIds: [""] } },
+    { scope: { serviceIds: ["postgis"], labels: {} } },
+    { scope: {} },
+    { purpose: "pre-update" },
+  ])("refuses a create body %j", async (payload) => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/admin/services/backups",
+      headers: { "idempotency-key": "route-retained-mutation-fixture-0008" },
+      payload,
+    });
+    expect(response.statusCode).toBe(400);
+    expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+  });
+
+  it("lists purpose, scope, components, checks, corrupt reasons and import leftovers", async () => {
+    const checked = {
+      integrity: { at: "2026-12-09T06:00:00.000Z", ok: true },
+      restoreTest: null,
+    };
+    mockExecuteAndWait.mockResolvedValueOnce({
+      ...BACKUP_STORE,
+      importLeftovers: [".import-0123456789abcdef"],
+      retentionDays: 14,
+      backups: [
+        {
+          backupId: "scheduled-1",
+          createdAt: "2026-12-09T04:23:00.000Z",
+          expiresAt: "2026-12-23T04:23:00.000Z",
+          release: "1.2.3",
+          manifestDigest: "a".repeat(64),
+          formatVersion: 1,
+          scope: "instance",
+          labels: { "openmapx.purpose": "scheduled", "openmapx.job": "job-run" },
+          components: [
+            { kind: "database", serviceId: "postgis", sizeBytes: 10, sha256: "b".repeat(64) },
+            {
+              kind: "volume",
+              serviceId: "valhalla",
+              volumeId: "valhalla-tiles",
+              sizeBytes: 20,
+              sha256: "c".repeat(64),
+            },
+            { kind: "keys", sizeBytes: 1, sha256: "d".repeat(64) },
+          ],
+          extensions: [{ id: "demo-ext", version: "1.0.0" }],
+          checks: checked,
+          restorable: true,
+          serviceCount: 2,
+          volumeCount: 1,
+          totalBytes: 31,
+        },
+        ...(["missing_file", "unsafe_entry", "missing_manifest", "invalid_manifest"] as const).map(
+          (corruptReason) => ({
+            backupId: `broken-${corruptReason.replace("_", "-")}`,
+            createdAt: "1970-01-01T00:00:00.000Z",
+            serviceCount: 0,
+            volumeCount: 0,
+            totalBytes: 0,
+            corrupt: true,
+            corruptReason,
+          }),
+        ),
+      ],
+    });
+    const body = (await app.inject({ method: "GET", url: "/admin/services/backups" })).json();
+    expect(body.backups[0]).toEqual({
+      name: "scheduled-1",
+      createdAt: "2026-12-09T04:23:00.000Z",
+      expiresAt: "2026-12-23T04:23:00.000Z",
+      release: "1.2.3",
+      purpose: "scheduled",
+      labels: { "openmapx.purpose": "scheduled", "openmapx.job": "job-run" },
+      scope: "instance",
+      components: [
+        { kind: "database", serviceId: "postgis", sizeBytes: 10 },
+        { kind: "volume", serviceId: "valhalla", volumeId: "valhalla-tiles", sizeBytes: 20 },
+        { kind: "keys", sizeBytes: 1 },
+      ],
+      checks: checked,
+      restorable: true,
+      extensions: [{ id: "demo-ext", version: "1.0.0" }],
+      serviceCount: 2,
+      volumeCount: 1,
+      totalBytes: 31,
+    });
+    // Newest first, then by name.
+    expect(body.backups.slice(1)).toEqual(
+      ["invalid_manifest", "missing_file", "missing_manifest", "unsafe_entry"].map(
+        (corruptReason) => ({
+          name: `broken-${corruptReason.replace("_", "-")}`,
+          createdAt: "1970-01-01T00:00:00.000Z",
+          serviceCount: 0,
+          volumeCount: 0,
+          totalBytes: 0,
+          corrupt: true,
+          corruptReason,
+        }),
+      ),
+    );
+    expect(body.importLeftovers).toEqual([".import-0123456789abcdef"]);
+    expect(body.retentionDays).toBe(14);
+    expect(body.warnings).toEqual(["4 backup entries could not be validated"]);
+  });
+
+  it("reads a backup without a purpose label as manual", async () => {
+    mockExecuteAndWait.mockResolvedValueOnce({
+      ...BACKUP_STORE,
+      backups: [
+        {
+          backupId: "manual-1",
+          createdAt: "2026-12-09T04:23:00.000Z",
+          release: null,
+          manifestDigest: "a".repeat(64),
+          formatVersion: 1,
+          scope: "services",
+          labels: {},
+          components: [],
+          extensions: [],
+          checks: { integrity: null, restoreTest: null },
+          restorable: true,
+          serviceCount: 1,
+          volumeCount: 0,
+          totalBytes: 1,
+        },
+      ],
+    });
+    const body = (await app.inject({ method: "GET", url: "/admin/services/backups" })).json();
+    expect(body.backups[0]).toMatchObject({ purpose: "manual", scope: "services", release: null });
   });
 });
 
@@ -941,9 +1156,7 @@ describe("host changes while an update is open", () => {
   };
   afterEach(() => {
     mockReadReleaseStatus.mockReset().mockResolvedValue(closedRelease);
-    mockExecuteAndWait
-      .mockReset()
-      .mockResolvedValue({ backups: [], nextCursor: null, warningCount: 0 });
+    mockExecuteAndWait.mockReset().mockResolvedValue({ backups: [], ...BACKUP_STORE });
   });
 
   const requests: Array<[string, () => InjectOptions]> = [

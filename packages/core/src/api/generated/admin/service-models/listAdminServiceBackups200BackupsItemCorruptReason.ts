@@ -8,4 +8,5 @@ export const ListAdminServiceBackups200BackupsItemCorruptReason = {
   missing_manifest: "missing_manifest",
   invalid_manifest: "invalid_manifest",
   unsafe_entry: "unsafe_entry",
+  missing_file: "missing_file",
 } as const;

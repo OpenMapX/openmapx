@@ -13,7 +13,11 @@ import {
   validateServiceSelectionForWrite,
 } from "../services/admin-cli";
 import type { BackupInventory } from "../services/backup-inventory";
-import { invalidateBackupInventory, readBackupInventory } from "../services/backup-status";
+import {
+  invalidateBackupInventory,
+  readAdminBackupStatus,
+  readBackupInventory,
+} from "../services/backup-status";
 import { inspectServiceConfiguration } from "../services/configuration-ownership-view";
 import {
   DAWARICH_CREDENTIAL_MANAGED_CODE,
@@ -140,6 +144,23 @@ function presentBackupInventory(inventory: BackupInventory) {
       createdAt: backup.createdAt,
       ...(backup.expiresAt ? { expiresAt: backup.expiresAt } : {}),
       ...(backup.release !== undefined ? { release: backup.release } : {}),
+      ...(backup.labels !== undefined
+        ? { purpose: coreServices.backupPurposeOf(backup.labels), labels: backup.labels }
+        : {}),
+      ...(backup.scope !== undefined ? { scope: backup.scope } : {}),
+      ...(backup.components !== undefined
+        ? {
+            components: backup.components.map((component) => ({
+              kind: component.kind,
+              ...(component.serviceId !== undefined ? { serviceId: component.serviceId } : {}),
+              ...(component.volumeId !== undefined ? { volumeId: component.volumeId } : {}),
+              sizeBytes: component.sizeBytes,
+            })),
+          }
+        : {}),
+      ...(backup.checks !== undefined ? { checks: backup.checks } : {}),
+      ...(backup.restorable !== undefined ? { restorable: backup.restorable } : {}),
+      ...(backup.extensions !== undefined ? { extensions: backup.extensions } : {}),
       serviceCount: backup.serviceCount,
       volumeCount: backup.volumeCount,
       totalBytes: backup.totalBytes,
@@ -147,7 +168,28 @@ function presentBackupInventory(inventory: BackupInventory) {
     })),
     warnings: warnings === 0 ? [] : [`${warnings} backup entries could not be validated`],
     root: "ops-agent-managed",
+    importLeftovers: inventory.importLeftovers,
+    retentionDays: inventory.retentionDays,
   };
+}
+
+/** A scope body's service ids, deduplicated, or null when it is not a non-empty list of names. */
+function backupScopeServiceIds(scope: unknown): string[] | null {
+  if (
+    scope === null ||
+    typeof scope !== "object" ||
+    Array.isArray(scope) ||
+    !hasOnlyBodyKeys(scope, new Set(["serviceIds"]))
+  )
+    return null;
+  const serviceIds = (scope as { serviceIds?: unknown }).serviceIds;
+  if (!Array.isArray(serviceIds) || serviceIds.length === 0) return null;
+  const ids: string[] = [];
+  for (const id of serviceIds) {
+    if (typeof id !== "string" || id.trim().length === 0) return null;
+    if (!ids.includes(id.trim())) ids.push(id.trim());
+  }
+  return ids;
 }
 
 export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
@@ -949,9 +991,19 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     presentBackupInventory(await readBackupInventory()),
   );
 
+  // GET /admin/services/backups/status — schedule, last run, free space, last prune
+  registerServiceAdminRoute(app, "getAdminBackupStatus", async (_req, reply) => {
+    try {
+      return await readAdminBackupStatus();
+    } catch {
+      reply.status(503);
+      return { error: "The backup status is not available" };
+    }
+  });
+
   // POST /admin/services/backups — create backup job
   registerServiceAdminRoute(app, "createAdminServiceBackup", async (req, reply) => {
-    if (!hasOnlyBodyKeys(req.body, new Set(["name"]))) {
+    if (!hasOnlyBodyKeys(req.body, new Set(["name", "scope"]))) {
       reply.status(400);
       return { error: "Request contains unsupported fields" };
     }
@@ -964,9 +1016,19 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         return { error: (err as Error).message };
       }
     }
+    const scopeIds =
+      req.body?.scope === undefined ? undefined : backupScopeServiceIds(req.body.scope);
+    if (scopeIds === null) {
+      reply.status(400);
+      return { error: "A scoped backup names at least one service" };
+    }
 
     const adminSession = getAdminSession(req),
-      payload = { operation: "create", name: name || undefined },
+      payload = {
+        operation: "create",
+        name: name || undefined,
+        ...(scopeIds ? { scope: { serviceIds: scopeIds } } : {}),
+      },
       key = parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
       // A retry of a recorded request returns its job, even while an update is open.
       retained = await lookupMaintenanceJob(
@@ -989,7 +1051,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       actorId: adminSession.user.id,
       targetId: name || "auto",
       action: "backup.create",
-      details: { name: name || null, jobId },
+      details: { name: name || null, ...(scopeIds ? { serviceIds: scopeIds } : {}), jobId },
       request: req,
     });
     return { ok: true, jobId };

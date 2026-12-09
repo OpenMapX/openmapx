@@ -95,7 +95,8 @@ function restorableInstance(entry: BackupEntry): boolean {
   );
 }
 
-function newestRestorableInstance(backups: readonly BackupEntry[]): BackupEntry | null {
+/** The newest instance backup that is not corrupt and that this release can restore, or null. */
+export function newestRestorableInstance(backups: readonly BackupEntry[]): BackupEntry | null {
   let newest: BackupEntry | null = null;
   for (const entry of backups) {
     if (!restorableInstance(entry)) continue;
@@ -107,6 +108,51 @@ function newestRestorableInstance(backups: readonly BackupEntry[]): BackupEntry 
 
 function days(ms: number): number {
   return Math.floor(ms / DAY_MS);
+}
+
+/**
+ * The `backup-stale` reading: stale since the newest restorable instance
+ * backup was taken, or, with none, since the oldest scheduled run (a parked
+ * one counting from its creation), or with no run since `staleFallbackSince`;
+ * not stale while the schedule is off or within 48 hours. Null when there is
+ * nothing to measure from.
+ */
+export function readBackupStaleness(
+  input: Pick<BackupAttentionInput, "now" | "scheduleEnabled" | "scheduledRuns"> & {
+    inventory: Pick<BackupAttentionInput["inventory"], "backups">;
+    staleFallbackSince?: string | null;
+  },
+):
+  | { stale: false }
+  | { stale: true; severity: "warning" | "critical"; since: string; newestBackupId: string | null }
+  | null {
+  if (!input.scheduleEnabled) return { stale: false };
+  const now = input.now.getTime();
+  const newest = newestRestorableInstance(input.inventory.backups);
+  let since: number | null;
+  if (newest !== null) {
+    since = Date.parse(newest.createdAt);
+  } else {
+    const runTimes = input.scheduledRuns.flatMap((run) => {
+      const time = run.finishedAt ?? run.createdAt ?? null;
+      const at = time === null ? Number.NaN : Date.parse(time);
+      return Number.isNaN(at) ? [] : [at];
+    });
+    const fallback =
+      input.staleFallbackSince === undefined || input.staleFallbackSince === null
+        ? Number.NaN
+        : Date.parse(input.staleFallbackSince);
+    since = runTimes.length > 0 ? Math.min(...runTimes) : Number.isNaN(fallback) ? null : fallback;
+  }
+  if (since === null) return null;
+  const ageMs = now - since;
+  if (ageMs <= STALE_WARNING_MS) return newest === null ? null : { stale: false };
+  return {
+    stale: true,
+    severity: ageMs > STALE_CRITICAL_MS ? "critical" : "warning",
+    since: new Date(since).toISOString(),
+    newestBackupId: newest?.backupId ?? null,
+  };
 }
 
 /** Which backup items to raise and which keys to resolve. A key without a reading is in neither list. */
@@ -157,42 +203,19 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
   const newest = newestRestorableInstance(input.inventory.backups);
   const newestAgeMs = newest ? now - Date.parse(newest.createdAt) : null;
 
-  if (!input.scheduleEnabled) {
-    resolve.push(K.stale);
-  } else if (newest !== null && newestAgeMs !== null) {
-    if (newestAgeMs > STALE_WARNING_MS)
-      raise.push(
-        item(
-          K.stale,
-          newestAgeMs > STALE_CRITICAL_MS ? "critical" : "warning",
-          `No backup for ${days(newestAgeMs)} days`,
-          `The newest restorable instance backup is ${newest.backupId}.`,
-        ),
-      );
-    else resolve.push(K.stale);
-  } else {
-    const runTimes = input.scheduledRuns.flatMap((run) => {
-      const time = run.finishedAt ?? run.createdAt ?? null;
-      const at = time === null ? Number.NaN : Date.parse(time);
-      return Number.isNaN(at) ? [] : [at];
-    });
-    const fallback =
-      input.staleFallbackSince === undefined || input.staleFallbackSince === null
-        ? Number.NaN
-        : Date.parse(input.staleFallbackSince);
-    const since =
-      runTimes.length > 0 ? Math.min(...runTimes) : Number.isNaN(fallback) ? null : fallback;
-    const oldestRunAgeMs = since === null ? null : now - since;
-    if (oldestRunAgeMs !== null && oldestRunAgeMs > STALE_WARNING_MS)
-      raise.push(
-        item(
-          K.stale,
-          oldestRunAgeMs > STALE_CRITICAL_MS ? "critical" : "warning",
-          `No backup for ${days(oldestRunAgeMs)} days`,
-          "No restorable instance backup exists.",
-        ),
-      );
-  }
+  const staleness = readBackupStaleness(input);
+  if (staleness?.stale)
+    raise.push(
+      item(
+        K.stale,
+        staleness.severity,
+        `No backup for ${days(now - Date.parse(staleness.since))} days`,
+        staleness.newestBackupId === null
+          ? "No restorable instance backup exists."
+          : `The newest restorable instance backup is ${staleness.newestBackupId}.`,
+      ),
+    );
+  else if (staleness) resolve.push(K.stale);
 
   const retentionDays = input.inventory.retentionDays;
   const windowMs = Math.min(

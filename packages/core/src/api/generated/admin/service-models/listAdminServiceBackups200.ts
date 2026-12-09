@@ -7,4 +7,6 @@ export type ListAdminServiceBackups200 = {
   backups: ListAdminServiceBackups200BackupsItem[];
   warnings: string[];
   root: ListAdminServiceBackups200Root;
+  importLeftovers: string[];
+  retentionDays: number | null;
 };

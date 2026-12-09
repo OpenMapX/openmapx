@@ -26,6 +26,7 @@ import {
   readOldestJobCreatedAt,
   readRecentScheduledRuns,
   readScheduleSlotServed,
+  SCHEDULED_RUNS_READ,
   type TickJob,
 } from "./backup-job-reads";
 import { planLocalCountRetention, type RetentionCandidate } from "./backup-retention-plan";
@@ -42,8 +43,6 @@ import { registerPeriodicTask } from "./scheduler";
 export const BACKUPS_TICK_TASK = "backups-tick";
 
 const BACKUPS_TICK_INTERVAL_MS = 300_000;
-/** Enough finished scheduled runs to see two consecutive failures and how long none has succeeded. */
-const SCHEDULED_RUNS_READ = 8;
 /** How long a backup whose retention delete failed is left alone before the tick tries again. */
 const RETENTION_DELETE_BACKOFF_MS = 3_600_000;
 

@@ -1,11 +1,17 @@
 /**
- * The backup jobs as the backup tick reads them from `admin_job`. A run is
- * "parked" while it waits for recovery
+ * The backup jobs as the backup tick and the backup status read them from
+ * `admin_job`. A run is "parked" while it waits for recovery
  * (`result.observation.reason = 'recovery_required'`); every terminal write
  * drops that observation.
  */
-import { ACTIVE_JOB_STATUSES, type JobStatus } from "@openmapx/core/jobs";
-import { and, desc, eq, gte, inArray, min, or, type SQL, sql } from "drizzle-orm";
+import {
+  ACTIVE_JOB_STATUSES,
+  type ActiveJobStatus,
+  BACKUP_JOB_TYPES,
+  type BackupJobType,
+  type JobStatus,
+} from "@openmapx/core/jobs";
+import { and, asc, desc, eq, gte, inArray, min, or, type SQL, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
 
@@ -19,6 +25,9 @@ export interface TickJob {
   finishedAt: string | null;
   recoveryRequired: boolean;
 }
+
+/** Enough finished scheduled runs to see two consecutive failures and how long none has succeeded. */
+export const SCHEDULED_RUNS_READ = 8;
 
 const FINISHED: readonly JobStatus[] = ["succeeded", "failed"];
 const PARKED_SQL = sql`${adminJob.result}->'observation'->>'reason' = 'recovery_required'`;
@@ -147,4 +156,91 @@ export async function readFailedRetentionDeletesSince(since: Date): Promise<stri
 export async function readOldestJobCreatedAt(): Promise<string | null> {
   const [row] = await db.select({ at: min(adminJob.createdAt) }).from(adminJob);
   return row?.at ? new Date(row.at).toISOString() : null;
+}
+
+/** A job that creates a backup: a scheduled run or a manual create. */
+const CREATES_BACKUP_SQL = or(
+  eq(adminJob.type, "backup.schedule.run"),
+  and(eq(adminJob.type, "backup.operation.run"), sql`${adminJob.payload}->>'operation' = 'create'`),
+);
+
+/** When the newest failed job that creates a backup finished, or null. */
+export async function readLastFailedCreateAt(): Promise<string | null> {
+  const [row] = await db
+    .select({ finishedAt: adminJob.finishedAt })
+    .from(adminJob)
+    .where(and(CREATES_BACKUP_SQL, eq(adminJob.status, "failed")))
+    .orderBy(desc(sql`coalesce(${adminJob.finishedAt}, ${adminJob.createdAt})`))
+    .limit(1);
+  return row?.finishedAt?.toISOString() ?? null;
+}
+
+export interface BackupCreateRun {
+  jobId: string;
+  type: "backup.schedule.run" | "backup.operation.run";
+  outcome: "succeeded" | "failed" | "recovery_required";
+  at: string;
+}
+
+/** The newest job that creates a backup and ended or waits for recovery, or null. */
+export async function readLastCreateRun(): Promise<BackupCreateRun | null> {
+  const [row] = await db
+    .select(tickJobColumns)
+    .from(adminJob)
+    .where(and(CREATES_BACKUP_SQL, finishedOrParked()))
+    .orderBy(...newestFirst)
+    .limit(1);
+  if (!row) return null;
+  return {
+    jobId: row.id,
+    type: row.type === "backup.schedule.run" ? "backup.schedule.run" : "backup.operation.run",
+    outcome:
+      row.recoveryRequired === true
+        ? "recovery_required"
+        : row.status === "succeeded"
+          ? "succeeded"
+          : "failed",
+    at: (row.finishedAt ?? row.createdAt).toISOString(),
+  };
+}
+
+export interface ActiveBackupJob {
+  jobId: string;
+  type: BackupJobType;
+  operation: string | null;
+  status: ActiveJobStatus;
+  startedAt: string | null;
+}
+
+/** The oldest active backup job, the one holding the backup slot, or null. */
+export async function readActiveBackupJob(): Promise<ActiveBackupJob | null> {
+  const [row] = await db
+    .select({
+      id: adminJob.id,
+      type: adminJob.type,
+      status: adminJob.status,
+      payload: adminJob.payload,
+      startedAt: adminJob.startedAt,
+    })
+    .from(adminJob)
+    .where(
+      and(
+        inArray(adminJob.type, [...BACKUP_JOB_TYPES]),
+        adminJobStatusIn(adminJob.status, ACTIVE_JOB_STATUSES),
+      ),
+    )
+    .orderBy(asc(adminJob.createdAt))
+    .limit(1);
+  if (!row) return null;
+  const operation =
+    typeof row.payload === "object" && row.payload !== null
+      ? (row.payload as { operation?: unknown }).operation
+      : undefined;
+  return {
+    jobId: row.id,
+    type: row.type as BackupJobType,
+    operation: typeof operation === "string" ? operation : null,
+    status: row.status as ActiveJobStatus,
+    startedAt: row.startedAt?.toISOString() ?? null,
+  };
 }
