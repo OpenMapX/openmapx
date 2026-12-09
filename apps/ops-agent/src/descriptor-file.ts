@@ -263,49 +263,6 @@ export function readDescriptorAnchoredUtf8(
   }
 }
 
-/**
- * Hash one fixed relative file while it is held open.  This is intentionally
- * separate from the bounded UTF-8 reader: backup members can be multi-gigabyte
- * binary streams and must never be concatenated in memory.  The descriptor,
- * its parent chain and the directory entry are checked before and after the
- * read so a replacement/rename cannot make a previously trusted digest refer
- * to different bytes.
- */
-export function hashDescriptorAnchoredFile(
-  rootDir: string,
-  components: readonly string[],
-  options: DescriptorHashOptions,
-): { sizeBytes: number; sha256: string } {
-  const descriptors: number[] = [];
-  try {
-    const target = openHashTarget(rootDir, components, options, descriptors);
-    const hash = createHash("sha256");
-    const chunk = Buffer.allocUnsafe(HASH_CHUNK_BYTES);
-    let offset = 0;
-    while (offset < target.sizeBytes) {
-      const count = readSync(
-        target.descriptor,
-        chunk,
-        0,
-        Math.min(chunk.byteLength, target.sizeBytes - offset),
-        offset,
-      );
-      if (count < 1) throw new Error("short read");
-      hash.update(chunk.subarray(0, count));
-      offset += count;
-      options.hooks?.afterRead?.();
-    }
-    const extra = Buffer.alloc(1);
-    if (readSync(target.descriptor, extra, 0, 1, target.sizeBytes) !== 0)
-      throw new Error("file grew");
-    return finishHash(target, hash.digest("hex"), options);
-  } catch {
-    throw new Error("Trusted file hash rejected");
-  } finally {
-    closeDescriptors(descriptors);
-  }
-}
-
 function readAt(descriptor: number, buffer: Buffer, length: number, position: number) {
   return new Promise<number>((resolve, reject) => {
     read(descriptor, buffer, 0, length, position, (error, count) =>
@@ -315,8 +272,13 @@ function readAt(descriptor: number, buffer: Buffer, length: number, position: nu
 }
 
 /**
- * The same anchored, identity-checked hash, read a chunk at a time off the
- * event loop, so the agent keeps answering while a large file is read. The
+ * Hash one fixed relative file while it is held open.  This is intentionally
+ * separate from the bounded UTF-8 reader: backup members can be multi-gigabyte
+ * binary streams and must never be concatenated in memory.  The descriptor,
+ * its parent chain and the directory entry are checked before and after the
+ * read so a replacement/rename cannot make a previously trusted digest refer
+ * to different bytes.  It reads a chunk at a time off the event loop, so the
+ * agent keeps answering while a large file is read. The
  * signal is checked before every chunk; once it is aborted the hash ends with
  * the signal's reason instead of a digest.
  */
