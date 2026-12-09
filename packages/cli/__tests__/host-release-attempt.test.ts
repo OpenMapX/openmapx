@@ -22,6 +22,7 @@ import {
   runHostUpdateCommand,
 } from "../src/lib/host-release-attempt";
 import type { LauncherContext } from "../src/lib/launcher-reexec";
+import { formatOneManifest } from "./helpers/backup-manifest";
 import { candidateOf, releaseWith } from "./helpers/release-helper-instance";
 
 const U = "3d0f7c2e-5b8a-4e1f-9c6d-2a7b8e9f0a1b";
@@ -764,16 +765,13 @@ describe("the in-process host attempt", () => {
     mkdirSync(backups, { recursive: true, mode: 0o700 });
     writeFileSync(
       join(backups, "manifest.json"),
-      JSON.stringify({
-        formatVersion: services.BACKUP_FORMAT_VERSION,
-        name: "pre-update-0193",
-        createdAt: "2026-12-01T10:00:00.000Z",
-        scope: "instance",
-        labels: {},
-        release: null,
-        databaseMigration: null,
-        services: [],
-      }),
+      JSON.stringify(
+        formatOneManifest({
+          name: "pre-update-0193",
+          createdAt: "2026-12-01T10:00:00.000Z",
+          services: [],
+        }),
+      ),
       { mode: 0o600 },
     );
     const confirm = vi.fn(async () => false);

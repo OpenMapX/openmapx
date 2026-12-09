@@ -1,9 +1,15 @@
 import { type AdminSystemStatus, HOST_MUTATING_JOB_TYPES } from "@openmapx/core/api-contracts";
-import type { SYSTEM_MAINTENANCE_JOB_TYPES } from "@openmapx/core/jobs";
+import {
+  type AdminJobType,
+  BACKUP_JOB_TYPES,
+  SYSTEM_MAINTENANCE_JOB_TYPES,
+} from "@openmapx/core/jobs";
 import type { ReceivedOpsResultFor } from "@openmapx/core/ops";
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify";
 import { ActiveMaintenanceConflict } from "../services/active-maintenance-conflict";
 import type { AdminJobProtocol } from "../services/admin-job-state";
+import type { BackupInventory } from "../services/backup-inventory";
+import { BACKUP_INVENTORY_CACHE_MS, readBackupInventory } from "../services/backup-status";
 import { hostControlConfigured } from "../services/deployment-mode";
 import { DIRECT_OPS_IDEMPOTENCY_HEADER } from "../services/direct-ops-idempotency";
 import { extensionManifestIncompatibilities } from "../services/extension-compatibility";
@@ -130,16 +136,33 @@ type StatusUpdateFields = Pick<
   | "revertEnvironmentChanged"
 >;
 
-/** The pre-update backup's time from the agent's backup list; null when it cannot be read there. */
-async function backupCreatedAt(backupId: string, identity: string): Promise<string | null> {
+/** The backup a fresh read of the backup list last did not find, and when. */
+let freshBackupMiss: { backupId: string; at: number } | null = null;
+
+/**
+ * The pre-update backup's time from the agent's backup list; null when it
+ * cannot be read there. The shared list can predate a backup the update has
+ * just made, so a backup missing from it is looked up once more in a fresh
+ * read, at most once per cache period while it stays missing or the read
+ * fails.
+ */
+async function backupCreatedAt(backupId: string): Promise<string | null> {
+  const createdAtIn = (inventory: BackupInventory) =>
+    inventory.backups.find((backup) => backup.backupId === backupId)?.createdAt ?? null;
   try {
-    const inventory = await executeAndWait(
-      createApiOpsClient(),
-      { kind: "backup.list" },
-      createDurableOpsKey("admin.system.backup.list", identity),
-      { signal: AbortSignal.timeout(30_000) },
-    );
-    return inventory.backups.find((backup) => backup.backupId === backupId)?.createdAt ?? null;
+    const cached = createdAtIn(await readBackupInventory());
+    if (cached !== null) return cached;
+    if (
+      freshBackupMiss?.backupId === backupId &&
+      Date.now() - freshBackupMiss.at < BACKUP_INVENTORY_CACHE_MS
+    )
+      return null;
+    // Recorded before the read, so a failing read or overlapping polls do not each start another.
+    const miss = { backupId, at: Date.now() };
+    freshBackupMiss = miss;
+    const fresh = createdAtIn(await readBackupInventory({ maxAgeMs: 0 }));
+    if (fresh !== null && freshBackupMiss === miss) freshBackupMiss = null;
+    return fresh;
   } catch {
     return null;
   }
@@ -155,7 +178,7 @@ async function backupCreatedAt(backupId: string, identity: string): Promise<stri
  * attempt whose helper has not written progress yet, and the progress is the
  * earlier attempt's: it is reported as running, without that outcome.
  */
-async function updateState(identity: string): Promise<StatusUpdateFields> {
+async function updateState(): Promise<StatusUpdateFields> {
   const status = await readReleaseStatus();
   if ("unavailable" in status)
     return {
@@ -172,9 +195,7 @@ async function updateState(identity: string): Promise<StatusUpdateFields> {
   const outcome = progress?.outcome ?? null;
   const backupId = update?.backupId ?? null;
   const createdAt =
-    backupId && (status.open || outcome === "reverted")
-      ? await backupCreatedAt(backupId, identity)
-      : null;
+    backupId && (status.open || outcome === "reverted") ? await backupCreatedAt(backupId) : null;
   return {
     update: update
       ? {
@@ -255,10 +276,30 @@ async function rejectUnavailable(
   };
 }
 
-async function activeMaintenanceJob() {
-  const active = await Promise.all(
-    HOST_MUTATING_JOB_TYPES.map((type) => jobRunner.findActive(type)),
+/** Every job a maintenance request waits for, a scheduled backup in the slot among them. */
+const MAINTENANCE_HOLDER_TYPES = [
+  ...new Set<AdminJobType>([...HOST_MUTATING_JOB_TYPES, ...SYSTEM_MAINTENANCE_JOB_TYPES]),
+];
+/** What diagnostics and an update check wait for: no backup job, since both only read. */
+const READER_HOLDER_TYPES = MAINTENANCE_HOLDER_TYPES.filter(
+  (type) => !(BACKUP_JOB_TYPES as readonly string[]).includes(type),
+);
+
+/** Whether a maintenance request only reads the host: diagnostics or an update check. */
+function readsOnly(type: (typeof SYSTEM_MAINTENANCE_JOB_TYPES)[number], payload: unknown): boolean {
+  return (
+    type === "system.diagnostics.collect" ||
+    (type === "system.update" && (payload as { operation?: unknown }).operation === "check")
   );
+}
+
+/**
+ * The active job a maintenance request waits for, so its 409 can name it. A
+ * request that only reads does not wait for a backup job, scheduled or manual.
+ */
+async function activeMaintenanceJob(options: { readsOnly?: boolean } = {}) {
+  const types = options.readsOnly ? READER_HOLDER_TYPES : MAINTENANCE_HOLDER_TYPES;
+  const active = await Promise.all(types.map((type) => jobRunner.findActive(type)));
   return active.find((job) => job !== null) ?? null;
 }
 
@@ -339,7 +380,12 @@ async function enqueueMaintenance(
     if (error instanceof UpdateOpenConflict || error instanceof UpdateOpenUnknown)
       return { conflict: updateOpenConflict(reply, error) };
     if (!(error instanceof ActiveMaintenanceConflict)) throw error;
-    return { conflict: maintenanceConflict(reply, await activeMaintenanceJob()) };
+    return {
+      conflict: maintenanceConflict(
+        reply,
+        await activeMaintenanceJob({ readsOnly: readsOnly(type, payload) }),
+      ),
+    };
   }
 }
 
@@ -354,7 +400,7 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
     const identity = requestIdentity(request);
     const [{ deployment, inspection }, update, drift, check] = await Promise.all([
       deploymentState(identity),
-      updateState(identity),
+      updateState(),
       driftCount(identity),
       checkState(),
     ]);
@@ -380,7 +426,7 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
     async (request, reply) => {
       const unavailable = await rejectUnavailable(request, reply);
       if (unavailable) return unavailable;
-      const active = await activeMaintenanceJob();
+      const active = await activeMaintenanceJob({ readsOnly: true });
       if (active) return maintenanceConflict(reply, active);
       const admin = getAdminSession(request);
       const admitted = await enqueueMaintenance(
@@ -558,7 +604,7 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
     async (request, reply) => {
       const unavailable = await rejectUnavailable(request, reply);
       if (unavailable) return unavailable;
-      const active = await activeMaintenanceJob();
+      const active = await activeMaintenanceJob({ readsOnly: true });
       if (active) return maintenanceConflict(reply, active);
       const admin = getAdminSession(request);
       const admitted = await enqueueMaintenance(

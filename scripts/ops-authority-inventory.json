@@ -49,6 +49,7 @@
       "backup.prune",
       "backup.prune.preview",
       "backup.restore",
+      "backup.verify",
       "catalogPins.inspect",
       "communityServices.inspect",
       "configuration.hardlinks.apply",
@@ -168,6 +169,7 @@
     "backup.create",
     "backup.restore",
     "backup.delete",
+    "backup.verify",
     "motis.primary.promote",
     "feedProxy.validateAndReload",
     "data.generateApiKeys"
@@ -230,6 +232,7 @@
       "callSiteIds": [],
       "semanticSources": [
         "apps/api/src/services/admin-job-handlers.ts#BackupOperation",
+        "apps/api/src/services/admin-job-handlers.ts#handleBackupScheduleJob",
         "apps/api/src/services/extension-installer.ts#installExtension"
       ],
       "typedKinds": ["backup.create", "backup.restore", "backup.delete", "backup.list"]
@@ -572,6 +575,15 @@
         "apps/ops-agent/src/backup-prune-runtime.ts#installBackupPruneRuntime"
       ],
       "typedKinds": ["backup.prune", "backup.prune.preview"]
+    },
+    {
+      "id": "api.backup-verify",
+      "callSiteIds": [],
+      "semanticSources": [
+        "apps/api/src/services/admin-job-handlers.ts#handleBackupVerifyJob",
+        "apps/ops-agent/src/administrative-runtime.ts#createAdministrativeRuntime"
+      ],
+      "typedKinds": ["backup.verify"]
     },
     {
       "id": "api.artifact-publication",

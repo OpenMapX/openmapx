@@ -24,11 +24,13 @@ import { Command } from "commander";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  BackupPreflightError,
   createBackup,
   defaultBackupName,
   deleteBackup,
   discoverBackupableServices,
   formatBackupsTable,
+  listBackupInventory,
   listBackups,
   pruneExpiredBackups,
   registerBackupCommands,
@@ -43,6 +45,7 @@ import {
   isValidBackupName,
   listRunningServices,
   readBackupManifest,
+  recordBackupIntegrity,
   resolveBackupDir,
 } from "../src/lib/backup-common";
 import {
@@ -52,6 +55,8 @@ import {
   restoreBackup,
   validateRestoreDataProtection,
 } from "../src/lib/backup-restore";
+import { copyFormatOneFixture, formatOneManifest } from "./helpers/backup-manifest";
+import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
 vi.mock("../src/commands/backup-processes", async (original) => ({
@@ -59,10 +64,54 @@ vi.mock("../src/commands/backup-processes", async (original) => ({
   pgDumpToFile: vi.fn(),
   tarVolumeToFile: vi.fn(),
 }));
+vi.mock("@openmapx/core/storage", async (original) => ({
+  ...(await original<typeof import("@openmapx/core/storage")>()),
+  measureStorage: (await import("./helpers/backup-storage")).roomyBackupsStorage,
+}));
 vi.mock("../src/lib/agent-integrations", async (original) => ({
   ...(await original<typeof import("../src/lib/agent-integrations")>()),
   runsInAgent: vi.fn(() => false),
 }));
+/**
+ * Every store lock the CLI takes, and whether each effect a test observes ran
+ * while one was held.
+ */
+const storeLock = vi.hoisted(() => ({ calls: 0, depth: 0, effects: [] as boolean[] }));
+vi.mock("@openmapx/core/server", async (original) => {
+  const actual = await original<typeof import("@openmapx/core/server")>();
+  const services = actual.services;
+  return {
+    ...actual,
+    services: {
+      ...services,
+      withBackupStoreLock: <T>(
+        infraDir: string,
+        run: () => Promise<T> | T,
+        signal?: AbortSignal,
+        waitMs?: number,
+      ) => {
+        storeLock.calls += 1;
+        return services.withBackupStoreLock(
+          infraDir,
+          async () => {
+            storeLock.depth += 1;
+            try {
+              return await run();
+            } finally {
+              storeLock.depth -= 1;
+            }
+          },
+          signal,
+          waitMs,
+        );
+      },
+      updateBackupChecks: (...args: Parameters<typeof services.updateBackupChecks>) => {
+        storeLock.effects.push(storeLock.depth > 0);
+        return services.updateBackupChecks(...args);
+      },
+    },
+  };
+});
 const restoreBackupMock = vi.hoisted(() => ({
   actual: undefined as typeof import("../src/lib/backup-restore").restoreBackup | undefined,
 }));
@@ -79,6 +128,8 @@ vi.mock("../src/lib/backup-restore", async (original) => {
 
 let tmp: string;
 const ERASURE_KEY = Buffer.from("0123456789abcdef0123456789abcdef");
+const SECRETS_KEY = Buffer.alloc(32, 5).toString("base64url");
+const HELPER_IMAGE = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
 
 function setupRepo(): void {
   // Workspace marker so findRepoRoot accepts this dir.
@@ -94,58 +145,48 @@ function writeManifest(slug: string, body: Record<string, unknown>) {
   writeFileSync(join(dir, "service.json"), JSON.stringify(body), "utf-8");
 }
 
-function writeBackup(name: string, manifest: unknown): string {
+/**
+ * Write a format 1 manifest, filling the fields a test does not care about:
+ * service versions, digests, database credentials, resolved volume names,
+ * key fingerprints and the longest expiry. A field given as `undefined` is
+ * left out.
+ */
+function writeBackup(name: string, manifest: Record<string, unknown>): string {
   const dir = join(tmp, "infra", "docker", "backups", name);
   mkdirSync(dir, { recursive: true });
-  const raw = manifest as Record<string, unknown>;
-  const services = Array.isArray(raw.services)
-    ? raw.services.map((service) => {
-        if (!service || typeof service !== "object") return service;
-        const entry = service as Record<string, unknown>;
-        const volumes = Array.isArray(entry.volumes)
-          ? entry.volumes.map((volume) => {
-              if (!volume || typeof volume !== "object") return volume;
-              const value = volume as Record<string, unknown>;
-              return {
-                sha256: "0".repeat(64),
-                ...(value.mode === "tar" ? { resolvedName: "openmapx_test-volume" } : {}),
-                ...(value.mode === "pg_dump"
-                  ? { postgresUser: "postgres", postgresDb: "openmapx" }
-                  : {}),
-                ...value,
-              };
-            })
-          : entry.volumes;
-        return { version: "1.0.0", ...entry, ...(Array.isArray(entry.volumes) ? { volumes } : {}) };
-      })
-    : raw.services;
-  const normalized = {
-    formatVersion: 1,
-    scope: "instance",
-    labels: {},
-    release: null,
-    databaseMigration: null,
-    ...raw,
-    ...(Array.isArray(raw.services) ? { services } : {}),
-  };
-  writeFileSync(join(dir, "manifest.json"), JSON.stringify(normalized, null, 2), "utf-8");
+  writeFileSync(
+    join(dir, "manifest.json"),
+    JSON.stringify(formatOneManifest(manifest), null, 2),
+    "utf-8",
+  );
   return dir;
 }
 
 function writeBackupFiles(dir: string, files: Record<string, string>): void {
   const manifestPath = join(dir, "manifest.json");
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf-8")) as BackupManifest;
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf-8")) as {
+    components: Array<{ file: string; sizeBytes: number; sha256: string }>;
+  };
   for (const [name, contents] of Object.entries(files)) {
     writeFileSync(join(dir, name), contents);
-    const volume = manifest.services
-      .flatMap((service) => service.volumes)
-      .find((v) => v.file === name);
-    if (!volume) throw new Error(`Missing test manifest volume for ${name}`);
-    volume.sizeBytes = Buffer.byteLength(contents);
-    volume.sha256 = createHash("sha256").update(contents).digest("hex");
+    const component = manifest.components.find((c) => c.file === name);
+    if (!component) throw new Error(`Missing test manifest component for ${name}`);
+    component.sizeBytes = Buffer.byteLength(contents);
+    component.sha256 = createHash("sha256").update(contents).digest("hex");
   }
   writeFileSync(manifestPath, JSON.stringify(manifest, null, 2), "utf-8");
 }
+
+/** The platform database's dump, as a test backup lists it. */
+const POSTGIS_DUMP = {
+  kind: "database",
+  service: "postgis",
+  volume: "openmapx-pgdata",
+  file: "postgis.dump",
+  sizeBytes: 0,
+  postgresUser: "postgres",
+  postgresDb: "openmapx",
+};
 
 const baseService = {
   name: "Test",
@@ -157,6 +198,7 @@ const baseService = {
 beforeEach(() => {
   delete process.env.OPENMAPX_ENABLED_SERVICES;
   process.env.RETENTION_BACKUP_DAYS = "3650";
+  process.env.OPENMAPX_LAUNCHER_IMAGE = HELPER_IMAGE;
   tmp = mkdtempSync(join(tmpdir(), "openmapx-cli-backup-"));
   setupRepo();
   const journalPath = join(tmp, "infra", "docker", "data", "erasure", "journal.jsonl");
@@ -165,17 +207,17 @@ beforeEach(() => {
     mode: 0o700,
   });
   initializeErasureJournal(journalPath, ERASURE_KEY, new Date("2000-01-01T00:00:00.000Z"));
-  mkdirSync(join(tmp, "infra", "docker", "secrets"), { recursive: true });
-  writeFileSync(
-    join(tmp, "infra", "docker", "secrets", "erasure-journal-key"),
-    ERASURE_KEY.toString("base64url"),
-    { mode: 0o444 },
-  );
+  writeRecoveryKitSources(join(tmp, "infra", "docker"), {
+    secretsKey: SECRETS_KEY,
+    erasureJournalKey: ERASURE_KEY.toString("base64url"),
+  });
 });
 
 afterEach(() => {
   delete process.env.RETENTION_BACKUP_DAYS;
+  delete process.env.OPENMAPX_LAUNCHER_IMAGE;
   delete process.env.OPENMAPX_CONTROL_EXECUTION;
+  delete process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD;
   vi.mocked(runsInAgent).mockReturnValue(false);
   vi.mocked(execa).mockReset();
   vi.mocked(pgDumpToFile).mockReset();
@@ -201,6 +243,11 @@ describe("isValidBackupName", () => {
 
   it("rejects empty strings", () => {
     expect(isValidBackupName("")).toBe(false);
+  });
+
+  it("accepts 128 characters and rejects 129, the manifest format's bound", () => {
+    expect(isValidBackupName("a".repeat(128))).toBe(true);
+    expect(isValidBackupName("a".repeat(129))).toBe(false);
   });
 
   it("rejects path traversal", () => {
@@ -317,14 +364,14 @@ describe("backup retention", () => {
       );
     }
   });
-  it("does not extend a backup's stamped expiry when retention increases", () => {
+  it("does not extend a backup's stamped expiry when retention increases", async () => {
     writeBackup("stamped", {
       name: "stamped",
       createdAt: "2026-08-01T00:00:00.000Z",
       expiresAt: "2026-08-15T00:00:00.000Z",
       services: [],
     });
-    const result = pruneExpiredBackups({
+    const result = await pruneExpiredBackups({
       rootDir: tmp,
       retentionDays: 365,
       now: new Date("2026-08-31T00:00:00.000Z"),
@@ -356,7 +403,7 @@ describe("backup retention", () => {
     });
     expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(/expiry/i);
   });
-  it("deletes only valid backups strictly older than the retention boundary", () => {
+  it("deletes only valid backups strictly older than the retention boundary", async () => {
     writeBackup("old", { name: "old", createdAt: "2026-07-01T00:00:00.000Z", services: [] });
     writeBackup("boundary", {
       name: "boundary",
@@ -365,7 +412,7 @@ describe("backup retention", () => {
     });
     writeBackup("fresh", { name: "fresh", createdAt: "2026-08-02T00:00:00.000Z", services: [] });
 
-    const result = pruneExpiredBackups({
+    const result = await pruneExpiredBackups({
       rootDir: tmp,
       retentionDays: 30,
       now: new Date("2026-08-31T00:00:00.000Z"),
@@ -377,20 +424,22 @@ describe("backup retention", () => {
     expect(existsSync(join(tmp, "infra", "docker", "backups", "fresh"))).toBe(true);
   });
 
-  it("rejects invalid retention values without deleting anything", () => {
+  it("rejects invalid retention values without deleting anything", async () => {
     writeBackup("old", { name: "old", createdAt: "2026-01-01T00:00:00.000Z", services: [] });
-    expect(() => pruneExpiredBackups({ rootDir: tmp, retentionDays: 0 })).toThrow(/retention/i);
+    await expect(pruneExpiredBackups({ rootDir: tmp, retentionDays: 0 })).rejects.toThrow(
+      /retention/i,
+    );
     expect(existsSync(join(tmp, "infra", "docker", "backups", "old"))).toBe(true);
   });
 
-  it("expires an old incomplete backup directory that has no readable manifest", () => {
+  it("expires an old incomplete backup directory that has no readable manifest", async () => {
     const incomplete = join(tmp, "infra", "docker", "backups", "incomplete");
     mkdirSync(incomplete);
     writeFileSync(join(incomplete, "partial.sql.gz"), "sensitive partial dump");
     const old = new Date("2026-07-01T00:00:00.000Z");
     utimesSync(incomplete, old, old);
 
-    const result = pruneExpiredBackups({
+    const result = await pruneExpiredBackups({
       rootDir: tmp,
       retentionDays: 30,
       now: new Date("2026-08-31T00:00:00.000Z"),
@@ -404,87 +453,101 @@ describe("backup retention", () => {
 // ─── Manifest reading + filtering ─────────────────────────────────────────
 
 describe("readBackupManifest", () => {
-  it("rejects missing and obsolete manifest format versions", () => {
+  it("rejects missing and newer manifest format versions", () => {
     const missing = writeBackup("missing-format", {
       formatVersion: undefined,
       name: "missing-format",
       createdAt: "2026-04-19T00:00:00Z",
       services: [],
     });
-    const obsolete = writeBackup("obsolete-format", {
+    const newer = writeBackup("newer-format", {
       formatVersion: 2,
-      name: "obsolete-format",
+      name: "newer-format",
       createdAt: "2026-04-19T00:00:00Z",
       services: [],
     });
 
     expect(() => readBackupManifest(join(missing, "manifest.json"))).toThrow(/format version/i);
-    expect(() => readBackupManifest(join(obsolete, "manifest.json"))).toThrow(/format version/i);
+    expect(() => readBackupManifest(join(newer, "manifest.json"))).toThrow(
+      "This backup was written by a newer release (format 2); restore it with that release",
+    );
   });
 
-  it("requires a digest and mode-specific restore metadata for every volume", () => {
+  it("requires a digest and kind-specific restore metadata for every component", () => {
     const missingDigest = writeBackup("missing-digest", {
       name: "missing-digest",
       createdAt: "2026-04-19T00:00:00Z",
-      services: [
+      services: [{ id: "postgis" }],
+      components: [
         {
-          id: "postgis",
-          volumes: [
-            {
-              name: "db",
-              mode: "pg_dump",
-              file: "db.sql.gz",
-              sizeBytes: 1,
-              sha256: undefined,
-            },
-          ],
+          kind: "database",
+          service: "postgis",
+          volume: "db",
+          file: "db.dump",
+          sizeBytes: 1,
+          sha256: undefined,
         },
       ],
     });
     const missingPostgresMetadata = writeBackup("missing-postgres-metadata", {
       name: "missing-postgres-metadata",
       createdAt: "2026-04-19T00:00:00Z",
-      services: [
+      services: [{ id: "postgis" }],
+      components: [
         {
-          id: "postgis",
-          volumes: [
-            {
-              name: "db",
-              mode: "pg_dump",
-              file: "db.sql.gz",
-              sizeBytes: 1,
-              postgresUser: undefined,
-              postgresDb: undefined,
-            },
-          ],
+          kind: "database",
+          service: "postgis",
+          volume: "db",
+          file: "db.dump",
+          sizeBytes: 1,
+          postgresUser: undefined,
+          postgresDb: undefined,
         },
       ],
     });
     const missingVolumeName = writeBackup("missing-volume-name", {
       name: "missing-volume-name",
       createdAt: "2026-04-19T00:00:00Z",
-      services: [
+      services: [{ id: "tileserver" }],
+      components: [
         {
-          id: "tileserver",
-          volumes: [
-            {
-              name: "tiles",
-              mode: "tar",
-              file: "tiles.tar.gz",
-              sizeBytes: 1,
-              resolvedName: undefined,
-            },
-          ],
+          kind: "volume",
+          service: "tileserver",
+          volume: "tiles",
+          file: "tiles.tar.gz",
+          sizeBytes: 1,
+          resolvedName: undefined,
         },
       ],
     });
 
     expect(() => readBackupManifest(join(missingDigest, "manifest.json"))).toThrow(/digest/i);
     expect(() => readBackupManifest(join(missingPostgresMetadata, "manifest.json"))).toThrow(
-      /postgres credentials/i,
+      /postgres user/i,
     );
     expect(() => readBackupManifest(join(missingVolumeName, "manifest.json"))).toThrow(
-      /resolved docker volume name/i,
+      /docker volume name/i,
+    );
+  });
+
+  it("reads the committed format 1 manifest, which every later release must read", () => {
+    const dir = copyFormatOneFixture(join(tmp, "infra", "docker", "backups"), "fixture");
+    const manifest = readBackupManifest(join(dir, "manifest.json"));
+    expect(manifest.components.map((component) => component.kind)).toEqual([
+      "database",
+      "volume",
+      "recovery-kit",
+      "extension-state",
+    ]);
+    expect(manifest.release?.ociDigest).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("rejects a manifest that is not JSON", () => {
+    const dir = join(tmp, "infra", "docker", "backups", "not-json");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "manifest.json"), "{", "utf-8");
+    expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(
+      /Malformed backup manifest/,
     );
   });
 
@@ -561,11 +624,27 @@ describe("readBackupManifest", () => {
       formatVersion: 1,
       name: "atomic",
       createdAt: "2026-04-19T00:00:00.000Z",
+      expiresAt: "2026-05-19T00:00:00.000Z",
       scope: "instance",
       labels: {},
       release: null,
       databaseMigration: null,
-      services: [],
+      keys: { secretsKey: "a".repeat(64), erasureJournalKey: "b".repeat(64) },
+      services: [{ id: "postgis", version: "1.0.0" }],
+      components: [
+        {
+          kind: "database",
+          service: "postgis",
+          volume: "openmapx-pgdata",
+          file: "postgis__openmapx-pgdata.dump",
+          sizeBytes: 1,
+          sha256: "1".repeat(64),
+          postgresUser: "postgres",
+          postgresDb: "openmapx",
+        },
+      ],
+      foreignComponents: [],
+      componentOrder: ["postgis__openmapx-pgdata.dump"],
     };
     writeBackupManifestAtomically(join(dir, "manifest.json"), manifest);
     expect(statSync(join(dir, "manifest.json")).mode & 0o777).toBe(0o400);
@@ -578,259 +657,136 @@ describe("readBackupManifest", () => {
       name: "service-versions",
       createdAt: "2026-04-19T00:00:00Z",
       services: [
-        { id: "timeline", version: "2.3.4", volumes: [] },
-        { id: "missing-version", version: undefined, volumes: [] },
+        { id: "timeline", version: "2.3.4" },
+        { id: "missing-version", version: undefined },
       ],
     });
 
-    expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(/Malformed service entry/);
+    expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(/Invalid service version/);
   });
 
-  it("preserves resolvedName + postgresUser/postgresDb on tar / pg_dump entries", () => {
+  it("preserves resolvedName + postgresUser/postgresDb on volume / database components", () => {
     const dir = writeBackup("with-resolved", {
       name: "with-resolved",
       createdAt: "2026-04-19T00:00:00Z",
-      services: [
+      services: [{ id: "postgis" }, { id: "tileserver" }],
+      components: [
         {
-          id: "postgis",
-          volumes: [
-            {
-              name: "openmapx-pgdata",
-              mode: "pg_dump",
-              file: "postgis__openmapx-pgdata.sql.gz",
-              sizeBytes: 1024,
-              postgresUser: "alice",
-              postgresDb: "mydb",
-            },
-          ],
+          kind: "database",
+          service: "postgis",
+          volume: "openmapx-pgdata",
+          file: "postgis__openmapx-pgdata.dump",
+          sizeBytes: 1024,
+          postgresUser: "alice",
+          postgresDb: "mydb",
         },
         {
-          id: "tileserver",
-          volumes: [
-            {
-              name: "openmapx-tiles",
-              resolvedName: "myproject_openmapx-tiles",
-              mode: "tar",
-              file: "tileserver__openmapx-tiles.tar.gz",
-              sizeBytes: 2048,
-            },
-          ],
+          kind: "volume",
+          service: "tileserver",
+          volume: "openmapx-tiles",
+          resolvedName: "myproject_openmapx-tiles",
+          file: "tileserver__openmapx-tiles.tar.gz",
+          sizeBytes: 2048,
         },
       ],
     });
     const m = readBackupManifest(join(dir, "manifest.json"));
-    const pg = m.services.find((s) => s.id === "postgis");
-    expect(pg?.volumes[0]?.postgresUser).toBe("alice");
-    expect(pg?.volumes[0]?.postgresDb).toBe("mydb");
-    const tiles = m.services.find((s) => s.id === "tileserver");
-    expect(tiles?.volumes[0]?.resolvedName).toBe("myproject_openmapx-tiles");
+    expect(m.components[0]).toMatchObject({ postgresUser: "alice", postgresDb: "mydb" });
+    expect(m.components[1]).toMatchObject({ resolvedName: "myproject_openmapx-tiles" });
   });
 
-  it("rejects a volume resolvedName that is a host path", () => {
-    const dir = writeBackup("host-path", {
-      name: "host-path",
+  const volumeComponent = (change: Record<string, unknown>) => ({
+    kind: "volume",
+    service: "postgis",
+    volume: "v",
+    file: "postgis__v.tar.gz",
+    sizeBytes: 1,
+    ...change,
+  });
+  const databaseComponent = (change: Record<string, unknown>) => ({
+    kind: "database",
+    service: "postgis",
+    volume: "v",
+    file: "postgis__v.dump",
+    sizeBytes: 1,
+    ...change,
+  });
+
+  it.each([
+    ["a volume resolvedName that is a host path", volumeComponent({ resolvedName: "/etc" })],
+    ["a volume resolvedName that starts with a dash", volumeComponent({ resolvedName: "-v" })],
+    ["a traversing backup file", volumeComponent({ file: "../../../etc/passwd" })],
+    ["a postgres user that starts with a dash", databaseComponent({ postgresUser: "--host=evil" })],
+    [
+      "a postgres database that starts with a dash",
+      databaseComponent({ postgresDb: "--host=evil" }),
+    ],
+    [
+      "compose interpolation in postgres backup metadata",
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: test data is literal Compose interpolation syntax
+      databaseComponent({ postgresUser: "${POSTGRES_USER:-timeline}" }),
+    ],
+    [
+      "a database dump that is not a custom-format archive",
+      databaseComponent({ file: "v.sql.gz" }),
+    ],
+  ])("rejects %s", (_name, component) => {
+    const dir = writeBackup("bad-component", {
+      name: "bad-component",
       createdAt: "2026-04-19T00:00:00Z",
-      services: [
-        {
-          id: "postgis",
-          volumes: [
-            {
-              name: "v",
-              resolvedName: "/etc",
-              mode: "tar",
-              file: "postgis__v.tar.gz",
-              sizeBytes: 1,
-              sha256: "1".repeat(64),
-            },
-          ],
-        },
-      ],
+      services: [{ id: "postgis" }],
+      components: [component],
     });
-    expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(/Invalid/);
-  });
-
-  it("rejects a volume resolvedName that starts with a dash", () => {
-    const dir = writeBackup("dash-volume", {
-      name: "dash-volume",
-      createdAt: "2026-04-19T00:00:00Z",
-      services: [
-        {
-          id: "postgis",
-          volumes: [
-            {
-              name: "v",
-              resolvedName: "-v",
-              mode: "tar",
-              file: "postgis__v.tar.gz",
-              sizeBytes: 1,
-            },
-          ],
-        },
-      ],
-    });
-    expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(/Invalid/);
-  });
-
-  it("rejects an unknown volume mode", () => {
-    const dir = writeBackup("unknown-mode", {
-      name: "unknown-mode",
-      createdAt: "2026-04-19T00:00:00Z",
-      services: [
-        {
-          id: "postgis",
-          volumes: [
-            {
-              name: "v",
-              mode: "exec",
-              file: "postgis__v.tar.gz",
-              sizeBytes: 1,
-            },
-          ],
-        },
-      ],
-    } as unknown as BackupManifest);
-    expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(/Invalid/);
-  });
-
-  it("rejects a traversing backup file", () => {
-    const dir = writeBackup("traversing-file", {
-      name: "traversing-file",
-      createdAt: "2026-04-19T00:00:00Z",
-      services: [
-        {
-          id: "postgis",
-          volumes: [
-            {
-              name: "v",
-              mode: "tar",
-              file: "../../../etc/passwd",
-              sizeBytes: 1,
-            },
-          ],
-        },
-      ],
-    });
-    expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(/Invalid/);
-  });
-
-  it("rejects a postgres user that starts with a dash", () => {
-    const dir = writeBackup("dash-user", {
-      name: "dash-user",
-      createdAt: "2026-04-19T00:00:00Z",
-      services: [
-        {
-          id: "postgis",
-          volumes: [
-            {
-              name: "v",
-              mode: "pg_dump",
-              file: "postgis__v.sql.gz",
-              sizeBytes: 1,
-              postgresUser: "--host=evil",
-            },
-          ],
-        },
-      ],
-    });
-    expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(/Invalid/);
-  });
-
-  it("rejects a postgres database that starts with a dash", () => {
-    const dir = writeBackup("dash-db", {
-      name: "dash-db",
-      createdAt: "2026-04-19T00:00:00Z",
-      services: [
-        {
-          id: "postgis",
-          volumes: [
-            {
-              name: "v",
-              mode: "pg_dump",
-              file: "postgis__v.sql.gz",
-              sizeBytes: 1,
-              postgresDb: "--host=evil",
-            },
-          ],
-        },
-      ],
-    });
-    expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(/Invalid/);
-  });
-
-  it("rejects compose interpolation in postgres backup metadata", () => {
-    const dir = writeBackup("interpolated-postgres", {
-      name: "interpolated-postgres",
-      createdAt: "2026-04-19T00:00:00Z",
-      services: [
-        {
-          id: "timeline",
-          volumes: [
-            {
-              name: "database",
-              mode: "pg_dump",
-              file: "timeline__database.sql.gz",
-              sizeBytes: 1,
-              // biome-ignore lint/suspicious/noTemplateCurlyInString: test data is literal Compose interpolation syntax
-              postgresUser: "${POSTGRES_USER:-timeline}",
-              postgresDb: "timeline",
-            },
-          ],
-        },
-      ],
-    });
-    expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(/Invalid postgres user/);
+    expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(/Invalid|must end in/);
   });
 
   it("rejects a service id that is not a slug", () => {
     const dir = writeBackup("bad-service", {
       name: "bad-service",
       createdAt: "2026-04-19T00:00:00Z",
-      services: [
-        {
-          id: "--rm",
-          volumes: [],
-        },
-      ],
+      services: [{ id: "--rm" }],
     });
     expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(/Invalid service id/);
   });
 
-  it("accepts a complete portable manifest unchanged", () => {
+  it("accepts a complete portable manifest and drops what it does not know", () => {
     const manifest: BackupManifest = {
       formatVersion: 1,
       name: "complete",
       createdAt: "2026-04-19T00:00:00Z",
+      expiresAt: "2026-05-19T00:00:00Z",
       scope: "instance",
       labels: {},
       release: null,
       databaseMigration: null,
-      services: [
+      keys: { secretsKey: "a".repeat(64), erasureJournalKey: "b".repeat(64) },
+      services: [{ id: "tileserver", version: "1.0.0" }],
+      components: [
         {
-          id: "tileserver",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "tiles",
-              resolvedName: "openmapx_openmapx-pgdata",
-              mode: "tar",
-              file: "tileserver__tiles.tar.gz",
-              sizeBytes: 1,
-              sha256: "1".repeat(64),
-            },
-            {
-              name: "database",
-              mode: "pg_dump",
-              file: "tileserver__database.sql.gz",
-              sizeBytes: 2,
-              sha256: "2".repeat(64),
-              postgresUser: "postgres",
-              postgresDb: "openmapx",
-            },
-          ],
+          kind: "volume",
+          service: "tileserver",
+          volume: "tiles",
+          resolvedName: "openmapx_openmapx-pgdata",
+          file: "tileserver__tiles.tar.gz",
+          sizeBytes: 1,
+          sha256: "1".repeat(64),
+        },
+        {
+          kind: "database",
+          service: "tileserver",
+          volume: "database",
+          file: "tileserver__database.dump",
+          sizeBytes: 2,
+          sha256: "2".repeat(64),
+          postgresUser: "postgres",
+          postgresDb: "openmapx",
         },
       ],
+      foreignComponents: [],
+      componentOrder: ["tileserver__tiles.tar.gz", "tileserver__database.dump"],
     };
-    const dir = writeBackup("complete", manifest);
+    const { foreignComponents: _foreign, componentOrder: _order, ...written } = manifest;
+    const dir = writeBackup("complete", { ...written, laterField: true });
     expect(readBackupManifest(join(dir, "manifest.json"))).toEqual(manifest);
   });
 
@@ -848,14 +804,23 @@ describe("readBackupManifest", () => {
     const named = writeBackup("named", {
       name: "named",
       createdAt: "2026-04-19T00:00:00Z",
-      release: { release: "2026.11.0", manifestDigest: "a".repeat(64) },
+      release: { release: "2026.11.0", manifestDigest: "a".repeat(64), ociDigest: "c".repeat(64) },
       databaseMigration: { tag: "0001_database_objects", when: 1795494877369 },
       services: [],
     });
     expect(readBackupManifest(join(named, "manifest.json"))).toMatchObject({
-      release: { release: "2026.11.0", manifestDigest: "a".repeat(64) },
+      release: { release: "2026.11.0", manifestDigest: "a".repeat(64), ociDigest: "c".repeat(64) },
       databaseMigration: { tag: "0001_database_objects", when: 1795494877369 },
     });
+    const withoutRegistryDigest = writeBackup("without-registry-digest", {
+      name: "without-registry-digest",
+      createdAt: "2026-04-19T00:00:00Z",
+      release: { release: "2026.11.0", manifestDigest: "a".repeat(64) },
+      services: [],
+    });
+    expect(() => readBackupManifest(join(withoutRegistryDigest, "manifest.json"))).toThrow(
+      /backup release/,
+    );
     const missingRelease = writeBackup("missing-release", {
       name: "missing-release",
       createdAt: "2026-04-19T00:00:00Z",
@@ -876,44 +841,52 @@ describe("readBackupManifest", () => {
     );
   });
 
-  it("rejects manifests with malformed service entries", () => {
-    const path = join(tmp, "bad.json");
-    writeFileSync(
-      path,
-      JSON.stringify({
-        formatVersion: 1,
-        name: "x",
-        createdAt: "now",
-        scope: "instance",
-        labels: {},
-        release: null,
-        databaseMigration: null,
-        services: [{ id: "no-volumes", version: "1.0.0" }],
-      }),
-      "utf-8",
+  it("rejects a component of a service the backup does not list", () => {
+    const dir = writeBackup("orphan-component", {
+      name: "orphan-component",
+      createdAt: "2026-04-19T00:00:00Z",
+      services: [{ id: "postgis" }],
+      components: [databaseComponent({ service: "timeline" })],
+    });
+    expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(
+      /names a service the backup does not list/,
     );
-    expect(() => readBackupManifest(path)).toThrow(/Malformed service entry/);
   });
 });
 
 describe("filterManifestServices", () => {
-  const m: BackupManifest = {
-    formatVersion: 1,
-    name: "t",
-    createdAt: "now",
-    scope: "instance",
-    labels: {},
-    release: null,
-    databaseMigration: null,
-    services: [
-      { id: "postgis", version: "1.0.0", volumes: [] },
-      { id: "tileserver", version: "1.0.0", volumes: [] },
-    ],
-  };
+  const m = coreServices.parseBackupManifest(
+    formatOneManifest({
+      name: "t",
+      createdAt: "2026-04-19T00:00:00Z",
+      services: [{ id: "postgis" }, { id: "tileserver" }],
+      components: [
+        {
+          kind: "database",
+          service: "postgis",
+          volume: "openmapx-pgdata",
+          file: "postgis__openmapx-pgdata.dump",
+          sizeBytes: 1,
+        },
+        { kind: "search-index", file: "search-index.bin", sizeBytes: 1, sha256: "0".repeat(64) },
+        {
+          kind: "volume",
+          service: "tileserver",
+          volume: "tiles",
+          file: "tileserver__tiles.tar.gz",
+          sizeBytes: 1,
+        },
+      ],
+    }),
+    "test",
+  );
 
-  it("restricts to a subset", () => {
+  it("restricts services and components to a subset and leaves out components of no service", () => {
     const out = filterManifestServices(m, ["postgis"]);
     expect(out.services.map((s) => s.id)).toEqual(["postgis"]);
+    expect(out.components.map((c) => c.file)).toEqual(["postgis__openmapx-pgdata.dump"]);
+    expect(out.foreignComponents).toEqual([]);
+    expect(out.componentOrder).toEqual(["postgis__openmapx-pgdata.dump"]);
   });
 
   it("throws when an id is unknown", () => {
@@ -1126,7 +1099,9 @@ describe("backup volume modes", () => {
       writeFileSync(output, gzipSync("dump"));
     });
     vi.mocked(tarVolumeToFile).mockImplementation(async (_volume, directory, name) => {
-      writeFileSync(join(directory, name), "synthetic archive");
+      const bytes = Buffer.from("synthetic archive");
+      writeFileSync(join(directory, name), bytes, { mode: 0o600 });
+      return { sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
     });
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) => {
       if (command === "gunzip") {
@@ -1151,15 +1126,6 @@ describe("backup volume modes", () => {
           }),
           stderr: "",
         });
-      }
-      if (command === "docker" && args.includes("tar")) {
-        const mount = args.find((value) => value.includes(":/backup"));
-        const outputIndex = args.indexOf("-czf") + 1;
-        const output = outputIndex > 0 ? args[outputIndex] : undefined;
-        if (mount && output?.startsWith("/backup/")) {
-          const hostDir = mount.slice(0, mount.lastIndexOf(":/backup"));
-          writeFileSync(join(hostDir, output.slice("/backup/".length)), "");
-        }
       }
       return Promise.resolve({ exitCode: 0, stdout: "", stderr: "" });
     }) as never);
@@ -1194,7 +1160,7 @@ describe("backup volume modes", () => {
     process.env.OPENMAPX_ENABLED_SERVICES = "timeline";
     mockSuccessfulDocker();
 
-    const result = await createBackup({ rootDir: tmp, name: "mixed" });
+    const result = await createBackup({ rootDir: tmp, name: "mixed", serviceIds: ["timeline"] });
     const calls = mockedCommandCalls();
     const pgDump = vi.mocked(pgDumpToFile).mock.invocationCallOrder[0];
     const stopIndex = calls.findIndex(([, args]) => args.includes(" stop timeline"));
@@ -1206,17 +1172,189 @@ describe("backup volume modes", () => {
     expect(pgDump).toBeGreaterThan(0);
     expect(stop).toBeGreaterThan(pgDump);
     expect(tar).toBeGreaterThan(stop);
-    expect(result.manifest.services).toEqual([
-      expect.objectContaining({ id: "timeline", version: "2.3.4" }),
+    expect(result.manifest.services).toEqual([{ id: "timeline", version: "2.3.4" }]);
+    expect(result.manifest.components.map((component) => component.kind)).toEqual([
+      "database",
+      "volume",
     ]);
-    expect(result.manifest.services[0]?.volumes.map((volume) => volume.mode)).toEqual([
-      "pg_dump",
-      "tar",
-    ]);
-    expect(result.manifest.services[0]?.volumes[0]).toMatchObject({
+    expect(result.manifest.components[0]).toMatchObject({
+      service: "timeline",
+      volume: "openmapx-db",
+      file: "timeline__openmapx-db.dump",
       postgresUser: "timeline_2026$archive",
       postgresDb: "timeline_2026$archive",
     });
+    expect(result.manifest.components[1]).toMatchObject({
+      service: "timeline",
+      volume: "openmapx-files",
+      resolvedName: "openmapx_openmapx-files",
+      file: "timeline__openmapx-files.tar.gz",
+    });
+    const written = readBackupManifest(join(result.directory, "manifest.json"));
+    expect(written).toEqual(result.manifest);
+    expect(written.keys).toEqual({
+      secretsKey: createHash("sha256").update(SECRETS_KEY).digest("hex"),
+      erasureJournalKey: createHash("sha256")
+        .update(ERASURE_KEY.toString("base64url"))
+        .digest("hex"),
+    });
+    expect(readFileSync(join(result.directory, "manifest.json"), "utf8")).not.toContain(
+      SECRETS_KEY,
+    );
+  });
+
+  it("refuses a name longer than 128 characters before any dump runs", async () => {
+    writeManifest("postgis", {
+      ...baseService,
+      id: "postgis",
+      container: {
+        ...baseService.container,
+        environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "openmapx" },
+      },
+      volumes: [{ name: "openmapx-pgdata", mountAt: "/db", backup: true, backupMode: "pg_dump" }],
+    });
+    process.env.OPENMAPX_ENABLED_SERVICES = "postgis";
+    mockSuccessfulDocker();
+
+    await expect(createBackup({ rootDir: tmp, name: "a".repeat(129) })).rejects.toThrow(
+      /Invalid backup name/,
+    );
+    expect(pgDumpToFile).not.toHaveBeenCalled();
+    expect(execa).not.toHaveBeenCalled();
+    expect(readdirSync(join(tmp, "infra", "docker", "backups"))).toEqual([]);
+  });
+
+  it("refuses a backup before any dump or stop when the store already holds 512 backups", async () => {
+    writeManifest("postgis", {
+      ...baseService,
+      id: "postgis",
+      container: {
+        ...baseService.container,
+        environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "openmapx" },
+      },
+      volumes: [{ name: "openmapx-pgdata", mountAt: "/db", backup: true, backupMode: "pg_dump" }],
+    });
+    process.env.OPENMAPX_ENABLED_SERVICES = "postgis";
+    mockSuccessfulDocker();
+    const backups = join(tmp, "infra", "docker", "backups");
+    for (let index = 0; index < 512; index++)
+      mkdirSync(join(backups, `kept-${index}`), { recursive: true });
+
+    await expect(createBackup({ rootDir: tmp, name: "one-too-many" })).rejects.toThrow(
+      "The backup store already holds 512 backups; prune or delete backups first",
+    );
+    expect(pgDumpToFile).not.toHaveBeenCalled();
+    expect(execa).not.toHaveBeenCalled();
+    expect(existsSync(join(backups, "one-too-many"))).toBe(false);
+  });
+
+  it("refuses to start when a key file cannot be read", async () => {
+    writeManifest("timeline", {
+      ...baseService,
+      id: "timeline",
+      container: {
+        ...baseService.container,
+        environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "timeline" },
+      },
+      volumes: [{ name: "openmapx-db", mountAt: "/db", backup: true, backupMode: "pg_dump" }],
+    });
+    process.env.OPENMAPX_ENABLED_SERVICES = "timeline";
+    rmSync(join(tmp, "infra", "docker", "secrets", "secrets-key"));
+    mockSuccessfulDocker();
+
+    await expect(createBackup({ rootDir: tmp, name: "no-keys" })).rejects.toThrow(
+      "The key file secrets/secrets-key cannot be read",
+    );
+    expect(pgDumpToFile).not.toHaveBeenCalled();
+    expect(existsSync(join(tmp, "infra", "docker", "backups", "no-keys"))).toBe(false);
+  });
+
+  // Community admission already bounds versions to semantic versions of at
+  // most 256 characters; a service manifest's own schema does not.
+  it("refuses a service whose version the manifest cannot record before any stop", async () => {
+    writeManifest("notes", {
+      ...baseService,
+      id: "notes",
+      version: `1.0.0-${"x".repeat(251)}`,
+      volumes: [
+        { name: "openmapx-notes-files", mountAt: "/files", backup: true, backupMode: "tar" },
+      ],
+    });
+    process.env.OPENMAPX_ENABLED_SERVICES = "notes";
+    mockSuccessfulDocker();
+
+    const backup = createBackup({ rootDir: tmp, name: "long-version", serviceIds: ["notes"] });
+    await expect(backup).rejects.toBeInstanceOf(BackupPreflightError);
+    await expect(backup).rejects.toThrow(
+      `Service notes has the version "1.0.0-${"x".repeat(58)}…" (257 characters), which this backup format cannot record`,
+    );
+    expect(mockedCommandCalls().filter(([, args]) => args.includes(" stop "))).toEqual([]);
+    expect(tarVolumeToFile).not.toHaveBeenCalled();
+    expect(readdirSync(join(tmp, "infra", "docker", "backups"))).toEqual([]);
+  });
+
+  it("removes the directory when a component the manifest cannot record fails the backup at publication", async () => {
+    writeManifest("notes", {
+      ...baseService,
+      id: "notes",
+      volumes: [
+        { name: "openmapx-notes-files", mountAt: "/files", backup: true, backupMode: "tar" },
+      ],
+    });
+    process.env.OPENMAPX_ENABLED_SERVICES = "notes";
+    mockSuccessfulDocker();
+    const docker = vi.mocked(execa).getMockImplementation();
+    vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) =>
+      command === "docker" && args.includes("config")
+        ? Promise.resolve({
+            exitCode: 0,
+            stdout: JSON.stringify({
+              name: "openmapx",
+              volumes: { "openmapx-notes-files": { name: "not/a-volume-name" } },
+            }),
+            stderr: "",
+          })
+        : (docker as (...values: unknown[]) => unknown)(command, args, options)) as never);
+
+    await expect(
+      createBackup({ rootDir: tmp, name: "unrecordable", serviceIds: ["notes"] }),
+    ).rejects.toThrow("Invalid docker volume name");
+    expect(tarVolumeToFile).toHaveBeenCalledTimes(1);
+    expect(readdirSync(join(tmp, "infra", "docker", "backups"))).toEqual([]);
+  });
+
+  it("refuses an applied migration whose tag the manifest cannot record before any dump or stop", async () => {
+    writeManifest("postgis", {
+      ...baseService,
+      id: "postgis",
+      container: {
+        ...baseService.container,
+        environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "openmapx" },
+      },
+      volumes: [{ name: "openmapx-pgdata", mountAt: "/db", backup: true, backupMode: "pg_dump" }],
+    });
+    const meta = join(tmp, "apps", "api", "src", "db", "migrations", "meta");
+    mkdirSync(meta, { recursive: true });
+    writeFileSync(
+      join(meta, "_journal.json"),
+      JSON.stringify({ entries: [{ tag: "0001_bad\u0007tag", when: 2000 }] }),
+    );
+    process.env.OPENMAPX_ENABLED_SERVICES = "postgis";
+    mockSuccessfulDocker();
+    const docker = vi.mocked(execa).getMockImplementation();
+    vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) =>
+      command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
+        ? Promise.resolve({ exitCode: 0, stdout: "2000|f|f|\n", stderr: "" })
+        : (docker as (...values: unknown[]) => unknown)(command, args, options)) as never);
+
+    const backup = createBackup({ rootDir: tmp, name: "bad-tag" });
+    await expect(backup).rejects.toBeInstanceOf(BackupPreflightError);
+    await expect(backup).rejects.toThrow(
+      `The API database's newest migration has the tag "0001_bad\\u0007tag" (12 characters), which this backup format cannot record`,
+    );
+    expect(pgDumpToFile).not.toHaveBeenCalled();
+    expect(mockedCommandCalls().filter(([, args]) => args.includes(" stop "))).toEqual([]);
+    expect(readdirSync(join(tmp, "infra", "docker", "backups"))).toEqual([]);
   });
 
   it("records the API database's newest migration, named from the checkout journal", async () => {
@@ -1252,7 +1390,7 @@ describe("backup volume modes", () => {
     const docker = vi.mocked(execa).getMockImplementation();
     vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) =>
       command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
-        ? Promise.resolve({ exitCode: 0, stdout: "2000|0|\n", stderr: "" })
+        ? Promise.resolve({ exitCode: 0, stdout: "2000|f|f|\n", stderr: "" })
         : (docker as (...values: unknown[]) => unknown)(command, args, options)) as never);
 
     const result = await createBackup({ rootDir: tmp, name: "with-schema" });
@@ -1272,32 +1410,29 @@ describe("backup volume modes", () => {
     const dir = writeBackup("mixed-restore", {
       name: "mixed-restore",
       createdAt: "2026-04-19T00:00:00Z",
-      services: [
+      services: [{ id: "timeline", version: "2.3.4" }],
+      components: [
         {
-          id: "timeline",
-          version: "2.3.4",
-          volumes: [
-            {
-              name: "openmapx-db",
-              mode: "pg_dump",
-              file: "timeline__openmapx-db.sql.gz",
-              sizeBytes: 0,
-              postgresUser: "timeline_2026$archive",
-              postgresDb: "timeline_2026$archive",
-            },
-            {
-              name: "openmapx-files",
-              mode: "tar",
-              resolvedName: "openmapx_openmapx-files",
-              file: "timeline__openmapx-files.tar.gz",
-              sizeBytes: 0,
-            },
-          ],
+          kind: "database",
+          service: "timeline",
+          volume: "openmapx-db",
+          file: "timeline__openmapx-db.dump",
+          sizeBytes: 0,
+          postgresUser: "timeline_2026$archive",
+          postgresDb: "timeline_2026$archive",
+        },
+        {
+          kind: "volume",
+          service: "timeline",
+          volume: "openmapx-files",
+          resolvedName: "openmapx_openmapx-files",
+          file: "timeline__openmapx-files.tar.gz",
+          sizeBytes: 0,
         },
       ],
     });
     writeBackupFiles(dir, {
-      "timeline__openmapx-db.sql.gz": "dump",
+      "timeline__openmapx-db.dump": "dump",
       "timeline__openmapx-files.tar.gz": "tar",
     });
     mockSuccessfulDocker();
@@ -1309,7 +1444,7 @@ describe("backup volume modes", () => {
     });
 
     const calls = mockedCommandCalls();
-    const psql = calls.findIndex(([, args]) => args.includes(" psql "));
+    const psql = calls.findIndex(([, args]) => args.includes(" createdb "));
     const stop = calls.findIndex(([, args]) => args.includes(" stop timeline"));
     const tar = calls.findIndex(([, args]) => args.includes("openmapx_openmapx-files:/target"));
     const start = calls.findIndex(([, args]) => args.includes(" start timeline"));
@@ -1325,33 +1460,24 @@ describe("backup volume modes", () => {
     const dir = writeBackup("protected-restore", {
       name: "protected-restore",
       createdAt: new Date().toISOString(),
-      services: [
+      services: [{ id: "postgis" }, { id: "timeline" }],
+      components: [
         {
-          id: "postgis",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "openmapx-pgdata",
-              mode: "pg_dump",
-              file: "postgis__openmapx-pgdata.dump",
-              sizeBytes: 0,
-              postgresUser: "postgres",
-              postgresDb: "openmapx",
-            },
-          ],
+          kind: "database",
+          service: "postgis",
+          volume: "openmapx-pgdata",
+          file: "postgis__openmapx-pgdata.dump",
+          sizeBytes: 0,
+          postgresUser: "postgres",
+          postgresDb: "openmapx",
         },
         {
-          id: "timeline",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "openmapx-files",
-              mode: "tar",
-              resolvedName: "openmapx_openmapx-files",
-              file: "timeline__openmapx-files.tar.gz",
-              sizeBytes: 0,
-            },
-          ],
+          kind: "volume",
+          service: "timeline",
+          volume: "openmapx-files",
+          resolvedName: "openmapx_openmapx-files",
+          file: "timeline__openmapx-files.tar.gz",
+          sizeBytes: 0,
         },
       ],
     });
@@ -1412,20 +1538,16 @@ describe("backup volume modes", () => {
       const dir = writeBackup("refused-owner", {
         name: "refused-owner",
         createdAt: new Date().toISOString(),
-        services: [
+        services: [{ id: "timeline" }],
+        components: [
           {
-            id: "timeline",
-            version: "1.0.0",
-            volumes: [
-              {
-                name: "openmapx-db",
-                mode: "pg_dump",
-                file: "timeline__openmapx-db.dump",
-                sizeBytes: 0,
-                postgresUser: "postgres",
-                postgresDb: "timeline",
-              },
-            ],
+            kind: "database",
+            service: "timeline",
+            volume: "openmapx-db",
+            file: "timeline__openmapx-db.dump",
+            sizeBytes: 0,
+            postgresUser: "postgres",
+            postgresDb: "timeline",
           },
         ],
       });
@@ -1466,22 +1588,8 @@ describe("backup volume modes", () => {
     const dir = writeBackup("failed-pass", {
       name: "failed-pass",
       createdAt: new Date().toISOString(),
-      services: [
-        {
-          id: "postgis",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "openmapx-pgdata",
-              mode: "pg_dump",
-              file: "postgis.dump",
-              sizeBytes: 0,
-              postgresUser: "postgres",
-              postgresDb: "openmapx",
-            },
-          ],
-        },
-      ],
+      services: [{ id: "postgis" }],
+      components: [POSTGIS_DUMP],
     });
     writeBackupFiles(dir, { "postgis.dump": "archive" });
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) => {
@@ -1536,28 +1644,14 @@ describe("backup volume modes", () => {
     expect(calls.findIndex((args) => / start api(?: |$)/.test(args))).toBeGreaterThan(failed);
   });
 
-  it("refuses a plain backup of the platform database written before its roles", async () => {
+  it("refuses a plain-SQL database backup before anything is stopped", async () => {
     const dir = writeBackup("plain-platform", {
       name: "plain-platform",
       createdAt: new Date().toISOString(),
-      services: [
-        {
-          id: "postgis",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "openmapx-pgdata",
-              mode: "pg_dump",
-              file: "postgis.sql.gz",
-              sizeBytes: 0,
-              postgresUser: "postgres",
-              postgresDb: "openmapx",
-            },
-          ],
-        },
-      ],
+      services: [{ id: "postgis" }],
+      components: [{ ...POSTGIS_DUMP, file: "postgis.sql.gz" }],
     });
-    writeBackupFiles(dir, { "postgis.sql.gz": "dump" });
+    writeFileSync(join(dir, "postgis.sql.gz"), "dump");
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) => {
       if (command === "docker" && args.includes("ps")) {
         return Promise.resolve({
@@ -1576,7 +1670,7 @@ describe("backup volume modes", () => {
         stopRunning: true,
         leaveStopped: false,
       }),
-    ).rejects.toThrow("predates the platform database's roles");
+    ).rejects.toThrow("A database file must end in .dump");
     errorSpy.mockRestore();
     // Refused before anything was stopped: the API keeps serving.
     expect(mockedCommandCalls().some(([, args]) => args.includes(" dropdb "))).toBe(false);
@@ -1587,27 +1681,16 @@ describe("backup volume modes", () => {
     const dir = writeBackup("mixed-protected-restore", {
       name: "mixed-protected-restore",
       createdAt: new Date().toISOString(),
-      services: [
+      services: [{ id: "postgis" }],
+      components: [
+        POSTGIS_DUMP,
         {
-          id: "postgis",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "openmapx-pgdata",
-              mode: "pg_dump",
-              file: "postgis.dump",
-              sizeBytes: 0,
-              postgresUser: "postgres",
-              postgresDb: "openmapx",
-            },
-            {
-              name: "postgis-files",
-              mode: "tar",
-              resolvedName: "openmapx_postgis-files",
-              file: "postgis-files.tar.gz",
-              sizeBytes: 0,
-            },
-          ],
+          kind: "volume",
+          service: "postgis",
+          volume: "postgis-files",
+          resolvedName: "openmapx_postgis-files",
+          file: "postgis-files.tar.gz",
+          sizeBytes: 0,
         },
       ],
     });
@@ -1660,22 +1743,8 @@ describe("backup volume modes", () => {
     const dir = writeBackup("stdin-erasure-replay", {
       name: "stdin-erasure-replay",
       createdAt: new Date().toISOString(),
-      services: [
-        {
-          id: "postgis",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "openmapx-pgdata",
-              mode: "pg_dump",
-              file: "postgis.dump",
-              sizeBytes: 0,
-              postgresUser: "postgres",
-              postgresDb: "openmapx",
-            },
-          ],
-        },
-      ],
+      services: [{ id: "postgis" }],
+      components: [POSTGIS_DUMP],
     });
     writeBackupFiles(dir, { "postgis.dump": "dump" });
     await appendErasureRequest(
@@ -1766,22 +1835,8 @@ describe("backup volume modes", () => {
     const dir = writeBackup("swapped-journal-key", {
       name: "swapped-journal-key",
       createdAt: new Date().toISOString(),
-      services: [
-        {
-          id: "postgis",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "openmapx-pgdata",
-              mode: "pg_dump",
-              file: "postgis.dump",
-              sizeBytes: 0,
-              postgresUser: "postgres",
-              postgresDb: "openmapx",
-            },
-          ],
-        },
-      ],
+      services: [{ id: "postgis" }],
+      components: [POSTGIS_DUMP],
     });
     writeBackupFiles(dir, { "postgis.dump": "dump" });
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) => {
@@ -1826,11 +1881,10 @@ describe("listBackups", () => {
     writeBackup("a", {
       name: "a",
       createdAt: "2026-04-19T00:00:00Z",
-      services: [
-        {
-          id: "x",
-          volumes: [{ name: "openmapx-x", mode: "tar", file: "x.tar.gz", sizeBytes: 100 }],
-        },
+      services: [{ id: "x" }],
+      components: [
+        { kind: "volume", service: "x", volume: "openmapx-x", file: "x.tar.gz", sizeBytes: 100 },
+        { kind: "search-index", file: "search-index.bin", sizeBytes: 23, sha256: "0".repeat(64) },
       ],
     });
     writeBackup("b", {
@@ -1841,7 +1895,8 @@ describe("listBackups", () => {
     const rows = listBackups({ rootDir: tmp });
     expect(rows.map((r) => r.name)).toEqual(["b", "a"]);
     expect(rows[0]?.totalBytes).toBe(0);
-    expect(rows[1]?.totalBytes).toBe(100);
+    // Every file counts, of a kind this release does not know too.
+    expect(rows[1]?.totalBytes).toBe(123);
   });
 
   it("skips directories without a manifest.json (with warning)", () => {
@@ -1857,20 +1912,20 @@ describe("listBackups", () => {
     writeBackup("a", {
       name: "a",
       createdAt: "2026-04-19T00:00:00Z",
-      services: [
-        {
-          id: "x",
-          volumes: [{ name: "openmapx-x", mode: "tar", file: "x.tar.gz", sizeBytes: 2048 }],
-        },
+      services: [{ id: "x" }],
+      components: [
+        { kind: "volume", service: "x", volume: "openmapx-x", file: "x.tar.gz", sizeBytes: 2048 },
       ],
     });
-    const out = formatBackupsTable(listBackups({ rootDir: tmp }));
+    writeFileSync(join(tmp, "infra", "docker", "backups", "a", "x.tar.gz"), Buffer.alloc(2048));
+    const out = formatBackupsTable(listBackupInventory({ rootDir: tmp }));
     expect(out).toContain("a");
+    expect(out).toContain("Checks");
     expect(out).toContain("2.0 KB");
   });
 
   it("returns a placeholder string when no backups exist", () => {
-    expect(formatBackupsTable([])).toBe("(no backups)");
+    expect(formatBackupsTable({ backups: [], importLeftovers: [] })).toBe("(no backups)");
   });
 });
 
@@ -1916,18 +1971,63 @@ describe("preflightRestore", () => {
     writeBackup("snap1", {
       name: "snap1",
       createdAt: "2026-04-19T00:00:00Z",
-      services: [
-        { id: "postgis", volumes: [] },
-        { id: "tileserver", volumes: [] },
+      services: [{ id: "postgis" }, { id: "tileserver" }],
+      components: [
+        POSTGIS_DUMP,
+        {
+          kind: "volume",
+          service: "tileserver",
+          volume: "openmapx-tiles",
+          file: "tiles.tar.gz",
+          sizeBytes: 0,
+        },
       ],
     });
     const pre = preflightRestore(join(tmp, "infra", "docker"), {
       backupId: "snap1",
       serviceIds: ["postgis"],
     });
-    expect(pre.targets.map((s) => s.id)).toEqual(["postgis"]);
+    expect(pre.targets).toEqual([
+      {
+        id: "postgis",
+        databases: [expect.objectContaining({ file: "postgis.dump" })],
+        volumes: [],
+      },
+    ]);
     expect(pre.versionError).toBeUndefined();
   });
+
+  it.each([
+    [
+      "a component of a kind this release does not know",
+      {
+        components: [
+          { kind: "search-index", file: "search-index.bin", sizeBytes: 0, sha256: "0".repeat(64) },
+        ],
+      },
+      "This backup contains components of a kind this release does not know: search-index",
+    ],
+    ["an unknown scope", { scope: "partial" }, "This backup has an unknown scope: partial"],
+  ])(
+    "refuses a full restore of a backup with %s, and restores named services",
+    (_n, change, error) => {
+      writeBackup("later", {
+        name: "later",
+        createdAt: "2026-04-19T00:00:00Z",
+        services: [{ id: "postgis" }],
+        ...change,
+      });
+      expect(() => preflightRestore(join(tmp, "infra", "docker"), { backupId: "later" })).toThrow(
+        `${error}. Restore selected services instead.`,
+      );
+      const pre = preflightRestore(join(tmp, "infra", "docker"), {
+        backupId: "later",
+        serviceIds: ["postgis"],
+      });
+      expect(pre.targets.map((target) => target.id)).toEqual(["postgis"]);
+      expect(pre.manifest.foreignComponents).toEqual([]);
+    },
+  );
 
   function writeCheckoutJournal(entries: Array<{ tag: string; when: number }>): void {
     const meta = join(tmp, "apps", "api", "src", "db", "migrations", "meta");
@@ -1939,9 +2039,9 @@ describe("preflightRestore", () => {
     writeCheckoutJournal([{ tag: "0000_baseline", when: 1000 }]);
     writeBackup("snap2", {
       name: "snap2",
-      createdAt: "now",
+      createdAt: "2026-04-19T00:00:00Z",
       databaseMigration: { tag: "0001_next", when: 2000 },
-      services: [{ id: "postgis", volumes: [] }],
+      services: [{ id: "postgis" }],
     });
     const pre = preflightRestore(join(tmp, "infra", "docker"), { backupId: "snap2" });
     expect(pre.versionError).toMatch(/newer than the running checkout.*0001_next.*0000_baseline/);
@@ -1954,9 +2054,9 @@ describe("preflightRestore", () => {
     ]);
     writeBackup("snap3", {
       name: "snap3",
-      createdAt: "now",
+      createdAt: "2026-04-19T00:00:00Z",
       databaseMigration: { tag: "0000_baseline", when: 1000 },
-      services: [{ id: "postgis", volumes: [] }],
+      services: [{ id: "postgis" }],
     });
     expect(
       preflightRestore(join(tmp, "infra", "docker"), { backupId: "snap3" }).versionError,
@@ -1966,12 +2066,9 @@ describe("preflightRestore", () => {
   it("does not compare schemas when the restore leaves the API database alone", () => {
     writeBackup("snap4", {
       name: "snap4",
-      createdAt: "now",
+      createdAt: "2026-04-19T00:00:00Z",
       databaseMigration: { tag: "0001_next", when: 2000 },
-      services: [
-        { id: "postgis", volumes: [] },
-        { id: "tileserver", volumes: [] },
-      ],
+      services: [{ id: "postgis" }, { id: "tileserver" }],
     });
     const pre = preflightRestore(join(tmp, "infra", "docker"), {
       backupId: "snap4",
@@ -1984,9 +2081,9 @@ describe("preflightRestore", () => {
     // The operations agent mounts no API source; this CLI's own journal stands in.
     writeBackup("snap6", {
       name: "snap6",
-      createdAt: "now",
+      createdAt: "2026-04-19T00:00:00Z",
       databaseMigration: { tag: null, when: Number.MAX_SAFE_INTEGER },
-      services: [{ id: "postgis", volumes: [] }],
+      services: [{ id: "postgis" }],
     });
     expect(
       preflightRestore(join(tmp, "infra", "docker"), { backupId: "snap6" }).versionError,
@@ -1996,8 +2093,8 @@ describe("preflightRestore", () => {
   it("rejects an unknown service id in --services", () => {
     writeBackup("snap5", {
       name: "snap5",
-      createdAt: "now",
-      services: [{ id: "postgis", volumes: [] }],
+      createdAt: "2026-04-19T00:00:00Z",
+      services: [{ id: "postgis" }],
     });
     expect(() =>
       preflightRestore(join(tmp, "infra", "docker"), { backupId: "snap5", serviceIds: ["ghost"] }),
@@ -2020,32 +2117,15 @@ describe("preflightRestore", () => {
 
 describe("restore data-protection preflight", () => {
   function protectedManifest(createdAt: string): BackupManifest {
-    return {
-      formatVersion: 1,
-      name: "protected",
-      createdAt,
-      scope: "instance",
-      labels: {},
-      release: null,
-      databaseMigration: null,
-      services: [
-        {
-          id: "postgis",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "db",
-              mode: "pg_dump",
-              file: "db.sql.gz",
-              sizeBytes: 1,
-              sha256: "1".repeat(64),
-              postgresUser: "postgres",
-              postgresDb: "openmapx",
-            },
-          ],
-        },
-      ],
-    };
+    return coreServices.parseBackupManifest(
+      formatOneManifest({
+        name: "protected",
+        createdAt,
+        services: [{ id: "postgis" }],
+        components: [POSTGIS_DUMP],
+      }),
+      "test",
+    );
   }
 
   it("uses applied retention for restore and observes return to host on the next call", async () => {
@@ -2127,7 +2207,7 @@ describe("restore data-protection preflight", () => {
     ).toEqual(["api"]);
     expect(
       requiredDependentStops(
-        { ...protectedManifest("2026-08-02T00:00:00.000Z"), services: [] },
+        { ...protectedManifest("2026-08-02T00:00:00.000Z"), components: [] },
         new Set(["api"]),
       ),
     ).toEqual([]);
@@ -2194,7 +2274,7 @@ describe("restore erasure replay", () => {
 
 describe("deleteBackup", () => {
   it("removes the backup directory", () => {
-    writeBackup("doomed", { name: "doomed", createdAt: "now", services: [] });
+    writeBackup("doomed", { name: "doomed", createdAt: "2026-04-19T00:00:00Z", services: [] });
     expect(() => deleteBackup({ rootDir: tmp, name: "doomed" })).not.toThrow();
     expect(existsSync(join(tmp, "infra", "docker", "backups", "doomed"))).toBe(false);
   });
@@ -2208,7 +2288,7 @@ describe("deleteBackup", () => {
   });
 
   it("refuses to wipe the backups root itself (e.g. name '.')", () => {
-    writeBackup("keep", { name: "keep", createdAt: "now", services: [] });
+    writeBackup("keep", { name: "keep", createdAt: "2026-04-19T00:00:00Z", services: [] });
     const backupsRoot = join(tmp, "infra", "docker", "backups");
     expect(() => deleteBackup({ rootDir: tmp, name: "." })).toThrow(/Invalid backup name/);
     expect(existsSync(backupsRoot)).toBe(true);
@@ -2328,7 +2408,7 @@ describe("backup create command", () => {
     });
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) =>
       command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
-        ? Promise.resolve({ exitCode: 0, stdout: "1000|0|\n", stderr: "" })
+        ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
         : Promise.resolve({ exitCode: 0, stdout: "", stderr: "" })) as never);
     try {
       const result = await runCli([
@@ -2399,6 +2479,7 @@ describe("backup create command", () => {
     vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
     embeddedManifests(true);
     process.env.OPENMAPX_CONTROL_EXECUTION = "{}";
+    process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD = "1";
     let sawLock = false;
     vi.mocked(restoreBackup).mockImplementationOnce(async (calledInfraDir, input) => {
       expect(calledInfraDir).toBe(infraDir);
@@ -2423,6 +2504,374 @@ describe("backup create command", () => {
       ]);
       expect(result).toEqual({ code: 0, stdout: "", stderr: "" });
       expect(sawLock).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  function spyOnStoreLock() {
+    storeLock.calls = 0;
+    storeLock.effects.length = 0;
+    return {
+      calls: () => storeLock.calls,
+      heldDuringEffect: () => storeLock.effects.length > 0 && storeLock.effects.every(Boolean),
+    };
+  }
+
+  const recordEffect = () => {
+    storeLock.effects.push(storeLock.depth > 0);
+  };
+
+  /** A host whose only backup-enabled service is the platform database. */
+  function platformDatabaseOnly(dump: () => Promise<void> = async () => {}): void {
+    writeManifest("postgis", {
+      ...baseService,
+      id: "postgis",
+      container: {
+        ...baseService.container,
+        environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "openmapx" },
+      },
+      volumes: [
+        {
+          name: "openmapx-pgdata",
+          mountAt: "/var/lib/postgresql",
+          backup: true,
+          backupMode: "pg_dump",
+        },
+      ],
+    });
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis");
+    vi.mocked(pgDumpToFile).mockImplementation(async (_ctx, _service, _user, _db, output) => {
+      recordEffect();
+      await dump();
+      writeFileSync(output, gzipSync("dump"));
+    });
+    vi.mocked(execa).mockImplementation(((command: string, args: string[]) =>
+      command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
+        ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
+        : Promise.resolve({ exitCode: 0, stdout: "", stderr: "" })) as never);
+  }
+
+  /** A backup of the platform database whose file matches its manifest. */
+  function intactBackup(
+    name: string,
+    fields: Record<string, unknown> = {},
+    createdAt = new Date().toISOString(),
+  ): string {
+    const dir = writeBackup(name, {
+      name,
+      createdAt,
+      services: [{ id: "postgis" }],
+      components: [POSTGIS_DUMP],
+      ...fields,
+    });
+    writeBackupFiles(dir, { "postgis.dump": "dump" });
+    return dir;
+  }
+
+  /** Records each removal under the backups directory as an effect. */
+  function observeRemovals(): () => void {
+    const nativeRm = filesystem.rmSync;
+    const backupsRoot = join(tmp, "infra", "docker", "backups");
+    const spy = vi.spyOn(filesystem, "rmSync").mockImplementation((path, options) => {
+      if (String(path).startsWith(backupsRoot)) recordEffect();
+      return nativeRm(path, options);
+    });
+    syncBuiltinESMExports();
+    return () => {
+      spy.mockRestore();
+      syncBuiltinESMExports();
+    };
+  }
+
+  it.each<[string, () => void]>([
+    ["create --services postgis", () => platformDatabaseOnly()],
+    [
+      "restore b1",
+      () => {
+        intactBackup("b1");
+        vi.mocked(restoreBackup).mockImplementationOnce(async () => {
+          recordEffect();
+          return { stopped: [] };
+        });
+      },
+    ],
+    ["delete b1", () => intactBackup("b1")],
+    ["prune --retention-days 1", () => intactBackup("b1", {}, "2020-01-01T00:00:00.000Z")],
+    ["verify b1", () => intactBackup("b1")],
+  ])("holds the store lock for `backup %s`", async (command, arrange) => {
+    writeManifest("postgis", { ...baseService, id: "postgis" });
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    const restoreRemovals = observeRemovals();
+    try {
+      arrange();
+      const lock = spyOnStoreLock();
+      const result = await runCli(["backup", ...command.split(" ")]);
+      expect(result.code).toBe(0);
+      expect(lock.calls()).toBe(1);
+      expect(lock.heldDuringEffect()).toBe(true);
+      expect(existsSync(coreServices.backupStoreLockPath(join(tmp, "infra", "docker")))).toBe(
+        false,
+      );
+    } finally {
+      restoreRemovals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("does not take the lock twice when the agent says it holds it", async () => {
+    intactBackup("b1");
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    embeddedManifests(true);
+    process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD = "1";
+    try {
+      const lock = spyOnStoreLock();
+      expect((await runCli(["backup", "delete", "b1"])).code).toBe(0);
+      expect(lock.calls()).toBe(0);
+      expect(existsSync(join(tmp, "infra", "docker", "backups", "b1"))).toBe(false);
+      // No process the command starts inherits the flag.
+      expect(process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD).toBeUndefined();
+    } finally {
+      delete process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD;
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("takes the lock on the host even when the lock-held flag is inherited", async () => {
+    intactBackup("b1");
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    embeddedManifests(false);
+    process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD = "1";
+    try {
+      const lock = spyOnStoreLock();
+      expect((await runCli(["backup", "delete", "b1"])).code).toBe(0);
+      expect(lock.calls()).toBe(1);
+      expect(process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD).toBeUndefined();
+    } finally {
+      delete process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD;
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("takes the lock inside the agent when the agent does not say it holds it", async () => {
+    intactBackup("b1");
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    embeddedManifests(true);
+    vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "{}");
+    try {
+      const lock = spyOnStoreLock();
+      expect((await runCli(["backup", "verify", "b1"])).code).toBe(0);
+      expect(lock.calls()).toBe(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  /**
+   * Runs several commands at once in one process, each on its own program,
+   * and returns each exit code with the combined error output.
+   */
+  async function runConcurrently(
+    commands: Array<{ args: string[]; started?: Promise<void> }>,
+  ): Promise<{ codes: number[]; stderr: string }> {
+    const stderr: string[] = [];
+    const errSpy = vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => {
+      stderr.push(`${parts.map(String).join(" ")}\n`);
+    });
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw new CliExit(code ?? 0);
+    }) as never);
+    try {
+      const codes = await Promise.all(
+        commands.map(async ({ args, started }) => {
+          await started;
+          const program = new Command();
+          program.exitOverride();
+          registerBackupCommands(program);
+          try {
+            await program.parseAsync(["node", "openmapx", ...args]);
+            return 0;
+          } catch (error) {
+            if (error instanceof CliExit) return error.code;
+            throw error;
+          }
+        }),
+      );
+      return { codes, stderr: stderr.join("") };
+    } finally {
+      errSpy.mockRestore();
+      logSpy.mockRestore();
+      exitSpy.mockRestore();
+    }
+  }
+
+  it("lets only one of two concurrent creates at 511 backups pass the room check", async () => {
+    const backupsRoot = join(tmp, "infra", "docker", "backups");
+    for (let index = 0; index < 511; index++) mkdirSync(join(backupsRoot, `b-${index}`));
+    platformDatabaseOnly(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    try {
+      const { codes, stderr } = await runConcurrently([
+        { args: ["backup", "create", "--name", "c1", "--services", "postgis"] },
+        { args: ["backup", "create", "--name", "c2", "--services", "postgis"] },
+      ]);
+      expect([...codes].sort()).toEqual([0, 1]);
+      expect(stderr).toContain("The backup store already holds 512 backups");
+      expect(
+        ["c1", "c2"].filter((name) => existsSync(join(backupsRoot, name, "manifest.json"))),
+      ).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("serialises a host restore behind a host create that holds the store", async () => {
+    intactBackup("b1");
+    const order: string[] = [];
+    let dumping!: () => void;
+    const dumpStarted = new Promise<void>((resolve) => {
+      dumping = resolve;
+    });
+    platformDatabaseOnly(async () => {
+      order.push("create dumping");
+      dumping();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      order.push("create dumped");
+    });
+    vi.mocked(restoreBackup).mockImplementationOnce(async () => {
+      order.push("restore");
+      return { stopped: [] };
+    });
+    try {
+      const { codes } = await runConcurrently([
+        { args: ["backup", "create", "--name", "c1", "--services", "postgis"] },
+        { args: ["backup", "restore", "b1"], started: dumpStarted },
+      ]);
+      expect(codes).toEqual([0, 0]);
+      expect(order).toEqual(["create dumping", "create dumped", "restore"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("prints purpose, scope, release and checks as JSON, then corrupt entries and import leftovers", async () => {
+    const infraDir = join(tmp, "infra", "docker");
+    const dir = intactBackup(
+      "b1",
+      { labels: { "openmapx.purpose": "scheduled" } },
+      "2026-12-01T03:00:00.000Z",
+    );
+    await recordBackupIntegrity(infraDir, readBackupManifest(join(dir, "manifest.json")), true);
+    mkdirSync(join(infraDir, "backups", "no-manifest"));
+    mkdirSync(join(infraDir, "backups", "broken"));
+    writeFileSync(join(infraDir, "backups", "broken", "manifest.json"), "{");
+    const missing = intactBackup("missing-file");
+    rmSync(join(missing, "postgis.dump"));
+    mkdirSync(join(infraDir, "backups", ".import-0123456789abcdef"));
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    try {
+      const result = await runCli(["backup", "list", "--json"]);
+      expect(result.code).toBe(0);
+      const out = JSON.parse(result.stdout);
+      expect(out.backups[0]).toEqual({
+        name: "b1",
+        createdAt: "2026-12-01T03:00:00.000Z",
+        expiresAt: expect.any(String),
+        purpose: "scheduled",
+        scope: "instance",
+        totalBytes: 4,
+        release: null,
+        checks: {
+          integrity: { at: expect.any(String), ok: true },
+          restoreTest: null,
+        },
+      });
+      expect(
+        out.backups
+          .slice(1)
+          .map((entry: { name: string; corruptReason?: string }) => [
+            entry.name,
+            entry.corruptReason,
+          ]),
+      ).toEqual([
+        ["missing-file", "missing_file"],
+        ["broken", "invalid_manifest"],
+        ["no-manifest", "missing_manifest"],
+      ]);
+      expect(out.importLeftovers).toEqual([".import-0123456789abcdef"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("lists a symlink or a file with a backup's name as an unsafe entry, as the agent does", async () => {
+    const infraDir = join(tmp, "infra", "docker");
+    const real = intactBackup("b1");
+    symlinkSync(real, join(infraDir, "backups", "linked"));
+    writeFileSync(join(infraDir, "backups", "plain-file"), "x");
+    writeFileSync(join(infraDir, "backups", "not a backup name"), "x");
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    try {
+      const json = await runCli(["backup", "list", "--json"]);
+      expect(json.code).toBe(0);
+      expect(
+        JSON.parse(json.stdout).backups.map((entry: { name: string; corruptReason?: string }) => [
+          entry.name,
+          entry.corruptReason,
+        ]),
+      ).toEqual([
+        ["b1", undefined],
+        ["linked", "unsafe_entry"],
+        ["plain-file", "unsafe_entry"],
+      ]);
+      const text = await runCli(["backup", "list"]);
+      expect(text.stdout).toContain("Corrupt: linked (unsafe_entry)");
+      expect(text.stdout).toContain("Corrupt: plain-file (unsafe_entry)");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("lists purpose, scope and checks in the table, and corrupt entries and import leftovers after it", async () => {
+    const infraDir = join(tmp, "infra", "docker");
+    const dir = intactBackup(
+      "b1",
+      { labels: { "openmapx.purpose": "scheduled" } },
+      "2026-12-01T03:00:00.000Z",
+    );
+    await recordBackupIntegrity(infraDir, readBackupManifest(join(dir, "manifest.json")), true);
+    mkdirSync(join(infraDir, "backups", "no-manifest"));
+    mkdirSync(join(infraDir, "backups", ".import-0123456789abcdef"));
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    try {
+      const result = await runCli(["backup", "list"]);
+      expect(result.code).toBe(0);
+      const [header, ...rest] = result.stdout.split("\n");
+      expect(header).toMatch(/Name\s+Created\s+Purpose\s+Scope\s+Size\s+Checks/);
+      const row = rest.find((line) => line.startsWith("b1"));
+      expect(row).toMatch(/scheduled\s+instance\s+4 B\s+integrity ok/);
+      const table = result.stdout.indexOf("b1");
+      expect(result.stdout.indexOf("no-manifest (missing_manifest)")).toBeGreaterThan(table);
+      expect(result.stdout.indexOf(".import-0123456789abcdef")).toBeGreaterThan(table);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("verifies a backup and fails naming what does not match", async () => {
+    const dir = intactBackup("b1");
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    try {
+      expect(await runCli(["backup", "verify", "b1"])).toMatchObject({
+        code: 0,
+        stdout: expect.stringContaining("Backup b1 is intact"),
+      });
+      writeFileSync(join(dir, "postgis.dump"), "pump");
+      expect(await runCli(["backup", "verify", "b1"])).toMatchObject({
+        code: 1,
+        stderr: expect.stringContaining("postgis.dump"),
+      });
     } finally {
       vi.unstubAllEnvs();
     }

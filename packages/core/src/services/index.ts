@@ -14,7 +14,18 @@ export {
   prepareAgentStateDirectories,
 } from "./agent-state";
 export { prepareAgentStores } from "./agent-stores";
-export { BACKUP_FORMAT_VERSION } from "./backup-format";
+export {
+  BACKUP_CHECKS_FILE,
+  BACKUP_PRUNE_MAX_PROBLEMS,
+  type BackupCheckEntry,
+  type BackupCheckRecord,
+  type BackupPruneRecord,
+  checksFor,
+  componentDigests,
+  readBackupChecks,
+  updateBackupChecks,
+} from "./backup-checks";
+export { BACKUP_FORMAT_VERSION, defaultBackupName } from "./backup-format";
 export {
   BACKUP_LABEL_KEY_MAX_LENGTH,
   BACKUP_LABEL_KEY_PATTERN,
@@ -28,10 +39,36 @@ export {
   backupLabelsSchema,
   backupPurposeOf,
 } from "./backup-labels";
-export { type BackupPruneCandidate, backupPruneInventory } from "./backup-prune-plan";
+export {
+  type BackupComponent,
+  type BackupDatabaseComponent,
+  type BackupDatabaseMigration,
+  type BackupExtensionStateComponent,
+  type BackupManifest,
+  type BackupRecoveryKitComponent,
+  type BackupRelease,
+  type BackupVolumeComponent,
+  EXTENSION_STATE_FILE,
+  type ForeignBackupComponent,
+  fullRestoreRefusal,
+  parseBackupManifest,
+  RECOVERY_KIT_FILE,
+  serializeBackupManifest,
+  serializeRecordableBackupManifest,
+} from "./backup-manifest";
+export {
+  type BackupPruneCandidate,
+  type BackupPruneSkipped,
+  type BackupPruneSkipReason,
+  backupPruneInventory,
+} from "./backup-prune-plan";
 export { backupRetentionExpiry } from "./backup-retention";
 export {
+  assertBackupStoreHasRoom,
+  BACKUP_STORE_MAX_ENTRIES,
   backupStoreLockPath,
+  isBackupImportEntry,
+  isBackupStoreLockEntry,
   retainBackupExpiryCeilings,
   withBackupStoreLock,
 } from "./backup-retention-store";
@@ -201,9 +238,12 @@ export {
   validateDataManagerBaseUrl,
 } from "./data-manager/transport";
 export {
+  BACKUP_DATABASE_STATE_SQL,
+  type BackupDatabaseState,
   type ComposeRunner,
   type DatabaseFingerprint,
   fingerprintAtHead,
+  parseBackupDatabaseState,
   readDatabaseFingerprint,
   sameFingerprint,
 } from "./database-fingerprint";
@@ -317,12 +357,25 @@ export {
   validateExtensionManifest,
   verifiedCatalogEntrySchema,
 } from "./extension-schema";
+export {
+  assertRecordableExtensions,
+  checkExtensionStateSources,
+  type InstalledExtension,
+  restoreExtensionState,
+  writeExtensionState,
+} from "./extension-state-archive";
 export { readExternalProxyNetwork } from "./external-proxy";
 export {
   type ImageStagePlatform,
   imageStagePlatform,
   immutableImageStageReference,
 } from "./image-stage";
+export {
+  ensureInstanceId,
+  INSTANCE_ID_FILE,
+  parseInstanceId,
+  readInstanceId,
+} from "./instance-id";
 export {
   acceptedManifestDigests,
   INTEGRATION_RECORD_VERSION,
@@ -391,6 +444,17 @@ export {
   readLockHolder,
   withRecoverableLock,
 } from "./recoverable-lock";
+export {
+  checkRecoveryKitSources,
+  RECOVERY_KIT_OPTIONAL_PATHS,
+  RECOVERY_KIT_PATHS,
+  type RecoveryKit,
+  type RecoveryKitEntry,
+  type RecoveryKitJournalSummary,
+  readKeyFile,
+  readRecoveryKit,
+  writeRecoveryKit,
+} from "./recovery-kit";
 export { ServiceRegistry, type ServiceRegistryOptions } from "./registry";
 export {
   type BuiltInServiceReadOptions,

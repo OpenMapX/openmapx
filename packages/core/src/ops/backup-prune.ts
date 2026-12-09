@@ -1,36 +1,59 @@
 import z from "zod/v4";
 
+/** The most backups the store, its inventories and a prune account for. */
+export const BACKUP_INVENTORY_MAX_ENTRIES = 512;
+
+/**
+ * The most entries the backups directory may hold: every backup, the store
+ * lock and its reclaim file, and sixteen import leftovers.
+ */
+export const BACKUP_STORE_MAX_ENTRIES = BACKUP_INVENTORY_MAX_ENTRIES + 18;
+
+/** The most import leftovers the inventory names. */
+export const BACKUP_INVENTORY_MAX_IMPORT_LEFTOVERS = 16;
+
+/** A prune records at most this many problems. */
+export const BACKUP_PRUNE_MAX_PROBLEMS = 16;
+
+/**
+ * A UTC time with at most millisecond precision, as `toISOString` writes it,
+ * so a result's size budget holds for every value its schema accepts.
+ */
+export const backupTimestampSchema = z.iso
+  .datetime()
+  .refine((value) => /^[^.]*(?:\.\d{1,3})?Z$/.test(value), "At most millisecond precision");
+
 const digest = z.string().regex(/^[a-f0-9]{64}$/),
   id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/),
   count = z.number().int().nonnegative().safe();
 export const backupPruneProofSchema = z.strictObject({
   inventoryDigest: digest,
   policyRevision: digest,
-  previewedAt: z.iso.datetime(),
-  expiresAt: z.iso.datetime(),
+  previewedAt: backupTimestampSchema,
+  expiresAt: backupTimestampSchema,
   authenticator: digest,
 });
 export const backupPrunePreviewSchema = z.strictObject({
   proof: backupPruneProofSchema,
-  cutoff: z.iso.datetime(),
+  cutoff: backupTimestampSchema,
   retentionDays: z.number().int().min(1).max(36500),
   policySource: z.enum(["host", "database"]),
   candidates: z
     .array(
       z.strictObject({
         backupId: id,
-        createdAt: z.iso.datetime(),
-        expiresAt: z.iso.datetime(),
+        createdAt: backupTimestampSchema,
+        expiresAt: backupTimestampSchema,
         totalBytes: count,
         corrupt: z.boolean(),
       }),
     )
-    .max(128),
+    .max(BACKUP_INVENTORY_MAX_ENTRIES),
   retainedCount: count,
-  corruptBackups: z.array(id).max(128),
+  corruptBackups: z.array(id).max(BACKUP_INVENTORY_MAX_ENTRIES),
 });
 export const backupPruneResultSchema = z.strictObject({
-  deleted: z.array(id).max(128),
+  deleted: z.array(id).max(BACKUP_INVENTORY_MAX_ENTRIES),
   retainedCount: count,
   inventoryDigest: digest,
 });

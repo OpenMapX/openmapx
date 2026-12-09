@@ -55,7 +55,8 @@ describe("reviewed ops foundation contract", () => {
     expect(Object.keys(OPS_KIND_POLICIES).sort()).toEqual([...OPS_OPERATION_KINDS].sort());
     // Exact existing long-running owners, plus the release root's maintenance,
     // the approved ownership-only maintenance hour, the release download with
-    // its plan and bounded artifact transfer days. Every other kind retains
+    // its plan, a backup's create and restore and bounded artifact transfer
+    // days. Every other kind retains
     // the original 30 minute cap.
     const extendedBudgets: Record<string, number> = {
       "release.images.pull": 3600_000,
@@ -66,6 +67,9 @@ describe("reviewed ops foundation contract", () => {
       "artifactTransfer.validate": 72 * 3600_000,
       "artifactTransfer.import": 72 * 3600_000,
       "artifactTransfer.export": 72 * 3600_000,
+      "backup.create": 12 * 3600_000,
+      "backup.restore": 12 * 3600_000,
+      "backup.verify": 12 * 3600_000,
       "service.build": 12 * 3600_000,
       "services.buildAll": 24 * 3600_000,
       "data.downloadOsm": 24 * 3600_000,
@@ -101,6 +105,24 @@ describe("reviewed ops foundation contract", () => {
       execution: "sync",
       timeoutMs: 15_000,
       maxResultBytes: 256 * 1024,
+    });
+    // Kind maxima hold a full store of backups and are never lowered.
+    expect(OPS_KIND_POLICIES["backup.list"]).toMatchObject({
+      execution: "sync",
+      maxResultBytes: 1024 * 1024,
+    });
+    expect(OPS_KIND_POLICIES["backup.verify"]).toMatchObject({
+      role: "api",
+      execution: "async",
+      timeoutMs: 12 * 3600_000,
+    });
+    expect(OPS_KIND_POLICIES["backup.prune.preview"]).toMatchObject({
+      execution: "sync",
+      maxResultBytes: 256 * 1024,
+    });
+    expect(OPS_KIND_POLICIES["backup.prune"]).toMatchObject({
+      execution: "async",
+      maxResultBytes: 128 * 1024,
     });
     for (const kind of [
       "service.logs.follow",

@@ -103,6 +103,7 @@ vi.mock("../../services/job-runner", () => ({
     enqueueMaintenance: (...args: unknown[]) => enqueue(...args),
     cancel: (...args: unknown[]) => cancelJob(...args),
     startImmediateCompose: (...args: unknown[]) => composeStart(...args),
+    findActive: async () => null,
   },
 }));
 const apply = vi.fn().mockResolvedValue({ revisionId: "revision_1" });
@@ -251,13 +252,30 @@ const backupInventory = {
       volumeCount: 3,
       totalBytes: 42,
       formatVersion: 1 as const,
-      verified: true,
       manifestDigest: "a".repeat(64),
-      volumes: [],
+      scope: "instance",
+      labels: {},
+      components: [],
+      extensions: [],
+      checks: { integrity: null, restoreTest: null },
+      restorable: true,
     },
   ],
   warningCount: 1,
+  ...backupListing(),
 };
+
+/** What a backup listing reports beside its backups. */
+function backupListing() {
+  return {
+    nextCursor: null,
+    importLeftovers: [],
+    lastPrune: null,
+    retentionDays: 30,
+    verifying: false,
+    instanceId: null,
+  };
+}
 // The execution identity every admission and status carries.
 const identity = {
   version: 1 as const,
@@ -672,7 +690,8 @@ describe("actual service producers through final exported SDK", () => {
         status: 200,
         data: {
           root: "ops-agent-managed",
-          warnings: ["1 backup entries could not be validated"],
+          warnings: ["1 backup entry could not be validated"],
+          invalidEntryCount: 1,
           backups: [
             {
               name: "nightly",
@@ -1548,7 +1567,7 @@ it("retains public corrupt backup metadata, admission failures and intentional r
     execute.mockResolvedValueOnce({
       execution: "sync",
       kind: "backup.list",
-      value: { backups: [corrupt], warningCount: 1 },
+      value: { backups: [corrupt], warningCount: 1, ...backupListing() },
     });
     expect(await sdk.listAdminServiceBackups(options)).toMatchObject({
       status: 200,
@@ -1569,7 +1588,7 @@ it("retains public corrupt backup metadata, admission failures and intentional r
     execute.mockResolvedValueOnce({
       execution: "sync",
       kind: "backup.list",
-      value: { backups: [corrupt], warningCount: 1 },
+      value: { backups: [corrupt], warningCount: 1, ...backupListing() },
     });
     expect(
       await sdk.restoreAdminServiceBackup(
@@ -1637,6 +1656,140 @@ it("retains public corrupt backup metadata, admission failures and intentional r
     await close();
   }
 });
+
+it("serves the backup status and the extended backup listing through the SDK", async () => {
+  (await import("../../services/backup-status")).invalidateBackupInventory();
+  (await import("../../services/storage-status")).resetStorageStatusCache();
+  const { options, close } = await wire();
+  const missingFile = {
+    backupId: "broken",
+    createdAt: "2026-10-20T00:00:00Z",
+    serviceCount: 0,
+    volumeCount: 0,
+    totalBytes: 0,
+    corrupt: true,
+    corruptReason: "missing_file" as const,
+  };
+  const checks = { integrity: { at: "2026-10-21T01:00:00.000Z", ok: true }, restoreTest: null };
+  const [nightly] = backupInventory.backups;
+  assert.isDefined(nightly);
+  execute.mockImplementation(async (operation, executeOptions) => {
+    if (operation.kind === "host.storage.inspect")
+      return {
+        execution: "sync",
+        kind: operation.kind,
+        value: {
+          measuredAt: "2026-10-21T02:00:00.000Z",
+          filesystems: [
+            {
+              id: "data",
+              totalBytes: 100,
+              freeBytes: 50,
+              totalInodes: null,
+              freeInodes: null,
+              sharedWith: ["backups", "state", "docker"],
+              level: "ok",
+            },
+          ],
+        },
+      };
+    if (operation.kind === "backup.list")
+      return {
+        execution: "sync",
+        kind: operation.kind,
+        value: {
+          ...backupInventory,
+          backups: [
+            {
+              ...nightly,
+              labels: { "openmapx.purpose": "scheduled" },
+              components: [
+                { kind: "database", serviceId: "postgis", sizeBytes: 42, sha256: "b".repeat(64) },
+              ],
+              checks,
+            },
+            missingFile,
+          ],
+          importLeftovers: [".import-0123456789abcdef"],
+          lastPrune: { at: "2026-10-21T03:00:00.000Z", ok: true },
+        },
+      };
+    return executeDefault(operation, executeOptions);
+  });
+  try {
+    expect(await sdk.listAdminServiceBackups(options)).toMatchObject({
+      status: 200,
+      data: {
+        backups: [
+          {
+            name: "nightly",
+            purpose: "scheduled",
+            scope: "instance",
+            components: [{ kind: "database", serviceId: "postgis", sizeBytes: 42 }],
+            checks,
+            restorable: true,
+            extensions: [],
+          },
+          { name: "broken", corrupt: true, corruptReason: "missing_file" },
+        ],
+        importLeftovers: [".import-0123456789abcdef"],
+        retentionDays: 30,
+      },
+    });
+    expect(await sdk.getAdminBackupStatus(options)).toEqual(
+      expect.objectContaining({
+        status: 200,
+        data: {
+          lastSucceededAt: "2026-10-21T00:00:00Z",
+          lastInstanceBackupAt: "2026-10-21T00:00:00Z",
+          lastFailedAt: null,
+          lastRun: null,
+          scheduleEnabled: true,
+          scheduleTime: "04:00",
+          nextScheduledAt: expect.stringMatching(/T04:00:00\.000Z$/),
+          backupsFilesystem: { freeBytes: 50, totalBytes: 100, level: "ok" },
+          lastPrune: { at: "2026-10-21T03:00:00.000Z", ok: true },
+          // The newest instance backup is from October 2026, far behind the clock.
+          stale: expect.objectContaining({ severity: "critical" }),
+          slotHolder: null,
+          verifying: false,
+          count: 1,
+          totalBytes: 42,
+          inventoryAvailable: true,
+        },
+      }),
+    );
+  } finally {
+    await close();
+  }
+});
+
+vi.mock("../../services/settings", async (actual) => {
+  const original = await actual<typeof import("../../services/settings")>();
+  const backupSettings: Record<string, unknown> = {
+    "backups.scheduleEnabled": true,
+    "backups.scheduleTime": "04:00",
+    "backups.keepLocal": 7,
+    "backups.keepOffHost": 30,
+    "backups.verifyWeekly": true,
+  };
+  return {
+    ...original,
+    resolveSettingValues: async (keys: string[]) =>
+      keys.every((key) => key in backupSettings)
+        ? Object.fromEntries(keys.map((key) => [key, backupSettings[key]]))
+        : original.resolveSettingValues(keys as never),
+  };
+});
+
+vi.mock("../../services/backup-job-reads", () => ({
+  SCHEDULED_RUNS_READ: 8,
+  readActiveBackupJob: async () => null,
+  readLastCreateRun: async () => null,
+  readLastFailedCreateAt: async () => null,
+  readStaleFallbackSince: async () => null,
+  readRecentScheduledRuns: async () => [],
+}));
 
 vi.mock("../../services/retained-maintenance-job", async (actual) => ({
   ...(await actual<typeof import("../../services/retained-maintenance-job")>()),

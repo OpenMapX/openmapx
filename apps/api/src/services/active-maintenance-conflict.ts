@@ -1,13 +1,23 @@
-import { ACTIVE_SYSTEM_MAINTENANCE_INDEX } from "../db/admin-job-schema";
+import {
+  ACTIVE_BACKUP_MAINTENANCE_INDEX,
+  ACTIVE_BACKUP_STORE_INDEX,
+  ACTIVE_SYSTEM_MAINTENANCE_INDEX,
+} from "../db/admin-job-schema";
 
-/** A system update or diagnostics job is already queued or running. */
+const MAINTENANCE_INDEXES: readonly unknown[] = [
+  ACTIVE_SYSTEM_MAINTENANCE_INDEX,
+  ACTIVE_BACKUP_MAINTENANCE_INDEX,
+  ACTIVE_BACKUP_STORE_INDEX,
+];
+
+/** A system update, diagnostics, scheduled backup or verification job is already queued or running. */
 export class ActiveMaintenanceConflict extends Error {
   constructor() {
     super("A maintenance operation is already active");
   }
 }
 
-/** Recognizes the unique violation raised by the active-maintenance index. */
+/** Recognizes the unique violation raised by one of the active-maintenance indexes. */
 export function isActiveMaintenanceViolation(error: unknown): boolean {
   const source = error as {
     code?: unknown;
@@ -16,5 +26,5 @@ export function isActiveMaintenanceViolation(error: unknown): boolean {
   } | null;
   const code = source?.code ?? source?.cause?.code;
   const constraint = source?.constraint_name ?? source?.cause?.constraint_name;
-  return code === "23505" && constraint === ACTIVE_SYSTEM_MAINTENANCE_INDEX;
+  return code === "23505" && MAINTENANCE_INDEXES.includes(constraint);
 }

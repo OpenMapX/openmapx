@@ -39,9 +39,14 @@ import {
   artifactTransferResultSchemas,
 } from "./artifact-transfer";
 import {
+  BACKUP_INVENTORY_MAX_ENTRIES,
+  BACKUP_INVENTORY_MAX_IMPORT_LEFTOVERS,
+  BACKUP_PRUNE_MAX_PROBLEMS,
+  BACKUP_STORE_MAX_ENTRIES,
   backupPrunePreviewSchema,
   backupPruneProofSchema,
   backupPruneResultSchema,
+  backupTimestampSchema,
 } from "./backup-prune";
 import {
   configurationGenerationRevisionSchema,
@@ -131,7 +136,13 @@ export const OPS_MAX_HTTP_RESPONSE_BYTES = OPS_MAX_RESULT_BYTES + 32 * 1024;
 export const OPS_MAX_REQUEST_TTL_MS = 30_000;
 export const OPS_MAX_CLOCK_SKEW_MS = 5_000;
 export const OPS_MAX_BACKUP_ID_LENGTH = 128;
-export const OPS_MAX_BACKUP_INVENTORY_ENTRIES = 128;
+export const OPS_MAX_BACKUP_INVENTORY_ENTRIES = BACKUP_INVENTORY_MAX_ENTRIES;
+/**
+ * The bytes a `backup.list` page keeps free of entries for everything else it
+ * carries: the store-wide fields and its cursor. The agent adds an entry only
+ * while the page and this reserve fit the result budget.
+ */
+export const OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES = 16 * 1024;
 
 export const OPS_OPERATION_KINDS = [
   "integration.inventory",
@@ -199,6 +210,7 @@ export const OPS_OPERATION_KINDS = [
   "backup.delete",
   "backup.prune.preview",
   "backup.prune",
+  "backup.verify",
   "system.diagnostics",
   "system.inspect",
   "host.storage.inspect",
@@ -359,12 +371,17 @@ export const OPS_KIND_POLICIES = {
   // every later agent re-validates a root an earlier agent admitted against it.
   "release.finish": asyncEffect("api", RELEASE_MAINTENANCE_BUDGET_MS, 65536),
   "release.revert": asyncEffect("api", RELEASE_MAINTENANCE_BUDGET_MS, 65536),
-  "backup.list": sync("api", 30_000, 256 * 1024),
-  "backup.create": asyncEffect("api", 30 * 60_000),
-  "backup.restore": asyncEffect("api", 30 * 60_000),
+  // A full store of backups with their components and labels; never lowered.
+  "backup.list": sync("api", 30_000, OPS_MAX_RESULT_BYTES),
+  // A large instance's dump and archives take hours, its restore as long.
+  "backup.create": asyncEffect("api", 12 * 3600_000),
+  "backup.restore": asyncEffect("api", 12 * 3600_000),
   "backup.delete": asyncEffect("api", 5 * 60_000),
-  "backup.prune.preview": sync("api", 30_000, 128 * 1024),
-  "backup.prune": asyncEffect("api", 5 * 60_000, 16384),
+  // Both hold a full store of backups with the longest names; never lowered.
+  "backup.prune.preview": sync("api", 30_000, 256 * 1024),
+  "backup.prune": asyncEffect("api", 5 * 60_000, 128 * 1024),
+  // Re-reading every file of a large backup takes as long as writing it.
+  "backup.verify": asyncEffect("api", 12 * 3600_000),
   "system.diagnostics": asyncEffect("api", 10 * 60_000, 256 * 1024),
   "system.inspect": sync("api", 30_000, 256 * 1024),
   "host.storage.inspect": sync("api", 15_000, 16 * 1024),
@@ -664,7 +681,13 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   // Finishes or reverts the open update with an attempt of the candidate's helper.
   z.strictObject({ kind: z.literal("release.finish"), updateId: z.uuid() }),
   z.strictObject({ kind: z.literal("release.revert"), updateId: z.uuid() }),
-  kindOnly("backup.list"),
+  z.strictObject({
+    kind: z.literal("backup.list"),
+    /** The last backup of the previous page; the page lists only names after it. */
+    cursor: backupIdSchema.optional(),
+    /** The most backups the page lists; all of a full store unless given. */
+    limit: z.number().int().min(1).max(OPS_MAX_BACKUP_INVENTORY_ENTRIES).optional(),
+  }),
   z.strictObject({
     kind: z.literal("backup.create"),
     backupId: backupIdSchema,
@@ -681,6 +704,11 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("backup.delete"), backupId: backupIdSchema }),
   z.strictObject({ kind: z.literal("backup.prune.preview") }),
   z.strictObject({ kind: z.literal("backup.prune"), proof: backupPruneProofSchema }),
+  z.strictObject({
+    kind: z.literal("backup.verify"),
+    backupId: backupIdSchema,
+    level: z.enum(["integrity", "restore"]),
+  }),
   kindOnly("system.diagnostics"),
   kindOnly("system.inspect"),
   kindOnly("host.storage.inspect"),
@@ -999,7 +1027,7 @@ export interface OpsResourcePolicy {
   allowGlobal?: (kind: OpsOperationKind) => PolicyResult;
   allowService?: (kind: OpsOperationKind, serviceId: string) => PolicyResult;
   allowBackup?: (
-    kind: "backup.create" | "backup.restore" | "backup.delete",
+    kind: "backup.create" | "backup.restore" | "backup.delete" | "backup.verify",
     backupId: string,
     serviceIds?: readonly string[],
   ) => PolicyResult;
@@ -1055,6 +1083,7 @@ export async function authorizeOpsResources(
         policy.allowBackup?.(operation.kind, operation.backupId, operation.scope?.serviceIds),
       );
     case "backup.delete":
+    case "backup.verify":
       return allowed(policy.allowBackup?.(operation.kind, operation.backupId));
     case "backup.restore":
       return allowed(
@@ -1141,56 +1170,90 @@ const dawarichService = <T extends string>(serviceId: T) =>
   z.strictObject({ serviceId: z.literal(serviceId), state: serviceRuntimeState });
 const release = z.strictObject({ releaseId: stableIdSchema });
 const backup = z.strictObject({ backupId: backupIdSchema });
+const backupSha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const backupIntegrityCheck = z.strictObject({ at: backupTimestampSchema, ok: z.boolean() });
+const backupRestoreTestCheck = z.strictObject({
+  at: backupTimestampSchema,
+  ok: z.boolean(),
+  durationMs: z.number().int().min(0).safe(),
+  skipped: z.enum(["disk"]).nullable(),
+});
 const backupInventoryEntry = z
   .strictObject({
     backupId: backupIdSchema,
-    createdAt: timestampSchema,
-    expiresAt: timestampSchema.optional(),
+    createdAt: backupTimestampSchema,
+    expiresAt: backupTimestampSchema.optional(),
     /** The release the installation had applied when the backup was taken; null when it pinned none. */
     release: stableIdSchema.nullable().optional(),
     /** Present when the agent could authenticate the exact manifest bytes. */
-    manifestDigest: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/)
-      .optional(),
+    manifestDigest: backupSha256.optional(),
     formatVersion: z.literal(BACKUP_FORMAT_VERSION).optional(),
-    /** True only when every file declared by the current manifest was re-hashed. */
-    verified: z.boolean().optional(),
-    volumes: z
+    scope: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{0,31}$/)
+      .optional(),
+    labels: backupLabelsSchema.optional(),
+    /** Every component, known or foreign, in the manifest's component order. */
+    components: z
       .array(
         z.strictObject({
-          serviceId: serviceIdSchema,
-          volumeId: z.string().min(1).max(255),
-          mode: z.enum(["tar", "pg_dump"]),
-          sizeBytes: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-          sha256: z
+          kind: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/),
+          serviceId: serviceIdSchema.optional(),
+          volumeId: z
             .string()
-            .regex(/^[a-f0-9]{64}$/)
-            .nullable(),
+            .max(255)
+            .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/)
+            .optional(),
+          sizeBytes: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+          sha256: backupSha256,
         }),
       )
-      .max(4_096)
+      .max(1_024)
       .optional(),
+    extensions: z
+      .array(
+        z.strictObject({
+          id: serviceIdSchema,
+          version: z.string().regex(/^[\x20-\x7E]{1,256}$/),
+        }),
+      )
+      .max(512)
+      .optional(),
+    /** The checks recorded for exactly these component files; null where none is. */
+    checks: z
+      .strictObject({
+        integrity: backupIntegrityCheck.nullable(),
+        restoreTest: backupRestoreTestCheck.nullable(),
+      })
+      .optional(),
+    /** Whether this release can restore the whole backup. */
+    restorable: z.boolean().optional(),
     serviceCount: z.number().int().min(0).max(256),
     volumeCount: z.number().int().min(0).max(4_096),
     totalBytes: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
     corrupt: z.boolean().optional(),
-    corruptReason: z.enum(["missing_manifest", "invalid_manifest", "unsafe_entry"]).optional(),
+    corruptReason: z
+      .enum(["missing_manifest", "invalid_manifest", "unsafe_entry", "missing_file"])
+      .optional(),
   })
   .superRefine((entry, context) => {
     if (entry.corrupt === true) return;
     if (
       entry.formatVersion !== BACKUP_FORMAT_VERSION ||
       entry.release === undefined ||
-      entry.verified === undefined ||
       entry.manifestDigest === undefined ||
-      entry.volumes === undefined ||
-      entry.volumes.some((volume) => volume.sha256 === null)
+      entry.scope === undefined ||
+      entry.labels === undefined ||
+      entry.components === undefined ||
+      entry.extensions === undefined ||
+      entry.checks === undefined ||
+      entry.restorable === undefined ||
+      entry.corruptReason !== undefined
     ) {
       context.addIssue({
         code: "custom",
         message:
-          "Usable backup inventory entries require a verified manifest in the current backup format",
+          "Usable backup inventory entries require a complete manifest in the current backup format",
       });
     }
   });
@@ -1585,15 +1648,53 @@ export const OPS_RESULT_SCHEMAS = {
   /** The attempt the agent launched; its outcome is read through `release.status`. */
   "release.finish": z.strictObject({ attemptId: z.uuid() }),
   "release.revert": z.strictObject({ attemptId: z.uuid() }),
+  /**
+   * One page of the store, in code-unit order of the backup names. Every
+   * other field describes the whole store and is the same on every page.
+   */
   "backup.list": z.strictObject({
     backups: z.array(backupInventoryEntry).max(OPS_MAX_BACKUP_INVENTORY_ENTRIES),
-    warningCount: z.number().int().min(0).max(OPS_MAX_BACKUP_INVENTORY_ENTRIES),
+    /** The cursor of the next page: this page's last backup; null when no names follow. */
+    nextCursor: backupIdSchema.nullable(),
+    /**
+     * Store entries with a name outside the backup-name pattern, other than
+     * the store lock and import leftovers. A link, file or other entry with a
+     * backup's name is listed among the backups as an `unsafe_entry` instead.
+     * Counted up to the bound.
+     */
+    warningCount: z.number().int().min(0).max(BACKUP_STORE_MAX_ENTRIES),
+    /** Extraction directories an interrupted import left; the next prune removes them. */
+    importLeftovers: z
+      .array(z.string().regex(/^\.import-[a-f0-9]{16}$/))
+      .max(BACKUP_INVENTORY_MAX_IMPORT_LEFTOVERS),
+    lastPrune: z
+      .strictObject({
+        at: backupTimestampSchema,
+        ok: z.boolean(),
+        problems: z.array(z.string().min(1).max(128)).max(BACKUP_PRUNE_MAX_PROBLEMS).optional(),
+      })
+      .nullable(),
+    /** The applied retention ceiling; null when the platform configuration cannot be read. */
+    retentionDays: z.number().int().min(1).max(36_500).nullable(),
+    /**
+     * Whether a restore test runs now. An integrity verification, which only
+     * reads the backup's files, does not count.
+     */
+    verifying: z.boolean(),
+    instanceId: z
+      .string()
+      .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+      .nullable(),
   }),
   "backup.create": backup,
   "backup.restore": backup,
   "backup.delete": backup,
   "backup.prune.preview": backupPrunePreviewSchema,
   "backup.prune": backupPruneResultSchema,
+  "backup.verify": z.strictObject({
+    integrity: backupIntegrityCheck,
+    restoreTest: backupRestoreTestCheck.optional(),
+  }),
   "system.diagnostics": z.strictObject({
     ok: z.boolean(),
     checks: z

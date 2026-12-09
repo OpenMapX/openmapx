@@ -1,10 +1,22 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { createWriteStream, existsSync, lstatSync } from "node:fs";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  createReadStream,
+  createWriteStream,
+  fsyncSync,
+  lstatSync,
+  openSync,
+  rmSync,
+} from "node:fs";
 import { join } from "node:path";
+import { Transform, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { StringDecoder } from "node:string_decoder";
+import { createGunzip } from "node:zlib";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
+import { BACKUP_HELPER_IMAGE_PATTERN } from "../lib/backup-helper-image";
 import { databaseClientExec } from "../lib/database-session";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
 
@@ -15,11 +27,6 @@ export interface BackupComposeContext {
 
 /** A remote archive writer may still hold the directory; don't remove it. */
 export class BackupWriterUnresolvedError extends Error {}
-
-export function assertBackupMountPath(directory: string): void {
-  if (/[,"'\r\n]/.test(directory))
-    throw Error("Unsupported backup bind path: commas, quotes and newlines are not supported");
-}
 
 // Only the job created here is signalled. Closing the Docker transport's stdin
 // also cancels it when the client receives the CLI's process-group signal.
@@ -69,6 +76,14 @@ const PLATFORM_DATABASE_SERVICE = "postgis";
  * - Overture conflation's workspace and the embedding cache keep their tables
  *   and lose their rows. Conflation starts afresh after a restore taken during
  *   a run.
+ *
+ * Sign-in data keeps its tables and loses its rows: sessions, their assurance
+ * records, verification tokens, OAuth access and refresh tokens and the JWT
+ * signing keys. A backup therefore carries no session or token that is valid
+ * on this instance, everyone signs in again after a restore, and the API
+ * issues a new signing key the first time one is needed. Linked providers'
+ * tokens in `account` remain, encrypted; the recovery kit's
+ * `BETTER_AUTH_SECRET` decrypts them.
  */
 const PLATFORM_DATABASE_EXCLUSIONS: readonly string[] = [
   ...["osm_search", "notable_places", "overture_places"].flatMap((schema) => [
@@ -87,6 +102,12 @@ const PLATFORM_DATABASE_EXCLUSIONS: readonly string[] = [
     "overture_places.poi_conflation_component",
     "overture_places.poi_conflation_link_next",
     "overture_embeddings.*",
+    "public.session",
+    "public.session_auth_assurance",
+    "public.verification",
+    "public.oauth_access_token",
+    "public.oauth_refresh_token",
+    "public.jwks",
   ].map((table) => `--exclude-table-data=${table}`),
 ];
 
@@ -230,19 +251,80 @@ export async function pgDumpToFile(
   }
 }
 
-/** Each archive has a dedicated helper, never a service-container identity. */
+/**
+ * Reads a closed archive once, feeding its bytes both to SHA-256 and to a
+ * gunzip whose output is discarded: the digest the manifest records, and
+ * proof that the gzip stream is whole.
+ */
+async function hashAndCheckArchive(
+  path: string,
+  fileName: string,
+): Promise<{ sizeBytes: number; sha256: string }> {
+  const hash = createHash("sha256");
+  let sizeBytes = 0;
+  let gzipFailed = false;
+  const gunzip = createGunzip();
+  gunzip.once("error", () => {
+    gzipFailed = true;
+  });
+  try {
+    await pipeline(
+      createReadStream(path),
+      new Transform({
+        transform(chunk: Buffer, _encoding, callback) {
+          hash.update(chunk);
+          sizeBytes += chunk.length;
+          callback(null, chunk);
+        },
+      }),
+      gunzip,
+      new Writable({
+        write(_chunk, _encoding, callback) {
+          callback();
+        },
+      }),
+    );
+  } catch (error) {
+    if (gzipFailed) throw Error(`Archive ${fileName} failed its gzip check`, { cause: error });
+    throw error;
+  }
+  if (sizeBytes === 0) throw Error(`Archive ${fileName} failed its gzip check`);
+  return { sizeBytes, sha256: hash.digest("hex") };
+}
+
+/**
+ * Each archive has a dedicated helper, never a service-container identity.
+ * The helper (the pinned agent image, as root so it reads every file, without
+ * network) only writes the archive to its standard output; this process
+ * creates the file as its own user, so the agent's readers that require the
+ * backups directory owner accept it.
+ */
 export async function tarVolumeToFile(
   volumeName: string,
   backupDir: string,
   fileName: string,
-  signal: AbortSignal = new AbortController().signal,
-): Promise<void> {
-  assertBackupMountPath(backupDir);
-  const options = cliProcessOptions();
-  const effectiveSignal = options.cancelSignal
-    ? AbortSignal.any([signal, options.cancelSignal])
+  signal: AbortSignal,
+  options: { helperImage: string },
+): Promise<{ sizeBytes: number; sha256: string }> {
+  if (!BACKUP_HELPER_IMAGE_PATTERN.test(options.helperImage))
+    throw Error("The archive helper image is not pinned");
+  const processOptions = cliProcessOptions();
+  const effectiveSignal = processOptions.cancelSignal
+    ? AbortSignal.any([signal, processOptions.cancelSignal])
     : signal;
   effectiveSignal.throwIfAborted();
+  const output = join(backupDir, fileName);
+  const descriptor = openSync(
+    output,
+    constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW,
+    0o600,
+  );
+  let open = true;
+  const closeDescriptor = () => {
+    if (!open) return;
+    open = false;
+    closeSync(descriptor);
+  };
   const nonce = randomUUID();
   // The non-hex prefix prevents Docker interpreting a missing name as an ID prefix.
   const name = `openmapx-backup-tar-${nonce}`;
@@ -252,54 +334,80 @@ export async function tarVolumeToFile(
     cancelledAt ??= Date.now();
   };
   effectiveSignal.addEventListener("abort", abort, { once: true });
+  // A failed write stops the helper as a cancellation would.
+  const writeFailure = new AbortController();
   const sub = execa(
     "docker",
     [
       "run",
       "--rm",
       "--init",
+      "--pull=never",
+      "--user",
+      "0:0",
+      "--network",
+      "none",
       "--name",
       name,
       "--label",
       label,
+      "--entrypoint",
+      "tar",
       "-v",
       `${volumeName}:/source:ro`,
-      "--mount",
-      `type=bind,source=${backupDir},target=/backup`,
-      "alpine",
-      "tar",
+      options.helperImage,
       "-czf",
-      `/backup/${fileName}`,
+      "-",
       "-C",
       "/source",
       ".",
     ],
     {
-      ...options,
-      cancelSignal: effectiveSignal,
+      ...processOptions,
+      cancelSignal: AbortSignal.any([effectiveSignal, writeFailure.signal]),
       forceKillAfterDelay: 500,
       reject: false,
       buffer: false,
     },
   );
   let tail = Buffer.alloc(0);
-  sub.stdout?.resume();
   sub.stderr?.on("data", (chunk: Buffer) => {
     tail = Buffer.concat([tail, chunk]).subarray(-8192);
   });
+  const transfer = sub.stdout
+    ? pipeline(sub.stdout, createWriteStream(output, { fd: descriptor, autoClose: false })).catch(
+        (error: unknown) => {
+          writeFailure.abort(error);
+          throw error;
+        },
+      )
+    : Promise.reject(Error("tar helper has no stdout stream"));
   try {
-    const result = await sub;
-    if (result.failed || result.exitCode !== 0 || effectiveSignal.aborted) {
-      if (effectiveSignal.aborted) throw effectiveSignal.reason;
+    const [processResult, streamResult] = await Promise.allSettled([sub, transfer]);
+    if (effectiveSignal.aborted) throw effectiveSignal.reason;
+    if (streamResult.status === "rejected") throw streamResult.reason;
+    if (processResult.status === "rejected") throw processResult.reason;
+    const result = processResult.value;
+    if (result.failed || result.exitCode !== 0) {
       if (tail.toString("utf8").includes("docker-init"))
         throw Error("Docker init is unavailable; tar backups require docker-init");
       throw Error(`tar of volume ${volumeName} failed: ${tail.toString("utf8")}`);
     }
-    const output = join(backupDir, fileName);
-    if (!existsSync(output) || !lstatSync(output).isFile() || lstatSync(output).nlink !== 1)
+    fsyncSync(descriptor);
+    closeDescriptor();
+    const stat = lstatSync(output);
+    if (!stat.isFile() || stat.nlink !== 1)
       throw Error(`tar of volume ${volumeName} did not create ${fileName}`);
+    const archive = await hashAndCheckArchive(output, fileName);
+    effectiveSignal.throwIfAborted();
     assertCliExecutionAvailable();
+    return archive;
   } catch (error) {
+    try {
+      closeDescriptor();
+    } catch {
+      /* the partial file is handled below */
+    }
     // The run client is reaped before removal, so it cannot send a later start.
     // A late create can leave only an inactive container with our unique label.
     const deadline = (cancelledAt ?? Date.now()) + 2000;
@@ -307,7 +415,7 @@ export async function tarVolumeToFile(
       const remaining = deadline - Date.now();
       if (remaining <= 50) throw Error("Backup cleanup budget elapsed");
       return execa("docker", args, {
-        env: options.env,
+        env: processOptions.env,
         timeout: Math.min(750, remaining - 50),
         forceKillAfterDelay: 50,
         reject: false,
@@ -329,6 +437,8 @@ export async function tarVolumeToFile(
         `Backup writer shutdown is unconfirmed; preserve partial files and inspect label ${label}`,
         { cause: error },
       );
+    // This process created the file and its writer is gone.
+    rmSync(output, { force: true });
     throw error;
   } finally {
     effectiveSignal.removeEventListener("abort", abort);

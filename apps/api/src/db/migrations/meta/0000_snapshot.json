@@ -1,5 +1,5 @@
 {
-  "id": "d9965d13-0589-44ae-acd5-ebd2cf7f7379",
+  "id": "210775a9-18c6-4f99-b3b0-bd23b411e495",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -1077,6 +1077,38 @@
           ],
           "isUnique": true,
           "where": "\"admin_job\".\"type\" IN ('system.update', 'system.converge', 'system.revert', 'system.diagnostics.collect') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "admin_job_active_backup_maintenance_key": {
+          "name": "admin_job_active_backup_maintenance_key",
+          "columns": [
+            {
+              "expression": "(true)",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"admin_job\".\"type\" IN ('system.update', 'system.converge', 'system.revert', 'backup.schedule.run') AND NOT (\"admin_job\".\"type\" = 'system.update' AND (\"admin_job\".\"payload\" ->> 'operation') IS NOT DISTINCT FROM 'check') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "admin_job_active_backup_store_key": {
+          "name": "admin_job_active_backup_store_key",
+          "columns": [
+            {
+              "expression": "(true)",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"admin_job\".\"type\" IN ('backup.schedule.run', 'backup.verify.run') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -3412,19 +3444,6 @@
           "tableTo": "user",
           "columnsFrom": [
             "actor_user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "data_subject_request_actor_session_id_fkey": {
-          "name": "data_subject_request_actor_session_id_fkey",
-          "tableFrom": "data_subject_request",
-          "tableTo": "session",
-          "columnsFrom": [
-            "actor_session_id"
           ],
           "columnsTo": [
             "id"
@@ -8839,7 +8858,7 @@
       "checkConstraints": {
         "system_setting_key_check": {
           "name": "system_setting_key_check",
-          "value": "\"system_setting\".\"key\" in ('auth.emailVerificationRequired','auth.sessionDurationHours','auth.twoFaEnabled','auth.passwordMinLength','email.fromAddress','emaillabs.smtpAccount','smtp.host','smtp.port','smtp.user','smtp.security','basemap.provider','dataUse.allowNonCommercial','dataUse.allowGreyArea','extensions.catalogSource','extensions.revocationCheck','extensions.remoteDisable','extensions.prereleaseOptIn','updates.automaticCheck','legal.controller.name','legal.controller.street','legal.controller.postalCode','legal.controller.city','legal.controller.country','legal.controller.email','legal.controller.phone','legal.dataRequestEmail','legal.hosting.provider','legal.hosting.locations','legal.supervisoryAuthority.name','legal.supervisoryAuthority.url','legal.deploymentJurisdiction','legal.privacySources','retention.serverLogDays','retention.privacyCaseDays','retention.auditLogDays','retention.adminJobDays','platform.configuration')"
+          "value": "\"system_setting\".\"key\" in ('auth.emailVerificationRequired','auth.sessionDurationHours','auth.twoFaEnabled','auth.passwordMinLength','email.fromAddress','emaillabs.smtpAccount','smtp.host','smtp.port','smtp.user','smtp.security','basemap.provider','dataUse.allowNonCommercial','dataUse.allowGreyArea','extensions.catalogSource','extensions.revocationCheck','extensions.remoteDisable','extensions.prereleaseOptIn','updates.automaticCheck','legal.controller.name','legal.controller.street','legal.controller.postalCode','legal.controller.city','legal.controller.country','legal.controller.email','legal.controller.phone','legal.dataRequestEmail','legal.hosting.provider','legal.hosting.locations','legal.supervisoryAuthority.name','legal.supervisoryAuthority.url','legal.deploymentJurisdiction','legal.privacySources','retention.serverLogDays','retention.privacyCaseDays','retention.auditLogDays','retention.adminJobDays','backups.scheduleEnabled','backups.scheduleTime','backups.keepLocal','backups.keepOffHost','backups.verifyWeekly','platform.configuration')"
         }
       },
       "isRLSEnabled": false

@@ -361,6 +361,13 @@ export async function getAdminAuthPolicyRequest<T>(
 ): Promise<T> {
   return getAdminAuthPolicyBound<T>(url, options);
 }
+const getAdminBackupStatusBound = bindAdminOperation("getAdminBackupStatus");
+export async function getAdminBackupStatusRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getAdminBackupStatusBound<T>(url, options);
+}
 const getAdminComposePreviewBound = bindAdminOperation("getAdminComposePreview");
 export async function getAdminComposePreviewRequest<T>(
   url: string,

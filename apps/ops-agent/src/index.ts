@@ -14,7 +14,7 @@ import {
   inspectDataTypeAuthority,
   inspectReleaseAuthority,
   loadConfiguredResourceAuthority,
-  pruneBackupRetention,
+  runScheduledBackupRetention,
 } from "./administrative-runtime";
 import { installPreparedImportRuntime } from "./artifact-transfer/import-runtime";
 import { loadArtifactTransferPolicy } from "./artifact-transfer/policy";
@@ -278,17 +278,23 @@ async function main(): Promise<void> {
         store: artifactTransfers,
       });
     const releaseEffects = productionReleaseEffects(runtime);
+    // A prune that found the store busy runs again an hour later, until it runs.
+    let retentionRetry: NodeJS.Timeout | undefined;
     const runBackupRetention = () => {
-      void Promise.resolve()
-        .then(() => {
-          const retentionDays = services.readAppliedPlatformValues(
-            paths.infraDir,
-          ).backupRetentionDays;
-          return pruneBackupRetention(config.rootDir, retentionDays, administrativeCli);
-        })
-        .catch(() => {
-          process.stderr.write("Scheduled backup retention failed\n");
-        });
+      void runScheduledBackupRetention(config.rootDir, administrativeCli).then(
+        (outcome) => {
+          if (outcome !== "busy" || retentionRetry) return;
+          retentionRetry = setTimeout(
+            () => {
+              retentionRetry = undefined;
+              runBackupRetention();
+            },
+            60 * 60 * 1_000,
+          );
+          retentionRetry.unref();
+        },
+        () => undefined,
+      );
     };
     const policyAuthority = async () => {
       const authority = await authorityLoader();

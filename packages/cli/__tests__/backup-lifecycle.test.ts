@@ -1,23 +1,42 @@
+import { createHash, randomUUID } from "node:crypto";
 import filesystem, {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import * as control from "@openmapx/core/build-artifacts";
+import { appendErasureRequest } from "@openmapx/core/erasure-journal";
+import { services as coreServices } from "@openmapx/core/server";
+import type { measureStorage } from "@openmapx/core/storage";
 import { execa } from "execa";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createBackup } from "../src/commands/backup";
+import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-targets";
+import {
+  assertBackupPreflight,
+  BackupPreflightError,
+  createBackup,
+  discoverBackupableServices,
+  pruneExpiredBackups,
+  verifyBackup,
+} from "../src/commands/backup";
 import {
   BackupWriterUnresolvedError,
   pgDumpToFile,
   tarVolumeToFile,
 } from "../src/commands/backup-processes";
 import { readBackupManifest } from "../src/lib/backup-common";
+import { databaseClientExec } from "../src/lib/database-session";
+import { copyFormatOneFixture, formatOneManifest } from "./helpers/backup-manifest";
+import { RECOVERY_KIT_TEST_KEYS, writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
 vi.mock("../src/commands/backup-processes", async (original) => ({
@@ -25,11 +44,134 @@ vi.mock("../src/commands/backup-processes", async (original) => ({
   pgDumpToFile: vi.fn(),
   tarVolumeToFile: vi.fn(),
 }));
+vi.mock("@openmapx/core/storage", async (original) => ({
+  ...(await original<typeof import("@openmapx/core/storage")>()),
+  measureStorage: (await import("./helpers/backup-storage")).roomyBackupsStorage,
+}));
+
+const GiB = 2 ** 30;
+const HELPER = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
+
+/** Writes an archive as the helper's writer would and returns what it reports. */
+function syntheticArchive(directory: string, name: string) {
+  const bytes = Buffer.from("synthetic archive");
+  writeFileSync(join(directory, name), bytes, { mode: 0o600 });
+  return { sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+}
 
 let root: string;
 let events: string[];
+/** Each dump, stop, archive and start, with the targets leased while it ran. */
+let steps: string[];
 let failedStops: Set<string>;
 let failedStarts: Map<string, number>;
+let failedArchives: Set<string>;
+
+const infraDir = () => join(root, "infra/docker");
+const held = () => heldTargets(infraDir());
+const step = (name: string) => steps.push(`${name}[${held().join(",")}]`);
+const leaseOf = (target: string) =>
+  control
+    .openLeaseStore({ directory: control.leaseStoreDirectory(infraDir()), purpose: "test" })
+    .list()
+    .find((lease) => lease.targets.includes(target));
+
+/** Another execution's lease on `targets`; the returned function settles and releases it. */
+async function holdTargets(targets: string[], kind: string) {
+  const owner = {
+    executor: "ops-agent" as const,
+    principal: "api" as const,
+    executionId: `job1_${randomUUID().replaceAll("-", "")}`,
+    operationKey: `opk1_${randomUUID().replaceAll("-", "")}`,
+    operationFingerprint: "a".repeat(64),
+    fingerprint: "b".repeat(64),
+    deadlineAt: Date.now() + 60_000,
+  };
+  const backend = control.localLeaseBackend(
+    control.openLeaseStore({ directory: control.leaseStoreDirectory(infraDir()), purpose: "test" }),
+  );
+  const { leaseId } = await backend.acquire({ owner, ownerKind: kind, targets });
+  return async () => {
+    await backend.settle({
+      leaseId,
+      key: null,
+      settlement: {
+        identity: owner,
+        outcome: "committed",
+        publication: "committed",
+        terminalReceiptDigest: "c".repeat(64),
+      },
+    });
+    await backend.release({ leaseId });
+  };
+}
+
+/** The platform database, dumped, and two services archived with tar. */
+function dumpAndTwoTarServices(
+  state: {
+    fenceHeld: boolean;
+    replayPending: boolean;
+    installedExtensions?: Array<{ id: string; version: string }>;
+  } = { fenceHeld: false, replayPending: false },
+) {
+  service("postgis", {
+    backupMode: "pg_dump",
+    environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "openmapx" },
+  });
+  service("dawarich");
+  service("traefik");
+  vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis,dawarich,traefik");
+  const normal = vi.mocked(execa).getMockImplementation();
+  if (!normal) throw Error("Missing Docker fixture");
+  const flag = (value: boolean) => (value ? "t" : "f");
+  const hex = (value: string) => Buffer.from(value, "utf8").toString("hex");
+  const extensions = (state.installedExtensions ?? [])
+    .map(({ id, version }) => `${hex(id)}:${hex(version)}`)
+    .join(",");
+  vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) => {
+    if (command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))) {
+      events.push("database-state");
+      return Promise.resolve({
+        exitCode: 0,
+        stdout: `2000|${flag(state.fenceHeld)}|${flag(state.replayPending)}|${extensions}\n`,
+        stderr: "",
+      });
+    }
+    return Reflect.apply(normal, undefined, [command, args, options]);
+  }) as never);
+}
+
+/** The platform database's state as the backup's one read reports it. */
+const databaseState = (state: { fenceHeld: boolean; replayPending: boolean }) =>
+  dumpAndTwoTarServices(state);
+
+/** A valid earlier backup whose files total `totalBytes`, as its manifest records them. */
+function writeValidBackup(
+  name: string,
+  input: { scope: "instance" | "services"; totalBytes: number },
+) {
+  writeManifestFixture(
+    name,
+    formatOneManifest({
+      name,
+      createdAt: "2026-12-01T04:23:00.000Z",
+      scope: input.scope,
+      services: [{ id: "postgis", version: "1.0.0" }],
+      components: [
+        {
+          kind: "volume",
+          service: "postgis",
+          volume: "openmapx-postgis-data",
+          resolvedName: "fixture_openmapx-postgis-data",
+          file: "postgis__openmapx-postgis-data.tar.gz",
+          sizeBytes: input.totalBytes,
+          sha256: "a".repeat(64),
+        },
+      ],
+      componentOrder: ["postgis__openmapx-postgis-data.tar.gz"],
+    }),
+  );
+}
 
 function service(
   id: string,
@@ -78,7 +220,12 @@ function composeCalls(): string[][] {
       let cursor = composeIndex + 1;
       while (cursor < list.length) {
         const token = list[cursor];
-        if (token === "-f" || token === "-p" || token === "--project-directory") {
+        if (
+          token === "-f" ||
+          token === "-p" ||
+          token === "--project-directory" ||
+          token === "--env-file"
+        ) {
           cursor += 2;
         } else {
           break;
@@ -97,41 +244,42 @@ function writeManifestFixture(name: string, body: Record<string, unknown>): stri
 }
 
 function withLabel(labels: Record<string, string>): string {
-  return writeManifestFixture(`labelled-${Math.random().toString(16).slice(2)}`, {
-    formatVersion: 1,
-    name: "labelled",
-    createdAt: "2026-12-01T04:23:00.000Z",
-    scope: "instance",
-    labels,
-    release: null,
-    databaseMigration: null,
-    services: [],
-  });
+  return writeManifestFixture(
+    `labelled-${Math.random().toString(16).slice(2)}`,
+    formatOneManifest({
+      name: "labelled",
+      createdAt: "2026-12-01T04:23:00.000Z",
+      labels,
+      services: [],
+    }),
+  );
 }
 
 function withoutScope(): string {
-  return writeManifestFixture("without-scope", {
-    formatVersion: 1,
-    name: "without-scope",
-    createdAt: "2026-12-01T04:23:00.000Z",
-    labels: {},
-    release: null,
-    databaseMigration: null,
-    services: [],
-  });
+  return writeManifestFixture(
+    "without-scope",
+    formatOneManifest({
+      name: "without-scope",
+      createdAt: "2026-12-01T04:23:00.000Z",
+      scope: undefined,
+      services: [],
+    }),
+  );
 }
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "openmapx-backup-lifecycle-"));
-  mkdirSync(join(root, "infra/docker"), { recursive: true });
+  writeRecoveryKitSources(join(root, "infra/docker"));
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
   service("postgis");
   vi.stubEnv("OPENMAPX_ROOT_DIR", root);
   vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis");
   vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
   events = [];
+  steps = [];
   failedStops = new Set();
   failedStarts = new Map();
+  failedArchives = new Set();
   vi.mocked(execa).mockImplementation(((_command: string, args: string[]) => {
     if (args.includes("config"))
       return Promise.resolve({
@@ -139,10 +287,13 @@ beforeEach(() => {
         stdout: JSON.stringify({ name: "fixture" }),
         stderr: "",
       });
+    // The Docker daemon answers, so a reported failure is a known outcome.
+    if (args[0] === "info") return Promise.resolve({ exitCode: 0, stdout: "daemon", stderr: "" });
     const action = args.includes("start") ? "start" : args.includes("stop") ? "stop" : undefined;
     if (!action) throw Error(`Unexpected fixture operation ${args.join(" ")}`);
     const id = args.at(-1) ?? "";
     events.push(`${action}:${id}`);
+    step(`${action}:${id}`);
     const failure = action === "stop" ? failedStops.delete(id) : (failedStarts.get(id) ?? 0) > 0;
     if (action === "start" && failure) failedStarts.set(id, (failedStarts.get(id) ?? 0) - 1);
     return Promise.resolve({
@@ -151,13 +302,18 @@ beforeEach(() => {
       stderr: failure ? "refused" : "",
     });
   }) as never);
-  vi.mocked(pgDumpToFile).mockImplementation(async (_ctx, _service, _user, _db, output) => {
+  vi.mocked(pgDumpToFile).mockImplementation(async (_ctx, serviceId, _user, _db, output) => {
+    step(`dump:${serviceId}`);
     writeFileSync(output, "synthetic SQL");
   });
   vi.mocked(tarVolumeToFile).mockImplementation(async (_volume, directory, name) => {
+    const serviceId = name.split("__")[0] ?? "";
     events.push("archive");
-    writeFileSync(join(directory, name), "synthetic archive");
+    step(`archive:${serviceId}`);
+    if (failedArchives.has(serviceId)) throw Error(`Archive of ${serviceId} failed`);
+    return syntheticArchive(directory, name);
   });
+  vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", HELPER);
 });
 
 afterEach(() => {
@@ -170,38 +326,128 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-it("keeps a published backup when restarting the service fails", async () => {
-  failedStarts.set("postgis", 2);
-  await expect(createBackup({ rootDir: root, name: "published" })).rejects.toThrow("refused");
-  const manifest = join(root, "infra/docker/backups/published/manifest.json");
-  expect(existsSync(manifest)).toBe(true);
-  expect(JSON.parse(readFileSync(manifest, "utf8")).name).toBe("published");
-});
-
-it("retries only failed restarts after publication", async () => {
-  service("tileserver");
-  vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis,tileserver");
+it("keeps the service's lease and publishes nothing when restarting it fails", async () => {
   failedStarts.set("postgis", 1);
-  await expect(createBackup({ rootDir: root, name: "restart" })).rejects.toThrow("refused");
-  expect(events.filter((event) => event === "start:tileserver")).toHaveLength(1);
-  expect(events.filter((event) => event === "start:postgis")).toHaveLength(2);
+  await expect(
+    createBackup({ rootDir: root, name: "unrestarted", serviceIds: ["postgis"] }),
+  ).rejects.toThrow("refused");
+  expect(existsSync(join(root, "infra/docker/backups/unrestarted"))).toBe(false);
+  expect(held()).toEqual(["postgis"]);
+  expect(leaseOf("postgis")?.settlement?.outcome).toBe("unknown");
 });
 
 it("restarts a service even when the stop acknowledgement fails", async () => {
   failedStops.add("postgis");
-  await expect(createBackup({ rootDir: root, name: "stop" })).rejects.toThrow("refused");
+  await expect(
+    createBackup({ rootDir: root, name: "stop", serviceIds: ["postgis"] }),
+  ).rejects.toThrow("refused");
   expect(events).toEqual(["stop:postgis", "start:postgis"]);
+  expect(held()).toEqual([]);
 });
 
-it("restarts every stopped service after an ordinary failure even when a start takes over two seconds", async () => {
+it("dumps first, then stops, archives and starts each tar service before the next", async () => {
+  dumpAndTwoTarServices();
+  await createBackup({ rootDir: root, name: "b1" });
+  expect(steps).toEqual([
+    "dump:postgis[]",
+    "stop:dawarich[dawarich]",
+    "archive:dawarich[dawarich]",
+    "start:dawarich[dawarich]",
+    "stop:traefik[traefik]",
+    "archive:traefik[traefik]",
+    "start:traefik[traefik]",
+  ]);
+  expect(held()).toEqual([]);
+});
+
+it("restarts the failed service while still holding its lease and stops no other", async () => {
+  dumpAndTwoTarServices();
+  failedArchives.add("traefik");
+  await expect(createBackup({ rootDir: root, name: "b2" })).rejects.toThrow(
+    "Archive of traefik failed",
+  );
+  expect(events.filter((event) => event.startsWith("stop"))).toEqual([
+    "stop:dawarich",
+    "stop:traefik",
+  ]);
+  expect(steps.at(-1)).toBe("start:traefik[traefik]");
+  expect(held()).toEqual([]);
+  expect(existsSync(join(root, "infra/docker/backups/b2"))).toBe(false);
+});
+
+it("keeps the lease when the restart after a failed archive fails", async () => {
+  dumpAndTwoTarServices();
+  failedArchives.add("traefik");
+  failedStarts.set("traefik", 1);
+  await expect(createBackup({ rootDir: root, name: "b3" })).rejects.toThrow();
+  expect(held()).toEqual(["traefik"]);
+  expect(leaseOf("traefik")?.settlement?.outcome).toBe("unknown");
+  expect(existsSync(join(root, "infra/docker/backups/b3"))).toBe(false);
+});
+
+it("stops nothing and removes the directory when a dump fails", async () => {
+  dumpAndTwoTarServices();
+  vi.mocked(pgDumpToFile).mockRejectedValue(Error("Dump refused"));
+  await expect(createBackup({ rootDir: root, name: "b4" })).rejects.toThrow("Dump refused");
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
+  expect(existsSync(join(root, "infra/docker/backups/b4"))).toBe(false);
+});
+
+it("fails after the wait with earlier services running and the directory removed, naming the holder", async () => {
+  dumpAndTwoTarServices();
+  await holdTargets(["traefik"], "service.restart");
+  await expect(
+    createBackup({ rootDir: root, name: "b5", leaseWaitMs: 50, leasePollMs: 10 }),
+  ).rejects.toThrow(/service\.restart/);
+  expect(steps).toEqual([
+    "dump:postgis[traefik]",
+    "stop:dawarich[dawarich,traefik]",
+    "archive:dawarich[dawarich,traefik]",
+    "start:dawarich[dawarich,traefik]",
+  ]);
+  expect(held()).toEqual(["traefik"]);
+  expect(existsSync(join(root, "infra/docker/backups/b5"))).toBe(false);
+});
+
+it("never stops a service outside a services scope", async () => {
+  dumpAndTwoTarServices();
+  await createBackup({ rootDir: root, name: "b6", serviceIds: ["postgis"] });
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
+  expect(held()).toEqual([]);
+});
+
+it("refuses a restore that holds the services while a create waits for one, and the create goes on", async () => {
+  dumpAndTwoTarServices();
+  mkdirSync(join(infraDir(), "backups"), { recursive: true });
+  const releaseRestore = await holdTargets(["dawarich", "postgis", "traefik"], "backup.restore");
+  // The agent runs a create under the backup-store lock.
+  const create = coreServices.withBackupStoreLock(infraDir(), () =>
+    createBackup({ rootDir: root, name: "b7", leaseWaitMs: 10_000, leasePollMs: 10 }),
+  );
+  await vi.waitFor(() => expect(steps).toContain("dump:postgis[dawarich,postgis,traefik]"));
+  // The restore holds every lease and then waits for the store lock, here briefly.
+  const refusal = await coreServices
+    .withRecoverableLock(
+      coreServices.backupStoreLockPath(infraDir()),
+      { purpose: "backup-store", waitMs: 50 },
+      async () => "restored",
+    )
+    .catch((error: unknown) => error);
+  expect(refusal).toBeInstanceOf(coreServices.LockBusyError);
+  expect(String((refusal as Error).message)).toContain("backup-store");
+  await releaseRestore();
+  await expect(create).resolves.toMatchObject({ name: "b7" });
+  expect(steps.at(-1)).toBe("start:traefik[traefik]");
+  expect(held()).toEqual([]);
+});
+
+it("restarts the stopped service after an ordinary failure even when its start takes over two seconds", async () => {
   service("tileserver");
   vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis,tileserver");
-  // Fail on the second archive, after both services have been stopped.
+  // Fail on the second archive, the one of the second service.
   vi.mocked(tarVolumeToFile).mockReset();
   vi.mocked(tarVolumeToFile)
-    .mockImplementationOnce(async (_volume, directory, name) => {
-      writeFileSync(join(directory, name), "synthetic archive");
-    })
+    .mockImplementationOnce(async (_volume, directory, name) => syntheticArchive(directory, name))
     .mockRejectedValueOnce(Error("Archive disk full"));
   const normal = vi.mocked(execa).getMockImplementation();
   if (!normal) throw Error("Missing Docker fixture");
@@ -211,10 +457,11 @@ it("restarts every stopped service after an ordinary failure even when a start t
     return Reflect.apply(normal, undefined, [command, args]);
   }) as never);
 
-  await expect(createBackup({ rootDir: root, name: "ordinary" })).rejects.toThrow(
-    "Archive disk full",
-  );
-  expect(events).toEqual(["stop:postgis", "stop:tileserver", "start:tileserver", "start:postgis"]);
+  await expect(
+    createBackup({ rootDir: root, name: "ordinary", serviceIds: ["postgis", "tileserver"] }),
+  ).rejects.toThrow("Archive disk full");
+  expect(events).toEqual(["stop:postgis", "start:postgis", "stop:tileserver", "start:tileserver"]);
+  expect(held()).toEqual([]);
   expect(existsSync(join(root, "infra/docker/backups/ordinary"))).toBe(false);
 });
 
@@ -223,7 +470,9 @@ it("preserves incomplete files while an archive writer remains unresolved", asyn
     writeFileSync(join(directory, name), "partial");
     throw new BackupWriterUnresolvedError("Unresolved fixture writer");
   });
-  await expect(createBackup({ rootDir: root, name: "unresolved" })).rejects.toThrow("Unresolved");
+  await expect(
+    createBackup({ rootDir: root, name: "unresolved", serviceIds: ["postgis"] }),
+  ).rejects.toThrow("Unresolved");
   const directory = join(root, "infra/docker/backups/unresolved");
   expect(existsSync(join(directory, "postgis__openmapx-postgis-data.tar.gz"))).toBe(true);
   expect(existsSync(join(directory, "manifest.json"))).toBe(false);
@@ -241,39 +490,34 @@ it("preserves the published manifest when its directory fsync reports failure", 
     realFsync(fd);
   });
   syncBuiltinESMExports();
-  await expect(createBackup({ rootDir: root, name: "ambiguous" })).rejects.toThrow("Post-rename");
+  await expect(
+    createBackup({ rootDir: root, name: "ambiguous", serviceIds: ["postgis"] }),
+  ).rejects.toThrow("Post-rename");
   expect(injected).toBe(true);
   expect(existsSync(manifest)).toBe(true);
 });
 
-it("checks cancellation after the final hash before publishing", async () => {
+it("checks cancellation after the archive's hash before publishing", async () => {
   const registration = vi.spyOn(process, "on");
   const forcedExit = vi.spyOn(process, "exit").mockImplementation(() => {
     throw Error("Unexpected forced exit");
   });
-  const realRead = filesystem.createReadStream;
   const signalTasks: Promise<unknown>[] = [];
   let interrupted = false;
-  vi.spyOn(filesystem, "createReadStream").mockImplementation((path, options) => {
-    const stream = realRead(path, options);
-    if (!interrupted && String(path).endsWith(".tar.gz")) {
-      interrupted = true;
-      const listener = registration.mock.calls.find(([event]) => event === "SIGTERM")?.[1];
-      if (typeof listener !== "function") throw Error("Backup signal handler missing");
-      // Invoke this backup's registered handler; never signal the test worker.
-      queueMicrotask(() => {
-        signalTasks.push(
-          Promise.resolve(Reflect.apply(listener, process, [])).catch((error) => error),
-        );
-      });
-    }
-    return stream;
+  // The writer hashes the archive it wrote; the interruption arrives as it returns.
+  vi.mocked(tarVolumeToFile).mockImplementation(async (_volume, directory, name) => {
+    const archive = syntheticArchive(directory, name);
+    interrupted = true;
+    const listener = registration.mock.calls.find(([event]) => event === "SIGTERM")?.[1];
+    if (typeof listener !== "function") throw Error("Backup signal handler missing");
+    // Invoke this backup's registered handler; never signal the test worker.
+    signalTasks.push(Promise.resolve(Reflect.apply(listener, process, [])).catch((error) => error));
+    return archive;
   });
-  syncBuiltinESMExports();
   try {
-    await expect(createBackup({ rootDir: root, name: "hash" })).rejects.toThrow(
-      "Backup interrupted",
-    );
+    await expect(
+      createBackup({ rootDir: root, name: "hash", serviceIds: ["postgis"] }),
+    ).rejects.toThrow("Backup interrupted");
     expect(interrupted).toBe(true);
     expect(existsSync(join(root, "infra/docker/backups/hash"))).toBe(false);
     expect(events.filter((event) => event === "start:postgis")).toHaveLength(1);
@@ -284,7 +528,7 @@ it("checks cancellation after the final hash before publishing", async () => {
 });
 
 it.each([false, true])(
-  "keeps a published backup when cancellation arrives during restart (uncertain=%s)",
+  "restarts the service and publishes nothing when cancellation arrives during its restart (uncertain=%s)",
   async (uncertain) => {
     const registration = vi.spyOn(process, "on");
     const forcedExit = vi.spyOn(process, "exit").mockImplementation(() => {
@@ -305,11 +549,13 @@ it.each([false, true])(
         ? Promise.resolve(result).then((value) => ({ ...value, failed: true }))
         : result;
     }) as never);
-    await expect(createBackup({ rootDir: root, name: "late" })).rejects.toThrow(
-      "Backup interrupted",
-    );
-    expect(existsSync(join(root, "infra/docker/backups/late/manifest.json"))).toBe(true);
+    await expect(
+      createBackup({ rootDir: root, name: "late", serviceIds: ["postgis"] }),
+    ).rejects.toThrow("Backup interrupted");
+    expect(existsSync(join(root, "infra/docker/backups/late"))).toBe(false);
     expect(events.filter((event) => event === "start:postgis")).toHaveLength(uncertain ? 2 : 1);
+    // A start that never reported success leaves the service's state unknown.
+    expect(held()).toEqual(uncertain ? ["postgis"] : []);
     expect(forcedExit).not.toHaveBeenCalled();
   },
 );
@@ -325,7 +571,7 @@ it("writes scope services and the labels, and dumps only the named service", asy
   if (!normal) throw Error("Missing Docker fixture");
   vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) => {
     if (command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))) {
-      return Promise.resolve({ exitCode: 0, stdout: "2000|0|\n", stderr: "" });
+      return Promise.resolve({ exitCode: 0, stdout: "2000|f|f|\n", stderr: "" });
     }
     return Reflect.apply(normal, undefined, [command, args, options]);
   }) as never);
@@ -342,10 +588,319 @@ it("writes scope services and the labels, and dumps only the named service", asy
     "openmapx.job": "job1",
   });
   expect(result.manifest.services.map((s) => s.id)).toEqual(["postgis"]);
+  expect(result.manifest.components).toEqual([
+    expect.objectContaining({
+      kind: "database",
+      service: "postgis",
+      volume: "openmapx-postgis-data",
+      file: "postgis__openmapx-postgis-data.dump",
+    }),
+  ]);
   expect(composeCalls().filter((args) => args[0] === "stop")).toEqual([]);
 });
 
+it("writes a manifest every reader parses back unchanged, with a volume component for a tar volume", async () => {
+  dumpAndTwoTarServices();
+  const result = await createBackup({ rootDir: root, name: "round-trip" });
+  expect(result.manifest.components).toEqual([
+    expect.objectContaining({ kind: "database", service: "postgis" }),
+    expect.objectContaining({
+      kind: "volume",
+      service: "dawarich",
+      volume: "openmapx-dawarich-data",
+      resolvedName: "fixture_openmapx-dawarich-data",
+      file: "dawarich__openmapx-dawarich-data.tar.gz",
+    }),
+    expect.objectContaining({ kind: "volume", service: "traefik" }),
+    expect.objectContaining({
+      kind: "extension-state",
+      file: "extension-state.tar.gz",
+      extensions: [],
+    }),
+    expect.objectContaining({ kind: "recovery-kit", file: "recovery-kit.tar" }),
+  ]);
+  expect(result.manifest.release).toBeNull();
+  expect(readBackupManifest(join(root, "infra/docker/backups/round-trip/manifest.json"))).toEqual(
+    result.manifest,
+  );
+});
+
+it("reads the committed format 1 manifest, which every later release must read", () => {
+  const dir = copyFormatOneFixture(join(root, "infra/docker/backups"), "fixture");
+  const manifest = readBackupManifest(join(dir, "manifest.json"));
+  expect(manifest.scope).toBe("instance");
+  expect(manifest.labels["openmapx.targetRelease"]).toBe("v1.1.0");
+});
+
+it("refuses a plain-SQL database dump, and no restore path loads one", () => {
+  const dir = join(root, "infra/docker/backups/plain");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(
+    join(dir, "manifest.json"),
+    JSON.stringify(
+      formatOneManifest({
+        name: "plain",
+        createdAt: "2026-04-19T00:00:00.000Z",
+        services: [{ id: "postgis" }],
+        components: [
+          {
+            kind: "database",
+            service: "postgis",
+            volume: "openmapx-pgdata",
+            file: "postgis__openmapx-pgdata.sql.gz",
+            sizeBytes: 0,
+          },
+        ],
+      }),
+    ),
+  );
+  expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(
+    "A database file must end in .dump",
+  );
+  const cliRoot = join(fileURLToPath(import.meta.url), "../..");
+  for (const file of ["src/lib/backup-restore.ts", "src/commands/backup.ts"]) {
+    const source = readFileSync(join(cliRoot, file), "utf8");
+    expect(source).not.toContain("gunzip");
+    expect(source).not.toContain("loadPlainDump");
+    expect(source).not.toContain(".sql.gz");
+  }
+});
+
+it("refuses a manifest of format 2 with the newer release hint", () => {
+  const dir = copyFormatOneFixture(join(root, "infra/docker/backups"), "newer");
+  const path = join(dir, "manifest.json");
+  writeFileSync(
+    path,
+    JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), formatVersion: 2 }),
+  );
+  expect(() => readBackupManifest(path)).toThrow(
+    "This backup was written by a newer release (format 2); restore it with that release",
+  );
+});
+
+it("puts one recovery kit, last, in an instance backup and records its digest and journal", async () => {
+  dumpAndTwoTarServices();
+  await appendErasureRequest(
+    join(infraDir(), "data/erasure/journal.jsonl"),
+    Buffer.from(RECOVERY_KIT_TEST_KEYS.erasureJournalKey, "base64url"),
+    "erased-user",
+  );
+  const result = await createBackup({ rootDir: root, name: "with-kit" });
+  const kits = result.manifest.components.filter((component) => component.kind === "recovery-kit");
+  expect(kits).toHaveLength(1);
+  const kit = kits[0] as coreServices.BackupRecoveryKitComponent;
+  const file = join(root, "infra/docker/backups/with-kit/recovery-kit.tar");
+  expect(kit.sha256).toBe(createHash("sha256").update(readFileSync(file)).digest("hex"));
+  expect(kit.sizeBytes).toBe(readFileSync(file).length);
+  expect(kit.journal).toEqual({ coverageStartedAt: "2000-01-01T00:00:00.000Z", requests: 1 });
+  expect(result.manifest.componentOrder.at(-1)).toBe("recovery-kit.tar");
+  expect(steps.at(-1)).toBe("start:traefik[traefik]");
+  const read = await coreServices.readRecoveryKit(file);
+  expect(read.instanceId).toBe(coreServices.readInstanceId(infraDir()));
+  expect(readBackupManifest(join(root, "infra/docker/backups/with-kit/manifest.json"))).toEqual(
+    result.manifest,
+  );
+});
+
+it("puts no recovery kit in a services backup", async () => {
+  dumpAndTwoTarServices();
+  const result = await createBackup({ rootDir: root, name: "no-kit", serviceIds: ["postgis"] });
+  expect(result.manifest.components.some((component) => component.kind === "recovery-kit")).toBe(
+    false,
+  );
+  expect(existsSync(join(root, "infra/docker/backups/no-kit/recovery-kit.tar"))).toBe(false);
+});
+
+it("refuses an instance backup without .env before stopping anything", async () => {
+  dumpAndTwoTarServices();
+  rmSync(join(infraDir(), ".env"));
+  await expect(createBackup({ rootDir: root, name: "kit-fails" })).rejects.toThrow(
+    "The deployment environment infra/docker/.env cannot be read",
+  );
+  expect(existsSync(join(root, "infra/docker/backups/kit-fails"))).toBe(false);
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
+  expect(held()).toEqual([]);
+});
+
+it("refuses an instance backup with an unreadable optional kit file before stopping anything", async () => {
+  dumpAndTwoTarServices();
+  mkdirSync(join(infraDir(), "secrets/transitous-feed-proxy.age"));
+  await expect(createBackup({ rootDir: root, name: "kit-fails" })).rejects.toThrow(
+    "The file secrets/transitous-feed-proxy.age must be a regular file",
+  );
+  expect(existsSync(join(root, "infra/docker/backups/kit-fails"))).toBe(false);
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
+});
+
+it("removes the directory when the kit's journal cannot be read, after starting every service", async () => {
+  dumpAndTwoTarServices();
+  writeFileSync(join(infraDir(), "data/erasure/journal.jsonl"), "not a journal\n", {
+    mode: 0o600,
+  });
+  await expect(createBackup({ rootDir: root, name: "kit-fails" })).rejects.toThrow(
+    "Invalid erasure journal",
+  );
+  expect(existsSync(join(root, "infra/docker/backups/kit-fails"))).toBe(false);
+  expect(events.some((event) => event.startsWith("stop"))).toBe(true);
+  expect(steps.at(-1)).toBe("start:traefik[traefik]");
+  expect(held()).toEqual([]);
+});
+
+/** An integration the operations agent installed and recorded. */
+function writeAgentIntegration(integrationId: string, extensionId: string) {
+  const paths = coreServices.agentStatePaths(infraDir());
+  mkdirSync(paths.directory, { recursive: true, mode: 0o700 });
+  const store = join(paths.customIntegrations, integrationId);
+  mkdirSync(store, { recursive: true, mode: 0o700 });
+  const contents = `{"id":"${integrationId}"}\n`;
+  writeFileSync(join(store, "manifest.json"), contents);
+  const records = coreServices.integrationRecordsDirectory(infraDir());
+  mkdirSync(records, { recursive: true, mode: 0o700 });
+  writeFileSync(
+    join(records, `${integrationId}.json`),
+    JSON.stringify({
+      version: 1,
+      integrationId,
+      extensionId,
+      status: "ok",
+      reason: null,
+      source: { kind: "upload", sha256: "b".repeat(64) },
+      files: [
+        { path: "manifest.json", sha256: createHash("sha256").update(contents).digest("hex") },
+      ],
+      pending: null,
+    }),
+    { mode: 0o600 },
+  );
+}
+
+it("puts the extension state, listing installed_extension, after the archives and before the kit", async () => {
+  dumpAndTwoTarServices({
+    fenceHeld: false,
+    replayPending: false,
+    installedExtensions: [
+      { id: "demo-ext", version: "1.2.0" },
+      { id: "overlay-ext", version: "0.3.0-beta.1+build" },
+    ],
+  });
+  writeAgentIntegration("overlay", "overlay-ext");
+  const result = await createBackup({ rootDir: root, name: "with-extensions" });
+  const states = result.manifest.components.filter(
+    (component) => component.kind === "extension-state",
+  );
+  expect(states).toHaveLength(1);
+  const state = states[0] as coreServices.BackupExtensionStateComponent;
+  expect(state.extensions).toEqual([
+    { id: "demo-ext", version: "1.2.0" },
+    { id: "overlay-ext", version: "0.3.0-beta.1+build" },
+  ]);
+  const file = join(root, "infra/docker/backups/with-extensions/extension-state.tar.gz");
+  expect(state.file).toBe("extension-state.tar.gz");
+  expect(state.sha256).toBe(createHash("sha256").update(readFileSync(file)).digest("hex"));
+  expect(state.sizeBytes).toBe(readFileSync(file).length);
+  expect(result.manifest.componentOrder.slice(-2)).toEqual([
+    "extension-state.tar.gz",
+    "recovery-kit.tar",
+  ]);
+  expect(result.manifest.componentOrder.indexOf("extension-state.tar.gz")).toBeGreaterThan(
+    result.manifest.componentOrder.indexOf("traefik__openmapx-traefik-data.tar.gz"),
+  );
+  expect(
+    readBackupManifest(join(root, "infra/docker/backups/with-extensions/manifest.json")),
+  ).toEqual(result.manifest);
+  const fresh = join(root, "fresh/infra/docker");
+  mkdirSync(fresh, { recursive: true });
+  await expect(coreServices.restoreExtensionState(fresh, file)).resolves.toEqual({
+    extensions: state.extensions,
+  });
+  expect(
+    readFileSync(
+      join(coreServices.agentStatePaths(fresh).customIntegrations, "overlay", "manifest.json"),
+      "utf8",
+    ),
+  ).toBe('{"id":"overlay"}\n');
+});
+
+it("puts no extension state in a services backup", async () => {
+  dumpAndTwoTarServices({
+    fenceHeld: false,
+    replayPending: false,
+    installedExtensions: [{ id: "demo-ext", version: "1.2.0" }],
+  });
+  const result = await createBackup({ rootDir: root, name: "no-ext", serviceIds: ["postgis"] });
+  expect(result.manifest.components.some((component) => component.kind === "extension-state")).toBe(
+    false,
+  );
+  expect(existsSync(join(root, "infra/docker/backups/no-ext/extension-state.tar.gz"))).toBe(false);
+});
+
+it.each([
+  ["longer than 256 characters", "1".repeat(257)],
+  ["empty", ""],
+  ["beyond ASCII", "1.0.0-ä"],
+])("refuses an installed version %s before stopping anything", async (_label, version) => {
+  dumpAndTwoTarServices({
+    fenceHeld: false,
+    replayPending: false,
+    installedExtensions: [{ id: "demo-ext", version }],
+  });
+  await expect(createBackup({ rootDir: root, name: "bad-version" })).rejects.toThrow(
+    "Extension demo-ext has a version this backup format cannot record",
+  );
+  expect(existsSync(join(root, "infra/docker/backups/bad-version"))).toBe(false);
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
+  expect(steps.some((entry) => entry.startsWith("dump"))).toBe(false);
+});
+
+it("refuses an instance backup whose extension state holds a link before stopping anything", async () => {
+  dumpAndTwoTarServices();
+  writeAgentIntegration("overlay", "overlay-ext");
+  filesystem.symlinkSync(
+    "/etc/passwd",
+    join(coreServices.agentStatePaths(infraDir()).customIntegrations, "overlay", "link"),
+  );
+  await expect(createBackup({ rootDir: root, name: "linked" })).rejects.toThrow(
+    "The extension state holds custom-integrations/overlay/link, which is not a regular file or directory",
+  );
+  expect(existsSync(join(root, "infra/docker/backups/linked"))).toBe(false);
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
+});
+
+it.each([
+  [
+    "a symbolic link",
+    (key: string) => {
+      rmSync(key);
+      writeFileSync(join(root, "elsewhere"), RECOVERY_KIT_TEST_KEYS.secretsKey);
+      filesystem.symlinkSync(join(root, "elsewhere"), key);
+    },
+    "The key file secrets/secrets-key must be a regular file",
+  ],
+  [
+    "a second link",
+    (key: string) => {
+      rmSync(key);
+      writeFileSync(key, RECOVERY_KIT_TEST_KEYS.secretsKey);
+      filesystem.linkSync(key, join(root, "second-link"));
+    },
+    "The key file secrets/secrets-key must have exactly one link",
+  ],
+  [
+    "an oversized file",
+    (key: string) => {
+      rmSync(key);
+      writeFileSync(key, "A".repeat(4097));
+    },
+    "The key file secrets/secrets-key exceeds the size limit",
+  ],
+])("refuses a key file that is %s before stopping anything", async (_name, replace, message) => {
+  replace(join(infraDir(), "secrets/secrets-key"));
+  await expect(createBackup({ rootDir: root, name: "unsafe-key" })).rejects.toThrow(message);
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
+});
+
 it("writes scope instance and empty labels without options", async () => {
+  dumpAndTwoTarServices();
   const result = await createBackup({ rootDir: root, name: "2026-12-01T04-23-00Z" });
   expect(result.manifest.scope).toBe("instance");
   expect(result.manifest.labels).toEqual({});
@@ -368,7 +923,362 @@ it("reads a manifest labelled openmapx.targetRelease", () => {
   ).toBe("v1.4.0");
 });
 
+it("leaves Redis out of the backupable built-in services", async () => {
+  const repository = fileURLToPath(new URL("../../..", import.meta.url));
+  vi.stubEnv("OPENMAPX_ROOT_DIR", repository);
+  vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis,redis");
+  const targets = await discoverBackupableServices({ rootDir: repository });
+  const ids = targets.map((target) => target.id);
+  expect(ids).toContain("postgis");
+  expect(ids).not.toContain("redis");
+});
+
 it("refuses a manifest without scope and one with a malformed label", () => {
   expect(() => readBackupManifest(withoutScope())).toThrow("Malformed backup scope");
   expect(() => readBackupManifest(withLabel({ purpose: "x" }))).toThrow("Malformed backup labels");
+});
+
+const backupsRoot = () => join(root, "infra/docker/backups");
+
+/** The backups filesystem as `measureStorage` reports it. */
+const measureReturns =
+  (status: { filesystems: Array<Record<string, unknown>> }): typeof measureStorage =>
+  async () => ({
+    measuredAt: new Date().toISOString(),
+    filesystems: status.filesystems.map((entry) => ({
+      totalInodes: null,
+      freeInodes: null,
+      level: "ok" as const,
+      ...entry,
+    })) as Awaited<ReturnType<typeof measureStorage>>["filesystems"],
+  });
+
+it("refuses before writing anything while an update's maintenance holds the fence", async () => {
+  databaseState({ fenceHeld: true, replayPending: false });
+  await expect(createBackup({ rootDir: root, name: "b" })).rejects.toThrow(
+    "A configuration maintenance holds the data-manager fence; take the backup after it settles",
+  );
+  expect(existsSync(join(backupsRoot(), "b"))).toBe(false);
+  expect(pgDumpToFile).not.toHaveBeenCalled();
+  expect(events).toEqual(["database-state"]);
+});
+
+it("refuses while a restored database waits for its replay", async () => {
+  databaseState({ fenceHeld: false, replayPending: true });
+  await expect(createBackup({ rootDir: root, name: "b" })).rejects.toThrow(
+    "A restored database is waiting for its erasures to be replayed; run openmapx backup replay-erasures first",
+  );
+  expect(existsSync(join(backupsRoot(), "b"))).toBe(false);
+  expect(pgDumpToFile).not.toHaveBeenCalled();
+});
+
+it("reads the database's state in the one read-only query it already makes before dumping", async () => {
+  dumpAndTwoTarServices();
+  await createBackup({ rootDir: root, name: "b" });
+  const reads = composeCalls().filter((args) => args.includes("psql"));
+  expect(reads).toEqual([
+    [
+      ...databaseClientExec("postgis"),
+      "psql",
+      "-U",
+      "postgres",
+      "-d",
+      "openmapx",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-At",
+      "-F",
+      "|",
+      "-c",
+      coreServices.BACKUP_DATABASE_STATE_SQL,
+    ],
+  ]);
+  expect(steps[0]).toBe("dump:postgis[]");
+});
+
+it("reads no database state for a backup that dumps no platform database", async () => {
+  const measure = vi.fn(
+    measureReturns({
+      filesystems: [{ id: "backups", sharedWith: [], totalBytes: 100 * GiB, freeBytes: 50 * GiB }],
+    }),
+  );
+  await createBackup({
+    rootDir: root,
+    name: "b",
+    serviceIds: ["postgis"],
+    measureStorage: measure,
+  });
+  expect(composeCalls().some((args) => args.includes("psql"))).toBe(false);
+  expect(measure).toHaveBeenCalledOnce();
+});
+
+it("refuses an instance backup that dumps no platform database before stopping anything", async () => {
+  const refusal = createBackup({ rootDir: root, name: "undumped" });
+  await expect(refusal).rejects.toBeInstanceOf(BackupPreflightError);
+  await expect(refusal).rejects.toThrow("An instance backup needs the platform database dump");
+  expect(existsSync(join(backupsRoot(), "undumped"))).toBe(false);
+  expect(composeCalls().some((args) => args.includes("psql"))).toBe(false);
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
+  expect(held()).toEqual([]);
+});
+
+it("refuses when the estimate would leave the backups filesystem critical, found through a shared entry", async () => {
+  writeValidBackup("older", { scope: "instance", totalBytes: 10 * GiB });
+  const measure = vi.fn(
+    measureReturns({
+      filesystems: [
+        { id: "data", sharedWith: ["backups"], totalBytes: 100 * GiB, freeBytes: 14 * GiB },
+      ],
+    }),
+  );
+  await expect(createBackup({ rootDir: root, name: "b", measureStorage: measure })).rejects.toThrow(
+    /Not enough free space for a backup: 14\.00 GB free on the backups filesystem, about 12\.00 GB needed/,
+  );
+  expect(measure).toHaveBeenCalledWith({ backups: backupsRoot() });
+  expect(existsSync(join(backupsRoot(), "b"))).toBe(false);
+  expect(events).toEqual([]);
+});
+
+it("estimates from the newest backup of the same scope only", async () => {
+  dumpAndTwoTarServices();
+  writeValidBackup("older", { scope: "services", totalBytes: 10 * GiB });
+  const measure = measureReturns({
+    filesystems: [{ id: "backups", sharedWith: [], totalBytes: 100 * GiB, freeBytes: 14 * GiB }],
+  });
+  await expect(
+    createBackup({ rootDir: root, name: "b", measureStorage: measure }),
+  ).resolves.toMatchObject({ name: "b" });
+});
+
+it("refuses a backups filesystem already below its critical reserve with no earlier backup", async () => {
+  const measure = measureReturns({
+    filesystems: [{ id: "backups", sharedWith: [], totalBytes: 100 * GiB, freeBytes: 2 * GiB }],
+  });
+  await expect(createBackup({ rootDir: root, name: "b", measureStorage: measure })).rejects.toThrow(
+    "Not enough free space for a backup: 2.00 GB free on the backups filesystem, about 0 B needed",
+  );
+});
+
+it("measures the nearest existing directory before the backups directory exists", async () => {
+  const measure = vi.fn(
+    measureReturns({
+      filesystems: [{ id: "backups", sharedWith: [], totalBytes: 100 * GiB, freeBytes: 50 * GiB }],
+    }),
+  );
+  await assertBackupPreflight({
+    infraDir: join(root, "infra/docker"),
+    scope: "instance",
+    estimateBytes: 0,
+    measure,
+  });
+  expect(measure).toHaveBeenCalledWith({ backups: join(root, "infra/docker") });
+});
+
+it("refuses when the backups filesystem cannot be measured", async () => {
+  const measure = measureReturns({ filesystems: [] });
+  const refusal = createBackup({ rootDir: root, name: "b", measureStorage: measure });
+  await expect(refusal).rejects.toBeInstanceOf(BackupPreflightError);
+  await expect(refusal).rejects.toThrow(
+    `The backups filesystem at ${join(root, "infra/docker")} could not be measured; its free space is unknown`,
+  );
+  expect(existsSync(join(backupsRoot(), "b"))).toBe(false);
+  expect(pgDumpToFile).not.toHaveBeenCalled();
+});
+
+it("measures the backups filesystem through the host's statfs", async () => {
+  const { measureStorage: realMeasure } =
+    await vi.importActual<typeof import("@openmapx/core/storage")>("@openmapx/core/storage");
+  const statfs = vi.fn(async () => ({
+    bsize: 4096,
+    blocks: (100 * GiB) / 4096,
+    bavail: (2 * GiB) / 4096,
+    files: 0,
+    ffree: 0,
+  }));
+  const measure: typeof measureStorage = (roots) =>
+    realMeasure(roots, { statfs, stat: async () => ({ dev: 1 }) });
+  await expect(createBackup({ rootDir: root, name: "b", measureStorage: measure })).rejects.toThrow(
+    "Not enough free space for a backup: 2.00 GB free on the backups filesystem, about 0 B needed",
+  );
+  expect(statfs).toHaveBeenCalledWith(join(root, "infra/docker"));
+});
+
+it("passes the archive helper the pinned image it resolved", async () => {
+  await createBackup({ rootDir: root, name: "b", serviceIds: ["postgis"] });
+  expect(vi.mocked(tarVolumeToFile).mock.calls[0]?.[4]).toEqual({ helperImage: HELPER });
+});
+
+/** A backup whose retention ended, with one archive beside its manifest. */
+function writeExpiredBackup(name: string) {
+  writeManifestFixture(
+    name,
+    formatOneManifest({ name, createdAt: "2026-01-01T00:00:00.000Z", services: [] }),
+  );
+  writeFileSync(join(backupsRoot(), name, "x.tar.gz"), "synthetic archive", { mode: 0o600 });
+}
+
+/**
+ * A member the prune inventory refuses. Others may write it, which stands in
+ * for a member owned by another user: creating one of those needs root.
+ */
+function unsafeMember(name: string, file: string) {
+  chmodSync(join(backupsRoot(), name, file), 0o666);
+}
+
+it("deletes every other expired backup when one cannot be inspected, and records the problem", async () => {
+  writeExpiredBackup("old1");
+  writeExpiredBackup("old2");
+  unsafeMember("old1", "x.tar.gz");
+  const result = await pruneExpiredBackups({ rootDir: root, retentionDays: 30 });
+  expect(result).toMatchObject({ deleted: ["old2"], problems: ["old1"] });
+  expect(existsSync(join(backupsRoot(), "old1"))).toBe(true);
+  expect(coreServices.readBackupChecks(infraDir()).lastPrune).toMatchObject({
+    ok: false,
+    problems: ["old1"],
+  });
+});
+
+it("records an entry outside the backup-name pattern as an unlisted entry and leaves it", async () => {
+  writeExpiredBackup("old2");
+  mkdirSync(join(backupsRoot(), "has space"), { mode: 0o700 });
+  const result = await pruneExpiredBackups({ rootDir: root, retentionDays: 30 });
+  expect(result).toMatchObject({ deleted: ["old2"], problems: ["unlisted entry"] });
+  expect(existsSync(join(backupsRoot(), "has space"))).toBe(true);
+});
+
+it("removes import leftovers it finds under the lock", async () => {
+  mkdirSync(join(backupsRoot(), ".import-0123456789abcdef"), { recursive: true, mode: 0o700 });
+  writeFileSync(join(backupsRoot(), ".import-0123456789abcdef", "manifest.json"), "{}");
+  writeFileSync(join(backupsRoot(), ".backup-store.lock"), "{}", { mode: 0o600 });
+  const result = await pruneExpiredBackups({ rootDir: root, retentionDays: 30 });
+  expect(existsSync(join(backupsRoot(), ".import-0123456789abcdef"))).toBe(false);
+  expect(existsSync(join(backupsRoot(), ".backup-store.lock"))).toBe(true);
+  expect(result.problems).toEqual([]);
+  expect(coreServices.readBackupChecks(infraDir()).lastPrune).toMatchObject({ ok: true });
+});
+
+it("leaves an import leftover that is a link and records it", async () => {
+  mkdirSync(join(root, "elsewhere"), { mode: 0o700 });
+  mkdirSync(backupsRoot(), { recursive: true, mode: 0o700 });
+  symlinkSync(join(root, "elsewhere"), join(backupsRoot(), ".import-0123456789abcdef"));
+  const result = await pruneExpiredBackups({ rootDir: root, retentionDays: 30 });
+  expect(result.problems).toEqual(["unlisted entry"]);
+  expect(existsSync(join(root, "elsewhere"))).toBe(true);
+});
+
+it("records a failed deletion and still deletes the rest", async () => {
+  writeExpiredBackup("old1");
+  writeExpiredBackup("old2");
+  const real = filesystem.rmSync;
+  vi.spyOn(filesystem, "rmSync").mockImplementation((path, options) => {
+    if (String(path).endsWith(join("backups", "old1"))) throw Error("busy");
+    return real(path, options);
+  });
+  syncBuiltinESMExports();
+  const result = await pruneExpiredBackups({ rootDir: root, retentionDays: 30 });
+  expect(result).toMatchObject({ deleted: ["old2"], problems: ["old1"] });
+  expect(coreServices.readBackupChecks(infraDir()).lastPrune).toMatchObject({
+    ok: false,
+    problems: ["old1"],
+  });
+});
+
+it("records a create's closing prune as a prune", async () => {
+  await createBackup({ rootDir: root, name: "b1", serviceIds: ["postgis"] });
+  expect(coreServices.readBackupChecks(infraDir()).lastPrune).toMatchObject({ ok: true });
+});
+
+it("records the integrity of a new backup, which it computed by reading each finished file", async () => {
+  dumpAndTwoTarServices();
+  const before = Date.now();
+  const { manifest } = await createBackup({ rootDir: root, name: "fresh" });
+  const record = coreServices.readBackupChecks(infraDir());
+  expect(record.backups.fresh).toEqual({
+    components: coreServices.componentDigests(manifest),
+    integrity: { at: expect.any(String), ok: true },
+    restoreTest: null,
+  });
+  expect(Date.parse(record.backups.fresh?.integrity?.at ?? "")).toBeGreaterThanOrEqual(before);
+  expect(coreServices.checksFor(record, manifest)?.integrity?.ok).toBe(true);
+});
+
+it("verifies a backup's files and its recovery kit on demand and records the result", async () => {
+  dumpAndTwoTarServices();
+  await createBackup({ rootDir: root, name: "checked" });
+  await coreServices.updateBackupChecks(infraDir(), (record) => {
+    delete record.backups.checked;
+  });
+  const result = await verifyBackup("checked", { rootDir: root });
+  expect(result).toMatchObject({ integrity: { ok: true }, problems: [], recorded: true });
+  expect(coreServices.readBackupChecks(infraDir()).backups.checked?.integrity).toEqual(
+    result.integrity,
+  );
+});
+
+it("records a failed verification naming the changed file and keeps the restore test", async () => {
+  dumpAndTwoTarServices();
+  const { manifest } = await createBackup({ rootDir: root, name: "changed" });
+  const restoreTest = { at: "2026-12-01T00:00:00.000Z", ok: true, durationMs: 5, skipped: null };
+  await coreServices.updateBackupChecks(infraDir(), (record) => {
+    const entry = record.backups.changed;
+    if (entry) entry.restoreTest = restoreTest;
+  });
+  const archive = manifest.components.find((component) => component.kind === "volume");
+  if (!archive) throw Error("Missing archive");
+  const path = join(backupsRoot(), "changed", archive.file);
+  const bytes = readFileSync(path);
+  bytes[0] = (bytes[0] ?? 0) ^ 0xff;
+  chmodSync(path, 0o600);
+  writeFileSync(path, bytes);
+  const result = await verifyBackup("changed", { rootDir: root });
+  expect(result.integrity.ok).toBe(false);
+  expect(result.problems).toEqual([`${archive.file} has another digest`]);
+  expect(coreServices.readBackupChecks(infraDir()).backups.changed).toMatchObject({
+    integrity: { ok: false },
+    restoreTest,
+  });
+});
+
+it("fails the integrity of a backup whose kit does not read as a kit, or whose foreign file is missing", async () => {
+  dumpAndTwoTarServices();
+  await createBackup({ rootDir: root, name: "kit" });
+  const directory = join(backupsRoot(), "kit");
+  const kit = Buffer.from("not a tar archive");
+  chmodSync(join(directory, "recovery-kit.tar"), 0o600);
+  writeFileSync(join(directory, "recovery-kit.tar"), kit);
+  const raw = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
+  for (const component of raw.components)
+    if (component.kind === "recovery-kit") {
+      component.sizeBytes = kit.length;
+      component.sha256 = createHash("sha256").update(kit).digest("hex");
+    }
+  raw.components.push({
+    kind: "search-index",
+    file: "search-index.bin",
+    sizeBytes: 1,
+    sha256: "c".repeat(64),
+  });
+  chmodSync(join(directory, "manifest.json"), 0o600);
+  writeFileSync(join(directory, "manifest.json"), JSON.stringify(raw));
+  const result = await verifyBackup("kit", { rootDir: root });
+  expect(result.integrity.ok).toBe(false);
+  expect(result.problems).toEqual(["search-index.bin is missing or not a regular file"]);
+  rmSync(join(directory, "manifest.json"));
+  raw.components.pop();
+  writeFileSync(join(directory, "manifest.json"), JSON.stringify(raw));
+  const kitOnly = await verifyBackup("kit", { rootDir: root });
+  expect(kitOnly.integrity.ok).toBe(false);
+  expect(kitOnly.problems).toEqual([
+    expect.stringMatching(/^recovery-kit\.tar does not read as a recovery kit: /),
+  ]);
+});
+
+it("refuses to verify a backup whose manifest names another backup", async () => {
+  dumpAndTwoTarServices();
+  await createBackup({ rootDir: root, name: "named" });
+  const directory = join(backupsRoot(), "named");
+  const raw = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
+  rmSync(join(directory, "manifest.json"));
+  writeFileSync(join(directory, "manifest.json"), JSON.stringify({ ...raw, name: "other" }));
+  await expect(verifyBackup("named", { rootDir: root })).rejects.toThrow("names another backup");
 });

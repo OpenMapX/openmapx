@@ -191,6 +191,71 @@ describe.skipIf(
     expect(await jobsMarked(admissionMarker)).toHaveLength(4);
   });
 
+  it("refuses an update while a scheduled backup holds the maintenance slot", async () => {
+    holdPump();
+    const admissionMarker = randomUUID();
+    const slot = new Date().toISOString();
+    await jobRunner.enqueue("backup.schedule.run", { slot, admissionMarker }, null);
+    for (const operation of ["apply", "finish"])
+      await expect(
+        jobRunner.enqueue("system.update", { operation, admissionMarker }, null),
+      ).rejects.toThrow(/already active/);
+    await expect(jobRunner.enqueue("system.converge", { admissionMarker }, null)).rejects.toThrow(
+      /already active/,
+    );
+    await expect(
+      jobRunner.enqueue("system.revert", { updateId: randomUUID(), admissionMarker }, null),
+    ).rejects.toThrow(/already active/);
+    await expect(
+      jobRunner.enqueue("backup.schedule.run", { slot: `${slot}x`, admissionMarker }, null),
+    ).rejects.toThrow(/already active/);
+    expect(await jobsMarked(admissionMarker)).toHaveLength(1);
+  });
+
+  it.each([
+    ["diagnostics", "after"],
+    ["diagnostics", "before"],
+    ["an update check", "after"],
+    ["an update check", "before"],
+  ] as const)("admits %s beside a scheduled backup, enqueued %s it", async (reader, order) => {
+    holdPump();
+    const admissionMarker = randomUUID();
+    const enqueueBackup = () =>
+      jobRunner.enqueue("backup.schedule.run", { slot: admissionMarker, admissionMarker }, null);
+    const enqueueReader = () =>
+      reader === "diagnostics"
+        ? jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null)
+        : jobRunner.enqueue("system.update", { operation: "check", admissionMarker }, null);
+    try {
+      if (order === "after") {
+        await enqueueBackup();
+        await enqueueReader();
+      } else {
+        await enqueueReader();
+        await enqueueBackup();
+      }
+    } finally {
+      // Registers every job this case made for removal, whatever happened.
+      await jobsMarked(admissionMarker);
+    }
+    expect(await jobsMarked(admissionMarker)).toHaveLength(2);
+  });
+
+  it("admits a verification and a scheduled backup one at a time, without holding back an update", async () => {
+    holdPump();
+    const admissionMarker = randomUUID();
+    await jobRunner.enqueue(
+      "backup.verify.run",
+      { name: "nightly", level: "integrity", admissionMarker },
+      null,
+    );
+    await expect(
+      jobRunner.enqueue("backup.schedule.run", { slot: admissionMarker, admissionMarker }, null),
+    ).rejects.toThrow(/already active/);
+    await jobRunner.enqueue("system.update", { operation: "apply", admissionMarker }, null);
+    expect(await jobsMarked(admissionMarker)).toHaveLength(2);
+  });
+
   it("rejects a resumed old owner's log before insert/publication and stops forward work", async () => {
     const job = await seed("integration.reload");
     const ready = Promise.withResolvers<JobContext>();

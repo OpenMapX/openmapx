@@ -9,14 +9,19 @@ import {
   fsyncSync,
   mkdirSync,
   openSync,
-  readSync,
   renameSync,
   rmdirSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
+import { readBoundedRegularFile } from "./bounded-regular-file";
 
+// Every instance backup's recovery kit carries this journal, and every later
+// release's kit reader parses it with `parseErasureJournal`, after a revert
+// too. Records therefore stay at version 1 with the phases coverage,
+// requested and completed, readers ignore unknown record fields, and the
+// size bound never shrinks.
 const VERSION = 1;
 const MAX_JOURNAL_BYTES = 4 * 1024 * 1024;
 const MAX_JOURNAL_KEY_BYTES = 4_096;
@@ -89,78 +94,52 @@ function errorCode(error: unknown): string | undefined {
     : undefined;
 }
 
-function readBoundedRegularFile(
+/** The journal changed while it was read; a later read may succeed. */
+export class JournalChangedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "JournalChangedError";
+  }
+}
+
+function readJournalFile(
   path: string,
   maxBytes: number,
   kind: "journal" | "key",
   expectedMode: number,
   expectedUid: number,
 ): Buffer {
-  let fd: number;
-  try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  } catch (error) {
-    if (errorCode(error) === "ELOOP") {
-      throw new Error(`Erasure journal ${kind} must be a regular file`);
-    }
-    throw error;
-  }
-  try {
-    const stats = fstatSync(fd);
-    if (!stats.isFile()) throw new Error(`Erasure journal ${kind} must be a regular file`);
-    if (stats.nlink !== 1) {
-      throw new Error(`Erasure journal ${kind} must have exactly one link`);
-    }
-    if (stats.uid !== expectedUid) {
-      throw new Error(`Erasure journal ${kind} has an unexpected owner`);
-    }
-    if ((stats.mode & 0o7777) !== expectedMode) {
-      throw new Error(
-        `Erasure journal ${kind} must have ${expectedMode.toString(8).padStart(4, "0")} permissions`,
-      );
-    }
-    if (stats.size < 1) throw new Error(`Erasure journal ${kind} file is empty`);
-    if (stats.size > maxBytes) throw new Error(`Erasure journal ${kind} exceeds the size limit`);
-    const bytes = Buffer.alloc(maxBytes + 1);
-    let bytesRead = 0;
-    while (bytesRead < bytes.length) {
-      const count = readSync(fd, bytes, bytesRead, bytes.length - bytesRead, bytesRead);
-      if (count === 0) break;
-      bytesRead += count;
-    }
-    if (bytesRead > maxBytes) {
-      throw new Error(`Erasure journal ${kind} exceeds the size limit`);
-    }
-    const after = fstatSync(fd);
-    if (
-      !after.isFile() ||
-      after.nlink !== 1 ||
-      after.uid !== stats.uid ||
-      (after.mode & 0o7777) !== expectedMode ||
-      after.size !== stats.size ||
-      after.mtimeMs !== stats.mtimeMs ||
-      after.ctimeMs !== stats.ctimeMs ||
-      bytesRead !== after.size
-    ) {
-      throw new Error(`Erasure journal ${kind} changed while it was being read`);
-    }
-    return bytes.subarray(0, bytesRead);
-  } finally {
-    closeSync(fd);
-  }
+  return readBoundedRegularFile(path, {
+    maxBytes,
+    label: `Erasure journal ${kind}`,
+    expectedMode,
+    expectedUid,
+    changed: (message) => new JournalChangedError(message),
+  }).bytes;
+}
+
+/**
+ * The journal's bytes, read without its lock: a bounded, change-detecting
+ * read of the protected file. Throws `JournalChangedError` when an append or
+ * a compaction changed the file during the read.
+ */
+export function readErasureJournalBytes(path: string): Buffer {
+  return readJournalFile(
+    path,
+    MAX_JOURNAL_BYTES,
+    "journal",
+    0o600,
+    protectedJournalParentUid(path),
+  );
 }
 
 export function readErasureJournalKeyFile(path: string, expectedUid: number): Buffer {
   if (!Number.isSafeInteger(expectedUid) || expectedUid < 0) {
     throw new Error("Erasure journal key owner is invalid");
   }
-  const encoded = readBoundedRegularFile(
-    path,
-    MAX_JOURNAL_KEY_BYTES,
-    "key",
-    0o444,
-    expectedUid,
-  ).toString("utf8");
+  const encoded = readJournalFile(path, MAX_JOURNAL_KEY_BYTES, "key", 0o444, expectedUid).toString(
+    "utf8",
+  );
   if (!/^[A-Za-z0-9_-]{43}$/.test(encoded)) {
     throw new Error("Erasure journal key is not canonical base64url");
   }
@@ -323,6 +302,10 @@ export async function appendErasureCompleted(
   });
 }
 
+/**
+ * The record grammar every later release's recovery kit reader depends on:
+ * a new phase or record version would make an older release refuse the kit.
+ */
 function parseRecord(value: unknown, line: number): ErasureJournalRecord {
   if (!value || typeof value !== "object") throw new Error(`Invalid erasure journal line ${line}`);
   const record = value as Record<string, unknown>;
@@ -365,13 +348,18 @@ function parseRecord(value: unknown, line: number): ErasureJournalRecord {
 
 function readErasureJournalUnlocked(path: string, key: Uint8Array): ErasureJournal {
   assertJournalKey(key);
-  const contents = readBoundedRegularFile(
-    path,
-    MAX_JOURNAL_BYTES,
-    "journal",
-    0o600,
-    protectedJournalParentUid(path),
-  ).toString("utf8");
+  return parseErasureJournal(readErasureJournalBytes(path), key);
+}
+
+/**
+ * Parses journal bytes read elsewhere, such as a copy in a backup, and
+ * requires them to be bound to `key`.
+ */
+export function parseErasureJournal(bytes: Uint8Array, key: Uint8Array): ErasureJournal {
+  assertJournalKey(key);
+  if (bytes.byteLength > MAX_JOURNAL_BYTES)
+    throw new Error("Erasure journal exceeds the size limit");
+  const contents = Buffer.from(bytes).toString("utf8");
   const lines = contents.split("\n").filter(Boolean);
   const values = lines.map((line, index) => {
     try {

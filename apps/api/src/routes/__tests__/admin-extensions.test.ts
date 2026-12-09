@@ -22,6 +22,7 @@ vi.mock("../../utils/rate-limit.js", () => ({
 
 const mockEnqueue = vi.fn().mockResolvedValue("job-ext-1");
 const mockEnqueueMaintenance = vi.fn().mockResolvedValue("job-apply-1");
+const mockFindActive = vi.fn(async (_type: string): Promise<{ id: string } | null> => null);
 const closedRelease = { update: null, progress: null, open: false };
 const mockReadReleaseStatus = vi.fn().mockResolvedValue(closedRelease);
 vi.mock("../../services/release-status.js", () => ({
@@ -31,6 +32,7 @@ vi.mock("../../services/job-runner.js", () => ({
   jobRunner: {
     enqueue: (...a: unknown[]) => mockEnqueue(...a),
     enqueueMaintenance: (...a: unknown[]) => mockEnqueueMaintenance(...a),
+    findActive: (type: string) => mockFindActive(type),
     wake: () => {},
   },
 }));
@@ -982,6 +984,39 @@ describe("POST /admin/extensions/install", () => {
     expect(invalid.statusCode).toBe(400);
     expect(mockEnqueue).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    { holder: "backup.schedule.run", label: "A scheduled backup" },
+    { holder: "backup.verify.run", label: "A backup verification" },
+  ])(
+    "refuses an update that takes a backup behind $holder with a 409 naming it",
+    async ({ holder, label }) => {
+      mockInstalledManifest.mockResolvedValue(MANIFEST);
+      mockFindActive.mockImplementation(async (type) =>
+        type === holder ? { id: "holder-job" } : null,
+      );
+      onTestFinished(() => {
+        mockInstalledManifest.mockResolvedValue(null);
+        mockFindActive.mockImplementation(async () => null);
+      });
+      const refused = await app.inject({
+        method: "POST",
+        url: "/admin/extensions/openconditions/update",
+      });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toEqual({
+        error: `${label} is running; try again when it has finished`,
+        jobId: "holder-job",
+      });
+      expect(mockEnqueue).not.toHaveBeenCalled();
+      const withoutBackup = await app.inject({
+        method: "POST",
+        url: "/admin/extensions/openconditions/update",
+        payload: { backup: false },
+      });
+      expect(withoutBackup.statusCode).toBe(202);
+    },
+  );
 
   it("rejects a request with neither id nor manifestUrl", async () => {
     const res = await app.inject({

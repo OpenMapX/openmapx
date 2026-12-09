@@ -4574,7 +4574,7 @@
         },
         "backupDays": {
           "label": "Aufbewahrung von Sicherungen (Tage)",
-          "description": "Wie lange lokale Sicherungen aufbewahrt werden. Wird in der Plattformkonfiguration festgelegt, die der Betriebsagent und die CLI gemeinsam nutzen. Standard: 30."
+          "description": "Der Standardwert des Hosts (RETENTION_BACKUP_DAYS). Die Datenschutzerklärung nennt die Aufbewahrung, die der Betriebsagent anwendet; ein übernommener Plattformwert ersetzt diesen Standardwert."
         }
       },
       "email": {
@@ -6120,7 +6120,7 @@
     "createBackup": "Sicherung erstellen",
     "openActivityLink": "Aktivität öffnen",
     "allowedLettersNumbersDotDash": "Erlaubt: Buchstaben, Ziffern, Punkt, Bindestrich, Unterstrich.",
-    "backupStorage": "Speicherort der Sicherungen: {path}",
+    "backupStorageManaged": "Speicherort der Sicherungen: vom Betriebs-Agenten verwaltet",
     "failedToLoadBackups": "Sicherungen konnten nicht geladen werden.",
     "searchBackupsByName": "Sicherungen nach Name suchen…",
     "allBackups": "Alle Sicherungen",
@@ -6130,13 +6130,10 @@
     "created": "Erstellt",
     "version": "Version",
     "services": "Dienste",
-    "volumes": "Volumes",
     "size": "Größe",
     "noBackupsFoundYet": "Noch keine Sicherungen gefunden.",
     "noBackupsMatchYourSearch": "Keine Sicherungen entsprechen Ihrer Suche oder Ihrem Filter.",
-    "cannotBeRestored": "Kann nicht wiederhergestellt werden: {reason, select, missing_manifest {Das Manifest fehlt} invalid_manifest {Das Manifest ist fehlerhaft} unsafe_entry {Das Archiv enthält einen unsicheren Eintrag} other {Das Manifest fehlt oder ist fehlerhaft}}",
     "corruptChip": "beschädigt",
-    "expiresAt": "Läuft ab am {expiresAt}",
     "corruptBackupCannotBeRestored": "Beschädigte Sicherung — kann nicht wiederhergestellt werden",
     "expiredBackupCannotBeRestored": "Abgelaufene Sicherung — kann nicht wiederhergestellt werden",
     "restoreBackup": "Sicherung wiederherstellen",
@@ -6144,10 +6141,83 @@
     "restoreBackupTitle": "Sicherung wiederherstellen",
     "restoringOverwritesCurrentServiceData": "Die Wiederherstellung überschreibt die aktuellen Dienstdaten der ausgewählten Ziele.",
     "restoreTarget": "Sicherung: <strong>{name}</strong>",
-    "serviceIdsOptional": "Dienst-IDs (optional)",
-    "commaSeparatedListLeaveEmpty": "Kommagetrennte Liste. Leer lassen, um alle Dienste aus dieser Sicherung wiederherzustellen.",
     "stopCurrentlyRunningTargetServices": "Laufende Zieldienste vor der Wiederherstellung stoppen",
     "restore": "Wiederherstellen",
+    "backupsPage": {
+      "status": {
+        "region": "Stand der Sicherungen",
+        "lastInstanceBackup": "Letzte Instanzsicherung",
+        "none": "Noch keine",
+        "unknown": "Unbekannt",
+        "nextBackup": "Nächste Sicherung",
+        "scheduleOff": "Zeitplan aus",
+        "nextUnknown": "An; der nächste Zeitpunkt ist unbekannt, solange der Speicher nicht aufgelistet werden kann",
+        "scheduleDaily": "Täglich um {time} UTC",
+        "scheduleDefault": "Täglich, zur Standardzeit dieser Instanz",
+        "storage": "Sicherungsspeicher",
+        "free": "{free} von {capacity} frei",
+        "level": "{level, select, ok {OK} warning {Knapp} critical {Kritisch} other {{level}}}",
+        "notReported": "Nicht gemeldet",
+        "stored": "Gespeicherte Sicherungen",
+        "storedValue": "{count, plural, one {# Sicherung} other {# Sicherungen}}, {size}",
+        "lastRun": "Letzter Lauf",
+        "lastRunValue": "{outcome, select, succeeded {Erfolgreich} failed {Fehlgeschlagen} recovery_required {Wiederaufnahme nötig} other {{outcome}}}, {at}",
+        "lastPrune": "Letzte Bereinigung",
+        "pruneSucceeded": "{at}, erfolgreich",
+        "pruneFailed": "{at}, fehlgeschlagen",
+        "pruneProblems": "Die letzte Bereinigung ({at}) ist fehlgeschlagen: {problems}",
+        "pruneFailedNoDetail": "Die letzte Bereinigung ({at}) ist fehlgeschlagen.",
+        "lastRunFailed": "Die letzte Sicherung ist am {at} fehlgeschlagen. Öffnen Sie den Auftrag, um den Grund zu sehen.",
+        "lastRunRecovery": "Die letzte Sicherung ({at}) muss wieder aufgenommen werden. Öffnen Sie den Auftrag, um sie fortzusetzen.",
+        "openJob": "Auftrag öffnen",
+        "stale": "Seit {since} ist keine Instanzsicherung gelungen.",
+        "holder": "{type, select, backup_schedule_run {Eine geplante Sicherung} backup_operation_run {{operation, select, create {Eine manuelle Sicherung} restore {Eine Wiederherstellung} delete {Eine Sicherungslöschung} other {Ein Sicherungsvorgang}}} backup_prune {Eine Bereinigung abgelaufener Sicherungen} backup_copy_run {Eine Kopie außerhalb des Hosts} backup_verify_run {Eine Sicherungsprüfung} other {Ein Sicherungsauftrag}}",
+        "running": "{job} läuft.",
+        "runningSince": "{job} läuft seit {since}.",
+        "queued": "{job} wartet in der Warteschlange.",
+        "concurrent": "Diagnose und Updateprüfung bleiben verfügbar, während eine Sicherung läuft.",
+        "verifying": "Ein Wiederherstellungstest läuft.",
+        "unavailable": "Der Stand der Sicherungen konnte nicht geladen werden.",
+        "storeUnavailable": "Der Sicherungsspeicher kann gerade nicht aufgelistet werden. Zeitplan, letzter Lauf und laufender Auftrag werden weiter angezeigt; die Liste erscheint wieder, sobald der Betriebs-Agent den Speicher lesen kann."
+      },
+      "table": {
+        "purpose": "Anlass",
+        "scope": "Umfang",
+        "checks": "Prüfungen",
+        "purposeValue": "{purpose, select, manual {Manuell} scheduled {Geplant} pre_update {Vor einem Update} pre_extension_update {Vor einem Erweiterungsupdate} other {{purpose}}}",
+        "scopeValue": "{scope, select, instance {Instanz} services {Dienste} other {{scope}}}",
+        "componentCounts": "{services, plural, one {# Dienst} other {# Dienste}}, {volumes, plural, one {# Volume} other {# Volumes}}",
+        "integrityOk": "Geprüft am {at}",
+        "integrityFailed": "Prüfung fehlgeschlagen am {at}",
+        "notChecked": "Nicht geprüft",
+        "restoreTest": "{result, select, passed {Wiederherstellungstest bestanden} failed {Wiederherstellungstest fehlgeschlagen} skipped {Wiederherstellungstest mangels Speicherplatz übersprungen} other {Wiederherstellungstest}} {at}",
+        "expired": "Abgelaufen",
+        "corruptReason": "{reason, select, missing_manifest {Kein Manifest} invalid_manifest {Ungültiges Manifest} unsafe_entry {Unsicherer Eintrag} missing_file {Fehlende Datei} other {Nicht lesbar}}",
+        "corruptReasonHelp": "{reason, select, missing_manifest {Das Verzeichnis hat kein Manifest und kann daher nicht wiederhergestellt werden.} invalid_manifest {Diese Version kann das Manifest nicht lesen; die Sicherung kann daher nicht wiederhergestellt werden.} unsafe_entry {Das ist kein Sicherungsverzeichnis (etwa ein Link oder eine Datei). Entfernen Sie den Eintrag auf dem Host.} missing_file {Eine im Manifest aufgeführte Datei fehlt; die Sicherung kann daher nicht wiederhergestellt werden.} other {Der Eintrag kann nicht gelesen werden.}}",
+        "notFullyRestorable": "Nur teilweise wiederherstellbar",
+        "notFullyRestorableHelp": "Diese Version kann die Sicherung nicht vollständig wiederherstellen; ihre Dienste lassen sich weiterhin wiederherstellen.",
+        "unsafeDeleteRefused": "Dieser Eintrag ist kein Sicherungsverzeichnis und kann daher hier nicht gelöscht werden. Entfernen Sie ihn auf dem Host.",
+        "importLeftovers": "{count, plural, one {Ein abgebrochener Import hat ein Verzeichnis hinterlassen} other {Abgebrochene Importe haben # Verzeichnisse hinterlassen}}: {names}. Die nächste geplante Bereinigung entfernt sie.",
+        "invalidEntries": "{count, plural, one {# Sicherungseintrag konnte nicht validiert werden} other {# Sicherungseinträge konnten nicht validiert werden}}",
+        "expiresValue": "Läuft ab am {at}"
+      },
+      "restore": {
+        "components": "Wiederherzustellende Dienste",
+        "together": "Datenbank und Volumes eines Dienstes werden gemeinsam wiederhergestellt.",
+        "part": "{kind, select, database {Datenbank} volume {Volume {volume}} other {{kind}}} ({size})",
+        "noneSelected": "Wählen Sie mindestens einen Dienst.",
+        "noComponents": "Diese Sicherung enthält keine Dienstdaten, die hier wiederhergestellt werden können.",
+        "notRestorable": "Diese Version kann die Sicherung nicht vollständig wiederherstellen. Die folgenden Dienste lassen sich weiterhin wiederherstellen.",
+        "unknownKinds": "Diese Version kennt folgende Teile nicht: {kinds}.",
+        "unknownScope": "Diese Sicherung hat einen unbekannten Umfang: {scope}.",
+        "notOffered": "Hier nicht wiederhergestellt: {parts}.",
+        "notOfferedPart": "{part, select, kit {das Wiederherstellungspaket} extension {der Erweiterungsstand} other {Teile, die diese Version nicht kennt}}"
+      },
+      "settings": {
+        "title": "Zeitplan und Aufbewahrung",
+        "description": "Wann die tägliche Sicherung läuft, wie viele aufbewahrt werden und ob wöchentlich ein Wiederherstellungstest läuft."
+      }
+    },
     "deleteBackupTitle": "Sicherung löschen",
     "thisCannotBeUndone": "Dies kann nicht rückgängig gemacht werden.",
     "previewTheCurrentCountrySelection": "Vorschau der aktuellen Länderauswahl erneut anzeigen",
@@ -6812,7 +6882,7 @@
         },
         "backupDays": {
           "label": "Aufbewahrung von Sicherungen (Tage)",
-          "description": "Wie lange lokale Sicherungen aufbewahrt werden. Wird in der Plattformkonfiguration festgelegt, die der Betriebsagent und die CLI gemeinsam nutzen. Standard: 30."
+          "description": "Der Standardwert des Hosts (RETENTION_BACKUP_DAYS). Die Datenschutzerklärung nennt die Aufbewahrung, die der Betriebsagent anwendet; ein übernommener Plattformwert ersetzt diesen Standardwert."
         }
       },
       "extensions": {
@@ -6831,6 +6901,28 @@
         "prereleaseOptIn": {
           "label": "Erweiterungen mit Vorabversionen",
           "description": "IDs der Erweiterungen, deren Vorabversionen der Store anbietet."
+        }
+      },
+      "backups": {
+        "scheduleEnabled": {
+          "label": "Tägliche Sicherung",
+          "description": "Einmal am Tag eine Sicherung der Instanz erstellen, zur unten angegebenen Uhrzeit."
+        },
+        "scheduleTime": {
+          "label": "Uhrzeit der Sicherung (UTC)",
+          "description": "Wann die tägliche Sicherung beginnt, als HH:MM in UTC. Leer lassen für eine feste Uhrzeit dieser Instanz zwischen 04:00 und 04:59 UTC."
+        },
+        "keepLocal": {
+          "label": "Auf diesem Host aufbewahrte tägliche Sicherungen",
+          "description": "Wie viele tägliche Sicherungen der lokale Speicher aufbewahrt; ältere werden gelöscht. Die Aufbewahrungsfrist für Sicherungen gilt weiterhin. Standard: 3."
+        },
+        "keepOffHost": {
+          "label": "Außerhalb des Hosts aufbewahrte tägliche Sicherungen",
+          "description": "Wie viele tägliche Sicherungen das externe Ziel aufbewahrt; ältere werden gelöscht. Die Aufbewahrungsfrist für Sicherungen gilt weiterhin. Standard: 14. Wird von dieser Version noch nicht verwendet."
+        },
+        "verifyWeekly": {
+          "label": "Wöchentlicher Wiederherstellungstest",
+          "description": "Einmal pro Woche die Datenbank der neuesten Instanzsicherung in einen Wegwerf-Container laden, um zu zeigen, dass sie sich wiederherstellen lässt. Die Instanz selbst bleibt unberührt. Wird von dieser Version noch nicht verwendet."
         }
       }
     }

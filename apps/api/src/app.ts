@@ -12,7 +12,6 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
-import { compactErasureJournal } from "@openmapx/core/erasure-journal";
 import { envInt, envString } from "@openmapx/core/server-env";
 import { registerBuiltinIdSchemeViews } from "@openmapx/place-ids";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
@@ -93,12 +92,15 @@ import {
 } from "./services/activity-retention";
 import {
   handleBackupOperationJob,
+  handleBackupScheduleJob,
+  handleBackupVerifyJob,
   handleDataOperationJob,
   handleServiceBulkJob,
 } from "./services/admin-job-handlers";
 import { validateAdminOperationCatalog } from "./services/admin-operation-catalog";
 import { serviceApply, serviceRestart, serviceStart, serviceStop } from "./services/admin-ops";
 import { readLoadableIntegrations } from "./services/agent-integrations";
+import { registerBackupsTick } from "./services/backups-tick";
 import { cacheInvalidation } from "./services/cache-invalidation";
 import {
   startMigrationStagePruning,
@@ -116,6 +118,7 @@ import {
   stopDataUsePolicyRefresh,
 } from "./services/data-use-policy";
 import { pruneDeclaredRetention } from "./services/declared-retention";
+import { compactErasureJournalToBackupRetention } from "./services/erasure-journal-retention";
 import {
   integrationIncompatibility,
   startExtensionReconciliation,
@@ -519,8 +522,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       { settings: [...invalidSettings] },
       "Stored settings hold values they do not accept; save valid values in the administration",
     );
-  // Only the environment sets the backup period, so it cannot change while the API runs.
-  const backupRetentionDays = await retentionDays("backup");
   // Retention periods are settings an administrator can change at runtime, so
   // each run reads them.
   const runRetention = () => {
@@ -555,17 +556,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
       server.log.warn(err, "Declared retention prune failed"),
     );
     const erasureJournalPath = process.env.ERASURE_JOURNAL_PATH?.trim();
-    if (erasureJournalPath) {
-      try {
-        compactErasureJournal(
-          erasureJournalPath,
-          readJournalKey(),
-          new Date(Date.now() - (backupRetentionDays + 7) * ONE_DAY_MS),
-        );
-      } catch (err) {
-        server.log.warn(err, "Erasure journal compaction failed");
-      }
-    }
+    if (erasureJournalPath)
+      void compactErasureJournalToBackupRetention({
+        path: erasureJournalPath,
+        readKey: () => readJournalKey(),
+      }).catch((err) => server.log.warn(err, "Erasure journal compaction failed"));
   };
 
   // Register job handlers
@@ -600,6 +595,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   jobRunner.register("data.operation.run", handleDataOperationJob);
   jobRunner.register("backup.operation.run", handleBackupOperationJob);
+  jobRunner.register("backup.schedule.run", handleBackupScheduleJob);
+  jobRunner.register("backup.verify.run", handleBackupVerifyJob);
   jobRunner.register("service.batch.run", handleServiceBulkJob);
   jobRunner.register("release.clear", handleReleaseClearJob);
   jobRunner.register("service.image.pull", handleImageStageJob);
@@ -729,6 +726,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     if (stopping) return;
     registerExtensionRevocationCheck();
     registerUpdateCheck();
+    registerBackupsTick();
     startPeriodicTasks();
     // Extensions this release cannot run are disabled once no system update is
     // active. An update completes through the job observation pass started

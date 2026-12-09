@@ -358,8 +358,12 @@ through a short guard file beside the lock. A live holder, or a guard that is st
 there when the wait ends, is named in a busy error. The writer and lease locks are
 never held across a Docker effect. Agent backups and prunes hold the backup-store
 lock for the whole effect, and a second one waits up to a minute; the host CLI's
-`backup create|restore` takes a lease on every target instead, so a second one is
-refused as busy.
+`backup restore` takes a lease on every target instead, so a second one is
+refused as busy. A `backup create`, from the host or in the agent, leases one
+service at a time while it stops, archives and starts that service, and waits up
+to ten minutes for a service another operation holds. An agent create holds the
+backup-store lock during that wait, so a restore that holds every lease and then
+waits for the store lock fails busy after its minute, and the create goes on.
 
 Some dead holders cannot be proved gone, and their lock stays until
 `openmapx control clear --lock <name>`:

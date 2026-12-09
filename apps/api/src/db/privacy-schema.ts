@@ -21,7 +21,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { session, user } from "./auth-schema";
+import { user } from "./auth-schema";
 import { oneOf } from "./closed-value-check";
 
 export { REQUEST_STATUSES, type RequestStatus };
@@ -84,6 +84,8 @@ export const dataSubjectRequest = pgTable(
     channel: text("channel").$type<RequestChannel>().notNull(),
     userId: text("user_id"),
     actorUserId: text("actor_user_id"),
+    /** The acting session's id as recorded text. Backups leave sessions out,
+     * so it has no foreign key and outlives the session it names. */
     actorSessionId: text("actor_session_id"),
     /** Assisted requests only: the locator value, encrypted with the API's secrets key. */
     locatorCiphertext: text("locator_ciphertext"),
@@ -120,11 +122,6 @@ export const dataSubjectRequest = pgTable(
       name: "data_subject_request_actor_user_id_fkey",
       columns: [table.actorUserId],
       foreignColumns: [user.id],
-    }).onDelete("set null"),
-    foreignKey({
-      name: "data_subject_request_actor_session_id_fkey",
-      columns: [table.actorSessionId],
-      foreignColumns: [session.id],
     }).onDelete("set null"),
     check(
       "data_subject_request_kind_check",

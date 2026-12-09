@@ -1,12 +1,14 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
   constants,
+  type Dirent,
   existsSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
+  opendirSync,
   openSync,
   readdirSync,
   renameSync,
@@ -17,40 +19,41 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { services as coreServices } from "@openmapx/core/server";
+import { filesystemFor, measureStorage, storageLevel } from "@openmapx/core/storage";
 import { type Command, Option } from "commander";
 import kleur from "kleur";
 import { runsInAgent } from "../lib/agent-integrations";
 import {
   assertValidBackupName,
+  type BackupComponent,
   type BackupDatabaseMigration,
   type BackupManifest,
-  type BackupServiceEntry,
   type BackupVolumeMode,
+  backupIntegrityProblems,
   type ComposeContext,
   configuredBackupRetentionDays,
   ctxFromRepo,
   dockerCompose,
   isValidBackupName,
+  manifestTotalBytes,
   readBackupManifest,
+  recordBackupIntegrity,
   resolveBackupDir,
   sha256File,
 } from "../lib/backup-common";
+import { resolveBackupHelperImage } from "../lib/backup-helper-image";
 import { nameAppliedMigration, readAppliedRelease } from "../lib/backup-release";
 import { restoreBackup } from "../lib/backup-restore";
 import { completeCliCommand } from "../lib/control-context";
+import { databaseClientExec } from "../lib/database-session";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
-import { withHostTargets } from "../lib/host-effect";
+import { withHostTargets, withServiceLease } from "../lib/host-effect";
 import { log, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
-import { readNewestAppliedMigration } from "../lib/rollback";
+import { cliComposeRunner } from "../lib/rollback";
 import { applyServiceSelection } from "../lib/service-selection";
 
-import {
-  assertBackupMountPath,
-  BackupWriterUnresolvedError,
-  pgDumpToFile,
-  tarVolumeToFile,
-} from "./backup-processes";
+import { BackupWriterUnresolvedError, pgDumpToFile, tarVolumeToFile } from "./backup-processes";
 
 const {
   BACKUP_FORMAT_VERSION,
@@ -58,17 +61,14 @@ const {
   ServiceRegistry,
   backupLabelsSchema,
   isSafePostgresIdentifier,
+  serializeBackupManifest,
+  serializeRecordableBackupManifest,
 } = coreServices;
 
 type BackupScope = coreServices.BackupScope;
 
 /** Default backup name = ISO timestamp with `:` replaced by `-`. */
-export function defaultBackupName(now: Date = new Date()): string {
-  return now
-    .toISOString()
-    .replace(/:/g, "-")
-    .replace(/\.\d{3}/, "");
-}
+export const defaultBackupName = coreServices.defaultBackupName;
 
 // ─── Service discovery ─────────────────────────────────────────────────────
 
@@ -209,12 +209,16 @@ function fsyncDirectory(directory: string): void {
  * manifest must never be mistaken for a valid inventory entry, and a reader
  * must never observe a half-written JSON document. */
 export function writeBackupManifestAtomically(filePath: string, manifest: BackupManifest): void {
+  publishSerializedManifest(filePath, serializeBackupManifest(manifest));
+}
+
+/** Publishes a manifest serialized beforehand, so a serializer error never follows the decision to publish. */
+function publishSerializedManifest(filePath: string, serialized: string): void {
   const directory = dirname(filePath);
   const temporary = join(
     directory,
     `.manifest-${process.pid}-${randomBytes(16).toString("hex")}.partial`,
   );
-  const serialized = `${JSON.stringify(manifest, null, 2)}\n`;
   let descriptor: number | undefined;
   try {
     descriptor = openSync(
@@ -248,11 +252,133 @@ export function writeBackupManifestAtomically(filePath: string, manifest: Backup
 
 // ─── Create ────────────────────────────────────────────────────────────────
 
+/**
+ * SHA-256 of the key files a restore needs, read as bytes, so a restore can
+ * tell whether the instance still holds the keys the backup was taken with.
+ * The keys themselves never reach the manifest or a log.
+ */
+function readKeyFingerprints(rootDir?: string): BackupManifest["keys"] {
+  const secrets = join(repoPaths(rootDir).infraDir, "secrets");
+  const fingerprint = (file: string) => {
+    const { bytes } = coreServices.readKeyFile(join(secrets, file), `The key file secrets/${file}`);
+    return createHash("sha256").update(bytes).digest("hex");
+  };
+  return {
+    secretsKey: fingerprint("secrets-key"),
+    erasureJournalKey: fingerprint("erasure-journal-key"),
+  };
+}
+
+/**
+ * The platform database's state before a backup stops or dumps anything, in
+ * the one read-only `psql -c` the backup makes: the newest applied
+ * migration, the data-manager fence, a restore's pending erasure replay and
+ * the installed extensions with their versions.
+ */
+async function readBackupDatabaseState(
+  rootDir?: string,
+): Promise<coreServices.BackupDatabaseState> {
+  const run = cliComposeRunner(rootDir);
+  try {
+    const { stdout } = await run(
+      [
+        ...databaseClientExec(CORE_SERVICE_ID.postgis),
+        "psql",
+        "-U",
+        "postgres",
+        "-d",
+        "openmapx",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-At",
+        "-F",
+        "|",
+        "-c",
+        coreServices.BACKUP_DATABASE_STATE_SQL,
+      ],
+      {},
+    );
+    return coreServices.parseBackupDatabaseState(stdout);
+  } catch (error) {
+    throw new Error(
+      `Database state unavailable: ${(error as Error).message}; postgis must be running`,
+      { cause: error },
+    );
+  }
+}
+
+/** A backup refused before anything was written or stopped. */
+export class BackupPreflightError extends Error {}
+
+/** About how many bytes a backup of `scope` writes: 1.2 × the newest valid one of that scope, else 0. */
+function estimateBackupBytes(rootDir: string | undefined, scope: BackupScope): number {
+  const newest = listBackups({ rootDir, onWarning: () => {} })
+    .filter((backup) => backup.manifest.scope === scope)
+    .at(-1);
+  return newest ? Math.ceil(newest.totalBytes * 1.2) : 0;
+}
+
+/** The nearest existing directory at or above `path`, which shares its filesystem. */
+function existingAncestor(path: string): string {
+  let current = path;
+  while (!existsSync(current) && dirname(current) !== current) current = dirname(current);
+  return current;
+}
+
+/**
+ * Checks, before the backup directory exists, that a backup may start now:
+ * no configuration maintenance holds the data-manager fence, no restored
+ * database waits for its erasure replay (so no dump carries that marker),
+ * and the backups filesystem keeps more than its critical reserve after
+ * about `estimateBytes`. A backups filesystem that cannot be measured
+ * refuses the backup. The database state is read only when the backup
+ * dumps the platform database.
+ */
+export async function assertBackupPreflight(input: {
+  infraDir: string;
+  scope: BackupScope;
+  estimateBytes: number;
+  measure?: typeof measureStorage;
+  readDatabaseState?: () => Promise<{ fenceHeld: boolean; replayPending: boolean }>;
+}): Promise<void> {
+  if (input.readDatabaseState) {
+    const state = await input.readDatabaseState();
+    if (state.fenceHeld)
+      throw new BackupPreflightError(
+        "A configuration maintenance holds the data-manager fence; take the backup after it settles",
+      );
+    if (state.replayPending)
+      throw new BackupPreflightError(
+        "A restored database is waiting for its erasures to be replayed; run openmapx backup replay-erasures first",
+      );
+  }
+  const measure = input.measure ?? measureStorage;
+  const measuredPath = existingAncestor(join(input.infraDir, "backups"));
+  const backups = filesystemFor(await measure({ backups: measuredPath }), "backups");
+  if (!backups)
+    throw new BackupPreflightError(
+      `The backups filesystem at ${measuredPath} could not be measured; its free space is unknown`,
+    );
+  const level = storageLevel({
+    ...backups,
+    freeBytes: Math.max(0, backups.freeBytes - input.estimateBytes),
+  });
+  if (level === "critical")
+    throw new BackupPreflightError(
+      `Not enough free space for a backup: ${formatBytes(backups.freeBytes)} free on the backups filesystem, about ${formatBytes(input.estimateBytes)} needed`,
+    );
+}
+
 export interface CreateBackupOptions {
   rootDir?: string;
   name?: string;
   serviceIds?: string[];
   labels?: Record<string, string>;
+  /** Tests only: how long to wait for a busy service, and how often to look. */
+  leaseWaitMs?: number;
+  leasePollMs?: number;
+  /** Tests only: measures the backups filesystem. */
+  measureStorage?: typeof measureStorage;
 }
 
 export interface CreateBackupResult {
@@ -263,6 +389,11 @@ export interface CreateBackupResult {
 
 class BackupInterruptedError extends Error {}
 
+/**
+ * Writes a new backup and prunes expired ones. The caller holds the store
+ * lock, which makes the room check and the closing prune safe against every
+ * other backup operation.
+ */
 export async function createBackup(opts: CreateBackupOptions = {}): Promise<CreateBackupResult> {
   const name = opts.name ?? defaultBackupName();
   assertValidBackupName(name);
@@ -276,6 +407,8 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   if (existsSync(backupDir)) {
     throw new Error(`Backup directory already exists: ${backupDir}`);
   }
+  // The store's inventories account for a bounded number of backups.
+  coreServices.assertBackupStoreHasRoom(repoPaths(opts.rootDir).infraDir);
 
   const targets = await discoverBackupableServices({
     rootDir: opts.rootDir,
@@ -295,10 +428,8 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     );
   }
 
-  if (targets.some((service) => service.volumes.some((volume) => volume.mode === "tar")))
-    assertBackupMountPath(backupDir);
-
   const ctx = ctxFromRepo(opts.rootDir);
+  const infraDir = repoPaths(opts.rootDir).infraDir;
 
   // Resolve docker-side volume names up-front so a missing compose file fails
   // before we mutate anything.
@@ -313,25 +444,83 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   // Name the release and the schema before anything is stopped: a restore
   // compares them with the release it restores onto.
   const appliedRelease = readAppliedRelease(opts.rootDir);
+  // One read-only query also tells whether the database may be dumped now.
+  const databaseState = targets.some(
+    (service) =>
+      service.id === CORE_SERVICE_ID.postgis &&
+      service.volumes.some((volume) => volume.mode === "pg_dump"),
+  )
+    ? await readBackupDatabaseState(opts.rootDir)
+    : null;
+  await assertBackupPreflight({
+    infraDir,
+    scope,
+    estimateBytes: estimateBackupBytes(opts.rootDir, scope),
+    ...(opts.measureStorage ? { measure: opts.measureStorage } : {}),
+    ...(databaseState ? { readDatabaseState: async () => databaseState } : {}),
+  });
   let databaseMigration: BackupDatabaseMigration | null = null;
-  if (
-    targets.some(
-      (service) =>
-        service.id === CORE_SERVICE_ID.postgis &&
-        service.volumes.some((volume) => volume.mode === "pg_dump"),
-    )
-  ) {
-    const newest = await readNewestAppliedMigration(opts.rootDir);
+  if (databaseState) {
+    const newest = databaseState.newestMigrationAt;
     if (newest === null)
       throw new Error("The API database has applied no migrations; start the API before a backup.");
     databaseMigration = nameAppliedMigration(newest, appliedRelease, opts.rootDir);
+  }
+  // Postgis-only backups, such as the one before an update, archive no volume.
+  const helperImage = targets.some((service) =>
+    service.volumes.some((volume) => volume.mode === "tar"),
+  )
+    ? await resolveBackupHelperImage(infraDir)
+    : undefined;
+  const keys = readKeyFingerprints(opts.rootDir);
+  // The extensions as the dump records them, from the same read as the fence.
+  const installedExtensions =
+    databaseState?.installedExtensions.map(({ id, version }) => ({ id, version })) ?? [];
+  // A kit or extension state that cannot be written fails the backup here,
+  // before any service stops, and so does a version no manifest could record.
+  if (scope === "instance") {
+    // The manifest lists the extensions the dump records; without a dump it could list none truthfully.
+    if (databaseState === null) {
+      throw new BackupPreflightError("An instance backup needs the platform database dump");
+    }
+    coreServices.checkRecoveryKitSources(infraDir);
+    coreServices.checkExtensionStateSources(infraDir, installedExtensions);
+  }
+
+  const createdAt = new Date().toISOString();
+  const components: BackupComponent[] = [];
+  const manifest: BackupManifest = {
+    formatVersion: BACKUP_FORMAT_VERSION,
+    name,
+    createdAt,
+    expiresAt: coreServices.backupRetentionExpiry(createdAt, retentionDays),
+    scope,
+    labels,
+    release: appliedRelease
+      ? {
+          release: appliedRelease.manifest.release,
+          manifestDigest: appliedRelease.manifestDigest,
+          ociDigest: appliedRelease.ociDigest,
+        }
+      : null,
+    databaseMigration,
+    keys,
+    services: targets.map((svc) => ({ id: svc.id, version: svc.version })),
+    components,
+    foreignComponents: [],
+    componentOrder: [],
+  };
+  // The manifest without its components must already be one format 1 can
+  // record, or the backup would fail only after every service was stopped.
+  try {
+    serializeRecordableBackupManifest(manifest);
+  } catch (error) {
+    throw new BackupPreflightError((error as Error).message, { cause: error });
   }
 
   const authoritySignal = cliProcessOptions().cancelSignal;
   mkdirSync(backupDir, { recursive: true, mode: 0o700 });
 
-  const stoppedServices: string[] = [];
-  const restartedServices = new Set<string>();
   const controller = new AbortController();
   let cancelledAt: number | undefined;
   let activeWriter: Promise<void> | undefined;
@@ -348,28 +537,37 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     controller.signal.throwIfAborted();
     assertCliExecutionAvailable();
   };
+  /**
+   * Starts a service this backup stopped. The start remains subject to the
+   * CLI's authority and deadline; only cancellation imposes the outer
+   * process-group kill window, and a start that cancellation cut short is
+   * tried once more within it.
+   */
+  const startStoppedService = async (id: string) => {
+    if (cancelledAt === undefined) {
+      let started = false;
+      try {
+        await dockerCompose(ctx, ["start", id], {
+          signal: controller.signal,
+          killGraceMs: 500,
+          onSuccess: () => {
+            started = true;
+          },
+        });
+        return;
+      } catch (error) {
+        // A start acknowledged before cancellation arrived needs no second try.
+        if (started) return;
+        if (cancelledAt === undefined) throw error;
+      }
+    }
+    const remaining = (cancelledAt ?? Date.now()) + 2000 - Date.now();
+    if (remaining <= 50) throw Error("Backup rollback budget elapsed");
+    await dockerCompose(ctx, ["start", id], { timeoutMs: remaining - 50, killGraceMs: 50 });
+  };
   const rollback = (error: unknown) => {
     rollbackPromise ??= (async () => {
       if (activeWriter) await Promise.allSettled([activeWriter]);
-      for (const id of [...stoppedServices].reverse()) {
-        if (restartedServices.has(id)) continue;
-        try {
-          // Restart remains subject to the original CLI authority/deadline.
-          // Only cancellation imposes the outer process-group kill window.
-          // Re-read it for each service so a later signal still tightens cleanup.
-          const remaining = cancelledAt === undefined ? undefined : cancelledAt + 2000 - Date.now();
-          if (remaining !== undefined && remaining <= 50)
-            throw Error("Backup rollback budget elapsed");
-          await dockerCompose(ctx, ["start", id], {
-            ...(remaining === undefined
-              ? { signal: controller.signal }
-              : { timeoutMs: remaining - 50, killGraceMs: 50 }),
-            onSuccess: () => restartedServices.add(id),
-          });
-        } catch (cause) {
-          log.warn(`Failed to restart ${id}: ${(cause as Error).message}`);
-        }
-      }
       if (publicationAttempted || error instanceof BackupWriterUnresolvedError) {
         log.warn("Backup files retained; inspect the backup and service status before cleanup");
         return;
@@ -383,31 +581,19 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     return rollbackPromise;
   };
 
-  const manifest: BackupManifest = {
-    formatVersion: BACKUP_FORMAT_VERSION,
-    name,
-    createdAt: new Date().toISOString(),
-    scope,
-    labels,
-    release: appliedRelease
-      ? { release: appliedRelease.manifest.release, manifestDigest: appliedRelease.manifestDigest }
-      : null,
-    databaseMigration,
-    services: [],
-  };
-  manifest.expiresAt = coreServices.backupRetentionExpiry(manifest.createdAt, retentionDays);
-
   try {
     process.on("SIGINT", onSignal);
     process.on("SIGTERM", onSignal);
     authoritySignal?.addEventListener("abort", onDeadline, { once: true });
     if (authoritySignal?.aborted) onDeadline();
+    // Every database dump first, while every service keeps running.
     for (const svc of targets) {
+      const dumps = svc.volumes.filter((volume) => volume.mode === "pg_dump");
+      if (dumps.length === 0) continue;
       assertForward();
       log.info(kleur.bold(`◆ ${svc.id}`));
-      const serviceEntry: BackupServiceEntry = { id: svc.id, version: svc.version, volumes: [] };
 
-      for (const v of svc.volumes.filter((volume) => volume.mode === "pg_dump")) {
+      for (const v of dumps) {
         assertForward();
         // Postgres: pg_dump while running. One dump file per declared volume
         // keeps the manifest schema simple even though the volume is just a
@@ -426,9 +612,10 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
         activeWriter = pgDumpToFile(ctx, svc.id, user, db, out, controller.signal);
         await activeWriter;
         assertForward();
-        serviceEntry.volumes.push({
-          name: v.volumeName,
-          mode: "pg_dump",
+        components.push({
+          kind: "database",
+          service: svc.id,
+          volume: v.volumeName,
           file,
           sizeBytes: safeSize(out),
           sha256: await sha256File(out),
@@ -437,76 +624,155 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
           postgresUser: user,
           postgresDb: db,
         });
+        manifest.componentOrder.push(file);
       }
+    }
 
-      for (const v of svc.volumes.filter((volume) => volume.mode === "tar")) {
-        assertForward();
-        const realVol = volumeNames.get(v.volumeName) ?? v.volumeName;
-        const file = `${svc.id}__${v.volumeName}.tar.gz`;
-        const out = join(backupDir, file);
+    // Then one service at a time, under that service's lease: stop it,
+    // archive its volumes and start it again before the next. The start
+    // happens inside the lease, so it never races another operation that
+    // took the service after the lease was released.
+    for (const svc of targets) {
+      const archives = svc.volumes.filter((volume) => volume.mode === "tar");
+      if (archives.length === 0) continue;
+      assertForward();
+      log.info(kleur.bold(`◆ ${svc.id}`));
+      await withServiceLease(
+        {
+          kind: "backup.create",
+          serviceId: svc.id,
+          signal: controller.signal,
+          // An interrupted archive has stopped its writer and started the service again.
+          contained: (error) => error instanceof BackupInterruptedError,
+          ...(opts.leaseWaitMs === undefined ? {} : { waitMs: opts.leaseWaitMs }),
+          ...(opts.leasePollMs === undefined ? {} : { pollMs: opts.leasePollMs }),
+        },
+        async () => {
+          assertForward();
+          let stopRequested = false;
+          let failure: { error: unknown } | undefined;
+          try {
+            log.dim(`  stopping ${svc.id}…`);
+            // A refused/lost stop acknowledgement may still have stopped it.
+            stopRequested = true;
+            await dockerCompose(ctx, ["stop", svc.id], {
+              signal: controller.signal,
+              killGraceMs: 500,
+            });
+            for (const v of archives) {
+              assertForward();
+              const realVol = volumeNames.get(v.volumeName) ?? v.volumeName;
+              const file = `${svc.id}__${v.volumeName}.tar.gz`;
+              if (helperImage === undefined) throw new Error("No archive helper image resolved");
+              log.dim(`  tar ${realVol} → ${file}`);
+              const archive = tarVolumeToFile(realVol, backupDir, file, controller.signal, {
+                helperImage,
+              });
+              // The rollback only waits for the writer to settle.
+              activeWriter = archive.then(
+                () => undefined,
+                () => undefined,
+              );
+              const { sizeBytes, sha256 } = await archive;
+              assertForward();
+              components.push({
+                kind: "volume",
+                service: svc.id,
+                volume: v.volumeName,
+                // Persist the resolved on-host volume name so restore works even
+                // if the compose project name changes between backup and restore.
+                resolvedName: realVol,
+                file,
+                sizeBytes,
+                sha256,
+              });
+              manifest.componentOrder.push(file);
+            }
+          } catch (error) {
+            failure = { error };
+          }
+          if (stopRequested) {
+            log.dim(`  starting ${svc.id}…`);
+            try {
+              await startStoppedService(svc.id);
+            } catch (cause) {
+              if (failure)
+                log.warn(`Backup of ${svc.id} failed: ${(failure.error as Error).message}`);
+              // The service may still be stopped: its lease stays held with an
+              // unknown outcome for `openmapx control resolve`.
+              throw Object.assign(
+                new Error(`${svc.id} could not be started again: ${(cause as Error).message}`, {
+                  cause,
+                }),
+                { isTerminated: true },
+              );
+            }
+          }
+          if (failure) throw failure.error;
+        },
+      );
+    }
 
-        if (!stoppedServices.includes(svc.id)) {
-          log.dim(`  stopping ${svc.id}…`);
-          // A refused/lost stop acknowledgement may still have stopped it.
-          stoppedServices.push(svc.id);
-          await dockerCompose(ctx, ["stop", svc.id], {
-            signal: controller.signal,
-            killGraceMs: 500,
-          });
-        }
+    // An instance backup carries what a fresh host needs beyond the database:
+    // the agent's extension records and files, then the kit, with the journal
+    // read last so it covers every erasure in the dump.
+    if (scope === "instance") {
+      assertForward();
+      const stateFile = coreServices.EXTENSION_STATE_FILE;
+      const stateOut = join(backupDir, stateFile);
+      log.dim(`  extension state → ${stateFile}`);
+      const state = await coreServices.writeExtensionState(infraDir, stateOut, {
+        readInstalledExtensions: async () => installedExtensions,
+      });
+      assertForward();
+      components.push({
+        kind: "extension-state",
+        file: stateFile,
+        sizeBytes: safeSize(stateOut),
+        sha256: await sha256File(stateOut),
+        extensions: state.extensions,
+      });
+      manifest.componentOrder.push(stateFile);
 
-        log.dim(`  tar ${realVol} → ${file}`);
-        activeWriter = tarVolumeToFile(realVol, backupDir, file, controller.signal);
-        await activeWriter;
-        assertForward();
-
-        serviceEntry.volumes.push({
-          name: v.volumeName,
-          // Persist the resolved on-host volume name so restore works even
-          // if the compose project name changes between backup and restore.
-          resolvedName: realVol,
-          mode: "tar",
-          file,
-          sizeBytes: safeSize(out),
-          sha256: await sha256File(out),
-        });
-      }
-
-      manifest.services.push(serviceEntry);
+      assertForward();
+      const file = coreServices.RECOVERY_KIT_FILE;
+      const out = join(backupDir, file);
+      log.dim(`  recovery kit → ${file}`);
+      const kit = await coreServices.writeRecoveryKit(infraDir, out);
+      assertForward();
+      components.push({
+        kind: "recovery-kit",
+        file,
+        sizeBytes: safeSize(out),
+        sha256: await sha256File(out),
+        journal: kit.journal,
+      });
+      manifest.componentOrder.push(file);
     }
 
     // No await between this final check and publication. A post-rename error
-    // is ambiguous, so never delete the directory after attempting publication.
+    // is ambiguous, so never delete the directory after attempting publication;
+    // a serializer error comes before that decision and removes the directory.
     assertForward();
+    const serializedManifest = serializeBackupManifest(manifest);
     publicationAttempted = true;
-    writeBackupManifestAtomically(join(backupDir, "manifest.json"), manifest);
+    publishSerializedManifest(join(backupDir, "manifest.json"), serializedManifest);
+    // Each digest was computed by reading the finished file, so the new backup
+    // starts verified without a second read.
+    if (!(await recordBackupIntegrity(infraDir, manifest, true)))
+      log.warn("Backup created but its integrity could not be recorded");
 
-    // Restart the services we stopped (in reverse order — closer to original
-    // dependency direction).
-    for (const id of [...stoppedServices].reverse()) {
-      log.dim(`  starting ${id}…`);
-      assertForward();
-      await dockerCompose(ctx, ["start", id], {
-        signal: controller.signal,
-        killGraceMs: 500,
-        onSuccess: () => restartedServices.add(id),
-      });
-    }
-    assertForward();
-
-    const totalBytes = manifest.services
-      .flatMap((s) => s.volumes.map((v) => v.sizeBytes))
-      .reduce((a, b) => a + b, 0);
-    const volCount = manifest.services.reduce((n, s) => n + s.volumes.length, 0);
     log.ok(
-      `Backup ${kleur.bold(name)} created — ${volCount} volumes, ${formatBytes(totalBytes)} total`,
+      `Backup ${kleur.bold(name)} created — ${components.length} components, ${formatBytes(manifestTotalBytes(manifest))} total`,
     );
 
     try {
-      const pruned = pruneExpiredBackups({ rootDir: opts.rootDir, retentionDays });
+      const pruned = await pruneExpiredBackups({ rootDir: opts.rootDir, retentionDays });
       if (pruned.deleted.length > 0) {
         log.info(`Pruned ${pruned.deleted.length} backup(s) outside the retention period`);
       }
+      for (const problem of pruned.problems)
+        log.warn(`Backup created but the retention prune left ${problem}`);
     } catch (error) {
       // The completed backup remains valid; the scheduled operations-agent
       // prune will retry instead of rolling back the new backup.
@@ -561,10 +827,7 @@ export function listBackups(opts: ListBackupsOptions = {}): ListedBackup[] {
     }
     try {
       const manifest = readBackupManifest(manifestPath);
-      const totalBytes = manifest.services
-        .flatMap((s) => s.volumes.map((v) => v.sizeBytes))
-        .reduce((a, b) => a + b, 0);
-      out.push({ name: entry.name, manifest, totalBytes });
+      out.push({ name: entry.name, manifest, totalBytes: manifestTotalBytes(manifest) });
     } catch (err) {
       onWarning(`skipping ${entry.name}: ${(err as Error).message}`);
     }
@@ -572,24 +835,181 @@ export function listBackups(opts: ListBackupsOptions = {}): ListedBackup[] {
   return out.sort((a, b) => a.manifest.createdAt.localeCompare(b.manifest.createdAt));
 }
 
-export function formatBackupsTable(rows: ListedBackup[]): string {
-  if (rows.length === 0) return "(no backups)";
-  return table(
-    [
-      { key: "name", header: "Name" },
-      { key: "createdAt", header: "Created" },
-      { key: "services", header: "Services" },
-      { key: "volumes", header: "Volumes" },
-      { key: "size", header: "Size" },
-    ],
-    rows.map((r) => ({
-      name: r.name,
-      createdAt: r.manifest.createdAt,
-      services: String(r.manifest.services.length),
-      volumes: String(r.manifest.services.reduce((n, s) => n + s.volumes.length, 0)),
-      size: formatBytes(r.totalBytes),
-    })),
+type BackupChecks = Omit<coreServices.BackupCheckEntry, "components">;
+
+/** One entry of the backups directory as `backup list` shows it. */
+export interface BackupInventoryRow {
+  name: string;
+  /** Null, like every field read from the manifest, when the manifest cannot be read. */
+  createdAt: string | null;
+  expiresAt: string | null;
+  purpose: coreServices.BackupPurpose | null;
+  /** As the manifest names it; a later release may write a scope this one does not know. */
+  scope: string | null;
+  totalBytes: number;
+  release: string | null;
+  checks: BackupChecks | null;
+  corrupt?: true;
+  corruptReason?: "missing_manifest" | "invalid_manifest" | "missing_file" | "unsafe_entry";
+}
+
+export interface BackupInventoryListing {
+  /** Readable backups by creation time, then entries without a readable manifest by name. */
+  backups: BackupInventoryRow[];
+  importLeftovers: string[];
+}
+
+/** The entries of the backups directory, refused beyond what the store accounts for. */
+function readStoreRoot(backupsRoot: string): Dirent[] {
+  const directory = opendirSync(backupsRoot);
+  const entries: Dirent[] = [];
+  try {
+    for (let entry = directory.readSync(); entry; entry = directory.readSync()) {
+      if (entries.length >= coreServices.BACKUP_STORE_MAX_ENTRIES)
+        throw new Error(
+          `The backup store holds more than ${coreServices.BACKUP_STORE_MAX_ENTRIES} entries; remove what is not a backup first`,
+        );
+      entries.push(entry);
+    }
+  } finally {
+    directory.closeSync();
+  }
+  return entries;
+}
+
+function inventoryRow(
+  backupsRoot: string,
+  name: string,
+  record: coreServices.BackupCheckRecord,
+): BackupInventoryRow {
+  const corrupt = (
+    reason: "missing_manifest" | "invalid_manifest" | "unsafe_entry",
+  ): BackupInventoryRow => ({
+    name,
+    createdAt: null,
+    expiresAt: null,
+    purpose: null,
+    scope: null,
+    totalBytes: 0,
+    release: null,
+    checks: null,
+    corrupt: true,
+    corruptReason: reason,
+  });
+  const directory = join(backupsRoot, name);
+  try {
+    if (!lstatSync(directory).isDirectory()) return corrupt("unsafe_entry");
+  } catch {
+    return corrupt("unsafe_entry");
+  }
+  const manifestPath = join(directory, "manifest.json");
+  if (!existsSync(manifestPath)) return corrupt("missing_manifest");
+  let manifest: BackupManifest;
+  try {
+    manifest = readBackupManifest(manifestPath);
+    if (manifest.name !== name) throw new Error("The manifest names another backup");
+  } catch {
+    return corrupt("invalid_manifest");
+  }
+  const present = [...manifest.components, ...manifest.foreignComponents].every((component) => {
+    try {
+      const stats = lstatSync(join(directory, component.file));
+      return stats.isFile() && stats.size === component.sizeBytes;
+    } catch {
+      return false;
+    }
+  });
+  const checks = coreServices.checksFor(record, manifest);
+  return {
+    name,
+    createdAt: manifest.createdAt,
+    expiresAt: manifest.expiresAt,
+    purpose: coreServices.backupPurposeOf(manifest.labels),
+    scope: manifest.scope,
+    totalBytes: manifestTotalBytes(manifest),
+    release: manifest.release?.release ?? null,
+    checks: { integrity: checks?.integrity ?? null, restoreTest: checks?.restoreTest ?? null },
+    ...(present ? {} : { corrupt: true as const, corruptReason: "missing_file" as const }),
+  };
+}
+
+/**
+ * Lists every backup with its purpose, scope, size and recorded checks, the
+ * directories that are not restorable backups, and import leftovers. Reads
+ * only: it takes no store lock, so a running backup never makes it wait.
+ */
+export function listBackupInventory(opts: { rootDir?: string } = {}): BackupInventoryListing {
+  const infraDir = repoPaths(opts.rootDir).infraDir;
+  const backupsRoot = join(infraDir, "backups");
+  if (!existsSync(backupsRoot)) return { backups: [], importLeftovers: [] };
+  const record = coreServices.readBackupChecks(infraDir);
+  const readable: BackupInventoryRow[] = [];
+  const unreadable: BackupInventoryRow[] = [];
+  const importLeftovers: string[] = [];
+  for (const entry of readStoreRoot(backupsRoot)) {
+    if (coreServices.isBackupImportEntry(entry.name)) {
+      importLeftovers.push(entry.name);
+      continue;
+    }
+    // A symlink or another entry that is not a directory, under a backup's
+    // name, is listed as unsafe, as the agent's inventory reports it.
+    if (!isValidBackupName(entry.name)) continue;
+    const row = inventoryRow(backupsRoot, entry.name, record);
+    (row.createdAt === null ? unreadable : readable).push(row);
+  }
+  readable.sort(
+    (a, b) =>
+      (a.createdAt ?? "").localeCompare(b.createdAt ?? "") ||
+      (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
   );
+  unreadable.sort((a, b) => (a.name < b.name ? -1 : 1));
+  importLeftovers.sort();
+  return { backups: [...readable, ...unreadable], importLeftovers };
+}
+
+function checksText(checks: BackupChecks | null): string {
+  const parts: string[] = [];
+  const { integrity, restoreTest } = checks ?? { integrity: null, restoreTest: null };
+  if (integrity)
+    parts.push(`integrity ${integrity.ok ? "ok" : "failed"} ${integrity.at.slice(0, 10)}`);
+  if (restoreTest)
+    parts.push(
+      restoreTest.skipped
+        ? `restore test skipped (${restoreTest.skipped}) ${restoreTest.at.slice(0, 10)}`
+        : `restore test ${restoreTest.ok ? "ok" : "failed"} ${restoreTest.at.slice(0, 10)}`,
+    );
+  return parts.length > 0 ? parts.join(", ") : "none";
+}
+
+/** The listing as a table of restorable backups, then corrupt entries and import leftovers. */
+export function formatBackupsTable(listing: BackupInventoryListing): string {
+  const rows = listing.backups.filter((row) => !row.corrupt);
+  const lines = [
+    rows.length === 0
+      ? "(no backups)"
+      : table(
+          [
+            { key: "name", header: "Name" },
+            { key: "createdAt", header: "Created" },
+            { key: "purpose", header: "Purpose" },
+            { key: "scope", header: "Scope" },
+            { key: "size", header: "Size" },
+            { key: "checks", header: "Checks" },
+          ],
+          rows.map((row) => ({
+            name: row.name,
+            createdAt: row.createdAt ?? "",
+            purpose: row.purpose ?? "",
+            scope: row.scope ?? "",
+            size: formatBytes(row.totalBytes),
+            checks: checksText(row.checks),
+          })),
+        ),
+  ];
+  for (const row of listing.backups.filter((entry) => entry.corrupt))
+    lines.push(`Corrupt: ${row.name} (${row.corruptReason})`);
+  for (const name of listing.importLeftovers) lines.push(`Import leftover: ${name}`);
+  return lines.join("\n");
 }
 
 export interface PruneExpiredBackupsOptions {
@@ -602,9 +1022,47 @@ export interface PruneExpiredBackupsOptions {
 export interface PruneExpiredBackupsResult {
   deleted: string[];
   retained: string[];
+  /**
+   * Entries the prune could not handle: skipped entries, failed deletions and
+   * import leftovers it could not remove. At most sixteen; a name outside the
+   * backup-name pattern is given as "unlisted entry".
+   */
+  problems: string[];
 }
 
-export function pruneExpiredBackups(opts: PruneExpiredBackupsOptions): PruneExpiredBackupsResult {
+/**
+ * Removes the import leftovers in the backups directory. An import holds the
+ * store lock for its whole run, so a leftover seen under the lock is never in
+ * use. Returns the names it could not remove: anything that is not a real
+ * directory owned by this process's user is left alone.
+ */
+function removeImportLeftovers(backupsRoot: string): string[] {
+  const failed: string[] = [];
+  const uid = process.getuid?.();
+  for (const name of readdirSync(backupsRoot).sort()) {
+    if (!coreServices.isBackupImportEntry(name)) continue;
+    const path = join(backupsRoot, name);
+    try {
+      const stats = lstatSync(path);
+      if (!stats.isDirectory() || (uid !== undefined && stats.uid !== uid))
+        throw Error("Import leftover is not a directory this user owns");
+      rmSync(path, { recursive: true });
+    } catch {
+      failed.push(name);
+    }
+  }
+  return failed;
+}
+
+/**
+ * Deletes every backup whose expiry ceiling has passed. The caller holds the
+ * store lock. One entry the inventory cannot trust, or one deletion that
+ * fails, stops nothing else: each is reported in `problems`, and the outcome
+ * is recorded as the last prune in the backup check record.
+ */
+export async function pruneExpiredBackups(
+  opts: PruneExpiredBackupsOptions,
+): Promise<PruneExpiredBackupsResult> {
   if (
     !Number.isSafeInteger(opts.retentionDays) ||
     opts.retentionDays <= 0 ||
@@ -615,24 +1073,74 @@ export function pruneExpiredBackups(opts: PruneExpiredBackupsOptions): PruneExpi
   const now = opts.now ?? new Date();
   const deleted: string[] = [];
   const retained: string[] = [];
+  const failures: string[] = [];
   const infraDir = repoPaths(opts.rootDir).infraDir;
   const backupsRoot = join(infraDir, "backups");
-  if (!existsSync(backupsRoot)) return { deleted, retained };
-  coreServices.retainBackupExpiryCeilings(infraDir, opts.retentionDays);
-  const plan = coreServices.backupPruneInventory(infraDir, opts.retentionDays, now);
-  for (const name of plan.corruptBackups)
-    opts.onWarning?.(`using directory age for ${name}: unreadable expiry metadata`);
-  const candidates = new Set(plan.candidates.map((entry) => entry.backupId));
-  for (const entry of readdirSync(backupsRoot, { withFileTypes: true })) {
-    if (!isValidBackupName(entry.name) || !entry.isDirectory()) continue;
-    if (candidates.has(entry.name)) {
-      deleteBackup({ rootDir: opts.rootDir, name: entry.name });
-      deleted.push(entry.name);
-    } else retained.push(entry.name);
+  if (existsSync(backupsRoot)) {
+    failures.push(...removeImportLeftovers(backupsRoot));
+    failures.push(...coreServices.retainBackupExpiryCeilings(infraDir, opts.retentionDays).skipped);
+    const plan = coreServices.backupPruneInventory(infraDir, opts.retentionDays, now);
+    for (const name of plan.corruptBackups)
+      opts.onWarning?.(`using directory age for ${name}: unreadable expiry metadata`);
+    for (const entry of plan.skipped) failures.push(entry.backupId ?? "unlisted entry");
+    const candidates = new Set(plan.candidates.map((entry) => entry.backupId));
+    const skipped = new Set(plan.skipped.map((entry) => entry.backupId));
+    for (const entry of readdirSync(backupsRoot, { withFileTypes: true })) {
+      if (!isValidBackupName(entry.name) || !entry.isDirectory() || skipped.has(entry.name))
+        continue;
+      if (!candidates.has(entry.name)) {
+        retained.push(entry.name);
+        continue;
+      }
+      try {
+        deleteBackup({ rootDir: opts.rootDir, name: entry.name });
+        deleted.push(entry.name);
+      } catch {
+        failures.push(entry.name);
+      }
+    }
   }
   deleted.sort();
   retained.sort();
-  return { deleted, retained };
+  const problems = [
+    ...new Set(failures.map((name) => (isValidBackupName(name) ? name : "unlisted entry"))),
+  ].slice(0, coreServices.BACKUP_PRUNE_MAX_PROBLEMS);
+  await coreServices.updateBackupChecks(infraDir, (record) => {
+    record.lastPrune = { at: now.toISOString(), ok: problems.length === 0, problems };
+  });
+  return { deleted, retained, problems };
+}
+
+export interface VerifyBackupResult {
+  integrity: { at: string; ok: boolean };
+  /** What did not match, one line each; empty when the backup is intact. */
+  problems: string[];
+  /** Whether the result is in the backup check record. */
+  recorded: boolean;
+}
+
+/**
+ * Checks a backup's integrity: re-reads every component file, known and
+ * foreign, against the size and SHA-256 in its manifest and reads the
+ * recovery kit, then records the result. The caller holds the store lock.
+ */
+export async function verifyBackup(
+  name: string,
+  opts: { rootDir?: string } = {},
+): Promise<VerifyBackupResult> {
+  assertValidBackupName(name);
+  const backupDir = resolveBackupDir(opts.rootDir, name);
+  const manifest = readBackupManifest(join(backupDir, "manifest.json"));
+  if (manifest.name !== name)
+    throw new Error(`The manifest of backup ${name} names another backup`);
+  const problems = await backupIntegrityProblems(backupDir, manifest);
+  const ok = problems.length === 0;
+  const recorded = await recordBackupIntegrity(repoPaths(opts.rootDir).infraDir, manifest, ok);
+  return {
+    integrity: recorded ?? { at: new Date().toISOString(), ok },
+    problems,
+    recorded: recorded !== null,
+  };
 }
 
 // ─── Delete ────────────────────────────────────────────────────────────────
@@ -658,10 +1166,38 @@ export function deleteBackup(opts: DeleteBackupOptions): void {
 
 // ─── Command registration ──────────────────────────────────────────────────
 
+/**
+ * Whether the operations agent runs this command inside its own hold of the
+ * store lock. Only the agent's fixed CLI runner sets the flag, and only then;
+ * a host run never counts as held, whatever it inherited. The flag is removed
+ * once read, so no process the command starts inherits it.
+ *
+ * The flag counts only inside the agent's image. An agent run from source
+ * (`pnpm dev` in `apps/ops-agent`) runs this CLI under tsx, where it is
+ * ignored: the command then waits a minute for the lock its own agent holds
+ * and fails busy, so such an agent cannot create, restore, delete or prune
+ * backups. The bundled agent of a deployment is unaffected.
+ */
+function storeLockHeldByAgent(): boolean {
+  const flagged = process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD === "1";
+  delete process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD;
+  return flagged && runsInAgent();
+}
+
+/** Runs a command's whole effect on the backup store under the store lock. */
+async function withStoreLock<T>(run: () => Promise<T> | T): Promise<T> {
+  if (storeLockHeldByAgent()) return run();
+  const infraDir = repoPaths().infraDir;
+  mkdirSync(join(infraDir, "backups"), { recursive: true, mode: 0o700 });
+  return coreServices.withBackupStoreLock(infraDir, run);
+}
+
 export function registerBackupCommands(program: Command): void {
   const backup = program
     .command("backup")
-    .description("Create, list, restore, prune, and delete on-disk backups of service volumes");
+    .description(
+      "Create, list, verify, restore, prune, and delete on-disk backups of service volumes",
+    );
 
   backup
     .command("create")
@@ -688,20 +1224,14 @@ export function registerBackupCommands(program: Command): void {
           }
           labels = validated.data;
         }
-        // Backups stop the services they copy, so every service is claimed.
-        await withHostTargets(
-          {
-            kind: "backup.create",
-            targets: "all",
-            // An interrupted backup has stopped its dump and removed its partial archive.
-            contained: (error) => error instanceof BackupInterruptedError,
-          },
-          () =>
-            createBackup({
-              name: options.name,
-              serviceIds: options.services,
-              labels,
-            }),
+        // The backup leases each service itself while it has it stopped. The
+        // store lock also covers the room check and the closing prune.
+        await withStoreLock(() =>
+          createBackup({
+            name: options.name,
+            serviceIds: options.services,
+            labels,
+          }),
         );
       } catch (err) {
         log.err((err as Error).message);
@@ -712,9 +1242,35 @@ export function registerBackupCommands(program: Command): void {
   backup
     .command("list")
     .description("List existing backups under infra/docker/backups/")
-    .action(() => {
-      const rows = listBackups();
-      console.log(formatBackupsTable(rows));
+    .option("--json", "Print the listing as JSON")
+    .action((options: { json?: boolean }) => {
+      try {
+        const listing = listBackupInventory();
+        console.log(options.json ? JSON.stringify(listing, null, 2) : formatBackupsTable(listing));
+      } catch (err) {
+        log.err((err as Error).message);
+        process.exit(1);
+      }
+    });
+
+  backup
+    .command("verify <name>")
+    .description("Check a backup's files against its manifest and record the result")
+    .action(async (name: string) => {
+      let result: VerifyBackupResult;
+      try {
+        result = await withStoreLock(() => verifyBackup(name));
+      } catch (err) {
+        log.err((err as Error).message);
+        process.exit(1);
+      }
+      if (!result.recorded) log.warn("The result could not be recorded in the backup checks");
+      if (result.integrity.ok) {
+        log.ok(`Backup ${kleur.bold(name)} is intact`);
+        return;
+      }
+      for (const problem of result.problems) log.err(problem);
+      process.exit(1);
     });
 
   backup
@@ -737,9 +1293,10 @@ export function registerBackupCommands(program: Command): void {
               stopRunning: Boolean(options.stopRunning),
               leaveStopped: Boolean(options.leaveStopped),
             });
-          const agentOwned = runsInAgent() && Boolean(process.env.OPENMAPX_CONTROL_EXECUTION);
+          // Services first, then the store: a restore that waits for a create
+          // fails busy after the store lock's wait.
           await withHostTargets({ kind: "backup.restore", targets: "all" }, () =>
-            agentOwned ? run() : coreServices.withBackupStoreLock(infraDir, run),
+            withStoreLock(run),
           );
         } catch (err) {
           log.err((err as Error).message);
@@ -752,16 +1309,21 @@ export function registerBackupCommands(program: Command): void {
     .command("prune")
     .description("Delete backups older than the configured retention period")
     .option("--retention-days <days>", "Retention period in days")
-    .action((options: { retentionDays?: string }) => {
+    .action(async (options: { retentionDays?: string }) => {
+      let result: PruneExpiredBackupsResult;
       try {
         const retentionDays =
           options.retentionDays === undefined
             ? configuredBackupRetentionDays()
             : Number(options.retentionDays);
-        const result = pruneExpiredBackups({ retentionDays });
-        log.ok(`Pruned ${result.deleted.length} expired backup(s)`);
+        result = await withStoreLock(() => pruneExpiredBackups({ retentionDays }));
       } catch (err) {
         log.err((err as Error).message);
+        process.exit(1);
+      }
+      log.ok(`Pruned ${result.deleted.length} expired backup(s)`);
+      if (result.problems.length > 0) {
+        for (const problem of result.problems) log.err(`Could not prune ${problem}`);
         process.exit(1);
       }
     });
@@ -769,9 +1331,9 @@ export function registerBackupCommands(program: Command): void {
   backup
     .command("delete <name>")
     .description("Delete a backup directory")
-    .action((name: string) => {
+    .action(async (name: string) => {
       try {
-        deleteBackup({ name });
+        await withStoreLock(() => deleteBackup({ name }));
       } catch (err) {
         log.err((err as Error).message);
         process.exit(1);

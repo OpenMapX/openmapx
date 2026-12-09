@@ -1,0 +1,332 @@
+/**
+ * The backup tick: every five minutes the API enqueues the daily scheduled
+ * backup, the deletes of local count retention and raises or resolves the
+ * backups' attention items. Every step reads the job table afresh and is
+ * idempotent, so a restart loses nothing; the scheduler's per-task lock keeps
+ * two API processes from running it at once, and the maintenance slot's unique
+ * index decides a race with an update.
+ */
+import type { AttentionInput } from "@openmapx/core/api-contracts";
+import type { AdminJobType } from "@openmapx/core/jobs";
+import { services } from "@openmapx/core/server";
+import { and, eq, sql } from "drizzle-orm";
+import { adminJob } from "../db/admin-job-schema";
+import { ActiveMaintenanceConflict } from "./active-maintenance-conflict";
+import { type AttentionRaiseOutcome, raiseAttention, resolveAttention } from "./attention";
+import {
+  type BackupAttentionInput,
+  type BackupAttentionOperation,
+  evaluateBackupAttention,
+} from "./backup-attention";
+import type { BackupInventory } from "./backup-inventory";
+import {
+  readActiveJobs,
+  readFailedRetentionDeletesSince,
+  readLatestRunWhere,
+  readRecentScheduledRuns,
+  readScheduleSlotServed,
+  readStaleFallbackSince,
+  SCHEDULED_RUNS_READ,
+  type TickJob,
+} from "./backup-job-reads";
+import { planLocalCountRetention, type RetentionCandidate } from "./backup-retention-plan";
+import { mostRecentSlot, tickWaitsFor, updateActive } from "./backup-schedule";
+import { readBackupInventory, readBackupSettings } from "./backup-status";
+import { jobRunner } from "./job-runner";
+import {
+  type ReleaseStatus,
+  type ReleaseStatusUnavailable,
+  readReleaseStatus,
+} from "./release-status";
+import { registerPeriodicTask } from "./scheduler";
+import { readInstalledAt } from "./update-check-store";
+
+export const BACKUPS_TICK_TASK = "backups-tick";
+
+const BACKUPS_TICK_INTERVAL_MS = 300_000;
+/** How long a backup whose retention delete failed is left alone before the tick tries again. */
+const RETENTION_DELETE_BACKOFF_MS = 3_600_000;
+
+export type { TickJob };
+
+export interface BackupsTickDeps {
+  now(): Date;
+  /** The scheduled-backup settings through the settings service. */
+  readSettings(): Promise<{ scheduleEnabled: boolean; scheduleTime: string; keepLocal: number }>;
+  /** `readBackupInventory()`; throws when the agent does not answer. */
+  readBackupInventory(): Promise<BackupInventory>;
+  readReleaseStatus(): Promise<ReleaseStatus | ReleaseStatusUnavailable>;
+  /** Jobs with status `queued`, `running` or `cancel_pending`. */
+  activeJobs(): Promise<TickJob[]>;
+  /**
+   * Whether a `backup.schedule.run` with `payload.slot` equal to the slot
+   * exists in any status, or one started at or after the slot.
+   */
+  scheduleSlotServed(slot: Date): Promise<boolean>;
+  /**
+   * When the instance was set up, as its first account's creation; null
+   * before one exists. Throws when it cannot be read.
+   */
+  installedAt(): Promise<Date | null>;
+  /** When this API process started; the same value for the process's whole life. */
+  startedAt(): Date;
+  /** The names of backups whose retention delete failed at or after `since`. */
+  failedRetentionDeletesSince(since: Date): Promise<string[]>;
+  /**
+   * The later of when the oldest admin job still recorded was created and
+   * when the daily backup was stored as on; the stale reading's start when no
+   * scheduled run exists.
+   */
+  staleFallbackSince(): Promise<string | null>;
+  /** Finished or parked (`recoveryRequired`) `backup.schedule.run` rows, newest first, at most `limit`. */
+  recentScheduledRuns(limit: number): Promise<TickJob[]>;
+  /**
+   * The most recent finished or parked run of each operation: `create`, `restore` and `delete` from
+   * `backup.operation.run` by `payload.operation`, `prune` from `backup.prune`.
+   */
+  latestOperationRuns(): Promise<BackupAttentionInput["operationRuns"]>;
+  /** `jobRunner.enqueue`. */
+  enqueue(
+    type: AdminJobType,
+    payload: Record<string, unknown>,
+    createdBy: string | null,
+  ): Promise<string>;
+  raiseAttention(input: AttentionInput): Promise<AttentionRaiseOutcome>;
+  resolveAttention(key: string): Promise<void>;
+}
+
+let apiStartedAt: Date | undefined;
+
+/** When this API process started, taken from its uptime at the first call and kept. */
+function processStartedAt(): Date {
+  apiStartedAt ??= new Date(Date.now() - process.uptime() * 1000);
+  return apiStartedAt;
+}
+
+/** The production wiring of every dependency above. */
+export function backupsTickDeps(): BackupsTickDeps {
+  return {
+    now: () => new Date(),
+    readSettings: readBackupSettings,
+    readBackupInventory: () => readBackupInventory(),
+    readReleaseStatus: () => readReleaseStatus(),
+    activeJobs: readActiveJobs,
+    scheduleSlotServed: readScheduleSlotServed,
+    installedAt: readInstalledAt,
+    startedAt: processStartedAt,
+    failedRetentionDeletesSince: readFailedRetentionDeletesSince,
+    staleFallbackSince: readStaleFallbackSince,
+    recentScheduledRuns: readRecentScheduledRuns,
+    latestOperationRuns: async () => {
+      const ofOperation = (operation: string) =>
+        readLatestRunWhere(
+          and(
+            eq(adminJob.type, "backup.operation.run"),
+            sql`${adminJob.payload}->>'operation' = ${operation}`,
+          ),
+        );
+      const [create, restore, del, prune] = await Promise.all([
+        ofOperation("create"),
+        ofOperation("restore"),
+        ofOperation("delete"),
+        readLatestRunWhere(eq(adminJob.type, "backup.prune")),
+      ]);
+      return { create, restore, delete: del, prune } satisfies Record<
+        BackupAttentionOperation,
+        unknown
+      >;
+    },
+    enqueue: (type, payload, createdBy) => jobRunner.enqueue(type, payload, createdBy),
+    raiseAttention: (input) => raiseAttention(input),
+    resolveAttention: (key) => resolveAttention(key),
+  };
+}
+
+function payloadField(job: { payload: unknown }, field: string): unknown {
+  return typeof job.payload === "object" && job.payload !== null
+    ? (job.payload as Record<string, unknown>)[field]
+    : undefined;
+}
+
+/** A job that holds the agent's backup-store lock for hours, behind which a delete would fail busy. */
+function holdsBackupStore(job: TickJob): boolean {
+  if (job.type === "backup.schedule.run" || job.type === "backup.verify.run") return true;
+  if (job.type !== "backup.operation.run") return false;
+  const operation = payloadField(job, "operation");
+  return operation === "create" || operation === "restore";
+}
+
+/**
+ * Whether an active job holds retention back: one holding the backup store, an
+ * update (which takes its own backup under the store lock) or an extension
+ * install, which takes the backup before an extension update the same way.
+ */
+function holdsRetentionBack(job: TickJob): boolean {
+  return (
+    holdsBackupStore(job) ||
+    job.type === "extension.install" ||
+    updateActive({ activeJobs: [job], releaseOpen: false })
+  );
+}
+
+function retentionCandidate(entry: BackupInventory["backups"][number]): RetentionCandidate {
+  const labels = entry.labels ?? {};
+  const extension = Object.hasOwn(labels, services.BACKUP_RESERVED_LABELS.extension)
+    ? labels[services.BACKUP_RESERVED_LABELS.extension]
+    : undefined;
+  return {
+    name: entry.backupId,
+    createdAt: entry.createdAt,
+    purpose: services.backupPurposeOf(labels),
+    extensionId: extension ?? null,
+    corrupt: entry.corrupt === true,
+  };
+}
+
+/**
+ * Whether the slot is earlier than the instance's setup. The catch-up covers
+ * downtime, so a fresh install's first scheduled backup runs at its first slot
+ * instead of at once. When the setup time cannot be read, every slot counts,
+ * so backups never stop over it.
+ */
+async function slotBeforeInstall(deps: BackupsTickDeps, slot: Date): Promise<boolean> {
+  let installedAt: Date | null;
+  try {
+    installedAt = await deps.installedAt();
+  } catch {
+    return false;
+  }
+  // Deleting the first account moves the anchor to the oldest one left; a
+  // slot missed before that account was created is then not caught up.
+  // Without any account the API's start stands in: slots after it are served,
+  // and a restart before the first account only forgoes the catch-up of a
+  // slot missed while the API was down.
+  return slot.getTime() < (installedAt ?? deps.startedAt()).getTime();
+}
+
+/**
+ * One run: the scheduled backup, local count retention, then the items. When
+ * the inventory cannot be read it does nothing else. While `release.status`
+ * cannot be read it neither creates nor deletes a backup. A step that fails
+ * does not stop the later ones; the first failure is thrown at the end.
+ */
+export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return;
+  const settings = await deps.readSettings();
+  let inventory: BackupInventory;
+  try {
+    inventory = await deps.readBackupInventory();
+  } catch {
+    return;
+  }
+  const [activeJobs, status] = await Promise.all([deps.activeJobs(), deps.readReleaseStatus()]);
+  const releaseOpen = "unavailable" in status ? null : status.open;
+  const now = deps.now();
+  const failures: unknown[] = [];
+
+  if (signal.aborted) return;
+  try {
+    const slot = mostRecentSlot({
+      now,
+      scheduleEnabled: settings.scheduleEnabled,
+      scheduleTime: settings.scheduleTime,
+      instanceId: inventory.instanceId,
+    });
+    if (
+      slot !== null &&
+      // A queued or running scheduled backup holds the maintenance slot; a newer slot waits for it.
+      !activeJobs.some((job) => job.type === "backup.schedule.run") &&
+      !activeJobs.some(tickWaitsFor) &&
+      !updateActive({ activeJobs, releaseOpen }) &&
+      !(await slotBeforeInstall(deps, slot)) &&
+      !(await deps.scheduleSlotServed(slot))
+    ) {
+      try {
+        await deps.enqueue("backup.schedule.run", { slot: slot.toISOString() }, null);
+      } catch (error) {
+        if (!(error instanceof ActiveMaintenanceConflict)) throw error;
+      }
+    }
+  } catch (error) {
+    failures.push(error);
+  }
+
+  if (signal.aborted) return;
+  try {
+    if (releaseOpen !== null && !("unavailable" in status)) {
+      const current = await deps.activeJobs();
+      if (!current.some(holdsRetentionBack)) {
+        const deleting = new Set(
+          current.flatMap((job) =>
+            job.type === "backup.operation.run" && payloadField(job, "operation") === "delete"
+              ? [payloadField(job, "name")]
+              : [],
+          ),
+        );
+        // A delete that keeps failing is tried again an hour later, not every run.
+        const backingOff = new Set(
+          await deps.failedRetentionDeletesSince(
+            new Date(now.getTime() - RETENTION_DELETE_BACKOFF_MS),
+          ),
+        );
+        const doomed = planLocalCountRetention({
+          backups: inventory.backups.map(retentionCandidate),
+          keepLocal: settings.keepLocal,
+          openUpdateBackupId: status.open ? (status.update?.backupId ?? null) : null,
+        });
+        for (const name of doomed) {
+          if (signal.aborted) return;
+          if (deleting.has(name) || backingOff.has(name)) continue;
+          try {
+            await deps.enqueue(
+              "backup.operation.run",
+              { operation: "delete", name, reason: "retention" },
+              null,
+            );
+          } catch (error) {
+            if (!(error instanceof ActiveMaintenanceConflict)) throw error;
+          }
+        }
+      }
+    }
+  } catch (error) {
+    failures.push(error);
+  }
+
+  if (signal.aborted) return;
+  try {
+    const [scheduledRuns, operationRuns, staleFallbackSince] = await Promise.all([
+      deps.recentScheduledRuns(SCHEDULED_RUNS_READ),
+      deps.latestOperationRuns(),
+      deps.staleFallbackSince(),
+    ]);
+    const { raise, resolve } = evaluateBackupAttention({
+      now,
+      scheduleEnabled: settings.scheduleEnabled,
+      inventory,
+      scheduledRuns: scheduledRuns.map((run) => ({
+        status: run.status,
+        recoveryRequired: run.recoveryRequired,
+        createdAt: run.createdAt,
+        finishedAt: run.finishedAt,
+        jobId: run.id,
+      })),
+      staleFallbackSince,
+      operationRuns,
+    });
+    for (const input of raise) await deps.raiseAttention(input);
+    for (const key of resolve) await deps.resolveAttention(key);
+  } catch (error) {
+    failures.push(error);
+  }
+
+  if (failures.length > 0) throw failures[0];
+}
+
+export function registerBackupsTick(): void {
+  registerPeriodicTask({
+    name: BACKUPS_TICK_TASK,
+    intervalMs: BACKUPS_TICK_INTERVAL_MS,
+    run: ({ signal }) => runBackupsTick(backupsTickDeps(), signal),
+  });
+}

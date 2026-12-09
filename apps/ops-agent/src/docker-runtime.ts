@@ -147,7 +147,12 @@ export interface StreamingProcessOptions {
 
 function childEnvironment(): NodeJS.ProcessEnv {
   const env = { ...process.env };
-  for (const key of ["OPENMAPX_CONTROL_EXECUTION", "OPENMAPX_CONTROL_CHILD"]) delete env[key];
+  for (const key of [
+    "OPENMAPX_CONTROL_EXECUTION",
+    "OPENMAPX_CONTROL_CHILD",
+    "OPENMAPX_BACKUP_STORE_LOCK_HELD",
+  ])
+    delete env[key];
   return env;
 }
 

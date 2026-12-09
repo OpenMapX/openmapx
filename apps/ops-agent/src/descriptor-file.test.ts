@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   fstatSync,
@@ -17,6 +18,7 @@ import { itemAt } from "@openmapx/core/item-at";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type DescriptorReadOptions,
+  hashDescriptorAnchoredFileAsync,
   listDescriptorAnchoredDirectory,
   readDescriptorAnchoredUtf8 as readProductionDescriptorAnchoredUtf8,
 } from "./descriptor-file";
@@ -32,11 +34,18 @@ function fixture(contents = "trusted"): { root: string; file: string } {
   return { root, file };
 }
 
-function listTestDirectory(root: string, components: readonly string[], maximumEntries: number) {
+function listTestDirectory(
+  root: string,
+  components: readonly string[],
+  maximumEntries: number,
+  skip?: Parameters<typeof listDescriptorAnchoredDirectory>[2]["skip"],
+) {
   if (process.platform === "linux") {
-    return listDescriptorAnchoredDirectory(root, components, { maximumEntries });
+    return listDescriptorAnchoredDirectory(root, components, { maximumEntries, skip });
   }
-  const anchor = mkdtempSync(join(root, ".test-list-anchor-"));
+  // Outside the listed directory, so the listing never meets it.
+  const anchor = mkdtempSync(join(tmpdir(), "openmapx-test-list-anchor-"));
+  roots.push(anchor);
   const targets = [
     root,
     ...components.map((_component, index) => join(root, ...components.slice(0, index + 1))),
@@ -44,6 +53,7 @@ function listTestDirectory(root: string, components: readonly string[], maximumE
   let opened = 0;
   return listDescriptorAnchoredDirectory(root, components, {
     maximumEntries,
+    skip,
     descriptorAnchorRoot: anchor,
     hooks: {
       descriptorOpened: (descriptor) => {
@@ -86,8 +96,117 @@ function readDescriptorAnchoredUtf8(
   });
 }
 
+/** The asynchronous hash, through `/dev/fd`-like anchors outside Linux. */
+function hashTestFile(
+  root: string,
+  components: readonly string[],
+  options: Parameters<typeof hashDescriptorAnchoredFileAsync>[2],
+) {
+  if (process.platform === "linux")
+    return hashDescriptorAnchoredFileAsync(root, components, options);
+  const anchor = mkdtempSync(join(tmpdir(), "openmapx-test-hash-anchor-"));
+  roots.push(anchor);
+  const targets = components.map((_component, index) =>
+    join(root, ...components.slice(0, index + 1)),
+  );
+  targets.unshift(root);
+  let opened = 0;
+  const original = options.hooks?.descriptorOpened;
+  return hashDescriptorAnchoredFileAsync(root, components, {
+    ...options,
+    descriptorAnchorRoot: anchor,
+    hooks: {
+      ...options.hooks,
+      descriptorOpened: (descriptor) => {
+        symlinkSync(itemAt(targets, opened), join(anchor, String(descriptor)));
+        opened += 1;
+        original?.(descriptor);
+      },
+    },
+  });
+}
+
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe("descriptor-anchored asynchronous hashing", () => {
+  const sha256 = (contents: Buffer | string) => createHash("sha256").update(contents).digest("hex");
+
+  it("hashes a file of several chunks with the size and digest checks of the reader", async () => {
+    const contents = Buffer.alloc(3 * 1024 * 1024 + 7, 7);
+    const { root, file } = fixture();
+    writeFileSync(file, contents, { mode: 0o600 });
+    const components = ["one", "two", "value.json"];
+    await expect(
+      hashTestFile(root, components, {
+        maximumBytes: Number.MAX_SAFE_INTEGER,
+        expectedBytes: contents.byteLength,
+        expectedSha256: sha256(contents),
+      }),
+    ).resolves.toEqual({ sizeBytes: contents.byteLength, sha256: sha256(contents) });
+    await expect(
+      hashTestFile(root, components, {
+        maximumBytes: Number.MAX_SAFE_INTEGER,
+        expectedSha256: sha256("other"),
+      }),
+    ).rejects.toThrow("Trusted file hash rejected");
+    await expect(
+      hashTestFile(root, components, {
+        maximumBytes: Number.MAX_SAFE_INTEGER,
+        expectedBytes: 1,
+      }),
+    ).rejects.toThrow("Trusted file hash rejected");
+    await expect(
+      hashTestFile(root, components, {
+        maximumBytes: Number.MAX_SAFE_INTEGER,
+        hooks: { afterRead: () => writeFileSync(file, contents, { mode: 0o600, flag: "a" }) },
+      }),
+    ).rejects.toThrow("Trusted file hash rejected");
+  });
+
+  it("lets other work run between its chunks", async () => {
+    const { root, file } = fixture();
+    writeFileSync(file, Buffer.alloc(4 * 1024 * 1024), { mode: 0o600 });
+    const order: string[] = [];
+    setImmediate(() => order.push("other work"));
+    await hashTestFile(root, ["one", "two", "value.json"], {
+      maximumBytes: Number.MAX_SAFE_INTEGER,
+    });
+    order.push("hashed");
+    expect(order).toEqual(["other work", "hashed"]);
+  });
+
+  it("ends mid-hash with the signal's reason and closes every descriptor", async () => {
+    const { root, file } = fixture();
+    writeFileSync(file, Buffer.alloc(4 * 1024 * 1024), { mode: 0o600 });
+    const controller = new AbortController();
+    const reason = new Error("cancelled");
+    const seen: number[] = [];
+    let chunks = 0;
+    await expect(
+      hashTestFile(root, ["one", "two", "value.json"], {
+        maximumBytes: Number.MAX_SAFE_INTEGER,
+        signal: controller.signal,
+        hooks: {
+          descriptorOpened: (descriptor) => seen.push(descriptor),
+          afterRead: () => {
+            chunks += 1;
+            controller.abort(reason);
+          },
+        },
+      }),
+    ).rejects.toBe(reason);
+    expect(chunks).toBe(1);
+    expect(seen).toHaveLength(4);
+    for (const descriptor of seen) expect(() => fstatSync(descriptor)).toThrow();
+    await expect(
+      hashTestFile(root, ["one", "two", "value.json"], {
+        maximumBytes: Number.MAX_SAFE_INTEGER,
+        signal: controller.signal,
+      }),
+    ).rejects.toBe(reason);
+  });
 });
 
 describe("descriptor-anchored bounded reads", () => {
@@ -101,6 +220,41 @@ describe("descriptor-anchored bounded reads", () => {
     expect(() => listTestDirectory(root, ["one", "two"], 1)).toThrow(
       "Trusted directory listing rejected",
     );
+  });
+
+  it("leaves skipped names out unchecked and uncounted", () => {
+    const { root } = fixture();
+    const store = join(root, "one", "two");
+    writeFileSync(join(store, ".backup-store.lock"), "{}", { mode: 0o600 });
+    mkdirSync(join(store, ".import-0123456789abcdef"), { mode: 0o700 });
+    rmSync(join(store, "value.json"));
+    mkdirSync(join(store, "b1"), { mode: 0o700 });
+    const skip = (name: string) => name.startsWith(".");
+    expect(listTestDirectory(root, ["one", "two"], 3, skip)).toEqual([
+      { name: "b1", type: "directory" },
+    ]);
+    expect(listTestDirectory(root, ["one", "two"], 1, skip)).toEqual([
+      { name: "b1", type: "directory" },
+    ]);
+    expect(() => listTestDirectory(root, ["one", "two"], 3)).toThrow(
+      "Trusted directory listing rejected",
+    );
+  });
+
+  it("gives the skip predicate each entry's type", () => {
+    const { root } = fixture();
+    mkdirSync(join(root, "one", "two", "b1"), { mode: 0o700 });
+    const seen: Array<[string, string]> = [];
+    expect(
+      listTestDirectory(root, ["one", "two"], 1, (name, type) => {
+        seen.push([name, type]);
+        return type !== "directory";
+      }),
+    ).toEqual([{ name: "b1", type: "directory" }]);
+    expect(seen.sort()).toEqual([
+      ["b1", "directory"],
+      ["value.json", "file"],
+    ]);
   });
 
   it("refuses an anchor directory another account owns", () => {

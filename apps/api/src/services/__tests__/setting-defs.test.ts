@@ -65,6 +65,40 @@ describe("setting keys", () => {
     expect(STORED_SETTING_KEYS).toContain("updates.automaticCheck");
   });
 
+  it("defines the backup settings with their environment names", () => {
+    const defOf = (key: string) => {
+      const def = SETTING_DEFS.find((entry) => entry.key === key);
+      if (!def) throw new Error(`Missing setting ${key}`);
+      return def;
+    };
+    expect(settingEnvName("backups.keepOffHost")).toBe("BACKUPS_KEEP_OFF_HOST");
+    expect(defOf("backups.scheduleTime").validate?.("24:00")).toBe(false);
+    expect(defOf("backups.scheduleTime").validate?.("")).toBe(true);
+    expect(defOf("backups.scheduleTime").validate?.("23:59")).toBe(true);
+    expect(defOf("backups.scheduleTime").validate?.("4:00")).toBe(false);
+    expect(defOf("backups.keepLocal").validate?.(0)).toBe(false);
+    expect(defOf("backups.keepLocal").validate?.(1000)).toBe(true);
+    expect(defOf("backups.keepOffHost").validate?.(1001)).toBe(false);
+    expect(defOf("backups.keepOffHost").validate?.(1.5)).toBe(false);
+    expect(
+      SETTING_DEFS.filter((def) => def.group === "backups").map((def) => [
+        def.key,
+        def.type,
+        def.default,
+        def.env,
+      ]),
+    ).toEqual([
+      ["backups.scheduleEnabled", "boolean", true, true],
+      ["backups.scheduleTime", "string", "", true],
+      ["backups.keepLocal", "number", 3, true],
+      ["backups.keepOffHost", "number", 14, true],
+      ["backups.verifyWeekly", "boolean", true, true],
+    ]);
+    expect(STORED_SETTING_KEYS).toEqual(
+      expect.arrayContaining(["backups.scheduleEnabled", "backups.verifyWeekly"]),
+    );
+  });
+
   it("each have a reader outside the settings modules", () => {
     const settingsModules = new Set([
       join(API_SOURCE, "services/settings.ts"),

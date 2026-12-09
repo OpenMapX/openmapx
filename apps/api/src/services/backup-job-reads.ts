@@ -1,0 +1,279 @@
+/**
+ * The backup jobs as the backup tick and the backup status read them from
+ * `admin_job`. A run is "parked" while it waits for recovery
+ * (`result.observation.reason = 'recovery_required'`); every terminal write
+ * drops that observation.
+ */
+import {
+  ACTIVE_JOB_STATUSES,
+  type ActiveJobStatus,
+  BACKUP_JOB_TYPES,
+  type BackupJobType,
+  type JobStatus,
+} from "@openmapx/core/jobs";
+import { and, asc, desc, eq, gte, inArray, min, or, type SQL, sql } from "drizzle-orm";
+import { db } from "../db";
+import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
+import { systemSetting } from "../db/system-setting-schema";
+
+/** One admin job row as the backup tick reads it. */
+export interface TickJob {
+  id: string;
+  type: string;
+  status: JobStatus;
+  payload: unknown;
+  createdAt: string;
+  finishedAt: string | null;
+  recoveryRequired: boolean;
+}
+
+/** Enough finished scheduled runs to see two consecutive failures and how long none has succeeded. */
+export const SCHEDULED_RUNS_READ = 8;
+
+const FINISHED: readonly JobStatus[] = ["succeeded", "failed"];
+const PARKED_SQL = sql`${adminJob.result}->'observation'->>'reason' = 'recovery_required'`;
+
+/** A job that succeeded or failed, or one parked for recovery. */
+function finishedOrParked(): SQL | undefined {
+  return or(
+    inArray(adminJob.status, [...FINISHED]),
+    and(adminJobStatusIn(adminJob.status, ACTIVE_JOB_STATUSES), PARKED_SQL),
+  );
+}
+
+const tickJobColumns = {
+  id: adminJob.id,
+  type: adminJob.type,
+  status: adminJob.status,
+  payload: adminJob.payload,
+  finishedAt: adminJob.finishedAt,
+  createdAt: adminJob.createdAt,
+  recoveryRequired: sql<boolean>`coalesce(${PARKED_SQL}, false)`,
+};
+
+function tickJobOf(row: {
+  id: string;
+  type: string;
+  status: JobStatus;
+  payload: unknown;
+  createdAt: Date;
+  finishedAt: Date | null;
+  recoveryRequired: boolean;
+}): TickJob {
+  return {
+    id: row.id,
+    type: row.type,
+    status: row.status,
+    payload: row.payload,
+    createdAt: row.createdAt.toISOString(),
+    finishedAt: row.finishedAt?.toISOString() ?? null,
+    recoveryRequired: row.recoveryRequired === true,
+  };
+}
+
+const newestFirst = [
+  desc(sql`coalesce(${adminJob.finishedAt}, ${adminJob.createdAt})`),
+  desc(adminJob.createdAt),
+];
+
+/** Jobs with status `queued`, `running` or `cancel_pending`. */
+export async function readActiveJobs(): Promise<TickJob[]> {
+  return (
+    await db
+      .select(tickJobColumns)
+      .from(adminJob)
+      .where(adminJobStatusIn(adminJob.status, ACTIVE_JOB_STATUSES))
+  ).map(tickJobOf);
+}
+
+/** The most recent finished or parked job matching `condition`, or null. */
+export async function readLatestRunWhere(condition: SQL | undefined) {
+  const [row] = await db
+    .select(tickJobColumns)
+    .from(adminJob)
+    .where(and(condition, finishedOrParked()))
+    .orderBy(...newestFirst)
+    .limit(1);
+  if (!row) return null;
+  return {
+    failed: row.status === "failed" || row.recoveryRequired === true,
+    at: (row.finishedAt ?? row.createdAt).toISOString(),
+    jobId: row.id,
+  };
+}
+
+/** Finished or parked `backup.schedule.run` rows, newest first, at most `limit`. */
+export async function readRecentScheduledRuns(limit: number): Promise<TickJob[]> {
+  return (
+    await db
+      .select(tickJobColumns)
+      .from(adminJob)
+      .where(and(eq(adminJob.type, "backup.schedule.run"), finishedOrParked()))
+      .orderBy(...newestFirst)
+      .limit(limit)
+  ).map(tickJobOf);
+}
+
+/**
+ * Whether the slot is served: a `backup.schedule.run` exists for it in any
+ * status, or one started at or after it. A run that waited in the queue past
+ * the next slot serves that slot too, so the two never run back to back.
+ */
+export async function readScheduleSlotServed(slot: Date): Promise<boolean> {
+  const rows = await db
+    .select({ id: adminJob.id })
+    .from(adminJob)
+    .where(
+      and(
+        eq(adminJob.type, "backup.schedule.run"),
+        or(
+          sql`${adminJob.payload}->>'slot' = ${slot.toISOString()}`,
+          gte(adminJob.startedAt, slot),
+        ),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+/** The names of backups whose retention delete failed at or after `since`. */
+export async function readFailedRetentionDeletesSince(since: Date): Promise<string[]> {
+  const rows = await db
+    .select({ name: sql<string | null>`${adminJob.payload}->>'name'` })
+    .from(adminJob)
+    .where(
+      and(
+        eq(adminJob.type, "backup.operation.run"),
+        eq(adminJob.status, "failed"),
+        sql`${adminJob.payload}->>'operation' = 'delete'`,
+        sql`${adminJob.payload}->>'reason' = 'retention'`,
+        gte(adminJob.finishedAt, since),
+      ),
+    );
+  return rows.flatMap((row) => (typeof row.name === "string" ? [row.name] : []));
+}
+
+/** When the oldest job still in the table was created, or null when there is none. */
+export async function readOldestJobCreatedAt(): Promise<string | null> {
+  const [row] = await db.select({ at: min(adminJob.createdAt) }).from(adminJob);
+  return row?.at ? new Date(row.at).toISOString() : null;
+}
+
+/** When the daily backup was last stored as on, or null when the stored setting is off or was never stored. */
+export async function readScheduleEnabledSince(): Promise<string | null> {
+  const [row] = await db
+    .select({ at: systemSetting.updatedAt })
+    .from(systemSetting)
+    .where(
+      and(
+        eq(systemSetting.key, "backups.scheduleEnabled"),
+        sql`${systemSetting.value} = 'true'::jsonb`,
+      ),
+    )
+    .limit(1);
+  return row?.at ? new Date(row.at).toISOString() : null;
+}
+
+/**
+ * Where the stale reading starts for an instance with neither a restorable
+ * instance backup nor a scheduled run: the later of the oldest recorded job
+ * and when the daily backup was stored as on, so switching the schedule on
+ * over old job history gives the first slot its time. Null when no job is
+ * recorded.
+ */
+export async function readStaleFallbackSince(): Promise<string | null> {
+  const [oldestJob, enabledSince] = await Promise.all([
+    readOldestJobCreatedAt(),
+    readScheduleEnabledSince(),
+  ]);
+  if (oldestJob === null) return null;
+  if (enabledSince === null) return oldestJob;
+  return Date.parse(enabledSince) > Date.parse(oldestJob) ? enabledSince : oldestJob;
+}
+
+/** A job that creates a backup: a scheduled run or a manual create. */
+const CREATES_BACKUP_SQL = or(
+  eq(adminJob.type, "backup.schedule.run"),
+  and(eq(adminJob.type, "backup.operation.run"), sql`${adminJob.payload}->>'operation' = 'create'`),
+);
+
+/** When the newest failed job that creates a backup finished, or null. */
+export async function readLastFailedCreateAt(): Promise<string | null> {
+  const [row] = await db
+    .select({ finishedAt: adminJob.finishedAt })
+    .from(adminJob)
+    .where(and(CREATES_BACKUP_SQL, eq(adminJob.status, "failed")))
+    .orderBy(desc(sql`coalesce(${adminJob.finishedAt}, ${adminJob.createdAt})`))
+    .limit(1);
+  return row?.finishedAt?.toISOString() ?? null;
+}
+
+export interface BackupCreateRun {
+  jobId: string;
+  type: "backup.schedule.run" | "backup.operation.run";
+  outcome: "succeeded" | "failed" | "recovery_required";
+  at: string;
+}
+
+/** The newest job that creates a backup and ended or waits for recovery, or null. */
+export async function readLastCreateRun(): Promise<BackupCreateRun | null> {
+  const [row] = await db
+    .select(tickJobColumns)
+    .from(adminJob)
+    .where(and(CREATES_BACKUP_SQL, finishedOrParked()))
+    .orderBy(...newestFirst)
+    .limit(1);
+  if (!row) return null;
+  return {
+    jobId: row.id,
+    type: row.type === "backup.schedule.run" ? "backup.schedule.run" : "backup.operation.run",
+    outcome:
+      row.recoveryRequired === true
+        ? "recovery_required"
+        : row.status === "succeeded"
+          ? "succeeded"
+          : "failed",
+    at: (row.finishedAt ?? row.createdAt).toISOString(),
+  };
+}
+
+export interface ActiveBackupJob {
+  jobId: string;
+  type: BackupJobType;
+  operation: string | null;
+  status: ActiveJobStatus;
+  startedAt: string | null;
+}
+
+/** The oldest active backup job, the one holding the backup slot, or null. */
+export async function readActiveBackupJob(): Promise<ActiveBackupJob | null> {
+  const [row] = await db
+    .select({
+      id: adminJob.id,
+      type: adminJob.type,
+      status: adminJob.status,
+      payload: adminJob.payload,
+      startedAt: adminJob.startedAt,
+    })
+    .from(adminJob)
+    .where(
+      and(
+        inArray(adminJob.type, [...BACKUP_JOB_TYPES]),
+        adminJobStatusIn(adminJob.status, ACTIVE_JOB_STATUSES),
+      ),
+    )
+    .orderBy(asc(adminJob.createdAt))
+    .limit(1);
+  if (!row) return null;
+  const operation =
+    typeof row.payload === "object" && row.payload !== null
+      ? (row.payload as { operation?: unknown }).operation
+      : undefined;
+  return {
+    jobId: row.id,
+    type: row.type as BackupJobType,
+    operation: typeof operation === "string" ? operation : null,
+    status: row.status as ActiveJobStatus,
+    startedAt: row.startedAt?.toISOString() ?? null,
+  };
+}

@@ -468,18 +468,29 @@ existing row rather than creating one.
 
 ## `backup`
 
-Create, list, restore, prune, and delete on-disk backups of service volumes under
-`infra/docker/backups/`. See
+Create, list, verify, restore, prune, and delete on-disk backups of service
+volumes under `infra/docker/backups/`. See
 [Backup and restore](../administration/backup-and-restore.md) for what's included
 and the restore prerequisites and recovery procedure.
 
-| Command                 | Description                                                                                                                                                                                                                                                                                |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `backup create`         | Back up every backup-enabled service volume. Flags: `--name <name>` (default: ISO timestamp); `--services <ids...>` restricts to a subset of service ids.                                                                                                                                  |
-| `backup list`           | List existing backups.                                                                                                                                                                                                                                                                     |
-| `backup restore <name>` | Restore a backup. Flags: `--services <ids...>` restricts to a subset; `--stop-running` stops target services and isolates `api` during an OpenMapX database restore. Database restores keep object owners and grants and the live database's owner; the database roles must already exist. |
-| `backup prune`          | Delete backups older than the retention period. Flag: `--retention-days <days>` (defaults to `RETENTION_BACKUP_DAYS`, itself 30).                                                                                                                                                          |
-| `backup delete <name>`  | Delete a backup directory.                                                                                                                                                                                                                                                                 |
+| Command                 | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backup create`         | Back up every backup-enabled service volume. Flags: `--name <name>` (default: ISO timestamp); `--services <ids...>` restricts to a subset of service ids. Without `--services` it is an instance backup, which also holds the recovery kit and the extension state. Refused when the store already holds 512 backups.                                                                                                                                                                   |
+| `backup list`           | List existing backups with their creation time, purpose, scope, size and recorded checks. Directories that are not restorable backups (no manifest, an unreadable manifest, or a missing file) and import leftovers are listed after the table. Flag: `--json` prints `{ backups, importLeftovers }`, each backup with `name`, `createdAt`, `expiresAt`, `purpose`, `scope`, `totalBytes`, `release`, `checks` and, for an entry that is not restorable, `corrupt` and `corruptReason`. |
+| `backup verify <name>`  | Re-read every file of a backup against the size and SHA-256 in its manifest, read its recovery kit, and record the result as the backup's integrity check. Exits with status 1, naming each file that does not match, when the backup is not intact. Runs while an update is open.                                                                                                                                                                                                      |
+| `backup restore <name>` | Restore a backup. Flags: `--services <ids...>` restricts to a subset; `--stop-running` stops target services and isolates `api` during an OpenMapX database restore; `--leave-stopped` leaves the database's client services stopped afterwards. Database restores keep object owners and grants and the live database's owner; the database roles must already exist.                                                                                                                  |
+| `backup prune`          | Delete backups older than the retention period and remove import leftovers. Flag: `--retention-days <days>` (defaults to `RETENTION_BACKUP_DAYS`, itself 30). Exits with status 1, naming each entry it could not read or delete, after pruning the others; the outcome is recorded as the last prune.                                                                                                                                                                                  |
+| `backup delete <name>`  | Delete a backup directory.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+
+`backup list` also lists after the table, as `unsafe_entry`, a symlink or
+another entry that is not a directory under a backup's name, as the operations
+agent's inventory reports it.
+
+Every `backup` command except `list` holds the backup-store lock
+(`infra/docker/backups/.backup-store.lock`) for its whole run, so it never
+overlaps another backup command or a backup operation of the operations agent. A
+command that finds the lock held waits up to a minute, then fails naming the
+holder. `backup list` takes no lock and only reads.
 
 ## `cache`
 

@@ -8,6 +8,7 @@ import {
   serviceAdminOperations,
 } from "@openmapx/core/api-contracts";
 import { describe, expect, it } from "vitest";
+import backupStates from "../../e2e/admin-backup-states.json";
 import fixtures from "../../e2e/admin-fixtures.json";
 import updateStates from "../../e2e/admin-update-states.json";
 
@@ -67,6 +68,74 @@ describe("admin journey fixtures", () => {
     const body = merged((fixtures as Record<string, unknown>)[path], overrides);
     expect(operation?.responses[200]?.schema).toBeDefined();
     expect(() => operation?.responses[200]?.schema?.parse(body)).not.toThrow();
+  });
+
+  it.each(
+    Object.entries(backupStates).flatMap(([state, answers]) =>
+      Object.entries(answers).map(([path, overrides]) => [state, path, overrides] as const),
+    ),
+  )(
+    "answers backup state %s's %s with a body its admin contract accepts",
+    (_state, path, overrides) => {
+      const operation = operations.find((entry) => entry.method === "GET" && entry.path === path);
+      const body = merged((fixtures as Record<string, unknown>)[path], overrides);
+      expect(operation?.responses[200]?.schema).toBeDefined();
+      expect(() => operation?.responses[200]?.schema?.parse(body)).not.toThrow();
+    },
+  );
+
+  it("offers every state the Backups page is shown in", () => {
+    expect(Object.keys(backupStates).sort()).toEqual(
+      ["empty", "failed", "normal", "running", "stale", "unavailable", "unsafe"].sort(),
+    );
+    const status = (state: keyof typeof backupStates) =>
+      merged(
+        fixtures["/api/admin/services/backups/status"],
+        (backupStates[state] as Record<string, unknown>)["/api/admin/services/backups/status"] ??
+          {},
+      ) as Record<string, unknown>;
+    expect(status("running").slotHolder).toMatchObject({ type: "backup.schedule.run" });
+    expect(status("stale").stale).not.toBeNull();
+    expect(status("failed").lastRun).toMatchObject({ outcome: "failed" });
+    expect(status("unavailable").inventoryAvailable).toBe(false);
+    expect(status("unavailable").nextScheduledAt).toBeNull();
+    const staleList = backupStates.stale["/api/admin/services/backups"].backups;
+    expect(
+      staleList.filter(
+        (backup) =>
+          backup.scope === "instance" &&
+          backup.restorable &&
+          backup.createdAt > String(status("stale").lastInstanceBackupAt),
+      ),
+    ).toEqual([]);
+    const unsafe = backupStates.unsafe["/api/admin/services/backups"].backups;
+    expect(unsafe.map((backup) => backup.corruptReason)).toEqual(
+      expect.arrayContaining(["unsafe_entry", "missing_file"]),
+    );
+  });
+
+  it("marks a backup not fully restorable only for a cause the agent reports", () => {
+    const known = new Set(["database", "volume", "recovery-kit", "extension-state"]);
+    const lists = [
+      fixtures["/api/admin/services/backups"].backups,
+      ...Object.values(backupStates).map(
+        (answers) =>
+          (answers as Record<string, { backups?: Record<string, unknown>[] }>)[
+            "/api/admin/services/backups"
+          ]?.backups ?? [],
+      ),
+    ] as {
+      restorable?: boolean;
+      scope?: string;
+      components?: { kind: string }[];
+    }[][];
+    const partial = lists.flat().filter((backup) => backup.restorable === false);
+    expect(partial.length).toBeGreaterThan(0);
+    for (const backup of partial)
+      expect(
+        (backup.components ?? []).some((component) => !known.has(component.kind)) ||
+          !["instance", "services"].includes(backup.scope ?? ""),
+      ).toBe(true);
   });
 
   it("offers every state the Updates page is shown in", () => {

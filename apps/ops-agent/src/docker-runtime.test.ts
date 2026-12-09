@@ -1968,6 +1968,21 @@ describe("fixed Docker runtime adapters", () => {
     });
   });
 
+  it("does not pass the agent's store-lock flag or control context to a child it gives its own environment", async () => {
+    vi.stubEnv("OPENMAPX_BACKUP_STORE_LOCK_HELD", "1");
+    vi.stubEnv("OPENMAPX_CONTROL_CHILD", "1");
+    vi.stubEnv("OPENMAPX_CHILD_ENV_PROBE", "kept");
+    const script =
+      "process.stdout.write(JSON.stringify([process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD ?? null, process.env.OPENMAPX_CONTROL_CHILD ?? null, process.env.OPENMAPX_CHILD_ENV_PROBE ?? null]))";
+    const { stdout } = await runContainedProcess(process.execPath, ["-e", script], {
+      signal: new AbortController().signal,
+      timeout: 5_000,
+      maxBuffer: 1_024,
+      killGraceMs: 20,
+    });
+    expect(JSON.parse(stdout)).toEqual([null, null, "kept"]);
+  });
+
   it("cancels an extended lifecycle command and contains its process group", async () => {
     const controller = new AbortController();
     const root = mkdtempSync(join(tmpdir(), "openmapx-lifecycle-cancel-"));

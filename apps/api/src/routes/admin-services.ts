@@ -1,16 +1,23 @@
 import { existsSync } from "node:fs";
 import type { AuditAction } from "@openmapx/core/api-contracts";
 import { SERVICE_RESOURCE_FIELDS } from "@openmapx/core/configuration-values";
-import { type OpsResultFor, trustedConfigurationPayloadSchema } from "@openmapx/core/ops";
+import { trustedConfigurationPayloadSchema } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { isValidSecretKey } from "@openmapx/core/services/secret-key";
 import { getSharedMobilityOperationsState } from "@openmapx/mobility-core/shared-mobility-orchestrator";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import {
   assertValidBackupName,
   getServiceSelectionSummary,
   validateServiceSelectionForWrite,
 } from "../services/admin-cli";
+import type { BackupInventory } from "../services/backup-inventory";
+import {
+  invalidateBackupInventory,
+  readAdminBackupStatus,
+  readBackupInventory,
+} from "../services/backup-status";
+import { backupStoreHolder } from "../services/backup-store-holder";
 import { inspectServiceConfiguration } from "../services/configuration-ownership-view";
 import {
   DAWARICH_CREDENTIAL_MANAGED_CODE,
@@ -105,35 +112,75 @@ async function extensionManagedServiceKey(
   return null;
 }
 
-type BackupInventory = OpsResultFor<"backup.list">;
-
-async function loadBackupInventory(durableIdentity: string): Promise<BackupInventory> {
-  return executeAndWait(
-    createApiOpsClient(),
-    { kind: "backup.list" },
-    createDurableOpsKey("admin.backup.list", durableIdentity),
-    { signal: AbortSignal.timeout(30_000) },
-  );
+/**
+ * Refuses a manual backup operation while a job holds the backup store, with
+ * a 409 naming that job. Null when no such job is active.
+ */
+async function backupStoreConflict(reply: FastifyReply) {
+  const holder = await backupStoreHolder();
+  if (holder) reply.status(409);
+  return holder;
 }
 
 function presentBackupInventory(inventory: BackupInventory) {
+  const warnings =
+    inventory.warningCount + inventory.backups.filter((backup) => backup.corrupt === true).length;
   return {
     backups: inventory.backups.map((backup) => ({
       name: backup.backupId,
       createdAt: backup.createdAt,
       ...(backup.expiresAt ? { expiresAt: backup.expiresAt } : {}),
       ...(backup.release !== undefined ? { release: backup.release } : {}),
+      ...(backup.labels !== undefined
+        ? { purpose: coreServices.backupPurposeOf(backup.labels), labels: backup.labels }
+        : {}),
+      ...(backup.scope !== undefined ? { scope: backup.scope } : {}),
+      ...(backup.components !== undefined
+        ? {
+            components: backup.components.map((component) => ({
+              kind: component.kind,
+              ...(component.serviceId !== undefined ? { serviceId: component.serviceId } : {}),
+              ...(component.volumeId !== undefined ? { volumeId: component.volumeId } : {}),
+              sizeBytes: component.sizeBytes,
+            })),
+          }
+        : {}),
+      ...(backup.checks !== undefined ? { checks: backup.checks } : {}),
+      ...(backup.restorable !== undefined ? { restorable: backup.restorable } : {}),
+      ...(backup.extensions !== undefined ? { extensions: backup.extensions } : {}),
       serviceCount: backup.serviceCount,
       volumeCount: backup.volumeCount,
       totalBytes: backup.totalBytes,
       ...(backup.corrupt === true ? { corrupt: true, corruptReason: backup.corruptReason } : {}),
     })),
     warnings:
-      inventory.warningCount === 0
+      warnings === 0
         ? []
-        : [`${inventory.warningCount} backup entries could not be validated`],
+        : [`${warnings} backup ${warnings === 1 ? "entry" : "entries"} could not be validated`],
+    invalidEntryCount: warnings,
     root: "ops-agent-managed",
+    importLeftovers: inventory.importLeftovers,
+    retentionDays: inventory.retentionDays,
   };
+}
+
+/** A scope body's service ids, deduplicated, or null when it is not a non-empty list of names. */
+function backupScopeServiceIds(scope: unknown): string[] | null {
+  if (
+    scope === null ||
+    typeof scope !== "object" ||
+    Array.isArray(scope) ||
+    !hasOnlyBodyKeys(scope, new Set(["serviceIds"]))
+  )
+    return null;
+  const serviceIds = (scope as { serviceIds?: unknown }).serviceIds;
+  if (!Array.isArray(serviceIds) || serviceIds.length === 0) return null;
+  const ids: string[] = [];
+  for (const id of serviceIds) {
+    if (typeof id !== "string" || id.trim().length === 0) return null;
+    if (!ids.includes(id.trim())) ids.push(id.trim());
+  }
+  return ids;
 }
 
 export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
@@ -931,14 +978,23 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
   });
 
   // GET /admin/services/backups — list on-disk backup manifests
-  registerServiceAdminRoute(app, "listAdminServiceBackups", async (req) => {
-    const session = getAdminSession(req);
-    return presentBackupInventory(await loadBackupInventory(`${session.user.id}:${req.id}`));
+  registerServiceAdminRoute(app, "listAdminServiceBackups", async () =>
+    presentBackupInventory(await readBackupInventory()),
+  );
+
+  // GET /admin/services/backups/status — schedule, last run, free space, last prune
+  registerServiceAdminRoute(app, "getAdminBackupStatus", async (_req, reply) => {
+    try {
+      return await readAdminBackupStatus();
+    } catch {
+      reply.status(503);
+      return { error: "The backup status is not available" };
+    }
   });
 
   // POST /admin/services/backups — create backup job
   registerServiceAdminRoute(app, "createAdminServiceBackup", async (req, reply) => {
-    if (!hasOnlyBodyKeys(req.body, new Set(["name"]))) {
+    if (!hasOnlyBodyKeys(req.body, new Set(["name", "scope"]))) {
       reply.status(400);
       return { error: "Request contains unsupported fields" };
     }
@@ -951,9 +1007,19 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         return { error: (err as Error).message };
       }
     }
+    const scopeIds =
+      req.body?.scope === undefined ? undefined : backupScopeServiceIds(req.body.scope);
+    if (scopeIds === null) {
+      reply.status(400);
+      return { error: "A scoped backup names at least one service" };
+    }
 
     const adminSession = getAdminSession(req),
-      payload = { operation: "create", name: name || undefined },
+      payload = {
+        operation: "create",
+        name: name || undefined,
+        ...(scopeIds ? { scope: { serviceIds: scopeIds } } : {}),
+      },
       key = parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
       // A retry of a recorded request returns its job, even while an update is open.
       retained = await lookupMaintenanceJob(
@@ -963,6 +1029,8 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         key,
       );
     if (retained) return { ok: true, jobId: retained };
+    const busy = await backupStoreConflict(reply);
+    if (busy) return busy;
     await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
     const jobId = await jobRunner.enqueueMaintenance(
       "backup.operation.run",
@@ -974,7 +1042,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       actorId: adminSession.user.id,
       targetId: name || "auto",
       action: "backup.create",
-      details: { name: name || null, jobId },
+      details: { name: name || null, ...(scopeIds ? { serviceIds: scopeIds } : {}), jobId },
       request: req,
     });
     return { ok: true, jobId };
@@ -1010,8 +1078,10 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         key,
       );
     if (retained) return { ok: true, jobId: retained };
+    const busy = await backupStoreConflict(reply);
+    if (busy) return busy;
 
-    const inventory = await loadBackupInventory(`${getAdminSession(req).user.id}:${req.id}`);
+    const inventory = await readBackupInventory({ maxAgeMs: 0 });
     const target = inventory.backups.find((backup) => backup.backupId === name);
     if (!target) {
       reply.status(404);
@@ -1024,13 +1094,18 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       };
     }
 
-    await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
-    const jobId = await jobRunner.enqueueMaintenance(
-      "backup.operation.run",
-      payload,
-      adminSession.user.id,
-      key,
-    );
+    let jobId: string;
+    try {
+      await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
+      jobId = await jobRunner.enqueueMaintenance(
+        "backup.operation.run",
+        payload,
+        adminSession.user.id,
+        key,
+      );
+    } finally {
+      invalidateBackupInventory();
+    }
     await writeAuditLog({
       actorId: adminSession.user.id,
       targetId: name,
@@ -1065,20 +1140,34 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         key,
       );
     if (retained) return { ok: true, jobId: retained };
+    const busy = await backupStoreConflict(reply);
+    if (busy) return busy;
 
-    const inventory = await loadBackupInventory(`${getAdminSession(req).user.id}:${req.id}`);
-    if (!inventory.backups.some((backup) => backup.backupId === name)) {
+    const inventory = await readBackupInventory({ maxAgeMs: 0 });
+    const target = inventory.backups.find((backup) => backup.backupId === name);
+    if (!target) {
       reply.status(404);
       return { error: `Backup not found: ${name}` };
     }
+    if (target.corruptReason === "unsafe_entry") {
+      reply.status(409);
+      return {
+        error: `'${name}' is not a backup directory (for example a link or a file); remove it on the host`,
+      };
+    }
 
-    await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
-    const jobId = await jobRunner.enqueueMaintenance(
-      "backup.operation.run",
-      payload,
-      adminSession.user.id,
-      key,
-    );
+    let jobId: string;
+    try {
+      await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
+      jobId = await jobRunner.enqueueMaintenance(
+        "backup.operation.run",
+        payload,
+        adminSession.user.id,
+        key,
+      );
+    } finally {
+      invalidateBackupInventory();
+    }
     await writeAuditLog({
       actorId: adminSession.user.id,
       targetId: name,

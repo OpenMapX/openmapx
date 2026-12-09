@@ -1,9 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
+import { backupStoreHolder } from "../services/backup-store-holder";
 import { parseDirectOpsIdempotency } from "../services/direct-ops-idempotency";
 import { jobRunner } from "../services/job-runner";
+import {
+  refuseWhileUpdateOpen,
+  UpdateOpenConflict,
+  UpdateOpenUnknown,
+} from "../services/open-update-guard";
 import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../services/ops-client";
-import { MaintenanceRequestConflict } from "../services/retained-maintenance-job";
+import {
+  lookupMaintenanceJob,
+  MaintenanceRequestConflict,
+} from "../services/retained-maintenance-job";
 import { writeAuditLog } from "../utils/audit-log";
 import { RateLimiter } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
@@ -42,12 +51,14 @@ export async function adminBackupMaintenanceRoute(app: FastifyInstance) {
     async (request, reply) => {
       const actor = getAdminSession(request).user.id;
       try {
-        const jobId = await jobRunner.enqueueMaintenance(
-          "backup.prune",
-          request.body,
-          actor,
-          parseDirectOpsIdempotency(request.headers["idempotency-key"]),
-        );
+        const key = parseDirectOpsIdempotency(request.headers["idempotency-key"]),
+          // A retry of a recorded request returns its job, even while an update is open.
+          retained = await lookupMaintenanceJob("backup.prune", request.body, actor, key);
+        if (retained) return reply.code(202).send({ ok: true, jobId: retained });
+        const holder = await backupStoreHolder();
+        if (holder) return reply.code(409).send(holder);
+        await refuseWhileUpdateOpen("backup.prune", request.body, actor);
+        const jobId = await jobRunner.enqueueMaintenance("backup.prune", request.body, actor, key);
         await writeAuditLog({
           actorId: actor,
           action: "backup.prune",
@@ -59,6 +70,8 @@ export async function adminBackupMaintenanceRoute(app: FastifyInstance) {
       } catch (error) {
         if (error instanceof MaintenanceRequestConflict)
           return reply.code(409).send({ error: "Mutation key belongs to another request" });
+        if (error instanceof UpdateOpenConflict || error instanceof UpdateOpenUnknown)
+          return reply.code(409).send({ error: error.message });
         return reply.code(503).send({
           error: "Backup prune is unavailable; inspect Activity before retrying the same request",
         });

@@ -9,11 +9,14 @@ sidebar_position: 7
 Use `openmapx backup` in the instance directory, or
 **System → Backups** with a full administrator account. You need the generated
 Compose configuration, Docker access on the host or through the operations agent,
-and enough disk for the selected volumes.
+and enough disk for the selected volumes. OpenMapX also takes an instance
+backup every day on its own; see [Scheduled backups](#scheduled-backups).
 
-Backups contain personal data, credentials and service state. Archives are
-compressed, not automatically encrypted. Restrict access, encrypt off-host
-copies and test recovery in an isolated deployment before depending on them.
+Backups contain personal data, credentials and service state. An instance
+backup also holds a recovery kit with the secrets key and `infra/docker/.env`,
+so a local backup is as sensitive as the host itself. Archives are compressed,
+not automatically encrypted. Restrict access, encrypt off-host copies and test
+recovery in an isolated deployment before depending on them.
 
 ## What gets backed up
 
@@ -22,43 +25,95 @@ Every service declares its volumes in its manifest, and each volume carries a
 the volumes flagged `backup: true`. Common built-in targets are:
 
 - **`postgis`**: the PostgreSQL/PostGIS database. User
-  accounts and sessions, saved places, vehicle and parking state, share payloads,
+  accounts, saved places, vehicle and parking state, share payloads,
   Timeline connection metadata, the audit log, all admin and integration
   configuration, and imported place data live here. It is captured as a streamed
   `pg_dump` archive in PostgreSQL's compressed custom format while the database
   stays running.
-- **`redis`**: the Valkey (Redis-compatible) cache. Holds the transit registry
-  snapshot and assorted app caches. Captured as a gzipped `tar` of the volume.
 - **`traefik`**: the reverse proxy's ACME state, i.e. the Let's Encrypt
   certificates Traefik obtained for your domain. Captured as a gzipped `tar`.
 
 When managed Timeline services are enabled, the backup also includes
 `dawarich-postgis`'s database and `dawarich-app`'s declared storage/public/watched
 volumes. Community services can declare additional backup-enabled named volumes.
-Inspect the resulting manifest instead of assuming the three core services are
+Inspect the resulting manifest instead of assuming the core services are
 the complete inventory.
 
 The database dump covers the whole database, including every `ext_<id>`
 integration schema without an extra setting. An extension service's named volume
 is captured only when its manifest marks it `backup: true`.
 
-Database dumps stream while the database stays running. For
-`tar`-mode volumes, the producing service stops during the copy and restarts
-afterward. Plan for that interruption. Separate services are captured in
-sequence; this is not a transactionally consistent snapshot of the whole stack.
+**Sign-in data keeps its tables but not its rows.** The dump leaves out
+sessions, their assurance records, verification tokens, the OAuth access and
+refresh tokens OpenMapX issued and its JWT signing keys. A backup therefore
+holds no session or token that is valid on this instance, and **a restore of
+the OpenMapX database signs every user out**, including the database restore of
+`openmapx update revert`. The API issues a new signing key the first time one
+is needed. The tokens of linked sign-in providers stay in the dump, encrypted
+with `BETTER_AUTH_SECRET`; an instance backup's recovery kit holds that secret
+in its copy of `.env`, so anyone who can read the whole backup can decrypt them.
+
+### Instance backups and service backups
+
+A backup of every backup-enabled service, which `openmapx backup create` without
+`--services` and the daily scheduled backup take, is an **instance backup**.
+Besides the database dumps and volume archives it holds:
+
+- **The recovery kit** (`recovery-kit.tar`): `infra/docker/.env`,
+  `secrets/secrets-key`, `secrets/erasure-journal-key`,
+  `secrets/offline-package-principal-key`, the erasure journal
+  `data/erasure/journal.jsonl`, the applied platform configuration and the
+  instance id, plus, when the host has them, the service selection, the
+  Transitous API keys and feed proxy file and the artifact transfer policy.
+  Configuration generations are not in it.
+- **The extension state** (`extension-state.tar.gz`): the operations agent's
+  records of the installed extensions, the community repository records with
+  their approved grants and checkouts, and the installed integrations' files
+  and records. Role password files are not in it.
+
+`openmapx backup restore` restores databases and volumes only; it does not
+write the recovery kit or the extension state back. A backup of named services
+(`--services`), such as the backup before an update, holds neither.
+
+### How a backup runs
+
+Database dumps stream while the database stays running. Services whose volumes
+are archived stop **one at a time**: each is stopped, archived and started again
+before the next one stops, under its own lease. When another operation holds a
+service, the backup waits up to ten minutes for it. Plan for each service's
+interruption. Separate services are captured in sequence; this is not a
+transactionally consistent snapshot of the whole stack.
+
+Before any service stops, a backup refuses to start, and leaves everything as it
+was, when:
+
+- the store already holds 512 backups (prune or delete backups first);
+- the backups filesystem cannot be measured, or would keep less than its
+  critical reserve after about 1.2 times the size of the newest backup of the
+  same scope;
+- a configuration maintenance holds the data-manager fence, or a restored
+  database still waits for its erasures to be replayed;
+- for an instance backup, a file of the recovery kit cannot be read or is not
+  what the render writes, or an installed extension has an id or a version the
+  backup format cannot record.
 
 Each snapshot is stored under `infra/docker/backups/<name>/` with a
-`manifest.json` in backup format 1. It records the applied release (its id and
-manifest digest, or `null` when the configuration pins none), the newest
+`manifest.json` in backup format 1. It records the applied release (its id,
+manifest digest and registry digest, or `null` when the configuration pins none), the newest
 migration the OpenMapX database had applied (`tag` and `when`, or `null` when
 the snapshot holds no `postgis` dump; `tag` is `null` when neither the applied
 release nor the API migration journal names that migration, for example after
 an update that migrated the database and was then rolled back), service
-versions, archive sizes, SHA-256
-digests and mode-specific metadata. It also records `scope` (`"instance"` for a
-full backup or `"services"` for a service subset) and `labels` (a map of
-namespaced metadata tags, empty when none were attached). Tar entries retain the resolved Docker
-volume name; database entries retain the database/user target. On another host
+versions and one entry per file in `components`: a `database` dump, a
+`volume` archive, the `recovery-kit` or the `extension-state` (which lists the
+installed extensions and their versions), each with its size and SHA-256
+digest. It also records `scope`
+(`"instance"` for a full backup or `"services"` for a service subset), `labels`
+(a map of namespaced metadata tags, empty when none were attached), `expiresAt`
+and the SHA-256 fingerprints of the secrets key and the erasure journal key,
+never the keys themselves. Volume archives retain the resolved Docker volume
+name; database dumps retain the database/user target. A release reads manifests
+of the format it knows and refuses those of a newer one. On another host
 or Compose project, verify that these targets match the deployment you intend to
 restore. A recorded volume name is not an automatic migration to a newly named
 volume.
@@ -167,10 +222,16 @@ Rebuild those indexes from retained source data using
 transit manifests and configuration separately when they cannot be reacquired.
 Named-volume backups do not capture arbitrary bind-mounted data.
 
-Operations-agent extension state is not in these backups: installed integration
-files and repository records holding approved grants must be recovered separately.
-A restored database can therefore name extensions whose files are missing.
-Reinstall each at its recorded version to reattach the data kept in the database.
+Redis (Valkey) is not backed up: it holds only caches, such as the transit
+registry snapshot and the merged extension catalog, which the services fill
+again after a restore.
+
+An instance backup holds the operations agent's extension state (see
+[Instance backups and service backups](#instance-backups-and-service-backups)),
+but `openmapx backup restore` does not write it back, and a backup of named
+services does not hold it. A restored database can therefore name extensions
+whose files are missing. Reinstall each at its recorded version to reattach the
+data kept in the database.
 A restore refuses an archive whose owning database roles are missing: reinstall
 an extension that provisioned roles **before** restoring its data. There is no
 automatic role reprovisioning or extension-scoped backup. Remote systems and
@@ -178,8 +239,10 @@ unflagged volumes are outside the backup.
 
 :::caution[Save configuration and recovery material separately]
 
-Snapshots do not contain `infra/docker/.env`, host secret files, the external
-erasure journal or service-selection/configuration generations.
+An instance backup's recovery kit holds `infra/docker/.env`, the key files and
+the erasure journal as they were when the backup was taken, but it lies in the
+same directory as the data it unlocks. A backup of named services holds no
+recovery material at all, and no backup holds the configuration generations.
 Protect recovery copies of the configuration actually used by your deployment,
 including generated credentials and any external secret manager records.
 `BETTER_AUTH_SECRET` protects authentication material;
@@ -189,7 +252,8 @@ A database archive alone cannot reconstruct these keys or a compatible host
 setup.
 
 Keep a copy of `secrets-key` with every off-host database backup, exactly as
-the erasure journal key below. Restore it to `infra/docker/secrets/secrets-key`
+the erasure journal key below; an instance backup carries one as
+`secrets/secrets-key` in its `recovery-kit.tar`. Restore it to `infra/docker/secrets/secrets-key`
 before the API starts against the restored database; a render never replaces an
 existing key, and one generated afresh cannot open the restored values. The API
 and the render accept only the 43 characters with no trailing newline, in a
@@ -216,7 +280,8 @@ recovers it as well (see
 
 For erasure-safe restore, retain both
 `infra/docker/data/erasure/journal.jsonl` and
-`infra/docker/secrets/erasure-journal-key`. Keep recovery copies current as
+`infra/docker/secrets/erasure-journal-key`. A restore replays the live
+journal, not the copy in the backup's kit, so keep recovery copies current as
 accounts are erased. Follow [User erasure operations](./user-erasure.md) for
 permissions and journal handling.
 
@@ -234,7 +299,8 @@ when it was created. Deleting an account or individual row from the live
 database does not rewrite existing snapshots.
 
 Local backups are automatically removed after `RETENTION_BACKUP_DAYS` (30 by
-default), and an expired backup is refused even if its directory was copied back.
+default), or earlier by [count retention](#count-retention), and an expired
+backup is refused even if its directory was copied back.
 New snapshots also carry a portable `expiresAt` ceiling. Increasing retention
 applies to new snapshots; it cannot make an old snapshot restorable again.
 Before a UI-managed policy change, legacy manifests acquire their existing expiry
@@ -257,7 +323,10 @@ Extension tables referencing users are part of the dump like platform tables.
 Backups are kept for up to `RETENTION_BACKUP_DAYS` and are used only to recover
 from failure. They are not searched automatically for an access request, and no
 per-person extraction runs from them. The privacy page and the export's
-response report state this to the people whose data you hold.
+response report state this to the people whose data you hold, with the backup
+retention the operations agent applies: `RETENTION_BACKUP_DAYS`, or the value
+adopted under **Edit backup retention policy** when an administrator adopted
+one. When the agent cannot be asked, they state the saved policy.
 
 The operator handles a person's request for data held in backups manually.
 Requests arrive through the published data-request contact, and the case keeps
@@ -390,35 +459,43 @@ macOS or Windows cannot connect through such a socket.
 
 ## Creating a backup
 
-In the instance directory, the CLI snapshots every backup-enabled volume in one command:
+In the instance directory, the CLI takes an instance backup of every
+backup-enabled volume in one command:
 
 ```bash
 openmapx backup create                    # timestamp-named snapshot
 openmapx backup create --name weekly      # explicit name
+openmapx backup create --services postgis # a backup of named services only
 ```
 
 With no `--name` the snapshot is named after the current timestamp. A custom name
 may contain letters, numbers, dots, dashes, and underscores. Creating a snapshot
-whose directory already exists is refused rather than overwriting it. After a
+whose directory already exists is refused rather than overwriting it, and so is
+a backup while the store already holds 512 backups. After a
 successful snapshot, the CLI prunes backups older than `RETENTION_BACKUP_DAYS`;
-the operations agent also performs that prune at startup and daily.
+the operations agent also performs that prune at startup and daily. Every
+`backup` command except `list` holds the backup-store lock for its whole run.
 
 The same actions are available without a shell, on **System → Backups** in the admin panel
 ([Admin panel](./admin-panel.md) maps the rest of the surface). Enter an optional
 name, click **Create Backup**, and the operation runs as a background job. The
-table lists every snapshot with its creation time, the applied release, the
-service and volume counts, and total size; it refreshes on its own and links
+page's status strip shows the last instance backup, the next scheduled one, the
+backup storage's free space, the stored backups, the last run and prune, and a
+backup job that is running. The table lists every snapshot with its creation
+time, purpose, scope, size, the applied release, its recorded checks and its
+expiry; it refreshes on its own and links
 straight to **Activity** so you can watch the job and read its log (see
 [Monitoring](./monitoring.md)). Because the CLI and the admin UI both write to
-`infra/docker/backups/`, a snapshot made one way shows up in the other.
+`infra/docker/backups/`, a snapshot made one way shows up in the other. The
+store is listed through the operations agent: while the agent is unavailable,
+the page shows the schedule, the last run and a running job, but not the list.
 
 Cancellation stops the CLI's artifact writers before removing an incomplete
 snapshot. A PostgreSQL dump is supervised inside its database container, and a
-volume archive has its own helper container with Docker init. A clean Docker
+volume archive has its own helper container with Docker init, which runs the
+operations agent's image already on the host and is never pulled. A clean Docker
 client exit alone does not confirm a dump completed. Community `pg_dump` images
-must include Bash, and the Docker engine must provide `docker-init`. Installation
-paths containing commas, quotes or newlines are refused for volume backups
-because Docker's bind-mount option cannot represent them safely here.
+must include Bash, and the Docker engine must provide `docker-init`.
 
 An ordinary failure restarts stopped services within the original CLI deadline.
 Cancellation instead limits cleanup to the process-group shutdown window.
@@ -429,7 +506,7 @@ restarting services through the normal admin or CLI workflow. If an archive
 writer's removal cannot be confirmed, its incomplete directory is retained and
 appears as an invalid backup. When the CLI can report this failure, its diagnostic
 gives the unique `openmapx.backup-writer` label. After a hard kill, inspect helpers
-with that label key and match their `/backup` mount to the partial directory. A delayed container creation can also leave an
+with that label key. A delayed container creation can also leave an
 inactive labelled helper holding its source volume. Confirm that helper is
 inactive or removed before deleting retained partial files. Do not remove the
 source volume. PostgreSQL backend cancellation depends on the dump's cancel
@@ -452,16 +529,123 @@ retained request. **Edit backup retention policy** opens the existing source-awa
 platform setting, where host ownership can be explicitly adopted or restored.
 Pruning and restore both honor the earlier of the current policy and stored expiry.
 
+## Scheduled backups
+
+OpenMapX takes an instance backup once a day. The API looks every five minutes
+and starts the day's backup at its slot as a `backup.schedule.run` job in
+**Activity**. By default the slot is a time between 04:00 and 04:59 UTC that is
+fixed for each instance, so instances on one provider do not all start at once.
+Set the schedule in **System → Backups** under **Schedule and retention**, or
+with the `BACKUPS_*` variables in `infra/docker/.env`, which always win (see
+[Configuration](../install/configuration.md)):
+
+| Setting                   | Variable                   | Default                              |
+| ------------------------- | -------------------------- | ------------------------------------ |
+| `backups.scheduleEnabled` | `BACKUPS_SCHEDULE_ENABLED` | `true`                               |
+| `backups.scheduleTime`    | `BACKUPS_SCHEDULE_TIME`    | blank: between 04:00 and 04:59 UTC   |
+| `backups.keepLocal`       | `BACKUPS_KEEP_LOCAL`       | `3`                                  |
+| `backups.keepOffHost`     | `BACKUPS_KEEP_OFF_HOST`    | `14`, not used by this release yet   |
+| `backups.verifyWeekly`    | `BACKUPS_VERIFY_WEEKLY`    | `true`, not used by this release yet |
+
+A slot waits while an update, a configuration change, an extension install or
+removal, or another backup operation is queued or running, and while an update
+is open or its state cannot be read; the backup starts at the first tick after
+that. A slot that was already served is not taken again, and a later slot
+replaces one that is still waiting. After the API was down, it takes the most
+recent missed slot once when it is back, never several. A slot from before the
+instance was set up (its first account was created, or, before that, from
+before the API started) is not taken, so a new instance's first scheduled
+backup runs at its first slot after setup.
+
+**While a backup runs**, scheduled or manual, **Collect diagnostics** and the
+update check stay available, because both only read. Other host changes, such
+as an update, are refused with a 409 that names the backup job. A manual
+backup, restore, deletion or prune, and an extension update that takes a
+backup, are refused with a 409 naming the scheduled backup or verification
+that holds the backup store. Try again when that job has finished.
+
+### Count retention
+
+Inside the `RETENTION_BACKUP_DAYS` ceiling, which still removes every backup
+when it expires, the API also deletes local backups by count, oldest first, per
+purpose:
+
+- scheduled backups: `backups.keepLocal`, 3 by default;
+- backups before an update: the newest 2;
+- backups before an extension update: the newest 2 of each extension;
+- manual backups: never by count, only when they expire.
+
+Count retention never deletes a corrupt entry, an entry whose creation time
+cannot be read, or the backup an open update would revert to. It pauses while a
+backup, a restore, an update or an extension install runs. A deletion that
+fails is tried again an hour later.
+
+The operations agent prunes expired backups at startup and daily, under the
+backup-store lock. The prune also removes the leftovers of an interrupted
+import. It records what it could not handle in the backup check record and in
+the **Expired backups could not be deleted** attention item, and prunes the
+other entries regardless.
+
+When the store reaches 512 backups, every new backup is refused before it
+stops anything, the scheduled one included. Count retention never removes
+manual backups, so delete the backups you no longer need with `backup delete`
+or **Delete**, or lower `backups.keepLocal`. A backup is also refused while
+`infra/docker/backups/` holds more than 530 entries of any kind; remove what is
+not a backup.
+
+### Attention items
+
+The backup tick raises these items in the admin **Overview** attention list,
+each linking to **System → Backups**, and resolves each once its condition has
+cleared:
+
+- **The scheduled backup failed**: a warning, critical when the run before it
+  failed too.
+- **A backup create, restore, delete or prune failed**: the most recent run of
+  that operation failed.
+- **No backup for N days**: no restorable instance backup is newer than 48
+  hours while the schedule is on; critical after seven days.
+- **The newest backup expires on … and nothing newer exists**: the newest
+  restorable instance backup is more than 36 hours old and expires within three
+  days, or within half the retention period when that is shorter.
+- **Expired backups could not be deleted**: the last prune did not complete or
+  has not run for 48 hours. The item names the entries it could not delete.
+
 ## Listing and inspecting backups
 
 ```bash
 openmapx backup list
 ```
 
-This prints every snapshot under `infra/docker/backups/` with its creation time,
-service and volume counts, and size. A directory with a missing, malformed or unsupported manifest is flagged as **corrupt** in the list and admin table. A corrupt entry
-can't be restored (the CLI errors, and the admin API returns a conflict), but you
-can still delete it to clean up.
+This prints a table of the restorable snapshots under `infra/docker/backups/`
+with their name, creation time, purpose (manual, scheduled, pre-update or
+pre-extension-update), scope (the whole instance or named services), size and
+recorded checks (the last integrity check and restore test). After the table it
+lists each **corrupt** entry with its reason: no manifest, a malformed or
+unsupported manifest, a missing file, or an unsafe entry (a symlink or another
+entry that is not a directory, under a backup's name). Leftovers of an
+interrupted import follow. `openmapx backup list --json` prints the same as
+JSON, for scripts: `{ backups, importLeftovers }`, each backup with `name`,
+`createdAt`, `expiresAt`, `purpose`, `scope`, `totalBytes`, `release` and
+`checks`, and `corrupt` with `corruptReason` for an entry that is not
+restorable. `backup list` takes no lock and only reads. The admin console lists
+the same corrupt entries. A corrupt
+entry can't be restored (the CLI errors, and the admin API returns a conflict).
+You can still delete a corrupt backup directory to clean up, but `backup delete`
+refuses an unsafe entry: inspect it, then remove it by hand from
+`infra/docker/backups/` while no backup command runs.
+
+To check that a backup is still intact, re-read its files:
+
+```bash
+openmapx backup verify weekly
+```
+
+`backup verify` compares every file of the backup with the size and SHA-256 in
+its manifest and reads its recovery kit, then records the result as the
+backup's integrity check. It exits with status 1 and names each file that does
+not match when the backup is not intact. A full restore records the same check.
+This release records no restore tests.
 
 ## Restoring
 
@@ -527,9 +711,11 @@ every service and volume as it was. What an operator needs to know:
 - **A failure leaves the live database as it was**, and the stopped services
   are started again. Clients still connected when the restored database
   replaces the live one are disconnected.
-- **Backups taken before the database roles** are plain SQL files
-  (`.sql.gz`). The CLI still restores them into other services' databases, but
-  refuses them for the OpenMapX database, whose tables the roles must own.
+- **A backup must be in backup format 1**, whose database dumps are
+  custom-format archives (`.dump`). A backup written before it, including one
+  that holds plain SQL dumps (`.sql.gz`), is refused with "Unsupported backup
+  format in …: the backup was written before backup format 1"; restore such a
+  backup with the release that wrote it.
 
 When it restores the OpenMapX database, the CLI also closes every job the
 snapshot still shows as in progress, before the API restarts. That covers queued,
@@ -562,7 +748,9 @@ user IDs against `infra/docker/data/erasure/journal.jsonl` and deletes every
 match as `openmapx_api`; the database's erasure trigger clears the account's
 remaining traces, as for a deletion in the app. The journal contains neither raw user IDs nor email addresses. The journal
 and `infra/docker/secrets/erasure-journal-key` are deliberately outside the
-PostgreSQL backup. Disaster-recovery copies must include both. Do not rotate or
+PostgreSQL dump; an instance backup's recovery kit holds copies from the time
+of the backup, and the restore replays the live journal. Disaster-recovery
+copies must include both. Do not rotate or
 discard the key while a backup that could contain an erased account exists;
 without the matching key, OpenMapX refuses the restore rather than risk
 resurrecting data. Only the current bound journal and verified backup formats
@@ -570,15 +758,21 @@ are accepted; there is no legacy conversion or recovery workflow.
 Compaction advances the coverage floor when old erasure requests are removed,
 so later increases in backup retention do not re-enable unsafe older backups.
 
-To restore only part of a snapshot, name the services:
+A restore runs per service: a service's database and its volumes are restored
+together. To restore only part of a snapshot, name the services:
 
 ```bash
 openmapx backup restore weekly --services postgis --stop-running
 ```
 
-The admin UI mirrors all of this. Click the restore action on a row, optionally
-type a comma-separated list of service IDs to limit the scope, toggle **stop
-running target services** if needed, and confirm. The restore runs as a
+A restore of the OpenMapX database signs every user out, because the backup
+holds no sessions. It restores neither the recovery kit nor the extension state.
+
+The admin UI mirrors all of this. Click the restore action on a row, choose the
+services to restore (each listed with its database and volumes), toggle **stop
+running target services** if needed, and confirm. A backup whose whole contents
+this release cannot restore, for example one with parts of a kind it does not
+know, offers only the services it can restore. The restore runs as a
 background job you can follow in **Activity**. A separate delete action removes a
 snapshot directory entirely and cannot be undone.
 
@@ -595,17 +789,23 @@ conversion or automatic recovery bypass.
 
 ## Back up before you upgrade
 
-A pre-update backup is recommended because database migrations run on API
-startup and are forward-only. Choose a unique name, save configuration and
-recovery keys separately, then verify the snapshot before updating:
+Database migrations run on API startup and are forward-only. The update job
+therefore takes a pre-update backup of the OpenMapX database (`postgis` only)
+before it changes anything, unless you opt out in the update dialog in
+**System → Updates** or with `--no-backup`, and `openmapx update revert`
+restores it. A revert restores only the database, and like every database
+restore it signs every user out.
+
+A manual instance backup before an update is optional. Take one when you also
+want to be able to return the other services' volumes, or a recovery kit from
+just before the update:
 
 ```bash
 openmapx backup create --name pre-upgrade-20261023
-openmapx backup list
+openmapx backup verify pre-upgrade-20261023
 ```
 
-The update dialog in **System → Updates** offers a database backup by default and permits
-opting out. Restoring data after an upgrade also requires a compatible runtime
+Restoring data after an upgrade also requires a compatible runtime
 and schema; merely switching image tags does not reverse migrations. Follow
 [Upgrading](../install/upgrading.md) and test the recovery sequence before a
 production change.
@@ -614,9 +814,14 @@ production change.
 
 A practical baseline for a self-hosted instance:
 
-- Take a snapshot before every upgrade, named for what you're about to do.
-- Take regular snapshots at the frequency your recovery policy requires, and copy the snapshot directory and required configuration/journal/key recovery material
-  off the host.
+- Keep the daily scheduled backup on, and set `backups.keepLocal` and
+  `RETENTION_BACKUP_DAYS` to what your recovery policy and your disk allow.
+- Keep the update's pre-update backup enabled; take a manual instance backup
+  first when you also need the other volumes back.
+- Copy the snapshot directories and current configuration/journal/key recovery
+  material off the host, and protect each copy like the host itself.
+- Act on the backup attention items, and run `backup verify <name>` on a backup
+  before you depend on it.
 - Verify the automatic policy with `backup prune --retention-days 30`; use
   `backup delete <name>` for an exceptional early removal.
 - Test a restore in an isolated deployment, including erasure replay, API startup and required external services. Plan to rebuild excluded indexes as covered in

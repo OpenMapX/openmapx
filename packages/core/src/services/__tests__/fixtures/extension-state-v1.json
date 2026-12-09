@@ -1,0 +1,79 @@
+[
+  {
+    "path": "extensions.json",
+    "type": "file",
+    "mode": 384,
+    "sha256": "cf66026d83bfe18afea45763d2fefed2b81df84c0a217e109930b94b4bb55ece",
+    "base64": "ewogICJ2ZXJzaW9uIjogMSwKICAiZXh0ZW5zaW9ucyI6IFsKICAgIHsKICAgICAgImlkIjogImRlbW8tZXh0IiwKICAgICAgInZlcnNpb24iOiAiMS4yLjAiCiAgICB9LAogICAgewogICAgICAiaWQiOiAib3ZlcmxheS1leHQiLAogICAgICAidmVyc2lvbiI6ICIwLjMuMCIKICAgIH0KICBdCn0K"
+  },
+  {
+    "path": "community/",
+    "type": "directory",
+    "mode": 448
+  },
+  {
+    "path": "community/.repository-72916422d022d7ae.json",
+    "type": "file",
+    "mode": 384,
+    "sha256": "74855998cc7caef158f0010aae6d9e034ac834da0a4db6cef7ebfb1ee7928a6f",
+    "base64": "eyJ2ZXJzaW9uIjoxLCJyZXBvc2l0b3J5IjoiNzI5MTY0MjJkMDIyZDdhZSIsInVybCI6Imh0dHBzOi8vZXhhbXBsZS50ZXN0L2RlbW8tZXh0LmdpdCIsImNvbW1pdCI6IjExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTEiLCJleHRlbnNpb25JZCI6ImRlbW8tZXh0IiwibWFuaWZlc3RzIjpbeyJwYXRoIjoiZGVtby1zdmMiLCJzaGEyNTYiOiI3ODI2NjUwYzZkYzI0ZGU5YWM4NTU1NTE4OWZmZTBhMmFmZDM3OGIxMjM1NTk5NjVmYWZkOTA2ZDQxOTkxZjAzIn1dLCJhcHByb3ZlZEdyYW50cyI6e30sInBlbmRpbmciOm51bGx9Cg=="
+  },
+  {
+    "path": "community/72916422d022d7ae/",
+    "type": "directory",
+    "mode": 493
+  },
+  {
+    "path": "community/72916422d022d7ae/demo-svc/",
+    "type": "directory",
+    "mode": 493
+  },
+  {
+    "path": "community/72916422d022d7ae/demo-svc/service.json",
+    "type": "file",
+    "mode": 420,
+    "sha256": "7826650c6dc24de9ac85555189ffe0a2afd378b123559965fafd906d41991f03",
+    "base64": "eyJpZCI6ImRlbW8tc3ZjIiwibmFtZSI6ImRlbW8tc3ZjIiwidmVyc2lvbiI6IjEuMC4wIiwicGxhdGZvcm0iOiIxLjAiLCJxdWFsaXR5IjoiY29tbXVuaXR5IiwiY29udGFpbmVyIjp7ImltYWdlIjoicmVnaXN0cnkuZXhhbXBsZS50ZXN0L2RlbW8tc3ZjIiwidGFnIjoiMSIsImRpZ2VzdCI6InNoYTI1NjphYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhIiwibWVtb3J5IjoiMjU2bSJ9fQo="
+  },
+  {
+    "path": "custom-integrations/",
+    "type": "directory",
+    "mode": 448
+  },
+  {
+    "path": "custom-integrations/overlay/",
+    "type": "directory",
+    "mode": 493
+  },
+  {
+    "path": "custom-integrations/overlay/dist/",
+    "type": "directory",
+    "mode": 493
+  },
+  {
+    "path": "custom-integrations/overlay/dist/index.mjs",
+    "type": "file",
+    "mode": 420,
+    "sha256": "450f0af4f4c1ecc4c7180f2e364c8a59bfed69dd350fb6b47bce8641c2a37786",
+    "base64": "ZXhwb3J0IGRlZmF1bHQge307Cg=="
+  },
+  {
+    "path": "custom-integrations/overlay/manifest.json",
+    "type": "file",
+    "mode": 420,
+    "sha256": "ba2f57073f78fad5b8bac3d05e95e8ed66f79272bb0ec1d2f7f4e8ff29439372",
+    "base64": "eyJpZCI6Im92ZXJsYXkiLCJuYW1lIjoiT3ZlcmxheSIsInZlcnNpb24iOiIwLjMuMCJ9Cg=="
+  },
+  {
+    "path": "integrations/",
+    "type": "directory",
+    "mode": 448
+  },
+  {
+    "path": "integrations/overlay.json",
+    "type": "file",
+    "mode": 384,
+    "sha256": "fb1c21142665da7be2d26c9947db31f4798ffff4f50dd331802a6274adbcc124",
+    "base64": "eyJ2ZXJzaW9uIjoxLCJpbnRlZ3JhdGlvbklkIjoib3ZlcmxheSIsImV4dGVuc2lvbklkIjoib3ZlcmxheS1leHQiLCJzdGF0dXMiOiJvayIsInJlYXNvbiI6bnVsbCwic291cmNlIjp7ImtpbmQiOiJ1cGxvYWQiLCJzaGEyNTYiOiJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIn0sImZpbGVzIjpbeyJwYXRoIjoiZGlzdC9pbmRleC5tanMiLCJzaGEyNTYiOiI0NTBmMGFmNGY0YzFlY2M0YzcxODBmMmUzNjRjOGE1OWJmZWQ2OWRkMzUwZmI2YjQ3YmNlODY0MWMyYTM3Nzg2In0seyJwYXRoIjoibWFuaWZlc3QuanNvbiIsInNoYTI1NiI6ImJhMmY1NzA3M2Y3OGZhZDViOGJhYzNkMDVlOTVlOGVkNjZmNzkyNzJiYjBlYzFkMmY3ZjRlOGZmMjk0MzkzNzIifV0sInBlbmRpbmciOm51bGx9Cg=="
+  }
+]

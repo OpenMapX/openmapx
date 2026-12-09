@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
@@ -26,10 +27,78 @@ import {
   inspectRegionAuthority,
   inspectReleaseAuthority,
   loadConfiguredResourceAuthority,
-  pruneBackupRetention,
+  readBackupLabels,
+  runScheduledBackupRetention,
 } from "./administrative-runtime";
 import { classify } from "./admission";
-import { createUnavailableRuntime, dispatchOpsOperation, OpsExecutionFailure } from "./runtime";
+import { hashDescriptorAnchoredFileAsync } from "./descriptor-file";
+import {
+  createUnavailableRuntime,
+  dispatchOpsOperation,
+  OpsExecutionFailure,
+  OpsNotWiredError,
+} from "./runtime";
+
+// The descriptor-anchored readers need `/proc/self/fd`. Elsewhere each opened
+// descriptor is linked into a temporary anchor directory under its path, so
+// the same readers run. The hashing reader is observed: listing must not
+// read file contents.
+const descriptorAnchors = vi.hoisted((): string[] => []);
+vi.mock("./descriptor-file", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./descriptor-file")>();
+  const { mkdtempSync: makeAnchor, symlinkSync } = await import("node:fs");
+  const { tmpdir: temporaryDirectory } = await import("node:os");
+  const { join: joinPath } = await import("node:path");
+  const anchored = <O extends { descriptorAnchorRoot?: string; hooks?: object }>(
+    root: string,
+    components: readonly string[],
+    options: O,
+  ): O => {
+    if (process.platform === "linux" || options.descriptorAnchorRoot) return options;
+    const anchor = makeAnchor(joinPath(temporaryDirectory(), "openmapx-test-anchor-"));
+    descriptorAnchors.push(anchor);
+    const targets = [
+      root,
+      ...components.map((_component, index) => joinPath(root, ...components.slice(0, index + 1))),
+    ];
+    let opened = 0;
+    const hooks = options.hooks as { descriptorOpened?(descriptor: number): void } | undefined;
+    return {
+      ...options,
+      descriptorAnchorRoot: anchor,
+      hooks: {
+        ...hooks,
+        descriptorOpened: (descriptor: number) => {
+          const target = targets[opened];
+          opened += 1;
+          if (target !== undefined) symlinkSync(target, joinPath(anchor, String(descriptor)));
+          hooks?.descriptorOpened?.(descriptor);
+        },
+      },
+    };
+  };
+  return {
+    ...actual,
+    listDescriptorAnchoredDirectory: ((root, components, options) =>
+      actual.listDescriptorAnchoredDirectory(
+        root,
+        components,
+        anchored(root, components, options),
+      )) as typeof actual.listDescriptorAnchoredDirectory,
+    readDescriptorAnchoredUtf8: ((root, components, options) =>
+      actual.readDescriptorAnchoredUtf8(
+        root,
+        components,
+        anchored(root, components, options),
+      )) as typeof actual.readDescriptorAnchoredUtf8,
+    hashDescriptorAnchoredFileAsync: vi.fn(((root, components, options) =>
+      actual.hashDescriptorAnchoredFileAsync(
+        root,
+        components,
+        anchored(root, components, options),
+      )) as typeof actual.hashDescriptorAnchoredFileAsync),
+  };
+});
 
 const temporaryRoots: string[] = [];
 
@@ -39,6 +108,33 @@ function temporaryRoot(): string {
   // As the CLI creates it, whatever the umask.
   mkdirSync(join(root, "infra", "docker", "backups"), { recursive: true, mode: 0o700 });
   return root;
+}
+
+/** The committed format 1 manifest every release must read. */
+const FORMAT_ONE_FIXTURE = join(
+  import.meta.dirname,
+  "../../../packages/core/src/services/__tests__/fixtures/backup-manifest-format-1.json",
+);
+
+/**
+ * Format 1 manifest JSON with the fields a test cares about; key fingerprints,
+ * service versions, the longest expiry and no components unless given.
+ */
+function backupManifest(fields: Record<string, unknown>): string {
+  return JSON.stringify({
+    formatVersion: 1,
+    ...(typeof fields.createdAt === "string"
+      ? { expiresAt: coreServices.backupRetentionExpiry(fields.createdAt, 36500) }
+      : {}),
+    scope: "instance",
+    labels: {},
+    release: null,
+    databaseMigration: null,
+    keys: { secretsKey: "a".repeat(64), erasureJournalKey: "b".repeat(64) },
+    services: [],
+    components: [],
+    ...fields,
+  });
 }
 
 /** The size Docker reports for each release image, by image name. */
@@ -99,7 +195,11 @@ function context(kind: string) {
 afterEach(async () => {
   vi.unstubAllEnvs();
   const { rm } = await import("node:fs/promises");
-  await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true })));
+  await Promise.all(
+    [...temporaryRoots.splice(0), ...descriptorAnchors.splice(0)].map((root) =>
+      rm(root, { recursive: true }),
+    ),
+  );
 });
 
 describe("default fixed CLI live output", () => {
@@ -144,25 +244,100 @@ describe("default fixed CLI live output", () => {
   });
 });
 
-describe("administrative backup runtime", () => {
-  it("refuses a stale scheduled retention value before dispatching the CLI", async () => {
+describe("scheduled backup retention", () => {
+  const checksOf = (rootDir: string) =>
+    coreServices.readBackupChecks(join(rootDir, "infra", "docker"));
+
+  it("runs the fixed CLI prune with the applied retention under the store lock", async () => {
     vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
-    const run = vi.fn();
-    await expect(pruneBackupRetention(temporaryRoot(), 5, run)).rejects.toThrow(
-      /retention.*changed/i,
-    );
-    expect(run).not.toHaveBeenCalled();
-  });
-  it("runs scheduled retention through the fixed CLI under validated bounds", async () => {
-    vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
-    const calls: string[][] = [];
-    await pruneBackupRetention(temporaryRoot(), 30, async (args) => {
-      calls.push([...args]);
-    });
-    expect(calls).toEqual([["backup", "prune", "--retention-days", "30"]]);
-    await expect(pruneBackupRetention(temporaryRoot(), 0, vi.fn())).rejects.toThrow(/retention/i);
+    const rootDir = temporaryRoot();
+    const lock = coreServices.backupStoreLockPath(join(rootDir, "infra", "docker"));
+    const calls: Array<{ args: string[]; locked: boolean; storeLockHeld?: true }> = [];
+    await expect(
+      runScheduledBackupRetention(rootDir, async (args, options) => {
+        calls.push({
+          args: [...args],
+          locked: existsSync(lock),
+          storeLockHeld: options.storeLockHeld,
+        });
+      }),
+    ).resolves.toBe("done");
+    expect(calls).toEqual([
+      {
+        args: ["backup", "prune", "--retention-days", "30"],
+        locked: true,
+        storeLockHeld: true,
+      },
+    ]);
+    expect(existsSync(lock)).toBe(false);
   });
 
+  it("returns busy and records nothing when the store is locked, without writing to stderr", async () => {
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
+    const rootDir = temporaryRoot();
+    const infraDir = join(rootDir, "infra", "docker");
+    const stderr = vi.spyOn(process.stderr, "write");
+    const run = vi.fn();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const acquired = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holder = coreServices.withBackupStoreLock(infraDir, async () => {
+      locked();
+      await held;
+    });
+    await acquired;
+    try {
+      await expect(runScheduledBackupRetention(rootDir, run, 50)).resolves.toBe("busy");
+      expect(run).not.toHaveBeenCalled();
+      expect(checksOf(rootDir).lastPrune).toBeNull();
+      expect(stderr).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await holder;
+      stderr.mockRestore();
+    }
+  });
+
+  it("records a failed prune the CLI could not record", async () => {
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
+    const rootDir = temporaryRoot();
+    await expect(
+      runScheduledBackupRetention(rootDir, async () => {
+        throw new Error("Contained process failed");
+      }),
+    ).resolves.toBe("done");
+    expect(checksOf(rootDir).lastPrune).toMatchObject({ ok: false });
+  });
+
+  it("keeps the outcome the CLI recorded for this run", async () => {
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
+    const rootDir = temporaryRoot();
+    const infraDir = join(rootDir, "infra", "docker");
+    await runScheduledBackupRetention(rootDir, async () => {
+      await coreServices.updateBackupChecks(infraDir, (record) => {
+        record.lastPrune = { at: new Date().toISOString(), ok: false, problems: ["old1"] };
+      });
+      throw new Error("Contained process failed");
+    });
+    expect(checksOf(rootDir).lastPrune).toEqual(expect.objectContaining({ problems: ["old1"] }));
+  });
+
+  it("does not prune with an applied retention it cannot use, and records the failure", async () => {
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "0");
+    const rootDir = temporaryRoot();
+    const run = vi.fn();
+    await expect(runScheduledBackupRetention(rootDir, run)).resolves.toBe("done");
+    expect(run).not.toHaveBeenCalled();
+    expect(checksOf(rootDir).lastPrune).toMatchObject({ ok: false });
+  });
+});
+
+describe("administrative backup runtime", () => {
   it("maps typed backup effects to exact fixed CLI argv without a path or general runner", async () => {
     const rootDir = temporaryRoot();
     // Restore revalidates the exact manifest bytes before dispatch, so the
@@ -171,17 +346,12 @@ describe("administrative backup runtime", () => {
     mkdirSync(backup, { mode: 0o700, recursive: true });
     writeFileSync(
       join(backup, "manifest.json"),
-      JSON.stringify({
-        formatVersion: 1,
+      backupManifest({
         name: "nightly-20260823",
         createdAt: "2026-08-23T18:00:00.000Z",
-        scope: "instance",
-        labels: {},
-        release: null,
-        databaseMigration: null,
         services: [
-          { id: "postgis", version: "1.0.0", volumes: [] },
-          { id: "redis", version: "1.0.0", volumes: [] },
+          { id: "postgis", version: "1.0.0" },
+          { id: "redis", version: "1.0.0" },
         ],
       }),
       { mode: 0o600 },
@@ -240,6 +410,61 @@ describe("administrative backup runtime", () => {
     ]);
   });
 
+  it("says it holds the store lock only for calls made under the agent's store lock", async () => {
+    const rootDir = temporaryRoot();
+    const lock = coreServices.backupStoreLockPath(join(rootDir, "infra", "docker"));
+    const backup = join(rootDir, "infra", "docker", "backups", "b1");
+    mkdirSync(backup, { mode: 0o700, recursive: true });
+    writeFileSync(
+      join(backup, "manifest.json"),
+      backupManifest({
+        name: "b1",
+        createdAt: "2026-08-23T18:00:00.000Z",
+        services: [{ id: "postgis", version: "1.0.0" }],
+      }),
+      { mode: 0o600 },
+    );
+    const calls: Array<{ command: string; locked: boolean; storeLockHeld?: true }> = [];
+    const runtime = createUnavailableRuntime();
+    createAdministrativeRuntime(runtime, {
+      rootDir,
+      runFixedCli: async (args, options) => {
+        calls.push({
+          command: args.slice(0, 2).join(" "),
+          locked: existsSync(lock),
+          storeLockHeld: options.storeLockHeld,
+        });
+      },
+    });
+
+    await dispatchOpsOperation(
+      runtime,
+      { kind: "backup.create", backupId: "b2" },
+      context("backup.create"),
+    );
+    if (process.platform === "linux")
+      await dispatchOpsOperation(
+        runtime,
+        { kind: "backup.restore", backupId: "b1" },
+        context("backup.restore"),
+      );
+    await dispatchOpsOperation(
+      runtime,
+      { kind: "backup.delete", backupId: "b1" },
+      context("backup.delete"),
+    );
+    await dispatchOpsOperation(runtime, { kind: "data.link" }, context("data.link"));
+
+    expect(calls).toEqual([
+      { command: "backup create", locked: true, storeLockHeld: true },
+      ...(process.platform === "linux"
+        ? [{ command: "backup restore", locked: true, storeLockHeld: true }]
+        : []),
+      { command: "backup delete", locked: true, storeLockHeld: true },
+      { command: "data link", locked: false, storeLockHeld: undefined },
+    ]);
+  });
+
   it("passes scope and labels to the fixed CLI", async () => {
     const rootDir = temporaryRoot();
     const fixedCli = vi.fn(async () => {});
@@ -283,15 +508,12 @@ describe("administrative backup runtime", () => {
       mkdirSync(backup, { mode: 0o700, recursive: true });
       writeFileSync(
         join(backup, "manifest.json"),
-        JSON.stringify({
-          formatVersion: 1,
+        backupManifest({
           name: "pre-update-1",
           createdAt: "2026-08-23T18:00:00.000Z",
           scope: "services",
           labels: { "openmapx.purpose": "pre-update" },
-          release: null,
-          databaseMigration: null,
-          services: [{ id: "postgis", version: "1.0.0", volumes: [] }],
+          services: [{ id: "postgis", version: "1.0.0" }],
         }),
         { mode: 0o600 },
       );
@@ -343,23 +565,14 @@ describe("administrative backup runtime", () => {
       mkdirSync(backup, { mode: 0o700 });
       writeFileSync(
         join(backup, "manifest.json"),
-        JSON.stringify({
-          formatVersion: 1,
-          name: "nightly-20260823",
-          createdAt: "2026-08-23T18:00:00.000Z",
-          scope: "instance",
-          labels: {},
-          release: null,
-          databaseMigration: null,
-          services: [],
-        }),
+        backupManifest({ name: "nightly-20260823", createdAt: "2026-08-23T18:00:00.000Z" }),
         { mode: 0o600 },
       );
       const runtime = createUnavailableRuntime();
       createAdministrativeRuntime(runtime, { rootDir, runFixedCli: async () => undefined });
       await expect(
         dispatchOpsOperation(runtime, { kind: "backup.list" }, context("backup.list")),
-      ).resolves.toEqual({
+      ).resolves.toMatchObject({
         backups: [expect.objectContaining({ backupId: "nightly-20260823", serviceCount: 0 })],
         warningCount: 0,
       });
@@ -375,36 +588,35 @@ describe("administrative backup runtime", () => {
   );
 
   it.runIf(process.platform === "linux")(
-    "loads a bounded newest-first agent-owned inventory and never returns a host path",
+    "loads a bounded agent-owned inventory in name order and never returns a host path",
     async () => {
       const rootDir = temporaryRoot();
       const valid = join(rootDir, "infra", "docker", "backups", "nightly-20260823");
       mkdirSync(valid, { mode: 0o700 });
       writeFileSync(
         join(valid, "manifest.json"),
-        JSON.stringify({
-          formatVersion: 1,
+        backupManifest({
           name: "nightly-20260823",
           createdAt: "2026-08-23T18:00:00.000Z",
-          scope: "instance",
-          labels: {},
-          release: { release: "2026.11.0", manifestDigest: "b".repeat(64) },
+          release: { release: "2026.11.0", manifestDigest: "b".repeat(64), ociDigest: null },
           databaseMigration: { tag: "0001_database_objects", when: 1795494877369 },
-          services: [
+          services: [{ id: "postgis", version: "1.0.0" }],
+          components: [
             {
-              id: "postgis",
-              version: "1.0.0",
-              volumes: [
-                {
-                  name: "db",
-                  file: "postgis__db.sql.gz",
-                  mode: "pg_dump",
-                  sizeBytes: 42,
-                  sha256: "a".repeat(64),
-                  postgresUser: "postgres",
-                  postgresDb: "openmapx",
-                },
-              ],
+              kind: "database",
+              service: "postgis",
+              volume: "db",
+              file: "postgis__db.dump",
+              sizeBytes: 42,
+              sha256: "a".repeat(64),
+              postgresUser: "postgres",
+              postgresDb: "openmapx",
+            },
+            {
+              kind: "search-index",
+              file: "search-index.bin",
+              sizeBytes: 8,
+              sha256: "c".repeat(64),
             },
           ],
         }),
@@ -414,16 +626,11 @@ describe("administrative backup runtime", () => {
       mkdirSync(older, { mode: 0o700 });
       writeFileSync(
         join(older, "manifest.json"),
-        JSON.stringify({
-          formatVersion: 1,
+        backupManifest({
           name: "nightly-20260822",
           createdAt: "2026-08-22T18:00:00.000Z",
-          scope: "instance",
-          labels: {},
-          release: null,
           // A migration neither the release nor the journal names keeps only its time.
           databaseMigration: { tag: null, when: 1795494877369 },
-          services: [],
         }),
         { mode: 0o600 },
       );
@@ -440,14 +647,12 @@ describe("administrative backup runtime", () => {
         { kind: "backup.list" },
         context("backup.list"),
       );
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         backups: [
           expect.objectContaining({
-            backupId: "nightly-20260823",
-            release: "2026.11.0",
-            serviceCount: 1,
-            volumeCount: 1,
-            totalBytes: 42,
+            backupId: "corrupt-entry",
+            corrupt: true,
+            corruptReason: "missing_manifest",
           }),
           expect.objectContaining({
             backupId: "nightly-20260822",
@@ -457,12 +662,30 @@ describe("administrative backup runtime", () => {
             totalBytes: 0,
           }),
           expect.objectContaining({
-            backupId: "corrupt-entry",
+            backupId: "nightly-20260823",
+            release: "2026.11.0",
+            components: [
+              {
+                kind: "database",
+                serviceId: "postgis",
+                volumeId: "db",
+                sizeBytes: 42,
+                sha256: "a".repeat(64),
+              },
+              { kind: "search-index", sizeBytes: 8, sha256: "c".repeat(64) },
+            ],
+            restorable: false,
+            // Its files were never written.
             corrupt: true,
-            corruptReason: "missing_manifest",
+            corruptReason: "missing_file",
+            serviceCount: 1,
+            volumeCount: 1,
+            totalBytes: 50,
           }),
         ],
-        warningCount: 1,
+        nextCursor: null,
+        // Each corrupt backup says so itself; the count is of entries that are no backup.
+        warningCount: 0,
       });
       expect(JSON.stringify(result)).not.toContain(rootDir);
     },
@@ -476,16 +699,7 @@ describe("administrative backup runtime", () => {
       mkdirSync(backup, { mode: 0o700 });
       writeFileSync(
         join(backup, "manifest.json"),
-        JSON.stringify({
-          formatVersion: 1,
-          name: "present",
-          createdAt: "2026-08-23T18:00:00.000Z",
-          scope: "instance",
-          labels: {},
-          release: null,
-          databaseMigration: null,
-          services: [],
-        }),
+        backupManifest({ name: "present", createdAt: "2026-08-23T18:00:00.000Z" }),
         { mode: 0o600 },
       );
 
@@ -514,15 +728,10 @@ describe("administrative backup runtime", () => {
         mkdirSync(backup, { mode: 0o700 });
         writeFileSync(
           join(backup, "manifest.json"),
-          JSON.stringify({
-            ...(formatVersion === undefined ? {} : { formatVersion }),
+          backupManifest({
+            formatVersion,
             name: backupId,
             createdAt: "2026-08-23T18:00:00.000Z",
-            scope: "instance",
-            labels: {},
-            release: null,
-            databaseMigration: null,
-            services: [],
           }),
           { mode: 0o600 },
         );
@@ -539,7 +748,7 @@ describe("administrative backup runtime", () => {
         context("backup.list"),
       );
 
-      expect(result.warningCount).toBe(3);
+      expect(result.warningCount).toBe(0);
       expect(result.backups).toEqual(
         expect.arrayContaining(
           ["omitted", "zero", "unknown"].map((backupId) =>
@@ -549,6 +758,566 @@ describe("administrative backup runtime", () => {
       );
     },
   );
+
+  describe("a store with two instance backups", () => {
+    const DUMP = "postgis__openmapx-pgdata.dump";
+    const ARCHIVE = "traefik__openmapx-traefik-acme.tar.gz";
+
+    function writeBackup(rootDir: string, name: string, createdAt: string): void {
+      const directory = join(rootDir, "infra", "docker", "backups", name);
+      mkdirSync(directory, { mode: 0o700 });
+      const component = (file: string, contents: string) => {
+        writeFileSync(join(directory, file), contents, { mode: 0o400 });
+        return {
+          file,
+          sizeBytes: Buffer.byteLength(contents),
+          sha256: createHash("sha256").update(contents).digest("hex"),
+        };
+      };
+      writeFileSync(
+        join(directory, "manifest.json"),
+        backupManifest({
+          name,
+          createdAt,
+          labels: { "openmapx.purpose": "scheduled" },
+          services: [
+            { id: "postgis", version: "1.0.0" },
+            { id: "traefik", version: "1.0.0" },
+          ],
+          components: [
+            {
+              kind: "database",
+              service: "postgis",
+              volume: "openmapx-pgdata",
+              ...component(DUMP, `dump of ${name}`),
+              postgresUser: "postgres",
+              postgresDb: "openmapx",
+            },
+            {
+              kind: "volume",
+              service: "traefik",
+              volume: "openmapx-traefik-acme",
+              resolvedName: "openmapx_openmapx-traefik-acme",
+              ...component(ARCHIVE, `archive of ${name}`),
+            },
+          ],
+        }),
+        { mode: 0o400 },
+      );
+    }
+
+    function manifestOf(rootDir: string, name: string): coreServices.BackupManifest {
+      return coreServices.parseBackupManifest(
+        JSON.parse(
+          readFileSync(join(rootDir, "infra", "docker", "backups", name, "manifest.json"), "utf8"),
+        ),
+        name,
+      );
+    }
+
+    /** b1 (newer, its integrity recorded) and b2, with an instance id and a 30-day retention. */
+    async function store() {
+      vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
+      const rootDir = temporaryRoot();
+      const infraDir = join(rootDir, "infra", "docker");
+      const backupsRoot = join(infraDir, "backups");
+      writeBackup(rootDir, "b1", "2026-12-02T04:23:00.000Z");
+      writeBackup(rootDir, "b2", "2026-12-01T04:23:00.000Z");
+      coreServices.ensureInstanceId(infraDir);
+      await coreServices.updateBackupChecks(infraDir, (record) => {
+        record.backups.b1 = {
+          components: coreServices.componentDigests(manifestOf(rootDir, "b1")),
+          integrity: { at: "2026-12-02T04:30:00.000Z", ok: true },
+          restoreTest: null,
+        };
+      });
+      const runtime = createUnavailableRuntime();
+      createAdministrativeRuntime(runtime, { rootDir, runFixedCli: async () => undefined });
+      const list = (page: { cursor?: string; limit?: number } = {}) =>
+        dispatchOpsOperation(runtime, { kind: "backup.list", ...page }, context("backup.list"));
+      const verify = (
+        backupId: string,
+        level: "integrity" | "restore" = "integrity",
+        signal = new AbortController().signal,
+      ) =>
+        dispatchOpsOperation(
+          runtime,
+          { kind: "backup.verify", backupId, level },
+          { ...context("backup.verify"), signal },
+        );
+      return { rootDir, infraDir, backupsRoot, list, verify };
+    }
+
+    it.runIf(process.platform === "linux")("lists without reading file contents", async () => {
+      const { list } = await store();
+      vi.mocked(hashDescriptorAnchoredFileAsync).mockClear();
+      const result = await list();
+      expect(result.backups.map((backup) => backup.backupId)).toEqual(["b1", "b2"]);
+      expect(hashDescriptorAnchoredFileAsync).not.toHaveBeenCalled();
+      expect(parseOpsResult("backup.list", result)).toEqual(result);
+    });
+
+    it.runIf(process.platform === "linux")(
+      "lists while the backup-store lock is held",
+      async () => {
+        const { rootDir, backupsRoot, list } = await store();
+        writeFileSync(join(backupsRoot, ".backup-store.lock"), "{}", { mode: 0o600 });
+        writeFileSync(join(backupsRoot, ".backup-store.lock.reclaim"), "", { mode: 0o600 });
+        await expect(list()).resolves.toMatchObject({
+          backups: [{ backupId: "b1" }, { backupId: "b2" }],
+          warningCount: 0,
+          importLeftovers: [],
+        });
+        await expect(inspectBackupAuthority(rootDir, "backup.create", "b3")).resolves.toBe(true);
+        await expect(inspectBackupAuthority(rootDir, "backup.create", "b1")).resolves.toBe(false);
+        await expect(inspectBackupAuthority(rootDir, "backup.verify", "b1")).resolves.toBe(true);
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "lists an import leftover instead of failing and counts an odd name",
+      async () => {
+        const { backupsRoot, list } = await store();
+        mkdirSync(join(backupsRoot, ".import-0123456789abcdef"), { mode: 0o700 });
+        mkdirSync(join(backupsRoot, "has space"), { mode: 0o700 });
+        await expect(list()).resolves.toMatchObject({
+          backups: [{ backupId: "b1" }, { backupId: "b2" }],
+          importLeftovers: [".import-0123456789abcdef"],
+          warningCount: 1,
+        });
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "reports a backup whose file is missing as corrupt and lists the rest",
+      async () => {
+        const { backupsRoot, list } = await store();
+        rmSync(join(backupsRoot, "b1", DUMP));
+        const { backups, warningCount } = await list();
+        expect(backups.find((backup) => backup.backupId === "b1")).toMatchObject({
+          corrupt: true,
+          corruptReason: "missing_file",
+          scope: "instance",
+        });
+        expect(backups.find((backup) => backup.backupId === "b2")?.corrupt).toBeUndefined();
+        expect(warningCount).toBe(0);
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "reports a backup whose file has another size as corrupt",
+      async () => {
+        const { backupsRoot, list } = await store();
+        chmodSync(join(backupsRoot, "b2", ARCHIVE), 0o600);
+        writeFileSync(join(backupsRoot, "b2", ARCHIVE), "a longer archive than recorded");
+        const { backups } = await list();
+        expect(backups.find((backup) => backup.backupId === "b2")).toMatchObject({
+          corrupt: true,
+          corruptReason: "missing_file",
+        });
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "reports labels, scope, recorded checks, retention and the instance id",
+      async () => {
+        const { list } = await store();
+        const { backups, retentionDays, instanceId, lastPrune, verifying } = await list();
+        expect(backups[0]).toMatchObject({
+          backupId: "b1",
+          scope: "instance",
+          labels: { "openmapx.purpose": "scheduled" },
+          checks: { integrity: { at: "2026-12-02T04:30:00.000Z", ok: true }, restoreTest: null },
+          restorable: true,
+          extensions: [],
+        });
+        expect(backups[1]).toMatchObject({
+          backupId: "b2",
+          checks: { integrity: null, restoreTest: null },
+        });
+        expect(retentionDays).toBe(30);
+        expect(instanceId).toMatch(/^[0-9a-f-]{36}$/);
+        expect(lastPrune).toBeNull();
+        expect(verifying).toBe(false);
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "reports the last prune with its times to the millisecond",
+      async () => {
+        const { infraDir, list } = await store();
+        await coreServices.updateBackupChecks(infraDir, (record) => {
+          record.lastPrune = { at: "2026-12-02T05:00:00.123456Z", ok: false, problems: ["b2"] };
+        });
+        await expect(list()).resolves.toMatchObject({
+          lastPrune: { at: "2026-12-02T05:00:00.123Z", ok: false, problems: ["b2"] },
+        });
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "verifies integrity on demand under the store lock and records the result",
+      async () => {
+        const { rootDir, infraDir, verify } = await store();
+        const lock = coreServices.backupStoreLockPath(infraDir);
+        const lockedDuringHash: boolean[] = [];
+        const hash = vi.mocked(hashDescriptorAnchoredFileAsync);
+        const original = hash.getMockImplementation();
+        assert(original);
+        hash.mockImplementation(async (...args) => {
+          lockedDuringHash.push(existsSync(lock));
+          return original(...args);
+        });
+        try {
+          const result = await verify("b2");
+          expect(result).toEqual({ integrity: { at: expect.any(String), ok: true } });
+          expect(parseOpsResult("backup.verify", result)).toEqual(result);
+          expect(lockedDuringHash).toEqual([true, true]);
+          expect(existsSync(lock)).toBe(false);
+          const recorded = coreServices.readBackupChecks(infraDir).backups.b2;
+          expect(recorded).toEqual({
+            components: coreServices.componentDigests(manifestOf(rootDir, "b2")),
+            integrity: result.integrity,
+            restoreTest: null,
+          });
+        } finally {
+          hash.mockImplementation(original);
+        }
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "records a failed verification of a changed file and keeps the other checks",
+      async () => {
+        const { infraDir, backupsRoot, verify, list } = await store();
+        const archive = join(backupsRoot, "b1", ARCHIVE);
+        const bytes = readFileSync(archive);
+        bytes[0] = (bytes[0] ?? 0) ^ 0xff;
+        chmodSync(archive, 0o600);
+        writeFileSync(archive, bytes);
+        chmodSync(archive, 0o400);
+        await expect(verify("b1")).resolves.toMatchObject({ integrity: { ok: false } });
+        expect(coreServices.readBackupChecks(infraDir).backups.b1?.integrity?.ok).toBe(false);
+        expect((await list()).backups[0]).toMatchObject({
+          backupId: "b1",
+          checks: { integrity: { ok: false } },
+        });
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "fails the integrity of a recovery kit that does not read as a kit",
+      async () => {
+        const { rootDir, infraDir, backupsRoot, verify } = await store();
+        const directory = join(backupsRoot, "b2");
+        const kit = "not a tar archive";
+        writeFileSync(join(directory, "recovery-kit.tar"), kit, { mode: 0o400 });
+        const manifest = JSON.parse(readFileSync(join(directory, "manifest.json"), "utf8"));
+        manifest.components.push({
+          kind: "recovery-kit",
+          file: "recovery-kit.tar",
+          sizeBytes: Buffer.byteLength(kit),
+          sha256: createHash("sha256").update(kit).digest("hex"),
+          journal: { coverageStartedAt: "2026-10-01T00:00:00.000Z", requests: 0 },
+        });
+        chmodSync(join(directory, "manifest.json"), 0o600);
+        writeFileSync(join(directory, "manifest.json"), JSON.stringify(manifest));
+        expect(manifestOf(rootDir, "b2").components).toHaveLength(3);
+        await expect(verify("b2")).resolves.toMatchObject({ integrity: { ok: false } });
+        expect(coreServices.readBackupChecks(infraDir).backups.b2?.integrity?.ok).toBe(false);
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "refuses the restore level, which a later agent implements, and records nothing",
+      async () => {
+        const { infraDir, verify } = await store();
+        const failure = await verify("b2", "restore").catch((error: unknown) => error);
+        expect(failure).toBeInstanceOf(OpsNotWiredError);
+        expect(classify(failure).errorClass).toBe("not_wired");
+        expect(coreServices.readBackupChecks(infraDir).backups.b2).toBeUndefined();
+      },
+    );
+
+    it("pages by an exclusive cursor and carries the store-wide fields on every page", async () => {
+      const { backupsRoot, list } = await store();
+      mkdirSync(join(backupsRoot, ".import-0123456789abcdef"), { mode: 0o700 });
+      const first = await list({ limit: 1 });
+      expect(first.backups.map(({ backupId }) => backupId)).toEqual(["b1"]);
+      expect(first.nextCursor).toBe("b1");
+      const second = await list({ cursor: "b1", limit: 1 });
+      expect(second.backups.map(({ backupId }) => backupId)).toEqual(["b2"]);
+      expect(second.nextCursor).toBeNull();
+      await expect(list({ cursor: "b2" })).resolves.toMatchObject({
+        backups: [],
+        nextCursor: null,
+      });
+      // A cursor need not name a backup that exists.
+      expect((await list({ cursor: "a" })).backups.map(({ backupId }) => backupId)).toEqual([
+        "b1",
+        "b2",
+      ]);
+      const { backups: _first, nextCursor: _next, ...store1 } = first;
+      const { backups: _second, nextCursor: _none, ...store2 } = second;
+      expect(store2).toEqual(store1);
+      expect(store1).toMatchObject({
+        importLeftovers: [".import-0123456789abcdef"],
+        retentionDays: 30,
+        verifying: false,
+      });
+      for (const page of [first, second]) expect(parseOpsResult("backup.list", page)).toEqual(page);
+    });
+
+    it("pages a store that changes between pages without repeating a backup", async () => {
+      const { rootDir, backupsRoot, list } = await store();
+      const first = await list({ limit: 1 });
+      expect(first.backups.map(({ backupId }) => backupId)).toEqual(["b1"]);
+      writeBackup(rootDir, "a0", "2026-12-03T04:23:00.000Z");
+      writeBackup(rootDir, "b3", "2026-12-03T04:23:00.000Z");
+      rmSync(join(backupsRoot, "b2"), { recursive: true, force: true });
+      const second = await list({ cursor: first.nextCursor ?? undefined });
+      // A backup created before the cursor appears on the next full read.
+      expect(second.backups.map(({ backupId }) => backupId)).toEqual(["b3"]);
+      expect(second.nextCursor).toBeNull();
+    });
+
+    it("lists a link or file with a backup's name as unsafe and counts other strays", async () => {
+      const { rootDir, backupsRoot, list } = await store();
+      writeFileSync(join(backupsRoot, "notes.txt"), "not a backup", { mode: 0o600 });
+      writeFileSync(join(backupsRoot, "has space"), "", { mode: 0o600 });
+      const { symlinkSync } = await import("node:fs");
+      symlinkSync(join(backupsRoot, "b1"), join(backupsRoot, "b1-link"));
+      symlinkSync(join(backupsRoot, "missing"), join(backupsRoot, "dangling"));
+      const result = await list();
+      expect(result).toMatchObject({
+        backups: [
+          { backupId: "b1" },
+          { backupId: "b1-link", corrupt: true, corruptReason: "unsafe_entry" },
+          { backupId: "b2" },
+          { backupId: "dangling", corrupt: true, corruptReason: "unsafe_entry" },
+          { backupId: "notes.txt", corrupt: true, corruptReason: "unsafe_entry" },
+        ],
+        nextCursor: null,
+        warningCount: 1,
+      });
+      expect(result.backups[0]?.corrupt).toBeUndefined();
+      expect(parseOpsResult("backup.list", result)).toEqual(result);
+      // An unsafe entry still holds its name against a new backup and is not deleted.
+      for (const name of ["notes.txt", "b1-link", "dangling"]) {
+        await expect(inspectBackupAuthority(rootDir, "backup.create", name)).resolves.toBe(false);
+        await expect(inspectBackupAuthority(rootDir, "backup.delete", name)).resolves.toBe(false);
+      }
+    });
+
+    it("pages unsafe entries among the backups by name", async () => {
+      const { backupsRoot, list } = await store();
+      writeFileSync(join(backupsRoot, "b10"), "", { mode: 0o600 });
+      const first = await list({ limit: 2 });
+      expect(first.backups.map(({ backupId }) => backupId)).toEqual(["b1", "b10"]);
+      expect(first.nextCursor).toBe("b10");
+      const second = await list({ cursor: "b10" });
+      expect(second.backups.map(({ backupId }) => backupId)).toEqual(["b2"]);
+      expect(second.nextCursor).toBeNull();
+    });
+
+    it("lists every backup of a store past its bound with strays beside them", async () => {
+      const { backupsRoot, list } = await store();
+      const names = Array.from({ length: 512 }, (_, index) => `c${String(index).padStart(3, "0")}`);
+      for (const name of names) mkdirSync(join(backupsRoot, name), { mode: 0o700 });
+      writeFileSync(join(backupsRoot, "has space"), "", { mode: 0o600 });
+      const listed: string[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 4; page += 1) {
+        const result = await list(cursor === undefined ? {} : { cursor });
+        expect(result.backups.length).toBeLessThanOrEqual(512);
+        expect(result.warningCount).toBe(1);
+        listed.push(...result.backups.map(({ backupId }) => backupId));
+        if (result.nextCursor === null) break;
+        cursor = result.nextCursor;
+      }
+      expect(listed).toEqual(["b1", "b2", ...names]);
+    });
+
+    it("fills each page by bytes within the result budget", async () => {
+      const { rootDir, backupsRoot, list } = await store();
+      // Ten backups of 1,024 components each list about 1.2 MiB in all.
+      const names = Array.from({ length: 10 }, (_, index) => `wide-${index}`);
+      for (const name of names) {
+        mkdirSync(join(backupsRoot, name), { mode: 0o700 });
+        writeFileSync(
+          join(backupsRoot, name, "manifest.json"),
+          backupManifest({
+            name,
+            createdAt: "2026-12-01T04:23:00.000Z",
+            components: Array.from({ length: 1_024 }, (_, index) => ({
+              kind: "later-kind",
+              file: `part-${index}.bin`,
+              sizeBytes: 1_000_000_000_000,
+              sha256: "d".repeat(64),
+            })),
+          }),
+          { mode: 0o600 },
+        );
+      }
+      const pages: Array<Awaited<ReturnType<typeof list>>> = [];
+      let cursor: string | undefined;
+      do {
+        const page = await list(cursor === undefined ? {} : { cursor });
+        pages.push(page);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor !== undefined && pages.length < 20);
+      expect(pages.length).toBeGreaterThan(1);
+      for (const page of pages) {
+        expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(1024 * 1024);
+        expect(page.backups.length).toBeGreaterThan(0);
+      }
+      expect(pages.flatMap((page) => page.backups.map(({ backupId }) => backupId))).toEqual([
+        "b1",
+        "b2",
+        ...names,
+      ]);
+      expect(JSON.stringify(pages)).not.toContain(rootDir);
+    });
+
+    it("reports no retention when the platform configuration cannot be read", async () => {
+      const { list } = await store();
+      vi.stubEnv("RETENTION_BACKUP_DAYS", "0");
+      await expect(list()).resolves.toMatchObject({
+        backups: [{ backupId: "b1" }, { backupId: "b2" }],
+        retentionDays: null,
+      });
+    });
+
+    it("answers a listing while a verification is hashing", async () => {
+      const { list, verify } = await store();
+      const hash = vi.mocked(hashDescriptorAnchoredFileAsync);
+      const original = hash.getMockImplementation();
+      assert(original);
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let started!: () => void;
+      const hashing = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      hash.mockImplementationOnce(async (...args) => {
+        started();
+        await gate;
+        return original(...args);
+      });
+      let verified = false;
+      const verification = verify("b2").finally(() => {
+        verified = true;
+      });
+      await hashing;
+      await expect(list()).resolves.toMatchObject({
+        backups: [{ backupId: "b1" }, { backupId: "b2" }],
+      });
+      expect(verified).toBe(false);
+      release();
+      await expect(verification).resolves.toMatchObject({ integrity: { ok: true } });
+    });
+
+    it("ends a verification cancelled mid-hash without recording or keeping the lock", async () => {
+      const { infraDir, verify } = await store();
+      const hash = vi.mocked(hashDescriptorAnchoredFileAsync);
+      const original = hash.getMockImplementation();
+      assert(original);
+      const controller = new AbortController();
+      const reason = new Error("cancelled");
+      hash.mockImplementationOnce((root, components, options) =>
+        original(root, components, {
+          ...options,
+          hooks: { ...options.hooks, afterRead: () => controller.abort(reason) },
+        }),
+      );
+      await expect(verify("b2", "integrity", controller.signal)).rejects.toBe(reason);
+      expect(coreServices.readBackupChecks(infraDir).backups.b2).toBeUndefined();
+      expect(existsSync(coreServices.backupStoreLockPath(infraDir))).toBe(false);
+    });
+  });
+
+  describe("the committed format 1 manifest, which every later release must read", () => {
+    const fixture = JSON.parse(readFileSync(FORMAT_ONE_FIXTURE, "utf8")) as Record<string, unknown>;
+    const backupId = String(fixture.name);
+
+    function copyFixture(change: Record<string, unknown> = {}): string {
+      const rootDir = temporaryRoot();
+      const backup = join(rootDir, "infra", "docker", "backups", backupId);
+      mkdirSync(backup, { mode: 0o700 });
+      writeFileSync(join(backup, "manifest.json"), JSON.stringify({ ...fixture, ...change }), {
+        mode: 0o600,
+      });
+      return rootDir;
+    }
+
+    it.runIf(process.platform === "linux")(
+      "reads its labels and refuses the same manifest as format 2",
+      () => {
+        expect(readBackupLabels(copyFixture(), backupId)).toMatchObject({
+          "openmapx.purpose": "pre-update",
+          "openmapx.targetRelease": "v1.1.0",
+        });
+        expect(readBackupLabels(copyFixture({ formatVersion: 2 }), backupId)).toBeNull();
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "has no labels when its labels break the label rules or it names another backup",
+      () => {
+        expect(readBackupLabels(copyFixture({ labels: { purpose: "x" } }), backupId)).toBeNull();
+        expect(readBackupLabels(copyFixture({ name: "another" }), backupId)).toBeNull();
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "lists it with its components, extensions, labels and scope",
+      async () => {
+        const rootDir = copyFixture();
+        const runtime = createUnavailableRuntime();
+        createAdministrativeRuntime(runtime, { rootDir, runFixedCli: async () => undefined });
+        const result = await dispatchOpsOperation(
+          runtime,
+          { kind: "backup.list" },
+          context("backup.list"),
+        );
+        expect(result.backups).toEqual([
+          expect.objectContaining({
+            backupId,
+            release: "v1.0.0",
+            formatVersion: 1,
+            scope: "instance",
+            labels: expect.objectContaining({ "openmapx.purpose": "pre-update" }),
+            serviceCount: 2,
+            components: [
+              expect.objectContaining({ kind: "database", serviceId: "postgis" }),
+              expect.objectContaining({ kind: "volume", serviceId: "traefik" }),
+              expect.objectContaining({ kind: "recovery-kit" }),
+              expect.objectContaining({ kind: "extension-state" }),
+            ],
+            extensions: [{ id: "openconditions", version: "0.9.0" }],
+            checks: { integrity: null, restoreTest: null },
+            restorable: true,
+            // The fixture is a manifest without its files.
+            corruptReason: "missing_file",
+          }),
+        ]);
+        expect(parseOpsResult("backup.list", result)).toEqual(result);
+        const newer = copyFixture({ formatVersion: 2 });
+        const refusedRuntime = createUnavailableRuntime();
+        createAdministrativeRuntime(refusedRuntime, {
+          rootDir: newer,
+          runFixedCli: async () => undefined,
+        });
+        await expect(
+          dispatchOpsOperation(refusedRuntime, { kind: "backup.list" }, context("backup.list")),
+        ).resolves.toMatchObject({
+          backups: [{ backupId, corrupt: true, corruptReason: "invalid_manifest" }],
+        });
+      },
+    );
+  });
 });
 
 describe("the fixed CLI", () => {
@@ -573,6 +1342,30 @@ describe("the fixed CLI", () => {
       vi.unstubAllEnvs();
     }
     expect(lines).toEqual(["stdout: data link http://openmapx-data-manager:4000/ inherited"]);
+  });
+
+  it("sets the lock-held flag only when the caller holds the store lock, never inheriting it", async () => {
+    const entryDirectory = mkdtempSync(join(tmpdir(), "openmapx-fixed-cli-"));
+    temporaryRoots.push(entryDirectory);
+    writeFileSync(
+      join(entryDirectory, "cli.mjs"),
+      'console.log("held=" + (process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD ?? "unset"));\n',
+      { mode: 0o644 },
+    );
+    vi.stubEnv("OPENMAPX_BACKUP_STORE_LOCK_HELD", "1");
+    const lines: string[] = [];
+    const run = createDefaultFixedCli("/unused", join(entryDirectory, "index.mjs"));
+    const options = {
+      signal: AbortSignal.timeout(10_000),
+      emitLog: (_stream: "stdout" | "stderr", message: string) => lines.push(message),
+    };
+    try {
+      await run(["data", "link"], options);
+      await run(["backup", "delete", "b1"], { ...options, storeLockHeld: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(lines).toEqual(["held=unset", "held=1"]);
   });
 });
 

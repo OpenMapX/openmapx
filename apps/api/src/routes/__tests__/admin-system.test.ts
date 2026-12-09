@@ -48,6 +48,7 @@ const backupInventory = {
     { backupId: "pre-update-0", createdAt: "2026-11-30T04:23:00.000Z" },
     { backupId: "pre-update-1", createdAt: "2026-12-01T04:23:00.000Z" },
   ],
+  nextCursor: null,
 };
 const executeAndWait = vi.fn(
   async (_client: unknown, operation: { kind: string }): Promise<unknown> =>
@@ -171,7 +172,8 @@ beforeAll(async () => {
 });
 
 afterAll(() => app?.close());
-afterEach(() => {
+afterEach(async () => {
+  (await import("../../services/backup-status")).invalidateBackupInventory();
   enqueue.mockClear();
   concurrentRequests.length = 0;
   findActive.mockReset().mockResolvedValue(null);
@@ -471,6 +473,111 @@ describe("admin system routes", () => {
       expect(
         (await app.inject({ method: "GET", url: "/admin/system" })).json().update,
       ).toMatchObject({ backup: { name: "pre-update-9", createdAt: null } });
+    });
+
+    const backupListReads = () =>
+      executeAndWait.mock.calls.filter(
+        (call) => (call[1] as { kind: string }).kind === "backup.list",
+      ).length;
+
+    it("reads the backup list afresh when the shared list predates the update's backup", async () => {
+      const open = {
+        update: recordedUpdate("pre-update-2"),
+        progress: progressOf("unknown"),
+        open: true,
+      };
+      // The shared list was read before the update made its backup.
+      readReleaseStatus.mockResolvedValueOnce({ ...open, update: recordedUpdate("pre-update-1") });
+      await app.inject({ method: "GET", url: "/admin/system" });
+      expect(backupListReads()).toBe(1);
+
+      const withNewBackup = {
+        backups: [
+          ...backupInventory.backups,
+          { backupId: "pre-update-2", createdAt: "2026-12-02T04:23:00.000Z" },
+        ],
+        nextCursor: null,
+      };
+      const usual = executeAndWait.getMockImplementation();
+      executeAndWait.mockImplementation(async (client, operation) =>
+        operation.kind === "backup.list" ? withNewBackup : usual?.(client, operation),
+      );
+      try {
+        readReleaseStatus.mockResolvedValueOnce(open);
+        expect(
+          (await app.inject({ method: "GET", url: "/admin/system" })).json().update,
+        ).toMatchObject({
+          backup: { name: "pre-update-2", createdAt: "2026-12-02T04:23:00.000Z" },
+        });
+        expect(backupListReads()).toBe(2);
+
+        // The fresh read replaced the shared list.
+        readReleaseStatus.mockResolvedValueOnce(open);
+        expect(
+          (await app.inject({ method: "GET", url: "/admin/system" })).json().update,
+        ).toMatchObject({ backup: { createdAt: "2026-12-02T04:23:00.000Z" } });
+        expect(backupListReads()).toBe(2);
+      } finally {
+        if (usual) executeAndWait.mockImplementation(usual);
+      }
+    });
+
+    it("reads afresh at most once per cache period for a backup that stays missing", async () => {
+      const open = {
+        update: recordedUpdate("pre-update-8"),
+        progress: progressOf("unknown"),
+        open: true,
+      };
+      for (let poll = 0; poll < 3; poll += 1) {
+        readReleaseStatus.mockResolvedValueOnce(open);
+        expect(
+          (await app.inject({ method: "GET", url: "/admin/system" })).json().update,
+        ).toMatchObject({ backup: { name: "pre-update-8", createdAt: null } });
+      }
+      // The cached read, then one fresh read; later polls use the cache.
+      expect(backupListReads()).toBe(2);
+    });
+
+    it("does not read afresh again within the cache period after a fresh read fails", async () => {
+      const open = {
+        update: recordedUpdate("pre-update-7"),
+        progress: progressOf("unknown"),
+        open: true,
+      };
+      const usual = executeAndWait.getMockImplementation();
+      let listReads = 0;
+      executeAndWait.mockImplementation(async (client, operation) => {
+        if (operation.kind === "backup.list") {
+          listReads += 1;
+          if (listReads > 1) throw new Error("agent busy");
+        }
+        return usual?.(client, operation);
+      });
+      try {
+        for (let poll = 0; poll < 3; poll += 1) {
+          readReleaseStatus.mockResolvedValueOnce(open);
+          expect(
+            (await app.inject({ method: "GET", url: "/admin/system" })).json().update,
+          ).toMatchObject({ backup: { name: "pre-update-7", createdAt: null } });
+        }
+        expect(backupListReads()).toBe(2);
+      } finally {
+        if (usual) executeAndWait.mockImplementation(usual);
+      }
+    });
+
+    it("starts one fresh read for overlapping polls", async () => {
+      const open = {
+        update: recordedUpdate("pre-update-6"),
+        progress: progressOf("unknown"),
+        open: true,
+      };
+      readReleaseStatus.mockResolvedValueOnce(open).mockResolvedValueOnce(open);
+      await Promise.all([
+        app.inject({ method: "GET", url: "/admin/system" }),
+        app.inject({ method: "GET", url: "/admin/system" }),
+      ]);
+      expect(backupListReads()).toBe(2);
     });
 
     it("reads no backup list for an update in progress, and reports its phase without an outcome", async () => {
@@ -1096,6 +1203,95 @@ describe("admin system routes", () => {
       jobId: "winner",
     });
     expect(audit).not.toHaveBeenCalled();
+  });
+
+  describe("while a backup job runs", () => {
+    const applyBody = () => ({
+      confirmation: "UPDATE OPENMAPX",
+      createBackup: false,
+      releaseId: "release-123",
+      expectedDigest: "a".repeat(64),
+    });
+    function activeJob(activeType: string): string {
+      const jobId = `${activeType}-job`;
+      findActive.mockImplementation(async (type: string) =>
+        type === activeType ? { id: jobId, status: "running" } : null,
+      );
+      return jobId;
+    }
+
+    it("answers an update requested during a scheduled backup with that job's id", async () => {
+      const jobId = activeJob("backup.schedule.run");
+      const response = await app.inject({
+        method: "POST",
+        url: "/admin/system/updates/apply",
+        payload: applyBody(),
+      });
+      expect(response.statusCode).toBe(409);
+      expect(response.json().jobId).toBe(jobId);
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    const openUpdateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
+    it.each([
+      ["/admin/system/converge", {}],
+      ["/admin/system/updates/finish", { updateId: openUpdateId }],
+      ["/admin/system/updates/revert", { updateId: openUpdateId, confirmation: "REVERT OPENMAPX" }],
+    ])("answers %s during a scheduled backup with that job's id", async (url, payload) => {
+      readReleaseStatus.mockResolvedValue({
+        update: {
+          updateId: openUpdateId,
+          from: { releaseId: "1.0.0" },
+          to: { releaseId: "1.1.0" },
+        },
+        progress: null,
+        open: true,
+      });
+      const jobId = activeJob("backup.schedule.run");
+      const response = await app.inject({ method: "POST", url, payload });
+      expect(response.statusCode).toBe(409);
+      expect(response.json().jobId).toBe(jobId);
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it("names the scheduled backup when the slot's index refuses an update", async () => {
+      let lost = false;
+      findActive.mockImplementation(async (type: string) =>
+        lost && type === "backup.schedule.run" ? { id: "scheduled", status: "running" } : null,
+      );
+      enqueue.mockImplementationOnce(async () => {
+        lost = true;
+        throw new ActiveMaintenanceConflict();
+      });
+      const response = await app.inject({
+        method: "POST",
+        url: "/admin/system/updates/apply",
+        payload: applyBody(),
+      });
+      expect(response.statusCode).toBe(409);
+      expect(response.json().jobId).toBe("scheduled");
+    });
+
+    it.each([
+      ["backup.schedule.run", "/admin/system/diagnostics"],
+      ["backup.schedule.run", "/admin/system/updates/check"],
+      ["backup.operation.run", "/admin/system/diagnostics"],
+      ["backup.operation.run", "/admin/system/updates/check"],
+      ["backup.verify.run", "/admin/system/updates/check"],
+    ])("admits %s's neighbour %s, which only reads", async (activeType, url) => {
+      activeJob(activeType);
+      const response = await app.inject({ method: "POST", url });
+      expect(response.statusCode).toBe(200);
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      expect(findActive).not.toHaveBeenCalledWith(activeType);
+    });
+
+    it("still refuses diagnostics behind an update", async () => {
+      const jobId = activeJob("system.update");
+      const response = await app.inject({ method: "POST", url: "/admin/system/diagnostics" });
+      expect(response.statusCode).toBe(409);
+      expect(response.json().jobId).toBe(jobId);
+    });
   });
 
   it("does not hide other enqueue failures behind a conflict answer", async () => {

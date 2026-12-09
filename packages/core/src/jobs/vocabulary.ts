@@ -111,12 +111,38 @@ export const ADMIN_JOB_TYPES = [
 ] as const;
 export type AdminJobType = (typeof ADMIN_JOB_TYPES)[number];
 
-/** The job types that share the host's one maintenance writer slot. */
+/**
+ * The job types that share the host's maintenance slot: one of them is active
+ * at a time, with one exception. A scheduled backup admits the slot's readers,
+ * diagnostics and an update check (a `system.update` with operation `check`),
+ * beside it, and they admit it; both only read.
+ */
 export const SYSTEM_MAINTENANCE_JOB_TYPES = [
   "system.update",
   "system.converge",
   "system.revert",
   "system.diagnostics.collect",
+  "backup.schedule.run",
+] as const satisfies readonly AdminJobType[];
+
+/** The maintenance slot's member that is a backup and admits the slot's readers beside it. */
+export const BACKUP_MAINTENANCE_JOB_TYPES = [
+  "backup.schedule.run",
+] as const satisfies readonly (typeof SYSTEM_MAINTENANCE_JOB_TYPES)[number][];
+
+/** The maintenance slot's member that only reads; an update check reads too. */
+export const MAINTENANCE_READER_JOB_TYPES = [
+  "system.diagnostics.collect",
+] as const satisfies readonly (typeof SYSTEM_MAINTENANCE_JOB_TYPES)[number][];
+
+/**
+ * The job types that hold the operations agent's backup-store lock for their
+ * whole run, which may be hours, and so are admitted one at a time: a create
+ * queued behind a verification would wait a minute for the lock and fail busy.
+ */
+export const BACKUP_STORE_JOB_TYPES = [
+  "backup.schedule.run",
+  "backup.verify.run",
 ] as const satisfies readonly AdminJobType[];
 
 /** Administrative job types for backup operations and maintenance. */

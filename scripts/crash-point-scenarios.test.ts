@@ -531,6 +531,9 @@ describe("crash-point engine database reads and release plans", () => {
     const write = [...read.slice(0, -1), "DELETE FROM drizzle.__drizzle_migrations"];
     expect(isDatabaseFingerprintRead([...stack, ...write])).toBe(false);
     expect(changesStack([...stack, ...write], [])).toBe(true);
+    const backupState = [...read.slice(0, -1), services.BACKUP_DATABASE_STATE_SQL];
+    expect(isDatabaseFingerprintRead([...stack, ...backupState])).toBe(true);
+    expect(changesStack([...stack, ...backupState], [])).toBe(false);
     expect(changesStack([...stack, "up", "-d", "api"], [])).toBe(true);
 
     const digest = "e".repeat(64);

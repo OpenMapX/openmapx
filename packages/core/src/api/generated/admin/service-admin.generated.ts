@@ -28,6 +28,7 @@ import {
   finishAdminSystemUpdateRequest,
   getAdminArtifactTransferCapabilitiesRequest,
   getAdminArtifactTransferRequest,
+  getAdminBackupStatusRequest,
   getAdminComposePreviewRequest,
   getAdminCoverageReportRequest,
   getAdminCoverageSourceRequest,
@@ -296,6 +297,15 @@ import type {
   GetAdminArtifactTransferCapabilities500,
   GetAdminArtifactTransferCapabilities503,
   GetAdminArtifactTransferCapabilities507,
+  GetAdminBackupStatus200,
+  GetAdminBackupStatus400,
+  GetAdminBackupStatus401,
+  GetAdminBackupStatus403,
+  GetAdminBackupStatus413,
+  GetAdminBackupStatus415,
+  GetAdminBackupStatus429,
+  GetAdminBackupStatus500,
+  GetAdminBackupStatus503,
   GetAdminComposePreview400,
   GetAdminComposePreview401,
   GetAdminComposePreview403,
@@ -5027,6 +5037,84 @@ export const previewAdminBackupPrune = async (
       method: "POST",
     },
   );
+};
+
+export type getAdminBackupStatusResponse200 = {
+  data: GetAdminBackupStatus200;
+  status: 200;
+};
+
+export type getAdminBackupStatusResponse400 = {
+  data: GetAdminBackupStatus400;
+  status: 400;
+};
+
+export type getAdminBackupStatusResponse401 = {
+  data: GetAdminBackupStatus401;
+  status: 401;
+};
+
+export type getAdminBackupStatusResponse403 = {
+  data: GetAdminBackupStatus403;
+  status: 403;
+};
+
+export type getAdminBackupStatusResponse413 = {
+  data: GetAdminBackupStatus413;
+  status: 413;
+};
+
+export type getAdminBackupStatusResponse415 = {
+  data: GetAdminBackupStatus415;
+  status: 415;
+};
+
+export type getAdminBackupStatusResponse429 = {
+  data: GetAdminBackupStatus429;
+  status: 429;
+};
+
+export type getAdminBackupStatusResponse500 = {
+  data: GetAdminBackupStatus500;
+  status: 500;
+};
+
+export type getAdminBackupStatusResponse503 = {
+  data: GetAdminBackupStatus503;
+  status: 503;
+};
+
+export type getAdminBackupStatusResponseSuccess = getAdminBackupStatusResponse200 & {
+  headers: Headers;
+};
+export type getAdminBackupStatusResponseError = (
+  | getAdminBackupStatusResponse400
+  | getAdminBackupStatusResponse401
+  | getAdminBackupStatusResponse403
+  | getAdminBackupStatusResponse413
+  | getAdminBackupStatusResponse415
+  | getAdminBackupStatusResponse429
+  | getAdminBackupStatusResponse500
+  | getAdminBackupStatusResponse503
+) & {
+  headers: Headers;
+};
+
+export type getAdminBackupStatusResponse =
+  | getAdminBackupStatusResponseSuccess
+  | getAdminBackupStatusResponseError;
+
+export const getGetAdminBackupStatusUrl = () => {
+  return `/api/admin/services/backups/status`;
+};
+
+export const getAdminBackupStatus = async (
+  options?: Parameters<typeof getAdminBackupStatusRequest>[1],
+): Promise<getAdminBackupStatusResponse> => {
+  return getAdminBackupStatusRequest<getAdminBackupStatusResponse>(getGetAdminBackupStatusUrl(), {
+    ...options,
+    method: "GET",
+  });
 };
 
 export type deleteAdminServiceBackupResponse200 = {

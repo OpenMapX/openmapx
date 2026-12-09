@@ -14,6 +14,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   account,
+  jwks,
   oauthAccessToken,
   oauthClient,
   oauthConsent,
@@ -1153,5 +1154,85 @@ describeDatabase("production authentication on migrated PostgreSQL", () => {
     const unknown = await exchange("invalid-authorization-code", verifier);
     expect(unknown.statusCode, unknown.body).toBeGreaterThanOrEqual(400);
     expect(unknown.json()).toHaveProperty("error");
+  });
+
+  // A backup leaves the signing keys out, and a cookie sign-in never reads
+  // them, so the first key request after a restore must create one.
+  it("issues a new key when jwks is empty after a restore", async () => {
+    const { userId, cookie } = await verifiedUser("jwks-restore@example.test");
+    await fixture.db.update(user).set({ role: "admin" }).where(eq(user.id, userId));
+    await fixture.db.delete(jwks);
+
+    const keys = await request("/api/auth/jwks");
+    expect(keys.statusCode, keys.body).toBe(200);
+    const published = keys.json().keys as (JsonWebKey & { kid: string })[];
+    expect(published).toHaveLength(1);
+    const [key] = published;
+    if (!key) throw new Error("Missing published signing key");
+    const stored = await fixture.db.select().from(jwks);
+    expect(stored.map((row) => row.id)).toEqual([key.kid]);
+
+    const client = await auth.api.adminCreateOAuthClient({
+      headers: new Headers({ cookie }),
+      body: {
+        client_name: "Restored managed service",
+        redirect_uris: [REDIRECT_URI],
+        scope: "openid profile email",
+        grant_types: ["authorization_code"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "client_secret_basic",
+        require_pkce: true,
+        skip_consent: true,
+      },
+    });
+    const clientSecret = client.client_secret;
+    if (!clientSecret) throw new Error("Missing one-time managed client secret");
+    const verifier = randomBytes(48).toString("base64url");
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: client.client_id,
+      redirect_uri: REDIRECT_URI,
+      scope: "openid profile email",
+      state: "restore-state",
+      nonce: "restore-nonce",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
+    });
+    const authorization = await request(`/api/auth/oauth2/authorize?${query}`, undefined, cookie);
+    expect(authorization.statusCode, authorization.body).toBe(302);
+    const code = new URL(String(authorization.headers.location)).searchParams.get("code");
+    if (!code) throw new Error("Missing authorization code for a client without consent");
+    const token = await server.inject({
+      method: "POST",
+      url: "/api/auth/oauth2/token",
+      headers: {
+        host: "localhost:3001",
+        "content-type": "application/x-www-form-urlencoded",
+        authorization: `Basic ${Buffer.from(`${client.client_id}:${clientSecret}`).toString("base64")}`,
+      },
+      payload: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: REDIRECT_URI,
+        code_verifier: verifier,
+      }).toString(),
+    });
+    expect(token.statusCode, token.body).toBe(200);
+    const [encodedHeader, encodedClaims, encodedSignature] = (
+      token.json() as { id_token: string }
+    ).id_token.split(".");
+    if (!encodedHeader || !encodedClaims || !encodedSignature)
+      throw new Error("Missing signed ID token");
+    const header = JSON.parse(Buffer.from(encodedHeader, "base64url").toString());
+    expect(header.kid).toBe(key.kid);
+    const publicKey = createPublicKey({ key, format: "jwk" });
+    expect(
+      verify(
+        null,
+        Buffer.from(`${encodedHeader}.${encodedClaims}`),
+        publicKey,
+        Buffer.from(encodedSignature, "base64url"),
+      ),
+    ).toBe(true);
   });
 });

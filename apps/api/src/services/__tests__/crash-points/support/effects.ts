@@ -1,7 +1,8 @@
 /** Which Docker invocations scenarios count as effects: those that change the
  * stack's containers, images or database. Two kinds of invocation that
  * `isEffect` names by their command change none of them: the operations
- * agent's database fingerprint read, a `compose exec` of one fixed SELECT, and
+ * agent's database fingerprint read or a backup's database state read, each a
+ * `compose exec` of one fixed SELECT, and
  * a release plan, a candidate's helper the agent starts in plan mode and
  * removes once it wrote its plan. */
 import { basename, dirname } from "node:path";
@@ -36,19 +37,27 @@ async function databaseFingerprintRead(): Promise<readonly string[]> {
 }
 
 const DATABASE_FINGERPRINT_READ = await databaseFingerprintRead();
+/** A backup's read before it stops or dumps anything: the same `psql` with its own SELECT. */
+const BACKUP_DATABASE_STATE_READ = [
+  ...DATABASE_FINGERPRINT_READ.slice(0, -1),
+  services.BACKUP_DATABASE_STATE_SQL,
+];
 
-/**
- * Whether `args` are exactly the database fingerprint read: `docker compose
- * exec` of one fixed SELECT in the PostgreSQL service, which the engine
- * answers in a read-only transaction.
- */
-export function isDatabaseFingerprintRead(args: readonly string[]): boolean {
-  const read = DATABASE_FINGERPRINT_READ;
+function isRead(args: readonly string[], read: readonly string[]): boolean {
   const global = args.slice(1, args.length - read.length);
   if (args[0] !== "compose" || args.length <= read.length || global.length % 2 !== 0) return false;
   for (let index = 0; index < global.length; index += 2)
     if (!COMPOSE_PROJECT_FLAGS.has(itemAt(global, index))) return false;
   return read.every((value, index) => args[global.length + 1 + index] === value);
+}
+
+/**
+ * Whether `args` are exactly the database fingerprint read or a backup's
+ * database state read: `docker compose exec` of one fixed SELECT in the
+ * PostgreSQL service, which the engine answers in a read-only transaction.
+ */
+export function isDatabaseFingerprintRead(args: readonly string[]): boolean {
+  return isRead(args, DATABASE_FINGERPRINT_READ) || isRead(args, BACKUP_DATABASE_STATE_READ);
 }
 
 /** The value a `docker run` gives `name` with `--env name=value`. */

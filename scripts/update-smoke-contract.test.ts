@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 
@@ -235,6 +236,161 @@ describe("update smoke script", () => {
     );
     expect(check).toContain('launcher print --image "$image"');
     expect(check).toContain('"$launcher" update status');
+  });
+
+  describe("an update refused for a running backup job", () => {
+    /**
+     * Runs update_apply with fakes for the CLI and the API: each attempt
+     * writes the next of `logs` and exits with the next of `codes`. Prints the
+     * attempts and the calls the fakes saw, then the status. The backup job
+     * reads as `jobStatus` (default succeeded); `command` replaces the call.
+     */
+    function applyWith(fake: {
+      codes: number[];
+      logs: string[];
+      activeJobs: unknown[];
+      jobStatus?: string;
+      command?: string;
+    }) {
+      const work = mkdtempSync(join(tmpdir(), "update-smoke-"));
+      try {
+        const result = spawnSync(
+          "bash",
+          [
+            "-c",
+            `source "$1" >/dev/null
+             set +e
+             work="$2"
+             attempt=0
+             prepare_agent_registry_access() { :; }
+             follow_helpers() { :; }
+             fail() { echo "fail: $*"; exit 1; }
+             update_apply_once() {
+               local codes=($CODES) logs
+               IFS='|' read -r -a logs <<<"$LOGS"
+               printf '%s\\n' "\${logs[$attempt]}" >"$work/update-$1.log"
+               echo "attempt $((attempt + 1)) $*"
+               attempt=$((attempt + 1))
+               return "\${codes[$((attempt - 1))]}"
+             }
+             admin_api() {
+               echo "$1 $2" >>"$work/api-calls"
+               case "$2" in
+                 "/api/admin/jobs?status=active&limit=200") printf '%s' "$ACTIVE" ;;
+                 "/api/admin/jobs/job-backup?source=application") printf '{"status":"%s"}' "$JOB_STATUS" ;;
+                 *) return 22 ;;
+               esac
+             }
+             $COMMAND
+             echo "status $?"`,
+            "update-smoke",
+            "scripts/ci/update-smoke.sh",
+            work,
+          ],
+          {
+            cwd: root,
+            encoding: "utf8",
+            env: {
+              PATH: process.env.PATH ?? "",
+              CODES: fake.codes.join(" "),
+              LOGS: fake.logs.join("|"),
+              ACTIVE: JSON.stringify({ jobs: fake.activeJobs, total: fake.activeJobs.length }),
+              JOB_STATUS: fake.jobStatus ?? "succeeded",
+              COMMAND: fake.command ?? "update_apply case-name release-id digest",
+            },
+          },
+        );
+        const calls = join(work, "api-calls");
+        return {
+          stdout: result.stdout,
+          apiCalls: existsSync(calls) ? readFileSync(calls, "utf8") : "",
+        };
+      } finally {
+        rmSync(work, { recursive: true, force: true });
+      }
+    }
+
+    const conflict = "✗ Administrative API returned HTTP 409";
+    const backupJob = {
+      id: "job-backup",
+      type: "backup.schedule.run",
+      status: "running",
+      source: "application",
+    };
+
+    it("finds the backup job behind another active job", () => {
+      const { stdout } = applyWith({
+        codes: [1, 0],
+        logs: [conflict, "done"],
+        activeJobs: [
+          { id: "job-sync", type: "transit.sync", status: "running", source: "data-manager" },
+          { id: "job-other", type: "backup.verify.run", status: "running", source: "data-manager" },
+          backupJob,
+        ],
+      });
+      expect(stdout).toContain("backup job job-backup");
+      expect(stdout).toContain("attempt 2");
+      expect(stdout).toContain("status 0");
+    });
+
+    it("fails when the backup job has not ended within the wait", () => {
+      const { stdout, apiCalls } = applyWith({
+        codes: [],
+        logs: [],
+        activeJobs: [],
+        jobStatus: "running",
+        command: "wait_for_backup_job job-backup 0",
+      });
+      expect(stdout).toContain(
+        "fail: backup job job-backup has not ended within the wait (last status: running)",
+      );
+      expect(stdout).not.toContain("status ");
+      expect(apiCalls).toContain("GET /api/admin/jobs/job-backup?source=application");
+    });
+
+    it("waits for the backup job and applies the update once more", () => {
+      const { stdout, apiCalls } = applyWith({
+        codes: [1, 0],
+        logs: [conflict, "done"],
+        activeJobs: [backupJob],
+      });
+      expect(stdout).toContain("attempt 1 case-name release-id digest --no-backup");
+      expect(stdout).toContain("attempt 2 case-name release-id digest --no-backup");
+      expect(stdout).toContain("status 0");
+      expect(apiCalls).toContain("GET /api/admin/jobs/job-backup?source=application");
+    });
+
+    it("applies only once more when the second attempt is refused too", () => {
+      const { stdout } = applyWith({
+        codes: [1, 1, 0],
+        logs: [conflict, conflict, "done"],
+        activeJobs: [backupJob],
+      });
+      expect(stdout).toContain("attempt 2");
+      expect(stdout).not.toContain("attempt 3");
+      expect(stdout).toContain("status 1");
+    });
+
+    it("fails a 409 without a running backup job as before", () => {
+      const { stdout } = applyWith({
+        codes: [1, 0],
+        logs: [conflict, "done"],
+        activeJobs: [{ id: "job-update", type: "system.update", status: "running" }],
+      });
+      expect(stdout).not.toContain("attempt 2");
+      expect(stdout).toContain("status 1");
+    });
+
+    it("fails another refusal as before, even while a backup job runs", () => {
+      const { stdout, apiCalls } = applyWith({
+        codes: [1, 0],
+        logs: ["✗ Administrative API returned HTTP 422", "done"],
+        activeJobs: [backupJob],
+      });
+      expect(stdout).not.toContain("attempt 2");
+      expect(stdout).toContain("status 1");
+      expect(apiCalls).toBe("");
+    });
   });
 
   it("is valid bash", () => {

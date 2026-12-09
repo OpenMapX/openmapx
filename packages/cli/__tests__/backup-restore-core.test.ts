@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -11,12 +11,36 @@ import { initializeErasureJournal } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BackupManifest } from "../src/lib/backup-common";
+import {
+  type BackupManifest,
+  type BackupServiceComponent,
+  readBackupManifest,
+} from "../src/lib/backup-common";
 import { restoreBackup } from "../src/lib/backup-restore";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
 
+// A file whose reads fail after it opened, as on a disk with read errors.
+const unreadable = vi.hoisted(() => ({ inode: undefined as number | undefined }));
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  return {
+    ...actual,
+    createReadStream: ((path, options) => {
+      const descriptor = typeof options === "object" ? options?.fd : undefined;
+      if (
+        unreadable.inode !== undefined &&
+        typeof descriptor === "number" &&
+        actual.fstatSync(descriptor).ino === unreadable.inode
+      )
+        throw Object.assign(new Error("EIO: i/o error, read"), { code: "EIO" });
+      return actual.createReadStream(path, options);
+    }) as typeof actual.createReadStream,
+  };
+});
+
 const ERASURE_KEY = Buffer.from("0123456789abcdef0123456789abcdef");
+const HELPER_IMAGE = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
 
 let rootDir: string;
 let infraDir: string;
@@ -25,9 +49,33 @@ let pgRestoreFails: boolean;
 let sawStoreLockDuringRun: boolean;
 let sawLeaseStoreDuringRun: boolean;
 
+const POSTGIS_DUMP: BackupServiceComponent = {
+  kind: "database",
+  service: "postgis",
+  volume: "openmapx-pgdata",
+  file: "postgis__openmapx-pgdata.dump",
+  sizeBytes: 0,
+  sha256: "0".repeat(64),
+  postgresUser: "postgres",
+  postgresDb: "openmapx",
+};
+
+function tarVolume(service: string, volume: string): BackupServiceComponent {
+  return {
+    kind: "volume",
+    service,
+    volume,
+    resolvedName: `openmapx_${volume}`,
+    file: `${service}__${volume}.tar.gz`,
+    sizeBytes: 0,
+    sha256: "0".repeat(64),
+  };
+}
+
+/** A scoped pre-update backup of the services `components` belong to. */
 function writeBackup(
   backupId: string,
-  services: BackupManifest["services"],
+  components: BackupServiceComponent[],
   files: Record<string, string>,
 ): void {
   const dir = join(infraDir, "backups", backupId);
@@ -35,28 +83,34 @@ function writeBackup(
   for (const [fileName, content] of Object.entries(files)) {
     writeFileSync(join(dir, fileName), content);
   }
-  const normalizedServices = services.map((service) => ({
-    ...service,
-    volumes: service.volumes.map((volume) => {
-      const content = files[volume.file] ?? "";
-      return {
-        ...volume,
-        sizeBytes: Buffer.byteLength(content),
-        sha256: createHash("sha256").update(content).digest("hex"),
-      };
-    }),
-  }));
+  const createdAt = new Date().toISOString();
+  const written = components.map((component) => {
+    const content = files[component.file] ?? "";
+    return {
+      ...component,
+      sizeBytes: Buffer.byteLength(content),
+      sha256: createHash("sha256").update(content).digest("hex"),
+    };
+  });
   const manifest: BackupManifest = {
     formatVersion: 1,
     name: backupId,
-    createdAt: new Date().toISOString(),
+    createdAt,
+    expiresAt: coreServices.backupRetentionExpiry(createdAt, 30),
     scope: "services",
     labels: { "openmapx.purpose": "pre-update" },
     release: null,
     databaseMigration: null,
-    services: normalizedServices,
+    keys: { secretsKey: "a".repeat(64), erasureJournalKey: "b".repeat(64) },
+    services: [...new Set(components.map((component) => component.service))].map((id) => ({
+      id,
+      version: "1.0.0",
+    })),
+    components: written,
+    foreignComponents: [],
+    componentOrder: written.map((component) => component.file),
   };
-  writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2), "utf-8");
+  writeFileSync(join(dir, "manifest.json"), coreServices.serializeBackupManifest(manifest));
 }
 
 function running(services: string[]): void {
@@ -121,6 +175,7 @@ function hasLeaseStoreArtifact(): boolean {
 beforeEach(() => {
   delete process.env.OPENMAPX_ROOT_DIR;
   process.env.RETENTION_BACKUP_DAYS = "3650";
+  process.env.OPENMAPX_LAUNCHER_IMAGE = HELPER_IMAGE;
   rootDir = mkdtempSync(join(tmpdir(), "openmapx-restore-core-"));
   infraDir = join(rootDir, "infra", "docker");
   writeFileSync(join(rootDir, "pnpm-workspace.yaml"), "packages: []\n");
@@ -139,27 +194,7 @@ beforeEach(() => {
     { mode: 0o444 },
   );
 
-  writeBackup(
-    "pre-update-1",
-    [
-      {
-        id: "postgis",
-        version: "1.0.0",
-        volumes: [
-          {
-            name: "openmapx-pgdata",
-            mode: "pg_dump",
-            file: "postgis__openmapx-pgdata.dump",
-            sizeBytes: 0,
-            sha256: "0".repeat(64),
-            postgresUser: "postgres",
-            postgresDb: "openmapx",
-          },
-        ],
-      },
-    ],
-    { "postgis__openmapx-pgdata.dump": "dump" },
-  );
+  writeBackup("pre-update-1", [POSTGIS_DUMP], { "postgis__openmapx-pgdata.dump": "dump" });
 
   runningServices = ["postgis"];
   pgRestoreFails = false;
@@ -200,6 +235,7 @@ beforeEach(() => {
 
 afterEach(() => {
   delete process.env.RETENTION_BACKUP_DAYS;
+  delete process.env.OPENMAPX_LAUNCHER_IMAGE;
   delete process.env.OPENMAPX_ROOT_DIR;
   vi.mocked(execa).mockReset();
   rmSync(rootDir, { recursive: true, force: true });
@@ -236,44 +272,10 @@ describe("restoreBackup core", () => {
   });
 
   it("restarts tar services while leaving database clients stopped with leaveStopped", async () => {
-    writeBackup(
-      "pre-update-mixed",
-      [
-        {
-          id: "postgis",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "openmapx-pgdata",
-              mode: "pg_dump",
-              file: "postgis__openmapx-pgdata.dump",
-              sizeBytes: 0,
-              sha256: "0".repeat(64),
-              postgresUser: "postgres",
-              postgresDb: "openmapx",
-            },
-          ],
-        },
-        {
-          id: "timeline",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "openmapx-files",
-              mode: "tar",
-              resolvedName: "openmapx_openmapx-files",
-              file: "timeline__openmapx-files.tar.gz",
-              sizeBytes: 0,
-              sha256: "0".repeat(64),
-            },
-          ],
-        },
-      ],
-      {
-        "postgis__openmapx-pgdata.dump": "dump",
-        "timeline__openmapx-files.tar.gz": "tar",
-      },
-    );
+    writeBackup("pre-update-mixed", [POSTGIS_DUMP, tarVolume("timeline", "openmapx-files")], {
+      "postgis__openmapx-pgdata.dump": "dump",
+      "timeline__openmapx-files.tar.gz": "tar",
+    });
     running(["postgis", "api", "data-manager", "martin", "timeline"]);
 
     await expect(
@@ -286,45 +288,77 @@ describe("restoreBackup core", () => {
     expect(composeStarts()).toEqual(["timeline"]);
   });
 
-  it("restarts a service that is both a dependent client and a tar target with leaveStopped", async () => {
-    writeBackup(
-      "pre-update-client-tar",
-      [
-        {
-          id: "postgis",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "openmapx-pgdata",
-              mode: "pg_dump",
-              file: "postgis__openmapx-pgdata.dump",
-              sizeBytes: 0,
-              sha256: "0".repeat(64),
-              postgresUser: "postgres",
-              postgresDb: "openmapx",
-            },
-          ],
-        },
-        {
-          id: "api",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "openmapx-api-files",
-              mode: "tar",
-              resolvedName: "openmapx_openmapx-api-files",
-              file: "api__openmapx-api-files.tar.gz",
-              sizeBytes: 0,
-              sha256: "0".repeat(64),
-            },
-          ],
-        },
-      ],
-      {
-        "postgis__openmapx-pgdata.dump": "dump",
-        "api__openmapx-api-files.tar.gz": "tar",
-      },
+  it("restores a volume with the pinned helper as root, without network or pull, from a read-only bind", async () => {
+    writeBackup("with-volume", [tarVolume("timeline", "openmapx-files")], {
+      "timeline__openmapx-files.tar.gz": "tar",
+    });
+    running(["timeline"]);
+    await restoreBackup(infraDir, {
+      backupId: "with-volume",
+      stopRunning: true,
+      leaveStopped: false,
+    });
+    const runs = vi
+      .mocked(execa)
+      .mock.calls.map(([, args]) => (args ?? []) as string[])
+      .filter((args) => args[0] === "run");
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.slice(0, 15)).toEqual([
+      "run",
+      "--rm",
+      "--init",
+      "--pull=never",
+      "--user",
+      "0:0",
+      "--network",
+      "none",
+      "--entrypoint",
+      "sh",
+      "-v",
+      "openmapx_openmapx-files:/target",
+      "-v",
+      `${join(infraDir, "backups", "with-volume")}:/backup:ro`,
+      HELPER_IMAGE,
+    ]);
+    expect(runs[0]?.[15]).toBe("-c");
+    expect(runs[0]?.[16]).toBe(
+      "cd /target && find . -mindepth 1 -delete && " +
+        "tar --numeric-owner -xzf /backup/'timeline__openmapx-files.tar.gz' -C /target",
     );
+    expect(runs[0]).toHaveLength(17);
+    expect(runs[0]).not.toContain("alpine");
+  });
+
+  it("refuses a volume restore without a pinned helper image before stopping anything", async () => {
+    delete process.env.OPENMAPX_LAUNCHER_IMAGE;
+    writeBackup("unpinned", [tarVolume("timeline", "openmapx-files")], {
+      "timeline__openmapx-files.tar.gz": "tar",
+    });
+    running(["timeline"]);
+    await expect(
+      restoreBackup(infraDir, { backupId: "unpinned", stopRunning: true, leaveStopped: false }),
+    ).rejects.toThrow("No pinned helper image is available; render the stack first");
+    expect(composeStops()).toEqual([]);
+  });
+
+  it("resolves no helper image for a database-only restore", async () => {
+    delete process.env.OPENMAPX_LAUNCHER_IMAGE;
+    running(["postgis"]);
+    await expect(
+      restoreBackup(infraDir, {
+        backupId: "pre-update-1",
+        serviceIds: ["postgis"],
+        stopRunning: false,
+        leaveStopped: false,
+      }),
+    ).resolves.toBeDefined();
+  });
+
+  it("restarts a service that is both a dependent client and a tar target with leaveStopped", async () => {
+    writeBackup("pre-update-client-tar", [POSTGIS_DUMP, tarVolume("api", "openmapx-api-files")], {
+      "postgis__openmapx-pgdata.dump": "dump",
+      "api__openmapx-api-files.tar.gz": "tar",
+    });
     running(["postgis", "api", "data-manager", "martin"]);
 
     await expect(
@@ -391,6 +425,127 @@ describe("restoreBackup core", () => {
       expect(existsSync(path)).toBe(false);
     }
     expect(existsSync(coreServices.backupStoreLockPath(infraDir))).toBe(false);
+  });
+
+  it("records the integrity a full restore checked", async () => {
+    running(["postgis"]);
+    await restoreBackup(infraDir, {
+      backupId: "pre-update-1",
+      stopRunning: true,
+      leaveStopped: false,
+    });
+    const manifest = readBackupManifest(join(infraDir, "backups", "pre-update-1", "manifest.json"));
+    expect(coreServices.readBackupChecks(infraDir).backups["pre-update-1"]).toEqual({
+      components: coreServices.componentDigests(manifest),
+      integrity: { at: expect.any(String), ok: true },
+      restoreTest: null,
+    });
+  });
+
+  it("records a failed integrity when a file changed, and changes nothing", async () => {
+    running(["postgis", "api"]);
+    writeFileSync(
+      join(infraDir, "backups", "pre-update-1", "postgis__openmapx-pgdata.dump"),
+      "DUMP",
+    );
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(
+        restoreBackup(infraDir, {
+          backupId: "pre-update-1",
+          serviceIds: ["postgis"],
+          stopRunning: true,
+          leaveStopped: false,
+        }),
+      ).rejects.toThrow("Backup file digest changed");
+    } finally {
+      errorSpy.mockRestore();
+    }
+    expect(composeStops()).toEqual([]);
+    expect(coreServices.readBackupChecks(infraDir).backups["pre-update-1"]?.integrity?.ok).toBe(
+      false,
+    );
+  });
+
+  describe("a full restore of a backup whose extension state it does not restore", () => {
+    const STATE = "extension-state.tar.gz";
+
+    function addExtensionState(backupId: string, contents: string): string {
+      const directory = join(infraDir, "backups", backupId);
+      writeFileSync(join(directory, STATE), contents);
+      const manifest = readBackupManifest(join(directory, "manifest.json"));
+      manifest.components.push({
+        kind: "extension-state",
+        file: STATE,
+        sizeBytes: Buffer.byteLength(contents),
+        sha256: createHash("sha256").update(contents).digest("hex"),
+        extensions: [],
+      });
+      manifest.componentOrder.push(STATE);
+      writeFileSync(
+        join(directory, "manifest.json"),
+        coreServices.serializeBackupManifest(manifest),
+      );
+      return join(directory, STATE);
+    }
+
+    async function restoreLoggingWarnings(): Promise<string[]> {
+      const warnings: string[] = [];
+      const errorSpy = vi.spyOn(console, "error").mockImplementation((message: unknown) => {
+        warnings.push(String(message));
+      });
+      try {
+        await restoreBackup(infraDir, {
+          backupId: "pre-update-1",
+          stopRunning: true,
+          leaveStopped: false,
+        });
+      } finally {
+        errorSpy.mockRestore();
+      }
+      return warnings;
+    }
+
+    afterEach(() => {
+      unreadable.inode = undefined;
+    });
+
+    it("restores past a changed file there and records the failed integrity", async () => {
+      running(["postgis"]);
+      const state = addExtensionState("pre-update-1", "state");
+      writeFileSync(state, "STATE");
+      const warnings = await restoreLoggingWarnings();
+      expect(warnings).toEqual([
+        expect.stringContaining(`Backup integrity: ${STATE} has another digest`),
+      ]);
+      expect(coreServices.readBackupChecks(infraDir).backups["pre-update-1"]?.integrity?.ok).toBe(
+        false,
+      );
+    });
+
+    it("restores past a file there it cannot read and records the failed integrity", async () => {
+      running(["postgis"]);
+      const state = addExtensionState("pre-update-1", "state");
+      unreadable.inode = statSync(state).ino;
+      const warnings = await restoreLoggingWarnings();
+      expect(warnings).toEqual([
+        expect.stringContaining(`Backup integrity: ${STATE} could not be read: EIO`),
+      ]);
+      expect(coreServices.readBackupChecks(infraDir).backups["pre-update-1"]?.integrity?.ok).toBe(
+        false,
+      );
+    });
+  });
+
+  it("records nothing after a restore of selected services, which checked only their files", async () => {
+    running(["postgis"]);
+    await restoreBackup(infraDir, {
+      backupId: "pre-update-1",
+      serviceIds: ["postgis"],
+      stopRunning: true,
+      leaveStopped: false,
+    });
+    expect(coreServices.readBackupChecks(infraDir).backups).toEqual({});
   });
 
   it("refuses an infra directory that is not the instance's", async () => {

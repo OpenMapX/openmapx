@@ -74,6 +74,7 @@ const inventory = [
   ["getAdminServiceSelection", "GET", "/services/selection"],
   ["setAdminServiceSelection", "PUT", "/services/selection"],
   ["listAdminServiceBackups", "GET", "/services/backups"],
+  ["getAdminBackupStatus", "GET", "/services/backups/status"],
   ["createAdminServiceBackup", "POST", "/services/backups"],
   ["restoreAdminServiceBackup", "POST", "/services/backups/:name/restore"],
   ["deleteAdminServiceBackup", "DELETE", "/services/backups/:name"],
@@ -528,11 +529,44 @@ describe("canonical complete service administration contracts", () => {
           corrupt: true,
           corruptReason: "invalid_manifest",
         },
+        {
+          name: "incomplete",
+          createdAt: at,
+          serviceCount: 0,
+          volumeCount: 0,
+          totalBytes: 0,
+          corrupt: true,
+          corruptReason: "missing_file",
+        },
+        {
+          name: "scheduled",
+          createdAt: at,
+          release: null,
+          purpose: "scheduled",
+          scope: "instance",
+          labels: { "openmapx.purpose": "scheduled" },
+          components: [{ kind: "database", serviceId: "postgis", sizeBytes: 1 }],
+          checks: { integrity: { at, ok: true }, restoreTest: null },
+          restorable: true,
+          extensions: [],
+          serviceCount: 1,
+          volumeCount: 0,
+          totalBytes: 1,
+        },
       ],
-      warnings: ["One invalid backup"],
+      warnings: ["1 backup entry could not be validated"],
+      invalidEntryCount: 1,
       root: "ops-agent-managed",
+      importLeftovers: [],
+      retentionDays: 30,
     };
     expect(response("listAdminServiceBackups", 200, backups)).toEqual(backups);
+    expect(
+      contracts.adminServiceBackupsSchema.safeParse({
+        ...backups,
+        backups: [{ ...backups.backups[3], purpose: "nightly" }],
+      }).success,
+    ).toBe(false);
     expect(
       contracts.adminServiceBackupsSchema.safeParse({
         ...backups,
@@ -595,6 +629,11 @@ describe("canonical complete service administration contracts", () => {
       expect(ops.restoreAdminServiceBackup.request.body.safeParse(body).success).toBe(false);
     // Blank optional text retains the producer's auto-name/default-region intent.
     expect(ops.createAdminServiceBackup.request.body.parse({ name: "   " })).toEqual({ name: "" });
+    expect(
+      ops.createAdminServiceBackup.request.body.parse({ scope: { serviceIds: ["postgis"] } }),
+    ).toEqual({ scope: { serviceIds: ["postgis"] } });
+    for (const body of [{ scope: { serviceIds: [] } }, { scope: {} }, { purpose: "pre-update" }])
+      expect(ops.createAdminServiceBackup.request.body.safeParse(body).success).toBe(false);
     expect(
       ops.runAdminServicesBulkAction.request.body.parse({
         action: "build",

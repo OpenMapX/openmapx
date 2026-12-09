@@ -13,6 +13,7 @@ vi.mock("../src/lib/backup-release", async (original) => ({
 
 import { nameAppliedMigration, runningMigrationHead } from "../src/lib/backup-release";
 import { preflightRestore } from "../src/lib/backup-restore";
+import { formatOneManifest } from "./helpers/backup-manifest";
 
 const builtJournal = (
   JSON.parse(
@@ -50,16 +51,15 @@ function writeBackup(name: string, databaseMigration: { tag: string | null; when
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, "manifest.json"),
-    JSON.stringify({
-      formatVersion: 1,
-      name,
-      createdAt: "now",
-      scope: "instance",
-      labels: {},
-      release: { release: "release-1", manifestDigest: "c".repeat(64) },
-      databaseMigration,
-      services: [{ id: "postgis", version: "1.0.0", volumes: [] }],
-    }),
+    JSON.stringify(
+      formatOneManifest({
+        name,
+        createdAt: "2026-04-19T00:00:00Z",
+        release: { release: "release-1", manifestDigest: "c".repeat(64), ociDigest: null },
+        databaseMigration,
+        services: [{ id: "postgis" }],
+      }),
+    ),
   );
 }
 

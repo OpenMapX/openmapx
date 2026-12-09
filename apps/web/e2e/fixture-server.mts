@@ -421,9 +421,34 @@ function mergeFixture(base: unknown, overrides: unknown): unknown {
   return merged;
 }
 
-const adminFixtures: Record<string, Body> = updateState
-  ? (mergeFixture(baseAdminFixtures, updateStates[updateState]) as Record<string, Body>)
-  : baseAdminFixtures;
+/**
+ * `FIXTURE_BACKUP_STATE`, the state the Backups page renders: `empty`,
+ * `normal`, `running` (a scheduled backup holds the slot), `stale`, `failed`
+ * (the last run and the last prune failed), `unsafe` (corrupt entries, an
+ * unsafe one among them, and an import leftover) or `unavailable` (the agent
+ * cannot list the store, so the list fails), each a set of answers in
+ * `admin-backup-states.json` merged over the admin fixtures. Unset, the
+ * admin fixtures answer as they are, which is the `normal` state.
+ */
+const backupStates: Record<string, Record<string, object>> = JSON.parse(
+  readFileSync(new URL("./admin-backup-states.json", import.meta.url), "utf8"),
+);
+const backupState = process.env.FIXTURE_BACKUP_STATE ?? "";
+if (backupState && !Object.hasOwn(backupStates, backupState))
+  throw new Error(
+    `FIXTURE_BACKUP_STATE must be one of ${Object.keys(backupStates).join(", ")}, not ${JSON.stringify(backupState)}.`,
+  );
+/** In the `unavailable` state the list route fails as it does when the agent cannot list the store. */
+const BACKUP_LIST_UNAVAILABLE = backupState === "unavailable";
+
+const adminFixtures: Record<string, Body> = [
+  updateState ? updateStates[updateState] : undefined,
+  backupState ? backupStates[backupState] : undefined,
+].reduce<Record<string, Body>>(
+  (fixtures, overrides) =>
+    overrides ? (mergeFixture(fixtures, overrides) as Record<string, Body>) : fixtures,
+  baseAdminFixtures,
+);
 const ADMIN_COOKIE = "openmapx-fixture-admin=1";
 const SESSION_ROUTES = new Set(["/api/me", "/api/auth/get-session"]);
 
@@ -452,6 +477,8 @@ function installedUiFile(root: URL, relativePath: string): Answer | undefined {
 }
 
 function resolve(url: URL, request: IncomingMessage): Answer | undefined {
+  if (BACKUP_LIST_UNAVAILABLE && url.pathname === "/api/admin/services/backups")
+    return json({ error: "The operations agent cannot list the backup store" }, 503);
   const adminFixture = adminFixtures[url.pathname];
   if (
     adminFixture !== undefined &&

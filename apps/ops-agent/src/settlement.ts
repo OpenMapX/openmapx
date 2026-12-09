@@ -58,7 +58,7 @@ export const LEASED_KINDS = new Set<OpsOperationKind>([
   // Must not race a start of the owning service; the other extension
   // resource kinds touch no container and claim nothing.
   "extensionVolumes.remove",
-  "backup.create",
+  // A backup's create leases each service itself while it stops it.
   "backup.restore",
   "configuration.hardlinks.apply",
   "valhalla.traffic.maintain",

@@ -184,6 +184,8 @@ const admitted: [string, string[]][] = [
   ["services list", []],
   ["backup create", []],
   ["backup list", []],
+  ["backup list", ["--json"]],
+  ["backup verify", ["pre-update-0193"]],
 ];
 
 describe("host commands while an update is open", () => {

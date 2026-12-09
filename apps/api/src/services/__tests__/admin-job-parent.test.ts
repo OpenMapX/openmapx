@@ -110,6 +110,20 @@ describe("the API's maintenance root deadline", () => {
     });
   });
 
+  it.each(["backup.operation.run", "backup.schedule.run"] as const)(
+    "leaves a %s job's backup its whole twelve hours after the backup listing",
+    (jobType) => {
+      const ctx = job(jobType);
+      const list = prepareApiJobRoot(ctx, "backup.list", "admin-job.backup.list");
+      expect(list.parent.deadlineAt - now).toBe(12 * 3_600_000 + 5 * 60_000);
+      ctx.checkpointResult = { _parentExecution: list.parent };
+      vi.setSystemTime(now + opsExecutionBudget("backup.list").processMs);
+      const root = prepareApiJobRoot(ctx, "backup.create", "admin-job.backup.create");
+      expect(root.parent).toEqual(list.parent);
+      expect(root.requestedDeadlineAt - Date.now()).toBe(12 * 3_600_000);
+    },
+  );
+
   it.each([
     ["system.revert", "release.revert", {}],
     ["system.update", "release.finish", { operation: "finish" }],

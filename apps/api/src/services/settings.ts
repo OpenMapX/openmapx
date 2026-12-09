@@ -48,6 +48,7 @@ const GROUP_LABELS: Record<string, string> = {
   legal: "Legal",
   extensions: "Extensions",
   updates: "Updates",
+  backups: "Backups",
 };
 
 const DEFS_BY_KEY: ReadonlyMap<string, SettingDef> = new Map(

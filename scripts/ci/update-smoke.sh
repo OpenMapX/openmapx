@@ -478,27 +478,90 @@ check_release() {
 
 # Runs the authenticated update to the checked release. Returns its status.
 #   update_apply <name> <release> <digest> [backup]
-# Only with "backup" does the update take the pre-update backup.
+# Only with "backup" does the update take the pre-update backup. A case that
+# crosses the instance's daily backup slot can meet the scheduled backup: when
+# the API refused the update for a running backup job, the update waits for
+# that job and is applied once more. Every other refusal fails as it is.
 update_apply() {
-  local name="$1" release="$2" digest="$3" status=0 follower backup=(--no-backup)
-  [[ "${4:-}" != backup ]] || backup=()
-  rm -f "$work/receipt-$name"
+  local name="$1" release="$2" digest="$3" status=0 follower backup_job options=(--no-backup)
+  [[ "${4:-}" != backup ]] || options=()
   prepare_agent_registry_access "$release"
   follow_helpers "$name" &
   follower=$!
+  update_apply_once "$name" "$release" "$digest" ${options[@]+"${options[@]}"} || status=$?
+  if ((status != 0 && status != 124)) && backup_job="$(update_refused_by_backup_job "$name")"; then
+    echo "The update was refused while backup job $backup_job runs; applying it again after that job"
+    wait_for_backup_job "$backup_job"
+    status=0
+    update_apply_once "$name" "$release" "$digest" ${options[@]+"${options[@]}"} || status=$?
+  fi
+  kill "$follower" 2>/dev/null || true
+  wait "$follower" 2>/dev/null || true
+  return "$status"
+}
+
+# One `update apply` with a fresh receipt; the CLI's output is kept in
+# $work/update-<name>.log. Returns its status.
+#   update_apply_once <name> <release> <digest> [<option>...]
+update_apply_once() {
+  local name="$1" release="$2" digest="$3" status=0
+  shift 3
+  rm -f "$work/receipt-$name"
   # The CLI observes an update for up to an hour. One that has not finished
   # after update_timeout_seconds has stalled; the case fails then, with the
   # diagnostics of the stall.
   NODE_TLS_REJECT_UNAUTHORIZED=0 logged "update-$name" timeout "$update_timeout_seconds" \
     pnpm --silent openmapx update apply \
     --release-id "$release" --digest "$digest" --session-file "$cookie_file" \
-    --receipt "$work/receipt-$name" --api-origin https://localhost ${backup[@]+"${backup[@]}"} || status=$?
+    --receipt "$work/receipt-$name" --api-origin https://localhost "$@" || status=$?
   if ((status == 124)); then
     echo "✗ the update to $release did not finish within ${update_timeout_seconds}s" >&2
   fi
-  kill "$follower" 2>/dev/null || true
-  wait "$follower" 2>/dev/null || true
   return "$status"
+}
+
+# Prints the active backup job and succeeds when the update's CLI reported
+# HTTP 409 while one runs. The API answers an update with 409 naming the job
+# that holds the maintenance slot, a backup job among them, but the CLI prints
+# only the status, so the job is read from Activity.
+#   update_refused_by_backup_job <name>
+update_refused_by_backup_job() {
+  local name="$1" jobs id
+  grep -qF "Administrative API returned HTTP 409" "$work/update-$name.log" || return 1
+  jobs="$(admin_api GET "/api/admin/jobs?status=active&limit=200" 2>/dev/null)" || return 1
+  id="$(node -e '
+    const fs = require("node:fs");
+    const { jobs } = JSON.parse(fs.readFileSync(0, "utf8"));
+    const job = (Array.isArray(jobs) ? jobs : []).find(
+      (entry) => typeof entry?.type === "string" && entry.type.startsWith("backup.") &&
+        entry.source === "application" && typeof entry.id === "string",
+    );
+    if (job) console.log(job.id);
+  ' <<<"$jobs" 2>/dev/null)" || return 1
+  [[ -n "$id" ]] || return 1
+  echo "$id"
+}
+
+# Waits until a backup job has ended, however it ended, and fails when it is
+# still queued or running after the timeout (default 15 minutes). A request
+# that fails counts as not ended yet.
+#   wait_for_backup_job <job id> [<timeout seconds>]
+wait_for_backup_job() {
+  local id="$1" deadline=$((SECONDS + ${2:-900})) body status="unanswered"
+  while true; do
+    if body="$(admin_api GET "/api/admin/jobs/$id?source=application" 2>/dev/null)"; then
+      status="$(node -e '
+        const fs = require("node:fs");
+        const job = JSON.parse(fs.readFileSync(0, "utf8"));
+        console.log(typeof job.status === "string" ? job.status : "unknown");
+      ' <<<"$body" 2>/dev/null)" || status="unknown"
+    fi
+    case "$status" in
+      succeeded | failed | cancelled) return 0 ;;
+    esac
+    ((SECONDS < deadline)) || fail "backup job $id has not ended within the wait (last status: $status)"
+    sleep $((deadline - SECONDS < 5 ? deadline - SECONDS : 5))
+  done
 }
 
 # The agent starts configuration and release helpers with --rm, so their output

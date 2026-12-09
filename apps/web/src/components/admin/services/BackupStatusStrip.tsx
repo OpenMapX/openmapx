@@ -1,0 +1,225 @@
+"use client";
+
+import Alert from "@mui/material/Alert";
+import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import Chip from "@mui/material/Chip";
+import Paper from "@mui/material/Paper";
+import Stack from "@mui/material/Stack";
+import Typography from "@mui/material/Typography";
+import type { AdminBackupStatus } from "@openmapx/core/api-contracts";
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
+import { useAdminFormat } from "@/lib/admin/adminFormat";
+import { adminJobHref } from "@/lib/admin/adminJobNavigation";
+import { serviceAdminQueries } from "@/lib/admin/serviceAdmin";
+import { useActivityClient } from "../activity/activityQueries";
+
+/** How often the status is read again; the same as the backup list. */
+export const BACKUP_STATUS_REFETCH_MS = 60_000;
+
+/** The backup status, read every minute alongside the list. */
+export function useBackupStatus() {
+  const { client, apiUrl } = useActivityClient();
+  return useQuery({
+    ...serviceAdminQueries(client, apiUrl).backupStatus(),
+    refetchInterval: BACKUP_STATUS_REFETCH_MS,
+  });
+}
+
+const LEVEL_COLOR = { ok: "success", warning: "warning", critical: "error" } as const;
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <Box sx={{ minWidth: { xs: "100%", sm: 180 }, flex: "1 1 180px" }}>
+      <Typography component="dt" variant="caption" sx={{ color: "text.secondary" }}>
+        {label}
+      </Typography>
+      <Typography component="dd" variant="body2" sx={{ m: 0 }}>
+        {children}
+      </Typography>
+    </Box>
+  );
+}
+
+function JobLink({ jobId }: { jobId: string }) {
+  const t = useTranslations("adminServices");
+  return (
+    <Button
+      component={Link}
+      href={adminJobHref({ id: jobId, source: "application" })}
+      color="inherit"
+      size="small"
+    >
+      {t("backupsPage.status.openJob")}
+    </Button>
+  );
+}
+
+/**
+ * What the Backups page shows above the list: the last instance backup, the
+ * next scheduled one, the backups filesystem, the last prune and the last run,
+ * with the job that holds the backup slot and any staleness or failure.
+ */
+export function BackupStatusStrip() {
+  const t = useTranslations("adminServices");
+  const { data: status, isError } = useBackupStatus();
+  if (isError && !status)
+    return <Alert severity="warning">{t("backupsPage.status.unavailable")}</Alert>;
+  if (!status) return null;
+  return <BackupStatusView status={status} />;
+}
+
+function BackupStatusView({ status }: { status: AdminBackupStatus }) {
+  const t = useTranslations("adminServices");
+  const format = useAdminFormat();
+  const inventory = status.inventoryAvailable;
+  const holder = status.slotHolder;
+  const holderJob = holder
+    ? t("backupsPage.status.holder", {
+        type: holder.type.replaceAll(".", "_"),
+        operation: holder.operation ?? "",
+      })
+    : null;
+  const lastRun = status.lastRun;
+  const prune = status.lastPrune;
+  return (
+    <Stack sx={{ gap: 1 }}>
+      <Paper
+        variant="outlined"
+        component="section"
+        aria-label={t("backupsPage.status.region")}
+        sx={{ p: 2 }}
+      >
+        <Box
+          component="dl"
+          sx={{ m: 0, display: "flex", flexWrap: "wrap", columnGap: 3, rowGap: 1.5 }}
+        >
+          <Fact label={t("backupsPage.status.lastInstanceBackup")}>
+            {status.lastInstanceBackupAt
+              ? format.dateTime(status.lastInstanceBackupAt)
+              : inventory
+                ? t("backupsPage.status.none")
+                : t("backupsPage.status.unknown")}
+          </Fact>
+          <Fact label={t("backupsPage.status.nextBackup")}>
+            {status.scheduleEnabled ? (
+              <>
+                {status.nextScheduledAt
+                  ? format.dateTime(status.nextScheduledAt)
+                  : t("backupsPage.status.nextUnknown")}
+                <Typography
+                  component="span"
+                  variant="caption"
+                  sx={{ display: "block", color: "text.secondary" }}
+                >
+                  {status.scheduleTime
+                    ? t("backupsPage.status.scheduleDaily", { time: status.scheduleTime })
+                    : t("backupsPage.status.scheduleDefault")}
+                </Typography>
+              </>
+            ) : (
+              t("backupsPage.status.scheduleOff")
+            )}
+          </Fact>
+          <Fact label={t("backupsPage.status.storage")}>
+            {status.backupsFilesystem ? (
+              <Stack
+                component="span"
+                direction="row"
+                sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}
+              >
+                <span>
+                  {t("backupsPage.status.free", {
+                    free: format.bytes(status.backupsFilesystem.freeBytes),
+                    capacity: format.bytes(status.backupsFilesystem.totalBytes),
+                  })}
+                </span>
+                <Chip
+                  size="small"
+                  variant="outlined"
+                  color={LEVEL_COLOR[status.backupsFilesystem.level]}
+                  label={t("backupsPage.status.level", { level: status.backupsFilesystem.level })}
+                />
+              </Stack>
+            ) : (
+              t("backupsPage.status.notReported")
+            )}
+          </Fact>
+          <Fact label={t("backupsPage.status.stored")}>
+            {status.count !== null && status.totalBytes !== null
+              ? t("backupsPage.status.storedValue", {
+                  count: status.count,
+                  size: format.bytes(status.totalBytes),
+                })
+              : t("backupsPage.status.unknown")}
+          </Fact>
+          <Fact label={t("backupsPage.status.lastRun")}>
+            {lastRun
+              ? t("backupsPage.status.lastRunValue", {
+                  outcome: lastRun.outcome,
+                  at: format.dateTime(lastRun.at),
+                })
+              : t("backupsPage.status.none")}
+          </Fact>
+          <Fact label={t("backupsPage.status.lastPrune")}>
+            {prune
+              ? prune.ok
+                ? t("backupsPage.status.pruneSucceeded", { at: format.dateTime(prune.at) })
+                : t("backupsPage.status.pruneFailed", { at: format.dateTime(prune.at) })
+              : inventory
+                ? t("backupsPage.status.none")
+                : t("backupsPage.status.unknown")}
+          </Fact>
+        </Box>
+      </Paper>
+      {holder && holderJob && (
+        <Alert severity="info" action={<JobLink jobId={holder.jobId} />}>
+          <Typography variant="body2">
+            {holder.status === "queued"
+              ? t("backupsPage.status.queued", { job: holderJob })
+              : holder.startedAt
+                ? t("backupsPage.status.runningSince", {
+                    job: holderJob,
+                    since: format.dateTime(holder.startedAt),
+                  })
+                : t("backupsPage.status.running", { job: holderJob })}
+          </Typography>
+          <Typography variant="body2">{t("backupsPage.status.concurrent")}</Typography>
+        </Alert>
+      )}
+      {status.verifying === true && holder?.type !== "backup.verify.run" && (
+        <Alert severity="info">{t("backupsPage.status.verifying")}</Alert>
+      )}
+      {status.stale && (
+        <Alert severity={status.stale.severity === "critical" ? "error" : "warning"}>
+          {t("backupsPage.status.stale", { since: format.dateTime(status.stale.since) })}
+        </Alert>
+      )}
+      {lastRun && lastRun.outcome !== "succeeded" && (
+        <Alert severity="error" action={<JobLink jobId={lastRun.jobId} />}>
+          {lastRun.outcome === "failed"
+            ? t("backupsPage.status.lastRunFailed", { at: format.dateTime(lastRun.at) })
+            : t("backupsPage.status.lastRunRecovery", { at: format.dateTime(lastRun.at) })}
+        </Alert>
+      )}
+      {prune && !prune.ok && (
+        <Alert severity="warning">
+          {prune.problems?.length
+            ? t("backupsPage.status.pruneProblems", {
+                at: format.dateTime(prune.at),
+                problems: prune.problems.join("; "),
+              })
+            : t("backupsPage.status.pruneFailedNoDetail", { at: format.dateTime(prune.at) })}
+        </Alert>
+      )}
+      {!inventory && (
+        <Alert severity="warning" role="alert">
+          {t("backupsPage.status.storeUnavailable")}
+        </Alert>
+      )}
+    </Stack>
+  );
+}

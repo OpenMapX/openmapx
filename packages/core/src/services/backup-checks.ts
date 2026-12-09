@@ -1,0 +1,287 @@
+/**
+ * The agent's record of each backup's checks and of its last ceiling prune,
+ * `infra/docker/state/ops-agent/backup-checks.json`. Version 1 is a contract
+ * between agent releases: a later agent reads what an earlier one wrote, so
+ * the reader ignores every field it does not know. A malformed check or prune
+ * problem drops only itself; an entry is dropped only when its component list
+ * is malformed, and the prune record only when its time or outcome is.
+ */
+import { lstatSync, mkdirSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { z } from "zod";
+import { readBoundedRegularFile } from "../bounded-regular-file";
+import { BACKUP_PRUNE_MAX_PROBLEMS } from "../ops/backup-prune";
+import { atomicWrite } from "../release-files";
+import { BACKUP_MAX_COMPONENTS, type BackupManifest } from "./backup-manifest";
+import { withRecoverableLock } from "./recoverable-lock";
+
+export { BACKUP_PRUNE_MAX_PROBLEMS };
+
+/** Relative to `infra/docker`. */
+export const BACKUP_CHECKS_FILE = "state/ops-agent/backup-checks.json";
+
+/**
+ * The read bound. A record of 512 backups at every maximum (128-character
+ * names, 1,024 component digests, 64-character timestamps) is about 40 MB;
+ * this leaves room for that to grow. A later release may raise it, never
+ * lower it, and the writer refuses a record above it.
+ */
+export const BACKUP_CHECKS_MAX_BYTES = 64 * 1024 * 1024;
+const BACKUP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+export interface BackupCheckEntry {
+  components: string[];
+  integrity: { at: string; ok: boolean } | null;
+  restoreTest: { at: string; ok: boolean; durationMs: number; skipped: "disk" | null } | null;
+}
+
+export interface BackupPruneRecord {
+  at: string;
+  ok: boolean;
+  /** At most sixteen backup names, or "unlisted entry" for a name outside the backup-name pattern. */
+  problems?: string[];
+}
+
+export interface BackupCheckRecord {
+  version: 1;
+  backups: Record<string, BackupCheckEntry>;
+  lastPrune: BackupPruneRecord | null;
+}
+
+const timestamp = z.iso.datetime().max(64);
+const integritySchema = z.object({ at: timestamp, ok: z.boolean() });
+const restoreTestSchema = z.object({
+  at: timestamp,
+  ok: z.boolean(),
+  durationMs: z.number().int().min(0).safe(),
+  skipped: z.enum(["disk"]).nullable(),
+});
+const entrySchema = z.object({
+  components: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(BACKUP_MAX_COMPONENTS),
+  integrity: integritySchema.nullable(),
+  restoreTest: restoreTestSchema.nullable(),
+});
+const problemSchema = z.string().min(1).max(128);
+const pruneSchema = z.object({
+  at: timestamp,
+  ok: z.boolean(),
+  problems: z.array(problemSchema).optional(),
+});
+const pruneHeadSchema = z.object({ at: timestamp, ok: z.boolean() });
+
+const empty = (): BackupCheckRecord => ({ version: 1, backups: {}, lastPrune: null });
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function copyEntry(
+  components: string[],
+  integrity: z.infer<typeof integritySchema> | null,
+  restoreTest: z.infer<typeof restoreTestSchema> | null,
+): BackupCheckEntry {
+  return {
+    components: [...components],
+    integrity: integrity && { at: integrity.at, ok: integrity.ok },
+    restoreTest: restoreTest && {
+      at: restoreTest.at,
+      ok: restoreTest.ok,
+      durationMs: restoreTest.durationMs,
+      skipped: restoreTest.skipped,
+    },
+  };
+}
+
+/** A written entry, every known field well formed. */
+function strictEntryOf(value: unknown): BackupCheckEntry | null {
+  const parsed = entrySchema.safeParse(value);
+  if (!parsed.success) return null;
+  return copyEntry(parsed.data.components, parsed.data.integrity, parsed.data.restoreTest);
+}
+
+/**
+ * A read entry. Its checks are read one by one, so a value a later release
+ * added to a closed set drops only that check, not the entry.
+ */
+function entryOf(value: unknown): BackupCheckEntry | null {
+  if (!isRecord(value)) return null;
+  const components = entrySchema.shape.components.safeParse(value.components);
+  if (!components.success) return null;
+  const integrity = integritySchema.safeParse(value.integrity);
+  const restoreTest = restoreTestSchema.safeParse(value.restoreTest);
+  return copyEntry(
+    components.data,
+    integrity.success ? integrity.data : null,
+    restoreTest.success ? restoreTest.data : null,
+  );
+}
+
+function strictPruneOf(value: unknown): BackupPruneRecord | null {
+  const parsed = pruneSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const { at, ok, problems } = parsed.data;
+  return {
+    at,
+    ok,
+    ...(problems ? { problems: problems.slice(0, BACKUP_PRUNE_MAX_PROBLEMS) } : {}),
+  };
+}
+
+/** A read prune record; a problem it cannot hold is dropped alone. */
+function pruneOf(value: unknown): BackupPruneRecord | null {
+  if (!isRecord(value)) return null;
+  const head = pruneHeadSchema.safeParse(value);
+  if (!head.success) return null;
+  const { at, ok } = head.data;
+  if (!Array.isArray(value.problems)) return { at, ok };
+  const problems = value.problems
+    .filter((problem): problem is string => problemSchema.safeParse(problem).success)
+    .slice(0, BACKUP_PRUNE_MAX_PROBLEMS);
+  return { at, ok, problems };
+}
+
+function parse(raw: unknown): BackupCheckRecord {
+  if (!isRecord(raw) || raw.version !== 1) return empty();
+  const record = empty();
+  if (isRecord(raw.backups))
+    for (const [name, value] of Object.entries(raw.backups)) {
+      if (!BACKUP_NAME.test(name)) continue;
+      const entry = entryOf(value);
+      if (entry) record.backups[name] = entry;
+    }
+  record.lastPrune = pruneOf(raw.lastPrune);
+  return record;
+}
+
+/** The refusal for a record above the read bound, or null when it is within it or absent. */
+function oversizeRefusal(infraDir: string): string | null {
+  let size: number;
+  try {
+    size = lstatSync(join(infraDir, BACKUP_CHECKS_FILE)).size;
+  } catch {
+    return null;
+  }
+  return size > BACKUP_CHECKS_MAX_BYTES
+    ? `The backup check record holds ${size} bytes, more than the ${BACKUP_CHECKS_MAX_BYTES} it may; every backup's integrity is unknown until it is removed`
+    : null;
+}
+
+function readRecord(infraDir: string): BackupCheckRecord {
+  try {
+    const { bytes } = readBoundedRegularFile(join(infraDir, BACKUP_CHECKS_FILE), {
+      maxBytes: BACKUP_CHECKS_MAX_BYTES,
+      label: "The backup check record",
+    });
+    return parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+  } catch {
+    return empty();
+  }
+}
+
+/**
+ * The record, ignoring unknown fields at every level. A missing file, one
+ * that cannot be read or parsed, and one of another version give an empty
+ * record. A record above the read bound is logged and read as holding no
+ * checks, so every backup's integrity is unknown; `updateBackupChecks`
+ * refuses to replace it. This never throws.
+ */
+export function readBackupChecks(infraDir: string): BackupCheckRecord {
+  const oversize = oversizeRefusal(infraDir);
+  if (oversize) {
+    console.warn(oversize);
+    return empty();
+  }
+  return readRecord(infraDir);
+}
+
+/**
+ * The SHA-256 of every component, known or foreign, in `componentOrder`, so
+ * releases that know different component kinds compute the same list.
+ */
+export function componentDigests(manifest: BackupManifest): string[] {
+  const byFile = new Map<string, string>();
+  for (const component of [...manifest.components, ...manifest.foreignComponents])
+    byFile.set(component.file, component.sha256);
+  return manifest.componentOrder.map((file) => {
+    const digest = byFile.get(file);
+    if (digest === undefined) throw Error(`Backup component ${file} has no digest`);
+    return digest;
+  });
+}
+
+/**
+ * The recorded checks of a backup, or null unless the record's component
+ * digests match the manifest's. A manifest rewritten with an earlier expiry
+ * keeps its checks; one whose files changed does not.
+ */
+export function checksFor(
+  record: BackupCheckRecord,
+  manifest: BackupManifest,
+): Omit<BackupCheckEntry, "components"> | null {
+  const entry = Object.hasOwn(record.backups, manifest.name)
+    ? record.backups[manifest.name]
+    : undefined;
+  if (!entry) return null;
+  let digests: string[];
+  try {
+    digests = componentDigests(manifest);
+  } catch {
+    return null;
+  }
+  if (
+    digests.length !== entry.components.length ||
+    digests.some((digest, index) => digest !== entry.components[index])
+  )
+    return null;
+  return { integrity: entry.integrity, restoreTest: entry.restoreTest };
+}
+
+function existingBackups(infraDir: string): Set<string> {
+  try {
+    return new Set(readdirSync(join(infraDir, "backups")));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return new Set();
+    throw error;
+  }
+}
+
+function serialize(record: BackupCheckRecord, keep: Set<string>): string {
+  const backups: Record<string, BackupCheckEntry> = {};
+  for (const [name, value] of Object.entries(record.backups)) {
+    if (!BACKUP_NAME.test(name) || !keep.has(name)) continue;
+    const entry = strictEntryOf(value);
+    if (!entry) throw Error(`Backup check entry ${name} is malformed`);
+    backups[name] = entry;
+  }
+  let lastPrune: BackupPruneRecord | null = null;
+  if (record.lastPrune !== null) {
+    lastPrune = strictPruneOf(record.lastPrune);
+    if (!lastPrune) throw Error("Backup prune record is malformed");
+  }
+  const text = `${JSON.stringify({ version: 1, backups, lastPrune }, null, 2)}\n`;
+  if (Buffer.byteLength(text, "utf8") > BACKUP_CHECKS_MAX_BYTES)
+    throw Error(`The backup check record would exceed ${BACKUP_CHECKS_MAX_BYTES} bytes`);
+  return text;
+}
+
+/**
+ * Reads the record, lets `change` edit it and writes it back by
+ * write-then-rename with mode 0600, serialized by a lock file beside it.
+ * Only known fields are written, and entries of backups no longer in the
+ * store are dropped. A record above the read bound is refused rather than
+ * replaced by one that lost every check.
+ */
+export async function updateBackupChecks(
+  infraDir: string,
+  change: (record: BackupCheckRecord) => void,
+): Promise<void> {
+  const path = join(infraDir, BACKUP_CHECKS_FILE);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  await withRecoverableLock(`${path}.lock`, { purpose: "backup-checks" }, () => {
+    const oversize = oversizeRefusal(infraDir);
+    if (oversize) throw Error(oversize);
+    const record = readRecord(infraDir);
+    change(record);
+    atomicWrite(path, serialize(record, existingBackups(infraDir)), 0o600);
+  });
+}

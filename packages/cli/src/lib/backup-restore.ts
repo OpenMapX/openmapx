@@ -13,19 +13,24 @@ import { execa } from "execa";
 import kleur from "kleur";
 import {
   assertValidBackupName,
+  type BackupDatabaseComponent,
   type BackupManifest,
-  type BackupServiceEntry,
-  type BackupVolumeEntry,
+  type BackupServiceComponent,
+  type BackupVolumeComponent,
+  backupIntegrityProblems,
   type ComposeContext,
   configuredBackupRetentionDays,
   ctxFromRepo,
   dockerCompose,
   filterManifestServices,
+  isServiceComponent,
   listRunningServices,
   readBackupManifest,
+  recordBackupIntegrity,
   resolveBackupDir,
   sha256File,
 } from "./backup-common";
+import { resolveBackupHelperImage } from "./backup-helper-image";
 import { readAppliedRelease, runningMigrationHead } from "./backup-release";
 import { databaseClientExec } from "./database-session";
 import { cliProcessOptions } from "./execution-deadline";
@@ -43,13 +48,36 @@ export interface RestoreBackupInput {
   leaveStopped: boolean;
 }
 
+/** A service of the backup and the components that restore its data. */
+export interface RestoreTarget {
+  id: string;
+  databases: BackupDatabaseComponent[];
+  volumes: BackupVolumeComponent[];
+}
+
 export interface RestorePreflight {
   manifest: BackupManifest;
+  /** The manifest as stored, before any `--services` filter. */
+  stored: BackupManifest;
   backupDir: string;
   /** Services from the (possibly --services-filtered) manifest. */
-  targets: BackupServiceEntry[];
+  targets: RestoreTarget[];
   /** Why the backup's database cannot be restored onto the running release. */
   versionError?: string;
+}
+
+function restoreTargets(manifest: BackupManifest): RestoreTarget[] {
+  return manifest.services.map((service) => {
+    const own = manifest.components.filter(
+      (component): component is BackupServiceComponent =>
+        isServiceComponent(component) && component.service === service.id,
+    );
+    return {
+      id: service.id,
+      databases: own.filter((c): c is BackupDatabaseComponent => c.kind === "database"),
+      volumes: own.filter((c): c is BackupVolumeComponent => c.kind === "volume"),
+    };
+  });
 }
 
 function resolveRestoreRoot(infraDir: string): string {
@@ -67,10 +95,10 @@ function resolveRestoreRoot(infraDir: string): string {
   return rootDir;
 }
 
-/** A volume's backup file, which must exist inside the backup directory. */
-function backupFilePath(backupDir: string, vol: BackupVolumeEntry): string {
+/** A component's backup file, which must exist inside the backup directory. */
+function backupFilePath(backupDir: string, component: BackupServiceComponent): string {
   // Defense-in-depth backstop for the filename validation in readBackupManifest.
-  const file = resolve(backupDir, vol.file);
+  const file = resolve(backupDir, component.file);
   if (!file.startsWith(`${resolve(backupDir)}/`)) {
     throw new Error(`Refusing to read a backup file outside ${backupDir}: ${file}`);
   }
@@ -78,8 +106,8 @@ function backupFilePath(backupDir: string, vol: BackupVolumeEntry): string {
   return file;
 }
 
-async function verifyBackupVolumeFile(
-  volume: BackupVolumeEntry,
+async function verifyBackupComponentFile(
+  volume: BackupServiceComponent,
   backupDir: string,
 ): Promise<string> {
   const file = resolve(backupDir, volume.file);
@@ -130,8 +158,8 @@ async function waitForPostgres(
 }
 
 function containsOpenMapXDatabase(manifest: BackupManifest): boolean {
-  return manifest.services.some((service) =>
-    service.volumes.some((volume) => volume.mode === "pg_dump" && volume.postgresDb === "openmapx"),
+  return manifest.components.some(
+    (component) => component.kind === "database" && component.postgresDb === "openmapx",
   );
 }
 
@@ -392,10 +420,16 @@ export function preflightRestore(
   assertValidBackupName(input.backupId);
   const backupDir = resolveBackupDir(rootDir, input.backupId);
   const manifestPath = join(backupDir, "manifest.json");
-  let manifest = readBackupManifest(manifestPath);
+  const stored = readBackupManifest(manifestPath);
+  let manifest = stored;
 
   if (input.serviceIds && input.serviceIds.length > 0) {
     manifest = filterManifestServices(manifest, input.serviceIds);
+  } else {
+    // A full restore would leave out what this release cannot restore; the
+    // known components of named services can still be restored.
+    const refusal = coreServices.fullRestoreRefusal(manifest);
+    if (refusal) throw new Error(`${refusal}. Restore selected services instead.`);
   }
 
   // The migrator only applies migrations newer than the newest applied one, so
@@ -414,8 +448,9 @@ export function preflightRestore(
 
   return {
     manifest,
+    stored,
     backupDir,
-    targets: manifest.services,
+    targets: restoreTargets(manifest),
     versionError,
   };
 }
@@ -436,11 +471,15 @@ export async function restoreBackup(
   });
   if (pre.versionError) throw new Error(pre.versionError);
   validateRestoreDataProtection(pre.manifest, { rootDir });
+  // Resolved only when a volume archive is restored, before anything is stopped.
+  const helperImage = pre.targets.some((service) => service.volumes.length > 0)
+    ? await resolveBackupHelperImage(infraDir)
+    : undefined;
 
   const ctx = ctxFromRepo(rootDir);
   const running = await listRunningServices(ctx);
   const runningTarTargets = pre.targets
-    .filter((service) => service.volumes.some((volume) => volume.mode === "tar"))
+    .filter((service) => service.volumes.length > 0)
     .map((service) => service.id)
     .filter((id) => running.has(id));
   const dependentStops = requiredDependentStops(pre.manifest, running);
@@ -458,25 +497,35 @@ export async function restoreBackup(
   // Check every file and plan every database restore before anything is
   // stopped or changed, so a backup that cannot be restored leaves the
   // deployment as it was.
-  const plans = new Map<BackupVolumeEntry, coreServices.RestorePass[] | null>();
+  const plans = new Map<BackupDatabaseComponent, coreServices.RestorePass[]>();
   try {
+    const verified = new Set<string>();
     for (const svc of pre.targets) {
-      for (const vol of svc.volumes) {
+      for (const component of [...svc.databases, ...svc.volumes]) {
+        try {
+          backupFilePath(pre.backupDir, component);
+          await verifyBackupComponentFile(component, pre.backupDir);
+        } catch (error) {
+          await recordBackupIntegrity(infraDir, pre.stored, false);
+          throw error;
+        }
+        verified.add(component.file);
+      }
+    }
+    // A full restore has checked the files it restores; the rest are checked
+    // too, so the whole backup's integrity can be recorded. The kit and the
+    // extension state are not restored here, so a problem there is reported
+    // and does not refuse the restore.
+    if (!input.serviceIds?.length) {
+      const problems = await backupIntegrityProblems(pre.backupDir, pre.stored, verified);
+      for (const problem of problems) log.warn(`Backup integrity: ${problem}`);
+      await recordBackupIntegrity(infraDir, pre.stored, problems.length === 0);
+    }
+    for (const svc of pre.targets) {
+      for (const vol of svc.databases) {
         const file = backupFilePath(pre.backupDir, vol);
-        await verifyBackupVolumeFile(vol, pre.backupDir);
-        if (vol.mode === "tar" && !vol.resolvedName) {
-          throw new Error(
-            `Backup entry ${vol.name} is missing its resolved docker volume name — re-create the backup.`,
-          );
-        }
-        if (vol.mode !== "pg_dump") continue;
-        if (!vol.postgresUser || !vol.postgresDb) {
-          throw new Error(
-            `Backup entry ${vol.name} is missing postgres credentials — re-create the backup.`,
-          );
-        }
-        // pg_dump restores require a live server. A service can use this mode
-        // regardless of its id, so never infer the behavior from `postgis`.
+        // Database restores require a live server. A service can hold a
+        // database regardless of its id, so never infer the behavior from `postgis`.
         if (!active.has(svc.id)) {
           log.dim(`  starting ${svc.id} for restore…`);
           await dockerCompose(ctx, ["start", svc.id]);
@@ -523,10 +572,9 @@ export async function restoreBackup(
 
     for (const svc of pre.targets) {
       log.info(kleur.bold(`◆ ${svc.id}`));
-      const pgVolumes = svc.volumes.filter((volume) => volume.mode === "pg_dump");
-      const tarVolumes = svc.volumes.filter((volume) => volume.mode === "tar");
+      const tarVolumes = svc.volumes;
 
-      for (const vol of pgVolumes) {
+      for (const vol of svc.databases) {
         const file = backupFilePath(pre.backupDir, vol);
         if (!active.has(svc.id)) {
           log.dim(`  starting ${svc.id} for restore…`);
@@ -534,11 +582,13 @@ export async function restoreBackup(
           active.add(svc.id);
           if (!running.has(svc.id)) startedForRestore.add(svc.id);
         }
-        const user = vol.postgresUser ?? "";
-        const db = vol.postgresDb ?? "";
+        const user = vol.postgresUser;
+        const db = vol.postgresDb;
         log.dim(`  restoring database ${db} (user=${user}) from ${vol.file}…`);
+        const passes = plans.get(vol);
+        if (passes === undefined) throw new Error(`No restore plan for ${vol.file}`);
         // The live database stays in place until the restored one replaces it.
-        await pgRestoreFromFile(ctx, svc.id, file, user, db, plans.get(vol) ?? null, {
+        await pgRestoreFromFile(ctx, svc.id, file, user, db, passes, {
           before: () => {
             if (db === "openmapx") protectedDatabaseSafe = false;
           },
@@ -561,7 +611,8 @@ export async function restoreBackup(
       for (const vol of tarVolumes) {
         backupFilePath(pre.backupDir, vol);
         log.dim(`  restoring volume ${vol.resolvedName} from ${vol.file}…`);
-        await tarRestoreFromFile(vol.resolvedName ?? "", pre.backupDir, vol.file);
+        if (helperImage === undefined) throw new Error("No archive helper image resolved");
+        await tarRestoreFromFile(vol.resolvedName, pre.backupDir, vol.file, helperImage);
       }
     }
 
@@ -597,9 +648,12 @@ export async function restoreBackup(
       active.add(id);
     }
 
-    const volCount = pre.targets.reduce((n, s) => n + s.volumes.length, 0);
+    const componentCount = pre.targets.reduce(
+      (n, s) => n + s.databases.length + s.volumes.length,
+      0,
+    );
     log.ok(
-      `Restore of ${kleur.bold(input.backupId)} complete — ${pre.targets.length} services, ${volCount} volumes`,
+      `Restore of ${kleur.bold(input.backupId)} complete — ${pre.targets.length} services, ${componentCount} components`,
     );
     return { stopped: [...new Set(stopped)].filter((id) => !active.has(id)) };
   } catch (err) {
@@ -625,9 +679,9 @@ export async function restoreBackup(
 }
 
 /**
- * Checks a database backup against the live server before anything changes:
- * the passes that restore a custom-format archive, or `null` for an older
- * plain-SQL backup. Throws when the backup cannot be restored safely.
+ * Checks a database backup against the live server before anything changes
+ * and returns the passes that restore its custom-format archive. Throws when
+ * the backup cannot be restored safely.
  */
 async function planDatabaseRestore(
   ctx: ComposeContext,
@@ -635,18 +689,8 @@ async function planDatabaseRestore(
   file: string,
   user: string,
   db: string,
-): Promise<coreServices.RestorePass[] | null> {
+): Promise<coreServices.RestorePass[]> {
   coreServices.restoreDatabaseNames(db);
-  // Backups before the database roles hold plain SQL, which only a superuser
-  // session can load. Such a backup of the platform database cannot serve
-  // this release, whose roles must own their objects.
-  if (file.endsWith(".sql.gz")) {
-    if (db === "openmapx")
-      throw new Error(
-        `${file} predates the platform database's roles; restore it with the release that wrote it`,
-      );
-    return null;
-  }
   return coreServices.planArchiveRestore(databaseContainer(ctx, serviceId, file), user);
 }
 
@@ -691,9 +735,8 @@ function databaseContainer(
 
 /**
  * Restores a database backup into a scratch database, then swaps it in for
- * the live one; see `restoreIntoScratchDatabase`. A custom-format archive is
- * restored entry by entry in sessions of each entry's owner, an older
- * plain-SQL backup by the superuser.
+ * the live one; see `restoreIntoScratchDatabase`. The custom-format archive
+ * is restored entry by entry in sessions of each entry's owner.
  */
 async function pgRestoreFromFile(
   ctx: ComposeContext,
@@ -701,17 +744,14 @@ async function pgRestoreFromFile(
   file: string,
   user: string,
   db: string,
-  passes: readonly coreServices.RestorePass[] | null,
+  passes: readonly coreServices.RestorePass[],
   swap: { before(): void; failed(): void },
 ): Promise<void> {
   const container = databaseContainer(ctx, serviceId, file);
   const kept = await coreServices.restoreIntoScratchDatabase(container, {
     superuser: user,
     db,
-    load: (scratch) =>
-      passes === null
-        ? loadPlainDump(ctx, serviceId, file, user, scratch)
-        : coreServices.restoreArchivePasses(container, passes, user, scratch),
+    load: (scratch) => coreServices.restoreArchivePasses(container, passes, user, scratch),
     beforeSwap: swap.before,
     swapFailed: swap.failed,
   });
@@ -719,53 +759,6 @@ async function pgRestoreFromFile(
     log.warn(
       `The replaced database is kept as ${coreServices.restoreDatabaseNames(db).previous}; drop it once you no longer need it. A later release that removes an extension's data refuses to while that extension's database role owns objects in it.`,
     );
-}
-
-/** Older backups: `gunzip <file> | docker compose exec -T <svc> psql -U <user> <db>`. */
-async function loadPlainDump(
-  ctx: ComposeContext,
-  serviceId: string,
-  gzFile: string,
-  user: string,
-  db: string,
-): Promise<void> {
-  // The dump sets an empty search path itself. PostGIS's extension scripts
-  // reset it to the session default, so this load keeps that default.
-  const gunzip = execa("gunzip", ["-c", gzFile], {
-    ...cliProcessOptions(),
-    cwd: ctx.cwd,
-    reject: false,
-    stdout: "pipe",
-  });
-  const psql = execa(
-    "docker",
-    [
-      ...ctx.composeArgs,
-      ...databaseClientExec(serviceId),
-      "psql",
-      "-U",
-      user,
-      "-v",
-      "ON_ERROR_STOP=1",
-      db,
-    ],
-    {
-      ...cliProcessOptions(),
-      cwd: ctx.cwd,
-      env: coreServices.composeEnvironment(),
-      extendEnv: false,
-      reject: false,
-      input: gunzip.stdout ?? undefined,
-    },
-  );
-
-  const [gunzipRes, psqlRes] = await Promise.all([gunzip, psql]);
-  if (gunzipRes.exitCode !== 0) {
-    throw new Error(`gunzip failed: ${gunzipRes.stderr ?? ""}`);
-  }
-  if (psqlRes.exitCode !== 0) {
-    throw new Error(`psql restore failed: ${psqlRes.stderr ?? ""}`);
-  }
 }
 
 /** Runs a command in the service container with `preamble` and the archive on stdin. */
@@ -808,29 +801,43 @@ async function execWithArchive(
   return result;
 }
 
+/**
+ * Restores a volume with the pinned archive helper, as root so it can write
+ * every file back with its owner, without network. It reads the archive
+ * through a read-only bind of the backup directory.
+ */
 async function tarRestoreFromFile(
   volumeName: string,
   backupDir: string,
   fileName: string,
+  helperImage: string,
 ): Promise<void> {
   const result = await execa(
     "docker",
     [
       "run",
       "--rm",
+      "--init",
+      "--pull=never",
+      "--user",
+      "0:0",
+      "--network",
+      "none",
+      "--entrypoint",
+      "sh",
       "-v",
       `${volumeName}:/target`,
       "-v",
       `${backupDir}:/backup:ro`,
-      "alpine",
-      "sh",
+      helperImage,
       "-c",
       // Wipe the volume contents (including dotfiles), then untar. We do NOT
       // swallow `find` errors here — a permission/read-only failure during
       // the wipe is a real problem and we want it to surface rather than
-      // silently leaving stale files for tar to layer on top of.
+      // silently leaving stale files for tar to layer on top of. The archive's
+      // numeric owners are restored, not the helper image's users of the same name.
       `cd /target && find . -mindepth 1 -delete && ` +
-        `tar -xzf /backup/${shellEscape(fileName)} -C /target`,
+        `tar --numeric-owner -xzf /backup/${shellEscape(fileName)} -C /target`,
     ],
     { ...cliProcessOptions(), reject: false },
   );

@@ -44,9 +44,27 @@ vi.mock("../../db/schema", () => ({
   systemSecret: { key: "key" },
 }));
 
+// The operations agent's backup inventory; unreachable unless a test says otherwise.
+const readBackupInventoryPages = vi.hoisted(() => vi.fn());
+vi.mock("../../services/backup-inventory", () => ({ readBackupInventoryPages }));
+
+function inventoryRetention(retentionDays: number | null) {
+  readBackupInventoryPages.mockResolvedValue({
+    backups: [],
+    warningCount: 0,
+    importLeftovers: [],
+    lastPrune: null,
+    retentionDays,
+    verifying: false,
+    instanceId: null,
+  });
+}
+
 let app: FastifyInstance;
+let invalidateBackupInventory: () => void;
 
 beforeAll(async () => {
+  ({ invalidateBackupInventory } = await import("../../services/backup-status.js"));
   const { legalConfigRoute } = await import("../legal-config.js");
   app = Fastify({ logger: false });
   await app.register(legalConfigRoute);
@@ -57,6 +75,8 @@ afterAll(() => app?.close());
 
 beforeEach(() => {
   selectResolveWith = [];
+  invalidateBackupInventory();
+  readBackupInventoryPages.mockRejectedValue(new Error("agent unavailable"));
   for (const key of [
     "LEGAL_CONTROLLER_NAME",
     "LEGAL_CONTROLLER_STREET",
@@ -228,5 +248,31 @@ describe("GET /legal-config", () => {
       auditLogRetentionDays: 730,
       dsarCaseRetentionDays: 60,
     });
+  });
+
+  it("states the retention the agent applies, not the environment's", async () => {
+    inventoryRetention(60);
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
+    const body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
+    expect(body.backupRetentionDays).toBe(60);
+  });
+
+  it("states an adopted platform value while the agent does not answer", async () => {
+    vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
+    selectResolveWith = [
+      {
+        key: "platform.configuration",
+        value: { version: 1, backupRetentionDays: { source: "database", value: 45 } },
+      },
+    ];
+    const body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
+    expect(body.backupRetentionDays).toBe(45);
+  });
+
+  it("asks a failing agent once for repeated requests", async () => {
+    await app.inject({ method: "GET", url: "/legal-config" });
+    const res = await app.inject({ method: "GET", url: "/legal-config" });
+    expect(res.json().backupRetentionDays).toBe(30);
+    expect(readBackupInventoryPages).toHaveBeenCalledTimes(1);
   });
 });

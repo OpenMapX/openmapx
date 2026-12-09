@@ -5,12 +5,22 @@ import { join } from "node:path";
 import * as control from "@openmapx/core/build-artifacts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-targets";
+import { runsInAgent } from "../src/lib/agent-integrations";
 import { dockerDaemonReachable } from "../src/lib/docker";
-import { leasedHostEffect, withHostTargets } from "../src/lib/host-effect";
+import {
+  HostTargetsBusyError,
+  leasedHostEffect,
+  withHostTargets,
+  withServiceLease,
+} from "../src/lib/host-effect";
 
 vi.mock("../src/lib/docker", async (original) => ({
   ...(await original<typeof import("../src/lib/docker")>()),
   dockerDaemonReachable: vi.fn(),
+}));
+vi.mock("../src/lib/agent-integrations", async (original) => ({
+  ...(await original<typeof import("../src/lib/agent-integrations")>()),
+  runsInAgent: vi.fn(() => false),
 }));
 
 let root: string;
@@ -27,6 +37,7 @@ beforeEach(() => {
     errors.push(String(line));
   });
   vi.mocked(dockerDaemonReachable).mockReset().mockResolvedValue(true);
+  vi.mocked(runsInAgent).mockReset().mockReturnValue(false);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -39,6 +50,37 @@ const storeLeases = () =>
   control
     .openLeaseStore({ directory: control.leaseStoreDirectory(infraDir), purpose: "test" })
     .list();
+const leaseOf = (target: string) => storeLeases().find((lease) => lease.targets.includes(target));
+
+/** Another execution's lease on `targets`; the returned function settles and releases it. */
+async function holdTargets(targets: string[], kind = "service.restart") {
+  const owner = {
+    executor: "ops-agent" as const,
+    principal: "api" as const,
+    executionId: `job1_${randomUUID().replaceAll("-", "")}`,
+    operationKey: `opk1_${randomUUID().replaceAll("-", "")}`,
+    operationFingerprint: "a".repeat(64),
+    fingerprint: "b".repeat(64),
+    deadlineAt: Date.now() + 60_000,
+  };
+  const backend = control.localLeaseBackend(
+    control.openLeaseStore({ directory: control.leaseStoreDirectory(infraDir), purpose: "test" }),
+  );
+  const { leaseId } = await backend.acquire({ owner, ownerKind: kind, targets });
+  return async () => {
+    await backend.settle({
+      leaseId,
+      key: null,
+      settlement: {
+        identity: owner,
+        outcome: "committed",
+        publication: "committed",
+        terminalReceiptDigest: "c".repeat(64),
+      },
+    });
+    await backend.release({ leaseId });
+  };
+}
 const U = "6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b";
 const A = "0b6c3a7e-4f2d-4c1b-9a8e-5d7f6e3c2b1a";
 
@@ -247,5 +289,146 @@ describe("host effects under a lease", () => {
       expect.stringContaining(`openmapx control resolve --op ${owner?.owner.operationKey}`),
     );
     stderr.mockRestore();
+  });
+});
+
+describe("one service's lease", () => {
+  it("takes a lease on the one service even inside the agent", async () => {
+    vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "1");
+    vi.mocked(runsInAgent).mockReturnValue(true);
+    await withServiceLease({ kind: "backup.create", serviceId: "traefik" }, async () => {
+      expect(held()).toEqual(["traefik"]);
+    });
+    expect(held()).toEqual([]);
+  });
+
+  it("waits for a busy service and then proceeds", async () => {
+    const release = await holdTargets(["traefik"]);
+    setTimeout(() => void release(), 30);
+    await expect(
+      withServiceLease(
+        { kind: "backup.create", serviceId: "traefik", pollMs: 10, waitMs: 1_000 },
+        async () => "ok",
+      ),
+    ).resolves.toBe("ok");
+    expect(held()).toEqual([]);
+  });
+
+  it("fails naming the holder after the wait", async () => {
+    await holdTargets(["traefik"]);
+    const effect = vi.fn(async () => "x");
+    const failure = withServiceLease(
+      { kind: "backup.create", serviceId: "traefik", pollMs: 10, waitMs: 50 },
+      effect,
+    );
+    await expect(failure).rejects.toThrow(HostTargetsBusyError);
+    await expect(failure).rejects.toThrow(/service\.restart/);
+    expect(effect).not.toHaveBeenCalled();
+  });
+
+  it("gives the lease a two-hour deadline", async () => {
+    await withServiceLease({ kind: "backup.create", serviceId: "traefik" }, async () => {
+      expect(leaseOf("traefik")?.owner.deadlineAt ?? 0).toBeGreaterThan(
+        Date.now() + 2 * 3600_000 - 5_000,
+      );
+    });
+  });
+
+  it("keeps the lease held when the effect is killed by a signal", async () => {
+    await expect(
+      withServiceLease({ kind: "backup.create", serviceId: "traefik" }, async () => {
+        throw Object.assign(new Error("killed"), { signal: "SIGKILL" });
+      }),
+    ).rejects.toThrow("killed");
+    expect(held()).toEqual(["traefik"]);
+    expect(leaseOf("traefik")?.settlement?.outcome).toBe("unknown");
+  });
+
+  it("keeps the lease held when the effect marks itself terminated", async () => {
+    await expect(
+      withServiceLease({ kind: "backup.create", serviceId: "traefik" }, async () => {
+        throw Object.assign(new Error("restart failed"), { isTerminated: true });
+      }),
+    ).rejects.toThrow("restart failed");
+    expect(leaseOf("traefik")?.settlement?.outcome).toBe("unknown");
+  });
+
+  it("releases the lease of an effect that failed by its own report", async () => {
+    await expect(
+      withServiceLease({ kind: "backup.create", serviceId: "traefik" }, async () => {
+        throw new Error("archive failed");
+      }),
+    ).rejects.toThrow("archive failed");
+    expect(held()).toEqual([]);
+  });
+
+  it("keeps the lease held when a failure came with the Docker daemon gone", async () => {
+    vi.mocked(dockerDaemonReachable).mockResolvedValue(false);
+    await expect(
+      withServiceLease({ kind: "backup.create", serviceId: "traefik" }, async () => {
+        throw new Error("lost the daemon");
+      }),
+    ).rejects.toThrow("lost the daemon");
+    expect(held()).toEqual(["traefik"]);
+  });
+
+  it("releases an effect that undid its own work without asking the Docker daemon", async () => {
+    vi.mocked(dockerDaemonReachable).mockResolvedValue(false);
+    const interrupted = Error("Backup interrupted");
+    await expect(
+      withServiceLease(
+        {
+          kind: "backup.create",
+          serviceId: "traefik",
+          contained: (error) => error === interrupted,
+        },
+        async () => {
+          throw interrupted;
+        },
+      ),
+    ).rejects.toBe(interrupted);
+    expect(held()).toEqual([]);
+    expect(dockerDaemonReachable).not.toHaveBeenCalled();
+  });
+
+  it("stops waiting as soon as its signal aborts, without waiting out the poll", async () => {
+    await holdTargets(["traefik"]);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new Error("Backup interrupted")), 30);
+    const started = Date.now();
+    await expect(
+      withServiceLease(
+        {
+          kind: "backup.create",
+          serviceId: "traefik",
+          pollMs: 60_000,
+          waitMs: 600_000,
+          signal: controller.signal,
+        },
+        async () => "x",
+      ),
+    ).rejects.toThrow("Backup interrupted");
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it("reports a busy service once, naming its holder, while it waits", async () => {
+    const lines: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((line: string) => {
+      lines.push(String(line));
+    });
+    const release = await holdTargets(["traefik"]);
+    const waiting = withServiceLease(
+      { kind: "backup.create", serviceId: "traefik", pollMs: 10, waitMs: 10_000 },
+      async () => "archived",
+    );
+    await vi.waitFor(() =>
+      expect(lines.filter((line) => line.startsWith("Waiting for traefik"))).toHaveLength(1),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await release();
+    await expect(waiting).resolves.toBe("archived");
+    const reports = lines.filter((line) => line.startsWith("Waiting for traefik"));
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toContain("service.restart");
   });
 });

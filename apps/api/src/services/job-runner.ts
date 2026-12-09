@@ -174,6 +174,7 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   "standalone.preview",
   "standalone.install",
   "backup.operation.run",
+  "backup.schedule.run",
   "data.operation.run",
   "service.batch.run",
   "service.start",
@@ -197,6 +198,8 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
 /** Administrative job types that are redone rather than parked for observation after an interruption. */
 export const RESTART_FAILS_ADMIN_JOB_TYPES = [
   "system.diagnostics.collect",
+  "backup.copy.run",
+  "backup.verify.run",
 ] as const satisfies readonly AdminJobType[];
 
 export const INTERRUPTED_BY_RESTART_ERROR = "interrupted by restart";

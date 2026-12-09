@@ -1705,3 +1705,51 @@ describe("settleRemainingAdminJobOperations", () => {
     }
   });
 });
+
+describe("resumed single-effect backup jobs", () => {
+  function resumed(jobType: JobContext["jobType"], result: Record<string, unknown>): JobContext {
+    const key = "opk1_scheduledBackup00001";
+    const ctx = context();
+    ctx.jobType = jobType;
+    ctx.observationOnly = true;
+    ctx.payload = { slot: "2026-12-01T04:23:00.000Z" };
+    ctx.protocol = {
+      execution: ctx.execution,
+      operations: {
+        version: 1,
+        steps: {},
+        eventTotal: 0,
+        byteTotal: 0,
+        truncated: false,
+        operations: {
+          [key]: {
+            kind: "backup.create",
+            operationKey: key,
+            operationId: "job1_scheduledBackup00001",
+            fingerprint: "f".repeat(64),
+            deadlineAt: Date.now() + 60_000,
+            phase: "terminal",
+            cursor: 0,
+            events: 0,
+            bytes: 0,
+            truncated: false,
+            terminal: true,
+            result,
+          },
+        },
+      },
+    } as unknown as AdminJobProtocol;
+    return ctx;
+  }
+
+  it("returns the retained result of a resumed backup.schedule.run with one backup.create entry", async () => {
+    vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
+    try {
+      await expect(
+        resumeAdminJobObservation(resumed("backup.schedule.run", { backupId: "s1" })),
+      ).resolves.toMatchObject({ backupId: "s1" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
