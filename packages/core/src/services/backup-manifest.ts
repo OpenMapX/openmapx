@@ -401,6 +401,17 @@ export function parseBackupManifest(raw: unknown, context: string): BackupManife
       `This backup was written by a newer release (format ${formatVersion}); restore it with that release`,
     );
   }
+  // Manifests written before format 1 list their files per service and have
+  // no components; plain-SQL dumps are among them. Some name no version.
+  if (
+    Array.isArray(field(raw, "services")) &&
+    !Object.hasOwn(raw, "components") &&
+    (!Object.hasOwn(raw, "formatVersion") || formatVersion === BACKUP_FORMAT_VERSION)
+  ) {
+    throw new Error(
+      `Unsupported backup format in ${context}: the backup was written before backup format 1; restore it with the release that wrote it`,
+    );
+  }
   if (formatVersion !== BACKUP_FORMAT_VERSION) {
     throw new Error(`Malformed backup format version in ${context}`);
   }

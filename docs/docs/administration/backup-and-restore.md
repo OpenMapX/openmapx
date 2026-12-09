@@ -461,10 +461,16 @@ Pruning and restore both honor the earlier of the current policy and stored expi
 openmapx backup list
 ```
 
-This prints every snapshot under `infra/docker/backups/` with its creation time,
-service and volume counts, and size. A directory with a missing, malformed or unsupported manifest is flagged as **corrupt** in the list and admin table. A corrupt entry
-can't be restored (the CLI errors, and the admin API returns a conflict), but you
-can still delete it to clean up.
+This prints a table of the restorable snapshots under `infra/docker/backups/`
+with their name, creation time, purpose (manual, scheduled, pre-update or
+pre-extension-update), scope (the whole instance or named services), size and
+recorded checks (the last integrity check and restore test). After the table it
+lists each **corrupt** entry with its reason: no manifest, a malformed or
+unsupported manifest, a missing file, or an unsafe entry (a symlink or another
+entry that is not a directory, under a backup's name). Leftovers of an
+interrupted import follow. `openmapx backup list --json` prints the same as
+JSON, for scripts. A corrupt entry can't be restored (the CLI errors, and the
+admin API returns a conflict), but you can still delete it to clean up.
 
 ## Restoring
 
@@ -530,9 +536,11 @@ every service and volume as it was. What an operator needs to know:
 - **A failure leaves the live database as it was**, and the stopped services
   are started again. Clients still connected when the restored database
   replaces the live one are disconnected.
-- **A database dump must be a custom-format archive** (`.dump`). Plain SQL
-  dumps (`.sql.gz`), which backups before the database roles held, are refused
-  for every database; restore such a backup with the release that wrote it.
+- **A backup must be in backup format 1**, whose database dumps are
+  custom-format archives (`.dump`). A backup written before it, including one
+  that holds plain SQL dumps (`.sql.gz`), is refused with "Unsupported backup
+  format in …: the backup was written before backup format 1"; restore such a
+  backup with the release that wrote it.
 
 When it restores the OpenMapX database, the CLI also closes every job the
 snapshot still shows as in progress, before the API restarts. That covers queued,

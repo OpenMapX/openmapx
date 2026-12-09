@@ -482,6 +482,10 @@ and the restore prerequisites and recovery procedure.
 | `backup prune`          | Delete backups older than the retention period. Flag: `--retention-days <days>` (defaults to `RETENTION_BACKUP_DAYS`, itself 30).                                                                                                                                                                                                                                                                                                                                                       |
 | `backup delete <name>`  | Delete a backup directory.                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
+`backup list` also lists after the table, as `unsafe_entry`, a symlink or
+another entry that is not a directory under a backup's name, as the operations
+agent's inventory reports it.
+
 Every `backup` command except `list` holds the backup-store lock
 (`infra/docker/backups/.backup-store.lock`) for its whole run, so it never
 overlaps another backup command or a backup operation of the operations agent. A

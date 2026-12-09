@@ -2716,6 +2716,34 @@ describe("backup create command", () => {
     }
   });
 
+  it("lists a symlink or a file with a backup's name as an unsafe entry, as the agent does", async () => {
+    const infraDir = join(tmp, "infra", "docker");
+    const real = intactBackup("b1");
+    symlinkSync(real, join(infraDir, "backups", "linked"));
+    writeFileSync(join(infraDir, "backups", "plain-file"), "x");
+    writeFileSync(join(infraDir, "backups", "not a backup name"), "x");
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    try {
+      const json = await runCli(["backup", "list", "--json"]);
+      expect(json.code).toBe(0);
+      expect(
+        JSON.parse(json.stdout).backups.map((entry: { name: string; corruptReason?: string }) => [
+          entry.name,
+          entry.corruptReason,
+        ]),
+      ).toEqual([
+        ["b1", undefined],
+        ["linked", "unsafe_entry"],
+        ["plain-file", "unsafe_entry"],
+      ]);
+      const text = await runCli(["backup", "list"]);
+      expect(text.stdout).toContain("Corrupt: linked (unsafe_entry)");
+      expect(text.stdout).toContain("Corrupt: plain-file (unsafe_entry)");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("lists purpose, scope and checks in the table, and corrupt entries and import leftovers after it", async () => {
     const infraDir = join(tmp, "infra", "docker");
     const dir = intactBackup(

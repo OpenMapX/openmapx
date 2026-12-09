@@ -836,7 +836,7 @@ export interface BackupInventoryRow {
   release: string | null;
   checks: BackupChecks | null;
   corrupt?: true;
-  corruptReason?: "missing_manifest" | "invalid_manifest" | "missing_file";
+  corruptReason?: "missing_manifest" | "invalid_manifest" | "missing_file" | "unsafe_entry";
 }
 
 export interface BackupInventoryListing {
@@ -868,7 +868,9 @@ function inventoryRow(
   name: string,
   record: coreServices.BackupCheckRecord,
 ): BackupInventoryRow {
-  const corrupt = (reason: "missing_manifest" | "invalid_manifest"): BackupInventoryRow => ({
+  const corrupt = (
+    reason: "missing_manifest" | "invalid_manifest" | "unsafe_entry",
+  ): BackupInventoryRow => ({
     name,
     createdAt: null,
     expiresAt: null,
@@ -881,6 +883,11 @@ function inventoryRow(
     corruptReason: reason,
   });
   const directory = join(backupsRoot, name);
+  try {
+    if (!lstatSync(directory).isDirectory()) return corrupt("unsafe_entry");
+  } catch {
+    return corrupt("unsafe_entry");
+  }
   const manifestPath = join(directory, "manifest.json");
   if (!existsSync(manifestPath)) return corrupt("missing_manifest");
   let manifest: BackupManifest;
@@ -930,7 +937,9 @@ export function listBackupInventory(opts: { rootDir?: string } = {}): BackupInve
       importLeftovers.push(entry.name);
       continue;
     }
-    if (!entry.isDirectory() || !isValidBackupName(entry.name)) continue;
+    // A symlink or another entry that is not a directory, under a backup's
+    // name, is listed as unsafe, as the agent's inventory reports it.
+    if (!isValidBackupName(entry.name)) continue;
     const row = inventoryRow(backupsRoot, entry.name, record);
     (row.createdAt === null ? unreadable : readable).push(row);
   }
@@ -1148,6 +1157,12 @@ export function deleteBackup(opts: DeleteBackupOptions): void {
  * store lock. Only the agent's fixed CLI runner sets the flag, and only then;
  * a host run never counts as held, whatever it inherited. The flag is removed
  * once read, so no process the command starts inherits it.
+ *
+ * The flag counts only inside the agent's image. An agent run from source
+ * (`pnpm dev` in `apps/ops-agent`) runs this CLI under tsx, where it is
+ * ignored: the command then waits a minute for the lock its own agent holds
+ * and fails busy, so such an agent cannot create, restore, delete or prune
+ * backups. The bundled agent of a deployment is unaffected.
  */
 function storeLockHeldByAgent(): boolean {
   const flagged = process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD === "1";

@@ -140,6 +140,40 @@ describe("backup manifest format 1", () => {
     ).toThrow("Malformed backup format version in x");
   });
 
+  it("refuses a manifest written before format 1 as an unsupported format", () => {
+    const message =
+      "Unsupported backup format in x: the backup was written before backup format 1; restore it with the release that wrote it";
+    const {
+      formatVersion: _version,
+      components: _components,
+      ...unversioned
+    } = read("backup-manifest-format-1.json");
+    expect(() => parseBackupManifest(unversioned, "x")).toThrow(message);
+    // Junk without a version is malformed, not an earlier format.
+    expect(() => parseBackupManifest({ wrong: true }, "x")).toThrow(
+      "Malformed backup format version in x",
+    );
+    // The earlier layout listed each service's files, plain-SQL dumps among
+    // them, and had no components, keys or expiry.
+    expect(() =>
+      parseBackupManifest(
+        {
+          formatVersion: 1,
+          name: "old",
+          createdAt: "2026-04-19T15:23:00.000Z",
+          services: [
+            {
+              id: "postgis",
+              version: "1",
+              volumes: [{ name: "pgdata", file: "postgis__pgdata.sql.gz", mode: "pg_dump" }],
+            },
+          ],
+        },
+        "x",
+      ),
+    ).toThrow(message);
+  });
+
   const LABELS = "Malformed backup labels in x";
   const KEYS = "Malformed backup key fingerprints in x";
   const SCOPE = "Malformed backup scope in x";
