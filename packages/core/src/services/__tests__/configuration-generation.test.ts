@@ -802,13 +802,30 @@ it("refuses a render while .env holds a bad recipient list the host owns, never 
     });
   writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${recipient}\n`, { mode: 0o600 });
   expect(() => render()).not.toThrow();
-  writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${recipient},age1secret\n`, {
+  writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${recipient},age1b-secret\n`, {
     mode: 0o600,
   });
   expect(() => render()).toThrow("BACKUP_RECIPIENTS entry 2 is not an age public key");
-  expect(() => render()).not.toThrow(/age1secret/);
+  expect(() => render()).not.toThrow(/age1b-secret/);
   expect(() =>
     render({ version: 1, backupRecipients: { source: "database", value: [recipient] } }),
+  ).not.toThrow();
+  // The operator's own list is written for this release, so it must hold
+  // keys this release encrypts to, decoded, of one kind.
+  const tag = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
+  const badChecksum = `${recipient.slice(0, -1)}${recipient.at(-1) === "q" ? "p" : "q"}`;
+  for (const [value, problem] of [
+    [`${recipient},${tag}`, "BACKUP_RECIPIENTS entry 2 is not a recipient this release can"],
+    [badChecksum, "BACKUP_RECIPIENTS entry 1 is not a valid age public key"],
+    [`${recipient},age1pq1${"q".repeat(1952)}`, "BACKUP_RECIPIENTS: Backup recipients mix"],
+  ]) {
+    writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${value}\n`, { mode: 0o600 });
+    expect(() => render()).toThrow(problem);
+    expect(() => render()).not.toThrow(tag);
+  }
+  // A list adopted by a later release is read as it is; only the copy refuses it.
+  expect(() =>
+    render({ version: 1, backupRecipients: { source: "database", value: [tag, recipient] } }),
   ).not.toThrow();
   expect(() =>
     renderConfiguration({

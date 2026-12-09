@@ -132,6 +132,18 @@ it("rejects unknown input and missing mutation identity before invoking a produc
   }
   expect(mocks.preview).not.toHaveBeenCalled();
 });
+it("refuses a recipient list this release cannot encrypt to as a bad request", async () => {
+  const message = "Backup recipients entry 2 is not a recipient this release can encrypt to";
+  mocks.preview.mockRejectedValue(new services.BackupRecipientsRefusal(message));
+  const result = await app.inject({
+    method: "POST",
+    url: "/api/admin/platform/configuration/preview",
+    headers: { "idempotency-key": "platform-preview-key-01" },
+    payload: request,
+  });
+  expect(result.statusCode).toBe(400);
+  expect(result.json()).toEqual({ error: message });
+});
 it("keeps host failure details out of public responses", async () => {
   mocks.inspect.mockRejectedValue(Error("/private/host/path secret-value"));
   const result = await app.inject({ url: "/api/admin/platform/configuration" });

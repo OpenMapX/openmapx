@@ -6,26 +6,66 @@
  */
 import { Decrypter, Encrypter, type Identity, type Stanza } from "age-encryption";
 import {
-  ageRecipientKind,
-  MAX_BACKUP_RECIPIENTS,
-  MIXED_RECIPIENTS_MESSAGE,
-  mixesRecipientKinds,
+  type AgeRecipientKind,
+  assertWritableRecipients,
+  BackupRecipientsRefusal,
+  knownRecipientKind,
 } from "./backup-recipients";
 
 export {
+  AGE_HYBRID_RECIPIENT_LENGTH,
   AGE_HYBRID_RECIPIENT_PATTERN,
   AGE_RECIPIENT_MAX_LENGTH,
   AGE_RECIPIENT_PATTERN,
   AGE_X25519_RECIPIENT_PATTERN,
   type AgeRecipientKind,
-  ageRecipientKind,
+  assertWritableRecipients,
   BACKUP_RECIPIENTS_ENV,
+  BackupRecipientsRefusal,
   backupRecipientsSchema,
+  isWellFormedRecipient,
+  isWritableRecipientList,
+  knownRecipientKind,
   MAX_BACKUP_RECIPIENTS,
   MIXED_RECIPIENTS_MESSAGE,
   mixesRecipientKinds,
   parseRecipientList,
 } from "./backup-recipients";
+
+/**
+ * The kind of a recipient this release encrypts to, decoded by the age
+ * implementation, so its checksum and key length are checked; null for any
+ * other value, including a well-formed key of another type.
+ */
+export function ageRecipientKind(value: string): AgeRecipientKind | null {
+  const kind = knownRecipientKind(value);
+  if (kind === null) return null;
+  try {
+    // Decodes the key now; encryption happens only on `encrypt`.
+    new Encrypter().addRecipient(value);
+    return kind;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Refuses a list this release cannot encrypt to: everything
+ * `assertWritableRecipients` refuses, plus a key the age implementation does
+ * not decode. The message names `subject` and the problem, never a value.
+ */
+export function assertEncryptableRecipients(
+  recipients: readonly string[],
+  subject = "Backup recipients",
+): void {
+  assertWritableRecipients(recipients, subject);
+  recipients.forEach((recipient, index) => {
+    if (ageRecipientKind(recipient) === null)
+      throw new BackupRecipientsRefusal(
+        `${subject} entry ${index + 1} is not a valid age public key`,
+      );
+  });
+}
 
 /** A stream that reports its own length for a plaintext of `plainLength` bytes, header included. */
 export type SizedStream = ReadableStream<Uint8Array> & { size(plainLength: number): number };
@@ -35,23 +75,17 @@ export const PASSPHRASE_ENCRYPTED_MESSAGE =
 const AGE_HEADER = new TextEncoder().encode("age-encryption.org/v1\n");
 
 /**
- * Encrypts the stream to every recipient. A recipient outside the grammar or
- * a list that mixes the two kinds is refused before anything is read: a
- * release that cannot encrypt to a configured recipient refuses, never falls
- * back to plaintext.
+ * Encrypts the stream to every recipient. A recipient of a type this release
+ * does not know, an invalid key or a list that mixes kinds is refused before
+ * anything is read: a release that cannot encrypt to a configured recipient
+ * refuses the copy, never falls back to plaintext.
  */
 export async function encryptStream(
   plain: ReadableStream<Uint8Array>,
   recipients: readonly string[],
 ): Promise<SizedStream> {
   if (recipients.length === 0) throw new Error("Encryption needs at least one recipient");
-  if (recipients.length > MAX_BACKUP_RECIPIENTS)
-    throw new Error(`Encryption takes at most ${MAX_BACKUP_RECIPIENTS} recipients`);
-  recipients.forEach((recipient, index) => {
-    if (ageRecipientKind(recipient) === null)
-      throw new Error(`Recipient ${index + 1} is not an age public key (age1… or age1pq1…)`);
-  });
-  if (mixesRecipientKinds(recipients)) throw new Error(MIXED_RECIPIENTS_MESSAGE);
+  assertEncryptableRecipients(recipients);
   const encrypter = new Encrypter();
   for (const recipient of recipients) encrypter.addRecipient(recipient);
   return encrypter.encrypt(plain);

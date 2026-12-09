@@ -211,6 +211,45 @@ describe("platform configuration preview", () => {
     });
     expect(unchanged.affectedServiceIds).toEqual([]);
   });
+  it("adopts only recipients this release can encrypt to, and keeps reading an unchanged list", () => {
+    const classic = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
+    const hybrid = readFileSync(
+      resolve(import.meta.dirname, "fixtures", "portable", "fixture-identity-pq.txt"),
+      "utf8",
+    ).match(/^# public key: (age1pq1\S+)$/m)?.[1] as string;
+    const tag = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
+    // The right form, but the checksum no longer matches.
+    const badChecksum = `${classic.slice(0, -1)}${classic.at(-1) === "q" ? "p" : "q"}`;
+    for (const [value, problem] of [
+      [[badChecksum], "Backup recipients entry 1 is not a valid age public key"],
+      [[classic, tag], "Backup recipients entry 2 is not a recipient this release can encrypt to"],
+      [[hybrid, classic], "Backup recipients: Backup recipients mix post-quantum"],
+    ] as const) {
+      expect(() =>
+        buildPlatformConfigurationPreview({
+          ...input(),
+          changes: { version: 1, backupRecipients: { source: "database", value: [...value] } },
+        }),
+      ).toThrow(
+        expect.objectContaining({
+          name: "BackupRecipientsRefusal",
+          message: expect.stringContaining(problem),
+        }),
+      );
+    }
+    // A list a later release adopted stays readable while another field changes.
+    const currentPlatform = {
+      version: 1 as const,
+      backupRecipients: { source: "database" as const, value: [tag, classic] },
+    };
+    const preview = buildPlatformConfigurationPreview({
+      ...input(),
+      currentPlatform,
+      changes: { ...currentPlatform, backupRetentionDays: { source: "database", value: 14 } },
+    });
+    expect(preview.values.backupRecipients).toEqual([tag, classic]);
+    expect(adminPlatformPreviewSchema.parse(preview)).toEqual(preview);
+  });
   it("carries eight post-quantum hybrid recipients through the preview contract", () => {
     const hybrid = readFileSync(
       resolve(import.meta.dirname, "fixtures", "portable", "fixture-identity-pq.txt"),

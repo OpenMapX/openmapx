@@ -7,6 +7,9 @@ import { platformConfigurationSchema } from "../../../services/platform-configur
 import { adminCommonResponses, adminJson, httpErrorSchema } from "../admin";
 import { adminServiceIdempotencyHeadersSchema } from "./common";
 
+/** The form-level check an administrator's new recipient list must pass before a preview. */
+export { isWritableRecipientList } from "../../../services/backup-recipients";
+
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const revision = z
   .string()

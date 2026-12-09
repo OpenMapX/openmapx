@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { configurationMigrationDocumentSchema } from "../../api/contracts/integration-admin/configuration-migration";
 import {
   platformConfigurationSchema,
   resolvePlatformConfiguration,
@@ -70,7 +71,8 @@ describe("platform ownership", () => {
     ["backupRetentionDays", 36501],
     ["backupRecipients", "age1"],
     ["backupRecipients", ["age1short"]],
-    ["backupRecipients", [`age1pq1${"q".repeat(58)}`]],
+    ["backupRecipients", [`age1zz1${"q".repeat(4090)}`]],
+    ["backupRecipients", [R1.toUpperCase()]],
     ["backupRecipients", Array.from({ length: 9 }, () => R1)],
   ])("rejects malformed %s", (key, value) => {
     expect(
@@ -105,7 +107,34 @@ describe("platform ownership", () => {
       }).values.backupRecipients,
     ).toEqual([]);
   });
-  it("accepts eight post-quantum hybrid recipients and refuses a mixed list", () => {
+  it("reads recipients of a kind this release does not know, and a mix of kinds", () => {
+    // Well-formed bech32 keys: a tag recipient and a made-up `age1zz` type.
+    const tag = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
+    const madeUp = "age1zz1pyh9x7yactnscv2k0wsvt6s0x3vhag7ga5frwhyp5m9lq9f6t7zqvyjkua";
+    for (const value of [[tag], [madeUp, R1], [tag, madeUp]]) {
+      const saved = { version: 1, backupRecipients: { source: "database", value } } as const;
+      expect(platformConfigurationSchema.parse(saved)).toEqual(saved);
+      expect(resolvePlatformConfiguration({ saved }).values.backupRecipients).toEqual(value);
+      const document = {
+        format: "openmapx-configuration",
+        version: 1,
+        exportedAt: "2026-12-01T00:00:00.000Z",
+        settings: {},
+        platform: saved,
+        integrations: [],
+        serviceConfigs: [],
+        bindings: [],
+        installations: [],
+        prerequisites: [],
+      };
+      expect(configurationMigrationDocumentSchema.parse(document)).toEqual(document);
+      expect(
+        resolvePlatformConfiguration({ env: { BACKUP_RECIPIENTS: value.join(",") } }).values
+          .backupRecipients,
+      ).toEqual(value);
+    }
+  });
+  it("reads eight post-quantum hybrid recipients and a mixed list", () => {
     const hybrid = readFileSync(
       join(import.meta.dirname, "fixtures", "portable", "fixture-identity-pq.txt"),
       "utf8",
@@ -126,10 +155,11 @@ describe("platform ownership", () => {
         version: 1,
         backupRecipients: { source: "database", value: [hybrid, R1] },
       }).success,
-    ).toBe(false);
-    expect(() =>
-      resolvePlatformConfiguration({ env: { BACKUP_RECIPIENTS: `${R1},${hybrid}` } }),
-    ).toThrow(/BACKUP_RECIPIENTS: Backup recipients mix post-quantum/);
+    ).toBe(true);
+    expect(
+      resolvePlatformConfiguration({ env: { BACKUP_RECIPIENTS: `${R1},${hybrid}` } }).values
+        .backupRecipients,
+    ).toEqual([R1, hybrid]);
   });
   it("refuses a bad host recipient list by naming the variable, and ignores it once adopted", () => {
     const bad = `${R1},ssh-ed25519 AAAA`;

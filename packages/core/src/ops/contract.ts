@@ -143,7 +143,7 @@ export const OPS_MAX_BACKUP_INVENTORY_ENTRIES = BACKUP_INVENTORY_MAX_ENTRIES;
  * carries: the store-wide fields and its cursor. The agent adds an entry only
  * while the page and this reserve fit the result budget.
  */
-export const OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES = 32 * 1024;
+export const OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES = 48 * 1024;
 
 export const OPS_OPERATION_KINDS = [
   "integration.inventory",

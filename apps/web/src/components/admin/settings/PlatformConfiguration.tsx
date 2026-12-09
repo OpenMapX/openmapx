@@ -22,6 +22,7 @@ import {
   type AdminPlatformPreview,
   adminPlatformPreviewInputSchema,
   adminPlatformPreviewRetainedSchema,
+  isWritableRecipientList,
 } from "@openmapx/core/api-contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -135,6 +136,19 @@ function ReleaseChannelField({
 }
 
 const recipientEntries = (text: string) => text.split(/[\s,]+/).filter(Boolean);
+
+/**
+ * Whether a recipient list the candidate adopts can be written by this
+ * release. An unchanged adopted list passes as it is read, whatever its kinds.
+ */
+const recipientsWritable = (candidate: Configuration, current: Configuration) => {
+  const recipients = candidate.backupRecipients;
+  return (
+    recipients?.source !== "database" ||
+    JSON.stringify(recipients) === JSON.stringify(current.backupRecipients ?? null) ||
+    isWritableRecipientList(recipients.value)
+  );
+};
 
 /**
  * Backup recipients as a multi-line field, one public key per line. The typed
@@ -361,7 +375,8 @@ function PlatformForm({
         expectedCurrentRevisionId: fresh.expectedCurrentRevisionId,
         changes: candidate,
       });
-      if (!parsed.success) throw new PlatformScopeError(t("invalidFields"));
+      if (!parsed.success || !recipientsWritable(parsed.data.changes, fresh.configuration))
+        throw new PlatformScopeError(t("invalidFields"));
       previewKey.current ??= crypto.randomUUID();
       const value = unwrapAdminResponse(
         await previewAdminPlatformConfiguration(
@@ -448,10 +463,11 @@ function PlatformForm({
     applyMutation.reset();
     ordinaryDraft.setValues((old) => ({ ...old, [key]: value }));
   };
-  const validInput = adminPlatformPreviewInputSchema.safeParse({
-    expectedCurrentRevisionId: view.expectedCurrentRevisionId,
-    changes: draft,
-  }).success;
+  const validInput =
+    adminPlatformPreviewInputSchema.safeParse({
+      expectedCurrentRevisionId: view.expectedCurrentRevisionId,
+      changes: draft,
+    }).success && recipientsWritable(draft, view.configuration);
   const previewInScope =
     !retained ||
     platformPreviewWithinScope(

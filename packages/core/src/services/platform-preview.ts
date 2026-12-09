@@ -7,6 +7,7 @@ import {
   configurationReleaseSelectionSchema,
   configurationReleaseServiceImagesSchema,
 } from "../ops/configuration-release-downloads";
+import { assertEncryptableRecipients } from "./backup-encryption";
 import { resolveProxyHost } from "./compose-renderer";
 import {
   type PlatformConfiguration,
@@ -73,6 +74,14 @@ export function buildPlatformConfigurationPreview(input: {
     ...changes,
     version: 1,
   });
+  // Reading tolerates any well-formed recipient; adopting a new list takes
+  // only keys this release can encrypt to, decoded, of one kind.
+  const recipients = configuration.backupRecipients;
+  if (
+    recipients?.source === "database" &&
+    canonicalJson(recipients) !== canonicalJson(input.currentPlatform?.backupRecipients ?? null)
+  )
+    assertEncryptableRecipients(recipients.value);
   const release =
     input.release === undefined
       ? undefined

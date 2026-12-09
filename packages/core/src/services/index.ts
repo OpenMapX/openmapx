@@ -74,6 +74,7 @@ export {
   type BackupPruneSkipReason,
   backupPruneInventory,
 } from "./backup-prune-plan";
+export { BackupRecipientsRefusal } from "./backup-recipients";
 export { backupRetentionExpiry } from "./backup-retention";
 export {
   assertBackupStoreHasRoom,

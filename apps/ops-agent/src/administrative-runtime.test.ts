@@ -1203,6 +1203,19 @@ describe("administrative backup runtime", () => {
       expect(parseOpsResult("backup.list", page)).toEqual(page);
     });
 
+    it("reports recipients of a kind it cannot encrypt to, and a mix, as they are applied", async () => {
+      const { list } = await store();
+      const recipients = [
+        "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj",
+        "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz",
+      ];
+      vi.stubEnv("BACKUP_RECIPIENTS", recipients.join(","));
+      const page = await list();
+      expect(page.recipients).toEqual(recipients);
+      expect(page.retentionDays).toBe(30);
+      expect(parseOpsResult("backup.list", page)).toEqual(page);
+    });
+
     it("answers a listing while a verification is hashing", async () => {
       const { list, verify } = await store();
       const hash = vi.mocked(hashDescriptorAnchoredFileAsync);

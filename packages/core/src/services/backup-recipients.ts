@@ -1,23 +1,35 @@
 /**
- * The grammar of backup recipients: age v1 native public keys of one kind per
- * list, at most eight. Either classic X25519 keys (`age1…`, what
- * `age-keygen -pq=false` makes) or post-quantum hybrid ML-KEM-768 + X25519
- * keys (`age1pq1…`, what plain `age-keygen` makes from age 1.3 on). Stock age
- * refuses to encrypt to both kinds at once, and so does this grammar. Each key
- * is decoded by the age implementation itself, so its checksum and length are
- * checked, not only its alphabet. Tag and plugin recipients are refused.
+ * The grammar of backup recipients, free of imports beyond the schema library
+ * so that browser and contract bundles can load it.
+ *
+ * Reading is tolerant: a stored or received list holds any well-formed age
+ * public key (`age1…`, lower-case bech32, at most 4,096 characters), at most
+ * eight of them, of any kinds. A recipient type a later release adds, or a
+ * mix of kinds, therefore never makes the configuration unreadable.
+ *
+ * Writing is strict to the kinds this release encrypts to, one kind per list:
+ * classic X25519 keys (`age1…`, what `age-keygen -pq=false` makes) or
+ * post-quantum hybrid ML-KEM-768 + X25519 keys (`age1pq1…`, what plain
+ * `age-keygen` makes from age 1.3 on). Stock age refuses to encrypt to both
+ * kinds at once. The key bytes themselves are checked by the age
+ * implementation on the server only (`backup-encryption.ts`).
  */
-import { Encrypter } from "age-encryption";
 import z from "zod/v4";
 
 /** A classic X25519 recipient: bech32 `age` with 32 key bytes. */
 export const AGE_X25519_RECIPIENT_PATTERN = /^age1[02-9ac-hj-np-z]{58}$/;
 /** A post-quantum hybrid recipient: bech32 `age1pq` with 1,216 key bytes. */
 export const AGE_HYBRID_RECIPIENT_PATTERN = /^age1pq1[02-9ac-hj-np-z]{1952}$/;
-/** Either kind; what a schema can say without decoding the key. */
-export const AGE_RECIPIENT_PATTERN = /^age1(?:[02-9ac-hj-np-z]{58}|pq1[02-9ac-hj-np-z]{1952})$/;
-/** The longest recipient, a hybrid one. */
-export const AGE_RECIPIENT_MAX_LENGTH = 1959;
+/**
+ * Any well-formed age public key: lower-case bech32 whose human-readable part
+ * starts with `age` (`age`, `age1pq`, `age1tag`, …), a `1` separator and at
+ * least a checksum's worth of data characters.
+ */
+export const AGE_RECIPIENT_PATTERN = /^age1(?:[0-9a-z]*1)?[02-9ac-hj-np-z]{6,}$/;
+/** The longest recipient a stored or received list may hold. */
+export const AGE_RECIPIENT_MAX_LENGTH = 4096;
+/** The length of a hybrid recipient, the longest kind this release writes. */
+export const AGE_HYBRID_RECIPIENT_LENGTH = 1959;
 export const MAX_BACKUP_RECIPIENTS = 8;
 export const BACKUP_RECIPIENTS_ENV = "BACKUP_RECIPIENTS";
 export const MIXED_RECIPIENTS_MESSAGE =
@@ -25,50 +37,72 @@ export const MIXED_RECIPIENTS_MESSAGE =
 
 export type AgeRecipientKind = "x25519" | "hybrid";
 
+/** A recipient list this release refuses to write or encrypt to; its message holds no value. */
+export class BackupRecipientsRefusal extends Error {
+  override name = "BackupRecipientsRefusal";
+}
+
+/** Whether the value is a well-formed age public key of any kind. */
+export function isWellFormedRecipient(value: string): boolean {
+  return value.length <= AGE_RECIPIENT_MAX_LENGTH && AGE_RECIPIENT_PATTERN.test(value);
+}
+
+/** The kind this release writes that the value spells, by its form alone, or null. */
+export function knownRecipientKind(value: string): AgeRecipientKind | null {
+  if (AGE_X25519_RECIPIENT_PATTERN.test(value)) return "x25519";
+  if (AGE_HYBRID_RECIPIENT_PATTERN.test(value)) return "hybrid";
+  return null;
+}
+
+/** The bech32 human-readable part, which names the recipient's type. */
+const recipientPrefix = (value: string) => value.slice(0, value.lastIndexOf("1"));
+
+/** Whether the list holds recipients of more than one type, told apart by prefix. */
+export function mixesRecipientKinds(recipients: readonly string[]): boolean {
+  return new Set(recipients.map(recipientPrefix)).size > 1;
+}
+
+/** The list as stored or received: tolerant of recipient types and of a mix. */
+export const backupRecipientsSchema = z
+  .array(z.string().max(AGE_RECIPIENT_MAX_LENGTH).regex(AGE_RECIPIENT_PATTERN))
+  .max(MAX_BACKUP_RECIPIENTS);
+
 /**
- * The kind of a recipient the age implementation accepts, or null for a
- * string outside the grammar, with a bad checksum or of another type.
+ * Refuses a list this release cannot write: more than eight entries, an
+ * entry that is not an X25519 or hybrid key by its form, or a mix of the
+ * two. The message names `subject` and the entry's position, never a value.
  */
-export function ageRecipientKind(value: string): AgeRecipientKind | null {
-  const kind = AGE_X25519_RECIPIENT_PATTERN.test(value)
-    ? "x25519"
-    : AGE_HYBRID_RECIPIENT_PATTERN.test(value)
-      ? "hybrid"
-      : null;
-  if (kind === null) return null;
+export function assertWritableRecipients(recipients: readonly string[], subject: string): void {
+  if (recipients.length > MAX_BACKUP_RECIPIENTS)
+    throw new BackupRecipientsRefusal(
+      `${subject} lists ${recipients.length} recipients; at most ${MAX_BACKUP_RECIPIENTS} are allowed`,
+    );
+  recipients.forEach((recipient, index) => {
+    if (knownRecipientKind(recipient) === null)
+      throw new BackupRecipientsRefusal(
+        `${subject} entry ${index + 1} is not a recipient this release can encrypt to; use age1… (X25519) or age1pq1… (post-quantum hybrid) keys`,
+      );
+  });
+  if (mixesRecipientKinds(recipients))
+    throw new BackupRecipientsRefusal(`${subject}: ${MIXED_RECIPIENTS_MESSAGE}`);
+}
+
+/** Whether `assertWritableRecipients` accepts the list. */
+export function isWritableRecipientList(recipients: readonly string[]): boolean {
   try {
-    // Decodes the key now; encryption happens only on `encrypt`.
-    new Encrypter().addRecipient(value);
-    return kind;
+    assertWritableRecipients(recipients, "Backup recipients");
+    return true;
   } catch {
-    return null;
+    return false;
   }
 }
 
-/** Whether the list mixes the two kinds. Entries outside the grammar count as neither. */
-export function mixesRecipientKinds(recipients: readonly string[]): boolean {
-  const kinds = new Set(recipients.map(ageRecipientKind).filter((kind) => kind !== null));
-  return kinds.size > 1;
-}
-
-/** The list as the platform configuration and the agent's results carry it. */
-export const backupRecipientsSchema = z
-  .array(
-    z
-      .string()
-      .max(AGE_RECIPIENT_MAX_LENGTH)
-      .regex(AGE_RECIPIENT_PATTERN)
-      .refine((value) => ageRecipientKind(value) !== null, "Not a valid age public key"),
-  )
-  .max(MAX_BACKUP_RECIPIENTS)
-  .refine((recipients) => !mixesRecipientKinds(recipients), MIXED_RECIPIENTS_MESSAGE);
-
 /**
- * The comma-separated host variable as a list: entries trimmed, an empty or
- * blank value meaning none. Refuses an entry the age implementation does not
- * accept as an X25519 or hybrid key, an empty entry, more than eight entries
- * and a list that mixes the two kinds. The message names the variable and the
- * entry's position, never a value.
+ * The comma-separated host variable as a list, read tolerantly: entries
+ * trimmed, an empty or blank value meaning none. Refuses only a malformed
+ * list: an entry that is not a well-formed age public key, an empty entry and
+ * more than eight entries. The message names the variable and the entry's
+ * position, never a value.
  */
 export function parseRecipientList(value: string): string[] {
   if (value.trim() === "") return [];
@@ -78,12 +112,10 @@ export function parseRecipientList(value: string): string[] {
       `${BACKUP_RECIPIENTS_ENV} lists ${entries.length} recipients; at most ${MAX_BACKUP_RECIPIENTS} are allowed`,
     );
   entries.forEach((entry, index) => {
-    if (ageRecipientKind(entry) === null)
+    if (!isWellFormedRecipient(entry))
       throw new Error(
-        `${BACKUP_RECIPIENTS_ENV} entry ${index + 1} is not an age public key (age1… or age1pq1…)`,
+        `${BACKUP_RECIPIENTS_ENV} entry ${index + 1} is not an age public key (age1…)`,
       );
   });
-  if (mixesRecipientKinds(entries))
-    throw new Error(`${BACKUP_RECIPIENTS_ENV}: ${MIXED_RECIPIENTS_MESSAGE}`);
   return entries;
 }

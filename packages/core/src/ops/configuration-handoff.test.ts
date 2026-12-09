@@ -104,4 +104,18 @@ it("bounds private platform intent without admitting plaintext recovery credenti
     },
   };
   expect(platformConfigurationIntentSchema.parse(withRecipients)).toEqual(withRecipients);
+  // So do eight of the longest recipients a stored list may hold.
+  const longest = {
+    version: 1,
+    backupRecipients: {
+      source: "database",
+      value: Array.from({ length: 8 }, () => `age1zz1${"q".repeat(4089)}`),
+    },
+  };
+  const withLongest = {
+    ...withRecipients,
+    sourceSnapshot: { ...value.sourceSnapshot, platform: longest },
+    configuration: longest,
+  };
+  expect(platformConfigurationIntentSchema.parse(withLongest)).toEqual(withLongest);
 });

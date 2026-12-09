@@ -226,6 +226,36 @@ it("shows an adopted recipient list on its own lines", async () => {
   expect(field).toHaveValue(`${R1}\n${R2}`);
   expect(field).toBeEnabled();
 });
+it("keeps an adopted list of a kind it cannot write while another field changes, but refuses typing one", async () => {
+  // A well-formed tag recipient, a type this release does not encrypt to.
+  const tag = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
+  mocks.get.mockResolvedValue({
+    status: 200,
+    data: {
+      ...initial,
+      configuration: { version: 1, backupRecipients: { source: "database", value: [tag, R1] } },
+      values: { ...values, backupRecipients: [tag, R1] },
+      sources: { ...sources, backupRecipients: "database" },
+      pending: [],
+    },
+  });
+  mount("retention");
+  const field = await screen.findByLabelText("Backup recipients");
+  expect(field).toHaveValue(`${tag}\n${R1}`);
+  fireEvent.change(field, { target: { value: `${tag}\n${R2}` } });
+  expect(screen.getByRole("button", { name: "Preview changes" })).toBeDisabled();
+  fireEvent.change(field, { target: { value: `${tag}\n${R1}` } });
+  fireEvent.click(screen.getByRole("button", { name: "Manage Backup retention (days) in UI" }));
+  fireEvent.change(screen.getByLabelText("Backup retention (days)"), { target: { value: "60" } });
+  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+  await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(1));
+  expect(nth(mocks.preview.mock.calls, 0)[0]).toMatchObject({
+    changes: {
+      backupRetentionDays: { source: "database", value: 60 },
+      backupRecipients: { source: "database", value: [tag, R1] },
+    },
+  });
+});
 it("offers stable, preview, main and an exact selector", async () => {
   const user = userEvent.setup();
   mount("release");

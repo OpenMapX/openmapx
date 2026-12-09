@@ -30,6 +30,7 @@ import {
   trustedConfigurationPayloadSchema,
 } from "../ops/trusted-config";
 import { ensureTraefikDynamicDirectory } from "./agent-state";
+import { assertEncryptableRecipients } from "./backup-encryption";
 import { BACKUP_RECIPIENTS_ENV, parseRecipientList } from "./backup-recipients";
 import { withBackupRetentionPolicyChange } from "./backup-retention-store";
 import { CAPABILITY_SECRET_PREFIX, PLATFORM_CAPABILITY_CONSUMERS } from "./capability-endpoints";
@@ -248,7 +249,9 @@ export interface CommitConfigurationOptions {
    * The deployment's settings as `infra/docker/.env` holds them
    * (`OPENMAPX_PROXY_NETWORK`, `RETENTION_BACKUP_DAYS`), for a process whose
    * own environment is not the deployment's, such as the release helper.
-   * Omitted, they are read from this process's environment.
+   * Omitted, they are read from this process's environment, except
+   * `BACKUP_RECIPIENTS`, whose check reads `infra/docker/.env` as the
+   * extensions subnet does, because Compose interpolates it from there.
    */
   env?: Readonly<Record<string, string | undefined>>;
   /**
@@ -1926,13 +1929,19 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
   // network and the API's proxy exclusion must come from this one render.
   const extensionsSubnet =
     options.extensionsSubnet ?? readDeploymentSetting(infraDir, EXTENSIONS_SUBNET_ENV);
-  // The agent receives the host's recipient list unchecked through Compose
-  // interpolation, so a list it could not encrypt to refuses the render.
+  // The agent receives the operator's own recipient list unchecked through
+  // Compose interpolation, so a host-owned list this release could not
+  // encrypt to refuses the render. An adopted list is not checked here: it
+  // was checked when it was adopted, and one a later release adopted must
+  // only refuse the copy.
   if (input.platform?.backupRecipients?.source !== "database")
-    parseRecipientList(
-      (options.env === undefined
-        ? readDeploymentSetting(infraDir, BACKUP_RECIPIENTS_ENV)
-        : options.env[BACKUP_RECIPIENTS_ENV]) ?? "",
+    assertEncryptableRecipients(
+      parseRecipientList(
+        (options.env === undefined
+          ? readDeploymentSetting(infraDir, BACKUP_RECIPIENTS_ENV)
+          : options.env[BACKUP_RECIPIENTS_ENV]) ?? "",
+      ),
+      BACKUP_RECIPIENTS_ENV,
     );
   const context: RenderContext = {
     ...(release

@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type z from "zod/v4";
 import { createCatalogPinSet } from "../catalog-pins/generation";
+import { AGE_RECIPIENT_MAX_LENGTH, MAX_BACKUP_RECIPIENTS } from "../services/backup-recipients";
 import {
   MAX_RECORDED_INVENTORY_BYTES,
   recordedInventoryBytes,
@@ -2850,10 +2849,9 @@ describe("backup inventory result budget", () => {
   const digest = "f".repeat(64);
   const longest = (index: number, length: number) =>
     `${String(index).padStart(3, "0")}${"b".repeat(length - 3)}`;
-  const hybridRecipient = readFileSync(
-    join(import.meta.dirname, "../services/__tests__/fixtures/portable/fixture-identity-pq.txt"),
-    "utf8",
-  ).match(/^# public key: (age1pq1\S+)$/m)?.[1] as string;
+  // The longest recipient a received list may hold, of a type this release
+  // does not know.
+  const longestRecipient = `age1zz1${"q".repeat(AGE_RECIPIENT_MAX_LENGTH - 7)}`;
 
   // Every field at its schema maximum, with the characters JSON writes longest.
   const quotes = (length: number) => '"'.repeat(length);
@@ -2904,11 +2902,22 @@ describe("backup inventory result budget", () => {
     // A control character is written as six bytes.
     lastPrune: { at, ok: false, problems: Array.from({ length: 16 }, () => "\u0001".repeat(128)) },
     retentionDays: 36_500,
-    // Eight post-quantum hybrid keys, the longest recipients the grammar admits.
-    recipients: Array.from({ length: 8 }, () => hybridRecipient),
+    recipients: Array.from({ length: MAX_BACKUP_RECIPIENTS }, () => longestRecipient),
     verifying: false,
     instanceId: "0b6a3f0e-6a8f-4c3e-9f4a-2d8c1e7b5a90",
   };
+
+  it("reads received recipients of unknown kinds and mixed kinds", () => {
+    const tag = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
+    const classic = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
+    for (const recipients of [[tag], [classic, tag], [classic, `age1pq1${"q".repeat(1952)}`]]) {
+      const page = { ...worstEnvelope, recipients };
+      expect(parseOpsResult("backup.list", page)).toEqual(page);
+    }
+    expect(() =>
+      parseOpsResult("backup.list", { ...worstEnvelope, recipients: ["ssh-ed25519 AAAA"] }),
+    ).toThrow();
+  });
 
   it("keeps the worst page envelope within the reserve the agent leaves", () => {
     expect(parseOpsResult("backup.list", worstEnvelope)).toEqual(worstEnvelope);
