@@ -333,7 +333,8 @@ function existingAncestor(path: string): string {
  * no configuration maintenance holds the data-manager fence, no restored
  * database waits for its erasure replay (so no dump carries that marker),
  * and the backups filesystem keeps more than its critical reserve after
- * about `estimateBytes`. The database state is read only when the backup
+ * about `estimateBytes`. A backups filesystem that cannot be measured
+ * refuses the backup. The database state is read only when the backup
  * dumps the platform database.
  */
 export async function assertBackupPreflight(input: {
@@ -355,14 +356,12 @@ export async function assertBackupPreflight(input: {
       );
   }
   const measure = input.measure ?? measureStorage;
-  const backups = filesystemFor(
-    await measure({ backups: existingAncestor(join(input.infraDir, "backups")) }),
-    "backups",
-  );
-  if (!backups) {
-    log.warn("The backups filesystem could not be measured; its free space is not checked");
-    return;
-  }
+  const measuredPath = existingAncestor(join(input.infraDir, "backups"));
+  const backups = filesystemFor(await measure({ backups: measuredPath }), "backups");
+  if (!backups)
+    throw new BackupPreflightError(
+      `The backups filesystem at ${measuredPath} could not be measured; its free space is unknown`,
+    );
   const level = storageLevel({
     ...backups,
     freeBytes: Math.max(0, backups.freeBytes - input.estimateBytes),

@@ -59,6 +59,9 @@ import { formatOneManifest } from "./helpers/backup-manifest";
 const runIntegration = process.env.OPENMAPX_RUN_RESTORE_DATABASE_TESTS === "1";
 const POSTGIS_IMAGE =
   "ghcr.io/baosystems/postgis:18-3.6@sha256:dd7515b7d8b8b8bac3516a9c3e12584df5890b0864c29295c1b934ecd1db81a7";
+/** The operations agent's base image: BusyBox `tar` and `sh`, pinned by digest as every helper is. */
+const HELPER =
+  "node:24.22.2-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8";
 const DATABASE = "openmapx";
 const POSTGRES_USER = "postgres";
 const DELETED_USER_ID = "restore-erased-user";
@@ -704,9 +707,12 @@ describe.skipIf(!runIntegration)("backup restore erasure replay with real Postgr
     fixture.databaseUrl = await livePostgresUrl();
     process.env.DATABASE_URL = fixture.databaseUrl;
     process.env.NODE_ENV = "test";
+    // A volume restore runs the pinned helper, which must already be local.
+    await execa("docker", ["pull", HELPER], { timeout: 90_000 });
+    vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", HELPER);
     const databaseModule = await import("../../../apps/api/src/db/index");
     apiSql = databaseModule.sql;
-  }, 120_000);
+  }, 240_000);
 
   afterAll(async () => {
     await apiSql?.end({ timeout: 2 }).catch(() => undefined);
@@ -714,6 +720,7 @@ describe.skipIf(!runIntegration)("backup restore erasure replay with real Postgr
     if (fixture?.root) rmSync(fixture.root, { recursive: true, force: true });
     if (originalPath === undefined) delete process.env.PATH;
     else process.env.PATH = originalPath;
+    vi.unstubAllEnvs();
   }, 30_000);
 
   it("erases the restored account without touching a suffix-email account", async () => {

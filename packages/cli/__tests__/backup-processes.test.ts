@@ -24,6 +24,11 @@ import {
 } from "../src/commands/backup-processes";
 import { withCliExecutionDeadline } from "../src/lib/execution-deadline";
 
+vi.mock("@openmapx/core/storage", async (original) => ({
+  ...(await original<typeof import("@openmapx/core/storage")>()),
+  measureStorage: (await import("./helpers/backup-storage")).roomyBackupsStorage,
+}));
+
 let root: string;
 const REF = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
 const signal = new AbortController().signal;

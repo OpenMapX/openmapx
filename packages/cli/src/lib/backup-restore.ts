@@ -869,9 +869,10 @@ async function tarRestoreFromFile(
       // Wipe the volume contents (including dotfiles), then untar. We do NOT
       // swallow `find` errors here — a permission/read-only failure during
       // the wipe is a real problem and we want it to surface rather than
-      // silently leaving stale files for tar to layer on top of.
+      // silently leaving stale files for tar to layer on top of. The archive's
+      // numeric owners are restored, not the helper image's users of the same name.
       `cd /target && find . -mindepth 1 -delete && ` +
-        `tar -xzf /backup/${shellEscape(fileName)} -C /target`,
+        `tar --numeric-owner -xzf /backup/${shellEscape(fileName)} -C /target`,
     ],
     { ...cliProcessOptions(), reject: false },
   );

@@ -60,6 +60,10 @@ vi.mock("../src/commands/backup-processes", async (original) => ({
   pgDumpToFile: vi.fn(),
   tarVolumeToFile: vi.fn(),
 }));
+vi.mock("@openmapx/core/storage", async (original) => ({
+  ...(await original<typeof import("@openmapx/core/storage")>()),
+  measureStorage: (await import("./helpers/backup-storage")).roomyBackupsStorage,
+}));
 vi.mock("../src/lib/agent-integrations", async (original) => ({
   ...(await original<typeof import("../src/lib/agent-integrations")>()),
   runsInAgent: vi.fn(() => false),

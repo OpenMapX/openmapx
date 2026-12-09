@@ -32,6 +32,12 @@ describe("the backup's database state read", () => {
     },
   );
 
+  it("names the backup database state in a bad migration timestamp's error", () => {
+    expect(() => parseBackupDatabaseState("x|f|f")).toThrow(
+      'Invalid migration timestamp in backup database state: "x"',
+    );
+  });
+
   it("reads each optional table only after finding it", () => {
     expect(BACKUP_DATABASE_STATE_SQL).toContain(
       "WHEN to_regclass('data_manager.configuration_fence') IS NULL THEN false",

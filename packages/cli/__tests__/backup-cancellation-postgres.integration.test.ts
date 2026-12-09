@@ -467,15 +467,25 @@ exec "$(cat "$fixture/real-docker")" "$@"
   it("contains a running tar helper with init, removes its partial archive and preserves the source", async () => {
     const directory = mkdtempSync(join(root, "tar-cancel-"));
     // A large sparse file keeps the helper reading and compressing for minutes.
-    await helper(["-c", "truncate -s 64G /source/large"]);
+    expect(await helper(["-c", "truncate -s 64G /source/large && stat -c %s /source/large"])).toBe(
+      "68719476736",
+    );
     rmSync(join(root, "tar-name"), { force: true });
     const controller = new AbortController();
     const observed = tarVolumeToFile(sourceVolume, directory, "archive.gz", controller.signal, {
       helperImage: HELPER,
     }).catch((error) => error);
+    // A helper that exits before it is inspected fails with its own error.
+    const early = observed.then((outcome) => {
+      throw Error(
+        `The tar helper finished before it was inspected: ${outcome instanceof Error ? outcome.message : JSON.stringify(outcome)}`,
+        { cause: outcome },
+      );
+    });
+    early.catch(() => {});
     let name: string | undefined;
     try {
-      await vi.waitFor(
+      const inspected = vi.waitFor(
         async () => {
           name = readFileSync(join(root, "tar-name"), "utf8");
           expect(name).toMatch(/^openmapx-backup-tar-[0-9a-f-]{36}$/);
@@ -493,6 +503,8 @@ exec "$(cat "$fixture/real-docker")" "$@"
         },
         { timeout: 10000 },
       );
+      inspected.catch(() => {});
+      await Promise.race([inspected, early]);
       controller.abort(Error("Cancel real archive"));
       expect(await observed).toEqual(Error("Cancel real archive"));
       expect(await docker(["ps", "-aq", "--filter", `name=^/${name}$`])).toBe("");

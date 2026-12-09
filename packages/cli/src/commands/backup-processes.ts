@@ -28,11 +28,6 @@ export interface BackupComposeContext {
 /** A remote archive writer may still hold the directory; don't remove it. */
 export class BackupWriterUnresolvedError extends Error {}
 
-export function assertBackupMountPath(directory: string): void {
-  if (/[,"'\r\n]/.test(directory))
-    throw Error("Unsupported backup bind path: commas, quotes and newlines are not supported");
-}
-
 // Only the job created here is signalled. Closing the Docker transport's stdin
 // also cancels it when the client receives the CLI's process-group signal.
 const PG_SUPERVISOR = String.raw`token=$1

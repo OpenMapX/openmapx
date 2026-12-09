@@ -298,6 +298,11 @@ describe("restoreBackup core", () => {
       HELPER_IMAGE,
     ]);
     expect(runs[0]?.[15]).toBe("-c");
+    expect(runs[0]?.[16]).toBe(
+      "cd /target && find . -mindepth 1 -delete && " +
+        "tar --numeric-owner -xzf /backup/'timeline__openmapx-files.tar.gz' -C /target",
+    );
+    expect(runs[0]).toHaveLength(17);
     expect(runs[0]).not.toContain("alpine");
   });
 

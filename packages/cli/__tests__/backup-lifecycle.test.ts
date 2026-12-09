@@ -19,6 +19,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-targets";
 import {
   assertBackupPreflight,
+  BackupPreflightError,
   createBackup,
   discoverBackupableServices,
 } from "../src/commands/backup";
@@ -36,6 +37,10 @@ vi.mock("../src/commands/backup-processes", async (original) => ({
   ...(await original<typeof import("../src/commands/backup-processes")>()),
   pgDumpToFile: vi.fn(),
   tarVolumeToFile: vi.fn(),
+}));
+vi.mock("@openmapx/core/storage", async (original) => ({
+  ...(await original<typeof import("@openmapx/core/storage")>()),
+  measureStorage: (await import("./helpers/backup-storage")).roomyBackupsStorage,
 }));
 
 const GiB = 2 ** 30;
@@ -759,6 +764,35 @@ it("measures the nearest existing directory before the backups directory exists"
     measure,
   });
   expect(measure).toHaveBeenCalledWith({ backups: join(root, "infra/docker") });
+});
+
+it("refuses when the backups filesystem cannot be measured", async () => {
+  const measure = measureReturns({ filesystems: [] });
+  const refusal = createBackup({ rootDir: root, name: "b", measureStorage: measure });
+  await expect(refusal).rejects.toBeInstanceOf(BackupPreflightError);
+  await expect(refusal).rejects.toThrow(
+    `The backups filesystem at ${join(root, "infra/docker")} could not be measured; its free space is unknown`,
+  );
+  expect(existsSync(join(backupsRoot(), "b"))).toBe(false);
+  expect(pgDumpToFile).not.toHaveBeenCalled();
+});
+
+it("measures the backups filesystem through the host's statfs", async () => {
+  const { measureStorage: realMeasure } =
+    await vi.importActual<typeof import("@openmapx/core/storage")>("@openmapx/core/storage");
+  const statfs = vi.fn(async () => ({
+    bsize: 4096,
+    blocks: (100 * GiB) / 4096,
+    bavail: (2 * GiB) / 4096,
+    files: 0,
+    ffree: 0,
+  }));
+  const measure: typeof measureStorage = (roots) =>
+    realMeasure(roots, { statfs, stat: async () => ({ dev: 1 }) });
+  await expect(createBackup({ rootDir: root, name: "b", measureStorage: measure })).rejects.toThrow(
+    "Not enough free space for a backup: 2.00 GB free on the backups filesystem, about 0 B needed",
+  );
+  expect(statfs).toHaveBeenCalledWith(join(root, "infra/docker"));
 });
 
 it("passes the archive helper the pinned image it resolved", async () => {

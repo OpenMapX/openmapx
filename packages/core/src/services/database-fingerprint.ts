@@ -68,7 +68,11 @@ export function parseBackupDatabaseState(stdout: string): BackupDatabaseState {
   };
   if (parts.length !== 3)
     throw new Error(`Unexpected backup database state output: ${JSON.stringify(line)}`);
-  const newest = parseSafeNonNegativeInt(parts[0] ?? "", "migration timestamp");
+  const newest = parseSafeNonNegativeInt(
+    parts[0] ?? "",
+    "migration timestamp",
+    "backup database state",
+  );
   return {
     newestMigrationAt: newest === 0 ? null : newest,
     fenceHeld: flag(parts[1]),
@@ -96,13 +100,17 @@ function errorMessage(error: unknown): string {
   return String(error);
 }
 
-function parseSafeNonNegativeInt(raw: string, label: string): number {
+function parseSafeNonNegativeInt(
+  raw: string,
+  label: string,
+  source = "database fingerprint",
+): number {
   if (!/^\d+$/.test(raw)) {
-    throw new Error(`Invalid ${label} in database fingerprint: ${JSON.stringify(raw)}`);
+    throw new Error(`Invalid ${label} in ${source}: ${JSON.stringify(raw)}`);
   }
   const value = Number(raw);
   if (!Number.isSafeInteger(value)) {
-    throw new Error(`Unsafe ${label} in database fingerprint: ${raw}`);
+    throw new Error(`Unsafe ${label} in ${source}: ${raw}`);
   }
   return value;
 }
