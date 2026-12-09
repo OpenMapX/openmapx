@@ -233,6 +233,32 @@ function hashedFileStream(
 }
 
 /**
+ * `input`, failing at its next read once `signal` aborts. The extraction reads
+ * through it, so an abort stops it even when the decrypter has already read
+ * the whole file and only its plaintext is still being written.
+ */
+function stopOnAbort(
+  input: ReadableStream<Uint8Array>,
+  signal: AbortSignal | undefined,
+): ReadableStream<Uint8Array> {
+  if (!signal) return input;
+  const reader = input.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (signal.aborted) {
+        controller.error(signal.reason ?? new BackupImportInterruptedError());
+        await reader.cancel(signal.reason).catch(() => undefined);
+        return;
+      }
+      const { done, value } = await reader.read();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+}
+
+/**
  * The retention an import applies: the applied platform configuration's when
  * a generation applies one, otherwise none beyond the backup's own ceiling.
  */
@@ -320,7 +346,10 @@ async function extractIntoStore(
       : await coreServices.decryptStream(source.stream, options.identity);
   const staging = join(backupsRoot, `.import-${randomBytes(8).toString("hex")}`);
   // Removes the staging directory itself when any member is refused.
-  const { manifest } = await coreServices.extractPortable(plain, staging);
+  const { manifest } = await coreServices.extractPortable(
+    stopOnAbort(plain, options.signal),
+    staging,
+  );
   try {
     if (source.read() !== size)
       throw new Error("The file changed while it was read; nothing was imported");

@@ -16,10 +16,12 @@ import { services as coreServices } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerBackupCommands } from "../src/commands/backup";
-import { importBackup } from "../src/commands/backup-transfer";
+import { BackupImportInterruptedError, importBackup } from "../src/commands/backup-transfer";
 
 /** Every store lock the export takes, and whether the file was written while one was held. */
 const storeLock = vi.hoisted(() => ({ calls: 0, depth: 0 }));
+/** Called once the extraction has received the file's first bytes, when set. */
+const extraction = vi.hoisted(() => ({ afterFirstChunk: null as null | (() => void) }));
 vi.mock("@openmapx/core/server", async (original) => {
   const actual = await original<typeof import("@openmapx/core/server")>();
   const services = actual.services;
@@ -27,6 +29,32 @@ vi.mock("@openmapx/core/server", async (original) => {
     ...actual,
     services: {
       ...services,
+      extractPortable: (
+        input: ReadableStream<Uint8Array>,
+        targetDirectory: string,
+        options?: { maxManifestBytes?: number },
+      ) => {
+        const hook = extraction.afterFirstChunk;
+        if (!hook) return services.extractPortable(input, targetDirectory, options);
+        const reader = input.getReader();
+        let first = true;
+        const observed = new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            const { done, value } = await reader.read();
+            if (done) {
+              controller.close();
+              return;
+            }
+            controller.enqueue(value);
+            if (first) {
+              first = false;
+              hook();
+            }
+          },
+          cancel: (reason) => reader.cancel(reason),
+        });
+        return services.extractPortable(observed, targetDirectory, options);
+      },
       withBackupStoreLock: <T>(
         infraDir: string,
         run: () => Promise<T> | T,
@@ -119,6 +147,7 @@ beforeEach(() => {
   vi.stubEnv("INIT_CWD", cwd);
   vi.stubEnv("BACKUP_RECIPIENTS", "");
   storeLock.calls = 0;
+  extraction.afterFirstChunk = null;
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -265,6 +294,23 @@ describe("backup import", () => {
 
   const leftovers = () => readdirSync(backupsRoot).filter(coreServices.isBackupImportEntry);
 
+  /** Every secret key line of a fixture identity file. */
+  const secretsOf = (identityFile: string) =>
+    readFileSync(identityFile, "utf8")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith("AGE-SECRET-KEY-"));
+
+  /** The error an import is refused with. */
+  async function refusal(running: Promise<unknown>): Promise<Error> {
+    const error = await running.then(
+      () => null,
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(Error);
+    return error as Error;
+  }
+
   beforeEach(() => {
     infraDir = join(cwd, "infra", "docker");
     backupsRoot = join(infraDir, "backups");
@@ -324,14 +370,17 @@ describe("backup import", () => {
   });
 
   it("refuses an identity that does not open the file and leaves no leftover", async () => {
-    await expect(
+    const identityFile = fixture("fixture-identity-pq.txt");
+    const error = await refusal(
       importBackup({
         infraDir,
         file: fixture("fixture-backup.omxbackup.age"),
-        identityFile: fixture("fixture-identity-pq.txt"),
+        identityFile,
         now: FIXTURE_NOW,
       }),
-    ).rejects.toThrow();
+    );
+    expect(error.message).toBe("no identity matched any of the file's recipients");
+    for (const secret of secretsOf(identityFile)) expect(error.message).not.toContain(secret);
     expect(readdirSync(backupsRoot).filter((name) => !name.startsWith(".backup-store"))).toEqual(
       [],
     );
@@ -431,7 +480,11 @@ describe("backup import", () => {
   });
 
   it.each([
-    ["a truncated file", (bytes: Buffer) => bytes.subarray(0, bytes.length - 2048)],
+    [
+      "a truncated file",
+      (bytes: Buffer) => bytes.subarray(0, bytes.length - 2048),
+      "The portable backup file is truncated",
+    ],
     [
       "a changed component byte",
       (bytes: Buffer) => {
@@ -440,14 +493,32 @@ describe("backup import", () => {
         changed[at] = (changed[at] ?? 0) ^ 0xff;
         return changed;
       },
+      "Component search__index.bin does not match its manifest digest",
     ],
-    ["data after the end blocks", (bytes: Buffer) => Buffer.concat([bytes, Buffer.alloc(512, 1)])],
-    ["a file that is not a portable backup", () => Buffer.from("not a backup\n")],
-  ])("refuses %s and leaves nothing behind", async (_label, change) => {
+    [
+      "data after the end blocks",
+      (bytes: Buffer) => Buffer.concat([bytes, Buffer.alloc(512, 1)]),
+      "The portable backup file has data after its end blocks",
+    ],
+    [
+      "a file without its manifest first",
+      // The manifest member: extended header, its records, the ustar header
+      // and 2,199 bytes of manifest padded to 2,560.
+      (bytes: Buffer) => bytes.subarray(3 * 512 + 2560),
+      "The portable backup file must begin with manifest.json",
+    ],
+    [
+      "a file that is not a tar archive",
+      () => Buffer.alloc(1024, "not a backup\n"),
+      "The portable backup file has an invalid header",
+    ],
+  ])("refuses %s and leaves nothing behind", async (_label, change, message) => {
     const plain = readFileSync(fixture("fixture-backup.omxbackup"));
     const file = join(cwd, "changed.omxbackup");
     writeFileSync(file, change(plain));
-    await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).rejects.toThrow();
+    expect((await refusal(importBackup({ infraDir, file, now: FIXTURE_NOW }))).message).toBe(
+      message,
+    );
     expect(readdirSync(backupsRoot).filter((name) => !name.startsWith(".backup-store"))).toEqual(
       [],
     );
@@ -457,18 +528,50 @@ describe("backup import", () => {
     const cipher = readFileSync(fixture("fixture-backup.omxbackup.age"));
     const file = join(cwd, "cut.omxbackup.age");
     writeFileSync(file, cipher.subarray(0, cipher.length - 100));
-    await expect(
-      importBackup({
-        infraDir,
-        file,
-        identityFile: fixture("fixture-identity.txt"),
-        now: FIXTURE_NOW,
-      }),
-    ).rejects.toThrow();
+    const identityFile = fixture("fixture-identity.txt");
+    const error = await refusal(importBackup({ infraDir, file, identityFile, now: FIXTURE_NOW }));
+    // The age STREAM refusal: the cut chunk fails its authentication tag.
+    expect(error.message).toBe("invalid tag");
+    for (const secret of secretsOf(identityFile)) expect(error.message).not.toContain(secret);
     expect(readdirSync(backupsRoot).filter((name) => !name.startsWith(".backup-store"))).toEqual(
       [],
     );
   });
+
+  it.each([
+    ["a plain file", "fixture-backup.omxbackup", undefined],
+    ["an encrypted file", "fixture-backup.omxbackup.age", "fixture-identity.txt"],
+  ])(
+    "stops %s mid-extraction, leaves nothing behind and releases the lock",
+    async (_label, name, identity) => {
+      const file = fixture(name);
+      const identityFile = identity === undefined ? undefined : fixture(identity);
+      const interrupt = new AbortController();
+      let stagedWhenStopped: string[] = [];
+      let lockHeldWhenStopped = 0;
+      extraction.afterFirstChunk = () => {
+        stagedWhenStopped = leftovers();
+        lockHeldWhenStopped = storeLock.depth;
+        interrupt.abort(new BackupImportInterruptedError());
+      };
+      const input = {
+        infraDir,
+        file,
+        ...(identityFile === undefined ? {} : { identityFile }),
+        now: FIXTURE_NOW,
+      };
+      const error = await refusal(importBackup({ ...input, signal: interrupt.signal }));
+      expect(error).toBeInstanceOf(BackupImportInterruptedError);
+      expect(error.message).toBe("The import was interrupted; nothing was imported");
+      expect(stagedWhenStopped).toHaveLength(1);
+      expect(lockHeldWhenStopped).toBe(1);
+      expect(leftovers()).toEqual([]);
+      expect(existsSync(backupDir(NAME))).toBe(false);
+      extraction.afterFirstChunk = null;
+      await expect(importBackup(input)).resolves.toMatchObject({ name: NAME });
+      expect(storeLock.depth).toBe(0);
+    },
+  );
 
   it("refuses a directory in place of the file", async () => {
     await expect(importBackup({ infraDir, file: cwd, now: FIXTURE_NOW })).rejects.toThrow(
