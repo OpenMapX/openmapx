@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { backupPurposeOf } from "../backup-labels";
 import {
+  type BackupComponent,
   type BackupManifest,
   EXTENSION_STATE_FILE,
   fullRestoreRefusal,
@@ -10,6 +12,9 @@ import {
   RECOVERY_KIT_FILE,
   serializeBackupManifest,
 } from "../backup-manifest";
+import { findServiceManifestDirs } from "../manifest-discovery";
+
+const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..", "..");
 
 // Frozen once released: every later release must read these manifests. A
 // release that cannot parse them has broken manifest format 1.
@@ -135,31 +140,56 @@ describe("backup manifest format 1", () => {
     ).toThrow("Malformed backup format version in x");
   });
 
+  const LABELS = "Malformed backup labels in x";
+  const KEYS = "Malformed backup key fingerprints in x";
+  const SCOPE = "Malformed backup scope in x";
+  const TIMESTAMPS = "Malformed backup timestamps in x";
+  const IDENTITY = "Malformed backup identity in x";
+  const RELEASE = "Malformed backup release in x";
+  const MIGRATION = "Malformed backup database migration in x";
+
   it.each([
-    ["a label key without a dot", { labels: { purpose: "manual" } }],
-    ["a label value with a newline", { labels: { "openmapx.job": "a\nb" } }],
-    ["a label value outside printable ASCII", { labels: { "openmapx.job": "café" } }],
+    ["a label key without a dot", { labels: { purpose: "manual" } }, LABELS],
+    ["a label value with a newline", { labels: { "openmapx.job": "a\nb" } }, LABELS],
+    ["a label value outside printable ASCII", { labels: { "openmapx.job": "café" } }, LABELS],
     [
       "33 labels",
       { labels: Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`x.k${i}`, "v"])) },
+      LABELS,
     ],
-    ["missing labels", { labels: undefined }],
-    ["a missing keys object", { keys: undefined }],
+    ["missing labels", { labels: undefined }, LABELS],
+    ["a missing keys object", { keys: undefined }, KEYS],
     [
       "a key fingerprint in upper case",
       { keys: { secretsKey: "A".repeat(64), erasureJournalKey: "b".repeat(64) } },
+      KEYS,
     ],
-    ["a missing erasure journal key fingerprint", { keys: { secretsKey: "a".repeat(64) } }],
-    ["a missing scope", { scope: undefined }],
-    ["a scope outside its grammar", { scope: "Instance" }],
-    ["a scope longer than 32 characters", { scope: `a${"b".repeat(32)}` }],
-    ["a missing expiry", { expiresAt: undefined }],
-    ["an expiry before creation", { expiresAt: "2026-11-30T04:23:00.000Z" }],
-    ["an unparseable creation time", { createdAt: "yesterday" }],
-    ["a name with a slash", { name: "a/b" }],
-    ["a name starting with a dot", { name: ".." }],
-    ["a name longer than 128 characters", { name: "a".repeat(129) }],
-    ["a missing release", { release: undefined }],
+    ["a missing erasure journal key fingerprint", { keys: { secretsKey: "a".repeat(64) } }, KEYS],
+    ["a missing scope", { scope: undefined }, SCOPE],
+    ["a scope outside its grammar", { scope: "Instance" }, SCOPE],
+    ["a scope longer than 32 characters", { scope: `a${"b".repeat(32)}` }, SCOPE],
+    ["a missing expiry", { expiresAt: undefined }, TIMESTAMPS],
+    [
+      "an expiry before creation",
+      { expiresAt: "2026-11-30T04:23:00.000Z" },
+      "Backup expiry is invalid in x",
+    ],
+    ["an unparseable creation time", { createdAt: "yesterday" }, TIMESTAMPS],
+    ["a creation time of 1", { createdAt: "1", expiresAt: "1" }, TIMESTAMPS],
+    ["a creation time in prose", { createdAt: "Dec 1 2026" }, TIMESTAMPS],
+    ["a creation time with an offset", { createdAt: "2026-12-01T05:23:00.000+01:00" }, TIMESTAMPS],
+    ["a creation time without seconds", { createdAt: "2026-12-01T04:23Z" }, TIMESTAMPS],
+    [
+      "a creation time on a day that does not exist",
+      { createdAt: "2026-13-40T04:23:00Z" },
+      TIMESTAMPS,
+    ],
+    ["an expiry of 1", { expiresAt: "1" }, TIMESTAMPS],
+    ["an expiry in prose", { expiresAt: "Dec 31 2026" }, TIMESTAMPS],
+    ["a name with a slash", { name: "a/b" }, IDENTITY],
+    ["a name starting with a dot", { name: ".." }, IDENTITY],
+    ["a name longer than 128 characters", { name: "a".repeat(129) }, IDENTITY],
+    ["a missing release", { release: undefined }, RELEASE],
     [
       "a digest with a prefix",
       {
@@ -169,6 +199,7 @@ describe("backup manifest format 1", () => {
           ociDigest: "b".repeat(64),
         },
       },
+      RELEASE,
     ],
     [
       "a registry digest with a prefix",
@@ -179,20 +210,46 @@ describe("backup manifest format 1", () => {
           ociDigest: `sha256:${"b".repeat(64)}`,
         },
       },
+      RELEASE,
     ],
     [
       "a release without its registry digest field",
       { release: { release: "v1.0.0", manifestDigest: "a".repeat(64) } },
+      RELEASE,
     ],
     [
       "a release id outside its grammar",
       { release: { release: "-v1", manifestDigest: "a".repeat(64), ociDigest: null } },
+      RELEASE,
     ],
-    ["a missing database migration", { databaseMigration: undefined }],
-    ["a database migration with a bad tag", { databaseMigration: { tag: "baseline", when: 1 } }],
-    ["a database migration at time zero", { databaseMigration: { tag: null, when: 0 } }],
-    ["missing services", { services: undefined }],
-    ["missing components", { components: undefined }],
+    ["a missing database migration", { databaseMigration: undefined }, MIGRATION],
+    [
+      "a database migration with a bad tag",
+      { databaseMigration: { tag: "baseline", when: 1 } },
+      MIGRATION,
+    ],
+    ["a database migration at time zero", { databaseMigration: { tag: null, when: 0 } }, MIGRATION],
+    ["missing services", { services: undefined }, "Malformed backup services in x"],
+    [
+      "257 services",
+      {
+        services: Array.from({ length: 257 }, (_, i) => ({ id: `s${i}`, version: "1" })),
+      },
+      "Malformed backup services in x",
+    ],
+    ["missing components", { components: undefined }, "Malformed backup components in x"],
+    [
+      "1025 components",
+      {
+        components: Array.from({ length: 1025 }, (_, i) => ({
+          kind: "search-index",
+          file: `c${i}.bin`,
+          sizeBytes: 1,
+          sha256: "a".repeat(64),
+        })),
+      },
+      "Malformed backup components in x",
+    ],
     [
       "a duplicate service",
       {
@@ -202,6 +259,7 @@ describe("backup manifest format 1", () => {
           { id: "traefik", version: "1.0.0" },
         ],
       },
+      "Duplicate service id in x: postgis",
     ],
     [
       "a service id outside its grammar",
@@ -211,6 +269,7 @@ describe("backup manifest format 1", () => {
           { id: "traefik", version: "1" },
         ],
       },
+      "Invalid service id in x",
     ],
     [
       "an empty service version",
@@ -220,10 +279,22 @@ describe("backup manifest format 1", () => {
           { id: "traefik", version: "1" },
         ],
       },
+      "Invalid service version in x: postgis",
+    ],
+    [
+      "a service version of 257 characters",
+      {
+        services: [
+          { id: "postgis", version: "1".repeat(257) },
+          { id: "traefik", version: "1" },
+        ],
+      },
+      "Invalid service version in x: postgis",
     ],
     [
       "a component of a service the manifest does not list",
       { services: [{ id: "postgis", version: "1.0.0" }] },
+      "Component traefik__openmapx-traefik-acme.tar.gz names a service the backup does not list in x",
     ],
     [
       "a component file with a slash",
@@ -240,57 +311,157 @@ describe("backup manifest format 1", () => {
           },
         ],
       },
+      "Invalid backup file in x",
     ],
-  ])("refuses %s", (_name, change) => {
+  ])("refuses %s", (_name, change, expected) => {
     expect(() =>
       parseBackupManifest({ ...read("backup-manifest-format-1.json"), ...change }, "x"),
-    ).toThrow();
+    ).toThrow(expected);
   });
 
+  const DIGEST = "Invalid backup digest in x";
+  const SIZE = "Invalid backup size in x";
+  const JOURNAL = "Malformed recovery kit journal in x";
+  const EXTENSION_VERSION = "Invalid extension version in x: a";
+  const KIND = "Invalid component kind in x";
+
   it.each([
-    ["a component without a digest", 0, { sha256: undefined }],
-    ["a component with a short digest", 1, { sha256: "a".repeat(63) }],
-    ["a negative size", 0, { sizeBytes: -1 }],
-    ["a fractional size", 0, { sizeBytes: 1.5 }],
-    ["a size beyond a safe integer", 0, { sizeBytes: 2 ** 53 }],
+    ["a component without a digest", 0, { sha256: undefined }, DIGEST],
+    ["a component with a short digest", 1, { sha256: "a".repeat(63) }, DIGEST],
+    ["a negative size", 0, { sizeBytes: -1 }, SIZE],
+    ["a fractional size", 0, { sizeBytes: 1.5 }, SIZE],
+    ["a size beyond a safe integer", 0, { sizeBytes: 2 ** 53 }, SIZE],
     [
       "a component file named like the manifest",
       1,
       { kind: "search-index", file: "manifest.json" },
+      "Invalid backup file in x",
     ],
-    ["a component file longer than 255 characters", 1, { file: `${"a".repeat(250)}.tar.gz` }],
-    ["a database file without the dump suffix", 0, { file: "postgis__openmapx-pgdata.sql" }],
-    ["a volume file without the tar.gz suffix", 1, { file: "traefik__acme.tar" }],
-    ["a database without its postgres user", 0, { postgresUser: undefined }],
-    ["a database with an unsafe postgres database", 0, { postgresDb: "openmapx; drop" }],
-    ["a database volume outside its grammar", 0, { volume: "a/b" }],
-    ["a volume without its resolved name", 1, { resolvedName: undefined }],
-    ["a volume whose resolved name is a path", 1, { resolvedName: "/etc" }],
-    ["a recovery kit under another file name", 2, { file: "kit.tar" }],
-    ["a recovery kit without its journal", 2, { journal: undefined }],
+    [
+      "a component file longer than 255 characters",
+      1,
+      { file: `${"a".repeat(250)}.tar.gz` },
+      "Invalid backup file in x",
+    ],
+    [
+      "a database file without the dump suffix",
+      0,
+      { file: "postgis__openmapx-pgdata.sql" },
+      "A database file must end in .dump in x",
+    ],
+    [
+      "a volume file without the tar.gz suffix",
+      1,
+      { file: "traefik__acme.tar" },
+      "A volume file must end in .tar.gz in x",
+    ],
+    [
+      "a database without its postgres user",
+      0,
+      { postgresUser: undefined },
+      "Invalid postgres user in x",
+    ],
+    [
+      "a database with an unsafe postgres database",
+      0,
+      { postgresDb: "openmapx; drop" },
+      "Invalid postgres database in x",
+    ],
+    ["a database volume outside its grammar", 0, { volume: "a/b" }, "Invalid volume name in x"],
+    [
+      "a volume without its resolved name",
+      1,
+      { resolvedName: undefined },
+      "Invalid docker volume name in x",
+    ],
+    [
+      "a volume whose resolved name is a path",
+      1,
+      { resolvedName: "/etc" },
+      "Invalid docker volume name in x",
+    ],
+    [
+      "a recovery kit under another file name",
+      2,
+      { file: "kit.tar" },
+      "The recovery kit must be recovery-kit.tar in x",
+    ],
+    ["a recovery kit without its journal", 2, { journal: undefined }, JOURNAL],
     [
       "a recovery kit journal with an unparseable start",
       2,
       { journal: { coverageStartedAt: "x", requests: 1 } },
+      JOURNAL,
+    ],
+    [
+      "a recovery kit journal starting at 1",
+      2,
+      { journal: { coverageStartedAt: "1", requests: 1 } },
+      JOURNAL,
+    ],
+    [
+      "a recovery kit journal starting in prose",
+      2,
+      { journal: { coverageStartedAt: "Dec 1 2026", requests: 1 } },
+      JOURNAL,
     ],
     [
       "a recovery kit journal with negative requests",
       2,
       { journal: { coverageStartedAt: "2026-10-01T00:00:00.000Z", requests: -1 } },
+      JOURNAL,
     ],
-    ["extension state under another file name", 3, { file: "extensions.tar.gz" }],
-    ["extension state with a bad extension id", 3, { extensions: [{ id: "Open", version: "1" }] }],
     [
-      "extension state with a version of 65 characters",
+      "extension state under another file name",
       3,
-      { extensions: [{ id: "a", version: "1".repeat(65) }] },
+      { file: "extensions.tar.gz" },
+      "The extension state must be extension-state.tar.gz in x",
     ],
-    ["extension state with a non-ASCII version", 3, { extensions: [{ id: "a", version: "1.0é" }] }],
-    ["extension state with an empty version", 3, { extensions: [{ id: "a", version: "" }] }],
-    ["a kind outside its grammar", 1, { kind: "Volume" }],
-    ["a kind that is not a string", 1, { kind: 3 }],
-  ])("refuses %s", (_name, index, change) => {
-    expect(() => parseBackupManifest(withComponent(index, change), "x")).toThrow();
+    [
+      "extension state with a bad extension id",
+      3,
+      { extensions: [{ id: "Open", version: "1" }] },
+      "Invalid extension id in x",
+    ],
+    [
+      "extension state with a version of 257 characters",
+      3,
+      { extensions: [{ id: "a", version: "1".repeat(257) }] },
+      EXTENSION_VERSION,
+    ],
+    [
+      "extension state with a non-ASCII version",
+      3,
+      { extensions: [{ id: "a", version: "1.0é" }] },
+      EXTENSION_VERSION,
+    ],
+    [
+      "extension state with an empty version",
+      3,
+      { extensions: [{ id: "a", version: "" }] },
+      EXTENSION_VERSION,
+    ],
+    [
+      "extension state listing an extension twice",
+      3,
+      {
+        extensions: [
+          { id: "a", version: "1.0.0" },
+          { id: "a", version: "2.0.0" },
+        ],
+      },
+      "Duplicate extension id in x: a",
+    ],
+    [
+      "extension state with 513 extensions",
+      3,
+      { extensions: Array.from({ length: 513 }, (_, i) => ({ id: `e${i}`, version: "1" })) },
+      "Malformed extension list in x",
+    ],
+    ["a kind outside its grammar", 1, { kind: "Volume" }, KIND],
+    ["a kind that is not a string", 1, { kind: 3 }, KIND],
+  ])("refuses %s", (_name, index, change, expected) => {
+    expect(() => parseBackupManifest(withComponent(index, change), "x")).toThrow(expected);
   });
 
   it("refuses a duplicate component file", () => {
@@ -301,14 +472,91 @@ describe("backup manifest format 1", () => {
     ).toThrow("Duplicate backup file in x");
   });
 
-  it("refuses a second recovery kit or extension state", () => {
+  it("refuses a second recovery kit or extension state, whose file names are fixed", () => {
     for (const index of [2, 3]) {
       const components = fixtureComponents();
       components.push({ ...components[index] });
       expect(() =>
         parseBackupManifest({ ...read("backup-manifest-format-1.json"), components }, "x"),
-      ).toThrow();
+      ).toThrow("Duplicate backup file in x");
     }
+  });
+
+  it("accepts timestamps in UTC with or without milliseconds", () => {
+    const manifest = parseBackupManifest(
+      {
+        ...read("backup-manifest-format-1.json"),
+        createdAt: "2026-12-01T04:23:00Z",
+        expiresAt: "2026-12-31T04:23:00.5Z",
+      },
+      "x",
+    );
+    expect(manifest.createdAt).toBe("2026-12-01T04:23:00Z");
+  });
+
+  it("accepts an extension version of 256 characters and 512 extensions", () => {
+    const longVersion = `1.0.0-${"a".repeat(250)}`;
+    expect(longVersion).toHaveLength(256);
+    const long = parseBackupManifest(
+      withComponent(3, { extensions: [{ id: "a", version: longVersion }] }),
+      "x",
+    );
+    expect(long.components[3]).toMatchObject({ extensions: [{ id: "a", version: longVersion }] });
+    const many = parseBackupManifest(
+      withComponent(3, {
+        extensions: Array.from({ length: 512 }, (_, i) => ({ id: `e${i}`, version: "1" })),
+      }),
+      "x",
+    );
+    expect(many.components[3]).toMatchObject({ extensions: expect.any(Array) });
+  });
+
+  it("accepts every built-in service version", () => {
+    const services = findServiceManifestDirs(join(REPO_ROOT, "services")).map((directory) => {
+      const manifest = JSON.parse(readFileSync(join(directory, "service.json"), "utf8")) as {
+        id: string;
+        version: string;
+      };
+      return { id: manifest.id, version: manifest.version };
+    });
+    expect(services.length).toBeGreaterThan(0);
+    const manifest = parseBackupManifest(
+      { ...read("backup-manifest-format-1.json"), services, components: [] },
+      "built-in services",
+    );
+    expect(manifest.services).toEqual(services);
+  });
+
+  it("ignores fields it does not know inside keys, the journal and extension entries", () => {
+    const raw = withComponent(2, {
+      journal: { coverageStartedAt: "2026-10-01T00:00:00.000Z", requests: 4, rotated: true },
+    });
+    raw.components[3] = {
+      ...raw.components[3],
+      extensions: [{ id: "openconditions", version: "0.9.0", channel: "stable" }],
+    };
+    const manifest = parseBackupManifest(
+      {
+        ...raw,
+        keys: {
+          secretsKey: "a".repeat(64),
+          erasureJournalKey: "b".repeat(64),
+          offlinePackageKey: "c".repeat(64),
+        },
+      },
+      "x",
+    );
+    expect(manifest.keys).toEqual({
+      secretsKey: "a".repeat(64),
+      erasureJournalKey: "b".repeat(64),
+    });
+    expect(manifest.components[2]).toMatchObject({
+      journal: { coverageStartedAt: "2026-10-01T00:00:00.000Z", requests: 4 },
+    });
+    expect((manifest.components[2] as { journal: object }).journal).not.toHaveProperty("rotated");
+    expect((manifest.components[3] as { extensions: object[] }).extensions).toEqual([
+      { id: "openconditions", version: "0.9.0" },
+    ]);
   });
 
   it("refuses a manifest that is not an object", () => {
@@ -419,10 +667,12 @@ describe("serializeBackupManifest", () => {
 
   it("refuses to write what no reader would accept", () => {
     const tooLong = { ...built(), name: "a".repeat(129) };
-    expect(() => serializeBackupManifest(tooLong)).toThrow();
+    expect(() => serializeBackupManifest(tooLong)).toThrow(
+      "Malformed backup identity in backup manifest",
+    );
     const components = built().components.map((c) =>
       c.kind === "extension-state"
-        ? { ...c, extensions: [{ id: "a", version: "v".repeat(65) }] }
+        ? { ...c, extensions: [{ id: "a", version: "v".repeat(257) }] }
         : c,
     );
     expect(() => serializeBackupManifest({ ...built(), components })).toThrow(
@@ -438,6 +688,21 @@ describe("serializeBackupManifest", () => {
       read("backup-manifest-format-1-later-release.json"),
       "fixture",
     );
-    expect(() => serializeBackupManifest(later)).toThrow("does not know");
+    expect(() => serializeBackupManifest(later)).toThrow(
+      "Refusing to write a component of a kind this release does not know",
+    );
+  });
+
+  it("refuses a component whose kind it does not know even when typed as a known one", () => {
+    const tiles = {
+      kind: "tiles",
+      file: "tiles.bin",
+      sizeBytes: 1,
+      sha256: "a".repeat(64),
+    } as unknown as BackupComponent;
+    const manifest = { ...built(), components: [...built().components, tiles] };
+    expect(() => serializeBackupManifest(manifest)).toThrow(
+      `Malformed component entry in backup manifest ${manifest.name}`,
+    );
   });
 });

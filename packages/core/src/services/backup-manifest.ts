@@ -119,12 +119,17 @@ const MIGRATION_TAG_REGEX = /^\d{4}_[a-z0-9_]{1,120}$/;
 const DIGEST_REGEX = /^[a-f0-9]{64}$/;
 const SCOPE_REGEX = /^[a-z][a-z0-9-]{0,31}$/;
 const KIND_REGEX = /^[a-z][a-z0-9-]{0,63}$/;
-const VERSION_REGEX = /^[\x20-\x7E]{1,64}$/;
-const SERVICE_VERSION_REGEX = /^[\x20-\x7E]{1,256}$/;
-const TIMESTAMP_MAX_LENGTH = 64;
+// Service and extension versions: the 256 printable ASCII characters a semantic
+// version in a community manifest or `extension.json` may reach.
+const VERSION_REGEX = /^[\x20-\x7E]{1,256}$/;
+// ISO 8601 in UTC, as `Date.prototype.toISOString` writes it; other forms
+// would leave validity to the engine's `Date.parse` heuristics.
+const TIMESTAMP_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 const MAX_SERVICES = 256;
 const MAX_COMPONENTS = 1024;
-const MAX_EXTENSIONS = 256;
+// One installed extension per community repository (at most 256) plus one per
+// integration record (at most 256).
+const MAX_EXTENSIONS = 512;
 const DATABASE_SUFFIX = ".dump";
 const VOLUME_SUFFIX = ".tar.gz";
 const KNOWN_KINDS = new Set(["database", "volume", "recovery-kit", "extension-state"]);
@@ -145,9 +150,7 @@ function matches(value: unknown, pattern: RegExp, maxLength = Number.MAX_SAFE_IN
 
 function isTimestamp(value: unknown): value is string {
   return (
-    typeof value === "string" &&
-    value.length <= TIMESTAMP_MAX_LENGTH &&
-    Number.isFinite(Date.parse(value))
+    typeof value === "string" && TIMESTAMP_REGEX.test(value) && Number.isFinite(Date.parse(value))
   );
 }
 
@@ -211,7 +214,7 @@ function parseServices(value: unknown, context: string): BackupManifest["service
     const id = field(entry, "id");
     const version = field(entry, "version");
     if (!matches(id, COMPONENT_ID_PATTERN)) throw new Error(`Invalid service id in ${context}`);
-    if (!matches(version, SERVICE_VERSION_REGEX)) {
+    if (!matches(version, VERSION_REGEX)) {
       throw new Error(`Invalid service version in ${context}: ${id as string}`);
     }
     if (seen.has(id as string)) {
@@ -255,6 +258,7 @@ function parseExtensions(
   if (!Array.isArray(value) || value.length > MAX_EXTENSIONS) {
     throw new Error(`Malformed extension list in ${context}`);
   }
+  const seen = new Set<string>();
   return value.map((entry) => {
     if (!isFields(entry)) throw new Error(`Malformed extension entry in ${context}`);
     const id = field(entry, "id");
@@ -263,6 +267,10 @@ function parseExtensions(
     if (!matches(version, VERSION_REGEX)) {
       throw new Error(`Invalid extension version in ${context}: ${id as string}`);
     }
+    if (seen.has(id as string)) {
+      throw new Error(`Duplicate extension id in ${context}: ${id as string}`);
+    }
+    seen.add(id as string);
     return { id: id as string, version: version as string };
   });
 }
@@ -397,7 +405,7 @@ export function parseBackupManifest(raw: unknown, context: string): BackupManife
   }
   const createdAt = field(raw, "createdAt");
   const expiresAt = field(raw, "expiresAt");
-  if (!isTimestamp(createdAt) || typeof expiresAt !== "string") {
+  if (!isTimestamp(createdAt) || !isTimestamp(expiresAt)) {
     throw new Error(`Malformed backup timestamps in ${context}`);
   }
   try {
