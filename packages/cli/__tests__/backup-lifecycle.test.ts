@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import filesystem, {
   existsSync,
   mkdirSync,
@@ -10,8 +11,11 @@ import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as control from "@openmapx/core/build-artifacts";
+import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { heldTargets } from "../../core/src/build-artifacts/__fixtures__/held-targets";
 import { createBackup, discoverBackupableServices } from "../src/commands/backup";
 import {
   BackupWriterUnresolvedError,
@@ -30,8 +34,68 @@ vi.mock("../src/commands/backup-processes", async (original) => ({
 
 let root: string;
 let events: string[];
+/** Each dump, stop, archive and start, with the targets leased while it ran. */
+let steps: string[];
 let failedStops: Set<string>;
 let failedStarts: Map<string, number>;
+let failedArchives: Set<string>;
+
+const infraDir = () => join(root, "infra/docker");
+const held = () => heldTargets(infraDir());
+const step = (name: string) => steps.push(`${name}[${held().join(",")}]`);
+const leaseOf = (target: string) =>
+  control
+    .openLeaseStore({ directory: control.leaseStoreDirectory(infraDir()), purpose: "test" })
+    .list()
+    .find((lease) => lease.targets.includes(target));
+
+/** Another execution's lease on `targets`; the returned function settles and releases it. */
+async function holdTargets(targets: string[], kind: string) {
+  const owner = {
+    executor: "ops-agent" as const,
+    principal: "api" as const,
+    executionId: `job1_${randomUUID().replaceAll("-", "")}`,
+    operationKey: `opk1_${randomUUID().replaceAll("-", "")}`,
+    operationFingerprint: "a".repeat(64),
+    fingerprint: "b".repeat(64),
+    deadlineAt: Date.now() + 60_000,
+  };
+  const backend = control.localLeaseBackend(
+    control.openLeaseStore({ directory: control.leaseStoreDirectory(infraDir()), purpose: "test" }),
+  );
+  const { leaseId } = await backend.acquire({ owner, ownerKind: kind, targets });
+  return async () => {
+    await backend.settle({
+      leaseId,
+      key: null,
+      settlement: {
+        identity: owner,
+        outcome: "committed",
+        publication: "committed",
+        terminalReceiptDigest: "c".repeat(64),
+      },
+    });
+    await backend.release({ leaseId });
+  };
+}
+
+/** The platform database, dumped, and two services archived with tar. */
+function dumpAndTwoTarServices() {
+  service("postgis", {
+    backupMode: "pg_dump",
+    environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "openmapx" },
+  });
+  service("dawarich");
+  service("traefik");
+  vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis,dawarich,traefik");
+  const normal = vi.mocked(execa).getMockImplementation();
+  if (!normal) throw Error("Missing Docker fixture");
+  vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) => {
+    if (command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations")))
+      return Promise.resolve({ exitCode: 0, stdout: "2000|0|\n", stderr: "" });
+    return Reflect.apply(normal, undefined, [command, args, options]);
+  }) as never);
+}
 
 function service(
   id: string,
@@ -133,8 +197,10 @@ beforeEach(() => {
   vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis");
   vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
   events = [];
+  steps = [];
   failedStops = new Set();
   failedStarts = new Map();
+  failedArchives = new Set();
   vi.mocked(execa).mockImplementation(((_command: string, args: string[]) => {
     if (args.includes("config"))
       return Promise.resolve({
@@ -142,10 +208,13 @@ beforeEach(() => {
         stdout: JSON.stringify({ name: "fixture" }),
         stderr: "",
       });
+    // The Docker daemon answers, so a reported failure is a known outcome.
+    if (args[0] === "info") return Promise.resolve({ exitCode: 0, stdout: "daemon", stderr: "" });
     const action = args.includes("start") ? "start" : args.includes("stop") ? "stop" : undefined;
     if (!action) throw Error(`Unexpected fixture operation ${args.join(" ")}`);
     const id = args.at(-1) ?? "";
     events.push(`${action}:${id}`);
+    step(`${action}:${id}`);
     const failure = action === "stop" ? failedStops.delete(id) : (failedStarts.get(id) ?? 0) > 0;
     if (action === "start" && failure) failedStarts.set(id, (failedStarts.get(id) ?? 0) - 1);
     return Promise.resolve({
@@ -154,11 +223,15 @@ beforeEach(() => {
       stderr: failure ? "refused" : "",
     });
   }) as never);
-  vi.mocked(pgDumpToFile).mockImplementation(async (_ctx, _service, _user, _db, output) => {
+  vi.mocked(pgDumpToFile).mockImplementation(async (_ctx, serviceId, _user, _db, output) => {
+    step(`dump:${serviceId}`);
     writeFileSync(output, "synthetic SQL");
   });
   vi.mocked(tarVolumeToFile).mockImplementation(async (_volume, directory, name) => {
+    const serviceId = name.split("__")[0] ?? "";
     events.push("archive");
+    step(`archive:${serviceId}`);
+    if (failedArchives.has(serviceId)) throw Error(`Archive of ${serviceId} failed`);
     writeFileSync(join(directory, name), "synthetic archive");
   });
 });
@@ -173,33 +246,121 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-it("keeps a published backup when restarting the service fails", async () => {
-  failedStarts.set("postgis", 2);
-  await expect(createBackup({ rootDir: root, name: "published" })).rejects.toThrow("refused");
-  const manifest = join(root, "infra/docker/backups/published/manifest.json");
-  expect(existsSync(manifest)).toBe(true);
-  expect(JSON.parse(readFileSync(manifest, "utf8")).name).toBe("published");
-});
-
-it("retries only failed restarts after publication", async () => {
-  service("tileserver");
-  vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis,tileserver");
+it("keeps the service's lease and publishes nothing when restarting it fails", async () => {
   failedStarts.set("postgis", 1);
-  await expect(createBackup({ rootDir: root, name: "restart" })).rejects.toThrow("refused");
-  expect(events.filter((event) => event === "start:tileserver")).toHaveLength(1);
-  expect(events.filter((event) => event === "start:postgis")).toHaveLength(2);
+  await expect(createBackup({ rootDir: root, name: "unrestarted" })).rejects.toThrow("refused");
+  expect(existsSync(join(root, "infra/docker/backups/unrestarted"))).toBe(false);
+  expect(held()).toEqual(["postgis"]);
+  expect(leaseOf("postgis")?.settlement?.outcome).toBe("unknown");
 });
 
 it("restarts a service even when the stop acknowledgement fails", async () => {
   failedStops.add("postgis");
   await expect(createBackup({ rootDir: root, name: "stop" })).rejects.toThrow("refused");
   expect(events).toEqual(["stop:postgis", "start:postgis"]);
+  expect(held()).toEqual([]);
 });
 
-it("restarts every stopped service after an ordinary failure even when a start takes over two seconds", async () => {
+it("dumps first, then stops, archives and starts each tar service before the next", async () => {
+  dumpAndTwoTarServices();
+  await createBackup({ rootDir: root, name: "b1" });
+  expect(steps).toEqual([
+    "dump:postgis[]",
+    "stop:dawarich[dawarich]",
+    "archive:dawarich[dawarich]",
+    "start:dawarich[dawarich]",
+    "stop:traefik[traefik]",
+    "archive:traefik[traefik]",
+    "start:traefik[traefik]",
+  ]);
+  expect(held()).toEqual([]);
+});
+
+it("restarts the failed service while still holding its lease and stops no other", async () => {
+  dumpAndTwoTarServices();
+  failedArchives.add("traefik");
+  await expect(createBackup({ rootDir: root, name: "b2" })).rejects.toThrow(
+    "Archive of traefik failed",
+  );
+  expect(events.filter((event) => event.startsWith("stop"))).toEqual([
+    "stop:dawarich",
+    "stop:traefik",
+  ]);
+  expect(steps.at(-1)).toBe("start:traefik[traefik]");
+  expect(held()).toEqual([]);
+  expect(existsSync(join(root, "infra/docker/backups/b2"))).toBe(false);
+});
+
+it("keeps the lease when the restart after a failed archive fails", async () => {
+  dumpAndTwoTarServices();
+  failedArchives.add("traefik");
+  failedStarts.set("traefik", 1);
+  await expect(createBackup({ rootDir: root, name: "b3" })).rejects.toThrow();
+  expect(held()).toEqual(["traefik"]);
+  expect(leaseOf("traefik")?.settlement?.outcome).toBe("unknown");
+  expect(existsSync(join(root, "infra/docker/backups/b3"))).toBe(false);
+});
+
+it("stops nothing and removes the directory when a dump fails", async () => {
+  dumpAndTwoTarServices();
+  vi.mocked(pgDumpToFile).mockRejectedValue(Error("Dump refused"));
+  await expect(createBackup({ rootDir: root, name: "b4" })).rejects.toThrow("Dump refused");
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
+  expect(existsSync(join(root, "infra/docker/backups/b4"))).toBe(false);
+});
+
+it("fails after the wait with earlier services running and the directory removed, naming the holder", async () => {
+  dumpAndTwoTarServices();
+  await holdTargets(["traefik"], "service.restart");
+  await expect(
+    createBackup({ rootDir: root, name: "b5", leaseWaitMs: 50, leasePollMs: 10 }),
+  ).rejects.toThrow(/service\.restart/);
+  expect(steps).toEqual([
+    "dump:postgis[traefik]",
+    "stop:dawarich[dawarich,traefik]",
+    "archive:dawarich[dawarich,traefik]",
+    "start:dawarich[dawarich,traefik]",
+  ]);
+  expect(held()).toEqual(["traefik"]);
+  expect(existsSync(join(root, "infra/docker/backups/b5"))).toBe(false);
+});
+
+it("never stops a service outside a services scope", async () => {
+  dumpAndTwoTarServices();
+  await createBackup({ rootDir: root, name: "b6", serviceIds: ["postgis"] });
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
+  expect(held()).toEqual([]);
+});
+
+it("refuses a restore that holds the services while a create waits for one, and the create goes on", async () => {
+  dumpAndTwoTarServices();
+  mkdirSync(join(infraDir(), "backups"), { recursive: true });
+  const releaseRestore = await holdTargets(["dawarich", "postgis", "traefik"], "backup.restore");
+  // The agent runs a create under the backup-store lock.
+  const create = coreServices.withBackupStoreLock(infraDir(), () =>
+    createBackup({ rootDir: root, name: "b7", leaseWaitMs: 10_000, leasePollMs: 10 }),
+  );
+  await vi.waitFor(() => expect(steps).toContain("dump:postgis[dawarich,postgis,traefik]"));
+  // The restore holds every lease and then waits for the store lock, here briefly.
+  const refusal = await coreServices
+    .withRecoverableLock(
+      coreServices.backupStoreLockPath(infraDir()),
+      { purpose: "backup-store", waitMs: 50 },
+      async () => "restored",
+    )
+    .catch((error: unknown) => error);
+  expect(refusal).toBeInstanceOf(coreServices.LockBusyError);
+  expect(String((refusal as Error).message)).toContain("backup-store");
+  await releaseRestore();
+  await expect(create).resolves.toMatchObject({ name: "b7" });
+  expect(steps.at(-1)).toBe("start:traefik[traefik]");
+  expect(held()).toEqual([]);
+});
+
+it("restarts the stopped service after an ordinary failure even when its start takes over two seconds", async () => {
   service("tileserver");
   vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis,tileserver");
-  // Fail on the second archive, after both services have been stopped.
+  // Fail on the second archive, the one of the second service.
   vi.mocked(tarVolumeToFile).mockReset();
   vi.mocked(tarVolumeToFile)
     .mockImplementationOnce(async (_volume, directory, name) => {
@@ -217,7 +378,8 @@ it("restarts every stopped service after an ordinary failure even when a start t
   await expect(createBackup({ rootDir: root, name: "ordinary" })).rejects.toThrow(
     "Archive disk full",
   );
-  expect(events).toEqual(["stop:postgis", "stop:tileserver", "start:tileserver", "start:postgis"]);
+  expect(events).toEqual(["stop:postgis", "start:postgis", "stop:tileserver", "start:tileserver"]);
+  expect(held()).toEqual([]);
   expect(existsSync(join(root, "infra/docker/backups/ordinary"))).toBe(false);
 });
 
@@ -287,7 +449,7 @@ it("checks cancellation after the final hash before publishing", async () => {
 });
 
 it.each([false, true])(
-  "keeps a published backup when cancellation arrives during restart (uncertain=%s)",
+  "restarts the service and publishes nothing when cancellation arrives during its restart (uncertain=%s)",
   async (uncertain) => {
     const registration = vi.spyOn(process, "on");
     const forcedExit = vi.spyOn(process, "exit").mockImplementation(() => {
@@ -311,8 +473,10 @@ it.each([false, true])(
     await expect(createBackup({ rootDir: root, name: "late" })).rejects.toThrow(
       "Backup interrupted",
     );
-    expect(existsSync(join(root, "infra/docker/backups/late/manifest.json"))).toBe(true);
+    expect(existsSync(join(root, "infra/docker/backups/late"))).toBe(false);
     expect(events.filter((event) => event === "start:postgis")).toHaveLength(uncertain ? 2 : 1);
+    // A start that never reported success leaves the service's state unknown.
+    expect(held()).toEqual(uncertain ? ["postgis"] : []);
     expect(forcedExit).not.toHaveBeenCalled();
   },
 );

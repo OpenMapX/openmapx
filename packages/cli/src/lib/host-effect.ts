@@ -41,6 +41,63 @@ function thrownOutcome(error: unknown): Outcome {
     : "contained";
 }
 
+/** A host root's owner on `targets`, with its deadline `budgetMs` from now. */
+function hostRoot(
+  kind: string,
+  targets: readonly string[],
+  budgetMs: number,
+): { owner: ExecutionRef; targets: string[] } {
+  const deadlineAt = Date.now() + budgetMs;
+  const body = { kind, targets: [...new Set(targets)].sort() };
+  const operationFingerprint = createHash("sha256").update(canonicalJson(body)).digest("hex");
+  return {
+    owner: {
+      executor: "host-cli",
+      principal: "host-cli",
+      executionId: randomUUID(),
+      operationKey: createControlRootOperationKey({ notAfter: deadlineAt, nonce: randomBytes(16) }),
+      operationFingerprint,
+      deadlineAt,
+      fingerprint: executionFingerprint({ kind, operationFingerprint, deadlineAt }),
+    },
+    targets: body.targets,
+  };
+}
+
+/**
+ * Settles a host root by how its effect ended: a known outcome releases its
+ * targets, an unknown one keeps them held for `openmapx control resolve`.
+ */
+async function settleHostRoot(
+  leases: ReturnType<typeof agentStoreLeases>,
+  leaseId: string,
+  owner: ExecutionRef,
+  kind: string,
+  outcome: Outcome,
+  handled = false,
+): Promise<void> {
+  // A command that failed because the daemon went away may have run in part.
+  if (outcome === "contained" && !handled && !(await dockerDaemonReachable())) outcome = "unknown";
+  const known = outcome !== "unknown";
+  await leases.settle({
+    leaseId,
+    key: null,
+    settlement: {
+      identity: owner,
+      outcome,
+      publication: known ? "committed" : "unknown",
+      terminalReceiptDigest: createHash("sha256")
+        .update(canonicalJson({ kind, outcome }))
+        .digest("hex"),
+    },
+  });
+  if (known) await leases.release({ leaseId });
+  else
+    log.err(
+      `The outcome of ${kind} is unknown; its targets stay held. Check the containers, then run \`openmapx control resolve --op ${owner.operationKey} --as committed|failed\`.`,
+    );
+}
+
 const heldLeases = new AsyncLocalStorage<{ leaseId: string; owner: ExecutionRef }>();
 /** The lease the running host effect holds, for requests made under it. */
 export function currentHostLease(): { leaseId: string; owner: ExecutionRef } | undefined {
@@ -78,48 +135,21 @@ export async function withHostTargets<T>(
   if (runsInAgent() && process.env.OPENMAPX_CONTROL_EXECUTION) return run();
   const targets = input.targets === "all" ? await registeredServiceIds() : input.targets;
   const leases = agentStoreLeases(repoPaths().infraDir, "host-cli");
-  const deadlineAt = Date.now() + (input.budgetMs ?? 2 * 3600_000);
-  const body = { kind: input.kind, targets: [...new Set(targets)].sort() };
-  const operationFingerprint = createHash("sha256").update(canonicalJson(body)).digest("hex");
-  const owner: ExecutionRef = {
-    executor: "host-cli",
-    principal: "host-cli",
-    executionId: randomUUID(),
-    operationKey: createControlRootOperationKey({ notAfter: deadlineAt, nonce: randomBytes(16) }),
-    operationFingerprint,
-    deadlineAt,
-    fingerprint: executionFingerprint({ kind: input.kind, operationFingerprint, deadlineAt }),
-  };
+  const root = hostRoot(input.kind, targets, input.budgetMs ?? 2 * 3600_000);
+  const { owner } = root;
   let lease: Awaited<ReturnType<typeof leases.acquire>>;
   try {
-    lease = await admitRootLease(leases, { owner, ownerKind: input.kind, targets: body.targets });
+    lease = await admitRootLease(leases, {
+      owner,
+      ownerKind: input.kind,
+      targets: root.targets,
+    });
   } catch (error) {
     if (error instanceof TargetBusyError) throw new HostTargetsBusyError(error.message);
     throw error;
   }
-  const finish = async (outcome: Outcome, handled = false) => {
-    // A command that failed because the daemon went away may have run in part.
-    if (outcome === "contained" && !handled && !(await dockerDaemonReachable()))
-      outcome = "unknown";
-    const known = outcome !== "unknown";
-    await leases.settle({
-      leaseId: lease.leaseId,
-      key: null,
-      settlement: {
-        identity: owner,
-        outcome,
-        publication: known ? "committed" : "unknown",
-        terminalReceiptDigest: createHash("sha256")
-          .update(canonicalJson({ kind: input.kind, outcome }))
-          .digest("hex"),
-      },
-    });
-    if (known) await leases.release({ leaseId: lease.leaseId });
-    else
-      log.err(
-        `The outcome of ${input.kind} is unknown; its targets stay held. Check the containers, then run \`openmapx control resolve --op ${owner.operationKey} --as committed|failed\`.`,
-      );
-  };
+  const finish = (outcome: Outcome, handled = false) =>
+    settleHostRoot(leases, lease.leaseId, owner, input.kind, outcome, handled);
   const { settlementOf } = input;
   if (settlementOf) {
     const settleWith = async (result: T | undefined) => {
@@ -155,6 +185,80 @@ export async function withHostTargets<T>(
     throw error;
   }
   await finish(input.outcomeOf ? input.outcomeOf(result) : "committed");
+  return result;
+}
+
+export const SERVICE_LEASE_BUDGET_MS = 2 * 3600_000;
+export const SERVICE_LEASE_WAIT_MS = 10 * 60_000;
+
+/**
+ * One target's lease in the agent's store, also when the CLI runs inside the
+ * agent; waits for a busy target.
+ *
+ * A backup's create leases one service at a time, while it stops, archives
+ * and starts that service, so the agent admits the create itself without a
+ * lease. The agent's create runs under the backup-store lock and waits here
+ * up to ten minutes for each service; a restore or revert holds its leases
+ * first and then waits up to a minute for the store lock. The two orders are
+ * opposite, but both waits are bounded and fail as busy, so neither deadlocks:
+ * a restore that starts while a create waits fails busy naming the store lock,
+ * and the create then proceeds.
+ *
+ * Settles like {@link withHostTargets}: an effect killed, timed out, marked
+ * terminated or cut off from the Docker daemon keeps the lease held with an
+ * unknown outcome; any other error releases it.
+ */
+export async function withServiceLease<T>(
+  input: {
+    kind: "backup.create";
+    serviceId: string;
+    budgetMs?: number;
+    waitMs?: number;
+    pollMs?: number;
+    /** Stops the wait for a busy target. */
+    signal?: AbortSignal;
+    /** Errors the effect raised after undoing its own work, such as a handled interruption. */
+    contained?: (error: unknown) => boolean;
+  },
+  run: () => Promise<T>,
+): Promise<T> {
+  const leases = agentStoreLeases(repoPaths().infraDir, "host-cli");
+  const waitUntil = Date.now() + (input.waitMs ?? SERVICE_LEASE_WAIT_MS);
+  const pollMs = input.pollMs ?? 5_000;
+  let lease: Awaited<ReturnType<typeof leases.acquire>>;
+  let owner: ExecutionRef;
+  for (;;) {
+    input.signal?.throwIfAborted();
+    const root = hostRoot(input.kind, [input.serviceId], input.budgetMs ?? SERVICE_LEASE_BUDGET_MS);
+    owner = root.owner;
+    try {
+      lease = await leases.acquire({ owner, ownerKind: input.kind, targets: root.targets });
+      break;
+    } catch (error) {
+      if (!(error instanceof TargetBusyError)) throw error;
+      if (Date.now() + pollMs > waitUntil) throw new HostTargetsBusyError(error.message);
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          input.signal?.removeEventListener("abort", done);
+          resolve();
+        };
+        const timer = setTimeout(done, pollMs);
+        input.signal?.addEventListener("abort", done, { once: true });
+      });
+    }
+  }
+  const held = { leaseId: lease.leaseId, owner };
+  let result: T;
+  try {
+    result = await heldLeases.run(held, run);
+  } catch (error) {
+    if (input.contained?.(error))
+      await settleHostRoot(leases, held.leaseId, owner, input.kind, "contained", true);
+    else await settleHostRoot(leases, held.leaseId, owner, input.kind, thrownOutcome(error));
+    throw error;
+  }
+  await settleHostRoot(leases, held.leaseId, owner, input.kind, "committed");
   return result;
 }
 

@@ -356,8 +356,10 @@ prove the host effect ended, so the job waits until the operation's deadline plu
 ### Operations whose outcome is unknown
 
 Every command that changes containers (stop, restart, start, recreate, update,
-remove, `compose down`, backup create and restore) first claims its services in
-the operations agent's lease store. The host's `compose up` and `services start`
+remove, `compose down`, backup restore) first claims its services in
+the operations agent's lease store. A backup create claims each service it stops
+on its own, one at a time, and waits up to ten minutes for one another operation
+holds. The host's `compose up` and `services start`
 claim nothing, as before, so that they still work while a data job runs; while
 an update runs or is open they are refused, like every host command that
 changes the configuration (see

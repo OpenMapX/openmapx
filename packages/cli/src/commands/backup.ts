@@ -41,7 +41,7 @@ import { nameAppliedMigration, readAppliedRelease } from "../lib/backup-release"
 import { restoreBackup } from "../lib/backup-restore";
 import { completeCliCommand } from "../lib/control-context";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
-import { withHostTargets } from "../lib/host-effect";
+import { withHostTargets, withServiceLease } from "../lib/host-effect";
 import { log, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { readNewestAppliedMigration } from "../lib/rollback";
@@ -280,6 +280,9 @@ export interface CreateBackupOptions {
   name?: string;
   serviceIds?: string[];
   labels?: Record<string, string>;
+  /** Tests only: how long to wait for a busy service, and how often to look. */
+  leaseWaitMs?: number;
+  leasePollMs?: number;
 }
 
 export interface CreateBackupResult {
@@ -358,8 +361,6 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   const authoritySignal = cliProcessOptions().cancelSignal;
   mkdirSync(backupDir, { recursive: true, mode: 0o700 });
 
-  const stoppedServices: string[] = [];
-  const restartedServices = new Set<string>();
   const controller = new AbortController();
   let cancelledAt: number | undefined;
   let activeWriter: Promise<void> | undefined;
@@ -376,28 +377,37 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     controller.signal.throwIfAborted();
     assertCliExecutionAvailable();
   };
+  /**
+   * Starts a service this backup stopped. The start remains subject to the
+   * CLI's authority and deadline; only cancellation imposes the outer
+   * process-group kill window, and a start that cancellation cut short is
+   * tried once more within it.
+   */
+  const startStoppedService = async (id: string) => {
+    if (cancelledAt === undefined) {
+      let started = false;
+      try {
+        await dockerCompose(ctx, ["start", id], {
+          signal: controller.signal,
+          killGraceMs: 500,
+          onSuccess: () => {
+            started = true;
+          },
+        });
+        return;
+      } catch (error) {
+        // A start acknowledged before cancellation arrived needs no second try.
+        if (started) return;
+        if (cancelledAt === undefined) throw error;
+      }
+    }
+    const remaining = (cancelledAt ?? Date.now()) + 2000 - Date.now();
+    if (remaining <= 50) throw Error("Backup rollback budget elapsed");
+    await dockerCompose(ctx, ["start", id], { timeoutMs: remaining - 50, killGraceMs: 50 });
+  };
   const rollback = (error: unknown) => {
     rollbackPromise ??= (async () => {
       if (activeWriter) await Promise.allSettled([activeWriter]);
-      for (const id of [...stoppedServices].reverse()) {
-        if (restartedServices.has(id)) continue;
-        try {
-          // Restart remains subject to the original CLI authority/deadline.
-          // Only cancellation imposes the outer process-group kill window.
-          // Re-read it for each service so a later signal still tightens cleanup.
-          const remaining = cancelledAt === undefined ? undefined : cancelledAt + 2000 - Date.now();
-          if (remaining !== undefined && remaining <= 50)
-            throw Error("Backup rollback budget elapsed");
-          await dockerCompose(ctx, ["start", id], {
-            ...(remaining === undefined
-              ? { signal: controller.signal }
-              : { timeoutMs: remaining - 50, killGraceMs: 50 }),
-            onSuccess: () => restartedServices.add(id),
-          });
-        } catch (cause) {
-          log.warn(`Failed to restart ${id}: ${(cause as Error).message}`);
-        }
-      }
       if (publicationAttempted || error instanceof BackupWriterUnresolvedError) {
         log.warn("Backup files retained; inspect the backup and service status before cleanup");
         return;
@@ -440,11 +450,14 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     process.on("SIGTERM", onSignal);
     authoritySignal?.addEventListener("abort", onDeadline, { once: true });
     if (authoritySignal?.aborted) onDeadline();
+    // Every database dump first, while every service keeps running.
     for (const svc of targets) {
+      const dumps = svc.volumes.filter((volume) => volume.mode === "pg_dump");
+      if (dumps.length === 0) continue;
       assertForward();
       log.info(kleur.bold(`◆ ${svc.id}`));
 
-      for (const v of svc.volumes.filter((volume) => volume.mode === "pg_dump")) {
+      for (const v of dumps) {
         assertForward();
         // Postgres: pg_dump while running. One dump file per declared volume
         // keeps the manifest schema simple even though the volume is just a
@@ -477,41 +490,84 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
         });
         manifest.componentOrder.push(file);
       }
+    }
 
-      for (const v of svc.volumes.filter((volume) => volume.mode === "tar")) {
-        assertForward();
-        const realVol = volumeNames.get(v.volumeName) ?? v.volumeName;
-        const file = `${svc.id}__${v.volumeName}.tar.gz`;
-        const out = join(backupDir, file);
-
-        if (!stoppedServices.includes(svc.id)) {
-          log.dim(`  stopping ${svc.id}…`);
-          // A refused/lost stop acknowledgement may still have stopped it.
-          stoppedServices.push(svc.id);
-          await dockerCompose(ctx, ["stop", svc.id], {
-            signal: controller.signal,
-            killGraceMs: 500,
-          });
-        }
-
-        log.dim(`  tar ${realVol} → ${file}`);
-        activeWriter = tarVolumeToFile(realVol, backupDir, file, controller.signal);
-        await activeWriter;
-        assertForward();
-
-        components.push({
-          kind: "volume",
-          service: svc.id,
-          volume: v.volumeName,
-          // Persist the resolved on-host volume name so restore works even
-          // if the compose project name changes between backup and restore.
-          resolvedName: realVol,
-          file,
-          sizeBytes: safeSize(out),
-          sha256: await sha256File(out),
-        });
-        manifest.componentOrder.push(file);
-      }
+    // Then one service at a time, under that service's lease: stop it,
+    // archive its volumes and start it again before the next. The start
+    // happens inside the lease, so it never races another operation that
+    // took the service after the lease was released.
+    for (const svc of targets) {
+      const archives = svc.volumes.filter((volume) => volume.mode === "tar");
+      if (archives.length === 0) continue;
+      assertForward();
+      log.info(kleur.bold(`◆ ${svc.id}`));
+      await withServiceLease(
+        {
+          kind: "backup.create",
+          serviceId: svc.id,
+          signal: controller.signal,
+          // An interrupted archive has stopped its writer and started the service again.
+          contained: (error) => error instanceof BackupInterruptedError,
+          ...(opts.leaseWaitMs === undefined ? {} : { waitMs: opts.leaseWaitMs }),
+          ...(opts.leasePollMs === undefined ? {} : { pollMs: opts.leasePollMs }),
+        },
+        async () => {
+          assertForward();
+          let stopRequested = false;
+          let failure: { error: unknown } | undefined;
+          try {
+            log.dim(`  stopping ${svc.id}…`);
+            // A refused/lost stop acknowledgement may still have stopped it.
+            stopRequested = true;
+            await dockerCompose(ctx, ["stop", svc.id], {
+              signal: controller.signal,
+              killGraceMs: 500,
+            });
+            for (const v of archives) {
+              assertForward();
+              const realVol = volumeNames.get(v.volumeName) ?? v.volumeName;
+              const file = `${svc.id}__${v.volumeName}.tar.gz`;
+              const out = join(backupDir, file);
+              log.dim(`  tar ${realVol} → ${file}`);
+              activeWriter = tarVolumeToFile(realVol, backupDir, file, controller.signal);
+              await activeWriter;
+              assertForward();
+              components.push({
+                kind: "volume",
+                service: svc.id,
+                volume: v.volumeName,
+                // Persist the resolved on-host volume name so restore works even
+                // if the compose project name changes between backup and restore.
+                resolvedName: realVol,
+                file,
+                sizeBytes: safeSize(out),
+                sha256: await sha256File(out),
+              });
+              manifest.componentOrder.push(file);
+            }
+          } catch (error) {
+            failure = { error };
+          }
+          if (stopRequested) {
+            log.dim(`  starting ${svc.id}…`);
+            try {
+              await startStoppedService(svc.id);
+            } catch (cause) {
+              if (failure)
+                log.warn(`Backup of ${svc.id} failed: ${(failure.error as Error).message}`);
+              // The service may still be stopped: its lease stays held with an
+              // unknown outcome for `openmapx control resolve`.
+              throw Object.assign(
+                new Error(`${svc.id} could not be started again: ${(cause as Error).message}`, {
+                  cause,
+                }),
+                { isTerminated: true },
+              );
+            }
+          }
+          if (failure) throw failure.error;
+        },
+      );
     }
 
     // No await between this final check and publication. A post-rename error
@@ -519,19 +575,6 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     assertForward();
     publicationAttempted = true;
     writeBackupManifestAtomically(join(backupDir, "manifest.json"), manifest);
-
-    // Restart the services we stopped (in reverse order — closer to original
-    // dependency direction).
-    for (const id of [...stoppedServices].reverse()) {
-      log.dim(`  starting ${id}…`);
-      assertForward();
-      await dockerCompose(ctx, ["start", id], {
-        signal: controller.signal,
-        killGraceMs: 500,
-        onSuccess: () => restartedServices.add(id),
-      });
-    }
-    assertForward();
 
     log.ok(
       `Backup ${kleur.bold(name)} created — ${components.length} components, ${formatBytes(manifestTotalBytes(manifest))} total`,
@@ -720,21 +763,12 @@ export function registerBackupCommands(program: Command): void {
           }
           labels = validated.data;
         }
-        // Backups stop the services they copy, so every service is claimed.
-        await withHostTargets(
-          {
-            kind: "backup.create",
-            targets: "all",
-            // An interrupted backup has stopped its dump and removed its partial archive.
-            contained: (error) => error instanceof BackupInterruptedError,
-          },
-          () =>
-            createBackup({
-              name: options.name,
-              serviceIds: options.services,
-              labels,
-            }),
-        );
+        // The backup leases each service itself while it has it stopped.
+        await createBackup({
+          name: options.name,
+          serviceIds: options.services,
+          labels,
+        });
       } catch (err) {
         log.err((err as Error).message);
         completeCliCommand(err instanceof BackupInterruptedError ? 130 : 1);
