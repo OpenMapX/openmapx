@@ -5,6 +5,7 @@ import { filesystemFor } from "@openmapx/core/storage";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { systemSetting } from "../db/schema";
+import { processLogger } from "../process-logger";
 import { newestRestorableInstance, readBackupStaleness } from "./backup-attention";
 import { type BackupInventory, readBackupInventoryPages } from "./backup-inventory";
 import {
@@ -32,6 +33,13 @@ interface InventoryRead {
 let generation = 0;
 let inFlight: InventoryRead | null = null;
 let cached: { startedAt: number; inventory: BackupInventory } | null = null;
+/**
+ * When the agent last failed to state its retention (it refused, did not
+ * answer within the wait, or could not read its configuration). Within
+ * `BACKUP_INVENTORY_CACHE_MS` of that, the retention is not asked of the
+ * agent again, so public readers cannot keep a failing agent busy.
+ */
+let agentRetentionUnknownSince: number | null = null;
 
 /**
  * The agent's backup inventory, `backup.list` read page by page under a fresh
@@ -73,6 +81,7 @@ export function invalidateBackupInventory(): void {
   generation += 1;
   cached = null;
   inFlight = null;
+  agentRetentionUnknownSince = null;
 }
 
 export interface BackupSettings {
@@ -264,23 +273,42 @@ export async function readAdminBackupStatus(): Promise<AdminBackupStatus> {
 /** How long the applied retention waits for the agent before it states the configured value. */
 const RETENTION_AGENT_WAIT_MS = 5_000;
 
-/** The agent's applied retention from the cached inventory, or null when it is not known within the wait. */
+/** Whether a stored platform configuration that does not parse has been reported. */
+let reportedUnparseablePlatformConfiguration = false;
+
+/**
+ * The agent's applied retention from the cached inventory, or null when it is
+ * not known within the wait or the agent failed to state it within the last
+ * `BACKUP_INVENTORY_CACHE_MS`.
+ */
 async function agentRetentionDays(): Promise<number | null> {
+  if (
+    agentRetentionUnknownSince !== null &&
+    Date.now() - agentRetentionUnknownSince < BACKUP_INVENTORY_CACHE_MS
+  ) {
+    const fresh = cached && Date.now() - cached.startedAt <= BACKUP_INVENTORY_CACHE_MS;
+    const days = fresh ? (cached?.inventory.retentionDays ?? null) : null;
+    if (days !== null) agentRetentionUnknownSince = null;
+    return days;
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   const waited = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), RETENTION_AGENT_WAIT_MS);
   });
+  let days: number | null = null;
   try {
     const inventory = await Promise.race([
       readBackupInventory({ maxAgeMs: BACKUP_INVENTORY_CACHE_MS }),
       waited,
     ]);
-    return inventory?.retentionDays ?? null;
+    days = inventory?.retentionDays ?? null;
   } catch {
-    return null;
+    days = null;
   } finally {
     clearTimeout(timer);
   }
+  agentRetentionUnknownSince = days === null ? Date.now() : null;
+  return days;
 }
 
 /** The stored platform configuration document, unparsed, or undefined when none is saved. */
@@ -299,9 +327,15 @@ async function readStoredPlatformConfiguration(database: typeof db): Promise<unk
  */
 async function configuredRetentionDays(database: typeof db | null): Promise<number> {
   if (database) {
-    const saved = services.platformConfigurationSchema.safeParse(
-      await readStoredPlatformConfiguration(database),
-    );
+    const stored = await readStoredPlatformConfiguration(database);
+    const saved = services.platformConfigurationSchema.safeParse(stored);
+    if (!saved.success && stored !== undefined && !reportedUnparseablePlatformConfiguration) {
+      reportedUnparseablePlatformConfiguration = true;
+      processLogger.warn(
+        { setting: PLATFORM_CONFIGURATION_SETTING },
+        "The stored platform configuration does not parse; the backup retention falls back to the host default",
+      );
+    }
     if (saved.success && saved.data.backupRetentionDays?.source === "database")
       return services.resolvePlatformConfiguration({ saved: saved.data }).values
         .backupRetentionDays;

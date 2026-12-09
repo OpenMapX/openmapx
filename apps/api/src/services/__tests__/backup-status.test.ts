@@ -27,6 +27,10 @@ const jobReads = vi.hoisted(() => ({
   readRecentScheduledRuns: vi.fn(),
 }));
 vi.mock("../backup-job-reads", () => ({ ...jobReads, SCHEDULED_RUNS_READ: 8 }));
+const { processLogger } = vi.hoisted(() => ({
+  processLogger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+vi.mock("../../process-logger", () => ({ processLogger }));
 const readStorageStatus = vi.fn();
 vi.mock("../storage-status", () => ({
   readStorageStatus: (...args: unknown[]) => readStorageStatus(...args),
@@ -468,9 +472,56 @@ describe("the applied backup retention", () => {
     inventory([], { retentionDays: null });
     storedPlatform({ version: 1, backupRetentionDays: { source: "host" } });
     await expect(readBackupRetentionDays()).resolves.toEqual({ days: 21, source: "configuration" });
+    expect(processLogger.warn).not.toHaveBeenCalled();
     storedPlatform({ version: 2 });
     await expect(readBackupRetentionDays()).resolves.toEqual({ days: 21, source: "configuration" });
+    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 21, source: "configuration" });
     expect(resolveSetting).toHaveBeenCalledWith("retention.backupDays", expect.anything());
+    expect(processLogger.warn).toHaveBeenCalledTimes(1);
+    expect(processLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ setting: "platform.configuration" }),
+      expect.any(String),
+    );
+  });
+
+  it("asks a failing agent at most once a minute", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-01T05:00:00.000Z"), toFake: ["Date"] });
+    executeAndWait.mockRejectedValue(new Error("agent unavailable"));
+    await readBackupRetentionDays();
+    await readBackupRetentionDays();
+    expect(listCalls()).toHaveLength(1);
+    vi.setSystemTime(Date.now() + BACKUP_INVENTORY_CACHE_MS);
+    executeAndWait.mockImplementation(async () => ({ ...page([]), retentionDays: 60 }));
+    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 60, source: "agent" });
+    expect(listCalls()).toHaveLength(2);
+  });
+
+  it("asks again at once after an invalidation", async () => {
+    executeAndWait.mockImplementation(async () => ({ ...page([]), retentionDays: null }));
+    await readBackupRetentionDays();
+    await readBackupRetentionDays();
+    expect(listCalls()).toHaveLength(1);
+    invalidateBackupInventory();
+    executeAndWait.mockImplementation(async () => ({ ...page([]), retentionDays: 60 }));
+    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 60, source: "agent" });
+    expect(listCalls()).toHaveLength(2);
+  });
+
+  it("does not wait for a hanging agent again within a minute of giving up", async () => {
+    vi.useFakeTimers();
+    executeAndWait.mockImplementation(() => new Promise(() => {}));
+    const first = readBackupRetentionDays();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await expect(first).resolves.toEqual({ days: 30, source: "configuration" });
+    let settled = false;
+    const second = readBackupRetentionDays().then((result) => {
+      settled = true;
+      return result;
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe(true);
+    await expect(second).resolves.toEqual({ days: 30, source: "configuration" });
+    expect(listCalls()).toHaveLength(1);
   });
 
   it("answers from the cached inventory", async () => {

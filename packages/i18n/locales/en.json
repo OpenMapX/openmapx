@@ -4574,7 +4574,7 @@
         },
         "backupDays": {
           "label": "Backup retention (days)",
-          "description": "The host default (RETENTION_BACKUP_DAYS). The privacy page states the retention the operations agent applies, which an adopted platform value overrides."
+          "description": "The host default (RETENTION_BACKUP_DAYS). The privacy policy states the retention the operations agent applies; an adopted platform value replaces this default."
         }
       },
       "email": {
@@ -6812,7 +6812,7 @@
         },
         "backupDays": {
           "label": "Backup retention (days)",
-          "description": "The host default (RETENTION_BACKUP_DAYS). The privacy page states the retention the operations agent applies, which an adopted platform value overrides."
+          "description": "The host default (RETENTION_BACKUP_DAYS). The privacy policy states the retention the operations agent applies; an adopted platform value replaces this default."
         }
       },
       "extensions": {

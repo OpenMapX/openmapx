@@ -268,4 +268,11 @@ describe("GET /legal-config", () => {
     const body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
     expect(body.backupRetentionDays).toBe(45);
   });
+
+  it("asks a failing agent once for repeated requests", async () => {
+    await app.inject({ method: "GET", url: "/legal-config" });
+    const res = await app.inject({ method: "GET", url: "/legal-config" });
+    expect(res.json().backupRetentionDays).toBe(30);
+    expect(readBackupInventoryPages).toHaveBeenCalledTimes(1);
+  });
 });

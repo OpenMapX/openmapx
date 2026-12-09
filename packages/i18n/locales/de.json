@@ -4574,7 +4574,7 @@
         },
         "backupDays": {
           "label": "Aufbewahrung von Sicherungen (Tage)",
-          "description": "Der Standardwert des Hosts (RETENTION_BACKUP_DAYS). Die Datenschutzseite nennt die Aufbewahrung, die der Betriebsagent anwendet; ein übernommener Plattformwert hat Vorrang."
+          "description": "Der Standardwert des Hosts (RETENTION_BACKUP_DAYS). Die Datenschutzerklärung nennt die Aufbewahrung, die der Betriebsagent anwendet; ein übernommener Plattformwert ersetzt diesen Standardwert."
         }
       },
       "email": {
@@ -6812,7 +6812,7 @@
         },
         "backupDays": {
           "label": "Aufbewahrung von Sicherungen (Tage)",
-          "description": "Der Standardwert des Hosts (RETENTION_BACKUP_DAYS). Die Datenschutzseite nennt die Aufbewahrung, die der Betriebsagent anwendet; ein übernommener Plattformwert hat Vorrang."
+          "description": "Der Standardwert des Hosts (RETENTION_BACKUP_DAYS). Die Datenschutzerklärung nennt die Aufbewahrung, die der Betriebsagent anwendet; ein übernommener Plattformwert ersetzt diesen Standardwert."
         }
       },
       "extensions": {
