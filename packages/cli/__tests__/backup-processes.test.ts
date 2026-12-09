@@ -495,7 +495,7 @@ it("fails an archive whose gzip stream is corrupt and removes it", async () => {
 
 it("records the archive's own size and digest in the manifest", async () => {
   archivedWithTar();
-  const result = await createBackup({ rootDir: root, name: "archive" });
+  const result = await createBackup({ rootDir: root, name: "archive", serviceIds: ["postgis"] });
   const component = result.manifest.components[0];
   if (!component) throw Error("Missing archive component");
   const bytes = readFileSync(join(result.directory, component.file));
@@ -509,7 +509,7 @@ it("records the archive's own size and digest in the manifest", async () => {
 
 it("writes archives the agent's prune inventory accepts", async () => {
   archivedWithTar();
-  await createBackup({ rootDir: root, name: "b1" });
+  await createBackup({ rootDir: root, name: "b1", serviceIds: ["postgis"] });
   const infraDir = join(root, "infra/docker");
   expect(() => coreServices.backupPruneInventory(infraDir, 30)).not.toThrow();
   expect(coreServices.backupPruneInventory(infraDir, 30).corruptBackups).toEqual([]);
@@ -550,7 +550,9 @@ it("archives into a backups path with a comma, which no longer needs a bind", as
   vi.stubEnv("OPENMAPX_ROOT_DIR", root);
   vi.stubEnv("PATH", `${join(root, "bin")}${delimiter}${process.env.PATH ?? ""}`);
   archivedWithTar();
-  await expect(createBackup({ rootDir: root, name: "comma" })).resolves.toMatchObject({
+  await expect(
+    createBackup({ rootDir: root, name: "comma", serviceIds: ["postgis"] }),
+  ).resolves.toMatchObject({
     name: "comma",
   });
 });

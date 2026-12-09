@@ -35,7 +35,10 @@ const DATABASE_FINGERPRINT_SQL = [
  * database still waits for its erasure replay (a row in
  * `public.restore_replay_pending`), and every installed extension's id and
  * `installed_version`, hex-encoded as `<id>:<version>` pairs joined by
- * commas, so no value can break the row. Each table is read through
+ * commas, so no value can break the row. The read stops one past every
+ * bound a manifest records (513 rows, ids of 65 and versions of 257
+ * characters), so an over-long list or value still refuses without
+ * inflating the output. Each table is read through
  * `query_to_xml` only once `to_regclass` finds it, so a database without one
  * answers `f` (or no extensions) for it. Read-only, as `psql -At` with `|`
  * between columns.
@@ -53,7 +56,7 @@ export const BACKUP_DATABASE_STATE_SQL = [
   "END,",
   "CASE",
   "WHEN to_regclass('public.installed_extension') IS NULL THEN ''",
-  "ELSE coalesce(substring(query_to_xml('SELECT string_agg(encode(convert_to(id, ''UTF8''), ''hex'') || '':'' || encode(convert_to(installed_version, ''UTF8''), ''hex''), '','' ORDER BY id) AS v FROM public.installed_extension', false, true, '')::text from '<v>([^<]*)</v>'), '')",
+  "ELSE coalesce(substring(query_to_xml('SELECT string_agg(encode(convert_to(left(id, 65), ''UTF8''), ''hex'') || '':'' || encode(convert_to(left(installed_version, 257), ''UTF8''), ''hex''), '','' ORDER BY id) AS v FROM (SELECT id, installed_version FROM public.installed_extension ORDER BY id LIMIT 513) e', false, true, '')::text from '<v>([^<]*)</v>'), '')",
   "END",
 ].join(" ");
 

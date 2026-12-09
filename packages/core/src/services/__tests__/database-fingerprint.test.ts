@@ -70,6 +70,14 @@ describe("the backup's database state read", () => {
       "WHEN to_regclass('public.installed_extension') IS NULL THEN ''",
     );
   });
+
+  it("reads one row, id character and version character past what a manifest records", () => {
+    expect(BACKUP_DATABASE_STATE_SQL).toContain("left(id, 65)");
+    expect(BACKUP_DATABASE_STATE_SQL).toContain("left(installed_version, 257)");
+    expect(BACKUP_DATABASE_STATE_SQL).toContain(
+      "FROM (SELECT id, installed_version FROM public.installed_extension ORDER BY id LIMIT 513) e",
+    );
+  });
 });
 
 let infraDir: string;

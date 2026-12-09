@@ -306,12 +306,15 @@ async function writeArchive(
   outFile: string,
   list: Buffer,
   entries: readonly TreeEntry[],
+  /** Runs once `outFile` exists and is this writer's own. */
+  onCreated: () => void,
 ): Promise<void> {
   const fd = openSync(
     outFile,
     constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
     0o600,
   );
+  onCreated();
   try {
     fchmodSync(fd, 0o600);
     const tar = packTar();
@@ -392,14 +395,12 @@ export async function writeExtensionState(
       if (before !== null) {
         let copyError: { error: unknown } | undefined;
         try {
-          created = true;
-          await writeArchive(outFile, list, before.entries);
+          await writeArchive(outFile, list, before.entries, () => {
+            created = true;
+          });
         } catch (error) {
-          if (errorCode(error) === "EEXIST" && attempt === 1) {
-            // Someone else's file: never removed.
-            created = false;
-            throw error;
-          }
+          // Nothing was created, so a file at the output path is someone else's: never removed.
+          if (!created) throw error;
           copyError = { error };
         }
         if (!copyError) await options.afterCopy?.();
@@ -408,11 +409,22 @@ export async function writeExtensionState(
           return { extensions };
         }
         rmSync(outFile, { force: true });
+        created = false;
       }
       if (attempt >= attempts) throw new Error(CHANGED);
     }
   } catch (error) {
     if (created) rmSync(outFile, { force: true });
+    throw error;
+  }
+}
+
+function isMissing(path: string): boolean {
+  try {
+    lstatSync(path);
+    return false;
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return true;
     throw error;
   }
 }
@@ -426,6 +438,45 @@ function isMissingOrEmpty(path: string): boolean {
     throw error;
   }
   return stats.isDirectory() && readdirSync(path).length === 0;
+}
+
+/** Removes a staging tree, opening every directory first so a read-only one is no obstacle. */
+function removeStaging(path: string): void {
+  const open = (directory: string) => {
+    chmodSync(directory, 0o700);
+    for (const name of readdirSync(directory)) {
+      const child = join(directory, name);
+      if (lstatSync(child).isDirectory()) open(child);
+    }
+  };
+  try {
+    if (lstatSync(path).isDirectory()) open(path);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return;
+    throw error;
+  }
+  rmSync(path, { recursive: true, force: true });
+}
+
+const STAGING_PREFIX = ".extension-state-";
+const STAGING_LEFTOVER = /^\.extension-state-[A-Za-z0-9]{6}$/;
+
+/**
+ * Removes the staging directories a killed restore left in the agent's state
+ * directory. Only a restore creates them, and restores run one at a time.
+ */
+function removeStagingLeftovers(stateDirectory: string): void {
+  let names: string[];
+  try {
+    names = readdirSync(stateDirectory);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return;
+    throw error;
+  }
+  for (const name of names) {
+    const path = join(stateDirectory, name);
+    if (STAGING_LEFTOVER.test(name) && lstatSync(path).isDirectory()) removeStaging(path);
+  }
 }
 
 function syncDirectory(path: string): void {
@@ -675,13 +726,18 @@ function verifyExtracted(stagingInfra: string): void {
   }
   const store = agentStatePaths(stagingInfra).customIntegrations;
   for (const [integrationId, record] of reading.records) {
-    if (record.status !== "ok") continue;
-    const accepted = [record.files];
+    // The file lists a reader trusts, as `acceptedManifestDigests` decides.
+    const accepted: IntegrationFileDigest[][] = [];
+    if (record.status === "ok") accepted.push(record.files);
     // A transaction being prepared may already have swapped the files.
     if (record.pending?.phase === "prepared" && record.pending.next.status === "ok") {
       accepted.push(record.pending.next.files);
     }
-    const files = integrationFiles(join(store, integrationId));
+    if (accepted.length === 0) continue;
+    const directory = join(store, integrationId);
+    // A fresh install being prepared may not have placed its files yet; nothing there is trusted.
+    if (record.status !== "ok" && isMissing(directory)) continue;
+    const files = integrationFiles(directory);
     if (files === null || !accepted.some((candidate) => sameFiles(candidate, files))) {
       throw new Error(
         `Extension ${record.extensionId ?? integrationId} does not verify: the files of integration ${integrationId} do not match its record`,
@@ -690,16 +746,16 @@ function verifyExtracted(stagingInfra: string): void {
   }
 }
 
-/** Whether the host's extension state equals the extracted one, path, mode and SHA-256. */
-function sameState(stagingInfra: string, infraDir: string): boolean {
+/**
+ * Whether the host's copy of each of `tops` equals the extracted one, by
+ * path, type, mode and SHA-256.
+ */
+function sameState(stagingInfra: string, infraDir: string, tops: readonly TopDirectory[]): boolean {
   const comparable = (infra: string) =>
     JSON.stringify(
-      listExtensionState(infra, "all").map((entry) => [
-        entry.path,
-        entry.type,
-        entry.mode,
-        entry.sha256 ?? null,
-      ]),
+      listExtensionState(infra, "all")
+        .filter((entry) => tops.some((top) => entry.path.startsWith(`${top.name}/`)))
+        .map((entry) => [entry.path, entry.type, entry.mode, entry.sha256 ?? null]),
     );
   try {
     return comparable(stagingInfra) === comparable(infraDir);
@@ -708,11 +764,15 @@ function sameState(stagingInfra: string, infraDir: string): boolean {
   }
 }
 
-/** Renames the extracted directories into place, undoing the renames when one fails. */
-function publishExtracted(stagingInfra: string, infraDir: string): void {
+/** Renames the extracted `tops` into place, undoing the renames when one fails. */
+function publishExtracted(
+  stagingInfra: string,
+  infraDir: string,
+  tops: readonly TopDirectory[],
+): void {
   const moved: Array<{ from: string; to: string }> = [];
   try {
-    for (const top of TOP_DIRECTORIES) {
+    for (const top of tops) {
       const from = top.path(stagingInfra);
       const to = top.path(infraDir);
       // Only an empty directory is left in place by the caller's check.
@@ -738,34 +798,40 @@ function publishExtracted(stagingInfra: string, infraDir: string): void {
 }
 
 /**
- * Onto a host without extension state. With `allowExisting: "verify"` (a resumed restore-instance), existing
- * directories are compared with the archive: equal is success, different refuses.
+ * Onto a host without extension state. With `allowExisting: "verify"` (a
+ * resumed restore-instance), each directory the host already holds is
+ * compared with the archive and a difference refuses; the missing or empty
+ * ones are then put in place, so a restore killed between its renames
+ * completes on resume.
  *
  * The archive is extracted into a temporary sibling in the agent's state
  * directory and verified there, every repository record with
  * `verifyRecordedRepository` and every integration file against its recorded
- * SHA-256, before it is renamed into place; a refusal leaves nothing behind.
+ * SHA-256, before anything is renamed into place; a refusal leaves nothing
+ * behind. Staging directories a killed restore left are removed first.
  */
 export async function restoreExtensionState(
   infraDir: string,
   archive: string,
   options: { allowExisting?: "verify" } = {},
 ): Promise<{ extensions: InstalledExtension[] }> {
-  const existing = TOP_DIRECTORIES.some((top) => !isMissingOrEmpty(top.path(infraDir)));
-  if (existing && options.allowExisting !== "verify") throw new Error(EXISTS);
   const stateDirectory = agentStatePaths(infraDir).directory;
+  removeStagingLeftovers(stateDirectory);
+  const present = TOP_DIRECTORIES.filter((top) => !isMissingOrEmpty(top.path(infraDir)));
+  if (present.length > 0 && options.allowExisting !== "verify") throw new Error(EXISTS);
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
-  const staging = mkdtempSync(join(stateDirectory, ".extension-state-"));
+  const staging = mkdtempSync(join(stateDirectory, STAGING_PREFIX));
   try {
     const extensions = await extractArchive(archive, staging);
-    if (existing) {
-      if (!sameState(staging, infraDir)) throw new Error(DIFFERS);
-      return { extensions };
-    }
     verifyExtracted(staging);
-    publishExtracted(staging, infraDir);
+    if (present.length > 0 && !sameState(staging, infraDir, present)) throw new Error(DIFFERS);
+    publishExtracted(
+      staging,
+      infraDir,
+      TOP_DIRECTORIES.filter((top) => !present.includes(top)),
+    );
     return { extensions };
   } finally {
-    rmSync(staging, { recursive: true, force: true });
+    removeStaging(staging);
   }
 }

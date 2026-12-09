@@ -415,6 +415,15 @@ describe("the extension-state archive", () => {
     ).toThrow("More than 512 extensions are installed; this backup format records at most 512");
   });
 
+  it("refuses an extension installed twice", () => {
+    expect(() =>
+      assertRecordableExtensions([
+        { id: "demo-ext", version: "1" },
+        { id: "demo-ext", version: "2" },
+      ]),
+    ).toThrow("Extension demo-ext is installed twice");
+  });
+
   it("restores onto an empty host and verifies every file", async () => {
     const infra = infraWithExtension("demo-ext", { rolePassword: true });
     await writeExtensionState(infra, out, deps);
@@ -524,6 +533,142 @@ describe("the extension-state archive", () => {
     await expect(restoreExtensionState(fresh, out, { allowExisting: "verify" })).rejects.toThrow(
       "Extension state on this host differs from the backup",
     );
+  });
+
+  it.each([
+    ["the first", ["custom-integrations", "integrations"]],
+    ["the second", ["integrations"]],
+  ] as const)(
+    "completes a restore killed after %s rename when asked to verify",
+    async (_label, unpublished) => {
+      const infra = infraWithExtension("demo-ext");
+      await writeExtensionState(infra, out, deps);
+      const complete = emptyInfra();
+      await restoreExtensionState(complete, out);
+      const fresh = emptyInfra();
+      await restoreExtensionState(fresh, out);
+      const paths = agentStatePaths(fresh);
+      const location = {
+        "custom-integrations": paths.customIntegrations,
+        integrations: integrationRecordsDirectory(fresh),
+      };
+      for (const name of unpublished) rmSync(location[name], { recursive: true, force: true });
+      mkdirSync(join(paths.directory, ".extension-state-Kil1ed"));
+
+      const resumed = restoreExtensionState(fresh, out, { allowExisting: "verify" });
+      await expect(resumed).resolves.toEqual({ extensions: demo });
+      expectStateEntries(fresh, ["community", "custom-integrations", "integrations"]);
+      const comparable = async (infraDir: string, file: string) => {
+        await writeExtensionState(infraDir, file, deps);
+        return (await members(file)).filter((member) => member.path !== "extensions.json");
+      };
+      expect(await comparable(fresh, join(tmp, "resumed.tar.gz"))).toEqual(
+        await comparable(complete, join(tmp, "complete.tar.gz")),
+      );
+    },
+  );
+
+  it("refuses a resumed restore whose published directory differs from the archive", async () => {
+    const infra = infraWithExtension("demo-ext");
+    await writeExtensionState(infra, out, deps);
+    const fresh = emptyInfra();
+    await restoreExtensionState(fresh, out);
+    rmSync(integrationRecordsDirectory(fresh), { recursive: true, force: true });
+    writeFileSync(
+      join(agentStatePaths(fresh).customIntegrations, "demo", "dist", "backend", "index.mjs"),
+      "changed",
+    );
+    await expect(restoreExtensionState(fresh, out, { allowExisting: "verify" })).rejects.toThrow(
+      "Extension state on this host differs from the backup",
+    );
+    expectStateEntries(fresh, ["community", "custom-integrations"]);
+  });
+
+  it("verifies the archive even when the host already holds the same state", async () => {
+    const infra = infraWithExtension("demo-ext");
+    await writeExtensionState(infra, out, deps);
+    const fresh = emptyInfra();
+    await restoreExtensionState(fresh, out);
+    const tamperedPath = "custom-integrations/demo/dist/backend/index.mjs";
+    writeFileSync(
+      join(agentStatePaths(fresh).customIntegrations, "demo", "dist", "backend", "index.mjs"),
+      "x",
+    );
+    const tampered = await rewriteMember(out, tamperedPath, "x");
+    await expect(
+      restoreExtensionState(fresh, tampered, { allowExisting: "verify" }),
+    ).rejects.toThrow(
+      "Extension demo-ext does not verify: the files of integration demo do not match its record",
+    );
+  });
+
+  it("verifies a fresh install that is being prepared as its readers would trust it", async () => {
+    const infra = infraWithIntegrationOnly("overlay-ext");
+    const recordPath = join(integrationRecordsDirectory(infra), "overlay.json");
+    const record = JSON.parse(readFileSync(recordPath, "utf8"));
+    writeFileSync(
+      recordPath,
+      JSON.stringify({
+        ...record,
+        status: "needs_reinstall",
+        reason: "Installing",
+        source: null,
+        files: [],
+        pending: {
+          transactionId: `itx1_${"e".repeat(24)}`,
+          phase: "prepared",
+          replaced: false,
+          previous: null,
+          next: {
+            extensionId: record.extensionId,
+            status: "ok",
+            reason: null,
+            source: record.source,
+            files: record.files,
+          },
+        },
+      }),
+      { mode: 0o600 },
+    );
+    const installed = { readInstalledExtensions: async () => [] };
+    await writeExtensionState(infra, out, installed);
+    await expect(restoreExtensionState(emptyInfra(), out)).resolves.toEqual({ extensions: [] });
+
+    const tampered = await rewriteMember(out, "custom-integrations/overlay/dist/index.mjs", "x");
+    const fresh = emptyInfra();
+    await expect(restoreExtensionState(fresh, tampered)).rejects.toThrow(
+      "Extension overlay-ext does not verify: the files of integration overlay do not match its record",
+    );
+    expectStateEntries(fresh, []);
+
+    rmSync(join(agentStatePaths(infra).customIntegrations, "overlay"), {
+      recursive: true,
+      force: true,
+    });
+    const unplaced = join(tmp, "unplaced.tar.gz");
+    await writeExtensionState(infra, unplaced, installed);
+    await expect(restoreExtensionState(emptyInfra(), unplaced)).resolves.toEqual({
+      extensions: [],
+    });
+  });
+
+  it("removes the staging directories a killed restore left behind", async () => {
+    const infra = infraWithExtension("demo-ext");
+    await writeExtensionState(infra, out, deps);
+    const fresh = emptyInfra();
+    const directory = agentStatePaths(fresh).directory;
+    const leftover = join(directory, ".extension-state-AbC123");
+    mkdirSync(join(leftover, "community", "closed"), { recursive: true });
+    writeFileSync(join(leftover, "community", "closed", "file"), "x");
+    chmodSync(join(leftover, "community", "closed"), 0o500);
+    writeFileSync(join(directory, ".extension-state-file00"), "not a directory");
+    await expect(restoreExtensionState(fresh, out)).resolves.toEqual({ extensions: demo });
+    expectStateEntries(fresh, [
+      ".extension-state-file00",
+      "community",
+      "custom-integrations",
+      "integrations",
+    ]);
   });
 
   it("restores normally when asked to verify onto a host without extension state", async () => {

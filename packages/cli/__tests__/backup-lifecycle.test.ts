@@ -324,7 +324,9 @@ afterEach(() => {
 
 it("keeps the service's lease and publishes nothing when restarting it fails", async () => {
   failedStarts.set("postgis", 1);
-  await expect(createBackup({ rootDir: root, name: "unrestarted" })).rejects.toThrow("refused");
+  await expect(
+    createBackup({ rootDir: root, name: "unrestarted", serviceIds: ["postgis"] }),
+  ).rejects.toThrow("refused");
   expect(existsSync(join(root, "infra/docker/backups/unrestarted"))).toBe(false);
   expect(held()).toEqual(["postgis"]);
   expect(leaseOf("postgis")?.settlement?.outcome).toBe("unknown");
@@ -332,7 +334,9 @@ it("keeps the service's lease and publishes nothing when restarting it fails", a
 
 it("restarts a service even when the stop acknowledgement fails", async () => {
   failedStops.add("postgis");
-  await expect(createBackup({ rootDir: root, name: "stop" })).rejects.toThrow("refused");
+  await expect(
+    createBackup({ rootDir: root, name: "stop", serviceIds: ["postgis"] }),
+  ).rejects.toThrow("refused");
   expect(events).toEqual(["stop:postgis", "start:postgis"]);
   expect(held()).toEqual([]);
 });
@@ -449,9 +453,9 @@ it("restarts the stopped service after an ordinary failure even when its start t
     return Reflect.apply(normal, undefined, [command, args]);
   }) as never);
 
-  await expect(createBackup({ rootDir: root, name: "ordinary" })).rejects.toThrow(
-    "Archive disk full",
-  );
+  await expect(
+    createBackup({ rootDir: root, name: "ordinary", serviceIds: ["postgis", "tileserver"] }),
+  ).rejects.toThrow("Archive disk full");
   expect(events).toEqual(["stop:postgis", "start:postgis", "stop:tileserver", "start:tileserver"]);
   expect(held()).toEqual([]);
   expect(existsSync(join(root, "infra/docker/backups/ordinary"))).toBe(false);
@@ -462,7 +466,9 @@ it("preserves incomplete files while an archive writer remains unresolved", asyn
     writeFileSync(join(directory, name), "partial");
     throw new BackupWriterUnresolvedError("Unresolved fixture writer");
   });
-  await expect(createBackup({ rootDir: root, name: "unresolved" })).rejects.toThrow("Unresolved");
+  await expect(
+    createBackup({ rootDir: root, name: "unresolved", serviceIds: ["postgis"] }),
+  ).rejects.toThrow("Unresolved");
   const directory = join(root, "infra/docker/backups/unresolved");
   expect(existsSync(join(directory, "postgis__openmapx-postgis-data.tar.gz"))).toBe(true);
   expect(existsSync(join(directory, "manifest.json"))).toBe(false);
@@ -480,7 +486,9 @@ it("preserves the published manifest when its directory fsync reports failure", 
     realFsync(fd);
   });
   syncBuiltinESMExports();
-  await expect(createBackup({ rootDir: root, name: "ambiguous" })).rejects.toThrow("Post-rename");
+  await expect(
+    createBackup({ rootDir: root, name: "ambiguous", serviceIds: ["postgis"] }),
+  ).rejects.toThrow("Post-rename");
   expect(injected).toBe(true);
   expect(existsSync(manifest)).toBe(true);
 });
@@ -503,9 +511,9 @@ it("checks cancellation after the archive's hash before publishing", async () =>
     return archive;
   });
   try {
-    await expect(createBackup({ rootDir: root, name: "hash" })).rejects.toThrow(
-      "Backup interrupted",
-    );
+    await expect(
+      createBackup({ rootDir: root, name: "hash", serviceIds: ["postgis"] }),
+    ).rejects.toThrow("Backup interrupted");
     expect(interrupted).toBe(true);
     expect(existsSync(join(root, "infra/docker/backups/hash"))).toBe(false);
     expect(events.filter((event) => event === "start:postgis")).toHaveLength(1);
@@ -537,9 +545,9 @@ it.each([false, true])(
         ? Promise.resolve(result).then((value) => ({ ...value, failed: true }))
         : result;
     }) as never);
-    await expect(createBackup({ rootDir: root, name: "late" })).rejects.toThrow(
-      "Backup interrupted",
-    );
+    await expect(
+      createBackup({ rootDir: root, name: "late", serviceIds: ["postgis"] }),
+    ).rejects.toThrow("Backup interrupted");
     expect(existsSync(join(root, "infra/docker/backups/late"))).toBe(false);
     expect(events.filter((event) => event === "start:postgis")).toHaveLength(uncertain ? 2 : 1);
     // A start that never reported success leaves the service's state unknown.
@@ -588,15 +596,18 @@ it("writes scope services and the labels, and dumps only the named service", asy
 });
 
 it("writes a manifest every reader parses back unchanged, with a volume component for a tar volume", async () => {
+  dumpAndTwoTarServices();
   const result = await createBackup({ rootDir: root, name: "round-trip" });
   expect(result.manifest.components).toEqual([
+    expect.objectContaining({ kind: "database", service: "postgis" }),
     expect.objectContaining({
       kind: "volume",
-      service: "postgis",
-      volume: "openmapx-postgis-data",
-      resolvedName: "fixture_openmapx-postgis-data",
-      file: "postgis__openmapx-postgis-data.tar.gz",
+      service: "dawarich",
+      volume: "openmapx-dawarich-data",
+      resolvedName: "fixture_openmapx-dawarich-data",
+      file: "dawarich__openmapx-dawarich-data.tar.gz",
     }),
+    expect.objectContaining({ kind: "volume", service: "traefik" }),
     expect.objectContaining({
       kind: "extension-state",
       file: "extension-state.tar.gz",
@@ -851,6 +862,7 @@ it.each([
 });
 
 it("writes scope instance and empty labels without options", async () => {
+  dumpAndTwoTarServices();
   const result = await createBackup({ rootDir: root, name: "2026-12-01T04-23-00Z" });
   expect(result.manifest.scope).toBe("instance");
   expect(result.manifest.labels).toEqual({});
@@ -952,9 +964,24 @@ it("reads no database state for a backup that dumps no platform database", async
       filesystems: [{ id: "backups", sharedWith: [], totalBytes: 100 * GiB, freeBytes: 50 * GiB }],
     }),
   );
-  await createBackup({ rootDir: root, name: "b", measureStorage: measure });
+  await createBackup({
+    rootDir: root,
+    name: "b",
+    serviceIds: ["postgis"],
+    measureStorage: measure,
+  });
   expect(composeCalls().some((args) => args.includes("psql"))).toBe(false);
   expect(measure).toHaveBeenCalledOnce();
+});
+
+it("refuses an instance backup that dumps no platform database before stopping anything", async () => {
+  const refusal = createBackup({ rootDir: root, name: "undumped" });
+  await expect(refusal).rejects.toBeInstanceOf(BackupPreflightError);
+  await expect(refusal).rejects.toThrow("An instance backup needs the platform database dump");
+  expect(existsSync(join(backupsRoot(), "undumped"))).toBe(false);
+  expect(composeCalls().some((args) => args.includes("psql"))).toBe(false);
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
+  expect(held()).toEqual([]);
 });
 
 it("refuses when the estimate would leave the backups filesystem critical, found through a shared entry", async () => {
@@ -975,6 +1002,7 @@ it("refuses when the estimate would leave the backups filesystem critical, found
 });
 
 it("estimates from the newest backup of the same scope only", async () => {
+  dumpAndTwoTarServices();
   writeValidBackup("older", { scope: "services", totalBytes: 10 * GiB });
   const measure = measureReturns({
     filesystems: [{ id: "backups", sharedWith: [], totalBytes: 100 * GiB, freeBytes: 14 * GiB }],
@@ -1038,6 +1066,6 @@ it("measures the backups filesystem through the host's statfs", async () => {
 });
 
 it("passes the archive helper the pinned image it resolved", async () => {
-  await createBackup({ rootDir: root, name: "b" });
+  await createBackup({ rootDir: root, name: "b", serviceIds: ["postgis"] });
   expect(vi.mocked(tarVolumeToFile).mock.calls[0]?.[4]).toEqual({ helperImage: HELPER });
 });

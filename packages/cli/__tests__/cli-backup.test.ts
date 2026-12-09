@@ -1114,7 +1114,7 @@ describe("backup volume modes", () => {
     process.env.OPENMAPX_ENABLED_SERVICES = "timeline";
     mockSuccessfulDocker();
 
-    const result = await createBackup({ rootDir: tmp, name: "mixed" });
+    const result = await createBackup({ rootDir: tmp, name: "mixed", serviceIds: ["timeline"] });
     const calls = mockedCommandCalls();
     const pgDump = vi.mocked(pgDumpToFile).mock.invocationCallOrder[0];
     const stopIndex = calls.findIndex(([, args]) => args.includes(" stop timeline"));
@@ -1130,8 +1130,6 @@ describe("backup volume modes", () => {
     expect(result.manifest.components.map((component) => component.kind)).toEqual([
       "database",
       "volume",
-      "extension-state",
-      "recovery-kit",
     ]);
     expect(result.manifest.components[0]).toMatchObject({
       service: "timeline",

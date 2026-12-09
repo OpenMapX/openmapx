@@ -468,6 +468,10 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   // A kit or extension state that cannot be written fails the backup here,
   // before any service stops, and so does a version no manifest could record.
   if (scope === "instance") {
+    // The manifest lists the extensions the dump records; without a dump it could list none truthfully.
+    if (databaseState === null) {
+      throw new BackupPreflightError("An instance backup needs the platform database dump");
+    }
     coreServices.checkRecoveryKitSources(infraDir);
     coreServices.checkExtensionStateSources(infraDir, installedExtensions);
   }
