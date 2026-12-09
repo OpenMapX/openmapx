@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -137,13 +138,19 @@ const rawManifestComponentFiles = (directory: string) =>
   ).components.map((component) => component.file);
 
 /** A plain ustar member, the way another tar writer might add one. */
-function ustarMember(name: string, data: Buffer, typeflag = "0", linkname = ""): Buffer {
+function ustarMember(
+  name: string,
+  data: Buffer,
+  typeflag = "0",
+  linkname = "",
+  declaredSize = data.length,
+): Buffer {
   const header = Buffer.alloc(BLOCK);
   header.write(name, 0, 100, "utf8");
   header.write("0000644\0", 100, 8, "ascii");
   header.write("0000000\0", 108, 8, "ascii");
   header.write("0000000\0", 116, 8, "ascii");
-  header.write(`${data.length.toString(8).padStart(11, "0")}\0`, 124, 12, "ascii");
+  header.write(`${declaredSize.toString(8).padStart(11, "0")}\0`, 124, 12, "ascii");
   header.write("00000000000\0", 136, 12, "ascii");
   header.fill(0x20, 148, 156);
   header.write(typeflag, 156, 1, "ascii");
@@ -436,6 +443,23 @@ describe("the portable backup file", () => {
     expect(() => openPortableSource(large)).toThrow("Unsafe or oversized regular file");
   });
 
+  it("refuses a directory replaced at the same path after it was opened", async () => {
+    const dir = copyFixture();
+    const source = openPortableSource(dir);
+    renameSync(dir, join(tmp, "moved"));
+    cpSync(fixtureDir, dir, { recursive: true });
+    await expect(collect(portableStream(source))).rejects.toThrow(
+      "The backup changed after it was opened",
+    );
+  });
+
+  it("refuses a source openPortableSource did not open", async () => {
+    const source = { ...openPortableSource(fixtureDir) };
+    await expect(collect(portableStream(source))).rejects.toThrow(
+      "A portable source must come from openPortableSource",
+    );
+  });
+
   it("stops with the signal's reason when aborted", async () => {
     const controller = new AbortController();
     const reader = portableStream(openPortableSource(fixtureDir), controller.signal).getReader();
@@ -446,30 +470,74 @@ describe("the portable backup file", () => {
 });
 
 describe("extractPortable", () => {
-  it.each([
-    ["a member before the manifest", reorder],
-    ["an extra member", addMember("notes.txt")],
-    ["a symbolic link", addLink("env", "/etc/passwd")],
-    ["a changed byte in a component", flipByte(2)],
-    ["a missing component", dropMember(1)],
-    ["a duplicate component", duplicateMember(1)],
+  it.each<[string, (bytes: Buffer) => Buffer, string]>([
+    ["a member before the manifest", reorder, "must begin with manifest.json"],
+    [
+      "an extra member",
+      addMember("notes.txt"),
+      "holds notes.txt, which its manifest does not list",
+    ],
+    [
+      "an unlisted symbolic link",
+      addLink("env", "/etc/passwd"),
+      "holds env, which its manifest does not list",
+    ],
+    [
+      "a changed byte in a component",
+      flipByte(2),
+      "Component search__index.bin does not match its manifest digest",
+    ],
+    ["a missing component", dropMember(1), "lacks component postgis__openmapx-pgdata.dump"],
+    ["a duplicate component", duplicateMember(1), "holds postgis__openmapx-pgdata.dump twice"],
     [
       "a listed component stored as a link",
       replaceLast((name) => ustarMember(name, Buffer.alloc(0), "2", "/etc/passwd")),
+      "holds recovery-kit.tar, which is not a regular file",
     ],
     [
       "a listed component stored as a directory",
       replaceLast((name) => ustarMember(name, Buffer.alloc(0), "5")),
+      "holds recovery-kit.tar, which is not a regular file",
     ],
-    ["bytes after the end blocks", (bytes: Buffer) => Buffer.concat([bytes, Buffer.from("x")])],
+    [
+      "bytes after the end blocks",
+      (bytes: Buffer) => Buffer.concat([bytes, Buffer.from("x")]),
+      "has data after its end blocks",
+    ],
+    [
+      "zero padding beyond one tar record",
+      (bytes: Buffer) => Buffer.concat([bytes, Buffer.alloc(18 * BLOCK + 1)]),
+      "has data after its end blocks",
+    ],
     [
       "a file cut before its end blocks",
       (bytes: Buffer) => bytes.subarray(0, bytes.length - 2 * BLOCK),
+      "The portable backup file is truncated",
     ],
-  ])("refuses %s and leaves no directory", async (_name, change) => {
-    await expect(extractPortable(streamOf(change(fixtureBytes())), target)).rejects.toThrow();
+  ])("refuses %s and leaves no directory", async (_name, change, message) => {
+    await expect(extractPortable(streamOf(change(fixtureBytes())), target)).rejects.toThrow(
+      message,
+    );
     expect(existsSync(target)).toBe(false);
   });
+
+  it("refuses a manifest above 1 MiB with default options before reading its body", async () => {
+    const header = ustarMember("manifest.json", Buffer.alloc(0), "0", "", 1024 * 1024 + 1);
+    await expect(extractPortable(streamOf(header), target)).rejects.toThrow(
+      "The backup manifest is larger than 1048576 bytes",
+    );
+    expect(existsSync(target)).toBe(false);
+  });
+
+  it.each([Number.NaN, -1, 1.5, Number.POSITIVE_INFINITY])(
+    "refuses the manifest bound %s and creates no directory",
+    async (maxManifestBytes) => {
+      await expect(
+        extractPortable(streamOf(fixtureBytes()), target, { maxManifestBytes }),
+      ).rejects.toThrow("The manifest bound must be a non-negative whole number of bytes");
+      expect(existsSync(target)).toBe(false);
+    },
+  );
 
   it("refuses a changed component with its digest error", async () => {
     await expect(extractPortable(streamOf(flipByte(1)(fixtureBytes())), target)).rejects.toThrow(
@@ -502,8 +570,8 @@ describe("extractPortable", () => {
       expect(statSync(join(target, name)).mode & 0o777, name).toBe(0o600);
   });
 
-  it("accepts zero padding after the end blocks, as tar's record size adds", async () => {
-    const padded = Buffer.concat([fixtureBytes(), Buffer.alloc(10 * 1024)]);
+  it("accepts zero padding up to one tar record, as tar's record size adds", async () => {
+    const padded = Buffer.concat([fixtureBytes(), Buffer.alloc(18 * BLOCK)]);
     await extractPortable(streamOf(padded, 4096), target);
     expect(directoryDigest(target)).toBe(directoryDigest(fixtureDir));
   });

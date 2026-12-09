@@ -20,7 +20,12 @@ import {
 } from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import { AnchoredDirectory } from "../build-artifacts/filesystem";
+import {
+  AnchoredDirectory,
+  type FileIdentity,
+  identity,
+  sameInode,
+} from "../build-artifacts/filesystem";
 import {
   BACKUP_MANIFEST_MAX_BYTES,
   type BackupManifest,
@@ -37,6 +42,12 @@ const READ_CHUNK = 1024 * 1024;
 // PAX record, and the field then reads 0.
 const USTAR_MAX_SIZE = 0o77777777777;
 const MEMBER_MODE = 0o400;
+// GNU tar and bsdtar pad an archive to a 20-block record; the reader accepts
+// that much zero padding, counted from the start of the end blocks, and no more.
+const TAR_RECORD = 20 * BLOCK;
+// The directory each source's manifest was read from, so the stream opens its
+// members from that same directory and not from whatever now has its path.
+const sourceDirectories = new WeakMap<PortableSource, FileIdentity>();
 
 export interface PortableSource {
   directory: string;
@@ -141,13 +152,15 @@ export function openPortableSource(directory: string): PortableSource {
     if (!entry) throw new Error(`Component ${file} has no recorded digest`);
     return { file, ...entry };
   });
-  return {
+  const source: PortableSource = {
     directory: absolute,
     manifestBytes,
     manifestSha256: sha256(manifestBytes),
     manifest,
     members,
   };
+  sourceDirectories.set(source, identity(anchored.stat));
+  return source;
 }
 
 /** Exact byte length of the plain portable file. */
@@ -205,15 +218,19 @@ async function* memberData(
 }
 
 async function* portableChunks(source: PortableSource): AsyncGenerator<Uint8Array> {
+  const opened = sourceDirectories.get(source);
+  if (!opened) throw new Error("A portable source must come from openPortableSource");
   const mtime = mtimeOf(source.manifest);
-  const manifestData = Buffer.alloc(pad512(source.manifestBytes.length));
-  source.manifestBytes.copy(manifestData);
-  yield Buffer.concat([
-    memberHeaders(MANIFEST_FILE, source.manifestBytes.length, mtime),
-    manifestData,
-  ]);
   const directory = new AnchoredDirectory(source.directory);
   try {
+    if (!sameInode(opened, identity(directory.stat)))
+      throw new Error("The backup changed after it was opened");
+    const manifestData = Buffer.alloc(pad512(source.manifestBytes.length));
+    source.manifestBytes.copy(manifestData);
+    yield Buffer.concat([
+      memberHeaders(MANIFEST_FILE, source.manifestBytes.length, mtime),
+      manifestData,
+    ]);
     for (const member of source.members) {
       const handle = await openMember(directory, member.file);
       try {
@@ -314,10 +331,12 @@ class TarInput {
     return out;
   }
 
-  /** Whether everything left is zero bytes. */
-  async restIsZero(): Promise<boolean> {
+  /** Whether everything left is at most `maximum` zero bytes; reads no further than that. */
+  async restIsZero(maximum: number): Promise<boolean> {
+    let seen = 0;
     for (;;) {
-      if (this.buffer.some((byte) => byte !== 0)) return false;
+      seen += this.buffer.length;
+      if (seen > maximum || this.buffer.some((byte) => byte !== 0)) return false;
       this.buffer = Buffer.alloc(0);
       if (!(await this.fill(1))) return true;
     }
@@ -483,10 +502,10 @@ export async function extractPortable(
 ): Promise<{ manifest: BackupManifest; manifestSha256: string }> {
   if (!isAbsolute(targetDirectory))
     throw new Error("The import directory must be an absolute path");
-  const maxManifestBytes = Math.min(
-    options.maxManifestBytes ?? BACKUP_MANIFEST_MAX_BYTES,
-    BACKUP_MANIFEST_MAX_BYTES,
-  );
+  const requested = options.maxManifestBytes ?? BACKUP_MANIFEST_MAX_BYTES;
+  if (!Number.isSafeInteger(requested) || requested < 0)
+    throw new Error("The manifest bound must be a non-negative whole number of bytes");
+  const maxManifestBytes = Math.min(requested, BACKUP_MANIFEST_MAX_BYTES);
   const tar = new TarInput(input);
   try {
     mkdirSync(targetDirectory, { mode: 0o700 });
@@ -549,7 +568,7 @@ export async function extractPortable(
     }
     for (const file of manifest.componentOrder)
       if (!seen.has(file)) throw new Error(`The portable backup file lacks component ${file}`);
-    if (!(await tar.restIsZero()))
+    if (!(await tar.restIsZero(TAR_RECORD - 2 * BLOCK)))
       throw new Error("The portable backup file has data after its end blocks");
     chmodSync(targetDirectory, 0o700);
     fsyncDirectory(targetDirectory);
