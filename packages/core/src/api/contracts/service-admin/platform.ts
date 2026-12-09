@@ -2,7 +2,7 @@
 import z from "zod/v4";
 import { protectedConfigurationReconcileIdsSchema } from "../../../ops/configuration-handoff-records";
 import { configurationReleaseSelectionSchema } from "../../../ops/configuration-release-downloads";
-import { AGE_RECIPIENT_PATTERN, MAX_BACKUP_RECIPIENTS } from "../../../services/backup-recipients";
+import { backupRecipientsSchema } from "../../../services/backup-recipients";
 import { platformConfigurationSchema } from "../../../services/platform-configuration";
 import { adminCommonResponses, adminJson, httpErrorSchema } from "../admin";
 import { adminServiceIdempotencyHeadersSchema } from "./common";
@@ -41,7 +41,7 @@ export const adminPlatformPreviewSchema = z.strictObject({
     releaseSelector: z.string().min(1).max(128),
     defaultRegion: z.string().max(128).nullable(),
     backupRetentionDays: z.number().int().min(1).max(36500),
-    backupRecipients: z.array(z.string().regex(AGE_RECIPIENT_PATTERN)).max(MAX_BACKUP_RECIPIENTS),
+    backupRecipients: backupRecipientsSchema,
   }),
   sources: z.strictObject({
     domain: source,

@@ -805,7 +805,7 @@ it("refuses a render while .env holds a bad recipient list the host owns, never 
   writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${recipient},age1secret\n`, {
     mode: 0o600,
   });
-  expect(() => render()).toThrow("BACKUP_RECIPIENTS entry 2 is not an age X25519 public key");
+  expect(() => render()).toThrow("BACKUP_RECIPIENTS entry 2 is not an age public key");
   expect(() => render()).not.toThrow(/age1secret/);
   expect(() =>
     render({ version: 1, backupRecipients: { source: "database", value: [recipient] } }),

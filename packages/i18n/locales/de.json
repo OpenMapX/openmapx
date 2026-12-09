@@ -6693,7 +6693,7 @@
         },
         "backupRecipients": {
           "label": "Empfänger der Sicherungen",
-          "help": "Fügen Sie einen oder mehrere öffentliche `age1…`-Schlüssel ein, einen pro Zeile, höchstens 8. Erstellen Sie einen Schlüssel mit `age-keygen -o openmapx-backup-key.txt` und bewahren Sie ihn außerhalb dieses Hosts auf. Bewahren Sie Endpunkt, Bucket, Präfix und Zugriffsschlüssel des Ziels zusammen mit Ihrem Sicherungsschlüssel auf: Ohne sie können Sie nach dem Verlust dieses Hosts keine Kopie abrufen. Ohne Empfänger werden Downloads und Kopien außerhalb des Hosts nicht verschlüsselt."
+          "help": "Fügen Sie einen oder mehrere öffentliche age-Schlüssel ein, einen pro Zeile, höchstens 8: Post-Quanten-Schlüssel `age1pq1…` oder klassische Schlüssel `age1…`, alle von einer Art. Erstellen Sie einen Schlüssel mit `age-keygen -o openmapx-backup-key.txt` und bewahren Sie ihn außerhalb dieses Hosts auf. Bewahren Sie Endpunkt, Bucket, Präfix und Zugriffsschlüssel des Ziels zusammen mit Ihrem Sicherungsschlüssel auf: Ohne sie können Sie nach dem Verlust dieses Hosts keine Kopie abrufen. Ohne Empfänger werden Downloads und Kopien außerhalb des Hosts nicht verschlüsselt."
         }
       },
       "fieldHelp": "{help} Aktuelle Quelle: {source, select, host {Host} database {Datenbank} other {{source}}}.",

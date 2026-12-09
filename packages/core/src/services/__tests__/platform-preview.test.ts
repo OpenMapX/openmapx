@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { assert, describe, expect, it } from "vitest";
+import { adminPlatformPreviewSchema } from "../../api/contracts/service-admin/platform";
 import { renderServiceSnippet } from "../compose-renderer";
 import { buildPlatformConfigurationPreview } from "../platform-preview";
 import type { LoadedService } from "../types";
@@ -209,6 +210,19 @@ describe("platform configuration preview", () => {
       changes: { version: 1, backupRecipients: { source: "database", value: [...recipients] } },
     });
     expect(unchanged.affectedServiceIds).toEqual([]);
+  });
+  it("carries eight post-quantum hybrid recipients through the preview contract", () => {
+    const hybrid = readFileSync(
+      resolve(import.meta.dirname, "fixtures", "portable", "fixture-identity-pq.txt"),
+      "utf8",
+    ).match(/^# public key: (age1pq1\S+)$/m)?.[1] as string;
+    const eight = Array.from({ length: 8 }, () => hybrid);
+    const preview = buildPlatformConfigurationPreview({
+      ...input(),
+      changes: { version: 1, backupRecipients: { source: "database", value: eight } },
+    });
+    expect(adminPlatformPreviewSchema.parse(preview)).toEqual(preview);
+    expect(preview.values.backupRecipients).toEqual(eight);
   });
   it("can explicitly return a field to host ownership without changing the host", () => {
     const preview = buildPlatformConfigurationPreview({

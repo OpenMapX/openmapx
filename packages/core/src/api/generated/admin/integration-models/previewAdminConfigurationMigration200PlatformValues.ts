@@ -25,7 +25,8 @@ export type PreviewAdminConfigurationMigration200PlatformValues = {
   backupRetentionDays: number;
   /**
    * @maxItems 8
-   * @items.pattern ^age1[02-9ac-hj-np-z]{58}$
+   * @items.maxLength 1959
+   * @items.pattern ^age1(?:[02-9ac-hj-np-z]{58}|pq1[02-9ac-hj-np-z]{1952})$
    */
   backupRecipients: string[];
 };

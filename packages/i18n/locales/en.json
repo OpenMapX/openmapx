@@ -6693,7 +6693,7 @@
         },
         "backupRecipients": {
           "label": "Backup recipients",
-          "help": "Paste one or more `age1…` public keys, one per line, at most 8. Create a key with `age-keygen -o openmapx-backup-key.txt` and keep it off this host. Store the target's endpoint, bucket, prefix and access key together with your backup key: without them you cannot fetch a copy after losing this host. Without recipients, downloads and off-host copies are not encrypted."
+          "help": "Paste one or more age public keys, one per line, at most 8: post-quantum `age1pq1…` keys or classic `age1…` keys, all of one kind. Create a key with `age-keygen -o openmapx-backup-key.txt` and keep it off this host. Store the target's endpoint, bucket, prefix and access key together with your backup key: without them you cannot fetch a copy after losing this host. Without recipients, downloads and off-host copies are not encrypted."
         }
       },
       "fieldHelp": "{help} Current source: {source, select, host {host} database {database} other {{source}}}.",

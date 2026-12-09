@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   platformConfigurationSchema,
@@ -102,6 +104,32 @@ describe("platform ownership", () => {
         env: { BACKUP_RECIPIENTS: R1 },
       }).values.backupRecipients,
     ).toEqual([]);
+  });
+  it("accepts eight post-quantum hybrid recipients and refuses a mixed list", () => {
+    const hybrid = readFileSync(
+      join(import.meta.dirname, "fixtures", "portable", "fixture-identity-pq.txt"),
+      "utf8",
+    ).match(/^# public key: (age1pq1\S+)$/m)?.[1] as string;
+    const eight = Array.from({ length: 8 }, () => hybrid);
+    expect(
+      resolvePlatformConfiguration({ env: { BACKUP_RECIPIENTS: eight.join(",") } }).values
+        .backupRecipients,
+    ).toEqual(eight);
+    expect(
+      platformConfigurationSchema.safeParse({
+        version: 1,
+        backupRecipients: { source: "database", value: eight },
+      }).success,
+    ).toBe(true);
+    expect(
+      platformConfigurationSchema.safeParse({
+        version: 1,
+        backupRecipients: { source: "database", value: [hybrid, R1] },
+      }).success,
+    ).toBe(false);
+    expect(() =>
+      resolvePlatformConfiguration({ env: { BACKUP_RECIPIENTS: `${R1},${hybrid}` } }),
+    ).toThrow(/BACKUP_RECIPIENTS: Backup recipients mix post-quantum/);
   });
   it("refuses a bad host recipient list by naming the variable, and ignores it once adopted", () => {
     const bad = `${R1},ssh-ed25519 AAAA`;

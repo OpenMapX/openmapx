@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type z from "zod/v4";
 import { createCatalogPinSet } from "../catalog-pins/generation";
@@ -2848,6 +2850,10 @@ describe("backup inventory result budget", () => {
   const digest = "f".repeat(64);
   const longest = (index: number, length: number) =>
     `${String(index).padStart(3, "0")}${"b".repeat(length - 3)}`;
+  const hybridRecipient = readFileSync(
+    join(import.meta.dirname, "../services/__tests__/fixtures/portable/fixture-identity-pq.txt"),
+    "utf8",
+  ).match(/^# public key: (age1pq1\S+)$/m)?.[1] as string;
 
   // Every field at its schema maximum, with the characters JSON writes longest.
   const quotes = (length: number) => '"'.repeat(length);
@@ -2898,7 +2904,8 @@ describe("backup inventory result budget", () => {
     // A control character is written as six bytes.
     lastPrune: { at, ok: false, problems: Array.from({ length: 16 }, () => "\u0001".repeat(128)) },
     retentionDays: 36_500,
-    recipients: Array.from({ length: 8 }, () => `age1${"q".repeat(58)}`),
+    // Eight post-quantum hybrid keys, the longest recipients the grammar admits.
+    recipients: Array.from({ length: 8 }, () => hybridRecipient),
     verifying: false,
     instanceId: "0b6a3f0e-6a8f-4c3e-9f4a-2d8c1e7b5a90",
   };

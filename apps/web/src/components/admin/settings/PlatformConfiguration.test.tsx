@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { useContext } from "react";
@@ -51,6 +53,14 @@ const sources = {
 };
 const R1 = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
 const R2 = "age14g25eupeta6p0dk329dnvv9r0ayez2w78w49czy6w52vk2t2juzse76ye9";
+// The post-quantum hybrid recipient of the core encryption fixture.
+const HYBRID = readFileSync(
+  join(
+    import.meta.dirname,
+    "../../../../../../packages/core/src/services/__tests__/fixtures/portable/fixture-identity-pq.txt",
+  ),
+  "utf8",
+).match(/^# public key: (age1pq1\S+)$/m)?.[1] as string;
 const initial = {
   expectedCurrentRevisionId: null,
   configuration: { version: 1 },
@@ -185,6 +195,19 @@ it("edits backup recipients one per line in the retention scope", async () => {
   await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(1));
   expect(nth(mocks.preview.mock.calls, 0)[0]).toMatchObject({
     changes: { version: 1, backupRecipients: { source: "database", value: [R1, R2] } },
+  });
+});
+it("previews post-quantum recipients and refuses a list that mixes kinds", async () => {
+  mount("retention");
+  const field = await screen.findByLabelText("Backup recipients");
+  fireEvent.click(screen.getByRole("button", { name: "Manage Backup recipients in UI" }));
+  fireEvent.change(field, { target: { value: `${HYBRID}\n${R1}` } });
+  expect(screen.getByRole("button", { name: "Preview changes" })).toBeDisabled();
+  fireEvent.change(field, { target: { value: `${HYBRID}\n${HYBRID}` } });
+  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+  await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(1));
+  expect(nth(mocks.preview.mock.calls, 0)[0]).toMatchObject({
+    changes: { backupRecipients: { source: "database", value: [HYBRID, HYBRID] } },
   });
 });
 it("shows an adopted recipient list on its own lines", async () => {

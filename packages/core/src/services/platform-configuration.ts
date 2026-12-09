@@ -1,10 +1,6 @@
 /** Closed non-secret ownership projection carried by a configuration generation. */
 import z from "zod/v4";
-import {
-  AGE_RECIPIENT_PATTERN,
-  MAX_BACKUP_RECIPIENTS,
-  parseRecipientList,
-} from "./backup-recipients";
+import { backupRecipientsSchema, parseRecipientList } from "./backup-recipients";
 import { normalizeReleaseSelection } from "./release-selection";
 
 export type PlatformField<T> = { source: "host" } | { source: "database"; value: T };
@@ -40,7 +36,7 @@ const region = z
   .max(128)
   .regex(/^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_-]*)*$/);
 const retention = z.number().int().min(1).max(36500);
-const recipients = z.array(z.string().regex(AGE_RECIPIENT_PATTERN)).max(MAX_BACKUP_RECIPIENTS);
+const recipients = backupRecipientsSchema;
 export const platformConfigurationSchema = z.strictObject({
   version: z.literal(1),
   domain: field(domain).optional(),

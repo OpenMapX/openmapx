@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { configurationHandoffPrepareOperationSchema } from "./configuration-handoff-records";
 
@@ -81,4 +83,25 @@ it("bounds private platform intent without admitting plaintext recovery credenti
       authorization: { ciphertext: "a".repeat(8193), iv: "x", tag: "x", keyVersion: 1 },
     }).success,
   ).toBe(false);
+  // Eight post-quantum hybrid backup recipients, before and after, fit the bounds.
+  const hybrid = readFileSync(
+    join(import.meta.dirname, "../services/__tests__/fixtures/portable/fixture-identity-pq.txt"),
+    "utf8",
+  ).match(/^# public key: (age1pq1\S+)$/m)?.[1] as string;
+  const platform = {
+    version: 1,
+    backupRecipients: { source: "database", value: Array.from({ length: 8 }, () => hybrid) },
+  };
+  const withRecipients = {
+    ...value,
+    sourceSnapshot: { ...value.sourceSnapshot, platform },
+    configuration: platform,
+    authorization: {
+      ciphertext: "a".repeat(8192),
+      iv: "x".repeat(64),
+      tag: "x".repeat(64),
+      keyVersion: 1,
+    },
+  };
+  expect(platformConfigurationIntentSchema.parse(withRecipients)).toEqual(withRecipients);
 });

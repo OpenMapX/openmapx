@@ -55393,7 +55393,8 @@
                                   "type": "array",
                                   "items": {
                                     "type": "string",
-                                    "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                    "maxLength": 1959,
+                                    "pattern": "^age1(?:[02-9ac-hj-np-z]{58}|pq1[02-9ac-hj-np-z]{1952})$"
                                   }
                                 }
                               },
@@ -56852,7 +56853,8 @@
                                       "type": "array",
                                       "items": {
                                         "type": "string",
-                                        "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                        "maxLength": 1959,
+                                        "pattern": "^age1(?:[02-9ac-hj-np-z]{58}|pq1[02-9ac-hj-np-z]{1952})$"
                                       }
                                     }
                                   },
@@ -58425,7 +58427,8 @@
                                 "type": "array",
                                 "items": {
                                   "type": "string",
-                                  "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                  "maxLength": 1959,
+                                  "pattern": "^age1(?:[02-9ac-hj-np-z]{58}|pq1[02-9ac-hj-np-z]{1952})$"
                                 }
                               }
                             },
@@ -59098,7 +59101,8 @@
                                       "type": "array",
                                       "items": {
                                         "type": "string",
-                                        "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                        "maxLength": 1959,
+                                        "pattern": "^age1(?:[02-9ac-hj-np-z]{58}|pq1[02-9ac-hj-np-z]{1952})$"
                                       }
                                     }
                                   },
@@ -59156,7 +59160,8 @@
                               "type": "array",
                               "items": {
                                 "type": "string",
-                                "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                "maxLength": 1959,
+                                "pattern": "^age1(?:[02-9ac-hj-np-z]{58}|pq1[02-9ac-hj-np-z]{1952})$"
                               }
                             }
                           },
@@ -124247,7 +124252,8 @@
                                   "type": "array",
                                   "items": {
                                     "type": "string",
-                                    "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                    "maxLength": 1959,
+                                    "pattern": "^age1(?:[02-9ac-hj-np-z]{58}|pq1[02-9ac-hj-np-z]{1952})$"
                                   }
                                 }
                               },
@@ -124305,7 +124311,8 @@
                           "type": "array",
                           "items": {
                             "type": "string",
-                            "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                            "maxLength": 1959,
+                            "pattern": "^age1(?:[02-9ac-hj-np-z]{58}|pq1[02-9ac-hj-np-z]{1952})$"
                           }
                         }
                       },
@@ -126486,7 +126493,8 @@
                                 "type": "array",
                                 "items": {
                                   "type": "string",
-                                  "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                  "maxLength": 1959,
+                                  "pattern": "^age1(?:[02-9ac-hj-np-z]{58}|pq1[02-9ac-hj-np-z]{1952})$"
                                 }
                               }
                             },
@@ -126837,7 +126845,8 @@
                                       "type": "array",
                                       "items": {
                                         "type": "string",
-                                        "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                        "maxLength": 1959,
+                                        "pattern": "^age1(?:[02-9ac-hj-np-z]{58}|pq1[02-9ac-hj-np-z]{1952})$"
                                       }
                                     }
                                   },
@@ -126895,7 +126904,8 @@
                               "type": "array",
                               "items": {
                                 "type": "string",
-                                "pattern": "^age1[02-9ac-hj-np-z]{58}$"
+                                "maxLength": 1959,
+                                "pattern": "^age1(?:[02-9ac-hj-np-z]{58}|pq1[02-9ac-hj-np-z]{1952})$"
                               }
                             }
                           },
