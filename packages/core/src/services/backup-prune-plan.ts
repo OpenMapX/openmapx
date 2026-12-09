@@ -4,6 +4,7 @@ import { lstatSync } from "node:fs";
 import { AnchoredDirectory, type FileIdentity, identity } from "../build-artifacts/filesystem";
 import { canonicalJson } from "../ops/canonical-json";
 import { BACKUP_FORMAT_VERSION } from "./backup-format";
+import { BACKUP_MANIFEST_MAX_BYTES } from "./backup-manifest";
 import { backupRetentionExpiry } from "./backup-retention";
 import {
   BACKUP_STORE_MAX_ENTRIES,
@@ -147,7 +148,7 @@ function inspectEntry(root: AnchoredDirectory, name: string, retentionDays: numb
       corrupt = false,
       manifestDigest: string | null = null;
     try {
-      const bytes = directory.read("manifest.json", 1024 * 1024, false);
+      const bytes = directory.read("manifest.json", BACKUP_MANIFEST_MAX_BYTES, false);
       manifestDigest = createHash("sha256").update(bytes).digest("hex");
       const manifest = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
       if (

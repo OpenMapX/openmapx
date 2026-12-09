@@ -58,7 +58,6 @@ import {
   type OpsRuntime,
 } from "./runtime";
 
-const MAX_BACKUP_MANIFEST_BYTES = 1024 * 1024;
 const MAX_BACKUP_VOLUMES = 4_096;
 const MAX_CLI_OUTPUT_BYTES = 1024 * 1024;
 const MAX_CLI_DURATION_MS = 30 * 60_000;
@@ -215,7 +214,7 @@ function parseManifest(rootDir: string, backupId: string): ParsedBackupManifest 
   try {
     contents = readDescriptorAnchoredUtf8(backupRoot(rootDir), [backupId, "manifest.json"], {
       minimumBytes: 1,
-      maximumBytes: MAX_BACKUP_MANIFEST_BYTES,
+      maximumBytes: coreServices.BACKUP_MANIFEST_MAX_BYTES,
     });
     candidate = JSON.parse(contents);
   } catch {
@@ -705,7 +704,7 @@ function inspectBackupManifestDigest(rootDir: string, backupId: string): string 
     assertBackupId(backupId);
     const raw = readDescriptorAnchoredUtf8(backupRoot(rootDir), [backupId, "manifest.json"], {
       minimumBytes: 1,
-      maximumBytes: MAX_BACKUP_MANIFEST_BYTES,
+      maximumBytes: coreServices.BACKUP_MANIFEST_MAX_BYTES,
     });
     return createHash("sha256").update(raw).digest("hex");
   } catch {

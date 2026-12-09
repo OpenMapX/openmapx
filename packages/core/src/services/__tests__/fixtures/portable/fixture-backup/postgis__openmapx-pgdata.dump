@@ -1,0 +1,17 @@
+OpenMapX portable backup fixture: stand-in for the platform database dump.
+The portable file treats every component as opaque bytes, so this text takes
+the place of a pg_dump archive. It is longer than one 512-byte tar block so
+that a stream of it emits whole blocks before the block that holds its last
+byte, which the writer keeps back until the digest has matched.
+
+line 07: 0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv
+line 08: 0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv
+line 09: 0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv
+line 10: 0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv
+line 11: 0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv
+line 12: 0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv
+line 13: 0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv
+line 14: 0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv
+line 15: 0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv
+line 16: 0123456789abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuv
+end of the stand-in dump

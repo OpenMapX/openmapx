@@ -1293,6 +1293,28 @@ describe("backup volume modes", () => {
     expect(readdirSync(join(tmp, "infra", "docker", "backups"))).toEqual([]);
   });
 
+  it("refuses a backup whose manifest would exceed the bound every reader applies before any stop", async () => {
+    writeManifest("notes", {
+      ...baseService,
+      id: "notes",
+      volumes: Array.from({ length: 1100 }, (_, index) => ({
+        name: `openmapx-${String(index).padStart(4, "0")}-${"x".repeat(226)}`,
+        mountAt: `/files/${index}`,
+        backup: true,
+        backupMode: "tar",
+      })),
+    });
+    process.env.OPENMAPX_ENABLED_SERVICES = "notes";
+    mockSuccessfulDocker();
+
+    const backup = createBackup({ rootDir: tmp, name: "too-large", serviceIds: ["notes"] });
+    await expect(backup).rejects.toBeInstanceOf(BackupPreflightError);
+    await expect(backup).rejects.toThrow("a backup manifest holds at most 1048576 bytes");
+    expect(mockedCommandCalls().filter(([, args]) => args.includes(" stop "))).toEqual([]);
+    expect(tarVolumeToFile).not.toHaveBeenCalled();
+    expect(readdirSync(join(tmp, "infra", "docker", "backups"))).toEqual([]);
+  });
+
   it("removes the directory when a component the manifest cannot record fails the backup at publication", async () => {
     writeManifest("notes", {
       ...baseService,

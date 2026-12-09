@@ -40,6 +40,8 @@ export {
   backupPurposeOf,
 } from "./backup-labels";
 export {
+  assertBackupManifestFits,
+  BACKUP_MANIFEST_MAX_BYTES,
   type BackupComponent,
   type BackupDatabaseComponent,
   type BackupDatabaseMigration,
@@ -56,6 +58,16 @@ export {
   serializeBackupManifest,
   serializeRecordableBackupManifest,
 } from "./backup-manifest";
+export {
+  ENCRYPTED_PORTABLE_EXTENSION,
+  extractPortable,
+  openPortableSource,
+  PORTABLE_EXTENSION,
+  PortableDigestError,
+  type PortableSource,
+  portableLength,
+  portableStream,
+} from "./backup-portable";
 export {
   type BackupPruneCandidate,
   type BackupPruneSkipped,

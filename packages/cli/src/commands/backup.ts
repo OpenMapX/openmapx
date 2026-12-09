@@ -390,6 +390,60 @@ export interface CreateBackupResult {
 class BackupInterruptedError extends Error {}
 
 /**
+ * The components a backup will record, in the order it writes them, each at
+ * the widest size, digest and journal count format 1 records, so the planned
+ * manifest is never smaller than the finished one.
+ */
+function plannedComponents(
+  targets: BackupableService[],
+  volumeNames: ReadonlyMap<string, string>,
+  scope: BackupScope,
+  extensions: Array<{ id: string; version: string }>,
+  createdAt: string,
+): BackupComponent[] {
+  const widest = { sizeBytes: Number.MAX_SAFE_INTEGER, sha256: "f".repeat(64) };
+  const components: BackupComponent[] = [];
+  for (const svc of targets) {
+    for (const v of svc.volumes.filter((volume) => volume.mode === "pg_dump"))
+      components.push({
+        kind: "database",
+        service: svc.id,
+        volume: v.volumeName,
+        file: `${svc.id}__${v.volumeName}.dump`,
+        ...widest,
+        postgresUser: svc.postgresUser ?? "postgres",
+        postgresDb: svc.postgresDb ?? "openmapx",
+      });
+  }
+  for (const svc of targets) {
+    for (const v of svc.volumes.filter((volume) => volume.mode === "tar"))
+      components.push({
+        kind: "volume",
+        service: svc.id,
+        volume: v.volumeName,
+        resolvedName: volumeNames.get(v.volumeName) ?? v.volumeName,
+        file: `${svc.id}__${v.volumeName}.tar.gz`,
+        ...widest,
+      });
+  }
+  if (scope === "instance") {
+    components.push({
+      kind: "extension-state",
+      file: coreServices.EXTENSION_STATE_FILE,
+      ...widest,
+      extensions,
+    });
+    components.push({
+      kind: "recovery-kit",
+      file: coreServices.RECOVERY_KIT_FILE,
+      ...widest,
+      journal: { coverageStartedAt: createdAt, requests: Number.MAX_SAFE_INTEGER },
+    });
+  }
+  return components;
+}
+
+/**
  * Writes a new backup and prunes expired ones. The caller holds the store
  * lock, which makes the room check and the closing prune safe against every
  * other backup operation.
@@ -514,6 +568,12 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   // record, or the backup would fail only after every service was stopped.
   try {
     serializeRecordableBackupManifest(manifest);
+    // Every reader refuses a manifest above the bound, so the finished one,
+    // with each planned component at the widest size and digest, must fit.
+    coreServices.assertBackupManifestFits({
+      ...manifest,
+      components: plannedComponents(targets, volumeNames, scope, installedExtensions, createdAt),
+    });
   } catch (error) {
     throw new BackupPreflightError((error as Error).message, { cause: error });
   }
