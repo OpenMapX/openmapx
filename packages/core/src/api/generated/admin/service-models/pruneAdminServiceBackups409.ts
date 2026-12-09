@@ -3,4 +3,5 @@
 
 export type PruneAdminServiceBackups409 = {
   error: string;
+  jobId?: string;
 };

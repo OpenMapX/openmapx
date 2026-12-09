@@ -6,6 +6,7 @@ import {
 } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { backupStoreHolder } from "../services/backup-store-holder";
 import {
   DIRECT_OPS_IDEMPOTENCY_HEADER,
   parseDirectOpsIdempotency,
@@ -635,6 +636,11 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
         return reply.status(404).send({ error: "Extension is not installed" });
       const busy = await activeJobRefusal(id);
       if (busy) return reply.status(busy.status).send(busy.body);
+      // The update's backup needs the backup store.
+      if (request.body?.backup !== false) {
+        const holder = await backupStoreHolder();
+        if (holder) return reply.status(409).send(holder);
+      }
       let resolved: Awaited<ReturnType<typeof resolveInstallRequest>>;
       try {
         const entry = await getExtensionCatalogEntry(id);

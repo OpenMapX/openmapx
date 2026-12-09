@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
+import { backupStoreHolder } from "../services/backup-store-holder";
 import { parseDirectOpsIdempotency } from "../services/direct-ops-idempotency";
 import { jobRunner } from "../services/job-runner";
 import {
@@ -54,6 +55,8 @@ export async function adminBackupMaintenanceRoute(app: FastifyInstance) {
           // A retry of a recorded request returns its job, even while an update is open.
           retained = await lookupMaintenanceJob("backup.prune", request.body, actor, key);
         if (retained) return reply.code(202).send({ ok: true, jobId: retained });
+        const holder = await backupStoreHolder();
+        if (holder) return reply.code(409).send(holder);
         await refuseWhileUpdateOpen("backup.prune", request.body, actor);
         const jobId = await jobRunner.enqueueMaintenance("backup.prune", request.body, actor, key);
         await writeAuditLog({

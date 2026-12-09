@@ -564,6 +564,7 @@ describe("runBackupsTick", () => {
     { type: "system.converge", payload: {} },
     { type: "system.revert", payload: {} },
     { type: "extension.install", payload: { extensionId: "demo-ext" } },
+    { type: "backup.verify.run", payload: { name: "scheduled-05", level: "integrity" } },
   ])("plans no retention delete while $type is active", async ({ type, payload }) => {
     inventoryWithScheduled(10);
     settings({ keepLocal: 3 });

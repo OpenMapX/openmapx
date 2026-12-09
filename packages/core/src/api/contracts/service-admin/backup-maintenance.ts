@@ -25,7 +25,8 @@ export const backupMaintenanceAdminOperations = {
     request: { headers: adminServiceIdempotencyHeadersSchema, body: adminBackupPruneInputSchema },
     responses: {
       202: adminJson(adminServiceAcceptedSchema),
-      409: adminJson(z.strictObject({ error: z.string() })),
+      // `jobId` names the job that holds the backup store.
+      409: adminJson(z.strictObject({ error: z.string(), jobId: z.string().optional() })),
       503: adminJson(z.strictObject({ error: z.string() })),
       ...adminCommonResponses,
     },

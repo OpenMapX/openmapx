@@ -138645,6 +138645,9 @@
                   "properties": {
                     "error": {
                       "type": "string"
+                    },
+                    "jobId": {
+                      "type": "string"
                     }
                   },
                   "required": [

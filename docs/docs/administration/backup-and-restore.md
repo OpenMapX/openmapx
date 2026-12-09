@@ -555,10 +555,10 @@ replaces one that is still waiting.
 
 **While a backup runs**, scheduled or manual, **Collect diagnostics** and the
 update check stay available, because both only read. Other host changes, such
-as an update, are refused with a 409 that names the backup job, and a manual
-backup, restore or deletion is refused with a 409 naming the scheduled backup
-or verification that holds the backup store. Try again when that job has
-finished.
+as an update, are refused with a 409 that names the backup job. A manual
+backup, restore, deletion or prune, and an extension update that takes a
+backup, are refused with a 409 naming the scheduled backup or verification
+that holds the backup store. Try again when that job has finished.
 
 ### Count retention
 

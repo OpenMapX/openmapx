@@ -5,13 +5,16 @@ import { createAdminTestApp, installAdminRouteMocks } from "./admin-test-helpers
 const auth = installAdminRouteMocks();
 const mocks = vi.hoisted(() => ({
   enqueue: vi.fn(async () => "prune-job"),
+  findActive: vi.fn(async (_type: string): Promise<{ id: string } | null> => null),
   preview: vi.fn(),
   lookup: vi.fn(async (): Promise<string | null> => null),
   releaseStatus: vi.fn(
     async (): Promise<unknown> => ({ open: false, update: null, progress: null }),
   ),
 }));
-vi.mock("../../services/job-runner", () => ({ jobRunner: { enqueueMaintenance: mocks.enqueue } }));
+vi.mock("../../services/job-runner", () => ({
+  jobRunner: { enqueueMaintenance: mocks.enqueue, findActive: mocks.findActive },
+}));
 vi.mock("../../services/release-status", () => ({ readReleaseStatus: mocks.releaseStatus }));
 vi.mock("../../services/retained-maintenance-job", async (original) => ({
   ...(await original<typeof import("../../services/retained-maintenance-job")>()),
@@ -92,6 +95,31 @@ it("refuses a prune while an update is open and enqueues nothing", async () => {
     error: "An update to 1.1.0 is open. Finish it or return to 1.0.0 first.",
   });
   expect(mocks.enqueue).not.toHaveBeenCalled();
+});
+it.each([
+  { holder: "backup.schedule.run", label: "A scheduled backup" },
+  { holder: "backup.verify.run", label: "A backup verification" },
+])("refuses a prune behind $holder with a 409 naming it", async ({ holder, label }) => {
+  mocks.findActive.mockImplementation(async (type) =>
+    type === holder ? { id: "holder-job" } : null,
+  );
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/admin/services/backups/prune",
+      headers: key,
+      payload: body,
+    });
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({
+      error: `${label} is running; try again when it has finished`,
+      jobId: "holder-job",
+    });
+    expect(mocks.releaseStatus).not.toHaveBeenCalled();
+    expect(mocks.enqueue).not.toHaveBeenCalled();
+  } finally {
+    mocks.findActive.mockImplementation(async () => null);
+  }
 });
 it("refuses a prune when the agent cannot say whether an update is open", async () => {
   mocks.releaseStatus.mockResolvedValueOnce({ unavailable: true });

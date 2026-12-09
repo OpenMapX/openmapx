@@ -37,7 +37,12 @@ vi.mock("../admin-job-ops", () => ({
   executeAdminJobOperation: runAdminOperationMock,
 }));
 const inventory = vi.hoisted(() => ({
-  backups: [] as Array<{ backupId: string }>,
+  backups: [] as Array<{
+    backupId: string;
+    scope?: string;
+    corrupt?: boolean;
+    corruptReason?: string;
+  }>,
   read: vi.fn(),
   invalidate: vi.fn(),
 }));
@@ -247,13 +252,32 @@ describe("admin job handlers", () => {
 
     it("does not create again when the slot's backup exists", async () => {
       runAdminOperationMock.mockClear();
-      inventory.backups = [{ backupId: "2026-12-01T04-23-00Z" }];
+      inventory.backups = [{ backupId: "2026-12-01T04-23-00Z", scope: "instance" }];
       await expect(
         handleBackupScheduleJob(backupCtx({ slot: "2026-12-01T04:23:00.000Z" })),
       ).resolves.toEqual({ backupId: "2026-12-01T04-23-00Z", slot: "2026-12-01T04:23:00.000Z" });
       expect(agentCalls("backup.create")).toEqual([]);
       inventory.backups = [];
     });
+
+    it.each([
+      [{ corrupt: true, corruptReason: "missing_manifest" }, "missing_manifest"],
+      [{ corrupt: true, corruptReason: "missing_file", scope: "instance" }, "missing_file"],
+      [{ scope: "services" }, "scope services"],
+    ])(
+      "fails when an entry that is not a usable instance backup holds the slot's name: %o",
+      async (entry, reason) => {
+        runAdminOperationMock.mockClear();
+        inventory.backups = [{ backupId: "2026-12-01T04-23-00Z", ...entry }];
+        await expect(
+          handleBackupScheduleJob(backupCtx({ slot: "2026-12-01T04:23:00.000Z" })),
+        ).rejects.toThrow(
+          `The entry 2026-12-01T04-23-00Z holds this slot's name but is not a usable instance backup (${reason})`,
+        );
+        expect(agentCalls("backup.create")).toEqual([]);
+        inventory.backups = [];
+      },
+    );
 
     it.each([undefined, "", "yesterday", "2026-12-01T04:23:00Z"])(
       "refuses a slot that is not an ISO time: %s",

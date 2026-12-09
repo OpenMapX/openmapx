@@ -173,7 +173,8 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
  * the journal holds only the one `backup.create` and an API restart recovers
  * the job from that operation's retained result. A slot whose backup exists
  * already, as after the database was restored to before the slot's job,
- * succeeds without asking the agent for anything.
+ * succeeds without asking the agent for anything; an entry of that name that
+ * is not a usable instance backup fails the job and names it.
  */
 export async function handleBackupScheduleJob(
   ctx: JobContext,
@@ -190,9 +191,19 @@ export async function handleBackupScheduleJob(
       throw new Error(`Invalid backup schedule slot: ${String(slot)}`);
     const backupId = services.defaultBackupName(slotTime);
     const inventory = await readBackupInventory({ maxAgeMs: 0 });
-    if (inventory.backups.some((backup) => backup.backupId === backupId)) {
-      await ctx.log(`The backup ${backupId} of this slot exists already`);
-      return { backupId, slot };
+    const existing = inventory.backups.find((backup) => backup.backupId === backupId);
+    if (existing) {
+      if (existing.corrupt !== true && existing.scope === "instance") {
+        await ctx.log(`The backup ${backupId} of this slot exists already`);
+        return { backupId, slot };
+      }
+      const reason =
+        existing.corrupt === true
+          ? (existing.corruptReason ?? "corrupt")
+          : `scope ${existing.scope ?? "unknown"}`;
+      throw new Error(
+        `The entry ${backupId} holds this slot's name but is not a usable instance backup (${reason}); delete it so the slot can be backed up`,
+      );
     }
     const result = await executeAdminJobOperation(
       ctx,

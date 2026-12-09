@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import type { AuditAction } from "@openmapx/core/api-contracts";
 import { SERVICE_RESOURCE_FIELDS } from "@openmapx/core/configuration-values";
-import { BACKUP_STORE_JOB_TYPES } from "@openmapx/core/jobs";
 import { trustedConfigurationPayloadSchema } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { isValidSecretKey } from "@openmapx/core/services/secret-key";
@@ -18,6 +17,7 @@ import {
   readAdminBackupStatus,
   readBackupInventory,
 } from "../services/backup-status";
+import { backupStoreHolder } from "../services/backup-store-holder";
 import { inspectServiceConfiguration } from "../services/configuration-ownership-view";
 import {
   DAWARICH_CREDENTIAL_MANAGED_CODE,
@@ -112,27 +112,14 @@ async function extensionManagedServiceKey(
   return null;
 }
 
-const BACKUP_STORE_JOB_LABELS: Record<(typeof BACKUP_STORE_JOB_TYPES)[number], string> = {
-  "backup.schedule.run": "A scheduled backup",
-  "backup.verify.run": "A backup verification",
-};
-
 /**
  * Refuses a manual backup operation while a job holds the backup store, with
- * a 409 naming that job; the operation would otherwise wait a minute for the
- * store lock and then fail busy. Null when no such job is active.
+ * a 409 naming that job. Null when no such job is active.
  */
 async function backupStoreConflict(reply: FastifyReply) {
-  for (const type of BACKUP_STORE_JOB_TYPES) {
-    const active = await jobRunner.findActive(type);
-    if (!active) continue;
-    reply.status(409);
-    return {
-      error: `${BACKUP_STORE_JOB_LABELS[type]} is running; try again when it has finished`,
-      jobId: active.id,
-    };
-  }
-  return null;
+  const holder = await backupStoreHolder();
+  if (holder) reply.status(409);
+  return holder;
 }
 
 function presentBackupInventory(inventory: BackupInventory) {

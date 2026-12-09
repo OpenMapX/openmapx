@@ -132,7 +132,7 @@ function payloadField(job: { payload: unknown }, field: string): unknown {
 
 /** A job that holds the agent's backup-store lock for hours, behind which a delete would fail busy. */
 function holdsBackupStore(job: TickJob): boolean {
-  if (job.type === "backup.schedule.run") return true;
+  if (job.type === "backup.schedule.run" || job.type === "backup.verify.run") return true;
   if (job.type !== "backup.operation.run") return false;
   const operation = payloadField(job, "operation");
   return operation === "create" || operation === "restore";

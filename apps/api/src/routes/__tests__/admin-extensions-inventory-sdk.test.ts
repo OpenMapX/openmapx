@@ -58,7 +58,10 @@ vi.mock("../../services/service-registry", () => ({
   getServiceRegistry: () => ({ get: (id: string) => ports.service(id) }),
 }));
 vi.mock("../../services/job-runner", () => ({
-  jobRunner: { enqueue: (...args: unknown[]) => ports.enqueue(...args) },
+  jobRunner: {
+    enqueue: (...args: unknown[]) => ports.enqueue(...args),
+    findActive: async () => null,
+  },
 }));
 vi.mock("../../utils/audit-log", () => ({
   writeAuditLog: (...args: unknown[]) => ports.audit(...args),

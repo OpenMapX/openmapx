@@ -75,6 +75,7 @@ vi.mock("../../services/job-runner", () => ({
   jobRunner: {
     enqueue: (...a: unknown[]) => enqueue(...a),
     enqueueMaintenance: (...a: unknown[]) => enqueue(...a),
+    findActive: async () => null,
     wake: () => {},
   },
 }));
