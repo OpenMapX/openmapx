@@ -29,6 +29,7 @@ import {
   deleteBackup,
   discoverBackupableServices,
   formatBackupsTable,
+  listBackupInventory,
   listBackups,
   pruneExpiredBackups,
   registerBackupCommands,
@@ -43,6 +44,7 @@ import {
   isValidBackupName,
   listRunningServices,
   readBackupManifest,
+  recordBackupIntegrity,
   resolveBackupDir,
 } from "../src/lib/backup-common";
 import {
@@ -69,6 +71,46 @@ vi.mock("../src/lib/agent-integrations", async (original) => ({
   ...(await original<typeof import("../src/lib/agent-integrations")>()),
   runsInAgent: vi.fn(() => false),
 }));
+/**
+ * Every store lock the CLI takes, and whether each effect a test observes ran
+ * while one was held.
+ */
+const storeLock = vi.hoisted(() => ({ calls: 0, depth: 0, effects: [] as boolean[] }));
+vi.mock("@openmapx/core/server", async (original) => {
+  const actual = await original<typeof import("@openmapx/core/server")>();
+  const services = actual.services;
+  return {
+    ...actual,
+    services: {
+      ...services,
+      withBackupStoreLock: <T>(
+        infraDir: string,
+        run: () => Promise<T> | T,
+        signal?: AbortSignal,
+        waitMs?: number,
+      ) => {
+        storeLock.calls += 1;
+        return services.withBackupStoreLock(
+          infraDir,
+          async () => {
+            storeLock.depth += 1;
+            try {
+              return await run();
+            } finally {
+              storeLock.depth -= 1;
+            }
+          },
+          signal,
+          waitMs,
+        );
+      },
+      updateBackupChecks: (...args: Parameters<typeof services.updateBackupChecks>) => {
+        storeLock.effects.push(storeLock.depth > 0);
+        return services.updateBackupChecks(...args);
+      },
+    },
+  };
+});
 const restoreBackupMock = vi.hoisted(() => ({
   actual: undefined as typeof import("../src/lib/backup-restore").restoreBackup | undefined,
 }));
@@ -174,6 +216,7 @@ afterEach(() => {
   delete process.env.RETENTION_BACKUP_DAYS;
   delete process.env.OPENMAPX_LAUNCHER_IMAGE;
   delete process.env.OPENMAPX_CONTROL_EXECUTION;
+  delete process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD;
   vi.mocked(runsInAgent).mockReturnValue(false);
   vi.mocked(execa).mockReset();
   vi.mocked(pgDumpToFile).mockReset();
@@ -1785,14 +1828,15 @@ describe("listBackups", () => {
         { kind: "volume", service: "x", volume: "openmapx-x", file: "x.tar.gz", sizeBytes: 2048 },
       ],
     });
-    const out = formatBackupsTable(listBackups({ rootDir: tmp }));
+    writeFileSync(join(tmp, "infra", "docker", "backups", "a", "x.tar.gz"), Buffer.alloc(2048));
+    const out = formatBackupsTable(listBackupInventory({ rootDir: tmp }));
     expect(out).toContain("a");
-    expect(out).toContain("Components");
+    expect(out).toContain("Checks");
     expect(out).toContain("2.0 KB");
   });
 
   it("returns a placeholder string when no backups exist", () => {
-    expect(formatBackupsTable([])).toBe("(no backups)");
+    expect(formatBackupsTable({ backups: [], importLeftovers: [] })).toBe("(no backups)");
   });
 });
 
@@ -2346,6 +2390,7 @@ describe("backup create command", () => {
     vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
     embeddedManifests(true);
     process.env.OPENMAPX_CONTROL_EXECUTION = "{}";
+    process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD = "1";
     let sawLock = false;
     vi.mocked(restoreBackup).mockImplementationOnce(async (calledInfraDir, input) => {
       expect(calledInfraDir).toBe(infraDir);
@@ -2370,6 +2415,346 @@ describe("backup create command", () => {
       ]);
       expect(result).toEqual({ code: 0, stdout: "", stderr: "" });
       expect(sawLock).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  function spyOnStoreLock() {
+    storeLock.calls = 0;
+    storeLock.effects.length = 0;
+    return {
+      calls: () => storeLock.calls,
+      heldDuringEffect: () => storeLock.effects.length > 0 && storeLock.effects.every(Boolean),
+    };
+  }
+
+  const recordEffect = () => {
+    storeLock.effects.push(storeLock.depth > 0);
+  };
+
+  /** A host whose only backup-enabled service is the platform database. */
+  function platformDatabaseOnly(dump: () => Promise<void> = async () => {}): void {
+    writeManifest("postgis", {
+      ...baseService,
+      id: "postgis",
+      container: {
+        ...baseService.container,
+        environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "openmapx" },
+      },
+      volumes: [
+        {
+          name: "openmapx-pgdata",
+          mountAt: "/var/lib/postgresql",
+          backup: true,
+          backupMode: "pg_dump",
+        },
+      ],
+    });
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis");
+    vi.mocked(pgDumpToFile).mockImplementation(async (_ctx, _service, _user, _db, output) => {
+      recordEffect();
+      await dump();
+      writeFileSync(output, gzipSync("dump"));
+    });
+    vi.mocked(execa).mockImplementation(((command: string, args: string[]) =>
+      command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
+        ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
+        : Promise.resolve({ exitCode: 0, stdout: "", stderr: "" })) as never);
+  }
+
+  /** A backup of the platform database whose file matches its manifest. */
+  function intactBackup(
+    name: string,
+    fields: Record<string, unknown> = {},
+    createdAt = new Date().toISOString(),
+  ): string {
+    const dir = writeBackup(name, {
+      name,
+      createdAt,
+      services: [{ id: "postgis" }],
+      components: [POSTGIS_DUMP],
+      ...fields,
+    });
+    writeBackupFiles(dir, { "postgis.dump": "dump" });
+    return dir;
+  }
+
+  /** Records each removal under the backups directory as an effect. */
+  function observeRemovals(): () => void {
+    const nativeRm = filesystem.rmSync;
+    const backupsRoot = join(tmp, "infra", "docker", "backups");
+    const spy = vi.spyOn(filesystem, "rmSync").mockImplementation((path, options) => {
+      if (String(path).startsWith(backupsRoot)) recordEffect();
+      return nativeRm(path, options);
+    });
+    syncBuiltinESMExports();
+    return () => {
+      spy.mockRestore();
+      syncBuiltinESMExports();
+    };
+  }
+
+  it.each<[string, () => void]>([
+    ["create --services postgis", () => platformDatabaseOnly()],
+    [
+      "restore b1",
+      () => {
+        intactBackup("b1");
+        vi.mocked(restoreBackup).mockImplementationOnce(async () => {
+          recordEffect();
+          return { stopped: [] };
+        });
+      },
+    ],
+    ["delete b1", () => intactBackup("b1")],
+    ["prune --retention-days 1", () => intactBackup("b1", {}, "2020-01-01T00:00:00.000Z")],
+    ["verify b1", () => intactBackup("b1")],
+  ])("holds the store lock for `backup %s`", async (command, arrange) => {
+    writeManifest("postgis", { ...baseService, id: "postgis" });
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    const restoreRemovals = observeRemovals();
+    try {
+      arrange();
+      const lock = spyOnStoreLock();
+      const result = await runCli(["backup", ...command.split(" ")]);
+      expect(result.code).toBe(0);
+      expect(lock.calls()).toBe(1);
+      expect(lock.heldDuringEffect()).toBe(true);
+      expect(existsSync(coreServices.backupStoreLockPath(join(tmp, "infra", "docker")))).toBe(
+        false,
+      );
+    } finally {
+      restoreRemovals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("does not take the lock twice when the agent says it holds it", async () => {
+    intactBackup("b1");
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    embeddedManifests(true);
+    process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD = "1";
+    try {
+      const lock = spyOnStoreLock();
+      expect((await runCli(["backup", "delete", "b1"])).code).toBe(0);
+      expect(lock.calls()).toBe(0);
+      expect(existsSync(join(tmp, "infra", "docker", "backups", "b1"))).toBe(false);
+      // No process the command starts inherits the flag.
+      expect(process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD).toBeUndefined();
+    } finally {
+      delete process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD;
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("takes the lock on the host even when the lock-held flag is inherited", async () => {
+    intactBackup("b1");
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    embeddedManifests(false);
+    process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD = "1";
+    try {
+      const lock = spyOnStoreLock();
+      expect((await runCli(["backup", "delete", "b1"])).code).toBe(0);
+      expect(lock.calls()).toBe(1);
+      expect(process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD).toBeUndefined();
+    } finally {
+      delete process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD;
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("takes the lock inside the agent when the agent does not say it holds it", async () => {
+    intactBackup("b1");
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    embeddedManifests(true);
+    vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "{}");
+    try {
+      const lock = spyOnStoreLock();
+      expect((await runCli(["backup", "verify", "b1"])).code).toBe(0);
+      expect(lock.calls()).toBe(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  /**
+   * Runs several commands at once in one process, each on its own program,
+   * and returns each exit code with the combined error output.
+   */
+  async function runConcurrently(
+    commands: Array<{ args: string[]; started?: Promise<void> }>,
+  ): Promise<{ codes: number[]; stderr: string }> {
+    const stderr: string[] = [];
+    const errSpy = vi.spyOn(console, "error").mockImplementation((...parts: unknown[]) => {
+      stderr.push(`${parts.map(String).join(" ")}\n`);
+    });
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const exitSpy = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw new CliExit(code ?? 0);
+    }) as never);
+    try {
+      const codes = await Promise.all(
+        commands.map(async ({ args, started }) => {
+          await started;
+          const program = new Command();
+          program.exitOverride();
+          registerBackupCommands(program);
+          try {
+            await program.parseAsync(["node", "openmapx", ...args]);
+            return 0;
+          } catch (error) {
+            if (error instanceof CliExit) return error.code;
+            throw error;
+          }
+        }),
+      );
+      return { codes, stderr: stderr.join("") };
+    } finally {
+      errSpy.mockRestore();
+      logSpy.mockRestore();
+      exitSpy.mockRestore();
+    }
+  }
+
+  it("lets only one of two concurrent creates at 511 backups pass the room check", async () => {
+    const backupsRoot = join(tmp, "infra", "docker", "backups");
+    for (let index = 0; index < 511; index++) mkdirSync(join(backupsRoot, `b-${index}`));
+    platformDatabaseOnly(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    try {
+      const { codes, stderr } = await runConcurrently([
+        { args: ["backup", "create", "--name", "c1", "--services", "postgis"] },
+        { args: ["backup", "create", "--name", "c2", "--services", "postgis"] },
+      ]);
+      expect([...codes].sort()).toEqual([0, 1]);
+      expect(stderr).toContain("The backup store already holds 512 backups");
+      expect(
+        ["c1", "c2"].filter((name) => existsSync(join(backupsRoot, name, "manifest.json"))),
+      ).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("serialises a host restore behind a host create that holds the store", async () => {
+    intactBackup("b1");
+    const order: string[] = [];
+    let dumping!: () => void;
+    const dumpStarted = new Promise<void>((resolve) => {
+      dumping = resolve;
+    });
+    platformDatabaseOnly(async () => {
+      order.push("create dumping");
+      dumping();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      order.push("create dumped");
+    });
+    vi.mocked(restoreBackup).mockImplementationOnce(async () => {
+      order.push("restore");
+      return { stopped: [] };
+    });
+    try {
+      const { codes } = await runConcurrently([
+        { args: ["backup", "create", "--name", "c1", "--services", "postgis"] },
+        { args: ["backup", "restore", "b1"], started: dumpStarted },
+      ]);
+      expect(codes).toEqual([0, 0]);
+      expect(order).toEqual(["create dumping", "create dumped", "restore"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("prints purpose, scope, release and checks as JSON, then corrupt entries and import leftovers", async () => {
+    const infraDir = join(tmp, "infra", "docker");
+    const dir = intactBackup(
+      "b1",
+      { labels: { "openmapx.purpose": "scheduled" } },
+      "2026-12-01T03:00:00.000Z",
+    );
+    await recordBackupIntegrity(infraDir, readBackupManifest(join(dir, "manifest.json")), true);
+    mkdirSync(join(infraDir, "backups", "no-manifest"));
+    mkdirSync(join(infraDir, "backups", "broken"));
+    writeFileSync(join(infraDir, "backups", "broken", "manifest.json"), "{");
+    const missing = intactBackup("missing-file");
+    rmSync(join(missing, "postgis.dump"));
+    mkdirSync(join(infraDir, "backups", ".import-0123456789abcdef"));
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    try {
+      const result = await runCli(["backup", "list", "--json"]);
+      expect(result.code).toBe(0);
+      const out = JSON.parse(result.stdout);
+      expect(out.backups[0]).toEqual({
+        name: "b1",
+        createdAt: "2026-12-01T03:00:00.000Z",
+        expiresAt: expect.any(String),
+        purpose: "scheduled",
+        scope: "instance",
+        totalBytes: 4,
+        release: null,
+        checks: {
+          integrity: { at: expect.any(String), ok: true },
+          restoreTest: null,
+        },
+      });
+      expect(
+        out.backups
+          .slice(1)
+          .map((entry: { name: string; corruptReason?: string }) => [
+            entry.name,
+            entry.corruptReason,
+          ]),
+      ).toEqual([
+        ["missing-file", "missing_file"],
+        ["broken", "invalid_manifest"],
+        ["no-manifest", "missing_manifest"],
+      ]);
+      expect(out.importLeftovers).toEqual([".import-0123456789abcdef"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("lists purpose, scope and checks in the table, and corrupt entries and import leftovers after it", async () => {
+    const infraDir = join(tmp, "infra", "docker");
+    const dir = intactBackup(
+      "b1",
+      { labels: { "openmapx.purpose": "scheduled" } },
+      "2026-12-01T03:00:00.000Z",
+    );
+    await recordBackupIntegrity(infraDir, readBackupManifest(join(dir, "manifest.json")), true);
+    mkdirSync(join(infraDir, "backups", "no-manifest"));
+    mkdirSync(join(infraDir, "backups", ".import-0123456789abcdef"));
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    try {
+      const result = await runCli(["backup", "list"]);
+      expect(result.code).toBe(0);
+      const [header, ...rest] = result.stdout.split("\n");
+      expect(header).toMatch(/Name\s+Created\s+Purpose\s+Scope\s+Size\s+Checks/);
+      const row = rest.find((line) => line.startsWith("b1"));
+      expect(row).toMatch(/scheduled\s+instance\s+4 B\s+integrity ok/);
+      const table = result.stdout.indexOf("b1");
+      expect(result.stdout.indexOf("no-manifest (missing_manifest)")).toBeGreaterThan(table);
+      expect(result.stdout.indexOf(".import-0123456789abcdef")).toBeGreaterThan(table);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("verifies a backup and fails naming what does not match", async () => {
+    const dir = intactBackup("b1");
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    try {
+      expect(await runCli(["backup", "verify", "b1"])).toMatchObject({
+        code: 0,
+        stdout: expect.stringContaining("Backup b1 is intact"),
+      });
+      writeFileSync(join(dir, "postgis.dump"), "pump");
+      expect(await runCli(["backup", "verify", "b1"])).toMatchObject({
+        code: 1,
+        stderr: expect.stringContaining("postgis.dump"),
+      });
     } finally {
       vi.unstubAllEnvs();
     }

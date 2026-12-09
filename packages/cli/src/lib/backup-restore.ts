@@ -497,7 +497,7 @@ export async function restoreBackup(
   // Check every file and plan every database restore before anything is
   // stopped or changed, so a backup that cannot be restored leaves the
   // deployment as it was.
-  const plans = new Map<BackupDatabaseComponent, coreServices.RestorePass[] | null>();
+  const plans = new Map<BackupDatabaseComponent, coreServices.RestorePass[]>();
   try {
     const verified = new Set<string>();
     for (const svc of pre.targets) {
@@ -585,8 +585,10 @@ export async function restoreBackup(
         const user = vol.postgresUser;
         const db = vol.postgresDb;
         log.dim(`  restoring database ${db} (user=${user}) from ${vol.file}…`);
+        const passes = plans.get(vol);
+        if (passes === undefined) throw new Error(`No restore plan for ${vol.file}`);
         // The live database stays in place until the restored one replaces it.
-        await pgRestoreFromFile(ctx, svc.id, file, user, db, plans.get(vol) ?? null, {
+        await pgRestoreFromFile(ctx, svc.id, file, user, db, passes, {
           before: () => {
             if (db === "openmapx") protectedDatabaseSafe = false;
           },
@@ -677,9 +679,9 @@ export async function restoreBackup(
 }
 
 /**
- * Checks a database backup against the live server before anything changes:
- * the passes that restore a custom-format archive, or `null` for an older
- * plain-SQL backup. Throws when the backup cannot be restored safely.
+ * Checks a database backup against the live server before anything changes
+ * and returns the passes that restore its custom-format archive. Throws when
+ * the backup cannot be restored safely.
  */
 async function planDatabaseRestore(
   ctx: ComposeContext,
@@ -687,18 +689,8 @@ async function planDatabaseRestore(
   file: string,
   user: string,
   db: string,
-): Promise<coreServices.RestorePass[] | null> {
+): Promise<coreServices.RestorePass[]> {
   coreServices.restoreDatabaseNames(db);
-  // Backups before the database roles hold plain SQL, which only a superuser
-  // session can load. Such a backup of the platform database cannot serve
-  // this release, whose roles must own their objects.
-  if (file.endsWith(".sql.gz")) {
-    if (db === "openmapx")
-      throw new Error(
-        `${file} predates the platform database's roles; restore it with the release that wrote it`,
-      );
-    return null;
-  }
   return coreServices.planArchiveRestore(databaseContainer(ctx, serviceId, file), user);
 }
 
@@ -743,9 +735,8 @@ function databaseContainer(
 
 /**
  * Restores a database backup into a scratch database, then swaps it in for
- * the live one; see `restoreIntoScratchDatabase`. A custom-format archive is
- * restored entry by entry in sessions of each entry's owner, an older
- * plain-SQL backup by the superuser.
+ * the live one; see `restoreIntoScratchDatabase`. The custom-format archive
+ * is restored entry by entry in sessions of each entry's owner.
  */
 async function pgRestoreFromFile(
   ctx: ComposeContext,
@@ -753,17 +744,14 @@ async function pgRestoreFromFile(
   file: string,
   user: string,
   db: string,
-  passes: readonly coreServices.RestorePass[] | null,
+  passes: readonly coreServices.RestorePass[],
   swap: { before(): void; failed(): void },
 ): Promise<void> {
   const container = databaseContainer(ctx, serviceId, file);
   const kept = await coreServices.restoreIntoScratchDatabase(container, {
     superuser: user,
     db,
-    load: (scratch) =>
-      passes === null
-        ? loadPlainDump(ctx, serviceId, file, user, scratch)
-        : coreServices.restoreArchivePasses(container, passes, user, scratch),
+    load: (scratch) => coreServices.restoreArchivePasses(container, passes, user, scratch),
     beforeSwap: swap.before,
     swapFailed: swap.failed,
   });
@@ -771,53 +759,6 @@ async function pgRestoreFromFile(
     log.warn(
       `The replaced database is kept as ${coreServices.restoreDatabaseNames(db).previous}; drop it once you no longer need it. A later release that removes an extension's data refuses to while that extension's database role owns objects in it.`,
     );
-}
-
-/** Older backups: `gunzip <file> | docker compose exec -T <svc> psql -U <user> <db>`. */
-async function loadPlainDump(
-  ctx: ComposeContext,
-  serviceId: string,
-  gzFile: string,
-  user: string,
-  db: string,
-): Promise<void> {
-  // The dump sets an empty search path itself. PostGIS's extension scripts
-  // reset it to the session default, so this load keeps that default.
-  const gunzip = execa("gunzip", ["-c", gzFile], {
-    ...cliProcessOptions(),
-    cwd: ctx.cwd,
-    reject: false,
-    stdout: "pipe",
-  });
-  const psql = execa(
-    "docker",
-    [
-      ...ctx.composeArgs,
-      ...databaseClientExec(serviceId),
-      "psql",
-      "-U",
-      user,
-      "-v",
-      "ON_ERROR_STOP=1",
-      db,
-    ],
-    {
-      ...cliProcessOptions(),
-      cwd: ctx.cwd,
-      env: coreServices.composeEnvironment(),
-      extendEnv: false,
-      reject: false,
-      input: gunzip.stdout ?? undefined,
-    },
-  );
-
-  const [gunzipRes, psqlRes] = await Promise.all([gunzip, psql]);
-  if (gunzipRes.exitCode !== 0) {
-    throw new Error(`gunzip failed: ${gunzipRes.stderr ?? ""}`);
-  }
-  if (psqlRes.exitCode !== 0) {
-    throw new Error(`psql restore failed: ${psqlRes.stderr ?? ""}`);
-  }
 }
 
 /** Runs a command in the service container with `preamble` and the archive on stdin. */

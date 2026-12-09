@@ -147,3 +147,11 @@ it("admits a backup below 512 backups and refuses one at 512, counting only back
     "The backup store already holds 512 backups; prune or delete backups first",
   );
 });
+
+it("refuses a backup in a store with more entries than it accounts for, reading no further", () => {
+  for (let index = 0; index < BACKUP_STORE_MAX_ENTRIES; index++)
+    writeFileSync(join(root, "backups", `stray-${index}`), "");
+  expect(() => assertBackupStoreHasRoom(root)).toThrow(
+    `The backup store holds more than ${BACKUP_STORE_MAX_ENTRIES} entries; remove what is not a backup first`,
+  );
+});

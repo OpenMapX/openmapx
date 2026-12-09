@@ -252,13 +252,23 @@ describe("scheduled backup retention", () => {
     vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
     const rootDir = temporaryRoot();
     const lock = coreServices.backupStoreLockPath(join(rootDir, "infra", "docker"));
-    const calls: Array<{ args: string[]; locked: boolean }> = [];
+    const calls: Array<{ args: string[]; locked: boolean; storeLockHeld?: true }> = [];
     await expect(
-      runScheduledBackupRetention(rootDir, async (args) => {
-        calls.push({ args: [...args], locked: existsSync(lock) });
+      runScheduledBackupRetention(rootDir, async (args, options) => {
+        calls.push({
+          args: [...args],
+          locked: existsSync(lock),
+          storeLockHeld: options.storeLockHeld,
+        });
       }),
     ).resolves.toBe("done");
-    expect(calls).toEqual([{ args: ["backup", "prune", "--retention-days", "30"], locked: true }]);
+    expect(calls).toEqual([
+      {
+        args: ["backup", "prune", "--retention-days", "30"],
+        locked: true,
+        storeLockHeld: true,
+      },
+    ]);
     expect(existsSync(lock)).toBe(false);
   });
 
@@ -397,6 +407,61 @@ describe("administrative backup runtime", () => {
           ]
         : []),
       ["backup", "delete", "nightly-20260823"],
+    ]);
+  });
+
+  it("says it holds the store lock only for calls made under the agent's store lock", async () => {
+    const rootDir = temporaryRoot();
+    const lock = coreServices.backupStoreLockPath(join(rootDir, "infra", "docker"));
+    const backup = join(rootDir, "infra", "docker", "backups", "b1");
+    mkdirSync(backup, { mode: 0o700, recursive: true });
+    writeFileSync(
+      join(backup, "manifest.json"),
+      backupManifest({
+        name: "b1",
+        createdAt: "2026-08-23T18:00:00.000Z",
+        services: [{ id: "postgis", version: "1.0.0" }],
+      }),
+      { mode: 0o600 },
+    );
+    const calls: Array<{ command: string; locked: boolean; storeLockHeld?: true }> = [];
+    const runtime = createUnavailableRuntime();
+    createAdministrativeRuntime(runtime, {
+      rootDir,
+      runFixedCli: async (args, options) => {
+        calls.push({
+          command: args.slice(0, 2).join(" "),
+          locked: existsSync(lock),
+          storeLockHeld: options.storeLockHeld,
+        });
+      },
+    });
+
+    await dispatchOpsOperation(
+      runtime,
+      { kind: "backup.create", backupId: "b2" },
+      context("backup.create"),
+    );
+    if (process.platform === "linux")
+      await dispatchOpsOperation(
+        runtime,
+        { kind: "backup.restore", backupId: "b1" },
+        context("backup.restore"),
+      );
+    await dispatchOpsOperation(
+      runtime,
+      { kind: "backup.delete", backupId: "b1" },
+      context("backup.delete"),
+    );
+    await dispatchOpsOperation(runtime, { kind: "data.link" }, context("data.link"));
+
+    expect(calls).toEqual([
+      { command: "backup create", locked: true, storeLockHeld: true },
+      ...(process.platform === "linux"
+        ? [{ command: "backup restore", locked: true, storeLockHeld: true }]
+        : []),
+      { command: "backup delete", locked: true, storeLockHeld: true },
+      { command: "data link", locked: false, storeLockHeld: undefined },
     ]);
   });
 
@@ -1258,6 +1323,30 @@ describe("the fixed CLI", () => {
       vi.unstubAllEnvs();
     }
     expect(lines).toEqual(["stdout: data link http://openmapx-data-manager:4000/ inherited"]);
+  });
+
+  it("sets the lock-held flag only when the caller holds the store lock, never inheriting it", async () => {
+    const entryDirectory = mkdtempSync(join(tmpdir(), "openmapx-fixed-cli-"));
+    temporaryRoots.push(entryDirectory);
+    writeFileSync(
+      join(entryDirectory, "cli.mjs"),
+      'console.log("held=" + (process.env.OPENMAPX_BACKUP_STORE_LOCK_HELD ?? "unset"));\n',
+      { mode: 0o644 },
+    );
+    vi.stubEnv("OPENMAPX_BACKUP_STORE_LOCK_HELD", "1");
+    const lines: string[] = [];
+    const run = createDefaultFixedCli("/unused", join(entryDirectory, "index.mjs"));
+    const options = {
+      signal: AbortSignal.timeout(10_000),
+      emitLog: (_stream: "stdout" | "stderr", message: string) => lines.push(message),
+    };
+    try {
+      await run(["data", "link"], options);
+      await run(["backup", "delete", "b1"], { ...options, storeLockHeld: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(lines).toEqual(["held=unset", "held=1"]);
   });
 });
 

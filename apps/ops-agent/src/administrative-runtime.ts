@@ -87,6 +87,11 @@ interface FixedCliOptions {
   execution?: ExecutionRef;
   /** The child the agent issued for this command; without a lease it runs under its parent's deadline. */
   child?: { leaseId: string | null; childKey: string };
+  /**
+   * The caller runs this command inside its own hold of the backup-store
+   * lock, so the CLI must not take it again. Only those callers set it.
+   */
+  storeLockHeld?: true;
   signal: AbortSignal;
   emitLog(stream: "stdout" | "stderr", message: string): void;
 }
@@ -609,6 +614,7 @@ export async function runScheduledBackupRetention(
         if (coreServices.readAppliedPlatformValues(infraDir).backupRetentionDays !== retentionDays)
           throw Error("Backup retention changed before the scheduled prune");
         await runFixedCli(["backup", "prune", "--retention-days", String(retentionDays)], {
+          storeLockHeld: true,
           signal: new AbortController().signal,
           emitLog: () => {},
         });
@@ -1108,10 +1114,13 @@ export function createDefaultReleaseEffects(
 /**
  * The fixed CLI's environment: the agent's own, with data-manager at its
  * address on the private network. The CLI's data commands and its hardlink
- * step go there; the hardlink step refuses rather than linking itself.
+ * step go there; the hardlink step refuses rather than linking itself. The
+ * backup-store lock flag is never inherited; the runner sets it per call.
  */
 function fixedCliEnvironment(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  return { ...env, DATA_MANAGER_URL: FIXED_CLI_DATA_MANAGER_URL };
+  const fixed: NodeJS.ProcessEnv = { ...env, DATA_MANAGER_URL: FIXED_CLI_DATA_MANAGER_URL };
+  delete fixed.OPENMAPX_BACKUP_STORE_LOCK_HELD;
+  return fixed;
 }
 
 /**
@@ -1175,6 +1184,7 @@ export function createDefaultFixedCli(
         });
       }
     } else if (options.child) throw new Error("Execution context is required");
+    if (options.storeLockHeld) env.OPENMAPX_BACKUP_STORE_LOCK_HELD = "1";
     await runContainedStreamingProcess(executable as string, [...prefix, ...args], {
       env,
       signal: options.signal,
@@ -1305,6 +1315,7 @@ export function createAdministrativeRuntime(
         {
           ...context,
           operationKind: context.claim.operation.kind,
+          storeLockHeld: true,
         },
       ),
     );
@@ -1333,7 +1344,7 @@ export function createAdministrativeRuntime(
           ...(operation.stopRunning ? ["--stop-running"] : []),
           ...(operation.leaveStopped ? ["--leave-stopped"] : []),
         ],
-        { ...context, operationKind: context.claim.operation.kind },
+        { ...context, operationKind: context.claim.operation.kind, storeLockHeld: true },
       );
       if (inspectBackupManifestDigest(options.rootDir, operation.backupId) !== digest) {
         throw new Error("Backup authority rejected");
@@ -1346,6 +1357,7 @@ export function createAdministrativeRuntime(
       runFixedCli(["backup", "delete", operation.backupId], {
         ...context,
         operationKind: context.claim.operation.kind,
+        storeLockHeld: true,
       }),
     );
     return { backupId: operation.backupId };

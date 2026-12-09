@@ -632,6 +632,40 @@ it("reads the committed format 1 manifest, which every later release must read",
   expect(manifest.labels["openmapx.targetRelease"]).toBe("v1.1.0");
 });
 
+it("refuses a plain-SQL database dump, and no restore path loads one", () => {
+  const dir = join(root, "infra/docker/backups/plain");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(
+    join(dir, "manifest.json"),
+    JSON.stringify(
+      formatOneManifest({
+        name: "plain",
+        createdAt: "2026-04-19T00:00:00.000Z",
+        services: [{ id: "postgis" }],
+        components: [
+          {
+            kind: "database",
+            service: "postgis",
+            volume: "openmapx-pgdata",
+            file: "postgis__openmapx-pgdata.sql.gz",
+            sizeBytes: 0,
+          },
+        ],
+      }),
+    ),
+  );
+  expect(() => readBackupManifest(join(dir, "manifest.json"))).toThrow(
+    "A database file must end in .dump",
+  );
+  const cliRoot = join(fileURLToPath(import.meta.url), "../..");
+  for (const file of ["src/lib/backup-restore.ts", "src/commands/backup.ts"]) {
+    const source = readFileSync(join(cliRoot, file), "utf8");
+    expect(source).not.toContain("gunzip");
+    expect(source).not.toContain("loadPlainDump");
+    expect(source).not.toContain(".sql.gz");
+  }
+});
+
 it("refuses a manifest of format 2 with the newer release hint", () => {
   const dir = copyFormatOneFixture(join(root, "infra/docker/backups"), "newer");
   const path = join(dir, "manifest.json");

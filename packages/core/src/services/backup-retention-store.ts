@@ -1,5 +1,5 @@
 /** Node-only migration of portable expiry ceilings under the backup-store lock. */
-import { type Dirent, readdirSync } from "node:fs";
+import { type Dir, opendirSync } from "node:fs";
 import { join } from "node:path";
 import { AnchoredDirectory, sameInode } from "../build-artifacts/filesystem";
 import { BACKUP_INVENTORY_MAX_ENTRIES, BACKUP_STORE_MAX_ENTRIES } from "../ops/backup-prune";
@@ -16,21 +16,36 @@ const IMPORT_ENTRY = /^\.import-[a-f0-9]{16}$/;
 /**
  * Refuses a new backup when the store already holds as many backups as its
  * inventories account for. Lock files, import leftovers and entries that are
- * not backup directories do not count.
+ * not backup directories do not count. A store with more entries than it
+ * accounts for at all is refused without reading further. The caller holds
+ * the store lock, so two creates cannot both take the last place.
  */
 export function assertBackupStoreHasRoom(infraDir: string): void {
-  let entries: Dirent[];
+  let directory: Dir;
   try {
-    entries = readdirSync(join(infraDir, "backups"), { withFileTypes: true });
+    directory = opendirSync(join(infraDir, "backups"));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
     throw error;
   }
-  const backups = entries.filter((entry) => entry.isDirectory() && namePattern.test(entry.name));
-  if (backups.length >= BACKUP_INVENTORY_MAX_ENTRIES)
-    throw Error(
-      `The backup store already holds ${BACKUP_INVENTORY_MAX_ENTRIES} backups; prune or delete backups first`,
-    );
+  try {
+    let entries = 0;
+    let backups = 0;
+    for (let entry = directory.readSync(); entry; entry = directory.readSync()) {
+      entries += 1;
+      if (entries > BACKUP_STORE_MAX_ENTRIES)
+        throw Error(
+          `The backup store holds more than ${BACKUP_STORE_MAX_ENTRIES} entries; remove what is not a backup first`,
+        );
+      if (entry.isDirectory() && namePattern.test(entry.name)) backups += 1;
+      if (backups >= BACKUP_INVENTORY_MAX_ENTRIES)
+        throw Error(
+          `The backup store already holds ${BACKUP_INVENTORY_MAX_ENTRIES} backups; prune or delete backups first`,
+        );
+    }
+  } finally {
+    directory.closeSync();
+  }
 }
 
 /** Whether a name in the backups directory is an import's extraction directory. */

@@ -11,7 +11,8 @@ import { repoPaths } from "./paths";
  * expects, and a restored or deleted backup is not the one revert restores.
  *
  * Left out, because they change no configuration and recreate nothing:
- * stopping and restarting services, `compose down`, `backup create`, the
+ * stopping and restarting services, `compose down`, `backup create`,
+ * `backup verify` (which writes only its check record), the
  * `control` exits (`status`, `clear`, `resolve`, `safe-mode`), every read, and
  * the data-manager's own data steps. Commands that go through the
  * administrative API (`system converge`, `extensions …`, `update apply`) are

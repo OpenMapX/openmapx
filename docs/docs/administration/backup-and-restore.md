@@ -530,9 +530,9 @@ every service and volume as it was. What an operator needs to know:
 - **A failure leaves the live database as it was**, and the stopped services
   are started again. Clients still connected when the restored database
   replaces the live one are disconnected.
-- **Backups taken before the database roles** are plain SQL files
-  (`.sql.gz`). The CLI still restores them into other services' databases, but
-  refuses them for the OpenMapX database, whose tables the roles must own.
+- **A database dump must be a custom-format archive** (`.dump`). Plain SQL
+  dumps (`.sql.gz`), which backups before the database roles held, are refused
+  for every database; restore such a backup with the release that wrote it.
 
 When it restores the OpenMapX database, the CLI also closes every job the
 snapshot still shows as in progress, before the API restarts. That covers queued,
