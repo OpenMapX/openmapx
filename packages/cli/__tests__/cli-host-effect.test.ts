@@ -391,21 +391,44 @@ describe("one service's lease", () => {
     expect(dockerDaemonReachable).not.toHaveBeenCalled();
   });
 
-  it("stops waiting when its signal aborts", async () => {
+  it("stops waiting as soon as its signal aborts, without waiting out the poll", async () => {
     await holdTargets(["traefik"]);
     const controller = new AbortController();
     setTimeout(() => controller.abort(new Error("Backup interrupted")), 30);
+    const started = Date.now();
     await expect(
       withServiceLease(
         {
           kind: "backup.create",
           serviceId: "traefik",
-          pollMs: 10,
-          waitMs: 10_000,
+          pollMs: 60_000,
+          waitMs: 600_000,
           signal: controller.signal,
         },
         async () => "x",
       ),
     ).rejects.toThrow("Backup interrupted");
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it("reports a busy service once, naming its holder, while it waits", async () => {
+    const lines: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((line: string) => {
+      lines.push(String(line));
+    });
+    const release = await holdTargets(["traefik"]);
+    const waiting = withServiceLease(
+      { kind: "backup.create", serviceId: "traefik", pollMs: 10, waitMs: 10_000 },
+      async () => "archived",
+    );
+    await vi.waitFor(() =>
+      expect(lines.filter((line) => line.startsWith("Waiting for traefik"))).toHaveLength(1),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await release();
+    await expect(waiting).resolves.toBe("archived");
+    const reports = lines.filter((line) => line.startsWith("Waiting for traefik"));
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toContain("service.restart");
   });
 });

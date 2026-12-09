@@ -84,9 +84,11 @@ const PLATFORM_DATABASE_SERVICE = "postgis";
  *
  * Sign-in data keeps its tables and loses its rows: sessions, their assurance
  * records, verification tokens, OAuth access and refresh tokens and the JWT
- * signing keys. A backup therefore carries no bearer credential, everyone
- * signs in again after a restore, and the API issues a new signing key the
- * first time one is needed.
+ * signing keys. A backup therefore carries no session or token that is valid
+ * on this instance, everyone signs in again after a restore, and the API
+ * issues a new signing key the first time one is needed. Linked providers'
+ * tokens in `account` remain, encrypted; the recovery kit's
+ * `BETTER_AUTH_SECRET` decrypts them.
  */
 const PLATFORM_DATABASE_EXCLUSIONS: readonly string[] = [
   ...["osm_search", "notable_places", "overture_places"].flatMap((schema) => [

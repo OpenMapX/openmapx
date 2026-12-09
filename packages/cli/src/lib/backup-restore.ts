@@ -424,7 +424,7 @@ export function preflightRestore(
     // A full restore would leave out what this release cannot restore; the
     // known components of named services can still be restored.
     const refusal = coreServices.fullRestoreRefusal(manifest);
-    if (refusal) throw new Error(`${refusal}. Restore the services it names instead.`);
+    if (refusal) throw new Error(`${refusal}. Restore selected services instead.`);
   }
 
   // The migrator only applies migrations newer than the newest applied one, so

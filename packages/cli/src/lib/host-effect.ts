@@ -227,6 +227,7 @@ export async function withServiceLease<T>(
   const pollMs = input.pollMs ?? 5_000;
   let lease: Awaited<ReturnType<typeof leases.acquire>>;
   let owner: ExecutionRef;
+  let waitReported = false;
   for (;;) {
     input.signal?.throwIfAborted();
     const root = hostRoot(input.kind, [input.serviceId], input.budgetMs ?? SERVICE_LEASE_BUDGET_MS);
@@ -237,6 +238,10 @@ export async function withServiceLease<T>(
     } catch (error) {
       if (!(error instanceof TargetBusyError)) throw error;
       if (Date.now() + pollMs > waitUntil) throw new HostTargetsBusyError(error.message);
+      if (!waitReported) {
+        waitReported = true;
+        log.info(`Waiting for ${input.serviceId}: ${error.message}`);
+      }
       await new Promise<void>((resolve) => {
         const done = () => {
           clearTimeout(timer);

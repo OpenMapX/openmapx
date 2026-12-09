@@ -1859,7 +1859,7 @@ describe("preflightRestore", () => {
         ...change,
       });
       expect(() => preflightRestore(join(tmp, "infra", "docker"), { backupId: "later" })).toThrow(
-        `${error}. Restore the services it names instead.`,
+        `${error}. Restore selected services instead.`,
       );
       const pre = preflightRestore(join(tmp, "infra", "docker"), {
         backupId: "later",
