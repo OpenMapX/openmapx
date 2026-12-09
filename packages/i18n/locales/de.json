@@ -6917,11 +6917,11 @@
         },
         "keepOffHost": {
           "label": "Außerhalb des Hosts aufbewahrte tägliche Sicherungen",
-          "description": "Wie viele tägliche Sicherungen das externe Ziel aufbewahrt; ältere werden gelöscht. Die Aufbewahrungsfrist für Sicherungen gilt weiterhin. Standard: 14."
+          "description": "Wie viele tägliche Sicherungen das externe Ziel aufbewahrt; ältere werden gelöscht. Die Aufbewahrungsfrist für Sicherungen gilt weiterhin. Standard: 14. Wird von dieser Version noch nicht verwendet."
         },
         "verifyWeekly": {
           "label": "Wöchentlicher Wiederherstellungstest",
-          "description": "Einmal pro Woche die Datenbank der neuesten Instanzsicherung in einen Wegwerf-Container laden, um zu zeigen, dass sie sich wiederherstellen lässt. Die Instanz selbst bleibt unberührt."
+          "description": "Einmal pro Woche die Datenbank der neuesten Instanzsicherung in einen Wegwerf-Container laden, um zu zeigen, dass sie sich wiederherstellen lässt. Die Instanz selbst bleibt unberührt. Wird von dieser Version noch nicht verwendet."
         }
       }
     }

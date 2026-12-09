@@ -588,7 +588,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "backups.keepOffHost",
     label: "Daily backups kept off the host",
     description:
-      "How many daily backups the off-host target keeps; older ones are deleted. The backup retention period still applies. Defaults to 14.",
+      "How many daily backups the off-host target keeps; older ones are deleted. The backup retention period still applies. Defaults to 14. Not used by this release yet.",
     type: "number",
     env: true,
     default: 14,
@@ -599,7 +599,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "backups.verifyWeekly",
     label: "Weekly restore test",
     description:
-      "Once a week, load the newest instance backup's database into a throwaway container to prove it restores. The instance is not touched.",
+      "Once a week, load the newest instance backup's database into a throwaway container to prove it restores. The instance is not touched. Not used by this release yet.",
     type: "boolean",
     env: true,
     default: true,

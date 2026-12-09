@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 describe("BackupScheduleSettings", () => {
-  it("edits the five backup settings in the reader's language and nothing else", async () => {
+  it("edits the backup settings this release uses in the reader's language and nothing else", async () => {
     fetchMock.mockImplementation(async () =>
       Response.json({
         groups: [
@@ -63,14 +63,16 @@ describe("BackupScheduleSettings", () => {
     );
     render(<BackupScheduleSettings />, { wrapper: createQueryWrapper() });
     expect(await screen.findByText("Schedule and retention")).toBeVisible();
+    for (const label of ["Daily backup", "Backup time (UTC)", "Daily backups kept on this host"])
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    // Stored, but not offered until a release acts on them.
     for (const label of [
-      "Daily backup",
-      "Backup time (UTC)",
-      "Daily backups kept on this host",
       "Daily backups kept off the host",
       "Weekly restore test",
+      "backups.keepOffHost",
+      "backups.verifyWeekly",
     ])
-      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+      expect(screen.queryByText(label)).toBeNull();
     expect(screen.queryByText("auth.allowSignup")).toBeNull();
   });
 });
