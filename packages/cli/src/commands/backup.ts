@@ -268,7 +268,8 @@ function readKeyFingerprints(rootDir?: string): BackupManifest["keys"] {
 /**
  * The platform database's state before a backup stops or dumps anything, in
  * the one read-only `psql -c` the backup makes: the newest applied
- * migration, the data-manager fence and a restore's pending erasure replay.
+ * migration, the data-manager fence, a restore's pending erasure replay and
+ * the installed extensions with their versions.
  */
 async function readBackupDatabaseState(
   rootDir?: string,
@@ -461,8 +462,15 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     ? await resolveBackupHelperImage(infraDir)
     : undefined;
   const keys = readKeyFingerprints(opts.rootDir);
-  // A kit that cannot be written fails the backup here, before any service stops.
-  if (scope === "instance") coreServices.checkRecoveryKitSources(infraDir);
+  // The extensions as the dump records them, from the same read as the fence.
+  const installedExtensions =
+    databaseState?.installedExtensions.map(({ id, version }) => ({ id, version })) ?? [];
+  // A kit or extension state that cannot be written fails the backup here,
+  // before any service stops, and so does a version no manifest could record.
+  if (scope === "instance") {
+    coreServices.checkRecoveryKitSources(infraDir);
+    coreServices.checkExtensionStateSources(infraDir, installedExtensions);
+  }
 
   const authoritySignal = cliProcessOptions().cancelSignal;
   mkdirSync(backupDir, { recursive: true, mode: 0o700 });
@@ -683,9 +691,27 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
       );
     }
 
-    // An instance backup carries what a fresh host needs beyond the database,
-    // with the journal read last so it covers every erasure in the dump.
+    // An instance backup carries what a fresh host needs beyond the database:
+    // the agent's extension records and files, then the kit, with the journal
+    // read last so it covers every erasure in the dump.
     if (scope === "instance") {
+      assertForward();
+      const stateFile = coreServices.EXTENSION_STATE_FILE;
+      const stateOut = join(backupDir, stateFile);
+      log.dim(`  extension state → ${stateFile}`);
+      const state = await coreServices.writeExtensionState(infraDir, stateOut, {
+        readInstalledExtensions: async () => installedExtensions,
+      });
+      assertForward();
+      components.push({
+        kind: "extension-state",
+        file: stateFile,
+        sizeBytes: safeSize(stateOut),
+        sha256: await sha256File(stateOut),
+        extensions: state.extensions,
+      });
+      manifest.componentOrder.push(stateFile);
+
       assertForward();
       const file = coreServices.RECOVERY_KIT_FILE;
       const out = join(backupDir, file);

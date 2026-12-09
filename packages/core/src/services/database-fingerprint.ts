@@ -33,9 +33,12 @@ const DATABASE_FINGERPRINT_SQL = [
  * newest applied migration's `created_at`, whether a configuration maintenance
  * holds data-manager's fence (a `prepared` row), and whether a restored
  * database still waits for its erasure replay (a row in
- * `public.restore_replay_pending`). Each table is read through
- * `query_to_xml` only once `to_regclass` finds it, so a database without
- * one answers `f` for it. Read-only, as `psql -At` with `|` between columns.
+ * `public.restore_replay_pending`), and every installed extension's id and
+ * `installed_version`, hex-encoded as `<id>:<version>` pairs joined by
+ * commas, so no value can break the row. Each table is read through
+ * `query_to_xml` only once `to_regclass` finds it, so a database without one
+ * answers `f` (or no extensions) for it. Read-only, as `psql -At` with `|`
+ * between columns.
  */
 export const BACKUP_DATABASE_STATE_SQL = [
   "SELECT",
@@ -47,6 +50,10 @@ export const BACKUP_DATABASE_STATE_SQL = [
   "CASE",
   "WHEN to_regclass('public.restore_replay_pending') IS NULL THEN false",
   "ELSE coalesce(substring(query_to_xml('SELECT EXISTS (SELECT 1 FROM public.restore_replay_pending) AS v', false, true, '')::text from '<v>([^<]*)</v>') = 'true', false)",
+  "END,",
+  "CASE",
+  "WHEN to_regclass('public.installed_extension') IS NULL THEN ''",
+  "ELSE coalesce(substring(query_to_xml('SELECT string_agg(encode(convert_to(id, ''UTF8''), ''hex'') || '':'' || encode(convert_to(installed_version, ''UTF8''), ''hex''), '','' ORDER BY id) AS v FROM public.installed_extension', false, true, '')::text from '<v>([^<]*)</v>'), '')",
   "END",
 ].join(" ");
 
@@ -55,6 +62,26 @@ export interface BackupDatabaseState {
   readonly newestMigrationAt: number | null;
   readonly fenceHeld: boolean;
   readonly replayPending: boolean;
+  /**
+   * `installed_extension (id, installed_version)` by id, as stored: whether
+   * a manifest can record them is the backup's own check.
+   */
+  readonly installedExtensions: ReadonlyArray<{ id: string; version: string }>;
+}
+
+const INSTALLED_EXTENSION_PAIR = /^((?:[0-9a-f]{2})+):((?:[0-9a-f]{2})*)$/;
+
+function parseInstalledExtensions(
+  raw: string,
+  line: string,
+): BackupDatabaseState["installedExtensions"] {
+  if (raw === "") return [];
+  return raw.split(",").map((pair) => {
+    const match = INSTALLED_EXTENSION_PAIR.exec(pair);
+    if (!match) throw new Error(`Unexpected backup database state output: ${JSON.stringify(line)}`);
+    const decode = (hex: string) => Buffer.from(hex, "hex").toString("utf8");
+    return { id: decode(match[1] ?? ""), version: decode(match[2] ?? "") };
+  });
 }
 
 /** Parses the one row {@link BACKUP_DATABASE_STATE_SQL} returns. */
@@ -66,7 +93,7 @@ export function parseBackupDatabaseState(stdout: string): BackupDatabaseState {
     if (raw === "f") return false;
     throw new Error(`Unexpected backup database state output: ${JSON.stringify(line)}`);
   };
-  if (parts.length !== 3)
+  if (parts.length !== 4)
     throw new Error(`Unexpected backup database state output: ${JSON.stringify(line)}`);
   const newest = parseSafeNonNegativeInt(
     parts[0] ?? "",
@@ -77,6 +104,7 @@ export function parseBackupDatabaseState(stdout: string): BackupDatabaseState {
     newestMigrationAt: newest === 0 ? null : newest,
     fenceHeld: flag(parts[1]),
     replayPending: flag(parts[2]),
+    installedExtensions: parseInstalledExtensions(parts[3] ?? "", line),
   };
 }
 

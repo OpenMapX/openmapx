@@ -13,27 +13,47 @@ import {
 
 describe("the backup's database state read", () => {
   it("parses the newest migration, the fence and the pending replay", () => {
-    expect(parseBackupDatabaseState("2000|f|f\n")).toEqual({
+    expect(parseBackupDatabaseState("2000|f|f|\n")).toEqual({
       newestMigrationAt: 2000,
       fenceHeld: false,
       replayPending: false,
+      installedExtensions: [],
     });
-    expect(parseBackupDatabaseState("0|t|t\n")).toEqual({
+    expect(parseBackupDatabaseState("0|t|t|\n")).toEqual({
       newestMigrationAt: null,
       fenceHeld: true,
       replayPending: true,
+      installedExtensions: [],
     });
   });
 
-  it.each(["2000|0|", "2000|f", "2000|f|f|f", "x|f|f", "2000|true|f"])(
-    "refuses the unexpected output %j",
-    (output) => {
-      expect(() => parseBackupDatabaseState(output)).toThrow();
-    },
-  );
+  it("decodes the installed extensions' ids and versions, whatever they hold", () => {
+    const hex = (value: string) => Buffer.from(value, "utf8").toString("hex");
+    expect(
+      parseBackupDatabaseState(
+        `2000|f|f|${hex("demo-ext")}:${hex("1.2.0")},${hex("odd")}:${hex("1|2,3:\nä")},${hex("none")}:\n`,
+      ).installedExtensions,
+    ).toEqual([
+      { id: "demo-ext", version: "1.2.0" },
+      { id: "odd", version: "1|2,3:\nä" },
+      { id: "none", version: "" },
+    ]);
+  });
+
+  it.each([
+    "2000|0|",
+    "2000|f",
+    "2000|f|f",
+    "2000|f|f|f",
+    "x|f|f|",
+    "2000|true|f|",
+    "2000|f|f|6:1",
+  ])("refuses the unexpected output %j", (output) => {
+    expect(() => parseBackupDatabaseState(output)).toThrow();
+  });
 
   it("names the backup database state in a bad migration timestamp's error", () => {
-    expect(() => parseBackupDatabaseState("x|f|f")).toThrow(
+    expect(() => parseBackupDatabaseState("x|f|f|")).toThrow(
       'Invalid migration timestamp in backup database state: "x"',
     );
   });
@@ -46,6 +66,9 @@ describe("the backup's database state read", () => {
       "WHEN to_regclass('public.restore_replay_pending') IS NULL THEN false",
     );
     expect(BACKUP_DATABASE_STATE_SQL).toContain("status = ''prepared''");
+    expect(BACKUP_DATABASE_STATE_SQL).toContain(
+      "WHEN to_regclass('public.installed_extension') IS NULL THEN ''",
+    );
   });
 });
 

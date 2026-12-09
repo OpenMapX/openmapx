@@ -1130,6 +1130,7 @@ describe("backup volume modes", () => {
     expect(result.manifest.components.map((component) => component.kind)).toEqual([
       "database",
       "volume",
+      "extension-state",
       "recovery-kit",
     ]);
     expect(result.manifest.components[0]).toMatchObject({
@@ -1233,7 +1234,7 @@ describe("backup volume modes", () => {
     const docker = vi.mocked(execa).getMockImplementation();
     vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) =>
       command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
-        ? Promise.resolve({ exitCode: 0, stdout: "2000|f|f\n", stderr: "" })
+        ? Promise.resolve({ exitCode: 0, stdout: "2000|f|f|\n", stderr: "" })
         : (docker as (...values: unknown[]) => unknown)(command, args, options)) as never);
 
     const result = await createBackup({ rootDir: tmp, name: "with-schema" });
@@ -2250,7 +2251,7 @@ describe("backup create command", () => {
     });
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) =>
       command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
-        ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f\n", stderr: "" })
+        ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f|\n", stderr: "" })
         : Promise.resolve({ exitCode: 0, stdout: "", stderr: "" })) as never);
     try {
       const result = await runCli([

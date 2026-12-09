@@ -336,6 +336,13 @@ export {
   validateExtensionManifest,
   verifiedCatalogEntrySchema,
 } from "./extension-schema";
+export {
+  assertRecordableExtensions,
+  checkExtensionStateSources,
+  type InstalledExtension,
+  restoreExtensionState,
+  writeExtensionState,
+} from "./extension-state-archive";
 export { readExternalProxyNetwork } from "./external-proxy";
 export {
   type ImageStagePlatform,

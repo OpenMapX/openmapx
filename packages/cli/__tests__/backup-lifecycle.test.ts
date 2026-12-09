@@ -103,7 +103,13 @@ async function holdTargets(targets: string[], kind: string) {
 }
 
 /** The platform database, dumped, and two services archived with tar. */
-function dumpAndTwoTarServices(state = { fenceHeld: false, replayPending: false }) {
+function dumpAndTwoTarServices(
+  state: {
+    fenceHeld: boolean;
+    replayPending: boolean;
+    installedExtensions?: Array<{ id: string; version: string }>;
+  } = { fenceHeld: false, replayPending: false },
+) {
   service("postgis", {
     backupMode: "pg_dump",
     environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "openmapx" },
@@ -114,12 +120,16 @@ function dumpAndTwoTarServices(state = { fenceHeld: false, replayPending: false 
   const normal = vi.mocked(execa).getMockImplementation();
   if (!normal) throw Error("Missing Docker fixture");
   const flag = (value: boolean) => (value ? "t" : "f");
+  const hex = (value: string) => Buffer.from(value, "utf8").toString("hex");
+  const extensions = (state.installedExtensions ?? [])
+    .map(({ id, version }) => `${hex(id)}:${hex(version)}`)
+    .join(",");
   vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) => {
     if (command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))) {
       events.push("database-state");
       return Promise.resolve({
         exitCode: 0,
-        stdout: `2000|${flag(state.fenceHeld)}|${flag(state.replayPending)}\n`,
+        stdout: `2000|${flag(state.fenceHeld)}|${flag(state.replayPending)}|${extensions}\n`,
         stderr: "",
       });
     }
@@ -549,7 +559,7 @@ it("writes scope services and the labels, and dumps only the named service", asy
   if (!normal) throw Error("Missing Docker fixture");
   vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) => {
     if (command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))) {
-      return Promise.resolve({ exitCode: 0, stdout: "2000|f|f\n", stderr: "" });
+      return Promise.resolve({ exitCode: 0, stdout: "2000|f|f|\n", stderr: "" });
     }
     return Reflect.apply(normal, undefined, [command, args, options]);
   }) as never);
@@ -586,6 +596,11 @@ it("writes a manifest every reader parses back unchanged, with a volume componen
       volume: "openmapx-postgis-data",
       resolvedName: "fixture_openmapx-postgis-data",
       file: "postgis__openmapx-postgis-data.tar.gz",
+    }),
+    expect.objectContaining({
+      kind: "extension-state",
+      file: "extension-state.tar.gz",
+      extensions: [],
     }),
     expect.objectContaining({ kind: "recovery-kit", file: "recovery-kit.tar" }),
   ]);
@@ -680,6 +695,126 @@ it("removes the directory when the kit's journal cannot be read, after starting 
   expect(events.some((event) => event.startsWith("stop"))).toBe(true);
   expect(steps.at(-1)).toBe("start:traefik[traefik]");
   expect(held()).toEqual([]);
+});
+
+/** An integration the operations agent installed and recorded. */
+function writeAgentIntegration(integrationId: string, extensionId: string) {
+  const paths = coreServices.agentStatePaths(infraDir());
+  mkdirSync(paths.directory, { recursive: true, mode: 0o700 });
+  const store = join(paths.customIntegrations, integrationId);
+  mkdirSync(store, { recursive: true, mode: 0o700 });
+  const contents = `{"id":"${integrationId}"}\n`;
+  writeFileSync(join(store, "manifest.json"), contents);
+  const records = coreServices.integrationRecordsDirectory(infraDir());
+  mkdirSync(records, { recursive: true, mode: 0o700 });
+  writeFileSync(
+    join(records, `${integrationId}.json`),
+    JSON.stringify({
+      version: 1,
+      integrationId,
+      extensionId,
+      status: "ok",
+      reason: null,
+      source: { kind: "upload", sha256: "b".repeat(64) },
+      files: [
+        { path: "manifest.json", sha256: createHash("sha256").update(contents).digest("hex") },
+      ],
+      pending: null,
+    }),
+    { mode: 0o600 },
+  );
+}
+
+it("puts the extension state, listing installed_extension, after the archives and before the kit", async () => {
+  dumpAndTwoTarServices({
+    fenceHeld: false,
+    replayPending: false,
+    installedExtensions: [
+      { id: "demo-ext", version: "1.2.0" },
+      { id: "overlay-ext", version: "0.3.0-beta.1+build" },
+    ],
+  });
+  writeAgentIntegration("overlay", "overlay-ext");
+  const result = await createBackup({ rootDir: root, name: "with-extensions" });
+  const states = result.manifest.components.filter(
+    (component) => component.kind === "extension-state",
+  );
+  expect(states).toHaveLength(1);
+  const state = states[0] as coreServices.BackupExtensionStateComponent;
+  expect(state.extensions).toEqual([
+    { id: "demo-ext", version: "1.2.0" },
+    { id: "overlay-ext", version: "0.3.0-beta.1+build" },
+  ]);
+  const file = join(root, "infra/docker/backups/with-extensions/extension-state.tar.gz");
+  expect(state.file).toBe("extension-state.tar.gz");
+  expect(state.sha256).toBe(createHash("sha256").update(readFileSync(file)).digest("hex"));
+  expect(state.sizeBytes).toBe(readFileSync(file).length);
+  expect(result.manifest.componentOrder.slice(-2)).toEqual([
+    "extension-state.tar.gz",
+    "recovery-kit.tar",
+  ]);
+  expect(result.manifest.componentOrder.indexOf("extension-state.tar.gz")).toBeGreaterThan(
+    result.manifest.componentOrder.indexOf("traefik__openmapx-traefik-data.tar.gz"),
+  );
+  expect(
+    readBackupManifest(join(root, "infra/docker/backups/with-extensions/manifest.json")),
+  ).toEqual(result.manifest);
+  const fresh = join(root, "fresh/infra/docker");
+  mkdirSync(fresh, { recursive: true });
+  await expect(coreServices.restoreExtensionState(fresh, file)).resolves.toEqual({
+    extensions: state.extensions,
+  });
+  expect(
+    readFileSync(
+      join(coreServices.agentStatePaths(fresh).customIntegrations, "overlay", "manifest.json"),
+      "utf8",
+    ),
+  ).toBe('{"id":"overlay"}\n');
+});
+
+it("puts no extension state in a services backup", async () => {
+  dumpAndTwoTarServices({
+    fenceHeld: false,
+    replayPending: false,
+    installedExtensions: [{ id: "demo-ext", version: "1.2.0" }],
+  });
+  const result = await createBackup({ rootDir: root, name: "no-ext", serviceIds: ["postgis"] });
+  expect(result.manifest.components.some((component) => component.kind === "extension-state")).toBe(
+    false,
+  );
+  expect(existsSync(join(root, "infra/docker/backups/no-ext/extension-state.tar.gz"))).toBe(false);
+});
+
+it.each([
+  ["longer than 256 characters", "1".repeat(257)],
+  ["empty", ""],
+  ["beyond ASCII", "1.0.0-ä"],
+])("refuses an installed version %s before stopping anything", async (_label, version) => {
+  dumpAndTwoTarServices({
+    fenceHeld: false,
+    replayPending: false,
+    installedExtensions: [{ id: "demo-ext", version }],
+  });
+  await expect(createBackup({ rootDir: root, name: "bad-version" })).rejects.toThrow(
+    "Extension demo-ext has a version this backup format cannot record",
+  );
+  expect(existsSync(join(root, "infra/docker/backups/bad-version"))).toBe(false);
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
+  expect(steps.some((entry) => entry.startsWith("dump"))).toBe(false);
+});
+
+it("refuses an instance backup whose extension state holds a link before stopping anything", async () => {
+  dumpAndTwoTarServices();
+  writeAgentIntegration("overlay", "overlay-ext");
+  filesystem.symlinkSync(
+    "/etc/passwd",
+    join(coreServices.agentStatePaths(infraDir()).customIntegrations, "overlay", "link"),
+  );
+  await expect(createBackup({ rootDir: root, name: "linked" })).rejects.toThrow(
+    "The extension state holds custom-integrations/overlay/link, which is not a regular file or directory",
+  );
+  expect(existsSync(join(root, "infra/docker/backups/linked"))).toBe(false);
+  expect(events.some((event) => event.startsWith("stop"))).toBe(false);
 });
 
 it.each([
