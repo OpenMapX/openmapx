@@ -227,6 +227,50 @@ describe("evaluateBackupAttention", () => {
     expect(young.resolve).not.toContain("backup-stale");
   });
 
+  it("counts a parked run from its creation when no backup exists", () => {
+    const parked: ScheduledRun = {
+      status: "running",
+      recoveryRequired: true,
+      createdAt: hoursAgo(60),
+      finishedAt: null,
+    };
+    expect(raised(evaluate({ backups: [], scheduledRuns: [parked] }), "backup-stale").title).toBe(
+      "No backup for 2 days",
+    );
+    expect(
+      raisedKeys(
+        evaluate({ backups: [], scheduledRuns: [{ ...parked, createdAt: hoursAgo(10) }] }),
+      ),
+    ).not.toContain("backup-stale");
+  });
+
+  it("falls back to the given start time when no scheduled run exists", () => {
+    const fallback = (since: string | null) =>
+      evaluateBackupAttention({
+        now: NOW,
+        scheduleEnabled: true,
+        inventory: { backups: [], lastPrune: null, retentionDays: 30 },
+        scheduledRuns: [],
+        staleFallbackSince: since,
+        operationRuns: { create: null, restore: null, delete: null, prune: null },
+      });
+    expect(raised(fallback(hoursAgo(8 * 24)), "backup-stale").severity).toBe("critical");
+    expect(raisedKeys(fallback(hoursAgo(12)))).not.toContain("backup-stale");
+    expect(raisedKeys(fallback(null))).not.toContain("backup-stale");
+  });
+
+  it("prefers the scheduled runs over the fallback start time", () => {
+    const result = evaluateBackupAttention({
+      now: NOW,
+      scheduleEnabled: true,
+      inventory: { backups: [], lastPrune: null, retentionDays: 30 },
+      scheduledRuns: [failed(hoursAgo(1))],
+      staleFallbackSince: hoursAgo(30 * 24),
+      operationRuns: { create: null, restore: null, delete: null, prune: null },
+    });
+    expect(raisedKeys(result)).not.toContain("backup-stale");
+  });
+
   it("warns when the newest backup expires soon and nothing newer was created", () => {
     const item = raised(
       evaluate({ retentionDays: 30, newestInstanceAgeHours: 40, newestInstanceExpiresInHours: 71 }),

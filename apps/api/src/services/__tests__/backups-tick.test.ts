@@ -51,16 +51,21 @@ interface FakeJob {
   type: string;
   status: AdminJobStatus;
   payload?: unknown;
+  createdAt?: string;
+  startedAt?: string | null;
   finishedAt?: string | null;
   recoveryRequired?: boolean;
 }
+
+type StoredJob = TickJob & { startedAt: string | null };
 
 let state: {
   now: Date;
   settings: { scheduleEnabled: boolean; scheduleTime: string; keepLocal: number };
   inventory: BackupInventory | Error;
   release: ReleaseStatus | ReleaseStatusUnavailable;
-  jobs: TickJob[];
+  jobs: StoredJob[];
+  oldestJobCreatedAt: string | null;
   operationRuns: Awaited<ReturnType<BackupsTickDeps["latestOperationRuns"]>>;
   enqueueCalls: Array<[AdminJobType, Record<string, unknown>, string | null]>;
   enqueueError: Error | null;
@@ -118,6 +123,8 @@ const jobs = (rows: FakeJob[]) => {
     type: row.type,
     status: row.status,
     payload: row.payload ?? {},
+    createdAt: row.createdAt ?? "2026-12-01T00:00:00.000Z",
+    startedAt: row.startedAt ?? null,
     finishedAt: row.finishedAt ?? null,
     recoveryRequired: row.recoveryRequired ?? false,
   }));
@@ -169,11 +176,27 @@ const deps: BackupsTickDeps = {
   },
   readReleaseStatus: async () => state.release,
   activeJobs: async () => state.jobs.filter(isActive),
-  scheduleRunExists: async (slot) =>
+  scheduleSlotServed: async (slot) =>
     state.jobs.some(
       (job) =>
-        job.type === "backup.schedule.run" && (job.payload as { slot?: string })?.slot === slot,
+        job.type === "backup.schedule.run" &&
+        ((job.payload as { slot?: string })?.slot === slot.toISOString() ||
+          (job.startedAt !== null && Date.parse(job.startedAt) >= slot.getTime())),
     ),
+  failedRetentionDeletesSince: async (since) =>
+    state.jobs.flatMap((job) => {
+      const payload = job.payload as { operation?: string; name?: string; reason?: string };
+      return job.type === "backup.operation.run" &&
+        job.status === "failed" &&
+        payload.operation === "delete" &&
+        payload.reason === "retention" &&
+        job.finishedAt !== null &&
+        Date.parse(job.finishedAt) >= since.getTime() &&
+        payload.name !== undefined
+        ? [payload.name]
+        : [];
+    }),
+  oldestJobCreatedAt: async () => state.oldestJobCreatedAt,
   recentScheduledRuns: async (limit) =>
     state.jobs
       .filter(
@@ -201,6 +224,8 @@ const deps: BackupsTickDeps = {
       type,
       status: "queued",
       payload,
+      createdAt: state.now.toISOString(),
+      startedAt: null,
       finishedAt: null,
       recoveryRequired: false,
     });
@@ -224,6 +249,7 @@ beforeEach(() => {
     inventory: inventoryOf([backupEntry("scheduled-10", "scheduled", 10)]),
     release: { update: null, progress: null, open: false } as ReleaseStatus,
     jobs: [],
+    oldestJobCreatedAt: null,
     operationRuns: { create: null, restore: null, delete: null, prune: null },
     enqueueCalls: [],
     enqueueError: null,
@@ -319,6 +345,38 @@ describe("runBackupsTick", () => {
     await runBackupsTick(deps, signal);
     // The queued job holds the maintenance slot; backup-stale reports the gap.
     expect(enqueueCalls("backup.schedule.run")).toEqual([]);
+  });
+
+  it("counts a slot as served by an older slot's run that started after it", async () => {
+    jobs([
+      {
+        type: "backup.schedule.run",
+        status: "succeeded",
+        payload: { slot: "2026-12-09T04:00:00.000Z" },
+        startedAt: "2026-12-10T04:10:00.000Z",
+        finishedAt: "2026-12-10T09:00:00.000Z",
+      },
+    ]);
+    now("2026-12-10T09:05:00Z");
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.schedule.run")).toEqual([]);
+  });
+
+  it("enqueues the next slot after a run that started before it", async () => {
+    jobs([
+      {
+        type: "backup.schedule.run",
+        status: "succeeded",
+        payload: { slot: "2026-12-09T04:00:00.000Z" },
+        startedAt: "2026-12-09T04:01:00.000Z",
+        finishedAt: "2026-12-09T05:00:00.000Z",
+      },
+    ]);
+    now("2026-12-10T05:00:00Z");
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.schedule.run")).toEqual([
+      ["backup.schedule.run", { slot: "2026-12-10T04:00:00.000Z" }, null],
+    ]);
   });
 
   it("uses the instance's offset for an empty schedule time", async () => {
@@ -501,6 +559,108 @@ describe("runBackupsTick", () => {
     },
   );
 
+  it.each([
+    { type: "system.update", payload: { operation: "apply" } },
+    { type: "system.converge", payload: {} },
+    { type: "system.revert", payload: {} },
+    { type: "extension.install", payload: { extensionId: "demo-ext" } },
+  ])("plans no retention delete while $type is active", async ({ type, payload }) => {
+    inventoryWithScheduled(10);
+    settings({ keepLocal: 3 });
+    jobs([
+      {
+        type: "backup.schedule.run",
+        status: "succeeded",
+        payload: { slot: "2026-12-10T04:00:00.000Z" },
+        finishedAt: "2026-12-10T04:30:00.000Z",
+      },
+      { type, status: "running", payload },
+    ]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.operation.run")).toEqual([]);
+  });
+
+  it("plans retention deletes during an update check", async () => {
+    inventoryWithScheduled(4);
+    settings({ keepLocal: 3 });
+    jobs([
+      {
+        type: "backup.schedule.run",
+        status: "succeeded",
+        payload: { slot: "2026-12-10T04:00:00.000Z" },
+        finishedAt: "2026-12-10T04:30:00.000Z",
+      },
+      { type: "system.update", status: "running", payload: { operation: "check" } },
+    ]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.operation.run").map((call) => call[1].name)).toEqual([
+      "scheduled-01",
+    ]);
+  });
+
+  it("leaves a backup whose retention delete failed within the hour, and tries it again later", async () => {
+    inventoryWithScheduled(5);
+    settings({ keepLocal: 3 });
+    const scheduled: FakeJob = {
+      type: "backup.schedule.run",
+      status: "succeeded",
+      payload: { slot: "2026-12-10T04:00:00.000Z" },
+      finishedAt: "2026-12-10T04:30:00.000Z",
+    };
+    const failedDelete: FakeJob = {
+      type: "backup.operation.run",
+      status: "failed",
+      payload: { operation: "delete", name: "scheduled-01", reason: "retention" },
+      finishedAt: "2026-12-10T11:30:00.000Z",
+    };
+    jobs([scheduled, failedDelete]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.operation.run").map((call) => call[1].name)).toEqual([
+      "scheduled-02",
+    ]);
+
+    state.enqueueCalls = [];
+    jobs([scheduled, failedDelete]);
+    now("2026-12-10T12:31:00Z");
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.operation.run").map((call) => call[1].name)).toEqual([
+      "scheduled-01",
+      "scheduled-02",
+    ]);
+  });
+
+  it("does not back off for a failed manual delete of the same name", async () => {
+    inventoryWithScheduled(4);
+    settings({ keepLocal: 3 });
+    jobs([
+      {
+        type: "backup.schedule.run",
+        status: "succeeded",
+        payload: { slot: "2026-12-10T04:00:00.000Z" },
+        finishedAt: "2026-12-10T04:30:00.000Z",
+      },
+      {
+        type: "backup.operation.run",
+        status: "failed",
+        payload: { operation: "delete", name: "scheduled-01" },
+        finishedAt: "2026-12-10T11:30:00.000Z",
+      },
+    ]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.operation.run").map((call) => call[1].name)).toEqual([
+      "scheduled-01",
+    ]);
+  });
+
+  it("reports an instance that never made a backup as stale from its oldest job", async () => {
+    state.inventory = inventoryOf([]);
+    settings({ scheduleEnabled: true });
+    releaseStatusUnavailable();
+    state.oldestJobCreatedAt = "2026-12-05T12:00:00.000Z";
+    await runBackupsTick(deps, signal);
+    expect(raisedKeys()).toContain("backup-stale");
+  });
+
   it("plans no count deletion when release.status cannot be read", async () => {
     releaseStatusUnavailable();
     inventoryWithScheduled(10);
@@ -624,6 +784,29 @@ describe("backupsTickDeps().latestOperationRuns", () => {
       at: "2026-12-09T05:00:00.000Z",
       jobId: "job-prune",
     });
+  });
+});
+
+describe("backupsTickDeps().scheduleSlotServed", () => {
+  beforeEach(() => {
+    query.wheres = [];
+    query.rows = [];
+  });
+
+  it("matches the slot's own run or a scheduled run started at or after the slot", async () => {
+    query.rows = [[{ id: "job-late" }]];
+    await expect(
+      backupsTickDeps().scheduleSlotServed(new Date("2026-12-10T04:00:00.000Z")),
+    ).resolves.toBe(true);
+    const source = new PgDialect().sqlToQuery(query.wheres[0] as SQL);
+    expect(source.sql).toContain(`"admin_job"."type" = $1`);
+    expect(source.sql).toContain(`"admin_job"."payload"->>'slot' = $2`);
+    expect(source.sql).toContain(`"admin_job"."started_at" >= $3`);
+    expect(source.params.slice(0, 2)).toEqual(["backup.schedule.run", "2026-12-10T04:00:00.000Z"]);
+    query.rows = [[]];
+    await expect(
+      backupsTickDeps().scheduleSlotServed(new Date("2026-12-10T04:00:00.000Z")),
+    ).resolves.toBe(false);
   });
 });
 

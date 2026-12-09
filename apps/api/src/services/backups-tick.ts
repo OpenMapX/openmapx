@@ -7,11 +7,10 @@
  * index decides a race with an update.
  */
 import type { AttentionInput } from "@openmapx/core/api-contracts";
-import { ACTIVE_JOB_STATUSES, type AdminJobType, type JobStatus } from "@openmapx/core/jobs";
+import type { AdminJobType } from "@openmapx/core/jobs";
 import { services } from "@openmapx/core/server";
-import { and, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
-import { db } from "../db";
-import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
+import { and, eq, sql } from "drizzle-orm";
+import { adminJob } from "../db/admin-job-schema";
 import { ActiveMaintenanceConflict } from "./active-maintenance-conflict";
 import { type AttentionRaiseOutcome, raiseAttention, resolveAttention } from "./attention";
 import {
@@ -20,6 +19,15 @@ import {
   evaluateBackupAttention,
 } from "./backup-attention";
 import type { BackupInventory } from "./backup-inventory";
+import {
+  readActiveJobs,
+  readFailedRetentionDeletesSince,
+  readLatestRunWhere,
+  readOldestJobCreatedAt,
+  readRecentScheduledRuns,
+  readScheduleSlotServed,
+  type TickJob,
+} from "./backup-job-reads";
 import { planLocalCountRetention, type RetentionCandidate } from "./backup-retention-plan";
 import { mostRecentSlot, tickWaitsFor, updateActive } from "./backup-schedule";
 import { readBackupInventory, readBackupSettings } from "./backup-status";
@@ -36,16 +44,10 @@ export const BACKUPS_TICK_TASK = "backups-tick";
 const BACKUPS_TICK_INTERVAL_MS = 300_000;
 /** Enough finished scheduled runs to see two consecutive failures and how long none has succeeded. */
 const SCHEDULED_RUNS_READ = 8;
+/** How long a backup whose retention delete failed is left alone before the tick tries again. */
+const RETENTION_DELETE_BACKOFF_MS = 3_600_000;
 
-/** One admin job row as the tick reads it (from `admin_job`). */
-export interface TickJob {
-  id: string;
-  type: string;
-  status: JobStatus;
-  payload: unknown;
-  finishedAt: string | null;
-  recoveryRequired: boolean;
-}
+export type { TickJob };
 
 export interface BackupsTickDeps {
   now(): Date;
@@ -56,8 +58,15 @@ export interface BackupsTickDeps {
   readReleaseStatus(): Promise<ReleaseStatus | ReleaseStatusUnavailable>;
   /** Jobs with status `queued`, `running` or `cancel_pending`. */
   activeJobs(): Promise<TickJob[]>;
-  /** Whether a `backup.schedule.run` with `payload.slot === slot` exists in any status. */
-  scheduleRunExists(slot: string): Promise<boolean>;
+  /**
+   * Whether a `backup.schedule.run` with `payload.slot` equal to the slot
+   * exists in any status, or one started at or after the slot.
+   */
+  scheduleSlotServed(slot: Date): Promise<boolean>;
+  /** The names of backups whose retention delete failed at or after `since`. */
+  failedRetentionDeletesSince(since: Date): Promise<string[]>;
+  /** When the oldest admin job still recorded was created; the stale reading's start when no scheduled run exists. */
+  oldestJobCreatedAt(): Promise<string | null>;
   /** Finished or parked (`recoveryRequired`) `backup.schedule.run` rows, newest first, at most `limit`. */
   recentScheduledRuns(limit: number): Promise<TickJob[]>;
   /**
@@ -75,65 +84,6 @@ export interface BackupsTickDeps {
   resolveAttention(key: string): Promise<void>;
 }
 
-const FINISHED: readonly JobStatus[] = ["succeeded", "failed"];
-const PARKED_SQL = sql`${adminJob.result}->'observation'->>'reason' = 'recovery_required'`;
-
-/** A job that succeeded or failed, or one parked for recovery. */
-function finishedOrParked(): SQL | undefined {
-  return or(
-    inArray(adminJob.status, [...FINISHED]),
-    and(adminJobStatusIn(adminJob.status, ACTIVE_JOB_STATUSES), PARKED_SQL),
-  );
-}
-
-const tickJobColumns = {
-  id: adminJob.id,
-  type: adminJob.type,
-  status: adminJob.status,
-  payload: adminJob.payload,
-  finishedAt: adminJob.finishedAt,
-  createdAt: adminJob.createdAt,
-  recoveryRequired: sql<boolean>`coalesce(${PARKED_SQL}, false)`,
-};
-
-function tickJobOf(row: {
-  id: string;
-  type: string;
-  status: JobStatus;
-  payload: unknown;
-  finishedAt: Date | null;
-  recoveryRequired: boolean;
-}): TickJob {
-  return {
-    id: row.id,
-    type: row.type,
-    status: row.status,
-    payload: row.payload,
-    finishedAt: row.finishedAt?.toISOString() ?? null,
-    recoveryRequired: row.recoveryRequired === true,
-  };
-}
-
-const newestFirst = [
-  desc(sql`coalesce(${adminJob.finishedAt}, ${adminJob.createdAt})`),
-  desc(adminJob.createdAt),
-];
-
-async function latestRunWhere(condition: SQL | undefined) {
-  const [row] = await db
-    .select(tickJobColumns)
-    .from(adminJob)
-    .where(and(condition, finishedOrParked()))
-    .orderBy(...newestFirst)
-    .limit(1);
-  if (!row) return null;
-  return {
-    failed: row.status === "failed" || row.recoveryRequired === true,
-    at: (row.finishedAt ?? row.createdAt).toISOString(),
-    jobId: row.id,
-  };
-}
-
 /** The production wiring of every dependency above. */
 export function backupsTickDeps(): BackupsTickDeps {
   return {
@@ -141,38 +91,14 @@ export function backupsTickDeps(): BackupsTickDeps {
     readSettings: readBackupSettings,
     readBackupInventory: () => readBackupInventory(),
     readReleaseStatus: () => readReleaseStatus(),
-    activeJobs: async () =>
-      (
-        await db
-          .select(tickJobColumns)
-          .from(adminJob)
-          .where(adminJobStatusIn(adminJob.status, ACTIVE_JOB_STATUSES))
-      ).map(tickJobOf),
-    scheduleRunExists: async (slot) => {
-      const rows = await db
-        .select({ id: adminJob.id })
-        .from(adminJob)
-        .where(
-          and(
-            eq(adminJob.type, "backup.schedule.run"),
-            sql`${adminJob.payload}->>'slot' = ${slot}`,
-          ),
-        )
-        .limit(1);
-      return rows.length > 0;
-    },
-    recentScheduledRuns: async (limit) =>
-      (
-        await db
-          .select(tickJobColumns)
-          .from(adminJob)
-          .where(and(eq(adminJob.type, "backup.schedule.run"), finishedOrParked()))
-          .orderBy(...newestFirst)
-          .limit(limit)
-      ).map(tickJobOf),
+    activeJobs: readActiveJobs,
+    scheduleSlotServed: readScheduleSlotServed,
+    failedRetentionDeletesSince: readFailedRetentionDeletesSince,
+    oldestJobCreatedAt: readOldestJobCreatedAt,
+    recentScheduledRuns: readRecentScheduledRuns,
     latestOperationRuns: async () => {
       const ofOperation = (operation: string) =>
-        latestRunWhere(
+        readLatestRunWhere(
           and(
             eq(adminJob.type, "backup.operation.run"),
             sql`${adminJob.payload}->>'operation' = ${operation}`,
@@ -182,7 +108,7 @@ export function backupsTickDeps(): BackupsTickDeps {
         ofOperation("create"),
         ofOperation("restore"),
         ofOperation("delete"),
-        latestRunWhere(eq(adminJob.type, "backup.prune")),
+        readLatestRunWhere(eq(adminJob.type, "backup.prune")),
       ]);
       return { create, restore, delete: del, prune } satisfies Record<
         BackupAttentionOperation,
@@ -207,6 +133,19 @@ function holdsBackupStore(job: TickJob): boolean {
   if (job.type !== "backup.operation.run") return false;
   const operation = payloadField(job, "operation");
   return operation === "create" || operation === "restore";
+}
+
+/**
+ * Whether an active job holds retention back: one holding the backup store, an
+ * update (which takes its own backup under the store lock) or an extension
+ * install, which takes the backup before an extension update the same way.
+ */
+function holdsRetentionBack(job: TickJob): boolean {
+  return (
+    holdsBackupStore(job) ||
+    job.type === "extension.install" ||
+    updateActive({ activeJobs: [job], releaseOpen: false })
+  );
 }
 
 function retentionCandidate(entry: BackupInventory["backups"][number]): RetentionCandidate {
@@ -257,7 +196,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
       !activeJobs.some((job) => job.type === "backup.schedule.run") &&
       !activeJobs.some(tickWaitsFor) &&
       !updateActive({ activeJobs, releaseOpen }) &&
-      !(await deps.scheduleRunExists(slot.toISOString()))
+      !(await deps.scheduleSlotServed(slot))
     ) {
       try {
         await deps.enqueue("backup.schedule.run", { slot: slot.toISOString() }, null);
@@ -273,12 +212,18 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
   try {
     if (releaseOpen !== null && !("unavailable" in status)) {
       const current = await deps.activeJobs();
-      if (!current.some(holdsBackupStore)) {
+      if (!current.some(holdsRetentionBack)) {
         const deleting = new Set(
           current.flatMap((job) =>
             job.type === "backup.operation.run" && payloadField(job, "operation") === "delete"
               ? [payloadField(job, "name")]
               : [],
+          ),
+        );
+        // A delete that keeps failing is tried again an hour later, not every run.
+        const backingOff = new Set(
+          await deps.failedRetentionDeletesSince(
+            new Date(now.getTime() - RETENTION_DELETE_BACKOFF_MS),
           ),
         );
         const doomed = planLocalCountRetention({
@@ -288,7 +233,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
         });
         for (const name of doomed) {
           if (signal.aborted) return;
-          if (deleting.has(name)) continue;
+          if (deleting.has(name) || backingOff.has(name)) continue;
           try {
             await deps.enqueue(
               "backup.operation.run",
@@ -307,9 +252,10 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
 
   if (signal.aborted) return;
   try {
-    const [scheduledRuns, operationRuns] = await Promise.all([
+    const [scheduledRuns, operationRuns, oldestJobCreatedAt] = await Promise.all([
       deps.recentScheduledRuns(SCHEDULED_RUNS_READ),
       deps.latestOperationRuns(),
+      deps.oldestJobCreatedAt(),
     ]);
     const { raise, resolve } = evaluateBackupAttention({
       now,
@@ -318,9 +264,11 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
       scheduledRuns: scheduledRuns.map((run) => ({
         status: run.status,
         recoveryRequired: run.recoveryRequired,
+        createdAt: run.createdAt,
         finishedAt: run.finishedAt,
         jobId: run.id,
       })),
+      staleFallbackSince: oldestJobCreatedAt,
       operationRuns,
     });
     for (const input of raise) await deps.raiseAttention(input);

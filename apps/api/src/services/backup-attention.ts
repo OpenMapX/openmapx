@@ -39,13 +39,20 @@ export interface BackupAttentionInput {
   now: Date;
   scheduleEnabled: boolean;
   inventory: Pick<BackupInventory, "backups" | "lastPrune" | "retentionDays">;
-  /** Newest first, finished or parked. */
+  /** Newest first, finished or parked. A parked run has no `finishedAt` and counts from `createdAt`. */
   scheduledRuns: Array<{
     status: JobStatus;
     recoveryRequired: boolean;
+    createdAt?: string | null;
     finishedAt: string | null;
     jobId?: string;
   }>;
+  /**
+   * Where "no backup for so long" starts when there is neither a restorable
+   * instance backup nor a scheduled run: the oldest recorded admin job, so an
+   * instance that never made a backup is still told. Null gives no reading.
+   */
+  staleFallbackSince?: string | null;
   /** The most recent finished (or parked) run of each operation. */
   operationRuns: Record<
     BackupAttentionOperation,
@@ -164,11 +171,18 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
       );
     else resolve.push(K.stale);
   } else {
-    const finished = input.scheduledRuns.flatMap((run) => {
-      const at = run.finishedAt === null ? Number.NaN : Date.parse(run.finishedAt);
+    const runTimes = input.scheduledRuns.flatMap((run) => {
+      const time = run.finishedAt ?? run.createdAt ?? null;
+      const at = time === null ? Number.NaN : Date.parse(time);
       return Number.isNaN(at) ? [] : [at];
     });
-    const oldestRunAgeMs = finished.length > 0 ? now - Math.min(...finished) : null;
+    const fallback =
+      input.staleFallbackSince === undefined || input.staleFallbackSince === null
+        ? Number.NaN
+        : Date.parse(input.staleFallbackSince);
+    const since =
+      runTimes.length > 0 ? Math.min(...runTimes) : Number.isNaN(fallback) ? null : fallback;
+    const oldestRunAgeMs = since === null ? null : now - since;
     if (oldestRunAgeMs !== null && oldestRunAgeMs > STALE_WARNING_MS)
       raise.push(
         item(
