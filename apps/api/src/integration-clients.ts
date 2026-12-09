@@ -10,13 +10,13 @@ import { parseRetryAfterMs } from "@openmapx/core/retry-after";
 import type {
   BinaryHttpResponse,
   CacheClient,
-  HttpClient,
   HttpClientOptions,
   HttpResponse,
   Logger,
   ResponseOptions,
   StreamHttpResponse,
 } from "@openmapx/integration-framework";
+import type { SendingHttpClient } from "@openmapx/integration-framework/backup-target";
 import type { FastifyInstance } from "fastify";
 import { redis } from "./redis";
 import { cacheInvalidation, withDeadline } from "./services/cache-invalidation";
@@ -55,10 +55,68 @@ function redirectPolicyFor(headers: Record<string, string> | undefined): "error"
   return hasPotentiallyCredentialBearingHeaders(callerHeaders) ? "error" : undefined;
 }
 
+/** How long a `send` with no total deadline may go without a byte sent or received. */
+export const DEFAULT_SEND_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
+
+/**
+ * Aborts `controller` once `idleMs` pass without `touch()`. `stop()` ends the
+ * watch; it holds no reference that keeps the process alive.
+ */
+function idleWatch(controller: AbortController, idleMs: number | undefined) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  const touch = () => {
+    if (idleMs === undefined || stopped) return;
+    clearTimeout(timer);
+    timer = setTimeout(
+      () =>
+        controller.abort(new Error(`integration HTTP request was idle for more than ${idleMs} ms`)),
+      idleMs,
+    );
+    timer.unref?.();
+  };
+  const stop = () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+  return { touch, stop };
+}
+
+/** `source`, touching `touch` at every chunk read; `finish` runs once it ends, fails or is cancelled. */
+function watchedStream(
+  source: ReadableStream<Uint8Array>,
+  touch: () => void,
+  finish: () => void,
+): ReadableStream<Uint8Array> {
+  const reader = source.getReader();
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read();
+          touch();
+          if (done) {
+            finish();
+            controller.close();
+          } else controller.enqueue(value);
+        } catch (error) {
+          finish();
+          controller.error(error);
+        }
+      },
+      async cancel(reason) {
+        finish();
+        await reader.cancel(reason);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+}
+
 export function createHttpClient(
   _log: Logger,
   policy: IntegrationHttpPolicy = {},
-): HttpClient & { dispose(): Promise<void> } {
+): SendingHttpClient & { dispose(): Promise<void> } {
   const transport = createIntegrationHttpTransport(policy);
   const signalFor = (options?: HttpClientOptions, operationSignal = options?.signal) => {
     const timeout = AbortSignal.timeout(options?.timeoutMs ?? DEFAULT_FETCH_TIMEOUT_MS);
@@ -277,6 +335,82 @@ export function createHttpClient(
         headers: selectedHeaders(response, options.responseHeaders),
         stream: boundedIntegrationResponseStream(response, options, signal, true),
       };
+    },
+
+    async send(method, url, options): Promise<StreamHttpResponse> {
+      const { body, contentLength, timeoutMs, idleTimeoutMs, ...responseOptions } = options;
+      if (timeoutMs !== "none" && (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0))
+        throw new Error(
+          'integration HTTP send timeoutMs must be a positive safe integer or "none"',
+        );
+      const idleMs =
+        idleTimeoutMs ?? (timeoutMs === "none" ? DEFAULT_SEND_IDLE_TIMEOUT_MS : undefined);
+      if (idleMs !== undefined && (!Number.isSafeInteger(idleMs) || idleMs <= 0))
+        throw new Error("integration HTTP send idleTimeoutMs must be a positive safe integer");
+      if (
+        contentLength !== undefined &&
+        (!Number.isSafeInteger(contentLength) || contentLength < 0)
+      )
+        throw new Error("integration HTTP send contentLength must be a non-negative safe integer");
+      const idle = new AbortController();
+      const watch = idleWatch(idle, idleMs);
+      const signal = AbortSignal.any([
+        idle.signal,
+        ...(options.signal ? [options.signal] : []),
+        ...(timeoutMs === "none" ? [] : [AbortSignal.timeout(timeoutMs)]),
+      ]);
+      const streaming = body instanceof ReadableStream;
+      const headers = new Headers(options.headers);
+      if (contentLength !== undefined) headers.set("content-length", String(contentLength));
+      const init: RequestInit & { duplex?: "half" } = {
+        method,
+        headers,
+        ...(body === undefined
+          ? {}
+          : {
+              body: (streaming ? watchedStream(body, watch.touch, () => {}) : body) as BodyInit,
+              duplex: "half",
+            }),
+      };
+      // A streaming body cannot be sent twice, so it never follows a redirect.
+      const redirect = streaming
+        ? "error"
+        : (options.redirect ?? redirectPolicyFor(options.headers));
+      watch.touch();
+      try {
+        const response = await fetchIntegrationResponse(
+          urlFor(url, responseOptions).toString(),
+          init,
+          signal,
+          redirect,
+          policy,
+          transport,
+        );
+        watch.touch();
+        const responseHeaders = selectedHeaders(response, options.responseHeaders);
+        if (method === "HEAD") {
+          // The declared length is the object's, not a body's.
+          await response.body?.cancel().catch(() => {});
+          watch.stop();
+          return {
+            status: response.status,
+            headers: responseHeaders,
+            stream: new ReadableStream({ start: (controller) => controller.close() }),
+          };
+        }
+        return {
+          status: response.status,
+          headers: responseHeaders,
+          stream: watchedStream(
+            boundedIntegrationResponseStream(response, responseOptions, signal, true),
+            watch.touch,
+            watch.stop,
+          ),
+        };
+      } catch (error) {
+        watch.stop();
+        throw error;
+      }
     },
   };
 }

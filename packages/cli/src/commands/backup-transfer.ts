@@ -268,6 +268,52 @@ function importRetentionDays(infraDir: string): number {
   return coreServices.readAppliedPlatformValues(infraDir).backupRetentionDays;
 }
 
+export const SIDECAR_MISMATCH_MESSAGE = "This file does not match its sidecar";
+// A version 1 sidecar holds at most eight 4,096-character recipients and 32
+// labels; anything far larger is not one.
+const SIDECAR_MAX_BYTES = 256 * 1024;
+
+interface SidecarDigests {
+  sha256: string;
+  manifestSha256: string;
+}
+
+/**
+ * The digests the sidecar lying beside the file records, as a copy's download
+ * leaves it: the file's name without `.age`, plus `.json`. Null when there is
+ * no such file or it holds no sidecar this release reads; nothing is checked
+ * then.
+ */
+async function readSidecarBeside(file: string): Promise<SidecarDigests | null> {
+  const path = `${file.replace(/\.age$/, "")}.json`;
+  let handle: FileHandle;
+  try {
+    handle = await openRegularFile(path);
+  } catch {
+    return null;
+  }
+  try {
+    const buffer = Buffer.alloc(SIDECAR_MAX_BYTES + 1);
+    let length = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+      if (length > SIDECAR_MAX_BYTES) return null;
+    }
+    const parsed = coreServices.parseBackupSidecar(
+      JSON.parse(buffer.subarray(0, length).toString("utf8")),
+    );
+    return parsed.ok
+      ? { sha256: parsed.sidecar.payload.sha256, manifestSha256: parsed.sidecar.manifestSha256 }
+      : null;
+  } catch {
+    return null;
+  } finally {
+    await handle.close();
+  }
+}
+
 function removeImportLeftovers(backupsRoot: string): void {
   for (const entry of readdirSync(backupsRoot))
     if (coreServices.isBackupImportEntry(entry))
@@ -280,7 +326,9 @@ function removeImportLeftovers(backupsRoot: string): void {
  * every member checked against the manifest, and renamed to the backup's name
  * only when it is complete, not expired and not already in the store. The
  * store lock is held throughout, and earlier import leftovers are removed
- * under it. On any refusal the store is left as it was.
+ * under it. When a sidecar lies beside the file and this release reads it,
+ * the file's SHA-256 and its manifest's must match the sidecar's. On any
+ * refusal the store is left as it was.
  */
 export async function importBackup(input: {
   infraDir: string;
@@ -303,6 +351,7 @@ export async function importBackup(input: {
     const identity =
       encrypted && identityFile !== undefined ? await readIdentityFile(identityFile) : undefined;
     const retentionDays = input.retentionDays ?? importRetentionDays(input.infraDir);
+    const sidecar = await readSidecarBeside(file);
     const size = (await handle.stat()).size;
     mkdirSync(join(input.infraDir, "backups"), { recursive: true, mode: 0o700 });
     return await coreServices.withBackupStoreLock(
@@ -310,6 +359,7 @@ export async function importBackup(input: {
       () =>
         extractIntoStore(input.infraDir, handle, size, {
           identity,
+          sidecar,
           retentionDays,
           now: input.now ?? new Date(),
           signal: input.signal,
@@ -330,6 +380,7 @@ async function extractIntoStore(
   size: number,
   options: {
     identity: string | undefined;
+    sidecar: SidecarDigests | null;
     retentionDays: number;
     now: Date;
     signal: AbortSignal | undefined;
@@ -346,13 +397,20 @@ async function extractIntoStore(
       : await coreServices.decryptStream(source.stream, options.identity);
   const staging = join(backupsRoot, `.import-${randomBytes(8).toString("hex")}`);
   // Removes the staging directory itself when any member is refused.
-  const { manifest } = await coreServices.extractPortable(
+  const { manifest, manifestSha256 } = await coreServices.extractPortable(
     stopOnAbort(plain, options.signal),
     staging,
   );
+  let fileSha256: string;
   try {
     if (source.read() !== size)
       throw new Error("The file changed while it was read; nothing was imported");
+    fileSha256 = hash.digest("hex");
+    if (
+      options.sidecar !== null &&
+      (options.sidecar.sha256 !== fileSha256 || options.sidecar.manifestSha256 !== manifestSha256)
+    )
+      throw new Error(SIDECAR_MISMATCH_MESSAGE);
     assertValidBackupName(manifest.name);
     const expiresAt = coreServices.backupRetentionExpiry(
       manifest.createdAt,
@@ -380,7 +438,7 @@ async function extractIntoStore(
     name: manifest.name,
     createdAt: manifest.createdAt,
     release: manifest.release?.release ?? null,
-    fileSha256: hash.digest("hex"),
+    fileSha256,
   };
 }
 

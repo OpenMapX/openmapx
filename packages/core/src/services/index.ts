@@ -92,6 +92,17 @@ export {
   withBackupStoreLock,
 } from "./backup-retention-store";
 export {
+  BACKUP_SIDECAR_FORMAT,
+  type BackupSidecar,
+  buildBackupSidecar,
+  objectInstance,
+  parseBackupSidecar,
+  payloadObjectName,
+  type SidecarParse,
+  sidecarObjectName,
+  TARGET_OBJECT_NAME_PATTERN,
+} from "./backup-sidecar";
+export {
   type BuiltInManifestSource,
   type BuiltInServiceManifestSource,
   checkoutBuiltInIntegrationManifests,

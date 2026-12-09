@@ -361,6 +361,76 @@ describe("backup import", () => {
     expect(existsSync(join(backupDir(NAME), "manifest.json"))).toBe(true);
   });
 
+  /** The committed version 1 sidecar, which describes the encrypted fixture. */
+  type SidecarJson = Record<string, unknown> & { payload: Record<string, unknown> };
+  const fixtureSidecar = (): SidecarJson =>
+    JSON.parse(readFileSync(join(FIXTURES, "..", "backup-sidecar-v1.json"), "utf8"));
+
+  /** Writes a sidecar where a copy's download puts it: the file name without `.age`, plus `.json`. */
+  function writeSidecarBeside(file: string, sidecar: unknown): void {
+    writeFileSync(`${file.replace(/\.age$/, "")}.json`, JSON.stringify(sidecar));
+  }
+
+  it("imports a file that matches the sidecar beside it", async () => {
+    const file = fixture("fixture-backup.omxbackup.age");
+    writeSidecarBeside(file, fixtureSidecar());
+    await expect(
+      importBackup({
+        infraDir,
+        file,
+        identityFile: fixture("fixture-identity.txt"),
+        now: FIXTURE_NOW,
+      }),
+    ).resolves.toMatchObject({ name: NAME, fileSha256: ENCRYPTED_FIXTURE_SHA256 });
+  });
+
+  it("refuses an imported file that does not match its sidecar", async () => {
+    const file = fixture("fixture-backup.omxbackup.age");
+    writeSidecarBeside(file, { ...fixtureSidecar(), manifestSha256: "0".repeat(64) });
+    await expect(
+      importBackup({
+        infraDir,
+        file,
+        identityFile: fixture("fixture-identity.txt"),
+        now: FIXTURE_NOW,
+      }),
+    ).rejects.toThrow("This file does not match its sidecar");
+    expect(readdirSync(backupsRoot).some(coreServices.isBackupImportEntry)).toBe(false);
+    expect(readdirSync(backupsRoot)).not.toContain(NAME);
+  });
+
+  it("refuses a file whose bytes differ from its sidecar's digest", async () => {
+    const file = fixture("fixture-backup.omxbackup");
+    const sidecar = fixtureSidecar();
+    writeSidecarBeside(file, {
+      ...sidecar,
+      payload: {
+        ...sidecar.payload,
+        encrypted: false,
+        recipients: [],
+        file: `${sidecar.instance}.${NAME}.omxbackup`,
+      },
+    });
+    await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).rejects.toThrow(
+      "This file does not match its sidecar",
+    );
+    expect(leftovers()).toEqual([]);
+    expect(readdirSync(backupsRoot)).not.toContain(NAME);
+  });
+
+  it("checks nothing against a sidecar it cannot read", async () => {
+    const file = fixture("fixture-backup.omxbackup");
+    writeSidecarBeside(file, { ...fixtureSidecar(), version: 2, manifestSha256: "0".repeat(64) });
+    await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).resolves.toMatchObject({
+      name: NAME,
+    });
+    rmSync(backupDir(NAME), { recursive: true, force: true });
+    writeFileSync(`${file}.json`, "{ not json");
+    await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).resolves.toMatchObject({
+      name: NAME,
+    });
+  });
+
   it("refuses an encrypted file without an identity before writing", async () => {
     await expect(
       importBackup({ infraDir, file: fixture("fixture-backup.omxbackup.age") }),

@@ -1,0 +1,223 @@
+import z from "zod/v4";
+import type { BackupExportManifest } from "../ops/contract";
+import { backupLabelsSchema } from "./backup-labels";
+import { backupRecipientsSchema } from "./backup-recipients";
+
+/**
+ * The sidecar `openmapx-backup-copy` version 1: the plaintext object written
+ * beside each backup copy on an off-host target, last, so a backup exists on
+ * a target exactly when its sidecar does. It lets an instance, a script or a
+ * person list and choose backups without the key, and carries no personal
+ * data: instance id, names, times, labels, release, sizes, digests and public
+ * keys.
+ *
+ * Every later release reads what an earlier one wrote. The reader ignores
+ * fields it does not know and accepts a scope, label key or recipient kind a
+ * later release adds; a different `version`, or a field it cannot read,
+ * makes the sidecar unparsed, with the four fields retention needs read
+ * loosely so an expired copy can still be removed.
+ */
+
+export const BACKUP_SIDECAR_FORMAT = "openmapx-backup-copy";
+export const BACKUP_SIDECAR_VERSION = 1;
+/** Every object name on a target: flat, mapped under the target's configured prefix. */
+export const TARGET_OBJECT_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/;
+
+export interface BackupSidecar {
+  format: typeof BACKUP_SIDECAR_FORMAT;
+  version: typeof BACKUP_SIDECAR_VERSION;
+  instance: string;
+  name: string;
+  createdAt: string;
+  expiresAt: string;
+  scope: string;
+  labels: Record<string, string>;
+  release: { release: string; manifestDigest: string; ociDigest: string | null } | null;
+  /** SHA-256 of the manifest bytes the payload starts with. */
+  manifestSha256: string;
+  payload: {
+    file: string;
+    sizeBytes: number;
+    /** SHA-256 of the payload object's bytes as stored, encrypted or not. */
+    sha256: string;
+    encrypted: boolean;
+    recipients: string[];
+  };
+}
+
+export type SidecarParse =
+  | { ok: true; sidecar: BackupSidecar }
+  | {
+      ok: false;
+      reason: string;
+      instance: string | null;
+      name: string | null;
+      createdAt: string | null;
+      expiresAt: string | null;
+    };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const INSTANCE_PREFIX = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\./;
+// The backup name grammar of manifest format 1 and the agent contract.
+const BACKUP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const BACKUP_NAME_MAX_LENGTH = 128;
+const SHA256 = /^[a-f0-9]{64}$/;
+const SCOPE = /^[a-z][a-z0-9-]{0,31}$/;
+const RELEASE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+const PAYLOAD_SUFFIX = ".omxbackup";
+const ENCRYPTED_PAYLOAD_SUFFIX = ".omxbackup.age";
+const SIDECAR_SUFFIX = ".omxbackup.json";
+
+const isTimestamp = (value: string) => TIMESTAMP.test(value) && !Number.isNaN(Date.parse(value));
+const isBackupName = (value: string) =>
+  value.length <= BACKUP_NAME_MAX_LENGTH && BACKUP_NAME.test(value);
+
+const timestampSchema = z.string().refine(isTimestamp, "Invalid timestamp");
+const sha256Schema = z.string().regex(SHA256);
+
+// Plain objects drop keys they do not declare, so a field a later release
+// adds is ignored rather than refused.
+const sidecarSchema = z.object({
+  format: z.literal(BACKUP_SIDECAR_FORMAT),
+  version: z.literal(BACKUP_SIDECAR_VERSION),
+  instance: z.string().regex(UUID),
+  name: z.string().refine(isBackupName, "Invalid backup name"),
+  createdAt: timestampSchema,
+  expiresAt: timestampSchema,
+  scope: z.string().regex(SCOPE),
+  labels: backupLabelsSchema,
+  release: z
+    .object({
+      release: z.string().regex(RELEASE_ID),
+      manifestDigest: sha256Schema,
+      ociDigest: sha256Schema.nullable().default(null),
+    })
+    .nullable(),
+  manifestSha256: sha256Schema,
+  payload: z.object({
+    file: z.string().regex(TARGET_OBJECT_NAME_PATTERN),
+    sizeBytes: z.number().int().min(0).safe(),
+    sha256: sha256Schema,
+    encrypted: z.boolean(),
+    recipients: backupRecipientsSchema,
+  }),
+});
+
+function assertObjectName(name: string): string {
+  if (!TARGET_OBJECT_NAME_PATTERN.test(name))
+    throw new Error("A backup object name must match the target object name pattern");
+  return name;
+}
+
+function objectStem(instance: string, name: string): string {
+  if (!UUID.test(instance)) throw new Error("The instance id must be a lower-case UUID");
+  if (!isBackupName(name)) throw new Error(`Invalid backup name ${JSON.stringify(name)}`);
+  return `${instance}.${name}`;
+}
+
+/** The payload object: `<instance>.<name>.omxbackup`, with `.age` when encrypted. */
+export function payloadObjectName(instance: string, name: string, encrypted: boolean): string {
+  return assertObjectName(
+    `${objectStem(instance, name)}${encrypted ? ENCRYPTED_PAYLOAD_SUFFIX : PAYLOAD_SUFFIX}`,
+  );
+}
+
+/** The sidecar object: `<instance>.<name>.omxbackup.json`. */
+export function sidecarObjectName(instance: string, name: string): string {
+  return assertObjectName(`${objectStem(instance, name)}${SIDECAR_SUFFIX}`);
+}
+
+/** The instance id a target object name carries, or null when it carries none in this form. */
+export function objectInstance(objectName: string): string | null {
+  return INSTANCE_PREFIX.exec(objectName)?.[1] ?? null;
+}
+
+const looseString = (
+  raw: Record<string, unknown>,
+  key: string,
+  valid: (value: string) => boolean,
+): string | null => {
+  const value = Object.hasOwn(raw, key) ? raw[key] : undefined;
+  return typeof value === "string" && valid(value) ? value : null;
+};
+
+const isPlainObject = (raw: unknown): raw is Record<string, unknown> =>
+  typeof raw === "object" && raw !== null && !Array.isArray(raw);
+
+/**
+ * The sidecar the value holds, or why it holds none. Unknown fields are
+ * ignored; a version other than 1, a field this release cannot read, or a
+ * payload that names any object but this backup's own payload makes it
+ * unparsed, with `instance`, `name`, `createdAt` and `expiresAt` read loosely
+ * (each only when well-formed). A value that is not this format reads nothing.
+ */
+export function parseBackupSidecar(raw: unknown): SidecarParse {
+  const unparsed = { instance: null, name: null, createdAt: null, expiresAt: null };
+  if (!isPlainObject(raw) || raw.format !== BACKUP_SIDECAR_FORMAT)
+    return { ok: false, reason: "Not an OpenMapX backup sidecar", ...unparsed };
+  const loose = {
+    instance: looseString(raw, "instance", (value) => UUID.test(value)),
+    name: looseString(raw, "name", isBackupName),
+    createdAt: looseString(raw, "createdAt", isTimestamp),
+    expiresAt: looseString(raw, "expiresAt", isTimestamp),
+  };
+  if (raw.version !== BACKUP_SIDECAR_VERSION)
+    return {
+      ok: false,
+      reason: `Backup sidecar version ${JSON.stringify(raw.version)} is not one this release reads`,
+      ...loose,
+    };
+  const parsed = sidecarSchema.safeParse(raw);
+  if (!parsed.success) {
+    const field = parsed.error.issues[0]?.path.join(".") || "sidecar";
+    return { ok: false, reason: `Backup sidecar field ${field} is not readable`, ...loose };
+  }
+  const sidecar: BackupSidecar = parsed.data;
+  if (
+    sidecar.payload.file !==
+    payloadObjectName(sidecar.instance, sidecar.name, sidecar.payload.encrypted)
+  )
+    return { ok: false, reason: "Backup sidecar names another payload object", ...loose };
+  if (sidecar.payload.encrypted !== sidecar.payload.recipients.length > 0)
+    return {
+      ok: false,
+      reason: "Backup sidecar encryption flag disagrees with its recipients",
+      ...loose,
+    };
+  return { ok: true, sidecar };
+}
+
+/** The sidecar of one copy, checked by the reader before it is returned. */
+export function buildBackupSidecar(input: {
+  instance: string;
+  manifest: BackupExportManifest;
+  manifestSha256: string;
+  payload: BackupSidecar["payload"];
+}): BackupSidecar {
+  const { manifest } = input;
+  const sidecar: BackupSidecar = {
+    format: BACKUP_SIDECAR_FORMAT,
+    version: BACKUP_SIDECAR_VERSION,
+    instance: input.instance,
+    name: manifest.name,
+    createdAt: manifest.createdAt,
+    expiresAt: manifest.expiresAt,
+    scope: manifest.scope,
+    labels: { ...manifest.labels },
+    release:
+      manifest.release === null
+        ? null
+        : {
+            release: manifest.release.release,
+            manifestDigest: manifest.release.manifestDigest,
+            ociDigest: manifest.release.ociDigest,
+          },
+    manifestSha256: input.manifestSha256,
+    payload: { ...input.payload, recipients: [...input.payload.recipients] },
+  };
+  sidecarObjectName(sidecar.instance, sidecar.name);
+  const parsed = parseBackupSidecar(sidecar);
+  if (!parsed.ok) throw new Error(`Cannot write the backup sidecar: ${parsed.reason}`);
+  return sidecar;
+}

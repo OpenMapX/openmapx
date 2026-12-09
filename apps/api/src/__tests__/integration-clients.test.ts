@@ -411,3 +411,197 @@ describe("createHttpClient", () => {
     expect(fn.mock.calls.map((call) => call[1]?.redirect)).toEqual(["manual", "manual"]);
   });
 });
+
+describe("createHttpClient send", () => {
+  interface SeenRequest {
+    method: string;
+    url: string;
+    headers: Record<string, string | string[] | undefined>;
+    body: Buffer;
+  }
+  const xml = { maxBytes: 1_024, contentTypes: ["application/xml"] } as const;
+  const bytes = (length: number) => new Uint8Array(length).fill(7);
+  const streamOf = (chunk: Uint8Array) =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(chunk);
+        controller.close();
+      },
+    });
+  const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  let server: { url: string; requests: SeenRequest[]; close(): Promise<void> } | undefined;
+
+  async function listen(): Promise<NonNullable<typeof server>> {
+    const requests: SeenRequest[] = [];
+    const http = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", () => {
+        requests.push({
+          method: req.method ?? "",
+          url: req.url ?? "",
+          headers: req.headers,
+          body: Buffer.concat(chunks),
+        });
+        if (req.url === "/redirect") res.writeHead(307, { Location: "/obj" }).end();
+        else
+          res
+            .writeHead(200, { "Content-Type": "application/xml", ETag: '"e1"', "X-Other": "x" })
+            .end("<ok/>");
+      });
+    });
+    await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+    server = {
+      url: `http://127.0.0.1:${(http.address() as AddressInfo).port}`,
+      requests,
+      close: () =>
+        new Promise<void>((resolve) => {
+          http.closeAllConnections();
+          http.close(() => resolve());
+        }),
+    };
+    return server;
+  }
+
+  const client = () => createHttpClient(createNoopLogger(), { allowPrivateHosts: ["127.0.0.1"] });
+
+  afterEach(async () => {
+    await server?.close();
+    server = undefined;
+  });
+
+  it("sends a streaming PUT with its length and keeps the redirect refusal", async () => {
+    const target = await listen();
+    const response = await client().send("PUT", `${target.url}/obj`, {
+      ...xml,
+      body: streamOf(bytes(10)),
+      contentLength: 10,
+      timeoutMs: "none",
+      headers: { authorization: "x" },
+      responseHeaders: ["etag"],
+    });
+    expect(target.requests.at(-1)).toMatchObject({
+      method: "PUT",
+      headers: { "content-length": "10", authorization: "x" },
+    });
+    expect(target.requests.at(-1)?.body).toEqual(Buffer.from(bytes(10)));
+    expect(response.status).toBe(200);
+    expect(response.headers).toEqual({ etag: '"e1"' });
+    expect(new TextDecoder().decode(await new Response(response.stream).arrayBuffer())).toBe(
+      "<ok/>",
+    );
+    await expect(
+      client().send("PUT", `${target.url}/redirect`, {
+        ...xml,
+        body: "x",
+        timeoutMs: 5_000,
+        headers: { authorization: "x" },
+      }),
+    ).rejects.toThrow();
+    expect(target.requests.map((request) => request.url)).toEqual(["/obj", "/redirect"]);
+  });
+
+  it("refuses every redirect of a streaming body, credentialed or not", async () => {
+    const target = await listen();
+    await expect(
+      client().send("PUT", `${target.url}/redirect`, {
+        ...xml,
+        body: streamOf(bytes(3)),
+        contentLength: 3,
+        timeoutMs: 5_000,
+      }),
+    ).rejects.toThrow();
+    expect(target.requests.map((request) => request.url)).toEqual(["/redirect"]);
+  });
+
+  it("sends a DELETE and a byte body and applies the response ceiling", async () => {
+    const target = await listen();
+    const deleted = await client().send("DELETE", `${target.url}/obj`, {
+      ...xml,
+      timeoutMs: 5_000,
+    });
+    expect(deleted.status).toBe(200);
+    await deleted.stream.cancel();
+    const posted = await client().send("POST", `${target.url}/obj?uploads`, {
+      ...xml,
+      body: bytes(4),
+      timeoutMs: 5_000,
+    });
+    await posted.stream.cancel();
+    expect(target.requests.map(({ method, body }) => [method, body.length])).toEqual([
+      ["DELETE", 0],
+      ["POST", 4],
+    ]);
+    await expect(
+      client()
+        .send("GET", `${target.url}/obj`, { ...xml, maxBytes: 2, timeoutMs: 5_000 })
+        .then((response) => new Response(response.stream).arrayBuffer()),
+    ).rejects.toThrow(/too large/);
+  });
+
+  it("answers a HEAD with its status and headers whatever length it declares", async () => {
+    const target = await listen();
+    const response = await client().send("HEAD", `${target.url}/obj`, {
+      ...xml,
+      maxBytes: 1,
+      timeoutMs: 5_000,
+      responseHeaders: ["etag", "content-length"],
+    });
+    expect(response).toMatchObject({ status: 200, headers: { etag: '"e1"' } });
+    expect((await new Response(response.stream).arrayBuffer()).byteLength).toBe(0);
+  });
+
+  it("aborts an idle streaming request", async () => {
+    const target = await listen();
+    const stalled = new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) });
+    await expect(
+      client().send("PUT", `${target.url}/obj`, {
+        ...xml,
+        body: stalled,
+        contentLength: 10,
+        timeoutMs: "none",
+        idleTimeoutMs: 50,
+      }),
+    ).rejects.toThrow(/idle/);
+  });
+
+  it("keeps a request whose body pauses for less than the idle timeout", async () => {
+    const target = await listen();
+    let sent = 0;
+    const paced = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (sent === 5) {
+          controller.close();
+          return;
+        }
+        await sleep(30);
+        sent += 1;
+        controller.enqueue(bytes(2));
+      },
+    });
+    const response = await client().send("PUT", `${target.url}/obj`, {
+      ...xml,
+      body: paced,
+      contentLength: 10,
+      timeoutMs: "none",
+      idleTimeoutMs: 100,
+    });
+    expect(response.status).toBe(200);
+    await response.stream.cancel();
+    expect(target.requests.at(-1)?.body.length).toBe(10);
+  });
+
+  it("applies a total deadline", async () => {
+    const target = await listen();
+    const stalled = new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) });
+    await expect(
+      client().send("PUT", `${target.url}/obj`, {
+        ...xml,
+        body: stalled,
+        contentLength: 10,
+        timeoutMs: 50,
+      }),
+    ).rejects.toThrow();
+  });
+});
