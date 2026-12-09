@@ -105,9 +105,11 @@ function BackupStatusView({ status }: { status: AdminBackupStatus }) {
                 : t("backupsPage.status.unknown")}
           </Fact>
           <Fact label={t("backupsPage.status.nextBackup")}>
-            {status.scheduleEnabled && status.nextScheduledAt ? (
+            {status.scheduleEnabled ? (
               <>
-                {format.dateTime(status.nextScheduledAt)}
+                {status.nextScheduledAt
+                  ? format.dateTime(status.nextScheduledAt)
+                  : t("backupsPage.status.nextUnknown")}
                 <Typography
                   component="span"
                   variant="caption"

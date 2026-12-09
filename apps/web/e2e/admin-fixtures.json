@@ -2053,13 +2053,16 @@
         "purpose": "pre-update",
         "scope": "services",
         "labels": { "openmapx.purpose": "pre-update", "openmapx.targetRelease": "2026.11.1" },
-        "components": [{ "kind": "database", "serviceId": "postgis", "sizeBytes": 6174015488 }],
+        "components": [
+          { "kind": "database", "serviceId": "postgis", "sizeBytes": 6174015488 },
+          { "kind": "future-kind", "sizeBytes": 1024 }
+        ],
         "checks": { "integrity": null, "restoreTest": null },
         "restorable": false,
         "extensions": [],
         "serviceCount": 1,
         "volumeCount": 0,
-        "totalBytes": 6174015488
+        "totalBytes": 6174016512
       },
       {
         "name": "backup-2026-11-05T03-00-00",
@@ -2099,7 +2102,7 @@
     "slotHolder": null,
     "verifying": false,
     "count": 3,
-    "totalBytes": 35701915648,
+    "totalBytes": 35701916672,
     "inventoryAvailable": true
   },
   "/api/privacy/admin/requests/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": {

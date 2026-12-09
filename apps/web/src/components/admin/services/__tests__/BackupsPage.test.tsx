@@ -55,10 +55,18 @@ const status: AdminBackupStatus = {
 
 function serve(
   backups: AdminServiceBackup[] | null,
-  { statusBody = status, importLeftovers = [] as string[] } = {},
+  {
+    statusBody = status,
+    importLeftovers = [] as string[],
+    deleteResponse = () => Response.json({ ok: true, jobId: "delete-job" }),
+  } = {},
 ) {
-  fetchMock.mockImplementation(async (input: string) => {
+  fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
     const url = new URL(input);
+    if (init?.method === "DELETE" && url.pathname.startsWith("/api/admin/services/backups/"))
+      return deleteResponse();
+    if (url.pathname.startsWith("/api/admin/jobs/"))
+      return Response.json({ error: "Not found" }, { status: 404 });
     if (url.pathname === "/api/admin/services/backups/status") return Response.json(statusBody);
     if (url.pathname === "/api/admin/services/backups")
       return backups
@@ -141,6 +149,11 @@ describe("BackupsPage", () => {
     mount();
     const row = (await screen.findByText("backup-link")).closest("tr") as HTMLElement;
     expect(within(row).getByText("Unsafe entry")).toBeVisible();
+    expect(
+      within(row).getByText(
+        "This is not a backup directory (for example a link or a file). Remove it on the host.",
+      ),
+    ).toBeVisible();
     const remove = within(row).getByRole("button", { name: "Delete backup" });
     expect(remove).toBeDisabled();
     await user.hover(remove.parentElement as HTMLElement);
@@ -183,6 +196,24 @@ describe("BackupsPage", () => {
     await user.click(within(row).getByRole("button", { name: "Restore backup" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("checkbox", { name: /postgis/ })).toBeChecked();
+  });
+
+  it.each([
+    "A scheduled backup is running; try again when it has finished",
+    "An update to 2026.12.1 is open. Finish it or return to 2026.11.1 first.",
+  ])("keeps the delete dialog open and shows the refusal %j inline", async (error) => {
+    const user = userEvent.setup();
+    serve([scheduled], {
+      deleteResponse: () => Response.json({ error, jobId: "job-busy" }, { status: 409 }),
+    });
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Delete backup" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(await within(dialog).findByText(error)).toBeVisible();
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(within(dialog).getByRole("button", { name: "Delete" })).toBeEnabled();
   });
 });
 

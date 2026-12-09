@@ -98,10 +98,44 @@ describe("admin journey fixtures", () => {
     expect(status("stale").stale).not.toBeNull();
     expect(status("failed").lastRun).toMatchObject({ outcome: "failed" });
     expect(status("unavailable").inventoryAvailable).toBe(false);
+    expect(status("unavailable").nextScheduledAt).toBeNull();
+    const staleList = backupStates.stale["/api/admin/services/backups"].backups;
+    expect(
+      staleList.filter(
+        (backup) =>
+          backup.scope === "instance" &&
+          backup.restorable &&
+          backup.createdAt > String(status("stale").lastInstanceBackupAt),
+      ),
+    ).toEqual([]);
     const unsafe = backupStates.unsafe["/api/admin/services/backups"].backups;
     expect(unsafe.map((backup) => backup.corruptReason)).toEqual(
       expect.arrayContaining(["unsafe_entry", "missing_file"]),
     );
+  });
+
+  it("marks a backup not fully restorable only for a cause the agent reports", () => {
+    const known = new Set(["database", "volume", "recovery-kit", "extension-state"]);
+    const lists = [
+      fixtures["/api/admin/services/backups"].backups,
+      ...Object.values(backupStates).map(
+        (answers) =>
+          (answers as Record<string, { backups?: Record<string, unknown>[] }>)[
+            "/api/admin/services/backups"
+          ]?.backups ?? [],
+      ),
+    ] as {
+      restorable?: boolean;
+      scope?: string;
+      components?: { kind: string }[];
+    }[][];
+    const partial = lists.flat().filter((backup) => backup.restorable === false);
+    expect(partial.length).toBeGreaterThan(0);
+    for (const backup of partial)
+      expect(
+        (backup.components ?? []).some((component) => !known.has(component.kind)) ||
+          !["instance", "services"].includes(backup.scope ?? ""),
+      ).toBe(true);
   });
 
   it("offers every state the Updates page is shown in", () => {

@@ -100,11 +100,22 @@ describe("BackupRestoreDialog", () => {
   it("never offers the recovery kit or the extension state", () => {
     render(<BackupRestoreDialog backup={instanceBackup()} open onClose={noop} />, { wrapper });
     expect(screen.queryByRole("checkbox", { name: /recovery kit|extension state/i })).toBeNull();
-    expect(screen.getAllByRole("checkbox").map((box) => box.getAttribute("checked"))).toHaveLength(
-      2,
+    const boxes = screen.getAllByRole("checkbox");
+    expect(boxes).toHaveLength(2);
+    expect(screen.getByRole("checkbox", { name: /postgis/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /valhalla/ })).toBeChecked();
+    expect(
+      screen.getByText("Not restored from here: the recovery kit and the extension state."),
+    ).toBeVisible();
+  });
+
+  it("says that a service's database and volumes are restored together", () => {
+    render(
+      <BackupRestoreDialog backup={backupWith(["postgis", "traefik"])} open onClose={noop} />,
+      { wrapper },
     );
     expect(
-      screen.getByText("The recovery kit and the extension state are not restored from here."),
+      screen.getByText("A service's database and volumes are restored together."),
     ).toBeVisible();
   });
 
@@ -137,16 +148,44 @@ describe("BackupRestoreDialog", () => {
     );
   });
 
-  it("explains a backup this release cannot restore whole and still offers its services", () => {
+  it("names the unknown parts of a backup this release cannot restore whole", () => {
+    const backup = backupWith(["postgis"], { restorable: false });
     render(
       <BackupRestoreDialog
-        backup={backupWith(["postgis"], { restorable: false })}
+        backup={{
+          ...backup,
+          components: [
+            ...backup.components,
+            { kind: "future-kind", sizeBytes: 1024 },
+            { kind: "future-kind", sizeBytes: 512 },
+          ],
+        }}
         open
         onClose={noop}
       />,
       { wrapper },
     );
     expect(screen.getByText(/This release cannot restore the whole backup/)).toBeVisible();
+    expect(screen.getByText("This release does not know these parts: future-kind.")).toBeVisible();
+    expect(
+      screen.getByText("Not restored from here: parts this release does not know."),
+    ).toBeVisible();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    expect(screen.getByRole("checkbox", { name: /postgis/ })).toBeChecked();
+  });
+
+  it("names an unknown scope of a backup this release cannot restore whole", () => {
+    render(
+      <BackupRestoreDialog
+        backup={backupWith(["postgis"], { restorable: false, scope: "future-scope" })}
+        open
+        onClose={noop}
+      />,
+      { wrapper },
+    );
+    expect(screen.getByText("This backup has an unknown scope: future-scope.")).toBeVisible();
+    expect(screen.queryByText(/does not know these parts/)).toBeNull();
+    expect(screen.queryByText(/^Not restored from here/)).toBeNull();
     expect(screen.getByRole("checkbox", { name: /postgis/ })).toBeChecked();
   });
 

@@ -27,8 +27,84 @@
     }
   },
   "stale": {
+    "/api/admin/services/backups": {
+      "backups": [
+        {
+          "name": "pre-upgrade-2026-11-18",
+          "createdAt": "2026-11-18T16:40:00.000Z",
+          "expiresAt": "2099-12-18T16:40:00.000Z",
+          "release": "2026.11.1",
+          "purpose": "manual",
+          "scope": "services",
+          "labels": {},
+          "components": [
+            {
+              "kind": "volume",
+              "serviceId": "valhalla",
+              "volumeId": "valhalla-tiles",
+              "sizeBytes": 10737418240
+            }
+          ],
+          "checks": {
+            "integrity": { "at": "2026-11-18T16:52:00.000Z", "ok": true },
+            "restoreTest": null
+          },
+          "restorable": true,
+          "extensions": [],
+          "serviceCount": 1,
+          "volumeCount": 1,
+          "totalBytes": 10737418240
+        },
+        {
+          "name": "backup-2026-11-16T04-23-00",
+          "createdAt": "2026-11-16T04:23:00.000Z",
+          "expiresAt": "2099-12-16T04:23:00.000Z",
+          "release": "2026.11.1",
+          "purpose": "scheduled",
+          "scope": "instance",
+          "labels": { "openmapx.purpose": "scheduled" },
+          "components": [
+            { "kind": "database", "serviceId": "postgis", "sizeBytes": 6442450944 },
+            {
+              "kind": "volume",
+              "serviceId": "valhalla",
+              "volumeId": "valhalla-tiles",
+              "sizeBytes": 10737418240
+            },
+            {
+              "kind": "volume",
+              "serviceId": "motis",
+              "volumeId": "motis-data",
+              "sizeBytes": 1610612736
+            },
+            { "kind": "recovery-kit", "sizeBytes": 8192 },
+            { "kind": "extension-state", "sizeBytes": 524288 }
+          ],
+          "checks": {
+            "integrity": { "at": "2026-11-16T05:02:00.000Z", "ok": true },
+            "restoreTest": null
+          },
+          "restorable": true,
+          "extensions": [{ "id": "example-extension", "version": "1.2.0" }],
+          "serviceCount": 3,
+          "volumeCount": 2,
+          "totalBytes": 18790481920
+        }
+      ],
+      "warnings": []
+    },
     "/api/admin/services/backups/status": {
+      "lastSucceededAt": "2026-11-18T16:40:00.000Z",
       "lastInstanceBackupAt": "2026-11-16T04:23:00.000Z",
+      "lastRun": {
+        "jobId": "aaaaaaaa-0000-4000-8000-000000000101",
+        "type": "backup.schedule.run",
+        "outcome": "succeeded",
+        "at": "2026-11-16T04:51:00.000Z"
+      },
+      "lastPrune": { "at": "2026-11-16T05:00:00.000Z", "ok": true },
+      "count": 2,
+      "totalBytes": 29527900160,
       "stale": { "severity": "warning", "since": "2026-11-16T04:23:00.000Z" }
     }
   },
@@ -111,6 +187,7 @@
     "/api/admin/services/backups/status": {
       "lastSucceededAt": null,
       "lastInstanceBackupAt": null,
+      "nextScheduledAt": null,
       "lastPrune": null,
       "backupsFilesystem": null,
       "verifying": null,

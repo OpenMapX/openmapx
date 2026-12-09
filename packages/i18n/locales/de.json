@@ -6151,6 +6151,7 @@
         "unknown": "Unbekannt",
         "nextBackup": "Nächste Sicherung",
         "scheduleOff": "Zeitplan aus",
+        "nextUnknown": "An; der nächste Zeitpunkt ist unbekannt, solange der Speicher nicht aufgelistet werden kann",
         "scheduleDaily": "Täglich um {time} UTC",
         "scheduleDefault": "Täglich, zur Standardzeit dieser Instanz",
         "storage": "Sicherungsspeicher",
@@ -6193,7 +6194,7 @@
         "restoreTest": "{result, select, passed {Wiederherstellungstest bestanden} failed {Wiederherstellungstest fehlgeschlagen} skipped {Wiederherstellungstest mangels Speicherplatz übersprungen} other {Wiederherstellungstest}} {at}",
         "expired": "Abgelaufen",
         "corruptReason": "{reason, select, missing_manifest {Kein Manifest} invalid_manifest {Ungültiges Manifest} unsafe_entry {Unsicherer Eintrag} missing_file {Fehlende Datei} other {Nicht lesbar}}",
-        "corruptReasonHelp": "{reason, select, missing_manifest {Das Verzeichnis hat kein Manifest und kann daher nicht wiederhergestellt werden.} invalid_manifest {Diese Version kann das Manifest nicht lesen; die Sicherung kann daher nicht wiederhergestellt werden.} unsafe_entry {Das ist kein Sicherungsverzeichnis (etwa ein Link oder eine Datei).} missing_file {Eine im Manifest aufgeführte Datei fehlt; die Sicherung kann daher nicht wiederhergestellt werden.} other {Der Eintrag kann nicht gelesen werden.}}",
+        "corruptReasonHelp": "{reason, select, missing_manifest {Das Verzeichnis hat kein Manifest und kann daher nicht wiederhergestellt werden.} invalid_manifest {Diese Version kann das Manifest nicht lesen; die Sicherung kann daher nicht wiederhergestellt werden.} unsafe_entry {Das ist kein Sicherungsverzeichnis (etwa ein Link oder eine Datei). Entfernen Sie den Eintrag auf dem Host.} missing_file {Eine im Manifest aufgeführte Datei fehlt; die Sicherung kann daher nicht wiederhergestellt werden.} other {Der Eintrag kann nicht gelesen werden.}}",
         "notFullyRestorable": "Nur teilweise wiederherstellbar",
         "notFullyRestorableHelp": "Diese Version kann die Sicherung nicht vollständig wiederherstellen; ihre Dienste lassen sich weiterhin wiederherstellen.",
         "unsafeDeleteRefused": "Dieser Eintrag ist kein Sicherungsverzeichnis und kann daher hier nicht gelöscht werden. Entfernen Sie ihn auf dem Host.",
@@ -6201,11 +6202,15 @@
       },
       "restore": {
         "components": "Wiederherzustellende Dienste",
+        "together": "Datenbank und Volumes eines Dienstes werden gemeinsam wiederhergestellt.",
         "part": "{kind, select, database {Datenbank} volume {Volume {volume}} other {{kind}}} ({size})",
         "noneSelected": "Wählen Sie mindestens einen Dienst.",
         "noComponents": "Diese Sicherung enthält keine Dienstdaten, die hier wiederhergestellt werden können.",
         "notRestorable": "Diese Version kann die Sicherung nicht vollständig wiederherstellen. Die folgenden Dienste lassen sich weiterhin wiederherstellen.",
-        "notOffered": "Das Wiederherstellungspaket und der Erweiterungsstand werden hier nicht wiederhergestellt."
+        "unknownKinds": "Diese Version kennt folgende Teile nicht: {kinds}.",
+        "unknownScope": "Diese Sicherung hat einen unbekannten Umfang: {scope}.",
+        "notOffered": "Hier nicht wiederhergestellt: {parts}.",
+        "notOfferedPart": "{part, select, kit {das Wiederherstellungspaket} extension {der Erweiterungsstand} other {Teile, die diese Version nicht kennt}}"
       },
       "settings": {
         "title": "Zeitplan und Aufbewahrung",

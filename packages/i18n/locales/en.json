@@ -6151,6 +6151,7 @@
         "unknown": "Unknown",
         "nextBackup": "Next backup",
         "scheduleOff": "Schedule off",
+        "nextUnknown": "On; the next time is not known while the store cannot be listed",
         "scheduleDaily": "Daily at {time} UTC",
         "scheduleDefault": "Daily, at this instance's default time",
         "storage": "Backup storage",
@@ -6193,7 +6194,7 @@
         "restoreTest": "{result, select, passed {Restore test passed} failed {Restore test failed} skipped {Restore test skipped for lack of disk space} other {Restore test}} {at}",
         "expired": "Expired",
         "corruptReason": "{reason, select, missing_manifest {No manifest} invalid_manifest {Invalid manifest} unsafe_entry {Unsafe entry} missing_file {Missing file} other {Unreadable}}",
-        "corruptReasonHelp": "{reason, select, missing_manifest {The directory has no manifest, so it cannot be restored.} invalid_manifest {This release cannot read the manifest, so it cannot be restored.} unsafe_entry {This is not a backup directory (for example a link or a file).} missing_file {A file the manifest lists is missing, so it cannot be restored.} other {The entry cannot be read.}}",
+        "corruptReasonHelp": "{reason, select, missing_manifest {The directory has no manifest, so it cannot be restored.} invalid_manifest {This release cannot read the manifest, so it cannot be restored.} unsafe_entry {This is not a backup directory (for example a link or a file). Remove it on the host.} missing_file {A file the manifest lists is missing, so it cannot be restored.} other {The entry cannot be read.}}",
         "notFullyRestorable": "Partial restore only",
         "notFullyRestorableHelp": "This release cannot restore the whole backup; its services can still be restored.",
         "unsafeDeleteRefused": "This entry is not a backup directory, so it cannot be deleted here. Remove it on the host.",
@@ -6201,11 +6202,15 @@
       },
       "restore": {
         "components": "Services to restore",
+        "together": "A service's database and volumes are restored together.",
         "part": "{kind, select, database {Database} volume {Volume {volume}} other {{kind}}} ({size})",
         "noneSelected": "Choose at least one service.",
         "noComponents": "This backup holds no service data that can be restored here.",
         "notRestorable": "This release cannot restore the whole backup. The services below can still be restored.",
-        "notOffered": "The recovery kit and the extension state are not restored from here."
+        "unknownKinds": "This release does not know these parts: {kinds}.",
+        "unknownScope": "This backup has an unknown scope: {scope}.",
+        "notOffered": "Not restored from here: {parts}.",
+        "notOfferedPart": "{part, select, kit {the recovery kit} extension {the extension state} other {parts this release does not know}}"
       },
       "settings": {
         "title": "Schedule and retention",

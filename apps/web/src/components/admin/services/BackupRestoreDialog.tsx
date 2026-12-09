@@ -17,7 +17,7 @@ import Typography from "@mui/material/Typography";
 import * as sdk from "@openmapx/core/api-admin-sdk";
 import type { AdminServiceBackup } from "@openmapx/core/api-contracts";
 import { useMutation } from "@tanstack/react-query";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
@@ -57,6 +57,26 @@ export function restorableServices(backup: AdminServiceBackup): RestorableServic
   return [...services.values()];
 }
 
+const KNOWN_KINDS = new Set(["database", "volume", "recovery-kit", "extension-state"]);
+const KNOWN_SCOPES = new Set(["instance", "services"]);
+
+/**
+ * What a backup holds besides the services the dialog offers, and why the
+ * whole backup cannot be restored: the component kinds and the scope this
+ * release does not know, the only causes the operations agent reports.
+ */
+export function backupRestoreLimits(backup: AdminServiceBackup) {
+  const kinds = new Set((backup.components ?? []).map((component) => component.kind));
+  const unknownKinds = [...kinds].filter((kind) => !KNOWN_KINDS.has(kind));
+  const unknownScope = backup.scope && !KNOWN_SCOPES.has(backup.scope) ? backup.scope : null;
+  const notOffered = [
+    ...(kinds.has("recovery-kit") ? (["kit"] as const) : []),
+    ...(kinds.has("extension-state") ? (["extension"] as const) : []),
+    ...(unknownKinds.length > 0 ? (["unknown"] as const) : []),
+  ];
+  return { unknownKinds, unknownScope, notOffered };
+}
+
 /**
  * Restores the services the administrator ticks from one backup. The dialog
  * sends exactly the ticked services' ids; every service starts ticked.
@@ -90,8 +110,11 @@ export function BackupRestoreDialog({
     client,
     JSON.stringify([backup.name, serviceIds, stopRunning]),
   );
-  const hasOtherComponents = (backup.components ?? []).some(
-    (component) => component.kind !== "database" && component.kind !== "volume",
+  const locale = useLocale();
+  const limits = useMemo(() => backupRestoreLimits(backup), [backup]);
+  const listFormat = useMemo(
+    () => new Intl.ListFormat(locale, { style: "long", type: "conjunction" }),
+    [locale],
   );
 
   const restore = useMutation({
@@ -144,13 +167,30 @@ export function BackupRestoreDialog({
             })}
           </Typography>
           {backup.restorable === false && (
-            <Alert severity="info">{t("backupsPage.restore.notRestorable")}</Alert>
+            <Alert severity="info">
+              <Typography variant="body2">{t("backupsPage.restore.notRestorable")}</Typography>
+              {limits.unknownKinds.length > 0 && (
+                <Typography variant="body2">
+                  {t("backupsPage.restore.unknownKinds", {
+                    kinds: listFormat.format(limits.unknownKinds),
+                  })}
+                </Typography>
+              )}
+              {limits.unknownScope && (
+                <Typography variant="body2">
+                  {t("backupsPage.restore.unknownScope", { scope: limits.unknownScope })}
+                </Typography>
+              )}
+            </Alert>
           )}
           {services.length === 0 ? (
             <Alert severity="info">{t("backupsPage.restore.noComponents")}</Alert>
           ) : (
             <FormControl component="fieldset" variant="standard" error={serviceIds.length === 0}>
               <FormLabel component="legend">{t("backupsPage.restore.components")}</FormLabel>
+              <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
+                {t("backupsPage.restore.together")}
+              </Typography>
               <FormGroup>
                 {services.map((service) => (
                   <FormControlLabel
@@ -191,9 +231,15 @@ export function BackupRestoreDialog({
               )}
             </FormControl>
           )}
-          {hasOtherComponents && (
+          {limits.notOffered.length > 0 && (
             <Typography variant="body2" sx={{ color: "text.secondary" }}>
-              {t("backupsPage.restore.notOffered")}
+              {t("backupsPage.restore.notOffered", {
+                parts: listFormat.format(
+                  limits.notOffered.map((part) =>
+                    t("backupsPage.restore.notOfferedPart", { part }),
+                  ),
+                ),
+              })}
             </Typography>
           )}
           <FormControlLabel

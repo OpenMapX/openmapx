@@ -156,6 +156,7 @@ describe("BackupStatusStrip", () => {
       inventoryAvailable: false,
       lastSucceededAt: null,
       lastInstanceBackupAt: null,
+      nextScheduledAt: null,
       lastPrune: null,
       backupsFilesystem: null,
       verifying: null,
@@ -174,6 +175,10 @@ describe("BackupStatusStrip", () => {
     expect(screen.getByText(/A scheduled backup has been running since/)).toBeVisible();
     expect(screen.getByText(/^Succeeded, /)).toBeVisible();
     expect(screen.getByText("Daily, at this instance's default time")).toBeVisible();
+    expect(
+      screen.getByText("On; the next time is not known while the store cannot be listed"),
+    ).toBeVisible();
+    expect(screen.queryByText("Schedule off")).toBeNull();
     expect(screen.queryByText("None yet")).toBeNull();
   });
 
