@@ -281,6 +281,45 @@ it("allows the revert while the free space less three times the dump stays above
   expect(revertRefusal(setup({ dockerFree: 1e9, dumpBytes: 1e8 }))).toBeNull();
 });
 
+it("accepts the pre-update backup the update job takes, labelled with its target release", () => {
+  const input = setup({});
+  const manifest = readBackupManifest(join(open.infraDir, "backups", BACKUP_ID, "manifest.json"));
+  expect(manifest.scope).toBe("services");
+  expect(manifest.labels["openmapx.targetRelease"]).toBe("v1.0.2");
+  expect(revertRefusal(input)).toBeNull();
+});
+
+it("counts only the platform database's dump against the free space", () => {
+  const input = setup({ dockerFree: 1e9, dumpBytes: 1e8 });
+  const path = join(open.infraDir, "backups", BACKUP_ID, "manifest.json");
+  const manifest = JSON.parse(readFileSync(path, "utf8"));
+  manifest.services.push({ id: "timeline", version: "1" });
+  manifest.components.push(
+    {
+      kind: "volume",
+      service: "postgis",
+      volume: "postgis-files",
+      resolvedName: "openmapx_postgis-files",
+      file: "postgis-files.tar.gz",
+      sizeBytes: 4e8,
+      sha256: "b".repeat(64),
+    },
+    {
+      kind: "database",
+      service: "timeline",
+      volume: "timeline-db",
+      file: "timeline.dump",
+      sizeBytes: 4e8,
+      sha256: "c".repeat(64),
+      postgresUser: "postgres",
+      postgresDb: "timeline",
+    },
+  );
+  rmSync(path);
+  writeFileSync(path, JSON.stringify(manifest), { mode: 0o600 });
+  expect(revertRefusal(input)).toBeNull();
+});
+
 it("skips the free-space rule when the Docker filesystem is not measured", () => {
   expect(
     revertRefusal(setup({ storage: { measuredAt: new Date(T0).toISOString(), filesystems: [] } })),

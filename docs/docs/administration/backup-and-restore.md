@@ -48,17 +48,20 @@ afterward. Plan for that interruption. Separate services are captured in
 sequence; this is not a transactionally consistent snapshot of the whole stack.
 
 Each snapshot is stored under `infra/docker/backups/<name>/` with a
-`manifest.json` in backup format 1. It records the applied release (its id and
-manifest digest, or `null` when the configuration pins none), the newest
+`manifest.json` in backup format 1. It records the applied release (its id,
+manifest digest and registry digest, or `null` when the configuration pins none), the newest
 migration the OpenMapX database had applied (`tag` and `when`, or `null` when
 the snapshot holds no `postgis` dump; `tag` is `null` when neither the applied
 release nor the API migration journal names that migration, for example after
 an update that migrated the database and was then rolled back), service
-versions, archive sizes, SHA-256
-digests and mode-specific metadata. It also records `scope` (`"instance"` for a
-full backup or `"services"` for a service subset) and `labels` (a map of
-namespaced metadata tags, empty when none were attached). Tar entries retain the resolved Docker
-volume name; database entries retain the database/user target. On another host
+versions and one entry per file in `components`: a `database` dump or a
+`volume` archive, with its size and SHA-256 digest. It also records `scope`
+(`"instance"` for a full backup or `"services"` for a service subset), `labels`
+(a map of namespaced metadata tags, empty when none were attached), `expiresAt`
+and the SHA-256 fingerprints of the secrets key and the erasure journal key,
+never the keys themselves. Volume archives retain the resolved Docker volume
+name; database dumps retain the database/user target. A release reads manifests
+of the format it knows and refuses those of a newer one. On another host
 or Compose project, verify that these targets match the deployment you intend to
 restore. A recorded volume name is not an automatic migration to a newly named
 volume.

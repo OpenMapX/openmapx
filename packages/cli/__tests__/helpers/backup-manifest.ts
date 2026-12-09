@@ -1,0 +1,71 @@
+import { copyFileSync, mkdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { services as coreServices } from "@openmapx/core/server";
+
+/** The committed format 1 manifest every release must read. */
+export const FORMAT_ONE_FIXTURE = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../core/src/services/__tests__/fixtures/backup-manifest-format-1.json",
+);
+
+/** Copy the committed format 1 manifest into `backups/<name>/manifest.json`. */
+export function copyFormatOneFixture(backupsRoot: string, name: string): string {
+  const directory = join(backupsRoot, name);
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  copyFileSync(FORMAT_ONE_FIXTURE, join(directory, "manifest.json"));
+  return directory;
+}
+
+type Fields = Record<string, unknown>;
+
+function isFields(value: unknown): value is Fields {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function filledComponent(value: unknown): unknown {
+  if (!isFields(value)) return value;
+  return {
+    sha256: "0".repeat(64),
+    ...(value.kind === "volume" ? { resolvedName: "openmapx_test-volume" } : {}),
+    ...(value.kind === "database" ? { postgresUser: "postgres", postgresDb: "openmapx" } : {}),
+    ...value,
+  };
+}
+
+/**
+ * A format 1 manifest built from the fields a test cares about. It fills
+ * service versions, component digests, database credentials, resolved volume
+ * names, key fingerprints and the longest expiry; a field given as
+ * `undefined` is left out of the written JSON.
+ */
+export function formatOneManifest(raw: Fields): Fields {
+  let expiresAt: string | undefined;
+  try {
+    expiresAt =
+      typeof raw.createdAt === "string"
+        ? coreServices.backupRetentionExpiry(raw.createdAt, 36500)
+        : undefined;
+  } catch {
+    expiresAt = undefined;
+  }
+  return {
+    formatVersion: coreServices.BACKUP_FORMAT_VERSION,
+    ...(expiresAt === undefined ? {} : { expiresAt }),
+    scope: "instance",
+    labels: {},
+    release: null,
+    databaseMigration: null,
+    keys: { secretsKey: "a".repeat(64), erasureJournalKey: "b".repeat(64) },
+    components: [],
+    ...raw,
+    ...(Array.isArray(raw.services)
+      ? {
+          services: raw.services.map((service) =>
+            isFields(service) ? { version: "1.0.0", ...service } : service,
+          ),
+        }
+      : {}),
+    ...(Array.isArray(raw.components) ? { components: raw.components.map(filledComponent) } : {}),
+  };
+}

@@ -18,6 +18,7 @@ import {
   tarVolumeToFile,
 } from "../src/commands/backup-processes";
 import { readBackupManifest } from "../src/lib/backup-common";
+import { copyFormatOneFixture, formatOneManifest } from "./helpers/backup-manifest";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
 vi.mock("../src/commands/backup-processes", async (original) => ({
@@ -97,33 +98,34 @@ function writeManifestFixture(name: string, body: Record<string, unknown>): stri
 }
 
 function withLabel(labels: Record<string, string>): string {
-  return writeManifestFixture(`labelled-${Math.random().toString(16).slice(2)}`, {
-    formatVersion: 1,
-    name: "labelled",
-    createdAt: "2026-12-01T04:23:00.000Z",
-    scope: "instance",
-    labels,
-    release: null,
-    databaseMigration: null,
-    services: [],
-  });
+  return writeManifestFixture(
+    `labelled-${Math.random().toString(16).slice(2)}`,
+    formatOneManifest({
+      name: "labelled",
+      createdAt: "2026-12-01T04:23:00.000Z",
+      labels,
+      services: [],
+    }),
+  );
 }
 
 function withoutScope(): string {
-  return writeManifestFixture("without-scope", {
-    formatVersion: 1,
-    name: "without-scope",
-    createdAt: "2026-12-01T04:23:00.000Z",
-    labels: {},
-    release: null,
-    databaseMigration: null,
-    services: [],
-  });
+  return writeManifestFixture(
+    "without-scope",
+    formatOneManifest({
+      name: "without-scope",
+      createdAt: "2026-12-01T04:23:00.000Z",
+      scope: undefined,
+      services: [],
+    }),
+  );
 }
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "openmapx-backup-lifecycle-"));
-  mkdirSync(join(root, "infra/docker"), { recursive: true });
+  mkdirSync(join(root, "infra/docker/secrets"), { recursive: true });
+  writeFileSync(join(root, "infra/docker/secrets/secrets-key"), "fixture secrets key");
+  writeFileSync(join(root, "infra/docker/secrets/erasure-journal-key"), "fixture journal key");
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
   service("postgis");
   vi.stubEnv("OPENMAPX_ROOT_DIR", root);
@@ -342,7 +344,51 @@ it("writes scope services and the labels, and dumps only the named service", asy
     "openmapx.job": "job1",
   });
   expect(result.manifest.services.map((s) => s.id)).toEqual(["postgis"]);
+  expect(result.manifest.components).toEqual([
+    expect.objectContaining({
+      kind: "database",
+      service: "postgis",
+      volume: "openmapx-postgis-data",
+      file: "postgis__openmapx-postgis-data.dump",
+    }),
+  ]);
   expect(composeCalls().filter((args) => args[0] === "stop")).toEqual([]);
+});
+
+it("writes a manifest every reader parses back unchanged, with a volume component for a tar volume", async () => {
+  const result = await createBackup({ rootDir: root, name: "round-trip" });
+  expect(result.manifest.components).toEqual([
+    expect.objectContaining({
+      kind: "volume",
+      service: "postgis",
+      volume: "openmapx-postgis-data",
+      resolvedName: "fixture_openmapx-postgis-data",
+      file: "postgis__openmapx-postgis-data.tar.gz",
+    }),
+  ]);
+  expect(result.manifest.release).toBeNull();
+  expect(readBackupManifest(join(root, "infra/docker/backups/round-trip/manifest.json"))).toEqual(
+    result.manifest,
+  );
+});
+
+it("reads the committed format 1 manifest, which every later release must read", () => {
+  const dir = copyFormatOneFixture(join(root, "infra/docker/backups"), "fixture");
+  const manifest = readBackupManifest(join(dir, "manifest.json"));
+  expect(manifest.scope).toBe("instance");
+  expect(manifest.labels["openmapx.targetRelease"]).toBe("v1.1.0");
+});
+
+it("refuses a manifest of format 2 with the newer release hint", () => {
+  const dir = copyFormatOneFixture(join(root, "infra/docker/backups"), "newer");
+  const path = join(dir, "manifest.json");
+  writeFileSync(
+    path,
+    JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), formatVersion: 2 }),
+  );
+  expect(() => readBackupManifest(path)).toThrow(
+    "This backup was written by a newer release (format 2); restore it with that release",
+  );
 });
 
 it("writes scope instance and empty labels without options", async () => {

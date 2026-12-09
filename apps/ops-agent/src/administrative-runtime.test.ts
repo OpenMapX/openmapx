@@ -27,6 +27,7 @@ import {
   inspectReleaseAuthority,
   loadConfiguredResourceAuthority,
   pruneBackupRetention,
+  readBackupLabels,
 } from "./administrative-runtime";
 import { classify } from "./admission";
 import { createUnavailableRuntime, dispatchOpsOperation, OpsExecutionFailure } from "./runtime";
@@ -39,6 +40,33 @@ function temporaryRoot(): string {
   // As the CLI creates it, whatever the umask.
   mkdirSync(join(root, "infra", "docker", "backups"), { recursive: true, mode: 0o700 });
   return root;
+}
+
+/** The committed format 1 manifest every release must read. */
+const FORMAT_ONE_FIXTURE = join(
+  import.meta.dirname,
+  "../../../packages/core/src/services/__tests__/fixtures/backup-manifest-format-1.json",
+);
+
+/**
+ * Format 1 manifest JSON with the fields a test cares about; key fingerprints,
+ * service versions, the longest expiry and no components unless given.
+ */
+function backupManifest(fields: Record<string, unknown>): string {
+  return JSON.stringify({
+    formatVersion: 1,
+    ...(typeof fields.createdAt === "string"
+      ? { expiresAt: coreServices.backupRetentionExpiry(fields.createdAt, 36500) }
+      : {}),
+    scope: "instance",
+    labels: {},
+    release: null,
+    databaseMigration: null,
+    keys: { secretsKey: "a".repeat(64), erasureJournalKey: "b".repeat(64) },
+    services: [],
+    components: [],
+    ...fields,
+  });
 }
 
 /** The size Docker reports for each release image, by image name. */
@@ -171,17 +199,12 @@ describe("administrative backup runtime", () => {
     mkdirSync(backup, { mode: 0o700, recursive: true });
     writeFileSync(
       join(backup, "manifest.json"),
-      JSON.stringify({
-        formatVersion: 1,
+      backupManifest({
         name: "nightly-20260823",
         createdAt: "2026-08-23T18:00:00.000Z",
-        scope: "instance",
-        labels: {},
-        release: null,
-        databaseMigration: null,
         services: [
-          { id: "postgis", version: "1.0.0", volumes: [] },
-          { id: "redis", version: "1.0.0", volumes: [] },
+          { id: "postgis", version: "1.0.0" },
+          { id: "redis", version: "1.0.0" },
         ],
       }),
       { mode: 0o600 },
@@ -283,15 +306,12 @@ describe("administrative backup runtime", () => {
       mkdirSync(backup, { mode: 0o700, recursive: true });
       writeFileSync(
         join(backup, "manifest.json"),
-        JSON.stringify({
-          formatVersion: 1,
+        backupManifest({
           name: "pre-update-1",
           createdAt: "2026-08-23T18:00:00.000Z",
           scope: "services",
           labels: { "openmapx.purpose": "pre-update" },
-          release: null,
-          databaseMigration: null,
-          services: [{ id: "postgis", version: "1.0.0", volumes: [] }],
+          services: [{ id: "postgis", version: "1.0.0" }],
         }),
         { mode: 0o600 },
       );
@@ -343,16 +363,7 @@ describe("administrative backup runtime", () => {
       mkdirSync(backup, { mode: 0o700 });
       writeFileSync(
         join(backup, "manifest.json"),
-        JSON.stringify({
-          formatVersion: 1,
-          name: "nightly-20260823",
-          createdAt: "2026-08-23T18:00:00.000Z",
-          scope: "instance",
-          labels: {},
-          release: null,
-          databaseMigration: null,
-          services: [],
-        }),
+        backupManifest({ name: "nightly-20260823", createdAt: "2026-08-23T18:00:00.000Z" }),
         { mode: 0o600 },
       );
       const runtime = createUnavailableRuntime();
@@ -382,29 +393,28 @@ describe("administrative backup runtime", () => {
       mkdirSync(valid, { mode: 0o700 });
       writeFileSync(
         join(valid, "manifest.json"),
-        JSON.stringify({
-          formatVersion: 1,
+        backupManifest({
           name: "nightly-20260823",
           createdAt: "2026-08-23T18:00:00.000Z",
-          scope: "instance",
-          labels: {},
-          release: { release: "2026.11.0", manifestDigest: "b".repeat(64) },
+          release: { release: "2026.11.0", manifestDigest: "b".repeat(64), ociDigest: null },
           databaseMigration: { tag: "0001_database_objects", when: 1795494877369 },
-          services: [
+          services: [{ id: "postgis", version: "1.0.0" }],
+          components: [
             {
-              id: "postgis",
-              version: "1.0.0",
-              volumes: [
-                {
-                  name: "db",
-                  file: "postgis__db.sql.gz",
-                  mode: "pg_dump",
-                  sizeBytes: 42,
-                  sha256: "a".repeat(64),
-                  postgresUser: "postgres",
-                  postgresDb: "openmapx",
-                },
-              ],
+              kind: "database",
+              service: "postgis",
+              volume: "db",
+              file: "postgis__db.dump",
+              sizeBytes: 42,
+              sha256: "a".repeat(64),
+              postgresUser: "postgres",
+              postgresDb: "openmapx",
+            },
+            {
+              kind: "search-index",
+              file: "search-index.bin",
+              sizeBytes: 8,
+              sha256: "c".repeat(64),
             },
           ],
         }),
@@ -414,16 +424,11 @@ describe("administrative backup runtime", () => {
       mkdirSync(older, { mode: 0o700 });
       writeFileSync(
         join(older, "manifest.json"),
-        JSON.stringify({
-          formatVersion: 1,
+        backupManifest({
           name: "nightly-20260822",
           createdAt: "2026-08-22T18:00:00.000Z",
-          scope: "instance",
-          labels: {},
-          release: null,
           // A migration neither the release nor the journal names keeps only its time.
           databaseMigration: { tag: null, when: 1795494877369 },
-          services: [],
         }),
         { mode: 0o600 },
       );
@@ -445,9 +450,19 @@ describe("administrative backup runtime", () => {
           expect.objectContaining({
             backupId: "nightly-20260823",
             release: "2026.11.0",
+            verified: false,
+            volumes: [
+              {
+                serviceId: "postgis",
+                volumeId: "db",
+                mode: "pg_dump",
+                sizeBytes: 42,
+                sha256: "a".repeat(64),
+              },
+            ],
             serviceCount: 1,
             volumeCount: 1,
-            totalBytes: 42,
+            totalBytes: 50,
           }),
           expect.objectContaining({
             backupId: "nightly-20260822",
@@ -476,16 +491,7 @@ describe("administrative backup runtime", () => {
       mkdirSync(backup, { mode: 0o700 });
       writeFileSync(
         join(backup, "manifest.json"),
-        JSON.stringify({
-          formatVersion: 1,
-          name: "present",
-          createdAt: "2026-08-23T18:00:00.000Z",
-          scope: "instance",
-          labels: {},
-          release: null,
-          databaseMigration: null,
-          services: [],
-        }),
+        backupManifest({ name: "present", createdAt: "2026-08-23T18:00:00.000Z" }),
         { mode: 0o600 },
       );
 
@@ -514,15 +520,10 @@ describe("administrative backup runtime", () => {
         mkdirSync(backup, { mode: 0o700 });
         writeFileSync(
           join(backup, "manifest.json"),
-          JSON.stringify({
-            ...(formatVersion === undefined ? {} : { formatVersion }),
+          backupManifest({
+            formatVersion,
             name: backupId,
             createdAt: "2026-08-23T18:00:00.000Z",
-            scope: "instance",
-            labels: {},
-            release: null,
-            databaseMigration: null,
-            services: [],
           }),
           { mode: 0o600 },
         );
@@ -549,6 +550,79 @@ describe("administrative backup runtime", () => {
       );
     },
   );
+
+  describe("the committed format 1 manifest, which every later release must read", () => {
+    const fixture = JSON.parse(readFileSync(FORMAT_ONE_FIXTURE, "utf8")) as Record<string, unknown>;
+    const backupId = String(fixture.name);
+
+    function copyFixture(change: Record<string, unknown> = {}): string {
+      const rootDir = temporaryRoot();
+      const backup = join(rootDir, "infra", "docker", "backups", backupId);
+      mkdirSync(backup, { mode: 0o700 });
+      writeFileSync(join(backup, "manifest.json"), JSON.stringify({ ...fixture, ...change }), {
+        mode: 0o600,
+      });
+      return rootDir;
+    }
+
+    it.runIf(process.platform === "linux")(
+      "reads its labels and refuses the same manifest as format 2",
+      () => {
+        expect(readBackupLabels(copyFixture(), backupId)).toMatchObject({
+          "openmapx.purpose": "pre-update",
+          "openmapx.targetRelease": "v1.1.0",
+        });
+        expect(readBackupLabels(copyFixture({ formatVersion: 2 }), backupId)).toBeNull();
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "has no labels when its labels break the label rules or it names another backup",
+      () => {
+        expect(readBackupLabels(copyFixture({ labels: { purpose: "x" } }), backupId)).toBeNull();
+        expect(readBackupLabels(copyFixture({ name: "another" }), backupId)).toBeNull();
+      },
+    );
+
+    it.runIf(process.platform === "linux")(
+      "lists it with its database and volume components as volumes",
+      async () => {
+        const rootDir = copyFixture();
+        const runtime = createUnavailableRuntime();
+        createAdministrativeRuntime(runtime, { rootDir, runFixedCli: async () => undefined });
+        const result = await dispatchOpsOperation(
+          runtime,
+          { kind: "backup.list" },
+          context("backup.list"),
+        );
+        expect(result.backups).toEqual([
+          expect.objectContaining({
+            backupId,
+            release: "v1.0.0",
+            formatVersion: 1,
+            verified: false,
+            serviceCount: 2,
+            volumes: [
+              expect.objectContaining({ serviceId: "postgis", mode: "pg_dump" }),
+              expect.objectContaining({ serviceId: "traefik", mode: "tar" }),
+            ],
+          }),
+        ]);
+        expect(parseOpsResult("backup.list", result)).toEqual(result);
+        const newer = copyFixture({ formatVersion: 2 });
+        const refusedRuntime = createUnavailableRuntime();
+        createAdministrativeRuntime(refusedRuntime, {
+          rootDir: newer,
+          runFixedCli: async () => undefined,
+        });
+        await expect(
+          dispatchOpsOperation(refusedRuntime, { kind: "backup.list" }, context("backup.list")),
+        ).resolves.toMatchObject({
+          backups: [{ backupId, corrupt: true, corruptReason: "invalid_manifest" }],
+        });
+      },
+    );
+  });
 });
 
 describe("the fixed CLI", () => {

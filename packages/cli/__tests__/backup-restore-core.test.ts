@@ -11,7 +11,7 @@ import { initializeErasureJournal } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BackupManifest } from "../src/lib/backup-common";
+import type { BackupManifest, BackupServiceComponent } from "../src/lib/backup-common";
 import { restoreBackup } from "../src/lib/backup-restore";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
@@ -25,9 +25,33 @@ let pgRestoreFails: boolean;
 let sawStoreLockDuringRun: boolean;
 let sawLeaseStoreDuringRun: boolean;
 
+const POSTGIS_DUMP: BackupServiceComponent = {
+  kind: "database",
+  service: "postgis",
+  volume: "openmapx-pgdata",
+  file: "postgis__openmapx-pgdata.dump",
+  sizeBytes: 0,
+  sha256: "0".repeat(64),
+  postgresUser: "postgres",
+  postgresDb: "openmapx",
+};
+
+function tarVolume(service: string, volume: string): BackupServiceComponent {
+  return {
+    kind: "volume",
+    service,
+    volume,
+    resolvedName: `openmapx_${volume}`,
+    file: `${service}__${volume}.tar.gz`,
+    sizeBytes: 0,
+    sha256: "0".repeat(64),
+  };
+}
+
+/** A scoped pre-update backup of the services `components` belong to. */
 function writeBackup(
   backupId: string,
-  services: BackupManifest["services"],
+  components: BackupServiceComponent[],
   files: Record<string, string>,
 ): void {
   const dir = join(infraDir, "backups", backupId);
@@ -35,28 +59,34 @@ function writeBackup(
   for (const [fileName, content] of Object.entries(files)) {
     writeFileSync(join(dir, fileName), content);
   }
-  const normalizedServices = services.map((service) => ({
-    ...service,
-    volumes: service.volumes.map((volume) => {
-      const content = files[volume.file] ?? "";
-      return {
-        ...volume,
-        sizeBytes: Buffer.byteLength(content),
-        sha256: createHash("sha256").update(content).digest("hex"),
-      };
-    }),
-  }));
+  const createdAt = new Date().toISOString();
+  const written = components.map((component) => {
+    const content = files[component.file] ?? "";
+    return {
+      ...component,
+      sizeBytes: Buffer.byteLength(content),
+      sha256: createHash("sha256").update(content).digest("hex"),
+    };
+  });
   const manifest: BackupManifest = {
     formatVersion: 1,
     name: backupId,
-    createdAt: new Date().toISOString(),
+    createdAt,
+    expiresAt: coreServices.backupRetentionExpiry(createdAt, 30),
     scope: "services",
     labels: { "openmapx.purpose": "pre-update" },
     release: null,
     databaseMigration: null,
-    services: normalizedServices,
+    keys: { secretsKey: "a".repeat(64), erasureJournalKey: "b".repeat(64) },
+    services: [...new Set(components.map((component) => component.service))].map((id) => ({
+      id,
+      version: "1.0.0",
+    })),
+    components: written,
+    foreignComponents: [],
+    componentOrder: written.map((component) => component.file),
   };
-  writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2), "utf-8");
+  writeFileSync(join(dir, "manifest.json"), coreServices.serializeBackupManifest(manifest));
 }
 
 function running(services: string[]): void {
@@ -139,27 +169,7 @@ beforeEach(() => {
     { mode: 0o444 },
   );
 
-  writeBackup(
-    "pre-update-1",
-    [
-      {
-        id: "postgis",
-        version: "1.0.0",
-        volumes: [
-          {
-            name: "openmapx-pgdata",
-            mode: "pg_dump",
-            file: "postgis__openmapx-pgdata.dump",
-            sizeBytes: 0,
-            sha256: "0".repeat(64),
-            postgresUser: "postgres",
-            postgresDb: "openmapx",
-          },
-        ],
-      },
-    ],
-    { "postgis__openmapx-pgdata.dump": "dump" },
-  );
+  writeBackup("pre-update-1", [POSTGIS_DUMP], { "postgis__openmapx-pgdata.dump": "dump" });
 
   runningServices = ["postgis"];
   pgRestoreFails = false;
@@ -236,44 +246,10 @@ describe("restoreBackup core", () => {
   });
 
   it("restarts tar services while leaving database clients stopped with leaveStopped", async () => {
-    writeBackup(
-      "pre-update-mixed",
-      [
-        {
-          id: "postgis",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "openmapx-pgdata",
-              mode: "pg_dump",
-              file: "postgis__openmapx-pgdata.dump",
-              sizeBytes: 0,
-              sha256: "0".repeat(64),
-              postgresUser: "postgres",
-              postgresDb: "openmapx",
-            },
-          ],
-        },
-        {
-          id: "timeline",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "openmapx-files",
-              mode: "tar",
-              resolvedName: "openmapx_openmapx-files",
-              file: "timeline__openmapx-files.tar.gz",
-              sizeBytes: 0,
-              sha256: "0".repeat(64),
-            },
-          ],
-        },
-      ],
-      {
-        "postgis__openmapx-pgdata.dump": "dump",
-        "timeline__openmapx-files.tar.gz": "tar",
-      },
-    );
+    writeBackup("pre-update-mixed", [POSTGIS_DUMP, tarVolume("timeline", "openmapx-files")], {
+      "postgis__openmapx-pgdata.dump": "dump",
+      "timeline__openmapx-files.tar.gz": "tar",
+    });
     running(["postgis", "api", "data-manager", "martin", "timeline"]);
 
     await expect(
@@ -287,44 +263,10 @@ describe("restoreBackup core", () => {
   });
 
   it("restarts a service that is both a dependent client and a tar target with leaveStopped", async () => {
-    writeBackup(
-      "pre-update-client-tar",
-      [
-        {
-          id: "postgis",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "openmapx-pgdata",
-              mode: "pg_dump",
-              file: "postgis__openmapx-pgdata.dump",
-              sizeBytes: 0,
-              sha256: "0".repeat(64),
-              postgresUser: "postgres",
-              postgresDb: "openmapx",
-            },
-          ],
-        },
-        {
-          id: "api",
-          version: "1.0.0",
-          volumes: [
-            {
-              name: "openmapx-api-files",
-              mode: "tar",
-              resolvedName: "openmapx_openmapx-api-files",
-              file: "api__openmapx-api-files.tar.gz",
-              sizeBytes: 0,
-              sha256: "0".repeat(64),
-            },
-          ],
-        },
-      ],
-      {
-        "postgis__openmapx-pgdata.dump": "dump",
-        "api__openmapx-api-files.tar.gz": "tar",
-      },
-    );
+    writeBackup("pre-update-client-tar", [POSTGIS_DUMP, tarVolume("api", "openmapx-api-files")], {
+      "postgis__openmapx-pgdata.dump": "dump",
+      "api__openmapx-api-files.tar.gz": "tar",
+    });
     running(["postgis", "api", "data-manager", "martin"]);
 
     await expect(

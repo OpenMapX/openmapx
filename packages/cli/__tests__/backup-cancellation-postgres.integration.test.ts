@@ -82,6 +82,9 @@ describe.runIf(enabled)("backup cancellation through real Docker", () => {
     if (!realDocker.startsWith("/")) throw Error("Fixture Docker executable must be absolute");
     project = `openmapx-backup-proof-${randomUUID()}`;
     const infra = join(root, "infra/docker");
+    mkdirSync(join(infra, "secrets"), { recursive: true });
+    writeFileSync(join(infra, "secrets/secrets-key"), "fixture secrets key");
+    writeFileSync(join(infra, "secrets/erasure-journal-key"), "fixture journal key");
     mkdirSync(join(root, "services/postgis"), { recursive: true });
     mkdirSync(join(root, "bin"));
     writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
@@ -398,7 +401,7 @@ exec "$(cat "$fixture/real-docker")" "$@"
 
   it("restores the confirmed archive without changing the manifest format", async () => {
     const result = await createBackup({ rootDir: root, name: "normal" });
-    const volume = result.manifest.services[0]?.volumes[0];
+    const volume = result.manifest.components[0];
     if (!volume) throw Error("Missing fixture backup");
     expect(result.manifest.formatVersion).toBe(1);
     const archive = readFileSync(join(result.directory, volume.file));

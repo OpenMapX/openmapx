@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -9,6 +9,7 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   statSync,
@@ -22,15 +23,16 @@ import kleur from "kleur";
 import { runsInAgent } from "../lib/agent-integrations";
 import {
   assertValidBackupName,
+  type BackupComponent,
   type BackupDatabaseMigration,
   type BackupManifest,
-  type BackupServiceEntry,
   type BackupVolumeMode,
   type ComposeContext,
   configuredBackupRetentionDays,
   ctxFromRepo,
   dockerCompose,
   isValidBackupName,
+  manifestTotalBytes,
   readBackupManifest,
   resolveBackupDir,
   sha256File,
@@ -58,6 +60,7 @@ const {
   ServiceRegistry,
   backupLabelsSchema,
   isSafePostgresIdentifier,
+  serializeBackupManifest,
 } = coreServices;
 
 type BackupScope = coreServices.BackupScope;
@@ -214,7 +217,7 @@ export function writeBackupManifestAtomically(filePath: string, manifest: Backup
     directory,
     `.manifest-${process.pid}-${randomBytes(16).toString("hex")}.partial`,
   );
-  const serialized = `${JSON.stringify(manifest, null, 2)}\n`;
+  const serialized = serializeBackupManifest(manifest);
   let descriptor: number | undefined;
   try {
     descriptor = openSync(
@@ -247,6 +250,30 @@ export function writeBackupManifestAtomically(filePath: string, manifest: Backup
 }
 
 // ─── Create ────────────────────────────────────────────────────────────────
+
+/**
+ * SHA-256 of the key files a restore needs, read as bytes, so a restore can
+ * tell whether the instance still holds the keys the backup was taken with.
+ * The keys themselves never reach the manifest or a log.
+ */
+function readKeyFingerprints(rootDir?: string): BackupManifest["keys"] {
+  const secrets = join(repoPaths(rootDir).infraDir, "secrets");
+  const fingerprint = (file: string) => {
+    let bytes: Buffer;
+    try {
+      bytes = readFileSync(join(secrets, file));
+    } catch {
+      throw new Error(
+        `The key file secrets/${file} cannot be read; render the configuration first`,
+      );
+    }
+    return createHash("sha256").update(bytes).digest("hex");
+  };
+  return {
+    secretsKey: fingerprint("secrets-key"),
+    erasureJournalKey: fingerprint("erasure-journal-key"),
+  };
+}
 
 export interface CreateBackupOptions {
   rootDir?: string;
@@ -326,6 +353,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
       throw new Error("The API database has applied no migrations; start the API before a backup.");
     databaseMigration = nameAppliedMigration(newest, appliedRelease, opts.rootDir);
   }
+  const keys = readKeyFingerprints(opts.rootDir);
 
   const authoritySignal = cliProcessOptions().cancelSignal;
   mkdirSync(backupDir, { recursive: true, mode: 0o700 });
@@ -383,19 +411,29 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     return rollbackPromise;
   };
 
+  const createdAt = new Date().toISOString();
+  const components: BackupComponent[] = [];
   const manifest: BackupManifest = {
     formatVersion: BACKUP_FORMAT_VERSION,
     name,
-    createdAt: new Date().toISOString(),
+    createdAt,
+    expiresAt: coreServices.backupRetentionExpiry(createdAt, retentionDays),
     scope,
     labels,
     release: appliedRelease
-      ? { release: appliedRelease.manifest.release, manifestDigest: appliedRelease.manifestDigest }
+      ? {
+          release: appliedRelease.manifest.release,
+          manifestDigest: appliedRelease.manifestDigest,
+          ociDigest: appliedRelease.ociDigest,
+        }
       : null,
     databaseMigration,
-    services: [],
+    keys,
+    services: targets.map((svc) => ({ id: svc.id, version: svc.version })),
+    components,
+    foreignComponents: [],
+    componentOrder: [],
   };
-  manifest.expiresAt = coreServices.backupRetentionExpiry(manifest.createdAt, retentionDays);
 
   try {
     process.on("SIGINT", onSignal);
@@ -405,7 +443,6 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     for (const svc of targets) {
       assertForward();
       log.info(kleur.bold(`◆ ${svc.id}`));
-      const serviceEntry: BackupServiceEntry = { id: svc.id, version: svc.version, volumes: [] };
 
       for (const v of svc.volumes.filter((volume) => volume.mode === "pg_dump")) {
         assertForward();
@@ -426,9 +463,10 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
         activeWriter = pgDumpToFile(ctx, svc.id, user, db, out, controller.signal);
         await activeWriter;
         assertForward();
-        serviceEntry.volumes.push({
-          name: v.volumeName,
-          mode: "pg_dump",
+        components.push({
+          kind: "database",
+          service: svc.id,
+          volume: v.volumeName,
           file,
           sizeBytes: safeSize(out),
           sha256: await sha256File(out),
@@ -437,6 +475,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
           postgresUser: user,
           postgresDb: db,
         });
+        manifest.componentOrder.push(file);
       }
 
       for (const v of svc.volumes.filter((volume) => volume.mode === "tar")) {
@@ -460,19 +499,19 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
         await activeWriter;
         assertForward();
 
-        serviceEntry.volumes.push({
-          name: v.volumeName,
+        components.push({
+          kind: "volume",
+          service: svc.id,
+          volume: v.volumeName,
           // Persist the resolved on-host volume name so restore works even
           // if the compose project name changes between backup and restore.
           resolvedName: realVol,
-          mode: "tar",
           file,
           sizeBytes: safeSize(out),
           sha256: await sha256File(out),
         });
+        manifest.componentOrder.push(file);
       }
-
-      manifest.services.push(serviceEntry);
     }
 
     // No await between this final check and publication. A post-rename error
@@ -494,12 +533,8 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     }
     assertForward();
 
-    const totalBytes = manifest.services
-      .flatMap((s) => s.volumes.map((v) => v.sizeBytes))
-      .reduce((a, b) => a + b, 0);
-    const volCount = manifest.services.reduce((n, s) => n + s.volumes.length, 0);
     log.ok(
-      `Backup ${kleur.bold(name)} created — ${volCount} volumes, ${formatBytes(totalBytes)} total`,
+      `Backup ${kleur.bold(name)} created — ${components.length} components, ${formatBytes(manifestTotalBytes(manifest))} total`,
     );
 
     try {
@@ -561,10 +596,7 @@ export function listBackups(opts: ListBackupsOptions = {}): ListedBackup[] {
     }
     try {
       const manifest = readBackupManifest(manifestPath);
-      const totalBytes = manifest.services
-        .flatMap((s) => s.volumes.map((v) => v.sizeBytes))
-        .reduce((a, b) => a + b, 0);
-      out.push({ name: entry.name, manifest, totalBytes });
+      out.push({ name: entry.name, manifest, totalBytes: manifestTotalBytes(manifest) });
     } catch (err) {
       onWarning(`skipping ${entry.name}: ${(err as Error).message}`);
     }
@@ -579,14 +611,14 @@ export function formatBackupsTable(rows: ListedBackup[]): string {
       { key: "name", header: "Name" },
       { key: "createdAt", header: "Created" },
       { key: "services", header: "Services" },
-      { key: "volumes", header: "Volumes" },
+      { key: "components", header: "Components" },
       { key: "size", header: "Size" },
     ],
     rows.map((r) => ({
       name: r.name,
       createdAt: r.manifest.createdAt,
       services: String(r.manifest.services.length),
-      volumes: String(r.manifest.services.reduce((n, s) => n + s.volumes.length, 0)),
+      components: String(r.manifest.componentOrder.length),
       size: formatBytes(r.totalBytes),
     })),
   );

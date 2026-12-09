@@ -35,7 +35,6 @@ import {
 import {
   assertValidBackupName,
   type BackupManifest,
-  configuredBackupRetentionDays,
   readBackupManifest,
   resolveBackupDir,
 } from "../lib/backup-common";
@@ -162,11 +161,9 @@ function generationRetained(infraDir: string, revisionId: string): boolean {
 
 /** The bytes of the database dump the restore reads. */
 function dumpBytes(manifest: BackupManifest): number {
-  return manifest.services
-    .filter((service) => service.id === POSTGIS)
-    .flatMap((service) => service.volumes)
-    .filter((volume) => volume.mode === "pg_dump")
-    .reduce((total, volume) => total + volume.sizeBytes, 0);
+  return manifest.components
+    .filter((component) => component.kind === "database" && component.service === POSTGIS)
+    .reduce((total, component) => total + component.sizeBytes, 0);
 }
 
 /**
@@ -201,17 +198,8 @@ export function revertRefusal(input: {
         message: `The backup ${backupId} is missing or cannot be read`,
       };
     }
-    let expiresAt = manifest.expiresAt;
-    if (expiresAt === undefined)
-      try {
-        expiresAt = coreServices.backupRetentionExpiry(
-          manifest.createdAt,
-          configuredBackupRetentionDays(rootDir),
-        );
-      } catch {
-        // Without a readable retention, the backup's own expiry is all there is.
-      }
-    if (expiresAt !== undefined && Date.parse(expiresAt) <= input.now.getTime())
+    const { expiresAt } = manifest;
+    if (Date.parse(expiresAt) <= input.now.getTime())
       return {
         code: "backup_expired",
         message: `The backup ${backupId} expired at ${expiresAt}`,

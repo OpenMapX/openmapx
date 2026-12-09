@@ -13,14 +13,16 @@ import { execa } from "execa";
 import kleur from "kleur";
 import {
   assertValidBackupName,
+  type BackupDatabaseComponent,
   type BackupManifest,
-  type BackupServiceEntry,
-  type BackupVolumeEntry,
+  type BackupServiceComponent,
+  type BackupVolumeComponent,
   type ComposeContext,
   configuredBackupRetentionDays,
   ctxFromRepo,
   dockerCompose,
   filterManifestServices,
+  isServiceComponent,
   listRunningServices,
   readBackupManifest,
   resolveBackupDir,
@@ -43,13 +45,34 @@ export interface RestoreBackupInput {
   leaveStopped: boolean;
 }
 
+/** A service of the backup and the components that restore its data. */
+export interface RestoreTarget {
+  id: string;
+  databases: BackupDatabaseComponent[];
+  volumes: BackupVolumeComponent[];
+}
+
 export interface RestorePreflight {
   manifest: BackupManifest;
   backupDir: string;
   /** Services from the (possibly --services-filtered) manifest. */
-  targets: BackupServiceEntry[];
+  targets: RestoreTarget[];
   /** Why the backup's database cannot be restored onto the running release. */
   versionError?: string;
+}
+
+function restoreTargets(manifest: BackupManifest): RestoreTarget[] {
+  return manifest.services.map((service) => {
+    const own = manifest.components.filter(
+      (component): component is BackupServiceComponent =>
+        isServiceComponent(component) && component.service === service.id,
+    );
+    return {
+      id: service.id,
+      databases: own.filter((c): c is BackupDatabaseComponent => c.kind === "database"),
+      volumes: own.filter((c): c is BackupVolumeComponent => c.kind === "volume"),
+    };
+  });
 }
 
 function resolveRestoreRoot(infraDir: string): string {
@@ -67,10 +90,10 @@ function resolveRestoreRoot(infraDir: string): string {
   return rootDir;
 }
 
-/** A volume's backup file, which must exist inside the backup directory. */
-function backupFilePath(backupDir: string, vol: BackupVolumeEntry): string {
+/** A component's backup file, which must exist inside the backup directory. */
+function backupFilePath(backupDir: string, component: BackupServiceComponent): string {
   // Defense-in-depth backstop for the filename validation in readBackupManifest.
-  const file = resolve(backupDir, vol.file);
+  const file = resolve(backupDir, component.file);
   if (!file.startsWith(`${resolve(backupDir)}/`)) {
     throw new Error(`Refusing to read a backup file outside ${backupDir}: ${file}`);
   }
@@ -78,8 +101,8 @@ function backupFilePath(backupDir: string, vol: BackupVolumeEntry): string {
   return file;
 }
 
-async function verifyBackupVolumeFile(
-  volume: BackupVolumeEntry,
+async function verifyBackupComponentFile(
+  volume: BackupServiceComponent,
   backupDir: string,
 ): Promise<string> {
   const file = resolve(backupDir, volume.file);
@@ -130,8 +153,8 @@ async function waitForPostgres(
 }
 
 function containsOpenMapXDatabase(manifest: BackupManifest): boolean {
-  return manifest.services.some((service) =>
-    service.volumes.some((volume) => volume.mode === "pg_dump" && volume.postgresDb === "openmapx"),
+  return manifest.components.some(
+    (component) => component.kind === "database" && component.postgresDb === "openmapx",
   );
 }
 
@@ -396,6 +419,11 @@ export function preflightRestore(
 
   if (input.serviceIds && input.serviceIds.length > 0) {
     manifest = filterManifestServices(manifest, input.serviceIds);
+  } else {
+    // A full restore would leave out what this release cannot restore; the
+    // known components of named services can still be restored.
+    const refusal = coreServices.fullRestoreRefusal(manifest);
+    if (refusal) throw new Error(`${refusal}. Restore named services with --services.`);
   }
 
   // The migrator only applies migrations newer than the newest applied one, so
@@ -415,7 +443,7 @@ export function preflightRestore(
   return {
     manifest,
     backupDir,
-    targets: manifest.services,
+    targets: restoreTargets(manifest),
     versionError,
   };
 }
@@ -440,7 +468,7 @@ export async function restoreBackup(
   const ctx = ctxFromRepo(rootDir);
   const running = await listRunningServices(ctx);
   const runningTarTargets = pre.targets
-    .filter((service) => service.volumes.some((volume) => volume.mode === "tar"))
+    .filter((service) => service.volumes.length > 0)
     .map((service) => service.id)
     .filter((id) => running.has(id));
   const dependentStops = requiredDependentStops(pre.manifest, running);
@@ -458,25 +486,17 @@ export async function restoreBackup(
   // Check every file and plan every database restore before anything is
   // stopped or changed, so a backup that cannot be restored leaves the
   // deployment as it was.
-  const plans = new Map<BackupVolumeEntry, coreServices.RestorePass[] | null>();
+  const plans = new Map<BackupDatabaseComponent, coreServices.RestorePass[] | null>();
   try {
     for (const svc of pre.targets) {
-      for (const vol of svc.volumes) {
+      for (const component of [...svc.databases, ...svc.volumes]) {
+        backupFilePath(pre.backupDir, component);
+        await verifyBackupComponentFile(component, pre.backupDir);
+      }
+      for (const vol of svc.databases) {
         const file = backupFilePath(pre.backupDir, vol);
-        await verifyBackupVolumeFile(vol, pre.backupDir);
-        if (vol.mode === "tar" && !vol.resolvedName) {
-          throw new Error(
-            `Backup entry ${vol.name} is missing its resolved docker volume name — re-create the backup.`,
-          );
-        }
-        if (vol.mode !== "pg_dump") continue;
-        if (!vol.postgresUser || !vol.postgresDb) {
-          throw new Error(
-            `Backup entry ${vol.name} is missing postgres credentials — re-create the backup.`,
-          );
-        }
-        // pg_dump restores require a live server. A service can use this mode
-        // regardless of its id, so never infer the behavior from `postgis`.
+        // Database restores require a live server. A service can hold a
+        // database regardless of its id, so never infer the behavior from `postgis`.
         if (!active.has(svc.id)) {
           log.dim(`  starting ${svc.id} for restore…`);
           await dockerCompose(ctx, ["start", svc.id]);
@@ -523,10 +543,9 @@ export async function restoreBackup(
 
     for (const svc of pre.targets) {
       log.info(kleur.bold(`◆ ${svc.id}`));
-      const pgVolumes = svc.volumes.filter((volume) => volume.mode === "pg_dump");
-      const tarVolumes = svc.volumes.filter((volume) => volume.mode === "tar");
+      const tarVolumes = svc.volumes;
 
-      for (const vol of pgVolumes) {
+      for (const vol of svc.databases) {
         const file = backupFilePath(pre.backupDir, vol);
         if (!active.has(svc.id)) {
           log.dim(`  starting ${svc.id} for restore…`);
@@ -534,8 +553,8 @@ export async function restoreBackup(
           active.add(svc.id);
           if (!running.has(svc.id)) startedForRestore.add(svc.id);
         }
-        const user = vol.postgresUser ?? "";
-        const db = vol.postgresDb ?? "";
+        const user = vol.postgresUser;
+        const db = vol.postgresDb;
         log.dim(`  restoring database ${db} (user=${user}) from ${vol.file}…`);
         // The live database stays in place until the restored one replaces it.
         await pgRestoreFromFile(ctx, svc.id, file, user, db, plans.get(vol) ?? null, {
@@ -561,7 +580,7 @@ export async function restoreBackup(
       for (const vol of tarVolumes) {
         backupFilePath(pre.backupDir, vol);
         log.dim(`  restoring volume ${vol.resolvedName} from ${vol.file}…`);
-        await tarRestoreFromFile(vol.resolvedName ?? "", pre.backupDir, vol.file);
+        await tarRestoreFromFile(vol.resolvedName, pre.backupDir, vol.file);
       }
     }
 
@@ -597,9 +616,12 @@ export async function restoreBackup(
       active.add(id);
     }
 
-    const volCount = pre.targets.reduce((n, s) => n + s.volumes.length, 0);
+    const componentCount = pre.targets.reduce(
+      (n, s) => n + s.databases.length + s.volumes.length,
+      0,
+    );
     log.ok(
-      `Restore of ${kleur.bold(input.backupId)} complete — ${pre.targets.length} services, ${volCount} volumes`,
+      `Restore of ${kleur.bold(input.backupId)} complete — ${pre.targets.length} services, ${componentCount} components`,
     );
     return { stopped: [...new Set(stopped)].filter((id) => !active.has(id)) };
   } catch (err) {

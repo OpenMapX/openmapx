@@ -208,7 +208,11 @@ export function createdBy(open: OpenUpdate, revisionId: string, serviceIds: read
   ];
 }
 
-/** Writes the update's backup manifest; `release` and `generation` default to the update's original. */
+/**
+ * Writes the update's pre-update backup manifest, scoped to the platform
+ * database as the update job takes it; `release` and `generation` default to
+ * the update's original.
+ */
 export function writeBackup(
   open: OpenUpdate,
   manifest: {
@@ -221,38 +225,39 @@ export function writeBackup(
 ): void {
   const directory = join(open.infraDir, "backups", BACKUP_ID);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const createdAt = manifest.createdAt ?? new Date(T0 - HOUR).toISOString();
   writeFileSync(
     join(directory, "manifest.json"),
     JSON.stringify({
       formatVersion: coreServices.BACKUP_FORMAT_VERSION,
       name: BACKUP_ID,
-      createdAt: manifest.createdAt ?? new Date(T0 - HOUR).toISOString(),
-      scope: "instance",
+      createdAt,
+      expiresAt: manifest.expiresAt ?? coreServices.backupRetentionExpiry(createdAt, 36500),
+      scope: "services",
       labels: {
         "openmapx.purpose": "pre-update",
+        "openmapx.job": "0193",
+        "openmapx.targetRelease": next.release,
         "openmapx.generation": manifest.generation ?? open.G0,
       },
-      ...(manifest.expiresAt ? { expiresAt: manifest.expiresAt } : {}),
       release: {
         release: current.release,
         manifestDigest: manifest.manifestDigest ?? coreServices.releaseManifestDigest(current),
+        ociDigest: null,
       },
       databaseMigration: null,
-      services: [
+      keys: { secretsKey: "c".repeat(64), erasureJournalKey: "d".repeat(64) },
+      services: [{ id: "postgis", version: "1" }],
+      components: [
         {
-          id: "postgis",
-          version: "1",
-          volumes: [
-            {
-              name: "openmapx-pgdata",
-              mode: "pg_dump",
-              file: "postgis.dump",
-              sizeBytes: manifest.dumpBytes ?? 1_000_000,
-              sha256: "a".repeat(64),
-              postgresUser: "postgres",
-              postgresDb: "openmapx",
-            },
-          ],
+          kind: "database",
+          service: "postgis",
+          volume: "openmapx-pgdata",
+          file: "postgis.dump",
+          sizeBytes: manifest.dumpBytes ?? 1_000_000,
+          sha256: "a".repeat(64),
+          postgresUser: "postgres",
+          postgresDb: "openmapx",
         },
       ],
     }),

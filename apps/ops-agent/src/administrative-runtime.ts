@@ -54,7 +54,6 @@ import {
 } from "./runtime";
 
 const MAX_BACKUP_MANIFEST_BYTES = 1024 * 1024;
-const MAX_BACKUP_SERVICES = 256;
 const MAX_BACKUP_VOLUMES = 4_096;
 const MAX_CLI_OUTPUT_BYTES = 1024 * 1024;
 const MAX_CLI_DURATION_MS = 30 * 60_000;
@@ -117,61 +116,9 @@ export interface AdministrativeReleaseRuntimeOptions {
 }
 
 interface ParsedBackupManifest {
-  name: string;
-  createdAt: string;
-  expiresAt?: string;
-  /** The release the installation had applied, or null when it pinned none. */
-  release: string | null;
-  formatVersion: typeof coreServices.BACKUP_FORMAT_VERSION;
+  manifest: coreServices.BackupManifest;
+  /** SHA-256 of the exact manifest bytes that were parsed. */
   manifestDigest: string;
-  /** The backup's labels; none when it has none or they are not valid labels. */
-  labels: Record<string, string>;
-  services: Array<{
-    id: string;
-    version: string;
-    volumes: Array<{
-      name: string;
-      file: string;
-      mode: "tar" | "pg_dump";
-      sizeBytes: number;
-      sha256: string;
-    }>;
-  }>;
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
-/** The manifest's `release`: the applied release's id, or null when none was pinned. */
-function parseBackupRelease(value: unknown): string | null {
-  if (value === null) return null;
-  if (
-    !isPlainRecord(value) ||
-    Object.keys(value).length !== 2 ||
-    typeof value.release !== "string" ||
-    !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value.release) ||
-    typeof value.manifestDigest !== "string" ||
-    !/^[a-f0-9]{64}$/.test(value.manifestDigest)
-  )
-    throw new Error("Backup authority rejected");
-  return value.release;
-}
-
-function assertBackupDatabaseMigration(value: unknown): void {
-  if (value === null) return;
-  if (
-    !isPlainRecord(value) ||
-    Object.keys(value).length !== 2 ||
-    !(
-      value.tag === null ||
-      (typeof value.tag === "string" && /^\d{4}_[a-z0-9_]{1,120}$/.test(value.tag))
-    ) ||
-    typeof value.when !== "number" ||
-    !Number.isSafeInteger(value.when) ||
-    value.when <= 0
-  )
-    throw new Error("Backup authority rejected");
 }
 
 interface DataAuthorityService {
@@ -264,106 +211,14 @@ function parseManifest(rootDir: string, backupId: string): ParsedBackupManifest 
   } catch {
     throw new Error("Backup authority rejected");
   }
-  if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+  let manifest: coreServices.BackupManifest;
+  try {
+    manifest = coreServices.parseBackupManifest(candidate, `backup ${backupId}`);
+  } catch {
     throw new Error("Backup authority rejected");
   }
-  const raw = candidate as Record<string, unknown>;
-  if (
-    raw.name !== backupId ||
-    typeof raw.createdAt !== "string" ||
-    !Number.isFinite(Date.parse(raw.createdAt)) ||
-    !Array.isArray(raw.services) ||
-    raw.services.length > MAX_BACKUP_SERVICES
-  ) {
-    throw new Error("Backup authority rejected");
-  }
-  if (raw.formatVersion !== coreServices.BACKUP_FORMAT_VERSION)
-    throw new Error("Backup authority rejected");
-  const release = parseBackupRelease(raw.release);
-  assertBackupDatabaseMigration(raw.databaseMigration);
-  if (raw.expiresAt !== undefined)
-    coreServices.backupRetentionExpiry(String(raw.createdAt), 36500, raw.expiresAt);
-  const seenServices = new Set<string>();
-  let volumeCount = 0;
-  const services = raw.services.map((value) => {
-    if (!value || typeof value !== "object" || Array.isArray(value)) {
-      throw new Error("Backup authority rejected");
-    }
-    const service = value as Record<string, unknown>;
-    if (
-      typeof service.id !== "string" ||
-      !SERVICE_ID.test(service.id) ||
-      seenServices.has(service.id) ||
-      typeof service.version !== "string" ||
-      service.version.length < 1 ||
-      service.version.length > 64 ||
-      !Array.isArray(service.volumes)
-    ) {
-      throw new Error("Backup authority rejected");
-    }
-    seenServices.add(service.id);
-    volumeCount += service.volumes.length;
-    if (volumeCount > MAX_BACKUP_VOLUMES) throw new Error("Backup authority rejected");
-    const volumes = service.volumes.map((entry) => {
-      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
-        throw new Error("Backup authority rejected");
-      }
-      const rawVolume = entry as Record<string, unknown>;
-      const sizeBytes = rawVolume.sizeBytes;
-      if (typeof sizeBytes !== "number" || !Number.isSafeInteger(sizeBytes) || sizeBytes < 0) {
-        throw new Error("Backup authority rejected");
-      }
-      const name = rawVolume.name;
-      const file = rawVolume.file;
-      const mode = rawVolume.mode;
-      const sha256 = rawVolume.sha256;
-      const resolvedName = rawVolume.resolvedName;
-      const postgresUser = rawVolume.postgresUser;
-      const postgresDb = rawVolume.postgresDb;
-      if (typeof name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/.test(name)) {
-        throw new Error("Backup authority rejected");
-      }
-      if (mode !== "tar" && mode !== "pg_dump") throw new Error("Backup authority rejected");
-      if (typeof file !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/.test(file))
-        throw new Error("Backup authority rejected");
-      if (typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256)) {
-        throw new Error("Backup authority rejected");
-      }
-      if (
-        mode === "tar" &&
-        (typeof resolvedName !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(resolvedName))
-      ) {
-        throw new Error("Backup authority rejected");
-      }
-      if (
-        mode === "pg_dump" &&
-        (typeof postgresUser !== "string" ||
-          !coreServices.isSafePostgresIdentifier(postgresUser) ||
-          typeof postgresDb !== "string" ||
-          !coreServices.isSafePostgresIdentifier(postgresDb))
-      ) {
-        throw new Error("Backup authority rejected");
-      }
-      return {
-        name,
-        file,
-        mode: mode as "tar" | "pg_dump",
-        sizeBytes,
-        sha256,
-      };
-    });
-    return { id: service.id, version: service.version, volumes };
-  });
-  return {
-    name: backupId,
-    createdAt: new Date(raw.createdAt).toISOString(),
-    ...(raw.expiresAt !== undefined ? { expiresAt: String(raw.expiresAt) } : {}),
-    release,
-    formatVersion: coreServices.BACKUP_FORMAT_VERSION,
-    manifestDigest: createHash("sha256").update(contents).digest("hex"),
-    labels: coreServices.backupLabelsSchema.safeParse(raw.labels ?? {}).data ?? {},
-    services,
-  };
+  if (manifest.name !== backupId) throw new Error("Backup authority rejected");
+  return { manifest, manifestDigest: createHash("sha256").update(contents).digest("hex") };
 }
 
 /**
@@ -374,7 +229,7 @@ function parseManifest(rootDir: string, backupId: string): ParsedBackupManifest 
 export function readBackupLabels(rootDir: string, backupId: string): Record<string, string> | null {
   try {
     assertBackupId(backupId);
-    return parseManifest(rootDir, backupId).labels;
+    return { ...parseManifest(rootDir, backupId).manifest.labels };
   } catch {
     return null;
   }
@@ -412,7 +267,7 @@ function inspectBackupInventory(rootDir: string): OpsResultFor<"backup.list"> {
       warningCount += 1;
       continue;
     }
-    let manifest: ParsedBackupManifest;
+    let parsed: ParsedBackupManifest;
     try {
       const children = listDescriptorAnchoredDirectory(backupRoot(rootDir), [entry.name], {
         maximumEntries: MAX_BACKUP_VOLUMES + 1,
@@ -422,57 +277,60 @@ function inspectBackupInventory(rootDir: string): OpsResultFor<"backup.list"> {
         warningCount += 1;
         continue;
       }
-      manifest = parseManifest(rootDir, entry.name);
+      parsed = parseManifest(rootDir, entry.name);
     } catch {
       backups.push(corruptEntry(entry.name, "invalid_manifest"));
       warningCount += 1;
       continue;
     }
-    const volumeDetails = manifest.services.flatMap((service) =>
-      service.volumes.map((volume) => ({
-        serviceId: service.id,
-        volumeId: volume.name,
-        mode: volume.mode,
-        sizeBytes: volume.sizeBytes,
-        sha256: volume.sha256,
-      })),
+    const { manifest } = parsed;
+    // Until the inventory reports components, database and volume components
+    // keep the volume entries of its result.
+    const volumeDetails = manifest.components.flatMap((component) =>
+      component.kind === "database" || component.kind === "volume"
+        ? [
+            {
+              serviceId: component.service,
+              volumeId: component.volume,
+              mode: component.kind === "database" ? ("pg_dump" as const) : ("tar" as const),
+              sizeBytes: component.sizeBytes,
+              sha256: component.sha256,
+            },
+          ]
+        : [],
     );
+    const files = [...manifest.components, ...manifest.foreignComponents];
     let verified = true;
-    if (verified) {
-      for (const service of manifest.services) {
-        for (const volume of service.volumes) {
-          try {
-            const measured = hashDescriptorAnchoredFile(
-              backupRoot(rootDir),
-              [entry.name, volume.file],
-              {
-                maximumBytes: Number.MAX_SAFE_INTEGER,
-                expectedBytes: volume.sizeBytes,
-                expectedSha256: volume.sha256,
-              },
-            );
-            if (measured.sizeBytes !== volume.sizeBytes || measured.sha256 !== volume.sha256)
-              verified = false;
-          } catch {
-            verified = false;
-          }
-          if (!verified) break;
-        }
-        if (!verified) break;
+    for (const component of files) {
+      try {
+        const measured = hashDescriptorAnchoredFile(
+          backupRoot(rootDir),
+          [entry.name, component.file],
+          {
+            maximumBytes: Number.MAX_SAFE_INTEGER,
+            expectedBytes: component.sizeBytes,
+            expectedSha256: component.sha256,
+          },
+        );
+        if (measured.sizeBytes !== component.sizeBytes || measured.sha256 !== component.sha256)
+          verified = false;
+      } catch {
+        verified = false;
       }
+      if (!verified) break;
     }
     backups.push({
       backupId: entry.name,
-      createdAt: manifest.createdAt,
-      ...(manifest.expiresAt ? { expiresAt: manifest.expiresAt } : {}),
-      release: manifest.release,
-      manifestDigest: manifest.manifestDigest,
+      createdAt: new Date(manifest.createdAt).toISOString(),
+      expiresAt: manifest.expiresAt,
+      release: manifest.release?.release ?? null,
+      manifestDigest: parsed.manifestDigest,
       formatVersion: manifest.formatVersion,
       verified,
       volumes: volumeDetails,
       serviceCount: manifest.services.length,
       volumeCount: volumeDetails.length,
-      totalBytes: volumeDetails.reduce((total, volume) => total + volume.sizeBytes, 0),
+      totalBytes: files.reduce((total, component) => total + component.sizeBytes, 0),
     });
   }
   backups.sort(
@@ -500,7 +358,7 @@ export async function inspectBackupAuthority(
     if (kind === "backup.create") return entry === undefined;
     if (entry?.type !== "directory") return false;
     if (kind === "backup.delete") return true;
-    const manifest = parseManifest(rootDir, backupId);
+    const { manifest } = parseManifest(rootDir, backupId);
     const available = new Set(manifest.services.map((service) => service.id));
     return serviceIds.every((serviceId) => available.has(serviceId));
   } catch {
@@ -1217,7 +1075,7 @@ export function createAdministrativeRuntime(
     await withBackupStoreLock(options.rootDir, async () => {
       const digest = inspectBackupManifestDigest(options.rootDir, operation.backupId);
       if (digest === null) throw new Error("Backup authority rejected");
-      const manifest = parseManifest(options.rootDir, operation.backupId);
+      const { manifest } = parseManifest(options.rootDir, operation.backupId);
       const available = new Set(manifest.services.map((service) => service.id));
       if (!(operation.serviceIds ?? []).every((serviceId) => available.has(serviceId))) {
         throw new Error("Backup authority rejected");

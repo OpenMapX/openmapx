@@ -54,6 +54,7 @@ import { pgDumpToFile } from "../src/commands/backup-processes";
 import { execPsql } from "../src/commands/users";
 import { restoreBackup } from "../src/lib/backup-restore";
 import { databaseClientExec } from "../src/lib/database-session";
+import { formatOneManifest } from "./helpers/backup-manifest";
 
 const runIntegration = process.env.OPENMAPX_RUN_RESTORE_DATABASE_TESTS === "1";
 const POSTGIS_IMAGE =
@@ -394,10 +395,11 @@ async function createDatabaseBackup(name: string, includeScratch = false): Promi
     DATABASE,
     path,
   );
-  const volumes: Array<Record<string, unknown>> = [
+  const components: Array<Record<string, unknown>> = [
     {
-      name: "openmapx-pgdata",
-      mode: "pg_dump",
+      kind: "database",
+      service: "postgis",
+      volume: "openmapx-pgdata",
       file,
       sizeBytes: statSync(path).size,
       sha256: await sha256(path),
@@ -435,31 +437,22 @@ async function createDatabaseBackup(name: string, includeScratch = false): Promi
     };
     const resolvedName = config.volumes?.scratch?.name;
     if (!resolvedName) throw new Error("fixture scratch volume name is unavailable");
-    volumes.push({
-      name: "restore-scratch",
+    components.push({
+      kind: "volume",
+      service: "postgis",
+      volume: "restore-scratch",
       resolvedName,
-      mode: "tar",
       file: tarFile,
       sizeBytes: statSync(tarPath).size,
       sha256: await sha256(tarPath),
     });
   }
-  const manifest = {
-    formatVersion: 1,
+  const manifest = formatOneManifest({
     name,
     createdAt: new Date().toISOString(),
-    scope: "instance",
-    labels: {},
-    release: null,
-    databaseMigration: null,
-    services: [
-      {
-        id: "postgis",
-        version: "1.0.0",
-        volumes,
-      },
-    ],
-  };
+    services: [{ id: "postgis" }],
+    components,
+  });
   writeFileSync(join(backupDir, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`, {
     mode: 0o400,
   });

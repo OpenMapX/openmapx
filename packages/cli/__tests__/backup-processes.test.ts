@@ -29,7 +29,9 @@ function fixtureMode(mode: string) {
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "openmapx-backup-transport-"));
   mkdirSync(join(root, "services/postgis"), { recursive: true });
-  mkdirSync(join(root, "infra/docker"), { recursive: true });
+  mkdirSync(join(root, "infra/docker/secrets"), { recursive: true });
+  writeFileSync(join(root, "infra/docker/secrets/secrets-key"), "fixture secrets key");
+  writeFileSync(join(root, "infra/docker/secrets/erasure-journal-key"), "fixture journal key");
   mkdirSync(join(root, "bin"));
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
   mkdirSync(join(root, "apps/api/src/db/migrations/meta"), { recursive: true });
@@ -285,11 +287,11 @@ it("refuses a clean Docker exit without a dump completion record", async () => {
 
 it("writes pg_dump's custom-format archive unchanged after confirmed completion", async () => {
   const result = await createBackup({ rootDir: root, name: "complete" });
-  const volume = result.manifest.services[0]?.volumes[0];
-  if (!volume) throw Error("Missing fixture backup volume");
+  const volume = result.manifest.components[0];
+  if (!volume) throw Error("Missing fixture backup component");
   expect(result.manifest.formatVersion).toBe(1);
   expect(volume).toMatchObject({
-    mode: "pg_dump",
+    kind: "database",
     postgresUser: "postgres",
     postgresDb: "synthetic",
   });
