@@ -65,6 +65,7 @@ let state: {
   inventory: BackupInventory | Error;
   release: ReleaseStatus | ReleaseStatusUnavailable;
   jobs: StoredJob[];
+  installedAt: Date | null | Error;
   staleFallbackSince: string | null;
   operationRuns: Awaited<ReturnType<BackupsTickDeps["latestOperationRuns"]>>;
   enqueueCalls: Array<[AdminJobType, Record<string, unknown>, string | null]>;
@@ -196,6 +197,10 @@ const deps: BackupsTickDeps = {
         ? [payload.name]
         : [];
     }),
+  installedAt: async () => {
+    if (state.installedAt instanceof Error) throw state.installedAt;
+    return state.installedAt;
+  },
   staleFallbackSince: async () => state.staleFallbackSince,
   recentScheduledRuns: async (limit) =>
     state.jobs
@@ -249,6 +254,7 @@ beforeEach(() => {
     inventory: inventoryOf([backupEntry("scheduled-10", "scheduled", 10)]),
     release: { update: null, progress: null, open: false } as ReleaseStatus,
     jobs: [],
+    installedAt: new Date("2026-01-01T00:00:00Z"),
     staleFallbackSince: null,
     operationRuns: { create: null, restore: null, delete: null, prune: null },
     enqueueCalls: [],
@@ -395,6 +401,74 @@ describe("runBackupsTick", () => {
         null,
       ],
     ]);
+  });
+
+  it("takes no slot from before the install and the next slot when it arrives", async () => {
+    state.installedAt = new Date("2026-12-10T11:00:00Z");
+    now("2026-12-10T11:01:00Z");
+    await runBackupsTick(deps, signal);
+    now("2026-12-11T03:59:00Z");
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.schedule.run")).toEqual([]);
+    now("2026-12-11T04:01:00Z");
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.schedule.run")).toEqual([
+      ["backup.schedule.run", { slot: "2026-12-11T04:00:00.000Z" }, null],
+    ]);
+  });
+
+  it("takes today's slot on an instance installed before it", async () => {
+    state.installedAt = new Date("2026-12-10T03:00:00Z");
+    now("2026-12-10T04:02:00Z");
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.schedule.run")).toEqual([
+      ["backup.schedule.run", { slot: "2026-12-10T04:00:00.000Z" }, null],
+    ]);
+  });
+
+  it("catches up exactly once on an instance installed long ago and down for days", async () => {
+    state.installedAt = new Date("2025-06-01T00:00:00Z");
+    jobs([
+      {
+        type: "backup.schedule.run",
+        status: "succeeded",
+        payload: { slot: "2026-12-05T04:00:00.000Z" },
+        startedAt: "2026-12-05T04:00:10.000Z",
+        finishedAt: "2026-12-05T05:00:00.000Z",
+      },
+    ]);
+    now("2026-12-10T12:00:00Z");
+    await runBackupsTick(deps, signal);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.schedule.run")).toEqual([
+      ["backup.schedule.run", { slot: "2026-12-10T04:00:00.000Z" }, null],
+    ]);
+  });
+
+  it("catches up as before when the install time cannot be read", async () => {
+    state.installedAt = new Error("database unavailable");
+    now("2026-12-10T12:00:00Z");
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.schedule.run")).toEqual([
+      ["backup.schedule.run", { slot: "2026-12-10T04:00:00.000Z" }, null],
+    ]);
+  });
+
+  it("takes no earlier slot on an instance without an account yet", async () => {
+    state.installedAt = null;
+    now("2026-12-10T04:01:00Z");
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.schedule.run")).toEqual([]);
+  });
+
+  it("does not report a fresh instance as stale before its first slot", async () => {
+    state.installedAt = new Date("2026-12-10T04:05:00Z");
+    state.inventory = inventoryOf([]);
+    state.staleFallbackSince = "2026-12-10T04:05:00.000Z";
+    now("2026-12-11T03:59:00Z");
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.schedule.run")).toEqual([]);
+    expect(raisedKeys()).not.toContain("backup-stale");
   });
 
   it("enqueues retention deletes once, without an actor, and keeps the backup an open update names", async () => {

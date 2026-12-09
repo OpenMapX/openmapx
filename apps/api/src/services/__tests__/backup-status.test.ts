@@ -392,6 +392,16 @@ describe("the backup summary and status", () => {
     expect((await readAdminBackupStatus()).stale).toBeNull();
   });
 
+  it("reads a fresh instance as not stale and names its first slot after the install", async () => {
+    settings({ "backups.scheduleTime": "04:00" });
+    inventory([]);
+    jobReads.readStaleFallbackSince.mockResolvedValue("2026-12-10T11:30:00.000Z");
+    await expect(readAdminBackupStatus()).resolves.toMatchObject({
+      stale: null,
+      nextScheduledAt: "2026-12-11T04:00:00.000Z",
+    });
+  });
+
   it("keeps the database fields when the agent cannot list the store", async () => {
     executeAndWait.mockRejectedValue(new Error("agent unavailable"));
     settings({ "backups.scheduleTime": "02:30" });

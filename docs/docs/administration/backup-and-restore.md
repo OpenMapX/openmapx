@@ -551,7 +551,10 @@ A slot waits while an update, a configuration change, an extension install or
 removal, or another backup operation is queued or running, and while an update
 is open or its state cannot be read; the backup starts at the first tick after
 that. A slot that was already served is not taken again, and a later slot
-replaces one that is still waiting.
+replaces one that is still waiting. After the API was down, it takes the most
+recent missed slot once when it is back, never several. A slot from before the
+instance was set up (its first account was created) is not taken, so a new
+instance's first scheduled backup runs at its first slot after setup.
 
 **While a backup runs**, scheduled or manual, **Collect diagnostics** and the
 update check stay available, because both only read. Other host changes, such

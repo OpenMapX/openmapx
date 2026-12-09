@@ -39,6 +39,7 @@ import {
   readReleaseStatus,
 } from "./release-status";
 import { registerPeriodicTask } from "./scheduler";
+import { readInstalledAt } from "./update-check-store";
 
 export const BACKUPS_TICK_TASK = "backups-tick";
 
@@ -62,6 +63,11 @@ export interface BackupsTickDeps {
    * exists in any status, or one started at or after the slot.
    */
   scheduleSlotServed(slot: Date): Promise<boolean>;
+  /**
+   * When the instance was set up, as its first account's creation; null
+   * before one exists. Throws when it cannot be read.
+   */
+  installedAt(): Promise<Date | null>;
   /** The names of backups whose retention delete failed at or after `since`. */
   failedRetentionDeletesSince(since: Date): Promise<string[]>;
   /**
@@ -96,6 +102,7 @@ export function backupsTickDeps(): BackupsTickDeps {
     readReleaseStatus: () => readReleaseStatus(),
     activeJobs: readActiveJobs,
     scheduleSlotServed: readScheduleSlotServed,
+    installedAt: readInstalledAt,
     failedRetentionDeletesSince: readFailedRetentionDeletesSince,
     staleFallbackSince: readStaleFallbackSince,
     recentScheduledRuns: readRecentScheduledRuns,
@@ -166,6 +173,23 @@ function retentionCandidate(entry: BackupInventory["backups"][number]): Retentio
 }
 
 /**
+ * Whether the slot is earlier than the instance's setup. The catch-up covers
+ * downtime, so a fresh install's first scheduled backup runs at its first slot
+ * instead of at once. An instance without an account is not set up yet and
+ * takes no earlier slot; when the setup time cannot be read, every slot
+ * counts, so backups never stop over it.
+ */
+async function slotBeforeInstall(deps: BackupsTickDeps, slot: Date, now: Date): Promise<boolean> {
+  let installedAt: Date | null;
+  try {
+    installedAt = await deps.installedAt();
+  } catch {
+    return false;
+  }
+  return slot.getTime() < (installedAt ?? now).getTime();
+}
+
+/**
  * One run: the scheduled backup, local count retention, then the items. When
  * the inventory cannot be read it does nothing else. While `release.status`
  * cannot be read it neither creates nor deletes a backup. A step that fails
@@ -199,6 +223,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
       !activeJobs.some((job) => job.type === "backup.schedule.run") &&
       !activeJobs.some(tickWaitsFor) &&
       !updateActive({ activeJobs, releaseOpen }) &&
+      !(await slotBeforeInstall(deps, slot, now)) &&
       !(await deps.scheduleSlotServed(slot))
     ) {
       try {
