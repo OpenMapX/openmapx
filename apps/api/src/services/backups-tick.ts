@@ -68,6 +68,8 @@ export interface BackupsTickDeps {
    * before one exists. Throws when it cannot be read.
    */
   installedAt(): Promise<Date | null>;
+  /** When this API process started; the same value for the process's whole life. */
+  startedAt(): Date;
   /** The names of backups whose retention delete failed at or after `since`. */
   failedRetentionDeletesSince(since: Date): Promise<string[]>;
   /**
@@ -93,6 +95,14 @@ export interface BackupsTickDeps {
   resolveAttention(key: string): Promise<void>;
 }
 
+let apiStartedAt: Date | undefined;
+
+/** When this API process started, taken from its uptime at the first call and kept. */
+function processStartedAt(): Date {
+  apiStartedAt ??= new Date(Date.now() - process.uptime() * 1000);
+  return apiStartedAt;
+}
+
 /** The production wiring of every dependency above. */
 export function backupsTickDeps(): BackupsTickDeps {
   return {
@@ -103,6 +113,7 @@ export function backupsTickDeps(): BackupsTickDeps {
     activeJobs: readActiveJobs,
     scheduleSlotServed: readScheduleSlotServed,
     installedAt: readInstalledAt,
+    startedAt: processStartedAt,
     failedRetentionDeletesSince: readFailedRetentionDeletesSince,
     staleFallbackSince: readStaleFallbackSince,
     recentScheduledRuns: readRecentScheduledRuns,
@@ -175,18 +186,22 @@ function retentionCandidate(entry: BackupInventory["backups"][number]): Retentio
 /**
  * Whether the slot is earlier than the instance's setup. The catch-up covers
  * downtime, so a fresh install's first scheduled backup runs at its first slot
- * instead of at once. An instance without an account is not set up yet and
- * takes no earlier slot; when the setup time cannot be read, every slot
- * counts, so backups never stop over it.
+ * instead of at once. When the setup time cannot be read, every slot counts,
+ * so backups never stop over it.
  */
-async function slotBeforeInstall(deps: BackupsTickDeps, slot: Date, now: Date): Promise<boolean> {
+async function slotBeforeInstall(deps: BackupsTickDeps, slot: Date): Promise<boolean> {
   let installedAt: Date | null;
   try {
     installedAt = await deps.installedAt();
   } catch {
     return false;
   }
-  return slot.getTime() < (installedAt ?? now).getTime();
+  // Deleting the first account moves the anchor to the oldest one left; a
+  // slot missed before that account was created is then not caught up.
+  // Without any account the API's start stands in: slots after it are served,
+  // and a restart before the first account only forgoes the catch-up of a
+  // slot missed while the API was down.
+  return slot.getTime() < (installedAt ?? deps.startedAt()).getTime();
 }
 
 /**
@@ -223,7 +238,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
       !activeJobs.some((job) => job.type === "backup.schedule.run") &&
       !activeJobs.some(tickWaitsFor) &&
       !updateActive({ activeJobs, releaseOpen }) &&
-      !(await slotBeforeInstall(deps, slot, now)) &&
+      !(await slotBeforeInstall(deps, slot)) &&
       !(await deps.scheduleSlotServed(slot))
     ) {
       try {

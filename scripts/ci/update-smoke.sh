@@ -534,7 +534,7 @@ update_refused_by_backup_job() {
     const { jobs } = JSON.parse(fs.readFileSync(0, "utf8"));
     const job = (Array.isArray(jobs) ? jobs : []).find(
       (entry) => typeof entry?.type === "string" && entry.type.startsWith("backup.") &&
-        typeof entry.id === "string",
+        entry.source === "application" && typeof entry.id === "string",
     );
     if (job) console.log(job.id);
   ' <<<"$jobs" 2>/dev/null)" || return 1

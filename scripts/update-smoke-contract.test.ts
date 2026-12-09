@@ -242,9 +242,16 @@ describe("update smoke script", () => {
     /**
      * Runs update_apply with fakes for the CLI and the API: each attempt
      * writes the next of `logs` and exits with the next of `codes`. Prints the
-     * attempts and the calls the fakes saw, then the status.
+     * attempts and the calls the fakes saw, then the status. The backup job
+     * reads as `jobStatus` (default succeeded); `command` replaces the call.
      */
-    function applyWith(fake: { codes: number[]; logs: string[]; activeJobs: unknown[] }) {
+    function applyWith(fake: {
+      codes: number[];
+      logs: string[];
+      activeJobs: unknown[];
+      jobStatus?: string;
+      command?: string;
+    }) {
       const work = mkdtempSync(join(tmpdir(), "update-smoke-"));
       try {
         const result = spawnSync(
@@ -270,11 +277,11 @@ describe("update smoke script", () => {
                echo "$1 $2" >>"$work/api-calls"
                case "$2" in
                  "/api/admin/jobs?status=active&limit=200") printf '%s' "$ACTIVE" ;;
-                 "/api/admin/jobs/job-backup?source=application") printf '{"status":"succeeded"}' ;;
+                 "/api/admin/jobs/job-backup?source=application") printf '{"status":"%s"}' "$JOB_STATUS" ;;
                  *) return 22 ;;
                esac
              }
-             update_apply case-name release-id digest
+             $COMMAND
              echo "status $?"`,
             "update-smoke",
             "scripts/ci/update-smoke.sh",
@@ -288,6 +295,8 @@ describe("update smoke script", () => {
               CODES: fake.codes.join(" "),
               LOGS: fake.logs.join("|"),
               ACTIVE: JSON.stringify({ jobs: fake.activeJobs, total: fake.activeJobs.length }),
+              JOB_STATUS: fake.jobStatus ?? "succeeded",
+              COMMAND: fake.command ?? "update_apply case-name release-id digest",
             },
           },
         );
@@ -302,7 +311,42 @@ describe("update smoke script", () => {
     }
 
     const conflict = "✗ Administrative API returned HTTP 409";
-    const backupJob = { id: "job-backup", type: "backup.schedule.run", status: "running" };
+    const backupJob = {
+      id: "job-backup",
+      type: "backup.schedule.run",
+      status: "running",
+      source: "application",
+    };
+
+    it("finds the backup job behind another active job", () => {
+      const { stdout } = applyWith({
+        codes: [1, 0],
+        logs: [conflict, "done"],
+        activeJobs: [
+          { id: "job-sync", type: "transit.sync", status: "running", source: "data-manager" },
+          { id: "job-other", type: "backup.verify.run", status: "running", source: "data-manager" },
+          backupJob,
+        ],
+      });
+      expect(stdout).toContain("backup job job-backup");
+      expect(stdout).toContain("attempt 2");
+      expect(stdout).toContain("status 0");
+    });
+
+    it("fails when the backup job has not ended within the wait", () => {
+      const { stdout, apiCalls } = applyWith({
+        codes: [],
+        logs: [],
+        activeJobs: [],
+        jobStatus: "running",
+        command: "wait_for_backup_job job-backup 0",
+      });
+      expect(stdout).toContain(
+        "fail: backup job job-backup has not ended within the wait (last status: running)",
+      );
+      expect(stdout).not.toContain("status ");
+      expect(apiCalls).toContain("GET /api/admin/jobs/job-backup?source=application");
+    });
 
     it("waits for the backup job and applies the update once more", () => {
       const { stdout, apiCalls } = applyWith({
