@@ -49,6 +49,10 @@ const TAR_RECORD = 20 * BLOCK;
 // members from that same directory and not from whatever now has its path.
 const sourceDirectories = new WeakMap<PortableSource, FileIdentity>();
 
+/**
+ * A backup directory opened for streaming. Only the object `openPortableSource`
+ * returned can be streamed: a copy, a spread or a hand-built source is refused.
+ */
 export interface PortableSource {
   directory: string;
   manifestBytes: Buffer;
@@ -246,7 +250,10 @@ async function* portableChunks(source: PortableSource): AsyncGenerator<Uint8Arra
   yield Buffer.alloc(2 * BLOCK);
 }
 
-/** manifest.json first, then each member in `members` order; nothing is read before the first pull. */
+/**
+ * manifest.json first, then each member in `members` order; nothing is read before the first pull.
+ * Accepts only the object `openPortableSource` returned, not a copy of it.
+ */
 export function portableStream(
   source: PortableSource,
   signal?: AbortSignal,
