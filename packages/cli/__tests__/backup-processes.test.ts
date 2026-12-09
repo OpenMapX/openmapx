@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -5,11 +6,15 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
+import { gunzipSync } from "node:zlib";
+import { services as coreServices } from "@openmapx/core/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createBackup } from "../src/commands/backup";
 import {
@@ -20,6 +25,23 @@ import {
 import { withCliExecutionDeadline } from "../src/lib/execution-deadline";
 
 let root: string;
+const REF = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
+const signal = new AbortController().signal;
+
+/** Every `docker` invocation the fixture saw. */
+function dockerCommands(): string[][] {
+  return readFileSync(join(root, "commands"), "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as string[]);
+}
+
+/** The arguments of the archive helper's `docker run`. */
+function runArgs(): string[] {
+  const run = dockerCommands().find((args) => args[0] === "run");
+  if (!run) throw Error("No archive helper ran");
+  return run;
+}
 
 /** The fixture's behaviour, read by its `docker` from beside itself. */
 function fixtureMode(mode: string) {
@@ -71,7 +93,7 @@ if (args[0] === 'compose' && args.includes('config')) {
   process.exit(0);
 }
 if (args[0] === 'compose' && args.some(arg => arg.includes('drizzle.__drizzle_migrations'))) {
-  process.stdout.write('1000|0|\\n');
+  process.stdout.write('1000|f|f\\n');
   process.exit(0);
 }
 if (args[0] === 'compose' && (args.includes('start') || args.includes('stop'))) process.exit(0);
@@ -98,12 +120,11 @@ if (args[0] === 'ps') {
 }
 if (args[0] === 'run') {
   if (mode === 'tar-init-missing') { console.error('docker-init not found'); process.exit(125); }
-  const oldBind = args.find(arg => arg.endsWith(':/backup'));
-  const bind = args.find(arg => arg.startsWith('type=bind,'));
-  const dir = oldBind ? oldBind.slice(0,-8) : bind.split(',').find(arg => arg.startsWith('source=')).slice(7);
-  const output = args[args.indexOf('-czf') + 1].slice('/backup/'.length);
-  fs.writeFileSync(path.join(dir,output),'synthetic archive');
+  // Like the helper's tar: the archive goes to standard output only.
+  if (args[args.indexOf('-czf') + 1] !== '-') { console.error('Unexpected archive output'); process.exit(72); }
+  const zlib = require('node:zlib');
   if (mode.startsWith('tar-hold') || mode === 'tar-unresolved') {
+    process.stdout.write(zlib.gzipSync('synthetic archive').subarray(0, 8));
     fs.writeFileSync(file('container'),JSON.stringify({name:args[args.indexOf('--name')+1],label:args[args.indexOf('--label')+1],pid:process.pid}));
     fs.writeFileSync(file('started.partial'),String(process.pid));
     fs.renameSync(file('started.partial'),file('started'));
@@ -112,11 +133,14 @@ if (args[0] === 'run') {
       process.exit(130);
     });
     setInterval(() => {},1000);
+  } else if (mode === 'tar-corrupt') {
+    process.stdout.write('not gzip');
+    process.exitCode = 0;
   } else {
     if (mode === 'tar-chatty') {
-      process.stdout.write('progress'.repeat(15000));
+      process.stdout.write(zlib.gzipSync('progress'.repeat(150000)));
       process.stderr.write('warning'.repeat(15000));
-    }
+    } else process.stdout.write(zlib.gzipSync('synthetic archive'));
     process.exitCode = 0;
   }
 } else if (args[0] !== 'compose' || !args.includes('exec') || !args.includes('pg_dump')) {
@@ -166,6 +190,7 @@ if (mode.startsWith('hold')) {
   vi.stubEnv("OPENMAPX_ROOT_DIR", root);
   vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis");
   vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
+  vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", REF);
   fixtureMode("complete");
 });
 
@@ -377,57 +402,167 @@ it("leaves the bearer tables' rows out of the platform dump", async () => {
   }
 });
 
-it("gives the tar writer an init process and a non-recreating backup bind", async () => {
+/** Archives the one postgis volume with tar instead of dumping it. */
+function archivedWithTar() {
   const manifestPath = join(root, "services/postgis/service.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   manifest.volumes[0].backupMode = "tar";
   writeFileSync(manifestPath, JSON.stringify(manifest));
-  await createBackup({ rootDir: root, name: "archive" });
-  const commands = readFileSync(join(root, "commands"), "utf8")
-    .trim()
-    .split("\n")
-    .map((line) => JSON.parse(line) as string[]);
-  const run = commands.find((args) => args[0] === "run");
-  expect(run).toContain("--init");
-  expect(run).toContain("--mount");
-  expect(run).toContain(
-    `type=bind,source=${join(root, "infra/docker/backups/archive")},target=/backup`,
+}
+
+it("archives to standard output with the pinned helper as root without network or pull", async () => {
+  await tarVolumeToFile("openmapx_traefik-acme", root, "traefik__traefik-acme.tar.gz", signal, {
+    helperImage: REF,
+  });
+  const args = runArgs();
+  expect(args).toEqual([
+    "run",
+    "--rm",
+    "--init",
+    "--pull=never",
+    "--user",
+    "0:0",
+    "--network",
+    "none",
+    "--name",
+    expect.stringMatching(/^openmapx-backup-tar-[0-9a-f-]{36}$/),
+    "--label",
+    expect.stringMatching(/^openmapx\.backup-writer=[0-9a-f-]{36}$/),
+    "--entrypoint",
+    "tar",
+    "-v",
+    "openmapx_traefik-acme:/source:ro",
+    REF,
+    "-czf",
+    "-",
+    "-C",
+    "/source",
+    ".",
+  ]);
+  expect(args.join(" ")).not.toContain("/backup");
+  expect(args).not.toContain("alpine");
+});
+
+it("refuses a helper image that is not pinned before creating the file", async () => {
+  await expect(
+    tarVolumeToFile("v", root, "s__v.tar.gz", signal, { helperImage: "alpine" }),
+  ).rejects.toThrow("The archive helper image is not pinned");
+  expect(existsSync(join(root, "s__v.tar.gz"))).toBe(false);
+  expect(existsSync(join(root, "commands"))).toBe(false);
+});
+
+it("writes the archive as the CLI's own user, mode 0600, and returns its size and digest", async () => {
+  const result = await tarVolumeToFile(
+    "openmapx_traefik-acme",
+    root,
+    "traefik__traefik-acme.tar.gz",
+    signal,
+    { helperImage: REF },
   );
+  const path = join(root, "traefik__traefik-acme.tar.gz");
+  const stat = statSync(path);
+  expect(stat.uid).toBe(process.getuid?.());
+  expect(stat.mode & 0o777).toBe(0o600);
+  const bytes = readFileSync(path);
+  expect(gunzipSync(bytes).toString()).toBe("synthetic archive");
+  expect(result).toEqual({
+    sizeBytes: bytes.length,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  });
+});
+
+it("never writes through an existing file or link at the archive's name", async () => {
+  writeFileSync(join(root, "elsewhere"), "kept");
+  symlinkSync(join(root, "elsewhere"), join(root, "s__v.tar.gz"));
+  await expect(
+    tarVolumeToFile("v", root, "s__v.tar.gz", signal, { helperImage: REF }),
+  ).rejects.toMatchObject({ code: "EEXIST" });
+  expect(readFileSync(join(root, "elsewhere"), "utf8")).toBe("kept");
+  expect(existsSync(join(root, "commands"))).toBe(false);
+});
+
+it("fails an archive whose gzip stream is corrupt and removes it", async () => {
+  fixtureMode("tar-corrupt");
+  await expect(
+    tarVolumeToFile("v", root, "s__v.tar.gz", signal, { helperImage: REF }),
+  ).rejects.toThrow("Archive s__v.tar.gz failed its gzip check");
+  expect(existsSync(join(root, "s__v.tar.gz"))).toBe(false);
+});
+
+it("records the archive's own size and digest in the manifest", async () => {
+  archivedWithTar();
+  const result = await createBackup({ rootDir: root, name: "archive" });
+  const component = result.manifest.components[0];
+  if (!component) throw Error("Missing archive component");
+  const bytes = readFileSync(join(result.directory, component.file));
+  expect(component).toMatchObject({
+    kind: "volume",
+    sizeBytes: bytes.length,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  });
+  expect(runArgs()).toContain(REF);
+});
+
+it("writes archives the agent's prune inventory accepts", async () => {
+  archivedWithTar();
+  await createBackup({ rootDir: root, name: "b1" });
+  const infraDir = join(root, "infra/docker");
+  expect(() => coreServices.backupPruneInventory(infraDir, 30)).not.toThrow();
+  expect(coreServices.backupPruneInventory(infraDir, 30).corruptBackups).toEqual([]);
+});
+
+it("resolves no helper image for a backup that archives no volume", async () => {
+  vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", undefined);
+  await expect(createBackup({ rootDir: root, name: "dump-only" })).resolves.toMatchObject({
+    name: "dump-only",
+  });
+  expect(dockerCommands().some((args) => args[0] === "run" || args[0] === "container")).toBe(false);
+});
+
+it("refuses a backup that archives a volume when no helper image is pinned, before stopping anything", async () => {
+  vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", undefined);
+  archivedWithTar();
+  await expect(createBackup({ rootDir: root, name: "unpinned" })).rejects.toThrow(
+    "No pinned helper image is available; render the stack first",
+  );
+  expect(existsSync(join(root, "infra/docker/backups/unpinned"))).toBe(false);
+  expect(dockerCommands().some((args) => args.includes("stop"))).toBe(false);
 });
 
 it("drains chatty archive output without terminating a successful writer", async () => {
   fixtureMode("tar-chatty");
-  await expect(tarVolumeToFile("fixture_volume", root, "archive.gz")).resolves.toBeUndefined();
-  expect(readFileSync(join(root, "archive.gz"), "utf8")).toBe("synthetic archive");
+  await expect(
+    tarVolumeToFile("fixture_volume", root, "archive.gz", signal, { helperImage: REF }),
+  ).resolves.toMatchObject({ sizeBytes: expect.any(Number) });
+  expect(gunzipSync(readFileSync(join(root, "archive.gz"))).toString()).toBe(
+    "progress".repeat(150000),
+  );
 });
 
-it("refuses a comma in the tar bind path before stopping services", async () => {
+it("archives into a backups path with a comma, which no longer needs a bind", async () => {
   const oldRoot = root;
   root = `${root},comma`;
   renameSync(oldRoot, root);
   vi.stubEnv("OPENMAPX_ROOT_DIR", root);
   vi.stubEnv("PATH", `${join(root, "bin")}${delimiter}${process.env.PATH ?? ""}`);
-  const manifestPath = join(root, "services/postgis/service.json");
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-  manifest.volumes[0].backupMode = "tar";
-  writeFileSync(manifestPath, JSON.stringify(manifest));
-  await expect(createBackup({ rootDir: root, name: "unsupported" })).rejects.toThrow(
-    /unsupported backup bind path/i,
-  );
-  expect(existsSync(join(root, "commands"))).toBe(false);
+  archivedWithTar();
+  await expect(createBackup({ rootDir: root, name: "comma" })).resolves.toMatchObject({
+    name: "comma",
+  });
 });
 
 it("reaps the tar client before removing only its named and labelled helper", async () => {
   fixtureMode("tar-hold");
   const controller = new AbortController();
-  const observed = tarVolumeToFile("fixture_volume", root, "archive.gz", controller.signal).catch(
-    (error: unknown) => error,
-  );
+  const observed = tarVolumeToFile("fixture_volume", root, "archive.gz", controller.signal, {
+    helperImage: REF,
+  }).catch((error: unknown) => error);
   try {
     await vi.waitFor(() => expect(existsSync(join(root, "started"))).toBe(true));
     controller.abort(Error("Cancel archive"));
     expect(await observed).toEqual(Error("Cancel archive"));
     expect(existsSync(join(root, "container"))).toBe(false);
+    expect(existsSync(join(root, "archive.gz"))).toBe(false);
     const commands: string[][] = readFileSync(join(root, "commands"), "utf8")
       .trim()
       .split("\n")
@@ -453,9 +588,9 @@ it("reaps the tar client before removing only its named and labelled helper", as
 it("reports an unresolved archive writer instead of assuming a failed removal succeeded", async () => {
   fixtureMode("tar-unresolved");
   const controller = new AbortController();
-  const observed = tarVolumeToFile("fixture_volume", root, "archive.gz", controller.signal).catch(
-    (error: unknown) => error,
-  );
+  const observed = tarVolumeToFile("fixture_volume", root, "archive.gz", controller.signal, {
+    helperImage: REF,
+  }).catch((error: unknown) => error);
   try {
     await vi.waitFor(() => expect(existsSync(join(root, "started"))).toBe(true));
     controller.abort(Error("Cancel archive"));
@@ -473,17 +608,19 @@ it("can quiesce its owned helper after the existing CLI deadline expires", async
   vi.stubEnv("OPENMAPX_CLI_DEADLINE_AT", String(Date.now() + 1000));
   await expect(
     withCliExecutionDeadline(["backup", "create"], () =>
-      tarVolumeToFile("fixture_volume", root, "archive.gz"),
+      tarVolumeToFile("fixture_volume", root, "archive.gz", signal, { helperImage: REF }),
     ),
   ).rejects.toThrow("Execution deadline elapsed");
   expect(existsSync(join(root, "container"))).toBe(false);
+  expect(existsSync(join(root, "archive.gz"))).toBe(false);
 });
 
-it("reports the engine init prerequisite clearly", async () => {
+it("reports the engine init prerequisite clearly and removes the empty file", async () => {
   fixtureMode("tar-init-missing");
-  await expect(tarVolumeToFile("fixture_volume", root, "archive.gz")).rejects.toThrow(
-    "Docker init is unavailable",
-  );
+  await expect(
+    tarVolumeToFile("fixture_volume", root, "archive.gz", signal, { helperImage: REF }),
+  ).rejects.toThrow("Docker init is unavailable");
+  expect(existsSync(join(root, "archive.gz"))).toBe(false);
 });
 
 import { fork } from "node:child_process";

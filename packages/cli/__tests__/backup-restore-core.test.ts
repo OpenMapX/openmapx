@@ -17,6 +17,7 @@ import { restoreBackup } from "../src/lib/backup-restore";
 vi.mock("execa", () => ({ execa: vi.fn() }));
 
 const ERASURE_KEY = Buffer.from("0123456789abcdef0123456789abcdef");
+const HELPER_IMAGE = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
 
 let rootDir: string;
 let infraDir: string;
@@ -151,6 +152,7 @@ function hasLeaseStoreArtifact(): boolean {
 beforeEach(() => {
   delete process.env.OPENMAPX_ROOT_DIR;
   process.env.RETENTION_BACKUP_DAYS = "3650";
+  process.env.OPENMAPX_LAUNCHER_IMAGE = HELPER_IMAGE;
   rootDir = mkdtempSync(join(tmpdir(), "openmapx-restore-core-"));
   infraDir = join(rootDir, "infra", "docker");
   writeFileSync(join(rootDir, "pnpm-workspace.yaml"), "packages: []\n");
@@ -210,6 +212,7 @@ beforeEach(() => {
 
 afterEach(() => {
   delete process.env.RETENTION_BACKUP_DAYS;
+  delete process.env.OPENMAPX_LAUNCHER_IMAGE;
   delete process.env.OPENMAPX_ROOT_DIR;
   vi.mocked(execa).mockReset();
   rmSync(rootDir, { recursive: true, force: true });
@@ -260,6 +263,67 @@ describe("restoreBackup core", () => {
       }),
     ).resolves.toEqual({ stopped: ["api", "data-manager", "martin"] });
     expect(composeStarts()).toEqual(["timeline"]);
+  });
+
+  it("restores a volume with the pinned helper as root, without network or pull, from a read-only bind", async () => {
+    writeBackup("with-volume", [tarVolume("timeline", "openmapx-files")], {
+      "timeline__openmapx-files.tar.gz": "tar",
+    });
+    running(["timeline"]);
+    await restoreBackup(infraDir, {
+      backupId: "with-volume",
+      stopRunning: true,
+      leaveStopped: false,
+    });
+    const runs = vi
+      .mocked(execa)
+      .mock.calls.map(([, args]) => (args ?? []) as string[])
+      .filter((args) => args[0] === "run");
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.slice(0, 15)).toEqual([
+      "run",
+      "--rm",
+      "--init",
+      "--pull=never",
+      "--user",
+      "0:0",
+      "--network",
+      "none",
+      "--entrypoint",
+      "sh",
+      "-v",
+      "openmapx_openmapx-files:/target",
+      "-v",
+      `${join(infraDir, "backups", "with-volume")}:/backup:ro`,
+      HELPER_IMAGE,
+    ]);
+    expect(runs[0]?.[15]).toBe("-c");
+    expect(runs[0]).not.toContain("alpine");
+  });
+
+  it("refuses a volume restore without a pinned helper image before stopping anything", async () => {
+    delete process.env.OPENMAPX_LAUNCHER_IMAGE;
+    writeBackup("unpinned", [tarVolume("timeline", "openmapx-files")], {
+      "timeline__openmapx-files.tar.gz": "tar",
+    });
+    running(["timeline"]);
+    await expect(
+      restoreBackup(infraDir, { backupId: "unpinned", stopRunning: true, leaveStopped: false }),
+    ).rejects.toThrow("No pinned helper image is available; render the stack first");
+    expect(composeStops()).toEqual([]);
+  });
+
+  it("resolves no helper image for a database-only restore", async () => {
+    delete process.env.OPENMAPX_LAUNCHER_IMAGE;
+    running(["postgis"]);
+    await expect(
+      restoreBackup(infraDir, {
+        backupId: "pre-update-1",
+        serviceIds: ["postgis"],
+        stopRunning: false,
+        leaveStopped: false,
+      }),
+    ).resolves.toBeDefined();
   });
 
   it("restarts a service that is both a dependent client and a tar target with leaveStopped", async () => {

@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -21,6 +22,9 @@ import { tarVolumeToFile } from "../src/commands/backup-processes";
 const enabled = process.env.OPENMAPX_RUN_RESTORE_DATABASE_TESTS === "1";
 const IMAGE =
   "ghcr.io/baosystems/postgis:18-3.6@sha256:dd7515b7d8b8b8bac3516a9c3e12584df5890b0864c29295c1b934ecd1db81a7";
+/** The operations agent's base image: BusyBox `tar` and `sh`, pinned by digest as every helper is. */
+const HELPER =
+  "node:24.22.2-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8";
 const loader = createRequire(import.meta.url).resolve("tsx/esm");
 
 describe.runIf(enabled)("backup cancellation through real Docker", () => {
@@ -216,17 +220,29 @@ exec "$(cat "$fixture/real-docker")" "$@"
     vi.stubEnv("OPENMAPX_ROOT_DIR", root);
     vi.stubEnv("OPENMAPX_ENABLED_SERVICES", "postgis");
     vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
-    await docker([
-      "run",
-      "--rm",
-      "-v",
-      `${sourceVolume}:/source`,
-      "alpine",
-      "sh",
-      "-c",
-      "printf synthetic > /source/value",
-    ]);
-  }, 120000);
+    // The helper must already be local: the backup never pulls it.
+    await execa(realDocker, ["pull", HELPER], { timeout: 90000 });
+    vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", HELPER);
+    await helper(["-c", "printf synthetic > /source/value"]);
+  }, 240000);
+
+  /** `sh` in the pinned helper with the source volume at /source. */
+  const helper = (args: string[], input?: Buffer) =>
+    docker(
+      [
+        "run",
+        "--rm",
+        "--pull=never",
+        ...(input ? ["-i"] : []),
+        "--entrypoint",
+        "sh",
+        "-v",
+        `${sourceVolume}:/source`,
+        HELPER,
+        ...args,
+      ],
+      input,
+    );
 
   afterAll(async () => {
     try {
@@ -425,29 +441,38 @@ exec "$(cat "$fixture/real-docker")" "$@"
     );
   }, 60000);
 
-  it("creates a valid archive and leaves its source volume unchanged", async () => {
+  it("creates a valid archive as this user and leaves its source volume unchanged", async () => {
     const directory = mkdtempSync(join(root, "tar-normal-"));
-    await tarVolumeToFile(sourceVolume, directory, "archive.gz");
+    const result = await tarVolumeToFile(
+      sourceVolume,
+      directory,
+      "archive.gz",
+      new AbortController().signal,
+      { helperImage: HELPER },
+    );
     const bytes = readFileSync(join(directory, "archive.gz"));
-    expect(
-      await docker(["run", "--rm", "-i", "alpine", "tar", "-xzOf", "-", "./value"], bytes),
-    ).toBe("synthetic");
+    expect(result).toEqual({
+      sizeBytes: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    });
+    const stat = statSync(join(directory, "archive.gz"));
+    expect(stat.uid).toBe(process.getuid?.());
+    expect(stat.mode & 0o777).toBe(0o600);
+    expect(await helper(["-c", "tar -xzOf - ./value"], bytes)).toBe("synthetic");
     expect(
       await docker([...composeArgs, "exec", "-T", "postgis", "cat", "/fixture-source/value"]),
     ).toBe("synthetic");
   }, 60000);
 
-  it("contains a blocked tar helper with init and preserves the source", async () => {
+  it("contains a running tar helper with init, removes its partial archive and preserves the source", async () => {
     const directory = mkdtempSync(join(root, "tar-cancel-"));
-    await execa("mkfifo", [join(directory, "archive.gz")]);
+    // A large sparse file keeps the helper reading and compressing for minutes.
+    await helper(["-c", "truncate -s 64G /source/large"]);
     rmSync(join(root, "tar-name"), { force: true });
     const controller = new AbortController();
-    const observed = tarVolumeToFile(
-      sourceVolume,
-      directory,
-      "archive.gz",
-      controller.signal,
-    ).catch((error) => error);
+    const observed = tarVolumeToFile(sourceVolume, directory, "archive.gz", controller.signal, {
+      helperImage: HELPER,
+    }).catch((error) => error);
     let name: string | undefined;
     try {
       await vi.waitFor(
@@ -457,17 +482,21 @@ exec "$(cat "$fixture/real-docker")" "$@"
           const inspection = JSON.parse(await docker(["inspect", name]))[0];
           expect(inspection.State.Running).toBe(true);
           expect(inspection.HostConfig.Init).toBe(true);
+          expect(inspection.HostConfig.NetworkMode).toBe("none");
+          expect(inspection.Config.User).toBe("0:0");
           expect(
             inspection.Mounts.find(
               (mount: { Destination: string }) => mount.Destination === "/source",
             ).RW,
           ).toBe(false);
+          expect(inspection.Mounts).toHaveLength(1);
         },
         { timeout: 10000 },
       );
       controller.abort(Error("Cancel real archive"));
       expect(await observed).toEqual(Error("Cancel real archive"));
       expect(await docker(["ps", "-aq", "--filter", `name=^/${name}$`])).toBe("");
+      expect(existsSync(join(directory, "archive.gz"))).toBe(false);
       expect(
         await docker([...composeArgs, "exec", "-T", "postgis", "cat", "/fixture-source/value"]),
       ).toBe("synthetic");
@@ -476,6 +505,7 @@ exec "$(cat "$fixture/real-docker")" "$@"
       await observed;
       if (name?.startsWith("openmapx-backup-tar-"))
         await docker(["rm", "--force", name]).catch(() => {});
+      await helper(["-c", "rm -f /source/large"]);
     }
-  }, 30000);
+  }, 60000);
 });

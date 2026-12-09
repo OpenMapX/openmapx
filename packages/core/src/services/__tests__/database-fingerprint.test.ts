@@ -3,11 +3,45 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  BACKUP_DATABASE_STATE_SQL,
   type DatabaseFingerprint,
   fingerprintAtHead,
+  parseBackupDatabaseState,
   readDatabaseFingerprint,
   sameFingerprint,
 } from "../database-fingerprint";
+
+describe("the backup's database state read", () => {
+  it("parses the newest migration, the fence and the pending replay", () => {
+    expect(parseBackupDatabaseState("2000|f|f\n")).toEqual({
+      newestMigrationAt: 2000,
+      fenceHeld: false,
+      replayPending: false,
+    });
+    expect(parseBackupDatabaseState("0|t|t\n")).toEqual({
+      newestMigrationAt: null,
+      fenceHeld: true,
+      replayPending: true,
+    });
+  });
+
+  it.each(["2000|0|", "2000|f", "2000|f|f|f", "x|f|f", "2000|true|f"])(
+    "refuses the unexpected output %j",
+    (output) => {
+      expect(() => parseBackupDatabaseState(output)).toThrow();
+    },
+  );
+
+  it("reads each optional table only after finding it", () => {
+    expect(BACKUP_DATABASE_STATE_SQL).toContain(
+      "WHEN to_regclass('data_manager.configuration_fence') IS NULL THEN false",
+    );
+    expect(BACKUP_DATABASE_STATE_SQL).toContain(
+      "WHEN to_regclass('public.restore_replay_pending') IS NULL THEN false",
+    );
+    expect(BACKUP_DATABASE_STATE_SQL).toContain("status = ''prepared''");
+  });
+});
 
 let infraDir: string;
 

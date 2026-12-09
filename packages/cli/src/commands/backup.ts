@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { services as coreServices } from "@openmapx/core/server";
+import { filesystemFor, measureStorage, storageLevel } from "@openmapx/core/storage";
 import { type Command, Option } from "commander";
 import kleur from "kleur";
 import { runsInAgent } from "../lib/agent-integrations";
@@ -37,22 +38,19 @@ import {
   resolveBackupDir,
   sha256File,
 } from "../lib/backup-common";
+import { resolveBackupHelperImage } from "../lib/backup-helper-image";
 import { nameAppliedMigration, readAppliedRelease } from "../lib/backup-release";
 import { restoreBackup } from "../lib/backup-restore";
 import { completeCliCommand } from "../lib/control-context";
+import { databaseClientExec } from "../lib/database-session";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
 import { withHostTargets, withServiceLease } from "../lib/host-effect";
 import { log, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
-import { readNewestAppliedMigration } from "../lib/rollback";
+import { cliComposeRunner } from "../lib/rollback";
 import { applyServiceSelection } from "../lib/service-selection";
 
-import {
-  assertBackupMountPath,
-  BackupWriterUnresolvedError,
-  pgDumpToFile,
-  tarVolumeToFile,
-} from "./backup-processes";
+import { BackupWriterUnresolvedError, pgDumpToFile, tarVolumeToFile } from "./backup-processes";
 
 const {
   BACKUP_FORMAT_VERSION,
@@ -275,6 +273,106 @@ function readKeyFingerprints(rootDir?: string): BackupManifest["keys"] {
   };
 }
 
+/**
+ * The platform database's state before a backup stops or dumps anything, in
+ * the one read-only `psql -c` the backup makes: the newest applied
+ * migration, the data-manager fence and a restore's pending erasure replay.
+ */
+async function readBackupDatabaseState(
+  rootDir?: string,
+): Promise<coreServices.BackupDatabaseState> {
+  const run = cliComposeRunner(rootDir);
+  try {
+    const { stdout } = await run(
+      [
+        ...databaseClientExec(CORE_SERVICE_ID.postgis),
+        "psql",
+        "-U",
+        "postgres",
+        "-d",
+        "openmapx",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-At",
+        "-F",
+        "|",
+        "-c",
+        coreServices.BACKUP_DATABASE_STATE_SQL,
+      ],
+      {},
+    );
+    return coreServices.parseBackupDatabaseState(stdout);
+  } catch (error) {
+    throw new Error(
+      `Database state unavailable: ${(error as Error).message}; postgis must be running`,
+      { cause: error },
+    );
+  }
+}
+
+/** A backup refused before anything was written or stopped. */
+export class BackupPreflightError extends Error {}
+
+/** About how many bytes a backup of `scope` writes: 1.2 × the newest valid one of that scope, else 0. */
+function estimateBackupBytes(rootDir: string | undefined, scope: BackupScope): number {
+  const newest = listBackups({ rootDir, onWarning: () => {} })
+    .filter((backup) => backup.manifest.scope === scope)
+    .at(-1);
+  return newest ? Math.ceil(newest.totalBytes * 1.2) : 0;
+}
+
+/** The nearest existing directory at or above `path`, which shares its filesystem. */
+function existingAncestor(path: string): string {
+  let current = path;
+  while (!existsSync(current) && dirname(current) !== current) current = dirname(current);
+  return current;
+}
+
+/**
+ * Checks, before the backup directory exists, that a backup may start now:
+ * no configuration maintenance holds the data-manager fence, no restored
+ * database waits for its erasure replay (so no dump carries that marker),
+ * and the backups filesystem keeps more than its critical reserve after
+ * about `estimateBytes`. The database state is read only when the backup
+ * dumps the platform database.
+ */
+export async function assertBackupPreflight(input: {
+  infraDir: string;
+  scope: BackupScope;
+  estimateBytes: number;
+  measure?: typeof measureStorage;
+  readDatabaseState?: () => Promise<{ fenceHeld: boolean; replayPending: boolean }>;
+}): Promise<void> {
+  if (input.readDatabaseState) {
+    const state = await input.readDatabaseState();
+    if (state.fenceHeld)
+      throw new BackupPreflightError(
+        "A configuration maintenance holds the data-manager fence; take the backup after it settles",
+      );
+    if (state.replayPending)
+      throw new BackupPreflightError(
+        "A restored database is waiting for its erasures to be replayed; run openmapx backup replay-erasures first",
+      );
+  }
+  const measure = input.measure ?? measureStorage;
+  const backups = filesystemFor(
+    await measure({ backups: existingAncestor(join(input.infraDir, "backups")) }),
+    "backups",
+  );
+  if (!backups) {
+    log.warn("The backups filesystem could not be measured; its free space is not checked");
+    return;
+  }
+  const level = storageLevel({
+    ...backups,
+    freeBytes: Math.max(0, backups.freeBytes - input.estimateBytes),
+  });
+  if (level === "critical")
+    throw new BackupPreflightError(
+      `Not enough free space for a backup: ${formatBytes(backups.freeBytes)} free on the backups filesystem, about ${formatBytes(input.estimateBytes)} needed`,
+    );
+}
+
 export interface CreateBackupOptions {
   rootDir?: string;
   name?: string;
@@ -283,6 +381,8 @@ export interface CreateBackupOptions {
   /** Tests only: how long to wait for a busy service, and how often to look. */
   leaseWaitMs?: number;
   leasePollMs?: number;
+  /** Tests only: measures the backups filesystem. */
+  measureStorage?: typeof measureStorage;
 }
 
 export interface CreateBackupResult {
@@ -325,10 +425,8 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     );
   }
 
-  if (targets.some((service) => service.volumes.some((volume) => volume.mode === "tar")))
-    assertBackupMountPath(backupDir);
-
   const ctx = ctxFromRepo(opts.rootDir);
+  const infraDir = repoPaths(opts.rootDir).infraDir;
 
   // Resolve docker-side volume names up-front so a missing compose file fails
   // before we mutate anything.
@@ -343,19 +441,34 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   // Name the release and the schema before anything is stopped: a restore
   // compares them with the release it restores onto.
   const appliedRelease = readAppliedRelease(opts.rootDir);
+  // One read-only query also tells whether the database may be dumped now.
+  const databaseState = targets.some(
+    (service) =>
+      service.id === CORE_SERVICE_ID.postgis &&
+      service.volumes.some((volume) => volume.mode === "pg_dump"),
+  )
+    ? await readBackupDatabaseState(opts.rootDir)
+    : null;
+  await assertBackupPreflight({
+    infraDir,
+    scope,
+    estimateBytes: estimateBackupBytes(opts.rootDir, scope),
+    ...(opts.measureStorage ? { measure: opts.measureStorage } : {}),
+    ...(databaseState ? { readDatabaseState: async () => databaseState } : {}),
+  });
   let databaseMigration: BackupDatabaseMigration | null = null;
-  if (
-    targets.some(
-      (service) =>
-        service.id === CORE_SERVICE_ID.postgis &&
-        service.volumes.some((volume) => volume.mode === "pg_dump"),
-    )
-  ) {
-    const newest = await readNewestAppliedMigration(opts.rootDir);
+  if (databaseState) {
+    const newest = databaseState.newestMigrationAt;
     if (newest === null)
       throw new Error("The API database has applied no migrations; start the API before a backup.");
     databaseMigration = nameAppliedMigration(newest, appliedRelease, opts.rootDir);
   }
+  // Postgis-only backups, such as the one before an update, archive no volume.
+  const helperImage = targets.some((service) =>
+    service.volumes.some((volume) => volume.mode === "tar"),
+  )
+    ? await resolveBackupHelperImage(infraDir)
+    : undefined;
   const keys = readKeyFingerprints(opts.rootDir);
 
   const authoritySignal = cliProcessOptions().cancelSignal;
@@ -527,10 +640,17 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
               assertForward();
               const realVol = volumeNames.get(v.volumeName) ?? v.volumeName;
               const file = `${svc.id}__${v.volumeName}.tar.gz`;
-              const out = join(backupDir, file);
+              if (helperImage === undefined) throw new Error("No archive helper image resolved");
               log.dim(`  tar ${realVol} → ${file}`);
-              activeWriter = tarVolumeToFile(realVol, backupDir, file, controller.signal);
-              await activeWriter;
+              const archive = tarVolumeToFile(realVol, backupDir, file, controller.signal, {
+                helperImage,
+              });
+              // The rollback only waits for the writer to settle.
+              activeWriter = archive.then(
+                () => undefined,
+                () => undefined,
+              );
+              const { sizeBytes, sha256 } = await archive;
               assertForward();
               components.push({
                 kind: "volume",
@@ -540,8 +660,8 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
                 // if the compose project name changes between backup and restore.
                 resolvedName: realVol,
                 file,
-                sizeBytes: safeSize(out),
-                sha256: await sha256File(out),
+                sizeBytes,
+                sha256,
               });
               manifest.componentOrder.push(file);
             }

@@ -81,6 +81,7 @@ vi.mock("../src/lib/backup-restore", async (original) => {
 let tmp: string;
 const ERASURE_KEY = Buffer.from("0123456789abcdef0123456789abcdef");
 const SECRETS_KEY = "secrets-key-value-for-the-backup-tests";
+const HELPER_IMAGE = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
 
 function setupRepo(): void {
   // Workspace marker so findRepoRoot accepts this dir.
@@ -149,6 +150,7 @@ const baseService = {
 beforeEach(() => {
   delete process.env.OPENMAPX_ENABLED_SERVICES;
   process.env.RETENTION_BACKUP_DAYS = "3650";
+  process.env.OPENMAPX_LAUNCHER_IMAGE = HELPER_IMAGE;
   tmp = mkdtempSync(join(tmpdir(), "openmapx-cli-backup-"));
   setupRepo();
   const journalPath = join(tmp, "infra", "docker", "data", "erasure", "journal.jsonl");
@@ -170,6 +172,7 @@ beforeEach(() => {
 
 afterEach(() => {
   delete process.env.RETENTION_BACKUP_DAYS;
+  delete process.env.OPENMAPX_LAUNCHER_IMAGE;
   delete process.env.OPENMAPX_CONTROL_EXECUTION;
   vi.mocked(runsInAgent).mockReturnValue(false);
   vi.mocked(execa).mockReset();
@@ -1050,7 +1053,9 @@ describe("backup volume modes", () => {
       writeFileSync(output, gzipSync("dump"));
     });
     vi.mocked(tarVolumeToFile).mockImplementation(async (_volume, directory, name) => {
-      writeFileSync(join(directory, name), "synthetic archive");
+      const bytes = Buffer.from("synthetic archive");
+      writeFileSync(join(directory, name), bytes, { mode: 0o600 });
+      return { sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
     });
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) => {
       if (command === "gunzip") {
@@ -1075,15 +1080,6 @@ describe("backup volume modes", () => {
           }),
           stderr: "",
         });
-      }
-      if (command === "docker" && args.includes("tar")) {
-        const mount = args.find((value) => value.includes(":/backup"));
-        const outputIndex = args.indexOf("-czf") + 1;
-        const output = outputIndex > 0 ? args[outputIndex] : undefined;
-        if (mount && output?.startsWith("/backup/")) {
-          const hostDir = mount.slice(0, mount.lastIndexOf(":/backup"));
-          writeFileSync(join(hostDir, output.slice("/backup/".length)), "");
-        }
       }
       return Promise.resolve({ exitCode: 0, stdout: "", stderr: "" });
     }) as never);
@@ -1236,7 +1232,7 @@ describe("backup volume modes", () => {
     const docker = vi.mocked(execa).getMockImplementation();
     vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) =>
       command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
-        ? Promise.resolve({ exitCode: 0, stdout: "2000|0|\n", stderr: "" })
+        ? Promise.resolve({ exitCode: 0, stdout: "2000|f|f\n", stderr: "" })
         : (docker as (...values: unknown[]) => unknown)(command, args, options)) as never);
 
     const result = await createBackup({ rootDir: tmp, name: "with-schema" });
@@ -2253,7 +2249,7 @@ describe("backup create command", () => {
     });
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) =>
       command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))
-        ? Promise.resolve({ exitCode: 0, stdout: "1000|0|\n", stderr: "" })
+        ? Promise.resolve({ exitCode: 0, stdout: "1000|f|f\n", stderr: "" })
         : Promise.resolve({ exitCode: 0, stdout: "", stderr: "" })) as never);
     try {
       const result = await runCli([

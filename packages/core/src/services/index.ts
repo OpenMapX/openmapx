@@ -217,9 +217,12 @@ export {
   validateDataManagerBaseUrl,
 } from "./data-manager/transport";
 export {
+  BACKUP_DATABASE_STATE_SQL,
+  type BackupDatabaseState,
   type ComposeRunner,
   type DatabaseFingerprint,
   fingerprintAtHead,
+  parseBackupDatabaseState,
   readDatabaseFingerprint,
   sameFingerprint,
 } from "./database-fingerprint";

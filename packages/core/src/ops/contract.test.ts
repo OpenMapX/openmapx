@@ -37,6 +37,7 @@ import {
   redactedOpsError,
 } from "./contract";
 import { controlTerminalReceiptDigest } from "./control-terminal-receipt";
+import { opsExecutionBudget } from "./execution-identity";
 import { configurationProjectionFingerprint } from "./fingerprint";
 import {
   opsFailureResultSchema,
@@ -2532,6 +2533,11 @@ it("refuses a request body of another protocol version", () => {
   expect(() =>
     parseOpsRequest(request({ kind: "docker.status" }, { version: 2 }), { role: "api" }),
   ).toThrow(OpsContractError);
+});
+
+it("gives a backup's create and restore twelve hours", () => {
+  expect(opsExecutionBudget("backup.create").processMs).toBe(12 * 3600_000);
+  expect(opsExecutionBudget("backup.restore").processMs).toBe(12 * 3600_000);
 });
 
 it("accepts backup.create with scope and labels and authorizes each scope service", async () => {

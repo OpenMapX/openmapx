@@ -28,6 +28,54 @@ const DATABASE_FINGERPRINT_SQL = [
   "END",
 ].join(" ");
 
+/**
+ * Single-query read a backup makes before it stops or dumps anything: the
+ * newest applied migration's `created_at`, whether a configuration maintenance
+ * holds data-manager's fence (a `prepared` row), and whether a restored
+ * database still waits for its erasure replay (a row in
+ * `public.restore_replay_pending`). Each table is read through
+ * `query_to_xml` only once `to_regclass` finds it, so a database without
+ * one answers `f` for it. Read-only, as `psql -At` with `|` between columns.
+ */
+export const BACKUP_DATABASE_STATE_SQL = [
+  "SELECT",
+  "(SELECT coalesce(max(created_at), 0) FROM drizzle.__drizzle_migrations),",
+  "CASE",
+  "WHEN to_regclass('data_manager.configuration_fence') IS NULL THEN false",
+  "ELSE coalesce(substring(query_to_xml('SELECT EXISTS (SELECT 1 FROM data_manager.configuration_fence WHERE status = ''prepared'') AS v', false, true, '')::text from '<v>([^<]*)</v>') = 'true', false)",
+  "END,",
+  "CASE",
+  "WHEN to_regclass('public.restore_replay_pending') IS NULL THEN false",
+  "ELSE coalesce(substring(query_to_xml('SELECT EXISTS (SELECT 1 FROM public.restore_replay_pending) AS v', false, true, '')::text from '<v>([^<]*)</v>') = 'true', false)",
+  "END",
+].join(" ");
+
+export interface BackupDatabaseState {
+  /** `max(created_at)` of `drizzle.__drizzle_migrations`, or null when empty. */
+  readonly newestMigrationAt: number | null;
+  readonly fenceHeld: boolean;
+  readonly replayPending: boolean;
+}
+
+/** Parses the one row {@link BACKUP_DATABASE_STATE_SQL} returns. */
+export function parseBackupDatabaseState(stdout: string): BackupDatabaseState {
+  const line = stdout.trim();
+  const parts = line.split("|");
+  const flag = (raw: string | undefined) => {
+    if (raw === "t") return true;
+    if (raw === "f") return false;
+    throw new Error(`Unexpected backup database state output: ${JSON.stringify(line)}`);
+  };
+  if (parts.length !== 3)
+    throw new Error(`Unexpected backup database state output: ${JSON.stringify(line)}`);
+  const newest = parseSafeNonNegativeInt(parts[0] ?? "", "migration timestamp");
+  return {
+    newestMigrationAt: newest === 0 ? null : newest,
+    fenceHeld: flag(parts[1]),
+    replayPending: flag(parts[2]),
+  };
+}
+
 export interface DatabaseFingerprint {
   /** `max(created_at)` of `drizzle.__drizzle_migrations`, or null when empty. */
   readonly newestMigrationAt: number | null;

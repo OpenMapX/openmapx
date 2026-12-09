@@ -1,6 +1,5 @@
 import { services } from "@openmapx/core/server";
 import { dockerCompose } from "./docker";
-import { repoPaths } from "./paths";
 
 export interface RollbackPlan {
   currentRevisionId: string;
@@ -87,14 +86,4 @@ export function cliComposeRunner(rootDir?: string): services.ComposeRunner {
     }
     return { stdout: result.stdout };
   };
-}
-
-/** `created_at` of the newest migration the database recorded, or null when it has none. */
-export async function readNewestAppliedMigration(rootDir?: string): Promise<number | null> {
-  const { infraDir } = repoPaths(rootDir);
-  const fingerprint = await services.readDatabaseFingerprint(infraDir, {
-    run: cliComposeRunner(rootDir),
-    retryForMs: 0,
-  });
-  return fingerprint.newestMigrationAt;
 }

@@ -360,8 +360,9 @@ export const OPS_KIND_POLICIES = {
   "release.finish": asyncEffect("api", RELEASE_MAINTENANCE_BUDGET_MS, 65536),
   "release.revert": asyncEffect("api", RELEASE_MAINTENANCE_BUDGET_MS, 65536),
   "backup.list": sync("api", 30_000, 256 * 1024),
-  "backup.create": asyncEffect("api", 30 * 60_000),
-  "backup.restore": asyncEffect("api", 30 * 60_000),
+  // A large instance's dump and archives take hours, its restore as long.
+  "backup.create": asyncEffect("api", 12 * 3600_000),
+  "backup.restore": asyncEffect("api", 12 * 3600_000),
   "backup.delete": asyncEffect("api", 5 * 60_000),
   "backup.prune.preview": sync("api", 30_000, 128 * 1024),
   "backup.prune": asyncEffect("api", 5 * 60_000, 16384),

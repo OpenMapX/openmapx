@@ -55,7 +55,8 @@ describe("reviewed ops foundation contract", () => {
     expect(Object.keys(OPS_KIND_POLICIES).sort()).toEqual([...OPS_OPERATION_KINDS].sort());
     // Exact existing long-running owners, plus the release root's maintenance,
     // the approved ownership-only maintenance hour, the release download with
-    // its plan and bounded artifact transfer days. Every other kind retains
+    // its plan, a backup's create and restore and bounded artifact transfer
+    // days. Every other kind retains
     // the original 30 minute cap.
     const extendedBudgets: Record<string, number> = {
       "release.images.pull": 3600_000,
@@ -66,6 +67,8 @@ describe("reviewed ops foundation contract", () => {
       "artifactTransfer.validate": 72 * 3600_000,
       "artifactTransfer.import": 72 * 3600_000,
       "artifactTransfer.export": 72 * 3600_000,
+      "backup.create": 12 * 3600_000,
+      "backup.restore": 12 * 3600_000,
       "service.build": 12 * 3600_000,
       "services.buildAll": 24 * 3600_000,
       "data.downloadOsm": 24 * 3600_000,

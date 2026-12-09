@@ -28,6 +28,7 @@ import {
   resolveBackupDir,
   sha256File,
 } from "./backup-common";
+import { resolveBackupHelperImage } from "./backup-helper-image";
 import { readAppliedRelease, runningMigrationHead } from "./backup-release";
 import { databaseClientExec } from "./database-session";
 import { cliProcessOptions } from "./execution-deadline";
@@ -464,6 +465,10 @@ export async function restoreBackup(
   });
   if (pre.versionError) throw new Error(pre.versionError);
   validateRestoreDataProtection(pre.manifest, { rootDir });
+  // Resolved only when a volume archive is restored, before anything is stopped.
+  const helperImage = pre.targets.some((service) => service.volumes.length > 0)
+    ? await resolveBackupHelperImage(infraDir)
+    : undefined;
 
   const ctx = ctxFromRepo(rootDir);
   const running = await listRunningServices(ctx);
@@ -580,7 +585,8 @@ export async function restoreBackup(
       for (const vol of tarVolumes) {
         backupFilePath(pre.backupDir, vol);
         log.dim(`  restoring volume ${vol.resolvedName} from ${vol.file}…`);
-        await tarRestoreFromFile(vol.resolvedName, pre.backupDir, vol.file);
+        if (helperImage === undefined) throw new Error("No archive helper image resolved");
+        await tarRestoreFromFile(vol.resolvedName, pre.backupDir, vol.file, helperImage);
       }
     }
 
@@ -830,22 +836,35 @@ async function execWithArchive(
   return result;
 }
 
+/**
+ * Restores a volume with the pinned archive helper, as root so it can write
+ * every file back with its owner, without network. It reads the archive
+ * through a read-only bind of the backup directory.
+ */
 async function tarRestoreFromFile(
   volumeName: string,
   backupDir: string,
   fileName: string,
+  helperImage: string,
 ): Promise<void> {
   const result = await execa(
     "docker",
     [
       "run",
       "--rm",
+      "--init",
+      "--pull=never",
+      "--user",
+      "0:0",
+      "--network",
+      "none",
+      "--entrypoint",
+      "sh",
       "-v",
       `${volumeName}:/target`,
       "-v",
       `${backupDir}:/backup:ro`,
-      "alpine",
-      "sh",
+      helperImage,
       "-c",
       // Wipe the volume contents (including dotfiles), then untar. We do NOT
       // swallow `find` errors here — a permission/read-only failure during
