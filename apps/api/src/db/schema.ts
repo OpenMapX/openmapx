@@ -63,6 +63,8 @@ export {
   userRelations,
   verification,
 } from "./auth-schema";
+// The last retention run on each off-host backup target
+export { backupTargetRun } from "./backup-target-run-schema";
 export { type CapabilityBindingRow, capabilityBinding } from "./capability-binding-schema";
 // Account-linked recipient disclosure ledger
 export { dataDisclosureEvent } from "./disclosure-schema";

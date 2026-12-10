@@ -1,6 +1,6 @@
 {
-  "id": "d1064465-a204-4104-b969-f861b7e69273",
-  "prevId": "6f540def-beaf-4d94-9386-c2eea8b0de25",
+  "id": "5e986dda-17e4-4a4e-af30-21f79fd7b2b0",
+  "prevId": "ddfb29f0-8061-4eda-a2fa-86a9e6be6685",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1781,6 +1781,48 @@
         "auth_policy_state_singleton_check": {
           "name": "auth_policy_state_singleton_check",
           "value": "\"auth_policy_state\".\"id\"=1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.backup_target_run": {
+      "name": "backup_target_run",
+      "schema": "",
+      "columns": {
+        "target_id": {
+          "name": "target_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ok": {
+          "name": "ok",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "backup_target_run_error_length_check": {
+          "name": "backup_target_run_error_length_check",
+          "value": "char_length(\"backup_target_run\".\"error\") <= 1024"
         }
       },
       "isRLSEnabled": false

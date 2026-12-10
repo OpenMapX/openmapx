@@ -9,6 +9,7 @@
 import type { AttentionInput, AttentionSeverity } from "@openmapx/core/api-contracts";
 import type { JobStatus } from "@openmapx/core/jobs";
 import type { BackupInventory } from "./backup-inventory";
+import { interruptedJobError } from "./job-interruption";
 
 export const BACKUP_ATTENTION_SOURCE = "backups";
 export const BACKUPS_ACTION = { label: "Open Backups", href: "/admin/system/backups" } as const;
@@ -22,7 +23,13 @@ export const BACKUP_ATTENTION_KEYS = {
   stale: "backup-stale",
   expiring: "backup-expiring",
   pruneFailed: "backup-prune-failed",
+  copyFailedPrefix: "backup-copy-failed:",
+  offHostUnencrypted: "backup-offhost-unencrypted",
 } as const;
+
+/** What copies that leave the host without recipients expose, as the copy settings and downloads say too. */
+export const UNENCRYPTED_COPY_WARNING =
+  "These copies contain the instance's secrets key and its sign-in secret. Anyone who can read them can decrypt stored credentials and impersonate users of this instance.";
 const K = BACKUP_ATTENTION_KEYS;
 
 const HOUR_MS = 3_600_000;
@@ -59,6 +66,16 @@ export interface BackupAttentionInput {
     BackupAttentionOperation,
     { failed: boolean; at: string; jobId?: string } | null
   >;
+  /** Finished `backup.copy.run` jobs, newest first. Absent decides nothing off-host. */
+  copyRuns?: Array<{ status: JobStatus; error: string | null; finishedAt: string | null }>;
+  /** The stored last retention run on the enabled target. */
+  targetRun?: { finishedAt: string; ok: boolean } | null;
+  /** The enabled target, null when none is enabled. */
+  targetId?: string | null;
+  /** The agent's applied recipients; null when the agent could not state them. */
+  recipients?: string[] | null;
+  /** Every target with a stored retention run; their copy items resolve once they are not enabled. */
+  storedTargetIds?: string[];
 }
 
 type BackupEntry = BackupAttentionInput["inventory"]["backups"][number];
@@ -268,5 +285,66 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
     }
   }
 
+  if (input.targetId !== undefined) evaluateOffHost(input, input.targetId, raise, resolve);
+
   return { raise, resolve };
+}
+
+/**
+ * The off-host items, from stored state only. A copy that ended
+ * `interrupted by restart` or `interrupted by update` is passed over; the
+ * newer of the newest other finished copy and the stored retention run
+ * decides `backup-copy-failed:<targetId>`.
+ */
+function evaluateOffHost(
+  input: BackupAttentionInput,
+  targetId: string | null,
+  raise: AttentionInput[],
+  resolve: string[],
+): void {
+  for (const stored of input.storedTargetIds ?? [])
+    if (stored !== targetId) resolve.push(`${K.copyFailedPrefix}${stored}`);
+  if (targetId === null) {
+    resolve.push(K.offHostUnencrypted);
+    return;
+  }
+
+  const copy = (input.copyRuns ?? []).find(
+    (run) =>
+      (run.status === "succeeded" || run.status === "failed") &&
+      run.finishedAt !== null &&
+      !interruptedJobError(run.error),
+  );
+  const readings = [
+    ...(copy?.finishedAt
+      ? [{ at: Date.parse(copy.finishedAt), failed: copy.status === "failed" }]
+      : []),
+    ...(input.targetRun
+      ? [{ at: Date.parse(input.targetRun.finishedAt), failed: !input.targetRun.ok }]
+      : []),
+  ].filter((reading) => !Number.isNaN(reading.at));
+  const newest = readings.sort((left, right) => right.at - left.at)[0];
+  const copyKey = `${K.copyFailedPrefix}${targetId}`;
+  if (newest?.failed)
+    raise.push(
+      item(
+        copyKey,
+        "warning",
+        "Copying backups off-host failed",
+        `The last copy or retention run on ${targetId} failed; the job or the target's status says why.`,
+      ),
+    );
+  else if (newest) resolve.push(copyKey);
+
+  if (input.recipients === undefined || input.recipients === null) return;
+  if (input.recipients.length === 0)
+    raise.push(
+      item(
+        K.offHostUnencrypted,
+        "warning",
+        "Off-host copies are not encrypted",
+        UNENCRYPTED_COPY_WARNING,
+      ),
+    );
+  else resolve.push(K.offHostUnencrypted);
 }

@@ -2,8 +2,11 @@ import type { AttentionInput } from "@openmapx/core/api-contracts";
 import { attentionUpsertStatement } from "@openmapx/core/attention";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { fakeBackupTarget } from "../__tests__/support/fake-backup-target";
 import { createMigratedPostgresContainer } from "../test/postgres-fixture";
 import { acknowledgeAttention, listAttention, raiseAttention, resolveAttention } from "./attention";
+import { evaluateBackupAttention } from "./backup-attention";
+import { applyTargetRetention, readTargetRuns, recordTargetRun } from "./backup-targets/retention";
 
 const dbDescribe = process.env.OPENMAPX_RUN_DATABASE_TESTS === "1" ? describe : describe.skip;
 
@@ -333,5 +336,50 @@ dbDescribe("stored attention list", () => {
         fixture.db,
       ),
     ).rejects.toThrow();
+  });
+
+  it("stores a failed target retention run so the next tick in another process raises the item", async () => {
+    const failingTarget = fakeBackupTarget();
+    failingTarget.failing("list", new Error("Access denied"));
+    await applyTargetRetention(
+      { id: "backup-target-s3", provider: failingTarget },
+      {
+        instanceId: "11111111-1111-4111-8111-111111111111",
+        retentionDays: 30,
+        keepOffHost: 14,
+        now: new Date(),
+      },
+      new AbortController().signal,
+      { database: fixture.db },
+    ).catch(() => {});
+    expect(await fixture.sql`SELECT target_id, ok, error FROM backup_target_run`).toEqual([
+      { target_id: "backup-target-s3", ok: false, error: "Access denied" },
+    ]);
+    // Another process reads only what is stored.
+    const targetRuns = await readTargetRuns(fixture.db);
+    const { raise } = evaluateBackupAttention({
+      now: new Date(),
+      scheduleEnabled: false,
+      inventory: { backups: [], lastPrune: null, retentionDays: 30 },
+      scheduledRuns: [],
+      operationRuns: { create: null, restore: null, delete: null, prune: null },
+      copyRuns: [],
+      targetRun: targetRuns.find((run) => run.targetId === "backup-target-s3") ?? null,
+      targetId: "backup-target-s3",
+      recipients: ["age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"],
+      storedTargetIds: targetRuns.map((run) => run.targetId),
+    });
+    expect(raise.map((input) => input.key)).toEqual(["backup-copy-failed:backup-target-s3"]);
+
+    await recordTargetRun(
+      { targetId: "backup-target-s3", finishedAt: new Date(), ok: true, error: null },
+      fixture.db,
+    );
+    expect(await fixture.sql`SELECT ok, error FROM backup_target_run`).toEqual([
+      { ok: true, error: null },
+    ]);
+    await expect(
+      fixture.sql`UPDATE backup_target_run SET error = ${"e".repeat(1025)}`,
+    ).rejects.toMatchObject({ constraint_name: "backup_target_run_error_length_check" });
   });
 });

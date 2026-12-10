@@ -65,6 +65,7 @@ import { extensionJobPendingRecovery, isPendingRecoveryRow } from "./extension-r
 import { EXTENSION_WORKFLOW_JOB_TYPES, hasRetainedExtensionWorkflow } from "./extension-workflow";
 import { IntegrationBindingConflict as RetainedBindingConflict } from "./integration-binding-participant";
 import { type JobStatusEvent, jobEventBus, TERMINAL_JOB_STATUSES } from "./job-events";
+import { INTERRUPTED_BY_RESTART_ERROR } from "./job-interruption";
 import { refuseWhileUpdateOpen } from "./open-update-guard";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
 import {
@@ -202,7 +203,7 @@ export const RESTART_FAILS_ADMIN_JOB_TYPES = [
   "backup.verify.run",
 ] as const satisfies readonly AdminJobType[];
 
-export const INTERRUPTED_BY_RESTART_ERROR = "interrupted by restart";
+export { INTERRUPTED_BY_RESTART_ERROR };
 
 /** Routing only, never admission authority. The selected fixed producer must
  * still authenticate the original private packet, owned row/nonce, source and

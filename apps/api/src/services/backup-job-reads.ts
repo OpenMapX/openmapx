@@ -11,10 +11,25 @@ import {
   type BackupJobType,
   type JobStatus,
 } from "@openmapx/core/jobs";
-import { and, asc, desc, eq, gte, inArray, min, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  min,
+  not,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { db } from "../db";
 import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
 import { systemSetting } from "../db/system-setting-schema";
+import { INTERRUPTED_BY_RESTART_ERROR, INTERRUPTED_BY_UPDATE } from "./job-interruption";
 
 /** One admin job row as the backup tick reads it. */
 export interface TickJob {
@@ -151,6 +166,45 @@ export async function readFailedRetentionDeletesSince(since: Date): Promise<stri
       ),
     );
   return rows.flatMap((row) => (typeof row.name === "string" ? [row.name] : []));
+}
+
+/** A copy job's stored error that says a restart or an update cut it short. */
+const INTERRUPTED_SQL = sql`${adminJob.error} IN (${INTERRUPTED_BY_RESTART_ERROR}, ${INTERRUPTED_BY_UPDATE})`;
+
+/**
+ * How many `backup.copy.run` jobs for `name` failed, not counting those a
+ * restart or an update cut short.
+ */
+export async function readFailedCopyCount(name: string): Promise<number> {
+  const [row] = await db
+    .select({ failed: count() })
+    .from(adminJob)
+    .where(
+      and(
+        eq(adminJob.type, "backup.copy.run"),
+        eq(adminJob.status, "failed"),
+        sql`${adminJob.payload}->>'name' = ${name}`,
+        or(isNull(adminJob.error), not(INTERRUPTED_SQL)),
+      ),
+    );
+  return Number(row?.failed ?? 0);
+}
+
+/** Finished `backup.copy.run` jobs, newest first, at most `limit`. */
+export async function readRecentCopyRuns(
+  limit: number,
+): Promise<Array<{ status: JobStatus; error: string | null; finishedAt: string | null }>> {
+  const rows = await db
+    .select({ status: adminJob.status, error: adminJob.error, finishedAt: adminJob.finishedAt })
+    .from(adminJob)
+    .where(and(eq(adminJob.type, "backup.copy.run"), inArray(adminJob.status, [...FINISHED])))
+    .orderBy(...newestFirst)
+    .limit(limit);
+  return rows.map((row) => ({
+    status: row.status,
+    error: row.error,
+    finishedAt: row.finishedAt?.toISOString() ?? null,
+  }));
 }
 
 /** When the oldest job still in the table was created, or null when there is none. */

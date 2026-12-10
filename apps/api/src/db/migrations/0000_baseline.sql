@@ -191,6 +191,14 @@ CREATE TABLE "auth_policy_state" (
 	CONSTRAINT "auth_policy_state_singleton_check" CHECK ("auth_policy_state"."id"=1)
 );
 --> statement-breakpoint
+CREATE TABLE "backup_target_run" (
+	"target_id" text PRIMARY KEY NOT NULL,
+	"finished_at" timestamp with time zone NOT NULL,
+	"ok" boolean NOT NULL,
+	"error" text,
+	CONSTRAINT "backup_target_run_error_length_check" CHECK (char_length("backup_target_run"."error") <= 1024)
+);
+--> statement-breakpoint
 CREATE TABLE "capability_binding" (
 	"integration_id" text NOT NULL,
 	"capability" text NOT NULL,

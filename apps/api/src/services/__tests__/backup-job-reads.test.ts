@@ -52,10 +52,12 @@ vi.mock("../../db", async (importOriginal) => {
 
 const {
   readActiveBackupJob,
+  readFailedCopyCount,
   readFailedRetentionDeletesSince,
   readLastCreateRun,
   readLastFailedCreateAt,
   readOldestJobCreatedAt,
+  readRecentCopyRuns,
   readScheduleEnabledSince,
   readStaleFallbackSince,
 } = await import("../backup-job-reads");
@@ -87,6 +89,46 @@ describe("readFailedRetentionDeletesSince", () => {
     expect(where.sql).toContain(`"admin_job"."finished_at" >= $3`);
     expect(where.params.slice(0, 2)).toEqual(["backup.operation.run", "failed"]);
     expect(String(where.params[2])).toContain("2026-12-10T11:00:00.000Z");
+  });
+});
+
+describe("readFailedCopyCount", () => {
+  it("counts failed copies of the name, passing over those a restart or an update cut short", async () => {
+    recorded.rows = [[{ failed: 2 }], []];
+    await expect(readFailedCopyCount("scheduled-01")).resolves.toBe(2);
+    await expect(readFailedCopyCount("scheduled-01")).resolves.toBe(0);
+    const [query] = recorded.queries;
+    const where = rendered(query?.where);
+    expect(where.sql).toContain(`"admin_job"."type" = $1`);
+    expect(where.sql).toContain(`"admin_job"."status" = $2`);
+    expect(where.sql).toContain(`"admin_job"."payload"->>'name' = $3`);
+    expect(where.sql).toContain(
+      `("admin_job"."error" is null or not "admin_job"."error" IN ($4, $5))`,
+    );
+    expect(where.params).toEqual([
+      "backup.copy.run",
+      "failed",
+      "scheduled-01",
+      "interrupted by restart",
+      "interrupted by update",
+    ]);
+  });
+});
+
+describe("readRecentCopyRuns", () => {
+  it("reads finished copies newest first with their errors", async () => {
+    recorded.rows = [
+      [{ status: "failed", error: "Denied", finishedAt: new Date("2026-12-09T05:00:00.000Z") }],
+    ];
+    await expect(readRecentCopyRuns(8)).resolves.toEqual([
+      { status: "failed", error: "Denied", finishedAt: "2026-12-09T05:00:00.000Z" },
+    ]);
+    const query = only();
+    expect(query.limit).toBe(8);
+    const where = rendered(query.where);
+    expect(where.sql).toContain(`"admin_job"."status" in ($2, $3)`);
+    expect(where.params).toEqual(["backup.copy.run", "succeeded", "failed"]);
+    expect(query.orderBy).toHaveLength(2);
   });
 });
 

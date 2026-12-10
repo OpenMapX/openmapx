@@ -1,7 +1,7 @@
 /**
  * The backup tick: every five minutes the API enqueues the daily scheduled
- * backup, the deletes of local count retention and raises or resolves the
- * backups' attention items. Every step reads the job table afresh and is
+ * backup, the deletes of local count retention and the copy to the off-host
+ * target, and raises or resolves the backups' attention items. Every step reads the job table afresh and is
  * idempotent, so a restart loses nothing; the scheduler's per-task lock keeps
  * two API processes from running it at once, and the maintenance slot's unique
  * index decides a race with an update.
@@ -21,8 +21,10 @@ import {
 import type { BackupInventory } from "./backup-inventory";
 import {
   readActiveJobs,
+  readFailedCopyCount,
   readFailedRetentionDeletesSince,
   readLatestRunWhere,
+  readRecentCopyRuns,
   readRecentScheduledRuns,
   readScheduleSlotServed,
   readStaleFallbackSince,
@@ -32,6 +34,9 @@ import {
 import { planLocalCountRetention, type RetentionCandidate } from "./backup-retention-plan";
 import { mostRecentSlot, tickWaitsFor, updateActive } from "./backup-schedule";
 import { readBackupInventory, readBackupSettings } from "./backup-status";
+import { readTargetListing } from "./backup-targets/listing";
+import { activeBackupTarget } from "./backup-targets/registry";
+import { readTargetRuns } from "./backup-targets/retention";
 import { jobRunner } from "./job-runner";
 import {
   type ReleaseStatus,
@@ -46,6 +51,10 @@ export const BACKUPS_TICK_TASK = "backups-tick";
 const BACKUPS_TICK_INTERVAL_MS = 300_000;
 /** How long a backup whose retention delete failed is left alone before the tick tries again. */
 const RETENTION_DELETE_BACKOFF_MS = 3_600_000;
+/** Failed copies of one backup after which the tick leaves it to the next day's backup. */
+const COPY_FAILURE_LIMIT = 2;
+/** Enough finished copies to find the newest one a restart or an update did not cut short. */
+const COPY_RUNS_READ = 8;
 
 export type { TickJob };
 
@@ -93,6 +102,19 @@ export interface BackupsTickDeps {
   ): Promise<string>;
   raiseAttention(input: AttentionInput): Promise<AttentionRaiseOutcome>;
   resolveAttention(key: string): Promise<void>;
+  /** The enabled off-host target's id, or null when none is enabled. */
+  activeTargetId(): string | null;
+  /**
+   * The names of this instance's sidecar objects on the enabled target, from
+   * the cached listing, readable or not; null when the target cannot be listed.
+   */
+  targetSidecarObjects(): Promise<ReadonlySet<string> | null>;
+  /** How many copies of `name` failed, not counting those a restart or an update cut short. */
+  failedCopies(name: string): Promise<number>;
+  /** Finished `backup.copy.run` jobs, newest first, at most `limit`. */
+  recentCopyRuns(limit: number): Promise<NonNullable<BackupAttentionInput["copyRuns"]>>;
+  /** Every stored target retention run. */
+  targetRuns(): Promise<Array<{ targetId: string; finishedAt: string; ok: boolean }>>;
 }
 
 let apiStartedAt: Date | undefined;
@@ -139,6 +161,21 @@ export function backupsTickDeps(): BackupsTickDeps {
     enqueue: (type, payload, createdBy) => jobRunner.enqueue(type, payload, createdBy),
     raiseAttention: (input) => raiseAttention(input),
     resolveAttention: (key) => resolveAttention(key),
+    activeTargetId: () => activeBackupTarget()?.id ?? null,
+    targetSidecarObjects: async () => {
+      // A target that cannot be listed is reported by its retention run, not here.
+      const listing = await readTargetListing().catch(() => null);
+      if (listing === null) return null;
+      return new Set([
+        ...listing.sidecars.map((sidecar) =>
+          services.sidecarObjectName(sidecar.instance, sidecar.name),
+        ),
+        ...listing.unreadable.map((entry) => entry.object),
+      ]);
+    },
+    failedCopies: readFailedCopyCount,
+    recentCopyRuns: readRecentCopyRuns,
+    targetRuns: () => readTargetRuns(),
   };
 }
 
@@ -204,8 +241,55 @@ async function slotBeforeInstall(deps: BackupsTickDeps, slot: Date): Promise<boo
   return slot.getTime() < (installedAt ?? deps.startedAt()).getTime();
 }
 
+/** The newest instance backup that is not corrupt, with a readable creation time, or null. */
+function newestCopyable(
+  backups: BackupInventory["backups"],
+): BackupInventory["backups"][number] | null {
+  let newest: BackupInventory["backups"][number] | null = null;
+  for (const entry of backups) {
+    if (entry.scope !== "instance" || entry.corrupt === true) continue;
+    const at = Date.parse(entry.createdAt);
+    if (Number.isNaN(at)) continue;
+    if (newest === null || at > Date.parse(newest.createdAt)) newest = entry;
+  }
+  return newest;
+}
+
+/** A copy or a restore test: one of them runs at a time. */
+function isLongBackupJob(job: TickJob): boolean {
+  return job.type === "backup.copy.run" || job.type === "backup.verify.run";
+}
+
 /**
- * One run: the scheduled backup, local count retention, then the items. When
+ * The copy step: the newest instance backup without this instance's sidecar
+ * on the target is copied, unless a copy or restore test is active, an update
+ * is active, or two copies of it failed. Copies a restart or an update cut
+ * short do not count; the next day's backup is copied once two failed.
+ */
+async function enqueueCopy(
+  deps: BackupsTickDeps,
+  inventory: BackupInventory,
+  releaseOpen: boolean | null,
+  signal: AbortSignal,
+): Promise<void> {
+  const instanceId = inventory.instanceId;
+  const newest = newestCopyable(inventory.backups);
+  if (instanceId === null || newest === null) return;
+  const current = await deps.activeJobs();
+  if (current.some(isLongBackupJob) || updateActive({ activeJobs: current, releaseOpen })) return;
+  const sidecars = await deps.targetSidecarObjects();
+  if (sidecars === null || signal.aborted) return;
+  if (sidecars.has(services.sidecarObjectName(instanceId, newest.backupId))) return;
+  if ((await deps.failedCopies(newest.backupId)) >= COPY_FAILURE_LIMIT) return;
+  try {
+    await deps.enqueue("backup.copy.run", { name: newest.backupId }, null);
+  } catch (error) {
+    if (!(error instanceof ActiveMaintenanceConflict)) throw error;
+  }
+}
+
+/**
+ * One run: the scheduled backup, local count retention, the copy, then the items. When
  * the inventory cannot be read it does nothing else. While `release.status`
  * cannot be read it neither creates nor deletes a backup. A step that fails
  * does not stop the later ones; the first failure is thrown at the end.
@@ -294,12 +378,24 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
   }
 
   if (signal.aborted) return;
+  const targetId = deps.activeTargetId();
   try {
-    const [scheduledRuns, operationRuns, staleFallbackSince] = await Promise.all([
-      deps.recentScheduledRuns(SCHEDULED_RUNS_READ),
-      deps.latestOperationRuns(),
-      deps.staleFallbackSince(),
-    ]);
+    if (targetId !== null) await enqueueCopy(deps, inventory, releaseOpen, signal);
+  } catch (error) {
+    failures.push(error);
+  }
+
+  if (signal.aborted) return;
+  try {
+    const [scheduledRuns, operationRuns, staleFallbackSince, copyRuns, targetRuns] =
+      await Promise.all([
+        deps.recentScheduledRuns(SCHEDULED_RUNS_READ),
+        deps.latestOperationRuns(),
+        deps.staleFallbackSince(),
+        deps.recentCopyRuns(COPY_RUNS_READ),
+        deps.targetRuns(),
+      ]);
+    const targetRun = targetRuns.find((run) => run.targetId === targetId);
     const { raise, resolve } = evaluateBackupAttention({
       now,
       scheduleEnabled: settings.scheduleEnabled,
@@ -313,6 +409,11 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
       })),
       staleFallbackSince,
       operationRuns,
+      copyRuns,
+      targetRun: targetRun ? { finishedAt: targetRun.finishedAt, ok: targetRun.ok } : null,
+      targetId,
+      recipients: inventory.recipients ?? null,
+      storedTargetIds: targetRuns.map((run) => run.targetId),
     });
     for (const input of raise) await deps.raiseAttention(input);
     for (const key of resolve) await deps.resolveAttention(key);

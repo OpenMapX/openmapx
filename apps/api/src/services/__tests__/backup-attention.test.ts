@@ -82,6 +82,10 @@ interface Overrides {
   lastPrune?: { at: string; ok: boolean; problems?: string[] } | null;
   scheduledRuns?: ScheduledRun[];
   operationRuns?: Partial<BackupAttentionInput["operationRuns"]>;
+  offHost?: Pick<
+    BackupAttentionInput,
+    "copyRuns" | "targetRun" | "targetId" | "recipients" | "storedTargetIds"
+  >;
 }
 
 function evaluate(overrides: Overrides = {}) {
@@ -114,6 +118,7 @@ function evaluate(overrides: Overrides = {}) {
       prune: null,
       ...overrides.operationRuns,
     },
+    ...overrides.offHost,
   });
 }
 
@@ -139,8 +144,119 @@ function everythingFailing(): Overrides {
       delete: { failed: true, at: hoursAgo(1) },
       prune: { failed: true, at: hoursAgo(1) },
     },
+    offHost: {
+      targetId: TARGET,
+      recipients: [],
+      copyRuns: [{ status: "failed", error: "Access denied", finishedAt: hoursAgo(1) }],
+      targetRun: null,
+    },
   };
 }
+
+const TARGET = "backup-target-s3";
+const COPY_FAILED = `backup-copy-failed:${TARGET}`;
+const R1 = `age1${"q".repeat(58)}`;
+type CopyRun = NonNullable<BackupAttentionInput["copyRuns"]>[number];
+const copyRun = (status: CopyRun["status"], hours: number, error: string | null = null) => ({
+  status,
+  error,
+  finishedAt: hoursAgo(hours),
+});
+const offHost = (
+  values: Partial<NonNullable<Overrides["offHost"]>> = {},
+): NonNullable<Overrides["offHost"]> => ({
+  targetId: TARGET,
+  recipients: [R1],
+  copyRuns: [],
+  targetRun: null,
+  storedTargetIds: [],
+  ...values,
+});
+
+describe("off-host items", () => {
+  it("raises a copy failure when the newest copy failed and resolves it when a later one succeeds", () => {
+    const failing = evaluate({ offHost: offHost({ copyRuns: [copyRun("failed", 1, "Denied")] }) });
+    expect(raised(failing, COPY_FAILED)).toMatchObject({
+      severity: "warning",
+      clearance: "condition",
+      title: "Copying backups off-host failed",
+    });
+    expect(raised(failing, COPY_FAILED).detail).not.toContain("Denied");
+    const fixed = evaluate({
+      offHost: offHost({ copyRuns: [copyRun("succeeded", 1), copyRun("failed", 2)] }),
+    });
+    expect(fixed.resolve).toContain(COPY_FAILED);
+  });
+
+  it("decides by the newer of the newest copy and the stored retention run", () => {
+    const retentionFailedLater = evaluate({
+      offHost: offHost({
+        copyRuns: [copyRun("succeeded", 3)],
+        targetRun: { finishedAt: hoursAgo(1), ok: false },
+      }),
+    });
+    expect(raisedKeys(retentionFailedLater)).toContain(COPY_FAILED);
+    const retentionRanLater = evaluate({
+      offHost: offHost({
+        copyRuns: [copyRun("failed", 3)],
+        targetRun: { finishedAt: hoursAgo(1), ok: true },
+      }),
+    });
+    expect(retentionRanLater.resolve).toContain(COPY_FAILED);
+    const onlyRetention = evaluate({
+      offHost: offHost({ targetRun: { finishedAt: hoursAgo(1), ok: false } }),
+    });
+    expect(raisedKeys(onlyRetention)).toContain(COPY_FAILED);
+  });
+
+  it.each(["interrupted by restart", "interrupted by update"])(
+    "raises no copy failure for a copy that ended %s",
+    (error) => {
+      const result = evaluate({
+        offHost: offHost({ copyRuns: [copyRun("failed", 1, error), copyRun("succeeded", 2)] }),
+      });
+      expect(raisedKeys(result)).not.toContain(COPY_FAILED);
+      expect(result.resolve).toContain(COPY_FAILED);
+      const alone = evaluate({ offHost: offHost({ copyRuns: [copyRun("failed", 1, error)] }) });
+      expect(raisedKeys(alone)).not.toContain(COPY_FAILED);
+      expect(alone.resolve).not.toContain(COPY_FAILED);
+    },
+  );
+
+  it("resolves the copy failure of a target that is no longer enabled", () => {
+    const result = evaluate({
+      offHost: offHost({ targetId: null, storedTargetIds: [TARGET, "backup-target-old"] }),
+    });
+    expect(result.resolve).toEqual(
+      expect.arrayContaining([COPY_FAILED, "backup-copy-failed:backup-target-old"]),
+    );
+  });
+
+  it("raises the unencrypted warning while a target runs without recipients", () => {
+    const result = evaluate({ offHost: offHost({ recipients: [] }) });
+    expect(raised(result, "backup-offhost-unencrypted")).toMatchObject({
+      severity: "warning",
+      clearance: "condition",
+      title: "Off-host copies are not encrypted",
+      detail:
+        "These copies contain the instance's secrets key and its sign-in secret. Anyone who can read them can decrypt stored credentials and impersonate users of this instance.",
+    });
+    expect(evaluate({ offHost: offHost() }).resolve).toContain("backup-offhost-unencrypted");
+    expect(evaluate({ offHost: offHost({ targetId: null, recipients: [] }) }).resolve).toContain(
+      "backup-offhost-unencrypted",
+    );
+    const unknown = evaluate({ offHost: offHost({ recipients: null }) });
+    expect(raisedKeys(unknown)).not.toContain("backup-offhost-unencrypted");
+    expect(unknown.resolve).not.toContain("backup-offhost-unencrypted");
+  });
+
+  it("decides nothing off-host without the off-host input", () => {
+    const result = evaluate();
+    expect([...raisedKeys(result), ...result.resolve].filter((key) => key.includes("off"))).toEqual(
+      [],
+    );
+  });
+});
 
 describe("evaluateBackupAttention", () => {
   it("raises a scheduled failure as warning, then critical after two slots, and resolves on success", () => {
@@ -345,8 +461,10 @@ describe("evaluateBackupAttention", () => {
   it("uses keys the attention pattern accepts and inputs raiseAttention accepts", () => {
     const result = evaluate(everythingFailing());
     expect(raisedKeys(result).sort()).toEqual([
+      "backup-copy-failed:backup-target-s3",
       "backup-expiring",
       "backup-failed:scheduled",
+      "backup-offhost-unencrypted",
       "backup-operation-failed:create",
       "backup-operation-failed:delete",
       "backup-operation-failed:prune",

@@ -55,9 +55,10 @@ interface FakeJob {
   startedAt?: string | null;
   finishedAt?: string | null;
   recoveryRequired?: boolean;
+  error?: string | null;
 }
 
-type StoredJob = TickJob & { startedAt: string | null };
+type StoredJob = TickJob & { startedAt: string | null; error: string | null };
 
 let state: {
   now: Date;
@@ -73,6 +74,9 @@ let state: {
   enqueueError: Error | null;
   attention: Array<["raise", AttentionInput] | ["resolve", string]>;
   nextId: number;
+  targetId: string | null;
+  sidecarObjects: Set<string> | null;
+  targetRuns: Array<{ targetId: string; finishedAt: string; ok: boolean }>;
 };
 
 function backupEntry(
@@ -129,6 +133,7 @@ const jobs = (rows: FakeJob[]) => {
     startedAt: row.startedAt ?? null,
     finishedAt: row.finishedAt ?? null,
     recoveryRequired: row.recoveryRequired ?? false,
+    error: row.error ?? null,
   }));
 };
 const releaseStatus = (value: { open: boolean; update?: { backupId: string } }) => {
@@ -235,9 +240,31 @@ const deps: BackupsTickDeps = {
       startedAt: null,
       finishedAt: null,
       recoveryRequired: false,
+      error: null,
     });
     return id;
   },
+  activeTargetId: () => state.targetId,
+  targetSidecarObjects: async () => state.sidecarObjects,
+  failedCopies: async (name) =>
+    state.jobs.filter(
+      (job) =>
+        job.type === "backup.copy.run" &&
+        job.status === "failed" &&
+        (job.payload as { name?: string }).name === name &&
+        job.error !== "interrupted by restart" &&
+        job.error !== "interrupted by update",
+    ).length,
+  recentCopyRuns: async (limit) =>
+    state.jobs
+      .filter(
+        (job) =>
+          job.type === "backup.copy.run" && (job.status === "succeeded" || job.status === "failed"),
+      )
+      .reverse()
+      .slice(0, limit)
+      .map((job) => ({ status: job.status, error: job.error, finishedAt: job.finishedAt })),
+  targetRuns: async () => state.targetRuns,
   raiseAttention: async (input) => {
     state.attention.push(["raise", input]);
     return "inserted";
@@ -264,6 +291,9 @@ beforeEach(() => {
     enqueueError: null,
     attention: [],
     nextId: 0,
+    targetId: null,
+    sidecarObjects: new Set(),
+    targetRuns: [],
   };
   registerPeriodicTask.mockClear();
 });
@@ -836,6 +866,125 @@ describe("runBackupsTick", () => {
     );
     expect(scheduled?.[1]).toMatchObject({ severity: "critical", source: "backups" });
     expect(state.attention).toContainEqual(["resolve", "backup-operation-failed:restore"]);
+  });
+});
+
+describe("runBackupsTick, copy step", () => {
+  const ME = "11111111-1111-4111-8111-111111111111";
+  const TARGET = "backup-target-s3";
+  const sidecarOf = (name: string) => `${ME}.${name}.omxbackup.json`;
+  const failedCopy = (name: string, error: string) => ({
+    type: "backup.copy.run",
+    status: "failed" as const,
+    payload: { name },
+    finishedAt: "2026-12-10T05:00:00.000Z",
+    error,
+  });
+
+  beforeEach(() => {
+    state.targetId = TARGET;
+    state.inventory = {
+      ...inventoryOf([
+        backupEntry("scheduled-09", "scheduled", 9),
+        backupEntry("scheduled-10", "scheduled", 10),
+        backupEntry("pre-update-x", "pre-update", 11),
+        backupEntry("broken-12", "scheduled", 12, { corrupt: true }),
+      ]),
+      instanceId: ME,
+      recipients: [`age1${"q".repeat(58)}`],
+    };
+    // The scheduled slot of the day is served, so only copies are enqueued.
+    jobs([
+      {
+        type: "backup.schedule.run",
+        status: "succeeded",
+        payload: { slot: "2026-12-10T04:00:00.000Z" },
+        finishedAt: "2026-12-10T04:10:00.000Z",
+      },
+    ]);
+  });
+
+  it("enqueues one copy of the newest instance backup and none after two failures", async () => {
+    await runBackupsTick(deps, signal);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toEqual([
+      ["backup.copy.run", { name: "scheduled-10" }, null],
+    ]);
+
+    state.enqueueCalls = [];
+    jobs([failedCopy("scheduled-10", "Access denied"), failedCopy("scheduled-10", "Timeout")]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toEqual([]);
+
+    state.enqueueCalls = [];
+    jobs([failedCopy("scheduled-10", "Access denied")]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toHaveLength(1);
+  });
+
+  it.each(["interrupted by restart", "interrupted by update"])(
+    "does not count a copy that ended %s",
+    async (error) => {
+      jobs([failedCopy("scheduled-10", error), failedCopy("scheduled-10", "Access denied")]);
+      await runBackupsTick(deps, signal);
+      expect(enqueueCalls("backup.copy.run")).toEqual([
+        ["backup.copy.run", { name: "scheduled-10" }, null],
+      ]);
+    },
+  );
+
+  it("enqueues nothing once this instance's sidecar of the newest backup exists", async () => {
+    state.sidecarObjects = new Set([sidecarOf("scheduled-10")]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toEqual([]);
+    state.sidecarObjects = new Set([
+      `22222222-2222-4222-8222-222222222222.scheduled-10.omxbackup.json`,
+    ]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toHaveLength(1);
+  });
+
+  it.each(["backup.copy.run", "backup.verify.run"])("waits while a %s is active", async (type) => {
+    jobs([{ type, status: "running", payload: { name: "scheduled-09" } }]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toEqual([]);
+  });
+
+  it("enqueues no copy while an update is active", async () => {
+    jobs([{ type: "system.update", status: "running", payload: { operation: "apply" } }]);
+    await runBackupsTick(deps, signal);
+    releaseStatus({ open: true });
+    jobs([]);
+    await runBackupsTick(deps, signal);
+    releaseStatusUnavailable();
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toEqual([]);
+  });
+
+  it("enqueues nothing without a target, an instance id or a readable listing", async () => {
+    state.targetId = null;
+    await runBackupsTick(deps, signal);
+    state.targetId = TARGET;
+    state.sidecarObjects = null;
+    await runBackupsTick(deps, signal);
+    state.sidecarObjects = new Set();
+    state.inventory = { ...(state.inventory as BackupInventory), instanceId: null };
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toEqual([]);
+  });
+
+  it("raises the copy failure and the unencrypted warning from stored state", async () => {
+    state.inventory = { ...(state.inventory as BackupInventory), recipients: [] };
+    state.sidecarObjects = new Set([sidecarOf("scheduled-10")]);
+    state.targetRuns = [
+      { targetId: TARGET, finishedAt: "2026-12-10T06:00:00.000Z", ok: false },
+      { targetId: "backup-target-old", finishedAt: "2026-12-01T06:00:00.000Z", ok: false },
+    ];
+    await runBackupsTick(deps, signal);
+    expect(raisedKeys()).toEqual(
+      expect.arrayContaining([`backup-copy-failed:${TARGET}`, "backup-offhost-unencrypted"]),
+    );
+    expect(state.attention).toContainEqual(["resolve", "backup-copy-failed:backup-target-old"]);
   });
 });
 
