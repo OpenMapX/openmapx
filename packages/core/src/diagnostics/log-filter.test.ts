@@ -183,6 +183,14 @@ describe("diagnostic log filtering", () => {
 
 describe("personal data scrubbing", () => {
   it.each([
+    ["extension-demo-unreachable:10.1.2.3", "extension-demo-unreachable:<ip>"],
+    ["addr:10.1.2.3", "addr:<ip>"],
+    ["dial tcp:192.168.1.10:8123", "dial tcp:<ip>:8123"],
+    ["x:2001:db8::1", "x:<ip>"],
+    ["addr:2001:db8::1", "addr:<ip>"],
+    ["10.0.0.5:5432", "<ip>:5432"],
+    ["release 1.4.2 config.json 10:00:00", "release 1.4.2 config.json 10:00:00"],
+    ["addr:999.1.2.3", "addr:999.1.2.3"],
     ["203.0.113.47:51234", "<ip>:51234"],
     ["peer 10.0.0.5:5432", "peer <ip>:5432"],
     ["ip\t203.0.113.4", "ip <ip>"],
@@ -404,7 +412,7 @@ describe("personal data scrubbing", () => {
 
   it("keeps adversarial inputs within the accepted line limit fast", () => {
     const started = performance.now();
-    for (const prefix of ["a", "a.", "-", "\u001b[", "DETAIL ", "48.137154 N, "]) {
+    for (const prefix of ["a", "a.", ":", "x:", "-", "\u001b[", "DETAIL ", "48.137154 N, "]) {
       const input = prefix.repeat(Math.floor(8000 / prefix.length));
       filterText(input, context);
       filterServiceLogLines("web", [input], context);

@@ -26,6 +26,8 @@ const JWT = /(?<![\w-])[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,
 const EMAIL_CANDIDATE = /[\p{L}\p{N}.!#$%&'*+^_`{|}~@-]+/gu;
 const UUID = /\b[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}\b/gi;
 const IP_CANDIDATE = /\[[\da-f:.]+\]|(?<![\w.:])[\da-f:.]+(?![\w.:])/gi;
+const IPV4_CANDIDATE = /(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])/g;
+const LABELED_IP_CANDIDATE = /[\w.:-]+/g;
 const COORDINATE_NUMBER = String.raw`-?\d{1,3}\.\d{3,}`;
 const NAMED_COORDINATES = new RegExp(
   String.raw`\b(?:lat=${COORDINATE_NUMBER}&lon=${COORDINATE_NUMBER}|lon=${COORDINATE_NUMBER}&lat=${COORDINATE_NUMBER})(?![\w.])`,
@@ -192,6 +194,18 @@ export function scrubPersonalData(text: string, context: PersonalDataContext): s
     }
     return candidate;
   });
+  // Consume whole tokens before checking a label's suffix; never retry at each colon.
+  scrubbed = scrubbed.replace(LABELED_IP_CANDIDATE, (candidate) => {
+    const colon = candidate.indexOf(":");
+    if (colon < 1) return candidate;
+    const address = withoutTrailing(candidate.slice(colon + 1), ".");
+    return isIP(address) === 6
+      ? `${candidate.slice(0, colon + 1)}<ip>${candidate.slice(colon + 1 + address.length)}`
+      : candidate;
+  });
+  scrubbed = scrubbed.replace(IPV4_CANDIDATE, (candidate) =>
+    isIP(candidate.split(".").map(Number).join(".")) === 4 ? "<ip>" : candidate,
+  );
   scrubbed = scrubCoordinatePairs(scrubbed.replace(NAMED_COORDINATES, "<coordinate>")).replace(
     LABELED_COORDINATE,
     "<coordinate>",

@@ -319,6 +319,34 @@ describe("diagnostics report", () => {
     expect(report.logs.services.valhalla).toEqual(["reading config.json for release 1.4.2"]);
   });
 
+  it.each([
+    ["extension-demo-unreachable:10.1.2.3", "extension-demo-unreachable:<ip>"],
+    ["addr:10.1.2.3", "addr:<ip>"],
+    ["dial tcp:192.168.1.10:8123", "dial tcp:<ip>:8123"],
+    ["x:2001:db8::1", "x:<ip>"],
+    ["addr:2001:db8::1", "addr:<ip>"],
+    ["10.0.0.5:5432", "<ip>:5432"],
+    ["release 1.4.2 config.json 10:00:00", "release 1.4.2 config.json 10:00:00"],
+    ["addr:999.1.2.3", "addr:999.1.2.3"],
+  ])("filters addresses and preserves ordinary text in keys and logs: %s", (value, expected) => {
+    const report = buildDiagnosticsReport({
+      ...input(),
+      attention: [
+        {
+          key: value,
+          severity: "warning",
+          source: "extensions",
+          title: value,
+          raisedAt: at,
+          acknowledged: false,
+        },
+      ],
+      serviceLogs: { valhalla: [value] },
+    });
+    expect(report.attention).toMatchObject([{ key: expected, title: expected }]);
+    expect(report.logs.services.valhalla).toEqual([expected]);
+  });
+
   it("scrubs attention keys and image references", () => {
     const report = buildDiagnosticsReport({
       ...input(),
@@ -445,6 +473,19 @@ describe("diagnostics report", () => {
     expect(report.update).toEqual({ unavailable: "invalid section" });
     expect(report.host).toMatchObject({ cpus: 8 });
   });
+
+  it.each(["services", "checks", "attention", "extensions"] as const)(
+    "marks a string-valued %s list as an invalid section",
+    (section) => {
+      const report = buildDiagnosticsReport({
+        ...input(),
+        [section]: "not-list",
+      } as unknown as ReportInput);
+      expect(report[section]).toEqual({ unavailable: "invalid section" });
+      expect(report.omitted).toEqual([`${section}: unavailable (invalid section)`]);
+      expect(report.host).toMatchObject({ cpus: 8 });
+    },
+  );
 
   it("keeps a failed section as unavailable and says so", () => {
     const report = buildDiagnosticsReport({

@@ -423,6 +423,7 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
     schema: S,
     copy: (entry: T) => z.input<S>,
   ): z.output<S>[] {
+    if (!Array.isArray(list)) throw new TypeError("Expected a list");
     const kept: z.output<S>[] = [];
     let invalid = 0;
     for (const entry of bounded(name, list, max, "first")) {
