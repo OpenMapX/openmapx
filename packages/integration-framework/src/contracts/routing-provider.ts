@@ -92,6 +92,13 @@ export interface RoutingProvider {
    * changes at runtime; undefined means no ceiling of its own.
    */
   admissionCeiling?(): { perMinute: number; perDay: number } | undefined;
+  /**
+   * Routes between the waypoints. When the engine answers that the trip has
+   * no route (the ends are not connected, or one cannot be reached from any
+   * road), resolve with `routes: []`; reject only when it could not answer.
+   * The app shows "no routes found" for the first and offers a retry for the
+   * second.
+   */
   getRoute(
     waypoints: LngLat[],
     mode: TravelMode,

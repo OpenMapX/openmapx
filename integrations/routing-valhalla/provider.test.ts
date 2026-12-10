@@ -971,6 +971,16 @@ describe("getRoute near a road closed to all but local access", () => {
     ).rejects.toThrow("No suitable edges");
     expect(answer).toHaveBeenCalledTimes(1);
   });
+
+  it("answers no routes when no attempt finds a path, instead of failing", async () => {
+    const { result } = await run([noPath], { useLiveTraffic: true, localAccess });
+    expect(result.routes).toEqual([]);
+  });
+
+  it("answers no routes for a trip with no path and no closed road", async () => {
+    const { result } = await run([noPath], {});
+    expect(result).toEqual({ waypoints: WPS, routes: [], activeRouteIndex: 0 });
+  });
 });
 
 describe("buildLocations", () => {

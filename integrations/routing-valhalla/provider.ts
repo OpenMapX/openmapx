@@ -1138,19 +1138,27 @@ export function createValhallaService(
       if (usesCurrentClosures) body.openmapx_request_id = requestId;
       const post = (request: Record<string, unknown>) =>
         client.post<ValhallaResponse>("/route", request, 15_000, "Valhalla error");
-      const data = await post(body).catch(async (error: unknown) => {
-        if (!localAccess || !isNoPath(error)) throw error;
-        // No alternates beside a location on the road: they need exactly two.
-        const { alternates: _alternates, ...single } = body;
-        for (const attempt of localAccessAttempts(locations, localAccess)) {
-          try {
-            return await post({ ...single, locations: attempt });
-          } catch (retryError) {
-            if (!isNoPath(retryError)) throw retryError;
+      const data = await post(body)
+        .catch(async (error: unknown) => {
+          if (!localAccess || !isNoPath(error)) throw error;
+          // No alternates beside a location on the road: they need exactly two.
+          const { alternates: _alternates, ...single } = body;
+          for (const attempt of localAccessAttempts(locations, localAccess)) {
+            try {
+              return await post({ ...single, locations: attempt });
+            } catch (retryError) {
+              if (!isNoPath(retryError)) throw retryError;
+            }
           }
-        }
-        return post({ ...body, locations: buildLocations(waypoints, options) });
-      });
+          return post({ ...body, locations: buildLocations(waypoints, options) });
+        })
+        .catch((error: unknown) => {
+          // "No path" is Valhalla's answer that the trip has no route, not a
+          // failure to answer: the caller shows no routes instead of a retry.
+          if (isNoPath(error)) return null;
+          throw error;
+        });
+      if (data === null) return { waypoints, routes: [], activeRouteIndex: 0 };
       const travelMode = mode as TravelMode;
       const trafficProof =
         usesCurrentClosures && !client.hostedByStadia
