@@ -576,6 +576,17 @@ export interface VehiclePosition extends ContributingRecord {
 export type LiveTransitPositionKind = "observed" | "interpolated";
 
 /** A map-ready vehicle position produced by a realtime integration. */
+/**
+ * A scheduled journey named the same way by every source that knows it: a
+ * NeTEx ServiceJourney id and, when known, its operating day (`YYYY-MM-DD`).
+ * Sources prefix their own `tripId`s, so this is what recognizes one trip
+ * reported by two sources.
+ */
+export interface ScheduledJourneyRef {
+  id: string;
+  operatingDay?: string;
+}
+
 export interface LiveTransitVehicle extends VehiclePosition {
   /** Captured ownership of independently supplied vehicle display fields. */
   fieldContributors?: FieldContributors;
@@ -587,6 +598,8 @@ export interface LiveTransitVehicle extends VehiclePosition {
   codespaceId?: string;
   /** Whether the coordinate is a feed observation or a schedule-derived estimate. */
   positionKind: LiveTransitPositionKind;
+  /** The scheduled journey this vehicle runs, when the source can name it source-independently. */
+  scheduledJourney?: ScheduledJourneyRef;
 }
 
 export interface RouteLive extends ContributingRecord {

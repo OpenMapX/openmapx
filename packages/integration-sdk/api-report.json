@@ -8006,6 +8006,9 @@
           "routeId?": {
             "signature": "string | undefined"
           },
+          "scheduledJourney?": {
+            "signature": "ScheduledJourneyRef | undefined"
+          },
           "secondaryLabel?": {
             "signature": "string | undefined"
           },
@@ -8225,6 +8228,18 @@
           }
         },
         "signature": "extends ContributingRecord"
+      },
+      "ScheduledJourneyRef": {
+        "kind": "interface",
+        "members": {
+          "id": {
+            "signature": "string"
+          },
+          "operatingDay?": {
+            "signature": "string | undefined"
+          }
+        },
+        "signature": ""
       },
       "ServiceAlert": {
         "kind": "interface",

@@ -77,6 +77,54 @@ describe("preferObservedByTrip", () => {
     expect(preferObservedByTrip([a, b])).toEqual([a, b]);
   });
 
+  it("drops a MOTIS estimate when Entur observes the same ServiceJourney under its own id", () => {
+    const journey = "VYG:ServiceJourney:2273_764892-R";
+    const interpolated = vehicle({
+      id: `mo:20261210_22:40_no-Entur_${journey}`,
+      tripId: `mo:20261210_22:40_no-Entur_${journey}`,
+      positionKind: "interpolated",
+      scheduledJourney: { id: journey, operatingDay: "2026-12-10" },
+    });
+    const observed = vehicle({
+      id: "entur-vehicles:4711",
+      tripId: `entur:2026-12-10|${journey}`,
+      scheduledJourney: { id: journey, operatingDay: "2026-12-10" },
+    });
+    expect(preferObservedByTrip([interpolated, observed])).toEqual([observed]);
+  });
+
+  it("matches a journey whose MOTIS start falls on the day after its operating day", () => {
+    const journey = "RUT:ServiceJourney:31-122412-25106013";
+    const interpolated = vehicle({
+      id: "mo:a",
+      tripId: "mo:a",
+      positionKind: "interpolated",
+      scheduledJourney: { id: journey, operatingDay: "2026-12-11" },
+    });
+    const observed = vehicle({
+      id: "entur-vehicles:b",
+      tripId: "entur:b",
+      scheduledJourney: { id: journey, operatingDay: "2026-12-10" },
+    });
+    expect(preferObservedByTrip([interpolated, observed])).toEqual([observed]);
+  });
+
+  it("keeps an estimate for another run of the same ServiceJourney", () => {
+    const journey = "RUT:ServiceJourney:31-122412-25106013";
+    const interpolated = vehicle({
+      id: "mo:a",
+      tripId: "mo:a",
+      positionKind: "interpolated",
+      scheduledJourney: { id: journey, operatingDay: "2026-12-13" },
+    });
+    const observed = vehicle({
+      id: "entur-vehicles:b",
+      tripId: "entur:b",
+      scheduledJourney: { id: journey, operatingDay: "2026-12-10" },
+    });
+    expect(preferObservedByTrip([interpolated, observed])).toHaveLength(2);
+  });
+
   it("keeps observed and interpolated for different trips", () => {
     const observed = vehicle({ id: "gps:5", tripId: "trip-5", positionKind: "observed" });
     const interpolated = vehicle({ id: "ms:6", tripId: "trip-6", positionKind: "interpolated" });

@@ -189,6 +189,10 @@
       "types": "./src/shared-mobility-runtime.ts",
       "default": "./src/shared-mobility-runtime.ts"
     },
+    "./scheduled-journey": {
+      "types": "./src/scheduled-journey.ts",
+      "default": "./src/scheduled-journey.ts"
+    },
     "./transit": {
       "types": "./src/types/transit.ts",
       "default": "./src/types/transit.ts"

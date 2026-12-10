@@ -71,6 +71,7 @@ import { AuthDialog } from "@/components/auth/AuthDialog";
 import { ClickableRow } from "@/components/ui/ClickableRow";
 import Dialog from "@/components/ui/Dialog";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
+import { SectionErrorBoundary } from "@/components/ui/SectionErrorBoundary";
 import { BRAND } from "@/integration-api/runtime/theme";
 import { resolveListIcon } from "@/lib/listIcon";
 import { openingHoursTone } from "@/lib/openingHoursTone";
@@ -274,7 +275,11 @@ function ExpandableSection({
           <ExpandMoreIcon sx={{ fontSize: 18, color: "text.secondary", flexShrink: 0 }} />
         )}
       </Box>
-      {expanded && <Box sx={{ pl: contentInset ? "54px" : 3, pr: 2 }}>{children}</Box>}
+      {expanded && (
+        <Box sx={{ pl: contentInset ? "54px" : 3, pr: 2 }}>
+          <SectionErrorBoundary>{children}</SectionErrorBoundary>
+        </Box>
+      )}
     </Box>
   );
 }

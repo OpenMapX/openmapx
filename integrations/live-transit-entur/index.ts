@@ -10,6 +10,7 @@ import {
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import { freshnessNow } from "@openmapx/mobility-core/freshness";
 import { withAttribution } from "@openmapx/mobility-core/result";
+import { serviceJourneyRef } from "@openmapx/mobility-core/scheduled-journey";
 import type {
   AlertSeverity,
   LiveTransitVehicle,
@@ -124,6 +125,10 @@ function toLiveVehicle(vehicle: VehicleFieldsFragment | null): LiveTransitVehicl
   const tripId = vehicle.serviceJourney?.id
     ? encodeServiceJourneyId(vehicle.serviceJourney.id, vehicle.serviceJourney.date ?? undefined)
     : undefined;
+  const scheduledJourney = serviceJourneyRef(
+    vehicle.serviceJourney?.id,
+    vehicle.serviceJourney?.date,
+  );
   const codespaceId = extractCodespaceId(
     vehicle.line?.lineRef,
     vehicle.serviceJourney?.id,
@@ -140,6 +145,7 @@ function toLiveVehicle(vehicle: VehicleFieldsFragment | null): LiveTransitVehicl
     codespaceId,
     positionKind: "observed",
     tripId,
+    ...(scheduledJourney ? { scheduledJourney } : {}),
     routeId,
     lat: vehicle.location.latitude,
     lng: vehicle.location.longitude,

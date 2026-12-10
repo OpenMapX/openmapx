@@ -334,6 +334,69 @@ it.each([
   expect(html()).toBe("");
 });
 
+it("legend keeps the latest viewport's weather when an earlier answer arrives late", async () => {
+  type Answer = { ok: boolean; json: () => Promise<unknown> };
+  const pending = new Map<string, (answer: Answer) => void>();
+  const weatherAt = (temperature: number) => ({
+    current: { weatherCode: 0, time: "2026-03-10T12:00:00Z", temperature, isDay: true },
+    source: "unknown",
+    contributors: [],
+  });
+  vi.stubGlobal(
+    "fetch",
+    // Answers ignore the abort signal, as a response already on its way would:
+    // the layer itself must refuse what a superseded request returns.
+    vi.fn((url: string) => {
+      const href = String(url);
+      if (!href.includes("/weather/current") && !href.includes("/geocode/reverse")) {
+        return new Promise(() => {});
+      }
+      return new Promise<Answer>((resolve) => {
+        pending.set(href, resolve);
+      });
+    }),
+  );
+  const answer = (fragment: string, body: unknown) => {
+    const key = [...pending.keys()].find((href) => href.includes(fragment));
+    if (!key) throw new Error(`no request for ${fragment}`);
+    pending.get(key)?.({ ok: true, json: async () => body });
+    pending.delete(key);
+  };
+  useWeatherStore.setState({
+    layerVisible: true,
+    activeSubLayer: "radar",
+    currentWeather: null,
+    locationName: "",
+  });
+  fake.state.center = { lng: 6, lat: 51 };
+  render(<WeatherLayer />, { wrapper });
+  await act(async () => {
+    vi.advanceTimersByTime(1600);
+  });
+
+  fake.state.center = { lng: 13.4, lat: 52.5 };
+  await act(async () => {
+    fake.emit("moveend");
+    vi.advanceTimersByTime(1600);
+  });
+  await act(async () => {
+    answer("current?lat=52.50&lng=13.40", weatherAt(5));
+    answer("reverse?lat=52.50&lng=13.40", { city: "Berlin" });
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  });
+  // The first center's answers arrive after the newer ones.
+  await act(async () => {
+    answer("current?lat=51.00&lng=6.00", weatherAt(-20));
+    answer("reverse?lat=51.00&lng=6.00", { city: "Aachen" });
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  });
+
+  const state = useWeatherStore.getState();
+  expect(state.locationName).toBe("Berlin");
+  expect(state.currentWeather?.temperature).toBe(5);
+  expect(state.currentWeatherLocation).toEqual([13.4, 52.5]);
+});
+
 it("weather removes obsolete mounted frames when a refreshed catalog shrinks", () => {
   useWeatherStore.setState({
     layerVisible: true,

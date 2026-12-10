@@ -102,6 +102,16 @@ describe("live-transit-motis provider", () => {
         lng: 8.6,
         updatedAt: "2026-08-31T12:00:00.000Z",
       },
+      {
+        id: "mo:20260831_11:40_no-Entur_VYG:ServiceJourney:2273_764892-R",
+        provider: "transitous",
+        tripId: "mo:20260831_11:40_no-Entur_VYG:ServiceJourney:2273_764892-R",
+        mode: "rail",
+        label: "L1",
+        lat: 59.9,
+        lng: 10.7,
+        updatedAt: "2026-08-31T12:00:00.000Z",
+      },
     ]);
 
     const mod = await loadModule();
@@ -130,7 +140,13 @@ describe("live-transit-motis provider", () => {
         displayLabel: "ICE 612",
         positionKind: "interpolated",
       }),
+      expect.objectContaining({
+        displayLabel: "L1",
+        positionKind: "interpolated",
+        scheduledJourney: { id: "VYG:ServiceJourney:2273_764892-R", operatingDay: "2026-08-31" },
+      }),
     ]);
+    expect(result?.data[0]).not.toHaveProperty("scheduledJourney");
   });
 
   it("maps MOTIS alerts on a stop to ServiceAlerts", async () => {

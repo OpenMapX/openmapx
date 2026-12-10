@@ -6,6 +6,7 @@
 
 import { readBoundedResponseText } from "../http/fetchJson";
 import { parseRetryAfterMs } from "../http/retry-after";
+import { observeServerClock } from "./serverClock";
 
 export interface ApiClientConfig {
   baseUrl: string;
@@ -371,6 +372,7 @@ export class ApiClient {
           options.expectedRequestMediaType
       )
         throw new TypeError("Request media type does not match its declared byte contract");
+      const sentAt = Date.now();
       response = await fetch(url, {
         ...init,
         ...(options.cache === undefined ? {} : { cache: options.cache }),
@@ -379,6 +381,7 @@ export class ApiClient {
         credentials: cfg.credentials ?? "omit",
         signal: controller.signal,
       });
+      observeServerClock(response.headers, sentAt, Date.now());
       const result = await consume(response, controller.signal);
       // Consumption may finish in a continuation after caller cancellation.
       // Never publish that result after the effective lifetime has ended.
