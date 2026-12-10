@@ -62,9 +62,10 @@ against its manifest and records the result. `backup list` shows each backup's
 name, creation time, purpose, scope, size and recorded checks, then corrupt
 entries with their reason and import leftovers; `backup list --json` prints the
 same for scripts. `backup prune` exits with status 1 when it could not prune an
-entry. `backup` commands hold the backup-store lock; `list` takes none, and
-the note on off-host backups and restores names the other exceptions. Plain
-SQL dumps (`.sql.gz`) can no longer be restored.
+entry. `backup` commands hold the backup-store lock for their whole run,
+except `list`, `verify --restore-test` (which holds the restore-test lock
+instead), `replay-erasures` and `restore-instance` (which holds it only while
+it restores the data). Plain SQL dumps (`.sql.gz`) can no longer be restored.
 
 The migration baseline changed: a privacy request's acting session id no
 longer has a foreign key to the session table, the database accepts the five

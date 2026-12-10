@@ -28,7 +28,10 @@ attention items **Copying backups off-host failed**
 (`backup-offhost-unencrypted`) report a failed copy or retention run and a
 target without recipients. A copy cut short by an API restart, an update or a
 configuration change ends `interrupted by restart`, `interrupted by update` or
-`interrupted by handoff`, raises nothing and is copied again.
+`interrupted by handoff`, raises nothing and is copied again; one cut short by
+a restore or by the deletion of its backup ends `interrupted by restore` or
+`interrupted by deletion` and raises nothing either. A copy must finish within
+24 hours, after which the bucket rule and the target's retention abort it.
 
 **Encryption.** The platform configuration field `backupRecipients`, or
 `BACKUP_RECIPIENTS` in `infra/docker/.env`, takes up to eight age public keys
@@ -36,8 +39,10 @@ of one kind: post-quantum hybrid (`age1pq1…`, what recent `age-keygen`
 releases make) or classic X25519 (`age1…`). Downloads, host exports and
 off-host copies are then encrypted to them; local backups stay unencrypted.
 The configuration reads any well-formed age key, so a key of a kind this
-release cannot encrypt to fails the copy or download and never produces a
-plain file.
+release cannot encrypt to, or keys of both kinds, fail the copy or download
+and never produce a plain file: the backup status reports the encryption as
+`unsupported`, **System → Backups** says so, and the copy and the download
+refuse with a message that names the cause.
 
 **Moving backups.** **Download backup** streams a backup's portable file. It
 needs a sign-in from the last ten minutes and is refused to impersonated
@@ -74,9 +79,9 @@ from an imported instance backup, in the backup's release: the recovery kit
 host), the extension state, the renders, the extension roles, the data and the
 start. While its progress file `infra/docker/state/restore-instance.json` is
 open, renders and starts refuse with "A restore is in progress; run
-`openmapx backup restore-instance --resume`, or reset.", and
-`replay-erasures` refuses too. The administration guide's "Rebuild on a new
-host" walks through it.
+`openmapx backup restore-instance <name> --resume`, or reset.", naming the
+run's backup in place of `<name>`, and `replay-erasures` refuses too. The
+administration guide's "Rebuild on a new host" walks through it.
 
 **New schema.** The migration baseline changed in place:
 

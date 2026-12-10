@@ -735,8 +735,11 @@ New copies, downloads and exports use the recipients applied when they are
 made. Existing copies keep theirs, which their sidecars list: after you remove a
 key, the target section says how many copies still need it and until when.
 Keep that private key until then. Nothing is re-encrypted. A recipient list
-this release cannot encrypt to, such as a key of an unknown kind, makes copies
-and downloads fail; they are never written in plain instead.
+this release cannot encrypt to, such as a key of an unknown kind or keys of
+both kinds, makes copies and downloads fail; they are never written in plain
+instead. **System → Backups** then shows the encryption as "Unsupported keys"
+with an alert, and each copy and download is refused with a message that names
+the cause but no key.
 
 Without recipients, downloads, exports and copies are plain and carry the
 instance's secrets key and sign-in secret. While the target is enabled without
@@ -770,8 +773,14 @@ expires objects one day after the backup retention (31 days with the
 default of 30) and aborts incomplete multipart uploads after one day. The target section
 shows the exact rule. On a versioned bucket, and Backblaze B2 reports every
 bucket as versioned, the same rule must also expire noncurrent versions within
-that time, or deleted copies would linger as old versions. With the AWS CLI,
-for prefix `openmapx/`:
+that time, or deleted copies would linger as old versions.
+
+A copy must finish within 24 hours: after that, the bucket rule and the
+target's own cleanup abort the unfinished upload. As a rough guide, an uplink
+of 10 Mbit/s uploads about 100 GB a day, so a larger backup on such an uplink
+is never copied and its copy fails every day.
+
+With the AWS CLI, for prefix `openmapx/`:
 
 ```json
 {
@@ -849,7 +858,10 @@ bucket counts as a failure. After two failed copies of the same backup, the
 tick copies the next day's backup instead. A copy cut short by an API restart,
 an update or a configuration change ends as `interrupted by restart`,
 `interrupted by update` or `interrupted by handoff`, raises nothing and is
-copied again once that has ended.
+copied again once that has ended. A copy cut short by a restore, which ends
+every read of a backup, or by the deletion of its backup ends as
+`interrupted by restore` or `interrupted by deletion` and raises nothing
+either.
 
 Copies hold personal data and leave the instance: the provider becomes a
 processor, and the agreement with it is yours to make. Keep the endpoint,
@@ -1173,8 +1185,10 @@ the `openmapx control resolve --op <key> --as failed` it prints, then
 
 While the run is open, nothing else starts the stack: `openmapx compose up`,
 `compose render`, `services start` and the operations agent refuse with "A
-restore is in progress; run `openmapx backup restore-instance --resume`, or
-reset." `openmapx backup replay-erasures` refuses too, because the resume
+restore is in progress; run `openmapx backup restore-instance <name> --resume`,
+or reset." The message names the run's backup in place of `<name>` when the
+progress file gives it. `openmapx backup replay-erasures` refuses too, because
+the resume
 restores the rest of the backup before it replays. A run stopped after the
 platform database was swapped in leaves the replay marker, so the API refuses
 to start until `--resume` has replayed. `postgis` may come back after a reboot;
