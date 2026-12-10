@@ -50,8 +50,8 @@ function endsOpenUpdate(type: AdminJobType, payload: Record<string, unknown>): b
 /**
  * Refuses a host change an administrator asks for while an update is open:
  * every job in `HOST_MUTATING_JOB_TYPES`, starting the stack, restarting a
- * core service and pruning backups, except an update's finish, the return to the previous release
- * and collecting diagnostics. Jobs the system enqueues without an actor
+ * core service and pruning backups, except an update's finish and the return to
+ * the previous release. Jobs the system enqueues without an actor
  * (retention deletes, watchdog restarts) need no configuration maintenance
  * and are not refused. Throws {@link UpdateOpenConflict}, or
  * {@link UpdateOpenUnknown} when the agent cannot tell.

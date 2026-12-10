@@ -12,15 +12,25 @@ const authSecret = vi.hoisted(() => {
 const state = vi.hoisted(() => ({
   rows: [] as Array<typeof adminJob.$inferSelect>,
   claims: [] as string[],
+  updateResults: [] as Array<Array<typeof adminJob.$inferSelect>>,
+  reconcileCandidates: null as Array<typeof adminJob.$inferSelect> | null,
 }));
 
 vi.mock("../../db", () => ({
   db: {
+    update: () => ({
+      set: () => ({
+        where: () => ({
+          returning: async () => state.updateResults.shift() ?? [],
+        }),
+      }),
+    }),
     select: () => ({
       from: () => ({
         where: (condition: SQL) => ({
           orderBy: () => ({
             limit: async (limit: number) => {
+              if (state.reconcileCandidates) return state.reconcileCandidates.slice(0, limit);
               const { sql, params } = new PgDialect().sqlToQuery(condition);
               return state.rows
                 .filter((row) => {
@@ -57,6 +67,11 @@ vi.mock("../admin-job-state", async (importOriginal) => {
   };
 });
 
+vi.mock("../admin-job-ops", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../admin-job-ops")>();
+  return { ...actual, cancelAdminJobOperations: vi.fn(async () => "canceled" as const) };
+});
+
 const { jobRunner } = await import("../job-runner");
 const runner = jobRunner as unknown as {
   active: Map<string, AbortController>;
@@ -81,9 +96,11 @@ function queued(id: string, type: typeof adminJob.$inferSelect.type, age = 0) {
 afterEach(async () => {
   jobRunner.stopPumping();
   for (const resolve of executions.splice(0)) resolve();
-  await vi.waitFor(() => expect(runner.active.size).toBe(0));
+  await vi.waitFor(() => expect(runner.active.size + runner.unmeteredActive.size).toBe(0));
   state.rows.length = 0;
   state.claims.length = 0;
+  state.updateResults.length = 0;
+  state.reconcileCandidates = null;
   vi.restoreAllMocks();
 });
 
@@ -151,6 +168,41 @@ describe("unmetered diagnostics scheduling", () => {
       expect(state.claims).toEqual(["restart"]);
     },
   );
+
+  it("aborts a running diagnostics job when it is cancelled", async () => {
+    start();
+    const diagnostics = queued("diagnostics", "system.diagnostics.collect");
+    state.rows.push(diagnostics);
+    await runner.pump();
+    const controller = runner.unmeteredActive.get(diagnostics.id);
+    expect(controller?.signal.aborted).toBe(false);
+    state.updateResults.push(
+      [],
+      [{ ...diagnostics, status: "cancel_pending" }],
+      [{ ...diagnostics, status: "cancelled" }],
+    );
+
+    await expect(jobRunner.cancel(diagnostics.id)).resolves.toBe(true);
+
+    expect(controller?.signal.aborted).toBe(true);
+  });
+
+  it("does not reconcile diagnostics that are already running locally", async () => {
+    start();
+    const diagnostics = queued("diagnostics", "system.diagnostics.collect");
+    state.rows.push(diagnostics);
+    await runner.pump();
+    const controller = runner.unmeteredActive.get(diagnostics.id);
+    // Exercise the active-run guard even if the observation query returns diagnostics.
+    state.reconcileCandidates = [{ ...diagnostics }];
+
+    await jobRunner.reconcile();
+
+    expect(state.claims).toEqual([diagnostics.id]);
+    expect(runner.executeJob).toHaveBeenCalledTimes(1);
+    expect(runner.unmeteredActive.get(diagnostics.id)).toBe(controller);
+    expect(controller?.signal.aborted).toBe(false);
+  });
 
   it("recognizes diagnostics admission races as maintenance conflicts", async () => {
     const { isActiveMaintenanceViolation } = await import("../active-maintenance-conflict");

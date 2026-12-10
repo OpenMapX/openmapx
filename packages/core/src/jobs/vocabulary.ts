@@ -124,7 +124,7 @@ export const SYSTEM_MAINTENANCE_JOB_TYPES = [
   "backup.schedule.run",
 ] as const satisfies readonly AdminJobType[];
 
-/** The maintenance slot's member that is a backup and admits the slot's readers beside it. */
+/** The maintenance slot's member that is a backup and admits an update check beside it. */
 export const BACKUP_MAINTENANCE_JOB_TYPES = [
   "backup.schedule.run",
 ] as const satisfies readonly (typeof SYSTEM_MAINTENANCE_JOB_TYPES)[number][];

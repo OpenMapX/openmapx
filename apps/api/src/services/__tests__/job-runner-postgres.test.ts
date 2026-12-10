@@ -187,15 +187,26 @@ describe.skipIf(
     "admits %s beside queued, running and cancelling diagnostics",
     async (type) => {
       const admissionMarker = randomUUID();
-      const diagnostics = await jobRunner.enqueue(
-        "system.diagnostics.collect",
-        { admissionMarker },
-        null,
-      );
-      for (const status of ["queued", "running", "cancel_pending"] as const) {
-        await state.db.update(adminJob).set({ status }).where(eq(adminJob.id, diagnostics));
-        const writer = await jobRunner.enqueue(type, { operation: "apply", admissionMarker }, null);
-        await state.db.update(adminJob).set({ status: "succeeded" }).where(eq(adminJob.id, writer));
+      try {
+        const diagnostics = await jobRunner.enqueue(
+          "system.diagnostics.collect",
+          { admissionMarker },
+          null,
+        );
+        for (const status of ["queued", "running", "cancel_pending"] as const) {
+          await state.db.update(adminJob).set({ status }).where(eq(adminJob.id, diagnostics));
+          const writer = await jobRunner.enqueue(
+            type,
+            { operation: "apply", admissionMarker },
+            null,
+          );
+          await state.db
+            .update(adminJob)
+            .set({ status: "succeeded" })
+            .where(eq(adminJob.id, writer));
+        }
+      } finally {
+        await jobsMarked(admissionMarker);
       }
       expect(await jobsMarked(admissionMarker)).toHaveLength(4);
     },
