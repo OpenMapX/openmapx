@@ -868,9 +868,22 @@ describe("crash-point engine migrations, backups and probes", () => {
       };
       expect(marker.backup).toBe("it's-b1");
       expect(marker.restoredAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
-      const close = (restoredAtIso: string) =>
+      // Swapping in another database without a marker leaves the platform's marker.
+      const otherPasses = await services.planArchiveRestore(container, "postgres");
+      expect(
+        await services.restoreIntoScratchDatabase(container, {
+          superuser: "postgres",
+          db: "openmapx_other",
+          load: (scratch) =>
+            services.restoreArchivePasses(container, otherPasses, "postgres", scratch),
+        }),
+      ).toBe(false);
+      expect(JSON.parse((await invoke(markerRead)).stdout ?? "")).toEqual(marker);
+      const otherRead = markerRead.with(markerRead.indexOf("-d") + 1, "openmapx_other");
+      expect((await invoke(otherRead)).stdout).toBe("");
+      const close = (restoredAtIso: string, database = "openmapx") =>
         invoke(
-          [...stack, "exec", "-T", "postgis", "psql", "-X", "-U", "openmapx_api", "-d", "openmapx"],
+          [...stack, "exec", "-T", "postgis", "psql", "-X", "-U", "openmapx_api", "-d", database],
           finalRestoreTransactionScript({
             restoredAtIso,
             audit: { backup: marker.backup, createdAt: null },
@@ -886,6 +899,9 @@ describe("crash-point engine migrations, backups and probes", () => {
         );
       // Only the marker the restore read is cleared.
       expect((await close("2000-01-01T00:00:00.000000Z")).code).toBe(3);
+      // Only in the database that holds it.
+      expect((await close(marker.restoredAt, "openmapx_other")).code).toBe(3);
+      expect(JSON.parse((await invoke(markerRead)).stdout ?? "")).toEqual(marker);
       expect((await close(marker.restoredAt)).code).toBe(0);
       expect((await invoke(markerRead)).stdout).toBe("");
       expect((await close(marker.restoredAt)).code).toBe(3);
@@ -902,7 +918,7 @@ describe("crash-point engine migrations, backups and probes", () => {
           )
         ).code,
       ).toBe(0);
-      expect(restored).toHaveLength(1);
+      expect(restored).toHaveLength(2);
       expect(
         (
           await invoke(

@@ -18,7 +18,7 @@ import { failRestoredJobsSql } from "@openmapx/core/jobs";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  PINNED_RESTORE_REPLAY_COLUMNS,
+  pinnedRestoreReplayColumns,
   unpinnedColumns,
 } from "../../core/src/jobs/__tests__/restore-replay-columns";
 import { withHostTargets } from "../src/lib/host-effect";
@@ -171,7 +171,7 @@ describe("restore replay scripts", () => {
     ])
       expect(unpinnedColumns(text)).toEqual([]);
     const without = (column: string) =>
-      PINNED_RESTORE_REPLAY_COLUMNS.filter((entry) => entry !== column);
+      pinnedRestoreReplayColumns().filter((entry) => entry !== column);
     expect(
       unpinnedColumns(
         attentionUpsertStatement(sampleInput()).text,
@@ -402,10 +402,43 @@ describe("replayAndClose", () => {
     );
     const stops = compose.filter((args) => args.includes("stop")).map((args) => args.at(-1));
     expect(stops).toEqual(["api", "data-manager"]);
+    // The marker is read before anything is stopped.
+    expect(compose.findIndex((args) => args.includes(RESTORE_REPLAY_MARKER_QUERY))).toBeLessThan(
+      compose.findIndex((args) => args.includes("stop")),
+    );
     expect(compose.some((args) => args.includes("start"))).toBe(false);
     const final = psqlCalls().at(-1);
     // The store no longer holds b1, so the time it was taken is unknown.
     expect(final?.input).toContain(psqlMetaArgument("b1"));
     expect(final?.input).toContain("at an unknown time");
+  });
+
+  it("replay-erasures stops nothing when no restore is waiting for replay", async () => {
+    process.env.OPENMAPX_ROOT_DIR = rootDir;
+    const info = vi.spyOn(console, "log").mockImplementation(() => {});
+    const answer = answers;
+    answers = (args, stdin) =>
+      args.includes("ps")
+        ? {
+            exitCode: 0,
+            stdout: ["postgis", "api", "data-manager"]
+              .map((service) => JSON.stringify({ Service: service }))
+              .join("\n"),
+            stderr: "",
+          }
+        : args.includes(RESTORE_REPLAY_MARKER_QUERY)
+          ? { exitCode: 0, stdout: "", stderr: "" }
+          : answer(args, stdin);
+    try {
+      await expect(replayErasuresCommand()).resolves.toBeUndefined();
+      const compose = (vi.mocked(execa).mock.calls as unknown as Array<[string, string[]]>).map(
+        ([, args]) => args,
+      );
+      expect(compose.some((args) => args.includes("stop") || args.includes("start"))).toBe(false);
+      expect(psqlCalls().map((call) => call.args.at(-1))).toEqual([RESTORE_REPLAY_MARKER_QUERY]);
+      expect(info.mock.calls.flat().join("\n")).toContain("No restore is waiting for replay");
+    } finally {
+      info.mockRestore();
+    }
   });
 });

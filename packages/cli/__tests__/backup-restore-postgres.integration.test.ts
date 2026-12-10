@@ -52,7 +52,7 @@ import {
   buildSearchIndexIndexesDDL,
   buildSearchIndexSchemaDDL,
 } from "../../../services/data-manager/src/jobs/search-index/schema";
-import { PINNED_RESTORE_REPLAY_COLUMNS } from "../../core/src/jobs/__tests__/restore-replay-columns";
+import { pinnedRestoreReplayColumns } from "../../core/src/jobs/__tests__/restore-replay-columns";
 import { pgDumpToFile } from "../src/commands/backup-processes";
 import { execPsql } from "../src/commands/users";
 import { restoreBackup } from "../src/lib/backup-restore";
@@ -1502,7 +1502,7 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
         )
       ).split("\n"),
     );
-    expect(PINNED_RESTORE_REPLAY_COLUMNS.filter((column) => !present.has(column))).toEqual([]);
+    expect(pinnedRestoreReplayColumns().filter((column) => !present.has(column))).toEqual([]);
   }, 120_000);
 
   it("writes the same attention row through psql \\bind as raiseAttention does", async () => {

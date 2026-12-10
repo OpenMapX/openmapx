@@ -282,19 +282,33 @@ function jsonLines(stdout: string, invalid: string): unknown[] {
     });
 }
 
+const NO_REPLAY_PENDING = "No restore is waiting for replay";
+
 async function readReplayMarker(
   ctx: ComposeContext,
   serviceId: string,
   database: string,
 ): Promise<{ backup: string; restoredAtIso: string }> {
+  const marker = await findReplayMarker(ctx, serviceId, database);
+  if (!marker) throw new Error(NO_REPLAY_PENDING);
+  return marker;
+}
+
+/** The marker in the live database, or null when no restore is waiting. */
+async function findReplayMarker(
+  ctx: ComposeContext,
+  serviceId: string,
+  database: string,
+): Promise<{ backup: string; restoredAtIso: string } | null> {
   const result = await runPsql(ctx, serviceId, API_DATABASE_ROLE, database, {
     command: RESTORE_REPLAY_MARKER_QUERY,
   });
   if (result.exitCode !== 0)
     throw new Error(`Unable to read the restore's replay marker: ${result.stderr}`);
   const rows = jsonLines(result.stdout, "The replay marker query returned invalid data");
+  if (rows.length === 0) return null;
   const [row] = rows as Array<{ backup?: unknown; restoredAt?: unknown }>;
-  if (rows.length !== 1 || !row) throw new Error("No restore is waiting for replay");
+  if (rows.length !== 1 || !row) throw new Error("The replay marker query returned invalid data");
   if (
     typeof row.backup !== "string" ||
     typeof row.restoredAt !== "string" ||
@@ -441,8 +455,9 @@ function backupCreatedAt(rootDir: string, backup: string): string | null {
 
 /**
  * `openmapx backup replay-erasures`: finishes a restore whose replay did not
- * complete. It reads the marker's backup from the live platform database,
- * stops the API and data-manager while it replays, and leaves them stopped.
+ * complete. It reads the marker's backup from the live platform database
+ * and, only when a restore is waiting, stops the API and data-manager while
+ * it replays and leaves them stopped. With no marker it stops nothing.
  */
 export async function replayErasuresCommand(): Promise<void> {
   const paths = repoPaths();
@@ -453,17 +468,21 @@ export async function replayErasuresCommand(): Promise<void> {
   const clients = [CORE_SERVICE_ID.api, CORE_SERVICE_ID.dataManager];
   await withHostTargets({ kind: "backup.restore", targets: [...clients, serviceId] }, async () => {
     const running = await listRunningServices(ctx);
-    for (const id of clients) {
-      if (!running.has(id)) continue;
-      log.dim(`  stopping ${id} for erasure replay…`);
-      await dockerCompose(ctx, ["stop", id]);
-    }
     if (!running.has(serviceId)) {
       log.dim(`  starting ${serviceId} for erasure replay…`);
       await dockerCompose(ctx, ["start", serviceId]);
     }
     await waitForPostgres(ctx, serviceId, API_DATABASE_ROLE, PLATFORM_DATABASE);
-    const marker = await readReplayMarker(ctx, serviceId, PLATFORM_DATABASE);
+    const marker = await findReplayMarker(ctx, serviceId, PLATFORM_DATABASE);
+    if (!marker) {
+      log.info(NO_REPLAY_PENDING);
+      return;
+    }
+    for (const id of clients) {
+      if (!running.has(id)) continue;
+      log.dim(`  stopping ${id} for erasure replay…`);
+      await dockerCompose(ctx, ["stop", id]);
+    }
     await replayAndClose(ctx, {
       infraDir,
       serviceId,

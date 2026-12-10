@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { failRestoredJobsSql, RESTORED_JOB_FAILURE_REASON } from "../restored-jobs";
-import { PINNED_RESTORE_REPLAY_COLUMNS, unpinnedColumns } from "./restore-replay-columns";
+import { pinnedRestoreReplayColumns, unpinnedColumns } from "./restore-replay-columns";
 
 const listing = join(import.meta.dirname, "fixtures", "restore-replay-columns-v1.json");
 const baselineSnapshot = resolve(
@@ -36,7 +36,7 @@ describe("restore replay column listing", () => {
     const snapshot = JSON.parse(readFileSync(baselineSnapshot, "utf8")) as {
       tables: Record<string, { columns: Record<string, unknown> }>;
     };
-    const missing = PINNED_RESTORE_REPLAY_COLUMNS.filter((entry) => {
+    const missing = pinnedRestoreReplayColumns().filter((entry) => {
       const dot = entry.lastIndexOf(".");
       const table = entry.slice(0, dot);
       const qualified = table.includes(".") ? table : `public.${table}`;

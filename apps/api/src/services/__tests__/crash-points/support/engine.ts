@@ -216,11 +216,9 @@ export class FakeDockerEngine {
   private readonly probeTimers = new Set<NodeJS.Timeout>();
   /** The archive the last `pg_restore --list` read, which the restore's swap puts in place. */
   private restoreArchive?: string;
-  /** A restore's replay marker: set in the scratch database, live after the swap. */
-  private replayMarker: {
-    scratch?: { backup: string; restoredAt: string };
-    live?: { backup: string; restoredAt: string };
-  } = {};
+  /** Each database's replay marker: a restore sets it in its scratch database,
+   * and the swap moves it to the database the scratch one replaces. */
+  private readonly replayMarkers = new Map<string, { backup: string; restoredAt: string }>();
   private rules: Rule[] = [];
   private ruleCounter = 0;
   private server?: Server;
@@ -1387,9 +1385,10 @@ export class FakeDockerEngine {
       case "createdb": {
         // Only a restore's scratch database and the database it replaced.
         const database = positional(rest, ["-U", "--username"]).at(-1) ?? "";
-        return /^[a-z0-9_]+__(restore|previous)$/.test(database)
-          ? { code: 0, stdout: "" }
-          : unsupported();
+        if (!/^[a-z0-9_]+__(restore|previous)$/.test(database)) return unsupported();
+        // A dropped or new database holds no marker.
+        this.replayMarkers.delete(database);
+        return { code: 0, stdout: "" };
       }
       default:
         return this.dump(rest, () => unsupported());
@@ -1445,7 +1444,10 @@ export class FakeDockerEngine {
     database: string | undefined,
     unsupported: () => Answer,
   ): Promise<Answer> {
-    if (script.includes("RENAME TO") && script.includes("__restore")) {
+    const swapped = script.includes("RENAME TO")
+      ? /'([a-z0-9_]+)__restore'/.exec(script)?.[1]
+      : undefined;
+    if (swapped !== undefined) {
       const archive = this.restoreArchive;
       this.restoreArchive = undefined;
       if (!archive || !this.hooks.restoreDatabase)
@@ -1458,27 +1460,35 @@ export class FakeDockerEngine {
           stderr: `ERROR:  ${error instanceof Error ? error.message : String(error)}\n`,
         };
       }
-      this.replayMarker = { live: this.replayMarker.scratch };
+      const move = (from: string, to: string) => {
+        const marker = this.replayMarkers.get(from);
+        this.replayMarkers.delete(from);
+        if (marker) this.replayMarkers.set(to, marker);
+        else this.replayMarkers.delete(to);
+      };
+      move(swapped, `${swapped}__previous`);
+      move(`${swapped}__restore`, swapped);
       return { code: 0, stdout: "" };
     }
     if (/^INSERT INTO restore_replay_pending /m.test(script)) {
       const [backup] = psqlBindArguments(script);
-      if (backup === undefined || !/^[a-z0-9_]+__restore$/.test(database ?? ""))
+      if (backup === undefined || database === undefined || !/^[a-z0-9_]+__restore$/.test(database))
         return unsupported();
-      this.replayMarker.scratch = {
+      this.replayMarkers.set(database, {
         backup,
         restoredAt: new Date().toISOString().replace(/Z$/, "000Z"),
-      };
+      });
       return { code: 0, stdout: "INSERT 0 1\n" };
     }
     if (/^DELETE FROM restore_replay_pending /m.test(script)) {
       const [restoredAt] = psqlBindArguments(script);
-      if (restoredAt === undefined || this.replayMarker.live?.restoredAt !== restoredAt)
+      const marker = database === undefined ? undefined : this.replayMarkers.get(database);
+      if (restoredAt === undefined || database === undefined || marker?.restoredAt !== restoredAt)
         return {
           code: 3,
           stderr: "ERROR:  the replay marker changed during replay\n",
         };
-      this.replayMarker = {};
+      this.replayMarkers.delete(database);
       return { code: 0, stdout: "" };
     }
     const settings = script
@@ -1537,7 +1547,7 @@ export class FakeDockerEngine {
     if (sql === undefined || !unaligned || !tuplesOnly) return unsupported();
     // A restore's read of its replay marker, which only the engine's swap brings in.
     if (/\bFROM restore_replay_pending\b/.test(sql) && !sql.includes("to_regclass")) {
-      const marker = this.replayMarker.live;
+      const marker = database === undefined ? undefined : this.replayMarkers.get(database);
       return {
         code: 0,
         stdout: marker

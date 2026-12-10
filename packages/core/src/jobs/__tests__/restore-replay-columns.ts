@@ -5,11 +5,17 @@ import { join } from "node:path";
  * Every `table.column` a restore's replay, its job cleanup and its final
  * transaction touch. A later release's restore runs them against an earlier
  * release's database, so every later release must keep reading this listing
- * as it is: it may grow, never shrink, and is never edited.
+ * as it is: it may grow, never shrink, and is never edited. Read on first
+ * use, so a test that mocks `node:fs` can still import this module.
  */
-export const PINNED_RESTORE_REPLAY_COLUMNS: readonly string[] = JSON.parse(
-  readFileSync(join(import.meta.dirname, "fixtures", "restore-replay-columns-v1.json"), "utf8"),
-) as string[];
+export function pinnedRestoreReplayColumns(): readonly string[] {
+  cachedColumns ??= JSON.parse(
+    readFileSync(join(import.meta.dirname, "fixtures", "restore-replay-columns-v1.json"), "utf8"),
+  ) as string[];
+  return cachedColumns;
+}
+
+let cachedColumns: readonly string[] | undefined;
 
 const KEYWORDS = new Set(
   [
@@ -113,7 +119,7 @@ function tokens(statement: string): Token[] {
  */
 export function unpinnedColumns(
   script: string,
-  pinned: readonly string[] = PINNED_RESTORE_REPLAY_COLUMNS,
+  pinned: readonly string[] = pinnedRestoreReplayColumns(),
 ): string[] {
   const missing: string[] = [];
   for (const statement of sqlText(script).split(";")) {

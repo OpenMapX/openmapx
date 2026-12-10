@@ -8,6 +8,7 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { assertNoPendingRestoreReplay, RestoreReplayPendingError } from "@openmapx/core/jobs";
 import { envString } from "@openmapx/core/server-env";
 import { openMigrationSession, sql } from "./db/index";
 import { type MigrationRun, startMigrations } from "./db/migration-runner";
@@ -39,6 +40,8 @@ try {
   await applyRequiredMigrations({
     migrationsDirectory: migrationsDir,
     directoryExists: existsSync,
+    // The same refusal, with the same message, as the API's start.
+    assertNoPendingRestoreReplay: () => assertNoPendingRestoreReplay(sql),
     migrate: async () => {
       run = startMigrations({
         session: openMigrationSession(),
@@ -61,6 +64,9 @@ try {
     // The stop handler exits once the migration has rolled back.
     await new Promise<never>(() => {});
   }
-  log.fatal(err, "Database migration failed");
+  log.fatal(
+    err,
+    err instanceof RestoreReplayPendingError ? "Refusing to migrate" : "Database migration failed",
+  );
   process.exit(1);
 }
