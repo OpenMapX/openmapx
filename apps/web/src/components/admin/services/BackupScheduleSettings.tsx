@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import {
   type SettingsEditorSection,
   SystemSettings,
@@ -20,9 +20,27 @@ const OFFERED_BACKUP_SETTINGS = [
   "backups.verifyWeekly",
 ] as const;
 
-export function BackupScheduleSettings() {
+export function BackupScheduleSettings({
+  targetConfigured = true,
+}: {
+  targetConfigured?: boolean;
+}) {
   const t = useTranslations("adminServices");
-  const settingText = useSettingText();
+  const baseSettingText = useSettingText();
+  const settingText = useCallback(
+    (setting: Parameters<typeof baseSettingText>[0]) => {
+      const text = baseSettingText(setting);
+      return setting.key === "backups.keepOffHost" && !targetConfigured
+        ? {
+            ...text,
+            description: [text.description, t("backupsPage.settings.keepOffHostNoTarget")]
+              .filter(Boolean)
+              .join(" "),
+          }
+        : text;
+    },
+    [baseSettingText, targetConfigured, t],
+  );
   const sections = useMemo<SettingsEditorSection[]>(
     () => [
       {

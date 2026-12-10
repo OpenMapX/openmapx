@@ -346,6 +346,11 @@
         ]
       }
     },
+    "/api/admin/platform/configuration": {
+      "values": {
+        "backupRecipients": ["age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"]
+      }
+    },
     "/api/admin/services/backups/status": {
       "newestOffHostCopyAt": "2026-11-19T04:23:00.000Z",
       "encryption": "on",
@@ -397,6 +402,11 @@
         ]
       }
     },
+    "/api/admin/platform/configuration": {
+      "values": {
+        "backupRecipients": ["age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"]
+      }
+    },
     "/api/admin/services/backups/status": {
       "newestOffHostCopyAt": "2026-11-16T04:23:00.000Z",
       "encryption": "on",
@@ -435,6 +445,11 @@
         "state": "listed",
         "error": null,
         "copies": []
+      }
+    },
+    "/api/admin/platform/configuration": {
+      "values": {
+        "backupRecipients": ["age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"]
       }
     },
     "/api/admin/services/backups/status": {
@@ -650,6 +665,104 @@
     }
   },
   "verify-off": {
-    "/api/admin/services/backups/status": { "verifyWeekly": false }
+    "/api/admin/services/backups/status": { "verifyWeekly": false },
+    "/api/admin/settings": {
+      "groups": [
+        {
+          "id": "backups",
+          "label": "Backups",
+          "settings": [
+            {
+              "group": "backups",
+              "key": "backups.scheduleEnabled",
+              "label": "Daily backup",
+              "type": "boolean",
+              "secret": false,
+              "value": true,
+              "source": "default",
+              "envOverride": false
+            },
+            {
+              "group": "backups",
+              "key": "backups.scheduleTime",
+              "label": "Backup time (UTC)",
+              "type": "string",
+              "secret": false,
+              "value": "",
+              "source": "default",
+              "envOverride": false
+            },
+            {
+              "group": "backups",
+              "key": "backups.keepLocal",
+              "label": "Daily backups kept on this host",
+              "type": "number",
+              "secret": false,
+              "value": 3,
+              "source": "default",
+              "envOverride": false
+            },
+            {
+              "group": "backups",
+              "key": "backups.keepOffHost",
+              "label": "Daily backups kept off the host",
+              "type": "number",
+              "secret": false,
+              "value": 14,
+              "source": "default",
+              "envOverride": false
+            },
+            {
+              "group": "backups",
+              "key": "backups.verifyWeekly",
+              "label": "Weekly restore test",
+              "type": "boolean",
+              "secret": false,
+              "value": false,
+              "source": "database",
+              "envOverride": false
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "recipients-unusable": {
+    "/api/admin/platform/configuration": {
+      "values": {
+        "backupRecipients": [
+          "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p",
+          "age1pq1qqqqqqqqqqqq"
+        ]
+      }
+    },
+    "/api/admin/services/backups": {
+      "target": {
+        "id": "backup-target-s3",
+        "label": "Hetzner Object Storage",
+        "state": "listed",
+        "error": null,
+        "copies": []
+      }
+    },
+    "/api/admin/services/backups/status": {
+      "newestOffHostCopyAt": null,
+      "encryption": "unsupported",
+      "target": {
+        "id": "backup-target-s3",
+        "label": "Hetzner Object Storage",
+        "prefix": "openmapx/",
+        "state": "listed",
+        "error": null,
+        "copyCount": 0,
+        "lifecycleRule": "present",
+        "refusal": null,
+        "expiryDays": 31,
+        "copiesNeedingRemovedKey": null,
+        "unreadable": [],
+        "lastCopy": null,
+        "lastRetention": null
+      }
+    }
   }
 }

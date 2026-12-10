@@ -430,7 +430,8 @@ function mergeFixture(base: unknown, overrides: unknown): unknown {
  * copies, one only on the target, a copy that needs a removed key and an
  * unreadable sidecar), `copy-failed` (the last copy and the last cleanup on
  * the target failed), `refused` (the target's check refused the bucket),
- * `unencrypted` (a target without backup recipients), `no-target`,
+ * `unencrypted` (a target without backup recipients),
+ * `recipients-unusable` (recipients the release cannot encrypt to), `no-target`,
  * `verify-passed` (the last weekly restore test passed, with the agent's
  * note), `verify-failed` (the newest backup's restore test failed),
  * `verify-running` (a restore test of the newest backup runs) or

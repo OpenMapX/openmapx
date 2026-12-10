@@ -76,5 +76,29 @@ describe("BackupScheduleSettings", () => {
     ).toBeVisible();
     expect(document.body).not.toHaveTextContent(/Not used by this release yet/);
     expect(screen.queryByText("auth.allowSignup")).toBeNull();
+    expect(document.body).not.toHaveTextContent(/applies once an off-host target is set up/);
+  });
+
+  it("says the off-host count applies once a target is set up, when none is", async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({
+        groups: [
+          {
+            id: "backups",
+            label: "Backups",
+            settings: [
+              setting("backups.keepLocal", "number", 3),
+              setting("backups.keepOffHost", "number", 14),
+            ],
+          },
+        ],
+      }),
+    );
+    render(<BackupScheduleSettings targetConfigured={false} />, {
+      wrapper: createQueryWrapper(),
+    });
+    expect(
+      await screen.findByText(/This applies once an off-host target is set up\./),
+    ).toBeVisible();
   });
 });

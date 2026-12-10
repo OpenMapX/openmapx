@@ -93,6 +93,7 @@ describe("admin journey fixtures", () => {
         "no-target",
         "normal",
         "offhost",
+        "recipients-unusable",
         "refused",
         "running",
         "stale",
@@ -146,6 +147,34 @@ describe("admin journey fixtures", () => {
     });
     expect(status("verify-off").verifyWeekly).toBe(false);
     expect(status("normal").verifyWeekly).toBe(true);
+    expect(status("recipients-unusable").encryption).toBe("unsupported");
+    // The strip, the download dialog and the settings agree on the recipients.
+    const recipients = (state: keyof typeof backupStates) =>
+      (
+        merged(
+          fixtures["/api/admin/platform/configuration"],
+          (backupStates[state] as Record<string, unknown>)["/api/admin/platform/configuration"] ??
+            {},
+        ) as { values: { backupRecipients: string[] } }
+      ).values.backupRecipients;
+    for (const state of Object.keys(backupStates) as (keyof typeof backupStates)[]) {
+      const encryption = status(state).encryption;
+      if (encryption === "on" || encryption === "unsupported")
+        expect(recipients(state).length).toBeGreaterThan(0);
+      if (encryption === "off") expect(recipients(state)).toEqual([]);
+    }
+    // The weekly test's switch in the settings agrees with the strip.
+    const weeklySwitch = (state: keyof typeof backupStates) => {
+      const settings = merged(
+        fixtures["/api/admin/settings"],
+        (backupStates[state] as Record<string, unknown>)["/api/admin/settings"] ?? {},
+      ) as { groups: { settings: { key: string; value: unknown }[] }[] };
+      return settings.groups
+        .flatMap((group) => group.settings)
+        .find((entry) => entry.key === "backups.verifyWeekly")?.value;
+    };
+    for (const state of Object.keys(backupStates) as (keyof typeof backupStates)[])
+      expect(weeklySwitch(state)).toBe(status(state).verifyWeekly);
     // The failed test is the one the list shows on the tested backup.
     const failedTest = status("verify-failed").lastRestoreTest as { backup: string; at: string };
     const tested = backupStates["verify-failed"]["/api/admin/services/backups"].backups.find(

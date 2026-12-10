@@ -6317,7 +6317,8 @@
       },
       "settings": {
         "title": "Zeitplan und Aufbewahrung",
-        "description": "Wann die tägliche Sicherung läuft, wie viele aufbewahrt werden und ob wöchentlich ein Wiederherstellungstest läuft."
+        "description": "Wann die tägliche Sicherung läuft, wie viele aufbewahrt werden und ob wöchentlich ein Wiederherstellungstest läuft.",
+        "keepOffHostNoTarget": "Das gilt, sobald ein externes Ziel eingerichtet ist."
       }
     },
     "deleteBackupTitle": "Sicherung löschen",

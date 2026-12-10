@@ -1055,7 +1055,7 @@ function BackupsView() {
           </Button>
         </DialogActions>
       </Dialog>
-      <BackupScheduleSettings />
+      <BackupScheduleSettings targetConfigured={targetEnabled} />
     </Stack>
   );
 }

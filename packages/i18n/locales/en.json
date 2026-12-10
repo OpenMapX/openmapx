@@ -6317,7 +6317,8 @@
       },
       "settings": {
         "title": "Schedule and retention",
-        "description": "When the daily backup runs, how many are kept and whether a weekly restore test runs."
+        "description": "When the daily backup runs, how many are kept and whether a weekly restore test runs.",
+        "keepOffHostNoTarget": "This applies once an off-host target is set up."
       }
     },
     "deleteBackupTitle": "Delete Backup",
