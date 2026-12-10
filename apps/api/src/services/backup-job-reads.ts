@@ -168,15 +168,15 @@ export async function readFailedRetentionDeletesSince(since: Date): Promise<stri
   return rows.flatMap((row) => (typeof row.name === "string" ? [row.name] : []));
 }
 
-/** A copy job's stored error that says a restart, an update or a handoff cut it short. */
+/** A copy job's stored error that says something outside it cut it short (`INTERRUPTED_JOB_ERRORS`). */
 const INTERRUPTED_SQL = sql`${adminJob.error} IN (${sql.join(
   INTERRUPTED_JOB_ERRORS.map((error) => sql`${error}`),
   sql`, `,
 )})`;
 
 /**
- * How many `backup.copy.run` jobs for `name` failed, not counting those a
- * restart, an update or a handoff cut short.
+ * How many `backup.copy.run` jobs for `name` failed, not counting those
+ * something outside them cut short.
  */
 export async function readFailedCopyCount(name: string): Promise<number> {
   const [row] = await db

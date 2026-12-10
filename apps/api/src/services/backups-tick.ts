@@ -295,8 +295,8 @@ function isLongBackupJob(job: TickJob): boolean {
  * The copy step: the newest instance backup without this instance's sidecar
  * on the target is copied, unless a copy or restore test, an update or a
  * configuration handoff is active, or two copies of it failed. Copies a
- * restart, an update or a handoff cut short do not count; the next day's
- * backup is copied once two failed.
+ * restart, an update, a handoff, a restore or a deletion cut short do not
+ * count; the next day's backup is copied once two failed.
  */
 async function enqueueCopy(
   deps: BackupsTickDeps,

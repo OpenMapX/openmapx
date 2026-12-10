@@ -472,8 +472,8 @@ function evaluateRestoreTests(
  * is raised while a copy or a retention run failed after the newest
  * successful copy, and resolved only by a successful copy newer than every
  * failure, or once the target is no longer enabled: a successful retention
- * run clears nothing. Copies a restart, an update or a handoff cut short are
- * passed over.
+ * run clears nothing. Copies a restart, an update, a handoff, a restore or a
+ * deletion cut short are passed over.
  */
 function evaluateOffHost(
   input: BackupAttentionInput,
