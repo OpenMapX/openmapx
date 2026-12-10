@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { assertTrustedConfigurationSchema } from "@openmapx/core/services/configuration-schema";
 import { validateManifest } from "@openmapx/integration-framework";
-import type {
-  BackupTargetProvider,
-  SendingHttpClient,
+import {
+  BackupTargetError,
+  type BackupTargetProvider,
+  type SendingHttpClient,
 } from "@openmapx/integration-framework/backup-target";
 import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
 import { describe, expect, it, vi } from "vitest";
@@ -11,7 +12,9 @@ import { setup } from "./index.js";
 import {
   CLOCK_SKEW_MESSAGE,
   LOCKED_BUCKET_MESSAGE,
+  MISSING_CREDENTIALS_MESSAGE,
   MISSING_EXPIRY_RULE_MESSAGE,
+  MISSING_SETTINGS_MESSAGE,
   VERSIONED_BUCKET_MESSAGE,
 } from "./provider.js";
 
@@ -31,7 +34,7 @@ function builtInContext(overrides: Record<string, unknown>) {
     ...createMockIntegrationContext({ config: { ...config, ...overrides } }),
     backupTargets: { http, register },
   };
-  return { ctx, register };
+  return { ctx, register, http };
 }
 
 describe("backup-target-s3 setup", () => {
@@ -53,12 +56,89 @@ describe("backup-target-s3 setup", () => {
     expect(register).not.toHaveBeenCalled();
   });
 
-  it("refuses incomplete settings without echoing a secret", async () => {
-    const { ctx, register } = builtInContext({ bucket: undefined });
+  it("refuses an invalid setting without echoing a secret", async () => {
+    const { ctx, register } = builtInContext({ bucket: "x" });
     const error = await setup(ctx).catch((caught: unknown) => caught);
     expect(String(error)).toMatch(/bucket/);
     expect(String(error)).not.toContain(SECRET);
     expect(register).not.toHaveBeenCalled();
+  });
+});
+
+describe("backup-target-s3 saved in parts", () => {
+  const signal = new AbortController().signal;
+
+  async function expectWaiting(provider: BackupTargetProvider, message: string) {
+    await expect(provider.check(30, signal)).rejects.toThrow(message);
+    await expect(provider.list("instance.", signal)).rejects.toThrow(message);
+    await expect(provider.put("b1.omxbackup", new ReadableStream(), 0, signal)).rejects.toThrow(
+      message,
+    );
+    await expect(provider.get("b1.omxbackup.json", signal)).rejects.toThrow(message);
+    await expect(provider.delete("b1.omxbackup", signal)).rejects.toThrow(message);
+    await expect(provider.abortUpload("b1.omxbackup", "upload", signal)).rejects.toThrow(message);
+  }
+
+  it("accepts the settings before the credentials and waits for them", async () => {
+    const { ctx, register, http } = builtInContext({
+      accessKeyId: undefined,
+      secretAccessKey: undefined,
+      providerName: "MinIO",
+    });
+    await setup(ctx);
+    expect(register).toHaveBeenCalledTimes(1);
+    const provider = register.mock.lastCall?.[0] as BackupTargetProvider;
+    expect(provider.label()).toBe("MinIO");
+    expect(provider.prefix?.()).toBe("omx/");
+    await expectWaiting(provider, MISSING_CREDENTIALS_MESSAGE);
+    expect(http.send).not.toHaveBeenCalled();
+  });
+
+  it("waits while either credential is missing or blank", async () => {
+    for (const missing of [{ accessKeyId: "" }, { secretAccessKey: undefined }]) {
+      const { ctx, register } = builtInContext(missing);
+      await setup(ctx);
+      const provider = register.mock.lastCall?.[0] as BackupTargetProvider;
+      await expect(provider.check(30, signal)).rejects.toThrow(MISSING_CREDENTIALS_MESSAGE);
+    }
+  });
+
+  it("accepts the credentials before the settings and waits for them", async () => {
+    const { ctx, register, http } = builtInContext({ endpoint: undefined, bucket: undefined });
+    await setup(ctx);
+    const provider = register.mock.lastCall?.[0] as BackupTargetProvider;
+    expect(provider.label()).toBe("S3");
+    await expectWaiting(provider, MISSING_SETTINGS_MESSAGE);
+    expect(http.send).not.toHaveBeenCalled();
+  });
+
+  it("names no credential in the waiting target's refusals", async () => {
+    const { ctx, register } = builtInContext({ bucket: undefined });
+    await setup(ctx);
+    const provider = register.mock.lastCall?.[0] as BackupTargetProvider;
+    const error = await provider.check(30, signal).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(BackupTargetError);
+    expect(String(error)).not.toContain(SECRET);
+    expect(String(error)).not.toContain(config.accessKeyId);
+  });
+
+  it("still refuses a public http:// endpoint while the credentials are missing", async () => {
+    const { ctx, register } = builtInContext({
+      endpoint: "http://52.219.170.10",
+      accessKeyId: undefined,
+      secretAccessKey: undefined,
+    });
+    await expect(setup(ctx)).rejects.toThrow(/http:\/\//);
+    expect(register).not.toHaveBeenCalled();
+  });
+
+  it("copies once both parts are saved", async () => {
+    const { ctx, register } = builtInContext({});
+    await setup(ctx);
+    const provider = register.mock.lastCall?.[0] as BackupTargetProvider;
+    expect(provider.label()).toBe("S3 (self-hosted storage)");
+    const error = await provider.check(0, signal).catch((caught: unknown) => caught);
+    expect(String(error)).toMatch(/retention/);
   });
 });
 
@@ -105,6 +185,8 @@ describe("backup-target-s3 manifest", () => {
       versionedBucket: VERSIONED_BUCKET_MESSAGE,
       missingExpiryRule: MISSING_EXPIRY_RULE_MESSAGE,
       clockSkew: CLOCK_SKEW_MESSAGE,
+      missingSettings: MISSING_SETTINGS_MESSAGE,
+      missingCredentials: MISSING_CREDENTIALS_MESSAGE,
     });
     expect(Object.keys(de.check).sort()).toEqual(Object.keys(en.check).sort());
     expect(en.bucketRules).toMatch(/noncurrent versions/);

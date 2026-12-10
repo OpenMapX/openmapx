@@ -43,6 +43,10 @@ export const VERSIONED_BUCKET_MESSAGE =
 export const MISSING_EXPIRY_RULE_MESSAGE = "Add the expiry rule shown on the target page";
 export const CLOCK_SKEW_MESSAGE =
   "The host clock differs from the storage's by more than 15 minutes; check the host's time synchronisation";
+export const MISSING_SETTINGS_MESSAGE =
+  "Set the endpoint and the bucket in the target's settings; nothing is copied until then";
+export const MISSING_CREDENTIALS_MESSAGE =
+  "Set the access key ID and the secret access key in the target's credentials; nothing is copied until then";
 export const HTTP_ENDPOINT_MESSAGE =
   "An http:// endpoint must be on a private or loopback address; use https:// for any other storage";
 
@@ -130,8 +134,27 @@ function readBoolean(config: Record<string, unknown>, key: string, fallback: boo
   throw new Error(`${key} must be true or false`);
 }
 
-/** Validates the integration configuration. Messages name keys, never values. */
-export function readS3TargetSettings(config: Record<string, unknown>): S3TargetSettings {
+export type S3TargetLocation = Omit<S3TargetSettings, "accessKeyId" | "secretAccessKey">;
+
+function isBlank(config: Record<string, unknown>, key: string): boolean {
+  const value = config[key];
+  return value === undefined || value === null || (typeof value === "string" && !value.trim());
+}
+
+/**
+ * Why the target cannot copy yet: its endpoint or bucket, or one of its
+ * credentials, is not set. Null when all are. An operator may save these in
+ * any order, so a missing one leaves the target waiting, not refused.
+ */
+export function missingS3TargetSettings(config: Record<string, unknown>): string | null {
+  if (isBlank(config, "endpoint") || isBlank(config, "bucket")) return MISSING_SETTINGS_MESSAGE;
+  if (isBlank(config, "accessKeyId") || isBlank(config, "secretAccessKey"))
+    return MISSING_CREDENTIALS_MESSAGE;
+  return null;
+}
+
+/** Validates the settings other than the credentials. Messages name keys, never values. */
+export function readS3TargetLocation(config: Record<string, unknown>): S3TargetLocation {
   const endpoint = readEndpoint(requiredString(config, "endpoint"));
   const region = optionalString(config, "region") || "us-east-1";
   if (!REGION_PATTERN.test(region))
@@ -144,21 +167,52 @@ export function readS3TargetSettings(config: Record<string, unknown>): S3TargetS
   const providerName = optionalString(config, "providerName") || null;
   if (providerName !== null && !PROVIDER_NAME_PATTERN.test(providerName))
     throw new Error("providerName may hold up to 64 printable characters");
+  return { endpoint, region, bucket, prefix, pathStyle, providerName };
+}
+
+/** Validates the integration configuration. Messages name keys, never values. */
+export function readS3TargetSettings(config: Record<string, unknown>): S3TargetSettings {
+  const location = readS3TargetLocation(config);
   const accessKeyId = requiredString(config, "accessKeyId");
   if (!ACCESS_KEY_PATTERN.test(accessKeyId))
     throw new Error("accessKeyId must be printable text without spaces");
   const secretAccessKey = requiredString(config, "secretAccessKey");
   if (!ACCESS_KEY_PATTERN.test(secretAccessKey))
     throw new Error("secretAccessKey must be printable text without spaces");
+  return { ...location, accessKeyId, secretAccessKey };
+}
+
+/** The target's name in the administration and on the privacy page. */
+export function s3TargetLabel(
+  location: Pick<S3TargetLocation, "endpoint" | "providerName">,
+  privateEndpoint: boolean,
+): string {
+  if (location.providerName) return location.providerName;
+  return privateEndpoint ? "S3 (self-hosted storage)" : `S3 (${location.endpoint.hostname})`;
+}
+
+/**
+ * A target that is not set up yet. It sends nothing; its check, listing and
+ * every copy fail with `message`, which the Backups page shows.
+ */
+export function createUnconfiguredS3BackupTarget(options: {
+  label: string;
+  prefix?: string;
+  message: string;
+}): BackupTargetProvider {
+  const refuse = async (): Promise<never> => {
+    throw new BackupTargetError("unavailable", options.message);
+  };
+  const prefix = options.prefix;
   return {
-    endpoint,
-    region,
-    bucket,
-    prefix,
-    pathStyle,
-    providerName,
-    accessKeyId,
-    secretAccessKey,
+    label: () => options.label,
+    ...(prefix === undefined ? {} : { prefix: () => prefix }),
+    put: refuse,
+    get: refuse,
+    list: refuse,
+    delete: refuse,
+    abortUpload: refuse,
+    check: refuse,
   };
 }
 
@@ -906,8 +960,7 @@ export function createS3BackupTarget(
 
   return {
     label() {
-      if (settings.providerName) return settings.providerName;
-      return settings.privateEndpoint ? "S3 (self-hosted storage)" : `S3 (${endpoint.hostname})`;
+      return s3TargetLabel(settings, settings.privateEndpoint);
     },
 
     prefix() {
