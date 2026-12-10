@@ -397,6 +397,45 @@ describe("renderComposeForRepo", () => {
     );
   });
 
+  it("renders a required generated secret from a given configuration on a host without a generation", async () => {
+    writeManifest("ingest", {
+      ...baseManifest,
+      id: "ingest",
+      configSchema: {
+        type: "object",
+        required: ["SECRETS_KEY"],
+        properties: {
+          MODE: { type: "string", default: "standard" },
+          SECRETS_KEY: { type: "string", "x-openmapx-secret": true },
+        },
+      },
+    });
+    await expect(renderComposeForRepo({ rootDir: tmp, services: ["ingest"] })).rejects.toThrow(
+      "Required service settings have no value: ingest (SECRETS_KEY)",
+    );
+
+    await renderComposeForRepo({
+      rootDir: tmp,
+      services: ["ingest"],
+      configuration: {
+        serviceConfigs: [{ serviceId: "ingest", values: { MODE: "saved" } }],
+        integrationConfigs: [],
+        serviceSecrets: [{ serviceId: "ingest", values: { SECRETS_KEY: "generated-value" } }],
+      },
+    });
+    const secret = currentGenerationFile(".generated-secrets", "ingest", "SECRETS_KEY");
+    expect(readFileSync(secret, "utf8")).toBe("generated-value");
+    expect(permissions(secret)).toBe(0o444);
+    const yaml = readFileSync(generatedCompose(), "utf8");
+    expect(yaml).toContain("MODE: saved");
+    expect(yaml).not.toContain("generated-value");
+    // A later render keeps them through the generation.
+    await renderComposeForRepo({ rootDir: tmp, services: ["ingest"] });
+    expect(
+      readFileSync(currentGenerationFile(".generated-secrets", "ingest", "SECRETS_KEY"), "utf8"),
+    ).toBe("generated-value");
+  });
+
   it("records the pulled images in the first generation of a starting render", async () => {
     writeManifest("alpha", { ...baseManifest, id: "alpha" });
 

@@ -16,7 +16,15 @@ import {
   parseErasureJournal,
   readErasureJournalBytes,
 } from "../erasure-journal";
-import { readAppliedPlatformConfiguration } from "./configuration-generation";
+import {
+  type TrustedConfigurationPayload,
+  trustedConfigurationPayloadSchema,
+} from "../ops/trusted-config";
+import {
+  currentConfigurationGeneration,
+  readAppliedConfiguration,
+  readAppliedPlatformConfiguration,
+} from "./configuration-generation";
 import { serviceSelectionPath } from "./deployment";
 import { ensureInstanceId, INSTANCE_ID_FILE, parseInstanceId } from "./instance-id";
 
@@ -49,6 +57,27 @@ export const RECOVERY_KIT_OPTIONAL_PATHS = [
 
 type RecoveryKitOptionalPath = (typeof RECOVERY_KIT_OPTIONAL_PATHS)[number];
 
+/**
+ * In the kit only when the host has an applied generation: the service
+ * settings, integration settings and service secrets it was rendered from,
+ * extensions' generated secrets among them. The database holds them too, but
+ * only the API projects them into a render, and a fresh host renders before
+ * the API runs. It is a secret file, mode 0600.
+ *
+ * `{ "version": 1, "serviceConfigs", "integrationConfigs", "serviceSecrets",
+ * "transitCredentialsRevision"? }`, each field as the trusted configuration
+ * payload holds it. A reader ignores other top-level fields.
+ */
+export const RECOVERY_KIT_CONFIGURATION_PATH = "configuration.json";
+
+/** What the kit's `configuration.json` gives the render, in place of an applied generation's. */
+export type RecoveryKitConfiguration = Pick<
+  TrustedConfigurationPayload,
+  "serviceConfigs" | "integrationConfigs" | "serviceSecrets" | "transitCredentialsRevision"
+>;
+
+const CONFIGURATION_VERSION = 1;
+
 export interface RecoveryKitEntry {
   path: string;
   mode: number;
@@ -56,7 +85,7 @@ export interface RecoveryKitEntry {
 }
 
 export interface RecoveryKit {
-  /** The required and optional paths only. */
+  /** The required and optional paths and `configuration.json` only. */
   entries: ReadonlyMap<string, RecoveryKitEntry>;
   /** Regular files a later release added; `restore-instance` never writes them. */
   unknownPaths: string[];
@@ -77,7 +106,11 @@ const KEY_PATHS = [
   RECOVERY_KIT_PATHS.offlinePackagePrincipalKey,
 ] as const;
 const REQUIRED_PATHS: readonly string[] = Object.values(RECOVERY_KIT_PATHS);
-const KNOWN_PATHS = new Set<string>([...REQUIRED_PATHS, ...RECOVERY_KIT_OPTIONAL_PATHS]);
+const KNOWN_PATHS = new Set<string>([
+  ...REQUIRED_PATHS,
+  ...RECOVERY_KIT_OPTIONAL_PATHS,
+  RECOVERY_KIT_CONFIGURATION_PATH,
+]);
 const PATH_COMPONENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const MAX_PATH_LENGTH = 1024;
 const MAX_KIT_ENTRIES = 1024;
@@ -274,7 +307,63 @@ function readRecoveryKitSources(infraDir: string): RecoveryKitSources {
     const file = readOptionalFile(source(infraDir), `The file ${path}`, maxBytes);
     if (file !== null) optional.push({ path, mode: file.mode & 0o7777, bytes: file.bytes });
   }
+  if (currentConfigurationGeneration(infraDir) !== null) {
+    const applied = readAppliedConfiguration(infraDir);
+    const configuration = {
+      version: CONFIGURATION_VERSION,
+      serviceConfigs: applied.serviceConfigs,
+      integrationConfigs: applied.integrationConfigs,
+      serviceSecrets: applied.serviceSecrets,
+      ...(applied.transitCredentialsRevision
+        ? { transitCredentialsRevision: applied.transitCredentialsRevision }
+        : {}),
+    };
+    const bytes = Buffer.from(`${JSON.stringify(configuration)}\n`);
+    // A kit its own restore would refuse fails the backup instead.
+    parseRecoveryKitConfiguration(bytes);
+    optional.push({ path: RECOVERY_KIT_CONFIGURATION_PATH, mode: 0o600, bytes });
+  }
   return { entries, optional, erasureKey };
+}
+
+/**
+ * The kit's `configuration.json`, checked as a render checks its input. The
+ * message never holds a value: the file carries secrets.
+ */
+export function parseRecoveryKitConfiguration(bytes: Buffer): RecoveryKitConfiguration {
+  const invalid = () =>
+    new Error(`The recovery kit's ${RECOVERY_KIT_CONFIGURATION_PATH} is not valid in this release`);
+  let value: unknown;
+  try {
+    value = JSON.parse(bytes.toString("utf8"));
+  } catch {
+    throw invalid();
+  }
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    (value as { version?: unknown }).version !== CONFIGURATION_VERSION
+  )
+    throw invalid();
+  const { serviceConfigs, integrationConfigs, serviceSecrets, transitCredentialsRevision } =
+    value as Record<string, unknown>;
+  const parsed = trustedConfigurationPayloadSchema.safeParse({
+    domain: "restore.invalid",
+    serviceConfigs,
+    integrationConfigs,
+    serviceSecrets,
+    ...(transitCredentialsRevision === undefined ? {} : { transitCredentialsRevision }),
+  });
+  if (!parsed.success) throw invalid();
+  return {
+    serviceConfigs: parsed.data.serviceConfigs,
+    integrationConfigs: parsed.data.integrationConfigs,
+    serviceSecrets: parsed.data.serviceSecrets,
+    ...(parsed.data.transitCredentialsRevision
+      ? { transitCredentialsRevision: parsed.data.transitCredentialsRevision }
+      : {}),
+  };
 }
 
 /**
