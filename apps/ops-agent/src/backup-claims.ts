@@ -1,11 +1,11 @@
 /**
- * Read claims on backups: an export stream or a restore test holds one while
- * it reads a backup. Claims live only in this agent's memory, so an agent
- * restart ends them all.
+ * Read claims on backups: an export stream, an integrity verification or a
+ * restore test holds one while it reads a backup. Claims live only in this
+ * agent's memory, so an agent restart ends them all.
  */
 import { BACKUP_STREAM_CAPABILITY_MAX_LIFETIME_MS } from "@openmapx/core/ops";
 
-export type BackupClaimKind = "export" | "restore-test";
+export type BackupClaimKind = "export" | "verify" | "restore-test";
 export type BackupClaimCancelReason = "restore" | "deletion" | "update";
 
 /** How long a manual or count-retention delete waits for a backup's readers. */

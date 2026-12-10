@@ -1,8 +1,8 @@
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import {
+  ACTIVE_BACKUP_LONG_JOB_INDEX,
   ACTIVE_BACKUP_MAINTENANCE_INDEX,
-  ACTIVE_BACKUP_STORE_INDEX,
   ACTIVE_SYSTEM_MAINTENANCE_INDEX,
   adminJob,
 } from "../admin-job-schema";
@@ -40,15 +40,18 @@ describe("the admin job admission indexes", () => {
     );
   });
 
-  it("admit a scheduled backup and a verification one at a time", () => {
-    expect(types(ACTIVE_BACKUP_STORE_INDEX)).toEqual(["backup.schedule.run", "backup.verify.run"]);
+  it("admit one long backup job, a copy or a verification, and leave the scheduled backup out of it", () => {
+    expect(types(ACTIVE_BACKUP_LONG_JOB_INDEX)).toEqual(["backup.copy.run", "backup.verify.run"]);
+    expect(getTableConfig(adminJob).indexes.map((entry) => entry.config.name)).not.toContain(
+      "admin_job_active_backup_store_key",
+    );
   });
 
   it("count only active jobs", () => {
     for (const name of [
       ACTIVE_SYSTEM_MAINTENANCE_INDEX,
       ACTIVE_BACKUP_MAINTENANCE_INDEX,
-      ACTIVE_BACKUP_STORE_INDEX,
+      ACTIVE_BACKUP_LONG_JOB_INDEX,
     ])
       expect(predicate(name)).toContain(
         `"admin_job"."status" IN ('queued', 'running', 'cancel_pending')`,

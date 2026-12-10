@@ -1,6 +1,6 @@
 {
-  "id": "e2140bfb-2302-4115-a983-6911e4a7d3c6",
-  "prevId": "9664eadc-568d-4922-bab3-6afed4ae21fa",
+  "id": "eb407de6-4229-410c-a66d-fc8d094bb3c5",
+  "prevId": "7bb66743-8722-4a97-9e00-ad3803ff66b8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1097,8 +1097,8 @@
           "where": "\"admin_job\".\"type\" IN ('system.update', 'system.converge', 'system.revert', 'backup.schedule.run') AND NOT (\"admin_job\".\"type\" = 'system.update' AND (\"admin_job\".\"payload\" ->> 'operation') IS NOT DISTINCT FROM 'check') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
           "concurrently": false
         },
-        "admin_job_active_backup_store_key": {
-          "name": "admin_job_active_backup_store_key",
+        "admin_job_active_backup_long_job_key": {
+          "name": "admin_job_active_backup_long_job_key",
           "columns": [
             {
               "expression": "(true)",
@@ -1110,7 +1110,7 @@
           "isUnique": true,
           "with": {},
           "method": "btree",
-          "where": "\"admin_job\".\"type\" IN ('backup.schedule.run', 'backup.verify.run') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
+          "where": "\"admin_job\".\"type\" IN ('backup.copy.run', 'backup.verify.run') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
           "concurrently": false
         }
       },

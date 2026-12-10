@@ -1,24 +1,39 @@
 /**
- * The agent's record of each backup's checks and of its last ceiling prune,
- * `infra/docker/state/ops-agent/backup-checks.json`. Version 1 is a contract
- * between agent releases: a later agent reads what an earlier one wrote, so
- * the reader ignores every field it does not know. A malformed check or prune
- * problem drops only itself; an entry is dropped only when its component list
- * is malformed, and the prune record only when its time or outcome is.
+ * The agent's record of each backup's checks, of its last ceiling prune and
+ * of its recent restore tests, `infra/docker/state/ops-agent/backup-checks.json`.
+ * Version 1 is a contract between agent releases: a later agent reads what an
+ * earlier one wrote, so the reader ignores every field it does not know. A
+ * malformed check, prune problem or restore test drops only itself; an entry
+ * is dropped only when its component list is malformed, and the prune record
+ * only when its time or outcome is.
  */
 import { lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { readBoundedRegularFile } from "../bounded-regular-file";
-import { BACKUP_PRUNE_MAX_PROBLEMS } from "../ops/backup-prune";
+import {
+  BACKUP_PRUNE_MAX_PROBLEMS,
+  BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH,
+  BACKUP_RESTORE_TESTS_MAX,
+} from "../ops/backup-prune";
 import { atomicWrite } from "../release-files";
 import { BACKUP_MAX_COMPONENTS, type BackupManifest } from "./backup-manifest";
 import { withRecoverableLock } from "./recoverable-lock";
 
-export { BACKUP_PRUNE_MAX_PROBLEMS };
+export {
+  BACKUP_PRUNE_MAX_PROBLEMS,
+  BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH,
+  BACKUP_RESTORE_TESTS_MAX,
+};
 
 /** Relative to `infra/docker`. */
 export const BACKUP_CHECKS_FILE = "state/ops-agent/backup-checks.json";
+/**
+ * Relative to `infra/docker`: the lock one restore test holds for its whole
+ * run, from the agent or the host CLI. It lies beside the check record, not
+ * in the backup store, so the store's readers never see it.
+ */
+export const BACKUP_RESTORE_TEST_LOCK_FILE = "state/ops-agent/backup-restore-test.lock";
 
 /**
  * The read bound. A record of 512 backups at every maximum (128-character
@@ -42,10 +57,28 @@ export interface BackupPruneRecord {
   problems?: string[];
 }
 
+/** One restore test of a backup's platform database dump. */
+export interface RestoreTestResult {
+  at: string;
+  backup: string;
+  ok: boolean;
+  durationMs: number;
+  /** Why the test did not run; a skipped test is not ok. */
+  skipped: "disk" | null;
+  /** A note on the outcome, at most `BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH` characters. */
+  message: string | null;
+}
+
 export interface BackupCheckRecord {
   version: 1;
   backups: Record<string, BackupCheckEntry>;
   lastPrune: BackupPruneRecord | null;
+  /**
+   * The newest restore tests first, at most `BACKUP_RESTORE_TESTS_MAX`, of
+   * whichever backup each tested. They outlive the backups they tested, so
+   * deleting a tested backup does not make it look untested this week.
+   */
+  restoreTests: RestoreTestResult[];
 }
 
 const timestamp = z.iso.datetime().max(64);
@@ -68,8 +101,21 @@ const pruneSchema = z.object({
   problems: z.array(problemSchema).optional(),
 });
 const pruneHeadSchema = z.object({ at: timestamp, ok: z.boolean() });
+const restoreTestResultSchema = z.object({
+  at: timestamp,
+  backup: z.string().regex(BACKUP_NAME),
+  ok: z.boolean(),
+  durationMs: z.number().int().min(0).safe(),
+  skipped: z.enum(["disk"]).nullable(),
+  message: z.string().max(BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH).nullable(),
+});
 
-const empty = (): BackupCheckRecord => ({ version: 1, backups: {}, lastPrune: null });
+const empty = (): BackupCheckRecord => ({
+  version: 1,
+  backups: {},
+  lastPrune: null,
+  restoreTests: [],
+});
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -140,6 +186,22 @@ function pruneOf(value: unknown): BackupPruneRecord | null {
   return { at, ok, problems };
 }
 
+function restoreTestOf(value: unknown): RestoreTestResult | null {
+  const parsed = restoreTestResultSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const { at, backup, ok, durationMs, skipped, message } = parsed.data;
+  return { at, backup, ok, durationMs, skipped, message };
+}
+
+/** The read restore tests, in their order; one this release cannot hold is dropped alone. */
+function restoreTestsOf(value: unknown): RestoreTestResult[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map(restoreTestOf)
+    .filter((test): test is RestoreTestResult => test !== null)
+    .slice(0, BACKUP_RESTORE_TESTS_MAX);
+}
+
 function parse(raw: unknown): BackupCheckRecord {
   if (!isRecord(raw) || raw.version !== 1) return empty();
   const record = empty();
@@ -150,6 +212,7 @@ function parse(raw: unknown): BackupCheckRecord {
       if (entry) record.backups[name] = entry;
     }
   record.lastPrune = pruneOf(raw.lastPrune);
+  record.restoreTests = restoreTestsOf(raw.restoreTests);
   return record;
 }
 
@@ -258,7 +321,12 @@ function serialize(record: BackupCheckRecord, keep: Set<string>): string {
     lastPrune = strictPruneOf(record.lastPrune);
     if (!lastPrune) throw Error("Backup prune record is malformed");
   }
-  const text = `${JSON.stringify({ version: 1, backups, lastPrune }, null, 2)}\n`;
+  const restoreTests = record.restoreTests.slice(0, BACKUP_RESTORE_TESTS_MAX).map((value) => {
+    const test = restoreTestOf(value);
+    if (!test) throw Error("Restore test record is malformed");
+    return test;
+  });
+  const text = `${JSON.stringify({ version: 1, backups, lastPrune, restoreTests }, null, 2)}\n`;
   if (Buffer.byteLength(text, "utf8") > BACKUP_CHECKS_MAX_BYTES)
     throw Error(`The backup check record would exceed ${BACKUP_CHECKS_MAX_BYTES} bytes`);
   return text;

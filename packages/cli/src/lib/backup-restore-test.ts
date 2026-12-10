@@ -1,0 +1,483 @@
+/**
+ * The restore test: loads a backup's platform database dump into a throwaway
+ * PostgreSQL container and records whether it loads, without touching the
+ * instance. The host CLI runs it in its own process and the operations agent
+ * through its fixed CLI, so both take the same lock and record the same way.
+ */
+import { createHash, randomBytes } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  createReadStream,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+import { type Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { setTimeout as delay } from "node:timers/promises";
+import { services as coreServices } from "@openmapx/core/server";
+import {
+  filesystemFor,
+  instanceStorageRoots,
+  MEASURABLE_DOCKER_DRIVERS,
+  measureStorage,
+  storageLevel,
+} from "@openmapx/core/storage";
+import { execa } from "execa";
+import { readBackupManifest } from "./backup-common";
+import { cliProcessOptions } from "./execution-deadline";
+
+/** Every container and volume a restore test creates carries this label, its value the test's nonce. */
+export const BACKUP_VERIFY_LABEL = "openmapx.backup-verify";
+/** A test's container and volume are both named this, followed by its nonce. */
+export const BACKUP_VERIFY_NAME_PREFIX = "openmapx-backup-verify-";
+/** The exit code of a restore test refused because another one runs. */
+export const RESTORE_TEST_BUSY_EXIT_CODE = 75;
+export const UNMEASURED_DOCKER_MESSAGE =
+  "Free space on the Docker filesystem could not be measured";
+
+export type RestoreTestResult = coreServices.RestoreTestResult;
+
+export interface DockerCallOptions {
+  /** Bytes for the command's standard input. */
+  stdin?: Readable;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  /** A removal that must run even after the command's deadline or cancellation. */
+  cleanup?: true;
+}
+export type DockerRunner = (
+  args: string[],
+  options?: DockerCallOptions,
+) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
+
+/** Another restore test holds the lock. */
+export class RestoreTestBusyError extends Error {}
+
+const READY_TIMEOUT_MS = 2 * 60_000;
+const STEP_TIMEOUT_MS = 60_000;
+const NONCE = /^[a-f0-9]{16}$/;
+const LOCK_PURPOSE = "backup-restore-test";
+
+/** Docker through execa, feeding `stdin` when given; a closed stdin is no failure, the exit status decides. */
+export const defaultRestoreTestDocker: DockerRunner = async (args, options = {}) => {
+  const base = options.cleanup
+    ? {
+        timeout: options.timeoutMs ?? STEP_TIMEOUT_MS,
+        env: { OPENMAPX_CONTROL_EXECUTION: undefined, OPENMAPX_CONTROL_CHILD: undefined },
+      }
+    : cliProcessOptions(options.timeoutMs);
+  const deadline = "cancelSignal" in base ? base.cancelSignal : undefined;
+  const signals = [deadline, options.signal].filter(
+    (signal): signal is AbortSignal => signal !== undefined,
+  );
+  const sub = execa("docker", args, {
+    ...base,
+    ...(signals.length > 0 ? { cancelSignal: AbortSignal.any(signals) } : {}),
+    forceKillAfterDelay: 2_000,
+    reject: false,
+    stdin: options.stdin ? "pipe" : "ignore",
+  });
+  const feed =
+    options.stdin && sub.stdin
+      ? pipeline(options.stdin, sub.stdin).catch((error: NodeJS.ErrnoException) => {
+          if (
+            !["EPIPE", "ERR_STREAM_PREMATURE_CLOSE", "ERR_STREAM_DESTROYED"].includes(
+              error.code ?? "",
+            )
+          )
+            throw error;
+        })
+      : Promise.resolve();
+  const [result] = await Promise.all([sub, feed]);
+  return {
+    exitCode: typeof result.exitCode === "number" ? result.exitCode : 1,
+    stdout: String(result.stdout ?? ""),
+    stderr: String(result.stderr ?? ""),
+  };
+};
+
+function names(stdout: string): string[] {
+  return [
+    ...new Set(
+      stdout
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+async function labelledContainers(runDocker: DockerRunner): Promise<string[]> {
+  const listed = await runDocker(
+    ["ps", "-aq", "--no-trunc", "--filter", `label=${BACKUP_VERIFY_LABEL}`],
+    { cleanup: true },
+  );
+  if (listed.exitCode !== 0) throw Error("Docker could not list the restore test's containers");
+  return names(listed.stdout);
+}
+
+async function labelledVolumes(runDocker: DockerRunner): Promise<string[]> {
+  const listed = await runDocker(
+    ["volume", "ls", "-q", "--filter", `label=${BACKUP_VERIFY_LABEL}`],
+    { cleanup: true },
+  );
+  if (listed.exitCode !== 0) throw Error("Docker could not list the restore test's volumes");
+  return names(listed.stdout);
+}
+
+/**
+ * Removes every container and volume an earlier restore test left, found by
+ * their label, and returns how many it removed. A removal that names one
+ * already gone is no failure; what is still listed afterwards is. The
+ * caller holds the restore-test lock, so no running test loses its own.
+ */
+export async function removeRestoreTestLeftovers(runDocker: DockerRunner): Promise<number> {
+  let removed = 0;
+  const containers = await labelledContainers(runDocker);
+  if (containers.length > 0) {
+    await runDocker(["rm", "-f", "-v", ...containers], { cleanup: true });
+    const left = await labelledContainers(runDocker);
+    if (left.some((id) => containers.includes(id)))
+      throw Error("Docker could not remove a container an earlier restore test left");
+    removed += containers.length;
+  }
+  const volumes = await labelledVolumes(runDocker);
+  if (volumes.length > 0) {
+    await runDocker(["volume", "rm", "-f", ...volumes], { cleanup: true });
+    const left = await labelledVolumes(runDocker);
+    if (left.some((name) => volumes.includes(name)))
+      throw Error("Docker could not remove a volume an earlier restore test left");
+    removed += volumes.length;
+  }
+  return removed;
+}
+
+/** Runs `run` holding the restore-test lock; another holder refuses it at once as busy. */
+export async function withRestoreTestLock<T>(
+  infraDir: string,
+  run: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const path = join(infraDir, coreServices.BACKUP_RESTORE_TEST_LOCK_FILE);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  try {
+    return await coreServices.withRecoverableLock(
+      path,
+      { purpose: LOCK_PURPOSE, waitMs: 0, ...(signal ? { signal } : {}) },
+      run,
+    );
+  } catch (error) {
+    if (error instanceof coreServices.LockBusyError)
+      throw new RestoreTestBusyError(`Another restore test is running: ${error.message}`);
+    throw error;
+  }
+}
+
+/** A pinned `postgis` reference, read from its built-in service file. */
+function referencePostgisImage(infraDir: string): string {
+  const source = coreServices.builtInServiceManifestSource(dirname(dirname(infraDir)));
+  const manifest = JSON.parse(readFileSync(source.manifestPath("postgis"), "utf8")) as {
+    container?: { image?: unknown; digest?: unknown };
+  };
+  const image = manifest.container?.image;
+  const digest = manifest.container?.digest;
+  if (
+    typeof image !== "string" ||
+    !/^[a-z0-9][a-z0-9._/:-]*$/.test(image) ||
+    typeof digest !== "string" ||
+    !/^sha256:[a-f0-9]{64}$/.test(digest)
+  )
+    throw Error("The postgis service file pins no image");
+  return `${image}@${digest}`;
+}
+
+/**
+ * The image the current generation's `postgis` container runs, by image id;
+ * before a generation recorded one, the reference its service file pins.
+ */
+export function restoreTestImage(infraDir: string): string {
+  const current = coreServices.currentConfigurationGeneration(infraDir);
+  const recorded = current
+    ? coreServices.readGenerationImageIds(infraDir, current).postgis
+    : undefined;
+  return recorded ?? referencePostgisImage(infraDir);
+}
+
+function formatGiB(bytes: number): string {
+  return `${(bytes / 2 ** 30).toFixed(1)} GiB`;
+}
+
+/** Counts and hashes the bytes passing through. */
+function digestPassThrough(): { stream: Transform; digest(): { sha256: string; bytes: number } } {
+  const hash = createHash("sha256");
+  let bytes = 0;
+  const stream = new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      hash.update(chunk);
+      bytes += chunk.byteLength;
+      done(null, chunk);
+    },
+  });
+  return { stream, digest: () => ({ sha256: hash.digest("hex"), bytes }) };
+}
+
+/** The `pg_restore` error lines, without the statements and details that may carry data. */
+function restoreErrorLines(stderr: string): string[] {
+  return stderr
+    .split("\n")
+    .filter((line) => line.startsWith("pg_restore: error:"))
+    .slice(0, 3)
+    .map((line) => line.slice(0, 200));
+}
+
+async function recordRestoreTest(
+  infraDir: string,
+  manifest: coreServices.BackupManifest,
+  result: RestoreTestResult,
+): Promise<void> {
+  await coreServices.updateBackupChecks(infraDir, (record) => {
+    const kept = coreServices.checksFor(record, manifest);
+    record.backups[manifest.name] = {
+      components: coreServices.componentDigests(manifest),
+      integrity: kept?.integrity ?? null,
+      restoreTest: {
+        at: result.at,
+        ok: result.ok,
+        durationMs: result.durationMs,
+        skipped: result.skipped,
+      },
+    };
+    record.restoreTests = [result, ...record.restoreTests].slice(
+      0,
+      coreServices.BACKUP_RESTORE_TESTS_MAX,
+    );
+  });
+}
+
+interface LoadOutcome {
+  ok: boolean;
+  message: string | null;
+}
+
+/**
+ * Creates the throwaway volume and container, waits for PostgreSQL, and
+ * loads the dump from `dump` into an empty database. The caller removes the
+ * container and volume.
+ */
+async function loadIntoThrowaway(input: {
+  runDocker: DockerRunner;
+  name: string;
+  nonce: string;
+  image: string;
+  dump: Readable;
+  signal: AbortSignal;
+  log: (line: string) => void;
+}): Promise<LoadOutcome> {
+  const { runDocker, name, nonce, image, signal } = input;
+  const label = `${BACKUP_VERIFY_LABEL}=${nonce}`;
+  const step = { signal, timeoutMs: STEP_TIMEOUT_MS };
+  const volume = await runDocker(["volume", "create", "--label", label, name], step);
+  if (volume.exitCode !== 0) return { ok: false, message: "Docker could not create the volume" };
+  const run = await runDocker(
+    [
+      "run",
+      "-d",
+      "--name",
+      name,
+      "--label",
+      label,
+      "--network",
+      "none",
+      "-e",
+      "POSTGRES_HOST_AUTH_METHOD=trust",
+      "-v",
+      `${name}:/var/lib/postgresql`,
+      image,
+    ],
+    step,
+  );
+  if (run.exitCode !== 0)
+    return { ok: false, message: "Docker could not start the PostgreSQL container" };
+  // Over TCP, which the server initialisation's own temporary server does not listen on.
+  const deadline = Date.now() + READY_TIMEOUT_MS;
+  for (;;) {
+    const ready = await runDocker(
+      ["exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-q"],
+      { signal, timeoutMs: 10_000 },
+    );
+    if (ready.exitCode === 0) break;
+    if (signal.aborted) return { ok: false, message: null };
+    if (Date.now() >= deadline)
+      return { ok: false, message: "PostgreSQL did not become ready within two minutes" };
+    await delay(1_000, undefined, { signal }).catch(() => undefined);
+  }
+  const created = await runDocker(["exec", name, "createdb", "-U", "postgres", "verify"], step);
+  if (created.exitCode !== 0)
+    return { ok: false, message: "The empty database could not be created" };
+  input.log("Loading the platform database dump into the throwaway database");
+  const restored = await runDocker(
+    [
+      "exec",
+      "-i",
+      name,
+      "pg_restore",
+      "--exit-on-error",
+      "--no-owner",
+      "--no-privileges",
+      "-U",
+      "postgres",
+      "-d",
+      "verify",
+    ],
+    { signal, stdin: input.dump },
+  );
+  if (restored.exitCode === 0) return { ok: true, message: null };
+  for (const line of restoreErrorLines(restored.stderr)) input.log(line);
+  return { ok: false, message: `pg_restore exited with code ${restored.exitCode}` };
+}
+
+/**
+ * Runs the test; on `signal` abort it removes the container and volume and
+ * records nothing. It holds the restore-test lock, never the backup-store
+ * lock, so backups are created meanwhile; another test refuses with
+ * `RestoreTestBusyError`. The test is skipped, and recorded as skipped,
+ * when three times the dump would leave the Docker filesystem below its
+ * warning level. Leftovers of earlier tests are removed first. The result
+ * is recorded in the backup's entry and at the front of `restoreTests`.
+ */
+export async function runRestoreTest(input: {
+  infraDir: string;
+  backupId: string;
+  runDocker: DockerRunner;
+  measure?: typeof measureStorage;
+  now?: () => Date;
+  signal: AbortSignal;
+  log?: (line: string) => void;
+}): Promise<RestoreTestResult | null> {
+  const { infraDir, backupId, runDocker, signal } = input;
+  const now = input.now ?? (() => new Date());
+  const measure = input.measure ?? measureStorage;
+  const log = input.log ?? (() => {});
+  return withRestoreTestLock(
+    infraDir,
+    async () => {
+      const directory = join(infraDir, "backups", backupId);
+      const manifest = readBackupManifest(join(directory, "manifest.json"));
+      if (manifest.name !== backupId)
+        throw Error(`The manifest of backup ${backupId} names another backup`);
+      const dump = manifest.components.find(
+        (component): component is coreServices.BackupDatabaseComponent =>
+          component.kind === "database" &&
+          component.postgresDb === coreServices.PLATFORM_DATABASE_NAME,
+      );
+      if (!dump) throw Error(`Backup ${backupId} holds no platform database dump`);
+      // Opened now, so a backup deleted while it is tested is still read whole.
+      const descriptor = openSync(
+        join(directory, dump.file),
+        constants.O_RDONLY | constants.O_NOFOLLOW,
+      );
+      let streamed = false;
+      try {
+        const startedAt = now();
+        const finish = async (
+          outcome: Pick<RestoreTestResult, "ok" | "skipped" | "message">,
+        ): Promise<RestoreTestResult> => {
+          const result: RestoreTestResult = {
+            at: startedAt.toISOString(),
+            backup: backupId,
+            durationMs: Math.max(0, now().getTime() - startedAt.getTime()),
+            ...outcome,
+          };
+          await recordRestoreTest(infraDir, manifest, result);
+          return result;
+        };
+        const stats = fstatSync(descriptor);
+        if (!stats.isFile() || stats.size !== dump.sizeBytes)
+          return finish({
+            ok: false,
+            skipped: null,
+            message: "The platform database dump does not match its manifest",
+          });
+
+        const info = await runDocker(["info", "--format", "{{.Driver}}"], {
+          signal,
+          timeoutMs: STEP_TIMEOUT_MS,
+        });
+        const driver = info.exitCode === 0 ? info.stdout.trim() || null : null;
+        let note: string | null = UNMEASURED_DOCKER_MESSAGE;
+        if (driver && (MEASURABLE_DOCKER_DRIVERS as readonly string[]).includes(driver)) {
+          const docker = filesystemFor(
+            await measure(instanceStorageRoots(infraDir, driver)),
+            "docker",
+          );
+          if (docker) {
+            note = null;
+            const needed = 3 * dump.sizeBytes;
+            const level = storageLevel({
+              ...docker,
+              freeBytes: Math.max(0, docker.freeBytes - needed),
+            });
+            if (level !== "ok")
+              return finish({
+                ok: false,
+                skipped: "disk",
+                message: `${formatGiB(docker.freeBytes)} free on the Docker filesystem; the test needs about ${formatGiB(needed)} and would leave less than its warning level`,
+              });
+          }
+        }
+        if (signal.aborted) return null;
+
+        const removed = await removeRestoreTestLeftovers(runDocker);
+        if (removed > 0) log(`Removed ${removed} leftovers of an earlier restore test`);
+        const image = restoreTestImage(infraDir);
+        const nonce = randomBytes(8).toString("hex");
+        if (!NONCE.test(nonce)) throw Error("Restore test nonce is malformed");
+        const name = `${BACKUP_VERIFY_NAME_PREFIX}${nonce}`;
+        const digest = digestPassThrough();
+        // The stream owns the descriptor from here and closes it when destroyed.
+        streamed = true;
+        const source = createReadStream("", { fd: descriptor, start: 0 });
+        // A read that fails ends the restore's input with the failure, never with a short dump.
+        source.on("error", (error) => digest.stream.destroy(error));
+        source.pipe(digest.stream);
+        let outcome: LoadOutcome;
+        try {
+          outcome = await loadIntoThrowaway({
+            runDocker,
+            name,
+            nonce,
+            image,
+            dump: digest.stream,
+            signal,
+            log,
+          });
+        } finally {
+          source.destroy();
+          await runDocker(["rm", "-f", "-v", name], { cleanup: true });
+          await runDocker(["volume", "rm", "-f", name], { cleanup: true });
+        }
+        if (signal.aborted) return null;
+        if (outcome.ok) {
+          const read = digest.digest();
+          if (read.bytes !== dump.sizeBytes || read.sha256 !== dump.sha256)
+            outcome = {
+              ok: false,
+              message: "The platform database dump does not match its manifest",
+            };
+        }
+        return finish({
+          ok: outcome.ok,
+          skipped: null,
+          message: outcome.message ?? note,
+        });
+      } finally {
+        if (!streamed) closeSync(descriptor);
+      }
+    },
+    signal,
+  );
+}

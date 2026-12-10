@@ -985,10 +985,7 @@ describe("POST /admin/extensions/install", () => {
     expect(mockEnqueue).toHaveBeenCalledTimes(2);
   });
 
-  it.each([
-    { holder: "backup.schedule.run", label: "A scheduled backup" },
-    { holder: "backup.verify.run", label: "A backup verification" },
-  ])(
+  it.each([{ holder: "backup.schedule.run", label: "A scheduled backup" }])(
     "refuses an update that takes a backup behind $holder with a 409 naming it",
     async ({ holder, label }) => {
       mockInstalledManifest.mockResolvedValue(MANIFEST);

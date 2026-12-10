@@ -2,6 +2,7 @@ import { SERVICE_ACTIONS } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ActiveMaintenanceConflict } from "../../services/active-maintenance-conflict";
 import { applyTrustedConfiguration } from "../../services/trusted-config-operations";
 import { TrustedConfigurationApplyError } from "../../services/trusted-config-outcome";
 import { callArg } from "../../test/mock-calls";
@@ -655,10 +656,11 @@ describe("backup administration", () => {
     ];
 
     it.each(
-      requests.flatMap((request) => [
-        { ...request, holder: "backup.schedule.run", label: "A scheduled backup" },
-        { ...request, holder: "backup.verify.run", label: "A backup verification" },
-      ]),
+      requests.map((request) => ({
+        ...request,
+        holder: "backup.schedule.run",
+        label: "A scheduled backup",
+      })),
     )(
       "refuses a manual $operation behind $holder with a 409 naming it",
       async ({ method, url, payload, holder, label }) => {
@@ -692,9 +694,9 @@ describe("backup administration", () => {
         payload: { name: "manual-1" },
       });
       expect(response.statusCode).toBe(200);
+      // A copy or a verification only reads, so it holds no manual operation back.
       expect(mockJobRunnerFindActive.mock.calls.map(([type]) => type)).toEqual([
         "backup.schedule.run",
-        "backup.verify.run",
       ]);
       expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
         "backup.operation.run",
@@ -1143,6 +1145,16 @@ describe("backup administration", () => {
         expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
       },
     );
+
+    it("refuses a copy the one-long-job index refuses after the route's own check", async () => {
+      enableTarget();
+      mockExecuteAndWait.mockResolvedValueOnce(listing(local("nightly")));
+      mockJobRunnerEnqueue.mockRejectedValueOnce(new ActiveMaintenanceConflict());
+      const response = await app.inject(copyRequest());
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({ error: "A copy or restore test is already running" });
+      expect(mockWriteAuditLog).not.toHaveBeenCalled();
+    });
 
     it("refuses a copy without a target, of a missing backup and of a corrupt one", async () => {
       const refused = await app.inject(copyRequest());

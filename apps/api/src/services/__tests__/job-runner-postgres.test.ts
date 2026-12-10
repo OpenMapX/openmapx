@@ -241,18 +241,22 @@ describe.skipIf(
     expect(await jobsMarked(admissionMarker)).toHaveLength(2);
   });
 
-  it("admits a verification and a scheduled backup one at a time, without holding back an update", async () => {
+  it("admits a copy and a verification one at a time, beside a scheduled backup", async () => {
     holdPump();
     const admissionMarker = randomUUID();
     await jobRunner.enqueue(
       "backup.verify.run",
-      { name: "nightly", level: "integrity", admissionMarker },
+      { name: "nightly", level: "restore", admissionMarker },
       null,
     );
     await expect(
-      jobRunner.enqueue("backup.schedule.run", { slot: admissionMarker, admissionMarker }, null),
+      jobRunner.enqueue("backup.copy.run", { name: "nightly", admissionMarker }, null),
     ).rejects.toThrow(/already active/);
-    await jobRunner.enqueue("system.update", { operation: "apply", admissionMarker }, null);
+    await jobRunner.enqueue(
+      "backup.schedule.run",
+      { slot: admissionMarker, admissionMarker },
+      null,
+    );
     expect(await jobsMarked(admissionMarker)).toHaveLength(2);
   });
 

@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "backups": {
+    "2026-12-08T04-23-00Z": {
+      "components": [
+        "df39f24bc8a5bb1dcc7caf277773da9e1fb8f66c3bfc8f979c13a8c8d4af4bda",
+        "6b08bc3075a561247eb91bc164de228dfea3044a299efcf6b3698033ba0f38da",
+        "590e5159bdd19f4620c64738e919e25da6d692785991017fa2a290e678dfcf61",
+        "20160128b5c56a72818ca9cd2d3340a93081cbab1b0c7398b4c1b3195649b378"
+      ],
+      "integrity": { "at": "2026-12-08T04:30:00.000Z", "ok": true },
+      "restoreTest": {
+        "at": "2026-12-08T05:00:00.000Z",
+        "ok": false,
+        "durationMs": 1290000,
+        "skipped": null
+      }
+    }
+  },
+  "lastPrune": { "at": "2026-12-08T04:00:00.000Z", "ok": true },
+  "restoreTests": [
+    {
+      "at": "2026-12-08T05:00:00.000Z",
+      "backup": "2026-12-08T04-23-00Z",
+      "ok": false,
+      "durationMs": 1290000,
+      "skipped": null,
+      "message": "pg_restore exited with code 1"
+    },
+    {
+      "at": "2026-12-01T05:00:00.000Z",
+      "backup": "2026-12-01T04-23-00Z",
+      "ok": false,
+      "durationMs": 0,
+      "skipped": "disk",
+      "message": null
+    },
+    {
+      "at": "2026-11-24T05:00:00.000Z",
+      "backup": "2026-11-24T04-23-00Z",
+      "ok": true,
+      "durationMs": 754000,
+      "skipped": null,
+      "message": "Free space on the Docker filesystem could not be measured"
+    }
+  ]
+}

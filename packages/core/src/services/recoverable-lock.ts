@@ -379,6 +379,30 @@ export async function withRecoverableLock<T>(
   }
 }
 
+/**
+ * Whether someone holds the lock at `path`: a holder that is not provably
+ * gone, or a holder record that cannot be read, or another kind of file at
+ * the path, which no acquisition removes. Nothing is changed.
+ */
+export async function recoverableLockHeld(
+  path: string,
+  containerRunning?: ContainerRunning,
+): Promise<boolean> {
+  let existing: LockFile | undefined;
+  try {
+    existing = readHolderFile(path);
+  } catch {
+    return true;
+  }
+  if (!existing) return false;
+  if (!existing.holder) return true;
+  return !(await lockHolderGone(
+    existing.holder,
+    currentLockHolder(existing.holder.purpose),
+    containerRunning,
+  ));
+}
+
 /** The operator exit for a lock whose holder cannot be proved gone, and for its reclaim guard. */
 export function clearRecoverableLock(path: string): LockHolder | undefined {
   const guard = readHolderFile(`${path}.reclaim`);

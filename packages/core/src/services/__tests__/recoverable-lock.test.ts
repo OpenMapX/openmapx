@@ -19,6 +19,7 @@ import {
   type LockHolder,
   lockHolderGone,
   readLockHolder,
+  recoverableLockHeld,
 } from "../recoverable-lock";
 
 const roots: string[] = [];
@@ -238,5 +239,18 @@ describe("recoverable lock", () => {
       acquireRecoverableLock(path, { purpose: "next writer", waitMs: 300 }),
     ).rejects.toBeInstanceOf(LockBusyError);
     expect(readLockHolder(path)?.purpose).toBe("slow writer");
+  });
+
+  it("says a lock is held by a live or unreadable holder, and not by a gone one, changing nothing", async () => {
+    const path = lockPath();
+    await expect(recoverableLockHeld(path)).resolves.toBe(false);
+    const release = await acquireRecoverableLock(path, { purpose: "live writer" });
+    await expect(recoverableLockHeld(path, neverAsked)).resolves.toBe(true);
+    release();
+    writeFileSync(path, JSON.stringify(foreign({ pid: exitedPid() })));
+    await expect(recoverableLockHeld(path, neverAsked)).resolves.toBe(false);
+    expect(existsSync(path)).toBe(true);
+    writeFileSync(path, "");
+    await expect(recoverableLockHeld(path, neverAsked)).resolves.toBe(true);
   });
 });

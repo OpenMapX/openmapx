@@ -1,11 +1,16 @@
 import { existsSync } from "node:fs";
 import type { AuditAction } from "@openmapx/core/api-contracts";
 import { SERVICE_RESOURCE_FIELDS } from "@openmapx/core/configuration-values";
+import { BACKUP_LONG_JOB_TYPES } from "@openmapx/core/jobs";
 import { trustedConfigurationPayloadSchema } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { isValidSecretKey } from "@openmapx/core/services/secret-key";
 import { getSharedMobilityOperationsState } from "@openmapx/mobility-core/shared-mobility-orchestrator";
 import type { FastifyInstance, FastifyReply } from "fastify";
+import {
+  ActiveMaintenanceConflict,
+  LONG_BACKUP_JOB_RUNNING,
+} from "../services/active-maintenance-conflict";
 import {
   assertValidBackupName,
   getServiceSelectionSummary,
@@ -132,14 +137,12 @@ async function backupStoreConflict(reply: FastifyReply) {
 
 /** The 409 body while a copy or a restore test is queued or running: one long job at a time. */
 async function longBackupJobConflict(): Promise<{ error: string; jobId: string } | null> {
-  for (const type of ["backup.copy.run", "backup.verify.run"] as const) {
+  for (const type of BACKUP_LONG_JOB_TYPES) {
     const active = await jobRunner.findActive(type);
     if (active) return { error: LONG_BACKUP_JOB_RUNNING, jobId: active.id };
   }
   return null;
 }
-
-const LONG_BACKUP_JOB_RUNNING = "A copy or restore test is already running";
 
 /** A delete body's locations: undefined for both, the list when valid, or null when malformed. */
 function backupDeleteLocations(locations: unknown): Array<"local" | "target"> | undefined | null {
@@ -1287,12 +1290,20 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       };
     }
 
-    const jobId = await jobRunner.enqueueMaintenance(
-      "backup.copy.run",
-      payload,
-      adminSession.user.id,
-      key,
-    );
+    let jobId: string;
+    try {
+      jobId = await jobRunner.enqueueMaintenance(
+        "backup.copy.run",
+        payload,
+        adminSession.user.id,
+        key,
+      );
+    } catch (error) {
+      // Queued by another request since the check above: one long job at a time.
+      if (!(error instanceof ActiveMaintenanceConflict)) throw error;
+      reply.status(409);
+      return { error: LONG_BACKUP_JOB_RUNNING };
+    }
     await writeAuditLog({
       actorId: adminSession.user.id,
       targetId: name,

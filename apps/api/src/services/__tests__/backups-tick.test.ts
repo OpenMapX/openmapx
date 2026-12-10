@@ -665,6 +665,29 @@ describe("runBackupsTick", () => {
     ]);
   });
 
+  it.each([
+    { type: "backup.copy.run", payload: { name: "scheduled-01" } },
+    { type: "backup.verify.run", payload: { name: "scheduled-01", level: "restore" } },
+  ])(
+    "skips only the backup an active $type reads and deletes the rest",
+    async ({ type, payload }) => {
+      inventoryWithScheduled(5);
+      jobs([
+        {
+          type: "backup.schedule.run",
+          status: "succeeded",
+          payload: { slot: "2026-12-10T04:00:00.000Z" },
+          finishedAt: "2026-12-10T04:30:00.000Z",
+        },
+        { type, status: "running", payload },
+      ]);
+      await runBackupsTick(deps, signal);
+      expect(enqueueCalls("backup.operation.run").map((call) => call[1].name)).toEqual([
+        "scheduled-02",
+      ]);
+    },
+  );
+
   it("plans no retention delete while a scheduled backup is active", async () => {
     inventoryWithScheduled(10);
     settings({ keepLocal: 3 });
@@ -703,7 +726,6 @@ describe("runBackupsTick", () => {
     { type: "system.converge", payload: {} },
     { type: "system.revert", payload: {} },
     { type: "extension.install", payload: { extensionId: "demo-ext" } },
-    { type: "backup.verify.run", payload: { name: "scheduled-05", level: "integrity" } },
   ])("plans no retention delete while $type is active", async ({ type, payload }) => {
     inventoryWithScheduled(10);
     settings({ keepLocal: 3 });

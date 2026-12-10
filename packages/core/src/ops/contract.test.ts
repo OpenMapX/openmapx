@@ -7,7 +7,11 @@ import {
   recordedInventoryBytes,
   recordedSourceBytes,
 } from "../services/integration-records";
-import { BACKUP_STORE_MAX_ENTRIES } from "./backup-prune";
+import {
+  BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH,
+  BACKUP_RESTORE_TESTS_MAX,
+  BACKUP_STORE_MAX_ENTRIES,
+} from "./backup-prune";
 import { prepareConfigurationCandidate } from "./configuration-preparation";
 import {
   authorizeOpsOperation,
@@ -1093,10 +1097,15 @@ describe("ops contract", () => {
     expect(parseOpsResult("backup.verify", { integrity: { at, ok: false } })).toEqual({
       integrity: { at, ok: false },
     });
+    for (const reason of ["update", "restore", "deletion"] as const) {
+      const cancelled = { integrity: { at, ok: true }, restoreTestCancelled: reason };
+      expect(parseOpsResult("backup.verify", cancelled)).toEqual(cancelled);
+    }
     for (const invalid of [
       { ...result, extra: 1 },
       { integrity: { at, ok: true, extra: 1 } },
       { integrity: { at, ok: true }, restoreTest: { ...result.restoreTest, skipped: "busy" } },
+      { integrity: { at, ok: true }, restoreTestCancelled: "timeout" },
       {},
     ])
       expect(() => parseOpsResult("backup.verify", invalid)).toThrow();
@@ -3030,6 +3039,14 @@ describe("backup inventory result budget", () => {
     retentionDays: 36_500,
     recipients: Array.from({ length: MAX_BACKUP_RECIPIENTS }, () => longestRecipient),
     verifying: false,
+    restoreTests: Array.from({ length: BACKUP_RESTORE_TESTS_MAX }, (_, index) => ({
+      at,
+      backup: longest(index, OPS_MAX_BACKUP_ID_LENGTH),
+      ok: false,
+      durationMs: Number.MAX_SAFE_INTEGER,
+      skipped: "disk" as const,
+      message: "\u0001".repeat(BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH),
+    })),
     instanceId: "0b6a3f0e-6a8f-4c3e-9f4a-2d8c1e7b5a90",
   };
 
@@ -3048,6 +3065,36 @@ describe("backup inventory result budget", () => {
   it("keeps the worst page envelope within the reserve the agent leaves", () => {
     expect(parseOpsResult("backup.list", worstEnvelope)).toEqual(worstEnvelope);
     expect(bytes(worstEnvelope)).toBeLessThanOrEqual(OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES);
+    // Eight post-quantum hybrid recipients at the longest a recipient may be.
+    const hybrid = {
+      ...worstEnvelope,
+      recipients: Array.from(
+        { length: MAX_BACKUP_RECIPIENTS },
+        () => `age1pq1${"q".repeat(AGE_RECIPIENT_MAX_LENGTH - 7)}`,
+      ),
+    };
+    expect(parseOpsResult("backup.list", hybrid)).toEqual(hybrid);
+    expect(bytes(hybrid)).toBeLessThanOrEqual(OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES);
+  });
+
+  it("bounds the restore tests a page carries and the note each holds", () => {
+    const [first] = worstEnvelope.restoreTests;
+    expect(() =>
+      parseOpsResult("backup.list", {
+        ...worstEnvelope,
+        restoreTests: [...worstEnvelope.restoreTests, first],
+      }),
+    ).toThrow();
+    expect(() =>
+      parseOpsResult("backup.list", {
+        ...worstEnvelope,
+        restoreTests: [
+          { ...first, message: "x".repeat(BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH + 1) },
+        ],
+      }),
+    ).toThrow();
+    const { restoreTests: _absent, ...earlier } = worstEnvelope;
+    expect(parseOpsResult("backup.list", earlier)).toEqual(earlier);
   });
 
   it("fits the worst entry beside the reserve, so every page carries at least one entry", () => {

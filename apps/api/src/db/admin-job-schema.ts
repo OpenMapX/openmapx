@@ -3,8 +3,8 @@ import {
   type ActiveJobStatus,
   ADMIN_JOB_TYPES,
   type AdminJobType,
+  BACKUP_LONG_JOB_TYPES,
   BACKUP_MAINTENANCE_JOB_TYPES,
-  BACKUP_STORE_JOB_TYPES,
   JOB_STATUSES,
   type JobStatus,
   MAINTENANCE_READER_JOB_TYPES,
@@ -30,7 +30,7 @@ import { user } from "./auth-schema";
 /** Admission is arbitrated by these indexes; they must stay in step with the system routes. */
 export const ACTIVE_SYSTEM_MAINTENANCE_INDEX = "admin_job_active_system_maintenance_key";
 export const ACTIVE_BACKUP_MAINTENANCE_INDEX = "admin_job_active_backup_maintenance_key";
-export const ACTIVE_BACKUP_STORE_INDEX = "admin_job_active_backup_store_key";
+export const ACTIVE_BACKUP_LONG_JOB_INDEX = "admin_job_active_backup_long_job_key";
 
 const notBackupMaintenance = SYSTEM_MAINTENANCE_JOB_TYPES.filter(
   (type) => !(BACKUP_MAINTENANCE_JOB_TYPES as readonly string[]).includes(type),
@@ -107,12 +107,13 @@ export const adminJob = pgTable(
       .where(
         sql`${literalsIn(table.type, notMaintenanceReader)} AND NOT (${table.type} = 'system.update' AND (${table.payload} ->> 'operation') IS NOT DISTINCT FROM 'check') AND ${adminJobStatusIn(table.status, ACTIVE_JOB_STATUSES)}`,
       ),
-    // A scheduled backup and a verification each hold the agent's backup-store
-    // lock for hours; the second would fail busy after a minute's wait.
-    uniqueIndex(ACTIVE_BACKUP_STORE_INDEX)
+    // One long backup job at a time: a copy or a verification, each of which
+    // can read a backup for hours. Neither holds the backup-store lock, so a
+    // scheduled backup runs beside it.
+    uniqueIndex(ACTIVE_BACKUP_LONG_JOB_INDEX)
       .on(sql`(true)`)
       .where(
-        sql`${literalsIn(table.type, BACKUP_STORE_JOB_TYPES)} AND ${adminJobStatusIn(table.status, ACTIVE_JOB_STATUSES)}`,
+        sql`${literalsIn(table.type, BACKUP_LONG_JOB_TYPES)} AND ${adminJobStatusIn(table.status, ACTIVE_JOB_STATUSES)}`,
       ),
   ],
 );

@@ -39,6 +39,7 @@ import { installExtensionResourcesRuntime } from "./extension-resources-runtime"
 import { installHostStorageRuntime } from "./host-storage-runtime";
 import { installImageStageRuntime } from "./image-stage-runtime";
 import { type IntegrationStore, installIntegrationRuntime } from "./integration-store";
+import { releaseMaintenanceUnsettled } from "./maintenance";
 import {
   assertOwnedMaintenanceRecreateRuntime,
   registerConfigurationMaintenanceSource,
@@ -457,10 +458,14 @@ export async function createProductionOpsRuntime(
     execFile: options.docker?.execFile ?? runContainedProcess,
     ownedServices: owned,
   });
+  const installation = options.controlInstallation;
   createAdministrativeRuntime(runtime, {
     rootDir: options.rootDir,
     backupClaims,
     ...(backupStreams ? { backupStreams } : {}),
+    ...(installation
+      ? { releaseUpdatePending: () => releaseMaintenanceUnsettled(installation) }
+      : {}),
     runFixedCli,
     releaseEffects,
     loadBuildAuthority: async () => {

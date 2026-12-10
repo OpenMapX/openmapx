@@ -260,6 +260,21 @@ export function releaseMaintenanceLeaseIds(installation: ControlInstallation): S
   );
 }
 
+/**
+ * Whether a release maintenance has not settled: from its preparation until
+ * it settles, a restore test would compete with the update for disk. Records
+ * that cannot be read count as such a maintenance.
+ */
+export function releaseMaintenanceUnsettled(installation: ControlInstallation): boolean {
+  try {
+    return listMaintenance(installation).some(
+      ({ record }) => isReleaseMaintenance(record) && record.state !== "settled",
+    );
+  } catch {
+    return true;
+  }
+}
+
 /** Whether a new preparation would exceed the records the agent keeps. A record
  * goes with its preparation's control records once both are past retention. */
 export function maintenanceCapacityReached(installation: ControlInstallation): boolean {

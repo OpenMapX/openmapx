@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { itemAt } from "@openmapx/core/item-at";
 import { type OpsOperation, parseOpsResult, type ServiceBatchResult } from "@openmapx/core/ops";
 import { services as coreServices, services } from "@openmapx/core/server";
@@ -22,23 +22,20 @@ import {
   createAdministrativeRuntime,
   createDefaultFixedCli,
   createDefaultReleaseEffects,
+  type FixedCliRunner,
   inspectBackupAuthority,
   inspectDataTypeAuthority,
   inspectRegionAuthority,
   inspectReleaseAuthority,
   loadConfiguredResourceAuthority,
   readBackupLabels,
+  removeRestoreTestLeftovers,
   runScheduledBackupRetention,
 } from "./administrative-runtime";
 import { classify } from "./admission";
 import { BACKUP_DELETE_CLAIM_WAIT_MS, BackupClaims } from "./backup-claims";
 import { hashDescriptorAnchoredFileAsync } from "./descriptor-file";
-import {
-  createUnavailableRuntime,
-  dispatchOpsOperation,
-  OpsExecutionFailure,
-  OpsNotWiredError,
-} from "./runtime";
+import { createUnavailableRuntime, dispatchOpsOperation, OpsExecutionFailure } from "./runtime";
 
 // The descriptor-anchored readers need `/proc/self/fd`. Elsewhere each opened
 // descriptor is linked into a temporary anchor directory under its path, so
@@ -337,6 +334,18 @@ describe("scheduled backup retention", () => {
     await expect(runScheduledBackupRetention(rootDir, run)).resolves.toBe("done");
     expect(run).not.toHaveBeenCalled();
     expect(checksOf(rootDir).lastPrune).toMatchObject({ ok: false });
+  });
+});
+
+describe("restore test leftovers at agent start", () => {
+  it("removes them through the fixed CLI and never fails", async () => {
+    const run = vi.fn(async () => {
+      throw new OpsExecutionFailure("runtime", {});
+    });
+    await expect(removeRestoreTestLeftovers(run)).resolves.toBeUndefined();
+    expect(run).toHaveBeenCalledWith(["backup", "remove-test-leftovers"], expect.any(Object));
+    const options = (run.mock.calls[0] as unknown[])[1] as { storeLockHeld?: true };
+    expect(options.storeLockHeld).toBeUndefined();
   });
 });
 
@@ -967,7 +976,9 @@ describe("administrative backup runtime", () => {
     }
 
     /** b1 (newer, its integrity recorded) and b2, with an instance id and a 30-day retention. */
-    async function store() {
+    async function store(
+      runtimeOptions: Omit<Parameters<typeof createAdministrativeRuntime>[1], "rootDir"> = {},
+    ) {
       vi.stubEnv("RETENTION_BACKUP_DAYS", "30");
       const rootDir = temporaryRoot();
       const infraDir = join(rootDir, "infra", "docker");
@@ -983,7 +994,11 @@ describe("administrative backup runtime", () => {
         };
       });
       const runtime = createUnavailableRuntime();
-      createAdministrativeRuntime(runtime, { rootDir, runFixedCli: async () => undefined });
+      createAdministrativeRuntime(runtime, {
+        rootDir,
+        runFixedCli: async () => undefined,
+        ...runtimeOptions,
+      });
       const list = (page: { cursor?: string; limit?: number } = {}) =>
         dispatchOpsOperation(runtime, { kind: "backup.list", ...page }, context("backup.list"));
       const verify = (
@@ -1109,24 +1124,28 @@ describe("administrative backup runtime", () => {
     );
 
     it.runIf(process.platform === "linux")(
-      "verifies integrity on demand under the store lock and records the result",
+      "verifies integrity on demand under a read claim, not the store lock, and records the result",
       async () => {
-        const { rootDir, infraDir, verify } = await store();
+        const claims = new BackupClaims();
+        const { rootDir, infraDir, verify } = await store({ backupClaims: claims });
         const lock = coreServices.backupStoreLockPath(infraDir);
-        const lockedDuringHash: boolean[] = [];
+        const duringHash: Array<{ locked: boolean; claimed: boolean }> = [];
         const hash = vi.mocked(hashDescriptorAnchoredFileAsync);
         const original = hash.getMockImplementation();
         assert(original);
         hash.mockImplementation(async (...args) => {
-          lockedDuringHash.push(existsSync(lock));
+          duringHash.push({ locked: existsSync(lock), claimed: claims.isClaimed("b2") });
           return original(...args);
         });
         try {
           const result = await verify("b2");
           expect(result).toEqual({ integrity: { at: expect.any(String), ok: true } });
           expect(parseOpsResult("backup.verify", result)).toEqual(result);
-          expect(lockedDuringHash).toEqual([true, true]);
-          expect(existsSync(lock)).toBe(false);
+          expect(duringHash).toEqual([
+            { locked: false, claimed: true },
+            { locked: false, claimed: true },
+          ]);
+          expect(claims.isClaimed("b2")).toBe(false);
           const recorded = coreServices.readBackupChecks(infraDir).backups.b2;
           expect(recorded).toEqual({
             components: coreServices.componentDigests(manifestOf(rootDir, "b2")),
@@ -1181,16 +1200,245 @@ describe("administrative backup runtime", () => {
       },
     );
 
-    it.runIf(process.platform === "linux")(
-      "refuses the restore level, which a later agent implements, and records nothing",
-      async () => {
-        const { infraDir, verify } = await store();
+    /** Holds every hash until `release`, so a test can act while integrity is checked. */
+    function holdHashing() {
+      const hash = vi.mocked(hashDescriptorAnchoredFileAsync);
+      const original = hash.getMockImplementation();
+      assert(original);
+      let release = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let started = () => {};
+      const hashing = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      hash.mockImplementation(async (root, components, options) => {
+        started();
+        await Promise.race([
+          released,
+          new Promise((_resolve, reject) =>
+            options.signal?.addEventListener("abort", () => reject(options.signal?.reason), {
+              once: true,
+            }),
+          ),
+        ]);
+        return original(root, components, options);
+      });
+      return { hashing, release, restore: () => hash.mockImplementation(original) };
+    }
+
+    it("ends an integrity verification as busy when a restore cancels its read claim", async () => {
+      const claims = new BackupClaims();
+      const { verify } = await store({ backupClaims: claims });
+      const held = holdHashing();
+      try {
+        const pending = verify("b2").catch((error: unknown) => error);
+        await held.hashing;
+        claims.cancel("all", "restore");
+        const failure = await pending;
+        expect(failure).toBeInstanceOf(OpsExecutionFailure);
+        expect((failure as OpsExecutionFailure).errorClass).toBe("busy");
+      } finally {
+        held.restore();
+      }
+    });
+
+    /** A fixed CLI that records a restore test of `name` the way the CLI does. */
+    function recordingCli(infraDir: string, rootDir: string, ok = true) {
+      const calls: Array<{ args: string[]; signal: AbortSignal; killGraceMs?: number }> = [];
+      const run = vi.fn(async (args: readonly string[], options: Parameters<FixedCliRunner>[1]) => {
+        calls.push({
+          args: [...args],
+          signal: options.signal,
+          ...(options.killGraceMs === undefined ? {} : { killGraceMs: options.killGraceMs }),
+        });
+        const name = args[2] as string;
+        const at = new Date().toISOString();
+        await coreServices.updateBackupChecks(infraDir, (record) => {
+          record.backups[name] = {
+            components: coreServices.componentDigests(manifestOf(rootDir, name)),
+            integrity: record.backups[name]?.integrity ?? null,
+            restoreTest: { at, ok, durationMs: 7, skipped: null },
+          };
+          record.restoreTests.unshift({
+            at,
+            backup: name,
+            ok,
+            durationMs: 7,
+            skipped: null,
+            message: ok ? null : "pg_restore exited with code 1",
+          });
+        });
+        if (!ok) throw new OpsExecutionFailure("runtime", {});
+      });
+      return { run, calls };
+    }
+
+    it("checks integrity, then runs the fixed CLI's restore test and reports what it recorded", async () => {
+      const claims = new BackupClaims();
+      let verifyingDuringTest: boolean | undefined;
+      let claimedDuringTest: boolean | undefined;
+      const cli = { run: vi.fn() as unknown as FixedCliRunner };
+      const { rootDir, infraDir, verify, list } = await store({
+        backupClaims: claims,
+        runFixedCli: (args, options) => cli.run(args, options),
+      });
+      const recording = recordingCli(infraDir, rootDir);
+      cli.run = async (args, options) => {
+        verifyingDuringTest = (await list()).verifying;
+        claimedDuringTest = claims.isClaimed("b2");
+        return recording.run(args, options);
+      };
+      const result = await verify("b2", "restore");
+      expect(result).toEqual({
+        integrity: { at: expect.any(String), ok: true },
+        restoreTest: { at: expect.any(String), ok: true, durationMs: 7, skipped: null },
+      });
+      expect(parseOpsResult("backup.verify", result)).toEqual(result);
+      expect(recording.calls[0]?.args).toEqual(["backup", "verify", "b2", "--restore-test"]);
+      expect(recording.calls[0]?.killGraceMs).toBeGreaterThanOrEqual(30_000);
+      expect(verifyingDuringTest).toBe(true);
+      expect(claimedDuringTest).toBe(true);
+      const after = await list();
+      expect(after.verifying).toBe(false);
+      expect(after.restoreTests).toEqual([
+        expect.objectContaining({ backup: "b2", ok: true, message: null }),
+      ]);
+      expect(parseOpsResult("backup.list", after)).toEqual(after);
+      expect(coreServices.readBackupChecks(infraDir).backups.b2?.integrity?.ok).toBe(true);
+    });
+
+    it("reports a failed restore test the CLI recorded although the CLI exited with an error", async () => {
+      const cli = { run: vi.fn() as unknown as FixedCliRunner };
+      const { rootDir, infraDir, verify } = await store({
+        runFixedCli: (args, options) => cli.run(args, options),
+      });
+      cli.run = recordingCli(infraDir, rootDir, false).run;
+      await expect(verify("b2", "restore")).resolves.toMatchObject({
+        integrity: { ok: true },
+        restoreTest: { ok: false, skipped: null },
+      });
+    });
+
+    it("fails a restore test the CLI did not record", async () => {
+      const run = vi.fn(async () => {
+        throw new OpsExecutionFailure("runtime", {});
+      });
+      const { verify } = await store({ runFixedCli: run });
+      const failure = await verify("b2", "restore").catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(OpsExecutionFailure);
+      expect(run).toHaveBeenCalledOnce();
+    });
+
+    it("aborts the fixed CLI and reports the reason when an update cancels the claim", async () => {
+      const claims = new BackupClaims();
+      let cliSignal: AbortSignal | undefined;
+      let cliStarted = () => {};
+      const started = new Promise<void>((resolve) => {
+        cliStarted = resolve;
+      });
+      const { infraDir, verify } = await store({
+        backupClaims: claims,
+        runFixedCli: async (_args, options) => {
+          cliSignal = options.signal;
+          cliStarted();
+          await new Promise((_resolve, reject) =>
+            options.signal.addEventListener(
+              "abort",
+              () => reject(new OpsExecutionFailure("runtime", {})),
+              { once: true },
+            ),
+          );
+        },
+      });
+      const pending = verify("b2", "restore");
+      await started;
+      claims.cancel("all", "update");
+      const result = await pending;
+      expect(result).toEqual({
+        integrity: { at: expect.any(String), ok: true },
+        restoreTestCancelled: "update",
+      });
+      expect(parseOpsResult("backup.verify", result)).toEqual(result);
+      expect(cliSignal?.aborted).toBe(true);
+      expect(coreServices.readBackupChecks(infraDir).restoreTests).toEqual([]);
+    });
+
+    it("reports the recorded integrity when a deletion cancels the claim during the integrity check", async () => {
+      const claims = new BackupClaims();
+      const run = vi.fn();
+      const { verify } = await store({ backupClaims: claims, runFixedCli: run });
+      const held = holdHashing();
+      try {
+        const pending = verify("b1", "restore");
+        await held.hashing;
+        claims.cancel(["b1"], "deletion");
+        await expect(pending).resolves.toEqual({
+          integrity: { at: "2026-12-02T04:30:00.000Z", ok: true },
+          restoreTestCancelled: "deletion",
+        });
+        expect(run).not.toHaveBeenCalled();
+      } finally {
+        held.restore();
+      }
+    });
+
+    it("runs no restore test of a backup that fails its integrity check", async () => {
+      const run = vi.fn();
+      const { backupsRoot, verify } = await store({ runFixedCli: run });
+      const archive = join(backupsRoot, "b2", ARCHIVE);
+      chmodSync(archive, 0o600);
+      writeFileSync(archive, "archive of b3");
+      chmodSync(archive, 0o400);
+      await expect(verify("b2", "restore")).resolves.toEqual({
+        integrity: { at: expect.any(String), ok: false },
+      });
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it("refuses a restore test as busy while a release update is unsettled, one runs or another holds the lock", async () => {
+      let pending = true;
+      const run = vi.fn();
+      const { infraDir, verify } = await store({
+        runFixedCli: run,
+        releaseUpdatePending: () => pending,
+      });
+      const busy = async () => {
         const failure = await verify("b2", "restore").catch((error: unknown) => error);
-        expect(failure).toBeInstanceOf(OpsNotWiredError);
-        expect(classify(failure).errorClass).toBe("not_wired");
-        expect(coreServices.readBackupChecks(infraDir).backups.b2).toBeUndefined();
-      },
-    );
+        expect(failure).toBeInstanceOf(OpsExecutionFailure);
+        expect((failure as OpsExecutionFailure).errorClass).toBe("busy");
+      };
+      await busy();
+      pending = false;
+      const lock = join(infraDir, coreServices.BACKUP_RESTORE_TEST_LOCK_FILE);
+      mkdirSync(dirname(lock), { recursive: true });
+      await coreServices.withRecoverableLock(lock, { purpose: "host restore test" }, busy);
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it("refuses a second restore test while one runs", async () => {
+      let release = () => {};
+      let cliStarted = () => {};
+      const started = new Promise<void>((resolve) => {
+        cliStarted = resolve;
+      });
+      const { verify } = await store({
+        runFixedCli: async () => {
+          cliStarted();
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          throw new OpsExecutionFailure("runtime", {});
+        },
+      });
+      const first = verify("b2", "restore").catch(() => undefined);
+      await started;
+      const failure = await verify("b1", "restore").catch((error: unknown) => error);
+      expect((failure as OpsExecutionFailure).errorClass).toBe("busy");
+      release();
+      await first;
+    });
 
     it("pages by an exclusive cursor and carries the store-wide fields on every page", async () => {
       const { backupsRoot, list } = await store();

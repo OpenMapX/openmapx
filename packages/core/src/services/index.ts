@@ -17,11 +17,15 @@ export { prepareAgentStores } from "./agent-stores";
 export {
   BACKUP_CHECKS_FILE,
   BACKUP_PRUNE_MAX_PROBLEMS,
+  BACKUP_RESTORE_TEST_LOCK_FILE,
+  BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH,
+  BACKUP_RESTORE_TESTS_MAX,
   type BackupCheckEntry,
   type BackupCheckRecord,
   type BackupPruneRecord,
   checksFor,
   componentDigests,
+  type RestoreTestResult,
   readBackupChecks,
   updateBackupChecks,
 } from "./backup-checks";
@@ -473,6 +477,7 @@ export {
   dockerContainerRunning,
   LockBusyError,
   readLockHolder,
+  recoverableLockHeld,
   withRecoverableLock,
 } from "./recoverable-lock";
 export {

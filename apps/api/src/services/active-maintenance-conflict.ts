@@ -1,16 +1,22 @@
 import {
+  ACTIVE_BACKUP_LONG_JOB_INDEX,
   ACTIVE_BACKUP_MAINTENANCE_INDEX,
-  ACTIVE_BACKUP_STORE_INDEX,
   ACTIVE_SYSTEM_MAINTENANCE_INDEX,
 } from "../db/admin-job-schema";
 
 const MAINTENANCE_INDEXES: readonly unknown[] = [
   ACTIVE_SYSTEM_MAINTENANCE_INDEX,
   ACTIVE_BACKUP_MAINTENANCE_INDEX,
-  ACTIVE_BACKUP_STORE_INDEX,
+  ACTIVE_BACKUP_LONG_JOB_INDEX,
 ];
 
-/** A system update, diagnostics, scheduled backup or verification job is already queued or running. */
+/** The 409 message while a long backup job, a copy or a restore test, is queued or running. */
+export const LONG_BACKUP_JOB_RUNNING = "A copy or restore test is already running";
+
+/**
+ * A system update, diagnostics or scheduled backup job is already queued or
+ * running, or a copy or verification when one of those was asked for.
+ */
 export class ActiveMaintenanceConflict extends Error {
   constructor() {
     super("A maintenance operation is already active");

@@ -14,6 +14,7 @@ import {
   inspectDataTypeAuthority,
   inspectReleaseAuthority,
   loadConfiguredResourceAuthority,
+  removeRestoreTestLeftovers,
   runScheduledBackupRetention,
 } from "./administrative-runtime";
 import { installPreparedImportRuntime } from "./artifact-transfer/import-runtime";
@@ -379,6 +380,7 @@ async function main(): Promise<void> {
       releaseEffects,
       { host: config.host, port: config.port },
       () => {
+        void removeRestoreTestLeftovers(administrativeCli);
         runBackupRetention();
         const retentionTimer = setInterval(runBackupRetention, 24 * 60 * 60 * 1_000);
         retentionTimer.unref();

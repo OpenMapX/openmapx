@@ -7,7 +7,7 @@
  * index decides a race with an update.
  */
 import type { AttentionInput } from "@openmapx/core/api-contracts";
-import type { AdminJobType } from "@openmapx/core/jobs";
+import { type AdminJobType, BACKUP_LONG_JOB_TYPES } from "@openmapx/core/jobs";
 import { services } from "@openmapx/core/server";
 import { and, eq, sql } from "drizzle-orm";
 import { adminJob } from "../db/admin-job-schema";
@@ -196,7 +196,7 @@ function payloadField(job: { payload: unknown }, field: string): unknown {
 
 /** A job that holds the agent's backup-store lock for hours, behind which a delete would fail busy. */
 function holdsBackupStore(job: TickJob): boolean {
-  if (job.type === "backup.schedule.run" || job.type === "backup.verify.run") return true;
+  if (job.type === "backup.schedule.run") return true;
   if (job.type !== "backup.operation.run") return false;
   const operation = payloadField(job, "operation");
   return operation === "create" || operation === "restore";
@@ -269,11 +269,12 @@ function newestCopyable(
  * a time), or a configuration handoff, which would cut the copy's stream.
  */
 function holdsCopyBack(job: TickJob): boolean {
-  return (
-    job.type === "backup.copy.run" ||
-    job.type === "backup.verify.run" ||
-    job.type === "platform.apply"
-  );
+  return isLongBackupJob(job) || job.type === "platform.apply";
+}
+
+/** A copy or a verification, which reads its backup for hours under a read claim. */
+function isLongBackupJob(job: TickJob): boolean {
+  return (BACKUP_LONG_JOB_TYPES as readonly string[]).includes(job.type);
 }
 
 /**
@@ -357,9 +358,12 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
     if (releaseOpen !== null && !("unavailable" in status)) {
       const current = await deps.activeJobs();
       if (!current.some(holdsRetentionBack)) {
-        const deleting = new Set(
+        // A backup a copy or verification reads would hold its delete for a
+        // minute and fail it busy; it is deleted once the read has ended.
+        const busy = new Set(
           current.flatMap((job) =>
-            job.type === "backup.operation.run" && payloadField(job, "operation") === "delete"
+            (job.type === "backup.operation.run" && payloadField(job, "operation") === "delete") ||
+            isLongBackupJob(job)
               ? [payloadField(job, "name")]
               : [],
           ),
@@ -377,7 +381,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
         });
         for (const name of doomed) {
           if (signal.aborted) return;
-          if (deleting.has(name) || backingOff.has(name)) continue;
+          if (busy.has(name) || backingOff.has(name)) continue;
           try {
             await deps.enqueue(
               "backup.operation.run",

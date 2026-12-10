@@ -44,6 +44,14 @@ import {
 import { resolveBackupHelperImage } from "../lib/backup-helper-image";
 import { nameAppliedMigration, readAppliedRelease } from "../lib/backup-release";
 import { restoreBackup } from "../lib/backup-restore";
+import {
+  defaultRestoreTestDocker,
+  RESTORE_TEST_BUSY_EXIT_CODE,
+  RestoreTestBusyError,
+  removeRestoreTestLeftovers,
+  runRestoreTest,
+  withRestoreTestLock,
+} from "../lib/backup-restore-test";
 import { completeCliCommand } from "../lib/control-context";
 import { databaseClientExec } from "../lib/database-session";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
@@ -1253,6 +1261,55 @@ async function withStoreLock<T>(run: () => Promise<T> | T): Promise<T> {
   return coreServices.withBackupStoreLock(infraDir, run);
 }
 
+/**
+ * `backup verify <name> --restore-test`: the restore test, holding its own
+ * lock and never the store lock. An interrupt removes the throwaway
+ * container and volume and records nothing. Exits 0 when the dump loaded,
+ * 1 when it did not or the test was skipped, 75 when another test runs and
+ * 130 when interrupted.
+ */
+async function restoreTestCommand(name: string): Promise<void> {
+  const controller = new AbortController();
+  const onSignal = () => controller.abort();
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  let result: coreServices.RestoreTestResult | null;
+  try {
+    assertValidBackupName(name);
+    result = await runRestoreTest({
+      infraDir: repoPaths().infraDir,
+      backupId: name,
+      runDocker: defaultRestoreTestDocker,
+      signal: controller.signal,
+      log: (line) => log.dim(line),
+    });
+  } catch (err) {
+    log.err((err as Error).message);
+    process.exit(
+      err instanceof RestoreTestBusyError
+        ? RESTORE_TEST_BUSY_EXIT_CODE
+        : controller.signal.aborted
+          ? 130
+          : 1,
+    );
+  } finally {
+    process.removeListener("SIGINT", onSignal);
+    process.removeListener("SIGTERM", onSignal);
+  }
+  if (result === null) {
+    log.warn("The restore test was interrupted; nothing was recorded");
+    process.exit(130);
+  }
+  if (result.ok) {
+    log.ok(`The platform database of backup ${kleur.bold(name)} restores`);
+    if (result.message) log.warn(result.message);
+    return;
+  }
+  if (result.skipped) log.warn(`The restore test of ${name} was skipped: ${result.message ?? ""}`);
+  else log.err(`The platform database of backup ${name} does not restore: ${result.message ?? ""}`);
+  process.exit(1);
+}
+
 export function registerBackupCommands(program: Command): void {
   const backup = program
     .command("backup")
@@ -1317,7 +1374,15 @@ export function registerBackupCommands(program: Command): void {
   backup
     .command("verify <name>")
     .description("Check a backup's files against its manifest and record the result")
-    .action(async (name: string) => {
+    .option(
+      "--restore-test",
+      "Instead, load the backup's platform database dump into a throwaway database and record whether it loads",
+    )
+    .action(async (name: string, options: { restoreTest?: boolean }) => {
+      if (options.restoreTest) {
+        await restoreTestCommand(name);
+        return;
+      }
       let result: VerifyBackupResult;
       try {
         result = await withStoreLock(() => verifyBackup(name));
@@ -1332,6 +1397,21 @@ export function registerBackupCommands(program: Command): void {
       }
       for (const problem of result.problems) log.err(problem);
       process.exit(1);
+    });
+
+  backup
+    .command("remove-test-leftovers", { hidden: true })
+    .description("Remove the containers and volumes that interrupted restore tests left")
+    .action(async () => {
+      try {
+        const removed = await withRestoreTestLock(repoPaths().infraDir, () =>
+          removeRestoreTestLeftovers(defaultRestoreTestDocker),
+        );
+        if (removed > 0) log.ok(`Removed ${removed} leftovers of interrupted restore tests`);
+      } catch (err) {
+        log.err((err as Error).message);
+        process.exit(err instanceof RestoreTestBusyError ? RESTORE_TEST_BUSY_EXIT_CODE : 1);
+      }
     });
 
   backup

@@ -63,6 +63,8 @@ import {
 const MAX_BACKUP_VOLUMES = 4_096;
 const MAX_CLI_OUTPUT_BYTES = 1024 * 1024;
 const MAX_CLI_DURATION_MS = 30 * 60_000;
+/** How long a cancelled restore test may take to remove its container and volume. */
+const RESTORE_TEST_CLEANUP_MS = 60_000;
 // data-manager on the stack's private network. The CLI's default, its
 // published loopback port, is the host's; inside this container it reaches
 // nothing.
@@ -98,6 +100,8 @@ interface FixedCliOptions {
    * lock, so the CLI must not take it again. Only those callers set it.
    */
   storeLockHeld?: true;
+  /** How long a cancelled command may take to clean up before it is killed; two seconds by default. */
+  killGraceMs?: number;
   signal: AbortSignal;
   emitLog(stream: "stdout" | "stderr", message: string): void;
 }
@@ -110,6 +114,12 @@ export interface AdministrativeRuntimeOptions {
   backupClaims?: BackupClaims;
   /** Without it `backup.export.open` is not wired. */
   backupStreams?: BackupStreams;
+  /**
+   * Whether a release maintenance is prepared or applying. A restore test,
+   * which can take three times a dump on the Docker filesystem, is refused
+   * meanwhile.
+   */
+  releaseUpdatePending?: () => boolean;
   runFixedCli?: FixedCliRunner;
   releaseEffects?: AdministrativeReleaseEffects;
   loadBuildAuthority?: () => Promise<readonly BuildAuthorityService[]>;
@@ -514,6 +524,7 @@ function inventoryEntry(
 function inspectBackupInventory(
   rootDir: string,
   page: Pick<Extract<OpsOperation, { kind: "backup.list" }>, "cursor" | "limit">,
+  verifying: boolean,
 ): OpsResultFor<"backup.list"> {
   const infraDir = infraDirectory(rootDir);
   const record = coreServices.readBackupChecks(infraDir);
@@ -521,8 +532,8 @@ function inspectBackupInventory(
   const store = {
     retentionDays: readRetentionDaysOrNull(infraDir),
     ...(recipients === undefined ? {} : { recipients }),
-    // This agent runs no restore test.
-    verifying: false,
+    verifying,
+    restoreTests: record.restoreTests.map((test) => ({ ...test, at: resultTime(test.at) })),
     instanceId: readInstanceIdOrNull(infraDir),
     lastPrune: lastPruneOf(record),
   };
@@ -598,6 +609,13 @@ function emitLines(
 
 function infraDirectory(rootDir: string): string {
   return join(rootDir, "infra", "docker");
+}
+
+/** Whether a restore test, this agent's or a host CLI's, holds the restore-test lock. */
+function restoreTestLockHeld(rootDir: string): Promise<boolean> {
+  return coreServices.recoverableLockHeld(
+    join(infraDirectory(rootDir), coreServices.BACKUP_RESTORE_TEST_LOCK_FILE),
+  );
 }
 
 function stateOwner(uid?: number): number | undefined {
@@ -691,6 +709,23 @@ export async function runScheduledBackupRetention(
       // leaves the previous outcome in place until the next run.
     }
     return "done";
+  }
+}
+
+/**
+ * Removes, at agent start, the containers and volumes restore tests left when
+ * an earlier agent stopped during one: `backup remove-test-leftovers` through
+ * the fixed CLI, which holds the restore-test lock, so a host CLI's running
+ * test keeps its own. Never fails; the next restore test removes what is left.
+ */
+export async function removeRestoreTestLeftovers(runFixedCli: FixedCliRunner): Promise<void> {
+  try {
+    await runFixedCli(["backup", "remove-test-leftovers"], {
+      signal: new AbortController().signal,
+      emitLog: () => {},
+    });
+  } catch {
+    // A busy lock or an unreachable Docker leaves them to the next test.
   }
 }
 
@@ -1245,6 +1280,7 @@ export function createDefaultFixedCli(
       env,
       signal: options.signal,
       timeout,
+      ...(options.killGraceMs === undefined ? {} : { killGraceMs: options.killGraceMs }),
       onLine: options.emitLog,
       redact: safeProcessDiagnostic,
     });
@@ -1353,7 +1389,14 @@ export function createAdministrativeRuntime(
       throw new OpsExecutionFailure("runtime", { serviceBatch: batch([]) });
     return { completedServiceIds, failedServiceIds };
   };
-  runtime["backup.list"] = async (operation) => inspectBackupInventory(options.rootDir, operation);
+  // A restore test the agent runs now; the agent runs one at a time.
+  let restoreTestRunning = false;
+  runtime["backup.list"] = async (operation) =>
+    inspectBackupInventory(
+      options.rootDir,
+      operation,
+      restoreTestRunning || (await restoreTestLockHeld(options.rootDir)),
+    );
   runtime["backup.create"] = async (operation, context) => {
     await withBackupStoreLock(options.rootDir, () =>
       runFixedCli(
@@ -1432,29 +1475,138 @@ export function createAdministrativeRuntime(
     assertBackupId(operation.backupId);
     return streams.open(options.rootDir, operation.backupId);
   };
-  runtime["backup.verify"] = async (operation, context) => {
-    // The restore test arrives with a later agent.
-    if (operation.level !== "integrity") throw new OpsNotWiredError();
-    return withBackupStoreLock(options.rootDir, async () => {
-      const { manifest } = parseManifest(options.rootDir, operation.backupId);
-      const ok = await inspectBackupIntegrity(
-        options.rootDir,
-        operation.backupId,
-        manifest,
-        context.signal,
-      );
-      const integrity = { at: new Date().toISOString(), ok };
-      await coreServices.updateBackupChecks(infraDirectory(options.rootDir), (record) => {
-        const kept = coreServices.checksFor(record, manifest);
-        record.backups[operation.backupId] = {
-          components: coreServices.componentDigests(manifest),
-          integrity,
-          restoreTest: kept?.restoreTest ?? null,
-        };
-      });
-      return { integrity };
+  /**
+   * Re-hashes the backup and records its integrity, under the caller's read
+   * claim instead of the store lock, so backups are created meanwhile. Ends
+   * with the signal's reason when the claim is cancelled.
+   */
+  const checkIntegrity = async (
+    backupId: string,
+    manifest: coreServices.BackupManifest,
+    signal: AbortSignal,
+  ) => {
+    const ok = await inspectBackupIntegrity(options.rootDir, backupId, manifest, signal);
+    const integrity = { at: new Date().toISOString(), ok };
+    await coreServices.updateBackupChecks(infraDirectory(options.rootDir), (record) => {
+      const kept = coreServices.checksFor(record, manifest);
+      record.backups[backupId] = {
+        components: coreServices.componentDigests(manifest),
+        integrity,
+        restoreTest: kept?.restoreTest ?? null,
+      };
     });
+    return integrity;
   };
+  /** A read claim whose cancellation aborts the returned signal, together with the operation's. */
+  const claimForRead = (backupId: string, kind: "verify" | "restore-test", signal: AbortSignal) => {
+    const controller = new AbortController();
+    let cancelled: "update" | "restore" | "deletion" | null = null;
+    const claim = claims.claim(backupId, kind, (reason) => {
+      cancelled = reason;
+      controller.abort(new OpsExecutionFailure("busy", {}));
+    });
+    return {
+      signal: AbortSignal.any([signal, controller.signal]),
+      cancelled: () => cancelled,
+      release: () => claim.release(),
+    };
+  };
+  runtime["backup.verify"] = async (operation, context) => {
+    assertBackupId(operation.backupId);
+    if (operation.level === "integrity") {
+      const { manifest } = parseManifest(options.rootDir, operation.backupId);
+      const read = claimForRead(operation.backupId, "verify", context.signal);
+      try {
+        return { integrity: await checkIntegrity(operation.backupId, manifest, read.signal) };
+      } catch (error) {
+        // A restore, the backup's deletion or a prepared update ended the read.
+        if (read.cancelled() !== null && !context.signal.aborted)
+          throw new OpsExecutionFailure("busy", {});
+        throw error;
+      } finally {
+        read.release();
+      }
+    }
+    return runRestoreTest(operation.backupId, context);
+  };
+
+  /**
+   * The restore test: integrity first, then the fixed CLI's
+   * `backup verify --restore-test`, which records its result; the claim's
+   * cancellation stops the CLI, which removes its container and volume and
+   * records nothing. One runs at a time, and none while a release update is
+   * prepared or applying or another holds the restore-test lock.
+   */
+  async function runRestoreTest(
+    backupId: string,
+    context: OpsExecutionContext,
+  ): Promise<OpsResultFor<"backup.verify">> {
+    const infraDir = infraDirectory(options.rootDir);
+    const { manifest } = parseManifest(options.rootDir, backupId);
+    if (restoreTestRunning || options.releaseUpdatePending?.())
+      throw new OpsExecutionFailure("busy", {});
+    restoreTestRunning = true;
+    try {
+      // A host CLI's test holds the lock without this agent knowing.
+      if (await restoreTestLockHeld(options.rootDir)) throw new OpsExecutionFailure("busy", {});
+    } catch (error) {
+      restoreTestRunning = false;
+      throw error;
+    }
+    const read = claimForRead(backupId, "restore-test", context.signal);
+    const startedAt = Date.now();
+    const recordedIntegrity = () => {
+      const kept = coreServices.checksFor(coreServices.readBackupChecks(infraDir), manifest);
+      return kept?.integrity ? { at: resultTime(kept.integrity.at), ok: kept.integrity.ok } : null;
+    };
+    let integrity: { at: string; ok: boolean };
+    try {
+      try {
+        integrity = await checkIntegrity(backupId, manifest, read.signal);
+      } catch (error) {
+        const reason = read.cancelled();
+        if (reason === null || context.signal.aborted) throw error;
+        return {
+          integrity: recordedIntegrity() ?? { at: new Date().toISOString(), ok: true },
+          restoreTestCancelled: reason,
+        };
+      }
+      if (!integrity.ok) return { integrity };
+      let failure: unknown = null;
+      try {
+        await runFixedCli(["backup", "verify", backupId, "--restore-test"], {
+          ...context,
+          operationKind: context.claim.operation.kind,
+          signal: read.signal,
+          // The CLI removes its container and volume before it exits.
+          killGraceMs: RESTORE_TEST_CLEANUP_MS,
+        });
+      } catch (error) {
+        failure = error;
+      }
+      const reason = read.cancelled();
+      if (reason !== null && !context.signal.aborted)
+        return { integrity, restoreTestCancelled: reason };
+      const recorded = coreServices
+        .readBackupChecks(infraDir)
+        .restoreTests.find((test) => test.backup === backupId && Date.parse(test.at) >= startedAt);
+      if (recorded)
+        return {
+          integrity,
+          restoreTest: {
+            at: resultTime(recorded.at),
+            ok: recorded.ok,
+            durationMs: recorded.durationMs,
+            skipped: recorded.skipped,
+          },
+        };
+      if (failure !== null) throw failure;
+      throw new OpsExecutionFailure("runtime", {});
+    } finally {
+      read.release();
+      restoreTestRunning = false;
+    }
+  }
   runtime["data.inspect"] = async (operation) => inspectDataInventory(options.rootDir, operation);
   async function runMatchingDataCommand(
     operation: import("@openmapx/core/ops").OpsOperation,

@@ -12,6 +12,12 @@ export const BACKUP_STORE_MAX_ENTRIES = BACKUP_INVENTORY_MAX_ENTRIES + 18;
 /** The most import leftovers the inventory names. */
 export const BACKUP_INVENTORY_MAX_IMPORT_LEFTOVERS = 16;
 
+/** The restore tests the check record keeps and the inventory carries, newest first. */
+export const BACKUP_RESTORE_TESTS_MAX = 16;
+
+/** The longest note a restore test records. */
+export const BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH = 256;
+
 /** A prune records at most this many problems. */
 export const BACKUP_PRUNE_MAX_PROBLEMS = 16;
 

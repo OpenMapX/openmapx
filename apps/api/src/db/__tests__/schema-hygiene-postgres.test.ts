@@ -274,8 +274,8 @@ const CLOSED_VALUE_SETS: Record<string, { table: string; column: string; values:
  * pass PostgreSQL's 63-byte identifier limit is shortened.
  */
 const NAMED_BY_PURPOSE: Record<string, string> = {
+  admin_job_active_backup_long_job_key: "admin_job",
   admin_job_active_backup_maintenance_key: "admin_job",
-  admin_job_active_backup_store_key: "admin_job",
   admin_job_active_system_maintenance_key: "admin_job",
   configuration_fence_status_prepared_key: "configuration_fence",
   data_subject_request_notification_delivery_key: "data_subject_request_notification",

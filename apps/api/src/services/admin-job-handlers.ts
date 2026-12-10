@@ -1,3 +1,4 @@
+import { BACKUP_LONG_JOB_TYPES } from "@openmapx/core/jobs";
 import {
   createServiceBatchResult,
   type OpsResultFor,
@@ -157,7 +158,7 @@ async function enqueueCopyOfCreated(ctx: JobContext, name: string): Promise<stri
     await ctx.log(`No backup target is enabled, so ${name} is not copied off the host`);
     return null;
   }
-  for (const type of ["backup.copy.run", "backup.verify.run"] as const) {
+  for (const type of BACKUP_LONG_JOB_TYPES) {
     if (await jobRunner.findActive(type)) {
       await ctx.log(
         `A copy or a restore test is running, so the backup schedule copies the newest instance backup later instead of ${name} now`,
@@ -340,10 +341,10 @@ export async function handleBackupScheduleJob(
 
 /**
  * A `backup.verify.run` job: one `backup.verify` of the named backup. The
- * agent holds its backup-store lock for the whole verification, so the job
- * shares an admission slot with the scheduled backup (`BACKUP_STORE_JOB_TYPES`)
- * instead of letting a create wait behind it and fail busy. The job fails when
- * the backup does not pass; the agent has recorded the check either way.
+ * agent reads the backup under a read claim, not the store lock, so backups
+ * are created meanwhile; the job is one of the long backup jobs admitted one
+ * at a time (`BACKUP_LONG_JOB_TYPES`). The job fails when the backup does not
+ * pass; the agent has recorded the check either way.
  */
 export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<string, unknown>> {
   try {

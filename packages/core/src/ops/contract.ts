@@ -43,6 +43,8 @@ import {
   BACKUP_INVENTORY_MAX_ENTRIES,
   BACKUP_INVENTORY_MAX_IMPORT_LEFTOVERS,
   BACKUP_PRUNE_MAX_PROBLEMS,
+  BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH,
+  BACKUP_RESTORE_TESTS_MAX,
   BACKUP_STORE_MAX_ENTRIES,
   backupPrunePreviewSchema,
   backupPruneProofSchema,
@@ -143,7 +145,7 @@ export const OPS_MAX_BACKUP_INVENTORY_ENTRIES = BACKUP_INVENTORY_MAX_ENTRIES;
  * carries: the store-wide fields and its cursor. The agent adds an entry only
  * while the page and this reserve fit the result budget.
  */
-export const OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES = 48 * 1024;
+export const OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES = 80 * 1024;
 
 export const OPS_OPERATION_KINDS = [
   "integration.inventory",
@@ -1190,6 +1192,15 @@ const backupRestoreTestCheck = z.strictObject({
   durationMs: z.number().int().min(0).safe(),
   skipped: z.enum(["disk"]).nullable(),
 });
+/** One recorded restore test, of whichever backup it tested. */
+const backupRestoreTestResult = z.strictObject({
+  at: backupTimestampSchema,
+  backup: backupIdSchema,
+  ok: z.boolean(),
+  durationMs: z.number().int().min(0).safe(),
+  skipped: z.enum(["disk"]).nullable(),
+  message: z.string().max(BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH).nullable(),
+});
 /**
  * What an exported backup's manifest says about it. The scope is checked by
  * its form, not against the scopes this release knows: the manifest parser
@@ -1718,6 +1729,12 @@ export const OPS_RESULT_SCHEMAS = {
      * reads the backup's files, does not count.
      */
     verifying: z.boolean(),
+    /**
+     * The recorded restore tests, newest first, whichever backup each tested;
+     * they outlive the backups they tested. Absent from an agent that runs
+     * no restore test.
+     */
+    restoreTests: z.array(backupRestoreTestResult).max(BACKUP_RESTORE_TESTS_MAX).optional(),
     instanceId: z
       .string()
       .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
@@ -1728,9 +1745,17 @@ export const OPS_RESULT_SCHEMAS = {
   "backup.delete": backup,
   "backup.prune.preview": backupPrunePreviewSchema,
   "backup.prune": backupPruneResultSchema,
+  /**
+   * A restore-level verification checks integrity first. When a restore,
+   * the backup's deletion or a prepared update cancels its restore test, it
+   * records no test and names the reason in `restoreTestCancelled`;
+   * `integrity` is then the check it completed, else the last one recorded,
+   * else what it read before the cancellation.
+   */
   "backup.verify": z.strictObject({
     integrity: backupIntegrityCheck,
     restoreTest: backupRestoreTestCheck.optional(),
+    restoreTestCancelled: z.enum(["update", "restore", "deletion"]).optional(),
   }),
   /**
    * One read of the backup's portable file on `GET /v1/backup-streams/:streamId`,

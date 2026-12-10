@@ -25,6 +25,9 @@ import { type BackupManifest, parseBackupManifest } from "../backup-manifest";
 // edit the fixture; a later release adds fields, which every reader ignores.
 const PINNED_FIXTURE_DIGESTS = {
   "backup-checks-v1.json": "d86a19fe2034ba86185491ae842a452fcaf9ffd0149e7415b94f6fb29689b529",
+  // Every later release must read the restore tests this record holds.
+  "backup-checks-v1-restore-tests.json":
+    "aa081a9620535dea3f260e73e956aee339097615bf07b39e97d058da8c200029",
 } as const;
 
 const readFixture = (name: string) =>
@@ -102,13 +105,98 @@ describe("backup check record version 1", () => {
     ).toEqual({ at: "2026-12-01T04:30:00.000Z", ok: true });
   });
 
+  it("keeps restoreTests and reads the fixture with it; an unknown top-level field is ignored", () => {
+    writeChecks(readFixture("backup-checks-v1-restore-tests.json"));
+    const record = readBackupChecks(infra);
+    expect(record.restoreTests).toEqual([
+      {
+        at: "2026-12-08T05:00:00.000Z",
+        backup: "2026-12-08T04-23-00Z",
+        ok: false,
+        durationMs: 1290000,
+        skipped: null,
+        message: "pg_restore exited with code 1",
+      },
+      {
+        at: "2026-12-01T05:00:00.000Z",
+        backup: "2026-12-01T04-23-00Z",
+        ok: false,
+        durationMs: 0,
+        skipped: "disk",
+        message: null,
+      },
+      {
+        at: "2026-11-24T05:00:00.000Z",
+        backup: "2026-11-24T04-23-00Z",
+        ok: true,
+        durationMs: 754000,
+        skipped: null,
+        message: "Free space on the Docker filesystem could not be measured",
+      },
+    ]);
+    expect(record.backups["2026-12-08T04-23-00Z"]?.restoreTest).toMatchObject({ ok: false });
+    const extended = JSON.parse(readFixture("backup-checks-v1-restore-tests.json"));
+    extended.futureTop = { x: 1 };
+    extended.restoreTests[0].futureField = "y";
+    writeChecks(JSON.stringify(extended));
+    expect(readBackupChecks(infra).restoreTests).toEqual(record.restoreTests);
+  });
+
+  it("reads a record without restoreTests as having none", () => {
+    writeChecks(readFixture("backup-checks-v1.json"));
+    expect(readBackupChecks(infra).restoreTests).toEqual([]);
+  });
+
+  it("drops only a restore test it cannot hold and keeps at most sixteen", () => {
+    const fixture = JSON.parse(readFixture("backup-checks-v1-restore-tests.json"));
+    const [newest, skipped] = fixture.restoreTests;
+    fixture.restoreTests = [
+      { ...newest, skipped: "busy" },
+      { ...newest, message: "m".repeat(257) },
+      { ...newest, backup: "../b1" },
+      "not a test",
+      ...Array.from({ length: 20 }, () => skipped),
+    ];
+    writeChecks(JSON.stringify(fixture));
+    const tests = readBackupChecks(infra).restoreTests;
+    expect(tests).toHaveLength(16);
+    expect(tests.every((test) => test.skipped === "disk")).toBe(true);
+    fixture.restoreTests = { not: "a list" };
+    writeChecks(JSON.stringify(fixture));
+    expect(readBackupChecks(infra).restoreTests).toEqual([]);
+  });
+
+  it("writes restoreTests outliving the backups they tested and refuses a malformed one", async () => {
+    const test = {
+      at: T,
+      backup: "deleted-backup",
+      ok: true,
+      durationMs: 5,
+      skipped: null,
+      message: null,
+    };
+    await updateBackupChecks(infra, (record) => {
+      record.restoreTests = Array.from({ length: 18 }, () => ({ ...test }));
+    });
+    const written = JSON.parse(readFileSync(checksPath(), "utf8"));
+    expect(written.restoreTests).toHaveLength(16);
+    expect(written.restoreTests[0]).toEqual(test);
+    await expect(
+      updateBackupChecks(infra, (record) => {
+        record.restoreTests = [{ ...test, message: "m".repeat(257) }];
+      }),
+    ).rejects.toThrow("Restore test record is malformed");
+    expect(readBackupChecks(infra).restoreTests).toHaveLength(16);
+  });
+
   it("discards an unreadable file or another version", () => {
+    const empty = { version: 1, backups: {}, lastPrune: null, restoreTests: [] };
     writeChecks("{");
-    expect(readBackupChecks(infra)).toEqual({ version: 1, backups: {}, lastPrune: null });
+    expect(readBackupChecks(infra)).toEqual(empty);
     writeChecks(JSON.stringify({ version: 2, backups: {} }));
     expect(readBackupChecks(infra).backups).toEqual({});
     rmSync(checksPath());
-    expect(readBackupChecks(infra)).toEqual({ version: 1, backups: {}, lastPrune: null });
+    expect(readBackupChecks(infra)).toEqual(empty);
   });
 
   it("drops only a malformed entry and keeps the others", () => {
@@ -201,6 +289,7 @@ describe("backup check record version 1", () => {
         },
       },
       lastPrune: { at: T, ok: true, problems: [] },
+      restoreTests: [],
     });
   });
 
