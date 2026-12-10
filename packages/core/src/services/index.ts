@@ -278,7 +278,9 @@ export {
   type ComposeRunner,
   type DatabaseFingerprint,
   fingerprintAtHead,
+  INSTALLED_EXTENSIONS_SQL,
   parseBackupDatabaseState,
+  parseInstalledExtensionsOutput,
   readDatabaseFingerprint,
   sameFingerprint,
 } from "./database-fingerprint";

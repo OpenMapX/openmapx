@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -40,10 +42,16 @@ vi.mock("../src/lib/restore-replay", async (original) => {
 
 // A file whose reads fail after it opened, as on a disk with read errors.
 const unreadable = vi.hoisted(() => ({ inode: undefined as number | undefined }));
+// Whether the restore sees itself in a container, as the operations agent does.
+const container = vi.hoisted(() => ({ inside: false }));
 vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return {
     ...actual,
+    existsSync: ((path) =>
+      path === "/.dockerenv" || path === "/run/.containerenv"
+        ? container.inside
+        : actual.existsSync(path)) as typeof actual.existsSync,
     createReadStream: ((path, options) => {
       const descriptor = typeof options === "object" ? options?.fd : undefined;
       if (
@@ -70,6 +78,12 @@ let sawStoreLockDuringRun: boolean;
 let sawLeaseStoreDuringRun: boolean;
 /** What `docker info --format {{.Driver}}` prints. */
 let dockerDriver: string;
+/** What `docker info --format {{.DockerRootDir}}` prints. */
+let dockerRootDir: string;
+/** Whether the read of the live `installed_extension` fails. */
+let installedReadFails: boolean;
+/** The extension the live database says claimed a database role, if any. */
+let roleClaimedBy: string;
 /** The roles the server has, as `RESTORE_ROLES_QUERY` lists them. */
 let serverRoles: string;
 /** The data section of the archive, as `pg_restore --list` prints it. */
@@ -298,6 +312,10 @@ beforeEach(() => {
   sawStoreLockDuringRun = false;
   sawLeaseStoreDuringRun = false;
   dockerDriver = "";
+  dockerRootDir = "/var/lib/docker";
+  installedReadFails = false;
+  roleClaimedBy = "";
+  container.inside = false;
   serverRoles = "1 1 postgres\n0 1 openmapx_api\n";
   dataListing = "5950; 0 21090 TABLE DATA public t openmapx_api\n";
   liveExtensions = [];
@@ -309,7 +327,8 @@ beforeEach(() => {
     if (hasLeaseStoreArtifact()) sawLeaseStoreDuringRun = true;
 
     if (command === "docker" && args[0] === "info") {
-      return Promise.resolve({ exitCode: 0, stdout: `${dockerDriver}\n`, stderr: "" });
+      const answer = args[2] === "{{.DockerRootDir}}" ? dockerRootDir : dockerDriver;
+      return Promise.resolve({ exitCode: 0, stdout: `${answer}\n`, stderr: "" });
     }
     if (command === "docker" && args.includes("ps")) {
       return Promise.resolve({
@@ -324,12 +343,21 @@ beforeEach(() => {
     if (command === "docker" && args.includes("--section=data")) {
       return Promise.resolve({ exitCode: 0, stdout: dataListing, stderr: "" });
     }
-    if (command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))) {
-      const hex = (value: string) => Buffer.from(value, "utf8").toString("hex");
+    const hex = (value: string) => Buffer.from(value, "utf8").toString("hex");
+    if (command === "docker" && args.includes(coreServices.INSTALLED_EXTENSIONS_SQL)) {
+      if (installedReadFails)
+        return Promise.resolve({ exitCode: 1, stdout: "", stderr: "connection refused" });
       const extensions = liveExtensions
         .map(({ id, version }) => `${hex(id)}:${hex(version)}`)
         .join(",");
-      return Promise.resolve({ exitCode: 0, stdout: `2000|f|f|${extensions}\n`, stderr: "" });
+      return Promise.resolve({ exitCode: 0, stdout: `${extensions}\n`, stderr: "" });
+    }
+    if (command === "docker" && args.some((arg) => arg.includes("extension_name_claim"))) {
+      return Promise.resolve({
+        exitCode: 0,
+        stdout: `${roleClaimedBy ? hex(roleClaimedBy) : ""}\n`,
+        stderr: "",
+      });
     }
     if (command === "docker" && args.some((arg) => arg.includes("FROM restore_replay_pending"))) {
       return Promise.resolve({
@@ -780,56 +808,95 @@ describe("restoreBackup core", () => {
       },
     );
 
-    it("refuses when the scratch copy would leave docker critical, found through a shared filesystem", async () => {
-      running(["postgis", "api"]);
-      dockerDriver = "overlay2";
-      vi.mocked(measureStorage).mockResolvedValueOnce({
-        measuredAt: new Date().toISOString(),
-        filesystems: [
-          {
-            id: "data",
-            totalBytes: 100 * GiB,
-            freeBytes: 8 * GiB,
-            totalInodes: null,
-            freeInodes: null,
-            sharedWith: ["backups", "state", "docker"],
-            level: "ok",
-          },
-        ],
-      });
+    /** A measurement holding one 100 GiB filesystem with `freeBytes` free, or none. */
+    const measured = (
+      filesystem: { id: "docker" | "data"; freeBytes: number; sharedWith?: Array<"docker"> } | null,
+    ) => ({
+      measuredAt: new Date().toISOString(),
+      filesystems: filesystem
+        ? [
+            {
+              id: filesystem.id,
+              totalBytes: 100 * GiB,
+              freeBytes: filesystem.freeBytes,
+              totalInodes: null,
+              freeInodes: null,
+              sharedWith: filesystem.sharedWith ?? [],
+              level: "ok" as const,
+            },
+          ]
+        : [],
+    });
+
+    const largeDump = () =>
       writeBackup(
         "large",
         [POSTGIS_DUMP],
         { "postgis__openmapx-pgdata.dump": "dump" },
         { sizeBytes: { "postgis__openmapx-pgdata.dump": 2 * GiB } },
       );
+
+    it("measures Docker's own root directory where the host CLI sees it", async () => {
+      running(["postgis", "api"]);
+      dockerDriver = "overlay2";
+      dockerRootDir = "/srv/docker";
+      vi.mocked(measureStorage).mockResolvedValueOnce(
+        measured({ id: "docker", freeBytes: 8 * GiB }),
+      );
+      largeDump();
       expect(await refusal("large")).toBe(
         "Not enough free space to restore: 8.00 GB free on the Docker filesystem, about 6.00 GB needed",
       );
-      expect(vi.mocked(measureStorage)).toHaveBeenCalledWith(
+      expect(vi.mocked(measureStorage).mock.calls).toEqual([[{ docker: "/srv/docker" }]]);
+      expect(composeStops()).toEqual([]);
+      expect(composeStarts()).toEqual([]);
+    });
+
+    it("refuses inside a container when its root would leave docker critical, found through a shared filesystem", async () => {
+      running(["postgis", "api"]);
+      dockerDriver = "overlay2";
+      container.inside = true;
+      vi.mocked(measureStorage)
+        .mockResolvedValueOnce(measured(null))
+        .mockResolvedValueOnce(
+          measured({ id: "data", freeBytes: 8 * GiB, sharedWith: ["docker"] }),
+        );
+      largeDump();
+      expect(await refusal("large")).toBe(
+        "Not enough free space to restore: 8.00 GB free on the Docker filesystem, about 6.00 GB needed",
+      );
+      expect(vi.mocked(measureStorage)).toHaveBeenLastCalledWith(
         instanceStorageRoots(infraDir, "overlay2"),
       );
       expect(composeStops()).toEqual([]);
       expect(composeStarts()).toEqual([]);
     });
 
+    it("prints the note on a host that cannot see Docker's root directory, never measuring its own root", async () => {
+      running(["postgis"]);
+      dockerDriver = "overlay2";
+      vi.mocked(measureStorage).mockResolvedValueOnce(measured(null));
+      const printed: string[] = [];
+      const errorSpy = vi.spyOn(console, "error").mockImplementation((line: unknown) => {
+        printed.push(String(line));
+      });
+      try {
+        await expect(restoreDump()).resolves.toEqual({ stopped: [] });
+      } finally {
+        errorSpy.mockRestore();
+      }
+      expect(printed).toEqual([
+        expect.stringContaining("Free space on the Docker filesystem could not be measured"),
+      ]);
+      expect(vi.mocked(measureStorage).mock.calls).toEqual([[{ docker: "/var/lib/docker" }]]);
+    });
+
     it("restores when the Docker filesystem keeps its reserve", async () => {
       running(["postgis"]);
       dockerDriver = "overlay2";
-      vi.mocked(measureStorage).mockResolvedValueOnce({
-        measuredAt: new Date().toISOString(),
-        filesystems: [
-          {
-            id: "docker",
-            totalBytes: 100 * GiB,
-            freeBytes: 50 * GiB,
-            totalInodes: null,
-            freeInodes: null,
-            sharedWith: [],
-            level: "ok",
-          },
-        ],
-      });
+      vi.mocked(measureStorage).mockResolvedValueOnce(
+        measured({ id: "docker", freeBytes: 50 * GiB }),
+      );
       await expect(restoreDump()).resolves.toEqual({ stopped: [] });
     });
 
@@ -934,8 +1001,88 @@ describe("restoreBackup core", () => {
       liveExtensions = [{ id: "demo-ext", version: "1.1.0" }];
       await restoreDump();
       expect(replayInput()?.extensionDrift).toEqual([]);
-      expect(sqlRun().some((statement) => statement.includes("drizzle.__drizzle_migrations"))).toBe(
-        false,
+      expect(sqlRun()).not.toContain(coreServices.INSTALLED_EXTENSIONS_SQL);
+    });
+
+    it("reads only installed_extension, as the superuser searching the catalogs", async () => {
+      running(["postgis"]);
+      backupExtensions("pre-update-1", [{ id: "demo-ext", version: "1.0.0" }]);
+      await restoreDump();
+      const calls = vi.mocked(execa).mock.calls as unknown as Array<[string, string[]]>;
+      const read = calls.find(([, args]) => args.includes(coreServices.INSTALLED_EXTENSIONS_SQL));
+      expect(read?.[1]).toEqual(
+        expect.arrayContaining([
+          `PGOPTIONS=${coreServices.SUPERUSER_PGOPTIONS}`,
+          "postgis",
+          "-U",
+          "postgres",
+          "-d",
+          "openmapx",
+        ]),
+      );
+      expect(coreServices.INSTALLED_EXTENSIONS_SQL).not.toContain("drizzle");
+    });
+
+    it("restores past a live database whose extensions cannot be read, saying so", async () => {
+      running(["postgis", "api"]);
+      backupExtensions("pre-update-1", [{ id: "demo-ext", version: "1.0.0" }]);
+      installedReadFails = true;
+      const printed: string[] = [];
+      const errorSpy = vi.spyOn(console, "error").mockImplementation((line: unknown) => {
+        printed.push(String(line));
+      });
+      try {
+        await expect(restoreDump()).resolves.toEqual({ stopped: [] });
+      } finally {
+        errorSpy.mockRestore();
+      }
+      expect(printed).toEqual(
+        expect.arrayContaining([expect.stringContaining("installed extensions could not be read")]),
+      );
+      expect(replayInput()?.extensionDrift).toEqual([
+        "installed extension versions could not be read",
+      ]);
+    });
+
+    it("names the extension that claimed the missing role", async () => {
+      running(["postgis", "api"]);
+      plannerRefusesMissingRole("demo_writer");
+      backupExtensions("pre-update-1", [
+        { id: "alpha-ext", version: "1.0.0" },
+        { id: "demo-ext", version: "2.0.0" },
+      ]);
+      roleClaimedBy = "demo-ext";
+      expect(await refusal()).toBe(
+        "This backup contains data of demo-ext 2.0.0, which is not installed. Install it again, then restore.",
+      );
+      expect(sqlRun()).toEqual(
+        expect.arrayContaining([expect.stringContaining("name = ''demo_writer''")]),
+      );
+    });
+
+    it("keeps the role refusal when the claimant of the role is installed", async () => {
+      running(["postgis", "api"]);
+      plannerRefusesMissingRole("demo_writer");
+      backupExtensions("pre-update-1", [
+        { id: "alpha-ext", version: "1.0.0" },
+        { id: "demo-ext", version: "2.0.0" },
+      ]);
+      agentRecord("demo-ext");
+      roleClaimedBy = "demo-ext";
+      expect(await refusal()).toBe(
+        "The backup has an entry owned by demo_writer, a role this server lacks",
+      );
+    });
+
+    it("keeps the role refusal when an agent record cannot be read", async () => {
+      running(["postgis", "api"]);
+      plannerRefusesMissingRole("demo_writer");
+      backupExtensions("pre-update-1", [{ id: "demo-ext", version: "1.0.0" }]);
+      agentRecord("demo-ext");
+      const community = coreServices.agentStatePaths(infraDir).community;
+      for (const name of readdirSync(community)) chmodSync(join(community, name), 0o666);
+      expect(await refusal()).toBe(
+        "The backup has an entry owned by demo_writer, a role this server lacks",
       );
     });
   });

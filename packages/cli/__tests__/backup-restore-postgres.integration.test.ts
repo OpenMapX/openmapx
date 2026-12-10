@@ -423,21 +423,24 @@ async function sha256(path: string): Promise<string> {
 }
 
 /**
- * The key fingerprints a backup of the fixture records: its live secrets
- * key, written once when it has none, and the journal key every restore
- * here expects, which each test sets before it restores.
+ * The key fingerprints a backup of the fixture records, read from the live
+ * key files as a backup reads them. A key file the fixture lacks is written
+ * first: a random secrets key, and `GOOD_KEY` as `resetJournal` writes it.
+ * A test that changes the journal key sets `GOOD_KEY` again before it ends.
  */
 function backupKeys(): { secretsKey: string; erasureJournalKey: string } {
   const secrets = join(fixture.infra, "secrets");
   const secretsKey = join(secrets, "secrets-key");
-  if (!existsSync(secretsKey)) {
-    mkdirSync(secrets, { recursive: true, mode: 0o700 });
+  const journalKey = join(secrets, "erasure-journal-key");
+  mkdirSync(secrets, { recursive: true, mode: 0o700 });
+  if (!existsSync(secretsKey))
     writeFileSync(secretsKey, randomBytes(32).toString("base64url"), { mode: 0o444 });
-  }
+  if (!existsSync(journalKey))
+    writeFileSync(journalKey, GOOD_KEY.toString("base64url"), { mode: 0o444 });
   const fingerprint = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
   return {
     secretsKey: fingerprint(readFileSync(secretsKey)),
-    erasureJournalKey: fingerprint(Buffer.from(GOOD_KEY.toString("base64url"))),
+    erasureJournalKey: fingerprint(readFileSync(journalKey)),
   };
 }
 
@@ -976,17 +979,22 @@ describe.skipIf(!runIntegration)("backup restore erasure replay with real Postgr
     );
     chmodSync(join(fixture.infra, "secrets", "erasure-journal-key"), 0o444);
 
-    await expect(
-      restoreBackup(fixture.infra, {
-        backupId: "wrong-key",
-        stopRunning: true,
-        leaveStopped: false,
-      }),
-    ).rejects.toThrow(
-      "This backup belongs to another key set; use restore-instance on a fresh host",
-    );
-    expect(await psql("SELECT value FROM restore_marker;")).toBe("live");
-    expect(await isServiceRunning("api")).toBe(true);
+    try {
+      await expect(
+        restoreBackup(fixture.infra, {
+          backupId: "wrong-key",
+          stopRunning: true,
+          leaveStopped: false,
+        }),
+      ).rejects.toThrow(
+        "This backup belongs to another key set; use restore-instance on a fresh host",
+      );
+      expect(await psql("SELECT value FROM restore_marker;")).toBe("live");
+      expect(await isServiceRunning("api")).toBe(true);
+    } finally {
+      // Later tests take their backups under the journal key they restore with.
+      await resetJournal(GOOD_KEY);
+    }
   }, 120_000);
 
   it("replays a subject whose identifiers contain COPY and SQL metacharacters", async () => {

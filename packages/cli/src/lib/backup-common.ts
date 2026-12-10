@@ -156,6 +156,10 @@ export async function readBackupDatabaseState(
   }
 }
 
+/** The note a restore and a restore test print when they cannot measure Docker's filesystem. */
+export const UNMEASURED_DOCKER_MESSAGE =
+  "Free space on the Docker filesystem could not be measured";
+
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;

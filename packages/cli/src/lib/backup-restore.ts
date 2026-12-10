@@ -1,10 +1,11 @@
 import { createReadStream, existsSync, lstatSync, readdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { assertErasureJournalKey, readErasureJournal } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
 import {
+  type FilesystemStatus,
   filesystemFor,
   instanceStorageRoots,
   MEASURABLE_DOCKER_DRIVERS,
@@ -28,16 +29,15 @@ import {
   formatBytes,
   isServiceComponent,
   listRunningServices,
-  readBackupDatabaseState,
   readBackupManifest,
   readKeyFingerprints,
   recordBackupIntegrity,
   resolveBackupDir,
   sha256File,
+  UNMEASURED_DOCKER_MESSAGE,
 } from "./backup-common";
 import { resolveBackupHelperImage } from "./backup-helper-image";
 import { readAppliedRelease, runningMigrationHead } from "./backup-release";
-import { UNMEASURED_DOCKER_MESSAGE } from "./backup-restore-test";
 import { databaseClientExec } from "./database-session";
 import { cliProcessOptions } from "./execution-deadline";
 import { log } from "./output";
@@ -204,32 +204,57 @@ function assertSameKeySet(manifest: BackupManifest, rootDir: string): void {
     throw new Error("This backup belongs to another key set; use restore-instance on a fresh host");
 }
 
+/** One top-level field of `docker info`, or null when Docker does not answer it. */
+async function dockerInfo(field: "Driver" | "DockerRootDir"): Promise<string | null> {
+  const info = await execa("docker", ["info", "--format", `{{.${field}}}`], {
+    ...cliProcessOptions(),
+    reject: false,
+  });
+  return info.exitCode === 0 ? String(info.stdout ?? "").trim() || null : null;
+}
+
+/** Whether this process runs in a container, where Docker's own directory is out of sight. */
+function runsInContainer(): boolean {
+  return existsSync("/.dockerenv") || existsSync("/run/.containerenv");
+}
+
+/**
+ * The filesystem Docker keeps its data on, or undefined when it cannot be
+ * measured. Docker's root directory is measured where this process sees it,
+ * as the host CLI does. Inside a container (the operations agent, the
+ * release helper) it is out of sight, and the container's overlay root
+ * reports the figures of the filesystem it lives on, which is Docker's. A
+ * storage driver whose layers are not on an overlay leaves it unmeasured.
+ */
+async function measureDockerFilesystem(infraDir: string): Promise<FilesystemStatus | undefined> {
+  const driver = await dockerInfo("Driver");
+  if (!driver || !(MEASURABLE_DOCKER_DRIVERS as readonly string[]).includes(driver))
+    return undefined;
+  try {
+    const rootDir = await dockerInfo("DockerRootDir");
+    if (rootDir && isAbsolute(rootDir)) {
+      const docker = filesystemFor(await measureStorage({ docker: rootDir }), "docker");
+      if (docker) return docker;
+    }
+    if (runsInContainer())
+      return filesystemFor(await measureStorage(instanceStorageRoots(infraDir, driver)), "docker");
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 /**
  * Refuses a restore whose scratch databases would leave the Docker
  * filesystem critically full: each restored database is held twice until
  * its swap, estimated as three times its dump. Prints a note and skips the
- * check when Docker's storage driver keeps that filesystem unmeasured.
+ * check when that filesystem cannot be measured.
  */
 async function assertRoomToRestore(infraDir: string, targets: RestoreTarget[]): Promise<void> {
   const dumps = targets.flatMap((target) => target.databases);
   if (dumps.length === 0) return;
   const needed = 3 * dumps.reduce((total, dump) => total + dump.sizeBytes, 0);
-  const info = await execa("docker", ["info", "--format", "{{.Driver}}"], {
-    ...cliProcessOptions(),
-    reject: false,
-  });
-  const driver = info.exitCode === 0 ? String(info.stdout ?? "").trim() || null : null;
-  let docker: ReturnType<typeof filesystemFor>;
-  if (driver && (MEASURABLE_DOCKER_DRIVERS as readonly string[]).includes(driver)) {
-    try {
-      docker = filesystemFor(
-        await measureStorage(instanceStorageRoots(infraDir, driver)),
-        "docker",
-      );
-    } catch {
-      docker = undefined;
-    }
-  }
+  const docker = await measureDockerFilesystem(infraDir);
   if (!docker) {
     log.warn(UNMEASURED_DOCKER_MESSAGE);
     return;
@@ -242,17 +267,19 @@ async function assertRoomToRestore(infraDir: string, targets: RestoreTarget[]): 
 
 /**
  * The extensions the operations agent's records hold: its community
- * repositories' and its integrations'. A record the agent did not write
- * vouches for nothing and is passed over.
+ * repositories' and its integrations'. `complete` is false when a record, or
+ * a directory holding them, could not be read, so a missing id may be one
+ * whose record this process cannot read.
  */
-function recordedExtensionIds(infraDir: string): Set<string> {
+function recordedExtensions(infraDir: string): { ids: Set<string>; complete: boolean } {
   const ids = new Set<string>();
+  let complete = true;
   const community = coreServices.agentStatePaths(infraDir).community;
   let names: string[] = [];
   try {
     names = readdirSync(community);
-  } catch {
-    names = [];
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") complete = false;
   }
   for (const name of names) {
     const repository = coreServices.communityRecordRepository(name);
@@ -263,16 +290,121 @@ function recordedExtensionIds(infraDir: string): Set<string> {
       if (record?.pending && record.pending.phase !== "rolledBack")
         ids.add(record.pending.next.extensionId);
     } catch {
-      /* passed over */
+      complete = false;
     }
   }
   try {
-    for (const record of coreServices.readIntegrationRecords(infraDir).records.values())
+    const integrations = coreServices.readIntegrationRecords(infraDir);
+    if (integrations.unreadable.length > 0) complete = false;
+    for (const record of integrations.records.values())
       if (record.extensionId) ids.add(record.extensionId);
   } catch {
-    /* passed over */
+    complete = false;
   }
-  return ids;
+  return { ids, complete };
+}
+
+/** The drift line that stands for every other when the live extensions cannot be read. */
+const UNREAD_EXTENSIONS_DRIFT = "installed extension versions could not be read";
+
+/** A role name that can stand in an SQL literal as it is. */
+const PLAIN_ROLE_NAME = /^[a-z][a-z0-9_]{0,62}$/;
+
+/**
+ * Runs one read-only query as the superuser in a live database, searching
+ * only the catalogs, and returns its output; null when it fails.
+ */
+async function readLiveDatabase(
+  ctx: ComposeContext,
+  serviceId: string,
+  user: string,
+  database: string,
+  query: string,
+): Promise<string | null> {
+  const result = await execa(
+    "docker",
+    [
+      ...ctx.composeArgs,
+      ...databaseClientExec(serviceId, [`PGOPTIONS=${coreServices.SUPERUSER_PGOPTIONS}`]),
+      "psql",
+      "-X",
+      "-U",
+      user,
+      "-d",
+      database,
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-At",
+      "-c",
+      query,
+    ],
+    {
+      ...cliProcessOptions(),
+      cwd: ctx.cwd,
+      env: coreServices.composeEnvironment(),
+      extendEnv: false,
+      reject: false,
+    },
+  );
+  return result.exitCode === 0 ? String(result.stdout ?? "") : null;
+}
+
+/**
+ * The extension that claimed the database role `role` in the live platform
+ * database; the claim outlives an uninstall that keeps the data. Null when
+ * no claim names it or it cannot be read.
+ */
+async function roleClaimant(
+  ctx: ComposeContext,
+  serviceId: string,
+  user: string,
+  database: string,
+  role: string,
+): Promise<string | null> {
+  if (!PLAIN_ROLE_NAME.test(role)) return null;
+  const output = await readLiveDatabase(
+    ctx,
+    serviceId,
+    user,
+    database,
+    [
+      "SELECT CASE",
+      "WHEN to_regclass('public.extension_name_claim') IS NULL THEN ''",
+      `ELSE coalesce(substring(query_to_xml('SELECT encode(convert_to(extension_id, ''UTF8''), ''hex'') AS v FROM public.extension_name_claim WHERE kind = ''database-role'' AND name = ''${role}''', false, true, '')::text from '<v>([^<]*)</v>'), '')`,
+      "END",
+    ].join(" "),
+  );
+  const hex = output?.trim() ?? "";
+  if (!/^(?:[0-9a-f]{2})+$/.test(hex)) return null;
+  const id = Buffer.from(hex, "hex").toString("utf8");
+  return /^[a-z0-9][a-z0-9-]{0,63}$/.test(id) ? id : null;
+}
+
+/**
+ * The refusal that names the uninstalled extension whose data needs the
+ * missing role: the one that claimed the role, else the first extension the
+ * backup names that the agent's records lack. Null when the records cannot
+ * all be read or every extension in question is installed.
+ */
+async function missingExtensionRefusal(
+  infraDir: string,
+  manifest: BackupManifest,
+  claimant: () => Promise<string | null>,
+): Promise<Error | null> {
+  const records = recordedExtensions(infraDir);
+  if (!records.complete) return null;
+  const named = backupExtensions(manifest);
+  const owner = await claimant();
+  const missing =
+    owner === null
+      ? named.find(({ id }) => !records.ids.has(id))
+      : records.ids.has(owner)
+        ? undefined
+        : (named.find(({ id }) => id === owner) ?? { id: owner, version: null });
+  if (!missing) return null;
+  return new Error(
+    `This backup contains data of ${missing.id}${missing.version === null ? "" : ` ${missing.version}`}, which is not installed. Install it again, then restore.`,
+  );
 }
 
 /** The extension list of a backup's extension state, or null when it has none. */
@@ -461,24 +593,43 @@ export async function restoreBackup(
         } catch (error) {
           // Only provisioning an installed extension creates its database roles.
           if (error instanceof coreServices.MissingRestoreRoleError) {
-            const recorded = recordedExtensionIds(infraDir);
-            const missing = backupExtensions(pre.stored).find(({ id }) => !recorded.has(id));
-            if (missing)
-              throw new Error(
-                `This backup contains data of ${missing.id}${missing.version === null ? "" : ` ${missing.version}`}, which is not installed. Install it again, then restore.`,
-              );
+            const role = error.role;
+            const refusal = await missingExtensionRefusal(infraDir, pre.stored, async () =>
+              vol.postgresDb === PLATFORM_DATABASE
+                ? roleClaimant(ctx, svc.id, vol.postgresUser, vol.postgresDb, role)
+                : null,
+            );
+            if (refusal) throw refusal;
           }
           throw error;
         }
         const listed = extensionStateList(pre.stored);
         if (vol.postgresDb === PLATFORM_DATABASE && listed !== null) {
-          // Read before the restored database replaces the live one's extensions.
-          const live = await readBackupDatabaseState(rootDir);
-          extensionDrift = extensionDriftLines(
-            listed,
-            recordedExtensionIds(infraDir),
-            live.installedExtensions,
+          // Read before the restored database replaces the live one's
+          // extensions. The difference is reported, never refused, so a live
+          // database without the table, or one that cannot answer, only
+          // leaves it unknown.
+          const output = await readLiveDatabase(
+            ctx,
+            svc.id,
+            vol.postgresUser,
+            vol.postgresDb,
+            coreServices.INSTALLED_EXTENSIONS_SQL,
           );
+          let live: ReturnType<typeof coreServices.parseInstalledExtensionsOutput> | null = null;
+          try {
+            live = output === null ? null : coreServices.parseInstalledExtensionsOutput(output);
+          } catch {
+            live = null;
+          }
+          if (live === null) {
+            log.warn(
+              "The installed extensions could not be read; the restored item will not say how they differ from the backup",
+            );
+            extensionDrift = [UNREAD_EXTENSIONS_DRIFT];
+          } else {
+            extensionDrift = extensionDriftLines(listed, recordedExtensions(infraDir).ids, live);
+          }
         }
       }
     }

@@ -160,10 +160,11 @@ function writeManifest(slug: string, body: Record<string, unknown>) {
 /**
  * Write a format 1 manifest, filling the fields a test does not care about:
  * service versions, digests, database credentials, resolved volume names,
- * key fingerprints and the longest expiry. A field given as `undefined` is
+ * key fingerprints and the longest expiry. The fingerprints are the live key
+ * files', as a backup of this instance records them, unless `manifest` names
+ * others or the instance has no key files. A field given as `undefined` is
  * left out.
  */
-/** A backup of this instance, which records its live key files unless `manifest` names others. */
 function writeBackup(name: string, manifest: Record<string, unknown>): string {
   const dir = join(tmp, "infra", "docker", "backups", name);
   mkdirSync(dir, { recursive: true });

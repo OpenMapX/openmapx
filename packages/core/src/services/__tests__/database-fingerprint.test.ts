@@ -6,7 +6,9 @@ import {
   BACKUP_DATABASE_STATE_SQL,
   type DatabaseFingerprint,
   fingerprintAtHead,
+  INSTALLED_EXTENSIONS_SQL,
   parseBackupDatabaseState,
+  parseInstalledExtensionsOutput,
   readDatabaseFingerprint,
   sameFingerprint,
 } from "../database-fingerprint";
@@ -69,6 +71,20 @@ describe("the backup's database state read", () => {
     expect(BACKUP_DATABASE_STATE_SQL).toContain(
       "WHEN to_regclass('public.installed_extension') IS NULL THEN ''",
     );
+  });
+
+  it("reads the installed extensions alone, guarded as the state read guards them", () => {
+    expect(INSTALLED_EXTENSIONS_SQL.startsWith("SELECT CASE WHEN to_regclass(")).toBe(true);
+    expect(
+      BACKUP_DATABASE_STATE_SQL.endsWith(INSTALLED_EXTENSIONS_SQL.slice("SELECT ".length)),
+    ).toBe(true);
+    expect(INSTALLED_EXTENSIONS_SQL).not.toContain("drizzle");
+    const hex = (value: string) => Buffer.from(value, "utf8").toString("hex");
+    expect(parseInstalledExtensionsOutput(`${hex("demo-ext")}:${hex("1.2.0")}\n`)).toEqual([
+      { id: "demo-ext", version: "1.2.0" },
+    ]);
+    expect(parseInstalledExtensionsOutput("\n")).toEqual([]);
+    expect(() => parseInstalledExtensionsOutput("6:1")).toThrow();
   });
 
   it("reads one row, id character and version character past what a manifest records", () => {

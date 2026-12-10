@@ -27,7 +27,7 @@ import {
   storageLevel,
 } from "@openmapx/core/storage";
 import { execa } from "execa";
-import { readBackupManifest } from "./backup-common";
+import { readBackupManifest, UNMEASURED_DOCKER_MESSAGE } from "./backup-common";
 import { cliProcessOptions } from "./execution-deadline";
 
 /** Every container and volume a restore test creates carries this label, its value the test's nonce. */
@@ -36,8 +36,6 @@ export const BACKUP_VERIFY_LABEL = "openmapx.backup-verify";
 export const BACKUP_VERIFY_NAME_PREFIX = "openmapx-backup-verify-";
 /** The exit code of a restore test refused because another one runs. */
 export const RESTORE_TEST_BUSY_EXIT_CODE = 75;
-export const UNMEASURED_DOCKER_MESSAGE =
-  "Free space on the Docker filesystem could not be measured";
 export const IMAGE_MISSING_MESSAGE = "The postgis image is not present on this host";
 /** The short name `openmapx control status` and `control clear --lock` give the restore-test lock. */
 export const RESTORE_TEST_LOCK_NAME = "restore-test";
