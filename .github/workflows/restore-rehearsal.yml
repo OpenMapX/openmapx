@@ -50,10 +50,15 @@ jobs:
           age --version
 
       # The run step's own timeout ends a stalled rehearsal as a failure before
-      # the job's, so its diagnostics are still uploaded.
+      # the job's, so its diagnostics are still uploaded. The extension is the
+      # one the nightly install smoke installs: it requests a database role
+      # that owns its schema.
       - name: Install, back up, destroy and restore
         timeout-minutes: 90
         env:
+          RESTORE_REHEARSAL_EXTENSION: openconditions
+          RESTORE_REHEARSAL_EXTENSION_ROLE: openconditions_ingest
+          RESTORE_REHEARSAL_EXTENSION_SCHEMA: conditions
           UPDATE_SMOKE_DIAGNOSTICS_DIR: ${{ runner.temp }}/restore-rehearsal-diagnostics
           RESTORE_REHEARSAL_EVENTS_PID_FILE: ${{ runner.temp }}/restore-rehearsal-events.pid
         run: bash scripts/ci/restore-rehearsal.sh

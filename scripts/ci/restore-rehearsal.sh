@@ -13,8 +13,10 @@
 #      key is generated with the stock age-keygen.
 #   2. Two users with saved places, a secret setting, the target's
 #      credentials in the vault, the adopted backup retention and recipient,
-#      and openconditions from the catalogue: the extension with database
-#      roles. A marker table is written in its schema as its own role.
+#      and the catalogue extension RESTORE_REHEARSAL_EXTENSION, which requests
+#      the database role RESTORE_REHEARSAL_EXTENSION_ROLE owning the schema
+#      RESTORE_REHEARSAL_EXTENSION_SCHEMA. A marker table is written in that
+#      schema as that role.
 #   3. Multipart uploads against MinIO through the API's client and the S3
 #      target (restore-rehearsal-s3.ts); then the scheduled backup S, its
 #      copy, and S's restore test against the real PostGIS image.
@@ -70,8 +72,11 @@ minio_endpoint=""
 bucket="omx-rehearsal"
 target_prefix="rehearsal/"
 retention_days=14
-rehearsal_extension="openconditions"
-extension_role="openconditions_ingest"
+# The catalogue extension with a database role, its role and the schema the
+# role owns, as the workflow names them; the platform's code names none of them.
+rehearsal_extension="${RESTORE_REHEARSAL_EXTENSION:-}"
+extension_role="${RESTORE_REHEARSAL_EXTENSION_ROLE:-}"
+extension_schema="${RESTORE_REHEARSAL_EXTENSION_SCHEMA:-}"
 admin_email="restore-rehearsal@openmapx.org"
 user_a_email="rehearsal-a@openmapx.org"
 user_b_email="rehearsal-b@openmapx.org"
@@ -472,7 +477,7 @@ assert_adopted_configuration() {
   ' "$work/recipients.json" || fail "the applied backup recipients do not hold the rehearsal's key"
 }
 
-# openconditions with the settings its acceptance program prints, as the
+# The extension with the settings its acceptance program prints, as the
 # nightly install smoke installs it, and a marker table in its schema written
 # as its own database role.
 rehearsal_install_extension() {
@@ -509,15 +514,15 @@ rehearsal_install_extension() {
 
   step "Write a marker table as the extension's database role"
   local deadline=$((SECONDS + 600))
-  until [[ "$(platform_sql <<<"SELECT count(*) FROM pg_catalog.pg_namespace WHERE nspname = 'conditions'")" == 1 ]]; do
-    ((SECONDS < deadline)) || fail "the extension created no schema conditions"
+  until [[ "$(platform_sql <<<"SELECT count(*) FROM pg_catalog.pg_namespace WHERE nspname = '$extension_schema'")" == 1 ]]; do
+    ((SECONDS < deadline)) || fail "the extension created no schema $extension_schema"
     sleep 10
   done
   read -r marker < <(openssl rand -hex 16) || fail "could not generate the marker"
   platform_sql <<SQL || fail "could not write the marker table as $extension_role"
 SET ROLE $extension_role;
-CREATE TABLE conditions.rehearsal_marker (id integer PRIMARY KEY, note text NOT NULL);
-INSERT INTO conditions.rehearsal_marker (id, note) VALUES (1, '$marker'), (2, 'second row');
+CREATE TABLE $extension_schema.rehearsal_marker (id integer PRIMARY KEY, note text NOT NULL);
+INSERT INTO $extension_schema.rehearsal_marker (id, note) VALUES (1, '$marker'), (2, 'second row');
 SQL
 }
 
@@ -827,7 +832,7 @@ rehearsal_assert_restored() {
   step "Check the extension's role, data and services"
   [[ "$(installed_extension_field "$rehearsal_extension" enabled)" == true ]] ||
     fail "$rehearsal_extension is not installed and enabled"
-  [[ "$(platform_sql <<<"SET ROLE $extension_role; SELECT string_agg(id || ':' || note, ',' ORDER BY id) FROM conditions.rehearsal_marker;")" == "1:$marker,2:second row" ]] ||
+  [[ "$(platform_sql <<<"SET ROLE $extension_role; SELECT string_agg(id || ':' || note, ',' ORDER BY id) FROM $extension_schema.rehearsal_marker;")" == "1:$marker,2:second row" ]] ||
     fail "the marker table of $extension_role was not restored"
   while IFS= read -r service; do
     [[ -z "$service" ]] || services+=("$service")
@@ -902,6 +907,10 @@ rehearsal_main() {
   for tool in docker node openssl pnpm curl awk git sudo age age-keygen tar; do
     command -v "$tool" >/dev/null || fail "$tool is required"
   done
+  [[ "$rehearsal_extension" =~ ^[a-z0-9][a-z0-9-]*$ ]] ||
+    fail "RESTORE_REHEARSAL_EXTENSION must name a catalogue extension"
+  [[ "$extension_role" =~ ^[a-z_][a-z0-9_]*$ && "$extension_schema" =~ ^[a-z_][a-z0-9_]*$ ]] ||
+    fail "RESTORE_REHEARSAL_EXTENSION_ROLE and RESTORE_REHEARSAL_EXTENSION_SCHEMA must be plain identifiers"
   docker info >/dev/null 2>&1 || fail "the Docker daemon is not reachable"
   sudo -n true || fail "password-less sudo is required"
   [[ ! -e "$env_file" ]] || fail "$env_file already exists; this rehearsal only runs on a fresh checkout"

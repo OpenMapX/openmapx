@@ -78,7 +78,7 @@ describe("restore rehearsal", () => {
       "Took over the lease",
       "age --decrypt",
       "backup-restored",
-      "openconditions",
+      "RESTORE_REHEARSAL_EXTENSION",
       "useradd -u 2001",
       "docker image rm",
       "event=pull",
@@ -94,10 +94,18 @@ describe("restore rehearsal", () => {
   });
 
   it("installs openconditions from the catalogue as the extension with a database role", () => {
-    expect(script).toMatch(/^rehearsal_extension="openconditions"$/m);
-    expect(script).toMatch(/^extension_role="openconditions_ingest"$/m);
-    expect(script).toContain("SET ROLE $extension_role;");
+    // The workflow names the extension, as the install smoke's does; the
+    // extension-coupling policy keeps its identifiers out of scripts.
+    const run = Object.values(workflow.jobs)[0]?.steps.find(
+      (step) => step.run === "bash scripts/ci/restore-rehearsal.sh",
+    );
+    expect(run?.env).toMatchObject({
+      RESTORE_REHEARSAL_EXTENSION: "openconditions",
+      RESTORE_REHEARSAL_EXTENSION_ROLE: "openconditions_ingest",
+      RESTORE_REHEARSAL_EXTENSION_SCHEMA: "conditions",
+    });
     expect(script).toContain('install_case_extension "$rehearsal_extension"');
+    expect(script).toContain("SET ROLE $extension_role;");
   });
 
   it("sources the smoke scripts without running them", () => {
