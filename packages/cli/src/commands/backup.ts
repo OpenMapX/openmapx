@@ -64,6 +64,7 @@ import { replayErasuresCommand } from "../lib/restore-replay";
 import { applyServiceSelection } from "../lib/service-selection";
 
 import { BackupWriterUnresolvedError, pgDumpToFile, tarVolumeToFile } from "./backup-processes";
+import { registerRestoreInstanceCommand } from "./backup-restore-instance";
 import { registerBackupTransferCommands } from "./backup-transfer";
 
 const {
@@ -1436,4 +1437,5 @@ export function registerBackupCommands(program: Command): void {
     });
 
   registerBackupTransferCommands(backup);
+  registerRestoreInstanceCommand(backup);
 }

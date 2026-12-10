@@ -527,6 +527,7 @@ export {
   DEFAULT_RELEASE_MANIFEST_REPOSITORY,
   isMissingReleaseManifestOutput,
   normalizeReleaseSelection,
+  PRODUCT_VERSION_PATTERN,
   type ProductReleaseMetadata,
   parseReleaseManifest,
   RELEASE_IMAGE_NAMES,
