@@ -2141,6 +2141,47 @@ export function getAllIntegrations(): LoadedIntegration[] {
   return Array.from(integrations.values());
 }
 
+const CONFIG_REFUSAL_MAX_LENGTH = 300;
+
+/**
+ * Asks a built-in integration whether it accepts `changes`, the values a save
+ * sets, before anything is saved. A built-in opts in with a
+ * `validate-config.ts` (or `.js`) beside its entry that exports
+ * `validateConfig(changes, config)`; `config` is its current configuration
+ * with the changes applied, for context only. It checks the changed values
+ * alone, so a value set elsewhere, such as an environment variable, never
+ * blocks a save, and throws with a message naming keys, never values. Returns
+ * that message, or null when it accepts or does not check. A save that turns
+ * the integration off is never refused. Installed integrations are not
+ * asked: their code runs only in their own scope.
+ */
+export async function builtInConfigRefusal(
+  integration: Pick<LoadedIntegration, "isBuiltIn" | "directory" | "config">,
+  changes: Record<string, unknown>,
+): Promise<string | null> {
+  if (!integration.isBuiltIn || changes.enabled === false) return null;
+  const entryPoint = ["validate-config.ts", "validate-config.js"]
+    .map((file) => join(integration.directory, file))
+    .find((path) => existsSync(path));
+  if (!entryPoint) return null;
+  const mod = (await import(backendEntryImportSpecifier(entryPoint))) as {
+    validateConfig?: (changes: Record<string, unknown>, config: Record<string, unknown>) => unknown;
+  };
+  if (typeof mod.validateConfig !== "function") return null;
+  try {
+    await mod.validateConfig(
+      structuredClone(changes),
+      structuredClone({ ...integration.config, ...changes }),
+    );
+    return null;
+  } catch (error) {
+    return (errorMessage(error) || "The configuration was refused").slice(
+      0,
+      CONFIG_REFUSAL_MAX_LENGTH,
+    );
+  }
+}
+
 /**
  * True when `scheme` matches the id of an installed integration manifest —
  * regardless of whether its `setup()` succeeded. The places route uses this

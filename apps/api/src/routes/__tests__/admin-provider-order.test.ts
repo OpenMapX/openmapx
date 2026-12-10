@@ -57,6 +57,7 @@ const hostMock = vi.hoisted(() => ({
   getIntegration: vi.fn<(id: string) => unknown>(),
 }));
 vi.mock("../../integration-host.js", () => ({
+  builtInConfigRefusal: async () => null,
   getProviderOrder: (domain: string) => hostMock.getProviderOrder(domain),
   getIntegrationsByDomain: (domain: string) => hostMock.getIntegrationsByDomain(domain),
   getIntegration: (id: string) => hostMock.getIntegration(id),

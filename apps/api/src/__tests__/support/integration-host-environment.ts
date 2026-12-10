@@ -158,6 +158,7 @@ vi.mock("../../services/metrics/recorder.js", () => ({
 vi.mock("../../services/secrets.js", () => ({
   secretsKeyProblem: vi.fn().mockReturnValue(null),
   resolveVaultSecrets: vi.fn().mockResolvedValue({}),
+  resolveIntegrationVaultSecretsStrict: vi.fn().mockResolvedValue({}),
   getSecret: vi.fn().mockReturnValue(undefined),
 }));
 

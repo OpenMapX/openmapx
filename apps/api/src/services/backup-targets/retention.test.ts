@@ -1,4 +1,5 @@
 import { services } from "@openmapx/core/server";
+import { BackupTargetNotSetUp } from "@openmapx/integration-framework/backup-target";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBackupTarget } from "../../__tests__/support/fake-backup-target";
 
@@ -31,7 +32,10 @@ vi.mock("../scheduler", () => ({
     periodic.registered.push(task);
   },
 }));
-vi.mock("./registry", () => ({ activeBackupTarget: () => periodic.target }));
+vi.mock("./registry", async (importActual) => ({
+  ...(await importActual<typeof import("./registry")>()),
+  activeBackupTarget: () => periodic.target,
+}));
 vi.mock("../backup-status", () => ({
   readBackupInventory: async () => ({ backups: [], ...periodic.inventory }),
   readBackupSettings: async () => ({ keepOffHost: 1 }),
@@ -338,6 +342,22 @@ describe("registerBackupsTargetRetention", () => {
     await registeredRun()({ signal: new AbortController().signal });
     expect(target.calls()).toEqual(["list"]);
     expect(stored.runs).toEqual([{ targetId: "fake", ok: true, error: null }]);
+  });
+
+  it("leaves a target that is not set up alone and stores no run", async () => {
+    const refusal = new BackupTargetNotSetUp("Set the bucket");
+    const target = { ...fakeBackupTarget(), notSetUp: () => refusal };
+    periodic.target = { id: "fake", provider: target };
+    await registeredRun()({ signal: new AbortController().signal });
+    expect(target.calls()).toEqual([]);
+    expect(stored.runs).toEqual([]);
+
+    target.failing("list", refusal);
+    const input = { instanceId: ME, retentionDays: 30, keepOffHost: 1, now: DAY(4) };
+    await expect(
+      applyTargetRetention({ id: "fake", provider: target }, input, new AbortController().signal),
+    ).rejects.toBe(refusal);
+    expect(stored.runs).toEqual([]);
   });
 
   it("stores a failed run when the agent states no instance id", async () => {

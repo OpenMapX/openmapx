@@ -130,6 +130,42 @@ describe("extension settings reaching an integration", () => {
     expect(resolved).toEqual(expected);
   });
 
+  it("keeps an integration that is off by default off for an administrative read", async () => {
+    const offByDefault = {
+      ...manifest,
+      configSchema: {
+        type: "object",
+        properties: {
+          ...(manifest.configSchema?.properties as Record<string, unknown>),
+          enabled: { type: "boolean", default: false },
+        },
+      },
+    } as unknown as IntegrationManifest;
+    const readWith = (config: Record<string, unknown>) => {
+      const read = openAdministrativeConfigurationRead({
+        services: [],
+        integrations: [],
+        env: {},
+        serviceRows: [],
+        integrationRows: [{ integrationId: "oc", config }] as never,
+        serviceSecretRows: [],
+        integrationSecretRows: [],
+        extensionSettingRows: [],
+      });
+      return withAdministrativeConfigurationReadScope(read, () =>
+        resolveIntegrationConfigWithSourcesStrict(offByDefault, directory, read),
+      );
+    };
+    expect((await readWith({ region: "eu" })).enabled).toEqual({
+      value: false,
+      source: "default",
+    });
+    expect((await readWith({ enabled: true })).enabled).toEqual({
+      value: true,
+      source: "database",
+    });
+  });
+
   it("leaves out a managed value the field no longer accepts", async () => {
     settingRows.current = [settingRow("region", "region", "mars", false)];
     expect((await resolveConfigWithSources(manifest, directory)).region).toEqual({
