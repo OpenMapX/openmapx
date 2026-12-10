@@ -92,6 +92,8 @@ vi.mock("../../utils/require-admin", () => ({
   getAdminSession: () => ({ user: { id: "admin" } }),
 }));
 const { adminOperationsRoute } = await import("../../routes/admin-operations");
+const { AdminJobFailure } = await import("../admin-job-failure");
+const { interruptedJobError } = await import("../job-interruption");
 
 const {
   handleBackupOperationJob,
@@ -502,12 +504,34 @@ describe("admin job handlers", () => {
     });
 
     it.each([
+      ["after integrity passed", { at: "2026-12-01T05:00:00.000Z", ok: true }],
+      ["before integrity was read", null],
+    ] as const)(
+      "ends a verification an update cancelled %s as interrupted by update, which no failure count includes",
+      async (_when, integrity) => {
+        runAdminOperationMock.mockResolvedValueOnce({ integrity, restoreTestCancelled: "update" });
+        const failure = (await handleBackupVerifyJob(
+          backupCtx({ name: "nightly", level: "restore" }),
+        ).catch((error: unknown) => error)) as InstanceType<typeof AdminJobFailure>;
+        expect(failure).toBeInstanceOf(AdminJobFailure);
+        expect(failure.message).toBe("interrupted by update");
+        expect(failure.result).toEqual({
+          backupId: "nightly",
+          level: "restore",
+          integrity,
+          restoreTestCancelled: "update",
+        });
+        expect(interruptedJobError(failure.message)).toBe(true);
+      },
+    );
+
+    it.each([
       ["before integrity was read", null, "restore", "a restore"],
       [
         "after integrity passed",
         { at: "2026-12-01T05:00:00.000Z", ok: true },
-        "update",
-        "a release update",
+        "deletion",
+        "the backup's deletion",
       ],
       ["before integrity was read", null, "deletion", "the backup's deletion"],
     ] as const)(

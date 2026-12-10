@@ -16,6 +16,7 @@ import { deleteTargetCopy } from "./backup-targets/delete-copy";
 import { invalidateTargetListing } from "./backup-targets/listing";
 import { activeBackupTarget, NO_BACKUP_TARGET_MESSAGE } from "./backup-targets/registry";
 import { UNKNOWN_INSTANCE_ID_MESSAGE } from "./backup-targets/retention";
+import { INTERRUPTED_BY_UPDATE } from "./job-interruption";
 import { type JobContext, jobRunner } from "./job-runner";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
 import { checkpointServiceBatch, finishServiceBatch } from "./service-batch-result";
@@ -340,7 +341,6 @@ export async function handleBackupScheduleJob(
 }
 
 const VERIFY_CANCELLATION_CAUSE = {
-  update: "a release update",
   restore: "a restore",
   deletion: "the backup's deletion",
 } as const;
@@ -350,8 +350,9 @@ const VERIFY_CANCELLATION_CAUSE = {
  * agent reads the backup under a read claim, not the store lock, so backups
  * are created meanwhile; the job is one of the long backup jobs admitted one
  * at a time (`BACKUP_LONG_JOB_TYPES`). The job fails when the backup does not
- * pass; the agent has recorded the check either way. A run a restore, the
- * backup's deletion or an update cancelled fails too: it proved nothing.
+ * pass; the agent has recorded the check either way. A run a restore or the
+ * backup's deletion cancelled fails too: it proved nothing. A run an update
+ * cancelled ends `interrupted by update`, which counts as no failure.
  */
 export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<string, unknown>> {
   try {
@@ -375,6 +376,9 @@ export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<str
       ...(result.restoreTestCancelled ? { restoreTestCancelled: result.restoreTestCancelled } : {}),
     };
     // A cancelled run tested nothing, and may not have read the backup at all.
+    // An update's prepare cancels it routinely: that is an interruption, not a failure.
+    if (result.restoreTestCancelled === "update")
+      throw new AdminJobFailure(INTERRUPTED_BY_UPDATE, outcome);
     if (result.restoreTestCancelled)
       throw new AdminJobFailure(
         `The verification of backup ${backupId} was cancelled by ${VERIFY_CANCELLATION_CAUSE[result.restoreTestCancelled]}`,
