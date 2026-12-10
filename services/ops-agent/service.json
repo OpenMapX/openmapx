@@ -35,6 +35,7 @@
       "DATA_MANAGER_URL": "${DATA_MANAGER_URL:-http://openmapx-data-manager:4000}",
       "DATA_MANAGER_TOKEN_FILE": "/run/secrets/data-manager-ops-agent-token",
       "RETENTION_BACKUP_DAYS": "${RETENTION_BACKUP_DAYS:-30}",
+      "BACKUP_RECIPIENTS": "${BACKUP_RECIPIENTS:-}",
       "OPENMAPX_ARTIFACT_TRANSFER_POLICY_FILE": "/run/openmapx/artifact-transfer-policy.json"
     },
     "capDrop": ["ALL"],

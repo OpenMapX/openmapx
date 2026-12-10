@@ -146,6 +146,13 @@ export async function convergeAdminSystemRequest<T>(
 ): Promise<T> {
   return convergeAdminSystemBound<T>(url, options);
 }
+const copyAdminServiceBackupBound = bindAdminOperation("copyAdminServiceBackup");
+export async function copyAdminServiceBackupRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return copyAdminServiceBackupBound<T>(url, options);
+}
 const createAdminAccountBound = bindAdminOperation("createAdminAccount");
 export async function createAdminAccountRequest<T>(
   url: string,
@@ -249,6 +256,13 @@ export async function downloadAdminArtifactTransferContentRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return downloadAdminArtifactTransferContentBound<T>(url, options);
+}
+const downloadAdminServiceBackupBound = bindAdminByteOperation("downloadAdminServiceBackup");
+export async function downloadAdminServiceBackupRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return downloadAdminServiceBackupBound<T>(url, options);
 }
 const enableAdminExtensionBound = bindAdminOperation("enableAdminExtension");
 export async function enableAdminExtensionRequest<T>(
@@ -1377,6 +1391,13 @@ export async function verifyAdminAccountRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return verifyAdminAccountBound<T>(url, options);
+}
+const verifyAdminServiceBackupBound = bindAdminOperation("verifyAdminServiceBackup");
+export async function verifyAdminServiceBackupRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return verifyAdminServiceBackupBound<T>(url, options);
 }
 const verifyPrivacyAdminIdentityBound = bindAdminOperation("verifyPrivacyAdminIdentity");
 export async function verifyPrivacyAdminIdentityRequest<T>(

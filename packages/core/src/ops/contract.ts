@@ -24,6 +24,7 @@ import { catalogRuntimeInputsSchema } from "../catalog-pins/review-schemas";
 import { catalogPinSetSchema } from "../catalog-pins/schemas";
 import { BACKUP_FORMAT_VERSION } from "../services/backup-format";
 import { backupLabelsSchema } from "../services/backup-labels";
+import { backupRecipientsSchema } from "../services/backup-recipients";
 import { CORE_RESTART_SERVICE_IDS, RELEASE_PINNED_SERVICE_IDS } from "../services/core-service-ids";
 import { MAX_RECORDED_FILES } from "../services/integration-records";
 import { platformConfigurationSchema } from "../services/platform-configuration";
@@ -42,11 +43,16 @@ import {
   BACKUP_INVENTORY_MAX_ENTRIES,
   BACKUP_INVENTORY_MAX_IMPORT_LEFTOVERS,
   BACKUP_PRUNE_MAX_PROBLEMS,
+  BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH,
+  BACKUP_RESTORE_TEST_REASONS,
+  BACKUP_RESTORE_TESTS_MAX,
   BACKUP_STORE_MAX_ENTRIES,
   backupPrunePreviewSchema,
   backupPruneProofSchema,
   backupPruneResultSchema,
   backupTimestampSchema,
+  receivedBackupRestoreTestReasonSchema,
+  receivedBackupRestoreTestSkipSchema,
 } from "./backup-prune";
 import {
   configurationGenerationRevisionSchema,
@@ -142,7 +148,7 @@ export const OPS_MAX_BACKUP_INVENTORY_ENTRIES = BACKUP_INVENTORY_MAX_ENTRIES;
  * carries: the store-wide fields and its cursor. The agent adds an entry only
  * while the page and this reserve fit the result budget.
  */
-export const OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES = 16 * 1024;
+export const OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES = 80 * 1024;
 
 export const OPS_OPERATION_KINDS = [
   "integration.inventory",
@@ -211,6 +217,7 @@ export const OPS_OPERATION_KINDS = [
   "backup.prune.preview",
   "backup.prune",
   "backup.verify",
+  "backup.export.open",
   "system.diagnostics",
   "system.inspect",
   "host.storage.inspect",
@@ -382,6 +389,8 @@ export const OPS_KIND_POLICIES = {
   "backup.prune": asyncEffect("api", 5 * 60_000, 128 * 1024),
   // Re-reading every file of a large backup takes as long as writing it.
   "backup.verify": asyncEffect("api", 12 * 3600_000),
+  // Opens the stream and returns; the bytes travel on the stream route.
+  "backup.export.open": sync("api", 30_000),
   "system.diagnostics": asyncEffect("api", 10 * 60_000, 256 * 1024),
   "system.inspect": sync("api", 30_000, 256 * 1024),
   "host.storage.inspect": sync("api", 15_000, 16 * 1024),
@@ -709,6 +718,8 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     backupId: backupIdSchema,
     level: z.enum(["integrity", "restore"]),
   }),
+  // Opens a backup's portable file for one read on the agent's stream route.
+  z.strictObject({ kind: z.literal("backup.export.open"), backupId: backupIdSchema }),
   kindOnly("system.diagnostics"),
   kindOnly("system.inspect"),
   kindOnly("host.storage.inspect"),
@@ -1027,7 +1038,12 @@ export interface OpsResourcePolicy {
   allowGlobal?: (kind: OpsOperationKind) => PolicyResult;
   allowService?: (kind: OpsOperationKind, serviceId: string) => PolicyResult;
   allowBackup?: (
-    kind: "backup.create" | "backup.restore" | "backup.delete" | "backup.verify",
+    kind:
+      | "backup.create"
+      | "backup.restore"
+      | "backup.delete"
+      | "backup.verify"
+      | "backup.export.open",
     backupId: string,
     serviceIds?: readonly string[],
   ) => PolicyResult;
@@ -1084,6 +1100,7 @@ export async function authorizeOpsResources(
       );
     case "backup.delete":
     case "backup.verify":
+    case "backup.export.open":
       return allowed(policy.allowBackup?.(operation.kind, operation.backupId));
     case "backup.restore":
       return allowed(
@@ -1172,12 +1189,52 @@ const release = z.strictObject({ releaseId: stableIdSchema });
 const backup = z.strictObject({ backupId: backupIdSchema });
 const backupSha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const backupIntegrityCheck = z.strictObject({ at: backupTimestampSchema, ok: z.boolean() });
+/**
+ * A restore test's check. `skipped` is read tolerantly wherever it appears: a
+ * cause a later agent added reads as `other`, so the test is not dropped and
+ * a page of the inventory is not refused for it.
+ */
 const backupRestoreTestCheck = z.strictObject({
   at: backupTimestampSchema,
   ok: z.boolean(),
   durationMs: z.number().int().min(0).safe(),
-  skipped: z.enum(["disk"]).nullable(),
+  skipped: receivedBackupRestoreTestSkipSchema,
 });
+/** One recorded restore test, of whichever backup it tested. */
+const backupRestoreTestResult = z.strictObject({
+  at: backupTimestampSchema,
+  backup: backupIdSchema,
+  ok: z.boolean(),
+  durationMs: z.number().int().min(0).safe(),
+  skipped: receivedBackupRestoreTestSkipSchema,
+  message: z.string().max(BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH).nullable(),
+  /** Why a failed test failed; absent from a test recorded before reasons were. */
+  reason: z.enum(BACKUP_RESTORE_TEST_REASONS).optional(),
+});
+/** As a reader takes it: a reason a later agent added reads as `other`. */
+const receivedBackupRestoreTestResult = backupRestoreTestResult.extend({
+  reason: receivedBackupRestoreTestReasonSchema,
+});
+/**
+ * What an exported backup's manifest says about it. The scope is checked by
+ * its form, not against the scopes this release knows: the manifest parser
+ * keeps a scope a later release wrote, and such a backup still exports.
+ */
+export const backupExportManifestSchema = z.strictObject({
+  name: backupIdSchema,
+  createdAt: backupTimestampSchema,
+  expiresAt: backupTimestampSchema,
+  scope: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+  labels: backupLabelsSchema,
+  release: z
+    .strictObject({
+      release: z.string().max(128),
+      manifestDigest: backupSha256,
+      ociDigest: backupSha256.nullable(),
+    })
+    .nullable(),
+});
+export type BackupExportManifest = z.infer<typeof backupExportManifestSchema>;
 const backupInventoryEntry = z
   .strictObject({
     backupId: backupIdSchema,
@@ -1677,10 +1734,21 @@ export const OPS_RESULT_SCHEMAS = {
     /** The applied retention ceiling; null when the platform configuration cannot be read. */
     retentionDays: z.number().int().min(1).max(36_500).nullable(),
     /**
+     * The applied backup recipients; empty when none are set, absent when the
+     * platform configuration cannot be read.
+     */
+    recipients: backupRecipientsSchema.optional(),
+    /**
      * Whether a restore test runs now. An integrity verification, which only
      * reads the backup's files, does not count.
      */
     verifying: z.boolean(),
+    /**
+     * The recorded restore tests, newest first, whichever backup each tested;
+     * they outlive the backups they tested. Absent from an agent that runs
+     * no restore test.
+     */
+    restoreTests: z.array(backupRestoreTestResult).max(BACKUP_RESTORE_TESTS_MAX).optional(),
     instanceId: z
       .string()
       .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
@@ -1691,9 +1759,42 @@ export const OPS_RESULT_SCHEMAS = {
   "backup.delete": backup,
   "backup.prune.preview": backupPrunePreviewSchema,
   "backup.prune": backupPruneResultSchema,
-  "backup.verify": z.strictObject({
-    integrity: backupIntegrityCheck,
-    restoreTest: backupRestoreTestCheck.optional(),
+  /**
+   * A restore-level verification checks integrity first. When a restore,
+   * the backup's deletion or a prepared update cancels its restore test, it
+   * records no test and names the reason in `restoreTestCancelled`;
+   * `integrity` is then the check it completed, else the last one recorded,
+   * else null: the run was cancelled before any integrity was read. A null
+   * `integrity` comes only with `restoreTestCancelled` and never with a
+   * `restoreTest`, and is never a pass.
+   */
+  "backup.verify": z
+    .strictObject({
+      integrity: backupIntegrityCheck.nullable(),
+      restoreTest: backupRestoreTestCheck.optional(),
+      restoreTestCancelled: z.enum(["update", "restore", "deletion"]).optional(),
+    })
+    .refine(
+      (result) =>
+        result.integrity !== null ||
+        (result.restoreTestCancelled !== undefined && result.restoreTest === undefined),
+      { message: "A verification without integrity must be a cancelled one" },
+    ),
+  /**
+   * One read of the backup's portable file on `GET /v1/backup-streams/:streamId`,
+   * authenticated by the API token and `capability`. `contentLength` is the
+   * exact byte count of the file as served, encrypted to `recipients` when
+   * `encrypted`; `manifestSha256` is the digest of the manifest bytes the file
+   * starts with.
+   */
+  "backup.export.open": z.strictObject({
+    streamId: z.uuid(),
+    capability: z.string().max(8192),
+    contentLength: z.number().int().min(0).safe(),
+    encrypted: z.boolean(),
+    recipients: backupRecipientsSchema,
+    manifestSha256: backupSha256,
+    manifest: backupExportManifestSchema,
   }),
   "system.diagnostics": z.strictObject({
     ok: z.boolean(),
@@ -2049,6 +2150,9 @@ const receivedResultSchemas = {
         z.array(engineHoldSchema).max(64),
       )
       .optional(),
+  }),
+  "backup.list": OPS_RESULT_SCHEMAS["backup.list"].extend({
+    restoreTests: z.array(receivedBackupRestoreTestResult).max(BACKUP_RESTORE_TESTS_MAX).optional(),
   }),
   "serviceRepository.inspect": serviceRepositoryInspectResultSchema.extend({
     missingHostPaths: serviceRepositoryInspectResultSchema.shape.missingHostPaths.optional(),

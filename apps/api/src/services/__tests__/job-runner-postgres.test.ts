@@ -244,18 +244,55 @@ describe.skipIf(
     expect(await jobsMarked(admissionMarker)).toHaveLength(2);
   });
 
-  it("admits a verification and a scheduled backup one at a time, without holding back an update", async () => {
+  it("admits a copy and a verification one at a time, beside a scheduled backup", async () => {
     const admissionMarker = randomUUID();
     await jobRunner.enqueue(
       "backup.verify.run",
-      { name: "nightly", level: "integrity", admissionMarker },
+      { name: "nightly", level: "restore", admissionMarker },
       null,
     );
     await expect(
-      jobRunner.enqueue("backup.schedule.run", { slot: admissionMarker, admissionMarker }, null),
+      jobRunner.enqueue("backup.copy.run", { name: "nightly", admissionMarker }, null),
     ).rejects.toThrow(/already active/);
-    await jobRunner.enqueue("system.update", { operation: "apply", admissionMarker }, null);
+    await jobRunner.enqueue(
+      "backup.schedule.run",
+      { slot: admissionMarker, admissionMarker },
+      null,
+    );
     expect(await jobsMarked(admissionMarker)).toHaveLength(2);
+  });
+
+  it("answers a retained copy request that meets an active verification as an active-maintenance conflict", async () => {
+    const admissionMarker = randomUUID();
+    const actor = `synthetic-${admissionMarker}`;
+    // Not an administrator: deleting the last one is refused, and the
+    // database records only who requested the job.
+    await state.db.insert(schema.user).values({
+      id: actor,
+      email: `${actor}@example.test`,
+      name: "Synthetic requester",
+      role: "user",
+    });
+    try {
+      await jobRunner.enqueue(
+        "backup.verify.run",
+        { name: "nightly", level: "restore", admissionMarker },
+        null,
+      );
+      const { ActiveMaintenanceConflict } = await import("../active-maintenance-conflict");
+      await expect(
+        jobRunner.enqueueMaintenance(
+          "backup.copy.run",
+          { name: "nightly", admissionMarker },
+          actor,
+          `copy-request-${admissionMarker}`,
+        ),
+      ).rejects.toBeInstanceOf(ActiveMaintenanceConflict);
+      expect(await jobsMarked(admissionMarker)).toHaveLength(1);
+    } finally {
+      await jobsMarked(admissionMarker);
+      await state.db.delete(schema.user).where(eq(schema.user.id, actor));
+    }
   });
 
   it("rejects a resumed old owner's log before insert/publication and stops forward work", async () => {

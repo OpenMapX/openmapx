@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { backupPurposeOf } from "../backup-labels";
 import {
+  assertBackupManifestFits,
+  BACKUP_MANIFEST_MAX_BYTES,
   type BackupComponent,
   type BackupManifest,
   EXTENSION_STATE_FILE,
@@ -761,6 +763,57 @@ describe("serializeBackupManifest", () => {
     expect(() => serializeBackupManifest(manifest)).toThrow(
       `Malformed component entry in backup manifest ${manifest.name}`,
     );
+  });
+});
+
+describe("the manifest byte bound", () => {
+  const base = (): BackupManifest =>
+    parseBackupManifest(read("backup-manifest-format-1.json"), "fixture");
+  // 1,023 volumes with long names and 512 extensions with long versions: every
+  // field within its own bound, the whole above 1 MiB.
+  const oversized = (): BackupManifest => {
+    const volumes: BackupComponent[] = Array.from({ length: 1023 }, (_, index) => {
+      const volume = `v${String(index).padStart(4, "0")}-${"x".repeat(230)}`;
+      return {
+        kind: "volume",
+        service: "traefik",
+        volume,
+        resolvedName: `openmapx_${volume}`,
+        file: `traefik__${volume}.tar.gz`,
+        sizeBytes: Number.MAX_SAFE_INTEGER,
+        sha256: "f".repeat(64),
+      };
+    });
+    const extensions = Array.from({ length: 512 }, (_, index) => ({
+      id: `extension-${index}`,
+      version: "v".repeat(256),
+    }));
+    const state: BackupComponent = {
+      kind: "extension-state",
+      file: EXTENSION_STATE_FILE,
+      sizeBytes: Number.MAX_SAFE_INTEGER,
+      sha256: "f".repeat(64),
+      extensions,
+    };
+    const components = [...volumes, state];
+    return { ...base(), components, componentOrder: components.map((c) => c.file) };
+  };
+
+  it("is 1 MiB, the bound every reader of manifest.json applies", () => {
+    expect(BACKUP_MANIFEST_MAX_BYTES).toBe(1024 * 1024);
+  });
+
+  it("refuses to write a manifest above it, naming both sizes", () => {
+    expect(() => serializeBackupManifest(oversized())).toThrow(
+      /^The backup manifest would take \d+ bytes; a backup manifest holds at most 1048576 bytes$/,
+    );
+  });
+
+  it("refuses a planned manifest above it without validating its components", () => {
+    expect(() => assertBackupManifestFits(oversized())).toThrow(
+      "a backup manifest holds at most 1048576 bytes",
+    );
+    expect(() => assertBackupManifestFits(base())).not.toThrow();
   });
 });
 

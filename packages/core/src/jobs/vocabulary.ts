@@ -137,11 +137,20 @@ export const MAINTENANCE_READER_JOB_TYPES = [
 
 /**
  * The job types that hold the operations agent's backup-store lock for their
- * whole run, which may be hours, and so are admitted one at a time: a create
- * queued behind a verification would wait a minute for the lock and fail busy.
+ * whole run, which may be hours: a manual backup operation queued behind one
+ * would wait a minute for the lock and fail busy, so it is refused up front.
  */
 export const BACKUP_STORE_JOB_TYPES = [
   "backup.schedule.run",
+] as const satisfies readonly AdminJobType[];
+
+/**
+ * The long backup jobs that only read the store, a copy and a verification,
+ * admitted one at a time. Neither holds the store lock, so backups are
+ * created beside them.
+ */
+export const BACKUP_LONG_JOB_TYPES = [
+  "backup.copy.run",
   "backup.verify.run",
 ] as const satisfies readonly AdminJobType[];
 

@@ -13,6 +13,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
+import { attentionUpsertStatement } from "@openmapx/core/attention";
 import { releaseHelperRunArgs } from "@openmapx/core/build-artifacts";
 import { services } from "@openmapx/core/server";
 import ts from "typescript";
@@ -35,6 +36,12 @@ import {
   parseGoTemplate,
   renderGoTemplate,
 } from "../apps/api/src/services/__tests__/crash-points/support/go-template";
+import {
+  backupRestoredInput,
+  finalRestoreTransactionScript,
+  insertReplayMarkerScript,
+  RESTORE_REPLAY_MARKER_QUERY,
+} from "../packages/cli/src/lib/restore-replay";
 import { failRestoredJobsSql } from "../packages/cli/src/lib/restored-job-cleanup";
 
 // The suite's import bans are Biome rules (biome.json, the crash-points
@@ -822,13 +829,86 @@ describe("crash-point engine migrations, backups and probes", () => {
       const passes = await services.planArchiveRestore(container, "postgres");
       expect(passes).toEqual([]);
       expect(restored).toEqual([]);
+      const markerRead = [
+        ...stack,
+        "exec",
+        "-T",
+        "postgis",
+        "psql",
+        "-X",
+        "-U",
+        "openmapx_api",
+        "-d",
+        "openmapx",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-At",
+        "-c",
+        RESTORE_REPLAY_MARKER_QUERY,
+      ];
       const kept = await services.restoreIntoScratchDatabase(container, {
         superuser: "postgres",
         db: "openmapx",
-        load: (scratch) => services.restoreArchivePasses(container, passes, "postgres", scratch),
+        load: async (scratch) => {
+          await services.restoreArchivePasses(container, passes, "postgres", scratch);
+          const marked = await container.run(
+            ["psql", "-X", "-U", "openmapx_api", "-d", scratch, "-v", "ON_ERROR_STOP=1"],
+            { input: insertReplayMarkerScript("it's-b1") },
+          );
+          expect(marked.exitCode).toBe(0);
+          // The marker stays in the scratch database until the swap.
+          expect((await invoke(markerRead)).stdout).toBe("");
+        },
       });
       expect(kept).toBe(false);
       expect(restored).toEqual([archive]);
+      const marker = JSON.parse((await invoke(markerRead)).stdout ?? "") as {
+        backup: string;
+        restoredAt: string;
+      };
+      expect(marker.backup).toBe("it's-b1");
+      expect(marker.restoredAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
+      // Swapping in another database without a marker leaves the platform's marker.
+      const otherPasses = await services.planArchiveRestore(container, "postgres");
+      expect(
+        await services.restoreIntoScratchDatabase(container, {
+          superuser: "postgres",
+          db: "openmapx_other",
+          load: (scratch) =>
+            services.restoreArchivePasses(container, otherPasses, "postgres", scratch),
+        }),
+      ).toBe(false);
+      expect(JSON.parse((await invoke(markerRead)).stdout ?? "")).toEqual(marker);
+      const otherRead = markerRead.with(markerRead.indexOf("-d") + 1, "openmapx_other");
+      expect((await invoke(otherRead)).stdout).toBe("");
+      const close = (restoredAtIso: string, database = "openmapx") =>
+        invoke(
+          [...stack, "exec", "-T", "postgis", "psql", "-X", "-U", "openmapx_api", "-d", database],
+          finalRestoreTransactionScript({
+            restoredAtIso,
+            audit: { backup: marker.backup, createdAt: null },
+            attention: attentionUpsertStatement(
+              backupRestoredInput({
+                backup: marker.backup,
+                restoredAtIso,
+                createdAt: null,
+                extensionDrift: [],
+              }),
+            ),
+          }),
+        );
+      // Only the marker the restore read is cleared.
+      expect((await close("2000-01-01T00:00:00.000000Z")).code).toBe(3);
+      // Only in the database that holds it.
+      expect((await close(marker.restoredAt, "openmapx_other")).code).toBe(3);
+      expect(JSON.parse((await invoke(markerRead)).stdout ?? "")).toEqual(marker);
+      expect((await close(marker.restoredAt)).code).toBe(0);
+      expect((await invoke(markerRead)).stdout).toBe("");
+      expect((await close(marker.restoredAt)).code).toBe(3);
+      expect(
+        (await invoke(["info", "--format", "{{.Driver}}"])).stdout,
+        "a storage driver whose filesystem is not measured",
+      ).toBe("vfs\n");
       // Closing the jobs a backup caught in progress changes nothing the ledger holds.
       expect(
         (
@@ -838,7 +918,7 @@ describe("crash-point engine migrations, backups and probes", () => {
           )
         ).code,
       ).toBe(0);
-      expect(restored).toHaveLength(1);
+      expect(restored).toHaveLength(2);
       expect(
         (
           await invoke(

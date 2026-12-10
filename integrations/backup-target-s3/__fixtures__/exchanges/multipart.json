@@ -1,0 +1,23 @@
+{
+  "initiate": {
+    "status": 200,
+    "headers": { "content-type": "application/xml", "x-amz-request-id": "656c76696e6727732072657175657374" },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<InitiateMultipartUploadResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Bucket>backups</Bucket><Key>omx/upload.omxbackup</Key><UploadId>VXBsb2FkIElEIGZvciA2aWWpbmcncyBteS1tb3ZpZS5tMnRzIHVwbG9hZA+/=</UploadId></InitiateMultipartUploadResult>"
+  },
+  "complete": {
+    "status": 200,
+    "headers": { "content-type": "application/xml" },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<CompleteMultipartUploadResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Location>https://backups.s3.example.com/omx/upload.omxbackup</Location><Bucket>backups</Bucket><Key>omx/upload.omxbackup</Key><ETag>\"3858f62230ac3c915f300c664312c11f-4\"</ETag></CompleteMultipartUploadResult>"
+  },
+  "completeFailedInside200": {
+    "status": 200,
+    "headers": { "content-type": "application/xml" },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>InternalError</Code><Message>We encountered an internal error. Please try again.</Message><RequestId>656c76696e6727732072657175657374</RequestId></Error>"
+  },
+  "partFailed": {
+    "status": 500,
+    "headers": { "content-type": "application/xml" },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>InternalError</Code><Message>We encountered an internal error. Please try again.</Message></Error>"
+  },
+  "abort": { "status": 204, "headers": {}, "body": "" }
+}

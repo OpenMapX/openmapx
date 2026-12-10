@@ -1,6 +1,6 @@
 {
-  "id": "2bbd023e-9e0c-4da9-894a-a546d41accb2",
-  "prevId": "210775a9-18c6-4f99-b3b0-bd23b411e495",
+  "id": "7c23e57c-e7b1-4c3a-ae64-e17b51f06058",
+  "prevId": "c0ef8b25-ff62-45d2-857c-9405a0d0ee32",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -914,7 +914,7 @@
       "checkConstraints": {
         "admin_audit_log_action_check": {
           "name": "admin_audit_log_action_check",
-          "value": "\"admin_audit_log\".\"action\" in ('ambient_places.build', 'ambient_places.discard', 'ambient_places.enabled.set', 'ambient_places.resume', 'ambient_places.rollback', 'attention.acknowledge', 'auth.policy.apply', 'backup.create', 'backup.delete', 'backup.prune', 'backup.restore', 'cache.clear', 'compose.render', 'configuration.migration.apply', 'credential.export', 'credential.import', 'credential.import.preview', 'data.operation.run', 'data_manager.job.cancel', 'dawarich.oidc_secret.rotate', 'dawarich.provision', 'extension.catalog.refresh', 'extension.disable', 'extension.enable', 'extension.install', 'extension.prereleases.set', 'extension.purge', 'extension.remove', 'extension.settings.update', 'extension.source.add', 'extension.source.remove', 'extension.update', 'integration.binding.remove', 'integration.binding.set', 'integration.config.update', 'integration.credential.delete', 'integration.credential.set', 'integration.disable', 'integration.enable', 'integration.reload', 'integration.reload_all', 'job.cancel', 'job.recovery.retry', 'platform.configuration.save', 'provider.reset', 'release.clear', 'safe_mode.leave', 'service.apply', 'service.build', 'service.config.update', 'service.credential.delete', 'service.credential.set', 'service.health.check', 'service.image.pull', 'service.log.read', 'service.restart', 'service.selection.update', 'service.start', 'service.stop', 'service.update', 'setting.test_email.send', 'setting.update', 'standalone.install', 'standalone.preview', 'standalone.remove', 'system.converge', 'system.diagnostics.collect', 'system.revert', 'system.update', 'system.update.check', 'system.update.finish', 'timeline.connect', 'timeline.disconnect', 'timeline.switch', 'timeline.test', 'transit.catalog.activate', 'transit.catalog.cancel', 'transit.catalog.propose', 'transit.catalog.validate', 'transit.credential.update', 'transit.lock.bump', 'transit.source.add', 'transit.source.disable', 'transit.source.enable', 'transit.source.remove', 'user.ban', 'user.create', 'user.delete', 'user.email.verify', 'user.email_verification.send', 'user.impersonate', 'user.invitation.send', 'user.password.reset', 'user.password.set', 'user.password_reset.send', 'user.role.change', 'user.session.revoke', 'user.session.revoke_all', 'user.unban')"
+          "value": "\"admin_audit_log\".\"action\" in ('ambient_places.build', 'ambient_places.discard', 'ambient_places.enabled.set', 'ambient_places.resume', 'ambient_places.rollback', 'attention.acknowledge', 'auth.policy.apply', 'backup.copy', 'backup.create', 'backup.delete', 'backup.download', 'backup.prune', 'backup.restore', 'backup.restored', 'backup.verify', 'cache.clear', 'compose.render', 'configuration.migration.apply', 'credential.export', 'credential.import', 'credential.import.preview', 'data.operation.run', 'data_manager.job.cancel', 'dawarich.oidc_secret.rotate', 'dawarich.provision', 'extension.catalog.refresh', 'extension.disable', 'extension.enable', 'extension.install', 'extension.prereleases.set', 'extension.purge', 'extension.remove', 'extension.settings.update', 'extension.source.add', 'extension.source.remove', 'extension.update', 'integration.binding.remove', 'integration.binding.set', 'integration.config.update', 'integration.credential.delete', 'integration.credential.set', 'integration.disable', 'integration.enable', 'integration.reload', 'integration.reload_all', 'job.cancel', 'job.recovery.retry', 'platform.configuration.save', 'provider.reset', 'release.clear', 'safe_mode.leave', 'service.apply', 'service.build', 'service.config.update', 'service.credential.delete', 'service.credential.set', 'service.health.check', 'service.image.pull', 'service.log.read', 'service.restart', 'service.selection.update', 'service.start', 'service.stop', 'service.update', 'setting.test_email.send', 'setting.update', 'standalone.install', 'standalone.preview', 'standalone.remove', 'system.converge', 'system.diagnostics.collect', 'system.revert', 'system.update', 'system.update.check', 'system.update.finish', 'timeline.connect', 'timeline.disconnect', 'timeline.switch', 'timeline.test', 'transit.catalog.activate', 'transit.catalog.cancel', 'transit.catalog.propose', 'transit.catalog.validate', 'transit.credential.update', 'transit.lock.bump', 'transit.source.add', 'transit.source.disable', 'transit.source.enable', 'transit.source.remove', 'user.ban', 'user.create', 'user.delete', 'user.email.verify', 'user.email_verification.send', 'user.impersonate', 'user.invitation.send', 'user.password.reset', 'user.password.set', 'user.password_reset.send', 'user.role.change', 'user.session.revoke', 'user.session.revoke_all', 'user.unban')"
         },
         "admin_audit_log_target_type_check": {
           "name": "admin_audit_log_target_type_check",
@@ -1097,8 +1097,8 @@
           "where": "\"admin_job\".\"type\" IN ('system.update', 'system.converge', 'system.revert', 'backup.schedule.run') AND NOT (\"admin_job\".\"type\" = 'system.update' AND (\"admin_job\".\"payload\" ->> 'operation') IS NOT DISTINCT FROM 'check') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
           "concurrently": false
         },
-        "admin_job_active_backup_store_key": {
-          "name": "admin_job_active_backup_store_key",
+        "admin_job_active_backup_long_job_key": {
+          "name": "admin_job_active_backup_long_job_key",
           "columns": [
             {
               "expression": "(true)",
@@ -1110,7 +1110,7 @@
           "isUnique": true,
           "with": {},
           "method": "btree",
-          "where": "\"admin_job\".\"type\" IN ('backup.schedule.run', 'backup.verify.run') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
+          "where": "\"admin_job\".\"type\" IN ('backup.copy.run', 'backup.verify.run') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
           "concurrently": false
         }
       },
@@ -1781,6 +1781,54 @@
         "auth_policy_state_singleton_check": {
           "name": "auth_policy_state_singleton_check",
           "value": "\"auth_policy_state\".\"id\"=1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.backup_target_run": {
+      "name": "backup_target_run",
+      "schema": "",
+      "columns": {
+        "target_id": {
+          "name": "target_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ok": {
+          "name": "ok",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_failed_at": {
+          "name": "last_failed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "backup_target_run_error_length_check": {
+          "name": "backup_target_run_error_length_check",
+          "value": "char_length(\"backup_target_run\".\"error\") <= 1024"
         }
       },
       "isRLSEnabled": false
@@ -7778,6 +7826,42 @@
         "platform_update_check_singleton_check": {
           "name": "platform_update_check_singleton_check",
           "value": "\"platform_update_check\".\"id\" = 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.restore_replay_pending": {
+      "name": "restore_replay_pending",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "smallint",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "backup": {
+          "name": "backup",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "restored_at": {
+          "name": "restored_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "restore_replay_pending_singleton_check": {
+          "name": "restore_replay_pending_singleton_check",
+          "value": "\"restore_replay_pending\".\"id\" = 1"
         }
       },
       "isRLSEnabled": false

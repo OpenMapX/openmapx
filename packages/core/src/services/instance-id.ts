@@ -18,7 +18,8 @@ import { BoundedRegularFileLinkCountError, readBoundedRegularFile } from "../bou
 /** This instance's identity on a shared backup target, relative to `infra/docker`. */
 export const INSTANCE_ID_FILE = "state/instance-id";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** An instance id: one lower-case UUID. */
+export const INSTANCE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TEMPORARY_FILE = /^\.instance-id\.[0-9a-f]{32}\.tmp$/;
 const PUBLICATION_ATTEMPTS = 25;
 
@@ -26,7 +27,7 @@ const PUBLICATION_ATTEMPTS = 25;
 export function parseInstanceId(text: string): string | null {
   const value = text.endsWith("\n") ? text.slice(0, -1) : text;
   const id = value.toLowerCase();
-  return UUID.test(id) ? id : null;
+  return INSTANCE_ID_PATTERN.test(id) ? id : null;
 }
 
 function errorCode(error: unknown): string | undefined {

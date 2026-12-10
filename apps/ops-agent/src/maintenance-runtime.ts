@@ -45,6 +45,7 @@ import {
   configurationApplyResultSchema,
   type ExecutionRef,
   executionRefSchema,
+  isReleaseMaintenance,
   isTrustedConfigurationApplyOperation,
   type MaintenanceRecord,
   type MaintenanceStepOutcome,
@@ -62,6 +63,7 @@ import {
 } from "../../../packages/core/src/build-artifacts/execution-record";
 import { installationState } from "../../../packages/core/src/build-artifacts/private-records";
 import { readBackupLabels } from "./administrative-runtime";
+import type { BackupClaims } from "./backup-claims";
 import { readConfigurationCandidate } from "./configuration-candidate-source";
 import {
   CONFIGURATION_HANDOFF_LABEL,
@@ -131,6 +133,21 @@ export interface MaintenanceRuntimeDeps {
   lifetime?: AbortSignal;
   /** Whether the operation with this key is still queued or running in the agent's job table. */
   rootOperationActive?(operationKey: string): boolean;
+  /** The agent's read claims on backups, which a prepared update ends. */
+  backupClaims?: Pick<BackupClaims, "cancel">;
+}
+
+/**
+ * Once a release maintenance is prepared, every read claim ends with reason
+ * `"update"`, so no backup copy or restore test competes with the update for
+ * disk or for the agent. A configuration maintenance leaves them running.
+ */
+export function endReadClaimsForPreparedUpdate(
+  record: Pick<MaintenanceRecord, "state" | "steps">,
+  claims: Pick<BackupClaims, "cancel"> | undefined,
+): void {
+  if (claims && record.state === "prepared" && isReleaseMaintenance(record))
+    claims.cancel("all", "update");
 }
 
 /** The release helper's launcher, its observer and the finish and revert operations over the host. */
@@ -866,6 +883,7 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
       } finally {
         preparing.delete(operation.maintenanceId);
       }
+      endReadClaimsForPreparedUpdate(record, deps.backupClaims);
       // Results carry the fields this release knows, whichever release wrote the record.
       if (record.state === "prepared") return toMaintenanceResult(record);
       // Nothing was prepared and the lease is released: the targets were busy.

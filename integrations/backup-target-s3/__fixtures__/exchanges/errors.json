@@ -1,0 +1,34 @@
+{
+  "accessDenied": {
+    "status": 403,
+    "headers": { "content-type": "application/xml" },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calculated does not match the signature you provided. Check your key and signing method.</Message><AWSAccessKeyId>AKIAIOSFODNN7EXAMPLE</AWSAccessKeyId><StringToSign>AWS4-HMAC-SHA256</StringToSign></Error>"
+  },
+  "unauthorized": { "status": 401, "headers": {}, "body": "" },
+  "noSuchKey": {
+    "status": 404,
+    "headers": { "content-type": "application/xml" },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>"
+  },
+  "noSuchUpload": {
+    "status": 404,
+    "headers": { "content-type": "application/xml" },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>NoSuchUpload</Code><Message>The specified upload does not exist.</Message></Error>"
+  },
+  "quotaExceeded": {
+    "status": 403,
+    "headers": { "content-type": "application/xml" },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>QuotaExceeded</Code><Message>Bucket quota exceeded</Message></Error>"
+  },
+  "insufficientStorage": { "status": 507, "headers": {}, "body": "" },
+  "slowDown": {
+    "status": 503,
+    "headers": { "content-type": "application/xml" },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error><Code>SlowDown</Code><Message>Please reduce your request rate.</Message></Error>"
+  },
+  "entityDeclaration": {
+    "status": 200,
+    "headers": { "content-type": "application/xml" },
+    "body": "<?xml version=\"1.0\"?>\n<!DOCTYPE x [<!ENTITY a \"aaaaaaaaaa\"><!ENTITY b \"&a;&a;&a;&a;&a;&a;&a;&a;\">]>\n<VersioningConfiguration><Status>&b;</Status></VersioningConfiguration>"
+  }
+}

@@ -1,4 +1,6 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -14,6 +16,7 @@ import {
   type OpsResourcePolicy,
   opsOperationFingerprint,
   parseControlRootOperationKey,
+  parseOpsResult,
 } from "@openmapx/core/ops";
 import { assert, describe, expect, it, vi } from "vitest";
 import { ownedServiceHost } from "./__fixtures__/owned-service-host";
@@ -21,12 +24,50 @@ import {
   buildControlTestServer as buildOpsAgentServer,
   controlTestKey,
 } from "./__fixtures__/server";
+import { createAdministrativeRuntime } from "./administrative-runtime";
+import { BACKUP_STREAM_SOCKET_IDLE_MS, BackupClaims } from "./backup-claims";
+import { BackupStreams } from "./backup-streams/store";
 import { createDockerRuntime } from "./docker-runtime";
+import { createUnavailableRuntime } from "./runtime";
 import {
   type BuildOpsAgentServerOptions,
   buildOpsAgentServer as buildActualOpsAgentServer,
   type OpsAuditEvent,
 } from "./server";
+
+// The real maintenance runtime, with each one the server builds kept for the
+// tests that check what the server gives it.
+const maintenanceRuntimes = vi.hoisted(
+  () =>
+    [] as Array<{
+      deps: import("./maintenance-runtime").MaintenanceRuntimeDeps;
+      runtime: import("./maintenance-runtime").MaintenanceRuntime;
+    }>,
+);
+vi.mock("./maintenance-runtime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./maintenance-runtime")>();
+  return {
+    ...actual,
+    createMaintenanceRuntime: (deps: import("./maintenance-runtime").MaintenanceRuntimeDeps) => {
+      const runtime = actual.createMaintenanceRuntime(deps);
+      maintenanceRuntimes.push({ deps, runtime });
+      return runtime;
+    },
+  };
+});
+
+// A handoff the agent reports as pending while a test sets it.
+const pendingHandoff = vi.hoisted(() => ({ id: null as string | null }));
+vi.mock("./maintenance", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./maintenance")>();
+  return {
+    ...actual,
+    pendingHandoffs: (...args: Parameters<typeof actual.pendingHandoffs>) =>
+      pendingHandoff.id === null
+        ? actual.pendingHandoffs(...args)
+        : new Set([...actual.pendingHandoffs(...args), pendingHandoff.id]),
+  };
+});
 
 const apiToken = Buffer.alloc(32, 1).toString("base64url");
 const dataManagerToken = Buffer.alloc(32, 2).toString("base64url");
@@ -249,6 +290,197 @@ describe("ops-agent request boundary", () => {
     });
     expect(denied.statusCode).toBe(403);
     expect(denied.json().error.class).toBe("authorization");
+    await app.close();
+  });
+});
+
+describe("ops-agent backup stream route", () => {
+  it("gives the backup stream route a sixty-minute socket idle timeout", async () => {
+    const claims = new BackupClaims();
+    const app = buildActualOpsAgentServer({
+      tokens: { api: apiToken, "data-manager": dataManagerToken },
+      backupStreams: new BackupStreams({ apiToken, claims }),
+    });
+    const setTimeout = vi.spyOn(Socket.prototype, "setTimeout");
+    try {
+      const baseUrl = await app.listen({ host: "127.0.0.1", port: 0 });
+      const response = await fetch(
+        `${baseUrl}/v1/backup-streams/0193a8f2-7c4e-4d21-9b3f-5e8a1c2d4f60`,
+      );
+      expect(response.status).toBe(401);
+      expect(setTimeout).toHaveBeenCalledWith(BACKUP_STREAM_SOCKET_IDLE_MS);
+      setTimeout.mockClear();
+      await fetch(`${baseUrl}/v1/operations`, { method: "POST" });
+      expect(setTimeout).not.toHaveBeenCalledWith(BACKUP_STREAM_SOCKET_IDLE_MS);
+    } finally {
+      setTimeout.mockRestore();
+      await app.close();
+    }
+  });
+
+  it("opens a backup stream for the API and serves it once on the agent's route", async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), "openmapx-server-backup-stream-"));
+    try {
+      const backup = join(rootDir, "infra", "docker", "backups", "b1");
+      mkdirSync(backup, { recursive: true, mode: 0o700 });
+      const dump = Buffer.from("PGDMP server test dump\n");
+      writeFileSync(join(backup, "postgis__openmapx-pgdata.dump"), dump, { mode: 0o600 });
+      writeFileSync(
+        join(backup, "manifest.json"),
+        JSON.stringify({
+          formatVersion: 1,
+          name: "b1",
+          createdAt: "2026-12-01T04:00:00.000Z",
+          expiresAt: "2026-12-31T04:00:00.000Z",
+          scope: "instance",
+          labels: {},
+          release: null,
+          databaseMigration: null,
+          keys: { secretsKey: "a".repeat(64), erasureJournalKey: "b".repeat(64) },
+          services: [{ id: "postgis", version: "1.0.0" }],
+          components: [
+            {
+              kind: "database",
+              service: "postgis",
+              volume: "openmapx-pgdata",
+              file: "postgis__openmapx-pgdata.dump",
+              sizeBytes: dump.length,
+              sha256: createHash("sha256").update(dump).digest("hex"),
+              postgresUser: "postgres",
+              postgresDb: "openmapx",
+            },
+          ],
+        }),
+        { mode: 0o600 },
+      );
+      vi.stubEnv("BACKUP_RECIPIENTS", "");
+      const claims = new BackupClaims();
+      const streams = new BackupStreams({ apiToken, claims });
+      const runtime = createUnavailableRuntime();
+      createAdministrativeRuntime(runtime, {
+        rootDir,
+        backupStreams: streams,
+        runFixedCli: vi.fn(),
+      });
+      const allowBackup = vi.fn(() => true);
+      const app = await buildOpsAgentServer({
+        tokens: { api: apiToken, "data-manager": dataManagerToken },
+        resourcePolicy: { ...allowAll, allowBackup },
+        now: () => new Date(nowIso),
+        runtime,
+        backupStreams: streams,
+      });
+      try {
+        const opened = await app.inject({
+          method: "POST",
+          url: "/v1/operations",
+          headers: auth(apiToken),
+          payload: envelope({ kind: "backup.export.open", backupId: "b1" }),
+        });
+        expect(opened.statusCode).toBe(200);
+        expect(allowBackup).toHaveBeenCalledWith("backup.export.open", "b1");
+        const { result } = opened.json();
+        expect(result).toMatchObject({ execution: "sync", kind: "backup.export.open" });
+        const value = parseOpsResult("backup.export.open", result.value);
+        expect(claims.isClaimed("b1")).toBe(true);
+        // While a handoff that may replace the agent is pending, no read starts.
+        pendingHandoff.id = "handoff-1";
+        try {
+          const draining = await app.inject({
+            method: "GET",
+            url: `/v1/backup-streams/${value.streamId}`,
+            headers: { ...auth(apiToken), "x-openmapx-backup-capability": value.capability },
+          });
+          expect(draining.statusCode).toBe(503);
+        } finally {
+          pendingHandoff.id = null;
+        }
+        expect(claims.isClaimed("b1")).toBe(true);
+        const read = await app.inject({
+          method: "GET",
+          url: `/v1/backup-streams/${value.streamId}`,
+          headers: { ...auth(apiToken), "x-openmapx-backup-capability": value.capability },
+        });
+        expect(read.statusCode).toBe(200);
+        expect(read.rawPayload.length).toBe(value.contentLength);
+        expect(claims.isClaimed("b1")).toBe(false);
+      } finally {
+        await app.close();
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives the maintenance runtime the agent's read claims", async () => {
+    const claims = new BackupClaims();
+    for (const options of [
+      { backupClaims: claims },
+      { backupStreams: new BackupStreams({ apiToken, claims }) },
+    ]) {
+      maintenanceRuntimes.length = 0;
+      const app = await buildOpsAgentServer({
+        tokens: { api: apiToken, "data-manager": dataManagerToken },
+        ...options,
+      });
+      try {
+        expect(maintenanceRuntimes).toHaveLength(1);
+        expect(maintenanceRuntimes[0]?.deps.backupClaims).toBe(claims);
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
+  it("ends every read claim once a release maintenance is prepared, and only then", async () => {
+    const claims = new BackupClaims();
+    maintenanceRuntimes.length = 0;
+    const app = await buildOpsAgentServer({
+      tokens: { api: apiToken, "data-manager": dataManagerToken },
+      backupClaims: claims,
+    });
+    try {
+      const built = maintenanceRuntimes[0];
+      assert(built);
+      const prepared = vi.spyOn(built.runtime.maintenance, "prepare");
+      const prepare = (record: { state: string; steps: Array<{ phase: string }> }) => {
+        prepared.mockResolvedValueOnce(record as never);
+        return built.runtime
+          .prepare(
+            {
+              kind: "configurationMaintenance.prepare",
+              maintenanceId: "31111111-1111-4111-8111-111111111111",
+            } as never,
+            { ownedTargetLease: {}, signal: new AbortController().signal } as never,
+          )
+          .catch(() => undefined);
+      };
+      const cancel = vi.fn();
+      claims.claim("b1", "export", cancel);
+      await prepare({ state: "prepared", steps: [{ phase: "configuration-render" }] });
+      await prepare({ state: "settled", steps: [{ phase: "release-handoff" }] });
+      expect(cancel).not.toHaveBeenCalled();
+      expect(claims.isClaimed("b1")).toBe(true);
+      await prepare({ state: "prepared", steps: [{ phase: "release-handoff" }] });
+      expect(prepared).toHaveBeenCalledTimes(3);
+      expect(cancel).toHaveBeenCalledWith("update");
+      expect(claims.isClaimed("b1")).toBe(false);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("serves no backup stream route without the agent's streams", async () => {
+    const app = buildActualOpsAgentServer({
+      tokens: { api: apiToken, "data-manager": dataManagerToken },
+    });
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/backup-streams/0193a8f2-7c4e-4d21-9b3f-5e8a1c2d4f60",
+      headers: auth(apiToken),
+    });
+    expect(response.statusCode).toBe(404);
     await app.close();
   });
 });

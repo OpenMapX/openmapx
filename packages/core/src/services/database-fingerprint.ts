@@ -28,6 +28,14 @@ const DATABASE_FINGERPRINT_SQL = [
   "END",
 ].join(" ");
 
+/** The installed extensions as hex `<id>:<version>` pairs, or `''` without the table. */
+const INSTALLED_EXTENSIONS_COLUMN = [
+  "CASE",
+  "WHEN to_regclass('public.installed_extension') IS NULL THEN ''",
+  "ELSE coalesce(substring(query_to_xml('SELECT string_agg(encode(convert_to(left(id, 65), ''UTF8''), ''hex'') || '':'' || encode(convert_to(left(installed_version, 257), ''UTF8''), ''hex''), '','' ORDER BY id) AS v FROM (SELECT id, installed_version FROM public.installed_extension ORDER BY id LIMIT 513) e', false, true, '')::text from '<v>([^<]*)</v>'), '')",
+  "END",
+];
+
 /**
  * Single-query read a backup makes before it stops or dumps anything: the
  * newest applied migration's `created_at`, whether a configuration maintenance
@@ -54,11 +62,15 @@ export const BACKUP_DATABASE_STATE_SQL = [
   "WHEN to_regclass('public.restore_replay_pending') IS NULL THEN false",
   "ELSE coalesce(substring(query_to_xml('SELECT EXISTS (SELECT 1 FROM public.restore_replay_pending) AS v', false, true, '')::text from '<v>([^<]*)</v>') = 'true', false)",
   "END,",
-  "CASE",
-  "WHEN to_regclass('public.installed_extension') IS NULL THEN ''",
-  "ELSE coalesce(substring(query_to_xml('SELECT string_agg(encode(convert_to(left(id, 65), ''UTF8''), ''hex'') || '':'' || encode(convert_to(left(installed_version, 257), ''UTF8''), ''hex''), '','' ORDER BY id) AS v FROM (SELECT id, installed_version FROM public.installed_extension ORDER BY id LIMIT 513) e', false, true, '')::text from '<v>([^<]*)</v>'), '')",
-  "END",
+  ...INSTALLED_EXTENSIONS_COLUMN,
 ].join(" ");
+
+/**
+ * `installed_extension (id, installed_version)` alone, as the last column of
+ * {@link BACKUP_DATABASE_STATE_SQL} reads it: a database without the table
+ * answers an empty line. Parse it with {@link parseInstalledExtensionsOutput}.
+ */
+export const INSTALLED_EXTENSIONS_SQL = ["SELECT", ...INSTALLED_EXTENSIONS_COLUMN].join(" ");
 
 export interface BackupDatabaseState {
   /** `max(created_at)` of `drizzle.__drizzle_migrations`, or null when empty. */
@@ -85,6 +97,14 @@ function parseInstalledExtensions(
     const decode = (hex: string) => Buffer.from(hex, "hex").toString("utf8");
     return { id: decode(match[1] ?? ""), version: decode(match[2] ?? "") };
   });
+}
+
+/** Parses the one row {@link INSTALLED_EXTENSIONS_SQL} returns. */
+export function parseInstalledExtensionsOutput(
+  stdout: string,
+): BackupDatabaseState["installedExtensions"] {
+  const line = stdout.trim();
+  return parseInstalledExtensions(line, line);
 }
 
 /** Parses the one row {@link BACKUP_DATABASE_STATE_SQL} returns. */

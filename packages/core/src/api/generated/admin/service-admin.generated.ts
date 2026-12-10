@@ -17,12 +17,14 @@ import {
   clearAdminCacheRequest,
   clearAdminReleaseSelectionRequest,
   convergeAdminSystemRequest,
+  copyAdminServiceBackupRequest,
   createAdminArtifactTransferRequest,
   createAdminServiceBackupRequest,
   deleteAdminArtifactTransferRequest,
   deleteAdminServiceBackupRequest,
   deleteAdminServiceCredentialRequest,
   downloadAdminArtifactTransferContentRequest,
+  downloadAdminServiceBackupRequest,
   exportAdminArtifactTransferRequest,
   exportAdminAuditLogRequest,
   finishAdminSystemUpdateRequest,
@@ -82,6 +84,7 @@ import {
   updateAdminSettingsRequest,
   uploadAdminArtifactTransferContentRequest,
   validateAdminArtifactTransferRequest,
+  verifyAdminServiceBackupRequest,
 } from "./operation-bindings.generated";
 import type {
   ApplyAdminPlatformConfiguration202,
@@ -157,6 +160,18 @@ import type {
   ConvergeAdminSystem429,
   ConvergeAdminSystem500,
   ConvergeAdminSystemBody,
+  CopyAdminServiceBackup200,
+  CopyAdminServiceBackup400,
+  CopyAdminServiceBackup401,
+  CopyAdminServiceBackup403,
+  CopyAdminServiceBackup404,
+  CopyAdminServiceBackup409,
+  CopyAdminServiceBackup413,
+  CopyAdminServiceBackup415,
+  CopyAdminServiceBackup429,
+  CopyAdminServiceBackup500,
+  CopyAdminServiceBackupBody,
+  CopyAdminServiceBackupHeaders,
   CreateAdminArtifactTransfer200,
   CreateAdminArtifactTransfer400,
   CreateAdminArtifactTransfer401,
@@ -235,6 +250,16 @@ import type {
   DownloadAdminArtifactTransferContent500,
   DownloadAdminArtifactTransferContent503,
   DownloadAdminArtifactTransferContent507,
+  DownloadAdminServiceBackup400,
+  DownloadAdminServiceBackup401,
+  DownloadAdminServiceBackup403,
+  DownloadAdminServiceBackup404,
+  DownloadAdminServiceBackup409,
+  DownloadAdminServiceBackup413,
+  DownloadAdminServiceBackup415,
+  DownloadAdminServiceBackup429,
+  DownloadAdminServiceBackup500,
+  DownloadAdminServiceBackup503,
   ExportAdminArtifactTransfer202,
   ExportAdminArtifactTransfer400,
   ExportAdminArtifactTransfer401,
@@ -858,6 +883,18 @@ import type {
   ValidateAdminArtifactTransfer503,
   ValidateAdminArtifactTransfer507,
   ValidateAdminArtifactTransferHeaders,
+  VerifyAdminServiceBackup200,
+  VerifyAdminServiceBackup400,
+  VerifyAdminServiceBackup401,
+  VerifyAdminServiceBackup403,
+  VerifyAdminServiceBackup404,
+  VerifyAdminServiceBackup409,
+  VerifyAdminServiceBackup413,
+  VerifyAdminServiceBackup415,
+  VerifyAdminServiceBackup429,
+  VerifyAdminServiceBackup500,
+  VerifyAdminServiceBackupBody,
+  VerifyAdminServiceBackupHeaders,
 } from "./service-models";
 export type listAdminArtifactTransfersResponse200 = {
   data: ListAdminArtifactTransfers200;
@@ -5228,6 +5265,239 @@ export const deleteAdminServiceBackup = async (
   );
 };
 
+export type copyAdminServiceBackupResponse200 = {
+  data: CopyAdminServiceBackup200;
+  status: 200;
+};
+
+export type copyAdminServiceBackupResponse400 = {
+  data: CopyAdminServiceBackup400;
+  status: 400;
+};
+
+export type copyAdminServiceBackupResponse401 = {
+  data: CopyAdminServiceBackup401;
+  status: 401;
+};
+
+export type copyAdminServiceBackupResponse403 = {
+  data: CopyAdminServiceBackup403;
+  status: 403;
+};
+
+export type copyAdminServiceBackupResponse404 = {
+  data: CopyAdminServiceBackup404;
+  status: 404;
+};
+
+export type copyAdminServiceBackupResponse409 = {
+  data: CopyAdminServiceBackup409;
+  status: 409;
+};
+
+export type copyAdminServiceBackupResponse413 = {
+  data: CopyAdminServiceBackup413;
+  status: 413;
+};
+
+export type copyAdminServiceBackupResponse415 = {
+  data: CopyAdminServiceBackup415;
+  status: 415;
+};
+
+export type copyAdminServiceBackupResponse429 = {
+  data: CopyAdminServiceBackup429;
+  status: 429;
+};
+
+export type copyAdminServiceBackupResponse500 = {
+  data: CopyAdminServiceBackup500;
+  status: 500;
+};
+
+export type copyAdminServiceBackupResponseSuccess = copyAdminServiceBackupResponse200 & {
+  headers: Headers;
+};
+export type copyAdminServiceBackupResponseError = (
+  | copyAdminServiceBackupResponse400
+  | copyAdminServiceBackupResponse401
+  | copyAdminServiceBackupResponse403
+  | copyAdminServiceBackupResponse404
+  | copyAdminServiceBackupResponse409
+  | copyAdminServiceBackupResponse413
+  | copyAdminServiceBackupResponse415
+  | copyAdminServiceBackupResponse429
+  | copyAdminServiceBackupResponse500
+) & {
+  headers: Headers;
+};
+
+export type copyAdminServiceBackupResponse =
+  | copyAdminServiceBackupResponseSuccess
+  | copyAdminServiceBackupResponseError;
+
+export const getCopyAdminServiceBackupUrl = (name: string) => {
+  return `/api/admin/services/backups/${encodeURIComponent(String(name))}/copy`;
+};
+
+export const copyAdminServiceBackup = async (
+  name: string,
+  headers: CopyAdminServiceBackupHeaders,
+  copyAdminServiceBackupBody?: CopyAdminServiceBackupBody,
+  options?: Parameters<typeof copyAdminServiceBackupRequest>[1],
+): Promise<copyAdminServiceBackupResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return copyAdminServiceBackupRequest<copyAdminServiceBackupResponse>(
+    getCopyAdminServiceBackupUrl(name),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      body: JSON.stringify(copyAdminServiceBackupBody),
+    },
+  );
+};
+
+export type downloadAdminServiceBackupResponse200 = {
+  data: undefined;
+  status: 200;
+};
+
+export type downloadAdminServiceBackupResponse303 = {
+  data: void;
+  status: 303;
+};
+
+export type downloadAdminServiceBackupResponse400 = {
+  data: DownloadAdminServiceBackup400;
+  status: 400;
+};
+
+export type downloadAdminServiceBackupResponse401 = {
+  data: DownloadAdminServiceBackup401;
+  status: 401;
+};
+
+export type downloadAdminServiceBackupResponse403 = {
+  data: DownloadAdminServiceBackup403;
+  status: 403;
+};
+
+export type downloadAdminServiceBackupResponse404 = {
+  data: DownloadAdminServiceBackup404;
+  status: 404;
+};
+
+export type downloadAdminServiceBackupResponse409 = {
+  data: DownloadAdminServiceBackup409;
+  status: 409;
+};
+
+export type downloadAdminServiceBackupResponse413 = {
+  data: DownloadAdminServiceBackup413;
+  status: 413;
+};
+
+export type downloadAdminServiceBackupResponse415 = {
+  data: DownloadAdminServiceBackup415;
+  status: 415;
+};
+
+export type downloadAdminServiceBackupResponse429 = {
+  data: DownloadAdminServiceBackup429;
+  status: 429;
+};
+
+export type downloadAdminServiceBackupResponse500 = {
+  data: DownloadAdminServiceBackup500;
+  status: 500;
+};
+
+export type downloadAdminServiceBackupResponse503 = {
+  data: DownloadAdminServiceBackup503;
+  status: 503;
+};
+
+export type downloadAdminServiceBackupResponseSuccess = downloadAdminServiceBackupResponse200 & {
+  headers: Headers;
+};
+export type downloadAdminServiceBackupResponseError = (
+  | downloadAdminServiceBackupResponse303
+  | downloadAdminServiceBackupResponse400
+  | downloadAdminServiceBackupResponse401
+  | downloadAdminServiceBackupResponse403
+  | downloadAdminServiceBackupResponse404
+  | downloadAdminServiceBackupResponse409
+  | downloadAdminServiceBackupResponse413
+  | downloadAdminServiceBackupResponse415
+  | downloadAdminServiceBackupResponse429
+  | downloadAdminServiceBackupResponse500
+  | downloadAdminServiceBackupResponse503
+) & {
+  headers: Headers;
+};
+
+export type downloadAdminServiceBackupResponse =
+  | downloadAdminServiceBackupResponseSuccess
+  | downloadAdminServiceBackupResponseError;
+
+const downloadAdminServiceBackupClient = (() => {
+  const getDownloadAdminServiceBackupUrl = (name: string) => {
+    return `/api/admin/services/backups/${encodeURIComponent(String(name))}/download`;
+  };
+
+  const downloadAdminServiceBackup = async (
+    name: string,
+    options?: Parameters<typeof downloadAdminServiceBackupRequest>[1],
+  ): Promise<downloadAdminServiceBackupResponse> => {
+    return downloadAdminServiceBackupRequest<downloadAdminServiceBackupResponse>(
+      getDownloadAdminServiceBackupUrl(name),
+      {
+        ...options,
+        method: "GET",
+      },
+    );
+  };
+
+  return { downloadAdminServiceBackup, getDownloadAdminServiceBackupUrl };
+})();
+export const getDownloadAdminServiceBackupUrl =
+  downloadAdminServiceBackupClient.getDownloadAdminServiceBackupUrl;
+type downloadAdminServiceBackupArguments = Parameters<
+  typeof downloadAdminServiceBackupClient.downloadAdminServiceBackup
+>;
+export const downloadAdminServiceBackup: (
+  name: downloadAdminServiceBackupArguments[0],
+  options: AdminByteResponseRequestOptions,
+) => ReturnType<typeof downloadAdminServiceBackupClient.downloadAdminServiceBackup> =
+  downloadAdminServiceBackupClient.downloadAdminServiceBackup;
+export const getDownloadAdminServiceBackupTarget = (
+  name: downloadAdminServiceBackupArguments[0],
+  options?: AdminNativeDownloadTargetOptions,
+): Promise<AdminNativeDownloadTarget> =>
+  bindAdminDownloadTarget("downloadAdminServiceBackup")(
+    getDownloadAdminServiceBackupUrl(name),
+    options,
+  );
+
 export type restoreAdminServiceBackupResponse200 = {
   data: RestoreAdminServiceBackup200;
   status: 200;
@@ -5335,6 +5605,117 @@ export const restoreAdminServiceBackup = async (
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
       body: JSON.stringify(restoreAdminServiceBackupBody),
+    },
+  );
+};
+
+export type verifyAdminServiceBackupResponse200 = {
+  data: VerifyAdminServiceBackup200;
+  status: 200;
+};
+
+export type verifyAdminServiceBackupResponse400 = {
+  data: VerifyAdminServiceBackup400;
+  status: 400;
+};
+
+export type verifyAdminServiceBackupResponse401 = {
+  data: VerifyAdminServiceBackup401;
+  status: 401;
+};
+
+export type verifyAdminServiceBackupResponse403 = {
+  data: VerifyAdminServiceBackup403;
+  status: 403;
+};
+
+export type verifyAdminServiceBackupResponse404 = {
+  data: VerifyAdminServiceBackup404;
+  status: 404;
+};
+
+export type verifyAdminServiceBackupResponse409 = {
+  data: VerifyAdminServiceBackup409;
+  status: 409;
+};
+
+export type verifyAdminServiceBackupResponse413 = {
+  data: VerifyAdminServiceBackup413;
+  status: 413;
+};
+
+export type verifyAdminServiceBackupResponse415 = {
+  data: VerifyAdminServiceBackup415;
+  status: 415;
+};
+
+export type verifyAdminServiceBackupResponse429 = {
+  data: VerifyAdminServiceBackup429;
+  status: 429;
+};
+
+export type verifyAdminServiceBackupResponse500 = {
+  data: VerifyAdminServiceBackup500;
+  status: 500;
+};
+
+export type verifyAdminServiceBackupResponseSuccess = verifyAdminServiceBackupResponse200 & {
+  headers: Headers;
+};
+export type verifyAdminServiceBackupResponseError = (
+  | verifyAdminServiceBackupResponse400
+  | verifyAdminServiceBackupResponse401
+  | verifyAdminServiceBackupResponse403
+  | verifyAdminServiceBackupResponse404
+  | verifyAdminServiceBackupResponse409
+  | verifyAdminServiceBackupResponse413
+  | verifyAdminServiceBackupResponse415
+  | verifyAdminServiceBackupResponse429
+  | verifyAdminServiceBackupResponse500
+) & {
+  headers: Headers;
+};
+
+export type verifyAdminServiceBackupResponse =
+  | verifyAdminServiceBackupResponseSuccess
+  | verifyAdminServiceBackupResponseError;
+
+export const getVerifyAdminServiceBackupUrl = (name: string) => {
+  return `/api/admin/services/backups/${encodeURIComponent(String(name))}/verify`;
+};
+
+export const verifyAdminServiceBackup = async (
+  name: string,
+  verifyAdminServiceBackupBody: VerifyAdminServiceBackupBody,
+  headers: VerifyAdminServiceBackupHeaders,
+  options?: Parameters<typeof verifyAdminServiceBackupRequest>[1],
+): Promise<verifyAdminServiceBackupResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return verifyAdminServiceBackupRequest<verifyAdminServiceBackupResponse>(
+    getVerifyAdminServiceBackupUrl(name),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      body: JSON.stringify(verifyAdminServiceBackupBody),
     },
   );
 };

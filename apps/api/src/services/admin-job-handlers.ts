@@ -1,3 +1,4 @@
+import { BACKUP_LONG_JOB_TYPES } from "@openmapx/core/jobs";
 import {
   createServiceBatchResult,
   type OpsResultFor,
@@ -10,8 +11,14 @@ import { executeAdminJobOperation } from "./admin-job-ops";
 import { JobOwnershipLost } from "./admin-job-state";
 import { getAdminOperation, parseAdminOperationInput } from "./admin-operation-catalog";
 import { assertKnownServiceIds, assertRegion } from "./admin-operation-input";
+import { activeBackupInterruption } from "./backup-interruption";
 import { invalidateBackupInventory, readBackupInventory } from "./backup-status";
-import type { JobContext } from "./job-runner";
+import { deleteTargetCopy } from "./backup-targets/delete-copy";
+import { invalidateTargetListing } from "./backup-targets/listing";
+import { activeBackupTarget, NO_BACKUP_TARGET_MESSAGE } from "./backup-targets/registry";
+import { UNKNOWN_INSTANCE_ID_MESSAGE } from "./backup-targets/retention";
+import { INTERRUPTED_BY_UPDATE } from "./job-interruption";
+import { type JobContext, jobRunner } from "./job-runner";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
 import { checkpointServiceBatch, finishServiceBatch } from "./service-batch-result";
 import {
@@ -79,6 +86,100 @@ function backupJobLabels(purpose: "manual" | "scheduled", jobId: string): Record
   };
 }
 
+type BackupLocation = "local" | "target";
+
+/**
+ * Where a delete removes copies. A manual delete without locations removes
+ * both; a count-retention delete only the local backup, since the target
+ * keeps its own count.
+ */
+function deleteLocations(input: unknown, retention: boolean): BackupLocation[] {
+  if (input === undefined) return retention ? ["local"] : ["local", "target"];
+  if (
+    !Array.isArray(input) ||
+    input.length === 0 ||
+    new Set(input).size !== input.length ||
+    !input.every((location) => location === "local" || location === "target")
+  )
+    throw new Error("A backup delete names each location, local or target, at most once");
+  if (retention && input.includes("target"))
+    throw new Error("A retention delete removes only the local backup");
+  return input as BackupLocation[];
+}
+
+/**
+ * Deletes this instance's copy of `name` on the enabled target and returns
+ * the objects deleted. Without a target, a delete that named the target
+ * fails and any other skips it (null). A delete that did not name the target
+ * tries it at best: a failure there is logged and returned, and the local
+ * delete goes ahead, leaving the copy to off-host retention and the bucket's
+ * expiry rule.
+ */
+async function deleteCopyOnTarget(
+  ctx: JobContext,
+  name: string,
+  named: boolean,
+): Promise<{ deleted: string[] } | { error: string } | null> {
+  const target = activeBackupTarget();
+  if (!target) {
+    if (named) throw new Error(NO_BACKUP_TARGET_MESSAGE);
+    return null;
+  }
+  try {
+    const { instanceId } = await readBackupInventory();
+    if (instanceId === null) throw new Error(UNKNOWN_INSTANCE_ID_MESSAGE);
+    const deleted = await deleteTargetCopy(target, instanceId, name, ctx.signal);
+    await ctx.log(
+      deleted.length > 0
+        ? `Deleted the copy of ${name} on ${target.id}`
+        : `${target.id} holds no copy of ${name}`,
+    );
+    return { deleted };
+  } catch (error) {
+    if (named || ctx.signal.aborted) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    await ctx.log(
+      `Could not delete the copy of ${name} on ${target.id}, so only the local backup is deleted: ${message}`,
+      "stderr",
+    );
+    return { error: message };
+  } finally {
+    invalidateTargetListing();
+  }
+}
+
+/**
+ * Enqueues the copy a create asked for, as its last step. While a copy or a
+ * restore test is queued or running, one long job at a time leaves it to the
+ * backup schedule, which copies the newest instance backup, and so does a
+ * failure to enqueue: the backup exists, so the create still succeeds. Null
+ * when no copy was enqueued.
+ */
+async function enqueueCopyOfCreated(ctx: JobContext, name: string): Promise<string | null> {
+  if (!activeBackupTarget()) {
+    await ctx.log(`No backup target is enabled, so ${name} is not copied off the host`);
+    return null;
+  }
+  for (const type of BACKUP_LONG_JOB_TYPES) {
+    if (await jobRunner.findActive(type)) {
+      await ctx.log(
+        `A copy or a restore test is running, so the backup schedule copies the newest instance backup later instead of ${name} now`,
+      );
+      return null;
+    }
+  }
+  try {
+    return await jobRunner.enqueue("backup.copy.run", { name }, null);
+  } catch (error) {
+    if (ctx.signal.aborted) throw error;
+    await ctx.log(
+      `Could not queue the copy of ${name}, so the backup schedule copies the newest instance backup later instead: ${error instanceof Error ? error.message : String(error)}`,
+      "stderr",
+    );
+    return null;
+  }
+}
+
 /**
  * A `backup.operation.run` job: a manual create, a restore, or a delete,
  * manual or for count retention. Whatever its outcome, it drops the cached
@@ -101,6 +202,8 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
     stopRunning?: boolean;
     leaveStopped?: boolean;
     reason?: unknown;
+    copyOffHost?: unknown;
+    locations?: unknown;
   };
 
   const op = payload.operation;
@@ -124,7 +227,13 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
         },
         "admin-job.backup.create",
       );
-      return { operation: op, backupId: result.backupId };
+      const copyJobId =
+        payload.copyOffHost === true ? await enqueueCopyOfCreated(ctx, result.backupId) : null;
+      return {
+        operation: op,
+        backupId: result.backupId,
+        ...(copyJobId === null ? {} : { copyJobId }),
+      };
     }
     case "restore": {
       const backupId = nonEmptyString(payload.name);
@@ -151,6 +260,21 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
       assertValidBackupName(backupId);
       if (payload.reason !== undefined && payload.reason !== "retention")
         throw new Error(`Unsupported backup delete reason: ${String(payload.reason)}`);
+      const locations = deleteLocations(payload.locations, payload.reason === "retention");
+      // The target's copy goes first: when the target was named, a failure
+      // there leaves the local backup, so the delete can be asked for again.
+      const onTarget = locations.includes("target")
+        ? await deleteCopyOnTarget(ctx, backupId, payload.locations !== undefined)
+        : null;
+      const location = {
+        ...(payload.locations !== undefined ? { locations } : {}),
+        ...(onTarget === null
+          ? {}
+          : "error" in onTarget
+            ? { targetError: onTarget.error }
+            : { deletedOnTarget: onTarget.deleted }),
+      };
+      if (!locations.includes("local")) return { operation: op, backupId, ...location };
       const result = await executeAdminJobOperation(
         ctx,
         { kind: "backup.delete", backupId },
@@ -160,6 +284,7 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
         operation: op,
         backupId: result.backupId,
         ...(payload.reason === "retention" ? { reason: "retention" } : {}),
+        ...location,
       };
     }
     default:
@@ -217,11 +342,37 @@ export async function handleBackupScheduleJob(
 }
 
 /**
+ * Whether the job's outcome is not settled by this failure: the agent's
+ * answer is still to be observed, the job lost its ownership, or it was
+ * cancelled or ran out of time.
+ */
+function settlesLater(error: unknown, signal: AbortSignal): boolean {
+  return (
+    error instanceof OpsObservationPending ||
+    error instanceof JobObservationPending ||
+    error instanceof JobOwnershipLost ||
+    (error instanceof ApiOpsError &&
+      (error.errorClass === "recovery_required" || error.errorClass === "timeout")) ||
+    (error instanceof Error && error.name === "AbortError") ||
+    signal.aborted
+  );
+}
+
+const VERIFY_CANCELLATION_CAUSE = {
+  restore: "a restore",
+  deletion: "the backup's deletion",
+} as const;
+
+/**
  * A `backup.verify.run` job: one `backup.verify` of the named backup. The
- * agent holds its backup-store lock for the whole verification, so the job
- * shares an admission slot with the scheduled backup (`BACKUP_STORE_JOB_TYPES`)
- * instead of letting a create wait behind it and fail busy. The job fails when
- * the backup does not pass; the agent has recorded the check either way.
+ * agent reads the backup under a read claim, not the store lock, so backups
+ * are created meanwhile; the job is one of the long backup jobs admitted one
+ * at a time (`BACKUP_LONG_JOB_TYPES`). The job fails when the backup does not
+ * pass; the agent has recorded the check either way. A run a restore or the
+ * backup's deletion cancelled fails too: it proved nothing. A run an update
+ * cancelled ends `interrupted by update`, which counts as no failure, and so
+ * does a restore test that ends without a result while an update is active
+ * (the agent refuses one during release maintenance).
  */
 export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<string, unknown>> {
   try {
@@ -232,17 +383,42 @@ export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<str
     const level = payload.level;
     if (level !== "integrity" && level !== "restore")
       throw new Error(`Unsupported backup verification level: ${String(level)}`);
-    const result = await executeAdminJobOperation(
-      ctx,
-      { kind: "backup.verify", backupId, level },
-      "admin-job.backup.verify",
-    );
+    let result: OpsResultFor<"backup.verify">;
+    try {
+      result = await executeAdminJobOperation(
+        ctx,
+        { kind: "backup.verify", backupId, level },
+        "admin-job.backup.verify",
+      );
+    } catch (error) {
+      // A restore test that ends without a result while an update is active
+      // was refused or cut short by its maintenance, which is no failure.
+      if (
+        level === "restore" &&
+        !settlesLater(error, ctx.signal) &&
+        (await activeBackupInterruption()) === "update"
+      )
+        throw new AdminJobFailure(INTERRUPTED_BY_UPDATE, { backupId, level });
+      throw error;
+    }
     const outcome = {
       backupId,
       level,
       integrity: result.integrity,
       ...(result.restoreTest ? { restoreTest: result.restoreTest } : {}),
+      ...(result.restoreTestCancelled ? { restoreTestCancelled: result.restoreTestCancelled } : {}),
     };
+    // A cancelled run tested nothing, and may not have read the backup at all.
+    // An update's prepare cancels it routinely: that is an interruption, not a failure.
+    if (result.restoreTestCancelled === "update")
+      throw new AdminJobFailure(INTERRUPTED_BY_UPDATE, outcome);
+    if (result.restoreTestCancelled)
+      throw new AdminJobFailure(
+        `The verification of backup ${backupId} was cancelled by ${VERIFY_CANCELLATION_CAUSE[result.restoreTestCancelled]}`,
+        outcome,
+      );
+    if (!result.integrity)
+      throw new AdminJobFailure(`Backup ${backupId} reported no integrity check`, outcome);
     if (!result.integrity.ok)
       throw new AdminJobFailure(`Backup ${backupId} failed its integrity check`, outcome);
     if (result.restoreTest && !result.restoreTest.ok && result.restoreTest.skipped === null)

@@ -9,6 +9,7 @@ import {
   createActivationTransactionScope,
   describeThrown,
   type HostIntegrationContext,
+  type HttpClient,
   type IntegrationContext,
   type IntegrationDataSource,
   IntegrationEventBus,
@@ -28,6 +29,11 @@ import {
   validateManifest,
   WEB_PLATFORM_VERSION,
 } from "@openmapx/integration-framework";
+import type {
+  BackupTargetHost,
+  BackupTargetProvider,
+  SendingHttpClient,
+} from "@openmapx/integration-framework/backup-target";
 import {
   integrationBackendBundlePath,
   resolveLayerSelectorPreview,
@@ -106,6 +112,10 @@ import {
   setAttributionIndex,
 } from "./services/attribution";
 import type { ManifestDataSource } from "./services/attribution/types";
+import {
+  registerBackupTargetProvider,
+  unregisterBackupTargetProvider,
+} from "./services/backup-targets/registry";
 import { loadAllBindingsByIntegration } from "./services/capability-bindings";
 import { disabledExtensionIntegrationIds } from "./services/installed-extension-state";
 import {
@@ -1162,6 +1172,7 @@ function buildIntegrationContext(args: {
         : Promise.resolve(new Set<string>());
     },
   };
+  if (integration.isBuiltIn) attachBackupTargetHost(ctx, integration, http, shutdownHandlers, live);
   contextControls.set(ctx, {
     releaseActivations() {
       const released = pendingActivations ?? [];
@@ -1179,6 +1190,36 @@ function buildIntegrationContext(args: {
     },
   });
   return ctx;
+}
+
+/**
+ * Hands a built-in integration the backup target registrar: its own HTTP
+ * client, which can `send`, and `register`, whose provider is removed again
+ * when this generation of the integration shuts down. Installed integrations
+ * never get it.
+ */
+function attachBackupTargetHost(
+  ctx: HostIntegrationContext,
+  integration: LoadedIntegration,
+  http: SendingHttpClient,
+  shutdownHandlers: Array<() => Promise<void>>,
+  live: <A extends unknown[], R>(
+    method: string,
+    fn: (...args: A) => R,
+    inert: () => R,
+  ) => (...args: A) => R,
+): void {
+  const backupTargets: BackupTargetHost = Object.freeze({
+    http,
+    register: live(
+      "backupTargets.register",
+      (provider: BackupTargetProvider) =>
+        registerBackupTargetProvider(ctx.id, provider, integration),
+      () => undefined,
+    ),
+  });
+  Object.defineProperty(ctx, "backupTargets", { value: backupTargets, enumerable: true });
+  shutdownHandlers.push(async () => unregisterBackupTargetProvider(ctx.id, integration));
 }
 
 /** Host-side controls over a context's registrations that the integration cannot reach. */
@@ -1255,16 +1296,44 @@ const PUBLIC_CONTEXT_MEMBERS: Readonly<Record<keyof IntegrationContext, true>> =
  * data sources stay visible. The data-use policy is cut down to the
  * integration's own sources, so it reveals nothing about other integrations.
  */
+/** Every member of the public `HttpClient`; the compiler keeps the list complete. */
+const PUBLIC_HTTP_CLIENT_MEMBERS: Readonly<Record<keyof HttpClient, true>> = {
+  get: true,
+  post: true,
+  getResponse: true,
+  postResponse: true,
+  getBytes: true,
+  getText: true,
+  postText: true,
+  getStream: true,
+};
+
+/**
+ * The public members of the host's client, bound to it: the methods built-in
+ * backup targets use (`send`) stay with the host.
+ */
+function publicHttpClient(client: HttpClient): HttpClient {
+  const view: Record<string, unknown> = {};
+  for (const member of Object.keys(PUBLIC_HTTP_CLIENT_MEMBERS) as (keyof HttpClient)[])
+    view[member] = client[member].bind(client);
+  return Object.freeze(view) as unknown as HttpClient;
+}
+
 function publicIntegrationContext(ctx: HostIntegrationContext): IntegrationContext {
   const ownDisallowedSourceIds = async (): Promise<ReadonlySet<string>> => {
     const disallowed = (await ctx.getDisallowedSourceIds?.()) ?? new Set<string>();
     const own = new Set([ctx.id, ...(ctx.manifest.dataSources ?? []).map((s) => s.sourceId)]);
     return new Set([...disallowed].filter((sourceId) => own.has(sourceId)));
   };
+  const http = publicHttpClient(ctx.http);
   const view = {};
   for (const member of Object.keys(PUBLIC_CONTEXT_MEMBERS) as (keyof IntegrationContext)[]) {
     const get =
-      member === "getDisallowedSourceIds" ? () => ownDisallowedSourceIds : () => ctx[member];
+      member === "getDisallowedSourceIds"
+        ? () => ownDisallowedSourceIds
+        : member === "http"
+          ? () => http
+          : () => ctx[member];
     Object.defineProperty(view, member, { enumerable: true, get });
   }
   return Object.freeze(view) as IntegrationContext;

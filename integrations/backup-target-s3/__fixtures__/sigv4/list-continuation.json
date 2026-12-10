@@ -1,0 +1,24 @@
+{
+  "source": "Hand-computed: parameters sorted by key; '/', '+' and '=' in a continuation token encoded",
+  "input": {
+    "method": "GET",
+    "url": "https://examplebucket.s3.amazonaws.com/?list-type=2&prefix=omx%2F&continuation-token=1%2FAb%2Bc%3D%3D",
+    "headers": {},
+    "payloadSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "region": "us-east-1",
+    "now": "2013-05-24T00:00:00Z"
+  },
+  "canonicalRequest": [
+    "GET",
+    "/",
+    "continuation-token=1%2FAb%2Bc%3D%3D&list-type=2&prefix=omx%2F",
+    "host:examplebucket.s3.amazonaws.com",
+    "x-amz-content-sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "x-amz-date:20130524T000000Z",
+    "",
+    "host;x-amz-content-sha256;x-amz-date",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  ],
+  "signedHeaders": "host;x-amz-content-sha256;x-amz-date",
+  "signature": "c9fd215433a2285ca01b540a7a2e5af8c5d3e979889bcb0e078d189a199ffc82"
+}

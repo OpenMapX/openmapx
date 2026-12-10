@@ -3,6 +3,8 @@ export * from "./artifact-transfer";
 export * from "./artifact-transfer-capability";
 export { ArtifactStageTransportError } from "./artifact-transfer-client";
 export * from "./backup-prune";
+export * from "./backup-stream-capability";
+export * from "./backup-stream-client";
 export * from "./catalog-pin-approval";
 export * from "./client";
 export {

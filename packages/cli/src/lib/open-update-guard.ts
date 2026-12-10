@@ -12,7 +12,9 @@ import { repoPaths } from "./paths";
  *
  * Left out, because they change no configuration and recreate nothing:
  * stopping and restarting services, `compose down`, `backup create`,
- * `backup verify` (which writes only its check record), the
+ * `backup verify` (which writes only its check record), `backup export`
+ * (which writes a file outside the store) and `backup import` (which adds a
+ * backup under a name not yet in the store and replaces none), the
  * `control` exits (`status`, `clear`, `resolve`, `safe-mode`), every read, and
  * the data-manager's own data steps. Commands that go through the
  * administrative API (`system converge`, `extensions …`, `update apply`) are

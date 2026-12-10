@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 
-import type { AdminBackupStatus, AdminServiceBackup } from "@openmapx/core/api-contracts";
+import type {
+  AdminBackupStatus,
+  AdminServiceBackup,
+  AdminServiceBackups,
+} from "@openmapx/core/api-contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryWrapper, render, screen, userEvent, within } from "@/test";
 
@@ -12,6 +16,20 @@ vi.mock("@/integration-api/runtime/EnvProvider", () => ({
 
 const fetchMock = vi.fn();
 vi.stubGlobal("fetch", fetchMock);
+
+const download = vi.hoisted(() => ({ navigate: vi.fn() }));
+vi.mock("@/lib/admin/adminDocumentExit", async (original) => ({
+  ...(await original<typeof import("@/lib/admin/adminDocumentExit")>()),
+  navigateAdminDocument: download.navigate,
+}));
+vi.mock("@openmapx/core/api-admin-sdk", async (original) => ({
+  ...(await original<typeof import("@openmapx/core/api-admin-sdk")>()),
+  // jsdom's page origin is not the fixture API's; the target is what a same-origin page builds.
+  getDownloadAdminServiceBackupTarget: async (name: string) => ({
+    url: `http://test.local/api/admin/services/backups/${name}/download`,
+    ownership: "browser",
+  }),
+}));
 
 import { AdminJobEffectsProvider } from "@/lib/admin/adminJobEffects";
 
@@ -48,10 +66,90 @@ const status: AdminBackupStatus = {
   stale: null,
   slotHolder: null,
   verifying: false,
+  verifyWeekly: true,
+  lastRestoreTest: null,
+  verification: null,
   count: 2,
   totalBytes: 4096,
   inventoryAvailable: true,
+  newestOffHostCopyAt: null,
+  encryption: "on",
+  target: null,
 };
+
+type TargetStatus = NonNullable<AdminBackupStatus["target"]>;
+const targetStatus: TargetStatus = {
+  id: "backup-target-s3",
+  label: "Example Storage",
+  prefix: "openmapx/",
+  state: "listed",
+  error: null,
+  copyCount: 2,
+  lifecycleRule: "present",
+  refusal: null,
+  expiryDays: 31,
+  copiesNeedingRemovedKey: null,
+  unreadable: [],
+  lastCopy: null,
+  lastRetention: null,
+};
+const targetCopy = (name: string) => ({
+  name,
+  createdAt: "2026-12-01T04:23:00.000Z",
+  expiresAt: "2026-12-31T04:23:00.000Z",
+  scope: "instance",
+  purpose: "scheduled" as const,
+  sizeBytes: 2048,
+  encrypted: true,
+});
+const targetListing: NonNullable<AdminServiceBackups["target"]> = {
+  id: "backup-target-s3",
+  label: "Example Storage",
+  state: "listed",
+  error: null,
+  copies: [targetCopy("backup-scheduled"), targetCopy("backup-gone-here")],
+};
+const withTarget = (
+  overrides: Partial<TargetStatus> = {},
+  extra: Partial<AdminBackupStatus> = {},
+) => ({
+  statusBody: {
+    ...status,
+    newestOffHostCopyAt: "2026-12-01T04:23:00.000Z",
+    target: { ...targetStatus, ...overrides },
+    ...extra,
+  },
+  target: targetListing,
+});
+
+const RECIPIENT = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
+function platformConfiguration(backupRecipients: string[]) {
+  const sources = {
+    domain: "host",
+    acmeEmail: "host",
+    releaseSelector: "host",
+    defaultRegion: "host",
+    backupRetentionDays: "host",
+    backupRecipients: "host",
+  };
+  return {
+    expectedCurrentRevisionId: null,
+    configuration: { version: 1 },
+    values: {
+      domain: "maps.example.org",
+      acmeEmail: "admin@example.org",
+      releaseSelector: "stable",
+      defaultRegion: null,
+      backupRetentionDays: 30,
+      backupRecipients,
+    },
+    sources,
+    pending: [],
+  };
+}
+
+/** The requests the page sent that change something, with their bodies. */
+const mutations: Array<{ method: string; path: string; body: unknown }> = [];
 
 function serve(
   backups: AdminServiceBackup[] | null,
@@ -60,10 +158,30 @@ function serve(
     importLeftovers = [] as string[],
     invalidEntryCount = 0,
     deleteResponse = () => Response.json({ ok: true, jobId: "delete-job" }),
+    verifyResponse = () => Response.json({ ok: true, jobId: "verify-job" }),
+    recipients = [] as string[] | null | "pending",
+    target = null as AdminServiceBackups["target"],
   } = {},
 ) {
   fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
     const url = new URL(input);
+    if (init?.method && init.method !== "GET")
+      mutations.push({
+        method: init.method,
+        path: url.pathname,
+        body: typeof init.body === "string" ? JSON.parse(init.body) : undefined,
+      });
+    if (init?.method === "POST" && url.pathname.endsWith("/copy"))
+      return Response.json({ ok: true, jobId: "copy-job" });
+    if (init?.method === "POST" && url.pathname.endsWith("/verify")) return verifyResponse();
+    if (init?.method === "POST" && url.pathname === "/api/admin/services/backups")
+      return Response.json({ ok: true, jobId: "create-job" });
+    if (url.pathname === "/api/admin/platform/configuration") {
+      if (recipients === "pending") return new Promise<Response>(() => {});
+      return recipients
+        ? Response.json(platformConfiguration(recipients))
+        : Response.json({ error: "Platform configuration is unavailable" }, { status: 503 });
+    }
     if (init?.method === "DELETE" && url.pathname.startsWith("/api/admin/services/backups/"))
       return deleteResponse();
     if (url.pathname.startsWith("/api/admin/jobs/"))
@@ -78,6 +196,7 @@ function serve(
             root: "ops-agent-managed",
             importLeftovers,
             retentionDays: 30,
+            target,
           })
         : Response.json({ error: "Internal Server Error" }, { status: 500 });
     if (url.pathname === "/api/admin/settings") return Response.json({ groups: [] });
@@ -131,6 +250,7 @@ const unsafe: AdminServiceBackup = {
 
 afterEach(() => {
   fetchMock.mockReset();
+  mutations.length = 0;
 });
 
 describe("BackupsPage", () => {
@@ -281,6 +401,448 @@ describe("BackupsPage", () => {
     expect(await within(dialog).findByText(error)).toBeVisible();
     expect(screen.getByRole("dialog")).toBe(dialog);
     expect(within(dialog).getByRole("button", { name: "Delete" })).toBeEnabled();
+  });
+
+  it("warns before a download that would not be encrypted, then hands it to the browser", async () => {
+    const user = userEvent.setup();
+    serve([scheduled], { recipients: [] });
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    const button = within(row).getByRole("button", { name: "Download backup" });
+    await vi.waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/so this file is not encrypted/)).toBeVisible();
+    expect(download.navigate).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Download" }));
+    expect(download.navigate).toHaveBeenCalledWith(
+      "http://test.local/api/admin/services/backups/backup-scheduled/download",
+      "download",
+    );
+  });
+
+  it("downloads an encrypted backup without the warning", async () => {
+    const user = userEvent.setup();
+    serve([scheduled], { recipients: [RECIPIENT] });
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    const button = within(row).getByRole("button", { name: "Download backup" });
+    await vi.waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    await vi.waitFor(() =>
+      expect(download.navigate).toHaveBeenCalledWith(
+        "http://test.local/api/admin/services/backups/backup-scheduled/download",
+        "download",
+      ),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("warns when the recipients cannot be read", async () => {
+    const user = userEvent.setup();
+    serve([scheduled], { recipients: null });
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    const button = within(row).getByRole("button", { name: "Download backup" });
+    await vi.waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/The backup recipients could not be read/)).toBeVisible();
+    expect(within(dialog).queryByText(/No backup recipients are configured/)).toBeNull();
+  });
+
+  it("offers no download until it knows whether the file would be encrypted", async () => {
+    serve([scheduled], { recipients: "pending" });
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    expect(within(row).getByRole("button", { name: "Download backup" })).toBeDisabled();
+    expect(within(row).getByRole("button", { name: "Restore backup" })).toBeEnabled();
+  });
+
+  it("offers no download of a corrupt entry", async () => {
+    serve([missingFile]);
+    mount();
+    const row = (await screen.findByText("backup-broken")).closest("tr") as HTMLElement;
+    expect(within(row).getByRole("button", { name: "Download backup" })).toBeDisabled();
+  });
+});
+
+describe("BackupsPage restore tests", () => {
+  const services: AdminServiceBackup = {
+    ...scheduled,
+    name: "backup-services",
+    createdAt: "2026-11-30T04:23:00.000Z",
+    scope: "services",
+  };
+  const testButton = (row: HTMLElement) =>
+    within(row).getByRole("button", { name: "Test restore now" });
+  const offered = (button: HTMLElement) => expect(button).not.toHaveAttribute("aria-disabled");
+  const blocked = (button: HTMLElement, reason: string) => {
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleDescription(reason);
+  };
+
+  it("test-restores an instance backup now and offers it for no services backup", async () => {
+    const user = userEvent.setup();
+    serve([scheduled, services]);
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    const other = screen.getByText("backup-services").closest("tr") as HTMLElement;
+    blocked(testButton(other), "Only an instance backup can be test-restored");
+    // A blocked test stays reachable by keyboard, says why, and does nothing when pressed.
+    expect(testButton(other)).not.toBeDisabled();
+    await user.hover(testButton(other));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Only an instance backup can be test-restored",
+    );
+    await user.click(testButton(other));
+    expect(mutations).toEqual([]);
+    await vi.waitFor(() => offered(testButton(row)));
+    await user.click(testButton(row));
+    await vi.waitFor(() =>
+      expect(mutations).toContainEqual({
+        method: "POST",
+        path: "/api/admin/services/backups/backup-scheduled/verify",
+        body: { level: "restore" },
+      }),
+    );
+  });
+
+  it("offers the test again after the server refused it", async () => {
+    const user = userEvent.setup();
+    serve([scheduled], {
+      verifyResponse: () =>
+        Response.json({ error: "A copy or restore test is already running" }, { status: 409 }),
+    });
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    await vi.waitFor(() => offered(testButton(row)));
+    await user.click(testButton(row));
+    await vi.waitFor(() => expect(mutations).toHaveLength(1));
+    await vi.waitFor(() => offered(testButton(row)));
+  });
+
+  it("offers no test while a copy runs, and orders the row's actions download, copy, test, restore, delete", async () => {
+    serve([scheduled], {
+      statusBody: {
+        ...status,
+        slotHolder: {
+          jobId: "copy-job",
+          type: "backup.copy.run",
+          operation: null,
+          status: "running",
+          startedAt: "2026-12-01T06:00:00.000Z",
+        },
+      },
+    });
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    await vi.waitFor(() => blocked(testButton(row), "A copy or restore test is already running"));
+    const labels = within(row)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+    const order = [
+      "Download backup",
+      "Copy off-host now",
+      "Test restore now",
+      "Restore backup",
+      "Delete backup",
+    ].map((label) => labels.indexOf(label));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((left, right) => left - right)).toEqual(order);
+  });
+
+  it("marks the backup under test and offers no second test while one runs", async () => {
+    serve(
+      [scheduled, { ...scheduled, name: "backup-older", createdAt: "2026-11-28T04:23:00.000Z" }],
+      {
+        statusBody: {
+          ...status,
+          verifying: true,
+          verification: {
+            jobId: "verify-job",
+            name: "backup-scheduled",
+            level: "restore",
+            status: "running",
+            startedAt: "2026-12-01T06:00:00.000Z",
+          },
+        },
+      },
+    );
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    expect(await within(row).findByText("Restore test running")).toBeVisible();
+    expect(within(row).getByRole("progressbar", { name: "Restore test running" })).toBeVisible();
+    const older = screen.getByText("backup-older").closest("tr") as HTMLElement;
+    expect(within(older).queryByText("Restore test running")).toBeNull();
+    blocked(testButton(older), "A copy or restore test is already running");
+    blocked(testButton(row), "A copy or restore test is already running");
+  });
+
+  it("shows each backup's own restore test result in its checks", async () => {
+    serve([
+      {
+        ...scheduled,
+        checks: {
+          integrity: { at: "2026-12-01T05:00:00.000Z", ok: true },
+          restoreTest: {
+            at: "2026-12-01T06:00:00.000Z",
+            ok: false,
+            durationMs: 1000,
+            skipped: null,
+          },
+        },
+      },
+    ]);
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    expect(within(row).getByText(/^Restore test failed /)).toBeVisible();
+  });
+
+  it("keeps the test action on the cards of a narrow screen", async () => {
+    const matchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    try {
+      serve([scheduled]);
+      mount();
+      const card = (await screen.findByText("backup-scheduled")).closest("li") as HTMLElement;
+      await vi.waitFor(() => expect(testButton(card)).toBeEnabled());
+    } finally {
+      window.matchMedia = matchMedia;
+    }
+  });
+});
+
+describe("BackupsPage off-host copies", () => {
+  const copied: AdminServiceBackup = { ...scheduled, locations: ["local", "target"] };
+  const localOnly: AdminServiceBackup = {
+    ...scheduled,
+    name: "backup-local-only",
+    createdAt: "2026-11-30T04:23:00.000Z",
+    locations: ["local"],
+  };
+  const section = () => screen.getByRole("region", { name: "Off-host copies" });
+
+  it("points to the S3 target while none is set up and offers no copy", async () => {
+    serve([localOnly]);
+    mount();
+    const row = (await screen.findByText("backup-local-only")).closest("tr") as HTMLElement;
+    expect(within(row).getByText("This host")).toBeVisible();
+    expect(within(row).getByRole("button", { name: "Copy off-host now" })).toBeDisabled();
+    expect(
+      within(section()).getByText(/No off-host target is set up, so backups exist only/),
+    ).toBeVisible();
+    expect(
+      within(section()).getByRole("link", { name: "Set up the S3 backup target" }),
+    ).toHaveAttribute("href", "/admin/integrations/backup-target-s3");
+    expect(screen.queryByLabelText("Also copy off-host")).toBeNull();
+  });
+
+  it("shows where each backup is kept and copies one off-host now", async () => {
+    const user = userEvent.setup();
+    serve([copied, localOnly], withTarget());
+    mount();
+    const row = (await screen.findByText("backup-local-only")).closest("tr") as HTMLElement;
+    const both = screen.getByText("backup-scheduled").closest("tr") as HTMLElement;
+    expect(within(both).getByText("Off-host")).toBeVisible();
+    expect(within(both).getByRole("button", { name: "Copy off-host now" })).toBeDisabled();
+    await vi.waitFor(() =>
+      expect(within(row).getByRole("button", { name: "Copy off-host now" })).toBeEnabled(),
+    );
+    await user.click(within(row).getByRole("button", { name: "Copy off-host now" }));
+    await vi.waitFor(() =>
+      expect(mutations).toContainEqual({
+        method: "POST",
+        path: "/api/admin/services/backups/backup-local-only/copy",
+        body: undefined,
+      }),
+    );
+  });
+
+  it("copies a new backup off-host unless the operator unticks it", async () => {
+    const user = userEvent.setup();
+    serve([copied], withTarget());
+    mount();
+    const box = await screen.findByLabelText("Also copy off-host");
+    expect(box).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Create backup" }));
+    await vi.waitFor(() =>
+      expect(mutations.at(-1)).toMatchObject({
+        path: "/api/admin/services/backups",
+        body: { copyOffHost: true },
+      }),
+    );
+    await user.click(box);
+    await user.click(screen.getByRole("button", { name: "Create backup" }));
+    await vi.waitFor(() => expect(mutations).toHaveLength(2));
+    expect(mutations[1]?.body).toEqual({});
+  });
+
+  it("deletes the copies the operator ticks and needs at least one", async () => {
+    const user = userEvent.setup();
+    serve([copied], withTarget());
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Delete backup" }));
+    const dialog = await screen.findByRole("dialog");
+    const local = within(dialog).getByRole("checkbox", { name: "On this host" });
+    const offHost = within(dialog).getByRole("checkbox", {
+      name: "On the off-host target (Example Storage)",
+    });
+    expect(local).toBeChecked();
+    expect(offHost).toBeChecked();
+    await user.click(local);
+    await user.click(offHost);
+    expect(within(dialog).getByText("Choose at least one place.")).toBeVisible();
+    expect(within(dialog).getByRole("button", { name: "Delete" })).toBeDisabled();
+    await user.click(offHost);
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await vi.waitFor(() =>
+      expect(mutations).toContainEqual({
+        method: "DELETE",
+        path: "/api/admin/services/backups/backup-scheduled",
+        body: { locations: ["target"] },
+      }),
+    );
+  });
+
+  it("asks nothing about locations for a backup without an off-host copy and deletes it locally", async () => {
+    const user = userEvent.setup();
+    serve([localOnly], withTarget());
+    mount();
+    const row = (await screen.findByText("backup-local-only")).closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Delete backup" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("checkbox")).toBeNull();
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await vi.waitFor(() => expect(mutations).toHaveLength(1));
+    expect(mutations[0]?.body).toEqual({ locations: ["local"] });
+  });
+
+  it("states the target, the checked rule and the newest copy", async () => {
+    serve([copied], withTarget());
+    mount();
+    expect(await screen.findByText("Copies go to Example Storage.")).toBeVisible();
+    expect(within(section()).getByText("2 copies of this instance on the target.")).toBeVisible();
+    expect(within(section()).getByText(/The bucket's expiry rule was checked/)).toBeVisible();
+    expect(
+      within(section()).getByText(
+        "Expiration: 31 days on prefix openmapx/; abort incomplete multipart uploads after 1 day",
+      ),
+    ).toBeVisible();
+    const strip = screen.getByRole("region", { name: "Backup status" });
+    expect(within(strip).getByText("Newest off-host copy")).toBeVisible();
+    expect(within(strip).getByText("Checked")).toBeVisible();
+    expect(within(strip).getByText("On")).toBeVisible();
+    expect(within(section()).getByRole("link", { name: "Target settings" })).toHaveAttribute(
+      "href",
+      "/admin/integrations/backup-target-s3",
+    );
+  });
+
+  it("says why the bucket was refused and which rule it needs", async () => {
+    serve(
+      [copied],
+      withTarget({
+        lifecycleRule: "unchecked",
+        refusal: "Versioned buckets keep deleted backups; add a rule that expires old versions",
+        prefix: "",
+      }),
+    );
+    mount();
+    expect(await screen.findByText("The bucket was refused")).toBeVisible();
+    expect(
+      within(section()).getByText(
+        /Nothing is copied until the bucket passes the check: Versioned buckets keep/,
+      ),
+    ).toBeVisible();
+    expect(within(section()).getByText(/on prefix \(the bucket's top level\)/)).toBeVisible();
+    const strip = screen.getByRole("region", { name: "Backup status" });
+    expect(within(strip).getByText("Bucket refused")).toBeVisible();
+  });
+
+  it("warns that off-host copies are not encrypted", async () => {
+    serve([copied], withTarget({}, { encryption: "off" }));
+    mount();
+    expect(await screen.findByText("Off-host copies are not encrypted")).toBeVisible();
+    expect(
+      within(section()).getByText(/contain the instance's secrets key and its sign-in secret/),
+    ).toBeVisible();
+  });
+
+  it("reports a failed copy, removed keys and unreadable copies", async () => {
+    serve(
+      [copied],
+      withTarget({
+        lastCopy: {
+          jobId: "job-copy",
+          name: "backup-scheduled",
+          outcome: "failed",
+          at: "2026-12-01T05:00:00.000Z",
+          error: "Access denied",
+        },
+        copiesNeedingRemovedKey: { count: 2, until: "2026-12-31T04:23:00.000Z" },
+        unreadable: [{ object: "x.broken.omxbackup.json", reason: "Backup sidecar is not JSON" }],
+      }),
+    );
+    mount();
+    expect(
+      await within(await screen.findByRole("region", { name: "Off-host copies" })).findByText(
+        /The last copy of backup-scheduled failed on .*: Access denied/,
+      ),
+    ).toBeVisible();
+    expect(within(section()).getByText(/2 copies still need a removed key until/)).toBeVisible();
+    expect(within(section()).getByText(/1 copy on the target could not be read/)).toBeVisible();
+    expect(
+      within(section()).getByText("x.broken.omxbackup.json: Backup sidecar is not JSON"),
+    ).toBeVisible();
+  });
+
+  it("lists copies only on the target and deletes all of this instance's copies there", async () => {
+    const user = userEvent.setup();
+    serve([copied], withTarget());
+    mount();
+    await screen.findByText("Copies go to Example Storage.");
+    expect(await within(section()).findByText("Only on the target")).toBeVisible();
+    expect(within(section()).getByText("backup-gone-here")).toBeVisible();
+    expect(
+      within(section()).getByRole("button", {
+        name: "Delete the copy of backup-gone-here on the target",
+      }),
+    ).toBeEnabled();
+    await user.click(
+      within(section()).getByRole("button", {
+        name: "Delete this instance's copies on the target",
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText(/all 2 copies of this instance on Example Storage/),
+    ).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await vi.waitFor(() => expect(mutations).toHaveLength(2));
+    expect(mutations).toEqual([
+      {
+        method: "DELETE",
+        path: "/api/admin/services/backups/backup-scheduled",
+        body: { locations: ["target"] },
+      },
+      {
+        method: "DELETE",
+        path: "/api/admin/services/backups/backup-gone-here",
+        body: { locations: ["target"] },
+      },
+    ]);
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
 

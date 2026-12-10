@@ -1,0 +1,60 @@
+{
+  "formatVersion": 1,
+  "name": "pre-update-0193a8f2-7c4e-7d21-9b3f-5e8a1c2d4f60",
+  "createdAt": "2026-12-01T04:23:00.000Z",
+  "expiresAt": "2026-12-31T04:23:00.000Z",
+  "scope": "instance",
+  "labels": {
+    "openmapx.purpose": "pre-update",
+    "openmapx.job": "0193a8f2-7c4e-7d21-9b3f-5e8a1c2d4f60",
+    "openmapx.targetRelease": "v1.1.0",
+    "openmapx.generation": "cfg1_2lpRHUdbauHyqTOm0BcZ2ewhoFsKZFx0LknNqCNVtew",
+    "openmapx.extension": "openconditions"
+  },
+  "release": {
+    "release": "v1.0.0",
+    "manifestDigest": "524f04ab3c097f3991d320cdef669d9b003a8b9f693431e1e4cbfed61963741b",
+    "ociDigest": "d866174082a3b4170b4912d48b981ebd9463117c4b8b3ec252072d26fbf31369"
+  },
+  "databaseMigration": { "tag": "0000_baseline", "when": 1795143600000 },
+  "keys": {
+    "secretsKey": "a256643a5643a69645fb941e99a8e03230d42b44ac47280c7e6ae1b03fc4f0a5",
+    "erasureJournalKey": "c462a991e91154cd87f808002a307e187285638de4be26a1e2f0f3c774556531"
+  },
+  "services": [{ "id": "postgis", "version": "1.0.0" }, { "id": "traefik", "version": "1.0.0" }],
+  "components": [
+    {
+      "kind": "database",
+      "service": "postgis",
+      "volume": "openmapx-pgdata",
+      "file": "postgis__openmapx-pgdata.dump",
+      "sizeBytes": 1174,
+      "sha256": "4114128e928d58ad58d7c3c092a57ba219097f570ce9082f0f21e2cb45a7af67",
+      "postgresUser": "postgres",
+      "postgresDb": "openmapx"
+    },
+    {
+      "kind": "search-index",
+      "file": "search__index.bin",
+      "sizeBytes": 84,
+      "sha256": "5bbc5a7d84f43b6fccdf998d53c3fb517b16ccf61386b17a1289e3d60155f36f",
+      "shards": 1
+    },
+    {
+      "kind": "volume",
+      "service": "traefik",
+      "volume": "openmapx-traefik-acme",
+      "resolvedName": "openmapx_openmapx-traefik-acme",
+      "file": "traefik__openmapx-traefik-acme.tar.gz",
+      "sizeBytes": 87,
+      "sha256": "a687e6a4920efc99985e5eb8f0e7120d48f0df3d87bfacd3e66de0b4eba1e850"
+    },
+    {
+      "kind": "recovery-kit",
+      "file": "recovery-kit.tar",
+      "sizeBytes": 65,
+      "sha256": "5ca71d409650bf54b982ebefa095a2b48e4eda0c65b36c67bb753a80493a8230",
+      "journal": { "coverageStartedAt": "2026-10-01T00:00:00.000Z", "requests": 4 }
+    }
+  ]
+}

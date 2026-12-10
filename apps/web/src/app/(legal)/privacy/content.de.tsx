@@ -41,6 +41,7 @@ export default function PrivacyContentDe({
     serverLogRetentionDays,
     backupRetentionDays,
     auditLogRetentionDays,
+    backupTarget,
   } = legal;
   const T = privacyTitles("de");
   // Unknown extensions may add processing, so the overview keeps the bullet.
@@ -59,7 +60,7 @@ export default function PrivacyContentDe({
           mb: 4,
         }}
       >
-        Zuletzt aktualisiert: 6. Dezember 2026
+        Zuletzt aktualisiert: 10. Dezember 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -1357,9 +1358,18 @@ export default function PrivacyContentDe({
               und ausschließlich zur Wiederherstellung nach einem Ausfall verwendet, nicht für
               andere Verarbeitungen. Kürzlich gelöschte oder geänderte Daten können bis zum Ablauf
               der Sicherungen darin verbleiben: Das Löschen von Live-Daten schreibt eine Sicherung
-              nicht um. Bei einer Wiederherstellung wird ein pseudonymes Löschjournal abgespielt,
-              sodass gelöschte Konten gelöscht bleiben. Fragen zu Ihren Daten in Sicherungen richten
-              Sie an {email}.
+              nicht um. Diese Instanz löscht jede Sicherung, wenn diese Frist endet.{" "}
+              {backupTarget &&
+                `Kopien werden außerdem außerhalb dieses Servers bei ${backupTarget.label} gespeichert${
+                  backupTarget.encrypted === null
+                    ? ""
+                    : backupTarget.encrypted
+                      ? ", verschlüsselt"
+                      : ", nicht verschlüsselt"
+                }. Sie werden mit derselben Aufbewahrungsfrist gelöscht, sowohl von dieser Instanz als auch durch die Ablaufregel des Speicheranbieters, die sie auch dann entfernt, wenn diese Instanz nicht erreichbar ist. `}
+              Bei einer Wiederherstellung wird ein pseudonymes Löschjournal abgespielt, sodass
+              gelöschte Konten gelöscht bleiben. Fragen zu Ihren Daten in Sicherungen richten Sie an{" "}
+              {email}.
             </Typography>
           </li>
           <li>

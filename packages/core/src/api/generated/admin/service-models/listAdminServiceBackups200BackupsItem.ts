@@ -5,6 +5,7 @@ import type { ListAdminServiceBackups200BackupsItemComponentsItem } from "./list
 import type { ListAdminServiceBackups200BackupsItemCorruptReason } from "./listAdminServiceBackups200BackupsItemCorruptReason";
 import type { ListAdminServiceBackups200BackupsItemExtensionsItem } from "./listAdminServiceBackups200BackupsItemExtensionsItem";
 import type { ListAdminServiceBackups200BackupsItemLabels } from "./listAdminServiceBackups200BackupsItemLabels";
+import type { ListAdminServiceBackups200BackupsItemLocationsItem } from "./listAdminServiceBackups200BackupsItemLocationsItem";
 import type { ListAdminServiceBackups200BackupsItemPurpose } from "./listAdminServiceBackups200BackupsItemPurpose";
 
 export type ListAdminServiceBackups200BackupsItem = {
@@ -39,4 +40,5 @@ export type ListAdminServiceBackups200BackupsItem = {
   totalBytes: number;
   corrupt?: true;
   corruptReason?: ListAdminServiceBackups200BackupsItemCorruptReason;
+  locations?: ListAdminServiceBackups200BackupsItemLocationsItem[];
 };

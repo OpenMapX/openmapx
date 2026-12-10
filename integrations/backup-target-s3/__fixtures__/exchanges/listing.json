@@ -1,0 +1,17 @@
+{
+  "objectsPage1": {
+    "status": 200,
+    "headers": { "content-type": "application/xml" },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Name>backups</Name><Prefix>omx/0b9d6c58-63c6-4b52-9a8e-7d39d1b4f8a1.</Prefix><KeyCount>2</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>true</IsTruncated><NextContinuationToken>1/Ab+c==</NextContinuationToken><Contents><Key>omx/0b9d6c58-63c6-4b52-9a8e-7d39d1b4f8a1.2026-12-01T04-23-00Z.omxbackup.age</Key><LastModified>2026-12-01T04:30:11.000Z</LastModified><ETag>\"9b2cf535f27731c974343645a3985328-3\"</ETag><Size>150000000</Size><StorageClass>STANDARD</StorageClass></Contents><Contents><Key>omx/0b9d6c58-63c6-4b52-9a8e-7d39d1b4f8a1.2026-12-01T04-23-00Z.omxbackup.json</Key><LastModified>2026-12-01T04:30:12.000Z</LastModified><ETag>\"fba9dede5f27731c9771645a39863328\"</ETag><Size>812</Size><StorageClass>STANDARD</StorageClass></Contents></ListBucketResult>"
+  },
+  "objectsPage2": {
+    "status": 200,
+    "headers": { "content-type": "application/xml" },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Name>backups</Name><Prefix>omx/0b9d6c58-63c6-4b52-9a8e-7d39d1b4f8a1.</Prefix><KeyCount>2</KeyCount><MaxKeys>1000</MaxKeys><IsTruncated>false</IsTruncated><Contents><Key>omx/0b9d6c58-63c6-4b52-9a8e-7d39d1b4f8a1.manual &amp; more/nested.json</Key><LastModified>2026-12-02T04:30:12.000Z</LastModified><Size>5</Size></Contents><Contents><Key>omx/0b9d6c58-63c6-4b52-9a8e-7d39d1b4f8a1.2026-12-02T04-23-00Z.omxbackup.json</Key><LastModified>2026-12-02T04:30:12.000Z</LastModified><ETag>\"aba9dede5f27731c9771645a39863328\"</ETag><Size>790</Size></Contents></ListBucketResult>"
+  },
+  "uploads": {
+    "status": 200,
+    "headers": { "content-type": "application/xml" },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ListMultipartUploadsResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Bucket>backups</Bucket><KeyMarker></KeyMarker><UploadIdMarker></UploadIdMarker><NextKeyMarker></NextKeyMarker><NextUploadIdMarker></NextUploadIdMarker><Prefix>omx/0b9d6c58-63c6-4b52-9a8e-7d39d1b4f8a1.</Prefix><MaxUploads>1000</MaxUploads><IsTruncated>false</IsTruncated><Upload><Key>omx/0b9d6c58-63c6-4b52-9a8e-7d39d1b4f8a1.2026-12-03T04-23-00Z.omxbackup.age</Key><UploadId>XXBsb2FkIElEIGZvciBlbHZpbmcncyBtETWUoV</UploadId><Initiator><ID>arn:aws:iam::111122223333:user/backup</ID><DisplayName>backup</DisplayName></Initiator><Owner><ID>75aa57f09aa0c8caeab4f8c24e99d10f8e7faeebf76c078efc7c6caea54ba06a</ID></Owner><StorageClass>STANDARD</StorageClass><Initiated>2026-12-03T04:24:00.000Z</Initiated></Upload></ListMultipartUploadsResult>"
+  }
+}

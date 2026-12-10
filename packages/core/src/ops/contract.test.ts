@@ -1,16 +1,22 @@
 import { describe, expect, it, vi } from "vitest";
 import type z from "zod/v4";
 import { createCatalogPinSet } from "../catalog-pins/generation";
+import { AGE_RECIPIENT_MAX_LENGTH, MAX_BACKUP_RECIPIENTS } from "../services/backup-recipients";
 import {
   MAX_RECORDED_INVENTORY_BYTES,
   recordedInventoryBytes,
   recordedSourceBytes,
 } from "../services/integration-records";
-import { BACKUP_STORE_MAX_ENTRIES } from "./backup-prune";
+import {
+  BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH,
+  BACKUP_RESTORE_TESTS_MAX,
+  BACKUP_STORE_MAX_ENTRIES,
+} from "./backup-prune";
 import { prepareConfigurationCandidate } from "./configuration-preparation";
 import {
   authorizeOpsOperation,
   authorizeOpsResources,
+  backupExportManifestSchema,
   isTrustedConfigurationApplyOperation,
   MAX_PROTOCOL_NUMBER_LENGTH,
   OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES,
@@ -413,6 +419,7 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     stopRunning: true,
   },
   "backup.delete": { kind: "backup.delete", backupId: "pre-update-20260823" },
+  "backup.export.open": { kind: "backup.export.open", backupId: "pre-update-20260823" },
   "backup.prune.preview": { kind: "backup.prune.preview" },
   "backup.prune": {
     kind: "backup.prune",
@@ -1090,13 +1097,156 @@ describe("ops contract", () => {
     expect(parseOpsResult("backup.verify", { integrity: { at, ok: false } })).toEqual({
       integrity: { at, ok: false },
     });
+    for (const reason of ["update", "restore", "deletion"] as const) {
+      const cancelled = { integrity: { at, ok: true }, restoreTestCancelled: reason };
+      expect(parseOpsResult("backup.verify", cancelled)).toEqual(cancelled);
+      // Cancelled before any integrity was read or recorded: none is reported.
+      const unread = { integrity: null, restoreTestCancelled: reason };
+      expect(parseOpsResult("backup.verify", unread)).toEqual(unread);
+      expect(parseReceivedOpsResult("backup.verify", { ...unread, later: 1 })).toEqual(unread);
+    }
+    const refused = [
+      { integrity: null },
+      { integrity: null, restoreTest: result.restoreTest },
+      { integrity: null, restoreTest: result.restoreTest, restoreTestCancelled: "update" },
+    ];
     for (const invalid of [
       { ...result, extra: 1 },
       { integrity: { at, ok: true, extra: 1 } },
-      { integrity: { at, ok: true }, restoreTest: { ...result.restoreTest, skipped: "busy" } },
+      { integrity: { at, ok: true }, restoreTest: { ...result.restoreTest, skipped: 7 } },
+      { integrity: { at, ok: true }, restoreTestCancelled: "timeout" },
       {},
+      ...refused,
     ])
       expect(() => parseOpsResult("backup.verify", invalid)).toThrow();
+    // A reader ignores keys a later agent adds, but never reads a missing integrity as a pass.
+    expect(parseReceivedOpsResult("backup.verify", { ...result, later: 1 })).toEqual(result);
+    for (const invalid of refused)
+      expect(() => parseReceivedOpsResult("backup.verify", invalid)).toThrow();
+  });
+
+  describe("backup export", () => {
+    const manifest = {
+      name: "b1",
+      createdAt: "2026-12-01T04:00:00.000Z",
+      expiresAt: "2026-12-31T04:00:00.000Z",
+      labels: {},
+      release: null,
+    };
+    const opened = {
+      streamId: "0193a8f2-7c4e-4d21-9b3f-5e8a1c2d4f60",
+      capability: "bkcap1.body.signature",
+      contentLength: 10240,
+      encrypted: false,
+      recipients: [],
+      manifestSha256: "a".repeat(64),
+      manifest: { ...manifest, scope: "instance" },
+    };
+
+    it("accepts an export manifest with a scope this release does not know, and refuses a malformed one", () => {
+      expect(backupExportManifestSchema.safeParse({ ...manifest, scope: "instance" }).success).toBe(
+        true,
+      );
+      expect(
+        backupExportManifestSchema.safeParse({ ...manifest, scope: "future-scope" }).success,
+      ).toBe(true);
+      expect(
+        backupExportManifestSchema.safeParse({ ...manifest, scope: "Bad Scope" }).success,
+      ).toBe(false);
+      expect(
+        backupExportManifestSchema.safeParse({ ...manifest, scope: "x".repeat(33) }).success,
+      ).toBe(false);
+      expect(
+        backupExportManifestSchema.safeParse({
+          ...manifest,
+          scope: "instance",
+          release: { release: "v1.0.0", manifestDigest: "b".repeat(64), ociDigest: null },
+        }).success,
+      ).toBe(true);
+    });
+
+    it("takes a backup name and nothing else", () => {
+      expect(
+        parseOpsRequest(request({ kind: "backup.export.open", backupId: "b1" }), { role: "api" })
+          .operation,
+      ).toEqual({ kind: "backup.export.open", backupId: "b1" });
+      for (const operation of [
+        { kind: "backup.export.open", backupId: "../b1" },
+        { kind: "backup.export.open" },
+        { kind: "backup.export.open", backupId: "b1", recipients: [] },
+      ])
+        expect(() => parseOpsRequest(request(operation), { role: "api" })).toThrow(
+          OpsContractError,
+        );
+      expect(() =>
+        parseOpsRequest(request({ kind: "backup.export.open", backupId: "b1" }), {
+          role: "data-manager",
+        }),
+      ).toThrow(OpsContractError);
+    });
+
+    it("authorizes the export through the backup policy for that backup", async () => {
+      const allowBackup = vi.fn(() => true);
+      await expect(
+        authorizeOpsResources({ kind: "backup.export.open", backupId: "b1" }, { allowBackup }),
+      ).resolves.toBe(true);
+      expect(allowBackup).toHaveBeenCalledWith("backup.export.open", "b1");
+      await expect(
+        authorizeOpsResources({ kind: "backup.export.open", backupId: "b1" }, {}),
+      ).resolves.toBe(false);
+    });
+
+    it("checks the opened stream strictly, and drops a key a later agent adds when received", () => {
+      expect(parseOpsResult("backup.export.open", opened)).toEqual(opened);
+      expect(() => parseOpsResult("backup.export.open", { ...opened, futureField: 1 })).toThrow();
+      expect(parseReceivedOpsResult("backup.export.open", { ...opened, futureField: 1 })).toEqual(
+        opened,
+      );
+      for (const invalid of [
+        { ...opened, streamId: "s1" },
+        { ...opened, contentLength: -1 },
+        { ...opened, manifestSha256: "A".repeat(64) },
+        { ...opened, capability: "x".repeat(8193) },
+        { ...opened, recipients: Array.from({ length: 9 }, () => `age1${"q".repeat(58)}`) },
+        { ...opened, recipients: ["ssh-ed25519 AAAA"] },
+        { ...opened, manifest: { ...opened.manifest, extra: 1 } },
+      ])
+        expect(() => parseOpsResult("backup.export.open", invalid)).toThrow();
+    });
+
+    it("holds the longest recipients, labels and capability within its result budget", () => {
+      const worst = {
+        ...opened,
+        capability: "x".repeat(8192),
+        contentLength: Number.MAX_SAFE_INTEGER,
+        encrypted: true,
+        recipients: Array.from(
+          { length: MAX_BACKUP_RECIPIENTS },
+          () => `age1${"q".repeat(AGE_RECIPIENT_MAX_LENGTH - 4)}`,
+        ),
+        manifest: {
+          ...opened.manifest,
+          name: "b".repeat(OPS_MAX_BACKUP_ID_LENGTH),
+          scope: `s${"x".repeat(31)}`,
+          labels: Object.fromEntries(
+            Array.from({ length: 32 }, (_, index) => [
+              `a${String(index).padStart(2, "0")}.${"k".repeat(124)}`,
+              '"'.repeat(256),
+            ]),
+          ),
+          release: {
+            release: "r".repeat(128),
+            manifestDigest: "b".repeat(64),
+            ociDigest: "c".repeat(64),
+          },
+        },
+      };
+      const size = new TextEncoder().encode(
+        JSON.stringify(parseOpsResult("backup.export.open", worst)),
+      ).byteLength;
+      expect(size).toBeLessThanOrEqual(OPS_KIND_POLICIES["backup.export.open"].maxResultBytes);
+      expect(parseBoundedOpsResult("backup.export.open", worst)).toEqual(worst);
+    });
   });
 
   it("accepts backup times only as toISOString writes them, at most to the millisecond", () => {
@@ -2848,6 +2998,9 @@ describe("backup inventory result budget", () => {
   const digest = "f".repeat(64);
   const longest = (index: number, length: number) =>
     `${String(index).padStart(3, "0")}${"b".repeat(length - 3)}`;
+  // The longest recipient a received list may hold, of a type this release
+  // does not know.
+  const longestRecipient = `age1zz1${"q".repeat(AGE_RECIPIENT_MAX_LENGTH - 7)}`;
 
   // Every field at its schema maximum, with the characters JSON writes longest.
   const quotes = (length: number) => '"'.repeat(length);
@@ -2898,13 +3051,110 @@ describe("backup inventory result budget", () => {
     // A control character is written as six bytes.
     lastPrune: { at, ok: false, problems: Array.from({ length: 16 }, () => "\u0001".repeat(128)) },
     retentionDays: 36_500,
+    recipients: Array.from({ length: MAX_BACKUP_RECIPIENTS }, () => longestRecipient),
     verifying: false,
+    restoreTests: Array.from({ length: BACKUP_RESTORE_TESTS_MAX }, (_, index) => ({
+      at,
+      backup: longest(index, OPS_MAX_BACKUP_ID_LENGTH),
+      ok: false,
+      durationMs: Number.MAX_SAFE_INTEGER,
+      skipped: "disk" as const,
+      message: "\u0001".repeat(BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH),
+      reason: "digest_mismatch" as const,
+    })),
     instanceId: "0b6a3f0e-6a8f-4c3e-9f4a-2d8c1e7b5a90",
   };
+
+  it("reads received recipients of unknown kinds and mixed kinds", () => {
+    const tag = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
+    const classic = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
+    for (const recipients of [[tag], [classic, tag], [classic, `age1pq1${"q".repeat(1952)}`]]) {
+      const page = { ...worstEnvelope, recipients };
+      expect(parseOpsResult("backup.list", page)).toEqual(page);
+    }
+    expect(() =>
+      parseOpsResult("backup.list", { ...worstEnvelope, recipients: ["ssh-ed25519 AAAA"] }),
+    ).toThrow();
+  });
 
   it("keeps the worst page envelope within the reserve the agent leaves", () => {
     expect(parseOpsResult("backup.list", worstEnvelope)).toEqual(worstEnvelope);
     expect(bytes(worstEnvelope)).toBeLessThanOrEqual(OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES);
+    // Eight post-quantum hybrid recipients at the longest a recipient may be.
+    const hybrid = {
+      ...worstEnvelope,
+      recipients: Array.from(
+        { length: MAX_BACKUP_RECIPIENTS },
+        () => `age1pq1${"q".repeat(AGE_RECIPIENT_MAX_LENGTH - 7)}`,
+      ),
+    };
+    expect(parseOpsResult("backup.list", hybrid)).toEqual(hybrid);
+    expect(bytes(hybrid)).toBeLessThanOrEqual(OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES);
+  });
+
+  it("bounds the restore tests a page carries and the note each holds", () => {
+    const [first] = worstEnvelope.restoreTests;
+    expect(() =>
+      parseOpsResult("backup.list", {
+        ...worstEnvelope,
+        restoreTests: [...worstEnvelope.restoreTests, first],
+      }),
+    ).toThrow();
+    expect(() =>
+      parseOpsResult("backup.list", {
+        ...worstEnvelope,
+        restoreTests: [
+          { ...first, message: "x".repeat(BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH + 1) },
+        ],
+      }),
+    ).toThrow();
+    const { restoreTests: _absent, ...earlier } = worstEnvelope;
+    expect(parseOpsResult("backup.list", earlier)).toEqual(earlier);
+  });
+
+  it("sends only known restore-test reasons and reads an unknown one as other", () => {
+    const first = worstEnvelope.restoreTests[0] as (typeof worstEnvelope.restoreTests)[number];
+    const { reason: _none, ...withoutReason } = first;
+    const page = (tests: unknown[]) => ({ ...worstEnvelope, restoreTests: tests });
+    expect(() => parseOpsResult("backup.list", page([{ ...first, reason: "later" }]))).toThrow();
+    expect(parseOpsResult("backup.list", page([withoutReason]))).toEqual(page([withoutReason]));
+    expect(
+      parseReceivedOpsResult("backup.list", page([{ ...first, reason: "later" }])).restoreTests,
+    ).toEqual([{ ...first, reason: "other" }]);
+    for (const reason of ["cancelled", "other"] as const)
+      expect(
+        parseReceivedOpsResult("backup.list", page([{ ...first, reason }])).restoreTests?.[0]
+          ?.reason,
+      ).toBe(reason);
+    const received = parseReceivedOpsResult("backup.list", page([withoutReason])).restoreTests;
+    expect(received?.[0]?.reason).toBeUndefined();
+  });
+
+  it("reads a skip cause a later agent added as other, keeping the test and the page", () => {
+    const first = worstEnvelope.restoreTests[0] as (typeof worstEnvelope.restoreTests)[number];
+    const entry = inventoryEntry("b1");
+    const later = { at, ok: false, durationMs: 0, skipped: "a_later_cause" };
+    const page = {
+      ...worstEnvelope,
+      backups: [{ ...entry, checks: { ...entry.checks, restoreTest: later } }],
+      nextCursor: null,
+      restoreTests: [{ ...first, skipped: "a_later_cause" }],
+    };
+    const received = parseReceivedOpsResult("backup.list", page);
+    expect(received.restoreTests).toEqual([{ ...first, skipped: "other" }]);
+    expect(received.backups[0]?.checks?.restoreTest).toEqual({ ...later, skipped: "other" });
+    const verify = parseReceivedOpsResult("backup.verify", {
+      integrity: { at, ok: true },
+      restoreTest: later,
+    });
+    expect(verify.restoreTest?.skipped).toBe("other");
+    for (const malformed of [7, true])
+      expect(() =>
+        parseReceivedOpsResult("backup.list", {
+          ...page,
+          restoreTests: [{ ...first, skipped: malformed }],
+        }),
+      ).toThrow();
   });
 
   it("fits the worst entry beside the reserve, so every page carries at least one entry", () => {

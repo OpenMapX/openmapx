@@ -1,0 +1,24 @@
+{
+  "source": "Hand-computed: an upload id with an encoded plus sign keeps its encoding; the part is signed with its own payload hash (SHA-256 of \"part two\")",
+  "input": {
+    "method": "PUT",
+    "url": "https://examplebucket.s3.amazonaws.com/omx/test.omxbackup?uploadId=a%2Bb&partNumber=2",
+    "headers": {},
+    "payloadSha256": "ea5683cba58035f4f3b937023cba704f0be4766baca5dd4deee460bdd1091741",
+    "region": "us-east-1",
+    "now": "2013-05-24T00:00:00Z"
+  },
+  "canonicalRequest": [
+    "PUT",
+    "/omx/test.omxbackup",
+    "partNumber=2&uploadId=a%2Bb",
+    "host:examplebucket.s3.amazonaws.com",
+    "x-amz-content-sha256:ea5683cba58035f4f3b937023cba704f0be4766baca5dd4deee460bdd1091741",
+    "x-amz-date:20130524T000000Z",
+    "",
+    "host;x-amz-content-sha256;x-amz-date",
+    "ea5683cba58035f4f3b937023cba704f0be4766baca5dd4deee460bdd1091741"
+  ],
+  "signedHeaders": "host;x-amz-content-sha256;x-amz-date",
+  "signature": "69daa76af2bd7c02fe9d86286521d9cb8d38041311e6e06b8282cc5f30db6d4e"
+}

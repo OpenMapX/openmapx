@@ -1,0 +1,20 @@
+{
+  "name": "S3 Backup Target",
+  "description": "Copies backups to S3-compatible object storage the operator chooses",
+  "dataSources": {
+    "s3-backup-storage": {
+      "purpose": "Off-host copies of this instance's backups, kept under the same retention as local backups, for restoring after the loss of the host",
+      "dataSent": "Backup files, which hold the instance's accounts, saved places, settings and other stored personal data; encrypted when backup encryption is on. A plaintext description beside each file: instance ID, backup name, times, labels, release, sizes, checksums and public encryption keys. Short probe objects that are deleted at once",
+      "dataReceived": "Object listings, stored sizes, the bucket's versioning, object lock and lifecycle settings, and the descriptions read back"
+    }
+  },
+  "targetPage": {
+    "bucketRules": "Use a bucket without Object Lock. Add a lifecycle rule for the prefix that expires objects one day after the backup retention. If the bucket keeps versions (Backblaze B2 always does), the rule must also expire noncurrent versions within that time, so deleted copies do not linger as old versions.",
+    "check": {
+      "lockedBucket": "Locked buckets keep deleted backups; use a bucket without Object Lock",
+      "versionedBucket": "Versioned buckets keep deleted backups; add a rule that expires old versions, or use a bucket without versioning",
+      "missingExpiryRule": "Add the expiry rule shown on the target page",
+      "clockSkew": "The host clock differs from the storage's by more than 15 minutes; check the host's time synchronisation"
+    }
+  }
+}

@@ -68,6 +68,7 @@ import {
   releaseManifestDigest,
 } from "../release-manifest";
 import { releaseUpdateDirectory, writeReleaseRecordAtomically } from "../release-updates";
+import { restoreInProgressMessage, writeRestoreInstanceState } from "../restore-instance-state";
 import { TRAEFIK_ROUTES_FILE } from "../traefik-files";
 import type { LoadedService } from "../types";
 
@@ -120,6 +121,41 @@ function input(overrides: Partial<ConfigurationInput> = {}): ConfigurationInput 
 }
 
 describe("configuration generations", () => {
+  it("refuses to commit a generation during a restore", async () => {
+    const { infraDir } = checkout();
+    const open = {
+      version: 1 as const,
+      runId: "r1",
+      backup: "b1",
+      manifestSha256: "a".repeat(64),
+      cliRelease: null,
+      startedAt: "2026-12-02T09:00:00.000Z",
+      steps: {},
+      wrote: [],
+      lease: null,
+      completedAt: null,
+    };
+    writeRestoreInstanceState(infraDir, open);
+    const options = { infraDir, services, input: input() };
+    await expect(commitConfigurationGeneration(options)).rejects.toThrow(
+      restoreInProgressMessage("b1"),
+    );
+    // Nothing was written before the refusal.
+    expect(existsSync(join(infraDir, CONFIGURATION_GENERATIONS))).toBe(false);
+    expect(currentConfigurationGeneration(infraDir)).toBeNull();
+    await expect(
+      withConfigurationGenerationWriter(infraDir, (writer) => writer.commit(options)),
+    ).rejects.toThrow(restoreInProgressMessage("b1"));
+    await expect(
+      commitConfigurationGeneration({ ...options, restoreInstanceRunId: "r2" }),
+    ).rejects.toThrow(restoreInProgressMessage("b1"));
+    await expect(
+      commitConfigurationGeneration({ ...options, restoreInstanceRunId: "r1" }),
+    ).resolves.toBeDefined();
+    writeRestoreInstanceState(infraDir, { ...open, completedAt: "2026-12-02T10:00:00.000Z" });
+    await expect(commitConfigurationGeneration(options)).resolves.toBeDefined();
+  });
+
   it("carries opaque managed credential revision through unrelated CLI renders", async () => {
     const { infraDir } = checkout();
     expect(readAppliedServiceIds(infraDir, services)).toBeNull();
@@ -486,6 +522,29 @@ describe("making a retained generation current", () => {
     expect(readAppliedServiceIds(infraDir, routed)).toEqual(new Set(["alpha"]));
   });
 
+  it("refuses to switch while a restore-instance run is open", async () => {
+    const { infraDir, g0, g1 } = await twoGenerations();
+    const dynamic = dynamicFiles(infraDir);
+    writeRestoreInstanceState(infraDir, {
+      version: 1,
+      runId: "r1",
+      backup: "b1",
+      manifestSha256: "a".repeat(64),
+      cliRelease: null,
+      startedAt: "2026-12-02T09:00:00.000Z",
+      steps: {},
+      wrote: [],
+      lease: null,
+      completedAt: null,
+    });
+    await expect(makeGenerationCurrent(infraDir, g0)).rejects.toThrow(
+      restoreInProgressMessage("b1"),
+    );
+    expect(currentConfigurationGeneration(infraDir)).toBe(g1);
+    expect(readServiceSelectionFile(infraDir)).toEqual(["alpha", "beta"]);
+    expect(dynamicFiles(infraDir)).toEqual(dynamic);
+  });
+
   it("republishes the Traefik dynamic files the generation published", async () => {
     const { infraDir, g0, g0Dynamic } = await twoGenerations();
     const g1Dynamic = dynamicFiles(infraDir);
@@ -789,6 +848,62 @@ it("keeps host-owned Compose interpolation equivalent to legacy generations", ()
     }),
   });
   expect(after.rendered.composeYaml).toBe(before.rendered.composeYaml);
+});
+
+it("refuses a render while .env holds a bad recipient list the host owns, never naming its value", () => {
+  const { infraDir } = checkout();
+  const recipient = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
+  const render = (platform?: ConfigurationInput["platform"]) =>
+    renderConfiguration({
+      infraDir,
+      services: [service("alpha")],
+      input: input(platform ? { platform } : {}),
+    });
+  writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${recipient}\n`, { mode: 0o600 });
+  expect(() => render()).not.toThrow();
+  writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${recipient},age1b-secret\n`, {
+    mode: 0o600,
+  });
+  expect(() => render()).toThrow("BACKUP_RECIPIENTS entry 2 is not an age public key");
+  expect(() => render()).not.toThrow(/age1b-secret/);
+  expect(() =>
+    render({ version: 1, backupRecipients: { source: "database", value: [recipient] } }),
+  ).not.toThrow();
+  // A typo in a key of a known kind, or a mix of the known kinds, in the
+  // operator's own list refuses the render.
+  const tag = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
+  const badChecksum = `${recipient.slice(0, -1)}${recipient.at(-1) === "q" ? "p" : "q"}`;
+  const hybrid = readFileSync(
+    join(import.meta.dirname, "fixtures", "portable", "fixture-identity-pq.txt"),
+    "utf8",
+  ).match(/^# public key: (age1pq1\S+)$/m)?.[1] as string;
+  for (const [value, problem] of [
+    [badChecksum, "BACKUP_RECIPIENTS entry 1 is not a valid age public key"],
+    [`${tag},${badChecksum}`, "BACKUP_RECIPIENTS entry 2 is not a valid age public key"],
+    [`${recipient},${hybrid}`, "BACKUP_RECIPIENTS: Backup recipients mix"],
+  ]) {
+    writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${value}\n`, { mode: 0o600 });
+    expect(() => render()).toThrow(problem);
+    expect(() => render()).not.toThrow(badChecksum);
+  }
+  // A key of a kind a newer release knows, left in `.env` by a revert, never
+  // blocks a render, alone or mixed; only the copy refuses it.
+  for (const value of [tag, `${recipient},${tag}`, `${tag},${hybrid}`]) {
+    writeFileSync(join(infraDir, ".env"), `BACKUP_RECIPIENTS=${value}\n`, { mode: 0o600 });
+    expect(() => render()).not.toThrow();
+  }
+  // A list adopted by a later release is read as it is; only the copy refuses it.
+  expect(() =>
+    render({ version: 1, backupRecipients: { source: "database", value: [tag, recipient] } }),
+  ).not.toThrow();
+  expect(() =>
+    renderConfiguration({
+      infraDir,
+      services: [service("alpha")],
+      input: input(),
+      env: { BACKUP_RECIPIENTS: recipient },
+    }),
+  ).not.toThrow();
 });
 
 it("applied selector and retention follow the current generation and explicit return to host", async () => {

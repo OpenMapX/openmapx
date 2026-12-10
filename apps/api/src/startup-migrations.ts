@@ -9,6 +9,12 @@
 export interface RequiredMigrationOptions {
   migrationsDirectory: string;
   directoryExists: (directory: string) => boolean;
+  /**
+   * Refuses while a restored database awaits its erasure replay. Replay runs
+   * on the restored schema; a migration first would reshape data whose
+   * erasures are still owed. Its error is passed on unchanged.
+   */
+  assertNoPendingRestoreReplay: () => Promise<void>;
   migrate: () => Promise<unknown>;
 }
 
@@ -17,6 +23,7 @@ export class RequiredMigrationError extends Error {
 }
 
 export async function applyRequiredMigrations(options: RequiredMigrationOptions): Promise<void> {
+  await options.assertNoPendingRestoreReplay();
   if (!options.directoryExists(options.migrationsDirectory)) {
     throw new RequiredMigrationError("Required database migrations are missing");
   }

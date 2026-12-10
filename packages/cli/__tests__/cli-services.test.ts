@@ -18,6 +18,12 @@ import {
   readServiceSelection,
 } from "../src/lib/service-selection";
 
+// A start's lifecycle needs Docker; here only the guard in front of it runs.
+vi.mock("../src/lib/service-lifecycle", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/lib/service-lifecycle")>()),
+  runCliServiceLifecycle: vi.fn(async () => undefined),
+}));
+
 let tmp: string;
 
 function writeManifest(slug: string, body: Record<string, unknown>) {
@@ -93,6 +99,69 @@ describe("listServices", () => {
     const enabled = await listServices({ rootDir: tmp, enabledOnly: true });
 
     expect(enabled.map((s) => s.manifest.id).sort()).toEqual(["api", "postgis"]);
+  });
+});
+
+describe("services start", () => {
+  async function runCli(args: string[]): Promise<{ code: number; errors: string[] }> {
+    const program = new Command();
+    program.exitOverride();
+    registerServicesCommands(program);
+    const errors: string[] = [];
+    const exit = vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
+      throw Object.assign(Error("exit"), { exitCodeValue: code ?? 0 });
+    }) as never);
+    const silence = [
+      vi.spyOn(console, "log").mockImplementation(() => {}),
+      vi.spyOn(console, "error").mockImplementation((message: unknown) => {
+        errors.push(String(message));
+      }),
+    ];
+    try {
+      await program.parseAsync(["node", "openmapx", ...args]);
+      return { code: 0, errors };
+    } catch (error) {
+      const code = (error as { exitCodeValue?: number }).exitCodeValue;
+      if (code === undefined) throw error;
+      return { code, errors };
+    } finally {
+      exit.mockRestore();
+      for (const spy of silence) spy.mockRestore();
+    }
+  }
+
+  it("refuses while a restore-instance run is open, and starts once it completed", async () => {
+    vi.stubEnv("OPENMAPX_ROOT_DIR", tmp);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const { runCliServiceLifecycle } = await import("../src/lib/service-lifecycle");
+    vi.mocked(runCliServiceLifecycle).mockClear();
+    const infraDir = join(tmp, "infra", "docker");
+    const open = {
+      version: 1 as const,
+      runId: "r1",
+      backup: "b1",
+      manifestSha256: "a".repeat(64),
+      cliRelease: null,
+      startedAt: "2026-12-02T09:00:00.000Z",
+      steps: {},
+      wrote: [],
+      lease: null,
+      completedAt: null,
+    };
+    coreServices.writeRestoreInstanceState(infraDir, open);
+    const refused = await runCli(["services", "start", "valhalla"]);
+    expect(refused.code).toBe(1);
+    expect(refused.errors.join("\n")).toContain(coreServices.restoreInProgressMessage("b1"));
+    expect(runCliServiceLifecycle).not.toHaveBeenCalled();
+
+    coreServices.writeRestoreInstanceState(infraDir, {
+      ...open,
+      completedAt: "2026-12-02T10:00:00.000Z",
+    });
+    expect((await runCli(["services", "start", "valhalla"])).code).toBe(0);
+    expect(runCliServiceLifecycle).toHaveBeenCalledOnce();
   });
 });
 

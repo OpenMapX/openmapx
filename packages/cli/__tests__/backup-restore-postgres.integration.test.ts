@@ -16,19 +16,21 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { normalizeSearchTerm } from "@openmapx/core";
+import { attentionUpsertStatement } from "@openmapx/core/attention";
 import { isDataExecutionTerminal } from "@openmapx/core/data-manager-contracts";
 import {
   appendErasureCompleted,
   appendErasureRequest,
   initializeErasureJournal,
 } from "@openmapx/core/erasure-journal";
+import { assertNoPendingRestoreReplay, RESTORE_REPLAY_PENDING_MESSAGE } from "@openmapx/core/jobs";
 import { openMapXCategoryToOvertureConcepts } from "@openmapx/core/places/overtureCategoryMap";
 import { services } from "@openmapx/core/server";
 import {
   createMockIntegrationContext,
   fakeDatabaseClient,
 } from "@openmapx/integration-framework/testing";
-import { execa } from "execa";
+import { execa, execaSync } from "execa";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { setup as setupPoiOverture } from "../../../integrations/poi-overture/index";
 import { setup as setupOsmAliases } from "../../../integrations/search-osm-aliases/index";
@@ -50,10 +52,12 @@ import {
   buildSearchIndexIndexesDDL,
   buildSearchIndexSchemaDDL,
 } from "../../../services/data-manager/src/jobs/search-index/schema";
+import { pinnedRestoreReplayColumns } from "../../core/src/jobs/__tests__/restore-replay-columns";
 import { pgDumpToFile } from "../src/commands/backup-processes";
 import { execPsql } from "../src/commands/users";
 import { restoreBackup } from "../src/lib/backup-restore";
 import { databaseClientExec } from "../src/lib/database-session";
+import { backupRestoredInput, psqlMetaArgument, replayAndClose } from "../src/lib/restore-replay";
 import { formatOneManifest } from "./helpers/backup-manifest";
 
 const runIntegration = process.env.OPENMAPX_RUN_RESTORE_DATABASE_TESTS === "1";
@@ -303,6 +307,39 @@ async function psql(
   return (result.stdout ?? "").trim();
 }
 
+/** One statement as the superuser, synchronously, for a callback that cannot wait. */
+function psqlSync(statement: string): string {
+  const result = execaSync(
+    "docker",
+    [
+      "compose",
+      "-f",
+      fixture.composeFile,
+      "exec",
+      "-T",
+      "postgis",
+      "psql",
+      "-X",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-U",
+      POSTGRES_USER,
+      "-d",
+      DATABASE,
+      "-At",
+      "-c",
+      statement,
+    ],
+    { cwd: fixture.infra },
+  );
+  return (result.stdout ?? "").trim();
+}
+
+/** The fixture's stack as the CLI's database sessions reach it. */
+function fixtureCompose(): { composeArgs: string[]; cwd: string } {
+  return { composeArgs: ["compose", "-f", fixture.composeFile], cwd: fixture.infra };
+}
+
 /** The published port changes whenever a restore restarts the database container. */
 async function livePostgresUrl(): Promise<string> {
   const port = (await compose(["port", "postgis", "5432"])).split(":").at(-1)?.trim();
@@ -385,6 +422,28 @@ async function sha256(path: string): Promise<string> {
   return hash.digest("hex");
 }
 
+/**
+ * The key fingerprints a backup of the fixture records, read from the live
+ * key files as a backup reads them. A key file the fixture lacks is written
+ * first: a random secrets key, and `GOOD_KEY` as `resetJournal` writes it.
+ * A test that changes the journal key sets `GOOD_KEY` again before it ends.
+ */
+function backupKeys(): { secretsKey: string; erasureJournalKey: string } {
+  const secrets = join(fixture.infra, "secrets");
+  const secretsKey = join(secrets, "secrets-key");
+  const journalKey = join(secrets, "erasure-journal-key");
+  mkdirSync(secrets, { recursive: true, mode: 0o700 });
+  if (!existsSync(secretsKey))
+    writeFileSync(secretsKey, randomBytes(32).toString("base64url"), { mode: 0o444 });
+  if (!existsSync(journalKey))
+    writeFileSync(journalKey, GOOD_KEY.toString("base64url"), { mode: 0o444 });
+  const fingerprint = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+  return {
+    secretsKey: fingerprint(readFileSync(secretsKey)),
+    erasureJournalKey: fingerprint(readFileSync(journalKey)),
+  };
+}
+
 async function createDatabaseBackup(name: string, includeScratch = false): Promise<void> {
   const backupDir = join(fixture.infra, "backups", name);
   mkdirSync(backupDir, { recursive: true });
@@ -453,6 +512,7 @@ async function createDatabaseBackup(name: string, includeScratch = false): Promi
   const manifest = formatOneManifest({
     name,
     createdAt: new Date().toISOString(),
+    keys: backupKeys(),
     services: [{ id: "postgis" }],
     components,
   });
@@ -904,7 +964,7 @@ describe.skipIf(!runIntegration)("backup restore erasure replay with real Postgr
     ).toBe("1");
   }, 120_000);
 
-  it("rejects a journal key mismatch before restoring a backup with no users", async () => {
+  it("refuses a backup taken under another journal key before restoring a backup with no users", async () => {
     await resetMigratedDatabase();
     await psql(
       "CREATE TABLE restore_marker (value text NOT NULL); INSERT INTO restore_marker VALUES ('backup');",
@@ -919,15 +979,22 @@ describe.skipIf(!runIntegration)("backup restore erasure replay with real Postgr
     );
     chmodSync(join(fixture.infra, "secrets", "erasure-journal-key"), 0o444);
 
-    await expect(
-      restoreBackup(fixture.infra, {
-        backupId: "wrong-key",
-        stopRunning: true,
-        leaveStopped: false,
-      }),
-    ).rejects.toThrow(/journal key|key.*journal|binding/i);
-    expect(await psql("SELECT value FROM restore_marker;")).toBe("live");
-    expect(await isServiceRunning("api")).toBe(true);
+    try {
+      await expect(
+        restoreBackup(fixture.infra, {
+          backupId: "wrong-key",
+          stopRunning: true,
+          leaveStopped: false,
+        }),
+      ).rejects.toThrow(
+        "This backup belongs to another key set; use restore-instance on a fresh host",
+      );
+      expect(await psql("SELECT value FROM restore_marker;")).toBe("live");
+      expect(await isServiceRunning("api")).toBe(true);
+    } finally {
+      // Later tests take their backups under the journal key they restore with.
+      await resetJournal(GOOD_KEY);
+    }
   }, 120_000);
 
   it("replays a subject whose identifiers contain COPY and SQL metacharacters", async () => {
@@ -1267,6 +1334,8 @@ VALUES ('warn', 'unsupported-schema-fixture', 'event for ${DELETED_EMAIL}', json
       await psql("SELECT count(*) FROM app_log WHERE source = 'unsupported-schema-fixture';"),
     ).toBe("1");
     expect(await isServiceRunning("api")).toBe(false);
+    // The marker keeps the API and data-manager from starting on this database.
+    expect(await psql("SELECT backup FROM restore_replay_pending;")).toBe("unsupported-schema");
     await compose(["start", "api"]);
   }, 120_000);
 
@@ -1293,7 +1362,208 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
       }),
     ).rejects.toThrow(/replay|erasure|fixture rejects user deletion/i);
     expect(await isServiceRunning("api")).toBe(false);
+    // The swap brought the marker in; the failed replay left it.
+    expect(await psql("SELECT backup FROM restore_replay_pending;")).toBe("replay-failure");
+    expect(
+      await psql("SELECT count(*) FROM admin_audit_log WHERE action = 'backup.restored';"),
+    ).toBe("0");
+
+    // Once the cause is fixed, replay-erasures' replay finishes the restore.
+    await psql('DROP TRIGGER reject_fixture_erasure ON "user";', DATABASE, "openmapx_api");
+    await expect(
+      replayAndClose(fixtureCompose(), {
+        infraDir: fixture.infra,
+        serviceId: "postgis",
+        database: DATABASE,
+        backup: "replay-failure",
+        createdAt: null,
+        extensionDrift: [],
+      }),
+    ).resolves.toEqual({ erased: 1 });
+    expect(await psql("SELECT count(*) FROM restore_replay_pending;")).toBe("0");
+    expect(await psql(`SELECT count(*) FROM "user" WHERE id = '${DELETED_USER_ID}';`)).toBe("0");
+    expect(
+      await psql(
+        "SELECT (details->>'backup') || '|' || coalesce(details->>'createdAt', 'null') FROM admin_audit_log WHERE action = 'backup.restored';",
+      ),
+    ).toBe("replay-failure|null");
+    expect(await psql("SELECT detail FROM attention_item WHERE key = 'backup-restored';")).toMatch(
+      /^Backup taken at an unknown time, restored /,
+    );
     await compose(["start", "api"]);
+  }, 120_000);
+
+  it("brings the marker in with the swap and clears it with the record in one transaction", async () => {
+    await resetMigratedDatabase();
+    await createDatabaseBackup("replay-marker");
+    const createdAt = (
+      JSON.parse(
+        readFileSync(join(fixture.infra, "backups", "replay-marker", "manifest.json"), "utf8"),
+      ) as { createdAt: string }
+    ).createdAt;
+    await resetJournal(GOOD_KEY);
+    let atSwap = "";
+
+    await restoreBackup(fixture.infra, {
+      backupId: "replay-marker",
+      serviceIds: ["postgis"],
+      stopRunning: true,
+      leaveStopped: false,
+      onSwapped: (database) => {
+        expect(database).toBe(DATABASE);
+        atSwap = psqlSync("SELECT backup FROM restore_replay_pending;");
+      },
+    });
+
+    expect(atSwap).toBe("replay-marker");
+    expect(await psql("SELECT count(*) FROM restore_replay_pending;")).toBe("0");
+    const [audit] = JSON.parse(
+      await psql(
+        "SELECT json_agg(json_build_object('target', target_type, 'actor', actor_user_id, 'details', details))::text FROM admin_audit_log WHERE action = 'backup.restored';",
+      ),
+    ) as Array<{ target: string; actor: null; details: Record<string, string> }>;
+    expect(audit).toEqual({
+      target: "system",
+      actor: null,
+      details: {
+        backup: "replay-marker",
+        createdAt,
+        restoredAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/),
+      },
+    });
+    expect(
+      JSON.parse(
+        await psql(
+          "SELECT json_agg(json_build_object('key', key, 'severity', severity, 'source', source, 'clearance', clearance, 'occurrence_ref', occurrence_ref, 'title', title, 'action', action))::text FROM attention_item WHERE key = 'backup-restored';",
+        ),
+      ),
+    ).toEqual([
+      {
+        key: "backup-restored",
+        severity: "info",
+        source: "backups",
+        clearance: "acknowledge",
+        occurrence_ref: audit?.details.restoredAt,
+        title: "Restored from backup replay-marker",
+        action: { label: "Open Backups", href: "/admin/system/backups" },
+      },
+    ]);
+    expect(await isServiceRunning("api")).toBe(true);
+  }, 120_000);
+
+  it("restores a dump that already holds a marker", async () => {
+    await resetMigratedDatabase();
+    await psql("INSERT INTO restore_replay_pending VALUES (1, 'older', now());");
+    await createDatabaseBackup("marked-dump");
+    await resetJournal(GOOD_KEY);
+
+    await restoreBackup(fixture.infra, {
+      backupId: "marked-dump",
+      serviceIds: ["postgis"],
+      stopRunning: true,
+      leaveStopped: false,
+    });
+
+    expect(await psql("SELECT count(*) FROM restore_replay_pending;")).toBe("0");
+    expect(
+      await psql(
+        "SELECT details->>'backup' FROM admin_audit_log WHERE action = 'backup.restored';",
+      ),
+    ).toBe("marked-dump");
+  }, 120_000);
+
+  it("restores with leaveStopped and leaves the clients stopped, the marker cleared", async () => {
+    await resetMigratedDatabase();
+    await createDatabaseBackup("leave-stopped");
+    await resetJournal(GOOD_KEY);
+    await compose(["start", "api"]);
+
+    await expect(
+      restoreBackup(fixture.infra, {
+        backupId: "leave-stopped",
+        serviceIds: ["postgis"],
+        stopRunning: true,
+        leaveStopped: true,
+      }),
+    ).resolves.toEqual({ stopped: ["api"] });
+
+    expect(await isServiceRunning("api")).toBe(false);
+    expect(await psql("SELECT count(*) FROM restore_replay_pending;")).toBe("0");
+    await compose(["start", "api"]);
+  }, 120_000);
+
+  it("refuses the API's and data-manager's start while the marker exists, read through their roles", async () => {
+    await resetMigratedDatabase();
+    const api = await connectAs("openmapx_api", API_PASSWORD);
+    const dataManager = await connectAs("openmapx_data_manager", DATA_MANAGER_PASSWORD);
+    try {
+      await expect(assertNoPendingRestoreReplay(api)).resolves.toBeUndefined();
+      await expect(assertNoPendingRestoreReplay(dataManager)).resolves.toBeUndefined();
+      await psql(
+        "INSERT INTO restore_replay_pending (id, backup, restored_at) VALUES (1, 'b1', now());",
+      );
+      await expect(assertNoPendingRestoreReplay(api)).rejects.toThrow(
+        RESTORE_REPLAY_PENDING_MESSAGE,
+      );
+      await expect(assertNoPendingRestoreReplay(dataManager)).rejects.toThrow(
+        RESTORE_REPLAY_PENDING_MESSAGE,
+      );
+      // A second marker cannot exist.
+      await expect(
+        psql(
+          "INSERT INTO restore_replay_pending (id, backup, restored_at) VALUES (2, 'b2', now());",
+        ),
+      ).rejects.toThrow(/restore_replay_pending_singleton_check/);
+      // A database before its first migration has no table and passes.
+      await psql("DROP TABLE restore_replay_pending;");
+      await expect(assertNoPendingRestoreReplay(api)).resolves.toBeUndefined();
+    } finally {
+      await api.end({ timeout: 2 });
+      await dataManager.end({ timeout: 2 });
+    }
+  }, 120_000);
+
+  it("has every column the replay touches in the migrated schema", async () => {
+    await resetMigratedDatabase();
+    const present = new Set(
+      (
+        await psql(
+          "SELECT CASE WHEN table_schema = 'public' THEN '' ELSE table_schema || '.' END || table_name || '.' || column_name FROM information_schema.columns WHERE table_schema IN ('public', 'data_manager');",
+        )
+      ).split("\n"),
+    );
+    expect(pinnedRestoreReplayColumns().filter((column) => !present.has(column))).toEqual([]);
+  }, 120_000);
+
+  it("writes the same attention row through psql \\bind as raiseAttention does", async () => {
+    await resetMigratedDatabase();
+    const { raiseAttention } = await import("../../../apps/api/src/services/attention");
+    const input = backupRestoredInput({
+      backup: "cross-spec",
+      restoredAtIso: "2026-12-10T06:30:00.123456Z",
+      createdAt: null,
+      extensionDrift: ["demo-ext 1.0.0 → not installed; it's \\ a test"],
+    });
+    const row = () =>
+      psql(
+        "SELECT row_to_json(a)::text FROM (SELECT key, severity, source, title, detail, action, clearance, occurrence_ref, acknowledged_at FROM attention_item WHERE key = 'backup-restored') a;",
+      );
+    const api = await connectAs("openmapx_api", API_PASSWORD);
+    try {
+      expect(await raiseAttention(input, { $client: api } as never)).toBe("inserted");
+    } finally {
+      await api.end({ timeout: 2 });
+    }
+    const viaApi = await row();
+    expect(viaApi).not.toBe("");
+    await psql("DELETE FROM attention_item WHERE key = 'backup-restored';");
+    const { text, values } = attentionUpsertStatement(input);
+    await psql(
+      `${text} \\bind ${values.map((value) => psqlMetaArgument(value ?? "")).join(" ")} \\g\n`,
+      DATABASE,
+      "openmapx_api",
+    );
+    expect(await row()).toBe(viaApi);
   }, 120_000);
 
   it("restores an encrypted secret setting that the deployment's key file opens again", async () => {

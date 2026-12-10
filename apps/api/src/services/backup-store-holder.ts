@@ -3,7 +3,6 @@ import { jobRunner } from "./job-runner";
 
 const BACKUP_STORE_JOB_LABELS: Record<(typeof BACKUP_STORE_JOB_TYPES)[number], string> = {
   "backup.schedule.run": "A scheduled backup",
-  "backup.verify.run": "A backup verification",
 };
 
 /**
@@ -11,7 +10,8 @@ const BACKUP_STORE_JOB_LABELS: Record<(typeof BACKUP_STORE_JOB_TYPES)[number], s
  * when none is active. An operation that needs the store lock, such as a
  * manual backup operation, a prune or the backup before an extension update,
  * is refused with it up front; it would otherwise wait a minute for the lock
- * and then fail busy.
+ * and then fail busy. A copy or a verification only reads, under a read
+ * claim, and holds nothing back here.
  */
 export async function backupStoreHolder(): Promise<{ error: string; jobId: string } | null> {
   for (const type of BACKUP_STORE_JOB_TYPES) {

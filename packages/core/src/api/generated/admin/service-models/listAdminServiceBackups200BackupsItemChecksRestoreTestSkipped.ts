@@ -7,4 +7,5 @@ export type ListAdminServiceBackups200BackupsItemChecksRestoreTestSkipped =
 
 export const ListAdminServiceBackups200BackupsItemChecksRestoreTestSkipped = {
   disk: "disk",
+  other: "other",
 } as const;

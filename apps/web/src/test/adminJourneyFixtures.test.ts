@@ -86,7 +86,25 @@ describe("admin journey fixtures", () => {
 
   it("offers every state the Backups page is shown in", () => {
     expect(Object.keys(backupStates).sort()).toEqual(
-      ["empty", "failed", "normal", "running", "stale", "unavailable", "unsafe"].sort(),
+      [
+        "copy-failed",
+        "empty",
+        "failed",
+        "no-target",
+        "normal",
+        "offhost",
+        "recipients-unusable",
+        "refused",
+        "running",
+        "stale",
+        "unavailable",
+        "unencrypted",
+        "unsafe",
+        "verify-failed",
+        "verify-off",
+        "verify-passed",
+        "verify-running",
+      ].sort(),
     );
     const status = (state: keyof typeof backupStates) =>
       merged(
@@ -112,6 +130,67 @@ describe("admin journey fixtures", () => {
     expect(unsafe.map((backup) => backup.corruptReason)).toEqual(
       expect.arrayContaining(["unsafe_entry", "missing_file"]),
     );
+    const target = (state: keyof typeof backupStates) =>
+      status(state).target as Record<string, unknown> | null;
+    expect(target("normal")).toBeNull();
+    expect(target("no-target")).toBeNull();
+    expect(target("offhost")).toMatchObject({ lifecycleRule: "present", refusal: null });
+    expect(target("offhost")?.copiesNeedingRemovedKey).not.toBeNull();
+    expect(target("copy-failed")?.lastCopy).toMatchObject({ outcome: "failed" });
+    expect(target("refused")?.refusal).toEqual(expect.any(String));
+    expect(status("unencrypted").encryption).toBe("off");
+    expect(status("verify-passed").lastRestoreTest).toMatchObject({ ok: true, skipped: null });
+    expect(status("verify-failed").lastRestoreTest).toMatchObject({ ok: false, skipped: null });
+    expect(status("verify-running")).toMatchObject({
+      verifying: true,
+      verification: { level: "restore", status: "running" },
+    });
+    expect(status("verify-off").verifyWeekly).toBe(false);
+    expect(status("normal").verifyWeekly).toBe(true);
+    expect(status("recipients-unusable").encryption).toBe("unsupported");
+    // The strip, the download dialog and the settings agree on the recipients.
+    const recipients = (state: keyof typeof backupStates) =>
+      (
+        merged(
+          fixtures["/api/admin/platform/configuration"],
+          (backupStates[state] as Record<string, unknown>)["/api/admin/platform/configuration"] ??
+            {},
+        ) as { values: { backupRecipients: string[] } }
+      ).values.backupRecipients;
+    for (const state of Object.keys(backupStates) as (keyof typeof backupStates)[]) {
+      const encryption = status(state).encryption;
+      if (encryption === "on" || encryption === "unsupported")
+        expect(recipients(state).length).toBeGreaterThan(0);
+      if (encryption === "off") expect(recipients(state)).toEqual([]);
+    }
+    // The weekly test's switch in the settings agrees with the strip.
+    const weeklySwitch = (state: keyof typeof backupStates) => {
+      const settings = merged(
+        fixtures["/api/admin/settings"],
+        (backupStates[state] as Record<string, unknown>)["/api/admin/settings"] ?? {},
+      ) as { groups: { settings: { key: string; value: unknown }[] }[] };
+      return settings.groups
+        .flatMap((group) => group.settings)
+        .find((entry) => entry.key === "backups.verifyWeekly")?.value;
+    };
+    for (const state of Object.keys(backupStates) as (keyof typeof backupStates)[])
+      expect(weeklySwitch(state)).toBe(status(state).verifyWeekly);
+    // The failed test is the one the list shows on the tested backup.
+    const failedTest = status("verify-failed").lastRestoreTest as { backup: string; at: string };
+    const tested = backupStates["verify-failed"]["/api/admin/services/backups"].backups.find(
+      (backup) => backup.name === failedTest.backup,
+    );
+    expect(tested?.checks.restoreTest).toMatchObject({ at: failedTest.at, ok: false });
+    // A running test names a backup the list shows.
+    const running = status("verify-running").verification as { name: string };
+    expect(fixtures["/api/admin/services/backups"].backups.map((backup) => backup.name)).toContain(
+      running.name,
+    );
+    // A backup the list marks as copied is among the target's copies.
+    const offhost = backupStates.offhost["/api/admin/services/backups"];
+    const copies = new Set(offhost.target.copies.map((copy) => copy.name));
+    for (const backup of offhost.backups)
+      expect(copies.has(backup.name)).toBe(backup.locations.includes("target"));
   });
 
   it("marks a backup not fully restorable only for a cause the agent reports", () => {

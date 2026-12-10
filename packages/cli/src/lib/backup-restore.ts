@@ -1,14 +1,17 @@
-import { createReadStream, existsSync, lstatSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { createReadStream, existsSync, lstatSync, readdirSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import {
-  assertErasureJournalKey,
-  isErasedSubject,
-  readErasureJournal,
-  readErasureJournalKeyFile,
-} from "@openmapx/core/erasure-journal";
+import { assertErasureJournalKey, readErasureJournal } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
+import {
+  type FilesystemStatus,
+  filesystemFor,
+  instanceStorageRoots,
+  MEASURABLE_DOCKER_DRIVERS,
+  measureStorage,
+  storageLevel,
+} from "@openmapx/core/storage";
 import { execa } from "execa";
 import kleur from "kleur";
 import {
@@ -23,12 +26,15 @@ import {
   ctxFromRepo,
   dockerCompose,
   filterManifestServices,
+  formatBytes,
   isServiceComponent,
   listRunningServices,
   readBackupManifest,
+  readKeyFingerprints,
   recordBackupIntegrity,
   resolveBackupDir,
   sha256File,
+  UNMEASURED_DOCKER_MESSAGE,
 } from "./backup-common";
 import { resolveBackupHelperImage } from "./backup-helper-image";
 import { readAppliedRelease, runningMigrationHead } from "./backup-release";
@@ -36,8 +42,17 @@ import { databaseClientExec } from "./database-session";
 import { cliProcessOptions } from "./execution-deadline";
 import { log } from "./output";
 import { repoPaths } from "./paths";
-import { failRestoredJobsSql } from "./restored-job-cleanup";
+import {
+  erasureJournalPaths,
+  insertReplayMarkerScript,
+  PLATFORM_DATABASE,
+  readErasureJournalKey,
+  replayAndClose,
+  waitForPostgres,
+} from "./restore-replay";
 import { hasMigrationsNewerThan } from "./rollback";
+
+export { replayErasureRequests } from "./restore-replay";
 
 const { API_DATABASE_ROLE, CORE_SERVICE_ID } = coreServices;
 
@@ -46,6 +61,8 @@ export interface RestoreBackupInput {
   serviceIds?: readonly string[];
   stopRunning: boolean;
   leaveStopped: boolean;
+  /** Called once the platform database was swapped in, its replay marker set and not yet replayed. */
+  onSwapped?: (database: string) => void;
 }
 
 /** A service of the backup and the components that restore its data. */
@@ -121,45 +138,9 @@ async function verifyBackupComponentFile(
   return file;
 }
 
-async function waitForPostgres(
-  ctx: ComposeContext,
-  serviceId: string,
-  user: string,
-  database: string,
-): Promise<void> {
-  for (let attempt = 1; attempt <= 30; attempt += 1) {
-    const result = await execa(
-      "docker",
-      [
-        ...ctx.composeArgs,
-        "exec",
-        "-T",
-        serviceId,
-        "pg_isready",
-        "-U",
-        user,
-        "-d",
-        database,
-        "-t",
-        "1",
-      ],
-      {
-        ...cliProcessOptions(5_000),
-        cwd: ctx.cwd,
-        env: coreServices.composeEnvironment(),
-        extendEnv: false,
-        reject: false,
-      },
-    );
-    if (result.exitCode === 0) return;
-    if (attempt < 30) await new Promise((resolve) => setTimeout(resolve, 1_000));
-  }
-  throw new Error(`PostgreSQL did not become ready for erasure replay (${serviceId})`);
-}
-
 function containsOpenMapXDatabase(manifest: BackupManifest): boolean {
   return manifest.components.some(
-    (component) => component.kind === "database" && component.postgresDb === "openmapx",
+    (component) => component.kind === "database" && component.postgresDb === PLATFORM_DATABASE,
   );
 }
 
@@ -178,23 +159,6 @@ export function requiredDependentStops(
   return [CORE_SERVICE_ID.api, CORE_SERVICE_ID.dataManager, "martin"].filter((id) =>
     running.has(id),
   );
-}
-
-function erasureJournalPaths(rootDir?: string): { journalPath: string; keyPath: string } {
-  const infraDir = repoPaths(rootDir).infraDir;
-  return {
-    journalPath: join(infraDir, "data", "erasure", "journal.jsonl"),
-    keyPath: join(infraDir, "secrets", "erasure-journal-key"),
-  };
-}
-
-function readErasureJournalKey(rootDir?: string): Buffer {
-  const { journalPath, keyPath } = erasureJournalPaths(rootDir);
-  const parent = lstatSync(dirname(journalPath));
-  if (!parent.isDirectory() || parent.isSymbolicLink() || (parent.mode & 0o7777) !== 0o700) {
-    throw new Error("Erasure journal parent must be a protected 0700 directory");
-  }
-  return readErasureJournalKeyFile(keyPath, parent.uid);
 }
 
 export function validateRestoreDataProtection(
@@ -227,47 +191,152 @@ export function validateRestoreDataProtection(
   }
 }
 
-interface RestoredUser {
-  id: string;
+/**
+ * Refuses a backup taken under other key files than the live ones. Only
+ * their fingerprints are compared; no key is read into a message.
+ */
+function assertSameKeySet(manifest: BackupManifest, rootDir: string): void {
+  const live = readKeyFingerprints(rootDir);
+  if (
+    live.secretsKey !== manifest.keys.secretsKey ||
+    live.erasureJournalKey !== manifest.keys.erasureJournalKey
+  )
+    throw new Error("This backup belongs to another key set; use restore-instance on a fresh host");
 }
 
-export async function replayErasureRequests(opts: {
-  journalPath: string;
-  key: Uint8Array;
-  listUsers(): Promise<RestoredUser[]>;
-  eraseUser(user: RestoredUser): Promise<void>;
-}): Promise<number> {
-  const journal = readErasureJournal(opts.journalPath, opts.key);
-  assertErasureJournalKey(journal, opts.key);
-  const users = await opts.listUsers();
-  let erased = 0;
-  for (const user of users) {
-    if (!isErasedSubject(journal, opts.key, user.id)) continue;
-    await opts.eraseUser(user);
-    erased += 1;
+/** One top-level field of `docker info`, or null when Docker does not answer it. */
+async function dockerInfo(field: "Driver" | "DockerRootDir"): Promise<string | null> {
+  const info = await execa("docker", ["info", "--format", `{{.${field}}}`], {
+    ...cliProcessOptions(),
+    reject: false,
+  });
+  return info.exitCode === 0 ? String(info.stdout ?? "").trim() || null : null;
+}
+
+/** Whether this process runs in a container, where Docker's own directory is out of sight. */
+function runsInContainer(): boolean {
+  return existsSync("/.dockerenv") || existsSync("/run/.containerenv");
+}
+
+/**
+ * The filesystem Docker keeps its data on, or undefined when it cannot be
+ * measured. Docker's root directory is measured where this process sees it,
+ * as the host CLI does. Inside a container (the operations agent, the
+ * release helper) it is out of sight, and the container's overlay root
+ * reports the figures of the filesystem it lives on, which is Docker's. A
+ * storage driver whose layers are not on an overlay leaves it unmeasured.
+ */
+async function measureDockerFilesystem(infraDir: string): Promise<FilesystemStatus | undefined> {
+  const driver = await dockerInfo("Driver");
+  if (!driver || !(MEASURABLE_DOCKER_DRIVERS as readonly string[]).includes(driver))
+    return undefined;
+  try {
+    const rootDir = await dockerInfo("DockerRootDir");
+    if (rootDir && isAbsolute(rootDir)) {
+      const docker = filesystemFor(await measureStorage({ docker: rootDir }), "docker");
+      if (docker) return docker;
+    }
+    if (runsInContainer())
+      return filesystemFor(await measureStorage(instanceStorageRoots(infraDir, driver)), "docker");
+  } catch {
+    return undefined;
   }
-  return erased;
+  return undefined;
 }
 
-async function listRestoredUsers(
+/**
+ * Refuses a restore whose scratch databases would leave the Docker
+ * filesystem critically full: each restored database is held twice until
+ * its swap, estimated as three times its dump. Prints a note and skips the
+ * check when that filesystem cannot be measured.
+ */
+async function assertRoomToRestore(infraDir: string, targets: RestoreTarget[]): Promise<void> {
+  const dumps = targets.flatMap((target) => target.databases);
+  if (dumps.length === 0) return;
+  const needed = 3 * dumps.reduce((total, dump) => total + dump.sizeBytes, 0);
+  const docker = await measureDockerFilesystem(infraDir);
+  if (!docker) {
+    log.warn(UNMEASURED_DOCKER_MESSAGE);
+    return;
+  }
+  if (storageLevel({ ...docker, freeBytes: Math.max(0, docker.freeBytes - needed) }) === "critical")
+    throw new Error(
+      `Not enough free space to restore: ${formatBytes(docker.freeBytes)} free on the Docker filesystem, about ${formatBytes(needed)} needed`,
+    );
+}
+
+/**
+ * The extensions the operations agent's records hold: its community
+ * repositories' and its integrations'. `complete` is false when a record, or
+ * a directory holding them, could not be read, so a missing id may be one
+ * whose record this process cannot read.
+ */
+function recordedExtensions(infraDir: string): { ids: Set<string>; complete: boolean } {
+  const ids = new Set<string>();
+  let complete = true;
+  const community = coreServices.agentStatePaths(infraDir).community;
+  let names: string[] = [];
+  try {
+    names = readdirSync(community);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") complete = false;
+  }
+  for (const name of names) {
+    const repository = coreServices.communityRecordRepository(name);
+    if (repository === null) continue;
+    try {
+      const record = coreServices.readCommunityRepositoryRecord(community, repository);
+      if (record?.extensionId) ids.add(record.extensionId);
+      if (record?.pending && record.pending.phase !== "rolledBack")
+        ids.add(record.pending.next.extensionId);
+    } catch {
+      complete = false;
+    }
+  }
+  try {
+    const integrations = coreServices.readIntegrationRecords(infraDir);
+    if (integrations.unreadable.length > 0) complete = false;
+    for (const record of integrations.records.values())
+      if (record.extensionId) ids.add(record.extensionId);
+  } catch {
+    complete = false;
+  }
+  return { ids, complete };
+}
+
+/** The drift line that stands for every other when the live extensions cannot be read. */
+const UNREAD_EXTENSIONS_DRIFT = "installed extension versions could not be read";
+
+/** A role name that can stand in an SQL literal as it is. */
+const PLAIN_ROLE_NAME = /^[a-z][a-z0-9_]{0,62}$/;
+
+/**
+ * Runs one read-only query as the superuser in a live database, searching
+ * only the catalogs, and returns its output; null when it fails.
+ */
+async function readLiveDatabase(
   ctx: ComposeContext,
   serviceId: string,
   user: string,
   database: string,
-): Promise<RestoredUser[]> {
+  query: string,
+): Promise<string | null> {
   const result = await execa(
     "docker",
     [
       ...ctx.composeArgs,
-      ...databaseClientExec(serviceId),
+      ...databaseClientExec(serviceId, [`PGOPTIONS=${coreServices.SUPERUSER_PGOPTIONS}`]),
       "psql",
+      "-X",
       "-U",
       user,
       "-d",
       database,
+      "-v",
+      "ON_ERROR_STOP=1",
       "-At",
       "-c",
-      `SELECT json_build_object('id', id)::text FROM "user"`,
+      query,
     ],
     {
       ...cliProcessOptions(),
@@ -275,136 +344,117 @@ async function listRestoredUsers(
       env: coreServices.composeEnvironment(),
       extendEnv: false,
       reject: false,
-      maxBuffer: 16 * 1024 * 1024,
     },
   );
-  if (result.exitCode !== 0)
-    throw new Error(`Unable to enumerate restored users: ${result.stderr}`);
-  return (result.stdout ?? "")
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const parsed = JSON.parse(line) as Partial<RestoredUser>;
-      if (typeof parsed.id !== "string") {
-        throw new Error("Restored user query returned invalid data");
-      }
-      return { id: parsed.id };
-    });
-}
-
-async function eraseRestoredUser(
-  ctx: ComposeContext,
-  serviceId: string,
-  postgresUser: string,
-  database: string,
-  restoredUser: RestoredUser,
-): Promise<void> {
-  // The temp table carries the id as COPY data, never as SQL text. Deleting
-  // the row runs the database's erasure trigger, which clears every residue
-  // it can identify; offline-package rows, keyed by a hash only the API can
-  // compute, stay until their retention ends.
-  const statement = `BEGIN;
-CREATE TEMP TABLE _openmapx_erasure_subject (user_id text NOT NULL) ON COMMIT DROP;
-COPY _openmapx_erasure_subject (user_id) FROM STDIN;
-${postgresCopyTextField(restoredUser.id)}
-\\.
-DELETE FROM "user" restored_user
-USING _openmapx_erasure_subject subject
-WHERE restored_user.id = subject.user_id;
-COMMIT;
-`;
-  const result = await execa(
-    "docker",
-    [
-      ...ctx.composeArgs,
-      ...databaseClientExec(serviceId),
-      "psql",
-      "-U",
-      postgresUser,
-      "-d",
-      database,
-      "-v",
-      "ON_ERROR_STOP=1",
-    ],
-    {
-      ...cliProcessOptions(),
-      cwd: ctx.cwd,
-      env: coreServices.composeEnvironment(),
-      extendEnv: false,
-      reject: false,
-      input: statement,
-    },
-  );
-  if (result.exitCode !== 0) {
-    throw new Error(`Unable to replay user erasure (psql exit ${result.exitCode})`);
-  }
-}
-
-async function failRestoredJobs(
-  ctx: ComposeContext,
-  serviceId: string,
-  postgresUser: string,
-  database: string,
-): Promise<void> {
-  const result = await execa(
-    "docker",
-    [
-      ...ctx.composeArgs,
-      ...databaseClientExec(serviceId),
-      "psql",
-      "-U",
-      postgresUser,
-      "-d",
-      database,
-      "-v",
-      "ON_ERROR_STOP=1",
-    ],
-    {
-      ...cliProcessOptions(),
-      cwd: ctx.cwd,
-      env: coreServices.composeEnvironment(),
-      extendEnv: false,
-      reject: false,
-      input: failRestoredJobsSql(),
-    },
-  );
-  if (result.exitCode !== 0) {
-    throw new Error(`Unable to close jobs restored as in progress (psql exit ${result.exitCode})`);
-  }
-}
-
-function postgresCopyTextField(value: string): string {
-  if (value.includes("\0")) throw new Error("Restored user query returned invalid data");
-  return value
-    .replace(/\\/g, "\\\\")
-    .replace(/\t/g, "\\t")
-    .replace(/\n/g, "\\n")
-    .replace(/\r/g, "\\r")
-    .split("\u0008")
-    .join("\\b")
-    .replace(/\f/g, "\\f")
-    .split("\u000b")
-    .join("\\v");
+  return result.exitCode === 0 ? String(result.stdout ?? "") : null;
 }
 
 /**
- * Replays erasures as the API's role, which owns the tables involved. Its
- * triggers on those tables then run with its own rights, never a superuser's.
+ * The extension that claimed the database role `role` in the live platform
+ * database; the claim outlives an uninstall that keeps the data. Null when
+ * no claim names it or it cannot be read.
  */
-async function replayOpenMapXErasures(
+async function roleClaimant(
   ctx: ComposeContext,
-  rootDir: string | undefined,
   serviceId: string,
+  user: string,
   database: string,
-): Promise<number> {
-  const { journalPath } = erasureJournalPaths(rootDir);
-  return replayErasureRequests({
-    journalPath,
-    key: readErasureJournalKey(rootDir),
-    listUsers: () => listRestoredUsers(ctx, serviceId, API_DATABASE_ROLE, database),
-    eraseUser: (restoredUser) =>
-      eraseRestoredUser(ctx, serviceId, API_DATABASE_ROLE, database, restoredUser),
-  });
+  role: string,
+): Promise<string | null> {
+  if (!PLAIN_ROLE_NAME.test(role)) return null;
+  const output = await readLiveDatabase(
+    ctx,
+    serviceId,
+    user,
+    database,
+    [
+      "SELECT CASE",
+      "WHEN to_regclass('public.extension_name_claim') IS NULL THEN ''",
+      `ELSE coalesce(substring(query_to_xml('SELECT encode(convert_to(extension_id, ''UTF8''), ''hex'') AS v FROM public.extension_name_claim WHERE kind = ''database-role'' AND name = ''${role}''', false, true, '')::text from '<v>([^<]*)</v>'), '')`,
+      "END",
+    ].join(" "),
+  );
+  const hex = output?.trim() ?? "";
+  if (!/^(?:[0-9a-f]{2})+$/.test(hex)) return null;
+  const id = Buffer.from(hex, "hex").toString("utf8");
+  return /^[a-z0-9][a-z0-9-]{0,63}$/.test(id) ? id : null;
+}
+
+/**
+ * The refusal that names the uninstalled extension whose data needs the
+ * missing role: the one that claimed the role, else the first extension the
+ * backup names that the agent's records lack. Null when the records cannot
+ * all be read or every extension in question is installed.
+ */
+async function missingExtensionRefusal(
+  infraDir: string,
+  manifest: BackupManifest,
+  claimant: () => Promise<string | null>,
+): Promise<Error | null> {
+  const records = recordedExtensions(infraDir);
+  if (!records.complete) return null;
+  const named = backupExtensions(manifest);
+  const owner = await claimant();
+  const missing =
+    owner === null
+      ? named.find(({ id }) => !records.ids.has(id))
+      : records.ids.has(owner)
+        ? undefined
+        : (named.find(({ id }) => id === owner) ?? { id: owner, version: null });
+  if (!missing) return null;
+  return new Error(
+    `This backup contains data of ${missing.id}${missing.version === null ? "" : ` ${missing.version}`}, which is not installed. Install it again, then restore.`,
+  );
+}
+
+/** The extension list of a backup's extension state, or null when it has none. */
+function extensionStateList(
+  manifest: BackupManifest,
+): Array<{ id: string; version: string }> | null {
+  const state = manifest.components.find(
+    (component): component is coreServices.BackupExtensionStateComponent =>
+      component.kind === "extension-state",
+  );
+  return state ? state.extensions.map(({ id, version }) => ({ id, version })) : null;
+}
+
+/**
+ * The extensions a backup names: its extension state's list and the
+ * extension its label names, whose version no backup records.
+ */
+function backupExtensions(manifest: BackupManifest): Array<{ id: string; version: string | null }> {
+  const named: Array<{ id: string; version: string | null }> = extensionStateList(manifest) ?? [];
+  const label = coreServices.BACKUP_RESERVED_LABELS.extension;
+  const labelled = Object.hasOwn(manifest.labels, label) ? manifest.labels[label] : undefined;
+  if (labelled !== undefined && !named.some((extension) => extension.id === labelled))
+    named.push({ id: labelled, version: null });
+  return named;
+}
+
+/**
+ * How the installed extensions differ from a backup's list, one line each:
+ * `<id> <version in backup> → <installed version or "not installed">`, then
+ * the installed extensions the backup does not list. An extension is
+ * installed when the agent's records or the live database hold it; its
+ * version is the live database's.
+ */
+function extensionDriftLines(
+  listed: ReadonlyArray<{ id: string; version: string }>,
+  recorded: ReadonlySet<string>,
+  live: ReadonlyArray<{ id: string; version: string }>,
+): string[] {
+  const liveVersions = new Map(live.map(({ id, version }) => [id, version]));
+  const installed = (id: string): string | null =>
+    liveVersions.get(id) ?? (recorded.has(id) ? "installed, version unknown" : null);
+  const lines: string[] = [];
+  for (const { id, version } of listed) {
+    const now = installed(id);
+    if (now !== version) lines.push(`${id} ${version} → ${now ?? "not installed"}`);
+  }
+  const inBackup = new Set(listed.map(({ id }) => id));
+  for (const id of [...new Set([...recorded, ...liveVersions.keys()])].sort())
+    if (!inBackup.has(id)) lines.push(`${id} not in the backup → ${installed(id)}`);
+  return lines;
 }
 
 /**
@@ -470,7 +520,9 @@ export async function restoreBackup(
     serviceIds: input.serviceIds,
   });
   if (pre.versionError) throw new Error(pre.versionError);
+  assertSameKeySet(pre.stored, rootDir);
   validateRestoreDataProtection(pre.manifest, { rootDir });
+  await assertRoomToRestore(infraDir, pre.targets);
   // Resolved only when a volume archive is restored, before anything is stopped.
   const helperImage = pre.targets.some((service) => service.volumes.length > 0)
     ? await resolveBackupHelperImage(infraDir)
@@ -498,6 +550,7 @@ export async function restoreBackup(
   // stopped or changed, so a backup that cannot be restored leaves the
   // deployment as it was.
   const plans = new Map<BackupDatabaseComponent, coreServices.RestorePass[]>();
+  let extensionDrift: string[] = [];
   try {
     const verified = new Set<string>();
     for (const svc of pre.targets) {
@@ -532,10 +585,52 @@ export async function restoreBackup(
           active.add(svc.id);
           startedForRestore.add(svc.id);
         }
-        plans.set(
-          vol,
-          await planDatabaseRestore(ctx, svc.id, file, vol.postgresUser, vol.postgresDb),
-        );
+        try {
+          plans.set(
+            vol,
+            await planDatabaseRestore(ctx, svc.id, file, vol.postgresUser, vol.postgresDb),
+          );
+        } catch (error) {
+          // Only provisioning an installed extension creates its database roles.
+          if (error instanceof coreServices.MissingRestoreRoleError) {
+            const role = error.role;
+            const refusal = await missingExtensionRefusal(infraDir, pre.stored, async () =>
+              vol.postgresDb === PLATFORM_DATABASE
+                ? roleClaimant(ctx, svc.id, vol.postgresUser, vol.postgresDb, role)
+                : null,
+            );
+            if (refusal) throw refusal;
+          }
+          throw error;
+        }
+        const listed = extensionStateList(pre.stored);
+        if (vol.postgresDb === PLATFORM_DATABASE && listed !== null) {
+          // Read before the restored database replaces the live one's
+          // extensions. The difference is reported, never refused, so a live
+          // database without the table, or one that cannot answer, only
+          // leaves it unknown.
+          const output = await readLiveDatabase(
+            ctx,
+            svc.id,
+            vol.postgresUser,
+            vol.postgresDb,
+            coreServices.INSTALLED_EXTENSIONS_SQL,
+          );
+          let live: ReturnType<typeof coreServices.parseInstalledExtensionsOutput> | null = null;
+          try {
+            live = output === null ? null : coreServices.parseInstalledExtensionsOutput(output);
+          } catch {
+            live = null;
+          }
+          if (live === null) {
+            log.warn(
+              "The installed extensions could not be read; the restored item will not say how they differ from the backup",
+            );
+            extensionDrift = [UNREAD_EXTENSIONS_DRIFT];
+          } else {
+            extensionDrift = extensionDriftLines(listed, recordedExtensions(infraDir).ids, live);
+          }
+        }
       }
     }
   } catch (err) {
@@ -588,16 +683,20 @@ export async function restoreBackup(
         const passes = plans.get(vol);
         if (passes === undefined) throw new Error(`No restore plan for ${vol.file}`);
         // The live database stays in place until the restored one replaces it.
+        const platform = db === PLATFORM_DATABASE;
         await pgRestoreFromFile(ctx, svc.id, file, user, db, passes, {
+          // The marker arrives with the restored data in the swap's transaction.
+          ...(platform ? { marker: input.backupId } : {}),
           before: () => {
-            if (db === "openmapx") protectedDatabaseSafe = false;
+            if (platform) protectedDatabaseSafe = false;
           },
           failed: () => {
-            if (db === "openmapx") protectedDatabaseSafe = true;
+            if (platform) protectedDatabaseSafe = true;
           },
         });
-        if (db === "openmapx") {
+        if (platform) {
           protectedDatabases.push({ serviceId: svc.id, postgresUser: user, database: db });
+          input.onSwapped?.(db);
         }
       }
 
@@ -625,11 +724,14 @@ export async function restoreBackup(
         active.add(target.serviceId);
         await waitForPostgres(ctx, target.serviceId, target.postgresUser, target.database);
       }
-      const erased = await replayOpenMapXErasures(ctx, rootDir, target.serviceId, target.database);
-      log.dim(`  replayed ${erased} retained user-erasure request(s)`);
-      // As the API's role, which owns the job tables, for the same reason.
-      await failRestoredJobs(ctx, target.serviceId, API_DATABASE_ROLE, target.database);
-      log.dim("  closed jobs that were in progress when the backup was taken");
+      await replayAndClose(ctx, {
+        infraDir,
+        serviceId: target.serviceId,
+        database: target.database,
+        backup: input.backupId,
+        createdAt: pre.stored.createdAt,
+        extensionDrift,
+      });
       if (startedForRestore.has(target.serviceId)) {
         log.dim(`  stopping ${target.serviceId} after erasure replay…`);
         await dockerCompose(ctx, ["stop", target.serviceId]);
@@ -661,9 +763,13 @@ export async function restoreBackup(
     if (!input.leaveStopped) {
       // Best-effort restart of everything we stopped, even on failure.
       for (const id of [...stopped].reverse()) {
-        if (id === CORE_SERVICE_ID.api && !protectedDatabaseSafe) {
+        // Both refuse to start on the unreplayed database anyway.
+        if (
+          (id === CORE_SERVICE_ID.api || id === CORE_SERVICE_ID.dataManager) &&
+          !protectedDatabaseSafe
+        ) {
           log.warn(
-            "Leaving the API stopped because the account database was not safely replayed after restore",
+            `Leaving ${id} stopped because the account database was not safely replayed after restore; run \`openmapx backup replay-erasures\``,
           );
           continue;
         }
@@ -676,6 +782,46 @@ export async function restoreBackup(
     }
     throw err;
   }
+}
+
+/**
+ * Drops the `<db>__previous` that an interrupted restore left beside each live
+ * database of backup `backupId`, in the database services that run, so its
+ * swap can move the live database aside again. Returns the databases whose
+ * leftover was dropped. No lease and no store lock, as `restoreBackup`.
+ */
+export async function dropLeftoverPreviousDatabases(
+  infraDir: string,
+  backupId: string,
+): Promise<string[]> {
+  const rootDir = resolveRestoreRoot(infraDir);
+  assertValidBackupName(backupId);
+  const manifest = readBackupManifest(join(resolveBackupDir(rootDir, backupId), "manifest.json"));
+  const ctx = ctxFromRepo(rootDir);
+  const running = await listRunningServices(ctx);
+  const dropped: string[] = [];
+  for (const target of restoreTargets(manifest)) {
+    if (!running.has(target.id)) continue;
+    for (const component of target.databases) {
+      const db = component.postgresDb;
+      const result = await databaseContainer(ctx, target.id, "").run(
+        ["psql", "-X", "-U", component.postgresUser, "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
+        { input: coreServices.leftoverPreviousDatabaseDropSql(db) },
+        true,
+      );
+      if (result.exitCode !== 0)
+        throw new Error(
+          `Dropping the leftover ${coreServices.restoreDatabaseNames(db).previous} failed: ${result.stderr}`,
+        );
+      if (result.stdout.split("\n").includes("dropped")) {
+        log.dim(
+          `  dropped ${coreServices.restoreDatabaseNames(db).previous}, an earlier restore's leftover`,
+        );
+        dropped.push(db);
+      }
+    }
+  }
+  return dropped;
 }
 
 /**
@@ -745,13 +891,24 @@ async function pgRestoreFromFile(
   user: string,
   db: string,
   passes: readonly coreServices.RestorePass[],
-  swap: { before(): void; failed(): void },
+  swap: { marker?: string; before(): void; failed(): void },
 ): Promise<void> {
   const container = databaseContainer(ctx, serviceId, file);
   const kept = await coreServices.restoreIntoScratchDatabase(container, {
     superuser: user,
     db,
-    load: (scratch) => coreServices.restoreArchivePasses(container, passes, user, scratch),
+    load: async (scratch) => {
+      await coreServices.restoreArchivePasses(container, passes, user, scratch);
+      if (swap.marker === undefined) return;
+      // As the API's role, which owns the table.
+      const marked = await container.run(
+        ["psql", "-X", "-U", API_DATABASE_ROLE, "-d", scratch, "-v", "ON_ERROR_STOP=1"],
+        { input: insertReplayMarkerScript(swap.marker) },
+        false,
+      );
+      if (marked.exitCode !== 0)
+        throw new Error(`Setting the restore's replay marker failed: ${marked.stderr}`);
+    },
     beforeSwap: swap.before,
     swapFailed: swap.failed,
   });

@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, createReadStream, fstatSync, openSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { OPS_MAX_BACKUP_ID_LENGTH } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
+import { databaseClientExec } from "./database-session";
 import { cliProcessOptions } from "./execution-deadline";
 import { repoPaths } from "./paths";
+import { cliComposeRunner } from "./rollback";
 
 export type BackupVolumeMode = "tar" | "pg_dump";
 
@@ -98,6 +100,71 @@ export function readBackupManifest(filePath: string): BackupManifest {
     throw new Error(`Malformed backup manifest at ${filePath}`);
   }
   return coreServices.parseBackupManifest(raw, filePath);
+}
+
+/**
+ * SHA-256 of the key files a restore needs, read as bytes, so a restore can
+ * tell whether the instance still holds the keys the backup was taken with.
+ * The keys themselves never reach the manifest or a log.
+ */
+export function readKeyFingerprints(rootDir?: string): BackupManifest["keys"] {
+  const secrets = join(repoPaths(rootDir).infraDir, "secrets");
+  const fingerprint = (file: string) => {
+    const { bytes } = coreServices.readKeyFile(join(secrets, file), `The key file secrets/${file}`);
+    return createHash("sha256").update(bytes).digest("hex");
+  };
+  return {
+    secretsKey: fingerprint("secrets-key"),
+    erasureJournalKey: fingerprint("erasure-journal-key"),
+  };
+}
+
+/**
+ * The platform database's state, in one read-only `psql -c`: the newest
+ * applied migration, the data-manager fence, a restore's pending erasure
+ * replay and the installed extensions with their versions.
+ */
+export async function readBackupDatabaseState(
+  rootDir?: string,
+): Promise<coreServices.BackupDatabaseState> {
+  const run = cliComposeRunner(rootDir);
+  try {
+    const { stdout } = await run(
+      [
+        ...databaseClientExec(coreServices.CORE_SERVICE_ID.postgis),
+        "psql",
+        "-U",
+        "postgres",
+        "-d",
+        "openmapx",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-At",
+        "-F",
+        "|",
+        "-c",
+        coreServices.BACKUP_DATABASE_STATE_SQL,
+      ],
+      {},
+    );
+    return coreServices.parseBackupDatabaseState(stdout);
+  } catch (error) {
+    throw new Error(
+      `Database state unavailable: ${(error as Error).message}; postgis must be running`,
+      { cause: error },
+    );
+  }
+}
+
+/** The note a restore and a restore test print when they cannot measure Docker's filesystem. */
+export const UNMEASURED_DOCKER_MESSAGE =
+  "Free space on the Docker filesystem could not be measured";
+
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
 }
 
 export async function sha256File(filePath: string): Promise<string> {

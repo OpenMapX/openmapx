@@ -5,4 +5,5 @@ import type { CreateAdminServiceBackupBodyScope } from "./createAdminServiceBack
 export type CreateAdminServiceBackupBody = {
   name?: string;
   scope?: CreateAdminServiceBackupBodyScope;
+  copyOffHost?: boolean;
 };

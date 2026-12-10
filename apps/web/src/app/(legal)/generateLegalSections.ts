@@ -65,6 +65,7 @@ export const DOMAIN_TO_SECTION_KEY: Record<string, string> = {
   "hotel-search": "hotels",
   "food-delivery": "foodDelivery",
   "restaurant-menu": "restaurantMenus",
+  "backup-target": "backupTargets",
 };
 
 /** The `legal` catalog sub-objects this module resolves headings + labels from. */

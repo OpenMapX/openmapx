@@ -16,6 +16,7 @@ interface HttpServiceOwnership {
 
 /** Only these built-ins accept operator-selected HTTP backends outside resolved services. */
 const CONFIGURED_ENDPOINTS: Readonly<Record<string, readonly string[]>> = {
+  "backup-target-s3": ["endpoint"],
   "routing-valhalla": ["endpoint"],
   "routing-brouter": ["endpoint"],
   "transit-otp": ["endpoint"],

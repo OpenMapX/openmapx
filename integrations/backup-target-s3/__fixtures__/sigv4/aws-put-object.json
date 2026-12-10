@@ -1,0 +1,29 @@
+{
+  "source": "AWS Signature Version 4 documentation, header-based authentication with the payload in a single chunk: PUT Object",
+  "input": {
+    "method": "PUT",
+    "url": "https://examplebucket.s3.amazonaws.com/test$file.text",
+    "headers": {
+      "Date": "Fri, 24 May 2013 00:00:00 GMT",
+      "x-amz-storage-class": "REDUCED_REDUNDANCY"
+    },
+    "payloadSha256": "44ce7dd67c959e0d3524ffac1771dfbba87d2b6b4b4e99e42034a8b803f8b072",
+    "region": "us-east-1",
+    "now": "2013-05-24T00:00:00Z"
+  },
+  "canonicalRequest": [
+    "PUT",
+    "/test%24file.text",
+    "",
+    "date:Fri, 24 May 2013 00:00:00 GMT",
+    "host:examplebucket.s3.amazonaws.com",
+    "x-amz-content-sha256:44ce7dd67c959e0d3524ffac1771dfbba87d2b6b4b4e99e42034a8b803f8b072",
+    "x-amz-date:20130524T000000Z",
+    "x-amz-storage-class:REDUCED_REDUNDANCY",
+    "",
+    "date;host;x-amz-content-sha256;x-amz-date;x-amz-storage-class",
+    "44ce7dd67c959e0d3524ffac1771dfbba87d2b6b4b4e99e42034a8b803f8b072"
+  ],
+  "signedHeaders": "date;host;x-amz-content-sha256;x-amz-date;x-amz-storage-class",
+  "signature": "98ad721746da40c64f1a55b78f14c238d841ea1380cd77a1b5971af0ece108bd"
+}

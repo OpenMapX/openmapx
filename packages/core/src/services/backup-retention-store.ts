@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { AnchoredDirectory, sameInode } from "../build-artifacts/filesystem";
 import { BACKUP_INVENTORY_MAX_ENTRIES, BACKUP_STORE_MAX_ENTRIES } from "../ops/backup-prune";
 import { BACKUP_FORMAT_VERSION } from "./backup-format";
+import { BACKUP_MANIFEST_MAX_BYTES } from "./backup-manifest";
 import { backupRetentionExpiry } from "./backup-retention";
 import { withRecoverableLock } from "./recoverable-lock";
 
@@ -85,7 +86,7 @@ function retainEntryCeiling(root: AnchoredDirectory, name: string, retentionDays
   try {
     let bytes: Buffer;
     try {
-      bytes = directory.read("manifest.json", 1024 * 1024, false);
+      bytes = directory.read("manifest.json", BACKUP_MANIFEST_MAX_BYTES, false);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
       throw error;
@@ -121,7 +122,7 @@ function retainEntryCeiling(root: AnchoredDirectory, name: string, retentionDays
       () => {
         if (
           !sameInode(original, directory.fileIdentity("manifest.json", false)) ||
-          !directory.read("manifest.json", 1024 * 1024, false).equals(bytes)
+          !directory.read("manifest.json", BACKUP_MANIFEST_MAX_BYTES, false).equals(bytes)
         )
           throw Error("Backup changed during expiry migration");
       },

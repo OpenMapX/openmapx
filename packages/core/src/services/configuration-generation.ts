@@ -30,6 +30,8 @@ import {
   trustedConfigurationPayloadSchema,
 } from "../ops/trusted-config";
 import { ensureTraefikDynamicDirectory } from "./agent-state";
+import { assertRenderableRecipients } from "./backup-encryption";
+import { BACKUP_RECIPIENTS_ENV, parseRecipientList } from "./backup-recipients";
 import { withBackupRetentionPolicyChange } from "./backup-retention-store";
 import { CAPABILITY_SECRET_PREFIX, PLATFORM_CAPABILITY_CONSUMERS } from "./capability-endpoints";
 import {
@@ -98,6 +100,7 @@ import {
   ServiceFileError,
 } from "./release-service-files";
 import { releaseUpdateGenerations } from "./release-updates";
+import { assertNoRestoreInProgress } from "./restore-instance-state";
 import {
   buildApiServiceEnv,
   expandServiceSelection,
@@ -247,7 +250,9 @@ export interface CommitConfigurationOptions {
    * The deployment's settings as `infra/docker/.env` holds them
    * (`OPENMAPX_PROXY_NETWORK`, `RETENTION_BACKUP_DAYS`), for a process whose
    * own environment is not the deployment's, such as the release helper.
-   * Omitted, they are read from this process's environment.
+   * Omitted, they are read from this process's environment, except
+   * `BACKUP_RECIPIENTS`, whose check reads `infra/docker/.env` as the
+   * extensions subnet does, because Compose interpolates it from there.
    */
   env?: Readonly<Record<string, string | undefined>>;
   /**
@@ -262,6 +267,11 @@ export interface CommitConfigurationOptions {
    * reads as no hold.
    */
   engineHolds?: readonly EngineHold[];
+  /**
+   * The restore-instance run this commit belongs to. While a run's progress
+   * file is open, only a commit naming that run passes.
+   */
+  restoreInstanceRunId?: string;
 }
 
 export interface CommittedConfiguration {
@@ -1925,6 +1935,20 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
   // network and the API's proxy exclusion must come from this one render.
   const extensionsSubnet =
     options.extensionsSubnet ?? readDeploymentSetting(infraDir, EXTENSIONS_SUBNET_ENV);
+  // The agent receives the operator's own recipient list unchecked through
+  // Compose interpolation, so a malformed list, a known-kind key that does
+  // not decode or a mix of the known kinds refuses the render. A key of a
+  // kind a newer release knows passes and only refuses the copy, as does an
+  // adopted list, which was checked when it was adopted.
+  if (input.platform?.backupRecipients?.source !== "database")
+    assertRenderableRecipients(
+      parseRecipientList(
+        (options.env === undefined
+          ? readDeploymentSetting(infraDir, BACKUP_RECIPIENTS_ENV)
+          : options.env[BACKUP_RECIPIENTS_ENV]) ?? "",
+      ),
+      BACKUP_RECIPIENTS_ENV,
+    );
   const context: RenderContext = {
     ...(release
       ? {
@@ -2050,6 +2074,8 @@ export async function makeGenerationCurrent(
   } = {},
 ): Promise<{ previousRevisionId: string | null; routesRestored: boolean }> {
   const result = await withConfigurationGenerationWriter(infraDir, async () => {
+    // Switching would start an old generation and overwrite the kit's selection.
+    assertNoRestoreInProgress(infraDir);
     // Validates the name and that the generation is still retained under generations/.
     configurationGenerationComposeFile(infraDir, revisionId);
     if (options.expectedCurrentRevisionId !== undefined) {
@@ -2097,6 +2123,10 @@ async function commitOwnedConfigurationGeneration(
     throw new Error("Bad expected current generation");
   options.signal?.throwIfAborted();
   const { infraDir } = options;
+  assertNoRestoreInProgress(
+    infraDir,
+    options.restoreInstanceRunId === undefined ? {} : { runId: options.restoreInstanceRunId },
+  );
   ensureTraefikDynamicDirectory(infraDir);
   const release = options.releaseServiceFiles ?? releaseServiceFiles(options.services);
   const rendered = renderConfiguration({ ...options, releaseServiceFiles: release });

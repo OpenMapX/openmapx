@@ -244,8 +244,28 @@ describe("taking over a dead host attempt", () => {
     ).resolves.toEqual({ tookOver: false, operationKey: null });
   });
 
-  it("leaves the lease of another operation alone", async () => {
-    await heldHostRoot({ kind: "backup.create" });
+  it("takes over a dead restore-instance run's lease", async () => {
+    const lease = await heldHostRoot({ kind: "backup.restore-instance" });
+    const restoreSettlement = (owner: ExecutionRef) => ({
+      identity: owner,
+      outcome: "committed" as const,
+      publication: "committed" as const,
+      terminalReceiptDigest: "e".repeat(64),
+    });
+    await expect(
+      takeOverDeadHostAttempt({
+        infraDir,
+        leaseId: dead,
+        launcherContainerId: otherId,
+        settlement: restoreSettlement,
+        containerRunning: async () => false,
+      }),
+    ).resolves.toEqual({ tookOver: true, operationKey: lease.owner.operationKey });
+    expect(leaseStore.get(dead)).toBeUndefined();
+  });
+
+  it.each(["backup.create", "backup.restore"])("leaves the lease of %s alone", async (kind) => {
+    await heldHostRoot({ kind });
     await expect(
       takeOverDeadHostAttempt({
         infraDir,

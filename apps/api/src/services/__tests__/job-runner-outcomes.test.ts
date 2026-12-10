@@ -1245,3 +1245,61 @@ it("fails a cancel_pending diagnostics job on the observe path when cancellation
   );
   expect(events.some((event) => event.status === "cancelled")).toBe(false);
 });
+
+/** Recovers a `backup.operation.run` job as startup does, with no recorded agent operation. */
+async function recoverBackupOperation(payload: Record<string, unknown>) {
+  const protocol = { execution };
+  store.rows = [
+    { id: jobId, type: "backup.operation.run", status: "running", result: {}, protocol },
+  ];
+  const events: Array<{ status?: string; error?: string | null }> = [];
+  const stop = jobEventBus.subscribe(jobId, ({ event }) => {
+    if (event.type === "status") events.push(event);
+  });
+  try {
+    await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
+      jobId,
+      "backup.operation.run",
+      payload,
+      { observation: { state: "unknown", reason: "transport" } },
+      protocol,
+      new AbortController().signal,
+      true,
+    );
+  } finally {
+    stop();
+  }
+  return events;
+}
+
+it.each([
+  ["a target-only delete", { operation: "delete", name: "b1", locations: ["target"] }],
+  ["a delete of both locations", { operation: "delete", name: "b1" }],
+  [
+    "a delete that names both locations",
+    { operation: "delete", name: "b1", locations: ["local", "target"] },
+  ],
+  ["a retention delete", { operation: "delete", name: "b1", reason: "retention" }],
+])("ends %s cut before any agent operation as interrupted by restart", async (_label, payload) => {
+  vi.spyOn(processLogger, "info").mockImplementation(() => undefined);
+  const events = await recoverBackupOperation(payload);
+  const write = store.writes.at(-1)?.values;
+  expect(write).toMatchObject({
+    status: "failed",
+    error: "interrupted by restart",
+    finishedAt: expect.any(Date),
+  });
+  expect(new PgDialect().sqlToQuery(write?.result as SQL).sql).toContain("- 'observation'");
+  expect(events).toContainEqual(
+    expect.objectContaining({ status: "failed", error: "interrupted by restart" }),
+  );
+});
+
+it("keeps parking a backup create cut before any agent operation for recovery", async () => {
+  await recoverBackupOperation({ operation: "create", name: "b1" });
+  expect(store.writes.some((write) => write.values.status === "failed")).toBe(false);
+  const observationPatch = new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL);
+  expect(firstJsonParam(observationPatch)).toMatchObject({
+    observation: { state: "unknown", reason: "recovery_required" },
+  });
+});

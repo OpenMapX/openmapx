@@ -59,7 +59,7 @@ export function instanceEnvironment(
  * The first character of `instance` that `.env` cannot hold unquoted, or
  * Docker cannot mount, described for a message; null when there is none.
  */
-function unsafeInstanceCharacter(instance: string): string | null {
+export function unsafeInstanceCharacter(instance: string): string | null {
   for (const character of instance) {
     if (/\s/.test(character) || /[\p{Cc}]/u.test(character))
       return `the character ${JSON.stringify(character)}`;

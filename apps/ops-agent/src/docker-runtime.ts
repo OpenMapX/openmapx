@@ -798,6 +798,8 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
     // configuration, which is read once and only when asked for.
     commands: (configuration: () => Promise<unknown>) => Promise<string[][]> | string[][],
   ) => {
+    // Nothing creates or starts containers while a restore-instance run is open.
+    services.assertNoRestoreInProgress(options.stack.infraDir);
     // The executing agent cannot outlive replacing itself; the self-update
     // handoff replaces these services from a helper container instead.
     if (operation.serviceId && refusesServiceCreation(operation.serviceId))

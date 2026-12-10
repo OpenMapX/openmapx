@@ -36,6 +36,10 @@ vi.mock("../admin-cli", () => ({
 vi.mock("../admin-job-ops", () => ({
   executeAdminJobOperation: runAdminOperationMock,
 }));
+const interruption = vi.hoisted(() => ({ now: null as "update" | "handoff" | null }));
+vi.mock("../backup-interruption", () => ({
+  activeBackupInterruption: async () => interruption.now,
+}));
 const inventory = vi.hoisted(() => ({
   backups: [] as Array<{
     backupId: string;
@@ -49,9 +53,21 @@ const inventory = vi.hoisted(() => ({
 vi.mock("../backup-status", () => ({
   readBackupInventory: (...args: unknown[]) => {
     inventory.read(...args);
-    return Promise.resolve({ backups: inventory.backups });
+    return Promise.resolve({ backups: inventory.backups, instanceId: INSTANCE });
   },
   invalidateBackupInventory: () => inventory.invalidate(),
+}));
+const INSTANCE = "11111111-1111-4111-8111-111111111111";
+const offHost = vi.hoisted(() => ({
+  target: null as unknown as
+    | import("../../__tests__/support/fake-backup-target").FakeBackupTarget
+    | null,
+  active: new Set<string>(),
+}));
+vi.mock("../backup-targets/registry", async (importActual) => ({
+  ...(await importActual<typeof import("../backup-targets/registry")>()),
+  activeBackupTarget: () =>
+    offHost.target ? { id: "backup-target-s3", provider: offHost.target } : null,
 }));
 vi.mock("../service-registry", () => ({
   getServiceRegistry: () => ({
@@ -67,14 +83,21 @@ vi.mock("../service-registry", () => ({
 const enqueue = vi.fn().mockResolvedValue("queued-job");
 const audit = vi.fn();
 vi.mock("../job-runner", () => ({
-  jobRunner: { enqueue: (...args: unknown[]) => enqueue(...args) },
+  jobRunner: {
+    enqueue: (...args: unknown[]) => enqueue(...args),
+    findActive: async (type: string) =>
+      offHost.active.has(type) ? { id: `active-${type}`, status: "running" } : null,
+  },
 }));
+const { fakeBackupTarget } = await import("../../__tests__/support/fake-backup-target");
 vi.mock("../../utils/audit-log", () => ({ writeAuditLog: (...args: unknown[]) => audit(...args) }));
 vi.mock("../../utils/require-admin", () => ({
   requireAdmin: async () => ({ user: { id: "admin" } }),
   getAdminSession: () => ({ user: { id: "admin" } }),
 }));
 const { adminOperationsRoute } = await import("../../routes/admin-operations");
+const { AdminJobFailure } = await import("../admin-job-failure");
+const { interruptedJobError } = await import("../job-interruption");
 
 const {
   handleBackupOperationJob,
@@ -227,6 +250,164 @@ describe("admin job handlers", () => {
     });
   });
 
+  describe("off-host copies of backup operations", () => {
+    const stored = (...names: string[]) => {
+      for (const name of names)
+        offHost.target?.objects.set(name, {
+          bytes: new Uint8Array([1]),
+          lastModified: "2026-12-01T00:00:00.000Z",
+        });
+    };
+    const beforeEachCase = () => {
+      runAdminOperationMock.mockClear();
+      enqueue.mockClear();
+      offHost.target = fakeBackupTarget();
+      offHost.active.clear();
+    };
+
+    it("enqueues a copy of a new manual backup as its last step when asked", async () => {
+      beforeEachCase();
+      const ctx = backupCtx({ operation: "create", name: "before-change", copyOffHost: true });
+      await expect(handleBackupOperationJob(ctx)).resolves.toEqual({
+        operation: "create",
+        backupId: "before-change",
+        copyJobId: "queued-job",
+      });
+      expect(enqueue).toHaveBeenCalledWith("backup.copy.run", { name: "before-change" }, null);
+      expect(agentCalls("backup.create")).toHaveLength(1);
+    });
+
+    it("logs a copy it cannot enqueue and still succeeds, leaving the copy to the schedule", async () => {
+      beforeEachCase();
+      enqueue.mockRejectedValueOnce(new Error("database unavailable"));
+      const ctx = backupCtx({ operation: "create", name: "before-change", copyOffHost: true });
+      await expect(handleBackupOperationJob(ctx)).resolves.toEqual({
+        operation: "create",
+        backupId: "before-change",
+      });
+      expect(ctx.log).toHaveBeenCalledWith(
+        expect.stringContaining("database unavailable"),
+        "stderr",
+      );
+    });
+
+    it.each(["backup.copy.run", "backup.verify.run"])(
+      "leaves the copy to the schedule while a %s job is active",
+      async (type) => {
+        beforeEachCase();
+        offHost.active.add(type);
+        const ctx = backupCtx({ operation: "create", name: "before-change", copyOffHost: true });
+        await expect(handleBackupOperationJob(ctx)).resolves.toEqual({
+          operation: "create",
+          backupId: "before-change",
+        });
+        expect(enqueue).not.toHaveBeenCalled();
+        expect(ctx.log).toHaveBeenCalledWith(expect.stringMatching(/copy or a restore test/));
+      },
+    );
+
+    it("copies nothing when no target is enabled or the create did not ask", async () => {
+      beforeEachCase();
+      await handleBackupOperationJob(backupCtx({ operation: "create", name: "b" }));
+      offHost.target = null;
+      await handleBackupOperationJob(
+        backupCtx({ operation: "create", name: "b", copyOffHost: true }),
+      );
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it("deletes a copy only on the target without asking the agent", async () => {
+      beforeEachCase();
+      stored(`${INSTANCE}.b1.omxbackup.json`, `${INSTANCE}.b1.omxbackup.age`);
+      await expect(
+        handleBackupOperationJob(
+          backupCtx({ operation: "delete", name: "b1", locations: ["target"] }),
+        ),
+      ).resolves.toEqual({
+        operation: "delete",
+        backupId: "b1",
+        locations: ["target"],
+        deletedOnTarget: [`${INSTANCE}.b1.omxbackup.json`, `${INSTANCE}.b1.omxbackup.age`],
+      });
+      expect(agentCalls("backup.delete")).toEqual([]);
+      expect(offHost.target?.objects.size).toBe(0);
+    });
+
+    it("deletes both copies by default, the target's first", async () => {
+      beforeEachCase();
+      stored(`${INSTANCE}.b1.omxbackup.json`, `${INSTANCE}.b1.omxbackup`);
+      runAdminOperationMock.mockImplementationOnce(async (_ctx, operation) => {
+        // The target's copy is gone before the agent is asked.
+        expect(offHost.target?.objects.size).toBe(0);
+        return { backupId: operation.backupId };
+      });
+      await expect(
+        handleBackupOperationJob(backupCtx({ operation: "delete", name: "b1" })),
+      ).resolves.toMatchObject({ backupId: "b1", deletedOnTarget: expect.any(Array) });
+      expect(agentCalls("backup.delete")).toEqual([{ kind: "backup.delete", backupId: "b1" }]);
+    });
+
+    it("keeps the target's copies when count retention deletes a local backup", async () => {
+      beforeEachCase();
+      stored(`${INSTANCE}.b1.omxbackup.json`);
+      await handleBackupOperationJob(
+        backupCtx({ operation: "delete", name: "b1", reason: "retention" }),
+      );
+      expect(offHost.target?.calls()).toEqual([]);
+      expect(agentCalls("backup.delete")).toHaveLength(1);
+    });
+
+    it("fails a delete that names the target while none is enabled, and deletes locally by default", async () => {
+      beforeEachCase();
+      offHost.target = null;
+      await expect(
+        handleBackupOperationJob(
+          backupCtx({ operation: "delete", name: "b1", locations: ["target"] }),
+        ),
+      ).rejects.toThrow("No backup target is enabled");
+      await expect(
+        handleBackupOperationJob(backupCtx({ operation: "delete", name: "b1" })),
+      ).resolves.toEqual({ operation: "delete", backupId: "b1" });
+      await expect(
+        handleBackupOperationJob(
+          backupCtx({ operation: "delete", name: "b1", locations: ["elsewhere"] }),
+        ),
+      ).rejects.toThrow(/location/);
+    });
+
+    it("leaves the local backup when the target's delete fails on a delete that names both", async () => {
+      beforeEachCase();
+      stored(`${INSTANCE}.b1.omxbackup.json`);
+      offHost.target?.failing("delete", new Error("Access denied"));
+      await expect(
+        handleBackupOperationJob(
+          backupCtx({ operation: "delete", name: "b1", locations: ["local", "target"] }),
+        ),
+      ).rejects.toThrow("Access denied");
+      expect(agentCalls("backup.delete")).toEqual([]);
+    });
+
+    it.each([
+      ["list", new Error("connect ETIMEDOUT")],
+      ["delete", new Error("Access denied")],
+    ] as const)(
+      "deletes locally by default when the target's %s fails, and reports the failure",
+      async (call, error) => {
+        beforeEachCase();
+        stored(`${INSTANCE}.b1.omxbackup.json`);
+        offHost.target?.failing(call, error);
+        const ctx = backupCtx({ operation: "delete", name: "b1" });
+        await expect(handleBackupOperationJob(ctx)).resolves.toEqual({
+          operation: "delete",
+          backupId: "b1",
+          targetError: error.message,
+        });
+        expect(agentCalls("backup.delete")).toEqual([{ kind: "backup.delete", backupId: "b1" }]);
+        expect(ctx.log).toHaveBeenCalledWith(expect.stringContaining(error.message), "stderr");
+      },
+    );
+  });
+
   describe("scheduled backups", () => {
     it("creates a scheduled instance backup named after the slot", async () => {
       runAdminOperationMock.mockClear();
@@ -324,6 +505,111 @@ describe("admin job handlers", () => {
         message: "Backup nightly failed its integrity check",
         result: { integrity: { ok: false } },
       });
+    });
+
+    it.each([
+      ["after integrity passed", { at: "2026-12-01T05:00:00.000Z", ok: true }],
+      ["before integrity was read", null],
+    ] as const)(
+      "ends a verification an update cancelled %s as interrupted by update, which no failure count includes",
+      async (_when, integrity) => {
+        runAdminOperationMock.mockResolvedValueOnce({ integrity, restoreTestCancelled: "update" });
+        const failure = (await handleBackupVerifyJob(
+          backupCtx({ name: "nightly", level: "restore" }),
+        ).catch((error: unknown) => error)) as InstanceType<typeof AdminJobFailure>;
+        expect(failure).toBeInstanceOf(AdminJobFailure);
+        expect(failure.message).toBe("interrupted by update");
+        expect(failure.result).toEqual({
+          backupId: "nightly",
+          level: "restore",
+          integrity,
+          restoreTestCancelled: "update",
+        });
+        expect(interruptedJobError(failure.message)).toBe(true);
+      },
+    );
+
+    it.each([
+      ["before integrity was read", null, "restore", "a restore"],
+      [
+        "after integrity passed",
+        { at: "2026-12-01T05:00:00.000Z", ok: true },
+        "deletion",
+        "the backup's deletion",
+      ],
+      ["before integrity was read", null, "deletion", "the backup's deletion"],
+    ] as const)(
+      "fails a verification cancelled %s, never reporting it as passed",
+      async (_when, integrity, reason, cause) => {
+        runAdminOperationMock.mockResolvedValueOnce({ integrity, restoreTestCancelled: reason });
+        await expect(
+          handleBackupVerifyJob(backupCtx({ name: "nightly", level: "restore" })),
+        ).rejects.toMatchObject({
+          message: `The verification of backup nightly was cancelled by ${cause}`,
+          result: {
+            backupId: "nightly",
+            level: "restore",
+            integrity,
+            restoreTestCancelled: reason,
+          },
+        });
+      },
+    );
+
+    it("ends a restore test that failed without a result while an update is active as interrupted by update", async () => {
+      interruption.now = "update";
+      try {
+        runAdminOperationMock.mockRejectedValueOnce(new Error("The operations agent is busy"));
+        await expect(
+          handleBackupVerifyJob(backupCtx({ name: "nightly", level: "restore" })),
+        ).rejects.toThrow(/^interrupted by update$/);
+        // An integrity check is not cut short by an update's prepare; its failure is its own.
+        runAdminOperationMock.mockRejectedValueOnce(new Error("The operations agent is busy"));
+        await expect(
+          handleBackupVerifyJob(backupCtx({ name: "nightly", level: "integrity" })),
+        ).rejects.toThrow("The operations agent is busy");
+      } finally {
+        interruption.now = null;
+      }
+    });
+
+    it.each([null, "handoff"] as const)(
+      "keeps the failure of a restore test without a result while %s is active",
+      async (active) => {
+        interruption.now = active;
+        try {
+          runAdminOperationMock.mockRejectedValueOnce(new Error("Backup not found: nightly"));
+          await expect(
+            handleBackupVerifyJob(backupCtx({ name: "nightly", level: "restore" })),
+          ).rejects.toThrow("Backup not found: nightly");
+        } finally {
+          interruption.now = null;
+        }
+      },
+    );
+
+    it("leaves a pending observation and a cancelled job to the runner", async () => {
+      interruption.now = "update";
+      try {
+        const { JobObservationPending } = await import("../admin-job-failure");
+        const pending = new JobObservationPending("transport");
+        runAdminOperationMock.mockRejectedValueOnce(pending);
+        await expect(
+          handleBackupVerifyJob(backupCtx({ name: "nightly", level: "restore" })),
+        ).rejects.toBe(pending);
+        const controller = new AbortController();
+        controller.abort();
+        const aborted = new Error("cancelled");
+        runAdminOperationMock.mockRejectedValueOnce(aborted);
+        await expect(
+          handleBackupVerifyJob({
+            ...backupCtx({ name: "nightly", level: "restore" }),
+            signal: controller.signal,
+          }),
+        ).rejects.toBe(aborted);
+      } finally {
+        interruption.now = null;
+      }
     });
 
     it("refuses an unknown level", async () => {

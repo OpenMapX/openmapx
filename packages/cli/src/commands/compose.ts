@@ -64,6 +64,21 @@ export interface RenderRepoOptions {
   release?: coreServices.ReleaseManifest | null;
   /** Pull the images this host lacks before the generation records them (`compose up`). */
   pullMissingImages?: boolean;
+  /**
+   * The restore-instance run rendering. While a run's progress file is open,
+   * a render refuses before it writes anything, unless it names that run.
+   */
+  restoreInstanceRunId?: string;
+  /**
+   * The saved platform configuration to render with in place of the applied
+   * generation's, which a fresh host does not have yet.
+   */
+  platform?: coreServices.PlatformConfiguration;
+  /**
+   * Services this generation leaves out, whatever the selection names. The
+   * caller passes every service that depends on one, too.
+   */
+  excludeServiceIds?: readonly string[];
 }
 
 export interface RenderRepoResult {
@@ -204,6 +219,18 @@ export function rotateRedisPasswordForRepo(
   return { passwordPath, aclPath };
 }
 
+/**
+ * A render writes keys, the instance id and `.env` before it commits, and a
+ * restore-instance run refuses kit files it did not write; so the commit's
+ * start guard is checked before any of them, too.
+ */
+function assertRenderOutsideRestore(infraDir: string, opts: RenderRepoOptions): void {
+  coreServices.assertNoRestoreInProgress(
+    infraDir,
+    opts.restoreInstanceRunId === undefined ? {} : { runId: opts.restoreInstanceRunId },
+  );
+}
+
 export async function renderComposeForRepo(opts: RenderRepoOptions): Promise<RenderRepoResult> {
   assertCliExecutionAvailable();
   const paths = repoPaths(opts.rootDir);
@@ -213,6 +240,7 @@ export async function renderComposeForRepo(opts: RenderRepoOptions): Promise<Ren
     const refusal = openUpdateRefusal(paths.infraDir, "compose render");
     if (refusal) throw new Error(refusal);
   }
+  assertRenderOutsideRestore(paths.infraDir, opts);
   coreServices.assertDeploymentEnvironmentFile(join(paths.infraDir, ".env"));
   coreServices.readAppliedReleaseSelection(paths.infraDir);
   assertCliDeploymentSecrets();
@@ -230,6 +258,7 @@ export async function renderComposeWithWriter(
   coreServices.assertConfigurationGenerationWriter(writer);
   const paths = repoPaths(opts.rootDir);
   assertCliExecutionAvailable();
+  assertRenderOutsideRestore(paths.infraDir, opts);
   // The deployment's user, which the generation's containers run as. A host
   // render takes it from .env or, where it has none, from the checkout's
   // owner, and writes it there. The operations agent's fixed CLI only reads
@@ -322,7 +351,9 @@ export async function renderComposeWithWriter(
     rootDir: paths.root,
     explicitIds: opts.services,
   });
-  const services = registry.list();
+  const excluded = new Set(opts.excludeServiceIds ?? []);
+  const services = registry.list().filter((service) => !excluded.has(service.manifest.id));
+  const selectedRoots = applied.requestedIds.filter((id) => !excluded.has(id));
   const known = new Set(services.map((service) => service.manifest.id));
   const integrationSchemas = embeddedBuiltInIntegrationManifests()
     ? loadTrustedIntegrationSchemas(paths.root)
@@ -330,6 +361,7 @@ export async function renderComposeWithWriter(
   // The database is the admin panel's: what it saved arrives through the
   // generation it last applied. The env layer is this host's.
   const saved = readAppliedConfiguration(paths.infraDir);
+  const platform = opts.platform ?? saved.platform;
   const savedConfigs = new Map(saved.serviceConfigs.map((entry) => [entry.serviceId, entry]));
   const serviceConfigs = services.flatMap((service) => {
     const { id } = service.manifest;
@@ -387,15 +419,15 @@ export async function renderComposeWithWriter(
     integrationSchemas,
     input: {
       domain: coreServices.resolvePlatformConfiguration({
-        saved: saved.platform,
+        saved: platform,
         env: process.env,
         overrides: opts.domain === undefined ? {} : { domain: opts.domain },
       }).values.domain,
-      ...(saved.platform ? { platform: saved.platform } : {}),
+      ...(platform ? { platform } : {}),
       ...(saved.transitCredentialsRevision
         ? { transitCredentialsRevision: saved.transitCredentialsRevision }
         : {}),
-      selectedRoots: applied.requestedIds,
+      selectedRoots,
       serviceConfigs,
       integrationConfigs: saved.integrationConfigs.filter((entry) =>
         integrationSchemas.has(entry.integrationId),
@@ -407,6 +439,9 @@ export async function renderComposeWithWriter(
       ? { expectedCurrentRevisionId: opts.expectedCurrentRevisionId }
       : {}),
     ...(opts.revisionId ? { revisionId: opts.revisionId } : {}),
+    ...(opts.restoreInstanceRunId === undefined
+      ? {}
+      : { restoreInstanceRunId: opts.restoreInstanceRunId }),
   });
   for (const problem of committed.stackFileProblems) log.warn(problem);
   for (const { level, message } of committed.serviceFileReport) log[level](message);

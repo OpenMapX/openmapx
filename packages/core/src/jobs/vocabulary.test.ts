@@ -3,6 +3,7 @@ import { HOST_MUTATING_JOB_TYPES } from "../api/contracts/host-maintenance";
 import {
   ADMIN_JOB_TYPES,
   BACKUP_JOB_TYPES,
+  BACKUP_LONG_JOB_TYPES,
   BACKUP_MAINTENANCE_JOB_TYPES,
   BACKUP_STORE_JOB_TYPES,
   JOB_TYPES_WITH_OWN_ATTENTION,
@@ -149,8 +150,9 @@ describe("administrative job vocabulary", () => {
     expect(HOST_MUTATING_JOB_TYPES).not.toContain("backup.schedule.run");
   });
 
-  it("admits the scheduled backup and a verification to the backup store one at a time", () => {
-    expect(BACKUP_STORE_JOB_TYPES).toEqual(["backup.schedule.run", "backup.verify.run"]);
+  it("counts only the scheduled backup as holding the backup store, and a copy and a verification as the long jobs", () => {
+    expect(BACKUP_STORE_JOB_TYPES).toEqual(["backup.schedule.run"]);
+    expect(BACKUP_LONG_JOB_TYPES).toEqual(["backup.copy.run", "backup.verify.run"]);
   });
 
   it.each(["system.converge", "system.revert"])("pauses monitoring while a %s job runs", (type) => {

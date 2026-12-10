@@ -1,17 +1,25 @@
 "use client";
 
+import CloudUploadIcon from "@mui/icons-material/CloudUpload";
 import DeleteIcon from "@mui/icons-material/Delete";
+import DownloadIcon from "@mui/icons-material/Download";
+import FactCheckIcon from "@mui/icons-material/FactCheck";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import RestoreIcon from "@mui/icons-material/Restore";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
+import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
 import FormControl from "@mui/material/FormControl";
+import FormControlLabel from "@mui/material/FormControlLabel";
+import FormGroup from "@mui/material/FormGroup";
+import FormHelperText from "@mui/material/FormHelperText";
+import FormLabel from "@mui/material/FormLabel";
 import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import Paper from "@mui/material/Paper";
@@ -28,19 +36,22 @@ import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
+import { ApiNativeDownloadUnavailableError } from "@openmapx/core";
 import * as sdk from "@openmapx/core/api-admin-sdk";
-import type { AdminServiceBackup } from "@openmapx/core/api-contracts";
+import type { AdminBackupLocation, AdminServiceBackup } from "@openmapx/core/api-contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
+import { navigateAdminDocument } from "@/lib/admin/adminDocumentExit";
 import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { serviceAdminQueries, serviceOrThrow } from "@/lib/admin/serviceAdmin";
 import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
 import { useAdminMutationKey, useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
+import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { useActivityClient } from "../activity/activityQueries";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
@@ -52,25 +63,44 @@ import { useClientPagination, useTextFilter } from "../shared/tableHooks";
 import { BackupPruneControls } from "./BackupPruneControls";
 import { BackupRestoreDialog } from "./BackupRestoreDialog";
 import { BackupScheduleSettings } from "./BackupScheduleSettings";
-import { BACKUP_STATUS_REFETCH_MS, BackupStatusStrip, useBackupStatus } from "./BackupStatusStrip";
+import {
+  BACKUP_STATUS_REFETCH_MS,
+  BackupStatusStrip,
+  restoreTestOutcome,
+  useBackupStatus,
+} from "./BackupStatusStrip";
+import { BackupLocationChips, BackupTargetSection } from "./BackupTargetSection";
 
-const COLUMNS = 8;
+const COLUMNS = 9;
+
+/** Where a backup is kept; an older API lists only the local store. */
+function locationsOf(backup: AdminServiceBackup): readonly AdminBackupLocation[] {
+  return backup.locations ?? ["local"];
+}
 
 function isExpired(backup: AdminServiceBackup): boolean {
   return !!backup.expiresAt && Date.parse(backup.expiresAt) < Date.now();
 }
 
-type RestoreTestCheck = NonNullable<NonNullable<AdminServiceBackup["checks"]>["restoreTest"]>;
-
-function restoreTestResult(check: RestoreTestCheck): "skipped" | "passed" | "failed" {
-  if (check.skipped) return "skipped";
-  return check.ok ? "passed" : "failed";
+/** The restore test queued or running now, and the backup it tests. */
+interface RunningRestoreTest {
+  name: string | null;
+  status: "queued" | "running" | "cancel_pending";
 }
 
-function BackupChecks({ backup, format }: { backup: AdminServiceBackup; format: AdminFormatters }) {
+function BackupChecks({
+  backup,
+  format,
+  testing,
+}: {
+  backup: AdminServiceBackup;
+  format: AdminFormatters;
+  testing: RunningRestoreTest | null;
+}) {
   const t = useTranslations("adminServices");
   const integrity = backup.checks?.integrity ?? null;
   const restoreTest = backup.checks?.restoreTest ?? null;
+  const tested = testing !== null && testing.name === backup.name;
   return (
     <>
       <Typography
@@ -89,10 +119,26 @@ function BackupChecks({ backup, format }: { backup: AdminServiceBackup; format: 
           sx={{ display: "block", color: restoreTest.ok ? "text.secondary" : "error.main" }}
         >
           {t("backupsPage.table.restoreTest", {
-            result: restoreTestResult(restoreTest),
+            result: restoreTestOutcome(restoreTest),
             at: format.dateTime(restoreTest.at),
           })}
         </Typography>
+      )}
+      {tested && (
+        <Chip
+          size="small"
+          color="info"
+          variant="outlined"
+          icon={
+            <CircularProgress
+              size={12}
+              color="inherit"
+              aria-label={t("backupsPage.verify.row", { status: testing.status })}
+            />
+          }
+          label={t("backupsPage.verify.row", { status: testing.status })}
+          sx={{ mt: 0.5 }}
+        />
       )}
     </>
   );
@@ -186,20 +232,118 @@ function backupPurpose(backup: AdminServiceBackup, t: ReturnType<typeof useTrans
   });
 }
 
-function BackupActions({
-  backup,
-  onRestore,
-  onDelete,
-}: {
-  backup: AdminServiceBackup;
+interface BackupRowActions {
+  /** False while the page does not yet know whether a download would be encrypted. */
+  downloadReady: boolean;
+  /** Whether the applied recipients cannot be encrypted to, so the API refuses every download. */
+  downloadUnsupported: boolean;
+  /** Whether an off-host target is enabled to copy to. */
+  copyTarget: boolean;
+  onDownload: (backup: AdminServiceBackup) => void;
+  onCopy: (backup: AdminServiceBackup) => void;
+  /** The restore test queued or running now; null when none is. */
+  testing: RunningRestoreTest | null;
+  /**
+   * Whether a restore test or a copy is known to run, so no test can start: a
+   * request for either is pending, a verification job is active, the status
+   * names a copy as the backup job holding the slot, or the agent reports a
+   * restore test (a host command's, which no job shows).
+   */
+  testBusy: boolean;
+  onTestRestore: (backup: AdminServiceBackup) => void;
   onRestore: (backup: AdminServiceBackup) => void;
   onDelete: (backup: AdminServiceBackup) => void;
-}) {
+}
+
+function BackupActions({
+  backup,
+  downloadReady,
+  downloadUnsupported,
+  copyTarget,
+  onDownload,
+  onCopy,
+  testBusy,
+  onTestRestore,
+  onRestore,
+  onDelete,
+}: BackupRowActions & { backup: AdminServiceBackup }) {
   const t = useTranslations("adminServices");
   const expired = isExpired(backup);
   const unsafe = backup.corruptReason === "unsafe_entry";
+  const copied = locationsOf(backup).includes("target");
+  const instance = backup.scope === "instance";
+  const testBlocked = backup.corrupt
+    ? t("backupsPage.verify.corrupt")
+    : !instance
+      ? t("backupsPage.verify.notInstance")
+      : testBusy
+        ? t("backupsPage.verify.busy")
+        : null;
+  const testBlockedId = useId();
   return (
     <Stack direction="row" spacing={0.5} sx={{ justifyContent: "flex-end" }}>
+      <Tooltip
+        title={
+          backup.corrupt
+            ? t("backupsPage.download.corrupt")
+            : downloadUnsupported
+              ? t("backupsPage.download.unsupported")
+              : t("backupsPage.download.action")
+        }
+      >
+        <span>
+          <IconButton
+            size="small"
+            aria-label={t("backupsPage.download.action")}
+            onClick={() => onDownload(backup)}
+            disabled={backup.corrupt || !downloadReady || downloadUnsupported}
+          >
+            <DownloadIcon fontSize="small" />
+          </IconButton>
+        </span>
+      </Tooltip>
+      <Tooltip
+        title={
+          !copyTarget
+            ? t("backupsPage.copy.noTarget")
+            : backup.corrupt
+              ? t("backupsPage.copy.corrupt")
+              : copied
+                ? t("backupsPage.copy.copied")
+                : t("backupsPage.copy.action")
+        }
+      >
+        <span>
+          <IconButton
+            size="small"
+            aria-label={t("backupsPage.copy.action")}
+            onClick={() => onCopy(backup)}
+            disabled={!copyTarget || backup.corrupt || copied}
+          >
+            <CloudUploadIcon fontSize="small" />
+          </IconButton>
+        </span>
+      </Tooltip>
+      {/* Blocked, it stays focusable and says why, for keyboard and screen-reader users too. */}
+      <Tooltip title={testBlocked ?? t("backupsPage.verify.action")}>
+        <IconButton
+          size="small"
+          aria-label={t("backupsPage.verify.action")}
+          {...(testBlocked ? { "aria-disabled": true, "aria-describedby": testBlockedId } : {})}
+          disableRipple={testBlocked !== null}
+          onClick={() => {
+            if (testBlocked === null) onTestRestore(backup);
+          }}
+          sx={testBlocked ? { color: "action.disabled", cursor: "default" } : undefined}
+        >
+          <FactCheckIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+      {testBlocked && (
+        <Box component="span" id={testBlockedId} sx={VISUALLY_HIDDEN}>
+          {testBlocked}
+        </Box>
+      )}
       <Tooltip
         title={
           backup.corrupt
@@ -265,14 +409,12 @@ function BackupCards({
   backups,
   emptyMessage,
   format,
-  onRestore,
-  onDelete,
+  actions,
 }: {
   backups: AdminServiceBackup[];
   emptyMessage: string;
   format: AdminFormatters;
-  onRestore: (backup: AdminServiceBackup) => void;
-  onDelete: (backup: AdminServiceBackup) => void;
+  actions: BackupRowActions;
 }) {
   const t = useTranslations("adminServices");
   if (backups.length === 0)
@@ -299,7 +441,7 @@ function BackupCards({
             <Box sx={{ minWidth: 0, flex: 1 }}>
               <BackupName backup={backup} />
             </Box>
-            <BackupActions backup={backup} onRestore={onRestore} onDelete={onDelete} />
+            <BackupActions backup={backup} {...actions} />
           </Stack>
           <Box
             component="dl"
@@ -330,10 +472,13 @@ function BackupCards({
                 <BackupFact label={t("size")}>{format.bytes(backup.totalBytes)}</BackupFact>
                 <BackupFact label={t("release")}>{backup.release ?? "—"}</BackupFact>
                 <BackupFact label={t("backupsPage.table.checks")}>
-                  <BackupChecks backup={backup} format={format} />
+                  <BackupChecks backup={backup} format={format} testing={actions.testing} />
                 </BackupFact>
               </>
             )}
+            <BackupFact label={t("backupsPage.table.locations")}>
+              <BackupLocationChips locations={locationsOf(backup)} />
+            </BackupFact>
           </Box>
         </Box>
       ))}
@@ -355,11 +500,19 @@ function BackupsView() {
   const showToast = useAdminToast();
   const [lastAcceptedJobId, setLastAcceptedJobId] = useState<string | null>(null);
   const createIntent = useAdminMutationKey(client),
-    deleteIntent = useAdminMutationKey(client);
+    deleteIntent = useAdminMutationKey(client),
+    copyIntent = useAdminMutationKey(client),
+    verifyIntent = useAdminMutationKey(client);
 
   const [createName, setCreateName] = useState("");
+  // Checked by default whenever a target is enabled; the operator can opt out per backup.
+  const [skipCopyOffHost, setSkipCopyOffHost] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<AdminServiceBackup | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminServiceBackup | null>(null);
+  const [deleteLocations, setDeleteLocations] = useState<AdminBackupLocation[]>([
+    "local",
+    "target",
+  ]);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "valid" | "corrupt">("all");
 
@@ -375,18 +528,28 @@ function BackupsView() {
     refetchInterval: BACKUP_STATUS_REFETCH_MS,
   });
   const status = useBackupStatus();
+  const statusQueryKey = serviceAdminQueries(client, apiUrl).backupStatus().queryKey;
+  // An older API states no verification job.
+  const activeVerification = status.data?.verification ?? null;
+  const restoreTestJob: RunningRestoreTest | null =
+    activeVerification?.level === "restore"
+      ? { name: activeVerification.name, status: activeVerification.status }
+      : null;
   const inventoryUnavailable = status.data?.inventoryAvailable === false;
+  const targetEnabled = Boolean(data?.target ?? status.data?.target);
+  const targetLabel = data?.target?.label ?? status.data?.target?.label ?? "";
+  const copyOffHost = targetEnabled && !skipCopyOffHost;
   const createMutation = useMutation({
     retry: false,
-    mutationFn: async (name: string) => {
+    mutationFn: async ({ name, copy }: { name: string; copy: boolean }) => {
       const execution = createOwner;
       const effect = { kind: "backups" } as const;
-      const key = createIntent.forIntent(name.trim());
+      const key = createIntent.forIntent(JSON.stringify([name.trim(), copy]));
       try {
         const result = await serviceOrThrow(
           sdk.createAdminServiceBackup(
             { "idempotency-key": key },
-            { name: name.trim() || undefined },
+            { name: name.trim() || undefined, ...(copy ? { copyOffHost: true } : {}) },
             { client },
           ),
         );
@@ -403,15 +566,60 @@ function BackupsView() {
       }
     },
   });
-  const deleteMutation = useMutation({
+  const copyMutation = useMutation({
     retry: false,
     mutationFn: async (name: string) => {
-      const execution = deleteOwner;
       const effect = { kind: "backups" } as const;
-      const key = deleteIntent.forIntent(JSON.stringify([dialogGeneration, name]));
+      const key = copyIntent.forIntent(name);
       try {
         const result = await serviceOrThrow(
-          sdk.deleteAdminServiceBackup(name, { "idempotency-key": key }, undefined, { client }),
+          sdk.copyAdminServiceBackup(name, { "idempotency-key": key }, undefined, { client }),
+        );
+        register({ client, apiUrl, jobId: result.jobId, effect });
+        setLastAcceptedJobId(result.jobId);
+        showToast(t("backupsPage.copy.queued", { name, jobId: result.jobId }));
+        copyIntent.complete(key);
+      } catch (error) {
+        showToast(adminErrorText(error, t("backupsPage.copy.failed")), "error");
+        throw error;
+      }
+    },
+  });
+  const verifyMutation = useMutation({
+    retry: false,
+    mutationFn: async (name: string) => {
+      const effect = { kind: "backups" } as const;
+      const key = verifyIntent.forIntent(name);
+      try {
+        const result = await serviceOrThrow(
+          sdk.verifyAdminServiceBackup(
+            name,
+            { level: "restore" },
+            { "idempotency-key": key },
+            { client },
+          ),
+        );
+        register({ client, apiUrl, jobId: result.jobId, effect });
+        setLastAcceptedJobId(result.jobId);
+        showToast(t("backupsPage.verify.queued", { name, jobId: result.jobId }));
+        verifyIntent.complete(key);
+      } catch (error) {
+        showToast(adminErrorText(error, t("backupsPage.verify.failed")), "error");
+        throw error;
+      } finally {
+        void queryClient.invalidateQueries({ queryKey: statusQueryKey });
+      }
+    },
+  });
+  const deleteMutation = useMutation({
+    retry: false,
+    mutationFn: async ({ name, locations }: { name: string; locations: AdminBackupLocation[] }) => {
+      const execution = deleteOwner;
+      const effect = { kind: "backups" } as const;
+      const key = deleteIntent.forIntent(JSON.stringify([dialogGeneration, name, locations]));
+      try {
+        const result = await serviceOrThrow(
+          sdk.deleteAdminServiceBackup(name, { "idempotency-key": key }, { locations }, { client }),
         );
         register({ client, apiUrl, jobId: result.jobId, effect });
         if (execution.active) setLastAcceptedJobId(result.jobId);
@@ -454,9 +662,74 @@ function BackupsView() {
   const openDelete = (backup: AdminServiceBackup) => {
     deleteMutation.reset();
     setDeleteError(null);
+    setDeleteLocations(["local", "target"]);
     setDialogGeneration((n) => n + 1);
     setDeleteTarget(backup);
   };
+  const deleteOnTarget = deleteTarget ? locationsOf(deleteTarget).includes("target") : false;
+  // The dialog always names what goes: a backup without a copy on the target
+  // is deleted locally only, so an unreachable target cannot hold it back.
+  const chosenLocations: AdminBackupLocation[] = deleteOnTarget ? deleteLocations : ["local"];
+  const toggleDeleteLocation = (location: AdminBackupLocation, checked: boolean) =>
+    setDeleteLocations((current) =>
+      checked
+        ? (["local", "target"] as const).filter(
+            (entry) => entry === location || current.includes(entry),
+          )
+        : current.filter((entry) => entry !== location),
+    );
+  // The applied recipients decide whether a download is encrypted. When they
+  // cannot be read, the page warns as if the file were plain.
+  const recipients = useQuery({
+    queryKey: ["admin", "platform", "backupRecipients", apiUrl],
+    retry: false,
+    queryFn: async ({ signal }) =>
+      sdk.unwrapAdminResponse(await sdk.getAdminPlatformConfiguration({ client, signal })).values
+        .backupRecipients,
+  });
+  const [downloadTarget, setDownloadTarget] = useState<AdminServiceBackup | null>(null);
+  const startDownload = async (backup: AdminServiceBackup) => {
+    setDownloadTarget(null);
+    try {
+      // The browser saves the file itself, straight to disk; a sign-in older
+      // than ten minutes takes it through the sign-in-again page first.
+      const target = await sdk.getDownloadAdminServiceBackupTarget(backup.name, { client });
+      navigateAdminDocument(target.url, "download");
+      showToast(t("backupsPage.download.started", { name: backup.name }));
+    } catch (failure) {
+      showToast(
+        failure instanceof ApiNativeDownloadUnavailableError
+          ? t("backupsPage.download.unavailable")
+          : adminErrorText(failure, t("backupsPage.download.failed")),
+        "error",
+      );
+    }
+  };
+  const rowActions: BackupRowActions = {
+    downloadReady: !recipients.isPending,
+    downloadUnsupported: status.data?.encryption === "unsupported",
+    copyTarget: targetEnabled,
+    onDownload: (backup) => {
+      if (recipients.isSuccess && recipients.data.length > 0) void startDownload(backup);
+      else setDownloadTarget(backup);
+    },
+    onCopy: (backup) => copyMutation.mutate(backup.name),
+    testing: restoreTestJob,
+    // One long job at a time: a copy blocks a test as much as another test does.
+    testBusy:
+      verifyMutation.isPending ||
+      copyMutation.isPending ||
+      activeVerification !== null ||
+      status.data?.slotHolder?.type === "backup.copy.run" ||
+      status.data?.verifying === true,
+    onTestRestore: (backup) => verifyMutation.mutate(backup.name),
+    onRestore: openRestore,
+    onDelete: openDelete,
+  };
+  const localNames = useMemo(
+    () => new Set((data?.backups ?? []).map((backup) => backup.name)),
+    [data?.backups],
+  );
 
   return (
     <Stack
@@ -481,6 +754,7 @@ function BackupsView() {
         }
       />
       <BackupStatusStrip />
+      <BackupTargetSection status={status.data} listing={data?.target} localNames={localNames} />
       <Paper variant="outlined" sx={{ p: 2 }}>
         <Stack
           direction={{ xs: "column", sm: "row" }}
@@ -497,10 +771,23 @@ function BackupsView() {
             placeholder={t("backupLabelExample")}
             sx={{ minWidth: { xs: "100%", sm: 320 } }}
           />
+          {targetEnabled && (
+            <FormControlLabel
+              control={
+                <Checkbox
+                  size="small"
+                  checked={copyOffHost}
+                  onChange={(event) => setSkipCopyOffHost(!event.target.checked)}
+                />
+              }
+              label={t("backupsPage.copy.alsoCopy")}
+              sx={{ mr: 0 }}
+            />
+          )}
           <Button
             variant="contained"
             size="small"
-            onClick={() => createMutation.mutate(createName)}
+            onClick={() => createMutation.mutate({ name: createName, copy: copyOffHost })}
             disabled={createMutation.isPending}
           >
             {createMutation.isPending ? t("queueing") : t("createBackup")}
@@ -587,6 +874,7 @@ function BackupsView() {
                     <TableCell>{t("size")}</TableCell>
                     <TableCell>{t("release")}</TableCell>
                     <TableCell>{t("backupsPage.table.checks")}</TableCell>
+                    <TableCell>{t("backupsPage.table.locations")}</TableCell>
                     <TableCell align="right" sx={STICKY_ACTIONS_SX}>
                       {t("actions")}
                     </TableCell>
@@ -621,14 +909,21 @@ function BackupsView() {
                         </TableCell>
                         <TableCell>{backup.corrupt ? "—" : (backup.release ?? "—")}</TableCell>
                         <TableCell>
-                          {backup.corrupt ? "—" : <BackupChecks backup={backup} format={format} />}
+                          {backup.corrupt ? (
+                            "—"
+                          ) : (
+                            <BackupChecks
+                              backup={backup}
+                              format={format}
+                              testing={rowActions.testing}
+                            />
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <BackupLocationChips locations={locationsOf(backup)} />
                         </TableCell>
                         <TableCell align="right" sx={STICKY_ACTIONS_SX}>
-                          <BackupActions
-                            backup={backup}
-                            onRestore={openRestore}
-                            onDelete={openDelete}
-                          />
+                          <BackupActions backup={backup} {...rowActions} />
                         </TableCell>
                       </TableRow>
                     ))
@@ -641,8 +936,7 @@ function BackupsView() {
               backups={paged}
               emptyMessage={emptyMessage}
               format={format}
-              onRestore={openRestore}
-              onDelete={openDelete}
+              actions={rowActions}
             />
           )}
         </AdminTableSurface>
@@ -675,6 +969,34 @@ function BackupsView() {
               strong: (chunks) => <strong>{chunks}</strong>,
             })}
           </Typography>
+          {deleteOnTarget && (
+            <FormControl component="fieldset" error={deleteLocations.length === 0} sx={{ mt: 1.5 }}>
+              <FormLabel component="legend">{t("backupsPage.delete.locations")}</FormLabel>
+              <FormGroup>
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={deleteLocations.includes("local")}
+                      onChange={(event) => toggleDeleteLocation("local", event.target.checked)}
+                    />
+                  }
+                  label={t("backupsPage.delete.local")}
+                />
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      checked={deleteLocations.includes("target")}
+                      onChange={(event) => toggleDeleteLocation("target", event.target.checked)}
+                    />
+                  }
+                  label={t("backupsPage.delete.target", { label: targetLabel })}
+                />
+              </FormGroup>
+              {deleteLocations.length === 0 && (
+                <FormHelperText>{t("backupsPage.delete.noneSelected")}</FormHelperText>
+              )}
+            </FormControl>
+          )}
           {deleteError && (
             <Alert severity="error" sx={{ mt: 1.5 }}>
               {deleteError}
@@ -688,14 +1010,52 @@ function BackupsView() {
           <Button
             color="error"
             variant="contained"
-            disabled={deleteMutation.isPending || !deleteTarget}
-            onClick={() => deleteTarget && deleteMutation.mutate(deleteTarget.name)}
+            disabled={deleteMutation.isPending || !deleteTarget || chosenLocations.length === 0}
+            onClick={() =>
+              deleteTarget &&
+              deleteMutation.mutate({ name: deleteTarget.name, locations: chosenLocations })
+            }
           >
             {deleteMutation.isPending ? t("queueing") : t("delete")}
           </Button>
         </DialogActions>
       </Dialog>
-      <BackupScheduleSettings />
+      <Dialog
+        open={!!downloadTarget}
+        onClose={() => setDownloadTarget(null)}
+        maxWidth="xs"
+        fullWidth
+      >
+        <DialogTitle>{t("backupsPage.download.plainTitle")}</DialogTitle>
+        <DialogContent>
+          <Alert severity="warning" variant="outlined" sx={{ mb: 1.5 }}>
+            {recipients.isSuccess
+              ? t("backupsPage.download.plainWarning")
+              : t("backupsPage.download.unknownWarning")}
+          </Alert>
+          <Typography variant="body2" sx={{ mb: 1 }}>
+            {t.rich("backupsPage.download.target", {
+              name: downloadTarget?.name ?? "",
+              strong: (chunks) => <strong>{chunks}</strong>,
+            })}
+          </Typography>
+          <Typography variant="body2" sx={{ color: "text.secondary" }}>
+            {t("backupsPage.download.reauthentication")}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDownloadTarget(null)}>{tCommon("cancel")}</Button>
+          <Button
+            variant="contained"
+            color="warning"
+            disabled={!downloadTarget}
+            onClick={() => downloadTarget && void startDownload(downloadTarget)}
+          >
+            {t("backupsPage.download.confirm")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <BackupScheduleSettings targetConfigured={targetEnabled} />
     </Stack>
   );
 }

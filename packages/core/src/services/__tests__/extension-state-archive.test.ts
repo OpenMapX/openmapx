@@ -519,10 +519,51 @@ describe("the extension-state archive", () => {
       "changed",
     );
     await expect(restoreExtensionState(fresh, out, { allowExisting: "verify" })).rejects.toThrow(
-      "Extension state on this host differs from the backup",
+      "Extension state on this host differs from the backup; reset and start again",
     );
     expectStateEntries(fresh, ["community", "custom-integrations", "integrations"]);
   });
+
+  it("restores when the archive lists the expected extensions", async () => {
+    const infra = infraWithExtension("demo-ext");
+    await writeExtensionState(infra, out, deps);
+    const fresh = emptyInfra();
+    await expect(
+      restoreExtensionState(fresh, out, { expected: [{ id: "demo-ext", version: "1.2.0" }] }),
+    ).resolves.toEqual({ extensions: demo });
+  });
+
+  it.each([
+    [
+      "an extension the archive lacks",
+      [
+        { id: "demo-ext", version: "1.2.0" },
+        { id: "other-ext", version: "2.0.0" },
+      ],
+      "the manifest lists extension other-ext 2.0.0, which the archive does not",
+    ],
+    [
+      "an extension the manifest lacks",
+      [],
+      "the archive lists extension demo-ext 1.2.0, which the manifest does not",
+    ],
+    [
+      "another version",
+      [{ id: "demo-ext", version: "1.3.0" }],
+      "extension demo-ext is version 1.2.0 in the archive and 1.3.0 in the manifest",
+    ],
+  ])(
+    "refuses an archive whose list differs from the expected one: %s, before publishing",
+    async (_case, expected, difference) => {
+      const infra = infraWithExtension("demo-ext");
+      await writeExtensionState(infra, out, deps);
+      const fresh = emptyInfra();
+      await expect(restoreExtensionState(fresh, out, { expected })).rejects.toThrow(
+        `The extension state archive does not match the backup's manifest: ${difference}`,
+      );
+      expectStateEntries(fresh, []);
+    },
+  );
 
   it("refuses existing state with a different mode when asked to verify", async () => {
     const infra = infraWithExtension("demo-ext");

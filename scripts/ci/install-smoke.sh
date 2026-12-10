@@ -196,7 +196,14 @@ create_admin_session() {
     fail "administrator sign-up failed"
   openmapx users verify "$admin_email" >/dev/null || fail "users verify failed"
   openmapx users promote "$admin_email" >/dev/null || fail "users promote failed"
-  local jar="$work/cookies"
+  sign_in_admin
+}
+
+# Signs the administrator of create_admin_session in and keeps the session
+# cookie for admin_api. A restore brings back no session, so a restored
+# instance needs this again.
+sign_in_admin() {
+  local api="https://localhost" jar="$work/cookies"
   curl --silent --show-error --insecure --fail --max-time 30 --cookie-jar "$jar" \
     --header "content-type: application/json" --header "origin: $api" \
     --data @- "$api/api/auth/sign-in/email" >/dev/null \

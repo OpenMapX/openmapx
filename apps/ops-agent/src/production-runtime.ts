@@ -15,7 +15,9 @@ import {
   createDefaultReleaseEffects,
   type FixedCliRunner,
 } from "./administrative-runtime";
+import { BackupClaims } from "./backup-claims";
 import { installBackupPruneRuntime } from "./backup-prune-runtime";
+import { BackupStreams } from "./backup-streams/store";
 import { installCatalogApprovalRuntime } from "./catalog-approval-runtime";
 import { installCatalogValidationInputsRuntime } from "./catalog-validation-inputs";
 import {
@@ -37,6 +39,7 @@ import { installExtensionResourcesRuntime } from "./extension-resources-runtime"
 import { installHostStorageRuntime } from "./host-storage-runtime";
 import { installImageStageRuntime } from "./image-stage-runtime";
 import { type IntegrationStore, installIntegrationRuntime } from "./integration-store";
+import { releaseMaintenanceUnsettled } from "./maintenance";
 import {
   assertOwnedMaintenanceRecreateRuntime,
   registerConfigurationMaintenanceSource,
@@ -102,6 +105,23 @@ export async function productionRegisteredServiceIds(runtime: OpsRuntime): Promi
 }
 const resolvers = new WeakMap<OpsRuntime, OwnedServiceResolver>();
 const releaseAdapters = new WeakMap<OpsRuntime, AdministrativeReleaseEffects>();
+const backupReads = new WeakMap<
+  OpsRuntime,
+  { claims: BackupClaims; streams: BackupStreams | undefined }
+>();
+
+/**
+ * The production runtime's one set of read claims on backups and its backup
+ * streams; no streams without the API's token, which keys their capabilities.
+ */
+export function productionBackupReads(runtime: OpsRuntime): {
+  claims: BackupClaims;
+  streams: BackupStreams | undefined;
+} {
+  const reads = backupReads.get(runtime);
+  if (!reads) throw Error("Production backup reads unavailable");
+  return reads;
+}
 
 /** Release resolution and the pin clear run under the configuration
  * generation writer, after the staged-coordinator release-write check. */
@@ -393,9 +413,15 @@ export async function createProductionOpsRuntime(
     loadAuthority: options.loadAuthority,
     execFile: options.docker?.execFile,
   });
+  const backupClaims = new BackupClaims();
+  const backupStreams = options.apiToken
+    ? new BackupStreams({ apiToken: options.apiToken, claims: backupClaims })
+    : undefined;
+  backupReads.set(runtime, { claims: backupClaims, streams: backupStreams });
   installBackupPruneRuntime(runtime, {
     infraDir: options.stack.infraDir,
     token: options.apiToken,
+    claims: backupClaims,
   });
   const releaseEffects = installReleaseCapabilityBoundary(
     runtime,
@@ -432,8 +458,14 @@ export async function createProductionOpsRuntime(
     execFile: options.docker?.execFile ?? runContainedProcess,
     ownedServices: owned,
   });
+  const installation = options.controlInstallation;
   createAdministrativeRuntime(runtime, {
     rootDir: options.rootDir,
+    backupClaims,
+    ...(backupStreams ? { backupStreams } : {}),
+    ...(installation
+      ? { releaseUpdatePending: () => releaseMaintenanceUnsettled(installation) }
+      : {}),
     runFixedCli,
     releaseEffects,
     loadBuildAuthority: async () => {

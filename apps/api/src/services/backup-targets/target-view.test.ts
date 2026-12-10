@@ -1,0 +1,276 @@
+import { services } from "@openmapx/core/server";
+import { BackupTargetError } from "@openmapx/integration-framework/backup-target";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  type FakeBackupTarget,
+  fakeBackupTarget,
+} from "../../__tests__/support/fake-backup-target";
+
+const ME = "11111111-1111-4111-8111-111111111111";
+const R1 = "age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq";
+const R2 = "age1zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz";
+
+const state = vi.hoisted(() => ({
+  target: null as unknown as FakeBackupTarget | null,
+  targetId: "backup-target-s3",
+  inventory: null as Record<string, unknown> | null,
+  lastCopy: null as unknown,
+  targetRuns: [] as unknown[],
+}));
+vi.mock("./registry", () => ({
+  activeBackupTarget: () => (state.target ? { id: state.targetId, provider: state.target } : null),
+}));
+vi.mock("../backup-status", () => ({
+  readBackupInventory: async () => {
+    if (!state.inventory) throw new Error("The operations agent did not answer");
+    return state.inventory;
+  },
+}));
+vi.mock("../backup-job-reads", () => ({
+  readLastCopyRun: async () => state.lastCopy,
+}));
+vi.mock("./retention", () => ({
+  readTargetRuns: async () => state.targetRuns,
+}));
+
+const { invalidateTargetListing, rememberLifecycleRule } = await import("./listing");
+const { copiedNames, readOffHostStatus, readTargetView, targetCopies } = await import(
+  "./target-view"
+);
+
+function sidecar(
+  name: string,
+  createdAt: string,
+  options: { expiresAt?: string; purpose?: string; recipients?: string[] } = {},
+): services.BackupSidecar {
+  const recipients = options.recipients ?? [];
+  const encrypted = recipients.length > 0;
+  return services.buildBackupSidecar({
+    instance: ME,
+    manifest: {
+      name,
+      createdAt,
+      expiresAt: options.expiresAt ?? "2099-01-01T00:00:00.000Z",
+      scope: "instance",
+      labels: { "openmapx.purpose": options.purpose ?? "scheduled" },
+      release: null,
+    },
+    manifestSha256: "a".repeat(64),
+    payload: {
+      file: services.payloadObjectName(ME, name, encrypted),
+      sizeBytes: 2048,
+      sha256: "b".repeat(64),
+      encrypted,
+      recipients,
+    },
+  });
+}
+
+function put(value: services.BackupSidecar | string, objectName?: string) {
+  const name = objectName ?? services.sidecarObjectName(ME, (value as services.BackupSidecar).name);
+  state.target?.objects.set(name, {
+    bytes: new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value)),
+    lastModified: "2026-12-01T00:00:00.000Z",
+  });
+}
+
+beforeEach(() => {
+  invalidateTargetListing();
+  state.target = fakeBackupTarget({ lifecycleRule: "present" });
+  state.target.prefix = () => "openmapx/";
+  state.targetId = `backup-target-s3-${Math.random()}`;
+  state.inventory = { backups: [], instanceId: ME, retentionDays: 30, recipients: [R1] };
+  state.lastCopy = null;
+  state.targetRuns = [];
+});
+
+describe("readTargetView", () => {
+  it("is null without an enabled target", async () => {
+    state.target = null;
+    expect(await readTargetView()).toBeNull();
+  });
+
+  it("names the target and lists this instance's copies", async () => {
+    put(sidecar("b1", "2026-12-08T04:00:00.000Z"));
+    const view = await readTargetView();
+    expect(view).toMatchObject({ id: state.targetId, label: "Fake target", prefix: "openmapx/" });
+    expect(view?.read.state).toBe("listed");
+    expect(copiedNames(view)).toEqual(new Set(["b1"]));
+  });
+
+  it("answers pending while the first listing runs, and from the listing once it ends", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const list = state.target?.list.bind(state.target);
+    if (!state.target || !list) throw new Error("no target");
+    state.target.list = async (prefix, signal) => {
+      await gate;
+      return list(prefix, signal);
+    };
+    put(sidecar("b1", "2026-12-08T04:00:00.000Z"));
+    const pending = await readTargetView({ waitMs: 5 });
+    expect(pending?.read).toEqual({ state: "pending" });
+    expect(copiedNames(pending)).toEqual(new Set());
+    release();
+    await vi.waitFor(async () => expect((await readTargetView())?.read.state).toBe("listed"));
+  });
+
+  it("reports a target that cannot be listed with the reason", async () => {
+    state.target?.failing("list", new BackupTargetError("auth", "Access denied"));
+    expect((await readTargetView())?.read).toEqual({ state: "failed", error: "Access denied" });
+  });
+});
+
+describe("targetCopies", () => {
+  it("states each copy's purpose, size, encryption and the earlier of its two expiries", async () => {
+    put(
+      sidecar("b2", "2026-12-08T04:00:00.000Z", {
+        recipients: [R1],
+        expiresAt: "2026-12-20T04:00:00.000Z",
+      }),
+    );
+    put(sidecar("m1", "2026-12-01T04:00:00.000Z", { purpose: "manual" }));
+    const copies = targetCopies(await readTargetView(), { retentionDays: 30 });
+    expect(copies).toEqual({
+      id: state.targetId,
+      label: "Fake target",
+      state: "listed",
+      error: null,
+      copies: [
+        {
+          name: "b2",
+          createdAt: "2026-12-08T04:00:00.000Z",
+          expiresAt: "2026-12-20T04:00:00.000Z",
+          scope: "instance",
+          purpose: "scheduled",
+          sizeBytes: 2048,
+          encrypted: true,
+        },
+        {
+          name: "m1",
+          createdAt: "2026-12-01T04:00:00.000Z",
+          expiresAt: "2026-12-31T04:00:00.000Z",
+          scope: "instance",
+          purpose: "manual",
+          sizeBytes: 2048,
+          encrypted: false,
+        },
+      ],
+    });
+  });
+
+  it("is null without a target and lists nothing while the listing failed", async () => {
+    expect(targetCopies(null, { retentionDays: 30 })).toBeNull();
+    state.target?.failing("list", new Error("timeout"));
+    expect(targetCopies(await readTargetView(), null)).toMatchObject({
+      state: "failed",
+      error: "timeout",
+      copies: [],
+    });
+  });
+});
+
+describe("readOffHostStatus", () => {
+  it("says nothing about a target while none is enabled, but still whether copies would be encrypted", async () => {
+    state.target = null;
+    expect(await readOffHostStatus()).toEqual({
+      newestOffHostCopyAt: null,
+      encryption: "on",
+      target: null,
+    });
+    state.inventory = { backups: [], instanceId: ME, retentionDays: 30, recipients: [] };
+    expect((await readOffHostStatus()).encryption).toBe("off");
+    // A key of a kind this release cannot encrypt to, or a mix of kinds.
+    const TAG = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
+    const HYBRID = `age1pq1${"q".repeat(1952)}`;
+    for (const recipients of [[TAG], [R1, TAG], [R1, HYBRID]]) {
+      state.inventory = { backups: [], instanceId: ME, retentionDays: 30, recipients };
+      expect((await readOffHostStatus()).encryption).toBe("unsupported");
+    }
+    state.inventory = { backups: [], instanceId: ME, retentionDays: 30, recipients: [HYBRID] };
+    expect((await readOffHostStatus()).encryption).toBe("on");
+    state.inventory = { backups: [], instanceId: ME, retentionDays: 30 };
+    expect((await readOffHostStatus()).encryption).toBeNull();
+    state.inventory = null;
+    expect((await readOffHostStatus()).encryption).toBeNull();
+  });
+
+  it("states the newest copy, the expiry rule, removed keys, unreadable sidecars and the last runs", async () => {
+    put(sidecar("b3", "2026-12-09T04:00:00.000Z", { recipients: [R1] }));
+    put(
+      sidecar("b2", "2026-12-08T04:00:00.000Z", {
+        recipients: [R2],
+        expiresAt: "2026-12-20T04:00:00.000Z",
+      }),
+    );
+    put(sidecar("b1", "2026-12-07T04:00:00.000Z", { recipients: [R2] }));
+    // Still opens with a configured key.
+    put(sidecar("b0", "2026-12-06T04:00:00.000Z", { recipients: [R1, R2] }));
+    put("not json", `${ME}.broken.omxbackup.json`);
+    state.lastCopy = {
+      jobId: "job-copy",
+      name: "b3",
+      outcome: "succeeded",
+      at: "2026-12-09T05:00:00.000Z",
+      error: null,
+    };
+    state.targetRuns = [
+      {
+        targetId: state.targetId,
+        finishedAt: "2026-12-09T06:00:00.000Z",
+        ok: false,
+        error: "Access denied",
+        lastFailedAt: "2026-12-09T06:00:00.000Z",
+      },
+      { targetId: "other", finishedAt: "x", ok: true, error: null, lastFailedAt: null },
+    ];
+    expect(await readOffHostStatus()).toEqual({
+      newestOffHostCopyAt: "2026-12-09T04:00:00.000Z",
+      encryption: "on",
+      target: {
+        id: state.targetId,
+        label: "Fake target",
+        prefix: "openmapx/",
+        state: "listed",
+        error: null,
+        copyCount: 4,
+        lifecycleRule: "present",
+        refusal: null,
+        expiryDays: 31,
+        copiesNeedingRemovedKey: { count: 2, until: "2027-01-06T04:00:00.000Z" },
+        unreadable: [
+          { object: `${ME}.broken.omxbackup.json`, reason: "Backup sidecar is not JSON" },
+        ],
+        lastCopy: state.lastCopy,
+        lastRetention: { at: "2026-12-09T06:00:00.000Z", ok: false, error: "Access denied" },
+      },
+    });
+  });
+
+  it("states why the bucket was refused", async () => {
+    assert(state.target);
+    rememberLifecycleRule(state.target, "unchecked", "Locked buckets keep deleted backups");
+    expect((await readOffHostStatus()).target).toMatchObject({
+      lifecycleRule: "unchecked",
+      refusal: "Locked buckets keep deleted backups",
+    });
+  });
+
+  it("keeps the target's name and the last runs when the listing fails or the retention is unknown", async () => {
+    state.target?.failing("list", new Error("timeout"));
+    state.inventory = { backups: [], instanceId: ME, retentionDays: null };
+    const status = await readOffHostStatus();
+    expect(status.newestOffHostCopyAt).toBeNull();
+    expect(status.target).toMatchObject({
+      label: "Fake target",
+      state: "failed",
+      error: "timeout",
+      copyCount: null,
+      expiryDays: null,
+      copiesNeedingRemovedKey: null,
+      unreadable: [],
+    });
+  });
+});

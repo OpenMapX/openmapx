@@ -797,14 +797,20 @@ export function renderServiceSnippet(
       OPENMAPX_RELEASE: "releaseSelector",
       OPENMAPX_REGION: "defaultRegion",
       RETENTION_BACKUP_DAYS: "backupRetentionDays",
+      BACKUP_RECIPIENTS: "backupRecipients",
     } as const;
+    const adoptedValue = (field: (typeof slots)[keyof typeof slots]) => {
+      const value = ctx.platformValues?.[field];
+      // A list is written as its host variable spells it: comma-separated.
+      return Array.isArray(value) ? value.join(",") : String(value ?? "");
+    };
     for (const [key, value] of Object.entries(snippet.environment)) {
       snippet.environment[key] = value.replace(
-        /\$\{(DOMAIN|ACME_EMAIL|OPENMAPX_RELEASE|OPENMAPX_REGION|RETENTION_BACKUP_DAYS)(?::-[^}]*)?\}/g,
+        /\$\{(DOMAIN|ACME_EMAIL|OPENMAPX_RELEASE|OPENMAPX_REGION|RETENTION_BACKUP_DAYS|BACKUP_RECIPIENTS)(?::-[^}]*)?\}/g,
         (reference, variable: keyof typeof slots) => {
           const field = slots[variable];
           return ctx.platform?.[field]?.source === "database"
-            ? escapeComposeInterpolation(String(ctx.platformValues?.[field] ?? ""))
+            ? escapeComposeInterpolation(adoptedValue(field))
             : reference;
         },
       );

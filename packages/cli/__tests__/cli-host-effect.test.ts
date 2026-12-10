@@ -132,6 +132,27 @@ describe("host effects under a lease", () => {
     expect(held()).toEqual(["alpha"]);
   });
 
+  it("names the holding lease on the busy error", async () => {
+    await holdTargets(["alpha"], "backup.restore-instance");
+    const holder = leaseOf("alpha");
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    try {
+      const pending = withHostTargets({ kind: "services.stop", targets: ["alpha"] }, async () => 0)
+        .then(() => null)
+        .catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(6000);
+      const refused = await pending;
+      expect(refused).toBeInstanceOf(HostTargetsBusyError);
+      expect((refused as HostTargetsBusyError).holder).toMatchObject({
+        leaseId: holder?.leaseId,
+        ownerKind: "backup.restore-instance",
+        owner: { operationKey: holder?.owner.operationKey },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("releases the targets of an effect that failed and passes the failure on", async () => {
     await expect(
       withHostTargets({ kind: "backup.restore", targets: ["postgis"] }, async () => {

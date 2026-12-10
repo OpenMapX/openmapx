@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   databaseSettingsQuery,
   databaseSwapSql,
+  leftoverPreviousDatabaseDropSql,
+  MissingRestoreRoleError,
   planOwnerRestore,
   previousDatabaseRevocationSql,
   restoreDatabaseNames,
@@ -82,6 +84,17 @@ describe("planOwnerRestore", () => {
         roles,
       ),
     ).toThrow("community_role, a role this server lacks");
+    let missing: unknown;
+    try {
+      planOwnerRestore(
+        { ...listings, data: "5950; 0 21090 TABLE DATA public t community_role" },
+        roles,
+      );
+    } catch (error) {
+      missing = error;
+    }
+    expect(missing).toBeInstanceOf(MissingRestoreRoleError);
+    expect((missing as MissingRestoreRoleError).role).toBe("community_role");
     expect(() => planOwnerRestore({ ...listings, postData: "garbage" }, roles)).toThrow(
       "Unreadable backup entry",
     );
@@ -172,5 +185,23 @@ SELECT format('ALTER DATABASE %I RENAME TO %I', 'openmapx__restore', 'openmapx')
       { superuser: "postgres", db: "openmapx", load: async () => {} },
     );
     expect(commands.some((input) => input.includes("REVOKE"))).toBe(false);
+  });
+});
+
+describe("leftoverPreviousDatabaseDropSql", () => {
+  it("drops the replaced database only while the live one exists, and says so", () => {
+    expect(leftoverPreviousDatabaseDropSql("openmapx")).toBe(
+      `SELECT EXISTS (SELECT FROM pg_database WHERE datname = 'openmapx')
+  AND EXISTS (SELECT FROM pg_database WHERE datname = 'openmapx__previous') AS drop_previous \\gset
+\\if :drop_previous
+\\echo dropped
+DROP DATABASE "openmapx__previous" WITH (FORCE);
+\\endif
+`,
+    );
+  });
+
+  it("refuses an unsafe database name", () => {
+    expect(() => leftoverPreviousDatabaseDropSql('x"; DROP')).toThrow("Unsafe database name");
   });
 });

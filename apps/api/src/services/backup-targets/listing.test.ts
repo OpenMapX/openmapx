@@ -1,0 +1,201 @@
+import { services } from "@openmapx/core/server";
+import { BackupTargetError } from "@openmapx/integration-framework/backup-target";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  type FakeBackupTarget,
+  fakeBackupTarget,
+} from "../../__tests__/support/fake-backup-target";
+
+const state = vi.hoisted(() => ({
+  target: null as unknown as FakeBackupTarget | null,
+  instanceId: null as string | null,
+  targetId: "fake-target",
+}));
+vi.mock("./registry", () => ({
+  activeBackupTarget: () => (state.target ? { id: state.targetId, provider: state.target } : null),
+}));
+vi.mock("../backup-status", () => ({
+  readBackupInventory: async () => ({
+    backups: [],
+    instanceId: state.instanceId,
+    retentionDays: 30,
+  }),
+}));
+
+const {
+  invalidateTargetListing,
+  lastTargetListing,
+  readTargetListing,
+  rememberCheckFailure,
+  rememberLifecycleRule,
+  TARGET_SIDECAR_MAX_BYTES,
+} = await import("./listing");
+
+const ME = "11111111-1111-4111-8111-111111111111";
+const THEM = "22222222-2222-4222-8222-222222222222";
+
+function sidecar(instance: string, name: string, createdAt: string): services.BackupSidecar {
+  return services.buildBackupSidecar({
+    instance,
+    manifest: {
+      name,
+      createdAt,
+      expiresAt: "2027-01-30T00:00:00.000Z",
+      scope: "instance",
+      labels: { "openmapx.purpose": "scheduled" },
+      release: null,
+    },
+    manifestSha256: "a".repeat(64),
+    payload: {
+      file: services.payloadObjectName(instance, name, false),
+      sizeBytes: 1,
+      sha256: "b".repeat(64),
+      encrypted: false,
+      recipients: [],
+    },
+  });
+}
+
+const put = (name: string, text: string) =>
+  state.target?.objects.set(name, {
+    bytes: new TextEncoder().encode(text),
+    lastModified: "2026-12-01T00:00:00.000Z",
+  });
+
+beforeEach(() => {
+  invalidateTargetListing();
+  state.target = fakeBackupTarget({ lifecycleRule: "present" });
+  state.instanceId = ME;
+  state.targetId = "fake-target";
+});
+
+describe("readTargetListing", () => {
+  it("is null without an enabled target", async () => {
+    state.target = null;
+    expect(await readTargetListing()).toBeNull();
+  });
+
+  it("lists this instance's sidecars newest first and the unreadable ones with their reasons", async () => {
+    put(`${ME}.a.omxbackup.json`, JSON.stringify(sidecar(ME, "a", "2026-12-01T04:00:00.000Z")));
+    put(`${ME}.b.omxbackup.json`, JSON.stringify(sidecar(ME, "b", "2026-12-02T04:00:00.000Z")));
+    put(`${ME}.c.omxbackup.json`, "not json");
+    put(`${ME}.d.omxbackup.json`, JSON.stringify(sidecar(THEM, "d", "2026-12-02T04:00:00.000Z")));
+    put(`${ME}.e.omxbackup.json`, "x".repeat(TARGET_SIDECAR_MAX_BYTES + 1));
+    put(`${ME}.b.omxbackup`, "payload");
+    put(`${THEM}.f.omxbackup.json`, JSON.stringify(sidecar(THEM, "f", "2026-12-02T04:00:00.000Z")));
+    const listing = await readTargetListing();
+    expect(listing?.targetId).toBe("fake-target");
+    expect(listing?.sidecars.map((entry) => entry.name)).toEqual(["b", "a"]);
+    expect(listing?.unreadable).toEqual([
+      { object: `${ME}.c.omxbackup.json`, reason: "Backup sidecar is not JSON" },
+      { object: `${ME}.d.omxbackup.json`, reason: "Backup sidecar does not belong to its object" },
+      {
+        object: `${ME}.e.omxbackup.json`,
+        reason: "Backup sidecar is larger than a sidecar can be",
+      },
+    ]);
+    // Neither the payload nor the oversized sidecar is read, nor a neighbour's object.
+    expect(state.target?.calls().filter((call) => call.startsWith("get "))).toEqual([
+      `get ${ME}.a.omxbackup.json`,
+      `get ${ME}.b.omxbackup.json`,
+      `get ${ME}.c.omxbackup.json`,
+      `get ${ME}.d.omxbackup.json`,
+    ]);
+  });
+
+  it("answers from its cache for ten minutes and lists afresh after an invalidation", async () => {
+    await readTargetListing();
+    await readTargetListing();
+    expect(state.target?.calls().filter((call) => call === "list")).toHaveLength(1);
+    invalidateTargetListing();
+    await readTargetListing();
+    expect(state.target?.calls().filter((call) => call === "list")).toHaveLength(2);
+    await readTargetListing({ maxAgeMs: 0 });
+    expect(state.target?.calls().filter((call) => call === "list")).toHaveLength(3);
+  });
+
+  it("checks the expiry rule once when nothing checked it", async () => {
+    expect((await readTargetListing())?.lifecycleRule).toBe("present");
+    invalidateTargetListing();
+    await readTargetListing();
+    expect(state.target?.calls().filter((call) => call === "check")).toHaveLength(1);
+  });
+
+  const checks = () => state.target?.calls().filter((call) => call === "check").length;
+
+  it("reports a refused bucket as unchecked and otherwise what the last check said", async () => {
+    state.target?.failing("check", new BackupTargetError("unsafe-bucket", "unsafe"));
+    expect((await readTargetListing())?.lifecycleRule).toBe("unchecked");
+    // The refusal is remembered: the next listing does not probe the bucket again.
+    invalidateTargetListing();
+    expect((await readTargetListing())?.lifecycleRule).toBe("unchecked");
+    expect(checks()).toBe(1);
+    if (state.target) rememberLifecycleRule(state.target, "present");
+    invalidateTargetListing();
+    expect((await readTargetListing())?.lifecycleRule).toBe("present");
+  });
+
+  it("keeps why the last check refused the bucket until a check passes", async () => {
+    const target = state.target;
+    assert(target);
+    target.failing(
+      "check",
+      new BackupTargetError("unsafe-bucket", "Locked buckets keep deleted backups"),
+    );
+    expect((await readTargetListing())?.refusal).toBe("Locked buckets keep deleted backups");
+    rememberLifecycleRule(target, "unchecked");
+    invalidateTargetListing();
+    expect((await readTargetListing())?.refusal).toBeNull();
+    rememberCheckFailure(target, new BackupTargetError("unsafe-bucket", "x".repeat(2000)));
+    invalidateTargetListing();
+    expect((await readTargetListing())?.refusal).toHaveLength(512);
+  });
+
+  it.each([
+    ["an unreachable target", new BackupTargetError("unavailable", "connect ETIMEDOUT")],
+    ["refused credentials", new BackupTargetError("auth", "Access denied")],
+    ["any other error", new Error("socket hang up")],
+  ])(
+    "does not call %s a refused bucket, and checks again at the next listing",
+    async (_l, error) => {
+      state.target?.failing("check", error);
+      const listing = await readTargetListing();
+      expect(listing).toMatchObject({ lifecycleRule: "unchecked", refusal: null });
+      invalidateTargetListing();
+      await readTargetListing();
+      expect(checks()).toBe(2);
+    },
+  );
+
+  it("forgets a transient check failure that follows a refusal", async () => {
+    const target = state.target;
+    assert(target);
+    rememberCheckFailure(target, new BackupTargetError("unsafe-bucket", "Locked"));
+    rememberCheckFailure(target, new BackupTargetError("unavailable", "timeout"));
+    expect((await readTargetListing())?.refusal).toBeNull();
+  });
+
+  it("forgets what the check said once the target's settings change", async () => {
+    state.target?.failing("check", new BackupTargetError("unsafe-bucket", "Locked"));
+    expect((await readTargetListing())?.refusal).toBe("Locked");
+    // Saved settings set the integration up again, which registers a new provider.
+    state.target = fakeBackupTarget({ lifecycleRule: "present" });
+    expect(await readTargetListing()).toMatchObject({ lifecycleRule: "present", refusal: null });
+  });
+
+  it("keeps the last listing across invalidations without listing, until the provider changes", async () => {
+    state.target = fakeBackupTarget({ lifecycleRule: "present" });
+    expect(lastTargetListing()).toBeNull();
+    const listing = await readTargetListing();
+    invalidateTargetListing();
+    expect(lastTargetListing()).toBe(listing);
+    expect(state.target?.calls().filter((call) => call === "list")).toHaveLength(1);
+    state.target = fakeBackupTarget({ lifecycleRule: "present" });
+    expect(lastTargetListing()).toBeNull();
+  });
+
+  it("refuses while the instance id is not known", async () => {
+    state.instanceId = null;
+    await expect(readTargetListing()).rejects.toThrow(/instance id is not known/);
+  });
+});

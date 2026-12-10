@@ -11,10 +11,25 @@ import {
   type BackupJobType,
   type JobStatus,
 } from "@openmapx/core/jobs";
-import { and, asc, desc, eq, gte, inArray, min, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  min,
+  not,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { db } from "../db";
 import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
 import { systemSetting } from "../db/system-setting-schema";
+import { INTERRUPTED_JOB_ERRORS } from "./job-interruption";
 
 /** One admin job row as the backup tick reads it. */
 export interface TickJob {
@@ -151,6 +166,162 @@ export async function readFailedRetentionDeletesSince(since: Date): Promise<stri
       ),
     );
   return rows.flatMap((row) => (typeof row.name === "string" ? [row.name] : []));
+}
+
+/** A copy job's stored error that says something outside it cut it short (`INTERRUPTED_JOB_ERRORS`). */
+const INTERRUPTED_SQL = sql`${adminJob.error} IN (${sql.join(
+  INTERRUPTED_JOB_ERRORS.map((error) => sql`${error}`),
+  sql`, `,
+)})`;
+
+/**
+ * How many `backup.copy.run` jobs for `name` failed, not counting those
+ * something outside them cut short.
+ */
+export async function readFailedCopyCount(name: string): Promise<number> {
+  const [row] = await db
+    .select({ failed: count() })
+    .from(adminJob)
+    .where(
+      and(
+        eq(adminJob.type, "backup.copy.run"),
+        eq(adminJob.status, "failed"),
+        sql`${adminJob.payload}->>'name' = ${name}`,
+        or(isNull(adminJob.error), not(INTERRUPTED_SQL)),
+      ),
+    );
+  return Number(row?.failed ?? 0);
+}
+
+/** Finished `backup.copy.run` jobs, newest first, at most `limit`. */
+export async function readRecentCopyRuns(
+  limit: number,
+): Promise<Array<{ status: JobStatus; error: string | null; finishedAt: string | null }>> {
+  const rows = await db
+    .select({ status: adminJob.status, error: adminJob.error, finishedAt: adminJob.finishedAt })
+    .from(adminJob)
+    .where(and(eq(adminJob.type, "backup.copy.run"), inArray(adminJob.status, [...FINISHED])))
+    .orderBy(...newestFirst)
+    .limit(limit);
+  return rows.map((row) => ({
+    status: row.status,
+    error: row.error,
+    finishedAt: row.finishedAt?.toISOString() ?? null,
+  }));
+}
+
+/**
+ * Finished restore-level `backup.verify.run` jobs that ended at or after
+ * `since`, newest first, with their error and the backup they named.
+ */
+export async function readRestoreVerifyRunsSince(since: Date): Promise<
+  Array<{
+    status: JobStatus;
+    error: string | null;
+    finishedAt: string | null;
+    name: string | null;
+  }>
+> {
+  const rows = await db
+    .select({
+      status: adminJob.status,
+      error: adminJob.error,
+      finishedAt: adminJob.finishedAt,
+      name: sql<string | null>`${adminJob.payload}->>'name'`,
+    })
+    .from(adminJob)
+    .where(
+      and(
+        eq(adminJob.type, "backup.verify.run"),
+        sql`${adminJob.payload}->>'level' = 'restore'`,
+        inArray(adminJob.status, [...FINISHED]),
+        gte(adminJob.finishedAt, since),
+      ),
+    )
+    .orderBy(...newestFirst);
+  return rows.map((row) => ({
+    status: row.status,
+    error: row.error,
+    finishedAt: row.finishedAt?.toISOString() ?? null,
+    name: typeof row.name === "string" ? row.name : null,
+  }));
+}
+
+export interface ActiveVerification {
+  jobId: string;
+  name: string | null;
+  level: "integrity" | "restore" | null;
+  status: ActiveJobStatus;
+  startedAt: string | null;
+}
+
+/** The oldest queued or running `backup.verify.run` job, or null. */
+export async function readActiveVerification(): Promise<ActiveVerification | null> {
+  const [row] = await db
+    .select({
+      id: adminJob.id,
+      status: adminJob.status,
+      payload: adminJob.payload,
+      startedAt: adminJob.startedAt,
+    })
+    .from(adminJob)
+    .where(
+      and(
+        eq(adminJob.type, "backup.verify.run"),
+        adminJobStatusIn(adminJob.status, ACTIVE_JOB_STATUSES),
+      ),
+    )
+    .orderBy(asc(adminJob.createdAt))
+    .limit(1);
+  if (!row) return null;
+  const payload =
+    typeof row.payload === "object" && row.payload !== null
+      ? (row.payload as { name?: unknown; level?: unknown })
+      : {};
+  return {
+    jobId: row.id,
+    name: typeof payload.name === "string" ? payload.name : null,
+    level: payload.level === "integrity" || payload.level === "restore" ? payload.level : null,
+    status: row.status as ActiveJobStatus,
+    startedAt: row.startedAt?.toISOString() ?? null,
+  };
+}
+
+/** The newest finished copy that no restart, update or handoff cut short, or null. */
+export async function readLastCopyRun(): Promise<{
+  jobId: string;
+  name: string | null;
+  outcome: "succeeded" | "failed";
+  at: string;
+  error: string | null;
+} | null> {
+  const [row] = await db
+    .select({
+      id: adminJob.id,
+      status: adminJob.status,
+      name: sql<string | null>`${adminJob.payload}->>'name'`,
+      error: adminJob.error,
+      finishedAt: adminJob.finishedAt,
+      createdAt: adminJob.createdAt,
+    })
+    .from(adminJob)
+    .where(
+      and(
+        eq(adminJob.type, "backup.copy.run"),
+        inArray(adminJob.status, [...FINISHED]),
+        or(isNull(adminJob.error), not(INTERRUPTED_SQL)),
+      ),
+    )
+    .orderBy(...newestFirst)
+    .limit(1);
+  if (!row) return null;
+  return {
+    jobId: row.id,
+    name: typeof row.name === "string" ? row.name : null,
+    outcome: row.status === "succeeded" ? "succeeded" : "failed",
+    at: (row.finishedAt ?? row.createdAt).toISOString(),
+    error: row.status === "succeeded" ? null : row.error,
+  };
 }
 
 /** When the oldest job still in the table was created, or null when there is none. */

@@ -15,8 +15,8 @@ variable that always wins:
   blank (the instance's own time);
 - `backups.keepLocal` / `BACKUPS_KEEP_LOCAL`, default `3`;
 - `backups.keepOffHost` / `BACKUPS_KEEP_OFF_HOST`, default `14`, and
-  `backups.verifyWeekly` / `BACKUPS_VERIFY_WEEKLY`, default `true`, which this
-  release stores but does not use yet.
+  `backups.verifyWeekly` / `BACKUPS_VERIFY_WEEKLY`, default `true`, which the
+  note on off-host backups and restores describes.
 
 Inside the `RETENTION_BACKUP_DAYS` ceiling, local backups are also deleted by
 count: scheduled backups beyond `backups.keepLocal`, backups before an update
@@ -62,13 +62,15 @@ against its manifest and records the result. `backup list` shows each backup's
 name, creation time, purpose, scope, size and recorded checks, then corrupt
 entries with their reason and import leftovers; `backup list --json` prints the
 same for scripts. `backup prune` exits with status 1 when it could not prune an
-entry. Every `backup` command except `list` holds the backup-store lock. Plain
-SQL dumps (`.sql.gz`) can no longer be restored.
+entry. `backup` commands hold the backup-store lock for their whole run,
+except `list`, `verify --restore-test` (which holds the restore-test lock
+instead), `replay-erasures` and `restore-instance` (which holds it only while
+it restores the data). Plain SQL dumps (`.sql.gz`) can no longer be restored.
 
 The migration baseline changed: a privacy request's acting session id no
 longer has a foreign key to the session table, the database accepts the five
-`backups.*` settings, and two new unique indexes keep a scheduled backup from
-running beside an update or a backup verification.
+`backups.*` settings, and a unique index keeps a scheduled backup from running
+beside an update.
 
 ## Who is affected
 

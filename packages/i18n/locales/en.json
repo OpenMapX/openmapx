@@ -2431,7 +2431,8 @@
       "foodDelivery": "Food Delivery",
       "restaurantMenus": "Restaurant Menus",
       "rideHailing": "Ride-Hailing Apps",
-      "hazards": "Hazards"
+      "hazards": "Hazards",
+      "backupTargets": "Off-Host Backups"
     },
     "attributionSections": {
       "geocoding": "Map Data and Geocoding",
@@ -2464,7 +2465,8 @@
       "foodDelivery": "Food Delivery",
       "restaurantMenus": "Restaurant Menus",
       "rideHailing": "Ride-Hailing Apps",
-      "hazards": "Hazards"
+      "hazards": "Hazards",
+      "backupTargets": "Off-Host Backups"
     },
     "exposure": {
       "direct": "Direct (browser)",
@@ -6176,9 +6178,107 @@
         "runningSince": "{job} has been running since {since}.",
         "queued": "{job} is queued.",
         "concurrent": "Diagnostics and the update check stay available while a backup runs.",
-        "verifying": "A restore test is running.",
+        "verifying": "A restore test started from the host command line holds the restore-test lock.",
+        "verifyingStaleLock": "If no such command is running, the lock was left behind: on the host, {statusCommand} shows it and {clearCommand} removes it.",
         "unavailable": "The backup status could not be loaded.",
-        "storeUnavailable": "The backup store cannot be listed right now. The schedule, the last run and the running job are still shown; the list returns once the operations agent can read the store."
+        "storeUnavailable": "The backup store cannot be listed right now. The schedule, the last run and the running job are still shown; the list returns once the operations agent can read the store.",
+        "encryption": "Encryption of copies and downloads",
+        "encryptionValue": "{state, select, on {On} off {Off} unsupported {Unsupported keys} other {Unknown}}",
+        "newestOffHostCopy": "Newest off-host copy",
+        "expiryRule": "Expiry rule on the target",
+        "expiryRuleValue": "{state, select, present {Checked} refused {Bucket refused} unchecked {Could not be checked} other {Unknown}}",
+        "restoreTest": "Last restore test",
+        "restoreTestOutcome": "{outcome, select, passed {Passed} failed {Failed} skipped {Skipped} other {{outcome}}}",
+        "restoreTestOf": "{backup}, {duration}",
+        "restoreTestWeekly": "Weekly test on",
+        "restoreTestWeeklyOff": "Weekly test off",
+        "restoreTestQueued": "A restore test of {backup} is queued.",
+        "restoreTestQueuedUnnamed": "A restore test is queued.",
+        "restoreTestRunning": "A restore test of {backup} is running. It takes about as long as a restore.",
+        "restoreTestRunningUnnamed": "A restore test is running. It takes about as long as a restore.",
+        "restoreTestRunningSince": "A restore test of {backup} has been running since {since}. It takes about as long as a restore.",
+        "restoreTestRunningSinceUnnamed": "A restore test has been running since {since}. It takes about as long as a restore.",
+        "restoreTestFailed": "{reason, select, restore_failed {The restore test of {backup} ({at}) failed: the database dump did not load into a throwaway database.} image_missing {The restore test of {backup} ({at}) failed: the PostgreSQL image the test needs is not on this host.} docker_error {The restore test of {backup} ({at}) failed: Docker could not run the throwaway database.} digest_mismatch {The restore test of {backup} ({at}) failed: the database dump does not match its manifest.} cancelled {The restore test of {backup} ({at}) was cancelled before it finished.} other {The restore test of {backup} ({at}) failed.}}",
+        "agentMessage": "Message from the operations agent:",
+        "restoreTestSkipped": "The restore test of {backup} ({at}) was skipped: the Docker filesystem lacks free space for three times the database dump."
+      },
+      "copy": {
+        "action": "Copy off-host now",
+        "noTarget": "No off-host target is set up",
+        "corrupt": "Corrupt backup — cannot be copied",
+        "copied": "Already copied off the host",
+        "queued": "Copy of {name} queued ({jobId})",
+        "failed": "The copy could not be queued.",
+        "alsoCopy": "Also copy off-host"
+      },
+      "verify": {
+        "action": "Test restore now",
+        "notInstance": "Only an instance backup can be test-restored",
+        "corrupt": "Corrupt backup — cannot be tested",
+        "busy": "A copy or restore test is already running",
+        "queued": "Restore test of {name} queued ({jobId})",
+        "failed": "The restore test could not be queued.",
+        "row": "{status, select, queued {Restore test queued} other {Restore test running}}"
+      },
+      "delete": {
+        "locations": "Delete the copies",
+        "local": "On this host",
+        "target": "On the off-host target ({label})",
+        "noneSelected": "Choose at least one place."
+      },
+      "target": {
+        "title": "Off-host copies",
+        "none": "No off-host target is set up, so backups exist only on this host. Losing the host loses them too.",
+        "copiesTo": "Copies go to {label}.",
+        "setup": "Set up the S3 backup target",
+        "settings": "Target settings",
+        "pending": "Listing the copies on the target…",
+        "listFailed": "The target could not be listed: {error}",
+        "copies": "{count, plural, =0 {No copies of this instance on the target yet.} one {# copy of this instance on the target.} other {# copies of this instance on the target.}}",
+        "rule": "Expiration: {days} days on prefix {prefix}; abort incomplete multipart uploads after 1 day",
+        "ruleDaysUnknown": "the backup retention plus one",
+        "rulePrefixRoot": "(the bucket's top level)",
+        "ruleChecked": "The bucket's expiry rule was checked. It deletes copies even while this instance is down:",
+        "ruleUnchecked": "The bucket's expiry rule could not be checked. Make sure the bucket has this rule, so copies are deleted even while this instance is down:",
+        "ruleNeeded": "The rule the bucket needs:",
+        "refusedTitle": "The bucket was refused",
+        "refused": "Nothing is copied until the bucket passes the check: {detail}",
+        "unencryptedTitle": "Off-host copies are not encrypted",
+        "unencrypted": "These copies contain the instance's secrets key and its sign-in secret. Anyone who can read them can decrypt stored credentials and impersonate users of this instance.",
+        "unencryptedHint": "Add backup recipients in the platform configuration below, so new copies are encrypted.",
+        "unsupportedTitle": "Backups cannot be encrypted to the configured keys",
+        "unsupported": "A backup recipient is a kind of key this release cannot encrypt to, or the recipients mix post-quantum (age1pq1…) and classic (age1…) keys. Off-host copies and downloads are refused until this is fixed; nothing is written unencrypted.",
+        "unsupportedHint": "List age1… or age1pq1… keys of one kind in the platform configuration below.",
+        "lastCopyFailed": "The last copy of {name} failed on {at}: {error}",
+        "retentionFailed": "The last cleanup on the target failed on {at}: {error}",
+        "removedKey": "{count, plural, one {# copy still needs a removed key} other {# copies still need a removed key}} until {until}. Keep that private key until then.",
+        "unreadable": "{count, plural, one {# copy on the target could not be read} other {# copies on the target could not be read}}. This instance deletes them once their expiry has passed; the bucket's expiry rule removes those whose expiry cannot be read.",
+        "unreadableItem": "{object}: {detail}",
+        "onlyOnTarget": "Only on the target",
+        "copyFacts": "Created {created}, expires {expires}, {size}, {encrypted, select, yes {encrypted} other {not encrypted}}",
+        "deleteCopy": "Delete the copy on the target",
+        "deleteCopyNamed": "Delete the copy of {name} on the target",
+        "deleteAll": "Delete this instance's copies on the target",
+        "deleteTitle": "Delete copies on the target",
+        "deleteOne": "Delete the copy of <strong>{name}</strong> on {label}? A local backup of that name stays.",
+        "deleteMany": "Delete {count, plural, one {this instance's # copy} other {all # copies of this instance}} on {label}? Local backups stay.",
+        "deleteQueued": "{count, plural, one {# delete queued} other {# deletes queued}}",
+        "deleteFailed": "The delete could not be queued.",
+        "deletePartlyQueued": "{count, plural, =0 {No delete was queued} one {# delete was queued} other {# deletes were queued}} before this refusal: {error}"
+      },
+      "download": {
+        "action": "Download backup",
+        "corrupt": "Corrupt backup — cannot be downloaded",
+        "unsupported": "Cannot be downloaded: the backup recipients cannot be encrypted to",
+        "plainTitle": "Download an unencrypted backup",
+        "plainWarning": "No backup recipients are configured, so this file is not encrypted. It holds the instance's data and the keys that protect it: whoever gets a copy can read both. Keep it where only you can reach it, or add backup recipients in the platform configuration first.",
+        "unknownWarning": "The backup recipients could not be read. If none are configured, this file is not encrypted: it holds the instance's data and the keys that protect it, and whoever gets a copy can read both.",
+        "target": "Backup: <strong>{name}</strong>",
+        "reauthentication": "A download needs a sign-in from the last ten minutes. If yours is older, you sign in again and return to this page; then start the download again.",
+        "confirm": "Download",
+        "started": "The download of {name} was handed to your browser.",
+        "unavailable": "This browser connection cannot start the download. Open the admin pages at the instance's own address, or export the backup on the host with openmapx backup export.",
+        "failed": "The download could not be started."
       },
       "table": {
         "purpose": "Purpose",
@@ -6199,7 +6299,9 @@
         "unsafeDeleteRefused": "This entry is not a backup directory, so it cannot be deleted here. Remove it on the host.",
         "importLeftovers": "{count, plural, one {An interrupted import left a directory} other {Interrupted imports left # directories}}: {names}. The next scheduled prune removes them.",
         "invalidEntries": "{count, plural, one {# backup entry could not be validated} other {# backup entries could not be validated}}",
-        "expiresValue": "Expires {at}"
+        "expiresValue": "Expires {at}",
+        "locations": "Locations",
+        "location": "{location, select, local {This host} target {Off-host} other {{location}}}"
       },
       "restore": {
         "components": "Services to restore",
@@ -6215,7 +6317,8 @@
       },
       "settings": {
         "title": "Schedule and retention",
-        "description": "When the daily backup runs, how many are kept and whether a weekly restore test runs."
+        "description": "When the daily backup runs, how many are kept and whether a weekly restore test runs.",
+        "keepOffHostNoTarget": "This applies once an off-host target is set up."
       }
     },
     "deleteBackupTitle": "Delete Backup",
@@ -6690,6 +6793,10 @@
         "backupRetentionDays": {
           "label": "Backup retention (days)",
           "help": "1–36500 days. Existing backup expiry can shorten but never extend; longer retention applies to new backups."
+        },
+        "backupRecipients": {
+          "label": "Backup recipients",
+          "help": "Paste one or more age public keys, one per line, at most 8: post-quantum `age1pq1…` keys or classic `age1…` keys, all of one kind. Create a key with `age-keygen -o openmapx-backup-key.txt` and keep it off this host. Store the target's endpoint, bucket, prefix and access key together with your backup key: without them you cannot fetch a copy after losing this host. Without recipients, downloads and off-host copies are not encrypted."
         }
       },
       "fieldHelp": "{help} Current source: {source, select, host {host} database {database} other {{source}}}.",
@@ -6918,11 +7025,11 @@
         },
         "keepOffHost": {
           "label": "Daily backups kept off the host",
-          "description": "How many daily backups the off-host target keeps; older ones are deleted. The backup retention period still applies. Defaults to 14. Not used by this release yet."
+          "description": "How many daily backups the off-host target keeps; older ones are deleted. The backup retention period still applies. Defaults to 14."
         },
         "verifyWeekly": {
           "label": "Weekly restore test",
-          "description": "Once a week, load the newest instance backup's database into a throwaway container to prove it restores. The instance is not touched. Not used by this release yet."
+          "description": "Once a week, load the newest instance backup's database into a throwaway container to prove it restores. The instance is not touched."
         }
       }
     }
@@ -7124,10 +7231,14 @@
       "ambient_places_rollback": "Nearby places rolled back",
       "attention_acknowledge": "Acknowledged an attention item",
       "auth_policy_apply": "Authentication policy applied",
+      "backup_copy": "Backup copied off the host",
       "backup_create": "Backup created",
       "backup_delete": "Backup deleted",
+      "backup_download": "Backup downloaded",
       "backup_prune": "Expired backups pruned",
       "backup_restore": "Backup restored",
+      "backup_restored": "Restore completed and erasures replayed",
+      "backup_verify": "Backup check or restore test started",
       "cache_clear": "Cache cleared",
       "compose_render": "Compose file rendered",
       "configuration_migration_apply": "Configuration migration applied",

@@ -1,0 +1,117 @@
+{
+  "id": "backup-target-s3",
+  "version": "1.0.0",
+  "author": "OpenMapX",
+  "license": "AGPL-3.0-or-later",
+  "domains": ["backup-target"],
+  "backend": {
+    "routes": false
+  },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+        "default": false,
+        "description": "Copy backups to S3-compatible object storage you choose."
+      },
+      "endpoint": {
+        "type": "string",
+        "title": "Endpoint URL",
+        "description": "The storage's S3 endpoint, such as https://s3.eu-central-1.amazonaws.com or https://fsn1.your-objectstorage.com, without a path. http:// is accepted only for an address on your private network or this host, such as MinIO or rclone serve s3.",
+        "format": "url"
+      },
+      "region": {
+        "type": "string",
+        "title": "Region",
+        "description": "The storage's region name. Providers without regions accept us-east-1.",
+        "default": "us-east-1",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9_-]+$"
+      },
+      "bucket": {
+        "type": "string",
+        "title": "Bucket",
+        "description": "A bucket without Object Lock, with a lifecycle rule for the prefix below that expires objects one day after the backup retention. On a versioned bucket (Backblaze B2 always is), the rule must also expire noncurrent (old) versions within that time.",
+        "minLength": 3,
+        "maxLength": 63,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]$"
+      },
+      "prefix": {
+        "type": "string",
+        "title": "Prefix",
+        "description": "Folder inside the bucket for this instance's copies, such as openmapx/. Letters, digits and . _ / -, without a leading /, an empty segment, or a . or .. segment. Leave empty to use the bucket's top level.",
+        "default": "",
+        "maxLength": 200,
+        "pattern": "^[A-Za-z0-9._/-]*$"
+      },
+      "pathStyle": {
+        "type": "boolean",
+        "title": "Path-style requests",
+        "description": "Address the bucket in the URL path instead of the host name. Needed by some self-hosted storage; private endpoints always use it.",
+        "default": false
+      },
+      "providerName": {
+        "type": "string",
+        "title": "Provider name",
+        "description": "Shown on the privacy page and in the administration instead of the endpoint, such as Hetzner Object Storage.",
+        "maxLength": 64
+      },
+      "accessKeyId": {
+        "type": "string",
+        "title": "Access key ID",
+        "description": "The access key of a credential that may read, write, list and delete objects in the bucket and read its versioning, object lock and lifecycle settings.",
+        "x-openmapx-secret": true,
+        "x-openmapx-setup": {
+          "steps": [
+            "Create a bucket without Object Lock at your storage provider; a bucket without versioning is simplest.",
+            "Add a lifecycle rule that expires objects under the prefix one day after the backup retention.",
+            "If the bucket keeps versions (Backblaze B2 always does), let the same rule also expire noncurrent versions within that time.",
+            "Create an access key limited to that bucket and copy its ID and secret."
+          ],
+          "notes": "The copies leave this instance. Turn on backup encryption so the provider stores only ciphertext."
+        }
+      },
+      "secretAccessKey": {
+        "type": "string",
+        "title": "Secret access key",
+        "description": "The secret that belongs to the access key ID.",
+        "x-openmapx-secret": true,
+        "x-openmapx-setup": {
+          "steps": [
+            "Copy the secret shown when you created the access key; most providers show it only once."
+          ]
+        }
+      }
+    }
+  },
+  "quality": "built-in",
+  "dataSources": [
+    {
+      "sourceId": "s3-backup-storage",
+      "name": "S3-compatible backup storage (operator-chosen)",
+      "url": "https://docs.aws.amazon.com/AmazonS3/latest/API/Welcome.html",
+      "commercialUse": "yes",
+      "providerCountry": "XX",
+      "providerPrivacyUrl": "-",
+      "endUserExposure": "server-only",
+      "personalData": true,
+      "cookies": false,
+      "dpaAvailable": false,
+      "licensing": {
+        "version": 1,
+        "bindings": [
+          {
+            "scope": "service",
+            "subject": "Operator-chosen S3-compatible object storage",
+            "license": {
+              "kind": "unknown"
+            }
+          }
+        ]
+      },
+      "notes": "Operator-configured endpoint and bucket. Backups, encrypted when backup encryption is on, are stored with that provider under the instance's retention; the operator holds the processing agreement."
+    }
+  ]
+}

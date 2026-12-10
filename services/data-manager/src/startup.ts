@@ -4,6 +4,11 @@ import type { DataManagerReadiness } from "./readiness.js";
 
 export interface RequiredStartupDependencies {
   readiness: DataManagerReadiness;
+  /**
+   * Refuses while a restore's replay marker is set: until the restore closed
+   * the jobs its backup caught in progress, they would be adopted again.
+   */
+  assertNoPendingRestoreReplay: () => Promise<void>;
   /** Resolves once the API has applied the migrations this build expects. */
   waitForDatabaseSchema: () => Promise<void>;
   initializeOfflineStorage: () => Promise<void>;
@@ -27,6 +32,7 @@ export async function initializeRequiredSubsystems(
   let stopControlPrune: (() => Promise<void>) | undefined;
   try {
     dependencies.readiness.setPhase("database-schema");
+    await dependencies.assertNoPendingRestoreReplay();
     await dependencies.waitForDatabaseSchema();
 
     dependencies.readiness.setPhase("offline-storage");

@@ -16,6 +16,12 @@ import { isSafePostgresIdentifier } from "./manifest-schema";
 
 export const RECOVERY_KIT_FILE = "recovery-kit.tar";
 export const EXTENSION_STATE_FILE = "extension-state.tar.gz";
+/**
+ * The most bytes `manifest.json` may hold. Every reader of a backup store and
+ * every import of a portable file refuses a larger manifest, so a backup never
+ * writes one.
+ */
+export const BACKUP_MANIFEST_MAX_BYTES = 1024 * 1024;
 
 interface FileFields {
   file: string;
@@ -160,6 +166,18 @@ function isTimestamp(value: unknown): value is string {
   const [whole, fraction = ""] = value.slice(0, -1).split(".");
   return new Date(parsed).toISOString() === `${whole}.${fraction.padEnd(3, "0")}Z`;
 }
+
+/**
+ * The manifest's grammars, shared with the sidecar written beside each
+ * off-host copy, which must never be stricter than the manifest it copies.
+ */
+export {
+  DIGEST_REGEX as BACKUP_DIGEST_PATTERN,
+  isTimestamp as isBackupTimestamp,
+  NAME_REGEX as BACKUP_NAME_PATTERN,
+  RELEASE_ID_REGEX as BACKUP_RELEASE_ID_PATTERN,
+  SCOPE_REGEX as BACKUP_SCOPE_PATTERN,
+};
 
 function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -520,15 +538,8 @@ function writtenComponent(component: BackupComponent): Record<string, unknown> {
   }
 }
 
-/** Two-space JSON of a manifest `createBackup` built, trailing newline. */
-export function serializeBackupManifest(manifest: BackupManifest): string {
-  if (!isKnownScope(manifest.scope)) {
-    throw new Error(`Refusing to write a backup manifest with an unknown scope: ${manifest.scope}`);
-  }
-  if (manifest.foreignComponents.length > 0) {
-    throw new Error("Refusing to write a component of a kind this release does not know");
-  }
-  const written = {
+function writtenManifest(manifest: BackupManifest) {
+  return {
     formatVersion: BACKUP_FORMAT_VERSION,
     name: manifest.name,
     createdAt: manifest.createdAt,
@@ -551,8 +562,40 @@ export function serializeBackupManifest(manifest: BackupManifest): string {
     services: manifest.services.map((s) => ({ id: s.id, version: s.version })),
     components: manifest.components.map(writtenComponent),
   };
+}
+
+function assertFits(text: string): void {
+  const bytes = new TextEncoder().encode(text).byteLength;
+  if (bytes > BACKUP_MANIFEST_MAX_BYTES) {
+    throw new Error(
+      `The backup manifest would take ${bytes} bytes; a backup manifest holds at most ${BACKUP_MANIFEST_MAX_BYTES} bytes`,
+    );
+  }
+}
+
+/**
+ * Refuses a manifest whose serialized form would exceed
+ * `BACKUP_MANIFEST_MAX_BYTES`, without validating its fields. A backup runs
+ * this before anything stops, on its manifest with every planned component at
+ * the widest size and digest format 1 records.
+ */
+export function assertBackupManifestFits(manifest: BackupManifest): void {
+  assertFits(`${JSON.stringify(writtenManifest(manifest), null, 2)}\n`);
+}
+
+/** Two-space JSON of a manifest `createBackup` built, trailing newline. */
+export function serializeBackupManifest(manifest: BackupManifest): string {
+  if (!isKnownScope(manifest.scope)) {
+    throw new Error(`Refusing to write a backup manifest with an unknown scope: ${manifest.scope}`);
+  }
+  if (manifest.foreignComponents.length > 0) {
+    throw new Error("Refusing to write a component of a kind this release does not know");
+  }
+  const written = writtenManifest(manifest);
   parseBackupManifest(written, `backup manifest ${manifest.name}`);
-  return `${JSON.stringify(written, null, 2)}\n`;
+  const text = `${JSON.stringify(written, null, 2)}\n`;
+  assertFits(text);
+  return text;
 }
 
 function describeValue(value: string): string {

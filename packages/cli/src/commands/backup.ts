@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -34,9 +34,12 @@ import {
   configuredBackupRetentionDays,
   ctxFromRepo,
   dockerCompose,
+  formatBytes,
   isValidBackupName,
   manifestTotalBytes,
+  readBackupDatabaseState,
   readBackupManifest,
+  readKeyFingerprints,
   recordBackupIntegrity,
   resolveBackupDir,
   sha256File,
@@ -44,16 +47,25 @@ import {
 import { resolveBackupHelperImage } from "../lib/backup-helper-image";
 import { nameAppliedMigration, readAppliedRelease } from "../lib/backup-release";
 import { restoreBackup } from "../lib/backup-restore";
+import {
+  defaultRestoreTestDocker,
+  RESTORE_TEST_BUSY_EXIT_CODE,
+  RestoreTestBusyError,
+  removeRestoreTestLeftovers,
+  runRestoreTest,
+  withRestoreTestLock,
+} from "../lib/backup-restore-test";
 import { completeCliCommand } from "../lib/control-context";
-import { databaseClientExec } from "../lib/database-session";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
 import { withHostTargets, withServiceLease } from "../lib/host-effect";
 import { log, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
-import { cliComposeRunner } from "../lib/rollback";
+import { replayErasuresCommand } from "../lib/restore-replay";
 import { applyServiceSelection } from "../lib/service-selection";
 
 import { BackupWriterUnresolvedError, pgDumpToFile, tarVolumeToFile } from "./backup-processes";
+import { registerRestoreInstanceCommand } from "./backup-restore-instance";
+import { registerBackupTransferCommands } from "./backup-transfer";
 
 const {
   BACKUP_FORMAT_VERSION,
@@ -186,13 +198,6 @@ function safeSize(filePath: string): number {
   }
 }
 
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
-}
-
 /** Flush a directory entry after an atomic rename.  Directory fsync is
  * supported by the Linux hosts used for deployments; if it is unavailable the
  * caller receives an error instead of reporting a manifest as durable. */
@@ -251,61 +256,6 @@ function publishSerializedManifest(filePath: string, serialized: string): void {
 }
 
 // ─── Create ────────────────────────────────────────────────────────────────
-
-/**
- * SHA-256 of the key files a restore needs, read as bytes, so a restore can
- * tell whether the instance still holds the keys the backup was taken with.
- * The keys themselves never reach the manifest or a log.
- */
-function readKeyFingerprints(rootDir?: string): BackupManifest["keys"] {
-  const secrets = join(repoPaths(rootDir).infraDir, "secrets");
-  const fingerprint = (file: string) => {
-    const { bytes } = coreServices.readKeyFile(join(secrets, file), `The key file secrets/${file}`);
-    return createHash("sha256").update(bytes).digest("hex");
-  };
-  return {
-    secretsKey: fingerprint("secrets-key"),
-    erasureJournalKey: fingerprint("erasure-journal-key"),
-  };
-}
-
-/**
- * The platform database's state before a backup stops or dumps anything, in
- * the one read-only `psql -c` the backup makes: the newest applied
- * migration, the data-manager fence, a restore's pending erasure replay and
- * the installed extensions with their versions.
- */
-async function readBackupDatabaseState(
-  rootDir?: string,
-): Promise<coreServices.BackupDatabaseState> {
-  const run = cliComposeRunner(rootDir);
-  try {
-    const { stdout } = await run(
-      [
-        ...databaseClientExec(CORE_SERVICE_ID.postgis),
-        "psql",
-        "-U",
-        "postgres",
-        "-d",
-        "openmapx",
-        "-v",
-        "ON_ERROR_STOP=1",
-        "-At",
-        "-F",
-        "|",
-        "-c",
-        coreServices.BACKUP_DATABASE_STATE_SQL,
-      ],
-      {},
-    );
-    return coreServices.parseBackupDatabaseState(stdout);
-  } catch (error) {
-    throw new Error(
-      `Database state unavailable: ${(error as Error).message}; postgis must be running`,
-      { cause: error },
-    );
-  }
-}
 
 /** A backup refused before anything was written or stopped. */
 export class BackupPreflightError extends Error {}
@@ -388,6 +338,60 @@ export interface CreateBackupResult {
 }
 
 class BackupInterruptedError extends Error {}
+
+/**
+ * The components a backup will record, in the order it writes them, each at
+ * the widest size, digest and journal count format 1 records, so the planned
+ * manifest is never smaller than the finished one.
+ */
+function plannedComponents(
+  targets: BackupableService[],
+  volumeNames: ReadonlyMap<string, string>,
+  scope: BackupScope,
+  extensions: Array<{ id: string; version: string }>,
+  createdAt: string,
+): BackupComponent[] {
+  const widest = { sizeBytes: Number.MAX_SAFE_INTEGER, sha256: "f".repeat(64) };
+  const components: BackupComponent[] = [];
+  for (const svc of targets) {
+    for (const v of svc.volumes.filter((volume) => volume.mode === "pg_dump"))
+      components.push({
+        kind: "database",
+        service: svc.id,
+        volume: v.volumeName,
+        file: `${svc.id}__${v.volumeName}.dump`,
+        ...widest,
+        postgresUser: svc.postgresUser ?? "postgres",
+        postgresDb: svc.postgresDb ?? "openmapx",
+      });
+  }
+  for (const svc of targets) {
+    for (const v of svc.volumes.filter((volume) => volume.mode === "tar"))
+      components.push({
+        kind: "volume",
+        service: svc.id,
+        volume: v.volumeName,
+        resolvedName: volumeNames.get(v.volumeName) ?? v.volumeName,
+        file: `${svc.id}__${v.volumeName}.tar.gz`,
+        ...widest,
+      });
+  }
+  if (scope === "instance") {
+    components.push({
+      kind: "extension-state",
+      file: coreServices.EXTENSION_STATE_FILE,
+      ...widest,
+      extensions,
+    });
+    components.push({
+      kind: "recovery-kit",
+      file: coreServices.RECOVERY_KIT_FILE,
+      ...widest,
+      journal: { coverageStartedAt: createdAt, requests: Number.MAX_SAFE_INTEGER },
+    });
+  }
+  return components;
+}
 
 /**
  * Writes a new backup and prunes expired ones. The caller holds the store
@@ -514,6 +518,12 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   // record, or the backup would fail only after every service was stopped.
   try {
     serializeRecordableBackupManifest(manifest);
+    // Every reader refuses a manifest above the bound, so the finished one,
+    // with each planned component at the widest size and digest, must fit.
+    coreServices.assertBackupManifestFits({
+      ...manifest,
+      components: plannedComponents(targets, volumeNames, scope, installedExtensions, createdAt),
+    });
   } catch (error) {
     throw new BackupPreflightError((error as Error).message, { cause: error });
   }
@@ -1192,6 +1202,55 @@ async function withStoreLock<T>(run: () => Promise<T> | T): Promise<T> {
   return coreServices.withBackupStoreLock(infraDir, run);
 }
 
+/**
+ * `backup verify <name> --restore-test`: the restore test, holding its own
+ * lock and never the store lock. An interrupt removes the throwaway
+ * container and volume and records nothing. Exits 0 when the dump loaded,
+ * 1 when it did not or the test was skipped, 75 when another test runs and
+ * 130 when interrupted.
+ */
+async function restoreTestCommand(name: string): Promise<void> {
+  const controller = new AbortController();
+  const onSignal = () => controller.abort();
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  let result: coreServices.RestoreTestResult | null;
+  try {
+    assertValidBackupName(name);
+    result = await runRestoreTest({
+      infraDir: repoPaths().infraDir,
+      backupId: name,
+      runDocker: defaultRestoreTestDocker,
+      signal: controller.signal,
+      log: (line) => log.dim(line),
+    });
+  } catch (err) {
+    log.err((err as Error).message);
+    process.exit(
+      err instanceof RestoreTestBusyError
+        ? RESTORE_TEST_BUSY_EXIT_CODE
+        : controller.signal.aborted
+          ? 130
+          : 1,
+    );
+  } finally {
+    process.removeListener("SIGINT", onSignal);
+    process.removeListener("SIGTERM", onSignal);
+  }
+  if (result === null) {
+    log.warn("The restore test was interrupted; nothing was recorded");
+    process.exit(130);
+  }
+  if (result.ok) {
+    log.ok(`The platform database of backup ${kleur.bold(name)} restores`);
+    if (result.message) log.warn(result.message);
+    return;
+  }
+  if (result.skipped) log.warn(`The restore test of ${name} was skipped: ${result.message ?? ""}`);
+  else log.err(`The platform database of backup ${name} does not restore: ${result.message ?? ""}`);
+  process.exit(1);
+}
+
 export function registerBackupCommands(program: Command): void {
   const backup = program
     .command("backup")
@@ -1256,7 +1315,15 @@ export function registerBackupCommands(program: Command): void {
   backup
     .command("verify <name>")
     .description("Check a backup's files against its manifest and record the result")
-    .action(async (name: string) => {
+    .option(
+      "--restore-test",
+      "Instead, load the backup's platform database dump into a throwaway database and record whether it loads",
+    )
+    .action(async (name: string, options: { restoreTest?: boolean }) => {
+      if (options.restoreTest) {
+        await restoreTestCommand(name);
+        return;
+      }
       let result: VerifyBackupResult;
       try {
         result = await withStoreLock(() => verifyBackup(name));
@@ -1271,6 +1338,21 @@ export function registerBackupCommands(program: Command): void {
       }
       for (const problem of result.problems) log.err(problem);
       process.exit(1);
+    });
+
+  backup
+    .command("remove-test-leftovers", { hidden: true })
+    .description("Remove the containers and volumes that interrupted restore tests left")
+    .action(async () => {
+      try {
+        const removed = await withRestoreTestLock(repoPaths().infraDir, () =>
+          removeRestoreTestLeftovers(defaultRestoreTestDocker),
+        );
+        if (removed > 0) log.ok(`Removed ${removed} leftovers of interrupted restore tests`);
+      } catch (err) {
+        log.err((err as Error).message);
+        process.exit(err instanceof RestoreTestBusyError ? RESTORE_TEST_BUSY_EXIT_CODE : 1);
+      }
     });
 
   backup
@@ -1306,6 +1388,20 @@ export function registerBackupCommands(program: Command): void {
     );
 
   backup
+    .command("replay-erasures")
+    .description(
+      "Finish a restore: replay the erasure journal into the restored database, close the jobs it caught in progress and clear its replay marker",
+    )
+    .action(async () => {
+      try {
+        await replayErasuresCommand();
+      } catch (err) {
+        log.err((err as Error).message);
+        process.exit(1);
+      }
+    });
+
+  backup
     .command("prune")
     .description("Delete backups older than the configured retention period")
     .option("--retention-days <days>", "Retention period in days")
@@ -1339,4 +1435,7 @@ export function registerBackupCommands(program: Command): void {
         process.exit(1);
       }
     });
+
+  registerBackupTransferCommands(backup);
+  registerRestoreInstanceCommand(backup);
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import {
   type SettingsEditorSection,
   SystemSettings,
@@ -9,19 +9,38 @@ import {
 import { useSettingText } from "@/lib/admin/useSettingText";
 
 /**
- * The `backups.*` settings this release acts on: the daily schedule and how
- * many backups the host keeps. The off-host count and the weekly restore test
- * stay stored but are not offered until a release uses them.
+ * The `backups.*` settings: the daily schedule, how many backups the host and
+ * the off-host target keep, and the weekly restore test.
  */
 const OFFERED_BACKUP_SETTINGS = [
   "backups.scheduleEnabled",
   "backups.scheduleTime",
   "backups.keepLocal",
+  "backups.keepOffHost",
+  "backups.verifyWeekly",
 ] as const;
 
-export function BackupScheduleSettings() {
+export function BackupScheduleSettings({
+  targetConfigured = true,
+}: {
+  targetConfigured?: boolean;
+}) {
   const t = useTranslations("adminServices");
-  const settingText = useSettingText();
+  const baseSettingText = useSettingText();
+  const settingText = useCallback(
+    (setting: Parameters<typeof baseSettingText>[0]) => {
+      const text = baseSettingText(setting);
+      return setting.key === "backups.keepOffHost" && !targetConfigured
+        ? {
+            ...text,
+            description: [text.description, t("backupsPage.settings.keepOffHostNoTarget")]
+              .filter(Boolean)
+              .join(" "),
+          }
+        : text;
+    },
+    [baseSettingText, targetConfigured, t],
+  );
   const sections = useMemo<SettingsEditorSection[]>(
     () => [
       {

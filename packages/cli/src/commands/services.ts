@@ -365,6 +365,12 @@ export function registerServicesCommands(program: Command): void {
           completeCliCommand(1);
         }
         try {
+          coreServices.assertNoRestoreInProgress(repoPaths().infraDir);
+        } catch (error) {
+          log.err((error as Error).message);
+          completeCliCommand(1);
+        }
+        try {
           await runCliServiceLifecycle({
             action: "start",
             serviceIds: allIds,

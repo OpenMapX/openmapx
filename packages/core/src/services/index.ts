@@ -17,14 +17,24 @@ export { prepareAgentStores } from "./agent-stores";
 export {
   BACKUP_CHECKS_FILE,
   BACKUP_PRUNE_MAX_PROBLEMS,
+  BACKUP_RESTORE_TEST_LOCK_FILE,
+  BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH,
+  BACKUP_RESTORE_TESTS_MAX,
   type BackupCheckEntry,
   type BackupCheckRecord,
   type BackupPruneRecord,
   checksFor,
   componentDigests,
+  type RestoreTestResult,
   readBackupChecks,
   updateBackupChecks,
 } from "./backup-checks";
+export {
+  decryptStream,
+  encryptStream,
+  isAgeEncrypted,
+  type SizedStream,
+} from "./backup-encryption";
 export { BACKUP_FORMAT_VERSION, defaultBackupName } from "./backup-format";
 export {
   BACKUP_LABEL_KEY_MAX_LENGTH,
@@ -40,6 +50,8 @@ export {
   backupPurposeOf,
 } from "./backup-labels";
 export {
+  assertBackupManifestFits,
+  BACKUP_MANIFEST_MAX_BYTES,
   type BackupComponent,
   type BackupDatabaseComponent,
   type BackupDatabaseMigration,
@@ -57,11 +69,26 @@ export {
   serializeRecordableBackupManifest,
 } from "./backup-manifest";
 export {
+  ENCRYPTED_PORTABLE_EXTENSION,
+  extractPortable,
+  openPortableSource,
+  PORTABLE_EXTENSION,
+  PortableDigestError,
+  type PortableSource,
+  portableLength,
+  portableStream,
+} from "./backup-portable";
+export {
   type BackupPruneCandidate,
   type BackupPruneSkipped,
   type BackupPruneSkipReason,
   backupPruneInventory,
 } from "./backup-prune-plan";
+export {
+  BackupRecipientsRefusal,
+  isWritableRecipientList,
+  unusableRecipientsMessage,
+} from "./backup-recipients";
 export { backupRetentionExpiry } from "./backup-retention";
 export {
   assertBackupStoreHasRoom,
@@ -72,6 +99,18 @@ export {
   retainBackupExpiryCeilings,
   withBackupStoreLock,
 } from "./backup-retention-store";
+export {
+  BACKUP_SIDECAR_FORMAT,
+  type BackupSidecar,
+  buildBackupSidecar,
+  objectInstance,
+  parseBackupSidecar,
+  parseBackupSidecarObject,
+  payloadObjectName,
+  type SidecarParse,
+  sidecarObjectName,
+  TARGET_OBJECT_NAME_PATTERN,
+} from "./backup-sidecar";
 export {
   type BuiltInManifestSource,
   type BuiltInServiceManifestSource,
@@ -243,7 +282,9 @@ export {
   type ComposeRunner,
   type DatabaseFingerprint,
   fingerprintAtHead,
+  INSTALLED_EXTENSIONS_SQL,
   parseBackupDatabaseState,
+  parseInstalledExtensionsOutput,
   readDatabaseFingerprint,
   sameFingerprint,
 } from "./database-fingerprint";
@@ -252,6 +293,8 @@ export {
   API_DATABASE_ROLE,
   databaseSettingsQuery,
   databaseSwapSql,
+  leftoverPreviousDatabaseDropSql,
+  MissingRestoreRoleError,
   planArchiveRestore,
   planOwnerRestore,
   previousDatabaseRevocationSql,
@@ -442,6 +485,7 @@ export {
   dockerContainerRunning,
   LockBusyError,
   readLockHolder,
+  recoverableLockHeld,
   withRecoverableLock,
 } from "./recoverable-lock";
 export {
@@ -488,6 +532,7 @@ export {
   DEFAULT_RELEASE_MANIFEST_REPOSITORY,
   isMissingReleaseManifestOutput,
   normalizeReleaseSelection,
+  PRODUCT_VERSION_PATTERN,
   type ProductReleaseMetadata,
   parseReleaseManifest,
   RELEASE_IMAGE_NAMES,
@@ -575,6 +620,21 @@ export {
   type ResolverContext,
   resolveRequirement,
 } from "./resolver";
+export {
+  assertNoRestoreInProgress,
+  RESTORE_IN_PROGRESS_MESSAGE,
+  RESTORE_INSTANCE_PLATFORM_FILE,
+  RESTORE_INSTANCE_STATE_FILE,
+  RESTORE_INSTANCE_STATE_MAX_BYTES,
+  RESTORE_INSTANCE_STEPS,
+  RestoreInProgressError,
+  type RestoreInstanceState,
+  type RestoreInstanceStep,
+  type RestoreInstanceStepRecord,
+  readRestoreInstanceState,
+  restoreInProgressMessage,
+  writeRestoreInstanceState,
+} from "./restore-instance-state";
 export {
   isRuntimeResourceKey,
   materializeServiceConfigKey,

@@ -49,6 +49,28 @@ describe("fetchLegalConfig", () => {
     });
   });
 
+  it.each([
+    [
+      { label: "S3 (Example Storage)", encrypted: true },
+      { label: "S3 (Example Storage)", encrypted: true },
+    ],
+    [
+      { label: "S3 (Example Storage)", encrypted: null },
+      { label: "S3 (Example Storage)", encrypted: null },
+    ],
+    [{ label: "S3 (Example Storage)" }, { label: "S3 (Example Storage)", encrypted: null }],
+    [{ label: "  ", encrypted: true }, null],
+    [{ label: "x".repeat(201), encrypted: false }, null],
+    ["S3", null],
+    [undefined, null],
+  ])("reads the off-host target %j as %j", async (backupTarget, expected) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(Response.json({ backupTarget }, { status: 200 })),
+    );
+    expect((await fetchLegalConfig())?.backupTarget).toEqual(expected);
+  });
+
   it("returns null when the API is unavailable so callers can distinguish fallback env", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
 

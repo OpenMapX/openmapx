@@ -107,7 +107,10 @@ main, nightly and on pull requests that touch the CLI, service rendering,
 `services/`, `infra/docker`, the operations agent or a Dockerfile. The nightly
 run also installs a store extension and runs the acceptance program its
 release ships; a manual dispatch can name another extension and its settings
-with the `store_extension` and `store_extension_settings` inputs.
+with the `store_extension` and `store_extension_settings` inputs. The restore
+rehearsal (`restore-rehearsal.yml`, nightly and on manual dispatch, never on
+pull requests) backs such an installation up to a local S3 server, destroys it
+with its images and rebuilds it with `openmapx backup restore-instance`.
 
 Changes to map layers, the map style lifecycle, search, directions, the app
 shell or the loading of installed integrations' browser code should also pass

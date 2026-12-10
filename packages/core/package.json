@@ -83,8 +83,8 @@
       "default": "./src/utils/itemAt.ts"
     },
     "./jobs": {
-      "types": "./src/jobs/vocabulary.ts",
-      "default": "./src/jobs/vocabulary.ts"
+      "types": "./src/jobs/index.ts",
+      "default": "./src/jobs/index.ts"
     },
     "./storage": {
       "types": "./src/storage/storage-status.ts",
@@ -489,6 +489,7 @@
     "@turf/helpers": "^7.4.0",
     "@turf/nearest-point-on-line": "^7.4.0",
     "@types/geojson": "^7946.0.16",
+    "age-encryption": "^0.3.1",
     "better-auth": "1.7.18",
     "escape-html": "1.0.3",
     "js-yaml": "^5.5.0",

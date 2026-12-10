@@ -1,0 +1,25 @@
+{
+  "source": "Hand-computed: path-style request to a self-hosted endpoint; the signed host keeps its non-default port, each path segment is encoded once, header values are trimmed and inner spaces collapsed",
+  "input": {
+    "method": "GET",
+    "url": "http://minio:9000/backups/omx/a%20b.omxbackup.json",
+    "headers": { "X-Amz-Meta-Note": "  a   b  " },
+    "payloadSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "region": "us-east-1",
+    "now": "2013-05-24T00:00:00Z"
+  },
+  "canonicalRequest": [
+    "GET",
+    "/backups/omx/a%20b.omxbackup.json",
+    "",
+    "host:minio:9000",
+    "x-amz-content-sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "x-amz-date:20130524T000000Z",
+    "x-amz-meta-note:a b",
+    "",
+    "host;x-amz-content-sha256;x-amz-date;x-amz-meta-note",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  ],
+  "signedHeaders": "host;x-amz-content-sha256;x-amz-date;x-amz-meta-note",
+  "signature": "166a517af2bad1aff58d894c1a7e32f8f2dad244d5732f3ebd46a77d0c17d075"
+}

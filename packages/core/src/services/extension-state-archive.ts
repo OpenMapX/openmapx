@@ -70,7 +70,7 @@ const MAX_ARCHIVE_MEMBERS = 1_000_000;
 const MAX_MEMBER_PATH_LENGTH = 4096;
 const CHANGED = "Extensions changed while the backup was written; try again";
 const EXISTS = "Extension state already exists on this host";
-const DIFFERS = "Extension state on this host differs from the backup";
+const DIFFERS = "Extension state on this host differs from the backup; reset and start again";
 
 interface TopDirectory {
   name: "community" | "custom-integrations" | "integrations";
@@ -764,6 +764,28 @@ function sameState(stagingInfra: string, infraDir: string, tops: readonly TopDir
   }
 }
 
+/** The first difference between two extension lists, by id, or null when they list the same. */
+function extensionListDifference(
+  archived: readonly InstalledExtension[],
+  expected: readonly InstalledExtension[],
+): string | null {
+  const inArchive = new Map(archived.map(({ id, version }) => [id, version]));
+  const inManifest = new Map(expected.map(({ id, version }) => [id, version]));
+  for (const id of [...new Set([...inArchive.keys(), ...inManifest.keys()])].sort()) {
+    const archivedVersion = inArchive.get(id);
+    const expectedVersion = inManifest.get(id);
+    if (archivedVersion === expectedVersion) continue;
+    if (archivedVersion === undefined) {
+      return `the manifest lists extension ${id} ${expectedVersion}, which the archive does not`;
+    }
+    if (expectedVersion === undefined) {
+      return `the archive lists extension ${id} ${archivedVersion}, which the manifest does not`;
+    }
+    return `extension ${id} is version ${archivedVersion} in the archive and ${expectedVersion} in the manifest`;
+  }
+  return null;
+}
+
 /** Renames the extracted `tops` into place, undoing the renames when one fails. */
 function publishExtracted(
   stagingInfra: string,
@@ -809,11 +831,15 @@ function publishExtracted(
  * `verifyRecordedRepository` and every integration file against its recorded
  * SHA-256, before anything is renamed into place; a refusal leaves nothing
  * behind. Staging directories a killed restore left are removed first.
+ *
+ * With `expected` (the extensions the backup's manifest lists for this
+ * archive), an archive whose `extensions.json` lists others is refused,
+ * naming the first difference, before anything is put in place.
  */
 export async function restoreExtensionState(
   infraDir: string,
   archive: string,
-  options: { allowExisting?: "verify" } = {},
+  options: { allowExisting?: "verify"; expected?: readonly InstalledExtension[] } = {},
 ): Promise<{ extensions: InstalledExtension[] }> {
   const stateDirectory = agentStatePaths(infraDir).directory;
   removeStagingLeftovers(stateDirectory);
@@ -823,6 +849,14 @@ export async function restoreExtensionState(
   const staging = mkdtempSync(join(stateDirectory, STAGING_PREFIX));
   try {
     const extensions = await extractArchive(archive, staging);
+    if (options.expected !== undefined) {
+      const difference = extensionListDifference(extensions, options.expected);
+      if (difference !== null) {
+        throw new Error(
+          `The extension state archive does not match the backup's manifest: ${difference}`,
+        );
+      }
+    }
     verifyExtracted(staging);
     if (present.length > 0 && !sameState(staging, infraDir, present)) throw new Error(DIFFERS);
     publishExtracted(

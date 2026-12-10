@@ -84,6 +84,7 @@ export const NON_USER_ID_COLUMNS: Record<string, string> = {
     "the account in the external Dawarich instance; the row cascades",
   "data_disclosure_event.recipient_id": "the third party that received a disclosure",
   "data_manager.offline_package_job.lease_owner": "a worker",
+  "backup_target_run.target_id": "an off-host backup target, the id of a backup-target integration",
 };
 
 const MANIFEST_SUBJECT_TYPES = ["integration", "service"] as const;

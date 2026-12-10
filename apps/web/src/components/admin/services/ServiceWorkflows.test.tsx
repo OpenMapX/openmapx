@@ -17,7 +17,6 @@ import {
   cleanup,
   createTestQueryClient,
   fireEvent,
-  nth,
   render,
   screen,
   waitFor,
@@ -142,7 +141,7 @@ const backup = {
   totalBytes: 1024,
 };
 /** What the list route adds to every answer. */
-const listExtras = { invalidEntryCount: 0, importLeftovers: [], retentionDays: 30 };
+const listExtras = { invalidEntryCount: 0, importLeftovers: [], retentionDays: 30, target: null };
 const backupStatus = {
   lastSucceededAt: at,
   lastInstanceBackupAt: null,
@@ -159,6 +158,9 @@ const backupStatus = {
   count: 1,
   totalBytes: 1024,
   inventoryAvailable: true,
+  newestOffHostCopyAt: null,
+  encryption: null,
+  target: null,
 };
 const operation: AdminOperationContract = {
   id: "update",
@@ -313,6 +315,28 @@ describe("service workflows through actual generated transport", () => {
     const corrupt = screen.getByText("broken").closest("tr");
     expect(within(corrupt as HTMLElement).getByText("corrupt")).toBeInTheDocument();
     expect(within(corrupt as HTMLElement).getByText("Invalid manifest")).toBeInTheDocument();
+  });
+  it("says when the recipients cannot be encrypted to and offers no download", async () => {
+    setup((url) =>
+      url.pathname.endsWith("/backups/status")
+        ? Response.json({
+            ...backupStatus,
+            verifyWeekly: true,
+            lastRestoreTest: null,
+            verification: null,
+            encryption: "unsupported",
+          })
+        : undefined,
+    );
+    mount(<BackupsPage />);
+    expect(
+      await screen.findByText("Backups cannot be encrypted to the configured keys"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/nothing is written unencrypted/)).toBeInTheDocument();
+    const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
+    await waitFor(() =>
+      expect(within(row).getByRole("button", { name: "Download backup" })).toBeDisabled(),
+    );
   });
   it.each([403, 500, 200])(
     "renders an inventory error for JSON %s instead of mounting broken inventory",
@@ -632,7 +656,11 @@ describe("backup dialog and input ownership", () => {
       mount(<BackupsPage />);
       const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
       const open = () =>
-        fireEvent.click(nth(within(row).getAllByRole("button"), kind === "restore" ? 0 : 1));
+        fireEvent.click(
+          within(row).getByRole("button", {
+            name: kind === "restore" ? "Restore backup" : "Delete backup",
+          }),
+        );
       open();
       fireEvent.click(
         screen.getByRole("button", { name: kind === "restore" ? "Restore" : "Delete" }),

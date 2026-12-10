@@ -164,7 +164,12 @@ interface LockFile {
   holder?: LockHolder;
   ino: number;
   raw: string;
+  /** When the file last changed, so a reader can age an unreadable record. */
+  mtimeMs: number;
 }
+
+/** How long an unreadable holder record is trusted as still being written, unless the wait is longer. */
+const UNREADABLE_HOLDER_GRACE_MS = 1_000;
 
 function sameFile(current: LockFile | undefined, judged: LockFile): boolean {
   return current !== undefined && current.ino === judged.ino && current.raw === judged.raw;
@@ -183,7 +188,8 @@ function readHolderFile(path: string): LockFile | undefined {
     const stat = fstatSync(descriptor);
     // Waiting never turns another kind of file into a lock; leave it to the operator.
     if (!stat.isFile()) throw new Error(`${path} is not a lock file; remove it by hand`);
-    if (stat.size > 4096) return { ino: stat.ino, raw: `oversized:${stat.size}` };
+    const known = { ino: stat.ino, mtimeMs: stat.mtimeMs };
+    if (stat.size > 4096) return { ...known, raw: `oversized:${stat.size}` };
     // A read may return fewer bytes than asked; the holder's bytes identify it.
     const buffer = Buffer.alloc(stat.size);
     let length = 0;
@@ -194,10 +200,10 @@ function readHolderFile(path: string): LockFile | undefined {
     }
     const raw = buffer.subarray(0, length).toString("utf8");
     try {
-      return { holder: holderSchema.parse(JSON.parse(raw)), ino: stat.ino, raw };
+      return { holder: holderSchema.parse(JSON.parse(raw)), ...known, raw };
     } catch {
       // A holder that died between creating and writing its file left it empty.
-      return { ino: stat.ino, raw };
+      return { ...known, raw };
     }
   } finally {
     closeSync(descriptor);
@@ -320,7 +326,8 @@ export async function acquireRecoverableLock(
         const raw = JSON.stringify(self);
         writeSync(descriptor, raw);
         fsyncSync(descriptor);
-        own = { ino: fstatSync(descriptor).ino, raw };
+        const stat = fstatSync(descriptor);
+        own = { ino: stat.ino, mtimeMs: stat.mtimeMs, raw };
       } finally {
         closeSync(descriptor);
       }
@@ -342,7 +349,8 @@ export async function acquireRecoverableLock(
     if (!existing.holder && !(unreadable && sameFile(existing, unreadable.file)))
       unreadable = { file: existing, since: performance.now() };
     const pending =
-      !existing.holder && performance.now() - (unreadable?.since ?? 0) < (waitMs || 1_000);
+      !existing.holder &&
+      performance.now() - (unreadable?.since ?? 0) < (waitMs || UNREADABLE_HOLDER_GRACE_MS);
     if (
       existing.holder
         ? await lockHolderGone(existing.holder, self, options.containerRunning)
@@ -377,6 +385,33 @@ export async function withRecoverableLock<T>(
   } finally {
     release();
   }
+}
+
+/**
+ * Whether someone holds the lock at `path`: a holder that is not provably
+ * gone, a holder record that cannot be read and changed within the short
+ * grace, or another kind of file at the path, which no acquisition removes.
+ * Nothing is changed.
+ */
+export async function recoverableLockHeld(
+  path: string,
+  containerRunning?: ContainerRunning,
+): Promise<boolean> {
+  let existing: LockFile | undefined;
+  try {
+    existing = readHolderFile(path);
+  } catch {
+    return true;
+  }
+  if (!existing) return false;
+  // As an acquisition: an unreadable record is a holder still writing it only
+  // for the short grace; after that the next acquisition reclaims it.
+  if (!existing.holder) return Date.now() - existing.mtimeMs < UNREADABLE_HOLDER_GRACE_MS;
+  return !(await lockHolderGone(
+    existing.holder,
+    currentLockHolder(existing.holder.purpose),
+    containerRunning,
+  ));
 }
 
 /** The operator exit for a lock whose holder cannot be proved gone, and for its reclaim guard. */

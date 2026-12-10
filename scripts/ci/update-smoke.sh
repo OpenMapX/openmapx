@@ -782,6 +782,13 @@ await_open_update_outcome() {
   done
 }
 
+# The attention list holds an item with the key, read with the administrator
+# signed in again: a reverted database is a restored one, without sessions.
+assert_attention() {
+  sign_in_admin
+  attention_has "$1" || fail "the attention item $1 is missing"
+}
+
 # The API answers its status route through Traefik.
 api_answers() {
   curl --silent --insecure --fail --max-time 10 https://localhost/api/status >/dev/null
@@ -899,6 +906,10 @@ case_unhealthy_after_migration() {
     fail "the database is not at release N's migration head after the revert"
   [[ "$(postgis_query "SELECT to_regclass('public.update_smoke_reverted') IS NULL")" == t ]] ||
     fail "the reverted migration's table is still there"
+  # The revert's restore replayed the erasure journal and recorded itself.
+  [[ "$(postgis_query "SELECT count(*) FROM public.restore_replay_pending")" == 0 ]] ||
+    fail "the revert's restore left its replay marker"
+  assert_attention backup-restored
 }
 
 # The next release's agent and helper carry a changed definition of a

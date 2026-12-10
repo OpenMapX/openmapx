@@ -2,9 +2,13 @@
 import z from "zod/v4";
 import { protectedConfigurationReconcileIdsSchema } from "../../../ops/configuration-handoff-records";
 import { configurationReleaseSelectionSchema } from "../../../ops/configuration-release-downloads";
+import { backupRecipientsSchema } from "../../../services/backup-recipients";
 import { platformConfigurationSchema } from "../../../services/platform-configuration";
 import { adminCommonResponses, adminJson, httpErrorSchema } from "../admin";
 import { adminServiceIdempotencyHeadersSchema } from "./common";
+
+/** The form-level check an administrator's new recipient list must pass before a preview. */
+export { isWritableRecipientList } from "../../../services/backup-recipients";
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const revision = z
@@ -40,6 +44,7 @@ export const adminPlatformPreviewSchema = z.strictObject({
     releaseSelector: z.string().min(1).max(128),
     defaultRegion: z.string().max(128).nullable(),
     backupRetentionDays: z.number().int().min(1).max(36500),
+    backupRecipients: backupRecipientsSchema,
   }),
   sources: z.strictObject({
     domain: source,
@@ -47,6 +52,7 @@ export const adminPlatformPreviewSchema = z.strictObject({
     releaseSelector: source,
     defaultRegion: source,
     backupRetentionDays: source,
+    backupRecipients: source,
   }),
   affectedServiceIds: z.array(z.string().min(1).max(64)).max(256),
   reconcileServiceIds: protectedConfigurationReconcileIdsSchema.optional(),

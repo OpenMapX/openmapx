@@ -72,6 +72,10 @@ export function embeddedBuiltInIntegrationManifests(): BuiltInManifestSource | n
       "../../../../integrations/air-quality-uk-air/manifest.json",
       import.meta.url,
     ),
+    "backup-target-s3": new URL(
+      "../../../../integrations/backup-target-s3/manifest.json",
+      import.meta.url,
+    ),
     "bike-sharing": new URL("../../../../integrations/bike-sharing/manifest.json", import.meta.url),
     "border-crossings": new URL(
       "../../../../integrations/border-crossings/manifest.json",

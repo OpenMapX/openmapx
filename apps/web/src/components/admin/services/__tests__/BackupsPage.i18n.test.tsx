@@ -31,6 +31,9 @@ const status = {
   count: 0,
   totalBytes: 0,
   inventoryAvailable: true,
+  newestOffHostCopyAt: null,
+  encryption: null,
+  target: null,
 };
 
 function serve(invalidEntryCount: number) {
@@ -45,6 +48,7 @@ function serve(invalidEntryCount: number) {
         root: "ops-agent-managed",
         importLeftovers: [],
         retentionDays: 30,
+        target: null,
       });
     if (url.pathname === "/api/admin/settings") return Response.json({ groups: [] });
     return Response.json({ error: "No fixture" }, { status: 404 });

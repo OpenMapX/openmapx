@@ -538,7 +538,24 @@ function auditActions(): string[] {
   );
   expect(unreadable, "audit writers this test cannot read").toEqual([]);
   expect(unusedDerivations, "derivations no audit writer uses").toEqual([]);
-  return codes;
+  return sorted([...codes, ...hostSqlAuditActions()]);
+}
+
+/** The host CLI, which has no API code, writes a restore's audit row in SQL. */
+const HOST_SQL_AUDIT_WRITERS = ["packages/cli/src/lib/restore-replay.ts"];
+
+function hostSqlAuditActions(): string[] {
+  return HOST_SQL_AUDIT_WRITERS.flatMap((path) => {
+    const text = readFileSync(join(root, path), "utf8");
+    const inserts = text.match(new RegExp(AUDIT_INSERT_SQL.source, "gi")) ?? [];
+    const actions = captures(
+      text,
+      /INSERT INTO admin_audit_log \(target_type, action, details\)\nVALUES \('[a-z_]+', '([a-z_.]+)'/g,
+    );
+    expect(actions, `${path} names each audit action it writes`).toHaveLength(inserts.length);
+    expect(actions, `${path} writes an audit action`).not.toEqual([]);
+    return actions;
+  });
 }
 
 /** Catalogue keys cannot hold `.` or `-`; the label helpers read `_` instead. */

@@ -912,6 +912,18 @@ importers:
         specifier: workspace:^
         version: link:../../packages/mobility-formats
 
+  integrations/backup-target-s3:
+    dependencies:
+      '@openmapx/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      '@openmapx/integration-framework':
+        specifier: workspace:^
+        version: link:../../packages/integration-framework
+      fast-xml-parser:
+        specifier: ^5.11.2
+        version: 5.12.0
+
   integrations/bike-sharing:
     dependencies:
       '@openmapx/core':
@@ -3031,6 +3043,9 @@ importers:
       '@types/geojson':
         specifier: ^7946.0.16
         version: 7946.0.16
+      age-encryption:
+        specifier: ^0.3.1
+        version: 0.3.1
       better-auth:
         specifier: 1.7.18
         version: 1.7.18(@opentelemetry/api@1.10.0)(drizzle-orm@0.45.4(@opentelemetry/api@1.10.0)(kysely@0.29.7)(postgres@4.1.1))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

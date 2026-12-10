@@ -1,0 +1,24 @@
+{
+  "source": "Hand-computed: a valueless query parameter becomes an empty value",
+  "input": {
+    "method": "POST",
+    "url": "https://examplebucket.s3.amazonaws.com/omx/test.omxbackup?uploads",
+    "headers": {},
+    "payloadSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "region": "us-east-1",
+    "now": "2013-05-24T00:00:00Z"
+  },
+  "canonicalRequest": [
+    "POST",
+    "/omx/test.omxbackup",
+    "uploads=",
+    "host:examplebucket.s3.amazonaws.com",
+    "x-amz-content-sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "x-amz-date:20130524T000000Z",
+    "",
+    "host;x-amz-content-sha256;x-amz-date",
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  ],
+  "signedHeaders": "host;x-amz-content-sha256;x-amz-date",
+  "signature": "b216913b14077d7098b5eeb580463c46673c5a9eda0a29f5d45542dc2220294b"
+}

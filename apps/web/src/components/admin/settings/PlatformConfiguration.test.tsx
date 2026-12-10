@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { useContext } from "react";
@@ -39,6 +41,7 @@ const values = {
   releaseSelector: "main",
   defaultRegion: null,
   backupRetentionDays: 30,
+  backupRecipients: [],
 };
 const sources = {
   domain: "host",
@@ -46,7 +49,18 @@ const sources = {
   releaseSelector: "host",
   defaultRegion: "host",
   backupRetentionDays: "host",
+  backupRecipients: "host",
 };
+const R1 = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
+const R2 = "age14g25eupeta6p0dk329dnvv9r0ayez2w78w49czy6w52vk2t2juzse76ye9";
+// The post-quantum hybrid recipient of the core encryption fixture.
+const HYBRID = readFileSync(
+  join(
+    import.meta.dirname,
+    "../../../../../../packages/core/src/services/__tests__/fixtures/portable/fixture-identity-pq.txt",
+  ),
+  "utf8",
+).match(/^# public key: (age1pq1\S+)$/m)?.[1] as string;
 const initial = {
   expectedCurrentRevisionId: null,
   configuration: { version: 1 },
@@ -158,6 +172,89 @@ it("exposes only the fields owned by retention and refuses a hidden domain chang
   fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
   await screen.findByText(/Preview unavailable/);
   expect(screen.queryByRole("button", { name: "Apply reviewed changes" })).toBeNull();
+});
+it("edits backup recipients one per line in the retention scope", async () => {
+  const user = userEvent.setup();
+  mount("retention");
+  const field = await screen.findByLabelText("Backup recipients");
+  expect(field.tagName).toBe("TEXTAREA");
+  expect(field).toBeDisabled();
+  expect(
+    screen.getByText(
+      /Create a key with `age-keygen -o openmapx-backup-key\.txt` and keep it off this host\./,
+    ),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Manage Backup recipients in UI" }));
+  await user.type(field, `${R1}{Enter}`);
+  expect(field).toHaveValue(`${R1}\n`);
+  await user.type(field, "age1short");
+  expect(screen.getByRole("button", { name: "Preview changes" })).toBeDisabled();
+  await user.clear(field);
+  await user.type(field, `${R1}{Enter}${R2}`);
+  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+  await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(1));
+  expect(nth(mocks.preview.mock.calls, 0)[0]).toMatchObject({
+    changes: { version: 1, backupRecipients: { source: "database", value: [R1, R2] } },
+  });
+});
+it("previews post-quantum recipients and refuses a list that mixes kinds", async () => {
+  mount("retention");
+  const field = await screen.findByLabelText("Backup recipients");
+  fireEvent.click(screen.getByRole("button", { name: "Manage Backup recipients in UI" }));
+  fireEvent.change(field, { target: { value: `${HYBRID}\n${R1}` } });
+  expect(screen.getByRole("button", { name: "Preview changes" })).toBeDisabled();
+  fireEvent.change(field, { target: { value: `${HYBRID}\n${HYBRID}` } });
+  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+  await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(1));
+  expect(nth(mocks.preview.mock.calls, 0)[0]).toMatchObject({
+    changes: { backupRecipients: { source: "database", value: [HYBRID, HYBRID] } },
+  });
+});
+it("shows an adopted recipient list on its own lines", async () => {
+  mocks.get.mockResolvedValue({
+    status: 200,
+    data: {
+      ...initial,
+      configuration: { version: 1, backupRecipients: { source: "database", value: [R1, R2] } },
+      values: { ...values, backupRecipients: [R1, R2] },
+      sources: { ...sources, backupRecipients: "database" },
+      pending: [],
+    },
+  });
+  mount("retention");
+  const field = await screen.findByLabelText("Backup recipients");
+  expect(field).toHaveValue(`${R1}\n${R2}`);
+  expect(field).toBeEnabled();
+});
+it("keeps an adopted list of a kind it cannot write while another field changes, but refuses typing one", async () => {
+  // A well-formed tag recipient, a type this release does not encrypt to.
+  const tag = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
+  mocks.get.mockResolvedValue({
+    status: 200,
+    data: {
+      ...initial,
+      configuration: { version: 1, backupRecipients: { source: "database", value: [tag, R1] } },
+      values: { ...values, backupRecipients: [tag, R1] },
+      sources: { ...sources, backupRecipients: "database" },
+      pending: [],
+    },
+  });
+  mount("retention");
+  const field = await screen.findByLabelText("Backup recipients");
+  expect(field).toHaveValue(`${tag}\n${R1}`);
+  fireEvent.change(field, { target: { value: `${tag}\n${R2}` } });
+  expect(screen.getByRole("button", { name: "Preview changes" })).toBeDisabled();
+  fireEvent.change(field, { target: { value: `${tag}\n${R1}` } });
+  fireEvent.click(screen.getByRole("button", { name: "Manage Backup retention (days) in UI" }));
+  fireEvent.change(screen.getByLabelText("Backup retention (days)"), { target: { value: "60" } });
+  fireEvent.click(screen.getByRole("button", { name: "Preview changes" }));
+  await waitFor(() => expect(mocks.preview).toHaveBeenCalledTimes(1));
+  expect(nth(mocks.preview.mock.calls, 0)[0]).toMatchObject({
+    changes: {
+      backupRetentionDays: { source: "database", value: 60 },
+      backupRecipients: { source: "database", value: [tag, R1] },
+    },
+  });
 });
 it("offers stable, preview, main and an exact selector", async () => {
   const user = userEvent.setup();

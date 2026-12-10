@@ -1,16 +1,22 @@
 import { existsSync } from "node:fs";
 import type { AuditAction } from "@openmapx/core/api-contracts";
 import { SERVICE_RESOURCE_FIELDS } from "@openmapx/core/configuration-values";
+import { BACKUP_LONG_JOB_TYPES } from "@openmapx/core/jobs";
 import { trustedConfigurationPayloadSchema } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { isValidSecretKey } from "@openmapx/core/services/secret-key";
 import { getSharedMobilityOperationsState } from "@openmapx/mobility-core/shared-mobility-orchestrator";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import {
+  ActiveMaintenanceConflict,
+  LONG_BACKUP_JOB_RUNNING,
+} from "../services/active-maintenance-conflict";
+import {
   assertValidBackupName,
   getServiceSelectionSummary,
   validateServiceSelectionForWrite,
 } from "../services/admin-cli";
+import { activeBackupInterruption } from "../services/backup-interruption";
 import type { BackupInventory } from "../services/backup-inventory";
 import {
   invalidateBackupInventory,
@@ -18,6 +24,14 @@ import {
   readBackupInventory,
 } from "../services/backup-status";
 import { backupStoreHolder } from "../services/backup-store-holder";
+import { activeBackupTarget, NO_BACKUP_TARGET_MESSAGE } from "../services/backup-targets/registry";
+import {
+  copiedNames,
+  readOffHostStatus,
+  readTargetView,
+  type TargetView,
+  targetCopies,
+} from "../services/backup-targets/target-view";
 import { inspectServiceConfiguration } from "../services/configuration-ownership-view";
 import {
   DAWARICH_CREDENTIAL_MANAGED_CODE,
@@ -122,9 +136,44 @@ async function backupStoreConflict(reply: FastifyReply) {
   return holder;
 }
 
-function presentBackupInventory(inventory: BackupInventory) {
+/** Why a restore test of a backup that does not cover the whole instance is refused. */
+const RESTORE_TEST_NEEDS_INSTANCE_BACKUP =
+  "Only an instance backup holds the platform database a restore test loads";
+/** Why a restore test is refused while an update is active: its maintenance needs the disk. */
+const RESTORE_TEST_WAITS_FOR_UPDATE = "A restore test waits until the update has ended";
+/**
+ * Why a restore test is refused while a host command's test holds the lock.
+ * The lock outlives a holder it cannot prove gone, so the way to clear it is named.
+ */
+const HOST_RESTORE_TEST_LOCK_HELD =
+  "A restore test started from the host command line holds the restore-test lock. If no such command is running, 'openmapx control status' shows the lock and 'openmapx control clear --lock restore-test' removes it";
+
+/** The 409 body while a copy or a restore test is queued or running: one long job at a time. */
+async function longBackupJobConflict(): Promise<{ error: string; jobId: string } | null> {
+  for (const type of BACKUP_LONG_JOB_TYPES) {
+    const active = await jobRunner.findActive(type);
+    if (active) return { error: LONG_BACKUP_JOB_RUNNING, jobId: active.id };
+  }
+  return null;
+}
+
+/** A delete body's locations: undefined for both, the list when valid, or null when malformed. */
+function backupDeleteLocations(locations: unknown): Array<"local" | "target"> | undefined | null {
+  if (locations === undefined) return undefined;
+  if (
+    !Array.isArray(locations) ||
+    locations.length === 0 ||
+    new Set(locations).size !== locations.length ||
+    !locations.every((location) => location === "local" || location === "target")
+  )
+    return null;
+  return locations as Array<"local" | "target">;
+}
+
+function presentBackupInventory(inventory: BackupInventory, target: TargetView | null) {
   const warnings =
     inventory.warningCount + inventory.backups.filter((backup) => backup.corrupt === true).length;
+  const copied = copiedNames(target);
   return {
     backups: inventory.backups.map((backup) => ({
       name: backup.backupId,
@@ -152,6 +201,9 @@ function presentBackupInventory(inventory: BackupInventory) {
       volumeCount: backup.volumeCount,
       totalBytes: backup.totalBytes,
       ...(backup.corrupt === true ? { corrupt: true, corruptReason: backup.corruptReason } : {}),
+      locations: copied.has(backup.backupId)
+        ? (["local", "target"] as const)
+        : (["local"] as const),
     })),
     warnings:
       warnings === 0
@@ -161,6 +213,7 @@ function presentBackupInventory(inventory: BackupInventory) {
     root: "ops-agent-managed",
     importLeftovers: inventory.importLeftovers,
     retentionDays: inventory.retentionDays,
+    target: targetCopies(target, inventory),
   };
 }
 
@@ -978,14 +1031,16 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
   });
 
   // GET /admin/services/backups — list on-disk backup manifests
-  registerServiceAdminRoute(app, "listAdminServiceBackups", async () =>
-    presentBackupInventory(await readBackupInventory()),
-  );
+  registerServiceAdminRoute(app, "listAdminServiceBackups", async () => {
+    const [inventory, target] = await Promise.all([readBackupInventory(), readTargetView()]);
+    return presentBackupInventory(inventory, target);
+  });
 
-  // GET /admin/services/backups/status — schedule, last run, free space, last prune
+  // GET /admin/services/backups/status — schedule, last run, free space, last prune, off-host target
   registerServiceAdminRoute(app, "getAdminBackupStatus", async (_req, reply) => {
     try {
-      return await readAdminBackupStatus();
+      const [status, offHost] = await Promise.all([readAdminBackupStatus(), readOffHostStatus()]);
+      return { ...status, ...offHost };
     } catch {
       reply.status(503);
       return { error: "The backup status is not available" };
@@ -994,9 +1049,14 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
 
   // POST /admin/services/backups — create backup job
   registerServiceAdminRoute(app, "createAdminServiceBackup", async (req, reply) => {
-    if (!hasOnlyBodyKeys(req.body, new Set(["name", "scope"]))) {
+    if (!hasOnlyBodyKeys(req.body, new Set(["name", "scope", "copyOffHost"]))) {
       reply.status(400);
       return { error: "Request contains unsupported fields" };
+    }
+    const copyOffHost = req.body?.copyOffHost;
+    if (copyOffHost !== undefined && typeof copyOffHost !== "boolean") {
+      reply.status(400);
+      return { error: "copyOffHost is true or false" };
     }
     const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
     if (name) {
@@ -1019,6 +1079,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         operation: "create",
         name: name || undefined,
         ...(scopeIds ? { scope: { serviceIds: scopeIds } } : {}),
+        ...(copyOffHost === true ? { copyOffHost: true } : {}),
       },
       key = parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
       // A retry of a recorded request returns its job, even while an update is open.
@@ -1029,6 +1090,10 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         key,
       );
     if (retained) return { ok: true, jobId: retained };
+    if (copyOffHost === true && !activeBackupTarget()) {
+      reply.status(409);
+      return { error: NO_BACKUP_TARGET_MESSAGE };
+    }
     const busy = await backupStoreConflict(reply);
     if (busy) return busy;
     await refuseWhileUpdateOpen("backup.operation.run", payload, adminSession.user.id);
@@ -1042,7 +1107,12 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       actorId: adminSession.user.id,
       targetId: name || "auto",
       action: "backup.create",
-      details: { name: name || null, ...(scopeIds ? { serviceIds: scopeIds } : {}), jobId },
+      details: {
+        name: name || null,
+        ...(scopeIds ? { serviceIds: scopeIds } : {}),
+        ...(copyOffHost === true ? { copyOffHost: true } : {}),
+        jobId,
+      },
       request: req,
     });
     return { ok: true, jobId };
@@ -1118,9 +1188,14 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
 
   // DELETE /admin/services/backups/:name — delete backup job
   registerServiceAdminRoute(app, "deleteAdminServiceBackup", async (req, reply) => {
-    if (!hasOnlyBodyKeys(req.body, new Set())) {
+    if (!hasOnlyBodyKeys(req.body, new Set(["locations"]))) {
       reply.status(400);
       return { error: "Request contains unsupported fields" };
+    }
+    const locations = backupDeleteLocations(req.body?.locations);
+    if (locations === null) {
+      reply.status(400);
+      return { error: "Name each location, local or target, at most once" };
     }
     const name = req.params.name.trim();
     try {
@@ -1131,7 +1206,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     }
 
     const adminSession = getAdminSession(req),
-      payload = { operation: "delete", name },
+      payload = { operation: "delete", name, ...(locations ? { locations } : {}) },
       key = parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
       retained = await lookupMaintenanceJob(
         "backup.operation.run",
@@ -1140,20 +1215,28 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         key,
       );
     if (retained) return { ok: true, jobId: retained };
-    const busy = await backupStoreConflict(reply);
-    if (busy) return busy;
-
-    const inventory = await readBackupInventory({ maxAgeMs: 0 });
-    const target = inventory.backups.find((backup) => backup.backupId === name);
-    if (!target) {
-      reply.status(404);
-      return { error: `Backup not found: ${name}` };
-    }
-    if (target.corruptReason === "unsafe_entry") {
+    if (locations?.includes("target") && !activeBackupTarget()) {
       reply.status(409);
-      return {
-        error: `'${name}' is not a backup directory (for example a link or a file); remove it on the host`,
-      };
+      return { error: NO_BACKUP_TARGET_MESSAGE };
+    }
+    // A delete of the target's copy alone touches neither the local store nor
+    // the agent: a copy may exist there without a local backup.
+    if (locations === undefined || locations.includes("local")) {
+      const busy = await backupStoreConflict(reply);
+      if (busy) return busy;
+
+      const inventory = await readBackupInventory({ maxAgeMs: 0 });
+      const target = inventory.backups.find((backup) => backup.backupId === name);
+      if (!target) {
+        reply.status(404);
+        return { error: `Backup not found: ${name}` };
+      }
+      if (target.corruptReason === "unsafe_entry") {
+        reply.status(409);
+        return {
+          error: `'${name}' is not a backup directory (for example a link or a file); remove it on the host`,
+        };
+      }
     }
 
     let jobId: string;
@@ -1172,7 +1255,159 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       actorId: adminSession.user.id,
       targetId: name,
       action: "backup.delete",
-      details: { jobId },
+      details: { ...(locations ? { locations } : {}), jobId },
+      request: req,
+    });
+    return { ok: true, jobId };
+  });
+
+  // POST /admin/services/backups/:name/copy — copy one backup to the off-host target now
+  registerServiceAdminRoute(app, "copyAdminServiceBackup", async (req, reply) => {
+    if (!hasOnlyBodyKeys(req.body, new Set())) {
+      reply.status(400);
+      return { error: "Request contains unsupported fields" };
+    }
+    const name = req.params.name.trim();
+    try {
+      assertValidBackupName(name);
+    } catch (err) {
+      reply.status(400);
+      return { error: (err as Error).message };
+    }
+
+    const adminSession = getAdminSession(req),
+      payload = { name },
+      key = parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
+      retained = await lookupMaintenanceJob("backup.copy.run", payload, adminSession.user.id, key);
+    if (retained) return { ok: true, jobId: retained };
+    const target = activeBackupTarget();
+    if (!target) {
+      reply.status(409);
+      return { error: NO_BACKUP_TARGET_MESSAGE };
+    }
+    const running = await longBackupJobConflict();
+    if (running) {
+      reply.status(409);
+      return running;
+    }
+    const inventory = await readBackupInventory({ maxAgeMs: 0 });
+    const backup = inventory.backups.find((entry) => entry.backupId === name);
+    if (!backup) {
+      reply.status(404);
+      return { error: `Backup not found: ${name}` };
+    }
+    if (backup.corrupt) {
+      reply.status(409);
+      return {
+        error: `Backup '${name}' is corrupt and cannot be copied: ${backup.corruptReason ?? "unknown reason"}`,
+      };
+    }
+
+    let jobId: string;
+    try {
+      jobId = await jobRunner.enqueueMaintenance(
+        "backup.copy.run",
+        payload,
+        adminSession.user.id,
+        key,
+      );
+    } catch (error) {
+      // Queued by another request since the check above: one long job at a time.
+      if (!(error instanceof ActiveMaintenanceConflict)) throw error;
+      reply.status(409);
+      return { error: LONG_BACKUP_JOB_RUNNING };
+    }
+    await writeAuditLog({
+      actorId: adminSession.user.id,
+      targetId: name,
+      action: "backup.copy",
+      details: { target: target.id, jobId },
+      request: req,
+    });
+    return { ok: true, jobId };
+  });
+
+  // POST /admin/services/backups/:name/verify — check a backup's files, or test-restore it, now
+  registerServiceAdminRoute(app, "verifyAdminServiceBackup", async (req, reply) => {
+    if (!hasOnlyBodyKeys(req.body, new Set(["level"]))) {
+      reply.status(400);
+      return { error: "Request contains unsupported fields" };
+    }
+    const level = (req.body as { level?: unknown } | undefined)?.level;
+    if (level !== "integrity" && level !== "restore") {
+      reply.status(400);
+      return { error: "level is integrity or restore" };
+    }
+    const name = req.params.name.trim();
+    try {
+      assertValidBackupName(name);
+    } catch (err) {
+      reply.status(400);
+      return { error: (err as Error).message };
+    }
+
+    const adminSession = getAdminSession(req),
+      payload = { name, level },
+      key = parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
+      retained = await lookupMaintenanceJob(
+        "backup.verify.run",
+        payload,
+        adminSession.user.id,
+        key,
+      );
+    if (retained) return { ok: true, jobId: retained };
+    const running = await longBackupJobConflict();
+    if (running) {
+      reply.status(409);
+      return running;
+    }
+    const inventory = await readBackupInventory({ maxAgeMs: 0 });
+    const backup = inventory.backups.find((entry) => entry.backupId === name);
+    if (!backup) {
+      reply.status(404);
+      return { error: `Backup not found: ${name}` };
+    }
+    if (backup.corrupt) {
+      reply.status(409);
+      return {
+        error: `Backup '${name}' is corrupt and cannot be verified: ${backup.corruptReason ?? "unknown reason"}`,
+      };
+    }
+    if (level === "restore") {
+      if (backup.scope !== "instance") {
+        reply.status(409);
+        return { error: RESTORE_TEST_NEEDS_INSTANCE_BACKUP };
+      }
+      // A host command's test, which the job table does not show; its lock may be stale.
+      if (inventory.verifying) {
+        reply.status(409);
+        return { error: HOST_RESTORE_TEST_LOCK_HELD };
+      }
+      if ((await activeBackupInterruption()) === "update") {
+        reply.status(409);
+        return { error: RESTORE_TEST_WAITS_FOR_UPDATE };
+      }
+    }
+
+    let jobId: string;
+    try {
+      jobId = await jobRunner.enqueueMaintenance(
+        "backup.verify.run",
+        payload,
+        adminSession.user.id,
+        key,
+      );
+    } catch (error) {
+      // Queued by another request since the check above: one long job at a time.
+      if (!(error instanceof ActiveMaintenanceConflict)) throw error;
+      reply.status(409);
+      return { error: LONG_BACKUP_JOB_RUNNING };
+    }
+    await writeAuditLog({
+      actorId: adminSession.user.id,
+      targetId: name,
+      action: "backup.verify",
+      details: { level, jobId },
       request: req,
     });
     return { ok: true, jobId };

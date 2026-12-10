@@ -665,6 +665,7 @@ describe.skipIf(
         const startup = await initializeRequiredSubsystems({
           readiness: new DataManagerReadiness(),
           controlInstallation: installation,
+          assertNoPendingRestoreReplay: async () => {},
           waitForDatabaseSchema: async () => {},
           initializeOfflineStorage: async () => {},
           reconcileJobs: async () => {},

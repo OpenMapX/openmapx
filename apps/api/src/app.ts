@@ -12,6 +12,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
+import { assertNoPendingRestoreReplay, RestoreReplayPendingError } from "@openmapx/core/jobs";
 import { envInt, envString } from "@openmapx/core/server-env";
 import { registerBuiltinIdSchemeViews } from "@openmapx/place-ids";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
@@ -100,6 +101,8 @@ import {
 import { validateAdminOperationCatalog } from "./services/admin-operation-catalog";
 import { serviceApply, serviceRestart, serviceStart, serviceStop } from "./services/admin-ops";
 import { readLoadableIntegrations } from "./services/agent-integrations";
+import { handleBackupCopyJob } from "./services/backup-targets/copy";
+import { registerBackupsTargetRetention } from "./services/backup-targets/retention";
 import { registerBackupsTick } from "./services/backups-tick";
 import { cacheInvalidation } from "./services/cache-invalidation";
 import {
@@ -243,7 +246,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   server.setErrorHandler(uniformErrorHandler);
 
-  // Run database migrations on startup (idempotent — skips already-applied migrations)
+  // Run database migrations on startup (idempotent — skips already-applied migrations).
+  // A restored database whose erasures were not replayed would serve deleted
+  // accounts. Until `backup replay-erasures` ran, the API refuses before it
+  // migrates or binds a socket, and the one-off migration in `migrate.ts`
+  // refuses with the same message.
   const migrationsDir = join(import.meta.dirname ?? ".", "db", "migrations");
   try {
     const migrationStartedAt = Date.now();
@@ -251,6 +258,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     await applyRequiredMigrations({
       migrationsDirectory: migrationsDir,
       directoryExists: existsSync,
+      assertNoPendingRestoreReplay: () => assertNoPendingRestoreReplay(sql),
       migrate: async () => {
         const migrationRun = startMigrations({
           session: openMigrationSession(),
@@ -277,7 +285,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     // Never bind a socket against an unknown schema. A failed deployment must be
     // visible to the orchestrator as a stopped container, not as a healthy API
     // that turns schema mismatches into request-time errors or partial writes.
-    server.log.fatal(err, "Required database migration failed; refusing to start");
+    server.log.fatal(
+      err,
+      err instanceof RestoreReplayPendingError
+        ? "Refusing to start"
+        : "Required database migration failed; refusing to start",
+    );
     throw err;
   }
 
@@ -597,6 +610,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   jobRunner.register("backup.operation.run", handleBackupOperationJob);
   jobRunner.register("backup.schedule.run", handleBackupScheduleJob);
   jobRunner.register("backup.verify.run", handleBackupVerifyJob);
+  jobRunner.register("backup.copy.run", handleBackupCopyJob);
   jobRunner.register("service.batch.run", handleServiceBulkJob);
   jobRunner.register("release.clear", handleReleaseClearJob);
   jobRunner.register("service.image.pull", handleImageStageJob);
@@ -727,6 +741,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     registerExtensionRevocationCheck();
     registerUpdateCheck();
     registerBackupsTick();
+    registerBackupsTargetRetention();
     startPeriodicTasks();
     // Extensions this release cannot run are disabled once no system update is
     // active. An update completes through the job observation pass started

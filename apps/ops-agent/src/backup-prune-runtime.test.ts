@@ -16,6 +16,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ownedServiceHost } from "./__fixtures__/owned-service-host";
 import { assertBackupPrunePreview } from "./backup-prune-runtime";
 import { openOpsJobJournal } from "./journal";
+import { productionBackupReads } from "./production-runtime";
 import { buildOpsAgentServer } from "./server";
 
 const removal = vi.hoisted(() => ({
@@ -141,6 +142,29 @@ it("goes on past a backup it cannot delete, records it and fails naming it", asy
       ok: false,
       problems: ["a-refused"],
     });
+  } finally {
+    await agent.close();
+  }
+}, 60000);
+
+it("cancels the read claims on the backups it deletes and leaves the others", async () => {
+  const agent = await pruningAgent([
+    { name: "old", ageDays: 40 },
+    { name: "fresh", ageDays: 2 },
+  ]);
+  try {
+    const { claims } = productionBackupReads(agent.host.runtime);
+    const old = vi.fn();
+    const fresh = vi.fn();
+    claims.claim("old", "export", old);
+    claims.claim("fresh", "restore-test", fresh);
+    const status = await agent.previewAndPrune();
+    expect(status.state).toBe("succeeded");
+    expect(status.result).toMatchObject({ deleted: ["old"] });
+    expect(old).toHaveBeenCalledWith("deletion");
+    expect(fresh).not.toHaveBeenCalled();
+    expect(claims.isClaimed("old")).toBe(false);
+    expect(claims.isClaimed("fresh")).toBe(true);
   } finally {
     await agent.close();
   }

@@ -96,12 +96,9 @@ it("refuses a prune while an update is open and enqueues nothing", async () => {
   });
   expect(mocks.enqueue).not.toHaveBeenCalled();
 });
-it.each([
-  { holder: "backup.schedule.run", label: "A scheduled backup" },
-  { holder: "backup.verify.run", label: "A backup verification" },
-])("refuses a prune behind $holder with a 409 naming it", async ({ holder, label }) => {
+it("refuses a prune behind a scheduled backup with a 409 naming it", async () => {
   mocks.findActive.mockImplementation(async (type) =>
-    type === holder ? { id: "holder-job" } : null,
+    type === "backup.schedule.run" ? { id: "holder-job" } : null,
   );
   try {
     const response = await app.inject({
@@ -112,7 +109,7 @@ it.each([
     });
     expect(response.statusCode).toBe(409);
     expect(response.json()).toEqual({
-      error: `${label} is running; try again when it has finished`,
+      error: "A scheduled backup is running; try again when it has finished",
       jobId: "holder-job",
     });
     expect(mocks.releaseStatus).not.toHaveBeenCalled();

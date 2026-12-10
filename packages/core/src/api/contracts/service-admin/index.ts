@@ -29,7 +29,9 @@ export * from "./platform";
 import z from "zod/v4";
 import {
   type AdminOperation,
+  adminBytes,
   adminCommonResponses,
+  adminEmpty,
   adminJson,
   adminStream,
   adminText,
@@ -50,11 +52,15 @@ import {
   adminServiceValidationErrorSchema,
 } from "./common";
 import {
+  adminBackupDownloadHeadersSchema,
+  adminBackupDownloadRedirectHeadersSchema,
   adminBackupStatusSchema,
   adminServiceBackupCreateSchema,
+  adminServiceBackupDeleteSchema,
   adminServiceBackupParamsSchema,
   adminServiceBackupRestoreSchema,
   adminServiceBackupsSchema,
+  adminServiceBackupVerifySchema,
   adminServiceDataQuerySchema,
   adminServiceDataSchema,
   adminServiceSelectionSchema,
@@ -369,13 +375,59 @@ export const serviceAdminOperations = {
     request: {
       headers: adminServiceIdempotencyHeadersSchema,
       params: adminServiceBackupParamsSchema,
-      body: adminServiceEmptyMutationSchema,
+      body: adminServiceBackupDeleteSchema,
     },
     responses: {
       ...adminCommonResponses,
       200: adminJson(adminServiceAcceptedSchema),
       409: adminJson(httpErrorSchema),
       404: adminJson(httpErrorSchema),
+    },
+  },
+  copyAdminServiceBackup: {
+    method: "POST",
+    path: "/api/admin/services/backups/:name/copy",
+    auth: "admin",
+    request: {
+      headers: adminServiceIdempotencyHeadersSchema,
+      params: adminServiceBackupParamsSchema,
+      body: adminServiceEmptyMutationSchema,
+    },
+    responses: {
+      ...adminCommonResponses,
+      200: adminJson(adminServiceAcceptedSchema),
+      404: adminJson(httpErrorSchema),
+      409: adminJson(httpErrorSchema),
+    },
+  },
+  verifyAdminServiceBackup: {
+    method: "POST",
+    path: "/api/admin/services/backups/:name/verify",
+    auth: "admin",
+    request: {
+      headers: adminServiceIdempotencyHeadersSchema,
+      params: adminServiceBackupParamsSchema,
+      body: adminServiceBackupVerifySchema,
+    },
+    responses: {
+      ...adminCommonResponses,
+      200: adminJson(adminServiceAcceptedSchema),
+      404: adminJson(httpErrorSchema),
+      409: adminJson(httpErrorSchema),
+    },
+  },
+  downloadAdminServiceBackup: {
+    method: "GET",
+    path: "/api/admin/services/backups/:name/download",
+    auth: "admin",
+    request: { params: adminServiceBackupParamsSchema },
+    responses: {
+      ...adminCommonResponses,
+      200: adminBytes("application/octet-stream", adminBackupDownloadHeadersSchema, true),
+      303: adminEmpty(adminBackupDownloadRedirectHeadersSchema),
+      404: adminJson(httpErrorSchema),
+      409: adminJson(httpErrorSchema),
+      503: adminJson(httpErrorSchema),
     },
   },
   getAdminDeployment: {

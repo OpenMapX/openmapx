@@ -1,37 +1,53 @@
 /**
  * The backup tick: every five minutes the API enqueues the daily scheduled
- * backup, the deletes of local count retention and raises or resolves the
- * backups' attention items. Every step reads the job table afresh and is
+ * backup, the deletes of local count retention, the copy to the off-host
+ * target and the weekly restore test, and raises or resolves the backups'
+ * attention items. Every step reads the job table afresh and is
  * idempotent, so a restart loses nothing; the scheduler's per-task lock keeps
  * two API processes from running it at once, and the maintenance slot's unique
  * index decides a race with an update.
  */
 import type { AttentionInput } from "@openmapx/core/api-contracts";
-import type { AdminJobType } from "@openmapx/core/jobs";
+import { type AdminJobType, BACKUP_LONG_JOB_TYPES } from "@openmapx/core/jobs";
 import { services } from "@openmapx/core/server";
 import { and, eq, sql } from "drizzle-orm";
 import { adminJob } from "../db/admin-job-schema";
 import { ActiveMaintenanceConflict } from "./active-maintenance-conflict";
-import { type AttentionRaiseOutcome, raiseAttention, resolveAttention } from "./attention";
 import {
+  type AttentionRaiseOutcome,
+  listAttentionKeys,
+  raiseAttention,
+  resolveAttention,
+} from "./attention";
+import {
+  BACKUP_ATTENTION_KEYS,
   type BackupAttentionInput,
   type BackupAttentionOperation,
   evaluateBackupAttention,
+  failedVerifyRunsThisWeek,
+  VERIFY_FAILURE_LIMIT,
+  type VerifyRun,
 } from "./backup-attention";
 import type { BackupInventory } from "./backup-inventory";
 import {
   readActiveJobs,
+  readFailedCopyCount,
   readFailedRetentionDeletesSince,
   readLatestRunWhere,
+  readRecentCopyRuns,
   readRecentScheduledRuns,
+  readRestoreVerifyRunsSince,
   readScheduleSlotServed,
   readStaleFallbackSince,
   SCHEDULED_RUNS_READ,
   type TickJob,
 } from "./backup-job-reads";
 import { planLocalCountRetention, type RetentionCandidate } from "./backup-retention-plan";
-import { mostRecentSlot, tickWaitsFor, updateActive } from "./backup-schedule";
+import { isoWeekStart, mostRecentSlot, tickWaitsFor, updateActive } from "./backup-schedule";
 import { readBackupInventory, readBackupSettings } from "./backup-status";
+import { readTargetListing } from "./backup-targets/listing";
+import { activeBackupTarget } from "./backup-targets/registry";
+import { readTargetRuns, type StoredTargetRun } from "./backup-targets/retention";
 import { jobRunner } from "./job-runner";
 import {
   type ReleaseStatus,
@@ -46,13 +62,22 @@ export const BACKUPS_TICK_TASK = "backups-tick";
 const BACKUPS_TICK_INTERVAL_MS = 300_000;
 /** How long a backup whose retention delete failed is left alone before the tick tries again. */
 const RETENTION_DELETE_BACKOFF_MS = 3_600_000;
+/** Failed copies of one backup after which the tick leaves it to the next day's backup. */
+const COPY_FAILURE_LIMIT = 2;
+/** Enough finished copies to find the newest one a restart or an update did not cut short. */
+const COPY_RUNS_READ = 8;
 
 export type { TickJob };
 
 export interface BackupsTickDeps {
   now(): Date;
   /** The scheduled-backup settings through the settings service. */
-  readSettings(): Promise<{ scheduleEnabled: boolean; scheduleTime: string; keepLocal: number }>;
+  readSettings(): Promise<{
+    scheduleEnabled: boolean;
+    scheduleTime: string;
+    keepLocal: number;
+    verifyWeekly: boolean;
+  }>;
   /** `readBackupInventory()`; throws when the agent does not answer. */
   readBackupInventory(): Promise<BackupInventory>;
   readReleaseStatus(): Promise<ReleaseStatus | ReleaseStatusUnavailable>;
@@ -93,6 +118,23 @@ export interface BackupsTickDeps {
   ): Promise<string>;
   raiseAttention(input: AttentionInput): Promise<AttentionRaiseOutcome>;
   resolveAttention(key: string): Promise<void>;
+  /** The enabled off-host target's id, or null when none is enabled. */
+  activeTargetId(): string | null;
+  /**
+   * The names of this instance's sidecar objects on the enabled target, from
+   * the cached listing, readable or not; null when the target cannot be listed.
+   */
+  targetSidecarObjects(): Promise<ReadonlySet<string> | null>;
+  /** How many copies of `name` failed, not counting those a restart or an update cut short. */
+  failedCopies(name: string): Promise<number>;
+  /** Finished `backup.copy.run` jobs, newest first, at most `limit`. */
+  recentCopyRuns(limit: number): Promise<NonNullable<BackupAttentionInput["copyRuns"]>>;
+  /** Finished restore-level `backup.verify.run` jobs that ended at or after `since`, newest first. */
+  restoreVerifyRunsSince(since: Date): Promise<VerifyRun[]>;
+  /** Every stored target retention run. */
+  targetRuns(): Promise<StoredTargetRun[]>;
+  /** The keys of the stored `backup-copy-failed:` items. */
+  raisedCopyFailureKeys(): Promise<string[]>;
 }
 
 let apiStartedAt: Date | undefined;
@@ -139,6 +181,23 @@ export function backupsTickDeps(): BackupsTickDeps {
     enqueue: (type, payload, createdBy) => jobRunner.enqueue(type, payload, createdBy),
     raiseAttention: (input) => raiseAttention(input),
     resolveAttention: (key) => resolveAttention(key),
+    activeTargetId: () => activeBackupTarget()?.id ?? null,
+    targetSidecarObjects: async () => {
+      // A target that cannot be listed is reported by its retention run, not here.
+      const listing = await readTargetListing().catch(() => null);
+      if (listing === null) return null;
+      return new Set([
+        ...listing.sidecars.map((sidecar) =>
+          services.sidecarObjectName(sidecar.instance, sidecar.name),
+        ),
+        ...listing.unreadable.map((entry) => entry.object),
+      ]);
+    },
+    failedCopies: readFailedCopyCount,
+    recentCopyRuns: readRecentCopyRuns,
+    targetRuns: () => readTargetRuns(),
+    raisedCopyFailureKeys: () => listAttentionKeys(BACKUP_ATTENTION_KEYS.copyFailedPrefix),
+    restoreVerifyRunsSince: readRestoreVerifyRunsSince,
   };
 }
 
@@ -150,7 +209,7 @@ function payloadField(job: { payload: unknown }, field: string): unknown {
 
 /** A job that holds the agent's backup-store lock for hours, behind which a delete would fail busy. */
 function holdsBackupStore(job: TickJob): boolean {
-  if (job.type === "backup.schedule.run" || job.type === "backup.verify.run") return true;
+  if (job.type === "backup.schedule.run") return true;
   if (job.type !== "backup.operation.run") return false;
   const operation = payloadField(job, "operation");
   return operation === "create" || operation === "restore";
@@ -204,8 +263,142 @@ async function slotBeforeInstall(deps: BackupsTickDeps, slot: Date): Promise<boo
   return slot.getTime() < (installedAt ?? deps.startedAt()).getTime();
 }
 
+/** The newest instance backup that is not corrupt, with a readable creation time, or null. */
+function newestCopyable(
+  backups: BackupInventory["backups"],
+): BackupInventory["backups"][number] | null {
+  let newest: BackupInventory["backups"][number] | null = null;
+  for (const entry of backups) {
+    if (entry.scope !== "instance" || entry.corrupt === true) continue;
+    const at = Date.parse(entry.createdAt);
+    if (Number.isNaN(at)) continue;
+    if (newest === null || at > Date.parse(newest.createdAt)) newest = entry;
+  }
+  return newest;
+}
+
 /**
- * One run: the scheduled backup, local count retention, then the items. When
+ * What holds a copy or a restore test back: another copy or restore test (one
+ * of them runs at a time), or a configuration handoff, which would cut the
+ * copy's stream and replace the agent running the test.
+ */
+function holdsCopyBack(job: TickJob): boolean {
+  return isLongBackupJob(job) || job.type === "platform.apply";
+}
+
+/** A copy or a verification, which reads its backup for hours under a read claim. */
+function isLongBackupJob(job: TickJob): boolean {
+  return (BACKUP_LONG_JOB_TYPES as readonly string[]).includes(job.type);
+}
+
+/**
+ * The copy step: the newest instance backup without this instance's sidecar
+ * on the target is copied, unless a copy or restore test, an update or a
+ * configuration handoff is active, or two copies of it failed. Copies a
+ * restart, an update, a handoff, a restore or a deletion cut short do not
+ * count; the next day's backup is copied once two failed.
+ */
+async function enqueueCopy(
+  deps: BackupsTickDeps,
+  inventory: BackupInventory,
+  releaseOpen: boolean | null,
+  signal: AbortSignal,
+): Promise<void> {
+  const instanceId = inventory.instanceId;
+  const newest = newestCopyable(inventory.backups);
+  if (instanceId === null || newest === null) return;
+  const current = await deps.activeJobs();
+  if (current.some(holdsCopyBack) || updateActive({ activeJobs: current, releaseOpen })) return;
+  const sidecars = await deps.targetSidecarObjects();
+  if (sidecars === null || signal.aborted) return;
+  if (sidecars.has(services.sidecarObjectName(instanceId, newest.backupId))) return;
+  if ((await deps.failedCopies(newest.backupId)) >= COPY_FAILURE_LIMIT) return;
+  try {
+    await deps.enqueue("backup.copy.run", { name: newest.backupId }, null);
+  } catch (error) {
+    if (!(error instanceof ActiveMaintenanceConflict)) throw error;
+  }
+}
+
+/** When the oldest instance backup that is not corrupt was taken, or null when there is none. */
+function oldestInstanceBackupAt(backups: BackupInventory["backups"]): string | null {
+  let oldest: number | null = null;
+  for (const entry of backups) {
+    if (entry.scope !== "instance" || entry.corrupt === true) continue;
+    const at = Date.parse(entry.createdAt);
+    if (!Number.isNaN(at) && (oldest === null || at < oldest)) oldest = at;
+  }
+  return oldest === null ? null : new Date(oldest).toISOString();
+}
+
+/**
+ * Since when weeks without a passing restore test count: the earlier of the
+ * instance's setup and its oldest instance backup. Count retention keeps only
+ * the newest few scheduled backups, so the oldest backup alone would always
+ * look days old. Null when neither is known, or the setup time cannot be read
+ * and no backup exists.
+ */
+async function restoreTestsMonitoredSince(
+  deps: BackupsTickDeps,
+  backups: BackupInventory["backups"],
+): Promise<string | null> {
+  let installedAt: Date | null = null;
+  try {
+    installedAt = await deps.installedAt();
+  } catch {
+    installedAt = null;
+  }
+  const times = [installedAt?.getTime(), Date.parse(oldestInstanceBackupAt(backups) ?? "")].filter(
+    (at): at is number => at !== undefined && !Number.isNaN(at),
+  );
+  return times.length > 0 ? new Date(Math.min(...times)).toISOString() : null;
+}
+
+const WEEK_MS = 7 * 86_400_000;
+
+/**
+ * The verify step: with the weekly restore test on, the newest instance
+ * backup is test-restored once per ISO week. Nothing is enqueued while the
+ * record holds a test started in the current week (passed, failed or
+ * skipped; the list outlives the backups it tested, so deleting the tested
+ * backup does not test again), while a test runs, while a copy, a
+ * verification, a configuration handoff or an update is active, or once two
+ * restore-level verifications failed this week (those a restart or an update
+ * cut short do not count). An agent that reports no restore tests is left
+ * alone.
+ */
+async function enqueueWeeklyRestoreTest(
+  deps: BackupsTickDeps,
+  inventory: BackupInventory,
+  releaseOpen: boolean | null,
+  verifyRuns: readonly VerifyRun[],
+  now: Date,
+): Promise<void> {
+  const tests = inventory.restoreTests;
+  if (tests === undefined || inventory.verifying) return;
+  const weekStart = isoWeekStart(now).getTime();
+  if (
+    tests.some((test) => {
+      const at = Date.parse(test.at);
+      return at >= weekStart && at < weekStart + WEEK_MS;
+    })
+  )
+    return;
+  if (failedVerifyRunsThisWeek(verifyRuns, now).length >= VERIFY_FAILURE_LIMIT) return;
+  const newest = newestCopyable(inventory.backups);
+  if (newest === null) return;
+  const current = await deps.activeJobs();
+  if (current.some(holdsCopyBack) || updateActive({ activeJobs: current, releaseOpen })) return;
+  try {
+    await deps.enqueue("backup.verify.run", { name: newest.backupId, level: "restore" }, null);
+  } catch (error) {
+    // Another copy or verification was queued since: one long job at a time.
+    if (!(error instanceof ActiveMaintenanceConflict)) throw error;
+  }
+}
+
+/**
+ * One run: the scheduled backup, local count retention, the copy, the weekly restore test, then the items. When
  * the inventory cannot be read it does nothing else. While `release.status`
  * cannot be read it neither creates nor deletes a backup. A step that fails
  * does not stop the later ones; the first failure is thrown at the end.
@@ -256,9 +449,12 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
     if (releaseOpen !== null && !("unavailable" in status)) {
       const current = await deps.activeJobs();
       if (!current.some(holdsRetentionBack)) {
-        const deleting = new Set(
+        // A backup a copy or verification reads would hold its delete for a
+        // minute and fail it busy; it is deleted once the read has ended.
+        const busy = new Set(
           current.flatMap((job) =>
-            job.type === "backup.operation.run" && payloadField(job, "operation") === "delete"
+            (job.type === "backup.operation.run" && payloadField(job, "operation") === "delete") ||
+            isLongBackupJob(job)
               ? [payloadField(job, "name")]
               : [],
           ),
@@ -276,7 +472,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
         });
         for (const name of doomed) {
           if (signal.aborted) return;
-          if (deleting.has(name) || backingOff.has(name)) continue;
+          if (busy.has(name) || backingOff.has(name)) continue;
           try {
             await deps.enqueue(
               "backup.operation.run",
@@ -294,12 +490,37 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
   }
 
   if (signal.aborted) return;
+  const targetId = deps.activeTargetId();
   try {
-    const [scheduledRuns, operationRuns, staleFallbackSince] = await Promise.all([
-      deps.recentScheduledRuns(SCHEDULED_RUNS_READ),
-      deps.latestOperationRuns(),
-      deps.staleFallbackSince(),
-    ]);
+    if (targetId !== null) await enqueueCopy(deps, inventory, releaseOpen, signal);
+  } catch (error) {
+    failures.push(error);
+  }
+
+  if (signal.aborted) return;
+  let verifyRuns: VerifyRun[] | null = null;
+  let monitoredSince: string | null = null;
+  try {
+    verifyRuns = await deps.restoreVerifyRunsSince(isoWeekStart(now));
+    monitoredSince = await restoreTestsMonitoredSince(deps, inventory.backups);
+    if (settings.verifyWeekly === true && !signal.aborted)
+      await enqueueWeeklyRestoreTest(deps, inventory, releaseOpen, verifyRuns, now);
+  } catch (error) {
+    failures.push(error);
+  }
+
+  if (signal.aborted) return;
+  try {
+    const [scheduledRuns, operationRuns, staleFallbackSince, copyRuns, targetRuns, copyKeys] =
+      await Promise.all([
+        deps.recentScheduledRuns(SCHEDULED_RUNS_READ),
+        deps.latestOperationRuns(),
+        deps.staleFallbackSince(),
+        deps.recentCopyRuns(COPY_RUNS_READ),
+        deps.targetRuns(),
+        deps.raisedCopyFailureKeys(),
+      ]);
+    const targetRun = targetRuns.find((run) => run.targetId === targetId);
     const { raise, resolve } = evaluateBackupAttention({
       now,
       scheduleEnabled: settings.scheduleEnabled,
@@ -313,6 +534,31 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
       })),
       staleFallbackSince,
       operationRuns,
+      copyRuns,
+      targetRun: targetRun
+        ? {
+            finishedAt: targetRun.finishedAt,
+            ok: targetRun.ok,
+            lastFailedAt: targetRun.lastFailedAt,
+          }
+        : null,
+      targetId,
+      recipients: inventory.recipients ?? null,
+      knownTargetIds: [
+        ...new Set([
+          ...targetRuns.map((run) => run.targetId),
+          ...copyKeys.map((key) => key.slice(BACKUP_ATTENTION_KEYS.copyFailedPrefix.length)),
+        ]),
+      ],
+      // Without the week's verification jobs nothing is decided about restore tests.
+      ...(verifyRuns !== null && inventory.restoreTests !== undefined
+        ? {
+            restoreTests: inventory.restoreTests,
+            verifyRuns,
+            verifyWeekly: settings.verifyWeekly === true,
+            monitoredSince,
+          }
+        : {}),
     });
     for (const input of raise) await deps.raiseAttention(input);
     for (const key of resolve) await deps.resolveAttention(key);

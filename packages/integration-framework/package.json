@@ -44,6 +44,10 @@
       "types": "./strings/src/types.ts",
       "default": "./strings/src/types.ts"
     },
+    "./backup-target": {
+      "types": "./src/backup-target.ts",
+      "default": "./src/backup-target.ts"
+    },
     "./context": {
       "types": "./src/context.ts",
       "default": "./src/context.ts"

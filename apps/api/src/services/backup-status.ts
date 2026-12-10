@@ -10,6 +10,7 @@ import { newestRestorableInstance, readBackupStaleness } from "./backup-attentio
 import { type BackupInventory, readBackupInventoryPages } from "./backup-inventory";
 import {
   readActiveBackupJob,
+  readActiveVerification,
   readLastCreateRun,
   readLastFailedCreateAt,
   readRecentScheduledRuns,
@@ -74,6 +75,17 @@ export async function readBackupInventory(
   } finally {
     if (inFlight === read) inFlight = null;
   }
+}
+
+/**
+ * The recipients the agent applies, from an inventory read within the last
+ * `BACKUP_INVENTORY_CACHE_MS`, without asking the agent; null when no such
+ * read holds them. Public readers use it after a read that may have filled
+ * the cache, so they never make the agent list the store on their own.
+ */
+export function cachedBackupRecipients(): string[] | null {
+  if (!cached || Date.now() - cached.startedAt > BACKUP_INVENTORY_CACHE_MS) return null;
+  return cached.inventory.recipients ?? null;
 }
 
 /** Drops the cached inventory; every read after this asks the agent again. */
@@ -172,6 +184,12 @@ export async function readBackupSummary(): Promise<BackupSummary> {
   return summarise(inventory, settings, lastFailedAt, new Date());
 }
 
+/** The backup status without the off-host target's fields, which `backup-targets/target-view` adds. */
+export type LocalBackupStatus = Omit<
+  AdminBackupStatus,
+  "newestOffHostCopyAt" | "encryption" | "target"
+>;
+
 /** The backups filesystem's figures, or null when storage cannot be read or no entry covers backups. */
 async function readBackupsFilesystem(): Promise<AdminBackupStatus["backupsFilesystem"]> {
   const status = await readStorageStatus();
@@ -185,11 +203,32 @@ async function readBackupsFilesystem(): Promise<AdminBackupStatus["backupsFilesy
   };
 }
 
+type RestoreTest = NonNullable<BackupInventory["restoreTests"]>[number];
+
+/** The recorded restore test that started last, or null when none is recorded. */
+function newestRestoreTest(tests: readonly RestoreTest[]): RestoreTest | null {
+  let newest: RestoreTest | null = null;
+  for (const test of tests) {
+    const at = Date.parse(test.at);
+    if (Number.isNaN(at)) continue;
+    if (newest === null || at > Date.parse(newest.at)) newest = test;
+  }
+  return newest;
+}
+
+/** The test as the page reads it: a test recorded without a reason has a null one. */
+function restoreTestView(test: RestoreTest | null) {
+  if (test === null) return null;
+  const { at, backup, ok, durationMs, skipped, message, reason } = test;
+  return { at, backup, ok, durationMs, skipped, message, reason: reason ?? null };
+}
+
 /**
  * What the Backups page shows above the list: the summary, the schedule, the
  * newest run, the backups filesystem (on a one-disk host the shared one), the
- * agent's last prune, the stale reading `backup-stale` is raised from and the
- * backup job holding the backup slot.
+ * agent's last prune, the stale reading `backup-stale` is raised from, the
+ * backup job holding the backup slot, the weekly restore test's setting, the
+ * newest recorded restore test and the verification job queued or running.
  *
  * When the agent cannot list the store, `inventoryAvailable` is false and only
  * what the database and the settings hold is stated: the slot holder, the last
@@ -197,7 +236,7 @@ async function readBackupsFilesystem(): Promise<AdminBackupStatus["backupsFilesy
  * default slot depends on the instance id the inventory carries). Throws when
  * the database does not answer.
  */
-export async function readAdminBackupStatus(): Promise<AdminBackupStatus> {
+export async function readAdminBackupStatus(): Promise<LocalBackupStatus> {
   const now = new Date();
   const [
     inventory,
@@ -208,6 +247,7 @@ export async function readAdminBackupStatus(): Promise<AdminBackupStatus> {
     scheduledRuns,
     staleFallbackSince,
     backupsFilesystem,
+    verification,
   ] = await Promise.all([
     readBackupInventory().catch(() => null),
     readBackupSettings(),
@@ -217,6 +257,7 @@ export async function readAdminBackupStatus(): Promise<AdminBackupStatus> {
     readRecentScheduledRuns(SCHEDULED_RUNS_READ),
     readStaleFallbackSince(),
     readBackupsFilesystem(),
+    readActiveVerification(),
   ]);
   const schedule = {
     lastFailedAt,
@@ -225,6 +266,8 @@ export async function readAdminBackupStatus(): Promise<AdminBackupStatus> {
     scheduleTime: settings.scheduleTime,
     backupsFilesystem,
     slotHolder,
+    verifyWeekly: settings.verifyWeekly,
+    verification,
   };
   if (inventory === null) {
     const slot = settings.scheduleTime
@@ -243,6 +286,7 @@ export async function readAdminBackupStatus(): Promise<AdminBackupStatus> {
       lastPrune: null,
       stale: null,
       verifying: null,
+      lastRestoreTest: null,
       count: null,
       totalBytes: null,
       inventoryAvailable: false,
@@ -264,6 +308,7 @@ export async function readAdminBackupStatus(): Promise<AdminBackupStatus> {
     lastPrune: inventory.lastPrune,
     stale: staleness?.stale ? { severity: staleness.severity, since: staleness.since } : null,
     verifying: inventory.verifying,
+    lastRestoreTest: restoreTestView(newestRestoreTest(inventory.restoreTests ?? [])),
     count: summary.count,
     totalBytes: summary.totalBytes,
     inventoryAvailable: true,

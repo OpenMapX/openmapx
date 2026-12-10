@@ -2431,7 +2431,8 @@
       "foodDelivery": "Essenslieferung",
       "restaurantMenus": "Restaurant-Speisekarten",
       "rideHailing": "Mitfahr-Apps",
-      "hazards": "Gefahren"
+      "hazards": "Gefahren",
+      "backupTargets": "Sicherungen außerhalb des Hosts"
     },
     "attributionSections": {
       "geocoding": "Kartendaten und Geokodierung",
@@ -2464,7 +2465,8 @@
       "foodDelivery": "Essenslieferung",
       "restaurantMenus": "Restaurant-Speisekarten",
       "rideHailing": "Mitfahr-Apps",
-      "hazards": "Gefahren"
+      "hazards": "Gefahren",
+      "backupTargets": "Sicherungen außerhalb des Hosts"
     },
     "exposure": {
       "direct": "Direkt (Browser)",
@@ -6176,9 +6178,107 @@
         "runningSince": "{job} läuft seit {since}.",
         "queued": "{job} wartet in der Warteschlange.",
         "concurrent": "Diagnose und Updateprüfung bleiben verfügbar, während eine Sicherung läuft.",
-        "verifying": "Ein Wiederherstellungstest läuft.",
+        "verifying": "Ein über die Befehlszeile des Hosts gestarteter Wiederherstellungstest hält die Sperre für Wiederherstellungstests.",
+        "verifyingStaleLock": "Läuft kein solcher Befehl, ist die Sperre liegen geblieben: Auf dem Host zeigt {statusCommand} sie an und {clearCommand} entfernt sie.",
         "unavailable": "Der Stand der Sicherungen konnte nicht geladen werden.",
-        "storeUnavailable": "Der Sicherungsspeicher kann gerade nicht aufgelistet werden. Zeitplan, letzter Lauf und laufender Auftrag werden weiter angezeigt; die Liste erscheint wieder, sobald der Betriebs-Agent den Speicher lesen kann."
+        "storeUnavailable": "Der Sicherungsspeicher kann gerade nicht aufgelistet werden. Zeitplan, letzter Lauf und laufender Auftrag werden weiter angezeigt; die Liste erscheint wieder, sobald der Betriebs-Agent den Speicher lesen kann.",
+        "encryption": "Verschlüsselung von Kopien und Downloads",
+        "encryptionValue": "{state, select, on {An} off {Aus} unsupported {Nicht unterstützte Schlüssel} other {Unbekannt}}",
+        "newestOffHostCopy": "Neueste externe Kopie",
+        "expiryRule": "Ablaufregel am Ziel",
+        "expiryRuleValue": "{state, select, present {Geprüft} refused {Bucket abgelehnt} unchecked {Konnte nicht geprüft werden} other {Unbekannt}}",
+        "restoreTest": "Letzter Wiederherstellungstest",
+        "restoreTestOutcome": "{outcome, select, passed {Bestanden} failed {Fehlgeschlagen} skipped {Übersprungen} other {{outcome}}}",
+        "restoreTestOf": "{backup}, {duration}",
+        "restoreTestWeekly": "Wöchentlicher Test an",
+        "restoreTestWeeklyOff": "Wöchentlicher Test aus",
+        "restoreTestQueued": "Ein Wiederherstellungstest von {backup} wartet in der Warteschlange.",
+        "restoreTestQueuedUnnamed": "Ein Wiederherstellungstest wartet in der Warteschlange.",
+        "restoreTestRunning": "Ein Wiederherstellungstest von {backup} läuft. Er dauert etwa so lange wie eine Wiederherstellung.",
+        "restoreTestRunningUnnamed": "Ein Wiederherstellungstest läuft. Er dauert etwa so lange wie eine Wiederherstellung.",
+        "restoreTestRunningSince": "Ein Wiederherstellungstest von {backup} läuft seit {since}. Er dauert etwa so lange wie eine Wiederherstellung.",
+        "restoreTestRunningSinceUnnamed": "Ein Wiederherstellungstest läuft seit {since}. Er dauert etwa so lange wie eine Wiederherstellung.",
+        "restoreTestFailed": "{reason, select, restore_failed {Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen: Der Datenbank-Dump ließ sich nicht in eine Wegwerf-Datenbank laden.} image_missing {Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen: Das PostgreSQL-Image, das der Test braucht, ist auf diesem Host nicht vorhanden.} docker_error {Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen: Docker konnte die Wegwerf-Datenbank nicht ausführen.} digest_mismatch {Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen: Der Datenbank-Dump stimmt nicht mit seinem Manifest überein.} cancelled {Der Wiederherstellungstest von {backup} ({at}) wurde abgebrochen, bevor er fertig war.} other {Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen.}}",
+        "agentMessage": "Meldung des Betriebsagenten:",
+        "restoreTestSkipped": "Der Wiederherstellungstest von {backup} ({at}) wurde übersprungen: Auf dem Docker-Dateisystem fehlt freier Platz für das Dreifache des Datenbank-Dumps."
+      },
+      "copy": {
+        "action": "Jetzt extern kopieren",
+        "noTarget": "Es ist kein externes Ziel eingerichtet",
+        "corrupt": "Beschädigte Sicherung — kann nicht kopiert werden",
+        "copied": "Bereits außerhalb des Hosts kopiert",
+        "queued": "Kopie von {name} eingereiht ({jobId})",
+        "failed": "Die Kopie konnte nicht eingereiht werden.",
+        "alsoCopy": "Auch extern kopieren"
+      },
+      "verify": {
+        "action": "Wiederherstellung jetzt testen",
+        "notInstance": "Nur eine Instanzsicherung lässt sich testweise wiederherstellen",
+        "corrupt": "Beschädigte Sicherung — kann nicht getestet werden",
+        "busy": "Eine Kopie oder ein Wiederherstellungstest läuft bereits",
+        "queued": "Wiederherstellungstest von {name} eingereiht ({jobId})",
+        "failed": "Der Wiederherstellungstest konnte nicht eingereiht werden.",
+        "row": "{status, select, queued {Wiederherstellungstest eingereiht} other {Wiederherstellungstest läuft}}"
+      },
+      "delete": {
+        "locations": "Kopien löschen",
+        "local": "Auf diesem Host",
+        "target": "Am externen Ziel ({label})",
+        "noneSelected": "Wählen Sie mindestens einen Ort."
+      },
+      "target": {
+        "title": "Externe Kopien",
+        "none": "Es ist kein externes Ziel eingerichtet; Sicherungen liegen daher nur auf diesem Host. Geht der Host verloren, sind auch sie verloren.",
+        "copiesTo": "Kopien gehen an {label}.",
+        "setup": "S3-Sicherungsziel einrichten",
+        "settings": "Einstellungen des Ziels",
+        "pending": "Die Kopien am Ziel werden aufgelistet…",
+        "listFailed": "Das Ziel konnte nicht aufgelistet werden: {error}",
+        "copies": "{count, plural, =0 {Noch keine Kopien dieser Instanz am Ziel.} one {# Kopie dieser Instanz am Ziel.} other {# Kopien dieser Instanz am Ziel.}}",
+        "rule": "Ablauf (Expiration): {days} Tage für das Präfix {prefix}; unvollständige Multipart-Uploads nach 1 Tag abbrechen",
+        "ruleDaysUnknown": "Aufbewahrungsdauer der Sicherungen plus eins",
+        "rulePrefixRoot": "(oberste Ebene des Buckets)",
+        "ruleChecked": "Die Ablaufregel des Buckets wurde geprüft. Sie löscht Kopien auch, während diese Instanz nicht läuft:",
+        "ruleUnchecked": "Die Ablaufregel des Buckets konnte nicht geprüft werden. Stellen Sie sicher, dass der Bucket diese Regel hat, damit Kopien auch gelöscht werden, während diese Instanz nicht läuft:",
+        "ruleNeeded": "Die Regel, die der Bucket braucht:",
+        "refusedTitle": "Der Bucket wurde abgelehnt",
+        "refused": "Es wird nichts kopiert, bis der Bucket die Prüfung besteht: {detail}",
+        "unencryptedTitle": "Externe Kopien sind nicht verschlüsselt",
+        "unencrypted": "Diese Kopien enthalten den Geheimschlüssel der Instanz und ihr Anmeldegeheimnis. Wer sie lesen kann, kann gespeicherte Zugangsdaten entschlüsseln und sich als Nutzer dieser Instanz ausgeben.",
+        "unencryptedHint": "Fügen Sie unten in der Plattformkonfiguration Sicherungsempfänger hinzu, damit neue Kopien verschlüsselt werden.",
+        "unsupportedTitle": "Sicherungen können nicht für die eingerichteten Schlüssel verschlüsselt werden",
+        "unsupported": "Ein Sicherungsempfänger ist ein Schlüssel einer Art, für die diese Version nicht verschlüsseln kann, oder die Empfänger mischen Post-Quanten-Schlüssel (age1pq1…) und klassische Schlüssel (age1…). Externe Kopien und Downloads werden abgelehnt, bis das behoben ist; unverschlüsselt wird nichts geschrieben.",
+        "unsupportedHint": "Tragen Sie unten in der Plattformkonfiguration age1…- oder age1pq1…-Schlüssel einer einzigen Art ein.",
+        "lastCopyFailed": "Die letzte Kopie von {name} ist am {at} fehlgeschlagen: {error}",
+        "retentionFailed": "Die letzte Bereinigung am Ziel ist am {at} fehlgeschlagen: {error}",
+        "removedKey": "{count, plural, one {# Kopie braucht noch einen entfernten Schlüssel} other {# Kopien brauchen noch einen entfernten Schlüssel}}, bis {until}. Bewahren Sie diesen privaten Schlüssel bis dahin auf.",
+        "unreadable": "{count, plural, one {# Kopie am Ziel konnte nicht gelesen werden} other {# Kopien am Ziel konnten nicht gelesen werden}}. Diese Instanz löscht sie, sobald ihr Ablaufdatum vorbei ist; die Ablaufregel des Buckets entfernt die, deren Ablaufdatum nicht lesbar ist.",
+        "unreadableItem": "{object}: {detail}",
+        "onlyOnTarget": "Nur am Ziel",
+        "copyFacts": "Erstellt {created}, läuft ab {expires}, {size}, {encrypted, select, yes {verschlüsselt} other {nicht verschlüsselt}}",
+        "deleteCopy": "Kopie am Ziel löschen",
+        "deleteCopyNamed": "Kopie von {name} am Ziel löschen",
+        "deleteAll": "Kopien dieser Instanz am Ziel löschen",
+        "deleteTitle": "Kopien am Ziel löschen",
+        "deleteOne": "Die Kopie von <strong>{name}</strong> bei {label} löschen? Eine lokale Sicherung dieses Namens bleibt erhalten.",
+        "deleteMany": "{count, plural, one {Die # Kopie dieser Instanz} other {Alle # Kopien dieser Instanz}} bei {label} löschen? Lokale Sicherungen bleiben erhalten.",
+        "deleteQueued": "{count, plural, one {# Löschung eingereiht} other {# Löschungen eingereiht}}",
+        "deleteFailed": "Die Löschung konnte nicht eingereiht werden.",
+        "deletePartlyQueued": "{count, plural, =0 {Keine Löschung wurde eingereiht} one {# Löschung wurde eingereiht} other {# Löschungen wurden eingereiht}}, bevor dies abgelehnt wurde: {error}"
+      },
+      "download": {
+        "action": "Sicherung herunterladen",
+        "corrupt": "Beschädigte Sicherung – kann nicht heruntergeladen werden",
+        "unsupported": "Kann nicht heruntergeladen werden: Für die Sicherungsempfänger kann nicht verschlüsselt werden",
+        "plainTitle": "Unverschlüsselte Sicherung herunterladen",
+        "plainWarning": "Es sind keine Sicherungsempfänger eingerichtet, daher ist diese Datei nicht verschlüsselt. Sie enthält die Daten der Instanz und die Schlüssel, die sie schützen: Wer eine Kopie erhält, kann beides lesen. Bewahren Sie sie so auf, dass nur Sie darauf zugreifen können, oder richten Sie zuerst Sicherungsempfänger in der Plattformkonfiguration ein.",
+        "unknownWarning": "Die Sicherungsempfänger konnten nicht gelesen werden. Wenn keine eingerichtet sind, ist diese Datei nicht verschlüsselt: Sie enthält die Daten der Instanz und die Schlüssel, die sie schützen, und wer eine Kopie erhält, kann beides lesen.",
+        "target": "Sicherung: <strong>{name}</strong>",
+        "reauthentication": "Ein Download setzt eine Anmeldung in den letzten zehn Minuten voraus. Ist Ihre älter, melden Sie sich erneut an und kehren zu dieser Seite zurück; starten Sie den Download dann noch einmal.",
+        "confirm": "Herunterladen",
+        "started": "Der Download von {name} wurde an Ihren Browser übergeben.",
+        "unavailable": "Über diese Browserverbindung kann der Download nicht starten. Öffnen Sie die Verwaltung unter der eigenen Adresse der Instanz, oder exportieren Sie die Sicherung auf dem Host mit openmapx backup export.",
+        "failed": "Der Download konnte nicht gestartet werden."
       },
       "table": {
         "purpose": "Anlass",
@@ -6199,7 +6299,9 @@
         "unsafeDeleteRefused": "Dieser Eintrag ist kein Sicherungsverzeichnis und kann daher hier nicht gelöscht werden. Entfernen Sie ihn auf dem Host.",
         "importLeftovers": "{count, plural, one {Ein abgebrochener Import hat ein Verzeichnis hinterlassen} other {Abgebrochene Importe haben # Verzeichnisse hinterlassen}}: {names}. Die nächste geplante Bereinigung entfernt sie.",
         "invalidEntries": "{count, plural, one {# Sicherungseintrag konnte nicht validiert werden} other {# Sicherungseinträge konnten nicht validiert werden}}",
-        "expiresValue": "Läuft ab am {at}"
+        "expiresValue": "Läuft ab am {at}",
+        "locations": "Speicherorte",
+        "location": "{location, select, local {Dieser Host} target {Extern} other {{location}}}"
       },
       "restore": {
         "components": "Wiederherzustellende Dienste",
@@ -6215,7 +6317,8 @@
       },
       "settings": {
         "title": "Zeitplan und Aufbewahrung",
-        "description": "Wann die tägliche Sicherung läuft, wie viele aufbewahrt werden und ob wöchentlich ein Wiederherstellungstest läuft."
+        "description": "Wann die tägliche Sicherung läuft, wie viele aufbewahrt werden und ob wöchentlich ein Wiederherstellungstest läuft.",
+        "keepOffHostNoTarget": "Das gilt, sobald ein externes Ziel eingerichtet ist."
       }
     },
     "deleteBackupTitle": "Sicherung löschen",
@@ -6690,6 +6793,10 @@
         "backupRetentionDays": {
           "label": "Aufbewahrung von Sicherungen (Tage)",
           "help": "1–36.500 Tage. Der Ablauf bestehender Sicherungen kann sich verkürzen, aber nie verlängern; eine längere Aufbewahrung gilt für neue Sicherungen."
+        },
+        "backupRecipients": {
+          "label": "Empfänger der Sicherungen",
+          "help": "Fügen Sie einen oder mehrere öffentliche age-Schlüssel ein, einen pro Zeile, höchstens 8: Post-Quanten-Schlüssel `age1pq1…` oder klassische Schlüssel `age1…`, alle von einer Art. Erstellen Sie einen Schlüssel mit `age-keygen -o openmapx-backup-key.txt` und bewahren Sie ihn außerhalb dieses Hosts auf. Bewahren Sie Endpunkt, Bucket, Präfix und Zugriffsschlüssel des Ziels zusammen mit Ihrem Sicherungsschlüssel auf: Ohne sie können Sie nach dem Verlust dieses Hosts keine Kopie abrufen. Ohne Empfänger werden Downloads und Kopien außerhalb des Hosts nicht verschlüsselt."
         }
       },
       "fieldHelp": "{help} Aktuelle Quelle: {source, select, host {Host} database {Datenbank} other {{source}}}.",
@@ -6918,11 +7025,11 @@
         },
         "keepOffHost": {
           "label": "Außerhalb des Hosts aufbewahrte tägliche Sicherungen",
-          "description": "Wie viele tägliche Sicherungen das externe Ziel aufbewahrt; ältere werden gelöscht. Die Aufbewahrungsfrist für Sicherungen gilt weiterhin. Standard: 14. Wird von dieser Version noch nicht verwendet."
+          "description": "Wie viele tägliche Sicherungen das externe Ziel aufbewahrt; ältere werden gelöscht. Die Aufbewahrungsfrist für Sicherungen gilt weiterhin. Standard: 14."
         },
         "verifyWeekly": {
           "label": "Wöchentlicher Wiederherstellungstest",
-          "description": "Einmal pro Woche die Datenbank der neuesten Instanzsicherung in einen Wegwerf-Container laden, um zu zeigen, dass sie sich wiederherstellen lässt. Die Instanz selbst bleibt unberührt. Wird von dieser Version noch nicht verwendet."
+          "description": "Einmal pro Woche die Datenbank der neuesten Instanzsicherung in einen Wegwerf-Container laden, um zu zeigen, dass sie sich wiederherstellen lässt. Die Instanz selbst bleibt unberührt."
         }
       }
     }
@@ -7124,10 +7231,14 @@
       "ambient_places_rollback": "Orte in der Nähe zurückgesetzt",
       "attention_acknowledge": "Hinweis bestätigt",
       "auth_policy_apply": "Anmelderichtlinie angewendet",
+      "backup_copy": "Sicherung außerhalb des Hosts kopiert",
       "backup_create": "Sicherung erstellt",
       "backup_delete": "Sicherung gelöscht",
+      "backup_download": "Sicherung heruntergeladen",
       "backup_prune": "Abgelaufene Sicherungen bereinigt",
       "backup_restore": "Sicherung wiederhergestellt",
+      "backup_restored": "Wiederherstellung abgeschlossen und Löschungen nachgeholt",
+      "backup_verify": "Sicherungsprüfung oder Wiederherstellungstest gestartet",
       "cache_clear": "Cache geleert",
       "compose_render": "Compose-Datei erzeugt",
       "configuration_migration_apply": "Konfigurationsmigration angewendet",

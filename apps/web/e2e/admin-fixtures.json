@@ -2078,7 +2078,8 @@
     "invalidEntryCount": 1,
     "root": "ops-agent-managed",
     "importLeftovers": [],
-    "retentionDays": 30
+    "retentionDays": 30,
+    "target": null
   },
   "/api/admin/services/backups/status": {
     "lastSucceededAt": "2026-11-19T04:23:00.000Z",
@@ -2102,9 +2103,23 @@
     "stale": null,
     "slotHolder": null,
     "verifying": false,
+    "verifyWeekly": true,
+    "lastRestoreTest": {
+      "at": "2026-11-19T06:10:00.000Z",
+      "backup": "backup-2026-11-19T04-23-00",
+      "ok": true,
+      "durationMs": 412000,
+      "skipped": null,
+      "message": null,
+      "reason": null
+    },
+    "verification": null,
     "count": 3,
     "totalBytes": 35701916672,
-    "inventoryAvailable": true
+    "inventoryAvailable": true,
+    "newestOffHostCopyAt": null,
+    "encryption": null,
+    "target": null
   },
   "/api/privacy/admin/requests/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": {
     "request": {
@@ -2182,14 +2197,16 @@
       "acmeEmail": "ops@example.test",
       "releaseSelector": "main",
       "defaultRegion": "europe/germany/berlin",
-      "backupRetentionDays": 30
+      "backupRetentionDays": 30,
+      "backupRecipients": []
     },
     "sources": {
       "domain": "host",
       "acmeEmail": "database",
       "releaseSelector": "database",
       "defaultRegion": "host",
-      "backupRetentionDays": "database"
+      "backupRetentionDays": "database",
+      "backupRecipients": "host"
     },
     "pending": []
   },

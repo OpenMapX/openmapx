@@ -1,7 +1,8 @@
 /**
- * Taking over the host lease of a host-CLI release attempt that was killed.
- * Such an attempt ran in the CLI's own process, so no agent resolves it. The
- * attempt file names the launcher container it ran in: once that container no
+ * Taking over the host lease of a host-CLI release attempt, or of a
+ * `backup restore-instance` run, that was killed. Such an attempt ran in the
+ * CLI's own process, so no agent resolves it. The attempt file (the progress
+ * file of a restore-instance run) names the launcher container it ran in: once that container no
  * longer runs, the attempt is gone and its lease can be settled and released.
  * An attempt started outside the launcher names no container, and nothing can
  * tell whether it still runs: the operator confirms it with `control resolve`.
@@ -20,7 +21,13 @@ const CONTAINER_FILES: Readonly<Record<string, string>> = {
   "/etc/hosts": "hosts",
   "/etc/resolv.conf": "resolv.conf",
 };
-const TAKEOVER_KINDS = new Set(["release.finish", "release.revert"]);
+/**
+ * The host leases a later run may take over: a release attempt's, and a
+ * `backup restore-instance` run's, which has a kind of its own so that no
+ * lease of a plain `backup restore` ever qualifies.
+ */
+export const RESTORE_INSTANCE_LEASE_KIND = "backup.restore-instance";
+const TAKEOVER_KINDS = new Set(["release.finish", "release.revert", RESTORE_INSTANCE_LEASE_KIND]);
 
 async function inspectContainerId(id: string): Promise<string | null> {
   const result = await execa("docker", ["container", "inspect", "--format", "{{.Id}}", id], {
@@ -94,7 +101,7 @@ async function dockerContainerRunning(id: string): Promise<boolean> {
 
 /**
  * Settles and releases the host lease `leaseId` of a killed host-CLI release
- * attempt: every child first, then the root, each with `settlement` of its
+ * attempt or restore-instance run: every child first, then the root, each with `settlement` of its
  * own execution. A lease that is gone (also after an operator released it
  * with `control resolve`) needs no take-over.
  */
@@ -111,7 +118,7 @@ export async function takeOverDeadHostAttempt(input: {
   const operationKey = lease.owner.operationKey;
   if (lease.owner.executor !== "host-cli" || !TAKEOVER_KINDS.has(lease.ownerKind))
     throw new Error(
-      `The lease ${input.leaseId} of ${operationKey} is not a host release attempt's (${lease.ownerKind} by ${lease.owner.executor}); it is left as it is.`,
+      `The lease ${input.leaseId} of ${operationKey} is not a host release attempt's or a restore-instance run's (${lease.ownerKind} by ${lease.owner.executor}); it is left as it is.`,
     );
   if (input.launcherContainerId === null) throw new HostAttemptStillRunning(operationKey, null);
   if (!CONTAINER_ID.test(input.launcherContainerId))

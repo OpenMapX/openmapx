@@ -9,6 +9,7 @@ import { services } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerControlCommands } from "../src/commands/control";
+import { RestoreTestBusyError, withRestoreTestLock } from "../src/lib/backup-restore-test";
 import { dockerCompose } from "../src/lib/docker";
 
 vi.mock("../src/lib/docker", async (original) => ({
@@ -229,6 +230,36 @@ describe("openmapx control", () => {
       await run("clear", "--lock", `${name}.reclaim`);
     }
     expect(auditLog()).toHaveLength(8);
+  });
+
+  it("lists a stale restore-test lock and clears it with the command its busy message prints", async () => {
+    const path = join(infraDir, services.BACKUP_RESTORE_TEST_LOCK_FILE);
+    mkdirSync(join(path, ".."), { recursive: true });
+    // A host restore test killed in another PID namespace: not provably gone.
+    const holder = {
+      version: 1,
+      purpose: "backup-restore-test",
+      pid: 1,
+      startTime: null,
+      bootId: null,
+      pidNamespace: "elsewhere",
+      containerId: null,
+      acquiredAt: Date.now(),
+      nonce: "e".repeat(32),
+    };
+    writeFileSync(path, JSON.stringify(holder));
+    await run("status");
+    expect(printed.join("\n")).toContain("Lock restore-test held by backup-restore-test");
+    const busy = await withRestoreTestLock(infraDir, async () => "ran").catch(
+      (error: Error) => error,
+    );
+    expect(busy).toBeInstanceOf(RestoreTestBusyError);
+    const name = String((busy as Error).message).match(/control clear --lock ([^`]+)`/)?.[1];
+    expect(name).toBe("restore-test");
+    await run("clear", "--lock", String(name));
+    expect(services.readLockHolder(path)).toBeUndefined();
+    expect(auditLog()).toMatchObject([{ action: "clear-lock", lock: "restore-test", holder }]);
+    await expect(withRestoreTestLock(infraDir, async () => "ran")).resolves.toBe("ran");
   });
 
   it("warns that clearing a maintenance leaves its fence, which resolve then settles", async () => {

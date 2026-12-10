@@ -63,6 +63,8 @@ export {
   userRelations,
   verification,
 } from "./auth-schema";
+// The last retention run on each off-host backup target
+export { backupTargetRun } from "./backup-target-run-schema";
 export { type CapabilityBindingRow, capabilityBinding } from "./capability-binding-schema";
 // Account-linked recipient disclosure ledger
 export { dataDisclosureEvent } from "./disclosure-schema";
@@ -123,6 +125,8 @@ export {
   dataSubjectRequestPreservation,
   dataSubjectRequestTask,
 } from "./privacy-schema";
+// A restore's replay marker, kept until its erasures are replayed
+export { restoreReplayPending } from "./restore-replay-schema";
 // Saved places tables
 export {
   labeledPlace,

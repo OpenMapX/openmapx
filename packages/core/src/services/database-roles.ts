@@ -22,6 +22,14 @@ export interface RestorePass {
   readonly entries: readonly number[];
 }
 
+/** An archive entry is owned by `role`, which the server lacks, so no session can restore it. */
+export class MissingRestoreRoleError extends Error {
+  constructor(readonly role: string) {
+    super(`The backup has an entry owned by ${role}, a role this server lacks`);
+    this.name = "MissingRestoreRoleError";
+  }
+}
+
 /** One line per role: superuser flag, login flag and name, as `1 0 name`. */
 export const RESTORE_ROLES_QUERY =
   "SELECT rolsuper::int || ' ' || rolcanlogin::int || ' ' || rolname FROM pg_roles";
@@ -116,8 +124,7 @@ export function planOwnerRestore(
           throw new Error(`Unreadable backup entry: ${line}`);
         const owner = match[3] ?? "";
         const role = known.get(owner);
-        if (owner !== "" && !role)
-          throw new Error(`The backup has an entry owned by ${owner}, a role this server lacks`);
+        if (owner !== "" && !role) throw new MissingRestoreRoleError(owner);
         if (
           role &&
           !role.superuser &&
@@ -204,6 +211,22 @@ SELECT format('ALTER DATABASE %I RENAME TO %I', '${db}', '${previous}')
 \\gexec
 SELECT format('ALTER DATABASE %I RENAME TO %I', '${scratch}', '${db}')
 \\gexec
+`;
+}
+
+/**
+ * Drops the `<db>__previous` an interrupted restore left while `<db>` exists,
+ * so the next swap can move the live database aside again. Run as the
+ * superuser in another database; prints `dropped` when it dropped one.
+ */
+export function leftoverPreviousDatabaseDropSql(db: string): string {
+  const { previous } = restoreDatabaseNames(db);
+  return `SELECT EXISTS (SELECT FROM pg_database WHERE datname = '${db}')
+  AND EXISTS (SELECT FROM pg_database WHERE datname = '${previous}') AS drop_previous \\gset
+\\if :drop_previous
+\\echo dropped
+DROP DATABASE "${previous}" WITH (FORCE);
+\\endif
 `;
 }
 

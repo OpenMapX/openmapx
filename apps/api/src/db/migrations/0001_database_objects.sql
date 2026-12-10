@@ -24,10 +24,13 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA "data_manager" GRANT SELECT, INSERT, UPDATE, 
 -- applied; it reads the migration history for that and nothing else there.
 GRANT USAGE ON SCHEMA "drizzle" TO openmapx_data_manager;--> statement-breakpoint
 GRANT SELECT ON "drizzle"."__drizzle_migrations" TO openmapx_data_manager;--> statement-breakpoint
+-- It refuses to start while a restore's replay marker is set, and reads that
+-- one table of the API's for it.
+GRANT SELECT ON "public"."restore_replay_pending" TO openmapx_data_manager;--> statement-breakpoint
 -- PostgreSQL 15 and later no longer let every role create objects in
 -- `public`; state it, since data-manager must never place tables beside the
 -- API's. Data-manager finds PostGIS in the `extensions` schema and has no
--- privilege on any API table in `public`.
+-- privilege on any API table in `public` other than the replay marker above.
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;--> statement-breakpoint
 
 -- Better Auth generates the "user" table and cannot declare a CHECK on it.

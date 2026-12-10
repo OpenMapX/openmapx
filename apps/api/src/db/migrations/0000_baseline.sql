@@ -88,7 +88,7 @@ CREATE TABLE "admin_audit_log" (
 	"ip_address" text,
 	"user_agent" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "admin_audit_log_action_check" CHECK ("admin_audit_log"."action" in ('ambient_places.build', 'ambient_places.discard', 'ambient_places.enabled.set', 'ambient_places.resume', 'ambient_places.rollback', 'attention.acknowledge', 'auth.policy.apply', 'backup.create', 'backup.delete', 'backup.prune', 'backup.restore', 'cache.clear', 'compose.render', 'configuration.migration.apply', 'credential.export', 'credential.import', 'credential.import.preview', 'data.operation.run', 'data_manager.job.cancel', 'dawarich.oidc_secret.rotate', 'dawarich.provision', 'extension.catalog.refresh', 'extension.disable', 'extension.enable', 'extension.install', 'extension.prereleases.set', 'extension.purge', 'extension.remove', 'extension.settings.update', 'extension.source.add', 'extension.source.remove', 'extension.update', 'integration.binding.remove', 'integration.binding.set', 'integration.config.update', 'integration.credential.delete', 'integration.credential.set', 'integration.disable', 'integration.enable', 'integration.reload', 'integration.reload_all', 'job.cancel', 'job.recovery.retry', 'platform.configuration.save', 'provider.reset', 'release.clear', 'safe_mode.leave', 'service.apply', 'service.build', 'service.config.update', 'service.credential.delete', 'service.credential.set', 'service.health.check', 'service.image.pull', 'service.log.read', 'service.restart', 'service.selection.update', 'service.start', 'service.stop', 'service.update', 'setting.test_email.send', 'setting.update', 'standalone.install', 'standalone.preview', 'standalone.remove', 'system.converge', 'system.diagnostics.collect', 'system.revert', 'system.update', 'system.update.check', 'system.update.finish', 'timeline.connect', 'timeline.disconnect', 'timeline.switch', 'timeline.test', 'transit.catalog.activate', 'transit.catalog.cancel', 'transit.catalog.propose', 'transit.catalog.validate', 'transit.credential.update', 'transit.lock.bump', 'transit.source.add', 'transit.source.disable', 'transit.source.enable', 'transit.source.remove', 'user.ban', 'user.create', 'user.delete', 'user.email.verify', 'user.email_verification.send', 'user.impersonate', 'user.invitation.send', 'user.password.reset', 'user.password.set', 'user.password_reset.send', 'user.role.change', 'user.session.revoke', 'user.session.revoke_all', 'user.unban')),
+	CONSTRAINT "admin_audit_log_action_check" CHECK ("admin_audit_log"."action" in ('ambient_places.build', 'ambient_places.discard', 'ambient_places.enabled.set', 'ambient_places.resume', 'ambient_places.rollback', 'attention.acknowledge', 'auth.policy.apply', 'backup.copy', 'backup.create', 'backup.delete', 'backup.download', 'backup.prune', 'backup.restore', 'backup.restored', 'backup.verify', 'cache.clear', 'compose.render', 'configuration.migration.apply', 'credential.export', 'credential.import', 'credential.import.preview', 'data.operation.run', 'data_manager.job.cancel', 'dawarich.oidc_secret.rotate', 'dawarich.provision', 'extension.catalog.refresh', 'extension.disable', 'extension.enable', 'extension.install', 'extension.prereleases.set', 'extension.purge', 'extension.remove', 'extension.settings.update', 'extension.source.add', 'extension.source.remove', 'extension.update', 'integration.binding.remove', 'integration.binding.set', 'integration.config.update', 'integration.credential.delete', 'integration.credential.set', 'integration.disable', 'integration.enable', 'integration.reload', 'integration.reload_all', 'job.cancel', 'job.recovery.retry', 'platform.configuration.save', 'provider.reset', 'release.clear', 'safe_mode.leave', 'service.apply', 'service.build', 'service.config.update', 'service.credential.delete', 'service.credential.set', 'service.health.check', 'service.image.pull', 'service.log.read', 'service.restart', 'service.selection.update', 'service.start', 'service.stop', 'service.update', 'setting.test_email.send', 'setting.update', 'standalone.install', 'standalone.preview', 'standalone.remove', 'system.converge', 'system.diagnostics.collect', 'system.revert', 'system.update', 'system.update.check', 'system.update.finish', 'timeline.connect', 'timeline.disconnect', 'timeline.switch', 'timeline.test', 'transit.catalog.activate', 'transit.catalog.cancel', 'transit.catalog.propose', 'transit.catalog.validate', 'transit.credential.update', 'transit.lock.bump', 'transit.source.add', 'transit.source.disable', 'transit.source.enable', 'transit.source.remove', 'user.ban', 'user.create', 'user.delete', 'user.email.verify', 'user.email_verification.send', 'user.impersonate', 'user.invitation.send', 'user.password.reset', 'user.password.set', 'user.password_reset.send', 'user.role.change', 'user.session.revoke', 'user.session.revoke_all', 'user.unban')),
 	CONSTRAINT "admin_audit_log_target_type_check" CHECK ("admin_audit_log"."target_type" in ('ambient_places', 'auth_policy', 'backup', 'cache', 'configuration', 'configuration_migration', 'credential_transfer', 'data_manager_job', 'data_operation', 'extension', 'integration', 'job', 'personal_timeline_connection', 'platform', 'provider', 'release', 'service', 'setting', 'system', 'transit', 'transit_credential', 'transit_source', 'user'))
 );
 --> statement-breakpoint
@@ -189,6 +189,15 @@ CREATE TABLE "auth_policy_state" (
 	"activated_by_user_id" text,
 	"activated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "auth_policy_state_singleton_check" CHECK ("auth_policy_state"."id"=1)
+);
+--> statement-breakpoint
+CREATE TABLE "backup_target_run" (
+	"target_id" text PRIMARY KEY NOT NULL,
+	"finished_at" timestamp with time zone NOT NULL,
+	"ok" boolean NOT NULL,
+	"error" text,
+	"last_failed_at" timestamp with time zone,
+	CONSTRAINT "backup_target_run_error_length_check" CHECK (char_length("backup_target_run"."error") <= 1024)
 );
 --> statement-breakpoint
 CREATE TABLE "capability_binding" (
@@ -915,6 +924,13 @@ CREATE TABLE "platform_update_check" (
 	CONSTRAINT "platform_update_check_singleton_check" CHECK ("platform_update_check"."id" = 1)
 );
 --> statement-breakpoint
+CREATE TABLE "restore_replay_pending" (
+	"id" smallint PRIMARY KEY NOT NULL,
+	"backup" text NOT NULL,
+	"restored_at" timestamp with time zone NOT NULL,
+	CONSTRAINT "restore_replay_pending_singleton_check" CHECK ("restore_replay_pending"."id" = 1)
+);
+--> statement-breakpoint
 CREATE TABLE "saved_list" (
 	"id" uuid PRIMARY KEY DEFAULT uuidv7() NOT NULL,
 	"user_id" text NOT NULL,
@@ -1218,7 +1234,7 @@ CREATE INDEX "admin_job_created_by_user_id_idx" ON "admin_job" USING btree ("cre
 CREATE INDEX "admin_job_created_at_idx" ON "admin_job" USING btree ("created_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "admin_job_active_system_maintenance_key" ON "admin_job" USING btree ((true)) WHERE "admin_job"."type" IN ('system.update', 'system.converge', 'system.revert', 'system.diagnostics.collect') AND "admin_job"."status" IN ('queued', 'running', 'cancel_pending');--> statement-breakpoint
 CREATE UNIQUE INDEX "admin_job_active_backup_maintenance_key" ON "admin_job" USING btree ((true)) WHERE "admin_job"."type" IN ('system.update', 'system.converge', 'system.revert', 'backup.schedule.run') AND NOT ("admin_job"."type" = 'system.update' AND ("admin_job"."payload" ->> 'operation') IS NOT DISTINCT FROM 'check') AND "admin_job"."status" IN ('queued', 'running', 'cancel_pending');--> statement-breakpoint
-CREATE UNIQUE INDEX "admin_job_active_backup_store_key" ON "admin_job" USING btree ((true)) WHERE "admin_job"."type" IN ('backup.schedule.run', 'backup.verify.run') AND "admin_job"."status" IN ('queued', 'running', 'cancel_pending');--> statement-breakpoint
+CREATE UNIQUE INDEX "admin_job_active_backup_long_job_key" ON "admin_job" USING btree ((true)) WHERE "admin_job"."type" IN ('backup.copy.run', 'backup.verify.run') AND "admin_job"."status" IN ('queued', 'running', 'cancel_pending');--> statement-breakpoint
 CREATE UNIQUE INDEX "admin_job_log_job_id_source_event_id_key" ON "admin_job_log" USING btree ("job_id","source_event_id") WHERE "admin_job_log"."source_event_id" IS NOT NULL;--> statement-breakpoint
 CREATE INDEX "app_log_created_at_idx" ON "app_log" USING btree ("created_at");--> statement-breakpoint
 CREATE UNIQUE INDEX "attention_notification_attention_key_occurrence_channel_key" ON "attention_notification" USING btree ("attention_key","occurrence","channel");--> statement-breakpoint

@@ -17,6 +17,58 @@ function makeService(container: LoadedService["manifest"]["container"]): LoadedS
   };
 }
 
+describe("renderServiceSnippet platform slots", () => {
+  const recipients = [
+    "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz",
+    "age14g25eupeta6p0dk329dnvv9r0ayez2w78w49czy6w52vk2t2juzse76ye9",
+  ];
+  const agent = () =>
+    makeService({
+      image: "openmapx/ops-agent",
+      tag: "latest",
+      environment: {
+        BACKUP_RECIPIENTS: "${BACKUP_RECIPIENTS:-}",
+        RETENTION_BACKUP_DAYS: "${RETENTION_BACKUP_DAYS:-30}",
+      },
+    });
+  const values = {
+    domain: "localhost",
+    acmeEmail: "admin@example.com",
+    releaseSelector: "stable",
+    defaultRegion: null,
+    backupRetentionDays: 30,
+    backupRecipients: recipients,
+  };
+
+  it("writes the adopted recipient list joined with commas", () => {
+    const snippet = renderServiceSnippet(agent(), {
+      existsSync: () => true,
+      platform: { version: 1, backupRecipients: { source: "database", value: recipients } },
+      platformValues: values,
+    });
+    expect(snippet.environment?.BACKUP_RECIPIENTS).toBe(recipients.join(","));
+    expect(snippet.environment?.RETENTION_BACKUP_DAYS).toBe("${RETENTION_BACKUP_DAYS:-30}");
+  });
+
+  it("writes an empty adopted list as an empty value", () => {
+    const snippet = renderServiceSnippet(agent(), {
+      existsSync: () => true,
+      platform: { version: 1, backupRecipients: { source: "database", value: [] } },
+      platformValues: { ...values, backupRecipients: [] },
+    });
+    expect(snippet.environment?.BACKUP_RECIPIENTS).toBe("");
+  });
+
+  it("keeps the host interpolation while the host owns the recipients", () => {
+    const snippet = renderServiceSnippet(agent(), {
+      existsSync: () => true,
+      platform: { version: 1, backupRecipients: { source: "host" } },
+      platformValues: values,
+    });
+    expect(snippet.environment?.BACKUP_RECIPIENTS).toBe("${BACKUP_RECIPIENTS:-}");
+  });
+});
+
 describe("renderServiceSnippet GPU support", () => {
   it("renders a readable tag plus the immutable manifest digest", () => {
     const digest = `sha256:${"a".repeat(64)}`;

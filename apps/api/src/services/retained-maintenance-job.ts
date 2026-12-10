@@ -6,6 +6,10 @@ import { and, sql } from "drizzle-orm";
 import { db } from "../db";
 import { adminJob } from "../db/schema";
 import { actorUserIdOrNull } from "../utils/actor";
+import {
+  ActiveMaintenanceConflict,
+  isActiveMaintenanceViolation,
+} from "./active-maintenance-conflict";
 // Service/backup additions share admission identity only. Their existing
 // operation observers and coordinator recovery remain unchanged; they are not
 // added to the finite retainedMaintenanceJob handler-replay routing list.
@@ -25,6 +29,8 @@ export type RetainedMaintenanceJobType = Extract<
   | "service.apply"
   | "service.batch.run"
   | "backup.operation.run"
+  | "backup.copy.run"
+  | "backup.verify.run"
 >;
 export class MaintenanceRequestConflict extends Error {}
 function maintenanceRequestDigest(type: string, payload: unknown, actorId: string): string {
@@ -73,18 +79,25 @@ export async function retainMaintenanceJob(
         throw new MaintenanceRequestConflict("Mutation key belongs to another maintenance request");
       return old.id;
     }
-    const [created] = await tx
-      .insert(adminJob)
-      .values({
-        type,
-        status: "queued",
-        createdByUserId: actorUserIdOrNull(actorId),
-        payload: {
-          ...payload,
-          _maintenanceRequest: { actorId, key, digest },
-        },
-      })
-      .returning({ id: adminJob.id });
+    let created: { id: string } | undefined;
+    try {
+      [created] = await tx
+        .insert(adminJob)
+        .values({
+          type,
+          status: "queued",
+          createdByUserId: actorUserIdOrNull(actorId),
+          payload: {
+            ...payload,
+            _maintenanceRequest: { actorId, key, digest },
+          },
+        })
+        .returning({ id: adminJob.id });
+    } catch (error) {
+      // A request that raced past the caller's pre-check meets the active job's index.
+      if (isActiveMaintenanceViolation(error)) throw new ActiveMaintenanceConflict();
+      throw error;
+    }
     if (!created) throw new Error("Maintenance job was not retained");
     return created.id;
   };
