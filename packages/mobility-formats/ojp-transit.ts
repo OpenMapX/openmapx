@@ -53,6 +53,8 @@ export interface OjpCall {
   geoPosition?: OjpGeoPosition;
   name: string;
   nameSuffix?: string;
+  /** OJP `NotServicedStop`: the service no longer calls here (a cancelled stop). */
+  notServiced?: boolean;
   order?: number;
   plannedQuay?: string;
   stopPointRef?: string;
@@ -401,6 +403,7 @@ function parseCall(node: XmlObject | undefined): OjpCall | undefined {
     geoPosition: ojpGeoPosition(call) ?? undefined,
     name,
     nameSuffix: ojpChildText(call, "NameSuffix"),
+    notServiced: parseBoolean(ojpChildText(call, "NotServicedStop")),
     order: parseNumber(ojpChildText(call, "Order")),
     plannedQuay: ojpChildText(call, "PlannedQuay"),
     stopPointRef: ojpChildText(call, "StopPointRef"),

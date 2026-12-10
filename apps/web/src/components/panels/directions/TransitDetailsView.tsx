@@ -19,7 +19,12 @@ import {
   useSidebarStore,
 } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
-import type { MergedDeparture, TransitStop, TripItinerary } from "@openmapx/mobility-core/transit";
+import type {
+  MergedDeparture,
+  TransitStop,
+  TripItinerary,
+  TripLeg,
+} from "@openmapx/mobility-core/transit";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { DirectionsDetailHeader } from "@/components/panels/directions/DirectionsDetailHeader";
@@ -75,7 +80,10 @@ export function TransitDetailsView({
   const locale = useLocale();
   const fmt = useDateTimeFormat();
   const units = useSettingsStore((s) => s.units);
-  const [activeLegDep, setActiveLegDep] = useState<MergedDeparture | null>(null);
+  const [activeLeg, setActiveLeg] = useState<{
+    departure: MergedDeparture;
+    from: TripLeg["from"];
+  } | null>(null);
   const { setSelectedPlace } = usePlaceStore();
   const { selectWithEnrichment } = usePlaceEnrichment();
   const { flyTo } = useMap();
@@ -142,8 +150,14 @@ export function TransitDetailsView({
     );
   }
 
-  if (activeLegDep) {
-    return <TripDetailView departure={activeLegDep} onBack={() => setActiveLegDep(null)} />;
+  if (activeLeg) {
+    return (
+      <TripDetailView
+        departure={activeLeg.departure}
+        onBack={() => setActiveLeg(null)}
+        location={activeLeg.from}
+      />
+    );
   }
 
   return (
@@ -228,7 +242,9 @@ export function TransitDetailsView({
         originTimeZone={originTimeZone}
         destinationTimeZone={destinationTimeZone}
         onStopClick={(place) => handleStopClick(place.name, place.lat, place.lng, place.stopId)}
-        onOpenLeg={(leg) => setActiveLegDep(legToMergedDeparture(leg, provider))}
+        onOpenLeg={(leg) =>
+          setActiveLeg({ departure: legToMergedDeparture(leg, provider), from: leg.from })
+        }
         onSelectItinerary={onSelectItinerary}
       />
       {/* Fare */}

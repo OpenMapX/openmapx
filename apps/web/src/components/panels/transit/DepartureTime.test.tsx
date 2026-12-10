@@ -1,10 +1,20 @@
 import { render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { DepartureTime } from "./DepartureTime";
 
 vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
-  useDateTimeFormat: () => ({ time: (v: string) => v.slice(11, 16) }),
+  useDateTimeFormat: () => ({
+    time: (v: string, opts?: { timeZone?: string }) =>
+      opts?.timeZone
+        ? new Intl.DateTimeFormat("en-GB", {
+            hour: "2-digit",
+            minute: "2-digit",
+            hourCycle: "h23",
+            timeZone: opts.timeZone,
+          }).format(new Date(v))
+        : v.slice(11, 16),
+  }),
 }));
 const time = (clock: string) => `2026-11-06T${clock}Z`;
 const messages = {
@@ -52,5 +62,34 @@ describe("shared departure clock", () => {
     expect(screen.queryByText("08:45")).toBeNull();
     expect(screen.queryByText(/cancel/i)).toBeNull();
     expect(screen.queryByText(/\+\d/)).toBeNull();
+  });
+  it("reads a stop's times in its own zone, labelled when the viewer keeps another clock", () => {
+    const viewer = { ...new Intl.DateTimeFormat().resolvedOptions(), timeZone: "Europe/Berlin" };
+    const zone = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions");
+    zone.mockReturnValue(viewer);
+    onTestFinished(() => zone.mockRestore());
+    show({
+      scheduledAt: time("08:44:00"),
+      expectedAt: time("08:46:00"),
+      location: { lat: 35.6812, lng: 139.7671 },
+    });
+    expect(screen.getByText("17:44")).toHaveStyle({ textDecoration: "line-through" });
+    expect(screen.getByText("17:46")).toBeInTheDocument();
+    expect(screen.getByText("UTC+9")).toBeInTheDocument();
+    expect(screen.getByText("Scheduled 17:44. Expected 17:46. UTC+9.")).toBeInTheDocument();
+  });
+  it("keeps a delay across the repeated daylight-saving hour and labels each offset", () => {
+    const viewer = { ...new Intl.DateTimeFormat().resolvedOptions(), timeZone: "Europe/Berlin" };
+    const zone = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions");
+    zone.mockReturnValue(viewer);
+    onTestFinished(() => zone.mockRestore());
+    show({
+      scheduledAt: "2026-10-25T00:30:00Z",
+      expectedAt: "2026-10-25T01:30:00Z",
+      location: { lat: 52.525, lng: 13.369 },
+    });
+    expect(screen.getByText("02:30 UTC+2")).toHaveStyle({ textDecoration: "line-through" });
+    expect(screen.getByText("02:30 UTC+1")).toBeInTheDocument();
+    expect(screen.getByText("+60 min")).toBeInTheDocument();
   });
 });

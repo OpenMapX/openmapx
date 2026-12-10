@@ -1,3 +1,4 @@
+import { timeZoneAt, tzDiffMinutes, tzOffsetLabel, viewerTimeZone } from "@openmapx/core";
 import type { TripLeg, VehicleJourneyStop } from "@openmapx/mobility-core/transit";
 
 export interface TransitTime {
@@ -55,4 +56,68 @@ export function legTransitTime(
     expectedAt:
       leg.realtime || Date.parse(effective) !== Date.parse(scheduledAt) ? effective : undefined,
   };
+}
+
+/** Where a timetable event happens; sources cannot always place a stop. */
+export interface TransitClockLocation {
+  lat?: number | null;
+  lng?: number | null;
+}
+
+export interface TransitClockZone {
+  /** The stop's zone, when the platform recognises it. */
+  timeZone?: string;
+  /** The stop's UTC offset at that instant, e.g. "UTC+9". */
+  offsetLabel?: string;
+  /** Whether the stop's clock then differs from the viewer's, so it needs labelling. */
+  foreign?: boolean;
+}
+
+/**
+ * The wall clock a stop's timetable reads in: the stop's own zone, labelled with
+ * its offset when the viewer keeps a different clock. Timetables are published
+ * in local time, and the trip summary already renders its start and end this
+ * way, so boards and timelines must agree with it. An unplaced stop or a zone
+ * id the platform does not recognise falls back to the viewer's clock.
+ */
+export function transitClockZone(
+  location: TransitClockLocation | null | undefined,
+  at: string | number | undefined,
+  viewerZone?: string,
+): TransitClockZone {
+  const lat = location?.lat;
+  const lng = location?.lng;
+  if (typeof lat !== "number" || typeof lng !== "number") return {};
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return {};
+  const zone = timeZoneAt(lat, lng);
+  if (!zone) return {};
+  const instant = validInstant(at) ?? new Date();
+  // tzOffsetLabel doubles as the validity check: formatting with a zone id the
+  // platform does not know throws instead of degrading.
+  const label = tzOffsetLabel(instant, zone);
+  if (!label) return {};
+  const foreign = Boolean(tzDiffMinutes(instant, viewerZone ?? viewerTimeZone(), zone));
+  return { timeZone: zone, offsetLabel: label, foreign };
+}
+
+function validInstant(at: string | number | undefined): Date | undefined {
+  if (at === undefined || at === "") return undefined;
+  const instant = new Date(at);
+  return Number.isFinite(instant.getTime()) ? instant : undefined;
+}
+
+type ClockFormatter = (value: string | number | Date, options?: { timeZone?: string }) => string;
+
+/**
+ * A single timetable time as text, read in the stop's clock and followed by its
+ * offset when the viewer keeps another one ("17:44 UTC+9").
+ */
+export function transitClockText(
+  format: ClockFormatter,
+  at: string | number,
+  location: TransitClockLocation | null | undefined,
+): string {
+  const { timeZone, offsetLabel, foreign } = transitClockZone(location, at);
+  const time = format(at, timeZone ? { timeZone } : undefined);
+  return foreign && offsetLabel ? `${time} ${offsetLabel}` : time;
 }
