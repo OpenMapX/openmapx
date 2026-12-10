@@ -37,6 +37,8 @@
         "fixtures/product-release-command.mjs",
         // Release IO tests invoke this fixed JSON-input Node subprocess entry point.
         "fixtures/product-release-probe.mjs",
+        // The nightly restore rehearsal runs this S3 helper with tsx from its shell script.
+        "ci/restore-rehearsal-s3.ts",
         // Exact native package candidates and synthetic publish handoff probe.
         "fixtures/package-release-probe.mjs",
         // Bounded candidate IO race and adversarial tar-path subprocess.
