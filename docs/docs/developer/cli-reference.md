@@ -77,7 +77,7 @@ The `data` commands authenticate to the data-manager with the host CLI's own
 token, read from `infra/docker/secrets/data-manager-host-cli-token`. Commands
 the operations agent runs for the admin panel use the agent's token instead.
 
-`update check`, `update apply`, `system converge` and the `ext` commands act as the operator's own administrator
+`update check`, `update apply`, `system converge`, `system diagnostics` (without `--offline`) and the `ext` commands act as the operator's own administrator
 session. Each takes `--session-file <path>`: a private file (owned by you, mode
 `0600`, one link) that contains only a signed-in full administrator's Better
 Auth session cookie (`better-auth.session_token=…` or its `__Secure-` variant).
@@ -242,6 +242,19 @@ agent.
   computes. The agent image pins its Compose version; a release that changes it
   may compute other hashes, so every service can read as drifted once after
   such an update until a converge recreates them. Its release note says so.
+- `system diagnostics [--out <file>] [--offline]`: create the support report.
+  Without `--offline` it starts the admin panel's report job through the API
+  as the administrator session (the options of the [Environment](#environment)
+  section), waits up to 10 minutes, downloads the report through the audited
+  download and writes it. With `--offline` it needs no session, API or
+  database: it reads the containers' state, health, restarts, start time and
+  image, `docker stats`, storage, the checks of `openmapx check` without deep
+  probes, the log tails of failing services and the last update on the host,
+  and builds the same filtered report; the instance, attention, jobs,
+  extensions and backups sections read as unavailable. Either way the file
+  (default `./openmapx-diagnostics-<UTC time>.json`) is written with mode
+  `0600` and never overwrites an existing one. It is filtered for secrets and
+  personal data; read it before you share it.
 
 ## `control`
 

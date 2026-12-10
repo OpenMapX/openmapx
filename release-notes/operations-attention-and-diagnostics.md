@@ -70,6 +70,18 @@ newest, then API entries, and as a last resort the largest other section
 reads `{ "unavailable": "too large" }`. Readers accept fields a later release
 adds.
 
+**`openmapx system diagnostics`.** The new command has the API collect the
+report as the administrator's session, waits up to 10 minutes for the job,
+downloads the report and writes it to `--out` (default
+`./openmapx-diagnostics-<UTC time>.json`), readable by you only. It refuses an
+existing file and writes nothing when the job fails or the report cannot be
+read. With `--offline` it builds the same filtered report on the host without
+the API or the database, for an instance whose API does not start: container
+state, health, restarts, start time and image, statistics, storage, the checks
+without deep probes, the failing services' log tails and the last update. The
+instance, attention, jobs, extensions and backups sections then read as
+unavailable and the API log is empty.
+
 `openmapx backup restore-instance` runs the checks in its own process in its
 last step and records the ids of the failed checks in
 `infra/docker/state/restore-instance.json`, or a one-line reason when they
