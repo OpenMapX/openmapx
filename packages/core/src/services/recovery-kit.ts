@@ -63,6 +63,10 @@ type RecoveryKitOptionalPath = (typeof RECOVERY_KIT_OPTIONAL_PATHS)[number];
  * extensions' generated secrets among them. The database holds them too, but
  * only the API projects them into a render, and a fresh host renders before
  * the API runs. It is a secret file, mode 0600.
+ * It includes the old host's provisioned database connection strings; the
+ * render drops them and uses the new host's role credentials. The kit's `.env`
+ * already holds the Postgres superuser password, so the kit is as sensitive
+ * as the host.
  *
  * `{ "version": 1, "serviceConfigs", "integrationConfigs", "serviceSecrets",
  * "transitCredentialsRevision"? }`, each field as the trusted configuration
@@ -310,7 +314,6 @@ function readRecoveryKitSources(infraDir: string): RecoveryKitSources {
   if (currentConfigurationGeneration(infraDir) !== null) {
     const applied = readAppliedConfiguration(infraDir);
     const configuration = {
-      version: CONFIGURATION_VERSION,
       serviceConfigs: applied.serviceConfigs,
       integrationConfigs: applied.integrationConfigs,
       serviceSecrets: applied.serviceSecrets,
@@ -318,9 +321,20 @@ function readRecoveryKitSources(infraDir: string): RecoveryKitSources {
         ? { transitCredentialsRevision: applied.transitCredentialsRevision }
         : {}),
     };
-    const bytes = Buffer.from(`${JSON.stringify(configuration)}\n`);
     // A kit its own restore would refuse fails the backup instead.
-    parseRecoveryKitConfiguration(bytes);
+    const parsed = trustedConfigurationPayloadSchema.safeParse({
+      domain: "backup.invalid",
+      ...configuration,
+    });
+    if (!parsed.success) {
+      const path = parsed.error.issues[0]?.path.join(".") || "configuration";
+      throw new Error(
+        `The applied configuration generation cannot be recorded in the recovery kit (${path}); re-apply the configuration from the admin panel`,
+      );
+    }
+    const bytes = Buffer.from(
+      `${JSON.stringify({ version: CONFIGURATION_VERSION, ...configuration })}\n`,
+    );
     optional.push({ path: RECOVERY_KIT_CONFIGURATION_PATH, mode: 0o600, bytes });
   }
   return { entries, optional, erasureKey };

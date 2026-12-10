@@ -1422,6 +1422,31 @@ describe("steps 4 to 9", () => {
     expect(stepsDone()).toEqual(ALL_STEPS);
   });
 
+  it("keeps the kit configuration for the second render when resuming before step 8", async () => {
+    const configuration = {
+      serviceConfigs: [{ serviceId: "demo-store", values: { REGION: "eu" } }],
+      integrationConfigs: [],
+      serviceSecrets: [{ serviceId: "demo-store", values: { SECRETS_KEY: "resumed-secret" } }],
+    };
+    await addBackup("b1", {
+      extensions: demo,
+      kitConfiguration: JSON.stringify({ version: 1, ...configuration }),
+    });
+    failing.add("restore");
+    await expect(run()).resolves.toBe(1);
+    expect(stepsDone()).toEqual(["1", "2", "3", "4", "5", "6"]);
+    expect(renderCalls).toHaveLength(1);
+    expect(existsSync(join(infra, RESTORE_INSTANCE_CONFIGURATION_FILE))).toBe(true);
+    renderCalls = [];
+
+    await expect(run({ resume: true })).resolves.toBe(0);
+    expect(renderCalls).toHaveLength(1);
+    expect(renderCalls.at(-1)?.configuration).toEqual(configuration);
+    expect(existsSync(join(infra, RESTORE_INSTANCE_CONFIGURATION_FILE))).toBe(false);
+    expect(printed()).not.toContain("resumed-secret");
+    expect(stepsDone()).toEqual(ALL_STEPS);
+  });
+
   it("renders from the applied generation on a resume after the second render removed the copy", async () => {
     await addBackup("b1", {
       kitConfiguration: JSON.stringify({

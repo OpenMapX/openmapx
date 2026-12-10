@@ -70,7 +70,11 @@ Besides the database dumps and volume archives it holds:
   When the host has an applied configuration, the kit also holds the service
   settings, integration settings and service secrets that configuration was
   rendered from, extensions' generated secrets among them, as
-  `configuration.json`. Configuration generations themselves are not in it.
+  `configuration.json`. This file includes the old host's provisioned database
+  connection strings; the render drops them and uses the new host's role
+  credentials. The kit's `.env` already holds the Postgres superuser password,
+  so the kit is as sensitive as the host. Configuration generations themselves
+  are not in it.
 - **The extension state** (`extension-state.tar.gz`): the operations agent's
   records of the installed extensions, the community repository records with
   their approved grants and checkouts, and the installed integrations' files
