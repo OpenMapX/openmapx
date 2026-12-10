@@ -13,6 +13,7 @@ vi.mock("./panels/saved/ImportPlacesPicker", () => ({ ImportPlacesPicker: () => 
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   useSavedLists: () => ({ data: state.lists, isLoading: false }),
+  useShares: () => ({ data: [] }),
 }));
 
 const { ClickableRow } = await import("./ui/ClickableRow");

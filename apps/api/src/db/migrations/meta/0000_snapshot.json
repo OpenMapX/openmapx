@@ -1,5 +1,5 @@
 {
-  "id": "70a274d1-e6a1-47b7-9c6e-0e272cff9b12",
+  "id": "d90d1900-cf79-4634-b468-a9ecd5a5b724",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -5467,8 +5467,8 @@
         }
       },
       "indexes": {
-        "labeled_place_user_id_label_key": {
-          "name": "labeled_place_user_id_label_key",
+        "labeled_place_user_id_lower_label_key": {
+          "name": "labeled_place_user_id_lower_label_key",
           "columns": [
             {
               "expression": "user_id",

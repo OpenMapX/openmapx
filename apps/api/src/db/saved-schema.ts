@@ -46,7 +46,7 @@ function persistedPlaceId(column: AnyPgColumn): SQL {
 /** Unique per account; a write that repeats a list name raises this constraint. */
 export const SAVED_LIST_NAME_UNIQUE = "saved_list_user_id_name_key";
 /** One label per account and spelling, whatever its case. */
-export const LABELED_PLACE_LABEL_UNIQUE = "labeled_place_user_id_label_key";
+export const LABELED_PLACE_LABEL_UNIQUE = "labeled_place_user_id_lower_label_key";
 
 export const savedList = pgTable(
   "saved_list",

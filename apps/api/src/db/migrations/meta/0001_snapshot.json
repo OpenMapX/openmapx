@@ -1,6 +1,6 @@
 {
-  "id": "dc84fe6c-7768-43de-8cad-e1ee4a73a799",
-  "prevId": "70a274d1-e6a1-47b7-9c6e-0e272cff9b12",
+  "id": "0ebbece1-f862-4d46-9f1d-61fb241cc9e6",
+  "prevId": "d90d1900-cf79-4634-b468-a9ecd5a5b724",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5467,8 +5467,8 @@
         }
       },
       "indexes": {
-        "labeled_place_user_id_label_key": {
-          "name": "labeled_place_user_id_label_key",
+        "labeled_place_user_id_lower_label_key": {
+          "name": "labeled_place_user_id_lower_label_key",
           "columns": [
             {
               "expression": "user_id",

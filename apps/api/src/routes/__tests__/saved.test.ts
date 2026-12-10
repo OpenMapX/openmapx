@@ -772,7 +772,7 @@ describe("label spelling", () => {
   it("updates the row a concurrent first write created instead of failing", async () => {
     dbMock.queueSelect([]); // first attempt: no row yet
     dbMock.db.insert.mockImplementationOnce(() =>
-      makeQueryChain(Promise.reject(uniqueViolation("labeled_place_user_id_label_key"))),
+      makeQueryChain(Promise.reject(uniqueViolation("labeled_place_user_id_lower_label_key"))),
     );
     dbMock.queueSelect([{ id: "0193e4a0-0000-7000-8000-000000000202" }]); // retry finds it
     const res = await app.inject({

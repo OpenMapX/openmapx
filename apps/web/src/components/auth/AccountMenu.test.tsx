@@ -10,6 +10,7 @@ const clearKeypair = vi.fn();
 const removeQueries = vi.fn();
 
 vi.mock("@openmapx/core", () => ({
+  SHARES_QUERY_KEY: "shares",
   authClient: { signOut },
   getInitials: () => "AA",
   proxyImageUrl: (url: string) => url,
@@ -59,6 +60,7 @@ describe("AccountMenu sign-out", () => {
     await user.click(screen.getByRole("menuitem", { name: "account.signOut" }));
     expect(clearKeypair).toHaveBeenCalledTimes(1);
     expect(removeQueries).toHaveBeenCalledWith({ queryKey: ["mangrove-keypair"] });
+    expect(removeQueries).toHaveBeenCalledWith({ queryKey: ["shares"] });
     expect(signOut).not.toHaveBeenCalled();
     await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
   });
