@@ -1,0 +1,127 @@
+import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { RESTORE_REPLAY_PENDING_MESSAGE } from "../packages/core/src/jobs/restore-replay-marker";
+
+const root = resolve(import.meta.dirname, "..");
+const read = (path: string) => readFileSync(resolve(root, path), "utf8");
+
+interface WorkflowStep {
+  name?: string;
+  if?: string;
+  uses?: string;
+  run?: string;
+  env?: Record<string, string>;
+}
+interface WorkflowJob {
+  needs?: string | string[];
+  "timeout-minutes"?: number;
+  permissions?: Record<string, string>;
+  steps: WorkflowStep[];
+}
+interface Workflow {
+  on: Record<string, unknown>;
+  permissions?: Record<string, string>;
+  jobs: Record<string, WorkflowJob>;
+}
+const parseWorkflow = (path: string) => parse(read(path)) as Workflow;
+
+const workflow = parseWorkflow(".github/workflows/restore-rehearsal.yml");
+const script = read("scripts/ci/restore-rehearsal.sh");
+
+describe("restore rehearsal", () => {
+  it("runs only on the nightly schedule and on manual dispatch", () => {
+    expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
+    expect(workflow.on.schedule).toEqual([{ cron: "47 2 * * *" }]);
+  });
+
+  it("is not needed by any job of the pull-request workflow", () => {
+    const ci = parseWorkflow(".github/workflows/ci.yml");
+    for (const job of Object.values(ci.jobs)) {
+      expect([job.needs ?? []].flat()).not.toContain("restore-rehearsal");
+    }
+    expect(JSON.stringify(ci)).not.toContain("restore-rehearsal.yml");
+    // No other workflow calls or waits for it either.
+    for (const name of readdirSync(resolve(root, ".github/workflows"))) {
+      if (name === "restore-rehearsal.yml") continue;
+      expect(read(`.github/workflows/${name}`), name).not.toContain("restore-rehearsal");
+    }
+  });
+
+  it("is one read-only job within 100 minutes, with every action pinned by commit", () => {
+    expect(workflow.permissions).toEqual({ contents: "read" });
+    const jobs = Object.values(workflow.jobs);
+    expect(jobs).toHaveLength(1);
+    const [job] = jobs;
+    expect(job?.["timeout-minutes"]).toBe(100);
+    expect(job?.permissions).toEqual({ contents: "read" });
+    for (const step of job?.steps ?? []) {
+      if (!step.uses || step.uses.startsWith("./")) continue;
+      expect(step.uses).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+    }
+    expect(job?.steps.some((step) => step.run === "bash scripts/ci/restore-rehearsal.sh")).toBe(
+      true,
+    );
+  });
+
+  it("covers the steps the spec requires", () => {
+    for (const fragment of [
+      "--no-env",
+      "backup import",
+      "--identity",
+      "restore-instance",
+      "--stop-after-swap",
+      "--resume",
+      "restore_replay_pending",
+      "Took over the lease",
+      "age --decrypt",
+      "backup-restored",
+      "openconditions",
+      "useradd -u 2001",
+      "docker image rm",
+      "event=pull",
+      "restore-rehearsal-s3.ts",
+      "verify",
+    ]) {
+      expect(script, fragment).toContain(fragment);
+    }
+  });
+
+  it("expects the API and data-manager to refuse with the replay message", () => {
+    expect(script).toContain(RESTORE_REPLAY_PENDING_MESSAGE.replaceAll("`", "\\`"));
+  });
+
+  it("installs openconditions from the catalogue as the extension with a database role", () => {
+    expect(script).toMatch(/^rehearsal_extension="openconditions"$/m);
+    expect(script).toMatch(/^extension_role="openconditions_ingest"$/m);
+    expect(script).toContain("SET ROLE $extension_role;");
+    expect(script).toContain('install_case_extension "$rehearsal_extension"');
+  });
+
+  it("sources the smoke scripts without running them", () => {
+    expect(script).toMatch(/source "\$root\/scripts\/ci\/update-smoke\.sh"/);
+    expect(script).toMatch(/if \[\[ "\$\{BASH_SOURCE\[0\]\}" == "\$0" \]\]; then\s+rehearsal_main/);
+    const sourced = spawnSync(
+      "bash",
+      [
+        "-c",
+        'source "$1" >/dev/null && declare -F rehearsal_main',
+        "rehearsal",
+        "scripts/ci/restore-rehearsal.sh",
+      ],
+      { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH ?? "" } },
+    );
+    expect(sourced.status, sourced.stderr).toBe(0);
+    expect(sourced.stdout.trim()).toBe("rehearsal_main");
+  });
+
+  it("parses as bash", () => {
+    const checked = spawnSync("bash", ["-n", "scripts/ci/restore-rehearsal.sh"], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    expect(checked.status, checked.stderr).toBe(0);
+  });
+});

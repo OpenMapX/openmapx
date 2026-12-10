@@ -1,0 +1,938 @@
+#!/usr/bin/env bash
+# Rehearses the disaster recovery of the backup guide on real Docker: an
+# installation is backed up to an S3 server, destroyed with its images, and
+# rebuilt on a fresh instance directory from its off-host copies.
+#
+#   scripts/ci/restore-rehearsal.sh
+#
+#   1. Release R1 is built from this checkout and published to the update
+#      smoke's local registry, then installed through R1's launcher, without a
+#      checkout, into /srv/omx-old as the user omxold (uid 2001), so the
+#      restored host's user differs. MinIO serves as the S3 target, with a
+#      lifecycle rule for the target's prefix, and a post-quantum hybrid age
+#      key is generated with the stock age-keygen.
+#   2. Two users with saved places, a secret setting, the target's
+#      credentials in the vault, the adopted backup retention and recipient,
+#      and openconditions from the catalogue: the extension with database
+#      roles. A marker table is written in its schema as its own role.
+#   3. Multipart uploads against MinIO through the API's client and the S3
+#      target (restore-rehearsal-s3.ts); then the scheduled backup S, its
+#      copy, and S's restore test against the real PostGIS image.
+#   4. User B is erased, then the manual backup M is taken and copied, so M's
+#      erasure journal holds the erasure S does not.
+#   5. Release R2 (R1 with one more label) is published and its launcher
+#      printed. The old instance, its directory and every image it ran are
+#      removed, except the image R2's launcher runs; image pulls are logged
+#      from then on.
+#   6. `openmapx init --no-env` with R2's launcher in /srv/omx-new; S's and
+#      M's copies are fetched from MinIO, S is decrypted with the stock age CLI
+#      and its components checked against its manifest, and both are imported.
+#   7. `restore-instance S` through R2's launcher, which re-runs itself in R1,
+#      is stopped right after the database swap: the replay marker is set, the
+#      API and data-manager refuse to start, and the lease is still held. The
+#      resumed run takes the lease over and finishes.
+#   8. The restored instance is checked: sign-ins and sessions, saved places,
+#      the erased user, the secrets, the adopted configuration, the rewritten
+#      user and groups, the extension's role and data, the images pulled back,
+#      the stack's health and the attention item.
+#
+# The script reuses scripts/ci/install-smoke.sh and scripts/ci/update-smoke.sh
+# (sourced) and is as destructive: it removes the compose project "openmapx",
+# the registry and MinIO containers, /srv/omx-old and /srv/omx-new, the images
+# the old instance ran and the user omxold. Run it only on a throwaway Linux
+# host with Docker Engine and password-less sudo, never beside a deployment.
+#
+# INSTALL_SMOKE_SKIP_BUILD=1 reuses images already tagged as the manifests name
+# them. UPDATE_SMOKE_DIAGNOSTICS_DIR receives the diagnostics of a failed run.
+# RESTORE_REHEARSAL_EVENTS_PID_FILE, when set, receives the process id of the
+# image event log, so a caller can stop it after a killed run.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=scripts/ci/update-smoke.sh
+source "$root/scripts/ci/update-smoke.sh"
+
+old_user="omxold"
+old_uid=2001
+old_dir="/srv/omx-old"
+new_dir="/srv/omx-new"
+old_launcher="/usr/local/bin/openmapx-rehearsal-r1"
+new_launcher="/usr/local/bin/openmapx-rehearsal-r2"
+# MinIO's community images left Docker Hub; this is a maintained build of the
+# same server and client.
+minio_image="pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372"
+mc_image="pgsty/mc:RELEASE.2026-08-04T00-00-00Z@sha256:b57234d21057175b6c3358509733128e35da330094aaacf37bf33348b11d1f92"
+minio_name="openmapx-restore-rehearsal-minio"
+minio_port=19000
+minio_user="rehearsal"
+minio_secret=""
+minio_endpoint=""
+bucket="omx-rehearsal"
+target_prefix="rehearsal/"
+retention_days=14
+rehearsal_extension="openconditions"
+extension_role="openconditions_ingest"
+admin_email="restore-rehearsal@openmapx.org"
+user_a_email="rehearsal-a@openmapx.org"
+user_b_email="rehearsal-b@openmapx.org"
+user_a_password=""
+user_b_password=""
+# RESTORE_REPLAY_PENDING_MESSAGE, which every release prints.
+replay_pending_message="This database was restored and the erasure journal has not been replayed. Run \`openmapx backup replay-erasures\`."
+
+# The instance the openmapx function drives: its directory, its launcher and
+# the account the launcher runs as (empty for this user).
+instance_dir=""
+instance_launcher=""
+instance_runner=()
+
+age_identity=""
+age_recipient=""
+r1_digest=""
+scheduled_backup=""
+manual_backup=""
+marker=""
+smtp_password=""
+admin_header=""
+pull_events_pid=""
+removed_images=""
+
+# Every instance command runs through the selected instance's launcher in its
+# directory, as an operator runs it. The functions of the smoke scripts call
+# this one.
+openmapx() {
+  [[ -n "$instance_dir" ]] || fail "no instance is selected"
+  (cd "$instance_dir" && ${instance_runner[@]+"${instance_runner[@]}"} "$instance_launcher" "$@")
+}
+
+# Extension commands talk to the API only, so the checkout's CLI runs them: the
+# launcher's container cannot read this user's session file.
+admin_cli() {
+  NODE_TLS_REJECT_UNAUTHORIZED=0 pnpm --silent openmapx "$@" --session-file "$cookie_file" --api-origin https://localhost
+}
+
+select_old_instance() {
+  instance_dir="$old_dir"
+  instance_launcher="$old_launcher"
+  instance_runner=(sudo -n -u "$old_user" -H)
+}
+
+select_new_instance() {
+  instance_dir="$new_dir"
+  instance_launcher="$new_launcher"
+  instance_runner=()
+}
+
+# Calls the API and prints the HTTP status (000 without an answer); the body is
+# in $work/response.json. The session travels as a header file, the body on
+# stdin, so neither shows in the process list:
+#   api <cookie header file, or -> <METHOD> <path> [<json body>]
+api() {
+  local header="$1" method="$2" path="$3" args=()
+  if (($# > 3)); then
+    args+=(--header "content-type: application/json" --data-binary @-)
+  fi
+  if [[ "$method" != GET ]]; then
+    args+=(--header "idempotency-key: rehearsal-$(openssl rand -hex 16)")
+  fi
+  if [[ "$header" != - ]]; then
+    args+=(--header "@$header")
+  fi
+  curl --silent --insecure --max-time 60 --request "$method" --header "origin: https://localhost" \
+    --output "$work/response.json" --write-out '%{http_code}' \
+    "${args[@]}" "https://localhost$path" <<<"${4-}" || true
+}
+
+# The error code and message of the last answer, never the rest of its body.
+api_error() {
+  node -e '
+    try {
+      const body = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+      console.log([body.code, body.error, body.message].filter((part) => typeof part === "string").join(": ").slice(0, 300));
+    } catch {
+      console.log("no JSON answer");
+    }
+  ' "$work/response.json"
+}
+
+# Like api, but fails unless the answer is a success.
+api_ok() {
+  local status
+  status="$(api "$@")"
+  [[ "$status" == 2?? ]] || fail "$2 $3 answered HTTP $status ($(api_error))"
+}
+
+# Prints a value of the last answer: a JavaScript expression of its body j.
+# Fails when the value is null or undefined.
+json_get() {
+  # shellcheck disable=SC2016 # JavaScript template literals, not shell expansions.
+  node -e '
+    const j = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    const value = new Function("j", `return (${process.argv[2]});`)(j);
+    if (value === undefined || value === null) process.exit(1);
+    console.log(typeof value === "string" ? value : JSON.stringify(value));
+  ' "$work/response.json" "$1"
+}
+
+# Writes the administrator's session, as sign_in_admin left it, as a header file.
+refresh_admin_header() {
+  admin_header="$work/admin.cookie-header"
+  (umask 077 && { printf 'cookie: ' && cat "$cookie_file"; } >"$admin_header")
+}
+
+# Signs a user in and writes the session cookie as a header file. Returns
+# non-zero when the API refuses the sign-in.
+#   sign_in_user <email> <password> <header file>
+sign_in_user() {
+  local jar="$work/sign-in.jar" status
+  rm -f "$jar"
+  status="$(curl --silent --insecure --max-time 30 --cookie-jar "$jar" \
+    --header "content-type: application/json" --header "origin: https://localhost" \
+    --output /dev/null --write-out '%{http_code}' --data-binary @- \
+    https://localhost/api/auth/sign-in/email <<<"{\"email\":\"$1\",\"password\":\"$2\"}")" || true
+  [[ "$status" == 200 ]] || return 1
+  (umask 077 && awk '$6 ~ /better-auth\.session_token$/ { print "cookie: " $6 "=" $7 }' "$jar" >"$3")
+  rm -f "$jar"
+  [[ -s "$3" ]]
+}
+
+# Signs a user up, verifies the address as an operator does and signs it in.
+#   create_user <email> <password> <name> <header file>
+create_user() {
+  local status
+  status="$(api - POST /api/auth/sign-up/email "{\"email\":\"$1\",\"password\":\"$2\",\"name\":\"$3\"}")"
+  [[ "$status" == 200 ]] || fail "the sign-up of $1 answered HTTP $status ($(api_error))"
+  openmapx users verify "$1" >/dev/null || fail "users verify $1 failed"
+  sign_in_user "$1" "$2" "$4" || fail "$1 could not sign in"
+}
+
+# Saves one place in a new list of the user.
+#   save_place <header file> <list name> <place name> <lat> <lng>
+save_place() {
+  local list
+  api_ok "$1" POST /api/saved/lists "{\"name\":\"$2\"}"
+  list="$(json_get 'j.id')" || fail "creating the list $2 returned no id"
+  api_ok "$1" POST "/api/saved/lists/$list/places" "{\"name\":\"$3\",\"lat\":$4,\"lng\":$5}"
+}
+
+# Runs SQL from stdin in the platform database as the superuser, quietly.
+platform_sql() {
+  local postgis
+  postgis="$(service_containers postgis | head -1)"
+  [[ -n "$postgis" ]] || fail "no postgis container is running"
+  docker exec -i "$postgis" psql -U postgres -d openmapx -h /var/run/postgresql \
+    -v ON_ERROR_STOP=1 --no-psqlrc --quiet --tuples-only --no-align
+}
+
+# The id of the newest application job of a type, optionally for one backup
+# name, once one exists:
+#   wait_for_new_job <type> <backup name or ""> <timeout seconds>
+wait_for_new_job() {
+  local type="$1" name="$2" deadline=$((SECONDS + $3)) id status
+  while true; do
+    status="$(api "$admin_header" GET "/api/admin/jobs?limit=100")"
+    if [[ "$status" == 200 ]] && id="$(TYPE="$type" NAME="$name" node -e '
+      const { jobs } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+      const found = jobs
+        .filter((job) => job.type === process.env.TYPE)
+        .filter((job) => !process.env.NAME || job.payload?.name === process.env.NAME)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      if (!found) process.exit(1);
+      console.log(found.id);
+    ' "$work/response.json")"; then
+      echo "$id"
+      return 0
+    fi
+    ((SECONDS < deadline)) || fail "no $type job${name:+ for $name} appeared within $3 seconds"
+    sleep 10
+  done
+}
+
+# A value of an application job's result, after the job ended.
+#   job_result <job id> <expression of the result r>
+job_result() {
+  api_ok "$admin_header" GET "/api/admin/jobs/$1?source=application"
+  json_get "((r) => $2)(j.result ?? {})"
+}
+
+# The image of a service in a published release's manifest.
+release_image() {
+  node -e '
+    const manifest = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    const image = manifest.images[process.argv[2]];
+    if (typeof image !== "string") process.exit(1);
+    console.log(image);
+  ' "$work/manifest-$1/release-manifest.json" "$2"
+}
+
+# Installs the launcher an ops-agent image prints for itself, as an operator
+# installs a release's launcher asset.
+#   install_launcher <ops-agent image by digest> <path>
+install_launcher() {
+  local image="$1" launcher="$work/launcher"
+  docker run --rm --entrypoint /sbin/tini "$image" -- node /app/apps/ops-agent/dist/cli.mjs \
+    launcher print --image "$image" >"$launcher" || fail "$image printed no launcher"
+  grep -qxF "BOOTSTRAP_IMAGE='$image'" "$launcher" || fail "the launcher $image printed does not bootstrap it"
+  sudo -n install -m 0755 "$launcher" "$2"
+  rm -f "$launcher"
+}
+
+# Runs the MinIO client against the rehearsal's server with a host directory
+# at /work. The credentials reach it in its environment.
+#   mc_run <host directory> <mc arguments>...
+mc_run() {
+  local mount="$1"
+  shift
+  MC_HOST_local="http://$minio_user:$minio_secret@127.0.0.1:$minio_port" \
+    docker run --rm -i --network host --user "$(id -u):$(id -g)" \
+    --env MC_HOST_local --env HOME=/tmp --env MC_CONFIG_DIR=/tmp/.mc \
+    --volume "$mount:/work" "$mc_image" "$@"
+}
+
+# Applies the settings of the old instance's .env through this user's copy;
+# the file stays owned by omxold with mode 0600.
+#   edit_old_env <function setting the values>
+edit_old_env() {
+  local copy="$work/old.env" original="$old_dir/infra/docker/.env" saved="$env_file"
+  sudo -n install -m 0600 -o "$(id -u)" -g "$(id -g)" "$original" "$copy" || fail "could not read $original"
+  env_file="$copy"
+  "$1"
+  env_file="$saved"
+  sudo -n install -m 0600 -o "$old_user" -g "$old_user" "$copy" "$original"
+  rm -f "$copy"
+}
+
+old_environment() {
+  set_env DOMAIN localhost
+  set_env ACME_EMAIL restore-rehearsal@openmapx.org
+  set_env_secret POSTGRES_PASSWORD
+  set_env_secret BETTER_AUTH_SECRET
+  set_env TRANSITOUS_COUNTRIES de
+  set_env TRANSITOUS_SYNC_CRON disabled
+  set_env NOTABLE_PLACES_REFRESH_CRON off
+  set_env OPENMAPX_RELEASE main
+  set_env OPENMAPX_RELEASE_MANIFEST_REPOSITORY "$registry/release-manifest"
+  # The weekly restore test would hold the one long backup job the rehearsal's
+  # own restore test needs.
+  set_env BACKUPS_VERIFY_WEEKLY false
+}
+
+rehearsal_install_old_instance() {
+  step "Create the user $old_user and its instance directory"
+  sudo -n useradd -u 2001 -G docker --no-create-home --shell /usr/sbin/nologin "$old_user"
+  [[ "$(id -u "$old_user")" == "$old_uid" ]] || fail "$old_user does not have uid $old_uid"
+  sudo -n install -d -o "$old_user" -g "$old_user" -m 0755 "$old_dir"
+
+  release_counter=0
+  publish_release
+  install_launcher "$(release_image update-smoke-r1 ops-agent)" "$old_launcher"
+  select_old_instance
+
+  step "Install release R1 through its launcher"
+  logged init-old openmapx init . || fail "openmapx init failed"
+  edit_old_env old_environment
+  logged release openmapx compose release || fail "compose release failed"
+  local checked
+  checked="$(check_release)"
+  r1_digest="${checked#* }"
+  [[ "$r1_digest" =~ ^[a-f0-9]{64}$ ]] || fail "R1 has no manifest digest: $checked"
+  logged render openmapx compose render || fail "compose render failed"
+  logged start openmapx services start postgis redis traefik api data-manager ||
+    fail "services start failed"
+  logged up openmapx compose up || fail "compose up failed"
+  assert_stack_healthy
+  [[ "$(image_id_of api)" == "$(expected_image_id api update-smoke-r1)" ]] ||
+    fail "the API does not run R1"
+  [[ "$(sudo -n stat -c %u "$old_dir/infra/docker/state")" == "$old_uid" ]] ||
+    fail "the old instance's state is not owned by $old_user"
+  create_admin_session
+  refresh_admin_header
+}
+
+rehearsal_start_minio() {
+  step "Start MinIO with a lifecycle rule and generate the age key"
+  read -r minio_secret < <(openssl rand -hex 24) || fail "could not generate the MinIO secret"
+  [[ -z "${GITHUB_ACTIONS:-}" ]] || echo "::add-mask::$minio_secret"
+  docker rm --force "$minio_name" >/dev/null 2>&1 || true
+  # On the host's network: the API reaches it at the address of the default
+  # bridge's gateway, which is private, through the target's configured endpoint.
+  MINIO_ROOT_USER="$minio_user" MINIO_ROOT_PASSWORD="$minio_secret" \
+    docker run --detach --name "$minio_name" --network host \
+    --env MINIO_ROOT_USER --env MINIO_ROOT_PASSWORD \
+    "$minio_image" server /data --address ":$minio_port" --console-address ":$((minio_port + 1))" >/dev/null ||
+    fail "could not start MinIO"
+  local deadline=$((SECONDS + 120)) gateway
+  until curl --fail --silent --max-time 5 "http://127.0.0.1:$minio_port/minio/health/live" >/dev/null; do
+    ((SECONDS < deadline)) || fail "MinIO did not answer"
+    sleep 2
+  done
+  gateway="$(docker network inspect bridge --format '{{(index .IPAM.Config 0).Gateway}}')" ||
+    fail "the default bridge has no gateway"
+  [[ "$gateway" =~ ^[0-9.]+$ ]] || fail "the default bridge's gateway is not an IPv4 address: $gateway"
+  minio_endpoint="http://$gateway:$minio_port"
+
+  mc_run "$work" mb "local/$bucket" >/dev/null || fail "could not create the bucket"
+  # The bucket is not versioned, so no noncurrent-version rule is needed. The
+  # expiry covers the adopted retention plus the day the target allows.
+  local expiry="\"ID\":\"openmapx-rehearsal\",\"Status\":\"Enabled\",\"Filter\":{\"Prefix\":\"$target_prefix\"},\"Expiration\":{\"Days\":$((retention_days + 1))}"
+  printf '{"Rules":[{%s,"AbortIncompleteMultipartUpload":{"DaysAfterInitiation":1}}]}\n' "$expiry" \
+    >"$work/lifecycle.json"
+  if ! mc_run "$work" ilm import "local/$bucket" <"$work/lifecycle.json"; then
+    # MinIO ends unfinished uploads itself after a day; the expiry is what the target checks.
+    echo "::warning title=restore-rehearsal::MinIO refused the incomplete-upload rule; keeping the expiry alone"
+    printf '{"Rules":[{%s}]}\n' "$expiry" >"$work/lifecycle.json"
+    mc_run "$work" ilm import "local/$bucket" <"$work/lifecycle.json" ||
+      fail "MinIO refused the lifecycle rule"
+  fi
+  mc_run "$work" ilm rule ls "local/$bucket" || fail "MinIO lists no lifecycle rule"
+
+  age_identity="$work/age-identity.txt"
+  age-keygen -pq -o "$age_identity" 2>/dev/null || fail "age-keygen could not generate a key"
+  age_recipient="$(age-keygen -y "$age_identity")" || fail "the age key has no recipient"
+  [[ "$age_recipient" == age1pq1* ]] || fail "age-keygen did not generate a hybrid key: ${age_recipient:0:12}"
+}
+
+# The scheduled backup copies to the target: configured, its credentials in
+# the vault, enabled, and listing.
+rehearsal_configure_target() {
+  step "Configure the S3 target"
+  local key value revision
+  api_ok "$admin_header" PATCH /api/admin/integrations/backup-target-s3/config \
+    "{\"endpoint\":\"$minio_endpoint\",\"region\":\"us-east-1\",\"bucket\":\"$bucket\",\"prefix\":\"$target_prefix\",\"pathStyle\":true,\"providerName\":\"MinIO rehearsal\"}"
+  for key in accessKeyId secretAccessKey; do
+    value="$minio_user"
+    [[ "$key" == accessKeyId ]] || value="$minio_secret"
+    api_ok "$admin_header" GET /api/admin/credentials/backup-target-s3
+    revision="$(json_get 'j.configurationRevision')" || fail "the target's credentials have no revision"
+    api_ok "$admin_header" PUT "/api/admin/credentials/backup-target-s3/$key" \
+      "{\"expectedRevision\":\"$revision\",\"value\":\"$value\"}"
+  done
+  api_ok "$admin_header" POST /api/admin/integrations/backup-target-s3/enable '{}'
+  wait_for_target_listing
+}
+
+# Waits until the backups page lists the target; prints its copies' names.
+wait_for_target_listing() {
+  local deadline=$((SECONDS + 600)) state=""
+  while true; do
+    if [[ "$(api "$admin_header" GET /api/admin/services/backups)" == 200 ]]; then
+      state="$(json_get 'j.target?.state ?? "none"')" || state="none"
+      case "$state" in
+        listed)
+          json_get '(j.target.copies ?? []).map((copy) => copy.name).join(" ")' || true
+          return 0
+          ;;
+        failed) fail "the target failed: $(json_get 'j.target.error ?? "no error"')" ;;
+      esac
+    fi
+    ((SECONDS < deadline)) || fail "the target is not listed after ten minutes (state $state)"
+    sleep 10
+  done
+}
+
+rehearsal_adopt_configuration() {
+  step "Adopt the backup retention and recipient"
+  local body job
+  prepare_agent_registry_access update-smoke-r1
+  api_ok "$admin_header" GET /api/admin/platform/configuration
+  body="$(RECIPIENT="$age_recipient" DAYS="$retention_days" node -e '
+    const current = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    console.log(JSON.stringify({
+      expectedCurrentRevisionId: current.expectedCurrentRevisionId ?? null,
+      changes: {
+        version: 1,
+        backupRetentionDays: { source: "database", value: Number(process.env.DAYS) },
+        backupRecipients: { source: "database", value: [process.env.RECIPIENT] },
+      },
+    }));
+  ' "$work/response.json")"
+  api_ok "$admin_header" POST /api/admin/platform/configuration/preview "$body"
+  body="$(node -e '
+    const { preview } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    console.log(JSON.stringify({
+      expectedCurrentRevisionId: preview.expectedCurrentRevisionId,
+      previewFingerprint: preview.previewFingerprint,
+      confirmations: preview.requiredConfirmation,
+    }));
+  ' "$work/response.json")"
+  api_ok "$admin_header" POST /api/admin/platform/configuration/apply "$body"
+  job="$(json_get 'j.jobId')" || fail "the platform apply returned no job"
+  wait_for_job "$job" 1200
+  assert_adopted_configuration
+}
+
+assert_adopted_configuration() {
+  api_ok "$admin_header" GET /api/admin/platform/configuration
+  [[ "$(json_get 'j.values.backupRetentionDays')" == "$retention_days" ]] ||
+    fail "the applied backup retention is not $retention_days days"
+  json_get 'j.values.backupRecipients' >"$work/recipients.json" || fail "no backup recipients are applied"
+  RECIPIENT="$age_recipient" node -e '
+    const recipients = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    process.exit(recipients.includes(process.env.RECIPIENT) ? 0 : 1);
+  ' "$work/recipients.json" || fail "the applied backup recipients do not hold the rehearsal's key"
+}
+
+# openconditions with the settings its acceptance program prints, as the
+# nightly install smoke installs it, and a marker table in its schema written
+# as its own database role.
+rehearsal_install_extension() {
+  step "Collect the settings of $rehearsal_extension"
+  local manifest_url acceptance_url program output line key value index=0 seen=" "
+  local pairs=("instanceId=rehearsal.example.org") args=()
+  manifest_url="$(resolve_store_extension_manifest_url "$rehearsal_extension")"
+  acceptance_url="$(acceptance_url_for_manifest "$manifest_url")"
+  program="$work/acceptance/openmapx-acceptance.mjs"
+  mkdir -p "$work/acceptance"
+  curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
+    --max-filesize 5000000 --max-time 120 --output "$program" "$acceptance_url" ||
+    fail "could not download the acceptance program of $rehearsal_extension"
+  output="$(node "$program" --settings)" || fail "the acceptance program printed no settings"
+  while IFS= read -r line; do
+    line="${line%$'\r'}"
+    [[ -z "$line" ]] || pairs+=("$line")
+  done <<<"$output"
+  (umask 077 && mkdir -p "$work/extension-settings")
+  for line in "${pairs[@]}"; do
+    [[ "$line" == *=* && -n "${line%%=*}" ]] || fail "invalid extension setting (expected key=value)"
+    key="${line%%=*}"
+    value="${line#*=}"
+    [[ "$seen" != *" $key "* ]] || continue
+    seen+="$key "
+    index=$((index + 1))
+    (umask 077 && printf '%s\n' "$value" >"$work/extension-settings/$index")
+    args+=(--set-file "$key=$work/extension-settings/$index")
+  done
+
+  prepare_agent_registry_access update-smoke-r1
+  install_case_extension "$rehearsal_extension" "${args[@]}"
+  [[ "$extension_id" == "$rehearsal_extension" ]] || fail "installed $extension_id, not $rehearsal_extension"
+
+  step "Write a marker table as the extension's database role"
+  local deadline=$((SECONDS + 600))
+  until [[ "$(platform_sql <<<"SELECT count(*) FROM pg_catalog.pg_namespace WHERE nspname = 'conditions'")" == 1 ]]; do
+    ((SECONDS < deadline)) || fail "the extension created no schema conditions"
+    sleep 10
+  done
+  read -r marker < <(openssl rand -hex 16) || fail "could not generate the marker"
+  platform_sql <<SQL || fail "could not write the marker table as $extension_role"
+SET ROLE $extension_role;
+CREATE TABLE conditions.rehearsal_marker (id integer PRIMARY KEY, note text NOT NULL);
+INSERT INTO conditions.rehearsal_marker (id, note) VALUES (1, '$marker'), (2, 'second row');
+SQL
+}
+
+rehearsal_seed_data() {
+  step "Create the users, their saved places and the secrets"
+  read -r user_a_password < <(openssl rand -hex 24) || fail "could not generate a password"
+  read -r user_b_password < <(openssl rand -hex 24) || fail "could not generate a password"
+  read -r smtp_password < <(openssl rand -hex 24) || fail "could not generate a password"
+  create_user "$user_a_email" "$user_a_password" "Rehearsal A" "$work/user-a.cookie-header"
+  create_user "$user_b_email" "$user_b_password" "Rehearsal B" "$work/user-b.cookie-header"
+  save_place "$work/user-a.cookie-header" "Rehearsal A" "Aachen Cathedral" 50.7747 6.0839
+  save_place "$work/user-b.cookie-header" "Rehearsal B" "Cologne Cathedral" 50.9413 6.9583
+  api_ok "$admin_header" PATCH /api/admin/settings "{\"smtp.password\":\"$smtp_password\"}"
+  assert_secret_setting
+  rehearsal_configure_target
+  rehearsal_adopt_configuration
+  rehearsal_install_extension
+}
+
+# The secret setting is stored and opens with the secrets key.
+assert_secret_setting() {
+  api_ok "$admin_header" GET /api/admin/settings
+  [[ "$(json_get '(j.groups.flatMap((group) => group.settings).find((s) => s.key === "smtp.password") ?? {}).source')" == database ]] ||
+    fail "the secret setting smtp.password is not stored"
+  [[ "$(json_get '(j.groups.flatMap((group) => group.settings).find((s) => s.key === "smtp.password") ?? {}).unreadable === true')" == false ]] ||
+    fail "the secret setting smtp.password does not open with the secrets key"
+}
+
+rehearsal_multipart_check() {
+  step "Upload in parts to MinIO through the API's client and the S3 target"
+  REHEARSAL_S3_ENDPOINT="$minio_endpoint" REHEARSAL_S3_BUCKET="$bucket" \
+    REHEARSAL_S3_PREFIX="$target_prefix" REHEARSAL_S3_ACCESS_KEY_ID="$minio_user" \
+    REHEARSAL_S3_SECRET_ACCESS_KEY="$minio_secret" \
+    pnpm -C scripts exec tsx ci/restore-rehearsal-s3.ts || fail "the multipart upload check failed"
+}
+
+rehearsal_scheduled_backup() {
+  step "Take the scheduled backup S and copy it"
+  local time job copy verify
+  time="$(date -u -d '+2 minutes' +%H:%M)"
+  api_ok "$admin_header" PATCH /api/admin/settings "{\"backups.scheduleTime\":\"$time\"}"
+  api_ok "$admin_header" GET /api/admin/services/backups/status
+  [[ "$(json_get 'j.scheduleTime')" == "$time" ]] || fail "the backup time $time was not adopted"
+  # The schedule runs every five minutes, so the slot is served within ten.
+  job="$(wait_for_new_job backup.schedule.run "" 900)"
+  wait_for_job "$job" 1800
+  scheduled_backup="$(job_result "$job" 'r.backupId')" || fail "the scheduled backup has no name"
+  echo "Scheduled backup: $scheduled_backup"
+  copy="$(wait_for_new_job backup.copy.run "$scheduled_backup" 900)"
+  wait_for_job "$copy" 1800
+
+  step "Verify S with the restore test"
+  api_ok "$admin_header" POST "/api/admin/services/backups/$scheduled_backup/verify" '{"level":"restore"}'
+  verify="$(json_get 'j.jobId')" || fail "the verify returned no job"
+  wait_for_job "$verify" 3600
+  api_ok "$admin_header" GET /api/admin/services/backups
+  [[ "$(BACKUP="$scheduled_backup" json_get '(j.backups.find((b) => b.name === process.env.BACKUP)?.checks?.restoreTest ?? {}).ok === true')" == true ]] ||
+    fail "the restore test of $scheduled_backup did not pass"
+}
+
+rehearsal_manual_backup() {
+  step "Erase user B"
+  local count job copy
+  sign_in_user "$user_b_email" "$user_b_password" "$work/user-b.cookie-header" ||
+    fail "user B could not sign in again"
+  api_ok "$work/user-b.cookie-header" POST /api/auth/delete-user "{\"password\":\"$user_b_password\"}"
+  count="$(platform_sql <<<"SELECT count(*) FROM public.\"user\" WHERE email = '$user_b_email'")"
+  [[ "$count" == 0 ]] || fail "user B still exists after the erasure"
+
+  step "Take the manual backup M with an off-host copy"
+  api_ok "$admin_header" POST /api/admin/services/backups '{"copyOffHost":true}'
+  job="$(json_get 'j.jobId')" || fail "the backup returned no job"
+  wait_for_job "$job" 1800
+  manual_backup="$(job_result "$job" 'r.backupId')" || fail "the manual backup has no name"
+  echo "Manual backup: $manual_backup"
+  copy="$(job_result "$job" 'r.copyJobId')" || copy="$(wait_for_new_job backup.copy.run "$manual_backup" 900)"
+  wait_for_job "$copy" 1800
+}
+
+rehearsal_destroy_old_instance() {
+  step "Publish release R2 and install its launcher"
+  publish_release
+  local r2_image r2_id references reference id
+  r2_image="$(release_image update-smoke-r2 ops-agent)" || fail "R2 has no ops-agent image"
+  install_launcher "$r2_image" "$new_launcher"
+  r2_id="$(docker image inspect --format '{{.Id}}' "$r2_image")" || fail "R2's ops-agent image is missing"
+
+  step "Record the images the old instance runs"
+  local images_file="$old_dir/infra/docker/state/ops-agent/configuration/current/images.json"
+  references="$(sudo -n cat "$images_file" | node -e '
+    const { images } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    for (const id of new Set(Object.values(images))) console.log(id);
+  ')" || fail "the old generation's images.json cannot be read"
+  # The extension's services and every other container of the stack as well,
+  # whatever images.json lists.
+  references+=$'\n'"$(docker ps --all --filter "label=com.docker.compose.project=$project" --format '{{.Image}}')"
+  removed_images="$work/removed-images.txt"
+  : >"$removed_images"
+  while IFS= read -r reference; do
+    [[ -n "$reference" ]] || continue
+    id="$(docker image inspect --format '{{.Id}}' "$reference")" || fail "the image $reference is missing"
+    [[ "$id" != "$r2_id" ]] || continue
+    grep -qF "$id " "$removed_images" && continue
+    docker image inspect --format '{{.Id}} {{range .RepoDigests}}{{.}} {{end}}{{range .RepoTags}}{{.}} {{end}}' "$id" \
+      >>"$removed_images"
+  done <<<"$references"
+  [[ -s "$removed_images" ]] || fail "the old instance ran no images"
+
+  step "Destroy the old instance"
+  stop_registry_forwarder
+  reset_project
+  sudo -n rm -rf -- "$old_dir"
+  [[ -z "$(project_containers)" ]] || fail "containers of the old instance are left"
+
+  step "Remove the old instance's images"
+  while read -r id _; do
+    docker image rm --force "$id" >/dev/null || fail "could not remove the image $id"
+  done <"$removed_images"
+  cat "$removed_images"
+
+  docker events --filter type=image --filter event=pull --format '{{.Actor.ID}}' >"$work/pulls.log" 2>&1 &
+  pull_events_pid=$!
+  if [[ -n "${RESTORE_REHEARSAL_EVENTS_PID_FILE:-}" ]]; then
+    echo "$pull_events_pid" >"$RESTORE_REHEARSAL_EVENTS_PID_FILE"
+  fi
+}
+
+# The name of the one object of the target's listing that ends in the suffix.
+#   target_object <listing file> <suffix>
+target_object() {
+  SUFFIX="$2" node -e '
+    const keys = require("node:fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean)
+      .map((line) => JSON.parse(line).key).filter((key) => typeof key === "string");
+    const found = keys.filter((key) => key.endsWith(process.env.SUFFIX));
+    if (found.length !== 1) process.exit(1);
+    console.log(found[0]);
+  ' "$1" || fail "the target holds no single object ending in $2"
+}
+
+rehearsal_fetch_and_import() {
+  step "Create the new instance directory with R2's launcher"
+  sudo -n install -d -o "$(id -u)" -g "$(id -g)" -m 0755 "$new_dir"
+  select_new_instance
+  logged init-new openmapx init . --no-env || fail "openmapx init --no-env failed"
+  [[ ! -e "$new_dir/infra/docker/.env" ]] || fail "openmapx init --no-env wrote .env"
+
+  step "Fetch the off-host copies of S and M"
+  local import_dir="$new_dir/rehearsal-import" name object scheduled_payload manual_payload
+  mkdir -m 0700 "$import_dir"
+  install -m 0600 "$age_identity" "$import_dir/identity.txt"
+  mc_run "$import_dir" ls --json "local/$bucket/$target_prefix" >"$work/target-listing.json" ||
+    fail "could not list the target"
+  local objects=()
+  for name in "$scheduled_backup" "$manual_backup"; do
+    object="$(target_object "$work/target-listing.json" ".$name.omxbackup.age")"
+    objects+=("$object")
+    object="$(target_object "$work/target-listing.json" ".$name.omxbackup.json")"
+    objects+=("$object")
+  done
+  for object in "${objects[@]}"; do
+    mc_run "$import_dir" cp --quiet "local/$bucket/$target_prefix$object" "/work/$object" >/dev/null ||
+      fail "could not fetch $object"
+  done
+  scheduled_payload="$import_dir/${objects[0]}"
+  manual_payload="$import_dir/${objects[2]}"
+
+  step "Decrypt S with the stock age CLI and check its components"
+  local decrypted="$work/decrypted"
+  mkdir -m 0700 "$decrypted"
+  age --decrypt --identity "$age_identity" "$scheduled_payload" | tar -x -C "$decrypted" -f - ||
+    fail "the stock age CLI could not decrypt $scheduled_payload"
+  # shellcheck disable=SC2016 # JavaScript template literals, not shell expansions.
+  node -e '
+    const { createHash } = require("node:crypto");
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const [directory, digest, name] = process.argv.slice(1);
+    const manifest = JSON.parse(fs.readFileSync(path.join(directory, "manifest.json"), "utf8"));
+    if (manifest.name !== name) throw new Error(`the manifest names ${manifest.name}, not ${name}`);
+    if (manifest.release?.manifestDigest !== digest)
+      throw new Error(`the backup was made by release ${manifest.release?.manifestDigest}, not R1`);
+    const components = manifest.components ?? [];
+    if (components.length === 0) throw new Error("the manifest lists no components");
+    for (const component of components) {
+      const file = path.join(directory, component.file);
+      const actual = createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+      if (actual !== component.sha256) throw new Error(`${component.file} does not match its digest`);
+    }
+    console.log(`${components.length} components match their digests`);
+  ' "$decrypted" "$r1_digest" "$scheduled_backup" || fail "the decrypted backup does not match its manifest"
+  rm -rf "$decrypted"
+
+  step "Import S and M with the identity"
+  logged import-scheduled openmapx backup import "$scheduled_payload" --identity "$import_dir/identity.txt" ||
+    fail "backup import of S failed"
+  logged import-manual openmapx backup import "$manual_payload" --identity "$import_dir/identity.txt" ||
+    fail "backup import of M failed"
+  for name in "$scheduled_backup" "$manual_backup"; do
+    [[ -f "$new_dir/infra/docker/backups/$name/manifest.json" ]] || fail "$name is not in the local store"
+  done
+}
+
+# Runs Compose on the generation the restored postgis container was started
+# from, as the agent does.
+#   restored_compose <compose arguments>...
+restored_compose() {
+  local postgis directory files
+  postgis="$(service_containers postgis | head -1)"
+  [[ -n "$postgis" ]] || fail "no postgis container runs"
+  directory="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$postgis")"
+  files="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$postgis")"
+  [[ -n "$directory" && -n "$files" && "$files" != *,* ]] || fail "postgis names no single compose file"
+  docker compose --project-name "$project" --project-directory "$directory" \
+    --env-file "$new_dir/infra/docker/.env" -f "$files" "$@"
+}
+
+rehearsal_restore_instance() {
+  step "Restore S and stop right after the database swap"
+  local status=0 pending lease service container deadline
+  logged swap openmapx backup restore-instance "$scheduled_backup" --yes --stop-after-swap || status=$?
+  ((status == 75)) || fail "restore-instance --stop-after-swap exited with $status, not 75"
+  grep -F "Running restore-instance in release" "$work/swap.log" | grep -F "(sha256:$r1_digest)" >/dev/null ||
+    fail "restore-instance did not run in R1 (sha256:$r1_digest)"
+
+  step "Check the replay marker"
+  pending="$(platform_sql <<<"SELECT backup FROM public.restore_replay_pending")"
+  [[ "$pending" == "$scheduled_backup" ]] || fail "restore_replay_pending holds '${pending}', not $scheduled_backup"
+
+  step "Start the API and data-manager on the unreplayed database"
+  restored_compose up --detach --no-deps api data-manager >/dev/null || fail "could not start api and data-manager"
+  for service in api data-manager; do
+    deadline=$((SECONDS + 180))
+    while true; do
+      container="$(service_containers "$service" | head -1)"
+      if [[ -n "$container" ]] &&
+        docker logs "$container" 2>&1 | grep -F "$replay_pending_message" >/dev/null; then
+        break
+      fi
+      ((SECONDS < deadline)) || fail "$service did not refuse to start on the unreplayed database"
+      sleep 5
+    done
+    [[ "$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container")" != healthy ]] ||
+      fail "$service became healthy on the unreplayed database"
+  done
+  restored_compose rm --stop --force api data-manager >/dev/null || fail "could not remove api and data-manager"
+
+  step "Check that the interrupted run still holds its lease"
+  lease="$(node -e '
+    const state = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+    if (!state.lease?.leaseId) process.exit(1);
+    console.log(state.lease.leaseId);
+  ' "$new_dir/infra/docker/state/restore-instance.json")" || fail "the progress file names no lease"
+  # shellcheck disable=SC2016 # JavaScript template literals, not shell expansions.
+  sudo -n cat "$new_dir/infra/docker/state/ops-agent/leases.json" | LEASE="$lease" node -e '
+    const { leases } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+    const lease = leases.find((entry) => entry.leaseId === process.env.LEASE);
+    if (!lease) process.exit(1);
+    console.log(`lease ${lease.leaseId} (${lease.ownerKind}) is held`);
+  ' || fail "the lease store no longer holds the lease $lease of the interrupted run"
+
+  step "Resume the restore"
+  logged resume openmapx backup restore-instance "$scheduled_backup" --resume --yes ||
+    fail "restore-instance --resume failed"
+  grep -F "Took over the lease of the interrupted run" "$work/resume.log" >/dev/null ||
+    fail "the resumed run did not take over the interrupted run's lease"
+}
+
+rehearsal_assert_restored() {
+  assert_stack_healthy
+  step "Check the sign-ins and the session from before the backup"
+  local status count service copies line id found tag digest
+  local -a services=()
+  sign_in_admin
+  refresh_admin_header
+  status="$(api "$work/user-a.cookie-header" GET /api/saved/lists)"
+  [[ "$status" == 401 ]] || fail "user A's session from before the backup answered HTTP $status, not 401"
+  sign_in_user "$user_a_email" "$user_a_password" "$work/user-a-restored.cookie-header" ||
+    fail "user A cannot sign in with its password"
+  ! sign_in_user "$user_b_email" "$user_b_password" "$work/user-b-restored.cookie-header" ||
+    fail "the erased user B can sign in"
+
+  step "Check the saved places and the erased user"
+  api_ok "$work/user-a-restored.cookie-header" GET /api/saved/lists
+  [[ "$(json_get '(j.lists.find((list) => list.name === "Rehearsal A") ?? {}).placeCount ?? 0')" == 1 ]] ||
+    fail "user A's saved place is missing"
+  count="$(platform_sql <<<"SELECT count(*) FROM public.\"user\" WHERE email = '$user_b_email'")"
+  [[ "$count" == 0 ]] || fail "the erased user B was restored: M's erasure journal was not replayed"
+  count="$(platform_sql <<<"SELECT count(*) FROM public.saved_list WHERE name = 'Rehearsal B'")"
+  [[ "$count" == 0 ]] || fail "the erased user B's saved places were restored"
+
+  step "Check the secrets and the adopted configuration"
+  assert_secret_setting
+  copies="$(wait_for_target_listing)"
+  [[ " $copies " == *" $scheduled_backup "* && " $copies " == *" $manual_backup "* ]] ||
+    fail "the target's listing with the vault's credentials lacks S or M: $copies"
+  assert_adopted_configuration
+
+  step "Check the rewritten user and groups"
+  [[ "$(sed -n 's/^UID=//p' "$new_dir/infra/docker/.env")" == "$(id -u)" ]] ||
+    fail "UID in .env is not this user's uid"
+  [[ "$(id -u)" != "$old_uid" ]] || fail "the runner's uid is the old instance's"
+  [[ "$(sed -n 's/^GID=//p' "$new_dir/infra/docker/.env")" == "$(stat -c %g "$new_dir")" ]] ||
+    fail "GID in .env is not the instance directory's group"
+  [[ "$(sed -n 's/^DOCKER_GID=//p' "$new_dir/infra/docker/.env")" == "$(docker_socket_gid)" ]] ||
+    fail "DOCKER_GID in .env is not the Docker socket's group"
+
+  step "Check the extension's role, data and services"
+  [[ "$(installed_extension_field "$rehearsal_extension" enabled)" == true ]] ||
+    fail "$rehearsal_extension is not installed and enabled"
+  [[ "$(platform_sql <<<"SET ROLE $extension_role; SELECT string_agg(id || ':' || note, ',' ORDER BY id) FROM conditions.rehearsal_marker;")" == "1:$marker,2:second row" ]] ||
+    fail "the marker table of $extension_role was not restored"
+  while IFS= read -r service; do
+    [[ -z "$service" ]] || services+=("$service")
+  done < <(extension_service_ids "$rehearsal_extension")
+  ((${#services[@]} > 0)) || fail "$rehearsal_extension has no service"
+  assert_services_healthy "${services[@]}"
+
+  step "Check that every removed image was pulled back"
+  kill "$pull_events_pid" 2>/dev/null || true
+  wait "$pull_events_pid" 2>/dev/null || true
+  pull_events_pid=""
+  while read -r id line; do
+    docker image inspect "$id" >/dev/null 2>&1 || fail "the image $id is not present again"
+    found=0
+    for tag in $line; do
+      digest="${tag#*@}"
+      if [[ "$tag" == *@sha256:* ]] && grep -F "$digest" "$work/pulls.log" >/dev/null; then
+        found=1
+      elif [[ "$tag" != *@* ]] && grep -xF "$tag" "$work/pulls.log" >/dev/null; then
+        found=1
+      fi
+    done
+    ((found == 1)) || fail "no pull of the image $id ($line) was logged"
+  done <"$removed_images"
+
+  step "Check the stack"
+  assert_stack_healthy
+  status=0
+  logged check openmapx check || status=$?
+  ((status == 0)) || fail "openmapx check exited with $status"
+  api_ok "$admin_header" GET /api/admin/attention
+  [[ "$(json_get 'j.items.filter((item) => item.key === "backup-restored").length')" == 1 ]] ||
+    fail "the attention list does not hold backup-restored once"
+  status="$(curl --silent --insecure --max-time 30 --output /dev/null --write-out '%{http_code}' https://localhost/)" || true
+  [[ "$status" == [23]?? ]] || fail "Traefik answered https://localhost with HTTP $status"
+  api_ok "$admin_header" GET /api/status
+  [[ "$(json_get '(j.services.find((service) => service.id === "postgresql") ?? {}).status')" == up ]] ||
+    fail "/api/status does not report postgresql up"
+}
+
+rehearsal_exit() {
+  local status=$?
+  trap - EXIT
+  if [[ -n "$pull_events_pid" ]]; then
+    kill "$pull_events_pid" 2>/dev/null || true
+  fi
+  if ((status != 0)); then
+    echo "Restore rehearsal failed during: $current_step" >&2
+    dump_diagnostics || true
+    print_diagnostics
+    if [[ -n "$instance_dir" && -d "$instance_dir/infra/docker" ]]; then
+      echo "--- control status ---" >&2
+      (cd "$instance_dir" &&
+        timeout 60 ${instance_runner[@]+"${instance_runner[@]}"} "$instance_launcher" control status) >&2 2>&1 || true
+    fi
+  fi
+  stop_registry_forwarder
+  stop_loopback_registry
+  docker rm --force "$registry_name" "$minio_name" >/dev/null 2>&1 || true
+  reset_project
+  sudo -n rm -rf -- "$old_dir" "$new_dir" "$old_launcher" "$new_launcher" 2>/dev/null || true
+  sudo -n userdel "$old_user" >/dev/null 2>&1 || true
+  [[ -z "$work" ]] || rm -rf "$work"
+  exit "$status"
+}
+
+# Nothing is cleaned up until the preconditions pass, so a refusal never
+# removes a deployment this script did not create.
+rehearsal_main() {
+  step "Check preconditions"
+  local tool
+  for tool in docker node openssl pnpm curl awk git sudo age age-keygen tar; do
+    command -v "$tool" >/dev/null || fail "$tool is required"
+  done
+  docker info >/dev/null 2>&1 || fail "the Docker daemon is not reachable"
+  sudo -n true || fail "password-less sudo is required"
+  [[ ! -e "$env_file" ]] || fail "$env_file already exists; this rehearsal only runs on a fresh checkout"
+  [[ -z "$(project_containers)" ]] || fail "the compose project '$project' already has containers"
+  [[ ! -e "$old_dir" && ! -e "$new_dir" ]] || fail "$old_dir or $new_dir exists already"
+  ! id "$old_user" >/dev/null 2>&1 || fail "the user $old_user exists already"
+  [[ "$(id -u)" != "$old_uid" ]] || fail "this user has the old instance's uid $old_uid"
+
+  work="$(mktemp -d)"
+  trap rehearsal_exit EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  build_images
+  pull_third_party_images
+  start_registry
+  rehearsal_install_old_instance
+  rehearsal_start_minio
+  rehearsal_seed_data
+  rehearsal_multipart_check
+  rehearsal_scheduled_backup
+  rehearsal_manual_backup
+  rehearsal_destroy_old_instance
+  rehearsal_fetch_and_import
+  rehearsal_restore_instance
+  rehearsal_assert_restored
+
+  step "Done"
+  echo "Restore rehearsal passed: $scheduled_backup restored with the journal of $manual_backup"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  rehearsal_main "$@"
+fi
