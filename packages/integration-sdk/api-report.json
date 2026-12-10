@@ -2202,6 +2202,9 @@
           "nlpIntent?": {
             "signature": "SearchIntent | undefined"
           },
+          "placeId?": {
+            "signature": "string | undefined"
+          },
           "presetIconKey?": {
             "signature": "string | undefined"
           },
@@ -2390,6 +2393,9 @@
           },
           "nlpIntent?": {
             "signature": "SearchIntent | undefined"
+          },
+          "placeId?": {
+            "signature": "string | undefined"
           },
           "presetIconKey?": {
             "signature": "string | undefined"
