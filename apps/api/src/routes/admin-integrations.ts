@@ -303,10 +303,7 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
     if (Object.keys(updates).length === 0) {
       return reply.status(400).send({ error: "No valid fields to update" });
     }
-    const refusal = await builtInConfigRefusal(integration, {
-      ...integration.config,
-      ...updates,
-    });
+    const refusal = await builtInConfigRefusal(integration, updates);
     if (refusal !== null) {
       return reply.status(400).send({ error: "Invalid configuration", errors: [refusal] });
     }

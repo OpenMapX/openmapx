@@ -1378,16 +1378,24 @@ describe("initIntegrations — loader", () => {
     });
 
     it("asks a built-in's validate-config module about a configuration before it is saved", async () => {
-      writeBuiltIn("checked", "export function setup() {}\n");
+      writeBuiltIn("checked", "export function setup() {}\n", {
+        configSchema: {
+          type: "object",
+          properties: { endpoint: { type: "string" }, bucket: { type: "string" } },
+        },
+      });
       writeFileSync(
         join(builtInRoot, "checked", "validate-config.js"),
         [
           "// asks a built-in's validate-config module about a configuration",
-          "export function validateConfig(config) {",
-          '  if (String(config.endpoint).startsWith("http:")) throw new Error("endpoint must be https://");',
+          "export function validateConfig(changes, config) {",
+          "  globalThis.__omxInstalledCheckedConfig = config;",
+          '  if (String(changes.endpoint).startsWith("http:")) throw new Error("endpoint must be https://");',
           "}",
         ].join("\n"),
       );
+      // An endpoint the operator cannot change from the administration.
+      vi.stubEnv("INTEGRATION_CHECKED_ENDPOINT", "http://env.example.com");
       writeBuiltIn("unchecked", "export function setup() {}\n");
       writeInstalled(
         "outsider",
@@ -1405,6 +1413,18 @@ describe("initIntegrations — loader", () => {
         "endpoint must be https://",
       );
       expect(await builtInConfigRefusal(checked, { endpoint: "https://example.com" })).toBeNull();
+      // Only the save's own values are checked; the rest is context.
+      expect(await builtInConfigRefusal(checked, { bucket: "backups" })).toBeNull();
+      expect(g.__omxInstalledCheckedConfig).toMatchObject({
+        endpoint: "http://env.example.com",
+        bucket: "backups",
+      });
+      // Turning the integration off is never refused.
+      g.__omxInstalledCheckedConfig = undefined;
+      expect(
+        await builtInConfigRefusal(checked, { enabled: false, endpoint: "http://example.com" }),
+      ).toBeNull();
+      expect(g.__omxInstalledCheckedConfig).toBeUndefined();
       const unchecked = getIntegration("unchecked");
       if (!unchecked) throw new Error("unchecked did not load");
       expect(await builtInConfigRefusal(unchecked, { endpoint: "http://example.com" })).toBeNull();

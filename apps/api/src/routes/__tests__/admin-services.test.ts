@@ -1284,6 +1284,23 @@ describe("backup administration", () => {
       });
     });
 
+    it("refuses a delete naming the target with the target's message while it is not set up", async () => {
+      const message = "Set the endpoint and the bucket";
+      offHost.target = {
+        id: "backup-target-s3",
+        provider: { notSetUp: () => new BackupTargetNotSetUp(message) },
+      };
+      const refused = await app.inject({
+        method: "DELETE",
+        url: "/admin/services/backups/nightly",
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0108" },
+        payload: { locations: ["target"] },
+      });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toEqual({ error: message });
+      expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+    });
+
     it("refuses a delete naming the target while none is enabled, and malformed locations", async () => {
       const refused = await app.inject({
         method: "DELETE",

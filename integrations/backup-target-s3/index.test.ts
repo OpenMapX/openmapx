@@ -19,7 +19,7 @@ import {
   MISSING_SETTINGS_MESSAGE,
   VERSIONED_BUCKET_MESSAGE,
 } from "./provider.js";
-import { validateConfig } from "./validate-config.js";
+import { SAVE_LOOKUP_TIMEOUT_MS, validateConfig } from "./validate-config.js";
 
 const SECRET = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
 const config = {
@@ -146,7 +146,9 @@ describe("backup-target-s3 saved in parts", () => {
     const { ctx, register } = builtInContext(draft);
     await expect(setup(ctx)).rejects.toThrow(HTTP_ENDPOINT_MESSAGE);
     expect(register).not.toHaveBeenCalled();
-    await expect(validateConfig({ ...config, ...draft })).rejects.toThrow(HTTP_ENDPOINT_MESSAGE);
+    await expect(validateConfig({ endpoint: draft.endpoint })).rejects.toThrow(
+      HTTP_ENDPOINT_MESSAGE,
+    );
   });
 
   it.each([
@@ -155,7 +157,9 @@ describe("backup-target-s3 saved in parts", () => {
     ["a prefix", { prefix: "../up", endpoint: undefined }, /prefix/],
     ["an access key ID", { accessKeyId: "has space", secretAccessKey: undefined }, /accessKeyId/],
   ])("checks %s that is set while another part is missing", async (_name, draft, pattern) => {
-    const error = await validateConfig({ ...config, ...draft }).catch((caught: unknown) => caught);
+    const error = await validateConfig(draft, { ...config, ...draft }).catch(
+      (caught: unknown) => caught,
+    );
     expect(String(error)).toMatch(pattern);
     expect(String(error)).not.toContain(SECRET);
     const { ctx, register } = builtInContext(draft);
@@ -169,6 +173,54 @@ describe("backup-target-s3 saved in parts", () => {
       validateConfig({ ...config, accessKeyId: undefined, secretAccessKey: "" }),
     ).resolves.toBeUndefined();
     await expect(validateConfig(config)).resolves.toBeUndefined();
+  });
+
+  it("checks only the values the save sets, not one set elsewhere", async () => {
+    const elsewhere = { ...config, endpoint: "http://52.219.170.10" };
+    await expect(validateConfig({ bucket: "backups" }, elsewhere)).resolves.toBeUndefined();
+    await expect(validateConfig({ secretAccessKey: SECRET }, elsewhere)).resolves.toBeUndefined();
+    await expect(validateConfig({ endpoint: "http://52.219.170.10" }, elsewhere)).rejects.toThrow(
+      HTTP_ENDPOINT_MESSAGE,
+    );
+  });
+
+  describe("the endpoint's address at save time", () => {
+    const endpoint = "http://minio.example.net:9000";
+
+    it("refuses a name that resolves to a public address and accepts a private one", async () => {
+      await expect(
+        validateConfig({ endpoint }, {}, { lookup: async () => ["52.219.170.10"] }),
+      ).rejects.toThrow(HTTP_ENDPOINT_MESSAGE);
+      await expect(
+        validateConfig({ endpoint }, {}, { lookup: async () => ["10.0.0.5"] }),
+      ).resolves.toBeUndefined();
+    });
+
+    it("leaves the address to setup when the name does not resolve in time", async () => {
+      const started = Date.now();
+      await expect(
+        validateConfig({ endpoint }, {}, { lookup: () => new Promise(() => {}), timeoutMs: 20 }),
+      ).resolves.toBeUndefined();
+      expect(Date.now() - started).toBeLessThan(2_000);
+    });
+
+    it("leaves the address to setup when the lookup fails", async () => {
+      await expect(
+        validateConfig(
+          { endpoint },
+          {},
+          {
+            lookup: async () => {
+              throw new Error("ENOTFOUND");
+            },
+          },
+        ),
+      ).resolves.toBeUndefined();
+    });
+
+    it("bounds the default wait to a few seconds", () => {
+      expect(SAVE_LOOKUP_TIMEOUT_MS).toBe(3_000);
+    });
   });
 
   it("copies once both parts are saved", async () => {

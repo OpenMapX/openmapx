@@ -526,6 +526,13 @@ const INTEGRATION_LOADERS = [
     marker: "runInIntegrationScope(scope, () => import(specifier))",
     count: 2,
   },
+  {
+    // A built-in's validate-config module, asked before a configuration save.
+    path: "apps/api/src/integration-host.ts",
+    key: "import|backendEntryImportSpecifier(entryPoint)",
+    marker: "import(backendEntryImportSpecifier(entryPoint))",
+    count: 1,
+  },
 ];
 
 function withoutIntegrationLoaders(prefixes: string[]): { kept: string[]; exempted: number } {

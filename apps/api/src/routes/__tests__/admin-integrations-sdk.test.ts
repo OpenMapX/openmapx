@@ -602,10 +602,9 @@ describe("actual integration producers through generated SDK", () => {
         status: 400,
         data: { error: "Invalid configuration", errors: [refusal] },
       });
-      expect(mockBuiltInConfigRefusal).toHaveBeenLastCalledWith(
-        expect.objectContaining({ id }),
-        expect.objectContaining({ nested: { count: 9 } }),
-      );
+      expect(mockBuiltInConfigRefusal).toHaveBeenLastCalledWith(expect.objectContaining({ id }), {
+        nested: { count: 9 },
+      });
       expect(mockApply).not.toHaveBeenCalled();
     } finally {
       await app.close();

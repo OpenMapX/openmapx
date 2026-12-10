@@ -1223,9 +1223,13 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         key,
       );
     if (retained) return { ok: true, jobId: retained };
-    if (locations?.includes("target") && !activeBackupTarget()) {
-      reply.status(409);
-      return { error: NO_BACKUP_TARGET_MESSAGE };
+    if (locations?.includes("target")) {
+      const target = activeBackupTarget();
+      const refused = target ? targetNotSetUp(target.provider)?.message : NO_BACKUP_TARGET_MESSAGE;
+      if (refused) {
+        reply.status(409);
+        return { error: refused };
+      }
     }
     // A delete of the target's copy alone touches neither the local store nor
     // the agent: a copy may exist there without a local backup.

@@ -924,10 +924,9 @@ describe("PUT /admin/credentials/:integrationId/:key", () => {
 
     expect(res.statusCode).toBe(400);
     expect(res.json()).toEqual({ error: "apiKey must be printable text without spaces" });
-    expect(mockBuiltInConfigRefusal).toHaveBeenLastCalledWith(
-      expect.anything(),
-      expect.objectContaining({ apiKey: "has space" }),
-    );
+    expect(mockBuiltInConfigRefusal).toHaveBeenLastCalledWith(expect.anything(), {
+      apiKey: "has space",
+    });
     expect(mockImmediateCredential).not.toHaveBeenCalled();
   });
 });
