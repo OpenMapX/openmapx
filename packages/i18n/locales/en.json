@@ -2431,7 +2431,8 @@
       "foodDelivery": "Food Delivery",
       "restaurantMenus": "Restaurant Menus",
       "rideHailing": "Ride-Hailing Apps",
-      "hazards": "Hazards"
+      "hazards": "Hazards",
+      "backupTargets": "Off-Host Backups"
     },
     "attributionSections": {
       "geocoding": "Map Data and Geocoding",
@@ -2464,7 +2465,8 @@
       "foodDelivery": "Food Delivery",
       "restaurantMenus": "Restaurant Menus",
       "rideHailing": "Ride-Hailing Apps",
-      "hazards": "Hazards"
+      "hazards": "Hazards",
+      "backupTargets": "Off-Host Backups"
     },
     "exposure": {
       "direct": "Direct (browser)",

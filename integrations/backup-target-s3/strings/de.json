@@ -1,0 +1,11 @@
+{
+  "name": "S3-Sicherungsziel",
+  "description": "Kopiert Sicherungen in einen vom Betreiber gewählten S3-kompatiblen Objektspeicher",
+  "dataSources": {
+    "s3-backup-storage": {
+      "purpose": "Kopien der Sicherungen dieser Instanz außerhalb des Hosts, mit derselben Aufbewahrungsdauer wie lokale Sicherungen, zur Wiederherstellung nach dem Verlust des Hosts",
+      "dataSent": "Sicherungsdateien mit den Konten, gespeicherten Orten, Einstellungen und weiteren gespeicherten personenbezogenen Daten der Instanz; verschlüsselt, wenn die Sicherungsverschlüsselung aktiv ist. Neben jeder Datei eine unverschlüsselte Beschreibung: Instanz-ID, Name der Sicherung, Zeitpunkte, Labels, Release, Größen, Prüfsummen und öffentliche Verschlüsselungsschlüssel. Kurze Prüfobjekte, die sofort gelöscht werden",
+      "dataReceived": "Objektlisten, gespeicherte Größen, die Versionierungs-, Objektsperr- und Lebenszykluseinstellungen des Buckets sowie die zurückgelesenen Beschreibungen"
+    }
+  }
+}

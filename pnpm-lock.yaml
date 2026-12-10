@@ -912,6 +912,18 @@ importers:
         specifier: workspace:^
         version: link:../../packages/mobility-formats
 
+  integrations/backup-target-s3:
+    dependencies:
+      '@openmapx/core':
+        specifier: workspace:^
+        version: link:../../packages/core
+      '@openmapx/integration-framework':
+        specifier: workspace:^
+        version: link:../../packages/integration-framework
+      fast-xml-parser:
+        specifier: ^5.11.2
+        version: 5.12.0
+
   integrations/bike-sharing:
     dependencies:
       '@openmapx/core':

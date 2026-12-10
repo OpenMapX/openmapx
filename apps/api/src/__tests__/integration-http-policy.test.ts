@@ -178,6 +178,43 @@ describe("integration HTTP private-host policy", () => {
     ).toContain("localhost");
   });
 
+  it("admits a private MinIO endpoint for the S3 backup target only through its endpoint key", () => {
+    const minio = { endpoint: "http://minio:9000", bucket: "backups" };
+    expect(
+      integrationHttpPolicy(
+        { ...integration, id: "backup-target-s3", isBuiltIn: true, config: minio },
+        new Map(),
+        {},
+      ).allowPrivateHosts,
+    ).toEqual(["minio"]);
+    expect(
+      integrationHttpPolicy(
+        {
+          ...integration,
+          id: "backup-target-s3",
+          isBuiltIn: true,
+          config: { region: "http://other-private", bucket: "http://bucket-host" },
+        },
+        new Map(),
+        {},
+      ).allowPrivateHosts,
+    ).toEqual([]);
+    expect(
+      integrationHttpPolicy(
+        { ...integration, id: "backup-target-s3", isBuiltIn: false, config: minio },
+        new Map(),
+        {},
+      ).allowPrivateHosts,
+    ).toEqual([]);
+    expect(
+      integrationHttpPolicy(
+        { ...integration, id: "backup-target-other", isBuiltIn: true, config: minio },
+        new Map(),
+        {},
+      ).allowPrivateHosts,
+    ).toEqual([]);
+  });
+
   it("does not turn a wildcard hostname setting into a private-host allowance", () => {
     const policy = integrationHttpPolicy(
       {

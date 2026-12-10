@@ -1,0 +1,11 @@
+{
+  "name": "S3 Backup Target",
+  "description": "Copies backups to S3-compatible object storage the operator chooses",
+  "dataSources": {
+    "s3-backup-storage": {
+      "purpose": "Off-host copies of this instance's backups, kept under the same retention as local backups, for restoring after the loss of the host",
+      "dataSent": "Backup files, which hold the instance's accounts, saved places, settings and other stored personal data; encrypted when backup encryption is on. A plaintext description beside each file: instance ID, backup name, times, labels, release, sizes, checksums and public encryption keys. Short probe objects that are deleted at once",
+      "dataReceived": "Object listings, stored sizes, the bucket's versioning, object lock and lifecycle settings, and the descriptions read back"
+    }
+  }
+}

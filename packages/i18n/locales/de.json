@@ -2431,7 +2431,8 @@
       "foodDelivery": "Essenslieferung",
       "restaurantMenus": "Restaurant-Speisekarten",
       "rideHailing": "Mitfahr-Apps",
-      "hazards": "Gefahren"
+      "hazards": "Gefahren",
+      "backupTargets": "Sicherungen außerhalb des Hosts"
     },
     "attributionSections": {
       "geocoding": "Kartendaten und Geokodierung",
@@ -2464,7 +2465,8 @@
       "foodDelivery": "Essenslieferung",
       "restaurantMenus": "Restaurant-Speisekarten",
       "rideHailing": "Mitfahr-Apps",
-      "hazards": "Gefahren"
+      "hazards": "Gefahren",
+      "backupTargets": "Sicherungen außerhalb des Hosts"
     },
     "exposure": {
       "direct": "Direkt (Browser)",
