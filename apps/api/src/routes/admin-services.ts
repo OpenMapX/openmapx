@@ -16,6 +16,7 @@ import {
   getServiceSelectionSummary,
   validateServiceSelectionForWrite,
 } from "../services/admin-cli";
+import { activeBackupInterruption } from "../services/backup-interruption";
 import type { BackupInventory } from "../services/backup-inventory";
 import {
   invalidateBackupInventory,
@@ -134,6 +135,12 @@ async function backupStoreConflict(reply: FastifyReply) {
   if (holder) reply.status(409);
   return holder;
 }
+
+/** Why a restore test of a backup that does not cover the whole instance is refused. */
+const RESTORE_TEST_NEEDS_INSTANCE_BACKUP =
+  "Only an instance backup holds the platform database a restore test loads";
+/** Why a restore test is refused while an update is active: its maintenance needs the disk. */
+const RESTORE_TEST_WAITS_FOR_UPDATE = "A restore test waits until the update has ended";
 
 /** The 409 body while a copy or a restore test is queued or running: one long job at a time. */
 async function longBackupJobConflict(): Promise<{ error: string; jobId: string } | null> {
@@ -1311,6 +1318,85 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       details: { target: target.id, jobId },
       request: req,
     });
+    return { ok: true, jobId };
+  });
+
+  // POST /admin/services/backups/:name/verify — check a backup's files, or test-restore it, now
+  registerServiceAdminRoute(app, "verifyAdminServiceBackup", async (req, reply) => {
+    if (!hasOnlyBodyKeys(req.body, new Set(["level"]))) {
+      reply.status(400);
+      return { error: "Request contains unsupported fields" };
+    }
+    const level = (req.body as { level?: unknown } | undefined)?.level;
+    if (level !== "integrity" && level !== "restore") {
+      reply.status(400);
+      return { error: "level is integrity or restore" };
+    }
+    const name = req.params.name.trim();
+    try {
+      assertValidBackupName(name);
+    } catch (err) {
+      reply.status(400);
+      return { error: (err as Error).message };
+    }
+
+    const adminSession = getAdminSession(req),
+      payload = { name, level },
+      key = parseDirectOpsIdempotency(req.headers[DIRECT_OPS_IDEMPOTENCY_HEADER]),
+      retained = await lookupMaintenanceJob(
+        "backup.verify.run",
+        payload,
+        adminSession.user.id,
+        key,
+      );
+    if (retained) return { ok: true, jobId: retained };
+    const running = await longBackupJobConflict();
+    if (running) {
+      reply.status(409);
+      return running;
+    }
+    const inventory = await readBackupInventory({ maxAgeMs: 0 });
+    const backup = inventory.backups.find((entry) => entry.backupId === name);
+    if (!backup) {
+      reply.status(404);
+      return { error: `Backup not found: ${name}` };
+    }
+    if (backup.corrupt) {
+      reply.status(409);
+      return {
+        error: `Backup '${name}' is corrupt and cannot be verified: ${backup.corruptReason ?? "unknown reason"}`,
+      };
+    }
+    if (level === "restore") {
+      if (backup.scope !== "instance") {
+        reply.status(409);
+        return { error: RESTORE_TEST_NEEDS_INSTANCE_BACKUP };
+      }
+      // A host command's test, which the job table does not show.
+      if (inventory.verifying) {
+        reply.status(409);
+        return { error: LONG_BACKUP_JOB_RUNNING };
+      }
+      if ((await activeBackupInterruption()) === "update") {
+        reply.status(409);
+        return { error: RESTORE_TEST_WAITS_FOR_UPDATE };
+      }
+    }
+
+    let jobId: string;
+    try {
+      jobId = await jobRunner.enqueueMaintenance(
+        "backup.verify.run",
+        payload,
+        adminSession.user.id,
+        key,
+      );
+    } catch (error) {
+      // Queued by another request since the check above: one long job at a time.
+      if (!(error instanceof ActiveMaintenanceConflict)) throw error;
+      reply.status(409);
+      return { error: LONG_BACKUP_JOB_RUNNING };
+    }
     return { ok: true, jobId };
   });
 }

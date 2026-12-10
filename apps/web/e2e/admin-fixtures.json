@@ -2103,6 +2103,16 @@
     "stale": null,
     "slotHolder": null,
     "verifying": false,
+    "verifyWeekly": true,
+    "lastRestoreTest": {
+      "at": "2026-11-19T06:10:00.000Z",
+      "backup": "backup-2026-11-19T04-23-00",
+      "ok": true,
+      "durationMs": 412000,
+      "skipped": null,
+      "message": null
+    },
+    "verification": null,
     "count": 3,
     "totalBytes": 35701916672,
     "inventoryAvailable": true,

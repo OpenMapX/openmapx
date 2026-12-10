@@ -36,6 +36,10 @@ vi.mock("../admin-cli", () => ({
 vi.mock("../admin-job-ops", () => ({
   executeAdminJobOperation: runAdminOperationMock,
 }));
+const interruption = vi.hoisted(() => ({ now: null as "update" | "handoff" | null }));
+vi.mock("../backup-interruption", () => ({
+  activeBackupInterruption: async () => interruption.now,
+}));
 const inventory = vi.hoisted(() => ({
   backups: [] as Array<{
     backupId: string;
@@ -551,6 +555,62 @@ describe("admin job handlers", () => {
         });
       },
     );
+
+    it("ends a restore test that failed without a result while an update is active as interrupted by update", async () => {
+      interruption.now = "update";
+      try {
+        runAdminOperationMock.mockRejectedValueOnce(new Error("The operations agent is busy"));
+        await expect(
+          handleBackupVerifyJob(backupCtx({ name: "nightly", level: "restore" })),
+        ).rejects.toThrow(/^interrupted by update$/);
+        // An integrity check is not cut short by an update's prepare; its failure is its own.
+        runAdminOperationMock.mockRejectedValueOnce(new Error("The operations agent is busy"));
+        await expect(
+          handleBackupVerifyJob(backupCtx({ name: "nightly", level: "integrity" })),
+        ).rejects.toThrow("The operations agent is busy");
+      } finally {
+        interruption.now = null;
+      }
+    });
+
+    it.each([null, "handoff"] as const)(
+      "keeps the failure of a restore test without a result while %s is active",
+      async (active) => {
+        interruption.now = active;
+        try {
+          runAdminOperationMock.mockRejectedValueOnce(new Error("Backup not found: nightly"));
+          await expect(
+            handleBackupVerifyJob(backupCtx({ name: "nightly", level: "restore" })),
+          ).rejects.toThrow("Backup not found: nightly");
+        } finally {
+          interruption.now = null;
+        }
+      },
+    );
+
+    it("leaves a pending observation and a cancelled job to the runner", async () => {
+      interruption.now = "update";
+      try {
+        const { JobObservationPending } = await import("../admin-job-failure");
+        const pending = new JobObservationPending("transport");
+        runAdminOperationMock.mockRejectedValueOnce(pending);
+        await expect(
+          handleBackupVerifyJob(backupCtx({ name: "nightly", level: "restore" })),
+        ).rejects.toBe(pending);
+        const controller = new AbortController();
+        controller.abort();
+        const aborted = new Error("cancelled");
+        runAdminOperationMock.mockRejectedValueOnce(aborted);
+        await expect(
+          handleBackupVerifyJob({
+            ...backupCtx({ name: "nightly", level: "restore" }),
+            signal: controller.signal,
+          }),
+        ).rejects.toBe(aborted);
+      } finally {
+        interruption.now = null;
+      }
+    });
 
     it("refuses an unknown level", async () => {
       runAdminOperationMock.mockClear();

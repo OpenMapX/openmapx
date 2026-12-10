@@ -84,6 +84,7 @@ import {
   updateAdminSettingsRequest,
   uploadAdminArtifactTransferContentRequest,
   validateAdminArtifactTransferRequest,
+  verifyAdminServiceBackupRequest,
 } from "./operation-bindings.generated";
 import type {
   ApplyAdminPlatformConfiguration202,
@@ -882,6 +883,18 @@ import type {
   ValidateAdminArtifactTransfer503,
   ValidateAdminArtifactTransfer507,
   ValidateAdminArtifactTransferHeaders,
+  VerifyAdminServiceBackup200,
+  VerifyAdminServiceBackup400,
+  VerifyAdminServiceBackup401,
+  VerifyAdminServiceBackup403,
+  VerifyAdminServiceBackup404,
+  VerifyAdminServiceBackup409,
+  VerifyAdminServiceBackup413,
+  VerifyAdminServiceBackup415,
+  VerifyAdminServiceBackup429,
+  VerifyAdminServiceBackup500,
+  VerifyAdminServiceBackupBody,
+  VerifyAdminServiceBackupHeaders,
 } from "./service-models";
 export type listAdminArtifactTransfersResponse200 = {
   data: ListAdminArtifactTransfers200;
@@ -5592,6 +5605,117 @@ export const restoreAdminServiceBackup = async (
       method: "POST",
       headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
       body: JSON.stringify(restoreAdminServiceBackupBody),
+    },
+  );
+};
+
+export type verifyAdminServiceBackupResponse200 = {
+  data: VerifyAdminServiceBackup200;
+  status: 200;
+};
+
+export type verifyAdminServiceBackupResponse400 = {
+  data: VerifyAdminServiceBackup400;
+  status: 400;
+};
+
+export type verifyAdminServiceBackupResponse401 = {
+  data: VerifyAdminServiceBackup401;
+  status: 401;
+};
+
+export type verifyAdminServiceBackupResponse403 = {
+  data: VerifyAdminServiceBackup403;
+  status: 403;
+};
+
+export type verifyAdminServiceBackupResponse404 = {
+  data: VerifyAdminServiceBackup404;
+  status: 404;
+};
+
+export type verifyAdminServiceBackupResponse409 = {
+  data: VerifyAdminServiceBackup409;
+  status: 409;
+};
+
+export type verifyAdminServiceBackupResponse413 = {
+  data: VerifyAdminServiceBackup413;
+  status: 413;
+};
+
+export type verifyAdminServiceBackupResponse415 = {
+  data: VerifyAdminServiceBackup415;
+  status: 415;
+};
+
+export type verifyAdminServiceBackupResponse429 = {
+  data: VerifyAdminServiceBackup429;
+  status: 429;
+};
+
+export type verifyAdminServiceBackupResponse500 = {
+  data: VerifyAdminServiceBackup500;
+  status: 500;
+};
+
+export type verifyAdminServiceBackupResponseSuccess = verifyAdminServiceBackupResponse200 & {
+  headers: Headers;
+};
+export type verifyAdminServiceBackupResponseError = (
+  | verifyAdminServiceBackupResponse400
+  | verifyAdminServiceBackupResponse401
+  | verifyAdminServiceBackupResponse403
+  | verifyAdminServiceBackupResponse404
+  | verifyAdminServiceBackupResponse409
+  | verifyAdminServiceBackupResponse413
+  | verifyAdminServiceBackupResponse415
+  | verifyAdminServiceBackupResponse429
+  | verifyAdminServiceBackupResponse500
+) & {
+  headers: Headers;
+};
+
+export type verifyAdminServiceBackupResponse =
+  | verifyAdminServiceBackupResponseSuccess
+  | verifyAdminServiceBackupResponseError;
+
+export const getVerifyAdminServiceBackupUrl = (name: string) => {
+  return `/api/admin/services/backups/${encodeURIComponent(String(name))}/verify`;
+};
+
+export const verifyAdminServiceBackup = async (
+  name: string,
+  verifyAdminServiceBackupBody: VerifyAdminServiceBackupBody,
+  headers: VerifyAdminServiceBackupHeaders,
+  options?: Parameters<typeof verifyAdminServiceBackupRequest>[1],
+): Promise<verifyAdminServiceBackupResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return verifyAdminServiceBackupRequest<verifyAdminServiceBackupResponse>(
+    getVerifyAdminServiceBackupUrl(name),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      body: JSON.stringify(verifyAdminServiceBackupBody),
     },
   );
 };

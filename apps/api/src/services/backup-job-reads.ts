@@ -210,6 +210,83 @@ export async function readRecentCopyRuns(
   }));
 }
 
+/**
+ * Finished restore-level `backup.verify.run` jobs that ended at or after
+ * `since`, newest first, with their error and the backup they named.
+ */
+export async function readRestoreVerifyRunsSince(since: Date): Promise<
+  Array<{
+    status: JobStatus;
+    error: string | null;
+    finishedAt: string | null;
+    name: string | null;
+  }>
+> {
+  const rows = await db
+    .select({
+      status: adminJob.status,
+      error: adminJob.error,
+      finishedAt: adminJob.finishedAt,
+      name: sql<string | null>`${adminJob.payload}->>'name'`,
+    })
+    .from(adminJob)
+    .where(
+      and(
+        eq(adminJob.type, "backup.verify.run"),
+        sql`${adminJob.payload}->>'level' = 'restore'`,
+        inArray(adminJob.status, [...FINISHED]),
+        gte(adminJob.finishedAt, since),
+      ),
+    )
+    .orderBy(...newestFirst);
+  return rows.map((row) => ({
+    status: row.status,
+    error: row.error,
+    finishedAt: row.finishedAt?.toISOString() ?? null,
+    name: typeof row.name === "string" ? row.name : null,
+  }));
+}
+
+export interface ActiveVerification {
+  jobId: string;
+  name: string | null;
+  level: "integrity" | "restore" | null;
+  status: ActiveJobStatus;
+  startedAt: string | null;
+}
+
+/** The oldest queued or running `backup.verify.run` job, or null. */
+export async function readActiveVerification(): Promise<ActiveVerification | null> {
+  const [row] = await db
+    .select({
+      id: adminJob.id,
+      status: adminJob.status,
+      payload: adminJob.payload,
+      startedAt: adminJob.startedAt,
+    })
+    .from(adminJob)
+    .where(
+      and(
+        eq(adminJob.type, "backup.verify.run"),
+        adminJobStatusIn(adminJob.status, ACTIVE_JOB_STATUSES),
+      ),
+    )
+    .orderBy(asc(adminJob.createdAt))
+    .limit(1);
+  if (!row) return null;
+  const payload =
+    typeof row.payload === "object" && row.payload !== null
+      ? (row.payload as { name?: unknown; level?: unknown })
+      : {};
+  return {
+    jobId: row.id,
+    name: typeof payload.name === "string" ? payload.name : null,
+    level: payload.level === "integrity" || payload.level === "restore" ? payload.level : null,
+    status: row.status as ActiveJobStatus,
+    startedAt: row.startedAt?.toISOString() ?? null,
+  };
+}
+
 /** The newest finished copy that no restart, update or handoff cut short, or null. */
 export async function readLastCopyRun(): Promise<{
   jobId: string;

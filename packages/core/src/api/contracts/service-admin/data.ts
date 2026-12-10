@@ -79,6 +79,22 @@ const adminBackupRestoreTestCheckSchema = z.strictObject({
   durationMs: adminCountSchema,
   skipped: z.enum(["disk"]).nullable(),
 });
+/**
+ * One recorded restore test: the backup it tested, when it started, how long
+ * it ran, and whether the platform dump loaded. `skipped: "disk"` means it did
+ * not run for lack of free space. `message` is the agent's English note, such
+ * as why it failed or that free space could not be measured.
+ */
+const adminBackupRestoreTestSchema = z.strictObject({
+  at: adminTimestampSchema,
+  backup: z.string(),
+  ok: z.boolean(),
+  durationMs: adminCountSchema,
+  skipped: z.enum(["disk"]).nullable(),
+  message: z.string().nullable(),
+});
+/** What a verification checks: every file's digest, or that the platform dump loads into a throwaway database. */
+export const ADMIN_BACKUP_VERIFY_LEVELS = ["integrity", "restore"] as const;
 /** Where a backup can be kept: the host's own store, or the off-host target. */
 export const ADMIN_BACKUP_LOCATIONS = ["local", "target"] as const;
 /**
@@ -202,6 +218,10 @@ export const adminServiceBackupDeleteSchema = z
       .optional(),
   })
   .optional();
+/** A verification to run now; `restore` loads the backup's platform dump into a throwaway database. */
+export const adminServiceBackupVerifySchema = z.strictObject({
+  level: z.enum(ADMIN_BACKUP_VERIFY_LEVELS),
+});
 /** What the Backups page shows about the off-host target. */
 const adminBackupTargetStatusSchema = z.strictObject({
   id: z.string(),
@@ -297,6 +317,24 @@ export const adminBackupStatusSchema = z.strictObject({
     .nullable(),
   /** Whether a restore test runs now; null when the store cannot be listed. */
   verifying: z.boolean().nullable(),
+  /** Whether the newest instance backup is test-restored once a week (`backups.verifyWeekly`). */
+  verifyWeekly: z.boolean(),
+  /**
+   * The newest recorded restore test, whichever backup it tested; it outlives
+   * that backup. Null when none is recorded or the store cannot be listed.
+   */
+  lastRestoreTest: adminBackupRestoreTestSchema.nullable(),
+  /** The queued or running `backup.verify.run` job; null when none is. */
+  verification: z
+    .strictObject({
+      jobId: z.string(),
+      /** The backup it verifies; null when the job names none. */
+      name: z.string().nullable(),
+      level: z.enum(ADMIN_BACKUP_VERIFY_LEVELS).nullable(),
+      status: z.enum(ACTIVE_JOB_STATUSES),
+      startedAt: adminTimestampSchema.nullable(),
+    })
+    .nullable(),
   /** Backups that are not corrupt, and their size; null when the store cannot be listed. */
   count: adminCountSchema.nullable(),
   totalBytes: adminCountSchema.nullable(),
@@ -327,6 +365,8 @@ export type AdminServiceBackup = z.infer<typeof adminServiceBackupSchema>;
 export type AdminServiceBackups = z.infer<typeof adminServiceBackupsSchema>;
 export type AdminServiceBackupCreate = z.infer<typeof adminServiceBackupCreateSchema>;
 export type AdminServiceBackupDelete = z.infer<typeof adminServiceBackupDeleteSchema>;
+export type AdminServiceBackupVerify = z.infer<typeof adminServiceBackupVerifySchema>;
+export type AdminBackupVerifyLevel = (typeof ADMIN_BACKUP_VERIFY_LEVELS)[number];
 export type AdminBackupLocation = (typeof ADMIN_BACKUP_LOCATIONS)[number];
 export type AdminBackupStatus = z.infer<typeof adminBackupStatusSchema>;
 export type AdminServiceBackupRestore = z.infer<typeof adminServiceBackupRestoreSchema>;

@@ -1392,6 +1392,13 @@ export async function verifyAdminAccountRequest<T>(
 ): Promise<T> {
   return verifyAdminAccountBound<T>(url, options);
 }
+const verifyAdminServiceBackupBound = bindAdminOperation("verifyAdminServiceBackup");
+export async function verifyAdminServiceBackupRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return verifyAdminServiceBackupBound<T>(url, options);
+}
 const verifyPrivacyAdminIdentityBound = bindAdminOperation("verifyPrivacyAdminIdentity");
 export async function verifyPrivacyAdminIdentityRequest<T>(
   url: string,

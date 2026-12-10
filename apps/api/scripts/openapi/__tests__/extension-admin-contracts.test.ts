@@ -10,13 +10,13 @@ it("collects all eighteen actual extension producers in the current path invento
     readFileSync(new URL("../../../openapi.json", import.meta.url), "utf8"),
   );
   expect(Object.keys(document.paths).sort()).toEqual(Object.keys(committed.paths).sort());
-  expect(Object.keys(document.paths)).toHaveLength(411);
+  expect(Object.keys(document.paths)).toHaveLength(412);
   expect(
     Object.values(document.paths).reduce(
       (count: number, item) => count + Object.keys(item as object).length,
       0,
     ),
-  ).toBe(442);
+  ).toBe(443);
   const tagged = Object.entries(document.paths).flatMap(([path, methods]) =>
     Object.entries(methods as object)
       .filter(([, operation]) => operation.tags?.includes("extension-admin"))

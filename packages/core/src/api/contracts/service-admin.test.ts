@@ -79,6 +79,7 @@ const inventory = [
   ["restoreAdminServiceBackup", "POST", "/services/backups/:name/restore"],
   ["deleteAdminServiceBackup", "DELETE", "/services/backups/:name"],
   ["copyAdminServiceBackup", "POST", "/services/backups/:name/copy"],
+  ["verifyAdminServiceBackup", "POST", "/services/backups/:name/verify"],
   ["downloadAdminServiceBackup", "GET", "/services/backups/:name/download"],
   ["getAdminDeployment", "GET", "/deployment"],
   ["getAdminComposePreview", "GET", "/compose/preview"],
@@ -606,6 +607,10 @@ describe("canonical complete service administration contracts", () => {
     ])
       expect(ops.deleteAdminServiceBackup.request.body.safeParse(body).success).toBe(false);
     expect(ops.copyAdminServiceBackup.request.body.safeParse({ force: true }).success).toBe(false);
+    for (const level of ["integrity", "restore"])
+      expect(ops.verifyAdminServiceBackup.request.body.safeParse({ level }).success).toBe(true);
+    for (const body of [undefined, {}, { level: "deep" }, { level: "restore", force: true }])
+      expect(ops.verifyAdminServiceBackup.request.body.safeParse(body).success).toBe(false);
     expect(
       contracts.adminServiceBackupsSchema.safeParse({
         ...backups,

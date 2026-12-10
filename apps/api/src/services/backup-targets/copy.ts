@@ -19,13 +19,11 @@ import { createHash } from "node:crypto";
 import { BackupStreamTransportError } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { assertValidBackupName } from "../admin-cli";
-import { readActiveJobs } from "../backup-job-reads";
-import { updateActive } from "../backup-schedule";
+import { activeBackupInterruption } from "../backup-interruption";
 import { readBackupInventory, readBackupSettings } from "../backup-status";
 import { type OpenedBackupStream, openBackupStream } from "../backup-streams";
 import { INTERRUPTED_BY_HANDOFF, INTERRUPTED_BY_UPDATE } from "../job-interruption";
 import type { JobContext } from "../job-runner";
-import { readReleaseStatus } from "../release-status";
 import { invalidateTargetListing, rememberCheckFailure, rememberLifecycleRule } from "./listing";
 import { activeBackupTarget, NO_BACKUP_TARGET_MESSAGE } from "./registry";
 import { applyTargetRetention, targetNaming } from "./retention";
@@ -39,24 +37,6 @@ class IncompleteCopy extends Error {
   constructor(name: string, received: number, expected: number) {
     super(`The copy of ${name} was incomplete (${received} of ${expected} bytes)`);
     this.name = "IncompleteCopy";
-  }
-}
-
-/**
- * What else is active now, read afresh: an update (an unreadable status or
- * job table counts as one), else a configuration handoff, else nothing.
- */
-async function activeInterruption(): Promise<"update" | "handoff" | null> {
-  try {
-    const [activeJobs, status] = await Promise.all([
-      readActiveJobs(),
-      readReleaseStatus({ maxAgeMs: 0 }),
-    ]);
-    if (updateActive({ activeJobs, releaseOpen: "unavailable" in status ? null : status.open }))
-      return "update";
-    return activeJobs.some((job) => job.type === "platform.apply") ? "handoff" : null;
-  } catch {
-    return "update";
   }
 }
 
@@ -200,7 +180,7 @@ async function upload(
         .delete(payloadName, AbortSignal.timeout(INCOMPLETE_DELETE_TIMEOUT_MS))
         .catch(() => {});
     if (signal.aborted) throw error;
-    const interruption = await activeInterruption();
+    const interruption = await activeBackupInterruption();
     if (interruption === "update") throw new Error(INTERRUPTED_BY_UPDATE);
     // The stream refused (the route answers 503 while a handoff is pending),
     // could not be opened, or ended or failed before its last byte.

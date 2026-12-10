@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 describe("BackupScheduleSettings", () => {
-  it("edits the backup settings this release uses, the off-host count among them, and nothing else", async () => {
+  it("edits the five backup settings, the weekly restore test among them, and nothing else", async () => {
     fetchMock.mockImplementation(async () =>
       Response.json({
         groups: [
@@ -68,14 +68,13 @@ describe("BackupScheduleSettings", () => {
       "Backup time (UTC)",
       "Daily backups kept on this host",
       "Daily backups kept off the host",
+      "Weekly restore test",
     ])
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     expect(
       screen.getByText(/How many daily backups the off-host target keeps; older ones are deleted/),
     ).toBeVisible();
-    // Stored, but not offered until a release acts on it.
-    for (const label of ["Weekly restore test", "backups.verifyWeekly"])
-      expect(screen.queryByText(label)).toBeNull();
+    expect(document.body).not.toHaveTextContent(/Not used by this release yet/);
     expect(screen.queryByText("auth.allowSignup")).toBeNull();
   });
 });

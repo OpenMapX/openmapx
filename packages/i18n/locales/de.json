@@ -6185,7 +6185,17 @@
         "encryptionValue": "{state, select, on {An} off {Aus} other {Unbekannt}}",
         "newestOffHostCopy": "Neueste externe Kopie",
         "expiryRule": "Ablaufregel am Ziel",
-        "expiryRuleValue": "{state, select, present {Geprüft} refused {Bucket abgelehnt} unchecked {Konnte nicht geprüft werden} other {Unbekannt}}"
+        "expiryRuleValue": "{state, select, present {Geprüft} refused {Bucket abgelehnt} unchecked {Konnte nicht geprüft werden} other {Unbekannt}}",
+        "restoreTest": "Letzter Wiederherstellungstest",
+        "restoreTestOutcome": "{outcome, select, passed {Bestanden} failed {Fehlgeschlagen} skipped {Übersprungen} other {{outcome}}}",
+        "restoreTestOf": "{backup}, {duration}",
+        "restoreTestWeekly": "Wöchentlicher Test an",
+        "restoreTestWeeklyOff": "Wöchentlicher Test aus",
+        "restoreTestQueued": "Ein Wiederherstellungstest von {backup} wartet in der Warteschlange.",
+        "restoreTestRunning": "Ein Wiederherstellungstest von {backup} läuft. Er dauert etwa so lange wie eine Wiederherstellung.",
+        "restoreTestRunningSince": "Ein Wiederherstellungstest von {backup} läuft seit {since}. Er dauert etwa so lange wie eine Wiederherstellung.",
+        "restoreTestFailed": "Der Wiederherstellungstest von {backup} ({at}) ist fehlgeschlagen: Die Datenbank ließ sich nicht in eine Wegwerf-Datenbank laden.",
+        "restoreTestSkipped": "Der Wiederherstellungstest von {backup} ({at}) wurde übersprungen: Auf dem Docker-Dateisystem fehlt freier Platz für das Dreifache des Datenbank-Dumps."
       },
       "copy": {
         "action": "Jetzt extern kopieren",
@@ -6195,6 +6205,15 @@
         "queued": "Kopie von {name} eingereiht ({jobId})",
         "failed": "Die Kopie konnte nicht eingereiht werden.",
         "alsoCopy": "Auch extern kopieren"
+      },
+      "verify": {
+        "action": "Wiederherstellung jetzt testen",
+        "notInstance": "Nur eine Instanzsicherung lässt sich testweise wiederherstellen",
+        "corrupt": "Beschädigte Sicherung — kann nicht getestet werden",
+        "busy": "Eine Kopie oder ein Wiederherstellungstest läuft bereits",
+        "queued": "Wiederherstellungstest von {name} eingereiht ({jobId})",
+        "failed": "Der Wiederherstellungstest konnte nicht eingereiht werden.",
+        "row": "{status, select, queued {Wiederherstellungstest eingereiht} other {Wiederherstellungstest läuft}}"
       },
       "delete": {
         "locations": "Kopien löschen",
@@ -7000,7 +7019,7 @@
         },
         "verifyWeekly": {
           "label": "Wöchentlicher Wiederherstellungstest",
-          "description": "Einmal pro Woche die Datenbank der neuesten Instanzsicherung in einen Wegwerf-Container laden, um zu zeigen, dass sie sich wiederherstellen lässt. Die Instanz selbst bleibt unberührt. Wird von dieser Version noch nicht verwendet."
+          "description": "Einmal pro Woche die Datenbank der neuesten Instanzsicherung in einen Wegwerf-Container laden, um zu zeigen, dass sie sich wiederherstellen lässt. Die Instanz selbst bleibt unberührt."
         }
       }
     }

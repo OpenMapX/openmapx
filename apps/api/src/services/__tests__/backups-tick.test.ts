@@ -63,7 +63,12 @@ type StoredJob = TickJob & { startedAt: string | null; error: string | null };
 
 let state: {
   now: Date;
-  settings: { scheduleEnabled: boolean; scheduleTime: string; keepLocal: number };
+  settings: {
+    scheduleEnabled: boolean;
+    scheduleTime: string;
+    keepLocal: number;
+    verifyWeekly: boolean;
+  };
   inventory: BackupInventory | Error;
   release: ReleaseStatus | ReleaseStatusUnavailable;
   jobs: StoredJob[];
@@ -272,6 +277,23 @@ const deps: BackupsTickDeps = {
       .map((job) => ({ status: job.status, error: job.error, finishedAt: job.finishedAt })),
   targetRuns: async () => state.targetRuns.map((run) => ({ error: null, ...run })),
   raisedCopyFailureKeys: async () => state.raisedCopyFailureKeys,
+  restoreVerifyRunsSince: async (since) =>
+    state.jobs
+      .filter(
+        (job) =>
+          job.type === "backup.verify.run" &&
+          (job.payload as { level?: string }).level === "restore" &&
+          (job.status === "succeeded" || job.status === "failed") &&
+          job.finishedAt !== null &&
+          Date.parse(job.finishedAt) >= since.getTime(),
+      )
+      .reverse()
+      .map((job) => ({
+        status: job.status,
+        error: job.error,
+        finishedAt: job.finishedAt,
+        name: (job.payload as { name?: string }).name ?? null,
+      })),
   raiseAttention: async (input) => {
     state.attention.push(["raise", input]);
     return "inserted";
@@ -286,7 +308,7 @@ const signal = new AbortController().signal;
 beforeEach(() => {
   state = {
     now: new Date("2026-12-10T12:00:00Z"),
-    settings: { scheduleEnabled: true, scheduleTime: "04:00", keepLocal: 3 },
+    settings: { scheduleEnabled: true, scheduleTime: "04:00", keepLocal: 3, verifyWeekly: false },
     inventory: inventoryOf([backupEntry("scheduled-10", "scheduled", 10)]),
     release: { update: null, progress: null, open: false } as ReleaseStatus,
     jobs: [],
@@ -1044,6 +1066,154 @@ describe("runBackupsTick, copy step", () => {
     ]);
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.copy.run")).toHaveLength(1);
+  });
+});
+
+describe("runBackupsTick, verify step", () => {
+  const MONDAY_W49 = "2026-11-30T06:00:00.000Z";
+  const THURSDAY_W49 = "2026-12-03T12:00:00.000Z";
+  const MONDAY_W50 = "2026-12-07T06:00:00.000Z";
+  type RestoreTest = NonNullable<BackupInventory["restoreTests"]>[number];
+  const test = (backup: string, at: string, outcome: "passed" | "failed" | "skipped" = "passed") =>
+    ({
+      at,
+      backup,
+      ok: outcome === "passed",
+      durationMs: 1000,
+      skipped: outcome === "skipped" ? "disk" : null,
+      message: null,
+    }) satisfies RestoreTest;
+  const restoreTests = (tests: RestoreTest[]) => {
+    state.inventory = { ...(state.inventory as BackupInventory), restoreTests: tests };
+  };
+  const inventory = (names: string[]) => {
+    const tests = (state.inventory as BackupInventory).restoreTests;
+    state.inventory = {
+      ...inventoryOf(names.map((name) => backupEntry(name, "scheduled", Number(name.slice(1))))),
+      ...(tests ? { restoreTests: tests } : {}),
+    };
+  };
+  const tickAt = async (at: string) => {
+    now(at);
+    state.enqueueCalls = [];
+    await runBackupsTick(deps, signal);
+    return enqueueCalls("backup.verify.run");
+  };
+  const failedVerify = (finishedAt: string, error: string) => ({
+    type: "backup.verify.run",
+    status: "failed" as const,
+    payload: { name: "s3", level: "restore" },
+    finishedAt,
+    error,
+  });
+
+  beforeEach(() => {
+    settings({ scheduleEnabled: false, verifyWeekly: true });
+    state.inventory = { ...inventoryOf([]), restoreTests: [] };
+  });
+
+  it("tests once per ISO week even after the tested backup was deleted", async () => {
+    restoreTests([test("s1", MONDAY_W49)]);
+    // s1 was pruned on Thursday by count retention.
+    inventory(["s2", "s3"]);
+    expect(await tickAt(THURSDAY_W49)).toEqual([]);
+    expect(await tickAt(MONDAY_W50)).toEqual([
+      ["backup.verify.run", { name: "s3", level: "restore" }, null],
+    ]);
+  });
+
+  it.each(["failed", "skipped"] as const)(
+    "counts a %s test as this week's test",
+    async (outcome) => {
+      restoreTests([test("s2", MONDAY_W49, outcome)]);
+      inventory(["s2", "s3"]);
+      expect(await tickAt(THURSDAY_W49)).toEqual([]);
+    },
+  );
+
+  it("tests the newest instance backup, not a corrupt or services-scope one", async () => {
+    state.inventory = {
+      ...inventoryOf([
+        backupEntry("s2", "scheduled", 2),
+        backupEntry("pre-update-3", "pre-update", 3),
+        backupEntry("broken-4", "scheduled", 4, { corrupt: true }),
+      ]),
+      restoreTests: [],
+    };
+    expect(await tickAt(THURSDAY_W49)).toEqual([
+      ["backup.verify.run", { name: "s2", level: "restore" }, null],
+    ]);
+  });
+
+  it("enqueues none while one runs or an update is active", async () => {
+    inventory(["s2", "s3"]);
+    state.inventory = { ...(state.inventory as BackupInventory), verifying: true };
+    expect(await tickAt(THURSDAY_W49)).toEqual([]);
+    state.inventory = { ...(state.inventory as BackupInventory), verifying: false };
+    for (const active of [
+      { type: "backup.verify.run", status: "queued" as const, payload: { name: "s2" } },
+      { type: "backup.copy.run", status: "running" as const, payload: { name: "s2" } },
+      { type: "platform.apply", status: "running" as const },
+      { type: "system.update", status: "running" as const, payload: { operation: "apply" } },
+    ]) {
+      jobs([active]);
+      expect(await tickAt(THURSDAY_W49)).toEqual([]);
+    }
+    jobs([]);
+    releaseStatus({ open: true });
+    expect(await tickAt(THURSDAY_W49)).toEqual([]);
+    releaseStatusUnavailable();
+    expect(await tickAt(THURSDAY_W49)).toEqual([]);
+  });
+
+  it("enqueues none with the weekly test off or from an agent that reports no tests", async () => {
+    inventory(["s2", "s3"]);
+    settings({ verifyWeekly: false });
+    expect(await tickAt(THURSDAY_W49)).toEqual([]);
+    settings({ verifyWeekly: true });
+    const { restoreTests: _absent, ...older } = state.inventory as BackupInventory;
+    state.inventory = older;
+    expect(await tickAt(THURSDAY_W49)).toEqual([]);
+  });
+
+  it("stops after two failed verify jobs in a week and ignores interrupted ones", async () => {
+    inventory(["s2", "s3"]);
+    jobs([
+      failedVerify("2026-12-01T05:00:00.000Z", "The operations agent is busy"),
+      failedVerify("2026-12-02T05:00:00.000Z", "interrupted by update"),
+      failedVerify("2026-12-02T06:00:00.000Z", "interrupted by restart"),
+    ]);
+    expect(await tickAt(THURSDAY_W49)).toHaveLength(1);
+    jobs([
+      failedVerify("2026-12-01T05:00:00.000Z", "The operations agent is busy"),
+      failedVerify("2026-12-02T05:00:00.000Z", "Backup s3 not found"),
+    ]);
+    expect(await tickAt(THURSDAY_W49)).toEqual([]);
+    expect(raisedKeys()).toContain("backup-verify-failed");
+    // A new week starts afresh.
+    expect(await tickAt(MONDAY_W50)).toEqual([
+      ["backup.verify.run", { name: "s3", level: "restore" }, null],
+    ]);
+  });
+
+  it("waits when another long job won the race to the queue", async () => {
+    inventory(["s2", "s3"]);
+    enqueueThrows(new ActiveMaintenanceConflict());
+    await expect(tickAt(THURSDAY_W49)).resolves.toHaveLength(1);
+  });
+
+  it("raises the failed test from the record", async () => {
+    inventory(["s2", "s3"]);
+    restoreTests([test("s3", MONDAY_W49, "failed")]);
+    await tickAt(THURSDAY_W49);
+    expect(state.attention).toContainEqual([
+      "raise",
+      expect.objectContaining({
+        key: "backup-verify-failed",
+        clearance: "acknowledge",
+        occurrenceRef: MONDAY_W49,
+      }),
+    ]);
   });
 });
 

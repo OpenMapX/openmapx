@@ -66,6 +66,9 @@ const status: AdminBackupStatus = {
   stale: null,
   slotHolder: null,
   verifying: false,
+  verifyWeekly: true,
+  lastRestoreTest: null,
+  verification: null,
   count: 2,
   totalBytes: 4096,
   inventoryAvailable: true,
@@ -155,6 +158,7 @@ function serve(
     importLeftovers = [] as string[],
     invalidEntryCount = 0,
     deleteResponse = () => Response.json({ ok: true, jobId: "delete-job" }),
+    verifyResponse = () => Response.json({ ok: true, jobId: "verify-job" }),
     recipients = [] as string[] | null | "pending",
     target = null as AdminServiceBackups["target"],
   } = {},
@@ -169,6 +173,7 @@ function serve(
       });
     if (init?.method === "POST" && url.pathname.endsWith("/copy"))
       return Response.json({ ok: true, jobId: "copy-job" });
+    if (init?.method === "POST" && url.pathname.endsWith("/verify")) return verifyResponse();
     if (init?.method === "POST" && url.pathname === "/api/admin/services/backups")
       return Response.json({ ok: true, jobId: "create-job" });
     if (url.pathname === "/api/admin/platform/configuration") {
@@ -459,6 +464,121 @@ describe("BackupsPage", () => {
     mount();
     const row = (await screen.findByText("backup-broken")).closest("tr") as HTMLElement;
     expect(within(row).getByRole("button", { name: "Download backup" })).toBeDisabled();
+  });
+});
+
+describe("BackupsPage restore tests", () => {
+  const services: AdminServiceBackup = {
+    ...scheduled,
+    name: "backup-services",
+    createdAt: "2026-11-30T04:23:00.000Z",
+    scope: "services",
+  };
+  const testButton = (row: HTMLElement) =>
+    within(row).getByRole("button", { name: "Test restore now" });
+
+  it("test-restores an instance backup now and offers it for no services backup", async () => {
+    const user = userEvent.setup();
+    serve([scheduled, services]);
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    const other = screen.getByText("backup-services").closest("tr") as HTMLElement;
+    expect(testButton(other)).toBeDisabled();
+    await user.hover(testButton(other).parentElement as HTMLElement);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Only an instance backup can be test-restored",
+    );
+    await vi.waitFor(() => expect(testButton(row)).toBeEnabled());
+    await user.click(testButton(row));
+    await vi.waitFor(() =>
+      expect(mutations).toContainEqual({
+        method: "POST",
+        path: "/api/admin/services/backups/backup-scheduled/verify",
+        body: { level: "restore" },
+      }),
+    );
+  });
+
+  it("offers the test again after the server refused it", async () => {
+    const user = userEvent.setup();
+    serve([scheduled], {
+      verifyResponse: () =>
+        Response.json({ error: "A copy or restore test is already running" }, { status: 409 }),
+    });
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    await vi.waitFor(() => expect(testButton(row)).toBeEnabled());
+    await user.click(testButton(row));
+    await vi.waitFor(() => expect(mutations).toHaveLength(1));
+    await vi.waitFor(() => expect(testButton(row)).toBeEnabled());
+  });
+
+  it("marks the backup under test and offers no second test while one runs", async () => {
+    serve(
+      [scheduled, { ...scheduled, name: "backup-older", createdAt: "2026-11-28T04:23:00.000Z" }],
+      {
+        statusBody: {
+          ...status,
+          verifying: true,
+          verification: {
+            jobId: "verify-job",
+            name: "backup-scheduled",
+            level: "restore",
+            status: "running",
+            startedAt: "2026-12-01T06:00:00.000Z",
+          },
+        },
+      },
+    );
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    expect(await within(row).findByText("Restore test running")).toBeVisible();
+    const older = screen.getByText("backup-older").closest("tr") as HTMLElement;
+    expect(within(older).queryByText("Restore test running")).toBeNull();
+    expect(testButton(older)).toBeDisabled();
+    expect(testButton(row)).toBeDisabled();
+  });
+
+  it("shows each backup's own restore test result in its checks", async () => {
+    serve([
+      {
+        ...scheduled,
+        checks: {
+          integrity: { at: "2026-12-01T05:00:00.000Z", ok: true },
+          restoreTest: {
+            at: "2026-12-01T06:00:00.000Z",
+            ok: false,
+            durationMs: 1000,
+            skipped: null,
+          },
+        },
+      },
+    ]);
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    expect(within(row).getByText(/^Restore test failed /)).toBeVisible();
+  });
+
+  it("keeps the test action on the cards of a narrow screen", async () => {
+    const matchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    try {
+      serve([scheduled]);
+      mount();
+      const card = (await screen.findByText("backup-scheduled")).closest("li") as HTMLElement;
+      await vi.waitFor(() => expect(testButton(card)).toBeEnabled());
+    } finally {
+      window.matchMedia = matchMedia;
+    }
   });
 });
 

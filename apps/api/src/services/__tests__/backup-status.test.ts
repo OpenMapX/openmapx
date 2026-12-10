@@ -25,6 +25,7 @@ const jobReads = vi.hoisted(() => ({
   readLastFailedCreateAt: vi.fn(),
   readStaleFallbackSince: vi.fn(),
   readRecentScheduledRuns: vi.fn(),
+  readActiveVerification: vi.fn(),
 }));
 vi.mock("../backup-job-reads", () => ({ ...jobReads, SCHEDULED_RUNS_READ: 8 }));
 const { processLogger } = vi.hoisted(() => ({
@@ -251,6 +252,7 @@ describe("the backup summary and status", () => {
     jobReads.readLastFailedCreateAt.mockResolvedValue(null);
     jobReads.readStaleFallbackSince.mockResolvedValue(null);
     jobReads.readRecentScheduledRuns.mockResolvedValue([]);
+    jobReads.readActiveVerification.mockResolvedValue(null);
   });
 
   it("summarises the inventory and the next slot", async () => {
@@ -332,8 +334,34 @@ describe("the backup summary and status", () => {
       {
         lastPrune: { at: "2026-12-10T03:00:00.000Z", ok: false, problems: ["old-1"] },
         verifying: true,
+        restoreTests: [
+          {
+            at: "2026-12-03T05:00:00.000Z",
+            backup: "s-old",
+            ok: true,
+            durationMs: 1000,
+            skipped: null,
+            message: null,
+          },
+          {
+            at: "2026-12-08T05:00:00.000Z",
+            backup: "s-gone",
+            ok: false,
+            durationMs: 2000,
+            skipped: null,
+            message: "pg_restore exited with code 1",
+          },
+        ],
       },
     );
+    const verification = {
+      jobId: "job-verify",
+      name: "s1",
+      level: "restore",
+      status: "running",
+      startedAt: "2026-12-10T11:00:00.000Z",
+    };
+    jobReads.readActiveVerification.mockResolvedValue(verification);
     settings({ "backups.scheduleTime": "02:30" });
     const lastRun = {
       jobId: "job-run",
@@ -363,7 +391,18 @@ describe("the backup summary and status", () => {
       lastPrune: { at: "2026-12-10T03:00:00.000Z", ok: false, problems: ["old-1"] },
       stale: { severity: "warning", since: "2026-12-07T04:00:00.000Z" },
       slotHolder,
+      verifyWeekly: true,
+      verification,
       verifying: true,
+      // The newest test, though the backup it tested is gone.
+      lastRestoreTest: {
+        at: "2026-12-08T05:00:00.000Z",
+        backup: "s-gone",
+        ok: false,
+        durationMs: 2000,
+        skipped: null,
+        message: "pg_restore exited with code 1",
+      },
       count: 2,
       totalBytes: 18,
       inventoryAvailable: true,
@@ -404,7 +443,7 @@ describe("the backup summary and status", () => {
 
   it("keeps the database fields when the agent cannot list the store", async () => {
     executeAndWait.mockRejectedValue(new Error("agent unavailable"));
-    settings({ "backups.scheduleTime": "02:30" });
+    settings({ "backups.scheduleTime": "02:30", "backups.verifyWeekly": false });
     const slotHolder = {
       jobId: "job-run",
       type: "backup.schedule.run",
@@ -433,7 +472,10 @@ describe("the backup summary and status", () => {
       lastPrune: null,
       stale: null,
       slotHolder,
+      verifyWeekly: false,
+      verification: null,
       verifying: null,
+      lastRestoreTest: null,
       count: null,
       totalBytes: null,
       inventoryAvailable: false,

@@ -3,6 +3,7 @@
 import CloudUploadIcon from "@mui/icons-material/CloudUpload";
 import DeleteIcon from "@mui/icons-material/Delete";
 import DownloadIcon from "@mui/icons-material/Download";
+import FactCheckIcon from "@mui/icons-material/FactCheck";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import RestoreIcon from "@mui/icons-material/Restore";
 import Alert from "@mui/material/Alert";
@@ -61,7 +62,12 @@ import { useClientPagination, useTextFilter } from "../shared/tableHooks";
 import { BackupPruneControls } from "./BackupPruneControls";
 import { BackupRestoreDialog } from "./BackupRestoreDialog";
 import { BackupScheduleSettings } from "./BackupScheduleSettings";
-import { BACKUP_STATUS_REFETCH_MS, BackupStatusStrip, useBackupStatus } from "./BackupStatusStrip";
+import {
+  BACKUP_STATUS_REFETCH_MS,
+  BackupStatusStrip,
+  restoreTestOutcome,
+  useBackupStatus,
+} from "./BackupStatusStrip";
 import { BackupLocationChips, BackupTargetSection } from "./BackupTargetSection";
 
 const COLUMNS = 9;
@@ -75,17 +81,25 @@ function isExpired(backup: AdminServiceBackup): boolean {
   return !!backup.expiresAt && Date.parse(backup.expiresAt) < Date.now();
 }
 
-type RestoreTestCheck = NonNullable<NonNullable<AdminServiceBackup["checks"]>["restoreTest"]>;
-
-function restoreTestResult(check: RestoreTestCheck): "skipped" | "passed" | "failed" {
-  if (check.skipped) return "skipped";
-  return check.ok ? "passed" : "failed";
+/** The restore test queued or running now, and the backup it tests. */
+interface RunningRestoreTest {
+  name: string | null;
+  status: "queued" | "running" | "cancel_pending";
 }
 
-function BackupChecks({ backup, format }: { backup: AdminServiceBackup; format: AdminFormatters }) {
+function BackupChecks({
+  backup,
+  format,
+  testing,
+}: {
+  backup: AdminServiceBackup;
+  format: AdminFormatters;
+  testing: RunningRestoreTest | null;
+}) {
   const t = useTranslations("adminServices");
   const integrity = backup.checks?.integrity ?? null;
   const restoreTest = backup.checks?.restoreTest ?? null;
+  const tested = testing !== null && testing.name === backup.name;
   return (
     <>
       <Typography
@@ -104,10 +118,20 @@ function BackupChecks({ backup, format }: { backup: AdminServiceBackup; format: 
           sx={{ display: "block", color: restoreTest.ok ? "text.secondary" : "error.main" }}
         >
           {t("backupsPage.table.restoreTest", {
-            result: restoreTestResult(restoreTest),
+            result: restoreTestOutcome(restoreTest),
             at: format.dateTime(restoreTest.at),
           })}
         </Typography>
+      )}
+      {tested && (
+        <Chip
+          size="small"
+          color="info"
+          variant="outlined"
+          icon={<CircularProgress size={12} color="inherit" />}
+          label={t("backupsPage.verify.row", { status: testing.status })}
+          sx={{ mt: 0.5 }}
+        />
       )}
     </>
   );
@@ -208,6 +232,11 @@ interface BackupRowActions {
   copyTarget: boolean;
   onDownload: (backup: AdminServiceBackup) => void;
   onCopy: (backup: AdminServiceBackup) => void;
+  /** The restore test queued or running now; null when none is. */
+  testing: RunningRestoreTest | null;
+  /** Whether a restore test or a copy is known to run, so no test can start. */
+  testBusy: boolean;
+  onTestRestore: (backup: AdminServiceBackup) => void;
   onRestore: (backup: AdminServiceBackup) => void;
   onDelete: (backup: AdminServiceBackup) => void;
 }
@@ -218,6 +247,8 @@ function BackupActions({
   copyTarget,
   onDownload,
   onCopy,
+  testBusy,
+  onTestRestore,
   onRestore,
   onDelete,
 }: BackupRowActions & { backup: AdminServiceBackup }) {
@@ -225,8 +256,31 @@ function BackupActions({
   const expired = isExpired(backup);
   const unsafe = backup.corruptReason === "unsafe_entry";
   const copied = locationsOf(backup).includes("target");
+  const instance = backup.scope === "instance";
   return (
     <Stack direction="row" spacing={0.5} sx={{ justifyContent: "flex-end" }}>
+      <Tooltip
+        title={
+          backup.corrupt
+            ? t("backupsPage.verify.corrupt")
+            : !instance
+              ? t("backupsPage.verify.notInstance")
+              : testBusy
+                ? t("backupsPage.verify.busy")
+                : t("backupsPage.verify.action")
+        }
+      >
+        <span>
+          <IconButton
+            size="small"
+            aria-label={t("backupsPage.verify.action")}
+            onClick={() => onTestRestore(backup)}
+            disabled={backup.corrupt || !instance || testBusy}
+          >
+            <FactCheckIcon fontSize="small" />
+          </IconButton>
+        </span>
+      </Tooltip>
       <Tooltip
         title={
           !copyTarget
@@ -393,7 +447,7 @@ function BackupCards({
                 <BackupFact label={t("size")}>{format.bytes(backup.totalBytes)}</BackupFact>
                 <BackupFact label={t("release")}>{backup.release ?? "—"}</BackupFact>
                 <BackupFact label={t("backupsPage.table.checks")}>
-                  <BackupChecks backup={backup} format={format} />
+                  <BackupChecks backup={backup} format={format} testing={actions.testing} />
                 </BackupFact>
               </>
             )}
@@ -422,7 +476,8 @@ function BackupsView() {
   const [lastAcceptedJobId, setLastAcceptedJobId] = useState<string | null>(null);
   const createIntent = useAdminMutationKey(client),
     deleteIntent = useAdminMutationKey(client),
-    copyIntent = useAdminMutationKey(client);
+    copyIntent = useAdminMutationKey(client),
+    verifyIntent = useAdminMutationKey(client);
 
   const [createName, setCreateName] = useState("");
   // Checked by default whenever a target is enabled; the operator can opt out per backup.
@@ -448,6 +503,13 @@ function BackupsView() {
     refetchInterval: BACKUP_STATUS_REFETCH_MS,
   });
   const status = useBackupStatus();
+  const statusQueryKey = serviceAdminQueries(client, apiUrl).backupStatus().queryKey;
+  // An older API states no verification job.
+  const activeVerification = status.data?.verification ?? null;
+  const restoreTestJob: RunningRestoreTest | null =
+    activeVerification?.level === "restore"
+      ? { name: activeVerification.name, status: activeVerification.status }
+      : null;
   const inventoryUnavailable = status.data?.inventoryAvailable === false;
   const targetEnabled = Boolean(data?.target ?? status.data?.target);
   const targetLabel = data?.target?.label ?? status.data?.target?.label ?? "";
@@ -495,6 +557,32 @@ function BackupsView() {
       } catch (error) {
         showToast(adminErrorText(error, t("backupsPage.copy.failed")), "error");
         throw error;
+      }
+    },
+  });
+  const verifyMutation = useMutation({
+    retry: false,
+    mutationFn: async (name: string) => {
+      const effect = { kind: "backups" } as const;
+      const key = verifyIntent.forIntent(name);
+      try {
+        const result = await serviceOrThrow(
+          sdk.verifyAdminServiceBackup(
+            name,
+            { level: "restore" },
+            { "idempotency-key": key },
+            { client },
+          ),
+        );
+        register({ client, apiUrl, jobId: result.jobId, effect });
+        setLastAcceptedJobId(result.jobId);
+        showToast(t("backupsPage.verify.queued", { name, jobId: result.jobId }));
+        verifyIntent.complete(key);
+      } catch (error) {
+        showToast(adminErrorText(error, t("backupsPage.verify.failed")), "error");
+        throw error;
+      } finally {
+        void queryClient.invalidateQueries({ queryKey: statusQueryKey });
       }
     },
   });
@@ -600,6 +688,10 @@ function BackupsView() {
       else setDownloadTarget(backup);
     },
     onCopy: (backup) => copyMutation.mutate(backup.name),
+    testing: restoreTestJob,
+    testBusy:
+      verifyMutation.isPending || activeVerification !== null || status.data?.verifying === true,
+    onTestRestore: (backup) => verifyMutation.mutate(backup.name),
     onRestore: openRestore,
     onDelete: openDelete,
   };
@@ -786,7 +878,15 @@ function BackupsView() {
                         </TableCell>
                         <TableCell>{backup.corrupt ? "—" : (backup.release ?? "—")}</TableCell>
                         <TableCell>
-                          {backup.corrupt ? "—" : <BackupChecks backup={backup} format={format} />}
+                          {backup.corrupt ? (
+                            "—"
+                          ) : (
+                            <BackupChecks
+                              backup={backup}
+                              format={format}
+                              testing={rowActions.testing}
+                            />
+                          )}
                         </TableCell>
                         <TableCell>
                           <BackupLocationChips locations={locationsOf(backup)} />

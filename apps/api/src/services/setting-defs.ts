@@ -599,7 +599,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "backups.verifyWeekly",
     label: "Weekly restore test",
     description:
-      "Once a week, load the newest instance backup's database into a throwaway container to prove it restores. The instance is not touched. Not used by this release yet.",
+      "Once a week, load the newest instance backup's database into a throwaway container to prove it restores. The instance is not touched.",
     type: "boolean",
     env: true,
     default: true,

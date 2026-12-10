@@ -539,13 +539,13 @@ Set the schedule in **System → Backups** under **Schedule and retention**, or
 with the `BACKUPS_*` variables in `infra/docker/.env`, which always win (see
 [Configuration](../install/configuration.md)):
 
-| Setting                   | Variable                   | Default                              |
-| ------------------------- | -------------------------- | ------------------------------------ |
-| `backups.scheduleEnabled` | `BACKUPS_SCHEDULE_ENABLED` | `true`                               |
-| `backups.scheduleTime`    | `BACKUPS_SCHEDULE_TIME`    | blank: between 04:00 and 04:59 UTC   |
-| `backups.keepLocal`       | `BACKUPS_KEEP_LOCAL`       | `3`                                  |
-| `backups.keepOffHost`     | `BACKUPS_KEEP_OFF_HOST`    | `14`, not used by this release yet   |
-| `backups.verifyWeekly`    | `BACKUPS_VERIFY_WEEKLY`    | `true`, not used by this release yet |
+| Setting                   | Variable                   | Default                            |
+| ------------------------- | -------------------------- | ---------------------------------- |
+| `backups.scheduleEnabled` | `BACKUPS_SCHEDULE_ENABLED` | `true`                             |
+| `backups.scheduleTime`    | `BACKUPS_SCHEDULE_TIME`    | blank: between 04:00 and 04:59 UTC |
+| `backups.keepLocal`       | `BACKUPS_KEEP_LOCAL`       | `3`                                |
+| `backups.keepOffHost`     | `BACKUPS_KEEP_OFF_HOST`    | `14`                               |
+| `backups.verifyWeekly`    | `BACKUPS_VERIFY_WEEKLY`    | `true`                             |
 
 A slot waits while an update, a configuration change, an extension install or
 removal, or another backup operation is queued or running, and while an update
@@ -561,8 +561,8 @@ backup runs at its first slot after setup.
 update check stay available, because both only read. Other host changes, such
 as an update, are refused with a 409 that names the backup job. A manual
 backup, restore, deletion or prune, and an extension update that takes a
-backup, are refused with a 409 naming the scheduled backup or verification
-that holds the backup store. Try again when that job has finished.
+backup, are refused with a 409 naming the scheduled backup that holds the
+backup store. Try again when that job has finished.
 
 ### Count retention
 
@@ -610,6 +610,9 @@ cleared:
   days, or within half the retention period when that is shorter.
 - **Expired backups could not be deleted**: the last prune did not complete or
   has not run for 48 hours. The item names the entries it could not delete.
+- **A restore test failed**, **Restore tests failed twice this week** or **No restore test passed for two weeks**: critical.
+  The newest restore test failed, two restore test jobs failed this week before a result was recorded (no further test runs that week), or, with the weekly test on, neither of the last two full weeks has a passing test.
+  It names the backup, resolves when a later test passes, and can be acknowledged; an acknowledged occurrence does not return.
 
 ## Listing and inspecting backups
 
@@ -645,7 +648,19 @@ openmapx backup verify weekly
 its manifest and reads its recovery kit, then records the result as the
 backup's integrity check. It exits with status 1 and names each file that does
 not match when the backup is not intact. A full restore records the same check.
-This release records no restore tests.
+
+To prove that a backup's database loads, test-restore it:
+
+```bash
+openmapx backup verify weekly --restore-test
+```
+
+The restore test loads the instance backup's platform database dump into a throwaway PostGIS container without network access, secrets or other mounts, then removes the container and its volume.
+The instance is not touched.
+It takes about as long as a restore, and is skipped when the Docker filesystem would be left short of free space by three times the dump.
+With `backups.verifyWeekly` on, the default, the API runs it once per ISO week on the newest instance backup.
+**System → Backups** shows the last restore test with its result, each backup's own result in the **Checks** column, and a **Test restore now** action for an instance backup.
+One copy or restore test runs at a time, and none starts while an update is active.
 
 ## Restoring
 

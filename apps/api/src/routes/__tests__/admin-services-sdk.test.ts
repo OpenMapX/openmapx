@@ -1754,6 +1754,9 @@ it("serves the backup status and the extended backup listing through the SDK", a
           stale: expect.objectContaining({ severity: "critical" }),
           slotHolder: null,
           verifying: false,
+          verifyWeekly: true,
+          lastRestoreTest: null,
+          verification: null,
           count: 1,
           totalBytes: 42,
           inventoryAvailable: true,
@@ -1793,6 +1796,7 @@ vi.mock("../../services/backup-job-reads", () => ({
   readLastFailedCreateAt: async () => null,
   readStaleFallbackSince: async () => null,
   readRecentScheduledRuns: async () => [],
+  readActiveVerification: async () => null,
 }));
 
 vi.mock("../../services/retained-maintenance-job", async (actual) => ({

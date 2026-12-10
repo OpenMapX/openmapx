@@ -10,6 +10,7 @@
       "lastInstanceBackupAt": null,
       "lastRun": null,
       "lastPrune": null,
+      "lastRestoreTest": null,
       "count": 0,
       "totalBytes": 0
     }
@@ -194,6 +195,7 @@
       "lastPrune": null,
       "backupsFilesystem": null,
       "verifying": null,
+      "lastRestoreTest": null,
       "count": null,
       "totalBytes": null,
       "inventoryAvailable": false,
@@ -508,5 +510,144 @@
       "encryption": "off",
       "target": null
     }
+  },
+  "verify-passed": {
+    "/api/admin/services/backups/status": {
+      "verifyWeekly": true,
+      "lastRestoreTest": {
+        "at": "2026-11-19T06:10:00.000Z",
+        "backup": "backup-2026-11-19T04-23-00",
+        "ok": true,
+        "durationMs": 412000,
+        "skipped": null,
+        "message": "Free space on the Docker filesystem could not be measured"
+      },
+      "verification": null,
+      "verifying": false
+    }
+  },
+  "verify-failed": {
+    "/api/admin/services/backups": {
+      "backups": [
+        {
+          "name": "backup-2026-11-19T04-23-00",
+          "createdAt": "2026-11-19T04:23:00.000Z",
+          "expiresAt": "2099-12-19T04:23:00.000Z",
+          "release": "2026.11.1",
+          "purpose": "scheduled",
+          "scope": "instance",
+          "labels": { "openmapx.purpose": "scheduled" },
+          "components": [
+            { "kind": "database", "serviceId": "postgis", "sizeBytes": 6442450944 },
+            { "kind": "recovery-kit", "sizeBytes": 8192 },
+            { "kind": "extension-state", "sizeBytes": 524288 }
+          ],
+          "checks": {
+            "integrity": { "at": "2026-11-19T05:02:00.000Z", "ok": true },
+            "restoreTest": {
+              "at": "2026-11-19T06:10:00.000Z",
+              "ok": false,
+              "durationMs": 95000,
+              "skipped": null
+            }
+          },
+          "restorable": true,
+          "extensions": [],
+          "serviceCount": 1,
+          "volumeCount": 0,
+          "totalBytes": 6442983424
+        },
+        {
+          "name": "pre-upgrade-2026-11-18",
+          "createdAt": "2026-11-18T16:40:00.000Z",
+          "expiresAt": "2099-12-18T16:40:00.000Z",
+          "release": "2026.11.1",
+          "purpose": "manual",
+          "scope": "services",
+          "labels": {},
+          "components": [
+            {
+              "kind": "volume",
+              "serviceId": "valhalla",
+              "volumeId": "valhalla-tiles",
+              "sizeBytes": 10737418240
+            }
+          ],
+          "checks": {
+            "integrity": { "at": "2026-11-18T16:52:00.000Z", "ok": true },
+            "restoreTest": null
+          },
+          "restorable": true,
+          "extensions": [],
+          "serviceCount": 1,
+          "volumeCount": 1,
+          "totalBytes": 10737418240
+        },
+        {
+          "name": "backup-2026-11-12T04-23-00",
+          "createdAt": "2026-11-12T04:23:00.000Z",
+          "expiresAt": "2099-12-12T04:23:00.000Z",
+          "release": "2026.11.1",
+          "purpose": "scheduled",
+          "scope": "instance",
+          "labels": { "openmapx.purpose": "scheduled" },
+          "components": [
+            { "kind": "database", "serviceId": "postgis", "sizeBytes": 6174015488 },
+            { "kind": "recovery-kit", "sizeBytes": 8192 },
+            { "kind": "extension-state", "sizeBytes": 524288 }
+          ],
+          "checks": {
+            "integrity": { "at": "2026-11-12T04:52:00.000Z", "ok": true },
+            "restoreTest": {
+              "at": "2026-11-12T06:02:00.000Z",
+              "ok": true,
+              "durationMs": 398000,
+              "skipped": null
+            }
+          },
+          "restorable": true,
+          "extensions": [],
+          "serviceCount": 1,
+          "volumeCount": 0,
+          "totalBytes": 6174547968
+        }
+      ],
+      "warnings": [],
+      "invalidEntryCount": 0
+    },
+    "/api/admin/services/backups/status": {
+      "lastRestoreTest": {
+        "at": "2026-11-19T06:10:00.000Z",
+        "backup": "backup-2026-11-19T04-23-00",
+        "ok": false,
+        "durationMs": 95000,
+        "skipped": null,
+        "message": "pg_restore exited with code 1"
+      },
+      "count": 3,
+      "totalBytes": 23354949632
+    }
+  },
+  "verify-running": {
+    "/api/admin/services/backups/status": {
+      "verifying": true,
+      "slotHolder": {
+        "jobId": "aaaaaaaa-0000-4000-8000-000000000103",
+        "type": "backup.verify.run",
+        "operation": null,
+        "status": "running",
+        "startedAt": "2026-11-20T06:00:04.000Z"
+      },
+      "verification": {
+        "jobId": "aaaaaaaa-0000-4000-8000-000000000103",
+        "name": "backup-2026-11-19T04-23-00",
+        "level": "restore",
+        "status": "running",
+        "startedAt": "2026-11-20T06:00:04.000Z"
+      }
+    }
+  },
+  "verify-off": {
+    "/api/admin/services/backups/status": { "verifyWeekly": false }
   }
 }

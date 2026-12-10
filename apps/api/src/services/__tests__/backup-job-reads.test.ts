@@ -52,6 +52,7 @@ vi.mock("../../db", async (importOriginal) => {
 
 const {
   readActiveBackupJob,
+  readActiveVerification,
   readFailedCopyCount,
   readFailedRetentionDeletesSince,
   readLastCopyRun,
@@ -59,6 +60,7 @@ const {
   readLastFailedCreateAt,
   readOldestJobCreatedAt,
   readRecentCopyRuns,
+  readRestoreVerifyRunsSince,
   readScheduleEnabledSince,
   readStaleFallbackSince,
 } = await import("../backup-job-reads");
@@ -295,6 +297,77 @@ describe("readActiveBackupJob", () => {
     expect(query?.orderBy.map((order) => rendered(order).sql)).toEqual([
       `"admin_job"."created_at" asc`,
     ]);
+    expect(query?.limit).toBe(1);
+  });
+});
+
+describe("readRestoreVerifyRunsSince", () => {
+  it("reads finished restore-level verifications since the time, newest first, with error and name", async () => {
+    recorded.rows = [
+      [
+        {
+          status: "failed",
+          error: "interrupted by update",
+          finishedAt: new Date("2026-12-09T05:00:00.000Z"),
+          name: "scheduled-01",
+        },
+        { status: "succeeded", error: null, finishedAt: null, name: null },
+      ],
+    ];
+    const since = new Date("2026-12-07T00:00:00.000Z");
+    await expect(readRestoreVerifyRunsSince(since)).resolves.toEqual([
+      {
+        status: "failed",
+        error: "interrupted by update",
+        finishedAt: "2026-12-09T05:00:00.000Z",
+        name: "scheduled-01",
+      },
+      { status: "succeeded", error: null, finishedAt: null, name: null },
+    ]);
+    const query = only();
+    const where = rendered(query.where);
+    expect(where.sql).toContain(`"admin_job"."type" = $1`);
+    expect(where.sql).toContain(`"admin_job"."payload"->>'level' = 'restore'`);
+    expect(where.sql).toContain(`"admin_job"."status" in ($2, $3)`);
+    expect(where.sql).toContain(`"admin_job"."finished_at" >= $4`);
+    expect(where.params.slice(0, 3)).toEqual(["backup.verify.run", "succeeded", "failed"]);
+    expect(query.orderBy).toHaveLength(2);
+  });
+});
+
+describe("readActiveVerification", () => {
+  it("reads the oldest active verification with the backup and level it names", async () => {
+    recorded.rows = [
+      [
+        {
+          id: "job-verify",
+          status: "running",
+          payload: { name: "scheduled-01", level: "restore" },
+          startedAt: new Date("2026-12-10T10:00:00.000Z"),
+        },
+      ],
+      [{ id: "job-odd", status: "queued", payload: { level: "deep" }, startedAt: null }],
+      [],
+    ];
+    await expect(readActiveVerification()).resolves.toEqual({
+      jobId: "job-verify",
+      name: "scheduled-01",
+      level: "restore",
+      status: "running",
+      startedAt: "2026-12-10T10:00:00.000Z",
+    });
+    await expect(readActiveVerification()).resolves.toEqual({
+      jobId: "job-odd",
+      name: null,
+      level: null,
+      status: "queued",
+      startedAt: null,
+    });
+    await expect(readActiveVerification()).resolves.toBeNull();
+    const [query] = recorded.queries;
+    const where = rendered(query?.where);
+    expect(where.params).toEqual(["backup.verify.run"]);
+    expect(where.sql).toContain(`"admin_job"."status" IN ('queued', 'running', 'cancel_pending')`);
     expect(query?.limit).toBe(1);
   });
 });

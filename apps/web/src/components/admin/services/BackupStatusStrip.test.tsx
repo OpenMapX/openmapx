@@ -34,6 +34,9 @@ const baseStatus: AdminBackupStatus = {
   stale: null,
   slotHolder: null,
   verifying: false,
+  verifyWeekly: true,
+  lastRestoreTest: null,
+  verification: null,
   count: 3,
   totalBytes: 12 * GiB,
   inventoryAvailable: true,
@@ -221,6 +224,94 @@ describe("BackupStatusStrip", () => {
     ).toBeVisible();
     expect(screen.queryByText("Schedule off")).toBeNull();
     expect(screen.queryByText("None yet")).toBeNull();
+  });
+
+  describe("restore tests", () => {
+    const restoreTest = (
+      outcome: "passed" | "failed" | "skipped",
+      message: string | null = null,
+    ): NonNullable<AdminBackupStatus["lastRestoreTest"]> => ({
+      at: "2026-11-30T06:00:00.000Z",
+      backup: "backup-2026-11-30",
+      ok: outcome === "passed",
+      durationMs: 412_000,
+      skipped: outcome === "skipped" ? "disk" : null,
+      message,
+    });
+    const fact = async () =>
+      (await screen.findByText("Last restore test")).parentElement as HTMLElement;
+
+    it("shows the last weekly test that passed, the backup it tested and that the weekly test is on", async () => {
+      serveStatus({ lastRestoreTest: restoreTest("passed") });
+      render(<BackupStatusStrip />, { wrapper });
+      const cell = await fact();
+      expect(within(cell).getByText("Passed")).toBeVisible();
+      expect(cell).toHaveTextContent(/backup-2026-11-30, 6 min 52 s/);
+      expect(cell).toHaveTextContent("Weekly test on");
+      expect(screen.queryByText(/restore test of/i)).toBeNull();
+    });
+
+    it("reports a failed test with the agent's note", async () => {
+      serveStatus({ lastRestoreTest: restoreTest("failed", "pg_restore exited with code 1") });
+      render(<BackupStatusStrip />, { wrapper });
+      expect(within(await fact()).getByText("Failed")).toBeVisible();
+      const alert = screen
+        .getByText(/The restore test of backup-2026-11-30 .* failed/)
+        .closest("[role=alert]") as HTMLElement;
+      expect(within(alert).getByText("pg_restore exited with code 1")).toBeVisible();
+    });
+
+    it("explains a test skipped for lack of space", async () => {
+      serveStatus({ lastRestoreTest: restoreTest("skipped", "12 GB free, 30 GB needed") });
+      render(<BackupStatusStrip />, { wrapper });
+      expect(within(await fact()).getByText("Skipped")).toBeVisible();
+      expect(screen.getByText(/was skipped: the Docker filesystem lacks free space/)).toBeVisible();
+    });
+
+    it("names the backup under test and links its job instead of a generic holder notice", async () => {
+      const verification = {
+        jobId: "job-verify",
+        name: "backup-2026-11-30",
+        level: "restore" as const,
+        status: "running" as const,
+        startedAt: "2026-12-01T06:00:00.000Z",
+      };
+      serveStatus({
+        verifying: true,
+        verification,
+        slotHolder: {
+          jobId: "job-verify",
+          type: "backup.verify.run",
+          operation: null,
+          status: "running",
+          startedAt: "2026-12-01T06:00:00.000Z",
+        },
+      });
+      render(<BackupStatusStrip />, { wrapper });
+      const alert = (
+        await screen.findByText(/A restore test of backup-2026-11-30 has been running since/)
+      ).closest("[role=alert]") as HTMLElement;
+      expect(within(alert).getByRole("link", { name: "Open job" })).toHaveAttribute(
+        "href",
+        expect.stringContaining("job-verify"),
+      );
+      expect(screen.queryByText(/A backup verification/)).toBeNull();
+      expect(screen.queryByText("A restore test is running.")).toBeNull();
+    });
+
+    it("says a host command's test runs when no job names one", async () => {
+      serveStatus({ verifying: true });
+      render(<BackupStatusStrip />, { wrapper });
+      expect(await screen.findByText("A restore test is running.")).toBeVisible();
+    });
+
+    it("says when the weekly test is off and none was recorded", async () => {
+      serveStatus({ verifyWeekly: false });
+      render(<BackupStatusStrip />, { wrapper });
+      const cell = await fact();
+      expect(cell).toHaveTextContent("None yet");
+      expect(cell).toHaveTextContent("Weekly test off");
+    });
   });
 
   it("says when the status cannot be read", async () => {

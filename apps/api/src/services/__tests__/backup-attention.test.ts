@@ -88,6 +88,13 @@ interface Overrides {
       "copyRuns" | "targetRun" | "targetId" | "recipients" | "knownTargetIds"
     >
   >;
+  now?: Date;
+  verify?: Partial<
+    Pick<
+      BackupAttentionInput,
+      "restoreTests" | "verifyRuns" | "verifyWeekly" | "oldestInstanceBackupAt"
+    >
+  >;
 }
 
 function evaluate(overrides: Overrides = {}) {
@@ -121,6 +128,8 @@ function evaluate(overrides: Overrides = {}) {
       ...overrides.operationRuns,
     },
     ...overrides.offHost,
+    ...(overrides.now ? { now: overrides.now } : {}),
+    ...overrides.verify,
   });
 }
 
@@ -288,6 +297,186 @@ describe("off-host items", () => {
     expect([...raisedKeys(result), ...result.resolve].filter((key) => key.includes("off"))).toEqual(
       [],
     );
+  });
+});
+
+const VERIFY_FAILED = "backup-verify-failed";
+const DAY = 24 * HOUR;
+/** Wednesday noon UTC of an ISO week of 2026, such as `2026-W49`. */
+const inWeek = (week: string) =>
+  new Date(Date.parse("2025-12-29T12:00:00.000Z") + ((Number(week.slice(6)) - 1) * 7 + 2) * DAY);
+type RestoreTest = NonNullable<BackupAttentionInput["restoreTests"]>[number];
+const restoreTest = (
+  at: string,
+  outcome: "passed" | "failed" | "skipped",
+  backup = "scheduled-a",
+): RestoreTest => ({
+  at,
+  backup,
+  ok: outcome === "passed",
+  durationMs: 60_000,
+  skipped: outcome === "skipped" ? "disk" : null,
+  message: outcome === "failed" ? "pg_restore exited with code 1" : null,
+});
+const verifyRun = (
+  finishedAt: string,
+  error: string | null = "The operations agent is busy",
+  name = "scheduled-a",
+) => ({ status: "failed" as const, error, finishedAt, name });
+
+describe("restore test item", () => {
+  it("raises verify-failed with the test time", () => {
+    const T = hoursAgo(5);
+    const result = evaluate({
+      verify: {
+        restoreTests: [
+          restoreTest(T, "failed", "scheduled-b"),
+          restoreTest(hoursAgo(9 * 24), "passed"),
+        ],
+      },
+    });
+    const item = raised(result, VERIFY_FAILED);
+    expect(item).toMatchObject({
+      clearance: "acknowledge",
+      occurrenceRef: T,
+      severity: "critical",
+      source: BACKUP_ATTENTION_SOURCE,
+      action: BACKUPS_ACTION,
+    });
+    expect(item.detail).toContain("scheduled-b");
+    // The agent's message is error text and stays out of the item.
+    expect(item.detail).not.toContain("pg_restore");
+    expect(() => attentionInputSchema.parse(item)).not.toThrow();
+  });
+
+  it("raises verify-failed for two completed weeks without a pass, naming the later week", () => {
+    const result = evaluate({
+      now: inWeek("2026-W50"),
+      verify: {
+        restoreTests: [],
+        oldestInstanceBackupAt: inWeek("2026-W46").toISOString(),
+        verifyWeekly: true,
+      },
+    });
+    expect(raised(result, VERIFY_FAILED).occurrenceRef).toBe("2026-W49");
+    expect(raised(result, VERIFY_FAILED).detail).toContain("2026-W48 and 2026-W49");
+  });
+
+  it("counts a skipped test as not passed", () => {
+    const now = inWeek("2026-W50");
+    const result = evaluate({
+      now,
+      verify: {
+        restoreTests: [
+          restoreTest(new Date(now.getTime() - 7 * DAY).toISOString(), "skipped"),
+          restoreTest(new Date(now.getTime() - 14 * DAY).toISOString(), "skipped"),
+        ],
+        oldestInstanceBackupAt: inWeek("2026-W40").toISOString(),
+        verifyWeekly: true,
+      },
+    });
+    expect(raised(result, VERIFY_FAILED)).toMatchObject({ occurrenceRef: "2026-W49" });
+    expect(raised(result, VERIFY_FAILED).detail).toContain("skipped for lack of free space");
+  });
+
+  it("raises nothing in a new instance's first weeks or with verifyWeekly off", () => {
+    for (const [oldest, now, verifyWeekly] of [
+      ["2026-W48", "2026-W49", true],
+      ["2026-W48", "2026-W50", true],
+      ["2026-W40", "2026-W50", false],
+    ] as const) {
+      const result = evaluate({
+        now: inWeek(now),
+        verify: {
+          restoreTests: [],
+          oldestInstanceBackupAt: inWeek(oldest).toISOString(),
+          verifyWeekly,
+        },
+      });
+      expect(raisedKeys(result)).not.toContain(VERIFY_FAILED);
+      expect(result.resolve).not.toContain(VERIFY_FAILED);
+    }
+  });
+
+  it("raises nothing when one of the two completed weeks or the current one has a pass", () => {
+    const now = inWeek("2026-W50");
+    for (const passedAt of [
+      inWeek("2026-W48"),
+      inWeek("2026-W49"),
+      new Date(now.getTime() - HOUR),
+    ]) {
+      const result = evaluate({
+        now,
+        verify: {
+          restoreTests: [restoreTest(passedAt.toISOString(), "passed")],
+          oldestInstanceBackupAt: inWeek("2026-W40").toISOString(),
+          verifyWeekly: true,
+        },
+      });
+      expect(raisedKeys(result)).not.toContain(VERIFY_FAILED);
+    }
+  });
+
+  it("raises verify-failed with the ISO week when two jobs failed this week, not counting interrupted ones", () => {
+    const now = inWeek("2026-W50");
+    const at = (hours: number) => new Date(now.getTime() - hours * HOUR).toISOString();
+    const twice = evaluate({
+      now,
+      verify: {
+        restoreTests: [],
+        verifyRuns: [verifyRun(at(2), "busy", "scheduled-c"), verifyRun(at(5))],
+      },
+    });
+    expect(raised(twice, VERIFY_FAILED)).toMatchObject({
+      occurrenceRef: "2026-W50",
+      clearance: "acknowledge",
+      severity: "critical",
+    });
+    expect(raised(twice, VERIFY_FAILED).detail).toContain("scheduled-c");
+    for (const error of ["interrupted by restart", "interrupted by update"]) {
+      const interrupted = evaluate({
+        now,
+        verify: { restoreTests: [], verifyRuns: [verifyRun(at(2), error), verifyRun(at(5))] },
+      });
+      expect(raisedKeys(interrupted)).not.toContain(VERIFY_FAILED);
+    }
+    // One failure last week and one this week are not two in this week.
+    const acrossWeeks = evaluate({
+      now,
+      verify: {
+        restoreTests: [],
+        verifyRuns: [verifyRun(at(2)), verifyRun(new Date(now.getTime() - 7 * DAY).toISOString())],
+      },
+    });
+    expect(raisedKeys(acrossWeeks)).not.toContain(VERIFY_FAILED);
+  });
+
+  it("resolves once the newest test passed, also after two failed jobs before it", () => {
+    const now = inWeek("2026-W50");
+    const at = (hours: number) => new Date(now.getTime() - hours * HOUR).toISOString();
+    const result = evaluate({
+      now,
+      verify: {
+        restoreTests: [restoreTest(at(1), "passed"), restoreTest(at(30), "failed")],
+        verifyRuns: [verifyRun(at(3)), verifyRun(at(4))],
+        oldestInstanceBackupAt: inWeek("2026-W40").toISOString(),
+        verifyWeekly: true,
+      },
+    });
+    expect(raisedKeys(result)).not.toContain(VERIFY_FAILED);
+    expect(result.resolve).toContain(VERIFY_FAILED);
+    const skippedNewest = evaluate({
+      now,
+      verify: { restoreTests: [restoreTest(at(1), "skipped"), restoreTest(at(30), "passed")] },
+    });
+    expect(skippedNewest.resolve).not.toContain(VERIFY_FAILED);
+  });
+
+  it("decides nothing about restore tests from an agent that reports none", () => {
+    const result = evaluate({
+      verify: { verifyWeekly: true, oldestInstanceBackupAt: hoursAgo(90 * 24) },
+    });
+    expect([...raisedKeys(result), ...result.resolve]).not.toContain(VERIFY_FAILED);
   });
 });
 

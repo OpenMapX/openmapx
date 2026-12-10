@@ -10,6 +10,7 @@ import { newestRestorableInstance, readBackupStaleness } from "./backup-attentio
 import { type BackupInventory, readBackupInventoryPages } from "./backup-inventory";
 import {
   readActiveBackupJob,
+  readActiveVerification,
   readLastCreateRun,
   readLastFailedCreateAt,
   readRecentScheduledRuns,
@@ -202,11 +203,25 @@ async function readBackupsFilesystem(): Promise<AdminBackupStatus["backupsFilesy
   };
 }
 
+type RestoreTest = NonNullable<BackupInventory["restoreTests"]>[number];
+
+/** The recorded restore test that started last, or null when none is recorded. */
+function newestRestoreTest(tests: readonly RestoreTest[]): RestoreTest | null {
+  let newest: RestoreTest | null = null;
+  for (const test of tests) {
+    const at = Date.parse(test.at);
+    if (Number.isNaN(at)) continue;
+    if (newest === null || at > Date.parse(newest.at)) newest = test;
+  }
+  return newest;
+}
+
 /**
  * What the Backups page shows above the list: the summary, the schedule, the
  * newest run, the backups filesystem (on a one-disk host the shared one), the
- * agent's last prune, the stale reading `backup-stale` is raised from and the
- * backup job holding the backup slot.
+ * agent's last prune, the stale reading `backup-stale` is raised from, the
+ * backup job holding the backup slot, the weekly restore test's setting, the
+ * newest recorded restore test and the verification job queued or running.
  *
  * When the agent cannot list the store, `inventoryAvailable` is false and only
  * what the database and the settings hold is stated: the slot holder, the last
@@ -225,6 +240,7 @@ export async function readAdminBackupStatus(): Promise<LocalBackupStatus> {
     scheduledRuns,
     staleFallbackSince,
     backupsFilesystem,
+    verification,
   ] = await Promise.all([
     readBackupInventory().catch(() => null),
     readBackupSettings(),
@@ -234,6 +250,7 @@ export async function readAdminBackupStatus(): Promise<LocalBackupStatus> {
     readRecentScheduledRuns(SCHEDULED_RUNS_READ),
     readStaleFallbackSince(),
     readBackupsFilesystem(),
+    readActiveVerification(),
   ]);
   const schedule = {
     lastFailedAt,
@@ -242,6 +259,8 @@ export async function readAdminBackupStatus(): Promise<LocalBackupStatus> {
     scheduleTime: settings.scheduleTime,
     backupsFilesystem,
     slotHolder,
+    verifyWeekly: settings.verifyWeekly,
+    verification,
   };
   if (inventory === null) {
     const slot = settings.scheduleTime
@@ -260,6 +279,7 @@ export async function readAdminBackupStatus(): Promise<LocalBackupStatus> {
       lastPrune: null,
       stale: null,
       verifying: null,
+      lastRestoreTest: null,
       count: null,
       totalBytes: null,
       inventoryAvailable: false,
@@ -281,6 +301,7 @@ export async function readAdminBackupStatus(): Promise<LocalBackupStatus> {
     lastPrune: inventory.lastPrune,
     stale: staleness?.stale ? { severity: staleness.severity, since: staleness.since } : null,
     verifying: inventory.verifying,
+    lastRestoreTest: newestRestoreTest(inventory.restoreTests ?? []),
     count: summary.count,
     totalBytes: summary.totalBytes,
     inventoryAvailable: true,

@@ -55,6 +55,10 @@ const mockReadReleaseStatus = vi.fn().mockResolvedValue(closedRelease);
 vi.mock("../../services/release-status.js", () => ({
   readReleaseStatus: (...args: unknown[]) => mockReadReleaseStatus(...args),
 }));
+const interruption = vi.hoisted(() => ({ now: null as "update" | "handoff" | null }));
+vi.mock("../../services/backup-interruption.js", () => ({
+  activeBackupInterruption: async () => interruption.now,
+}));
 const mockLookupMaintenanceJob = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]): Promise<string | null> => null),
 );
@@ -761,6 +765,22 @@ describe("backup administration", () => {
       startedAt: "2026-12-09T10:00:00.000Z",
     },
     verifying: false,
+    verifyWeekly: true,
+    lastRestoreTest: {
+      at: "2026-12-07T05:00:00.000Z",
+      backup: "b0",
+      ok: true,
+      durationMs: 412000,
+      skipped: null,
+      message: "Free space on the Docker filesystem could not be measured",
+    },
+    verification: {
+      jobId: "job-verify",
+      name: "b1",
+      level: "restore",
+      status: "running",
+      startedAt: "2026-12-09T10:00:00.000Z",
+    },
     count: 3,
     totalBytes: 300,
     inventoryAvailable: true,
@@ -829,6 +849,7 @@ describe("backup administration", () => {
       lastPrune: null,
       stale: null,
       verifying: null,
+      lastRestoreTest: null,
       count: null,
       totalBytes: null,
       inventoryAvailable: false,
@@ -1280,6 +1301,140 @@ describe("backup administration", () => {
         payload: { locations: ["local", "target"] },
       });
       expect(missing.statusCode).toBe(404);
+    });
+  });
+
+  describe("verification on demand", () => {
+    const backup = (backupId: string, extra: Record<string, unknown> = {}) => ({
+      backupId,
+      createdAt: "2026-12-09T04:23:00.000Z",
+      scope: "instance",
+      serviceCount: 1,
+      volumeCount: 0,
+      totalBytes: 10,
+      ...extra,
+    });
+    const listing = (
+      backups: ReturnType<typeof backup>[],
+      store: Partial<typeof BACKUP_STORE> = {},
+    ) => ({ ...BACKUP_STORE, ...store, backups });
+    const verifyRequest = (payload: unknown = { level: "restore" }, name = "nightly") => ({
+      method: "POST" as const,
+      url: `/admin/services/backups/${name}/verify`,
+      headers: { "idempotency-key": "route-retained-mutation-fixture-0201" },
+      payload: payload as Record<string, unknown>,
+    });
+
+    afterEach(() => {
+      mockJobRunnerFindActive.mockResolvedValue(null);
+      interruption.now = null;
+    });
+
+    it.each(["integrity", "restore"] as const)(
+      "enqueues a %s verification of a local backup",
+      async (level) => {
+        mockExecuteAndWait.mockResolvedValueOnce(listing([backup("nightly")]));
+        const response = await app.inject(verifyRequest({ level }));
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual({ ok: true, jobId: "job-123" });
+        expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
+          "backup.verify.run",
+          { name: "nightly", level },
+          fakeSession.user.id,
+          "route-retained-mutation-fixture-0201",
+        );
+      },
+    );
+
+    it("answers a retried request with its job, even while a test runs", async () => {
+      mockLookupMaintenanceJob.mockResolvedValueOnce("job-retained");
+      mockJobRunnerFindActive.mockResolvedValue({ id: "job-running", status: "running" });
+      const response = await app.inject(verifyRequest());
+      expect(response.json()).toEqual({ ok: true, jobId: "job-retained" });
+      expect(mockLookupMaintenanceJob).toHaveBeenCalledWith(
+        "backup.verify.run",
+        { name: "nightly", level: "restore" },
+        fakeSession.user.id,
+        "route-retained-mutation-fixture-0201",
+      );
+      expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+    });
+
+    it.each(["backup.copy.run", "backup.verify.run"])(
+      "refuses while a %s job is queued or running",
+      async (type) => {
+        mockJobRunnerFindActive.mockImplementation(async (active) =>
+          active === type ? { id: "job-long", status: "running" } : null,
+        );
+        const response = await app.inject(verifyRequest());
+        expect(response.statusCode).toBe(409);
+        expect(response.json()).toEqual({
+          error: "A copy or restore test is already running",
+          jobId: "job-long",
+        });
+        expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+      },
+    );
+
+    it("answers 409 when the one-long-job index refuses after the route's own check", async () => {
+      mockExecuteAndWait.mockResolvedValueOnce(listing([backup("nightly")]));
+      mockJobRunnerEnqueue.mockRejectedValueOnce(new ActiveMaintenanceConflict());
+      const response = await app.inject(verifyRequest());
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({ error: "A copy or restore test is already running" });
+    });
+
+    it("refuses a restore test while a host command's test runs or an update is active", async () => {
+      mockExecuteAndWait.mockResolvedValueOnce(listing([backup("nightly")], { verifying: true }));
+      const hostTest = await app.inject(verifyRequest());
+      expect(hostTest.statusCode).toBe(409);
+      expect(hostTest.json()).toEqual({ error: "A copy or restore test is already running" });
+
+      interruption.now = "update";
+      mockExecuteAndWait.mockResolvedValueOnce(listing([backup("nightly")]));
+      const update = await app.inject(verifyRequest());
+      expect(update.statusCode).toBe(409);
+      expect(update.json()).toEqual({ error: "A restore test waits until the update has ended" });
+
+      // An integrity check reads only the files; it is not held back.
+      mockExecuteAndWait.mockResolvedValueOnce(listing([backup("nightly")], { verifying: true }));
+      const integrity = await app.inject(verifyRequest({ level: "integrity" }));
+      expect(integrity.statusCode).toBe(200);
+      expect(mockJobRunnerEnqueue).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses a missing, a corrupt and, for a restore test, a services backup", async () => {
+      mockExecuteAndWait.mockResolvedValueOnce(listing([]));
+      const missing = await app.inject(verifyRequest());
+      expect(missing.statusCode).toBe(404);
+      expect(missing.json()).toEqual({ error: "Backup not found: nightly" });
+
+      mockExecuteAndWait.mockResolvedValueOnce(
+        listing([backup("nightly", { corrupt: true, corruptReason: "missing_file" })]),
+      );
+      const corrupt = await app.inject(verifyRequest());
+      expect(corrupt.statusCode).toBe(409);
+      expect(corrupt.json()).toEqual({
+        error: "Backup 'nightly' is corrupt and cannot be verified: missing_file",
+      });
+
+      mockExecuteAndWait.mockResolvedValueOnce(listing([backup("nightly", { scope: "services" })]));
+      const services = await app.inject(verifyRequest());
+      expect(services.statusCode).toBe(409);
+      expect(services.json()).toEqual({
+        error: "Only an instance backup holds the platform database a restore test loads",
+      });
+      expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+    });
+
+    it("refuses a body without a known level or with other fields, and a bad name", async () => {
+      for (const payload of [{}, { level: "deep" }, { level: "restore", force: true }]) {
+        const response = await app.inject(verifyRequest(payload));
+        expect(response.statusCode).toBe(400);
+      }
+      const badName = await app.inject(verifyRequest({ level: "restore" }, "..bad"));
+      expect(badName.statusCode).toBe(400);
+      expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
     });
   });
 });

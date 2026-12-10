@@ -60,6 +60,7 @@ import {
   adminServiceBackupParamsSchema,
   adminServiceBackupRestoreSchema,
   adminServiceBackupsSchema,
+  adminServiceBackupVerifySchema,
   adminServiceDataQuerySchema,
   adminServiceDataSchema,
   adminServiceSelectionSchema,
@@ -391,6 +392,22 @@ export const serviceAdminOperations = {
       headers: adminServiceIdempotencyHeadersSchema,
       params: adminServiceBackupParamsSchema,
       body: adminServiceEmptyMutationSchema,
+    },
+    responses: {
+      ...adminCommonResponses,
+      200: adminJson(adminServiceAcceptedSchema),
+      404: adminJson(httpErrorSchema),
+      409: adminJson(httpErrorSchema),
+    },
+  },
+  verifyAdminServiceBackup: {
+    method: "POST",
+    path: "/api/admin/services/backups/:name/verify",
+    auth: "admin",
+    request: {
+      headers: adminServiceIdempotencyHeadersSchema,
+      params: adminServiceBackupParamsSchema,
+      body: adminServiceBackupVerifySchema,
     },
     responses: {
       ...adminCommonResponses,

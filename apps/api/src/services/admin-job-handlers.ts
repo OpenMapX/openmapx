@@ -11,6 +11,7 @@ import { executeAdminJobOperation } from "./admin-job-ops";
 import { JobOwnershipLost } from "./admin-job-state";
 import { getAdminOperation, parseAdminOperationInput } from "./admin-operation-catalog";
 import { assertKnownServiceIds, assertRegion } from "./admin-operation-input";
+import { activeBackupInterruption } from "./backup-interruption";
 import { invalidateBackupInventory, readBackupInventory } from "./backup-status";
 import { deleteTargetCopy } from "./backup-targets/delete-copy";
 import { invalidateTargetListing } from "./backup-targets/listing";
@@ -340,6 +341,23 @@ export async function handleBackupScheduleJob(
   }
 }
 
+/**
+ * Whether the job's outcome is not settled by this failure: the agent's
+ * answer is still to be observed, the job lost its ownership, or it was
+ * cancelled or ran out of time.
+ */
+function settlesLater(error: unknown, signal: AbortSignal): boolean {
+  return (
+    error instanceof OpsObservationPending ||
+    error instanceof JobObservationPending ||
+    error instanceof JobOwnershipLost ||
+    (error instanceof ApiOpsError &&
+      (error.errorClass === "recovery_required" || error.errorClass === "timeout")) ||
+    (error instanceof Error && error.name === "AbortError") ||
+    signal.aborted
+  );
+}
+
 const VERIFY_CANCELLATION_CAUSE = {
   restore: "a restore",
   deletion: "the backup's deletion",
@@ -352,7 +370,9 @@ const VERIFY_CANCELLATION_CAUSE = {
  * at a time (`BACKUP_LONG_JOB_TYPES`). The job fails when the backup does not
  * pass; the agent has recorded the check either way. A run a restore or the
  * backup's deletion cancelled fails too: it proved nothing. A run an update
- * cancelled ends `interrupted by update`, which counts as no failure.
+ * cancelled ends `interrupted by update`, which counts as no failure, and so
+ * does a restore test that ends without a result while an update is active
+ * (the agent refuses one during release maintenance).
  */
 export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<string, unknown>> {
   try {
@@ -363,11 +383,24 @@ export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<str
     const level = payload.level;
     if (level !== "integrity" && level !== "restore")
       throw new Error(`Unsupported backup verification level: ${String(level)}`);
-    const result = await executeAdminJobOperation(
-      ctx,
-      { kind: "backup.verify", backupId, level },
-      "admin-job.backup.verify",
-    );
+    let result: OpsResultFor<"backup.verify">;
+    try {
+      result = await executeAdminJobOperation(
+        ctx,
+        { kind: "backup.verify", backupId, level },
+        "admin-job.backup.verify",
+      );
+    } catch (error) {
+      // A restore test that ends without a result while an update is active
+      // was refused or cut short by its maintenance, which is no failure.
+      if (
+        level === "restore" &&
+        !settlesLater(error, ctx.signal) &&
+        (await activeBackupInterruption()) === "update"
+      )
+        throw new AdminJobFailure(INTERRUPTED_BY_UPDATE, { backupId, level });
+      throw error;
+    }
     const outcome = {
       backupId,
       level,

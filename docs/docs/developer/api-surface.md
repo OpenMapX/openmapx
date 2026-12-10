@@ -954,7 +954,7 @@ replies may exceed the client's 8 MiB success-body default, so they declare a
 
 ## Retrying service and backup mutations
 
-Single-service actions, bulk actions and backup create/restore/delete require an
+Single-service actions, bulk actions and backup create/restore/delete/copy/verify require an
 `Idempotency-Key` header: one caller-retained16–128-character intent identifier.
 An exact retry by the same administrator returns the original job, even when
 capabilities or backup inventory have changed since admission. Reusing the key

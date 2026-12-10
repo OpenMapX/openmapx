@@ -6185,7 +6185,17 @@
         "encryptionValue": "{state, select, on {On} off {Off} other {Unknown}}",
         "newestOffHostCopy": "Newest off-host copy",
         "expiryRule": "Expiry rule on the target",
-        "expiryRuleValue": "{state, select, present {Checked} refused {Bucket refused} unchecked {Could not be checked} other {Unknown}}"
+        "expiryRuleValue": "{state, select, present {Checked} refused {Bucket refused} unchecked {Could not be checked} other {Unknown}}",
+        "restoreTest": "Last restore test",
+        "restoreTestOutcome": "{outcome, select, passed {Passed} failed {Failed} skipped {Skipped} other {{outcome}}}",
+        "restoreTestOf": "{backup}, {duration}",
+        "restoreTestWeekly": "Weekly test on",
+        "restoreTestWeeklyOff": "Weekly test off",
+        "restoreTestQueued": "A restore test of {backup} is queued.",
+        "restoreTestRunning": "A restore test of {backup} is running. It takes about as long as a restore.",
+        "restoreTestRunningSince": "A restore test of {backup} has been running since {since}. It takes about as long as a restore.",
+        "restoreTestFailed": "The restore test of {backup} ({at}) failed: its database did not load into a throwaway database.",
+        "restoreTestSkipped": "The restore test of {backup} ({at}) was skipped: the Docker filesystem lacks free space for three times the database dump."
       },
       "copy": {
         "action": "Copy off-host now",
@@ -6195,6 +6205,15 @@
         "queued": "Copy of {name} queued ({jobId})",
         "failed": "The copy could not be queued.",
         "alsoCopy": "Also copy off-host"
+      },
+      "verify": {
+        "action": "Test restore now",
+        "notInstance": "Only an instance backup can be test-restored",
+        "corrupt": "Corrupt backup — cannot be tested",
+        "busy": "A copy or restore test is already running",
+        "queued": "Restore test of {name} queued ({jobId})",
+        "failed": "The restore test could not be queued.",
+        "row": "{status, select, queued {Restore test queued} other {Restore test running}}"
       },
       "delete": {
         "locations": "Delete the copies",
@@ -7000,7 +7019,7 @@
         },
         "verifyWeekly": {
           "label": "Weekly restore test",
-          "description": "Once a week, load the newest instance backup's database into a throwaway container to prove it restores. The instance is not touched. Not used by this release yet."
+          "description": "Once a week, load the newest instance backup's database into a throwaway container to prove it restores. The instance is not touched."
         }
       }
     }

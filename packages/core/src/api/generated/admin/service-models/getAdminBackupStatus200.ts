@@ -3,10 +3,12 @@
 import type { GetAdminBackupStatus200BackupsFilesystem } from "./getAdminBackupStatus200BackupsFilesystem";
 import type { GetAdminBackupStatus200Encryption } from "./getAdminBackupStatus200Encryption";
 import type { GetAdminBackupStatus200LastPrune } from "./getAdminBackupStatus200LastPrune";
+import type { GetAdminBackupStatus200LastRestoreTest } from "./getAdminBackupStatus200LastRestoreTest";
 import type { GetAdminBackupStatus200LastRun } from "./getAdminBackupStatus200LastRun";
 import type { GetAdminBackupStatus200SlotHolder } from "./getAdminBackupStatus200SlotHolder";
 import type { GetAdminBackupStatus200Stale } from "./getAdminBackupStatus200Stale";
 import type { GetAdminBackupStatus200Target } from "./getAdminBackupStatus200Target";
+import type { GetAdminBackupStatus200Verification } from "./getAdminBackupStatus200Verification";
 
 export type GetAdminBackupStatus200 = {
   lastSucceededAt: string | null;
@@ -22,6 +24,9 @@ export type GetAdminBackupStatus200 = {
   slotHolder: GetAdminBackupStatus200SlotHolder;
   /** @nullable */
   verifying: boolean | null;
+  verifyWeekly: boolean;
+  lastRestoreTest: GetAdminBackupStatus200LastRestoreTest;
+  verification: GetAdminBackupStatus200Verification;
   count: number | null;
   totalBytes: number | null;
   inventoryAvailable: boolean;

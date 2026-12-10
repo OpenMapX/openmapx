@@ -1,7 +1,8 @@
 /**
  * The backup tick: every five minutes the API enqueues the daily scheduled
- * backup, the deletes of local count retention and the copy to the off-host
- * target, and raises or resolves the backups' attention items. Every step reads the job table afresh and is
+ * backup, the deletes of local count retention, the copy to the off-host
+ * target and the weekly restore test, and raises or resolves the backups'
+ * attention items. Every step reads the job table afresh and is
  * idempotent, so a restart loses nothing; the scheduler's per-task lock keeps
  * two API processes from running it at once, and the maintenance slot's unique
  * index decides a race with an update.
@@ -23,6 +24,9 @@ import {
   type BackupAttentionInput,
   type BackupAttentionOperation,
   evaluateBackupAttention,
+  failedVerifyRunsThisWeek,
+  VERIFY_FAILURE_LIMIT,
+  type VerifyRun,
 } from "./backup-attention";
 import type { BackupInventory } from "./backup-inventory";
 import {
@@ -32,13 +36,14 @@ import {
   readLatestRunWhere,
   readRecentCopyRuns,
   readRecentScheduledRuns,
+  readRestoreVerifyRunsSince,
   readScheduleSlotServed,
   readStaleFallbackSince,
   SCHEDULED_RUNS_READ,
   type TickJob,
 } from "./backup-job-reads";
 import { planLocalCountRetention, type RetentionCandidate } from "./backup-retention-plan";
-import { mostRecentSlot, tickWaitsFor, updateActive } from "./backup-schedule";
+import { isoWeekStart, mostRecentSlot, tickWaitsFor, updateActive } from "./backup-schedule";
 import { readBackupInventory, readBackupSettings } from "./backup-status";
 import { readTargetListing } from "./backup-targets/listing";
 import { activeBackupTarget } from "./backup-targets/registry";
@@ -67,7 +72,12 @@ export type { TickJob };
 export interface BackupsTickDeps {
   now(): Date;
   /** The scheduled-backup settings through the settings service. */
-  readSettings(): Promise<{ scheduleEnabled: boolean; scheduleTime: string; keepLocal: number }>;
+  readSettings(): Promise<{
+    scheduleEnabled: boolean;
+    scheduleTime: string;
+    keepLocal: number;
+    verifyWeekly: boolean;
+  }>;
   /** `readBackupInventory()`; throws when the agent does not answer. */
   readBackupInventory(): Promise<BackupInventory>;
   readReleaseStatus(): Promise<ReleaseStatus | ReleaseStatusUnavailable>;
@@ -119,6 +129,8 @@ export interface BackupsTickDeps {
   failedCopies(name: string): Promise<number>;
   /** Finished `backup.copy.run` jobs, newest first, at most `limit`. */
   recentCopyRuns(limit: number): Promise<NonNullable<BackupAttentionInput["copyRuns"]>>;
+  /** Finished restore-level `backup.verify.run` jobs that ended at or after `since`, newest first. */
+  restoreVerifyRunsSince(since: Date): Promise<VerifyRun[]>;
   /** Every stored target retention run. */
   targetRuns(): Promise<StoredTargetRun[]>;
   /** The keys of the stored `backup-copy-failed:` items. */
@@ -185,6 +197,7 @@ export function backupsTickDeps(): BackupsTickDeps {
     recentCopyRuns: readRecentCopyRuns,
     targetRuns: () => readTargetRuns(),
     raisedCopyFailureKeys: () => listAttentionKeys(BACKUP_ATTENTION_KEYS.copyFailedPrefix),
+    restoreVerifyRunsSince: readRestoreVerifyRunsSince,
   };
 }
 
@@ -265,8 +278,9 @@ function newestCopyable(
 }
 
 /**
- * What holds a copy back: another copy or a restore test (one of them runs at
- * a time), or a configuration handoff, which would cut the copy's stream.
+ * What holds a copy or a restore test back: another copy or restore test (one
+ * of them runs at a time), or a configuration handoff, which would cut the
+ * copy's stream and replace the agent running the test.
  */
 function holdsCopyBack(job: TickJob): boolean {
   return isLongBackupJob(job) || job.type === "platform.apply";
@@ -306,8 +320,62 @@ async function enqueueCopy(
   }
 }
 
+/** When the oldest instance backup that is not corrupt was taken, or null when there is none. */
+function oldestInstanceBackupAt(backups: BackupInventory["backups"]): string | null {
+  let oldest: number | null = null;
+  for (const entry of backups) {
+    if (entry.scope !== "instance" || entry.corrupt === true) continue;
+    const at = Date.parse(entry.createdAt);
+    if (!Number.isNaN(at) && (oldest === null || at < oldest)) oldest = at;
+  }
+  return oldest === null ? null : new Date(oldest).toISOString();
+}
+
+const WEEK_MS = 7 * 86_400_000;
+
 /**
- * One run: the scheduled backup, local count retention, the copy, then the items. When
+ * The verify step: with the weekly restore test on, the newest instance
+ * backup is test-restored once per ISO week. Nothing is enqueued while the
+ * record holds a test started in the current week (passed, failed or
+ * skipped; the list outlives the backups it tested, so deleting the tested
+ * backup does not test again), while a test runs, while a copy, a
+ * verification, a configuration handoff or an update is active, or once two
+ * restore-level verifications failed this week (those a restart or an update
+ * cut short do not count). An agent that reports no restore tests is left
+ * alone.
+ */
+async function enqueueWeeklyRestoreTest(
+  deps: BackupsTickDeps,
+  inventory: BackupInventory,
+  releaseOpen: boolean | null,
+  verifyRuns: readonly VerifyRun[],
+  now: Date,
+): Promise<void> {
+  const tests = inventory.restoreTests;
+  if (tests === undefined || inventory.verifying) return;
+  const weekStart = isoWeekStart(now).getTime();
+  if (
+    tests.some((test) => {
+      const at = Date.parse(test.at);
+      return at >= weekStart && at < weekStart + WEEK_MS;
+    })
+  )
+    return;
+  if (failedVerifyRunsThisWeek(verifyRuns, now).length >= VERIFY_FAILURE_LIMIT) return;
+  const newest = newestCopyable(inventory.backups);
+  if (newest === null) return;
+  const current = await deps.activeJobs();
+  if (current.some(holdsCopyBack) || updateActive({ activeJobs: current, releaseOpen })) return;
+  try {
+    await deps.enqueue("backup.verify.run", { name: newest.backupId, level: "restore" }, null);
+  } catch (error) {
+    // Another copy or verification was queued since: one long job at a time.
+    if (!(error instanceof ActiveMaintenanceConflict)) throw error;
+  }
+}
+
+/**
+ * One run: the scheduled backup, local count retention, the copy, the weekly restore test, then the items. When
  * the inventory cannot be read it does nothing else. While `release.status`
  * cannot be read it neither creates nor deletes a backup. A step that fails
  * does not stop the later ones; the first failure is thrown at the end.
@@ -407,6 +475,16 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
   }
 
   if (signal.aborted) return;
+  let verifyRuns: VerifyRun[] | null = null;
+  try {
+    verifyRuns = await deps.restoreVerifyRunsSince(isoWeekStart(now));
+    if (settings.verifyWeekly === true && !signal.aborted)
+      await enqueueWeeklyRestoreTest(deps, inventory, releaseOpen, verifyRuns, now);
+  } catch (error) {
+    failures.push(error);
+  }
+
+  if (signal.aborted) return;
   try {
     const [scheduledRuns, operationRuns, staleFallbackSince, copyRuns, targetRuns, copyKeys] =
       await Promise.all([
@@ -447,6 +525,15 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
           ...copyKeys.map((key) => key.slice(BACKUP_ATTENTION_KEYS.copyFailedPrefix.length)),
         ]),
       ],
+      // Without the week's verification jobs nothing is decided about restore tests.
+      ...(verifyRuns !== null && inventory.restoreTests !== undefined
+        ? {
+            restoreTests: inventory.restoreTests,
+            verifyRuns,
+            verifyWeekly: settings.verifyWeekly === true,
+            oldestInstanceBackupAt: oldestInstanceBackupAt(inventory.backups),
+          }
+        : {}),
     });
     for (const input of raise) await deps.raiseAttention(input);
     for (const key of resolve) await deps.resolveAttention(key);
