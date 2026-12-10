@@ -477,9 +477,9 @@
     }
   },
   "dependencies": {
-    "@better-auth/core": "1.7.18",
-    "@better-auth/oauth-provider": "1.7.18",
-    "@better-auth/passkey": "1.7.18",
+    "@better-auth/core": "1.7.29",
+    "@better-auth/oauth-provider": "1.7.29",
+    "@better-auth/passkey": "1.7.29",
     "@openmapx/air-quality": "workspace:*",
     "@openmapx/extension-contracts": "workspace:^",
     "@openmapx/mobility-core": "workspace:^",
@@ -490,7 +490,7 @@
     "@turf/nearest-point-on-line": "^7.4.0",
     "@types/geojson": "^7946.0.16",
     "age-encryption": "^0.3.1",
-    "better-auth": "1.7.18",
+    "better-auth": "1.7.29",
     "escape-html": "1.0.3",
     "js-yaml": "^5.5.0",
     "opening_hours": "^3.15.0",
