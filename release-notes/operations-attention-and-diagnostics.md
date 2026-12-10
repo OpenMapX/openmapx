@@ -37,6 +37,18 @@ numbers, file names and ordinary words while removing recognised links.
 Free-text personal names outside the dropped lines cannot be recognised
 reliably; review reports before sharing them.
 
+**Diagnostics report format.** Core defines the diagnostics report, a JSON
+document with `format` `openmapx-diagnostics` and `formatVersion` 1. It holds
+the instance's release and images, the host, the services, the checks,
+storage, attention items, failed jobs of the last 30 days (at most 50),
+extensions, the update and backups summaries, up to 200 log lines of each
+failing service, up to 500 API warnings and errors, and an `omitted` list of
+what was cut or unavailable and why. Every field is chosen in code and every
+free text passes the diagnostics filter; a section that cannot be collected
+reads `{ "unavailable": "<reason>" }`. The document stays within 2 MiB:
+service log lines are shortened first, keeping the newest, then API entries.
+Readers accept fields a later release adds.
+
 `openmapx backup restore-instance` runs the checks in its own process in its
 last step and records the ids of the failed checks in
 `infra/docker/state/restore-instance.json`, or a one-line reason when they

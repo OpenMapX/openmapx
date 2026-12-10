@@ -1,0 +1,179 @@
+{
+  "format": "openmapx-diagnostics",
+  "formatVersion": 1,
+  "generatedAt": "2026-11-25T10:00:00.000Z",
+  "collectedBy": "api",
+  "instance": {
+    "releaseId": "2026.11.2",
+    "version": "2026.11.2",
+    "selector": "stable",
+    "images": [
+      {
+        "component": "api",
+        "image": "ghcr.io/openmapx/api@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "running": true
+      },
+      {
+        "component": "demo",
+        "image": "<domain>/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "running": false
+      }
+    ],
+    "safeMode": false,
+    "domainConfigured": true,
+    "mailConfigured": true
+  },
+  "host": {
+    "cpus": 8,
+    "memoryBytes": 17179869184,
+    "dockerVersion": "29.1.0"
+  },
+  "services": [
+    {
+      "id": "api",
+      "enabled": true,
+      "builtIn": true,
+      "state": "running",
+      "health": "healthy",
+      "restartCount": 0,
+      "startedAt": "2026-11-25T09:00:00.000Z",
+      "drift": null,
+      "cpuPercent": 2.5,
+      "memoryBytes": 314572800,
+      "memoryLimitBytes": null
+    },
+    {
+      "id": "valhalla",
+      "enabled": true,
+      "builtIn": true,
+      "state": "running",
+      "health": "unhealthy",
+      "restartCount": 4,
+      "startedAt": "2026-11-25T09:00:00.000Z",
+      "drift": "image",
+      "cpuPercent": 97.1,
+      "memoryBytes": 2147483648,
+      "memoryLimitBytes": 4294967296
+    },
+    {
+      "id": "demo",
+      "enabled": true,
+      "builtIn": false,
+      "state": "stopped",
+      "health": null,
+      "restartCount": null,
+      "startedAt": null,
+      "drift": null,
+      "cpuPercent": null,
+      "memoryBytes": null,
+      "memoryLimitBytes": null
+    }
+  ],
+  "checks": [
+    {
+      "id": "env.mode",
+      "status": "pass",
+      "message": "infra/docker/.env is mode 0600"
+    },
+    {
+      "id": "service.health:valhalla",
+      "service": "valhalla",
+      "status": "fail",
+      "message": "unhealthy"
+    },
+    {
+      "id": "service.state:demo",
+      "service": "demo",
+      "status": "fail",
+      "message": "exited"
+    }
+  ],
+  "storage": {
+    "unavailable": "agent timed out"
+  },
+  "attention": [
+    {
+      "key": "service-crash-loop:valhalla",
+      "severity": "critical",
+      "source": "operations",
+      "title": "valhalla keeps restarting",
+      "raisedAt": "2026-11-25T09:00:00.000Z",
+      "acknowledged": false
+    },
+    {
+      "key": "extension-demo-unreachable:<domain>",
+      "severity": "warning",
+      "source": "extensions",
+      "title": "Demo cannot reach https://<domain>/<path>",
+      "raisedAt": "2026-11-25T09:00:00.000Z",
+      "acknowledged": true
+    }
+  ],
+  "jobs": {
+    "failed": [
+      {
+        "type": "data.operation.run",
+        "error": "connect postgres://<credentials>@db at <ip> failed",
+        "createdAt": "2026-11-25T09:00:00.000Z",
+        "finishedAt": "2026-11-25T09:00:00.000Z",
+        "observation": "valhalla-tiles"
+      }
+    ]
+  },
+  "extensions": [
+    {
+      "id": "demo",
+      "version": "1.2.0",
+      "sourceTrust": "community",
+      "enabled": true,
+      "disabledReason": null
+    }
+  ],
+  "update": {
+    "lastCheck": {
+      "at": "2026-11-25T09:00:00.000Z",
+      "outcome": "failed",
+      "selector": "stable",
+      "releaseId": "2026.11.2",
+      "lastSuccessAt": "2026-11-24T09:00:00.000Z",
+      "error": "registry did not answer from <ip>"
+    },
+    "lastUpdate": {
+      "updateId": "upd-20261120",
+      "fromRelease": "2026.11.1",
+      "toRelease": "2026.11.2",
+      "outcome": "committed",
+      "phase": "finished",
+      "at": "2026-11-20T08:00:00.000Z"
+    }
+  },
+  "backups": {
+    "lastSucceededAt": "2026-11-25T03:00:00.000Z",
+    "lastFailedAt": null,
+    "count": 7,
+    "totalBytes": 53687091200,
+    "newestInstanceBytes": 7516192768,
+    "schedule": "2026-11-26T03:00:00.000Z"
+  },
+  "logs": {
+    "services": {
+      "valhalla": [
+        "2026-11-25 09:00:01 [ERROR] route <coordinate> failed: no path",
+        "2026-11-25 09:00:02 [WARN] tile cache miss"
+      ],
+      "demo": []
+    },
+    "api": [
+      {
+        "time": "2026-11-25T09:00:00.000Z",
+        "level": "error",
+        "source": "jobs",
+        "message": "data.operation.run failed for <email>"
+      }
+    ]
+  },
+  "omitted": [
+    "storage: unavailable (agent timed out)",
+    "logs.services.valhalla: 1 lines dropped by the filter"
+  ]
+}
