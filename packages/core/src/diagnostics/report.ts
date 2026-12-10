@@ -244,6 +244,8 @@ export interface ReportInput {
    * `REPORT_API_LOG_ENTRIES` are kept.
    */
   apiLogs: DiagnosticsApiLogEntry[];
+  /** Acquisition failures, filtered and bounded with the report's own omissions. */
+  omitted?: string[];
 }
 
 function isUnavailable(value: unknown): value is Unavailable {
@@ -361,7 +363,9 @@ type SectionName = (typeof SECTION_NAMES)[number];
  */
 export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
   const { context } = input;
-  const omitted: string[] = [];
+  const omitted: string[] = (input.omitted ?? []).map((note) =>
+    withoutLinks(filterText(note, context)),
+  );
 
   const freeText = (value: string) => withoutLinks(filterText(value, context));
   const text = (value: string, max = MAX_SHORT_TEXT) => clip(freeText(value), max);

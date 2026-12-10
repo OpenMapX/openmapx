@@ -268,10 +268,19 @@ ${verb.originalOperation["x-openmapx-native-download"] ? `export const get${name
     },
   };
 }
+/** Octet streams, and native downloads of any binary media type such as a JSON
+ * attachment. Orval hands the client its own copy of the operation, in which
+ * `format: "binary"` has become `contentMediaType`. */
 function isByteResponse(operation) {
   return Object.entries(operation.responses ?? {}).some(
     ([status, response]) =>
-      /^2\d\d$/.test(status) && response.content?.["application/octet-stream"],
+      /^2\d\d$/.test(status) &&
+      (response.content?.["application/octet-stream"] ||
+        (operation["x-openmapx-native-download"] &&
+          Object.values(response.content ?? {}).some(
+            (media) =>
+              media.schema?.format === "binary" || media.schema?.contentMediaType !== undefined,
+          ))),
   );
 }
 function isEventStream(operation) {

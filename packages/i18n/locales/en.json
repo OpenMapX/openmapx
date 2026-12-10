@@ -7295,6 +7295,7 @@
       "standalone_remove": "Standalone integration removed",
       "system_converge": "Configuration drift applied",
       "system_diagnostics_collect": "Diagnostics collected",
+      "diagnostics_report_download": "Downloaded a diagnostics report",
       "system_revert": "Previous release restored",
       "system_update": "System update applied",
       "system_update_check": "Checked for system updates",

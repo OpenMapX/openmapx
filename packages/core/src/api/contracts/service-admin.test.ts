@@ -81,6 +81,7 @@ const inventory = [
   ["copyAdminServiceBackup", "POST", "/services/backups/:name/copy"],
   ["verifyAdminServiceBackup", "POST", "/services/backups/:name/verify"],
   ["downloadAdminServiceBackup", "GET", "/services/backups/:name/download"],
+  ["downloadAdminDiagnosticsReport", "GET", "/system/diagnostics/:jobId/report"],
   ["getAdminDeployment", "GET", "/deployment"],
   ["getAdminComposePreview", "GET", "/compose/preview"],
   ["startAdminCompose", "POST", "/compose/up"],

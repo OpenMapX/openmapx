@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { diagnosticsReportSchema } from "@openmapx/core/diagnostics";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { JobContext } from "../job-runner";
 
@@ -8,6 +10,17 @@ const executeAdminOperation = vi.fn(async (_ctx: JobContext, operation: { kind: 
   return { releaseId: "release-123" };
 });
 const guardedRelease = vi.fn(async (_ctx: JobContext) => ({ phase: "complete" }));
+const builtReport = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../../../../packages/core/src/diagnostics/__fixtures__/report-v1.json",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+);
+const collectReport = vi.fn(async () => structuredClone(builtReport));
+vi.mock("../diagnostics-report", () => ({ collectDiagnosticsReport: collectReport }));
 vi.mock("../admin-job-ops", () => ({ executeAdminJobOperation: executeAdminOperation }));
 vi.mock("../system-release-application", () => ({ runGuardedSystemRelease: guardedRelease }));
 const { handleSystemDiagnosticsJob, handleSystemUpdateJob } = await import("../system-maintenance");
@@ -77,5 +90,36 @@ describe("guarded system maintenance routing", () => {
       { kind: "system.diagnostics" },
       "admin-job.system.diagnostics",
     );
+  });
+  it("leaves the report out when it was not requested", async () => {
+    const result = await handleSystemDiagnosticsJob(context({ report: false }));
+    expect(result).toEqual({ operation: "diagnostics", ok: true, checks: [] });
+    expect(collectReport).not.toHaveBeenCalled();
+  });
+  it("collects a report only when requested and stores its summary", async () => {
+    const result = await handleSystemDiagnosticsJob(context({ report: true }));
+    expect(diagnosticsReportSchema.safeParse(result.report).success).toBe(true);
+    expect(result).toMatchObject({
+      operation: "diagnostics",
+      ok: false,
+      checks: builtReport.checks,
+      reportSummary: {
+        bytes: Buffer.byteLength(JSON.stringify(builtReport)),
+        omitted: builtReport.omitted,
+        logServices: Object.keys(builtReport.logs.services),
+      },
+    });
+    expect(collectReport).toHaveBeenCalledOnce();
+    expect(executeAdminOperation).not.toHaveBeenCalled();
+  });
+  it("fails a cancelled collection instead of storing its degraded report", async () => {
+    const controller = new AbortController();
+    collectReport.mockImplementationOnce(async () => {
+      controller.abort();
+      return structuredClone(builtReport);
+    });
+    await expect(
+      handleSystemDiagnosticsJob({ ...context({ report: true }), signal: controller.signal }),
+    ).rejects.toThrow();
   });
 });

@@ -17,6 +17,29 @@ const requireFromCore = createRequire(new URL("../../packages/core/package.json"
 const { build }: typeof import("esbuild") = requireFromCore("esbuild");
 const ts: typeof import("typescript") = requireFromCore("typescript");
 
+it("binds native JSON attachment downloads, and no other binary JSON, to the byte transport", () => {
+  const binaryJson = {
+    200: { content: { "application/json": { schema: { type: "string", format: "binary" } } } },
+  };
+  const bindings = adminOperationBindings({
+    paths: {
+      "/api/admin/report": {
+        get: {
+          operationId: "downloadReport",
+          tags: ["service-admin"],
+          "x-openmapx-native-download": true,
+          responses: binaryJson,
+        },
+      },
+      "/api/admin/export": {
+        get: { operationId: "exportRows", tags: ["service-admin"], responses: binaryJson },
+      },
+    },
+  });
+  expect(bindings).toContain('bindAdminByteOperation("downloadReport")');
+  expect(bindings).toContain('bindAdminOperation("exportRows")');
+});
+
 function generatedConsumerDiagnostics(files: { filename: string; content: string }[]) {
   const base = new URL("../../packages/core", import.meta.url).pathname;
   const configuration = ts.readConfigFile(resolve(base, "tsconfig.json"), ts.sys.readFile);
@@ -101,6 +124,11 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       filename,
       `${virtual.get(filename)}
       import { uploadAdminArtifactTransferContent,downloadAdminArtifactTransferContent,getDownloadAdminArtifactTransferContentTarget, streamAdminServiceLogs, getAdminService, getAdminComposePreview, stopAdminCompose, setAdminServiceSelection, runAdminServicesBulkAction, restoreAdminServiceBackup } from "./service-admin.generated";
+      import { downloadAdminDiagnosticsReport, getDownloadAdminDiagnosticsReportTarget } from "./service-admin.generated";
+      downloadAdminDiagnosticsReport("00000000-0000-4000-8000-000000000001", {onByteChunk: () => {}}).then(response => { if (response.status === 200) { const data: undefined = response.data; } });
+      getDownloadAdminDiagnosticsReportTarget("00000000-0000-4000-8000-000000000001");
+      // @ts-expect-error Downloads require a byte consumer.
+      downloadAdminDiagnosticsReport("00000000-0000-4000-8000-000000000001");
       getAdminService("sample").then(response => {
         if (response.status === 200) {
           const image: string = response.data.manifest.container.image;

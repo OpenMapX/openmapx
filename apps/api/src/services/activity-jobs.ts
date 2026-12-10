@@ -27,6 +27,7 @@ import {
 } from "../db/schema";
 import { type ActorSummary, resolveActors } from "../utils/resolve-actor";
 import { publicAdminJobPayload } from "./admin-job-failure";
+import { activityAdminJobResult } from "./diagnostics-report-summary";
 import { extensionJobPendingRecovery, isPendingRecoveryRow } from "./extension-rollback-retry";
 
 export type ActivityJobSource = "application" | "data-manager" | "integration-task";
@@ -332,7 +333,7 @@ export async function getActivityJob(id: string, source: ActivityJobSource) {
     return {
       ...job,
       createdBy,
-      result: job.result,
+      result: activityAdminJobResult(job.result),
       payload: publicAdminJobPayload(job.type, job.payload),
       source,
       actorLabel: createdBy ? "Administrator" : "System",

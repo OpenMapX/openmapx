@@ -22,6 +22,14 @@ export const adminJobObservationSchema = z.strictObject({
 export const adminJobEvidenceSchema = opsFailureResultSchema.safeExtend({
   observation: adminJobObservationSchema.optional(),
   diagnostics: processDiagnosticsSchema.optional(),
+  reportSummary: z
+    .strictObject({
+      bytes: z.number().int().nonnegative(),
+      sections: z.record(z.string(), z.enum(["available", "unavailable"])),
+      omitted: z.array(z.string()),
+      logServices: z.array(z.string()),
+    })
+    .optional(),
 });
 
 import {
@@ -113,9 +121,14 @@ export const adminActivityJobResultSchema = adminJsonValueSchema.superRefine((va
     ctx.addIssue({ code: "custom", message: "Internal administrative job state" });
   const evidence = Object.fromEntries(
     Object.entries(value).filter(([key]) =>
-      ["serviceBatch", "dataWorkflow", "serviceLifecycle", "diagnostics", "observation"].includes(
-        key,
-      ),
+      [
+        "serviceBatch",
+        "dataWorkflow",
+        "serviceLifecycle",
+        "diagnostics",
+        "observation",
+        "reportSummary",
+      ].includes(key),
     ),
   );
   if (!adminJobEvidenceSchema.safeParse(evidence).success)

@@ -76,6 +76,7 @@ export const ListAdminAuditLog200EntriesItemAction = {
   standaloneremove: "standalone.remove",
   systemconverge: "system.converge",
   systemdiagnosticscollect: "system.diagnostics.collect",
+  diagnosticsreportdownload: "diagnostics.report.download",
   systemrevert: "system.revert",
   systemupdate: "system.update",
   systemupdatecheck: "system.update.check",

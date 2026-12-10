@@ -5,7 +5,10 @@ import {
   SYSTEM_MAINTENANCE_JOB_TYPES,
 } from "@openmapx/core/jobs";
 import type { ReceivedOpsResultFor } from "@openmapx/core/ops";
+import { eq, sql } from "drizzle-orm";
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify";
+import { db } from "../db";
+import { adminJob } from "../db/schema";
 import { ActiveMaintenanceConflict } from "../services/active-maintenance-conflict";
 import type { AdminJobProtocol } from "../services/admin-job-state";
 import type { BackupInventory } from "../services/backup-inventory";
@@ -32,6 +35,7 @@ import { writeAuditLog } from "../utils/audit-log";
 import { systemMaintenanceLimit, systemUpdateCheckLimit } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
 import { declareRouteAuth } from "../utils/route-auth";
+import { sendAdminByteResponse } from "./admin-byte-response";
 import { registerServiceAdminRoute } from "./admin-service-contract";
 
 async function deploymentState(durableIdentity: string) {
@@ -627,4 +631,63 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
     },
     { preHandler: [systemMaintenanceLimit.preHandler()] },
   );
+
+  registerServiceAdminRoute(app, "downloadAdminDiagnosticsReport", async (request, reply) => {
+    const [job] = await db
+      .select({
+        type: adminJob.type,
+        status: adminJob.status,
+        // The stored JSON text, never decoded here, so a report written by a
+        // newer release stays downloadable after a rollback.
+        report: sql<string | null>`(${adminJob.result} -> 'report')::text`,
+        finishedAt: adminJob.finishedAt,
+      })
+      .from(adminJob)
+      .where(eq(adminJob.id, request.params.jobId))
+      .limit(1);
+    if (
+      job?.type !== "system.diagnostics.collect" ||
+      job.status !== "succeeded" ||
+      typeof job.report !== "string" ||
+      job.report === "null"
+    )
+      return reply.code(404).send({ error: "Diagnostics report not found" });
+    await writeAuditLog({
+      actorId: getAdminSession(request).user.id,
+      targetId: request.params.jobId,
+      action: "diagnostics.report.download",
+      request,
+    });
+    const bytes = Buffer.from(job.report, "utf8");
+    const timestamp = (job.finishedAt ?? new Date())
+      .toISOString()
+      .replace(/[-:]/g, "")
+      .replace(/\.\d{3}Z$/, "Z");
+    const controller = new AbortController();
+    const aborted = () => {
+      if (!reply.raw.writableFinished) controller.abort();
+    };
+    reply.raw.on("close", aborted);
+    try {
+      await sendAdminByteResponse(reply, {
+        body: new ReadableStream({
+          start(stream) {
+            stream.enqueue(bytes);
+            stream.close();
+          },
+        }),
+        signal: controller.signal,
+        headers: new Headers({
+          "content-type": "application/json",
+          "content-length": String(bytes.length),
+          "content-disposition": `attachment; filename="openmapx-diagnostics-${timestamp}.json"`,
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+        }),
+      });
+      return reply;
+    } finally {
+      reply.raw.off("close", aborted);
+    }
+  });
 }

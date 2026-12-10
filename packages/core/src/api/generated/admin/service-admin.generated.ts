@@ -24,6 +24,7 @@ import {
   deleteAdminServiceBackupRequest,
   deleteAdminServiceCredentialRequest,
   downloadAdminArtifactTransferContentRequest,
+  downloadAdminDiagnosticsReportRequest,
   downloadAdminServiceBackupRequest,
   exportAdminArtifactTransferRequest,
   exportAdminAuditLogRequest,
@@ -250,6 +251,14 @@ import type {
   DownloadAdminArtifactTransferContent500,
   DownloadAdminArtifactTransferContent503,
   DownloadAdminArtifactTransferContent507,
+  DownloadAdminDiagnosticsReport400,
+  DownloadAdminDiagnosticsReport401,
+  DownloadAdminDiagnosticsReport403,
+  DownloadAdminDiagnosticsReport404,
+  DownloadAdminDiagnosticsReport413,
+  DownloadAdminDiagnosticsReport415,
+  DownloadAdminDiagnosticsReport429,
+  DownloadAdminDiagnosticsReport500,
   DownloadAdminServiceBackup400,
   DownloadAdminServiceBackup401,
   DownloadAdminServiceBackup403,
@@ -7819,6 +7828,111 @@ export const runAdminSystemDiagnostics = async (
     },
   );
 };
+
+export type downloadAdminDiagnosticsReportResponse200 = {
+  data: undefined;
+  status: 200;
+};
+
+export type downloadAdminDiagnosticsReportResponse400 = {
+  data: DownloadAdminDiagnosticsReport400;
+  status: 400;
+};
+
+export type downloadAdminDiagnosticsReportResponse401 = {
+  data: DownloadAdminDiagnosticsReport401;
+  status: 401;
+};
+
+export type downloadAdminDiagnosticsReportResponse403 = {
+  data: DownloadAdminDiagnosticsReport403;
+  status: 403;
+};
+
+export type downloadAdminDiagnosticsReportResponse404 = {
+  data: DownloadAdminDiagnosticsReport404;
+  status: 404;
+};
+
+export type downloadAdminDiagnosticsReportResponse413 = {
+  data: DownloadAdminDiagnosticsReport413;
+  status: 413;
+};
+
+export type downloadAdminDiagnosticsReportResponse415 = {
+  data: DownloadAdminDiagnosticsReport415;
+  status: 415;
+};
+
+export type downloadAdminDiagnosticsReportResponse429 = {
+  data: DownloadAdminDiagnosticsReport429;
+  status: 429;
+};
+
+export type downloadAdminDiagnosticsReportResponse500 = {
+  data: DownloadAdminDiagnosticsReport500;
+  status: 500;
+};
+
+export type downloadAdminDiagnosticsReportResponseSuccess =
+  downloadAdminDiagnosticsReportResponse200 & {
+    headers: Headers;
+  };
+export type downloadAdminDiagnosticsReportResponseError = (
+  | downloadAdminDiagnosticsReportResponse400
+  | downloadAdminDiagnosticsReportResponse401
+  | downloadAdminDiagnosticsReportResponse403
+  | downloadAdminDiagnosticsReportResponse404
+  | downloadAdminDiagnosticsReportResponse413
+  | downloadAdminDiagnosticsReportResponse415
+  | downloadAdminDiagnosticsReportResponse429
+  | downloadAdminDiagnosticsReportResponse500
+) & {
+  headers: Headers;
+};
+
+export type downloadAdminDiagnosticsReportResponse =
+  | downloadAdminDiagnosticsReportResponseSuccess
+  | downloadAdminDiagnosticsReportResponseError;
+
+const downloadAdminDiagnosticsReportClient = (() => {
+  const getDownloadAdminDiagnosticsReportUrl = (jobId: string) => {
+    return `/api/admin/system/diagnostics/${encodeURIComponent(String(jobId))}/report`;
+  };
+
+  const downloadAdminDiagnosticsReport = async (
+    jobId: string,
+    options?: Parameters<typeof downloadAdminDiagnosticsReportRequest>[1],
+  ): Promise<downloadAdminDiagnosticsReportResponse> => {
+    return downloadAdminDiagnosticsReportRequest<downloadAdminDiagnosticsReportResponse>(
+      getDownloadAdminDiagnosticsReportUrl(jobId),
+      {
+        ...options,
+        method: "GET",
+      },
+    );
+  };
+
+  return { downloadAdminDiagnosticsReport, getDownloadAdminDiagnosticsReportUrl };
+})();
+export const getDownloadAdminDiagnosticsReportUrl =
+  downloadAdminDiagnosticsReportClient.getDownloadAdminDiagnosticsReportUrl;
+type downloadAdminDiagnosticsReportArguments = Parameters<
+  typeof downloadAdminDiagnosticsReportClient.downloadAdminDiagnosticsReport
+>;
+export const downloadAdminDiagnosticsReport: (
+  jobId: downloadAdminDiagnosticsReportArguments[0],
+  options: AdminByteResponseRequestOptions,
+) => ReturnType<typeof downloadAdminDiagnosticsReportClient.downloadAdminDiagnosticsReport> =
+  downloadAdminDiagnosticsReportClient.downloadAdminDiagnosticsReport;
+export const getDownloadAdminDiagnosticsReportTarget = (
+  jobId: downloadAdminDiagnosticsReportArguments[0],
+  options?: AdminNativeDownloadTargetOptions,
+): Promise<AdminNativeDownloadTarget> =>
+  bindAdminDownloadTarget("downloadAdminDiagnosticsReport")(
+    getDownloadAdminDiagnosticsReportUrl(jobId),
+    options,
+  );
 
 export type clearAdminReleaseSelectionResponse202 = {
   data: ClearAdminReleaseSelection202;

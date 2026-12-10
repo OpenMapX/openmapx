@@ -7295,6 +7295,7 @@
       "standalone_remove": "Eigenständige Integration entfernt",
       "system_converge": "Konfigurationsabweichung angewendet",
       "system_diagnostics_collect": "Diagnose erfasst",
+      "diagnostics_report_download": "Diagnosebericht heruntergeladen",
       "system_revert": "Vorherige Version wiederhergestellt",
       "system_update": "Systemaktualisierung angewendet",
       "system_update_check": "Nach Systemaktualisierungen gesucht",

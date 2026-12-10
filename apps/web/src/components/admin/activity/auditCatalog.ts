@@ -136,6 +136,7 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
       "system.revert",
       "system.converge",
       "system.diagnostics.collect",
+      "diagnostics.report.download",
       "safe_mode.leave",
       "attention.acknowledge",
       "dawarich.provision",

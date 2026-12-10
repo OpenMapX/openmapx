@@ -29,6 +29,18 @@ build does not hold up a diagnostics request. Only one diagnostics job may
 be queued or running at a time, including across API processes. The diagnostics
 request accepts an optional boolean `report` flag, defaulting to `false`.
 
+**Report collection and download.** Setting `report` to `true` collects the
+filtered report in the API. Each section has a 30-second deadline; checks have
+five minutes. A section that fails or times out is marked unavailable while
+the other sections remain. Host statistics are marked not collected until
+statistics acquisition is available. SMTP counts as configured only when a
+host is configured; provider credentials are checked without decrypting them.
+Activity details and job events carry a small `reportSummary` with the byte
+count, section availability, omissions and service log names. The full report
+is retained with the job and is available only through the audited administrator
+download at `/api/admin/system/diagnostics/:jobId/report`. Downloaded reports
+remain readable as opaque JSON after a rollback to an older release.
+
 **Shared diagnostic filtering.** Core now provides one filter for service logs
 and free text used by diagnostics and notifications. It keeps only the useful
 pino fields for API and data-manager logs, drops request and database-detail

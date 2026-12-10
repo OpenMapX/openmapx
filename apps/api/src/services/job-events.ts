@@ -9,7 +9,7 @@
 
 import type { AdminJobStreamEvents, AdminJobStreamMetrics } from "@openmapx/core/api-contracts";
 import { type JobStatus, TERMINAL_JOB_STATUSES as TERMINAL } from "@openmapx/core/jobs";
-import { publicAdminJobResult } from "./admin-job-failure";
+import { activityAdminJobResult } from "./diagnostics-report-summary";
 
 /** Producer-domain fields are wider until the route validates the serialized JSON boundary. */
 export type JobStatusEvent = Omit<AdminJobStreamEvents["status"], "status" | "result"> & {
@@ -89,7 +89,7 @@ export class JobEventBus {
 
   publish(jobId: string, event: JobEvent): StoredJobEvent {
     if (event.type === "status" && event.result !== undefined)
-      event = { ...event, result: publicAdminJobResult(event.result) };
+      event = { ...event, result: activityAdminJobResult(event.result) };
     const state = this.state(jobId);
     const stored: StoredJobEvent = { cursor: state.nextCursor, publishedAtMs: this.nowMs(), event };
     state.nextCursor += 1;
