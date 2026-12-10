@@ -294,6 +294,85 @@ async function readReplayMarker(
   return marker;
 }
 
+/**
+ * What the live platform database says about a restore of `backup`, in a
+ * database the tables may not exist in yet (a server that never ran the
+ * API): the backup its replay marker names, and whether a `backup.restored`
+ * audit row names `backup`.
+ */
+export function liveRestoreRecordScript(backup: string): string {
+  return `SELECT to_regclass('public.restore_replay_pending') IS NOT NULL AS has_marker,
+  to_regclass('public.admin_audit_log') IS NOT NULL AS has_audit \\gset
+\\if :has_marker
+SELECT 'marker ' || json_build_object('backup', backup)::text FROM restore_replay_pending;
+\\endif
+\\if :has_audit
+SELECT 'restored ' || count(*) FROM admin_audit_log WHERE action = 'backup.restored' AND details->>'backup' = $1${bindAndRun([backup])}
+\\endif
+`;
+}
+
+/** Reads what {@link liveRestoreRecordScript} printed. */
+export function parseLiveRestoreRecord(stdout: string): {
+  marker: string | null;
+  recorded: boolean;
+} {
+  let marker: string | null = null;
+  let recorded = false;
+  for (const line of stdout.split("\n").filter(Boolean)) {
+    if (line.startsWith("marker ")) {
+      const [parsed] = jsonLines(
+        line.slice("marker ".length),
+        "The replay marker query returned invalid data",
+      ) as Array<{ backup?: unknown } | null>;
+      if (typeof parsed?.backup !== "string" || marker !== null)
+        throw new Error("The replay marker query returned invalid data");
+      marker = parsed.backup;
+    } else if (/^restored \d+$/.test(line)) {
+      recorded = Number(line.slice("restored ".length)) > 0;
+    } else {
+      throw new Error("The restore record query returned invalid data");
+    }
+  }
+  return { marker, recorded };
+}
+
+/** {@link liveRestoreRecordScript} run as the API's role in the live database. */
+export async function liveRestoreRecord(
+  ctx: ComposeContext,
+  serviceId: string,
+  database: string,
+  backup: string,
+): Promise<{ marker: string | null; recorded: boolean }> {
+  const result = await execa(
+    "docker",
+    [
+      ...ctx.composeArgs,
+      ...databaseClientExec(serviceId),
+      "psql",
+      "-X",
+      "-At",
+      "-U",
+      API_DATABASE_ROLE,
+      "-d",
+      database,
+      "-v",
+      "ON_ERROR_STOP=1",
+    ],
+    {
+      ...cliProcessOptions(),
+      cwd: ctx.cwd,
+      env: coreServices.composeEnvironment(),
+      extendEnv: false,
+      reject: false,
+      input: liveRestoreRecordScript(backup),
+    },
+  );
+  if ((result.exitCode ?? 1) !== 0)
+    throw new Error(`Unable to read the live database's restore record: ${result.stderr ?? ""}`);
+  return parseLiveRestoreRecord(String(result.stdout ?? ""));
+}
+
 /** The marker in the live database, or null when no restore is waiting. */
 async function findReplayMarker(
   ctx: ComposeContext,

@@ -69,6 +69,16 @@ export interface RenderRepoOptions {
    * a render refuses before it writes anything, unless it names that run.
    */
   restoreInstanceRunId?: string;
+  /**
+   * The saved platform configuration to render with in place of the applied
+   * generation's, which a fresh host does not have yet.
+   */
+  platform?: coreServices.PlatformConfiguration;
+  /**
+   * Services this generation leaves out, whatever the selection names. The
+   * caller passes every service that depends on one, too.
+   */
+  excludeServiceIds?: readonly string[];
 }
 
 export interface RenderRepoResult {
@@ -341,7 +351,9 @@ export async function renderComposeWithWriter(
     rootDir: paths.root,
     explicitIds: opts.services,
   });
-  const services = registry.list();
+  const excluded = new Set(opts.excludeServiceIds ?? []);
+  const services = registry.list().filter((service) => !excluded.has(service.manifest.id));
+  const selectedRoots = applied.requestedIds.filter((id) => !excluded.has(id));
   const known = new Set(services.map((service) => service.manifest.id));
   const integrationSchemas = embeddedBuiltInIntegrationManifests()
     ? loadTrustedIntegrationSchemas(paths.root)
@@ -349,6 +361,7 @@ export async function renderComposeWithWriter(
   // The database is the admin panel's: what it saved arrives through the
   // generation it last applied. The env layer is this host's.
   const saved = readAppliedConfiguration(paths.infraDir);
+  const platform = opts.platform ?? saved.platform;
   const savedConfigs = new Map(saved.serviceConfigs.map((entry) => [entry.serviceId, entry]));
   const serviceConfigs = services.flatMap((service) => {
     const { id } = service.manifest;
@@ -406,15 +419,15 @@ export async function renderComposeWithWriter(
     integrationSchemas,
     input: {
       domain: coreServices.resolvePlatformConfiguration({
-        saved: saved.platform,
+        saved: platform,
         env: process.env,
         overrides: opts.domain === undefined ? {} : { domain: opts.domain },
       }).values.domain,
-      ...(saved.platform ? { platform: saved.platform } : {}),
+      ...(platform ? { platform } : {}),
       ...(saved.transitCredentialsRevision
         ? { transitCredentialsRevision: saved.transitCredentialsRevision }
         : {}),
-      selectedRoots: applied.requestedIds,
+      selectedRoots,
       serviceConfigs,
       integrationConfigs: saved.integrationConfigs.filter((entry) =>
         integrationSchemas.has(entry.integrationId),

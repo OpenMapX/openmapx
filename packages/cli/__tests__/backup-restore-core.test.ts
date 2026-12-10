@@ -27,7 +27,7 @@ import {
   type BackupServiceComponent,
   readBackupManifest,
 } from "../src/lib/backup-common";
-import { restoreBackup } from "../src/lib/backup-restore";
+import { dropLeftoverPreviousDatabases, restoreBackup } from "../src/lib/backup-restore";
 import { replayAndClose } from "../src/lib/restore-replay";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
@@ -1102,5 +1102,55 @@ describe("restoreBackup core", () => {
         leaveStopped: false,
       }),
     ).rejects.toThrow("Restore needs the instance's infra/docker directory");
+  });
+});
+
+describe("dropLeftoverPreviousDatabases", () => {
+  function dropCalls(): Array<{ args: string[]; input?: string }> {
+    const calls = vi.mocked(execa).mock.calls as unknown as Array<
+      [string, string[], { input?: string }?]
+    >;
+    return calls
+      .filter(([, args, options]) => args.includes("psql") && options?.input?.includes("DROP"))
+      .map(([, args, options]) => ({ args, input: options?.input }));
+  }
+
+  it("drops a leftover beside each database of a running service, as its superuser in another database", async () => {
+    vi.mocked(execa).mockImplementation(((command: string, args: string[]) => {
+      if (command === "docker" && args.includes("ps"))
+        return Promise.resolve({
+          exitCode: 0,
+          stdout: JSON.stringify({ Service: "postgis" }),
+          stderr: "",
+        });
+      return Promise.resolve({ exitCode: 0, stdout: "dropped\n", stderr: "" });
+    }) as never);
+    await expect(dropLeftoverPreviousDatabases(infraDir, "pre-update-1")).resolves.toEqual([
+      "openmapx",
+    ]);
+    const [call] = dropCalls();
+    expect(call?.input).toBe(coreServices.leftoverPreviousDatabaseDropSql("openmapx"));
+    expect(call?.args).toEqual(
+      expect.arrayContaining(["psql", "-U", "postgres", "-d", "postgres"]),
+    );
+    expect(call?.args).toContain(`PGOPTIONS=${coreServices.SUPERUSER_PGOPTIONS}`);
+  });
+
+  it("reports nothing when there was none, skips a service that is not running and fails on an error", async () => {
+    await expect(dropLeftoverPreviousDatabases(infraDir, "pre-update-1")).resolves.toEqual([]);
+    running([]);
+    vi.mocked(execa).mockClear();
+    await expect(dropLeftoverPreviousDatabases(infraDir, "pre-update-1")).resolves.toEqual([]);
+    expect(dropCalls()).toEqual([]);
+    running(["postgis"]);
+    const answer = vi.mocked(execa).getMockImplementation();
+    vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) => {
+      if (args.includes("psql"))
+        return Promise.resolve({ exitCode: 1, stdout: "", stderr: "database is in use" });
+      return (answer as (...values: unknown[]) => unknown)(command, args, options);
+    }) as never);
+    await expect(dropLeftoverPreviousDatabases(infraDir, "pre-update-1")).rejects.toThrow(
+      "database is in use",
+    );
   });
 });

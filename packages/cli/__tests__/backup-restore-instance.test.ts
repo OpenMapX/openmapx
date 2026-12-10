@@ -15,20 +15,27 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseEnv } from "node:util";
+import type { LeaseSettlement } from "@openmapx/core/build-artifacts";
 import { appendErasureRequest, initializeErasureJournal } from "@openmapx/core/erasure-journal";
+import { canonicalJson } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { releaseProvenance } from "../../core/src/services/__fixtures__/release-provenance";
 import {
   backupReleaseSelector,
+  dependentClosure,
   journalSourceBackup,
   type RestoreInstanceDeps,
   type RestoreInstanceInput,
   reexecuteInBackupRelease,
   registerRestoreInstanceCommand,
   restoreInstance,
+  STOP_AFTER_SWAP_EXIT_CODE,
 } from "../src/commands/backup-restore-instance";
+import type { RenderRepoOptions } from "../src/commands/compose";
+import type { RestoreBackupInput } from "../src/lib/backup-restore";
+import { HostAttemptStillRunning } from "../src/lib/host-attempt-takeover";
 import { RECOVERY_KIT_TEST_KEYS, writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 const { RESTORE_INSTANCE_STATE_FILE, RESTORE_INSTANCE_PLATFORM_FILE, readRestoreInstanceState } =
@@ -64,6 +71,114 @@ let lines: string[];
 let dockerCalls: string[][];
 let composeObjects: { containers: string; volumes: string };
 let loadEnv: ReturnType<typeof vi.fn<() => void>>;
+
+const ALL_STEPS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+/** The release the backup's selector resolves to. */
+const RELEASE_MANIFEST = { release: "v1.0.0" } as unknown as coreServices.ReleaseManifest;
+
+/** A trapped `process.exit`: the process is gone, so nothing after it runs. */
+class ProcessExit extends Error {
+  constructor(readonly code: number) {
+    super(`process.exit(${code})`);
+  }
+}
+
+/** What the fakes of steps 4 to 9 did, in order. */
+let calls: string[];
+let renderCalls: RenderRepoOptions[];
+let restoreCalls: RestoreBackupInput[];
+let composeCalls: string[][];
+let exitCodes: number[];
+let resolvedSelectors: string[];
+let resolvedDigest: string;
+/** Calls of the fakes that fail once, by name. */
+let failing: Set<string>;
+/** What the live platform database says about the restore. */
+let live: { marker: string | null; recorded: boolean };
+let refusedRoles: Array<{ role: string; reason: "foreign-owner" | "invalid" }>;
+let checkExit: number;
+let storeLockHeld: boolean;
+let underStoreLock: string[];
+/** The fake lease store: every lease taken, and those still held. */
+let leases: {
+  acquired: Array<{
+    kind: string;
+    targets: string[];
+    budgetMs: number;
+    leaseId: string;
+    extensionRecords: boolean;
+  }>;
+  held: Set<string>;
+  settled: LeaseSettlement[];
+};
+let heldLease: { leaseId: string; owner: { operationKey: string } } | undefined;
+let takeOver: ReturnType<typeof vi.fn<RestoreInstanceDeps["takeOverDeadHostAttempt"]>>;
+let registry: Array<Record<string, unknown>>;
+
+/** A registered service as the registry lists it. */
+function service(
+  id: string,
+  options: { dependsOn?: string[]; extension?: string; roles?: string[] } = {},
+): Record<string, unknown> {
+  return {
+    manifest: {
+      id,
+      container: {
+        image: `example/${id}`,
+        ...(options.dependsOn
+          ? { dependsOn: options.dependsOn.map((name) => ({ service: name })) }
+          : {}),
+      },
+      ...(options.roles
+        ? { requests: { database: { roles: options.roles.map((name) => ({ name })) } } }
+        : {}),
+    },
+    directory: "",
+    isBuiltIn: options.extension === undefined,
+    enabled: true,
+    ...(options.extension
+      ? {
+          extension: {
+            id: options.extension,
+            approvedGrants: (options.roles ?? []).map((name) => `database-role:${name}`),
+          },
+        }
+      : {}),
+  };
+}
+
+/** Throws once for a fake named in `failing`. */
+function failOnce(name: string): void {
+  if (failing.delete(name)) throw new Error(`${name} failed`);
+}
+
+beforeEach(() => {
+  calls = [];
+  renderCalls = [];
+  restoreCalls = [];
+  composeCalls = [];
+  exitCodes = [];
+  resolvedSelectors = [];
+  resolvedDigest = `sha256:${MANIFEST_DIGEST}`;
+  failing = new Set();
+  live = { marker: null, recorded: false };
+  refusedRoles = [];
+  checkExit = 0;
+  storeLockHeld = false;
+  underStoreLock = [];
+  leases = { acquired: [], held: new Set(), settled: [] };
+  heldLease = undefined;
+  takeOver = vi.fn<RestoreInstanceDeps["takeOverDeadHostAttempt"]>(async () => ({
+    tookOver: false,
+    operationKey: null,
+  }));
+  registry = [
+    service("api", { dependsOn: ["postgis"] }),
+    service("demo-store", { extension: "demo-ext", roles: ["demo_store"] }),
+    service("demo-store-api", { extension: "demo-ext", dependsOn: ["demo-store"] }),
+    service("postgis"),
+  ];
+});
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "omx-restore-instance-")));
@@ -119,6 +234,102 @@ function deps(overrides: Partial<RestoreInstanceDeps> = {}): Partial<RestoreInst
     loadEnv,
     print: (line) => lines.push(line),
     error: (line) => lines.push(line),
+    withHostTargets: async (input, effect) => {
+      const targets = registry.map((entry) => (entry.manifest as { id: string }).id).sort();
+      const number = leases.acquired.length + 1;
+      const lease = { leaseId: `L${number}`, owner: { operationKey: `op${number}` } };
+      calls.push("acquire lease");
+      leases.acquired.push({
+        kind: input.kind,
+        targets: input.targets === "all" ? targets : [...input.targets],
+        budgetMs: input.budgetMs,
+        leaseId: lease.leaseId,
+        extensionRecords: existsSync(coreServices.integrationRecordsDirectory(infra)),
+      });
+      leases.held.add(lease.leaseId);
+      heldLease = lease;
+      const owner = { operationKey: lease.owner.operationKey } as never;
+      try {
+        const result = await effect();
+        leases.settled.push(input.settlementOf(owner, result));
+        leases.held.delete(lease.leaseId);
+        return result;
+      } catch (error) {
+        // An exited process settles nothing: its lease stays held.
+        if (!(error instanceof ProcessExit)) {
+          leases.settled.push(input.settlementOf(owner, undefined));
+          leases.held.delete(lease.leaseId);
+        }
+        throw error;
+      } finally {
+        heldLease = undefined;
+      }
+    },
+    currentHostLease: () => heldLease,
+    takeOverDeadHostAttempt: takeOver,
+    resolveRelease: async (selector) => {
+      resolvedSelectors.push(selector);
+      failOnce("resolve");
+      return {
+        manifest: RELEASE_MANIFEST,
+        manifestDigest: resolvedDigest,
+        ociDigest: `sha256:${OCI_DIGEST}`,
+      };
+    },
+    registry: async () => ({ list: () => registry as never }),
+    render: async (options) => {
+      calls.push("render");
+      renderCalls.push(options);
+      failOnce("render");
+      return { enabledServiceIds: ["api", "postgis"] };
+    },
+    compose: async (args) => {
+      composeCalls.push([...args]);
+      const name = args.includes("--no-deps") ? "up postgis" : "up";
+      calls.push(name);
+      return failing.delete(name) ? 1 : 0;
+    },
+    waitForDatabase: async () => {
+      calls.push("wait for database");
+    },
+    provisionDatabaseRoles: async (extensionId) => {
+      calls.push(`provision ${extensionId}`);
+      return { refused: refusedRoles };
+    },
+    withBackupStoreLock: async (effect) => {
+      storeLockHeld = true;
+      try {
+        return await effect();
+      } finally {
+        storeLockHeld = false;
+      }
+    },
+    dropPreviousDatabases: async () => {
+      calls.push("drop previous");
+      if (storeLockHeld) underStoreLock.push("drop previous");
+      return [];
+    },
+    liveRestore: async () => live,
+    replay: async () => {
+      calls.push("replay");
+      if (storeLockHeld) underStoreLock.push("replay");
+    },
+    restoreBackup: async (_infraDir, input) => {
+      calls.push("restore");
+      if (storeLockHeld) underStoreLock.push("restore");
+      restoreCalls.push(input);
+      failOnce("restore");
+      input.onSwapped?.("openmapx");
+      return { stopped: [] };
+    },
+    runCli: async (args) => {
+      calls.push(`openmapx ${args.join(" ")}`);
+      return args[0] === "check" ? checkExit : 0;
+    },
+    exit: (code) => {
+      exitCodes.push(code);
+      throw new ProcessExit(code);
+    },
     ...overrides,
   };
 }
@@ -134,6 +345,7 @@ function run(
       resume: false,
       yes: true,
       localRelease: false,
+      stopAfterSwap: false,
       ask: async () => true,
       reexecute: failIfCalled,
       argv: ARGV,
@@ -160,6 +372,8 @@ interface BackupOptions {
   kitPlatform?: string;
   /** Runs on the source host before its kit is written. */
   prepare?: (source: string) => void | Promise<void>;
+  /** Services with a volume archive, beside the platform database's dump. */
+  volumes?: string[];
 }
 
 /** An integration the operations agent installed and recorded, on `infraDir`. */
@@ -230,6 +444,20 @@ async function addBackup(name: string, options: BackupOptions = {}) {
     return { sizeBytes: bytes.length, sha256: sha256(bytes) };
   };
   const createdAt = options.createdAt ?? new Date(Date.now() - DAY).toISOString();
+  const dump = join(directory, "postgis__openmapx-pgdata.dump");
+  writeFileSync(dump, "dump", { mode: 0o600 });
+  const volumes = (options.volumes ?? []).map((id) => {
+    const archive = join(directory, `${id}__${id}-data.tar.gz`);
+    writeFileSync(archive, `${id} archive`, { mode: 0o600 });
+    return {
+      kind: "volume",
+      service: id,
+      volume: `${id}-data`,
+      resolvedName: `openmapx_${id}-data`,
+      file: `${id}__${id}-data.tar.gz`,
+      ...file(archive),
+    };
+  });
   const manifest = {
     formatVersion: 1,
     name,
@@ -246,8 +474,18 @@ async function addBackup(name: string, options: BackupOptions = {}) {
       secretsKey: sha256(keys.secretsKey),
       erasureJournalKey: sha256(keys.erasureJournalKey),
     },
-    services: [],
+    services: ["postgis", ...(options.volumes ?? [])].map((id) => ({ id, version: "1.0.0" })),
     components: [
+      {
+        kind: "database",
+        service: "postgis",
+        volume: "openmapx-pgdata",
+        file: "postgis__openmapx-pgdata.dump",
+        ...file(dump),
+        postgresUser: "postgres",
+        postgresDb: "openmapx",
+      },
+      ...volumes,
       {
         kind: "extension-state",
         file: "extension-state.tar.gz",
@@ -376,7 +614,7 @@ describe("the release switch", () => {
     expect(printed()).toContain(
       `Running restore-instance in release v1.0.0 (sha256:${MANIFEST_DIGEST})`,
     );
-    expect(stepsDone()).toEqual(["1", "2", "3"]);
+    expect(stepsDone()).toEqual(ALL_STEPS);
   });
 
   it("refuses to switch the release outside the launcher", async () => {
@@ -403,7 +641,11 @@ describe("the release switch", () => {
     await run({ localRelease: true }, { ownContainerId });
     expect(ownContainerId).not.toHaveBeenCalled();
     expect(state()).toMatchObject({ backup: "b1", cliRelease: null });
-    expect(stepsDone()).toEqual(["1", "2", "3"]);
+    expect(stepsDone()).toEqual(ALL_STEPS);
+    // A local release resolves nothing and renders without a release.
+    expect(resolvedSelectors).toEqual([]);
+    expect(renderCalls.map((options) => options.release)).toEqual([null, null]);
+    expect(state()?.lease?.launcherContainerId).toBeNull();
   });
 
   it("refuses to start under the launcher when its own container cannot be identified", async () => {
@@ -420,7 +662,15 @@ describe("the release switch", () => {
 describe("step 1", () => {
   it("records the backup, its manifest digest and the release, and creates the progress file once", async () => {
     await addBackup("b1");
-    await run();
+    // Stops in step 2, so the file is as step 1 created it.
+    await run(
+      {},
+      {
+        dockerSocketGroup: () => {
+          throw new Error("ENOENT");
+        },
+      },
+    );
     const manifest = readFileSync(join(infra, "backups", "b1", "manifest.json"));
     expect(state()).toMatchObject({
       version: 1,
@@ -463,7 +713,7 @@ describe("step 1", () => {
       expiresAt: new Date(Date.parse(createdAt) + 90 * DAY).toISOString(),
     });
     await run();
-    expect(stepsDone()).toEqual(["1", "2", "3"]);
+    expect(stepsDone()).toEqual(ALL_STEPS);
 
     const old = new Date(Date.now() - 100 * DAY).toISOString();
     rmSync(join(root, "instance"), { recursive: true });
@@ -519,6 +769,7 @@ describe("step 1", () => {
 
   it("refuses to start a second run while one is open", async () => {
     await addBackup("b1");
+    failing.add("render");
     await run();
     const before = readFileSync(join(infra, RESTORE_INSTANCE_STATE_FILE));
     await expect(run()).resolves.toBe(1);
@@ -622,7 +873,7 @@ describe("step 2", () => {
     expectUnfenced();
     // What the message offers is accepted.
     await run({ name: "older-restored", yes: true });
-    expect(stepsDone()).toEqual(["1", "2", "3"]);
+    expect(stepsDone()).toEqual(ALL_STEPS);
   });
 
   it("asks again in a resumed step 2 and names --resume when stopped there", async () => {
@@ -634,6 +885,8 @@ describe("step 2", () => {
     coreServices.writeRestoreInstanceState(infra, {
       ...recorded,
       steps: { "1": recorded.steps["1"] ?? { at: new Date().toISOString() } },
+      lease: null,
+      completedAt: null,
     });
     await addBackup("newer-journal", { createdAt: new Date(Date.now() - DAY).toISOString() });
     const ask = vi.fn(async () => false);
@@ -642,7 +895,7 @@ describe("step 2", () => {
     expect(printed()).toContain("run restore-instance --resume again, or pass --resume --yes");
     expect(stepsDone()).toEqual(["1"]);
     await run({ name: "older-restored", resume: true, yes: true });
-    expect(stepsDone()).toEqual(["1", "2", "3"]);
+    expect(stepsDone()).toEqual(ALL_STEPS);
   });
 
   it("refuses a newer journal backup whose coverage starts after the restored backup", async () => {
@@ -700,6 +953,8 @@ describe("step 2", () => {
     coreServices.writeRestoreInstanceState(infra, {
       ...recorded,
       steps: { "1": recorded.steps["1"] ?? { at: new Date().toISOString() } },
+      lease: null,
+      completedAt: null,
     });
     const leftovers = [
       join(infra, "secrets", ".secrets-key.0123456789abcdef.tmp"),
@@ -813,11 +1068,13 @@ describe("step 2", () => {
       ...recorded,
       steps: { "1": recorded.steps["1"] ?? { at: new Date().toISOString() } },
       wrote: [".env"],
+      lease: null,
+      completedAt: null,
     });
     loadEnv.mockClear();
     await run({ resume: true });
     expect(envOf()).toMatchObject({ DOMAIN: "backup.example.test" });
-    expect(stepsDone()).toEqual(["1", "2", "3"]);
+    expect(stepsDone()).toEqual(ALL_STEPS);
     // Once at the start of the resume, once after step 2 wrote .env.
     expect(loadEnv).toHaveBeenCalledTimes(2);
   });
@@ -831,6 +1088,8 @@ describe("step 2", () => {
     coreServices.writeRestoreInstanceState(infra, {
       ...recorded,
       steps: { "1": recorded.steps["1"] ?? { at: new Date().toISOString() } },
+      lease: null,
+      completedAt: null,
     });
     await run({ resume: true });
     expect(envOf()).toMatchObject({ DOMAIN: "backup.example.test" });
@@ -849,7 +1108,7 @@ describe("step 3", () => {
         "utf8",
       ),
     ).toBe('{"id":"demo-ext"}\n');
-    expect(stepsDone()).toEqual(["1", "2", "3"]);
+    expect(stepsDone()).toEqual(ALL_STEPS);
   });
 
   it("refuses an archive whose extension list differs from the manifest's before publishing it", async () => {
@@ -867,13 +1126,15 @@ describe("step 3", () => {
 
   it("resumes after a kill following its rename: equal state is accepted, other state refused", async () => {
     await addBackup("b1", { extensions: demo });
-    await run();
+    // Stops at step 4, so the run stays open.
+    failing.add("render");
+    await expect(run()).resolves.toBe(1);
     const recorded = state();
     if (!recorded) throw new Error("no progress file");
     const { "3": _done, ...earlier } = recorded.steps;
     coreServices.writeRestoreInstanceState(infra, { ...recorded, steps: earlier });
     await run({ resume: true });
-    expect(stepsDone()).toEqual(["1", "2", "3"]);
+    expect(stepsDone()).toEqual(ALL_STEPS);
 
     coreServices.writeRestoreInstanceState(infra, { ...recorded, steps: earlier });
     writeFileSync(
@@ -929,6 +1190,297 @@ describe("resume", () => {
     dockerCalls = [];
     await run({ resume: true });
     expect(dockerCalls).toEqual([]);
+  });
+});
+
+describe("steps 4 to 9", () => {
+  const demo = [{ id: "demo-ext", version: "1.2.0" }];
+
+  it("takes a restore-instance lease on every service once the extension records exist, and records it first", async () => {
+    await addBackup("b1", { extensions: demo });
+    await expect(run()).resolves.toBe(0);
+    expect(leases.acquired).toEqual([
+      {
+        kind: "backup.restore-instance",
+        targets: ["api", "demo-store", "demo-store-api", "postgis"],
+        budgetMs: 24 * 3600_000,
+        leaseId: "L1",
+        extensionRecords: true,
+      },
+    ]);
+    expect(state()?.lease).toEqual({
+      leaseId: "L1",
+      operationKey: "op1",
+      launcherContainerId: CONTAINER_ID,
+    });
+    expect(leases.held.size).toBe(0);
+    expect(leases.settled[0]).toMatchObject({ outcome: "committed", publication: "committed" });
+  });
+
+  it("renders without database-role services and their dependents first, with them after provisioning, and completes", async () => {
+    await addBackup("b1", { extensions: demo });
+    await expect(run()).resolves.toBe(0);
+    expect(calls).toEqual([
+      "acquire lease",
+      "render",
+      "up postgis",
+      "wait for database",
+      "provision demo-ext",
+      "drop previous",
+      "restore",
+      "render",
+      "up",
+      "openmapx check",
+      "openmapx data status",
+    ]);
+    const runId = state()?.runId;
+    expect(resolvedSelectors).toEqual([`sha256:${OCI_DIGEST}`]);
+    const kitPlatform = JSON.parse(
+      readFileSync(join(infra, RESTORE_INSTANCE_PLATFORM_FILE), "utf8"),
+    );
+    expect(renderCalls[0]).toEqual({
+      platform: kitPlatform,
+      release: RELEASE_MANIFEST,
+      excludeServiceIds: ["demo-store", "demo-store-api"],
+      restoreInstanceRunId: runId,
+      pullMissingImages: true,
+    });
+    expect(renderCalls[1]).toEqual({
+      release: RELEASE_MANIFEST,
+      restoreInstanceRunId: runId,
+      pullMissingImages: true,
+    });
+    expect(composeCalls).toEqual([
+      ["up", "-d", "--no-deps", "postgis"],
+      ["up", "-d", "api", "postgis"],
+    ]);
+    expect(restoreCalls).toEqual([
+      expect.objectContaining({
+        backupId: "b1",
+        serviceIds: ["postgis"],
+        stopRunning: true,
+        leaveStopped: false,
+      }),
+    ]);
+    // Services first, then the store, as the host's own restore does.
+    expect(underStoreLock).toEqual(["drop previous", "restore"]);
+    expect(stepsDone()).toEqual(ALL_STEPS);
+    expect(state()?.completedAt).not.toBeNull();
+    expect(printed()).toContain("openmapx data status");
+  });
+
+  it("refuses a release whose canonical digest differs from the backup's before rendering", async () => {
+    await addBackup("b1");
+    resolvedDigest = `sha256:${"9".repeat(64)}`;
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain(
+      `The release sha256:${OCI_DIGEST} resolves to the canonical digest sha256:${"9".repeat(64)}, not the backup's sha256:${MANIFEST_DIGEST}`,
+    );
+    expect(renderCalls).toEqual([]);
+    expect(stepsDone()).toEqual(["1", "2", "3"]);
+    expect(leases.held.size).toBe(0);
+  });
+
+  it("refuses a database role that is refused", async () => {
+    await addBackup("b1", { extensions: demo });
+    refusedRoles = [{ role: "demo_store", reason: "foreign-owner" }];
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain(
+      "The database role demo_store of extension demo-ext was refused (foreign-owner)",
+    );
+    expect(stepsDone()).toEqual(["1", "2", "3", "4", "5"]);
+    expect(restoreCalls).toEqual([]);
+  });
+
+  it("fails a step whose compose up fails", async () => {
+    await addBackup("b1");
+    failing.add("up postgis");
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain("docker compose up -d --no-deps postgis failed (exit 1)");
+    expect(stepsDone()).toEqual(["1", "2", "3", "4"]);
+  });
+
+  it("reports a failed check and still completes", async () => {
+    await addBackup("b1");
+    checkExit = 1;
+    await expect(run()).resolves.toBe(0);
+    expect(printed()).toContain("openmapx check reported problems (exit 1)");
+    expect(state()?.completedAt).not.toBeNull();
+  });
+
+  it("stops after the swap without releasing the lease or recording step 7", async () => {
+    await addBackup("b1");
+    await run({ stopAfterSwap: true });
+    expect(exitCodes).toEqual([STOP_AFTER_SWAP_EXIT_CODE]);
+    expect(STOP_AFTER_SWAP_EXIT_CODE).toBe(75);
+    expect(stepsDone()).toEqual(["1", "2", "3", "4", "5", "6"]);
+    expect([...leases.held]).toEqual(["L1"]);
+    expect(state()?.completedAt).toBeNull();
+  });
+
+  it("accepts --stop-after-swap only with --yes", async () => {
+    await addBackup("b1");
+    await expect(run({ stopAfterSwap: true, yes: false })).resolves.toBe(1);
+    expect(printed()).toContain("--stop-after-swap is accepted only with --yes");
+    expect(existsSync(join(infra, RESTORE_INSTANCE_STATE_FILE))).toBe(false);
+  });
+
+  it("resumes after a stop that left its lease held, takes the lease over and runs only replay", async () => {
+    await addBackup("b1");
+    await run({ stopAfterSwap: true });
+    const runId = state()?.runId;
+    live = { marker: "b1", recorded: false };
+    takeOver.mockResolvedValue({ tookOver: true, operationKey: "op1" });
+    calls = [];
+    await expect(run({ resume: true })).resolves.toBe(0);
+    expect(takeOver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        infraDir: infra,
+        leaseId: "L1",
+        launcherContainerId: CONTAINER_ID,
+      }),
+    );
+    const owner = { operationKey: "op1" } as never;
+    expect(takeOver.mock.calls[0]?.[0].settlement(owner)).toEqual({
+      identity: owner,
+      outcome: "committed",
+      publication: "committed",
+      terminalReceiptDigest: createHash("sha256")
+        .update(canonicalJson({ kind: "backup.restore-instance", runId, outcome: "taken-over" }))
+        .digest("hex"),
+    });
+    expect(printed()).toContain("Took over the lease of the interrupted run op1");
+    expect(calls.filter((name) => name === "restore")).toEqual([]);
+    expect(calls.filter((name) => name === "replay")).toEqual(["replay"]);
+    expect(underStoreLock).toContain("replay");
+    expect(state()?.lease?.leaseId).toBe("L2");
+    expect(state()?.completedAt).not.toBeNull();
+  });
+
+  it("restores the other services' data again before the replay on a resume after the swap", async () => {
+    await addBackup("b1", { volumes: ["timeline"] });
+    await run({ stopAfterSwap: true });
+    live = { marker: "b1", recorded: false };
+    restoreCalls = [];
+    calls = [];
+    await expect(run({ resume: true })).resolves.toBe(0);
+    expect(restoreCalls).toEqual([
+      expect.objectContaining({ backupId: "b1", serviceIds: ["timeline"], stopRunning: true }),
+    ]);
+    expect(calls.indexOf("restore")).toBeLessThan(calls.indexOf("replay"));
+  });
+
+  it("skips a restore the live database already recorded", async () => {
+    await addBackup("b1");
+    failing.add("render");
+    await run();
+    const recorded = state();
+    if (!recorded) throw new Error("no progress file");
+    coreServices.writeRestoreInstanceState(infra, {
+      ...recorded,
+      steps: {
+        ...recorded.steps,
+        "4": { at: recorded.startedAt },
+        "5": { at: recorded.startedAt },
+        "6": { at: recorded.startedAt },
+      },
+    });
+    live = { marker: null, recorded: true };
+    calls = [];
+    await expect(run({ resume: true })).resolves.toBe(0);
+    expect(calls).not.toContain("restore");
+    expect(calls).not.toContain("replay");
+    expect(stepsDone()).toEqual(ALL_STEPS);
+  });
+
+  it("refuses a resume whose live database waits for the replay of another backup", async () => {
+    await addBackup("b1");
+    await run({ stopAfterSwap: true });
+    live = { marker: "other", recorded: false };
+    await expect(run({ resume: true })).resolves.toBe(1);
+    expect(printed()).toContain(
+      "The live platform database waits for the replay of backup other, not b1; reset and start again",
+    );
+    expect(stepsDone()).toEqual(["1", "2", "3", "4", "5", "6"]);
+  });
+
+  it("refuses to resume while the earlier run's launcher container still runs", async () => {
+    await addBackup("b1");
+    await run({ stopAfterSwap: true });
+    const before = readFileSync(join(infra, RESTORE_INSTANCE_STATE_FILE), "utf8");
+    takeOver.mockRejectedValue(new HostAttemptStillRunning("op1", CONTAINER_ID));
+    await expect(run({ resume: true })).resolves.toBe(1);
+    expect(printed()).toContain(`Another restore-instance run is still active (${CONTAINER_ID})`);
+    expect(leases.acquired).toHaveLength(1);
+    expect(readFileSync(join(infra, RESTORE_INSTANCE_STATE_FILE), "utf8")).toBe(before);
+  });
+
+  it("resumes a run started outside the launcher only after control resolve released its lease", async () => {
+    delete process.env.OPENMAPX_LAUNCHER_VERSION;
+    delete process.env.OPENMAPX_LAUNCHER_RELEASE;
+    await addBackup("b1", { release: null });
+    await run({ localRelease: true, stopAfterSwap: true });
+    expect(state()?.lease).toEqual({
+      leaseId: "L1",
+      operationKey: "op1",
+      launcherContainerId: null,
+    });
+    takeOver.mockRejectedValueOnce(new HostAttemptStillRunning("op1", null));
+    await expect(run({ resume: true, localRelease: true })).resolves.toBe(1);
+    expect(printed()).toContain(
+      "The interrupted restore-instance run op1 was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, run openmapx control resolve --op op1 --as failed, then run restore-instance --resume again.",
+    );
+    expect(leases.acquired).toHaveLength(1);
+    expect(state()?.steps["7"]).toBeUndefined();
+    // The lease is gone after control resolve.
+    live = { marker: "b1", recorded: false };
+    await expect(run({ resume: true, localRelease: true })).resolves.toBe(0);
+    expect(leases.acquired).toHaveLength(2);
+    expect(state()?.completedAt).not.toBeNull();
+  });
+
+  it("resumes at the step that failed and refuses another backup", async () => {
+    await addBackup("b1", { extensions: demo });
+    await addBackup("other", { createdAt: new Date(Date.now() - 2 * DAY).toISOString() });
+    failing.add("restore");
+    await expect(run()).resolves.toBe(1);
+    expect(stepsDone()).toEqual(["1", "2", "3", "4", "5", "6"]);
+    expect(leases.held.size).toBe(0);
+    calls = [];
+    await expect(run({ resume: true })).resolves.toBe(0);
+    expect(calls).toEqual([
+      "acquire lease",
+      // The database server is started again, should a reboot have stopped it.
+      "up postgis",
+      "wait for database",
+      "drop previous",
+      "restore",
+      "render",
+      "up",
+      "openmapx check",
+      "openmapx data status",
+    ]);
+    await expect(run({ name: "other", resume: true })).resolves.toBe(1);
+  });
+
+  it("drops a leftover previous database before restoring", async () => {
+    await addBackup("b1");
+    await run();
+    expect(calls.indexOf("drop previous")).toBeLessThan(calls.indexOf("restore"));
+    expect(calls.indexOf("drop previous")).toBeGreaterThan(calls.indexOf("wait for database"));
+  });
+});
+
+describe("dependentClosure", () => {
+  it("adds every service whose dependencies reach one of the ids, transitively", () => {
+    const services = [
+      service("a"),
+      service("b", { dependsOn: ["a"] }),
+      service("c", { dependsOn: ["b"] }),
+      service("d"),
+    ];
+    expect(dependentClosure({ list: () => services as never }, ["a"])).toEqual(["a", "b", "c"]);
+    expect(dependentClosure({ list: () => services as never }, [])).toEqual([]);
   });
 });
 
@@ -1046,6 +1598,8 @@ describe("registerRestoreInstanceCommand", () => {
       "--resume",
       "--yes",
       "--local-release",
+      "--stop-after-swap",
     ]);
+    expect(command?.helpInformation()).not.toContain("--stop-after-swap");
   });
 });

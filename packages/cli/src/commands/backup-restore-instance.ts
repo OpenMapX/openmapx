@@ -6,9 +6,12 @@
  * stops is continued with `--resume` from the step that did not finish.
  *
  * Steps 1 to 3 write files only: the progress file, the recovery kit and the
- * extension state. Nothing runs on the host before them.
+ * extension state. Nothing runs on the host before them. Steps 4 to 9 run
+ * under one host lease on every service, taken once the extension records
+ * exist: the first render, the database server, the extensions' roles, the
+ * data, the second render and start, and the check.
  */
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -19,6 +22,7 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   renameSync,
   statSync,
@@ -28,26 +32,49 @@ import {
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseEnv } from "node:util";
+import type { LeaseSettlement } from "@openmapx/core/build-artifacts";
+import { canonicalJson, type ExecutionRef } from "@openmapx/core/ops";
 import { atomicWrite } from "@openmapx/core/release-files";
 import { services as coreServices } from "@openmapx/core/server";
-import type { Command } from "commander";
+import { type Command, Option } from "commander";
 import { execa } from "execa";
 import {
   assertValidBackupName,
   type BackupManifest,
   backupIntegrityProblems,
   componentFileProblem,
+  ctxFromRepo,
   isValidBackupName,
   readBackupManifest,
   sha256File,
 } from "../lib/backup-common";
+import {
+  dropLeftoverPreviousDatabases,
+  type RestoreBackupInput,
+  restoreBackup,
+} from "../lib/backup-restore";
+import { dockerComposeStream } from "../lib/docker";
 import { cliProcessOptions } from "../lib/execution-deadline";
-import { ownContainerId } from "../lib/host-attempt-takeover";
+import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
+import {
+  HostAttemptStillRunning,
+  ownContainerId,
+  RESTORE_INSTANCE_LEASE_KIND,
+  takeOverDeadHostAttempt,
+} from "../lib/host-attempt-takeover";
+import { currentHostLease, withHostTargets } from "../lib/host-effect";
 import { loadInfraEnv } from "../lib/infra-env";
 import { type reexecInImage, reexecInRelease } from "../lib/launcher-reexec";
 import { log } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { releaseResolutionDocker } from "../lib/release";
+import {
+  liveRestoreRecord,
+  PLATFORM_DATABASE,
+  replayAndClose,
+  waitForPostgres,
+} from "../lib/restore-replay";
+import { type RenderRepoOptions, renderComposeForRepo } from "./compose";
 import { unsafeInstanceCharacter } from "./init";
 
 type RecoveryKit = coreServices.RecoveryKit;
@@ -67,14 +94,54 @@ export interface RestoreInstanceInput {
   resume: boolean;
   yes: boolean;
   localRelease: boolean;
+  /** Exits with {@link STOP_AFTER_SWAP_EXIT_CODE} once the platform database was swapped in; only with `yes`. */
+  stopAfterSwap: boolean;
   ask: (question: string) => Promise<boolean>;
   reexecute: RestoreInstanceReexecute;
   /** The arguments a re-executed run is given; this process's own by default. */
   argv?: readonly string[];
 }
 
+/** The exit code of a run stopped right after the swap, as a kill there would leave it. */
+export const STOP_AFTER_SWAP_EXIT_CODE = 75;
+
+/** The host lease of steps 4 to 9, as `withHostTargets` takes it. */
+export interface RestoreInstanceLease<T> {
+  kind: string;
+  targets: "all";
+  budgetMs: number;
+  settlementOf: (owner: ExecutionRef, result: T | undefined) => LeaseSettlement;
+}
+
 /** What a run reaches outside its files, replaced in tests. */
 export interface RestoreInstanceDeps {
+  /** Runs steps 4 to 9 under one host lease on every registered service. */
+  withHostTargets<T>(input: RestoreInstanceLease<T>, run: () => Promise<T>): Promise<T>;
+  /** The lease the running effect holds. */
+  currentHostLease(): { leaseId: string; owner: { operationKey: string } } | undefined;
+  takeOverDeadHostAttempt: typeof takeOverDeadHostAttempt;
+  resolveRelease(selector: string): Promise<coreServices.ResolvedReleaseManifest>;
+  /** The registered services, read when called. */
+  registry(): Promise<Pick<coreServices.ServiceRegistry, "list">>;
+  render(options: RenderRepoOptions): Promise<{ enabledServiceIds: string[] }>;
+  /** `docker compose <args>` on the stack; resolves to its exit code. */
+  compose(args: readonly string[]): Promise<number>;
+  /** Waits until the platform database answers. */
+  waitForDatabase(): Promise<void>;
+  provisionDatabaseRoles(
+    extensionId: string,
+  ): Promise<{ refused: ReadonlyArray<{ role: string; reason: string }> }>;
+  /** Runs `run` holding the backup-store lock. */
+  withBackupStoreLock<T>(run: () => Promise<T>): Promise<T>;
+  dropPreviousDatabases(backup: string): Promise<string[]>;
+  /** The live platform database's replay marker, and whether it recorded a restore of `backup`. */
+  liveRestore(backup: string): Promise<{ marker: string | null; recorded: boolean }>;
+  /** Replays the erasure journal into the restored platform database and clears its marker. */
+  replay(input: { backup: string; createdAt: string; serviceId: string }): Promise<void>;
+  restoreBackup(infraDir: string, input: RestoreBackupInput): Promise<unknown>;
+  /** Runs this CLI with `args`; resolves to its exit code. */
+  runCli(args: readonly string[]): Promise<number>;
+  exit(code: number): never;
   docker(args: readonly string[]): Promise<{ exitCode: number; stdout: string; stderr: string }>;
   ownContainerId(): Promise<string | null>;
   euid(): number | undefined;
@@ -128,6 +195,104 @@ function defaultDeps(rootDir: string): RestoreInstanceDeps {
     loadEnv: () => loadInfraEnv(rootDir),
     print: (line) => log.info(line),
     error: (line) => log.err(line),
+    withHostTargets: (input, run) => withHostTargets(input, run),
+    currentHostLease: () => currentHostLease(),
+    takeOverDeadHostAttempt: (input) => takeOverDeadHostAttempt(input),
+    resolveRelease: (selector) =>
+      coreServices.resolveReleaseManifest(selector, {
+        repository: process.env[coreServices.RELEASE_REPOSITORY_ENV] || undefined,
+        docker: releaseResolutionDocker(),
+      }),
+    registry: async () => {
+      const registry = new coreServices.ServiceRegistry({ rootDir });
+      await registry.load();
+      return registry;
+    },
+    render: (options) => renderComposeForRepo({ rootDir, ...options }),
+    compose: async (args) => {
+      // A start applies the generation's hardlink plan first, as `compose up` does.
+      if (args[0] === "up" && !args.includes("--no-deps"))
+        await applyGeneratedHardlinksBeforeStart();
+      return dockerComposeStream([...args]);
+    },
+    waitForDatabase: () =>
+      waitForPostgres(
+        ctxFromRepo(rootDir),
+        coreServices.CORE_SERVICE_ID.postgis,
+        coreServices.API_DATABASE_ROLE,
+        PLATFORM_DATABASE,
+      ),
+    provisionDatabaseRoles: (extensionId) =>
+      coreServices.provisionExtensionDatabaseRoles(
+        join(rootDir, "infra", "docker"),
+        extensionId,
+        extensionRoleHelper(),
+      ),
+    withBackupStoreLock: (run) =>
+      coreServices.withBackupStoreLock(join(rootDir, "infra", "docker"), run),
+    dropPreviousDatabases: (backup) =>
+      dropLeftoverPreviousDatabases(join(rootDir, "infra", "docker"), backup),
+    liveRestore: (backup) =>
+      liveRestoreRecord(
+        ctxFromRepo(rootDir),
+        coreServices.CORE_SERVICE_ID.postgis,
+        PLATFORM_DATABASE,
+        backup,
+      ),
+    replay: async ({ backup, createdAt, serviceId }) => {
+      await replayAndClose(ctxFromRepo(rootDir), {
+        infraDir: join(rootDir, "infra", "docker"),
+        serviceId,
+        database: PLATFORM_DATABASE,
+        backup,
+        createdAt,
+        extensionDrift: [],
+      });
+    },
+    restoreBackup: (infraDir, input) => restoreBackup(infraDir, input),
+    runCli: async (args) => {
+      const script = process.argv[1];
+      if (!script) return 1;
+      const result = await execa(process.execPath, [...process.execArgv, script, ...args], {
+        ...cliProcessOptions(10 * 60_000),
+        stdio: "inherit",
+        reject: false,
+      });
+      return result.exitCode ?? 1;
+    },
+    exit: (code) => process.exit(code),
+  };
+}
+
+/** The role helper in the PostGIS container, reached through `docker exec`. */
+function extensionRoleHelper(): coreServices.ExtensionRoleHelper {
+  const container = coreServices.serviceContainerName(coreServices.CORE_SERVICE_ID.postgis);
+  return {
+    run: async (args, options) => {
+      const result = await execa(
+        "docker",
+        [
+          "exec",
+          ...(options?.stdin === undefined ? [] : ["-i"]),
+          container,
+          coreServices.EXTENSION_ROLES_HELPER,
+          ...args,
+        ],
+        {
+          ...cliProcessOptions(
+            options?.timeoutMs ?? coreServices.EXTENSION_ROLE_PROVISION_TIMEOUT_MS,
+          ),
+          reject: false,
+          maxBuffer: 64 * 1024,
+          ...(options?.stdin === undefined ? {} : { input: options.stdin }),
+        },
+      );
+      if (result.exitCode !== 0)
+        throw new Error(
+          `The database role helper failed (exit ${result.exitCode}): ${String(result.stderr ?? "").trim()}`,
+        );
+      return String(result.stdout ?? "");
+    },
   };
 }
 
@@ -799,6 +964,347 @@ const FILE_STEPS: ReadonlyArray<{
   { step: "3", title: "extension state", run: restoreExtensions },
 ];
 
+/**
+ * The ids, and every registered service whose dependencies reach one of
+ * them, directly or through another: a generation without the ids cannot
+ * hold any of these.
+ */
+export function dependentClosure(
+  registry: Pick<coreServices.ServiceRegistry, "list">,
+  serviceIds: readonly string[],
+): string[] {
+  const services = registry.list();
+  const closure = new Set(serviceIds);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const { manifest } of services) {
+      if (closure.has(manifest.id)) continue;
+      const needs = [
+        ...(manifest.container.dependsOn ?? []).map((dependency) => dependency.service),
+        ...(manifest.selectionDependencies ?? []),
+      ];
+      if (needs.some((id) => closure.has(id))) {
+        closure.add(manifest.id);
+        grew = true;
+      }
+    }
+  }
+  return [...closure].sort();
+}
+
+/** The extension services that request database roles, with their extensions. */
+function databaseRoleServices(
+  registry: Pick<coreServices.ServiceRegistry, "list">,
+): Array<{ serviceId: string; extensionId: string }> {
+  return registry
+    .list()
+    .flatMap((service) =>
+      service.extension && (service.manifest.requests?.database?.roles ?? []).length > 0
+        ? [{ serviceId: service.manifest.id, extensionId: service.extension.id }]
+        : [],
+    );
+}
+
+/** The state of this process's leased steps. */
+interface LeasedRun extends RestoreRun {
+  /** The backup's release, resolved once in this process; null for a local release. */
+  release?: coreServices.ReleaseManifest | null;
+}
+
+/**
+ * The backup's release, resolved once in this process: its manifest must
+ * have the canonical digest the backup recorded. Null for a backup a local
+ * release made.
+ */
+async function backupRelease(run: LeasedRun): Promise<coreServices.ReleaseManifest | null> {
+  if (run.release !== undefined) return run.release;
+  const recorded = run.backup.manifest.release;
+  if (recorded === null) {
+    run.release = null;
+    return null;
+  }
+  const selector = backupReleaseSelector(recorded);
+  const resolved = await run.deps.resolveRelease(selector);
+  const expected = `sha256:${recorded.manifestDigest}`;
+  if (resolved.manifestDigest !== expected) {
+    throw new Error(
+      `The release ${selector} resolves to the canonical digest ${resolved.manifestDigest}, not the backup's ${expected}`,
+    );
+  }
+  run.release = resolved.manifest;
+  return resolved.manifest;
+}
+
+/** The kit's platform settings, which step 2 wrote for the first render. */
+function restoredPlatform(infraDir: string): coreServices.PlatformConfiguration {
+  const path = join(infraDir, coreServices.RESTORE_INSTANCE_PLATFORM_FILE);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    throw new Error(`infra/docker/${coreServices.RESTORE_INSTANCE_PLATFORM_FILE} cannot be read`);
+  }
+  const parsed = coreServices.platformConfigurationSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(
+      `infra/docker/${coreServices.RESTORE_INSTANCE_PLATFORM_FILE} is not valid in this release`,
+    );
+  }
+  return parsed.data;
+}
+
+/** Step 4: the first render, without the extension services whose roles do not exist yet. */
+async function firstRender(run: LeasedRun): Promise<void> {
+  const release = await backupRelease(run);
+  const registry = await run.deps.registry();
+  const excluded = dependentClosure(
+    registry,
+    databaseRoleServices(registry).map((entry) => entry.serviceId),
+  );
+  if (excluded.length > 0) {
+    run.deps.print(`Leaving out until their roles exist: ${excluded.join(", ")}`);
+  }
+  await run.deps.render({
+    platform: restoredPlatform(run.infraDir),
+    release,
+    ...(excluded.length > 0 ? { excludeServiceIds: excluded } : {}),
+    restoreInstanceRunId: run.state.runId,
+    pullMissingImages: true,
+  });
+}
+
+async function composeOrThrow(run: LeasedRun, args: readonly string[]): Promise<void> {
+  const code = await run.deps.compose(args);
+  if (code !== 0) throw new Error(`docker compose ${args.join(" ")} failed (exit ${code})`);
+}
+
+/** Step 5: the database server, which creates the platform roles from the rendered files. */
+async function startDatabase(run: LeasedRun): Promise<void> {
+  await composeOrThrow(run, ["up", "-d", "--no-deps", coreServices.CORE_SERVICE_ID.postgis]);
+  await run.deps.waitForDatabase();
+}
+
+/** Step 6: the restored extensions' database roles, with new passwords. */
+async function provisionRoles(run: LeasedRun): Promise<void> {
+  const extensions = [
+    ...new Set(databaseRoleServices(await run.deps.registry()).map((entry) => entry.extensionId)),
+  ].sort();
+  for (const extensionId of extensions) {
+    const { refused } = await run.deps.provisionDatabaseRoles(extensionId);
+    const [first] = refused;
+    if (first) {
+      throw new Error(
+        `The database role ${first.role} of extension ${extensionId} was refused (${first.reason})`,
+      );
+    }
+    run.deps.print(`Provisioned the database roles of ${extensionId}`);
+  }
+}
+
+/** The services of the backup with a database or volume to restore, in its order. */
+function dataServices(manifest: BackupManifest): string[] {
+  const ids = new Set(
+    manifest.components.flatMap((component) =>
+      component.kind === "database" || component.kind === "volume" ? [component.service] : [],
+    ),
+  );
+  return manifest.services.map((service) => service.id).filter((id) => ids.has(id));
+}
+
+/** The service holding the platform database in the backup. */
+function platformDatabaseService(manifest: BackupManifest): string | null {
+  for (const component of manifest.components) {
+    if (component.kind === "database" && component.postgresDb === PLATFORM_DATABASE) {
+      return component.service;
+    }
+  }
+  return null;
+}
+
+/**
+ * Step 7: the data, under the backup-store lock. A resume finds out from the
+ * live platform database how far an earlier attempt got: a marker of this
+ * backup means the swap happened, so the other services' data is restored
+ * again and only the replay remains; a recorded restore and no marker means
+ * the step finished.
+ */
+async function restoreData(run: LeasedRun): Promise<void> {
+  const { deps, infraDir, input, backup } = run;
+  const { manifest, name } = backup;
+  const services = dataServices(manifest);
+  const platformService = platformDatabaseService(manifest);
+  const onSwapped = (database: string) => {
+    if (input.stopAfterSwap && database === PLATFORM_DATABASE) deps.exit(STOP_AFTER_SWAP_EXIT_CODE);
+  };
+  const restore = (serviceIds: string[]) =>
+    deps.restoreBackup(infraDir, {
+      backupId: name,
+      serviceIds,
+      stopRunning: true,
+      leaveStopped: false,
+      onSwapped,
+    });
+  // A resumed run may follow a reboot or a stop: the database server must answer first.
+  if (input.resume) await startDatabase(run);
+  await deps.withBackupStoreLock(async () => {
+    if (input.resume) {
+      const live = await deps.liveRestore(name);
+      if (live.marker !== null && live.marker !== name) {
+        throw new Error(
+          `The live platform database waits for the replay of backup ${live.marker}, not ${name}; reset and start again`,
+        );
+      }
+      if (live.marker === name) {
+        deps.print(
+          "The data was swapped in before the interruption; restoring the rest, then replaying",
+        );
+        await deps.dropPreviousDatabases(name);
+        const others = services.filter((id) => id !== platformService);
+        if (others.length > 0) await restore(others);
+        await deps.replay({
+          backup: name,
+          createdAt: manifest.createdAt,
+          serviceId: platformService ?? coreServices.CORE_SERVICE_ID.postgis,
+        });
+        return;
+      }
+      if (live.recorded) {
+        deps.print(`The live platform database already recorded the restore of ${name}`);
+        return;
+      }
+    }
+    await deps.dropPreviousDatabases(name);
+    if (services.length > 0) await restore(services);
+  });
+}
+
+/** Step 8: the second render with the full selection, then the start. */
+async function renderAndStart(run: LeasedRun): Promise<void> {
+  const release = await backupRelease(run);
+  const { enabledServiceIds } = await run.deps.render({
+    release,
+    restoreInstanceRunId: run.state.runId,
+    pullMissingImages: true,
+  });
+  if (enabledServiceIds.length > 0) await composeOrThrow(run, ["up", "-d", ...enabledServiceIds]);
+}
+
+/** Step 9: the checks, which report and never refuse. */
+async function checkInstance(run: LeasedRun): Promise<void> {
+  const { deps } = run;
+  const check = await deps.runCli(["check"]);
+  if (check !== 0) deps.error(`openmapx check reported problems (exit ${check})`);
+  deps.print(
+    "A backup holds no engine datasets: rebuild those `openmapx data status` lists as missing.",
+  );
+  const status = await deps.runCli(["data", "status"]);
+  if (status !== 0) deps.error(`openmapx data status failed (exit ${status})`);
+}
+
+/** The steps under the host lease, in order. */
+const LEASED_STEPS: ReadonlyArray<{
+  step: RestoreInstanceStep;
+  title: string;
+  run: (run: LeasedRun) => Promise<void>;
+}> = [
+  { step: "4", title: "first render", run: firstRender },
+  { step: "5", title: "database server", run: startDatabase },
+  { step: "6", title: "extension roles", run: provisionRoles },
+  { step: "7", title: "data", run: restoreData },
+  { step: "8", title: "second render and start", run: renderAndStart },
+  { step: "9", title: "check", run: checkInstance },
+];
+
+/** The known settlement of a restore-instance lease: the progress file, not the lease, fences the restore. */
+function restoreLeaseSettlement(
+  runId: string,
+  owner: ExecutionRef,
+  outcome: "committed" | "contained" | "taken-over",
+): LeaseSettlement {
+  return {
+    identity: owner,
+    outcome: outcome === "contained" ? "contained" : "committed",
+    publication: "committed",
+    terminalReceiptDigest: createHash("sha256")
+      .update(canonicalJson({ kind: RESTORE_INSTANCE_LEASE_KIND, runId, outcome }))
+      .digest("hex"),
+  };
+}
+
+/**
+ * Settles and releases the lease of an interrupted run whose launcher
+ * container is gone. Returns false, after saying why, while that run may
+ * still run.
+ */
+async function takeOverInterruptedRun(run: RestoreRun): Promise<boolean> {
+  const { lease, runId } = run.state;
+  if (lease === null) return true;
+  try {
+    const result = await run.deps.takeOverDeadHostAttempt({
+      infraDir: run.infraDir,
+      leaseId: lease.leaseId,
+      launcherContainerId: lease.launcherContainerId,
+      settlement: (owner) => restoreLeaseSettlement(runId, owner, "taken-over"),
+    });
+    if (result.tookOver) {
+      run.deps.print(`Took over the lease of the interrupted run ${result.operationKey}`);
+    }
+    return true;
+  } catch (error) {
+    if (!(error instanceof HostAttemptStillRunning)) throw error;
+    run.deps.error(
+      error.containerId === null
+        ? `The interrupted restore-instance run ${error.operationKey} was started outside the launcher, so OpenMapX cannot check whether it still runs. When no other openmapx command runs on this host, run openmapx control resolve --op ${error.operationKey} --as failed, then run restore-instance --resume again.`
+        : `Another restore-instance run is still active (${error.containerId})`,
+    );
+    return false;
+  }
+}
+
+/** Steps 4 to 9 under one host lease, recorded in the progress file before the first effect. */
+async function runLeasedSteps(run: LeasedRun): Promise<void> {
+  const { deps } = run;
+  await deps.withHostTargets(
+    {
+      kind: RESTORE_INSTANCE_LEASE_KIND,
+      targets: "all",
+      budgetMs: 24 * 3600_000,
+      settlementOf: (owner, result) =>
+        restoreLeaseSettlement(
+          run.state.runId,
+          owner,
+          result === undefined ? "contained" : "committed",
+        ),
+    },
+    async () => {
+      const held = deps.currentHostLease();
+      if (!held) throw new Error("restore-instance holds no host lease");
+      run.state.lease = {
+        leaseId: held.leaseId,
+        operationKey: held.owner.operationKey,
+        launcherContainerId: run.launcherContainerId,
+      };
+      saveState(run);
+      for (const step of LEASED_STEPS) {
+        if (run.state.steps[step.step]) continue;
+        deps.print(`Step ${step.step}: ${step.title}`);
+        await step.run(run);
+        if (step.step === "9") {
+          const now = new Date().toISOString();
+          run.state.steps["9"] = { at: now };
+          run.state.completedAt = now;
+          saveState(run);
+        } else {
+          recordStep(run, step.step);
+        }
+      }
+      // A result, unlike a throw, settles the lease as committed.
+      return true;
+    },
+  );
+  deps.print(`Restored this instance from backup ${run.backup.name}`);
+}
+
 /** Rebuilds the instance from backup `name`; resolves to the command's exit code. */
 export async function restoreInstance(
   input: RestoreInstanceInput,
@@ -807,6 +1313,9 @@ export async function restoreInstance(
   const infraDir = resolve(input.infraDir);
   const deps = { ...defaultDeps(resolve(infraDir, "..", "..")), ...overrides };
   try {
+    if (input.stopAfterSwap && !input.yes) {
+      throw new Error("--stop-after-swap is accepted only with --yes");
+    }
     // The manifest is read first, and nothing else, so the backup's release runs every step.
     const backup = readStoredBackup(infraDir, input.name);
     const switched = await switchToBackupRelease(input, deps, backup);
@@ -821,16 +1330,17 @@ export async function restoreInstance(
     const run = await startOrResume(input, deps, infraDir, backup, launcherContainerId);
     if (run === "complete") return 0;
     if (run === "stopped") return 1;
+    // An interrupted run's lease is settled before this run writes anything.
+    if (input.resume && !(await takeOverInterruptedRun(run))) return 1;
     for (const step of FILE_STEPS) {
       if (run.state.steps[step.step]) continue;
       deps.print(`Step ${step.step}: ${step.title}`);
       if (!(await step.run(run))) return 1;
       recordStep(run, step.step);
     }
-    deps.error(
-      "This release of restore-instance ends after step 3; steps 4 to 9 cannot run yet. The files steps 1 to 3 wrote stay.",
-    );
-    return 1;
+    // The lease is taken once the extension records exist, so it covers their services.
+    await runLeasedSteps(run);
+    return 0;
   } catch (error) {
     deps.error((error as Error).message);
     return 1;
@@ -887,10 +1397,21 @@ export function registerRestoreInstanceCommand(backup: Command): void {
     .option("--resume", "Continue the open run from the step that did not finish")
     .option("--yes", "Answer yes when asked whether the newest backup here is the newest anywhere")
     .option("--local-release", "Restore a backup a locally built release made, with this CLI")
+    .addOption(
+      new Option(
+        "--stop-after-swap",
+        "Exit right after the platform database was swapped in, as a kill there would (with --yes)",
+      ).hideHelp(),
+    )
     .action(
       async (
         name: string,
-        options: { resume?: boolean; yes?: boolean; localRelease?: boolean },
+        options: {
+          resume?: boolean;
+          yes?: boolean;
+          localRelease?: boolean;
+          stopAfterSwap?: boolean;
+        },
       ) => {
         const code = await restoreInstance({
           infraDir: repoPaths().infraDir,
@@ -898,6 +1419,7 @@ export function registerRestoreInstanceCommand(backup: Command): void {
           resume: Boolean(options.resume),
           yes: Boolean(options.yes),
           localRelease: Boolean(options.localRelease),
+          stopAfterSwap: Boolean(options.stopAfterSwap),
           ask: askOnTerminal,
           reexecute: reexecuteInBackupRelease,
         });

@@ -785,6 +785,46 @@ export async function restoreBackup(
 }
 
 /**
+ * Drops the `<db>__previous` that an interrupted restore left beside each live
+ * database of backup `backupId`, in the database services that run, so its
+ * swap can move the live database aside again. Returns the databases whose
+ * leftover was dropped. No lease and no store lock, as `restoreBackup`.
+ */
+export async function dropLeftoverPreviousDatabases(
+  infraDir: string,
+  backupId: string,
+): Promise<string[]> {
+  const rootDir = resolveRestoreRoot(infraDir);
+  assertValidBackupName(backupId);
+  const manifest = readBackupManifest(join(resolveBackupDir(rootDir, backupId), "manifest.json"));
+  const ctx = ctxFromRepo(rootDir);
+  const running = await listRunningServices(ctx);
+  const dropped: string[] = [];
+  for (const target of restoreTargets(manifest)) {
+    if (!running.has(target.id)) continue;
+    for (const component of target.databases) {
+      const db = component.postgresDb;
+      const result = await databaseContainer(ctx, target.id, "").run(
+        ["psql", "-X", "-U", component.postgresUser, "-d", "postgres", "-v", "ON_ERROR_STOP=1"],
+        { input: coreServices.leftoverPreviousDatabaseDropSql(db) },
+        true,
+      );
+      if (result.exitCode !== 0)
+        throw new Error(
+          `Dropping the leftover ${coreServices.restoreDatabaseNames(db).previous} failed: ${result.stderr}`,
+        );
+      if (result.stdout.split("\n").includes("dropped")) {
+        log.dim(
+          `  dropped ${coreServices.restoreDatabaseNames(db).previous}, an earlier restore's leftover`,
+        );
+        dropped.push(db);
+      }
+    }
+  }
+  return dropped;
+}
+
+/**
  * Checks a database backup against the live server before anything changes
  * and returns the passes that restore its custom-format archive. Throws when
  * the backup cannot be restored safely.

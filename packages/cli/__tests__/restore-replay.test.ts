@@ -27,6 +27,9 @@ import {
   eraseRestoredUserScript,
   finalRestoreTransactionScript,
   insertReplayMarkerScript,
+  liveRestoreRecord,
+  liveRestoreRecordScript,
+  parseLiveRestoreRecord,
   psqlMetaArgument,
   RESTORE_REPLAY_MARKER_QUERY,
   RESTORED_USERS_QUERY,
@@ -191,6 +194,48 @@ describe("restore replay scripts", () => {
 
   it("keeps backup.restored in the audit action list", () => {
     expect(AUDIT_ACTION_NAMES).toContain("backup.restored");
+  });
+});
+
+describe("the live restore record", () => {
+  it("reads the tables only where they exist and binds the backup name", () => {
+    const script = liveRestoreRecordScript("b1'x");
+    expect(script).toContain("to_regclass('public.restore_replay_pending')");
+    expect(script).toContain("to_regclass('public.admin_audit_log')");
+    expect(script.indexOf("\\if :has_marker")).toBeLessThan(
+      script.indexOf("FROM restore_replay_pending"),
+    );
+    expect(script.indexOf("\\if :has_audit")).toBeLessThan(script.indexOf("FROM admin_audit_log"));
+    expect(sqlTextOf(script)).not.toContain("b1'x");
+    expect(bindArgumentsOf(script)).toEqual(["'b1''x'"]);
+  });
+
+  it("parses the marker and the audit count, and nothing for a database without the tables", () => {
+    expect(parseLiveRestoreRecord("")).toEqual({ marker: null, recorded: false });
+    expect(parseLiveRestoreRecord(`marker {"backup" : "b1"}\nrestored 0\n`)).toEqual({
+      marker: "b1",
+      recorded: false,
+    });
+    expect(parseLiveRestoreRecord("restored 2\n")).toEqual({ marker: null, recorded: true });
+    expect(() => parseLiveRestoreRecord("marker {}\n")).toThrow("invalid data");
+    expect(() => parseLiveRestoreRecord("something else\n")).toThrow("invalid data");
+  });
+
+  it("runs the script as the API's role with unaligned output", async () => {
+    vi.mocked(execa).mockImplementation((() =>
+      Promise.resolve({ exitCode: 0, stdout: "restored 1\n", stderr: "" })) as never);
+    await expect(
+      liveRestoreRecord({ composeArgs: ["compose"], cwd: "/" }, "postgis", "openmapx", "b1"),
+    ).resolves.toEqual({ marker: null, recorded: true });
+    const [, args, options] = vi.mocked(execa).mock.calls.at(-1) as unknown as [
+      string,
+      string[],
+      { input?: string },
+    ];
+    expect(args).toEqual(
+      expect.arrayContaining(["psql", "-At", "-U", "openmapx_api", "-d", "openmapx"]),
+    );
+    expect(options.input).toBe(liveRestoreRecordScript("b1"));
   });
 });
 

@@ -215,6 +215,22 @@ SELECT format('ALTER DATABASE %I RENAME TO %I', '${scratch}', '${db}')
 }
 
 /**
+ * Drops the `<db>__previous` an interrupted restore left while `<db>` exists,
+ * so the next swap can move the live database aside again. Run as the
+ * superuser in another database; prints `dropped` when it dropped one.
+ */
+export function leftoverPreviousDatabaseDropSql(db: string): string {
+  const { previous } = restoreDatabaseNames(db);
+  return `SELECT EXISTS (SELECT FROM pg_database WHERE datname = '${db}')
+  AND EXISTS (SELECT FROM pg_database WHERE datname = '${previous}') AS drop_previous \\gset
+\\if :drop_previous
+\\echo dropped
+DROP DATABASE "${previous}" WITH (FORCE);
+\\endif
+`;
+}
+
+/**
  * Takes PUBLIC's CONNECT and TEMPORARY from a replaced database that is kept.
  * It is the old platform database and admits every role, and an extension's
  * role that could still connect there could leave objects no removal in the

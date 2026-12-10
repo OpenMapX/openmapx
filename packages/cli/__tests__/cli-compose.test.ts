@@ -341,6 +341,62 @@ describe("renderComposeForRepo", () => {
     expect(backups.mode & 0o777).toBe(0o700);
   });
 
+  it("leaves out the excluded services, also when the selection names them", async () => {
+    writeManifest("alpha", { ...baseManifest, id: "alpha" });
+    writeManifest("store", { ...baseManifest, id: "store" });
+    writeManifest("store-api", {
+      ...baseManifest,
+      id: "store-api",
+      container: { ...baseManifest.container, dependsOn: [{ service: "store" }] },
+    });
+
+    const result = await renderComposeForRepo({
+      rootDir: tmp,
+      domain: "example.com",
+      services: ["alpha,store-api"],
+      excludeServiceIds: ["store", "store-api"],
+    });
+    expect(result.enabledServiceIds).toEqual(["alpha"]);
+    const yaml = readFileSync(generatedCompose(), "utf-8");
+    expect(yaml).not.toContain("store:");
+    expect(yaml).not.toContain("store-api:");
+
+    const full = await renderComposeForRepo({
+      rootDir: tmp,
+      domain: "example.com",
+      services: ["alpha,store-api"],
+    });
+    expect(full.enabledServiceIds).toEqual(["alpha", "store", "store-api"]);
+  });
+
+  it("renders with a given platform configuration on a host without a generation", async () => {
+    writeManifest("alpha", {
+      ...baseManifest,
+      id: "alpha",
+      container: {
+        ...baseManifest.container,
+        environment: { PUBLIC_ORIGIN: "https://${DOMAIN:-localhost}" },
+      },
+    });
+    const platform = {
+      version: 1 as const,
+      domain: { source: "database" as const, value: "restored.example.test" },
+    };
+
+    await renderComposeForRepo({ rootDir: tmp, services: ["alpha"], platform });
+    expect(readFileSync(generatedCompose(), "utf8")).toContain(
+      "PUBLIC_ORIGIN: https://restored.example.test",
+    );
+    expect(coreServices.readAppliedPlatformConfiguration(join(tmp, "infra/docker"))).toEqual(
+      platform,
+    );
+    // A later render keeps it through the generation.
+    await renderComposeForRepo({ rootDir: tmp, services: ["alpha"] });
+    expect(readFileSync(generatedCompose(), "utf8")).toContain(
+      "PUBLIC_ORIGIN: https://restored.example.test",
+    );
+  });
+
   it("records the pulled images in the first generation of a starting render", async () => {
     writeManifest("alpha", { ...baseManifest, id: "alpha" });
 
