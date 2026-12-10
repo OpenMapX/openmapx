@@ -89,6 +89,31 @@ describe("restore rehearsal", () => {
     }
   });
 
+  it("restores the scheduled backup of the slot it set after the seeding", () => {
+    expect(script).toContain("date -u -d '-1 hour' +%H:%M");
+    expect(script).toContain("job.payload?.slot === process.env.SLOT");
+    expect(script).toContain('wait_for_new_job backup.schedule.run "" 900 "$slot"');
+    expect(script).toContain('".$scheduled_backup.omxbackup.age"');
+  });
+
+  it("checks a backed-up tar volume after the restore", () => {
+    expect(script).toContain("service_volume traefik /etc/traefik");
+    expect(script).toContain(">/v/rehearsal-marker");
+    expect(script).toContain("cat /v/rehearsal-marker");
+  });
+
+  it("bounds the launcher, MinIO client and tsx calls so its trap still runs", () => {
+    expect(script).toMatch(
+      /timeout --kill-after=\d+ "\$command_timeout" \\\n\s+\$\{instance_runner/,
+    );
+    expect(script).toMatch(/timeout --kill-after=\d+ \d+ docker run --rm -i/);
+    expect(script).toMatch(/timeout --kill-after=\d+ \d+ pnpm -C scripts exec tsx/);
+  });
+
+  it("removes the event log's process id file when it stops the log", () => {
+    expect(script).toContain(`rm -f "\${RESTORE_REHEARSAL_EVENTS_PID_FILE:-/nonexistent}"`);
+  });
+
   it("expects the API and data-manager to refuse with the replay message", () => {
     expect(script).toContain(RESTORE_REPLAY_PENDING_MESSAGE.replaceAll("`", "\\`"));
   });

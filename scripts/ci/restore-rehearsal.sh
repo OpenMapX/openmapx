@@ -16,10 +16,12 @@
 #      and the catalogue extension RESTORE_REHEARSAL_EXTENSION, which requests
 #      the database role RESTORE_REHEARSAL_EXTENSION_ROLE owning the schema
 #      RESTORE_REHEARSAL_EXTENSION_SCHEMA. A marker table is written in that
-#      schema as that role.
+#      schema as that role, and a marker file into Traefik's certificate
+#      volume, which backups hold as a tar archive.
 #   3. Multipart uploads against MinIO through the API's client and the S3
-#      target (restore-rehearsal-s3.ts); then the scheduled backup S, its
-#      copy, and S's restore test against the real PostGIS image.
+#      target (restore-rehearsal-s3.ts); then the scheduled backup S of a slot
+#      set after the seeding, its encrypted copy, and S's restore test against
+#      the real PostGIS image.
 #   4. User B is erased, then the manual backup M is taken and copied, so M's
 #      erasure journal holds the erasure S does not.
 #   5. Release R2 (R1 with one more label) is published and its launcher
@@ -35,7 +37,8 @@
 #      resumed run takes the lease over and finishes.
 #   8. The restored instance is checked: sign-ins and sessions, saved places,
 #      the erased user, the secrets, the adopted configuration, the rewritten
-#      user and groups, the extension's role and data, the images pulled back,
+#      user and groups, the extension's role and data, the volume's marker
+#      file, the images pulled back,
 #      the stack's health and the attention item.
 #
 # The script reuses scripts/ci/install-smoke.sh and scripts/ci/update-smoke.sh
@@ -46,6 +49,8 @@
 #
 # INSTALL_SMOKE_SKIP_BUILD=1 reuses images already tagged as the manifests name
 # them. UPDATE_SMOKE_DIAGNOSTICS_DIR receives the diagnostics of a failed run.
+# RESTORE_REHEARSAL_COMMAND_TIMEOUT bounds each launcher and CLI command, in
+# seconds (default 1800).
 # RESTORE_REHEARSAL_EVENTS_PID_FILE, when set, receives the process id of the
 # image event log, so a caller can stop it after a killed run.
 set -euo pipefail
@@ -60,8 +65,10 @@ old_dir="/srv/omx-old"
 new_dir="/srv/omx-new"
 old_launcher="/usr/local/bin/openmapx-rehearsal-r1"
 new_launcher="/usr/local/bin/openmapx-rehearsal-r2"
-# MinIO's community images left Docker Hub; this is a maintained build of the
-# same server and client.
+# MinIO Inc. no longer publishes community images. These are Pigsty's
+# community fork and build of MinIO (pgsty/minio and pgsty/mc on Docker Hub,
+# source github.com/pgsty/minio), not MinIO Inc.'s, pinned by index digest; the
+# job holds no secrets and MinIO only throwaway credentials and data.
 minio_image="pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372"
 mc_image="pgsty/mc:RELEASE.2026-08-04T00-00-00Z@sha256:b57234d21057175b6c3358509733128e35da330094aaacf37bf33348b11d1f92"
 minio_name="openmapx-restore-rehearsal-minio"
@@ -97,23 +104,37 @@ r1_digest=""
 scheduled_backup=""
 manual_backup=""
 marker=""
+volume_marker=""
 smtp_password=""
 admin_header=""
 pull_events_pid=""
 removed_images=""
+# The longest one launcher or CLI command may take, in seconds. A stalled
+# command is ended, so the script fails itself and its trap still writes the
+# diagnostics, which the step's timeout would not leave it time for.
+command_timeout="${RESTORE_REHEARSAL_COMMAND_TIMEOUT:-1800}"
 
 # Every instance command runs through the selected instance's launcher in its
 # directory, as an operator runs it. The functions of the smoke scripts call
 # this one.
 openmapx() {
   [[ -n "$instance_dir" ]] || fail "no instance is selected"
-  (cd "$instance_dir" && ${instance_runner[@]+"${instance_runner[@]}"} "$instance_launcher" "$@")
+  (cd "$instance_dir" &&
+    timeout --kill-after=60 "$command_timeout" \
+      ${instance_runner[@]+"${instance_runner[@]}"} "$instance_launcher" "$@")
 }
 
 # Extension commands talk to the API only, so the checkout's CLI runs them: the
 # launcher's container cannot read this user's session file.
 admin_cli() {
-  NODE_TLS_REJECT_UNAUTHORIZED=0 pnpm --silent openmapx "$@" --session-file "$cookie_file" --api-origin https://localhost
+  NODE_TLS_REJECT_UNAUTHORIZED=0 timeout --kill-after=60 "$command_timeout" \
+    pnpm --silent openmapx "$@" --session-file "$cookie_file" --api-origin https://localhost
+}
+
+# The running container of a service of the project, if any.
+running_service_container() {
+  docker ps --quiet --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.service=$1" --filter status=running | head -1
 }
 
 select_old_instance() {
@@ -223,24 +244,25 @@ save_place() {
 # Runs SQL from stdin in the platform database as the superuser, quietly.
 platform_sql() {
   local postgis
-  postgis="$(service_containers postgis | head -1)"
+  postgis="$(running_service_container postgis)"
   [[ -n "$postgis" ]] || fail "no postgis container is running"
   docker exec -i "$postgis" psql -U postgres -d openmapx -h /var/run/postgresql \
     -v ON_ERROR_STOP=1 --no-psqlrc --quiet --tuples-only --no-align
 }
 
 # The id of the newest application job of a type, optionally for one backup
-# name, once one exists:
-#   wait_for_new_job <type> <backup name or ""> <timeout seconds>
+# name or one schedule slot, once one exists:
+#   wait_for_new_job <type> <backup name or ""> <timeout seconds> [<slot>]
 wait_for_new_job() {
-  local type="$1" name="$2" deadline=$((SECONDS + $3)) id status
+  local type="$1" name="$2" deadline=$((SECONDS + $3)) slot="${4-}" id status
   while true; do
     status="$(api "$admin_header" GET "/api/admin/jobs?limit=100")"
-    if [[ "$status" == 200 ]] && id="$(TYPE="$type" NAME="$name" node -e '
+    if [[ "$status" == 200 ]] && id="$(TYPE="$type" NAME="$name" SLOT="$slot" node -e '
       const { jobs } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
       const found = jobs
         .filter((job) => job.type === process.env.TYPE)
         .filter((job) => !process.env.NAME || job.payload?.name === process.env.NAME)
+        .filter((job) => !process.env.SLOT || job.payload?.slot === process.env.SLOT)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
       if (!found) process.exit(1);
       console.log(found.id);
@@ -248,7 +270,7 @@ wait_for_new_job() {
       echo "$id"
       return 0
     fi
-    ((SECONDS < deadline)) || fail "no $type job${name:+ for $name} appeared within $3 seconds"
+    ((SECONDS < deadline)) || fail "no $type job${name:+ for $name}${slot:+ for the slot $slot} appeared within $3 seconds"
     sleep 10
   done
 }
@@ -289,7 +311,7 @@ mc_run() {
   local mount="$1"
   shift
   MC_HOST_local="http://$minio_user:$minio_secret@127.0.0.1:$minio_port" \
-    docker run --rm -i --network host --user "$(id -u):$(id -g)" \
+    timeout --kill-after=30 600 docker run --rm -i --network host --user "$(id -u):$(id -g)" \
     --env MC_HOST_local --env HOME=/tmp --env MC_CONFIG_DIR=/tmp/.mc \
     --volume "$mount:/work" "$mc_image" "$@"
 }
@@ -352,6 +374,13 @@ rehearsal_install_old_instance() {
     fail "the old instance's state is not owned by $old_user"
   create_admin_session
   refresh_admin_header
+
+  # The default slot, between 04:00 and 04:59 UTC, could otherwise fire while
+  # the instance is being seeded. A slot an hour ago lies before the first
+  # account, so it is never served.
+  local time
+  time="$(date -u -d '-1 hour' +%H:%M)"
+  api_ok "$admin_header" PATCH /api/admin/settings "{\"backups.scheduleTime\":\"$time\"}"
 }
 
 rehearsal_start_minio() {
@@ -540,6 +569,40 @@ rehearsal_seed_data() {
   rehearsal_configure_target
   rehearsal_adopt_configuration
   rehearsal_install_extension
+  rehearsal_write_volume_marker
+}
+
+# The volume a running service's container mounts at a path.
+#   service_volume <service> <mount path>
+service_volume() {
+  local container volume
+  container="$(running_service_container "$1")"
+  [[ -n "$container" ]] || fail "no $1 container is running"
+  volume="$(docker inspect --format "{{range .Mounts}}{{if eq .Destination \"$2\"}}{{.Name}}{{end}}{{end}}" "$container")"
+  [[ -n "$volume" ]] || fail "$1 mounts no volume at $2"
+  echo "$volume"
+}
+
+# Runs a shell command in a throwaway container with the volume at /v, from the
+# image the stack's redis service runs, which is present and has a shell.
+#   in_volume <volume> <shell command> [<argument>]
+in_volume() {
+  local image
+  image="$(image_id_of redis)"
+  [[ -n "$image" ]] || fail "no redis container is running"
+  docker run --rm --network none --user 0:0 --volume "$1:/v" --entrypoint sh "$image" -c "$2" _ "${3-}"
+}
+
+# A marker file in Traefik's certificate volume, which instance backups hold
+# as a tar archive.
+rehearsal_write_volume_marker() {
+  step "Write a marker file into Traefik's certificate volume"
+  local volume
+  volume="$(service_volume traefik /etc/traefik)"
+  read -r volume_marker < <(openssl rand -hex 16) || fail "could not generate the volume marker"
+  # shellcheck disable=SC2016 # The throwaway container's shell expands $1.
+  in_volume "$volume" 'printf %s "$1" >/v/rehearsal-marker' "$volume_marker" ||
+    fail "could not write the marker file into $volume"
 }
 
 # The secret setting is stored and opens with the secrets key.
@@ -556,23 +619,32 @@ rehearsal_multipart_check() {
   REHEARSAL_S3_ENDPOINT="$minio_endpoint" REHEARSAL_S3_BUCKET="$bucket" \
     REHEARSAL_S3_PREFIX="$target_prefix" REHEARSAL_S3_ACCESS_KEY_ID="$minio_user" \
     REHEARSAL_S3_SECRET_ACCESS_KEY="$minio_secret" \
-    pnpm -C scripts exec tsx ci/restore-rehearsal-s3.ts || fail "the multipart upload check failed"
+    timeout --kill-after=30 600 pnpm -C scripts exec tsx ci/restore-rehearsal-s3.ts ||
+    fail "the multipart upload check failed"
 }
 
 rehearsal_scheduled_backup() {
   step "Take the scheduled backup S and copy it"
-  local time job copy verify
-  time="$(date -u -d '+2 minutes' +%H:%M)"
+  local slot_epoch time slot job copy verify
+  # The slot two minutes from now, with its date, which is tomorrow's when the
+  # time passes midnight.
+  slot_epoch=$((($(date -u +%s) + 120) / 60 * 60))
+  time="$(date -u -d "@$slot_epoch" +%H:%M)"
+  slot="$(date -u -d "@$slot_epoch" +%Y-%m-%dT%H:%M:00.000Z)"
   api_ok "$admin_header" PATCH /api/admin/settings "{\"backups.scheduleTime\":\"$time\"}"
   api_ok "$admin_header" GET /api/admin/services/backups/status
   [[ "$(json_get 'j.scheduleTime')" == "$time" ]] || fail "the backup time $time was not adopted"
   # The schedule runs every five minutes, so the slot is served within ten.
-  job="$(wait_for_new_job backup.schedule.run "" 900)"
+  # Only this slot's job was taken after the seeding.
+  job="$(wait_for_new_job backup.schedule.run "" 900 "$slot")"
   wait_for_job "$job" 1800
   scheduled_backup="$(job_result "$job" 'r.backupId')" || fail "the scheduled backup has no name"
-  echo "Scheduled backup: $scheduled_backup"
+  echo "Scheduled backup: $scheduled_backup (slot $slot)"
   copy="$(wait_for_new_job backup.copy.run "$scheduled_backup" 900)"
   wait_for_job "$copy" 1800
+  mc_run "$work" ls --json "local/$bucket/$target_prefix" >"$work/target-listing.json" ||
+    fail "could not list the target"
+  target_object "$work/target-listing.json" ".$scheduled_backup.omxbackup.age" >/dev/null
 
   step "Verify S with the restore test"
   api_ok "$admin_header" POST "/api/admin/services/backups/$scheduled_backup/verify" '{"level":"restore"}'
@@ -638,8 +710,18 @@ rehearsal_destroy_old_instance() {
   [[ -z "$(project_containers)" ]] || fail "containers of the old instance are left"
 
   step "Remove the old instance's images"
-  while read -r id _; do
-    docker image rm --force "$id" >/dev/null || fail "could not remove the image $id"
+  local names name
+  while read -r id names; do
+    docker image rm --force "$id" >/dev/null 2>&1 && continue
+    # An image a later build recorded as its parent keeps its id; without any
+    # of its names the restore still has to pull it.
+    for name in $names; do
+      docker image rm --force "$name" >/dev/null 2>&1 || true
+    done
+    for name in $names; do
+      ! docker image inspect "$name" >/dev/null 2>&1 || fail "could not remove the image $id ($name)"
+    done
+    echo "Removed the names of the image $id, which another image was built from"
   done <"$removed_images"
   cat "$removed_images"
 
@@ -730,12 +812,12 @@ rehearsal_fetch_and_import() {
 #   restored_compose <compose arguments>...
 restored_compose() {
   local postgis directory files
-  postgis="$(service_containers postgis | head -1)"
+  postgis="$(running_service_container postgis)"
   [[ -n "$postgis" ]] || fail "no postgis container runs"
   directory="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$postgis")"
   files="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$postgis")"
   [[ -n "$directory" && -n "$files" && "$files" != *,* ]] || fail "postgis names no single compose file"
-  docker compose --project-name "$project" --project-directory "$directory" \
+  timeout --kill-after=30 600 docker compose --project-name "$project" --project-directory "$directory" \
     --env-file "$new_dir/infra/docker/.env" -f "$files" "$@"
 }
 
@@ -840,10 +922,14 @@ rehearsal_assert_restored() {
   ((${#services[@]} > 0)) || fail "$rehearsal_extension has no service"
   assert_services_healthy "${services[@]}"
 
+  step "Check the marker file in Traefik's restored certificate volume"
+  local volume
+  volume="$(service_volume traefik /etc/traefik)"
+  [[ "$(in_volume "$volume" 'cat /v/rehearsal-marker')" == "$volume_marker" ]] ||
+    fail "the marker file in $volume was not restored"
+
   step "Check that every removed image was pulled back"
-  kill "$pull_events_pid" 2>/dev/null || true
-  wait "$pull_events_pid" 2>/dev/null || true
-  pull_events_pid=""
+  stop_pull_events
   while read -r id line; do
     docker image inspect "$id" >/dev/null 2>&1 || fail "the image $id is not present again"
     found=0
@@ -873,12 +959,21 @@ rehearsal_assert_restored() {
     fail "/api/status does not report postgresql up"
 }
 
+# Stops the image event log and removes its process id file, so the workflow
+# never signals a process that reuses the id.
+stop_pull_events() {
+  if [[ -n "$pull_events_pid" ]]; then
+    kill "$pull_events_pid" 2>/dev/null || true
+    wait "$pull_events_pid" 2>/dev/null || true
+    pull_events_pid=""
+  fi
+  rm -f "${RESTORE_REHEARSAL_EVENTS_PID_FILE:-/nonexistent}"
+}
+
 rehearsal_exit() {
   local status=$?
   trap - EXIT
-  if [[ -n "$pull_events_pid" ]]; then
-    kill "$pull_events_pid" 2>/dev/null || true
-  fi
+  stop_pull_events
   if ((status != 0)); then
     echo "Restore rehearsal failed during: $current_step" >&2
     dump_diagnostics || true

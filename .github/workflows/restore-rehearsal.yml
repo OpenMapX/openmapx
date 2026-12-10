@@ -49,8 +49,10 @@ jobs:
           sudo install -m 0755 "$RUNNER_TEMP/age/age" "$RUNNER_TEMP/age/age-keygen" /usr/local/bin/
           age --version
 
-      # The run step's own timeout ends a stalled rehearsal as a failure before
-      # the job's, so its diagnostics are still uploaded. The extension is the
+      # The script bounds each launcher, MinIO client and tsx call, so a
+      # stalled call fails inside it and its trap writes the diagnostics. The
+      # step's own timeout ends any other stall before the job's, though the
+      # script may then be killed before writing them. The extension is the
       # one the nightly install smoke installs: it requests a database role
       # that owns its schema.
       - name: Install, back up, destroy and restore
