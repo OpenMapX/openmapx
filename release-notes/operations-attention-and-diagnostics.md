@@ -42,12 +42,15 @@ document with `format` `openmapx-diagnostics` and `formatVersion` 1. It holds
 the instance's release and images, the host, the services, the checks,
 storage, attention items, failed jobs of the last 30 days (at most 50),
 extensions, the update and backups summaries, up to 200 log lines of each
-failing service, up to 500 API warnings and errors, and an `omitted` list of
-what was cut or unavailable and why. Every field is chosen in code and every
-free text passes the diagnostics filter; a section that cannot be collected
-reads `{ "unavailable": "<reason>" }`. The document stays within 2 MiB:
-service log lines are shortened first, keeping the newest, then API entries.
-Readers accept fields a later release adds.
+failing service, up to 500 API warnings and errors from the last 24 hours, and
+an `omitted` list of what was cut or unavailable and why. Every field is chosen
+in code, every free text passes the diagnostics filter and loses its links, and
+image references keep their registry host only for public registries; a
+section that cannot be collected reads `{ "unavailable": "<reason>" }`. The
+document stays within 2 MiB: service log lines are shortened first, keeping the
+newest, then API entries, and as a last resort the largest other section
+reads `{ "unavailable": "too large" }`. Readers accept fields a later release
+adds.
 
 `openmapx backup restore-instance` runs the checks in its own process in its
 last step and records the ids of the failed checks in

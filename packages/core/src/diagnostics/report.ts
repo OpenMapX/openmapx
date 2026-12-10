@@ -41,8 +41,10 @@ const MAX_ERROR = 2000;
 
 /*
  * The report is read tolerantly: a later release may add fields to any
- * object, and a reader drops the ones it does not know. Removing a field or
- * changing its meaning raises `formatVersion`.
+ * object, and a reader drops the ones it does not know. Removing a field,
+ * changing its meaning, adding a value to an enum (`collectedBy`, a check
+ * `status`, a storage `level` or filesystem id) or raising a bound (a
+ * `.max()`) raises `formatVersion`: an older reader refuses such a document.
  */
 const unavailableReadSchema = z.object(unavailableSchema.shape);
 
@@ -227,13 +229,20 @@ export interface ReportInput {
   checks: Section<DiagnosticCheck[]>;
   storage: Section<StorageStatus>;
   attention: Section<DiagnosticsAttentionItem[]>;
+  /** Failed jobs of the last 30 days, newest first; the first `REPORT_FAILED_JOBS` are kept. */
   jobs: Section<{ failed: DiagnosticsFailedJob[] }>;
   extensions: Section<DiagnosticsExtension[]>;
   update: Section<DiagnosticsUpdateSummary>;
   backups: Section<DiagnosticsBackupSummary>;
-  /** Raw tails, oldest first, at most `REPORT_SERVICE_LOG_LINES` each. */
+  /**
+   * Raw tails of the services `servicesNeedingLogs` names, oldest first, at
+   * most `REPORT_SERVICE_LOG_LINES` each; the newest lines are kept.
+   */
   serviceLogs: Record<string, string[]>;
-  /** Oldest first. */
+  /**
+   * API warnings and errors of the last 24 hours, oldest first; the newest
+   * `REPORT_API_LOG_ENTRIES` are kept.
+   */
   apiLogs: DiagnosticsApiLogEntry[];
 }
 
@@ -289,15 +298,66 @@ function bytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), "utf8");
 }
 
+function copyAndParse<S extends z.ZodType>(
+  schema: S,
+  copy: () => unknown,
+): { ok: true; value: z.output<S> } | { ok: false } {
+  try {
+    const parsed = schema.safeParse(copy());
+    return parsed.success ? { ok: true, value: parsed.data } : { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function finiteOrNull(value: number | null): number | null {
+  return value !== null && Number.isFinite(value) ? value : null;
+}
+
 const IMAGE_DIGEST = /^sha256:[\da-f]{64}$/;
+/** Registries whose host names say nothing about the operator. */
+const PUBLIC_REGISTRIES = new Set([
+  "docker.io",
+  "index.docker.io",
+  "registry-1.docker.io",
+  "ghcr.io",
+  "quay.io",
+  "registry.k8s.io",
+  "gcr.io",
+  "mcr.microsoft.com",
+  "public.ecr.aws",
+  "registry.gitlab.com",
+]);
+
+const SECTION_NAMES = [
+  "instance",
+  "host",
+  "services",
+  "checks",
+  "storage",
+  "attention",
+  "jobs",
+  "extensions",
+  "update",
+  "backups",
+] as const;
+type SectionName = (typeof SECTION_NAMES)[number];
 
 /**
- * Builds the report from what the caller collected. Every free text passes
- * the diagnostics filter and then has its links removed; identifiers that
- * may embed a host pass the
- * personal-data scrub. A section that fails validation becomes unavailable.
- * When the document exceeds `DIAGNOSTICS_REPORT_MAX_BYTES`, the service logs
- * are halved, keeping the newest lines, then the API log, until it fits.
+ * Builds the report from what the caller collected.
+ *
+ * - Every free text passes the diagnostics filter and then has its links
+ *   removed. Identifiers (service, extension and check ids, attention keys)
+ *   pass the personal-data scrub, and their parts after the first `:` lose
+ *   links. An image keeps its registry host only when the registry is public,
+ *   and keeps a `sha256` digest.
+ * - An entry of a list section that cannot be copied or fails validation is
+ *   left out; any other section that cannot be copied or fails validation
+ *   becomes unavailable. Non-finite measurements become null.
+ * - When the document exceeds `DIAGNOSTICS_REPORT_MAX_BYTES` in UTF-8 bytes
+ *   of its JSON, the service logs are halved, keeping the newest lines, then
+ *   the API log; when no log line is left, the largest other section is
+ *   replaced by `{ unavailable: "too large" }` until it fits.
  */
 export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
   const { context } = input;
@@ -309,12 +369,31 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
     value === null ? null : text(value, max);
   const identifier = (value: string) =>
     clip(scrubPersonalData(safeProcessDiagnostic(value), context), MAX_SHORT_TEXT);
+  const key = (value: string) => {
+    const scrubbed = identifier(value);
+    const colon = scrubbed.indexOf(":");
+    if (colon < 0) return scrubbed;
+    const subjects = scrubbed
+      .slice(colon + 1)
+      .split(":")
+      .map((part) => removeLinks(part));
+    return [scrubbed.slice(0, colon), ...subjects].join(":");
+  };
   const image = (value: string) => {
     const at = value.lastIndexOf("@");
     const digest = at < 0 ? "" : value.slice(at + 1);
-    return IMAGE_DIGEST.test(digest)
-      ? `${identifier(value.slice(0, at))}@${digest}`
-      : identifier(value);
+    const hasDigest = IMAGE_DIGEST.test(digest);
+    const name = hasDigest ? value.slice(0, at) : value;
+    const slash = name.indexOf("/");
+    const first = slash < 0 ? "" : name.slice(0, slash);
+    const isRegistry = /[.:]/.test(first) || first.toLowerCase() === "localhost";
+    const registry = !isRegistry
+      ? ""
+      : PUBLIC_REGISTRIES.has(first.toLowerCase())
+        ? `${first.toLowerCase()}/`
+        : "<registry>/";
+    const path = identifier(isRegistry ? name.slice(slash + 1) : name);
+    return `${registry}${path}${hasDigest ? `@${digest}` : ""}`;
   };
   function bounded<T>(name: string, list: readonly T[], max: number, keep: "first" | "last") {
     if (list.length <= max) return list;
@@ -333,19 +412,43 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
     copy: (available: T) => z.input<S>,
   ): z.output<S> | Unavailable {
     if (isUnavailable(value)) return unavailable(name, value.unavailable);
-    const parsed = schema.safeParse(copy(value as T));
-    return parsed.success ? parsed.data : unavailable(name, "invalid section");
+    const copied = copyAndParse(schema, () => copy(value as T));
+    return copied.ok ? copied.value : unavailable(name, "invalid section");
+  }
+  /** Copies each entry on its own; one that throws or fails validation is left out. */
+  function entries<T, S extends z.ZodType>(
+    name: string,
+    list: readonly T[],
+    max: number,
+    schema: S,
+    copy: (entry: T) => z.input<S>,
+  ): z.output<S>[] {
+    const kept: z.output<S>[] = [];
+    let invalid = 0;
+    for (const entry of bounded(name, list, max, "first")) {
+      const copied = copyAndParse(schema, () => copy(entry));
+      if (copied.ok) kept.push(copied.value);
+      else invalid += 1;
+    }
+    if (invalid > 0) omitted.push(`${name}: ${invalid} invalid entries left out`);
+    return kept;
   }
 
   const instance = copySection("instance", input.instance, instanceSchema, (value) => ({
     releaseId: nullableText(value.releaseId),
     version: nullableText(value.version),
     selector: nullableText(value.selector),
-    images: bounded("instance.images", value.images, MAX_IMAGES, "first").map((entry) => ({
-      component: text(entry.component),
-      image: image(entry.image),
-      running: entry.running,
-    })),
+    images: entries(
+      "instance.images",
+      value.images,
+      MAX_IMAGES,
+      instanceSchema.shape.images.element,
+      (entry) => ({
+        component: text(entry.component),
+        image: image(entry.image),
+        running: entry.running,
+      }),
+    ),
     safeMode: value.safeMode,
     domainConfigured: value.domainConfigured,
     mailConfigured: value.mailConfigured,
@@ -360,18 +463,18 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
     input.services,
     z.array(serviceSchema).max(MAX_SERVICES),
     (value) =>
-      bounded("services", value, MAX_SERVICES, "first").map((entry) => ({
+      entries("services", value, MAX_SERVICES, serviceSchema, (entry) => ({
         id: identifier(entry.id),
         enabled: entry.enabled,
         builtIn: entry.builtIn,
         state: text(entry.state),
         health: nullableText(entry.health),
-        restartCount: entry.restartCount,
+        restartCount: finiteOrNull(entry.restartCount),
         startedAt: nullableText(entry.startedAt),
         drift: nullableText(entry.drift),
-        cpuPercent: entry.cpuPercent,
-        memoryBytes: entry.memoryBytes,
-        memoryLimitBytes: entry.memoryLimitBytes,
+        cpuPercent: finiteOrNull(entry.cpuPercent),
+        memoryBytes: finiteOrNull(entry.memoryBytes),
+        memoryLimitBytes: finiteOrNull(entry.memoryLimitBytes),
       })),
   );
   const checks = copySection(
@@ -379,8 +482,8 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
     input.checks,
     z.array(checkSchema).max(DIAGNOSTIC_CHECKS_MAX),
     (value) =>
-      bounded("checks", value, DIAGNOSTIC_CHECKS_MAX, "first").map((entry) => ({
-        id: entry.id,
+      entries("checks", value, DIAGNOSTIC_CHECKS_MAX, checkSchema, (entry) => ({
+        id: key(entry.id),
         ...(entry.service === undefined ? {} : { service: entry.service }),
         status: entry.status,
         message: text(entry.message, DIAGNOSTIC_CHECK_MESSAGE_MAX_LENGTH),
@@ -403,8 +506,8 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
     input.attention,
     z.array(attentionItemSchema).max(MAX_ATTENTION_ITEMS),
     (value) =>
-      bounded("attention", value, MAX_ATTENTION_ITEMS, "first").map((entry) => ({
-        key: identifier(entry.key),
+      entries("attention", value, MAX_ATTENTION_ITEMS, attentionItemSchema, (entry) => ({
+        key: key(entry.key),
         severity: text(entry.severity),
         source: text(entry.source),
         title: text(entry.title, MAX_TITLE),
@@ -413,7 +516,7 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
       })),
   );
   const jobs = copySection("jobs", input.jobs, jobsSchema, (value) => ({
-    failed: bounded("jobs.failed", value.failed, REPORT_FAILED_JOBS, "first").map((entry) => ({
+    failed: entries("jobs.failed", value.failed, REPORT_FAILED_JOBS, failedJobSchema, (entry) => ({
       type: text(entry.type),
       error: nullableText(entry.error, MAX_ERROR),
       createdAt: text(entry.createdAt),
@@ -428,7 +531,7 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
     input.extensions,
     z.array(extensionSchema).max(MAX_EXTENSIONS),
     (value) =>
-      bounded("extensions", value, MAX_EXTENSIONS, "first").map((entry) => ({
+      entries("extensions", value, MAX_EXTENSIONS, extensionSchema, (entry) => ({
         id: identifier(entry.id),
         version: text(entry.version),
         sourceTrust: text(entry.sourceTrust),
@@ -467,7 +570,7 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
     lastFailedAt: nullableText(value.lastFailedAt),
     count: value.count,
     totalBytes: value.totalBytes,
-    newestInstanceBytes: value.newestInstanceBytes,
+    newestInstanceBytes: finiteOrNull(value.newestInstanceBytes),
     schedule: nullableText(value.schedule),
   }));
 
@@ -505,8 +608,22 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
   );
   const fullApiCount = apiLogs.length;
 
+  const sections: Record<SectionName, unknown> = {
+    instance,
+    host,
+    services,
+    checks,
+    storage,
+    attention,
+    jobs,
+    extensions,
+    update,
+    backups,
+  };
+  const tooLarge: string[] = [];
+
   for (;;) {
-    const notes = [...omitted];
+    const notes: string[] = [];
     for (const [id, lines] of Object.entries(serviceLogs)) {
       const full = fullServiceCounts[id] ?? lines.length;
       if (lines.length < full) {
@@ -520,21 +637,13 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
         `logs.api: shortened from ${fullApiCount} to ${apiLogs.length} entries to fit 2 MiB`,
       );
     }
+    notes.push(...tooLarge.map((name) => `${name}: unavailable (too large)`), ...omitted);
     const report = diagnosticsReportSchema.parse({
       format: DIAGNOSTICS_REPORT_FORMAT,
       formatVersion: 1,
       generatedAt: text(input.generatedAt),
       collectedBy: input.collectedBy,
-      instance,
-      host,
-      services,
-      checks,
-      storage,
-      attention,
-      jobs,
-      extensions,
-      update,
-      backups,
+      ...sections,
       logs: { services: serviceLogs, api: apiLogs },
       omitted: limitOmitted(notes),
     });
@@ -549,7 +658,14 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
     } else if (apiLogs.length > 0) {
       apiLogs = apiLogs.slice(apiLogs.length - Math.floor(apiLogs.length / 2));
     } else {
-      throw new Error("The diagnostics report exceeds its size limit without log lines");
+      const largest = SECTION_NAMES.filter((name) => !isUnavailable(sections[name]))
+        .map((name) => ({ name, size: bytes(sections[name]) }))
+        .sort((a, b) => b.size - a.size)[0];
+      if (!largest) {
+        throw new Error("The diagnostics report exceeds its size limit without its sections");
+      }
+      sections[largest.name] = { unavailable: "too large" };
+      tooLarge.push(largest.name);
     }
   }
 }

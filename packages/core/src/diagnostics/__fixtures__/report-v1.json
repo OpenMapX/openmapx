@@ -15,7 +15,7 @@
       },
       {
         "component": "demo",
-        "image": "<domain>/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "image": "<registry>/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "running": false
       }
     ],
@@ -104,7 +104,7 @@
       "key": "extension-demo-unreachable:<domain>",
       "severity": "warning",
       "source": "extensions",
-      "title": "Demo cannot reach https://<domain>/<path>",
+      "title": "Demo cannot reach [link removed]",
       "raisedAt": "2026-11-25T09:00:00.000Z",
       "acknowledged": true
     }
@@ -113,7 +113,7 @@
     "failed": [
       {
         "type": "data.operation.run",
-        "error": "connect postgres://<credentials>@db at <ip> failed",
+        "error": "connect [link removed] at <ip> failed",
         "createdAt": "2026-11-25T09:00:00.000Z",
         "finishedAt": "2026-11-25T09:00:00.000Z",
         "observation": "valhalla-tiles"

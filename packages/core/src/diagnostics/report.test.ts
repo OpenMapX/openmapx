@@ -345,8 +345,105 @@ describe("diagnostics report", () => {
     });
     expect(JSON.stringify(report)).not.toContain("example.org");
     expect(report.instance).toMatchObject({
-      images: [{ image: `<domain>/x@sha256:${"a".repeat(64)}` }],
+      images: [{ image: `<registry>/x@sha256:${"a".repeat(64)}` }],
     });
+  });
+
+  it("keeps private registry hosts and hosts in keys out of the report", () => {
+    const digest = `sha256:${"c".repeat(64)}`;
+    const report = buildDiagnosticsReport({
+      ...input(),
+      attention: [
+        {
+          key: "extension-demo-unreachable:tiles.vendor.com",
+          severity: "warning",
+          source: "extensions",
+          title: "x",
+          raisedAt: at,
+          acknowledged: false,
+        },
+        {
+          key: "job-failed:application:service.restart",
+          severity: "warning",
+          source: "operations",
+          title: "x",
+          raisedAt: at,
+          acknowledged: false,
+        },
+      ],
+      instance: {
+        ...instanceFixture(),
+        images: [
+          {
+            component: "demo",
+            image: `registry.erika-home.de/demo/tiles@${digest}`,
+            running: true,
+          },
+          { component: "nas", image: "nas.local:5000/tools/x:1.0", running: true },
+          { component: "api", image: `GHCR.io/openmapx/api@${digest}`, running: true },
+          { component: "postgres", image: "postgres:18", running: true },
+        ],
+      },
+    });
+    const text = JSON.stringify(report);
+    for (const host of ["erika-home", "nas.local", "tiles.vendor.com"]) {
+      expect(text).not.toContain(host);
+    }
+    expect(report.instance).toMatchObject({
+      images: [
+        { image: `<registry>/demo/tiles@${digest}` },
+        { image: "<registry>/tools/x:1.0" },
+        { image: `ghcr.io/openmapx/api@${digest}` },
+        { image: "postgres:18" },
+      ],
+    });
+    expect(report.attention).toMatchObject([
+      { key: "extension-demo-unreachable:[link removed]" },
+      { key: "job-failed:application:service.restart" },
+    ]);
+  });
+
+  it("scrubs check ids and leaves out a check whose id no longer fits", () => {
+    const report = buildDiagnosticsReport({
+      ...input(),
+      checks: [
+        { id: "service.probe:maps.example.org", status: "fail", message: "x" },
+        { id: "service.probe:tiles.vendor.com", status: "fail", message: "x" },
+        { id: "service.health:valhalla", service: "valhalla", status: "fail", message: "x" },
+      ],
+    });
+    const text = JSON.stringify(report);
+    expect(text).not.toContain("example.org");
+    expect(text).not.toContain("vendor.com");
+    expect((report.checks as Array<{ id: string }>).map((check) => check.id)).toEqual([
+      "service.health:valhalla",
+    ]);
+    expect(report.omitted).toContain("checks: 2 invalid entries left out");
+  });
+
+  it("turns non-finite measurements into null instead of losing the section", () => {
+    const report = buildDiagnosticsReport({
+      ...input(),
+      services: [
+        { ...svc("api", "running", "healthy"), cpuPercent: Number.NaN },
+        { ...svc("valhalla", "running", "healthy"), memoryBytes: Number.POSITIVE_INFINITY },
+      ],
+    });
+    expect(report.services).toMatchObject([
+      { id: "api", cpuPercent: null },
+      { id: "valhalla", memoryBytes: null },
+    ]);
+  });
+
+  it("marks only the section whose copy throws as unavailable", () => {
+    const report = buildDiagnosticsReport({
+      ...input(),
+      instance: { ...instanceFixture(), images: undefined } as unknown as DiagnosticsInstance,
+      update: { lastCheck: undefined } as unknown as DiagnosticsUpdateSummary,
+    });
+    expect(report.instance).toEqual({ unavailable: "invalid section" });
+    expect(report.update).toEqual({ unavailable: "invalid section" });
+    expect(report.host).toMatchObject({ cpus: 8 });
   });
 
   it("keeps a failed section as unavailable and says so", () => {
@@ -464,6 +561,50 @@ describe("diagnostics report", () => {
     );
   });
 
+  it("marks the largest other section too large when the logs are not enough", () => {
+    const wide = "€".repeat(600);
+    const report = buildDiagnosticsReport({
+      ...input(),
+      checks: Array.from({ length: 1024 }, (_, i) => ({
+        id: `service.probe:s${i}`,
+        status: "warn" as const,
+        message: wide,
+      })),
+      attention: Array.from({ length: 500 }, (_, i) => ({
+        key: `storage-low:s${i}`,
+        severity: "warning",
+        source: "operations",
+        title: wide,
+        raisedAt: at,
+        acknowledged: false,
+      })),
+    });
+    expect(Buffer.byteLength(JSON.stringify(report), "utf8")).toBeLessThanOrEqual(
+      DIAGNOSTICS_REPORT_MAX_BYTES,
+    );
+    expect(report.checks).toEqual({ unavailable: "too large" });
+    expect(Array.isArray(report.attention)).toBe(true);
+    expect(report.logs.services.valhalla).toEqual([]);
+    expect(report.omitted).toContain("checks: unavailable (too large)");
+  });
+
+  it("lists the shortening notes ahead of the other omissions", () => {
+    const lines = [
+      "GET /tiles/1/2/3 200",
+      ...Array.from({ length: 199 }, (_, i) => `line ${i} ${"x".repeat(60)}`),
+    ];
+    const serviceLogs = Object.fromEntries(
+      Array.from({ length: 210 }, (_, i) => [`svc-${i}`, lines]),
+    );
+    const report = buildDiagnosticsReport({ ...input(), serviceLogs });
+    expect(Buffer.byteLength(JSON.stringify(report), "utf8")).toBeLessThanOrEqual(
+      DIAGNOSTICS_REPORT_MAX_BYTES,
+    );
+    expect(report.omitted[0]).toMatch(/^logs\.services\.svc-0: shortened from 199 to \d+ lines/);
+    expect(report.omitted).toHaveLength(200);
+    expect(report.omitted.at(-1)).toMatch(/^omitted: \d+ more entries left out$/);
+  });
+
   it("chooses the services whose logs are included", () => {
     expect(
       servicesNeedingLogs(
@@ -529,4 +670,4 @@ describe("diagnostics report", () => {
   });
 });
 
-const REPORT_V1_SHA256 = "5fed664d3cb0fdcd5fa36716ca3050a361078f03691a3a92b1ded2326c907565";
+const REPORT_V1_SHA256 = "fa4fcf7241e8f5a57d30eb0b8965f8efd7f18778bcc2e48c160a9280acb81ec2";
