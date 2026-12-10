@@ -16,7 +16,6 @@ import { db } from "../db";
 import { adminJob, appLog, dataManagerJob } from "../db/schema";
 import { isSafeModeActive } from "../safe-mode";
 import { mailConfigured } from "../utils/email";
-import { executeAdminJobOperation } from "./admin-job-ops";
 import { listAttention } from "./attention";
 import { readBackupSummary } from "./backup-status";
 import { installedExtensionStates } from "./extension-admin-state";
@@ -42,7 +41,9 @@ export type DiagnosticsSources = {
 };
 
 function defaultSources(ctx: JobContext): DiagnosticsSources {
-  const inspect = <K extends "system.inspect" | "services.inspect" | "service.logs">(
+  const inspect = <
+    K extends "system.inspect" | "services.inspect" | "service.logs" | "system.diagnostics",
+  >(
     operation: Extract<OpsOperation, { kind: K }>,
     signal: AbortSignal,
     identity = "current",
@@ -105,14 +106,9 @@ function defaultSources(ctx: JobContext): DiagnosticsSources {
           };
         });
     },
-    checks: async (signal) =>
-      (
-        await executeAdminJobOperation(
-          { ...ctx, signal },
-          { kind: "system.diagnostics" },
-          "admin-job.system.diagnostics",
-        )
-      ).checks,
+    // Not a managed job operation: the section deadline ends the wait, and an
+    // agent run that outlives it leaves nothing for the job to settle.
+    checks: async (signal) => (await inspect({ kind: "system.diagnostics" }, signal)).checks,
     storage: () => readStorageStatus(),
     attention: async () =>
       (await listAttention()).map((item) => ({
@@ -244,6 +240,18 @@ async function gather<T>(
     clearTimeout(timer);
     if (onAbort) parent.removeEventListener("abort", onAbort);
   }
+}
+
+/**
+ * The UTF-8 size of the report in the form the download serves: PostgreSQL's
+ * jsonb text, which spaces and orders keys differently from `JSON.stringify`.
+ */
+export async function storedReportBytes(report: DiagnosticsReport): Promise<number> {
+  const [row] = await db.execute<{ bytes: number }>(
+    sql`SELECT octet_length((${JSON.stringify(report)}::jsonb)::text)::integer AS bytes`,
+  );
+  if (!row || !Number.isSafeInteger(Number(row.bytes))) throw new Error("Report size unavailable");
+  return Number(row.bytes);
 }
 
 export async function collectDiagnosticsReport(

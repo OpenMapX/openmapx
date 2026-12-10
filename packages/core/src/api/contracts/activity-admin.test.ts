@@ -129,6 +129,28 @@ describe("activity administration wire contracts", () => {
     for (const limit of [0, 201])
       expect(adminActivityJobsQuerySchema.safeParse({ limit }).success).toBe(false);
   });
+  it("reads a diagnostics report summary written by a later release", () => {
+    const result = {
+      operation: "diagnostics",
+      ok: true,
+      checks: [],
+      reportSummary: {
+        bytes: 1024,
+        sections: { instance: "available", storage: "partial" },
+        omitted: [],
+        logServices: ["valhalla"],
+        future: 1,
+      },
+    };
+    const app = { ...base, source: "application", result, logs: [], stages: [] };
+    expect(adminActivityJobDetailSchema.parse(app)).toEqual(app);
+    const status = { type: "status", status: "succeeded", result, finishedAt: at };
+    expect(adminJobStreamEventSchemas.status.parse(status)).toEqual(status);
+    const broken = { ...result, reportSummary: { ...result.reportSummary, bytes: "large" } };
+    expect(adminJobStreamEventSchemas.status.safeParse({ ...status, result: broken }).success).toBe(
+      false,
+    );
+  });
   it("validates each named SSE payload independently without accepting cross-event shapes", () => {
     expect(
       adminJobStreamEventSchemas.progress.safeParse({ type: "status", status: "succeeded" })

@@ -20,6 +20,10 @@ vi.mock("../../utils/require-admin", () => ({
   getAdminSession: () => session,
 }));
 vi.mock("../../utils/audit-log", () => ({ writeAuditLog: vi.fn().mockResolvedValue(undefined) }));
+const storedReports = vi.fn(async () => []);
+vi.mock("../../db", () => ({
+  db: { select: () => ({ from: () => ({ where: () => ({ limit: () => storedReports() }) }) }) },
+}));
 vi.mock("../../services/ops-client", () => ({
   createApiOpsClient: () => ({}),
   createDurableOpsKey: () => `opk1_${"a".repeat(43)}`,
@@ -127,5 +131,20 @@ describe("admin update admission", () => {
     // Apply and diagnostics still share the maintenance bucket.
     const applied = await applyUpdate();
     expect(applied.statusCode).toBe(429);
+  });
+
+  it("limits report downloads per administrator apart from the maintenance bucket", async () => {
+    const download = () =>
+      app.inject({
+        method: "GET",
+        url: "/admin/system/diagnostics/00000000-0000-4000-8000-000000000001/report",
+      });
+    for (let attempt = 0; attempt < 12; attempt += 1)
+      expect((await download()).statusCode).toBe(404);
+    const limited = await download();
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers["retry-after"]).toBeDefined();
+    expect(storedReports).toHaveBeenCalledTimes(12);
+    expect((await check()).statusCode).toBe(200);
   });
 });

@@ -1,6 +1,7 @@
 import { publicAdminJobResult } from "./admin-job-failure";
 
-export function summarizeDiagnosticsReport(report: Record<string, unknown>) {
+/** `bytes` is the size of the stored form the download serves, measured by the caller. */
+export function summarizeDiagnosticsReport(report: Record<string, unknown>, bytes: number) {
   const {
     format: _format,
     formatVersion: _version,
@@ -12,7 +13,7 @@ export function summarizeDiagnosticsReport(report: Record<string, unknown>) {
   } = report;
   const serviceLogs = (logs as { services?: Record<string, unknown> } | undefined)?.services ?? {};
   return {
-    bytes: Buffer.byteLength(JSON.stringify(report), "utf8"),
+    bytes,
     sections: Object.fromEntries(
       Object.entries(sections).map(([key, value]) => [
         key,

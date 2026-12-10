@@ -22,10 +22,14 @@ export const adminJobObservationSchema = z.strictObject({
 export const adminJobEvidenceSchema = opsFailureResultSchema.safeExtend({
   observation: adminJobObservationSchema.optional(),
   diagnostics: processDiagnosticsSchema.optional(),
+  // Stored job results outlive a rollback, so a summary written by a later
+  // release must still read: unknown fields pass, unknown section states read
+  // as unavailable.
   reportSummary: z
-    .strictObject({
+    .object({
+      /** UTF-8 size of the stored report, as the download serves it. */
       bytes: z.number().int().nonnegative(),
-      sections: z.record(z.string(), z.enum(["available", "unavailable"])),
+      sections: z.record(z.string(), z.enum(["available", "unavailable"]).catch("unavailable")),
       omitted: z.array(z.string()),
       logServices: z.array(z.string()),
     })

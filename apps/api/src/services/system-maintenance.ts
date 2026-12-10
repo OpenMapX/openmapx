@@ -1,5 +1,5 @@
 import { executeAdminJobOperation } from "./admin-job-ops";
-import { collectDiagnosticsReport } from "./diagnostics-report";
+import { collectDiagnosticsReport, storedReportBytes } from "./diagnostics-report";
 import { summarizeDiagnosticsReport } from "./diagnostics-report-summary";
 import type { JobContext } from "./job-runner";
 export async function handleSystemUpdateJob(ctx: JobContext): Promise<Record<string, unknown>> {
@@ -57,7 +57,7 @@ export async function handleSystemDiagnosticsJob(
       ok: Array.isArray(report.checks) && report.checks.every((check) => check.status !== "fail"),
       checks: Array.isArray(report.checks) ? report.checks : [],
       report,
-      reportSummary: summarizeDiagnosticsReport(report),
+      reportSummary: summarizeDiagnosticsReport(report, await storedReportBytes(report)),
     };
   }
   const result = await executeAdminJobOperation(

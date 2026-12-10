@@ -257,6 +257,13 @@ export const systemUpdateCheckLimit = new RateLimiter({ max: 1, windowMs: 30_000
 
 export const systemMaintenanceLimit = new RateLimiter({ max: 1, windowMs: 30_000 });
 
+/** Each report download reads up to 2 MiB and writes an audit row; per administrator. */
+export const diagnosticsReportDownloadLimit = new RateLimiter({
+  max: 12,
+  windowMs: 60_000,
+  keyFn: (req) => req.adminSession?.user.id ?? requestNetworkKey(req),
+});
+
 export const userModerationLimit = new RateLimiter({ max: 5, windowMs: 60_000 });
 
 export const emailTestLimit = new RateLimiter({ max: 1, windowMs: 15_000 });

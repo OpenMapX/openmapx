@@ -9,16 +9,16 @@ const report = {
   omitted: ["instance unavailable"],
 };
 describe("diagnostics public projection", () => {
-  it("measures UTF-8 bytes and lists section availability and collected log services", () => {
-    expect(summarizeDiagnosticsReport(report)).toEqual({
-      bytes: Buffer.byteLength(JSON.stringify(report)),
+  it("carries the stored size and lists section availability and collected log services", () => {
+    expect(summarizeDiagnosticsReport(report, 321)).toEqual({
+      bytes: 321,
       sections: { instance: "unavailable", services: "available" },
       omitted: ["instance unavailable"],
       logServices: ["valhalla"],
     });
   });
   it("keeps full bytes in storage input and exposes only the precomputed summary", () => {
-    const stored = { report, reportSummary: summarizeDiagnosticsReport(report), checks: [] };
+    const stored = { report, reportSummary: summarizeDiagnosticsReport(report, 321), checks: [] };
     expect(activityAdminJobResult(stored)).toEqual({
       reportSummary: stored.reportSummary,
       checks: [],

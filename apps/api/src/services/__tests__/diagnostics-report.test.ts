@@ -5,6 +5,7 @@ import type { JobContext } from "../job-runner";
 const queries = vi.hoisted(() => ({
   calls: [] as Array<{ query: string; params: unknown[] }>,
   rows: [] as unknown[][],
+  objects: [] as Record<string, unknown>[],
 }));
 vi.mock("../../db", async () => {
   const { drizzle } = await import("drizzle-orm/postgres-js");
@@ -13,7 +14,10 @@ vi.mock("../../db", async () => {
       options: { parsers: {}, serializers: {} },
       unsafe(query: string, params: unknown[]) {
         queries.calls.push({ query, params });
-        return { values: async () => queries.rows };
+        // Selects read `.values()`; raw `execute` awaits the object rows.
+        return Object.assign(Promise.resolve(queries.objects), {
+          values: async () => queries.rows,
+        });
       },
     } as never),
   };
@@ -30,7 +34,8 @@ vi.mock("../storage-status", () => ({
   readStorageStatus: async () => ({ unavailable: "offline" }),
 }));
 vi.mock("../attention", () => ({ listAttention: async () => [] }));
-vi.mock("../admin-job-ops", () => ({ executeAdminJobOperation: vi.fn() }));
+const managedOperation = vi.hoisted(() => vi.fn());
+vi.mock("../admin-job-ops", () => ({ executeAdminJobOperation: managedOperation }));
 const inspection = vi.hoisted(() => ({ read: vi.fn(), registry: vi.fn() }));
 vi.mock("../ops-client", () => ({
   createApiOpsClient: () => ({}),
@@ -47,7 +52,11 @@ const installed = vi.hoisted(() => ({
 vi.mock("../extension-store", () => ({ listInstalledExtensions: installed.list }));
 vi.mock("../extension-admin-state", () => ({ installedExtensionStates: installed.states }));
 
-import { collectDiagnosticsReport, type DiagnosticsSources } from "../diagnostics-report";
+import {
+  collectDiagnosticsReport,
+  type DiagnosticsSources,
+  storedReportBytes,
+} from "../diagnostics-report";
 
 const ctx: JobContext = {
   jobId: "job-1",
@@ -100,6 +109,7 @@ afterEach(() => {
   vi.useRealTimers();
   queries.calls.length = 0;
   queries.rows = [];
+  queries.objects = [];
   vi.clearAllMocks();
 });
 
@@ -338,5 +348,48 @@ describe("diagnostics collection", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("ends the wait for agent checks at the deadline without a managed job operation", async () => {
+    vi.useFakeTimers();
+    let waited: AbortSignal | undefined;
+    inspection.read.mockImplementation(
+      (_client, operation: { kind: string }, _key, options: { signal: AbortSignal }) => {
+        if (operation.kind !== "system.diagnostics") return Promise.reject(new Error("offline"));
+        waited = options.signal;
+        // The agent keeps running; only the caller's signal ends the wait.
+        return new Promise((_resolve, reject) =>
+          options.signal.addEventListener("abort", () => reject(options.signal.reason), {
+            once: true,
+          }),
+        );
+      },
+    );
+    const { checks: _checks, ...other } = sources();
+    const pending = collectDiagnosticsReport(ctx, other);
+    await vi.advanceTimersByTimeAsync(300_000);
+    expect((await pending).checks).toEqual({ unavailable: "timed out" });
+    expect(waited?.aborted).toBe(true);
+    expect(managedOperation).not.toHaveBeenCalled();
+  });
+
+  it("reads agent checks through a durable wait", async () => {
+    inspection.read.mockImplementation(async (_client, operation: { kind: string }) =>
+      operation.kind === "system.diagnostics"
+        ? { ok: true, checks: [check] }
+        : Promise.reject(Error("offline")),
+    );
+    const { checks: _checks, ...other } = sources();
+    expect((await collectDiagnosticsReport(ctx, other)).checks).toEqual([check]);
+  });
+
+  it("measures the report in PostgreSQL's stored jsonb text form", async () => {
+    queries.objects = [{ bytes: 4321 }];
+    const report = await collectDiagnosticsReport(ctx, sources());
+    await expect(storedReportBytes(report)).resolves.toBe(4321);
+    const query = queries.calls.at(-1);
+    expect(query?.query).toContain("octet_length((");
+    expect(query?.query).toContain("::jsonb)::text)");
+    expect(query?.params).toEqual([JSON.stringify(report)]);
   });
 });

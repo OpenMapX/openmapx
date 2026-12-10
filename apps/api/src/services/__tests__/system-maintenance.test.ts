@@ -20,7 +20,11 @@ const builtReport = JSON.parse(
   ),
 );
 const collectReport = vi.fn(async () => structuredClone(builtReport));
-vi.mock("../diagnostics-report", () => ({ collectDiagnosticsReport: collectReport }));
+const storedBytes = vi.fn(async () => 4321);
+vi.mock("../diagnostics-report", () => ({
+  collectDiagnosticsReport: collectReport,
+  storedReportBytes: storedBytes,
+}));
 vi.mock("../admin-job-ops", () => ({ executeAdminJobOperation: executeAdminOperation }));
 vi.mock("../system-release-application", () => ({ runGuardedSystemRelease: guardedRelease }));
 const { handleSystemDiagnosticsJob, handleSystemUpdateJob } = await import("../system-maintenance");
@@ -104,7 +108,7 @@ describe("guarded system maintenance routing", () => {
       ok: false,
       checks: builtReport.checks,
       reportSummary: {
-        bytes: Buffer.byteLength(JSON.stringify(builtReport)),
+        bytes: 4321,
         omitted: builtReport.omitted,
         logServices: Object.keys(builtReport.logs.services),
       },
