@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -163,4 +164,93 @@ describe("restore rehearsal", () => {
     });
     expect(checked.status, checked.stderr).toBe(0);
   });
+});
+
+describe("restore rehearsal image recording", () => {
+  function recordImages(mode = "running") {
+    const work = mkdtempSync(resolve(tmpdir(), "restore-rehearsal-images-"));
+    try {
+      return spawnSync(
+        "bash",
+        [
+          "-c",
+          `source "$1"
+work="$2"
+mode="$3"
+publish_release() { :; }
+release_image() { echo 'registry/ops-agent@sha256:r2'; }
+install_launcher() { :; }
+step() {
+  if [[ "$1" == 'Destroy the old instance' ]]; then
+    cat "$removed_images"
+    exit 0
+  fi
+}
+sudo() {
+  echo '{"images":{"api":"registry/api@sha256:api","optional":"registry/optional@sha256:optional"}}'
+}
+docker() {
+  case "$*" in
+    "image inspect --format {{.Id}} registry/ops-agent@sha256:r2") echo sha256:r2 ;;
+    ps*)
+      [[ "$mode" != list-failure ]] || return 1
+      [[ "$*" == 'ps --quiet --filter label=com.docker.compose.project=openmapx --filter status=running' ]] || {
+        echo 'unexpected container listing' >&2
+        return 1
+      }
+      [[ "$mode" != empty ]] || return 0
+      printf '%s\\n' api-container data-container extension-container duplicate-container r2-container
+      ;;
+    "inspect --format {{.Image}} api-container") echo sha256:api ;;
+    "inspect --format {{.Image}} data-container")
+      [[ "$mode" != inspect-failure ]] || return 1
+      echo sha256:data
+      ;;
+    "inspect --format {{.Image}} extension-container") echo sha256:extension ;;
+    "inspect --format {{.Image}} duplicate-container") echo sha256:api ;;
+    "inspect --format {{.Image}} r2-container") echo sha256:r2 ;;
+    "image inspect --format {{.Id}} {{range .RepoDigests}}{{.}} {{end}}{{range .RepoTags}}{{.}} {{end}} sha256:api")
+      echo 'sha256:api registry/api@sha256:api registry/api:r1'
+      ;;
+    "image inspect --format {{.Id}} {{range .RepoDigests}}{{.}} {{end}}{{range .RepoTags}}{{.}} {{end}} sha256:data")
+      [[ "$mode" != metadata-failure ]] || return 1
+      echo 'sha256:data registry/data-manager@sha256:data'
+      ;;
+    "image inspect --format {{.Id}} {{range .RepoDigests}}{{.}} {{end}}{{range .RepoTags}}{{.}} {{end}} sha256:extension")
+      echo 'sha256:extension registry/extension@sha256:extension registry/extension:v1'
+      ;;
+    *) echo "unexpected docker call: $*" >&2; return 1 ;;
+  esac
+}
+rehearsal_destroy_old_instance`,
+          "rehearsal",
+          resolve(root, "scripts/ci/restore-rehearsal.sh"),
+          work,
+          mode,
+        ],
+        { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH ?? "" } },
+      );
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  }
+
+  it("records running container image IDs and pull names without requiring tags or stopped services", () => {
+    const result = recordImages();
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim().split("\n")).toEqual([
+      "sha256:api registry/api@sha256:api registry/api:r1",
+      "sha256:data registry/data-manager@sha256:data",
+      "sha256:extension registry/extension@sha256:extension registry/extension:v1",
+    ]);
+  });
+
+  it.each(["empty", "list-failure", "inspect-failure", "metadata-failure"])(
+    "refuses to destroy the instance when image recording fails (%s)",
+    (mode) => {
+      const result = recordImages(mode);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("Install smoke check failed:");
+    },
+  );
 });
