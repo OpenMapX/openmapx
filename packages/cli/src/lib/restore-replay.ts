@@ -533,6 +533,29 @@ function backupCreatedAt(rootDir: string, backup: string): string | null {
 }
 
 /**
+ * Refuses while a `restore-instance` run is open: its resume restores the
+ * services after the platform database before it replays, and a replay run
+ * by hand first would make that resume take the restore as finished. The
+ * run's own replay calls {@link replayAndClose} and is not refused.
+ */
+function assertNoOpenRestoreInstance(infraDir: string): void {
+  try {
+    coreServices.assertNoRestoreInProgress(infraDir);
+  } catch (error) {
+    if (!(error instanceof coreServices.RestoreInProgressError)) throw error;
+    let backup = "<name>";
+    try {
+      backup = coreServices.readRestoreInstanceState(infraDir)?.backup ?? backup;
+    } catch {
+      // An unreadable progress file names no backup.
+    }
+    throw new Error(
+      `A restore-instance run is open on this host; run \`openmapx backup restore-instance ${backup} --resume\`, which restores the rest of the backup before it replays`,
+    );
+  }
+}
+
+/**
  * `openmapx backup replay-erasures`: finishes a restore whose replay did not
  * complete. It reads the marker's backup from the live platform database
  * and, only when a restore is waiting, stops the API and data-manager while
@@ -542,6 +565,7 @@ export async function replayErasuresCommand(): Promise<void> {
   const paths = repoPaths();
   const rootDir = paths.root;
   const infraDir = paths.infraDir;
+  assertNoOpenRestoreInstance(infraDir);
   const ctx = ctxFromRepo(rootDir);
   const serviceId = CORE_SERVICE_ID.postgis;
   const clients = [CORE_SERVICE_ID.api, CORE_SERVICE_ID.dataManager];

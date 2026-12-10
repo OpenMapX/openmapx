@@ -36,6 +36,7 @@ import {
 import type { RenderRepoOptions } from "../src/commands/compose";
 import type { RestoreBackupInput } from "../src/lib/backup-restore";
 import { HostAttemptStillRunning } from "../src/lib/host-attempt-takeover";
+import { HostTargetsBusyError } from "../src/lib/host-effect";
 import { RECOVERY_KIT_TEST_KEYS, writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 const { RESTORE_INSTANCE_STATE_FILE, RESTORE_INSTANCE_PLATFORM_FILE, readRestoreInstanceState } =
@@ -109,8 +110,12 @@ let leases: {
     extensionRecords: boolean;
   }>;
   held: Set<string>;
+  /** The kind of a held lease another operation took, by lease id. */
+  kinds: Map<string, string>;
   settled: LeaseSettlement[];
 };
+/** The services the applied generation renders. */
+let rendered: string[];
 let heldLease: { leaseId: string; owner: { operationKey: string } } | undefined;
 let takeOver: ReturnType<typeof vi.fn<RestoreInstanceDeps["takeOverDeadHostAttempt"]>>;
 let registry: Array<Record<string, unknown>>;
@@ -166,12 +171,15 @@ beforeEach(() => {
   checkExit = 0;
   storeLockHeld = false;
   underStoreLock = [];
-  leases = { acquired: [], held: new Set(), settled: [] };
+  leases = { acquired: [], held: new Set(), kinds: new Map(), settled: [] };
+  rendered = ["api", "postgis"];
   heldLease = undefined;
-  takeOver = vi.fn<RestoreInstanceDeps["takeOverDeadHostAttempt"]>(async () => ({
-    tookOver: false,
-    operationKey: null,
-  }));
+  // The earlier run's launcher container is gone: a held lease is taken over.
+  takeOver = vi.fn<RestoreInstanceDeps["takeOverDeadHostAttempt"]>(async (input) =>
+    leases.held.has(input.leaseId)
+      ? { tookOver: true, operationKey: `op${input.leaseId.slice(1)}` }
+      : { tookOver: false, operationKey: null },
+  );
   registry = [
     service("api", { dependsOn: ["postgis"] }),
     service("demo-store", { extension: "demo-ext", roles: ["demo_store"] }),
@@ -236,6 +244,16 @@ function deps(overrides: Partial<RestoreInstanceDeps> = {}): Partial<RestoreInst
     error: (line) => lines.push(line),
     withHostTargets: async (input, effect) => {
       const targets = registry.map((entry) => (entry.manifest as { id: string }).id).sort();
+      // Every service is a target: any held lease refuses, as the store would.
+      const [busy] = leases.held;
+      if (busy !== undefined) {
+        throw new HostTargetsBusyError(`postgis is held by ${busy}`, {
+          leaseId: busy,
+          ownerKind: leases.kinds.get(busy) ?? "backup.restore-instance",
+          owner: { operationKey: `op${busy.slice(1)}` },
+          state: "held",
+        } as never);
+      }
       const number = leases.acquired.length + 1;
       const lease = { leaseId: `L${number}`, owner: { operationKey: `op${number}` } };
       calls.push("acquire lease");
@@ -247,6 +265,7 @@ function deps(overrides: Partial<RestoreInstanceDeps> = {}): Partial<RestoreInst
         extensionRecords: existsSync(coreServices.integrationRecordsDirectory(infra)),
       });
       leases.held.add(lease.leaseId);
+      if (failing.delete("killed after admission")) throw new ProcessExit(137);
       heldLease = lease;
       const owner = { operationKey: lease.owner.operationKey } as never;
       try {
@@ -266,7 +285,13 @@ function deps(overrides: Partial<RestoreInstanceDeps> = {}): Partial<RestoreInst
       }
     },
     currentHostLease: () => heldLease,
-    takeOverDeadHostAttempt: takeOver,
+    // The store's side of a take-over: a lease taken over is gone.
+    takeOverDeadHostAttempt: async (input) => {
+      const result = await takeOver(input);
+      if (result.tookOver) leases.held.delete(input.leaseId);
+      return result;
+    },
+    renderedServices: async () => rendered,
     resolveRelease: async (selector) => {
       resolvedSelectors.push(selector);
       failOnce("resolve");
@@ -294,6 +319,7 @@ function deps(overrides: Partial<RestoreInstanceDeps> = {}): Partial<RestoreInst
     },
     provisionDatabaseRoles: async (extensionId) => {
       calls.push(`provision ${extensionId}`);
+      failOnce("provision");
       return { refused: refusedRoles };
     },
     withBackupStoreLock: async (effect) => {
@@ -374,6 +400,8 @@ interface BackupOptions {
   prepare?: (source: string) => void | Promise<void>;
   /** Services with a volume archive, beside the platform database's dump. */
   volumes?: string[];
+  /** Services with a database dump of their own, beside the platform database's. */
+  databases?: string[];
 }
 
 /** An integration the operations agent installed and recorded, on `infraDir`. */
@@ -458,6 +486,19 @@ async function addBackup(name: string, options: BackupOptions = {}) {
       ...file(archive),
     };
   });
+  const databases = (options.databases ?? []).map((id) => {
+    const archive = join(directory, `${id}__${id}-data.dump`);
+    writeFileSync(archive, `${id} dump`, { mode: 0o600 });
+    return {
+      kind: "database",
+      service: id,
+      volume: `${id}-data`,
+      file: `${id}__${id}-data.dump`,
+      ...file(archive),
+      postgresUser: "postgres",
+      postgresDb: id.replace(/-/g, "_"),
+    };
+  });
   const manifest = {
     formatVersion: 1,
     name,
@@ -474,7 +515,10 @@ async function addBackup(name: string, options: BackupOptions = {}) {
       secretsKey: sha256(keys.secretsKey),
       erasureJournalKey: sha256(keys.erasureJournalKey),
     },
-    services: ["postgis", ...(options.volumes ?? [])].map((id) => ({ id, version: "1.0.0" })),
+    services: ["postgis", ...(options.databases ?? []), ...(options.volumes ?? [])].map((id) => ({
+      id,
+      version: "1.0.0",
+    })),
     components: [
       {
         kind: "database",
@@ -485,6 +529,7 @@ async function addBackup(name: string, options: BackupOptions = {}) {
         postgresUser: "postgres",
         postgresDb: "openmapx",
       },
+      ...databases,
       ...volumes,
       {
         kind: "extension-state",
@@ -1250,8 +1295,9 @@ describe("steps 4 to 9", () => {
       restoreInstanceRunId: runId,
       pullMissingImages: true,
     });
+    // Step 5 waits for the health check, which passes only once the platform roles exist.
     expect(composeCalls).toEqual([
-      ["up", "-d", "--no-deps", "postgis"],
+      ["up", "-d", "--wait", "--wait-timeout", "600", "--no-deps", "postgis"],
       ["up", "-d", "api", "postgis"],
     ]);
     expect(restoreCalls).toEqual([
@@ -1296,7 +1342,9 @@ describe("steps 4 to 9", () => {
     await addBackup("b1");
     failing.add("up postgis");
     await expect(run()).resolves.toBe(1);
-    expect(printed()).toContain("docker compose up -d --no-deps postgis failed (exit 1)");
+    expect(printed()).toContain(
+      "docker compose up -d --wait --wait-timeout 600 --no-deps postgis failed (exit 1)",
+    );
     expect(stepsDone()).toEqual(["1", "2", "3", "4"]);
   });
 
@@ -1433,6 +1481,7 @@ describe("steps 4 to 9", () => {
     expect(leases.acquired).toHaveLength(1);
     expect(state()?.steps["7"]).toBeUndefined();
     // The lease is gone after control resolve.
+    leases.held.clear();
     live = { marker: "b1", recorded: false };
     await expect(run({ resume: true, localRelease: true })).resolves.toBe(0);
     expect(leases.acquired).toHaveLength(2);
@@ -1468,6 +1517,104 @@ describe("steps 4 to 9", () => {
     await run();
     expect(calls.indexOf("drop previous")).toBeLessThan(calls.indexOf("restore"));
     expect(calls.indexOf("drop previous")).toBeGreaterThan(calls.indexOf("wait for database"));
+  });
+
+  it("starts every database service of the backup the generation renders, and waits for their health", async () => {
+    await addBackup("b1", { databases: ["dawarich-postgis", "absent-postgis"] });
+    rendered = ["api", "dawarich-postgis", "postgis"];
+    await expect(run()).resolves.toBe(0);
+    expect(composeCalls[0]).toEqual([
+      "up",
+      "-d",
+      "--wait",
+      "--wait-timeout",
+      "600",
+      "--no-deps",
+      "postgis",
+      "dawarich-postgis",
+    ]);
+    expect(restoreCalls[0]?.serviceIds).toEqual(["postgis", "dawarich-postgis", "absent-postgis"]);
+  });
+
+  it("starts the database services again on a resume before the first pending step from 6 on", async () => {
+    await addBackup("b1");
+    failing.add("provision");
+    await expect(run()).resolves.toBe(1);
+    expect(stepsDone()).toEqual(["1", "2", "3", "4", "5"]);
+    calls = [];
+    await expect(run({ resume: true })).resolves.toBe(0);
+    expect(calls.slice(0, 5)).toEqual([
+      "acquire lease",
+      "up postgis",
+      "wait for database",
+      "provision demo-ext",
+      "drop previous",
+    ]);
+    expect(calls.filter((name) => name === "up postgis")).toHaveLength(1);
+  });
+
+  it("does not start the database services again on a resume at step 8", async () => {
+    await addBackup("b1");
+    failing.add("up");
+    await expect(run()).resolves.toBe(1);
+    expect(stepsDone()).toEqual(["1", "2", "3", "4", "5", "6", "7"]);
+    calls = [];
+    await expect(run({ resume: true })).resolves.toBe(0);
+    expect(calls).not.toContain("up postgis");
+  });
+
+  it("takes over a lease a killed run took and did not record yet, once, and retries", async () => {
+    await addBackup("b1");
+    failing.add("killed after admission");
+    await run();
+    // The kill came after the admission and before the lease was written.
+    expect(state()?.lease).toEqual({
+      leaseId: null,
+      operationKey: null,
+      launcherContainerId: CONTAINER_ID,
+    });
+    expect([...leases.held]).toEqual(["L1"]);
+    await expect(run({ resume: true })).resolves.toBe(0);
+    expect(takeOver).toHaveBeenCalledOnce();
+    expect(takeOver).toHaveBeenCalledWith(
+      expect.objectContaining({ leaseId: "L1", launcherContainerId: CONTAINER_ID }),
+    );
+    expect(printed()).toContain("Took over the lease of the interrupted run op1");
+    expect(state()?.lease?.leaseId).toBe("L2");
+    expect(state()?.completedAt).not.toBeNull();
+  });
+
+  it("refuses, without a take-over, a lease of another operation", async () => {
+    await addBackup("b1");
+    leases.held.add("L9");
+    leases.kinds.set("L9", "service.restart");
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain("postgis is held by L9");
+    expect(takeOver).not.toHaveBeenCalled();
+    expect(stepsDone()).toEqual(["1", "2", "3"]);
+  });
+
+  it("names control resolve for a restore-instance lease it cannot take over", async () => {
+    await addBackup("b1");
+    leases.held.add("L9");
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain(
+      "run openmapx control resolve --op op9 --as failed, then run restore-instance --resume",
+    );
+    expect(takeOver).not.toHaveBeenCalled();
+  });
+
+  it("takes over a lease a run killed after it completed left held, then reports it complete", async () => {
+    await addBackup("b1");
+    await expect(run()).resolves.toBe(0);
+    const recorded = state();
+    if (!recorded) throw new Error("no progress file");
+    // As killed after the final save, before the lease was released.
+    leases.held.add("L1");
+    await expect(run({ resume: true })).resolves.toBe(0);
+    expect(takeOver).toHaveBeenCalledWith(expect.objectContaining({ leaseId: "L1" }));
+    expect(leases.held.size).toBe(0);
+    expect(printed()).toContain("completed at");
   });
 });
 

@@ -44,6 +44,7 @@ import {
   backupIntegrityProblems,
   componentFileProblem,
   ctxFromRepo,
+  dockerCompose,
   isValidBackupName,
   readBackupManifest,
   sha256File,
@@ -62,7 +63,7 @@ import {
   RESTORE_INSTANCE_LEASE_KIND,
   takeOverDeadHostAttempt,
 } from "../lib/host-attempt-takeover";
-import { currentHostLease, withHostTargets } from "../lib/host-effect";
+import { currentHostLease, HostTargetsBusyError, withHostTargets } from "../lib/host-effect";
 import { loadInfraEnv } from "../lib/infra-env";
 import { type reexecInImage, reexecInRelease } from "../lib/launcher-reexec";
 import { log } from "../lib/output";
@@ -126,6 +127,8 @@ export interface RestoreInstanceDeps {
   render(options: RenderRepoOptions): Promise<{ enabledServiceIds: string[] }>;
   /** `docker compose <args>` on the stack; resolves to its exit code. */
   compose(args: readonly string[]): Promise<number>;
+  /** The services the applied generation's Compose file holds. */
+  renderedServices(): Promise<string[]>;
   /** Waits until the platform database answers. */
   waitForDatabase(): Promise<void>;
   provisionDatabaseRoles(
@@ -215,6 +218,11 @@ function defaultDeps(rootDir: string): RestoreInstanceDeps {
         await applyGeneratedHardlinksBeforeStart();
       return dockerComposeStream([...args]);
     },
+    renderedServices: async () =>
+      (await dockerCompose(ctxFromRepo(rootDir), ["config", "--services"]))
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean),
     waitForDatabase: () =>
       waitForPostgres(
         ctxFromRepo(rootDir),
@@ -509,7 +517,7 @@ async function assertNoComposeObjects(deps: RestoreInstanceDeps): Promise<void> 
  * exists. A first run also checks the kit and asks about the journal before
  * it creates the file, so a backup refused for good leaves the host unfenced.
  * A resume checks the same backup instead, and neither the host's emptiness
- * nor its keys. Returns "complete" for a run that already completed and
+ * nor its keys; it returns a run that already completed as well. Returns
  * "stopped" when the journal's backup was not confirmed.
  */
 async function startOrResume(
@@ -518,7 +526,7 @@ async function startOrResume(
   infraDir: string,
   backup: StoredBackup,
   launcherContainerId: string | null,
-): Promise<RestoreRun | "complete" | "stopped"> {
+): Promise<RestoreRun | "stopped"> {
   const rootDir = resolve(infraDir, "..", "..");
   const owner = coreServices.checkoutOwner(infraDir);
   const euid = deps.euid();
@@ -564,10 +572,7 @@ async function startOrResume(
         `The open restore-instance run started in release ${state.cliRelease ?? "of this checkout"}, and only that release resumes it`,
       );
     }
-    if (state.completedAt !== null) {
-      deps.print(`The restore-instance run of backup ${name} completed at ${state.completedAt}`);
-      return "complete";
-    }
+    // A completed run is returned too: a kill after its last save can leave its lease held.
     return {
       input,
       deps,
@@ -1078,9 +1083,36 @@ async function composeOrThrow(run: LeasedRun, args: readonly string[]): Promise<
   if (code !== 0) throw new Error(`docker compose ${args.join(" ")} failed (exit ${code})`);
 }
 
-/** Step 5: the database server, which creates the platform roles from the rendered files. */
-async function startDatabase(run: LeasedRun): Promise<void> {
-  await composeOrThrow(run, ["up", "-d", "--no-deps", coreServices.CORE_SERVICE_ID.postgis]);
+/** How long step 5 waits for the database services to report healthy. */
+const DATABASE_HEALTH_WAIT_SECONDS = 600;
+
+/**
+ * Step 5: the database servers. The platform's server and every other
+ * service with a database in the backup that the generation renders are
+ * created and started, and Compose waits until their health checks pass:
+ * PostGIS reports healthy only once its image created the platform roles from
+ * the rendered files, which `pg_isready` alone would not show.
+ */
+async function startDatabases(run: LeasedRun): Promise<void> {
+  const rendered = new Set(await run.deps.renderedServices());
+  const platform =
+    platformDatabaseService(run.backup.manifest) ?? coreServices.CORE_SERVICE_ID.postgis;
+  const databases = run.backup.manifest.components.flatMap((component) =>
+    component.kind === "database" && component.service !== platform ? [component.service] : [],
+  );
+  const services = [platform, ...new Set(databases)].filter(
+    (id, index) => index === 0 || rendered.has(id),
+  );
+  await composeOrThrow(run, [
+    "up",
+    "-d",
+    "--wait",
+    "--wait-timeout",
+    String(DATABASE_HEALTH_WAIT_SECONDS),
+    "--no-deps",
+    ...services,
+  ]);
+  // A backstop: the platform database answers.
   await run.deps.waitForDatabase();
 }
 
@@ -1144,8 +1176,6 @@ async function restoreData(run: LeasedRun): Promise<void> {
       leaveStopped: false,
       onSwapped,
     });
-  // A resumed run may follow a reboot or a stop: the database server must answer first.
-  if (input.resume) await startDatabase(run);
   await deps.withBackupStoreLock(async () => {
     if (input.resume) {
       const live = await deps.liveRestore(name);
@@ -1208,7 +1238,7 @@ const LEASED_STEPS: ReadonlyArray<{
   run: (run: LeasedRun) => Promise<void>;
 }> = [
   { step: "4", title: "first render", run: firstRender },
-  { step: "5", title: "database server", run: startDatabase },
+  { step: "5", title: "database servers", run: startDatabases },
   { step: "6", title: "extension roles", run: provisionRoles },
   { step: "7", title: "data", run: restoreData },
   { step: "8", title: "second render and start", run: renderAndStart },
@@ -1236,9 +1266,12 @@ function restoreLeaseSettlement(
  * container is gone. Returns false, after saying why, while that run may
  * still run.
  */
-async function takeOverInterruptedRun(run: RestoreRun): Promise<boolean> {
-  const { lease, runId } = run.state;
-  if (lease === null) return true;
+async function takeOverInterruptedRun(
+  run: RestoreRun,
+  lease: { leaseId: string | null; launcherContainerId: string | null } | null = run.state.lease,
+): Promise<boolean> {
+  const { runId } = run.state;
+  if (lease?.leaseId == null) return true;
   try {
     const result = await run.deps.takeOverDeadHostAttempt({
       infraDir: run.infraDir,
@@ -1261,8 +1294,49 @@ async function takeOverInterruptedRun(run: RestoreRun): Promise<boolean> {
   }
 }
 
-/** Steps 4 to 9 under one host lease, recorded in the progress file before the first effect. */
-async function runLeasedSteps(run: LeasedRun): Promise<void> {
+/**
+ * Steps 4 to 9 under one host lease, recorded in the progress file before
+ * the first effect. The run's launcher container is recorded before the
+ * admission, so a resume can take over a lease admitted and never recorded:
+ * `pendingContainer` is that container of the interrupted run (undefined when
+ * it recorded none). Returns false, after saying why, when the lease cannot
+ * be taken.
+ */
+async function runLeasedSteps(
+  run: LeasedRun,
+  pendingContainer: string | null | undefined,
+): Promise<boolean> {
+  const { deps } = run;
+  run.state.lease = {
+    leaseId: null,
+    operationKey: null,
+    launcherContainerId: run.launcherContainerId,
+  };
+  saveState(run);
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await leasedSteps(run);
+      return true;
+    } catch (error) {
+      if (!(error instanceof HostTargetsBusyError)) throw error;
+      const holder = error.holder;
+      if (holder?.ownerKind !== RESTORE_INSTANCE_LEASE_KIND) throw error;
+      if (run.input.resume && pendingContainer !== undefined && attempt === 1) {
+        // The interrupted run's own lease, admitted before its kill and never recorded.
+        const lease = { leaseId: holder.leaseId, launcherContainerId: pendingContainer };
+        if (!(await takeOverInterruptedRun(run, lease))) return false;
+        continue;
+      }
+      deps.error(
+        `${error.message}. When no other restore-instance run is active on this host, run openmapx control resolve --op ${holder.owner.operationKey} --as failed, then run restore-instance --resume again.`,
+      );
+      return false;
+    }
+  }
+}
+
+/** One attempt at the lease and, under it, the steps still to run. */
+async function leasedSteps(run: LeasedRun): Promise<void> {
   const { deps } = run;
   await deps.withHostTargets(
     {
@@ -1285,6 +1359,11 @@ async function runLeasedSteps(run: LeasedRun): Promise<void> {
         launcherContainerId: run.launcherContainerId,
       };
       saveState(run);
+      // A resume after a reboot or a stop: the database servers must answer before step 6 or 7.
+      const pending = LEASED_STEPS.find((step) => !run.state.steps[step.step]);
+      if (run.state.steps["5"] && (pending?.step === "6" || pending?.step === "7")) {
+        await startDatabases(run);
+      }
       for (const step of LEASED_STEPS) {
         if (run.state.steps[step.step]) continue;
         deps.print(`Step ${step.step}: ${step.title}`);
@@ -1328,10 +1407,17 @@ export async function restoreInstance(
     // A resumed run reads the settings an earlier run wrote.
     if (input.resume) deps.loadEnv();
     const run = await startOrResume(input, deps, infraDir, backup, launcherContainerId);
-    if (run === "complete") return 0;
     if (run === "stopped") return 1;
+    // A lease admitted and not yet recorded by the interrupted run, taken over when busy.
+    const pending = run.state.lease?.leaseId === null ? run.state.lease : null;
     // An interrupted run's lease is settled before this run writes anything.
     if (input.resume && !(await takeOverInterruptedRun(run))) return 1;
+    if (run.state.completedAt !== null) {
+      deps.print(
+        `The restore-instance run of backup ${backup.name} completed at ${run.state.completedAt}`,
+      );
+      return 0;
+    }
     for (const step of FILE_STEPS) {
       if (run.state.steps[step.step]) continue;
       deps.print(`Step ${step.step}: ${step.title}`);
@@ -1339,8 +1425,7 @@ export async function restoreInstance(
       recordStep(run, step.step);
     }
     // The lease is taken once the extension records exist, so it covers their services.
-    await runLeasedSteps(run);
-    return 0;
+    return (await runLeasedSteps(run, pending?.launcherContainerId)) ? 0 : 1;
   } catch (error) {
     deps.error((error as Error).message);
     return 1;

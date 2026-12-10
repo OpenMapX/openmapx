@@ -15,6 +15,7 @@ import {
   initializeErasureJournal,
 } from "@openmapx/core/erasure-journal";
 import { failRestoredJobsSql } from "@openmapx/core/jobs";
+import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -456,6 +457,47 @@ describe("replayAndClose", () => {
     // The store no longer holds b1, so the time it was taken is unknown.
     expect(final?.input).toContain(psqlMetaArgument("b1"));
     expect(final?.input).toContain("at an unknown time");
+  });
+
+  it("replay-erasures refuses while a restore-instance run is open, and runs once it completed", async () => {
+    process.env.OPENMAPX_ROOT_DIR = rootDir;
+    const open = {
+      version: 1 as const,
+      runId: "r1",
+      backup: "b1",
+      manifestSha256: "a".repeat(64),
+      cliRelease: null,
+      startedAt: T,
+      steps: { "1": { at: T } },
+      wrote: [],
+      lease: null,
+      completedAt: null,
+    };
+    coreServices.writeRestoreInstanceState(infraDir, open);
+    await expect(replayErasuresCommand()).rejects.toThrow(
+      "A restore-instance run is open on this host; run `openmapx backup restore-instance b1 --resume`, which restores the rest of the backup before it replays",
+    );
+    expect(vi.mocked(withHostTargets)).not.toHaveBeenCalled();
+    expect(vi.mocked(execa)).not.toHaveBeenCalled();
+    // The run's own replay step is not refused.
+    await expect(replayAndClose(ctx, input())).resolves.toEqual({ erased: 1 });
+
+    coreServices.writeRestoreInstanceState(infraDir, { ...open, completedAt: T });
+    const info = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await expect(replayErasuresCommand()).resolves.toBeUndefined();
+    } finally {
+      info.mockRestore();
+    }
+    expect(vi.mocked(withHostTargets)).toHaveBeenCalledOnce();
+  });
+
+  it("replay-erasures refuses an unreadable restore-instance progress file", async () => {
+    process.env.OPENMAPX_ROOT_DIR = rootDir;
+    mkdirSync(join(infraDir, "state"), { recursive: true });
+    writeFileSync(join(infraDir, coreServices.RESTORE_INSTANCE_STATE_FILE), "{", { mode: 0o600 });
+    await expect(replayErasuresCommand()).rejects.toThrow("openmapx backup restore-instance");
+    expect(vi.mocked(execa)).not.toHaveBeenCalled();
   });
 
   it("replay-erasures stops nothing when no restore is waiting for replay", async () => {

@@ -63,8 +63,17 @@ export interface RestoreInstanceState {
   steps: Partial<Record<RestoreInstanceStep, RestoreInstanceStepRecord>>;
   /** Paths appended (and the file fsynced) before each is created in step 2. */
   wrote: string[];
-  /** The host lease, written right after admission and before the first effect under it. */
-  lease: { leaseId: string; operationKey: string; launcherContainerId: string | null } | null;
+  /**
+   * The host lease, written right after admission and before the first
+   * effect under it. Before the admission, the run's launcher container is
+   * written with a null `leaseId` and `operationKey`, so a lease admitted and
+   * not yet recorded can still be taken over.
+   */
+  lease: {
+    leaseId: string | null;
+    operationKey: string | null;
+    launcherContainerId: string | null;
+  } | null;
   completedAt: string | null;
 }
 
@@ -101,8 +110,8 @@ const stateSchema = z.object({
   wrote: z.array(z.string().min(1).max(4096)).max(4096),
   lease: z
     .object({
-      leaseId: z.string().min(1).max(256),
-      operationKey: z.string().min(1).max(1024),
+      leaseId: z.string().min(1).max(256).nullable(),
+      operationKey: z.string().min(1).max(1024).nullable(),
       launcherContainerId: z
         .string()
         .regex(/^[a-f0-9]{64}$/)

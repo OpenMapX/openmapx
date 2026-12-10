@@ -20,7 +20,16 @@ import { dockerDaemonReachable } from "./docker";
 import { log } from "./output";
 import { repoPaths } from "./paths";
 
-export class HostTargetsBusyError extends Error {}
+/** A target is held by another lease, which `holder` names. */
+export class HostTargetsBusyError extends Error {
+  constructor(
+    message: string,
+    readonly holder?: TargetBusyError["holder"],
+  ) {
+    super(message);
+    this.name = "HostTargetsBusyError";
+  }
+}
 
 type Outcome = "committed" | "contained" | "unknown";
 
@@ -145,7 +154,8 @@ export async function withHostTargets<T>(
       targets: root.targets,
     });
   } catch (error) {
-    if (error instanceof TargetBusyError) throw new HostTargetsBusyError(error.message);
+    if (error instanceof TargetBusyError)
+      throw new HostTargetsBusyError(error.message, error.holder);
     throw error;
   }
   const finish = (outcome: Outcome, handled = false) =>
@@ -237,7 +247,8 @@ export async function withServiceLease<T>(
       break;
     } catch (error) {
       if (!(error instanceof TargetBusyError)) throw error;
-      if (Date.now() + pollMs > waitUntil) throw new HostTargetsBusyError(error.message);
+      if (Date.now() + pollMs > waitUntil)
+        throw new HostTargetsBusyError(error.message, error.holder);
       if (!waitReported) {
         waitReported = true;
         log.info(`Waiting for ${input.serviceId}: ${error.message}`);

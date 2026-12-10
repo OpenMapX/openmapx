@@ -214,6 +214,10 @@ describe("the restore-instance progress file", () => {
     );
     writeRestoreInstanceState(infra, state({ lease: { ...lease, launcherContainerId: null } }));
     expect(readRestoreInstanceState(infra)?.lease?.launcherContainerId).toBeNull();
+    // Before the admission: only the launcher container is known.
+    const pending = { leaseId: null, operationKey: null, launcherContainerId: "f".repeat(64) };
+    writeRestoreInstanceState(infra, state({ lease: pending }));
+    expect(readRestoreInstanceState(infra)?.lease).toEqual(pending);
   });
 
   it("round-trips step 9's failedChecks", () => {
