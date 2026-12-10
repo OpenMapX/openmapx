@@ -476,6 +476,11 @@ describe("BackupsPage restore tests", () => {
   };
   const testButton = (row: HTMLElement) =>
     within(row).getByRole("button", { name: "Test restore now" });
+  const offered = (button: HTMLElement) => expect(button).not.toHaveAttribute("aria-disabled");
+  const blocked = (button: HTMLElement, reason: string) => {
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleDescription(reason);
+  };
 
   it("test-restores an instance backup now and offers it for no services backup", async () => {
     const user = userEvent.setup();
@@ -483,12 +488,16 @@ describe("BackupsPage restore tests", () => {
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
     const other = screen.getByText("backup-services").closest("tr") as HTMLElement;
-    expect(testButton(other)).toBeDisabled();
-    await user.hover(testButton(other).parentElement as HTMLElement);
+    blocked(testButton(other), "Only an instance backup can be test-restored");
+    // A blocked test stays reachable by keyboard, says why, and does nothing when pressed.
+    expect(testButton(other)).not.toBeDisabled();
+    await user.hover(testButton(other));
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
       "Only an instance backup can be test-restored",
     );
-    await vi.waitFor(() => expect(testButton(row)).toBeEnabled());
+    await user.click(testButton(other));
+    expect(mutations).toEqual([]);
+    await vi.waitFor(() => offered(testButton(row)));
     await user.click(testButton(row));
     await vi.waitFor(() =>
       expect(mutations).toContainEqual({
@@ -507,10 +516,40 @@ describe("BackupsPage restore tests", () => {
     });
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
-    await vi.waitFor(() => expect(testButton(row)).toBeEnabled());
+    await vi.waitFor(() => offered(testButton(row)));
     await user.click(testButton(row));
     await vi.waitFor(() => expect(mutations).toHaveLength(1));
-    await vi.waitFor(() => expect(testButton(row)).toBeEnabled());
+    await vi.waitFor(() => offered(testButton(row)));
+  });
+
+  it("offers no test while a copy runs, and orders the row's actions download, copy, test, restore, delete", async () => {
+    serve([scheduled], {
+      statusBody: {
+        ...status,
+        slotHolder: {
+          jobId: "copy-job",
+          type: "backup.copy.run",
+          operation: null,
+          status: "running",
+          startedAt: "2026-12-01T06:00:00.000Z",
+        },
+      },
+    });
+    mount();
+    const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
+    await vi.waitFor(() => blocked(testButton(row), "A copy or restore test is already running"));
+    const labels = within(row)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"));
+    const order = [
+      "Download backup",
+      "Copy off-host now",
+      "Test restore now",
+      "Restore backup",
+      "Delete backup",
+    ].map((label) => labels.indexOf(label));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((left, right) => left - right)).toEqual(order);
   });
 
   it("marks the backup under test and offers no second test while one runs", async () => {
@@ -533,10 +572,11 @@ describe("BackupsPage restore tests", () => {
     mount();
     const row = (await screen.findByText("backup-scheduled")).closest("tr") as HTMLElement;
     expect(await within(row).findByText("Restore test running")).toBeVisible();
+    expect(within(row).getByRole("progressbar", { name: "Restore test running" })).toBeVisible();
     const older = screen.getByText("backup-older").closest("tr") as HTMLElement;
     expect(within(older).queryByText("Restore test running")).toBeNull();
-    expect(testButton(older)).toBeDisabled();
-    expect(testButton(row)).toBeDisabled();
+    blocked(testButton(older), "A copy or restore test is already running");
+    blocked(testButton(row), "A copy or restore test is already running");
   });
 
   it("shows each backup's own restore test result in its checks", async () => {

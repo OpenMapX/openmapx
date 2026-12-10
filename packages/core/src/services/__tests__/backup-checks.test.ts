@@ -142,6 +142,38 @@ describe("backup check record version 1", () => {
     expect(readBackupChecks(infra).restoreTests).toEqual(record.restoreTests);
   });
 
+  it("reads a test's reason, an unknown one as other, and still reads the fixture without reasons", async () => {
+    const fixture = JSON.parse(readFixture("backup-checks-v1-restore-tests.json"));
+    const [failed, skipped, passed] = fixture.restoreTests;
+    fixture.restoreTests = [
+      { ...failed, reason: "restore_failed" },
+      { ...failed, reason: "a_later_reason" },
+      { ...failed, reason: null },
+      skipped,
+      passed,
+    ];
+    writeChecks(JSON.stringify(fixture));
+    const tests = readBackupChecks(infra).restoreTests;
+    expect(tests.map((test) => test.reason)).toEqual([
+      "restore_failed",
+      "other",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(tests[2]).not.toHaveProperty("reason");
+    await updateBackupChecks(infra, () => {});
+    const written = JSON.parse(readFileSync(join(infra, BACKUP_CHECKS_FILE), "utf8"));
+    expect(written.restoreTests[0].reason).toBe("restore_failed");
+    expect(written.restoreTests[1].reason).toBe("other");
+    expect(written.restoreTests[3]).not.toHaveProperty("reason");
+
+    writeChecks(readFixture("backup-checks-v1-restore-tests.json"));
+    const fromFixture = readBackupChecks(infra).restoreTests;
+    expect(fromFixture).toHaveLength(3);
+    expect(fromFixture.every((test) => !("reason" in test))).toBe(true);
+  });
+
   it("reads a record without restoreTests as having none", () => {
     writeChecks(readFixture("backup-checks-v1.json"));
     expect(readBackupChecks(infra).restoreTests).toEqual([]);

@@ -3060,6 +3060,7 @@ describe("backup inventory result budget", () => {
       durationMs: Number.MAX_SAFE_INTEGER,
       skipped: "disk" as const,
       message: "\u0001".repeat(BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH),
+      reason: "digest_mismatch" as const,
     })),
     instanceId: "0b6a3f0e-6a8f-4c3e-9f4a-2d8c1e7b5a90",
   };
@@ -3109,6 +3110,24 @@ describe("backup inventory result budget", () => {
     ).toThrow();
     const { restoreTests: _absent, ...earlier } = worstEnvelope;
     expect(parseOpsResult("backup.list", earlier)).toEqual(earlier);
+  });
+
+  it("sends only known restore-test reasons and reads an unknown one as other", () => {
+    const first = worstEnvelope.restoreTests[0] as (typeof worstEnvelope.restoreTests)[number];
+    const { reason: _none, ...withoutReason } = first;
+    const page = (tests: unknown[]) => ({ ...worstEnvelope, restoreTests: tests });
+    expect(() => parseOpsResult("backup.list", page([{ ...first, reason: "later" }]))).toThrow();
+    expect(parseOpsResult("backup.list", page([withoutReason]))).toEqual(page([withoutReason]));
+    expect(
+      parseReceivedOpsResult("backup.list", page([{ ...first, reason: "later" }])).restoreTests,
+    ).toEqual([{ ...first, reason: "other" }]);
+    for (const reason of ["cancelled", "other"] as const)
+      expect(
+        parseReceivedOpsResult("backup.list", page([{ ...first, reason }])).restoreTests?.[0]
+          ?.reason,
+      ).toBe(reason);
+    const received = parseReceivedOpsResult("backup.list", page([withoutReason])).restoreTests;
+    expect(received?.[0]?.reason).toBeUndefined();
   });
 
   it("fits the worst entry beside the reserve, so every page carries at least one entry", () => {

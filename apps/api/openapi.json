@@ -47065,6 +47065,7 @@
                 "backup.download",
                 "backup.prune",
                 "backup.restore",
+                "backup.verify",
                 "cache.clear",
                 "compose.render",
                 "configuration.migration.apply",
@@ -47308,6 +47309,7 @@
                               "backup.download",
                               "backup.prune",
                               "backup.restore",
+                              "backup.verify",
                               "cache.clear",
                               "compose.render",
                               "configuration.migration.apply",
@@ -48188,6 +48190,7 @@
                 "backup.download",
                 "backup.prune",
                 "backup.restore",
+                "backup.verify",
                 "cache.clear",
                 "compose.render",
                 "configuration.migration.apply",
@@ -140666,6 +140669,24 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "reason": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "enum": [
+                                    "restore_failed",
+                                    "image_missing",
+                                    "docker_error",
+                                    "digest_mismatch",
+                                    "cancelled",
+                                    "other"
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -140674,7 +140695,8 @@
                             "ok",
                             "durationMs",
                             "skipped",
-                            "message"
+                            "message",
+                            "reason"
                           ],
                           "additionalProperties": false
                         },

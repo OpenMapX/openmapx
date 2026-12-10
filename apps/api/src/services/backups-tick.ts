@@ -331,6 +331,29 @@ function oldestInstanceBackupAt(backups: BackupInventory["backups"]): string | n
   return oldest === null ? null : new Date(oldest).toISOString();
 }
 
+/**
+ * Since when weeks without a passing restore test count: the earlier of the
+ * instance's setup and its oldest instance backup. Count retention keeps only
+ * the newest few scheduled backups, so the oldest backup alone would always
+ * look days old. Null when neither is known, or the setup time cannot be read
+ * and no backup exists.
+ */
+async function restoreTestsMonitoredSince(
+  deps: BackupsTickDeps,
+  backups: BackupInventory["backups"],
+): Promise<string | null> {
+  let installedAt: Date | null = null;
+  try {
+    installedAt = await deps.installedAt();
+  } catch {
+    installedAt = null;
+  }
+  const times = [installedAt?.getTime(), Date.parse(oldestInstanceBackupAt(backups) ?? "")].filter(
+    (at): at is number => at !== undefined && !Number.isNaN(at),
+  );
+  return times.length > 0 ? new Date(Math.min(...times)).toISOString() : null;
+}
+
 const WEEK_MS = 7 * 86_400_000;
 
 /**
@@ -476,8 +499,10 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
 
   if (signal.aborted) return;
   let verifyRuns: VerifyRun[] | null = null;
+  let monitoredSince: string | null = null;
   try {
     verifyRuns = await deps.restoreVerifyRunsSince(isoWeekStart(now));
+    monitoredSince = await restoreTestsMonitoredSince(deps, inventory.backups);
     if (settings.verifyWeekly === true && !signal.aborted)
       await enqueueWeeklyRestoreTest(deps, inventory, releaseOpen, verifyRuns, now);
   } catch (error) {
@@ -531,7 +556,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
             restoreTests: inventory.restoreTests,
             verifyRuns,
             verifyWeekly: settings.verifyWeekly === true,
-            oldestInstanceBackupAt: oldestInstanceBackupAt(inventory.backups),
+            monitoredSince,
           }
         : {}),
     });

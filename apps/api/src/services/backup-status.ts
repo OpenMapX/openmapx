@@ -216,6 +216,13 @@ function newestRestoreTest(tests: readonly RestoreTest[]): RestoreTest | null {
   return newest;
 }
 
+/** The test as the page reads it: a test recorded without a reason has a null one. */
+function restoreTestView(test: RestoreTest | null) {
+  if (test === null) return null;
+  const { at, backup, ok, durationMs, skipped, message, reason } = test;
+  return { at, backup, ok, durationMs, skipped, message, reason: reason ?? null };
+}
+
 /**
  * What the Backups page shows above the list: the summary, the schedule, the
  * newest run, the backups filesystem (on a one-disk host the shared one), the
@@ -301,7 +308,7 @@ export async function readAdminBackupStatus(): Promise<LocalBackupStatus> {
     lastPrune: inventory.lastPrune,
     stale: staleness?.stale ? { severity: staleness.severity, since: staleness.since } : null,
     verifying: inventory.verifying,
-    lastRestoreTest: newestRestoreTest(inventory.restoreTests ?? []),
+    lastRestoreTest: restoreTestView(newestRestoreTest(inventory.restoreTests ?? [])),
     count: summary.count,
     totalBytes: summary.totalBytes,
     inventoryAvailable: true,

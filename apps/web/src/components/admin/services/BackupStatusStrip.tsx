@@ -60,6 +60,14 @@ function JobLink({ jobId }: { jobId: string }) {
 
 type RestoreTest = NonNullable<AdminBackupStatus["lastRestoreTest"]>;
 
+/** A failed test recorded without a reason gets the headline that claims no cause. */
+const UNKNOWN_RESTORE_TEST_REASON = "other" satisfies NonNullable<RestoreTest["reason"]>;
+/** The host commands that show and clear a restore-test lock left behind; commands are not translated. */
+const STALE_LOCK_COMMANDS = {
+  statusCommand: "openmapx control status",
+  clearCommand: "openmapx control clear --lock restore-test",
+} as const;
+
 /** How a recorded restore test ended: it loaded, it failed, or it did not run for lack of space. */
 export function restoreTestOutcome(test: Pick<RestoreTest, "ok" | "skipped">) {
   if (test.skipped) return "skipped" as const;
@@ -116,7 +124,29 @@ function RestoreTestFact({
           ? t("backupsPage.status.restoreTestWeekly")
           : t("backupsPage.status.restoreTestWeeklyOff")}
       </Typography>
+      {/* A failed or skipped test's message is shown in its alert below. */}
+      {test && outcome === "passed" && test.message && <AgentMessage message={test.message} />}
     </Fact>
+  );
+}
+
+/**
+ * The operations agent's own note, in English as the agent wrote it, under a
+ * translated label; the headline above it says what happened.
+ */
+function AgentMessage({ message }: { message: string }) {
+  const t = useTranslations("adminServices");
+  return (
+    <Typography
+      component="span"
+      variant="caption"
+      sx={{ display: "block", color: "text.secondary", overflowWrap: "anywhere" }}
+    >
+      {t("backupsPage.status.agentMessage")}{" "}
+      <Typography component="span" variant="inherit" lang="en">
+        {message}
+      </Typography>
+    </Typography>
   );
 }
 
@@ -163,6 +193,23 @@ function BackupStatusView({ status }: { status: AdminBackupStatus }) {
   const verification = status.verification ?? null;
   const restoreTestJob = verification?.level === "restore" ? verification : null;
   const restoreTestOutcomeNow = lastRestoreTest ? restoreTestOutcome(lastRestoreTest) : null;
+  // A job whose payload names no backup gets the sentences without a name.
+  const restoreTestJobText = (job: NonNullable<typeof restoreTestJob>) => {
+    const backup = job.name;
+    if (job.status === "queued")
+      return backup !== null
+        ? t("backupsPage.status.restoreTestQueued", { backup })
+        : t("backupsPage.status.restoreTestQueuedUnnamed");
+    if (job.startedAt) {
+      const since = format.dateTime(job.startedAt);
+      return backup !== null
+        ? t("backupsPage.status.restoreTestRunningSince", { backup, since })
+        : t("backupsPage.status.restoreTestRunningSinceUnnamed", { since });
+    }
+    return backup !== null
+      ? t("backupsPage.status.restoreTestRunning", { backup })
+      : t("backupsPage.status.restoreTestRunningUnnamed");
+  };
   return (
     <Stack sx={{ gap: 1 }}>
       <Paper
@@ -292,30 +339,25 @@ function BackupStatusView({ status }: { status: AdminBackupStatus }) {
       )}
       {restoreTestJob && (
         <Alert severity="info" action={<JobLink jobId={restoreTestJob.jobId} />}>
-          {restoreTestJob.status === "queued"
-            ? t("backupsPage.status.restoreTestQueued", { backup: restoreTestJob.name ?? "" })
-            : restoreTestJob.startedAt
-              ? t("backupsPage.status.restoreTestRunningSince", {
-                  backup: restoreTestJob.name ?? "",
-                  since: format.dateTime(restoreTestJob.startedAt),
-                })
-              : t("backupsPage.status.restoreTestRunning", { backup: restoreTestJob.name ?? "" })}
+          {restoreTestJobText(restoreTestJob)}
         </Alert>
       )}
       {status.verifying === true && !restoreTestJob && holder?.type !== "backup.verify.run" && (
-        <Alert severity="info">{t("backupsPage.status.verifying")}</Alert>
+        <Alert severity="info">
+          {t("backupsPage.status.verifying")}
+          <Typography variant="body2">
+            {t("backupsPage.status.verifyingStaleLock", STALE_LOCK_COMMANDS)}
+          </Typography>
+        </Alert>
       )}
       {lastRestoreTest && restoreTestOutcomeNow === "failed" && (
         <Alert severity="error">
           {t("backupsPage.status.restoreTestFailed", {
             backup: lastRestoreTest.backup,
             at: format.dateTime(lastRestoreTest.at),
+            reason: lastRestoreTest.reason ?? UNKNOWN_RESTORE_TEST_REASON,
           })}
-          {lastRestoreTest.message && (
-            <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
-              {lastRestoreTest.message}
-            </Typography>
-          )}
+          {lastRestoreTest.message && <AgentMessage message={lastRestoreTest.message} />}
         </Alert>
       )}
       {lastRestoreTest && restoreTestOutcomeNow === "skipped" && (
@@ -324,11 +366,7 @@ function BackupStatusView({ status }: { status: AdminBackupStatus }) {
             backup: lastRestoreTest.backup,
             at: format.dateTime(lastRestoreTest.at),
           })}
-          {lastRestoreTest.message && (
-            <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
-              {lastRestoreTest.message}
-            </Typography>
-          )}
+          {lastRestoreTest.message && <AgentMessage message={lastRestoreTest.message} />}
         </Alert>
       )}
       {status.stale && (

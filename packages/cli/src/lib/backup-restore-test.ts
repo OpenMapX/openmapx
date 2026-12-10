@@ -287,6 +287,8 @@ async function recordRestoreTest(
 interface LoadOutcome {
   ok: boolean;
   message: string | null;
+  /** Why it failed; absent when it loaded. */
+  reason?: coreServices.RestoreTestResult["reason"];
 }
 
 /**
@@ -307,7 +309,8 @@ async function loadIntoThrowaway(input: {
   const label = `${BACKUP_VERIFY_LABEL}=${nonce}`;
   const step = { signal, timeoutMs: STEP_TIMEOUT_MS };
   const volume = await runDocker(["volume", "create", "--label", label, name], step);
-  if (volume.exitCode !== 0) return { ok: false, message: "Docker could not create the volume" };
+  if (volume.exitCode !== 0)
+    return { ok: false, message: "Docker could not create the volume", reason: "docker_error" };
   const run = await runDocker(
     [
       "run",
@@ -332,7 +335,11 @@ async function loadIntoThrowaway(input: {
     step,
   );
   if (run.exitCode !== 0)
-    return { ok: false, message: "Docker could not start the PostgreSQL container" };
+    return {
+      ok: false,
+      message: "Docker could not start the PostgreSQL container",
+      reason: "docker_error",
+    };
   // Over TCP, which the server initialisation's own temporary server does not listen on.
   const deadline = Date.now() + READY_TIMEOUT_MS;
   for (;;) {
@@ -341,9 +348,13 @@ async function loadIntoThrowaway(input: {
       { signal, timeoutMs: 10_000 },
     );
     if (ready.exitCode === 0) break;
-    if (signal.aborted) return { ok: false, message: null };
+    if (signal.aborted) return { ok: false, message: null, reason: "cancelled" };
     if (Date.now() >= deadline)
-      return { ok: false, message: "PostgreSQL did not become ready within two minutes" };
+      return {
+        ok: false,
+        message: "PostgreSQL did not become ready within two minutes",
+        reason: "docker_error",
+      };
     await delay(1_000, undefined, { signal }).catch(() => undefined);
   }
   // From the pristine template, so nothing an image's init script put into template1 shadows the dump's extensions.
@@ -352,7 +363,11 @@ async function loadIntoThrowaway(input: {
     step,
   );
   if (created.exitCode !== 0)
-    return { ok: false, message: "The empty database could not be created" };
+    return {
+      ok: false,
+      message: "The empty database could not be created",
+      reason: "docker_error",
+    };
   input.log("Loading the platform database dump into the throwaway database");
   const restored = await runDocker(
     [
@@ -372,7 +387,11 @@ async function loadIntoThrowaway(input: {
   );
   if (restored.exitCode === 0) return { ok: true, message: null };
   for (const line of restoreErrorLines(restored.stderr)) input.log(line);
-  return { ok: false, message: `pg_restore exited with code ${restored.exitCode}` };
+  return {
+    ok: false,
+    message: `pg_restore exited with code ${restored.exitCode}`,
+    reason: "restore_failed",
+  };
 }
 
 /**
@@ -419,13 +438,15 @@ export async function runRestoreTest(input: {
       try {
         const startedAt = now();
         const finish = async (
-          outcome: Pick<RestoreTestResult, "ok" | "skipped" | "message">,
+          outcome: Pick<RestoreTestResult, "ok" | "skipped" | "message" | "reason">,
         ): Promise<RestoreTestResult> => {
+          const { reason, ...rest } = outcome;
           const result: RestoreTestResult = {
             at: startedAt.toISOString(),
             backup: backupId,
             durationMs: Math.max(0, now().getTime() - startedAt.getTime()),
-            ...outcome,
+            ...rest,
+            ...(reason && !outcome.ok ? { reason } : {}),
           };
           await recordRestoreTest(infraDir, manifest, result);
           return result;
@@ -436,6 +457,7 @@ export async function runRestoreTest(input: {
             ok: false,
             skipped: null,
             message: "The platform database dump does not match its manifest",
+            reason: "digest_mismatch",
           });
 
         const info = await runDocker(["info", "--format", "{{.Driver}}"], {
@@ -479,6 +501,7 @@ export async function runRestoreTest(input: {
               present === "missing"
                 ? IMAGE_MISSING_MESSAGE
                 : "Docker could not inspect the postgis image",
+            reason: present === "missing" ? "image_missing" : "docker_error",
           });
         const nonce = randomBytes(8).toString("hex");
         if (!NONCE.test(nonce)) throw Error("Restore test nonce is malformed");
@@ -513,12 +536,14 @@ export async function runRestoreTest(input: {
             outcome = {
               ok: false,
               message: "The platform database dump does not match its manifest",
+              reason: "digest_mismatch",
             };
         }
         return finish({
           ok: outcome.ok,
           skipped: null,
           message: outcome.message ?? note,
+          reason: outcome.reason,
         });
       } finally {
         if (!streamed) closeSync(descriptor);

@@ -278,6 +278,7 @@ export * from "./getAdminBackupStatus200BackupsFilesystemLevel";
 export * from "./getAdminBackupStatus200Encryption";
 export * from "./getAdminBackupStatus200LastPrune";
 export * from "./getAdminBackupStatus200LastRestoreTest";
+export * from "./getAdminBackupStatus200LastRestoreTestReason";
 export * from "./getAdminBackupStatus200LastRestoreTestSkipped";
 export * from "./getAdminBackupStatus200LastRun";
 export * from "./getAdminBackupStatus200LastRunOutcome";

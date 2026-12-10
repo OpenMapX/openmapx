@@ -141,6 +141,12 @@ const RESTORE_TEST_NEEDS_INSTANCE_BACKUP =
   "Only an instance backup holds the platform database a restore test loads";
 /** Why a restore test is refused while an update is active: its maintenance needs the disk. */
 const RESTORE_TEST_WAITS_FOR_UPDATE = "A restore test waits until the update has ended";
+/**
+ * Why a restore test is refused while a host command's test holds the lock.
+ * The lock outlives a holder it cannot prove gone, so the way to clear it is named.
+ */
+const HOST_RESTORE_TEST_LOCK_HELD =
+  "A restore test started from the host command line holds the restore-test lock. If no such command is running, 'openmapx control status' shows the lock and 'openmapx control clear --lock restore-test' removes it";
 
 /** The 409 body while a copy or a restore test is queued or running: one long job at a time. */
 async function longBackupJobConflict(): Promise<{ error: string; jobId: string } | null> {
@@ -1372,10 +1378,10 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         reply.status(409);
         return { error: RESTORE_TEST_NEEDS_INSTANCE_BACKUP };
       }
-      // A host command's test, which the job table does not show.
+      // A host command's test, which the job table does not show; its lock may be stale.
       if (inventory.verifying) {
         reply.status(409);
-        return { error: LONG_BACKUP_JOB_RUNNING };
+        return { error: HOST_RESTORE_TEST_LOCK_HELD };
       }
       if ((await activeBackupInterruption()) === "update") {
         reply.status(409);
@@ -1397,6 +1403,13 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       reply.status(409);
       return { error: LONG_BACKUP_JOB_RUNNING };
     }
+    await writeAuditLog({
+      actorId: adminSession.user.id,
+      targetId: name,
+      action: "backup.verify",
+      details: { level, jobId },
+      request: req,
+    });
     return { ok: true, jobId };
   });
 }

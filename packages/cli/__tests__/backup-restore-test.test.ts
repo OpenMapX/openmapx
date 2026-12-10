@@ -292,6 +292,7 @@ describe("the restore test", () => {
     expect(docker.volumes.size).toBe(0);
     const record = coreServices.readBackupChecks(infra);
     expect(record.restoreTests[0]).toMatchObject({ backup: "b1", ok: true });
+    expect(record.restoreTests[0]).not.toHaveProperty("reason");
     expect(record.backups.b1?.restoreTest).toMatchObject({ ok: true, skipped: null });
   });
 
@@ -346,12 +347,24 @@ describe("the restore test", () => {
       ok: false,
       skipped: null,
       message: "pg_restore exited with code 1",
+      reason: "restore_failed",
     });
+    expect(coreServices.readBackupChecks(infra).restoreTests[0]?.reason).toBe("restore_failed");
     expect(docker.verbs()).toContain("volume rm");
     expect(docker.verbs().slice(-2)).toEqual(["rm", "volume rm"]);
     expect(coreServices.readBackupChecks(infra).backups.b1?.restoreTest?.ok).toBe(false);
     expect(lines.join("\n")).toContain("pg_restore: error: could not execute query");
     expect(lines.join("\n")).not.toContain("secret");
+  });
+
+  it("records a throwaway database Docker could not prepare as a Docker failure", async () => {
+    const docker = recordedDocker({ exits: { createdb: 1 } });
+    await expect(test(docker)).resolves.toMatchObject({
+      ok: false,
+      message: "The empty database could not be created",
+      reason: "docker_error",
+    });
+    expect(docker.verbs().slice(-2)).toEqual(["rm", "volume rm"]);
   });
 
   it("records a missing image without pulling it or creating anything", async () => {
@@ -368,6 +381,7 @@ describe("the restore test", () => {
       backup: "b1",
       ok: false,
       message: "The postgis image is not present on this host",
+      reason: "image_missing",
     });
   });
 
@@ -377,6 +391,7 @@ describe("the restore test", () => {
     await expect(test(docker)).resolves.toMatchObject({
       ok: false,
       message: "The platform database dump does not match its manifest",
+      reason: "digest_mismatch",
     });
   });
 

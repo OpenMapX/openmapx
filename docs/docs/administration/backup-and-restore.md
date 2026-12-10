@@ -611,7 +611,8 @@ cleared:
 - **Expired backups could not be deleted**: the last prune did not complete or
   has not run for 48 hours. The item names the entries it could not delete.
 - **A restore test failed**, **Restore tests failed twice this week** or **No restore test passed for two weeks**: critical.
-  The newest restore test failed, two restore test jobs failed this week before a result was recorded (no further test runs that week), or, with the weekly test on, neither of the last two full weeks has a passing test.
+  The newest restore test failed, two restore test jobs failed this week before a result was recorded (no further test runs that week), or, with the weekly test on, neither of the last two full weeks since the instance was set up has a passing test.
+  When several hold, the most recent one is raised, so an acknowledged failure does not hide a later one.
   It names the backup, resolves when a later test passes, and can be acknowledged; an acknowledged occurrence does not return.
 
 ## Listing and inspecting backups
@@ -659,8 +660,10 @@ The restore test loads the instance backup's platform database dump into a throw
 The instance is not touched.
 It takes about as long as a restore, and is skipped when the Docker filesystem would be left short of free space by three times the dump.
 With `backups.verifyWeekly` on, the default, the API runs it once per ISO week on the newest instance backup.
-**System → Backups** shows the last restore test with its result, each backup's own result in the **Checks** column, and a **Test restore now** action for an instance backup.
+**System → Backups** shows the last restore test with its result and, for a failed test, its cause, each backup's own result in the **Checks** column, and a **Test restore now** action for an instance backup.
 One copy or restore test runs at a time, and none starts while an update is active.
+A restore test started on the host holds the restore-test lock, and the page then says so and starts none.
+If no such command is running any more, the lock was left behind: on the host, `openmapx control status` shows it as `restore-test`, and `openmapx control clear --lock restore-test` removes it.
 
 ## Restoring
 

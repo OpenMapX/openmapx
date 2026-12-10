@@ -31,6 +31,8 @@ export const BACKUP_ATTENTION_KEYS = {
 
 /** One recorded restore test, as `backup.list` reports it. */
 export type RestoreTestRecord = NonNullable<BackupInventory["restoreTests"]>[number];
+/** Why a recorded restore test failed; a reason this release does not know reads as `other`. */
+export type RestoreTestReason = NonNullable<RestoreTestRecord["reason"]>;
 
 /** Restore-level verification jobs failed in one ISO week after which the tick enqueues none until the next. */
 export const VERIFY_FAILURE_LIMIT = 2;
@@ -127,8 +129,12 @@ export interface BackupAttentionInput {
   verifyRuns?: VerifyRun[];
   /** Whether the weekly restore test is on. */
   verifyWeekly?: boolean;
-  /** When the oldest instance backup in the inventory was taken; null when there is none. */
-  oldestInstanceBackupAt?: string | null;
+  /**
+   * Since when the instance is watched for restore tests: the earlier of its
+   * setup and its oldest instance backup. Null when neither is known, which
+   * decides nothing about weeks without a pass.
+   */
+  monitoredSince?: string | null;
 }
 
 type BackupEntry = BackupAttentionInput["inventory"]["backups"][number];
@@ -353,17 +359,33 @@ function verifyFailedItem(title: string, detail: string, occurrenceRef: string):
   };
 }
 
+/** What each recorded failure reason says, in the item's detail. */
+const RESTORE_TEST_REASON_DETAIL: Record<RestoreTestReason, string> = {
+  restore_failed: "the dump did not load into a throwaway database",
+  image_missing: "the PostgreSQL image the test needs is not on this host",
+  docker_error: "Docker could not run the throwaway database",
+  digest_mismatch: "the database dump does not match its manifest",
+  cancelled: "the test was cancelled before it finished",
+  other: "",
+};
+
 /**
  * `backup-verify-failed`, from the recorded restore tests and the
- * restore-level verification jobs alone. Raised, in this order, when the
- * newest test failed (its start time is the occurrence); when two jobs failed
- * in the current ISO week and no test passed since the second (the week is
- * the occurrence); or, with the weekly test on, when no test passed in either
- * of the two most recent completed ISO weeks while both started after the
- * week of the oldest instance backup (the later week is the occurrence), so
- * a new instance and the start of a week whose test is still due raise
- * nothing. A skipped test counts as not passed. Resolved when the newest
- * test passed; otherwise only an acknowledgement ends it.
+ * restore-level verification jobs alone. Three cases raise it:
+ *
+ * - the newest test failed; it occurred when that test started;
+ * - two jobs failed in the current ISO week and no test passed since the
+ *   second; it occurred when the second finished, and the week names it;
+ * - with the weekly test on, no test passed in either of the two most recent
+ *   completed ISO weeks while both started after the week the instance was
+ *   first watched from (`monitoredSince`); it occurred when the later week
+ *   ended, and that week names it. A new instance and the start of a week
+ *   whose test is still due raise nothing.
+ *
+ * When several hold, the one that occurred last is raised, so an acknowledged
+ * old failure does not hide later failed jobs or weeks without a pass. A
+ * skipped test counts as not passed. Resolved when the newest test passed;
+ * otherwise only an acknowledgement ends it.
  */
 function evaluateRestoreTests(
   input: BackupAttentionInput,
@@ -375,60 +397,74 @@ function evaluateRestoreTests(
     .filter((test) => !Number.isNaN(Date.parse(test.at)))
     .sort((left, right) => Date.parse(right.at) - Date.parse(left.at));
   const newest = tests[0] ?? null;
-  if (newest && !newest.ok && newest.skipped === null) {
-    raise.push(
-      verifyFailedItem(
-        "A restore test failed",
-        `The restore test of ${newest.backup} that started at ${newest.at} failed; the backup's database did not load into a throwaway database.`,
-        newest.at,
-      ),
-    );
-    return;
-  }
   const passes = tests.filter(restoreTestPassed).map((test) => Date.parse(test.at));
   const lastPass = passes.length > 0 ? Math.max(...passes) : null;
+  const candidates: Array<{ at: number; item: AttentionInput }> = [];
+
+  if (newest && !newest.ok && newest.skipped === null) {
+    const cause = RESTORE_TEST_REASON_DETAIL[newest.reason ?? "other"];
+    candidates.push({
+      at: Date.parse(newest.at),
+      item: verifyFailedItem(
+        "A restore test failed",
+        `The restore test of ${newest.backup} that started at ${newest.at} failed${cause ? `: ${cause}` : ""}.`,
+        newest.at,
+      ),
+    });
+  }
 
   const failed = failedVerifyRunsThisWeek(input.verifyRuns ?? [], input.now);
   const second = failed[VERIFY_FAILURE_LIMIT - 1];
-  if (second && (lastPass === null || lastPass <= Date.parse(second.finishedAt ?? ""))) {
+  const secondAt = second ? Date.parse(second.finishedAt ?? "") : Number.NaN;
+  if (!Number.isNaN(secondAt) && (lastPass === null || lastPass <= secondAt)) {
     const latest = failed[failed.length - 1];
-    raise.push(
-      verifyFailedItem(
+    candidates.push({
+      at: secondAt,
+      item: verifyFailedItem(
         "Restore tests failed twice this week",
         `${failed.length} restore test jobs failed this week before a result was recorded${latest?.name ? `, the latest for ${latest.name}` : ""}. No further test runs until next week; the jobs say why.`,
         isoWeekKey(input.now),
       ),
-    );
-    return;
+    });
   }
 
-  if (input.verifyWeekly === true && input.oldestInstanceBackupAt) {
-    const oldest = Date.parse(input.oldestInstanceBackupAt);
+  const since = input.monitoredSince ? Date.parse(input.monitoredSince) : Number.NaN;
+  if (input.verifyWeekly === true && !Number.isNaN(since)) {
     const thisWeek = isoWeekStart(input.now).getTime();
     const lastWeek = isoWeekStartOffset(input.now, -1).getTime();
     const weekBefore = isoWeekStartOffset(input.now, -2).getTime();
     const passedIn = (start: number, end: number) => passes.some((at) => at >= start && at < end);
     if (
-      !Number.isNaN(oldest) &&
-      weekBefore > isoWeekStart(new Date(oldest)).getTime() &&
+      weekBefore > isoWeekStart(new Date(since)).getTime() &&
       !passedIn(weekBefore, thisWeek) &&
       (lastPass === null || lastPass < thisWeek)
     ) {
       const weeks = `${isoWeekKey(new Date(weekBefore))} and ${isoWeekKey(new Date(lastWeek))}`;
-      raise.push(
-        verifyFailedItem(
+      const newestSaid = !newest
+        ? null
+        : newest.skipped
+          ? "was skipped for lack of free space"
+          : newest.ok
+            ? `passed at ${newest.at}`
+            : `failed at ${newest.at}`;
+      candidates.push({
+        at: thisWeek,
+        item: verifyFailedItem(
           "No restore test passed for two weeks",
           newest
-            ? `No restore test passed in ${weeks}. The newest test, of ${newest.backup}, ${newest.skipped ? "was skipped for lack of free space" : `passed at ${newest.at}`}.`
+            ? `No restore test passed in ${weeks}. The newest test, of ${newest.backup}, ${newestSaid}.`
             : `No restore test passed in ${weeks}, and none is recorded.`,
           isoWeekKey(new Date(lastWeek)),
         ),
-      );
-      return;
+      });
     }
   }
 
-  if (newest && restoreTestPassed(newest)) resolve.push(K.verifyFailed);
+  let latest: { at: number; item: AttentionInput } | null = null;
+  for (const candidate of candidates)
+    if (latest === null || candidate.at > latest.at) latest = candidate;
+  if (latest) raise.push(latest.item);
+  else if (newest && restoreTestPassed(newest)) resolve.push(K.verifyFailed);
 }
 
 /**

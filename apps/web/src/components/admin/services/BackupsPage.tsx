@@ -42,7 +42,7 @@ import type { AdminBackupLocation, AdminServiceBackup } from "@openmapx/core/api
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useState } from "react";
 import Dialog from "@/components/ui/Dialog";
 import { navigateAdminDocument } from "@/lib/admin/adminDocumentExit";
 import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
@@ -51,6 +51,7 @@ import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { serviceAdminQueries, serviceOrThrow } from "@/lib/admin/serviceAdmin";
 import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
 import { useAdminMutationKey, useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
+import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { useActivityClient } from "../activity/activityQueries";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
@@ -128,7 +129,13 @@ function BackupChecks({
           size="small"
           color="info"
           variant="outlined"
-          icon={<CircularProgress size={12} color="inherit" />}
+          icon={
+            <CircularProgress
+              size={12}
+              color="inherit"
+              aria-label={t("backupsPage.verify.row", { status: testing.status })}
+            />
+          }
           label={t("backupsPage.verify.row", { status: testing.status })}
           sx={{ mt: 0.5 }}
         />
@@ -234,7 +241,12 @@ interface BackupRowActions {
   onCopy: (backup: AdminServiceBackup) => void;
   /** The restore test queued or running now; null when none is. */
   testing: RunningRestoreTest | null;
-  /** Whether a restore test or a copy is known to run, so no test can start. */
+  /**
+   * Whether a restore test or a copy is known to run, so no test can start: a
+   * request for either is pending, a verification job is active, the status
+   * names a copy as the backup job holding the slot, or the agent reports a
+   * restore test (a host command's, which no job shows).
+   */
   testBusy: boolean;
   onTestRestore: (backup: AdminServiceBackup) => void;
   onRestore: (backup: AdminServiceBackup) => void;
@@ -257,27 +269,29 @@ function BackupActions({
   const unsafe = backup.corruptReason === "unsafe_entry";
   const copied = locationsOf(backup).includes("target");
   const instance = backup.scope === "instance";
+  const testBlocked = backup.corrupt
+    ? t("backupsPage.verify.corrupt")
+    : !instance
+      ? t("backupsPage.verify.notInstance")
+      : testBusy
+        ? t("backupsPage.verify.busy")
+        : null;
+  const testBlockedId = useId();
   return (
     <Stack direction="row" spacing={0.5} sx={{ justifyContent: "flex-end" }}>
       <Tooltip
         title={
-          backup.corrupt
-            ? t("backupsPage.verify.corrupt")
-            : !instance
-              ? t("backupsPage.verify.notInstance")
-              : testBusy
-                ? t("backupsPage.verify.busy")
-                : t("backupsPage.verify.action")
+          backup.corrupt ? t("backupsPage.download.corrupt") : t("backupsPage.download.action")
         }
       >
         <span>
           <IconButton
             size="small"
-            aria-label={t("backupsPage.verify.action")}
-            onClick={() => onTestRestore(backup)}
-            disabled={backup.corrupt || !instance || testBusy}
+            aria-label={t("backupsPage.download.action")}
+            onClick={() => onDownload(backup)}
+            disabled={backup.corrupt || !downloadReady}
           >
-            <FactCheckIcon fontSize="small" />
+            <DownloadIcon fontSize="small" />
           </IconButton>
         </span>
       </Tooltip>
@@ -303,22 +317,26 @@ function BackupActions({
           </IconButton>
         </span>
       </Tooltip>
-      <Tooltip
-        title={
-          backup.corrupt ? t("backupsPage.download.corrupt") : t("backupsPage.download.action")
-        }
-      >
-        <span>
-          <IconButton
-            size="small"
-            aria-label={t("backupsPage.download.action")}
-            onClick={() => onDownload(backup)}
-            disabled={backup.corrupt || !downloadReady}
-          >
-            <DownloadIcon fontSize="small" />
-          </IconButton>
-        </span>
+      {/* Blocked, it stays focusable and says why, for keyboard and screen-reader users too. */}
+      <Tooltip title={testBlocked ?? t("backupsPage.verify.action")}>
+        <IconButton
+          size="small"
+          aria-label={t("backupsPage.verify.action")}
+          {...(testBlocked ? { "aria-disabled": true, "aria-describedby": testBlockedId } : {})}
+          disableRipple={testBlocked !== null}
+          onClick={() => {
+            if (testBlocked === null) onTestRestore(backup);
+          }}
+          sx={testBlocked ? { color: "action.disabled", cursor: "default" } : undefined}
+        >
+          <FactCheckIcon fontSize="small" />
+        </IconButton>
       </Tooltip>
+      {testBlocked && (
+        <Box component="span" id={testBlockedId} sx={VISUALLY_HIDDEN}>
+          {testBlocked}
+        </Box>
+      )}
       <Tooltip
         title={
           backup.corrupt
@@ -689,8 +707,13 @@ function BackupsView() {
     },
     onCopy: (backup) => copyMutation.mutate(backup.name),
     testing: restoreTestJob,
+    // One long job at a time: a copy blocks a test as much as another test does.
     testBusy:
-      verifyMutation.isPending || activeVerification !== null || status.data?.verifying === true,
+      verifyMutation.isPending ||
+      copyMutation.isPending ||
+      activeVerification !== null ||
+      status.data?.slotHolder?.type === "backup.copy.run" ||
+      status.data?.verifying === true,
     onTestRestore: (backup) => verifyMutation.mutate(backup.name),
     onRestore: openRestore,
     onDelete: openDelete,

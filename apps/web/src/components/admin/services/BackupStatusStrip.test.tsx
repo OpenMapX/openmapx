@@ -230,6 +230,7 @@ describe("BackupStatusStrip", () => {
     const restoreTest = (
       outcome: "passed" | "failed" | "skipped",
       message: string | null = null,
+      reason: NonNullable<AdminBackupStatus["lastRestoreTest"]>["reason"] = null,
     ): NonNullable<AdminBackupStatus["lastRestoreTest"]> => ({
       at: "2026-11-30T06:00:00.000Z",
       backup: "backup-2026-11-30",
@@ -237,9 +238,14 @@ describe("BackupStatusStrip", () => {
       durationMs: 412_000,
       skipped: outcome === "skipped" ? "disk" : null,
       message,
+      reason,
     });
     const fact = async () =>
       (await screen.findByText("Last restore test")).parentElement as HTMLElement;
+    const failedAlert = () =>
+      screen
+        .getByText(/The restore test of backup-2026-11-30/)
+        .closest("[role=alert]") as HTMLElement;
 
     it("shows the last weekly test that passed, the backup it tested and that the weekly test is on", async () => {
       serveStatus({ lastRestoreTest: restoreTest("passed") });
@@ -249,23 +255,85 @@ describe("BackupStatusStrip", () => {
       expect(cell).toHaveTextContent(/backup-2026-11-30, 6 min 52 s/);
       expect(cell).toHaveTextContent("Weekly test on");
       expect(screen.queryByText(/restore test of/i)).toBeNull();
+      expect(cell).not.toHaveTextContent("Message from the operations agent:");
     });
 
-    it("reports a failed test with the agent's note", async () => {
-      serveStatus({ lastRestoreTest: restoreTest("failed", "pg_restore exited with code 1") });
+    it("shows the agent's note on a passed test, labelled and in English", async () => {
+      const note = "Free space on the Docker filesystem could not be measured";
+      serveStatus({ lastRestoreTest: restoreTest("passed", note) });
+      render(<BackupStatusStrip />, { wrapper });
+      const cell = await fact();
+      expect(cell).toHaveTextContent(`Message from the operations agent: ${note}`);
+      expect(within(cell).getByText(note)).toHaveAttribute("lang", "en");
+    });
+
+    it("reports a failed test by its recorded reason, with the agent's message as labelled detail", async () => {
+      serveStatus({
+        lastRestoreTest: restoreTest("failed", "pg_restore exited with code 1", "restore_failed"),
+      });
       render(<BackupStatusStrip />, { wrapper });
       expect(within(await fact()).getByText("Failed")).toBeVisible();
-      const alert = screen
-        .getByText(/The restore test of backup-2026-11-30 .* failed/)
-        .closest("[role=alert]") as HTMLElement;
-      expect(within(alert).getByText("pg_restore exited with code 1")).toBeVisible();
+      const alert = failedAlert();
+      expect(alert).toHaveTextContent(
+        /failed: the database dump did not load into a throwaway database\./,
+      );
+      expect(alert).toHaveTextContent("Message from the operations agent:");
+      expect(within(alert).getByText("pg_restore exited with code 1")).toHaveAttribute(
+        "lang",
+        "en",
+      );
     });
 
-    it("explains a test skipped for lack of space", async () => {
+    it.each([
+      ["image_missing", /failed: the PostgreSQL image the test needs is not on this host\./],
+      ["docker_error", /failed: Docker could not run the throwaway database\./],
+      ["digest_mismatch", /failed: the database dump does not match its manifest\./],
+      ["cancelled", /was cancelled before it finished\./],
+    ] as const)("names the cause %s in the headline", async (reason, headline) => {
+      serveStatus({ lastRestoreTest: restoreTest("failed", "detail", reason) });
+      render(<BackupStatusStrip />, { wrapper });
+      await fact();
+      expect(failedAlert()).toHaveTextContent(headline);
+    });
+
+    it.each([null, "other"] as const)(
+      "claims no cause for a failed test with reason %s",
+      async (reason) => {
+        serveStatus({ lastRestoreTest: restoreTest("failed", null, reason) });
+        render(<BackupStatusStrip />, { wrapper });
+        await fact();
+        const alert = failedAlert();
+        expect(alert).toHaveTextContent(/The restore test of backup-2026-11-30 \(.*\) failed\.$/);
+        expect(alert).not.toHaveTextContent("Message from the operations agent:");
+      },
+    );
+
+    it("explains a test skipped for lack of space and shows the agent's measurement", async () => {
       serveStatus({ lastRestoreTest: restoreTest("skipped", "12 GB free, 30 GB needed") });
       render(<BackupStatusStrip />, { wrapper });
       expect(within(await fact()).getByText("Skipped")).toBeVisible();
-      expect(screen.getByText(/was skipped: the Docker filesystem lacks free space/)).toBeVisible();
+      const alert = screen
+        .getByText(/was skipped: the Docker filesystem lacks free space/)
+        .closest("[role=alert]") as HTMLElement;
+      expect(alert).toHaveTextContent(
+        "Message from the operations agent: 12 GB free, 30 GB needed",
+      );
+      expect(within(alert).getByText("12 GB free, 30 GB needed")).toHaveAttribute("lang", "en");
+    });
+
+    it("says a restore test runs without naming a backup when its job names none", async () => {
+      serveStatus({
+        verification: {
+          jobId: "job-verify",
+          name: null,
+          level: "restore",
+          status: "queued",
+          startedAt: null,
+        },
+      });
+      render(<BackupStatusStrip />, { wrapper });
+      expect(await screen.findByText("A restore test is queued.")).toBeVisible();
+      expect(screen.queryByText(/restore test of\s+is/)).toBeNull();
     });
 
     it("names the backup under test and links its job instead of a generic holder notice", async () => {
@@ -296,13 +364,20 @@ describe("BackupStatusStrip", () => {
         expect.stringContaining("job-verify"),
       );
       expect(screen.queryByText(/A backup verification/)).toBeNull();
-      expect(screen.queryByText("A restore test is running.")).toBeNull();
+      expect(screen.queryByText(/holds the restore-test lock/)).toBeNull();
     });
 
-    it("says a host command's test runs when no job names one", async () => {
+    it("says a host command's test holds the lock and how to clear a stale one", async () => {
       serveStatus({ verifying: true });
       render(<BackupStatusStrip />, { wrapper });
-      expect(await screen.findByText("A restore test is running.")).toBeVisible();
+      const alert = (
+        await screen.findByText(
+          "A restore test started from the host command line holds the restore-test lock.",
+        )
+      ).closest("[role=alert]") as HTMLElement;
+      expect(alert).toHaveTextContent(
+        "If no such command is running, the lock was left behind: on the host, openmapx control status shows it and openmapx control clear --lock restore-test removes it.",
+      );
     });
 
     it("says when the weekly test is off and none was recorded", async () => {

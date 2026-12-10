@@ -520,7 +520,8 @@
         "ok": true,
         "durationMs": 412000,
         "skipped": null,
-        "message": "Free space on the Docker filesystem could not be measured"
+        "message": "Free space on the Docker filesystem could not be measured",
+        "reason": null
       },
       "verification": null,
       "verifying": false
@@ -622,7 +623,8 @@
         "ok": false,
         "durationMs": 95000,
         "skipped": null,
-        "message": "pg_restore exited with code 1"
+        "message": "pg_restore exited with code 1",
+        "reason": "restore_failed"
       },
       "count": 3,
       "totalBytes": 23354949632

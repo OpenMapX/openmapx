@@ -15,6 +15,8 @@ import {
   BACKUP_PRUNE_MAX_PROBLEMS,
   BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH,
   BACKUP_RESTORE_TESTS_MAX,
+  type BackupRestoreTestReason,
+  receivedBackupRestoreTestReasonSchema,
 } from "../ops/backup-prune";
 import { atomicWrite } from "../release-files";
 import { BACKUP_MAX_COMPONENTS, type BackupManifest } from "./backup-manifest";
@@ -67,6 +69,11 @@ export interface RestoreTestResult {
   skipped: "disk" | null;
   /** A note on the outcome, at most `BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH` characters. */
   message: string | null;
+  /**
+   * Why a failed test failed. Absent from a passed or skipped test and from
+   * one recorded before reasons were; a value a later release added reads as `other`.
+   */
+  reason?: BackupRestoreTestReason;
 }
 
 export interface BackupCheckRecord {
@@ -108,6 +115,7 @@ const restoreTestResultSchema = z.object({
   durationMs: z.number().int().min(0).safe(),
   skipped: z.enum(["disk"]).nullable(),
   message: z.string().max(BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH).nullable(),
+  reason: receivedBackupRestoreTestReasonSchema,
 });
 
 const empty = (): BackupCheckRecord => ({
@@ -189,8 +197,8 @@ function pruneOf(value: unknown): BackupPruneRecord | null {
 function restoreTestOf(value: unknown): RestoreTestResult | null {
   const parsed = restoreTestResultSchema.safeParse(value);
   if (!parsed.success) return null;
-  const { at, backup, ok, durationMs, skipped, message } = parsed.data;
-  return { at, backup, ok, durationMs, skipped, message };
+  const { at, backup, ok, durationMs, skipped, message, reason } = parsed.data;
+  return { at, backup, ok, durationMs, skipped, message, ...(reason ? { reason } : {}) };
 }
 
 /** The read restore tests, in their order; one this release cannot hold is dropped alone. */

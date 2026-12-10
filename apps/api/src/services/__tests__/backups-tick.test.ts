@@ -1202,6 +1202,32 @@ describe("runBackupsTick, verify step", () => {
     await expect(tickAt(THURSDAY_W49)).resolves.toHaveLength(1);
   });
 
+  it("raises two weeks without a pass from the setup time, though retention keeps only three days of backups", async () => {
+    settings({ keepLocal: 3 });
+    // Thursday of 2026-W50; count retention has left the three newest daily backups.
+    inventory(["s8", "s9", "s10"]);
+    const verifyFailedRaise = (): AttentionInput | undefined =>
+      state.attention.flatMap((call) =>
+        call[0] === "raise" && call[1].key === "backup-verify-failed" ? [call[1]] : [],
+      )[0];
+
+    // Installed three weeks ago, in 2026-W47.
+    state.installedAt = new Date("2026-11-19T10:00:00.000Z");
+    await tickAt("2026-12-10T12:00:00.000Z");
+    expect(verifyFailedRaise()).toMatchObject({
+      title: "No restore test passed for two weeks",
+      occurrenceRef: "2026-W49",
+    });
+
+    // Without a setup time the oldest backup, two days old, is all there is: nothing yet.
+    for (const installedAt of [null, new Error("database unavailable")]) {
+      state.attention = [];
+      state.installedAt = installedAt;
+      await tickAt("2026-12-10T12:00:00.000Z");
+      expect(verifyFailedRaise()).toBeUndefined();
+    }
+  });
+
   it("raises the failed test from the record", async () => {
     inventory(["s2", "s3"]);
     restoreTests([test("s3", MONDAY_W49, "failed")]);

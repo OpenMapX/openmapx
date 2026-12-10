@@ -1268,6 +1268,7 @@ describe("administrative backup runtime", () => {
             durationMs: 7,
             skipped: null,
             message: ok ? null : "pg_restore exited with code 1",
+            ...(ok ? {} : { reason: "restore_failed" as const }),
           });
         });
         if (!ok) throw new OpsExecutionFailure("runtime", {});
@@ -1311,7 +1312,7 @@ describe("administrative backup runtime", () => {
 
     it("reports a failed restore test the CLI recorded although the CLI exited with an error", async () => {
       const cli = { run: vi.fn() as unknown as FixedCliRunner };
-      const { rootDir, infraDir, verify } = await store({
+      const { rootDir, infraDir, verify, list } = await store({
         runFixedCli: (args, options) => cli.run(args, options),
       });
       cli.run = recordingCli(infraDir, rootDir, false).run;
@@ -1319,6 +1320,12 @@ describe("administrative backup runtime", () => {
         integrity: { ok: true },
         restoreTest: { ok: false, skipped: null },
       });
+      // The recorded reason is carried to the inventory.
+      const after = await list();
+      expect(after.restoreTests).toEqual([
+        expect.objectContaining({ backup: "b2", ok: false, reason: "restore_failed" }),
+      ]);
+      expect(parseOpsResult("backup.list", after)).toEqual(after);
     });
 
     it("fails a restore test the CLI did not record", async () => {

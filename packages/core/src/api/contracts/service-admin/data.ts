@@ -80,10 +80,24 @@ const adminBackupRestoreTestCheckSchema = z.strictObject({
   skipped: z.enum(["disk"]).nullable(),
 });
 /**
+ * Why a restore test failed. `other` is a reason this release does not know,
+ * which the agent may have recorded in a later release.
+ */
+export const ADMIN_BACKUP_RESTORE_TEST_REASONS = [
+  "restore_failed",
+  "image_missing",
+  "docker_error",
+  "digest_mismatch",
+  "cancelled",
+  "other",
+] as const;
+/**
  * One recorded restore test: the backup it tested, when it started, how long
  * it ran, and whether the platform dump loaded. `skipped: "disk"` means it did
  * not run for lack of free space. `message` is the agent's English note, such
- * as why it failed or that free space could not be measured.
+ * as why it failed or that free space could not be measured. `reason` says
+ * why a failed test failed; null for a passed or skipped test and for one
+ * recorded without a reason.
  */
 const adminBackupRestoreTestSchema = z.strictObject({
   at: adminTimestampSchema,
@@ -92,6 +106,7 @@ const adminBackupRestoreTestSchema = z.strictObject({
   durationMs: adminCountSchema,
   skipped: z.enum(["disk"]).nullable(),
   message: z.string().nullable(),
+  reason: z.enum(ADMIN_BACKUP_RESTORE_TEST_REASONS).nullable(),
 });
 /** What a verification checks: every file's digest, or that the platform dump loads into a throwaway database. */
 export const ADMIN_BACKUP_VERIFY_LEVELS = ["integrity", "restore"] as const;

@@ -773,6 +773,7 @@ describe("backup administration", () => {
       durationMs: 412000,
       skipped: null,
       message: "Free space on the Docker filesystem could not be measured",
+      reason: null,
     },
     verification: {
       jobId: "job-verify",
@@ -1343,6 +1344,13 @@ describe("backup administration", () => {
           fakeSession.user.id,
           "route-retained-mutation-fixture-0201",
         );
+        expect(mockWriteAuditLog).toHaveBeenCalledTimes(1);
+        expect(callArg(mockWriteAuditLog, 0, 0)).toMatchObject({
+          actorId: fakeSession.user.id,
+          action: "backup.verify",
+          targetId: "nightly",
+          details: { level, jobId: "job-123" },
+        });
       },
     );
 
@@ -1351,6 +1359,7 @@ describe("backup administration", () => {
       mockJobRunnerFindActive.mockResolvedValue({ id: "job-running", status: "running" });
       const response = await app.inject(verifyRequest());
       expect(response.json()).toEqual({ ok: true, jobId: "job-retained" });
+      expect(mockWriteAuditLog).not.toHaveBeenCalled();
       expect(mockLookupMaintenanceJob).toHaveBeenCalledWith(
         "backup.verify.run",
         { name: "nightly", level: "restore" },
@@ -1382,13 +1391,17 @@ describe("backup administration", () => {
       const response = await app.inject(verifyRequest());
       expect(response.statusCode).toBe(409);
       expect(response.json()).toEqual({ error: "A copy or restore test is already running" });
+      expect(mockWriteAuditLog).not.toHaveBeenCalled();
     });
 
     it("refuses a restore test while a host command's test runs or an update is active", async () => {
       mockExecuteAndWait.mockResolvedValueOnce(listing([backup("nightly")], { verifying: true }));
       const hostTest = await app.inject(verifyRequest());
       expect(hostTest.statusCode).toBe(409);
-      expect(hostTest.json()).toEqual({ error: "A copy or restore test is already running" });
+      expect(hostTest.json()).toEqual({
+        error:
+          "A restore test started from the host command line holds the restore-test lock. If no such command is running, 'openmapx control status' shows the lock and 'openmapx control clear --lock restore-test' removes it",
+      });
 
       interruption.now = "update";
       mockExecuteAndWait.mockResolvedValueOnce(listing([backup("nightly")]));
@@ -1401,6 +1414,7 @@ describe("backup administration", () => {
       const integrity = await app.inject(verifyRequest({ level: "integrity" }));
       expect(integrity.statusCode).toBe(200);
       expect(mockJobRunnerEnqueue).toHaveBeenCalledTimes(1);
+      expect(mockWriteAuditLog).toHaveBeenCalledTimes(1);
     });
 
     it("refuses a missing, a corrupt and, for a restore test, a services backup", async () => {

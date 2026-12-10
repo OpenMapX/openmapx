@@ -90,10 +90,7 @@ interface Overrides {
   >;
   now?: Date;
   verify?: Partial<
-    Pick<
-      BackupAttentionInput,
-      "restoreTests" | "verifyRuns" | "verifyWeekly" | "oldestInstanceBackupAt"
-    >
+    Pick<BackupAttentionInput, "restoreTests" | "verifyRuns" | "verifyWeekly" | "monitoredSince">
   >;
 }
 
@@ -354,7 +351,7 @@ describe("restore test item", () => {
       now: inWeek("2026-W50"),
       verify: {
         restoreTests: [],
-        oldestInstanceBackupAt: inWeek("2026-W46").toISOString(),
+        monitoredSince: inWeek("2026-W46").toISOString(),
         verifyWeekly: true,
       },
     });
@@ -371,7 +368,7 @@ describe("restore test item", () => {
           restoreTest(new Date(now.getTime() - 7 * DAY).toISOString(), "skipped"),
           restoreTest(new Date(now.getTime() - 14 * DAY).toISOString(), "skipped"),
         ],
-        oldestInstanceBackupAt: inWeek("2026-W40").toISOString(),
+        monitoredSince: inWeek("2026-W40").toISOString(),
         verifyWeekly: true,
       },
     });
@@ -389,7 +386,7 @@ describe("restore test item", () => {
         now: inWeek(now),
         verify: {
           restoreTests: [],
-          oldestInstanceBackupAt: inWeek(oldest).toISOString(),
+          monitoredSince: inWeek(oldest).toISOString(),
           verifyWeekly,
         },
       });
@@ -409,7 +406,7 @@ describe("restore test item", () => {
         now,
         verify: {
           restoreTests: [restoreTest(passedAt.toISOString(), "passed")],
-          oldestInstanceBackupAt: inWeek("2026-W40").toISOString(),
+          monitoredSince: inWeek("2026-W40").toISOString(),
           verifyWeekly: true,
         },
       });
@@ -459,7 +456,7 @@ describe("restore test item", () => {
       verify: {
         restoreTests: [restoreTest(at(1), "passed"), restoreTest(at(30), "failed")],
         verifyRuns: [verifyRun(at(3)), verifyRun(at(4))],
-        oldestInstanceBackupAt: inWeek("2026-W40").toISOString(),
+        monitoredSince: inWeek("2026-W40").toISOString(),
         verifyWeekly: true,
       },
     });
@@ -472,9 +469,78 @@ describe("restore test item", () => {
     expect(skippedNewest.resolve).not.toContain(VERIFY_FAILED);
   });
 
+  it("raises two failed jobs this week over an older failed test that was acknowledged", () => {
+    const now = inWeek("2026-W50");
+    const at = (hours: number) => new Date(now.getTime() - hours * HOUR).toISOString();
+    const result = evaluate({
+      now,
+      verify: {
+        restoreTests: [restoreTest(inWeek("2026-W47").toISOString(), "failed")],
+        verifyRuns: [verifyRun(at(2)), verifyRun(at(5))],
+        monitoredSince: inWeek("2026-W40").toISOString(),
+        verifyWeekly: true,
+      },
+    });
+    expect(raised(result, VERIFY_FAILED)).toMatchObject({
+      title: "Restore tests failed twice this week",
+      occurrenceRef: "2026-W50",
+    });
+  });
+
+  it("raises two weeks without a pass over an older failed test, naming the later week", () => {
+    const failedAt = inWeek("2026-W46").toISOString();
+    const result = evaluate({
+      now: inWeek("2026-W50"),
+      verify: {
+        restoreTests: [restoreTest(failedAt, "failed", "scheduled-b")],
+        verifyRuns: [],
+        monitoredSince: inWeek("2026-W40").toISOString(),
+        verifyWeekly: true,
+      },
+    });
+    const item = raised(result, VERIFY_FAILED);
+    expect(item).toMatchObject({
+      title: "No restore test passed for two weeks",
+      occurrenceRef: "2026-W49",
+    });
+    expect(item.detail).toContain(`scheduled-b, failed at ${failedAt}`);
+    // A test that failed after the later week ended is the newest occurrence.
+    const freshFailure = new Date(inWeek("2026-W50").getTime() - HOUR).toISOString();
+    const fresh = evaluate({
+      now: inWeek("2026-W50"),
+      verify: {
+        restoreTests: [restoreTest(freshFailure, "failed")],
+        verifyRuns: [],
+        monitoredSince: inWeek("2026-W40").toISOString(),
+        verifyWeekly: true,
+      },
+    });
+    expect(raised(fresh, VERIFY_FAILED).occurrenceRef).toBe(freshFailure);
+  });
+
+  it("names the recorded cause of a failed test and only a neutral sentence without one", () => {
+    const T = hoursAgo(5);
+    const withReason = evaluate({
+      verify: { restoreTests: [{ ...restoreTest(T, "failed"), reason: "image_missing" }] },
+    });
+    expect(raised(withReason, VERIFY_FAILED).detail).toBe(
+      `The restore test of scheduled-a that started at ${T} failed: the PostgreSQL image the test needs is not on this host.`,
+    );
+    for (const reason of [undefined, "other"] as const) {
+      const neutral = evaluate({
+        verify: {
+          restoreTests: [{ ...restoreTest(T, "failed"), ...(reason ? { reason } : {}) }],
+        },
+      });
+      expect(raised(neutral, VERIFY_FAILED).detail).toBe(
+        `The restore test of scheduled-a that started at ${T} failed.`,
+      );
+    }
+  });
+
   it("decides nothing about restore tests from an agent that reports none", () => {
     const result = evaluate({
-      verify: { verifyWeekly: true, oldestInstanceBackupAt: hoursAgo(90 * 24) },
+      verify: { verifyWeekly: true, monitoredSince: hoursAgo(90 * 24) },
     });
     expect([...raisedKeys(result), ...result.resolve]).not.toContain(VERIFY_FAILED);
   });

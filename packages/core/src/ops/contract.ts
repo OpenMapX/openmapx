@@ -44,12 +44,14 @@ import {
   BACKUP_INVENTORY_MAX_IMPORT_LEFTOVERS,
   BACKUP_PRUNE_MAX_PROBLEMS,
   BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH,
+  BACKUP_RESTORE_TEST_REASONS,
   BACKUP_RESTORE_TESTS_MAX,
   BACKUP_STORE_MAX_ENTRIES,
   backupPrunePreviewSchema,
   backupPruneProofSchema,
   backupPruneResultSchema,
   backupTimestampSchema,
+  receivedBackupRestoreTestReasonSchema,
 } from "./backup-prune";
 import {
   configurationGenerationRevisionSchema,
@@ -1200,6 +1202,12 @@ const backupRestoreTestResult = z.strictObject({
   durationMs: z.number().int().min(0).safe(),
   skipped: z.enum(["disk"]).nullable(),
   message: z.string().max(BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH).nullable(),
+  /** Why a failed test failed; absent from a test recorded before reasons were. */
+  reason: z.enum(BACKUP_RESTORE_TEST_REASONS).optional(),
+});
+/** As a reader takes it: a reason a later agent added reads as `other`. */
+const receivedBackupRestoreTestResult = backupRestoreTestResult.extend({
+  reason: receivedBackupRestoreTestReasonSchema,
 });
 /**
  * What an exported backup's manifest says about it. The scope is checked by
@@ -2136,6 +2144,9 @@ const receivedResultSchemas = {
         z.array(engineHoldSchema).max(64),
       )
       .optional(),
+  }),
+  "backup.list": OPS_RESULT_SCHEMAS["backup.list"].extend({
+    restoreTests: z.array(receivedBackupRestoreTestResult).max(BACKUP_RESTORE_TESTS_MAX).optional(),
   }),
   "serviceRepository.inspect": serviceRepositoryInspectResultSchema.extend({
     missingHostPaths: serviceRepositoryInspectResultSchema.shape.missingHostPaths.optional(),

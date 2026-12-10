@@ -48,6 +48,7 @@ export const AUDIT_ACTIONS = {
   "backup.download": target("backup"),
   "backup.prune": target("backup"),
   "backup.restore": target("backup"),
+  "backup.verify": target("backup"),
   "cache.clear": target("cache"),
   "compose.render": target("configuration"),
   "configuration.migration.apply": target("configuration_migration"),

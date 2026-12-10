@@ -18,6 +18,7 @@ export const ListAdminAuditLogAction = {
   backupdownload: "backup.download",
   backupprune: "backup.prune",
   backuprestore: "backup.restore",
+  backupverify: "backup.verify",
   cacheclear: "cache.clear",
   composerender: "compose.render",
   configurationmigrationapply: "configuration.migration.apply",
