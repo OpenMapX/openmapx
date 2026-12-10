@@ -153,6 +153,44 @@ describe("renderComposeForRepo", () => {
     },
   );
 
+  it("refuses to render while a restore-instance run is open, before writing anything", async () => {
+    writeManifest("alpha", { ...baseManifest, id: "alpha" });
+    const infraDir = join(tmp, "infra", "docker");
+    const open = {
+      version: 1 as const,
+      runId: "r1",
+      backup: "b1",
+      manifestSha256: "a".repeat(64),
+      cliRelease: null,
+      startedAt: "2026-12-02T09:00:00.000Z",
+      steps: {},
+      wrote: [],
+      lease: null,
+      completedAt: null,
+    };
+    coreServices.writeRestoreInstanceState(infraDir, open);
+    const render = (extra: { restoreInstanceRunId?: string } = {}) =>
+      renderComposeForRepo({ rootDir: tmp, domain: "example.com", services: ["alpha"], ...extra });
+
+    await expect(render()).rejects.toThrow(coreServices.RESTORE_IN_PROGRESS_MESSAGE);
+    await expect(render({ restoreInstanceRunId: "r2" })).rejects.toThrow(
+      coreServices.RESTORE_IN_PROGRESS_MESSAGE,
+    );
+    // The run's kit files and keys must not appear beside it.
+    expect(readdirSync(infraDir).sort()).toEqual(["state"]);
+    expect(readdirSync(join(infraDir, "state"))).toEqual(["restore-instance.json"]);
+
+    // The run that wrote the file renders.
+    await render({ restoreInstanceRunId: "r1" });
+    expect(existsSync(generatedCompose())).toBe(true);
+
+    coreServices.writeRestoreInstanceState(infraDir, {
+      ...open,
+      completedAt: "2026-12-02T10:00:00.000Z",
+    });
+    await render();
+  });
+
   it("refuses a deployment .env that is not the operator's own, and loads none of it", async () => {
     writeManifest("alpha", { id: "alpha", ...baseManifest });
     const env = join(tmp, "infra", "docker", ".env");

@@ -308,6 +308,48 @@ describe("fixed Docker runtime adapters", () => {
     );
   });
 
+  it("refuses a whole-stack start while a restore-instance run is open", async () => {
+    const prepared = await preparedStack(["motis", "postgis"]),
+      calls: string[][] = [];
+    const runtime = createDockerRuntime({
+      stack: prepared.stack,
+      fileExists: existsSync,
+      ownedServices,
+      execFile: async (file, args) => {
+        calls.push([...args]);
+        if (args.includes("config")) return readPreparedDockerConfig(prepared.stack, file, args);
+        return { stdout: "", stderr: "" };
+      },
+    });
+    const open = {
+      version: 1 as const,
+      runId: "r1",
+      backup: "b1",
+      manifestSha256: "a".repeat(64),
+      cliRelease: null,
+      startedAt: "2026-12-02T09:00:00.000Z",
+      steps: {},
+      wrote: [],
+      lease: null,
+      completedAt: null,
+    };
+    services.writeRestoreInstanceState(prepared.stack.infraDir, open);
+    const start = {
+      kind: "stack.start",
+      expectedConfigurationRevisionId: prepared.revisionId,
+    } as const;
+    await expect(dispatchOpsOperation(runtime, start, context())).rejects.toThrow(
+      services.RESTORE_IN_PROGRESS_MESSAGE,
+    );
+    expect(calls).toEqual([]);
+    services.writeRestoreInstanceState(prepared.stack.infraDir, {
+      ...open,
+      completedAt: "2026-12-02T10:00:00.000Z",
+    });
+    await dispatchOpsOperation(runtime, start, context());
+    expect(calls.some((args) => args.includes("up"))).toBe(true);
+  });
+
   it("names only the frozen generated closure", async () => {
     const prepared = await preparedStack(["motis", "tiles", "web"]),
       calls: string[][] = [];

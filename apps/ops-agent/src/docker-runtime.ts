@@ -893,6 +893,8 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
     }
   };
   runtime["stack.start"] = async (operation, context) => {
+    // Nothing starts the stack while a restore-instance run is open.
+    services.assertNoRestoreInProgress(options.stack.infraDir);
     // A generation an earlier release rendered can still name services this
     // release retired; only their removal may touch them.
     const retired = (await options.retiredServiceIds?.()) ?? new Set<string>();

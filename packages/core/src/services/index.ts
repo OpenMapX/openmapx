@@ -615,6 +615,20 @@ export {
   resolveRequirement,
 } from "./resolver";
 export {
+  assertNoRestoreInProgress,
+  RESTORE_IN_PROGRESS_MESSAGE,
+  RESTORE_INSTANCE_PLATFORM_FILE,
+  RESTORE_INSTANCE_STATE_FILE,
+  RESTORE_INSTANCE_STATE_MAX_BYTES,
+  RESTORE_INSTANCE_STEPS,
+  RestoreInProgressError,
+  type RestoreInstanceState,
+  type RestoreInstanceStep,
+  type RestoreInstanceStepRecord,
+  readRestoreInstanceState,
+  writeRestoreInstanceState,
+} from "./restore-instance-state";
+export {
   isRuntimeResourceKey,
   materializeServiceConfigKey,
   memoryHostVariable,

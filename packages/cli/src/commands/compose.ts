@@ -64,6 +64,11 @@ export interface RenderRepoOptions {
   release?: coreServices.ReleaseManifest | null;
   /** Pull the images this host lacks before the generation records them (`compose up`). */
   pullMissingImages?: boolean;
+  /**
+   * The restore-instance run rendering. While a run's progress file is open,
+   * a render refuses before it writes anything, unless it names that run.
+   */
+  restoreInstanceRunId?: string;
 }
 
 export interface RenderRepoResult {
@@ -204,6 +209,18 @@ export function rotateRedisPasswordForRepo(
   return { passwordPath, aclPath };
 }
 
+/**
+ * A render writes keys, the instance id and `.env` before it commits, and a
+ * restore-instance run refuses kit files it did not write; so the commit's
+ * start guard is checked before any of them, too.
+ */
+function assertRenderOutsideRestore(infraDir: string, opts: RenderRepoOptions): void {
+  coreServices.assertNoRestoreInProgress(
+    infraDir,
+    opts.restoreInstanceRunId === undefined ? {} : { runId: opts.restoreInstanceRunId },
+  );
+}
+
 export async function renderComposeForRepo(opts: RenderRepoOptions): Promise<RenderRepoResult> {
   assertCliExecutionAvailable();
   const paths = repoPaths(opts.rootDir);
@@ -213,6 +230,7 @@ export async function renderComposeForRepo(opts: RenderRepoOptions): Promise<Ren
     const refusal = openUpdateRefusal(paths.infraDir, "compose render");
     if (refusal) throw new Error(refusal);
   }
+  assertRenderOutsideRestore(paths.infraDir, opts);
   coreServices.assertDeploymentEnvironmentFile(join(paths.infraDir, ".env"));
   coreServices.readAppliedReleaseSelection(paths.infraDir);
   assertCliDeploymentSecrets();
@@ -230,6 +248,7 @@ export async function renderComposeWithWriter(
   coreServices.assertConfigurationGenerationWriter(writer);
   const paths = repoPaths(opts.rootDir);
   assertCliExecutionAvailable();
+  assertRenderOutsideRestore(paths.infraDir, opts);
   // The deployment's user, which the generation's containers run as. A host
   // render takes it from .env or, where it has none, from the checkout's
   // owner, and writes it there. The operations agent's fixed CLI only reads
@@ -407,6 +426,9 @@ export async function renderComposeWithWriter(
       ? { expectedCurrentRevisionId: opts.expectedCurrentRevisionId }
       : {}),
     ...(opts.revisionId ? { revisionId: opts.revisionId } : {}),
+    ...(opts.restoreInstanceRunId === undefined
+      ? {}
+      : { restoreInstanceRunId: opts.restoreInstanceRunId }),
   });
   for (const problem of committed.stackFileProblems) log.warn(problem);
   for (const { level, message } of committed.serviceFileReport) log[level](message);

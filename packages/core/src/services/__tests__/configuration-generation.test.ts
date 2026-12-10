@@ -68,6 +68,7 @@ import {
   releaseManifestDigest,
 } from "../release-manifest";
 import { releaseUpdateDirectory, writeReleaseRecordAtomically } from "../release-updates";
+import { RESTORE_IN_PROGRESS_MESSAGE, writeRestoreInstanceState } from "../restore-instance-state";
 import { TRAEFIK_ROUTES_FILE } from "../traefik-files";
 import type { LoadedService } from "../types";
 
@@ -120,6 +121,41 @@ function input(overrides: Partial<ConfigurationInput> = {}): ConfigurationInput 
 }
 
 describe("configuration generations", () => {
+  it("refuses to commit a generation during a restore", async () => {
+    const { infraDir } = checkout();
+    const open = {
+      version: 1 as const,
+      runId: "r1",
+      backup: "b1",
+      manifestSha256: "a".repeat(64),
+      cliRelease: null,
+      startedAt: "2026-12-02T09:00:00.000Z",
+      steps: {},
+      wrote: [],
+      lease: null,
+      completedAt: null,
+    };
+    writeRestoreInstanceState(infraDir, open);
+    const options = { infraDir, services, input: input() };
+    await expect(commitConfigurationGeneration(options)).rejects.toThrow(
+      RESTORE_IN_PROGRESS_MESSAGE,
+    );
+    // Nothing was written before the refusal.
+    expect(existsSync(join(infraDir, CONFIGURATION_GENERATIONS))).toBe(false);
+    expect(currentConfigurationGeneration(infraDir)).toBeNull();
+    await expect(
+      withConfigurationGenerationWriter(infraDir, (writer) => writer.commit(options)),
+    ).rejects.toThrow(RESTORE_IN_PROGRESS_MESSAGE);
+    await expect(
+      commitConfigurationGeneration({ ...options, restoreInstanceRunId: "r2" }),
+    ).rejects.toThrow(RESTORE_IN_PROGRESS_MESSAGE);
+    await expect(
+      commitConfigurationGeneration({ ...options, restoreInstanceRunId: "r1" }),
+    ).resolves.toBeDefined();
+    writeRestoreInstanceState(infraDir, { ...open, completedAt: "2026-12-02T10:00:00.000Z" });
+    await expect(commitConfigurationGeneration(options)).resolves.toBeDefined();
+  });
+
   it("carries opaque managed credential revision through unrelated CLI renders", async () => {
     const { infraDir } = checkout();
     expect(readAppliedServiceIds(infraDir, services)).toBeNull();

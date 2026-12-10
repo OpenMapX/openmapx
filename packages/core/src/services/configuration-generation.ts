@@ -100,6 +100,7 @@ import {
   ServiceFileError,
 } from "./release-service-files";
 import { releaseUpdateGenerations } from "./release-updates";
+import { assertNoRestoreInProgress } from "./restore-instance-state";
 import {
   buildApiServiceEnv,
   expandServiceSelection,
@@ -266,6 +267,11 @@ export interface CommitConfigurationOptions {
    * reads as no hold.
    */
   engineHolds?: readonly EngineHold[];
+  /**
+   * The restore-instance run this commit belongs to. While a run's progress
+   * file is open, only a commit naming that run passes.
+   */
+  restoreInstanceRunId?: string;
 }
 
 export interface CommittedConfiguration {
@@ -2115,6 +2121,10 @@ async function commitOwnedConfigurationGeneration(
     throw new Error("Bad expected current generation");
   options.signal?.throwIfAborted();
   const { infraDir } = options;
+  assertNoRestoreInProgress(
+    infraDir,
+    options.restoreInstanceRunId === undefined ? {} : { runId: options.restoreInstanceRunId },
+  );
   ensureTraefikDynamicDirectory(infraDir);
   const release = options.releaseServiceFiles ?? releaseServiceFiles(options.services);
   const rendered = renderConfiguration({ ...options, releaseServiceFiles: release });
