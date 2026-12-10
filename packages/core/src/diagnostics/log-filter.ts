@@ -1,0 +1,66 @@
+import { type PersonalDataContext, safeProcessDiagnostic, scrubPersonalData } from "./scrub";
+
+export const PINO_SERVICE_IDS = ["api", "data-manager"] as const;
+export const GEOCODER_SERVICE_PATTERN = /^(nominatim|photon|pelias.*)$/;
+
+export function isDroppedLine(serviceId: string | null, line: string): boolean {
+  return (
+    /\b(GET|POST|PUT|DELETE|HEAD|PATCH|OPTIONS) \/\S*/.test(line) ||
+    /(^|\s)(DETAIL|STATEMENT):\s/.test(line) ||
+    (serviceId !== null &&
+      GEOCODER_SERVICE_PATTERN.test(serviceId) &&
+      /search|query|q=/i.test(line))
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function renderPinoLine(line: string): string | null {
+  try {
+    const record: unknown = JSON.parse(line);
+    if (!isRecord(record)) return null;
+    const { time, level, msg, err } = record;
+    if (
+      (typeof time !== "number" && typeof time !== "string") ||
+      typeof level !== "number" ||
+      !Number.isFinite(level) ||
+      typeof msg !== "string"
+    ) {
+      return null;
+    }
+    const timestamp = new Date(time).toISOString();
+    const errorType = isRecord(err) && typeof err.type === "string" ? ` (${err.type})` : "";
+    return `${timestamp} ${level} ${msg}${errorType}`;
+  } catch {
+    return null;
+  }
+}
+
+export function filterServiceLogLines(
+  serviceId: string,
+  lines: readonly string[],
+  context: PersonalDataContext,
+): { lines: string[]; dropped: number } {
+  const filtered: string[] = [];
+  let dropped = 0;
+  const pino = PINO_SERVICE_IDS.some((id) => id === serviceId);
+  for (const line of lines) {
+    const rendered = pino ? renderPinoLine(line) : line;
+    if (rendered === null || isDroppedLine(serviceId, rendered)) {
+      dropped += 1;
+      continue;
+    }
+    filtered.push(scrubPersonalData(safeProcessDiagnostic(rendered), context));
+  }
+  return { lines: filtered, dropped };
+}
+
+export function filterText(text: string, context: PersonalDataContext): string {
+  return text
+    .split("\n")
+    .filter((line) => !isDroppedLine(null, line))
+    .map((line) => scrubPersonalData(safeProcessDiagnostic(line), context))
+    .join("\n");
+}

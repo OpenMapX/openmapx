@@ -1,11 +1,12 @@
 import { StringDecoder } from "node:string_decoder";
-import { stripVTControlCharacters } from "node:util";
+import { safeProcessDiagnostic } from "@openmapx/core/diagnostics";
 import { PROCESS_OUTPUT_TRUNCATED, type ProcessDiagnostics } from "@openmapx/core/ops";
 import {
   DIAGNOSTIC_AUTHORIZATION_SCHEMES,
   DIAGNOSTIC_CREDENTIAL_KEY_SOURCE,
-  scrubSecrets,
 } from "@openmapx/core/scrub-secrets";
+
+export { safeProcessDiagnostic } from "@openmapx/core/diagnostics";
 
 type Stream = "stdout" | "stderr";
 interface OutputOptions {
@@ -15,10 +16,6 @@ interface OutputOptions {
 }
 const CREDENTIAL_KEY_SOURCE = `(?:authorization|${DIAGNOSTIC_CREDENTIAL_KEY_SOURCE})`;
 const CREDENTIAL_KEY = new RegExp(`^${CREDENTIAL_KEY_SOURCE}$`, "i");
-const QUOTED_CREDENTIAL = new RegExp(
-  String.raw`\b(${CREDENTIAL_KEY_SOURCE}\s*[:=]\s*)(["']).*$`,
-  "gi",
-);
 const AUTHORIZATION_SCHEMES = DIAGNOSTIC_AUTHORIZATION_SCHEMES.map((scheme) =>
   scheme.toLowerCase(),
 );
@@ -180,13 +177,6 @@ function controlFree(state: { control: string }, character: string): string {
   if ((code < 32 && ![9, 10, 13].includes(code)) || (code >= 127 && code <= 159)) return "";
   return character;
 }
-export function safeProcessDiagnostic(message: string): string {
-  return scrubSecrets(
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: diagnostic sanitization intentionally strips C0/C1 controls.
-    stripVTControlCharacters(message).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, ""),
-  ).replace(QUOTED_CREDENTIAL, "$1[redacted]");
-}
-
 /** Fixed-size framing, incremental decoding and a rolling redacted tail. Never owns termination. */
 export function createBoundedProcessOutput(options: OutputOptions): {
   write(stream: Stream, chunk: Uint8Array): void;

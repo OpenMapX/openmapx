@@ -23,6 +23,14 @@ and returns those checks, each message redacted, instead of an empty list; the
 result holds up to 1,024 checks. **Run diagnostics** shows the warnings and
 errors as its log; the information lines are in the checks.
 
+**Shared diagnostic filtering.** Core now provides one filter for service logs
+and free text used by diagnostics and notifications. It keeps only the useful
+pino fields for API and data-manager logs, drops request and database-detail
+lines and geocoder searches, and replaces recognised secrets, personal data,
+instance paths and configured domains with placeholders. Notification callers
+can also remove links from titles. Free-text personal names outside the dropped
+lines cannot be recognised reliably; review reports before sharing them.
+
 `openmapx backup restore-instance` runs the checks in its own process in its
 last step and records the ids of the failed checks in
 `infra/docker/state/restore-instance.json`, or a one-line reason when they
