@@ -178,6 +178,29 @@ describe("planTargetRetention", () => {
     expect(result.deletePayloads).toEqual([`${ME}.odd.omxbackup`, `${ME}.old.omxbackup.age`]);
   });
 
+  it("deletes a payload in the variant its readable sidecar does not name, and both with a doomed one", () => {
+    const now = DAY(4);
+    const at = HOURS_BEFORE(now, 1);
+    const result = plan({
+      sidecars: [mine("kept", 3, { encrypted: true }), mine("gone", -40, { encrypted: true })],
+      objects: [
+        { name: `${ME}.kept.omxbackup.json`, size: 1, lastModified: at },
+        { name: `${ME}.kept.omxbackup.age`, size: 1, lastModified: at },
+        { name: `${ME}.kept.omxbackup`, size: 1, lastModified: at },
+        { name: `${ME}.gone.omxbackup.json`, size: 1, lastModified: at },
+        { name: `${ME}.gone.omxbackup.age`, size: 1, lastModified: at },
+        { name: `${ME}.gone.omxbackup`, size: 1, lastModified: at },
+      ],
+      now,
+    });
+    expect(result.deleteSidecars).toEqual([`${ME}.gone.omxbackup.json`]);
+    expect(result.deletePayloads).toEqual([
+      `${ME}.gone.omxbackup`,
+      `${ME}.gone.omxbackup.age`,
+      `${ME}.kept.omxbackup`,
+    ]);
+  });
+
   it("removes own orphan payloads and stale uploads after 24 hours only, never another instance's", () => {
     const now = DAY(4);
     const result = plan({

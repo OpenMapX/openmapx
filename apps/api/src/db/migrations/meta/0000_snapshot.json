@@ -1,5 +1,5 @@
 {
-  "id": "ddfb29f0-8061-4eda-a2fa-86a9e6be6685",
+  "id": "f19ecea8-d705-4655-a208-2da2b2d1bfc5",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -1810,6 +1810,12 @@
         "error": {
           "name": "error",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_failed_at": {
+          "name": "last_failed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }

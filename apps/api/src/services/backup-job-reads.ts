@@ -29,7 +29,7 @@ import {
 import { db } from "../db";
 import { adminJob, adminJobStatusIn } from "../db/admin-job-schema";
 import { systemSetting } from "../db/system-setting-schema";
-import { INTERRUPTED_BY_RESTART_ERROR, INTERRUPTED_BY_UPDATE } from "./job-interruption";
+import { INTERRUPTED_JOB_ERRORS } from "./job-interruption";
 
 /** One admin job row as the backup tick reads it. */
 export interface TickJob {
@@ -168,12 +168,15 @@ export async function readFailedRetentionDeletesSince(since: Date): Promise<stri
   return rows.flatMap((row) => (typeof row.name === "string" ? [row.name] : []));
 }
 
-/** A copy job's stored error that says a restart or an update cut it short. */
-const INTERRUPTED_SQL = sql`${adminJob.error} IN (${INTERRUPTED_BY_RESTART_ERROR}, ${INTERRUPTED_BY_UPDATE})`;
+/** A copy job's stored error that says a restart, an update or a handoff cut it short. */
+const INTERRUPTED_SQL = sql`${adminJob.error} IN (${sql.join(
+  INTERRUPTED_JOB_ERRORS.map((error) => sql`${error}`),
+  sql`, `,
+)})`;
 
 /**
  * How many `backup.copy.run` jobs for `name` failed, not counting those a
- * restart or an update cut short.
+ * restart, an update or a handoff cut short.
  */
 export async function readFailedCopyCount(name: string): Promise<number> {
   const [row] = await db

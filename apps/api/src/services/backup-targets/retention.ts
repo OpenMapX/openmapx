@@ -79,8 +79,10 @@ function payloadOf(
  * before `now`; scheduled copies beyond the `keepOffHost` newest go too, while
  * pre-update, pre-extension-update and manual copies keep only the ceiling.
  * An unreadable sidecar goes only once its loosely read `expiresAt` has
- * passed, and never counts. A deleted sidecar's payload follows it; a payload
- * without a sidecar and an unfinished upload go once they are older than a day.
+ * passed, and never counts. A deleted sidecar's payload follows it, in either
+ * encryption variant; a payload in the variant its readable sidecar does not
+ * name goes at once; a payload without a sidecar and an unfinished upload go
+ * once they are older than a day.
  */
 export function planTargetRetention(input: {
   sidecars: services.SidecarParse[];
@@ -98,34 +100,37 @@ export function planTargetRetention(input: {
   const objects = input.objects.filter((object) => mine(object.name));
   const listed = new Set(objects.map((object) => object.name));
 
-  // Each doomed copy by name, with the payload encryptions its payload may have.
-  const doomed = new Map<string, boolean[]>();
+  // The backup names whose copies go.
+  const doomed = new Set<string>();
   const kept: services.BackupSidecar[] = [];
+  // The payload object each readable own sidecar names.
+  const namedPayloads = new Map<string, string>();
   for (const parse of input.sidecars) {
     if (parse.ok) {
       const { sidecar } = parse;
       if (sidecar.instance !== instanceId) continue;
+      namedPayloads.set(sidecar.name, sidecar.payload.file);
       const until = Math.min(
         Date.parse(sidecar.expiresAt),
         Date.parse(sidecar.createdAt) + ceilingMs,
       );
-      if (until < now) doomed.set(sidecar.name, [sidecar.payload.encrypted]);
+      if (until < now) doomed.add(sidecar.name);
       else kept.push(sidecar);
     } else if (parse.instance === instanceId && parse.name !== null) {
-      if (time(parse.expiresAt) < now) doomed.set(parse.name, [true, false]);
+      if (time(parse.expiresAt) < now) doomed.add(parse.name);
     }
   }
   const scheduled = kept
     .filter((sidecar) => services.backupPurposeOf(sidecar.labels) === "scheduled")
     .sort(newestFirst);
-  for (const sidecar of scheduled.slice(Math.max(0, input.keepOffHost)))
-    doomed.set(sidecar.name, [sidecar.payload.encrypted]);
+  for (const sidecar of scheduled.slice(Math.max(0, input.keepOffHost))) doomed.add(sidecar.name);
 
   const deleteSidecars: string[] = [];
   const deletePayloads = new Set<string>();
-  for (const [name, encryptions] of doomed) {
+  for (const name of doomed) {
     deleteSidecars.push(services.sidecarObjectName(instanceId, name));
-    for (const encrypted of encryptions) {
+    // Both variants: a copy whose sidecar write failed may have left the other.
+    for (const encrypted of [true, false]) {
       const payload = services.payloadObjectName(instanceId, name, encrypted);
       if (listed.has(payload)) deletePayloads.add(payload);
     }
@@ -133,7 +138,13 @@ export function planTargetRetention(input: {
   for (const object of objects) {
     const payload = payloadOf(instanceId, object.name);
     if (payload === null) continue;
-    if (listed.has(services.sidecarObjectName(instanceId, payload.name))) continue;
+    if (listed.has(services.sidecarObjectName(instanceId, payload.name))) {
+      // A readable sidecar naming the other variant leaves this one orphaned;
+      // no copy writes a payload once the sidecar exists.
+      const named = namedPayloads.get(payload.name);
+      if (named !== undefined && named !== object.name) deletePayloads.add(object.name);
+      continue;
+    }
     if (now - time(object.lastModified) > ORPHAN_AGE_MS) deletePayloads.add(object.name);
   }
   const abortUploads = input.uploads
@@ -156,10 +167,12 @@ export async function recordTargetRun(
   run: { targetId: string; finishedAt: Date; ok: boolean; error: string | null },
   database: typeof db = db,
 ): Promise<void> {
+  // A successful run keeps when the last one failed.
   const values = {
     finishedAt: run.finishedAt,
     ok: run.ok,
     error: run.error === null ? null : run.error.slice(0, ERROR_MAX_LENGTH),
+    ...(run.ok ? {} : { lastFailedAt: run.finishedAt }),
   };
   await database
     .insert(backupTargetRun)
@@ -167,21 +180,28 @@ export async function recordTargetRun(
     .onConflictDoUpdate({ target: backupTargetRun.targetId, set: values });
 }
 
+export interface StoredTargetRun {
+  targetId: string;
+  finishedAt: string;
+  ok: boolean;
+  lastFailedAt: string | null;
+}
+
 /** Every stored retention run, one per target that has had one. */
-export async function readTargetRuns(
-  database: typeof db = db,
-): Promise<Array<{ targetId: string; finishedAt: string; ok: boolean }>> {
+export async function readTargetRuns(database: typeof db = db): Promise<StoredTargetRun[]> {
   const rows = await database
     .select({
       targetId: backupTargetRun.targetId,
       finishedAt: backupTargetRun.finishedAt,
       ok: backupTargetRun.ok,
+      lastFailedAt: backupTargetRun.lastFailedAt,
     })
     .from(backupTargetRun);
   return rows.map((row) => ({
     targetId: row.targetId,
     finishedAt: row.finishedAt.toISOString(),
     ok: row.ok,
+    lastFailedAt: row.lastFailedAt?.toISOString() ?? null,
   }));
 }
 

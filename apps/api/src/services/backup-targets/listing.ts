@@ -160,13 +160,15 @@ async function listTarget(
   );
   let lifecycleRule = lifecycleRules.get(target.id);
   if (lifecycleRule === undefined && retentionDays !== null) {
-    // Nothing in this process has checked the target yet; a refusal leaves it unchecked.
+    // Nothing in this process has checked the target yet. A refusal is
+    // remembered too, so a refusing bucket is not probed at every listing;
+    // the next copy checks again.
     try {
       lifecycleRule = (await target.provider.check(retentionDays, signal)).lifecycleRule;
-      rememberLifecycleRule(target.id, lifecycleRule);
     } catch {
-      lifecycleRule = undefined;
+      lifecycleRule = "unchecked";
     }
+    rememberLifecycleRule(target.id, lifecycleRule);
   }
   return {
     targetId: target.id,

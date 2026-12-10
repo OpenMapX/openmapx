@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { BackupStreamTransportError } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -40,6 +41,9 @@ const state = vi.hoisted(() => ({
   activeJobs: [] as Array<{ type: string; payload: unknown }>,
   releaseOpen: false,
   runs: [] as Array<{ ok: boolean; error: string | null }>,
+  openError: null as Error | null,
+  readStatus: null as number | null,
+  cut: false,
 }));
 
 vi.mock("./registry", () => ({
@@ -67,6 +71,7 @@ vi.mock("../../db", () => ({
 vi.mock("../backup-streams", () => ({
   openBackupStream: async (name: string): Promise<OpenedBackupStream> => {
     state.opened += 1;
+    if (state.openError) throw state.openError;
     const encrypted = state.recipients.length > 0;
     const bytes = state.bytes;
     return {
@@ -83,13 +88,15 @@ vi.mock("../backup-streams", () => ({
         release: fixtureManifest.release,
       },
       read: async (use) => {
+        if (state.readStatus !== null) throw new BackupStreamTransportError(state.readStatus);
         const end = state.endAfter ?? bytes.byteLength;
         return use(
           new ReadableStream({
             start(controller) {
               controller.enqueue(bytes.slice(0, Math.min(64, end)));
               if (end > 64) controller.enqueue(bytes.slice(64, end));
-              controller.close();
+              if (state.cut) controller.error(new Error("other side closed"));
+              else controller.close();
             },
           }),
         );
@@ -99,6 +106,7 @@ vi.mock("../backup-streams", () => ({
 }));
 
 const { handleBackupCopyJob, INTERRUPTED_BY_UPDATE } = await import("./copy");
+const { invalidateTargetListing, readTargetListing } = await import("./listing");
 
 function ctx(payload: Record<string, unknown>): JobContext {
   return {
@@ -131,6 +139,10 @@ beforeEach(() => {
   state.activeJobs = [];
   state.releaseOpen = false;
   state.runs = [];
+  state.openError = null;
+  state.readStatus = null;
+  state.cut = false;
+  invalidateTargetListing();
 });
 
 describe("handleBackupCopyJob", () => {
@@ -209,6 +221,87 @@ describe("handleBackupCopyJob", () => {
   it("keeps the transport error when no update is active", async () => {
     target().failing("put", new Error("Connection reset"));
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/^Connection reset$/);
+  });
+
+  it("fails with interrupted by update when export.open is refused while an update prepares", async () => {
+    state.openError = new Error("The backup is claimed by an update");
+    state.activeJobs = [{ type: "system.update", payload: { operation: "apply" } }];
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
+      /^interrupted by update$/,
+    );
+    expect(target().calls()).toEqual(["check", "list"]);
+  });
+
+  it("keeps the agent's refusal of export.open when nothing else is active", async () => {
+    state.openError = new Error("Backup b1 is corrupt");
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
+      /^Backup b1 is corrupt$/,
+    );
+  });
+
+  describe("during a configuration handoff", () => {
+    beforeEach(() => {
+      state.activeJobs = [{ type: "platform.apply", payload: {} }];
+    });
+
+    it("fails with interrupted by handoff when the stream answers 503", async () => {
+      state.readStatus = 503;
+      await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
+        /^interrupted by handoff$/,
+      );
+      expect(target().calls()).not.toContain(`put ${ID}.b1.omxbackup.json`);
+    });
+
+    it("fails with interrupted by handoff when the stream is cut", async () => {
+      agentStreamEndsEarly(100);
+      state.cut = true;
+      await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
+        /^interrupted by handoff$/,
+      );
+      expect(target().calls()).toContain(`delete ${ID}.b1.omxbackup`);
+    });
+
+    it("fails with interrupted by handoff when the stream ends early", async () => {
+      agentStreamEndsEarly(100);
+      await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
+        /^interrupted by handoff$/,
+      );
+    });
+
+    it("keeps an upload failure that is not the stream's", async () => {
+      target().failing("put", new Error("Access denied"));
+      await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/^Access denied$/);
+    });
+
+    it("keeps another status of the stream route", async () => {
+      state.readStatus = 410;
+      await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/status 410/);
+    });
+  });
+
+  it("keeps the transport error of a stream cut without a handoff, so it counts", async () => {
+    agentStreamEndsEarly(100);
+    state.cut = true;
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/^other side closed$/);
+    state.cut = false;
+    state.readStatus = 503;
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/status 503/);
+  });
+
+  it("forgets a checked expiry rule once check refuses, so the listing stops reporting it", async () => {
+    await handleBackupCopyJob(ctx({ name: "b1" }));
+    invalidateTargetListing();
+    expect((await readTargetListing())?.lifecycleRule).toBe("present");
+    target().failing("check", new Error("Add the expiry rule shown on the target page"));
+    await expect(handleBackupCopyJob(ctx({ name: "b2" }))).rejects.toThrow(/expiry rule/);
+    const checkCount = () =>
+      target()
+        .calls()
+        .filter((call) => call === "check").length;
+    const checks = checkCount();
+    invalidateTargetListing();
+    expect((await readTargetListing())?.lifecycleRule).toBe("unchecked");
+    expect(checkCount()).toBe(checks);
   });
 
   it("skips the upload when this instance's sidecar exists, not when another instance's does", async () => {

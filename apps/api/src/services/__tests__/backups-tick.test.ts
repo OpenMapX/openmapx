@@ -14,6 +14,7 @@ import {
   runBackupsTick,
   type TickJob,
 } from "../backups-tick";
+import { interruptedJobError } from "../job-interruption";
 import type { ReleaseStatus, ReleaseStatusUnavailable } from "../release-status";
 
 const registerPeriodicTask = vi.hoisted(() => vi.fn());
@@ -76,7 +77,13 @@ let state: {
   nextId: number;
   targetId: string | null;
   sidecarObjects: Set<string> | null;
-  targetRuns: Array<{ targetId: string; finishedAt: string; ok: boolean }>;
+  targetRuns: Array<{
+    targetId: string;
+    finishedAt: string;
+    ok: boolean;
+    lastFailedAt: string | null;
+  }>;
+  raisedCopyFailureKeys: string[];
 };
 
 function backupEntry(
@@ -252,8 +259,7 @@ const deps: BackupsTickDeps = {
         job.type === "backup.copy.run" &&
         job.status === "failed" &&
         (job.payload as { name?: string }).name === name &&
-        job.error !== "interrupted by restart" &&
-        job.error !== "interrupted by update",
+        !interruptedJobError(job.error),
     ).length,
   recentCopyRuns: async (limit) =>
     state.jobs
@@ -265,6 +271,7 @@ const deps: BackupsTickDeps = {
       .slice(0, limit)
       .map((job) => ({ status: job.status, error: job.error, finishedAt: job.finishedAt })),
   targetRuns: async () => state.targetRuns,
+  raisedCopyFailureKeys: async () => state.raisedCopyFailureKeys,
   raiseAttention: async (input) => {
     state.attention.push(["raise", input]);
     return "inserted";
@@ -294,6 +301,7 @@ beforeEach(() => {
     targetId: null,
     sidecarObjects: new Set(),
     targetRuns: [],
+    raisedCopyFailureKeys: [],
   };
   registerPeriodicTask.mockClear();
 });
@@ -922,7 +930,7 @@ describe("runBackupsTick, copy step", () => {
     expect(enqueueCalls("backup.copy.run")).toHaveLength(1);
   });
 
-  it.each(["interrupted by restart", "interrupted by update"])(
+  it.each(["interrupted by restart", "interrupted by update", "interrupted by handoff"])(
     "does not count a copy that ended %s",
     async (error) => {
       jobs([failedCopy("scheduled-10", error), failedCopy("scheduled-10", "Access denied")]);
@@ -977,14 +985,43 @@ describe("runBackupsTick, copy step", () => {
     state.inventory = { ...(state.inventory as BackupInventory), recipients: [] };
     state.sidecarObjects = new Set([sidecarOf("scheduled-10")]);
     state.targetRuns = [
-      { targetId: TARGET, finishedAt: "2026-12-10T06:00:00.000Z", ok: false },
-      { targetId: "backup-target-old", finishedAt: "2026-12-01T06:00:00.000Z", ok: false },
+      {
+        targetId: TARGET,
+        finishedAt: "2026-12-10T06:00:00.000Z",
+        ok: false,
+        lastFailedAt: "2026-12-10T06:00:00.000Z",
+      },
+      {
+        targetId: "backup-target-old",
+        finishedAt: "2026-12-01T06:00:00.000Z",
+        ok: false,
+        lastFailedAt: "2026-12-01T06:00:00.000Z",
+      },
     ];
     await runBackupsTick(deps, signal);
     expect(raisedKeys()).toEqual(
       expect.arrayContaining([`backup-copy-failed:${TARGET}`, "backup-offhost-unencrypted"]),
     );
     expect(state.attention).toContainEqual(["resolve", "backup-copy-failed:backup-target-old"]);
+  });
+
+  it("resolves the raised copy failure of a disabled target that never stored a retention run", async () => {
+    state.targetId = null;
+    state.raisedCopyFailureKeys = [`backup-copy-failed:${TARGET}`];
+    await runBackupsTick(deps, signal);
+    expect(state.attention).toContainEqual(["resolve", `backup-copy-failed:${TARGET}`]);
+  });
+
+  it("waits while a configuration handoff is active, and does not count a copy it cut", async () => {
+    jobs([{ type: "platform.apply", status: "running" }]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toEqual([]);
+    jobs([
+      failedCopy("scheduled-10", "interrupted by handoff"),
+      failedCopy("scheduled-10", "interrupted by handoff"),
+    ]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toHaveLength(1);
   });
 });
 

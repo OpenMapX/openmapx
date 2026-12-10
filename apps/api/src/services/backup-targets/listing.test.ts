@@ -123,6 +123,10 @@ describe("readTargetListing", () => {
     state.targetId = "refusing";
     state.target?.failing("check", new Error("unsafe"));
     expect((await readTargetListing())?.lifecycleRule).toBe("unchecked");
+    // The refusal is remembered: the next listing does not probe the bucket again.
+    invalidateTargetListing();
+    expect((await readTargetListing())?.lifecycleRule).toBe("unchecked");
+    expect(state.target?.calls().filter((call) => call === "check")).toHaveLength(1);
     rememberLifecycleRule("refusing", "present");
     invalidateTargetListing();
     expect((await readTargetListing())?.lifecycleRule).toBe("present");

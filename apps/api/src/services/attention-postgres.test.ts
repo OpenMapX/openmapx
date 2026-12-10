@@ -367,17 +367,20 @@ dbDescribe("stored attention list", () => {
       targetRun: targetRuns.find((run) => run.targetId === "backup-target-s3") ?? null,
       targetId: "backup-target-s3",
       recipients: ["age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"],
-      storedTargetIds: targetRuns.map((run) => run.targetId),
+      knownTargetIds: targetRuns.map((run) => run.targetId),
     });
     expect(raise.map((input) => input.key)).toEqual(["backup-copy-failed:backup-target-s3"]);
 
+    // A later successful run keeps when the last one failed.
     await recordTargetRun(
       { targetId: "backup-target-s3", finishedAt: new Date(), ok: true, error: null },
       fixture.db,
     );
-    expect(await fixture.sql`SELECT ok, error FROM backup_target_run`).toEqual([
-      { ok: true, error: null },
-    ]);
+    expect(
+      await fixture.sql`SELECT ok, error, last_failed_at IS NOT NULL AS failed_before FROM backup_target_run`,
+    ).toEqual([{ ok: true, error: null, failed_before: true }]);
+    const [stored] = await readTargetRuns(fixture.db);
+    expect(stored?.lastFailedAt).not.toBeNull();
     await expect(
       fixture.sql`UPDATE backup_target_run SET error = ${"e".repeat(1025)}`,
     ).rejects.toMatchObject({ constraint_name: "backup_target_run_error_length_check" });

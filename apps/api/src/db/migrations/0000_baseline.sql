@@ -196,6 +196,7 @@ CREATE TABLE "backup_target_run" (
 	"finished_at" timestamp with time zone NOT NULL,
 	"ok" boolean NOT NULL,
 	"error" text,
+	"last_failed_at" timestamp with time zone,
 	CONSTRAINT "backup_target_run_error_length_check" CHECK (char_length("backup_target_run"."error") <= 1024)
 );
 --> statement-breakpoint

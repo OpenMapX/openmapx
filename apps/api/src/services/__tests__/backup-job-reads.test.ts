@@ -93,7 +93,7 @@ describe("readFailedRetentionDeletesSince", () => {
 });
 
 describe("readFailedCopyCount", () => {
-  it("counts failed copies of the name, passing over those a restart or an update cut short", async () => {
+  it("counts failed copies of the name, passing over those a restart, an update or a handoff cut short", async () => {
     recorded.rows = [[{ failed: 2 }], []];
     await expect(readFailedCopyCount("scheduled-01")).resolves.toBe(2);
     await expect(readFailedCopyCount("scheduled-01")).resolves.toBe(0);
@@ -103,7 +103,7 @@ describe("readFailedCopyCount", () => {
     expect(where.sql).toContain(`"admin_job"."status" = $2`);
     expect(where.sql).toContain(`"admin_job"."payload"->>'name' = $3`);
     expect(where.sql).toContain(
-      `("admin_job"."error" is null or not "admin_job"."error" IN ($4, $5))`,
+      `("admin_job"."error" is null or not "admin_job"."error" IN ($4, $5, $6))`,
     );
     expect(where.params).toEqual([
       "backup.copy.run",
@@ -111,6 +111,7 @@ describe("readFailedCopyCount", () => {
       "scheduled-01",
       "interrupted by restart",
       "interrupted by update",
+      "interrupted by handoff",
     ]);
   });
 });

@@ -82,9 +82,11 @@ interface Overrides {
   lastPrune?: { at: string; ok: boolean; problems?: string[] } | null;
   scheduledRuns?: ScheduledRun[];
   operationRuns?: Partial<BackupAttentionInput["operationRuns"]>;
-  offHost?: Pick<
-    BackupAttentionInput,
-    "copyRuns" | "targetRun" | "targetId" | "recipients" | "storedTargetIds"
+  offHost?: Partial<
+    Pick<
+      BackupAttentionInput,
+      "copyRuns" | "targetRun" | "targetId" | "recipients" | "knownTargetIds"
+    >
   >;
 }
 
@@ -169,7 +171,7 @@ const offHost = (
   recipients: [R1],
   copyRuns: [],
   targetRun: null,
-  storedTargetIds: [],
+  knownTargetIds: [],
   ...values,
 });
 
@@ -188,28 +190,59 @@ describe("off-host items", () => {
     expect(fixed.resolve).toContain(COPY_FAILED);
   });
 
-  it("decides by the newer of the newest copy and the stored retention run", () => {
+  it("raises for a retention run that failed after the newest successful copy", () => {
     const retentionFailedLater = evaluate({
       offHost: offHost({
         copyRuns: [copyRun("succeeded", 3)],
-        targetRun: { finishedAt: hoursAgo(1), ok: false },
+        targetRun: { finishedAt: hoursAgo(1), ok: false, lastFailedAt: hoursAgo(1) },
       }),
     });
     expect(raisedKeys(retentionFailedLater)).toContain(COPY_FAILED);
-    const retentionRanLater = evaluate({
-      offHost: offHost({
-        copyRuns: [copyRun("failed", 3)],
-        targetRun: { finishedAt: hoursAgo(1), ok: true },
-      }),
-    });
-    expect(retentionRanLater.resolve).toContain(COPY_FAILED);
     const onlyRetention = evaluate({
-      offHost: offHost({ targetRun: { finishedAt: hoursAgo(1), ok: false } }),
+      offHost: offHost({
+        targetRun: { finishedAt: hoursAgo(1), ok: false, lastFailedAt: hoursAgo(1) },
+      }),
     });
     expect(raisedKeys(onlyRetention)).toContain(COPY_FAILED);
   });
 
-  it.each(["interrupted by restart", "interrupted by update"])(
+  it("keeps the failure raised after a successful retention run while check() refuses copies", () => {
+    const result = evaluate({
+      offHost: offHost({
+        copyRuns: [copyRun("failed", 3, "Add the expiry rule shown on the target page")],
+        targetRun: { finishedAt: hoursAgo(1), ok: true, lastFailedAt: null },
+      }),
+    });
+    expect(raisedKeys(result)).toContain(COPY_FAILED);
+    expect(result.resolve).not.toContain(COPY_FAILED);
+  });
+
+  it("keeps a failed retention run raised after a later successful one until a copy succeeds", () => {
+    const retentionRecovered = evaluate({
+      offHost: offHost({
+        copyRuns: [copyRun("succeeded", 5)],
+        targetRun: { finishedAt: hoursAgo(1), ok: true, lastFailedAt: hoursAgo(3) },
+      }),
+    });
+    expect(raisedKeys(retentionRecovered)).toContain(COPY_FAILED);
+    const copied = evaluate({
+      offHost: offHost({
+        copyRuns: [copyRun("succeeded", 2)],
+        targetRun: { finishedAt: hoursAgo(1), ok: true, lastFailedAt: hoursAgo(3) },
+      }),
+    });
+    expect(copied.resolve).toContain(COPY_FAILED);
+  });
+
+  it("decides nothing about the copy failure from successful retention runs alone", () => {
+    const result = evaluate({
+      offHost: offHost({ targetRun: { finishedAt: hoursAgo(1), ok: true, lastFailedAt: null } }),
+    });
+    expect(raisedKeys(result)).not.toContain(COPY_FAILED);
+    expect(result.resolve).not.toContain(COPY_FAILED);
+  });
+
+  it.each(["interrupted by restart", "interrupted by update", "interrupted by handoff"])(
     "raises no copy failure for a copy that ended %s",
     (error) => {
       const result = evaluate({
@@ -225,7 +258,7 @@ describe("off-host items", () => {
 
   it("resolves the copy failure of a target that is no longer enabled", () => {
     const result = evaluate({
-      offHost: offHost({ targetId: null, storedTargetIds: [TARGET, "backup-target-old"] }),
+      offHost: offHost({ targetId: null, knownTargetIds: [TARGET, "backup-target-old"] }),
     });
     expect(result.resolve).toEqual(
       expect.arrayContaining([COPY_FAILED, "backup-copy-failed:backup-target-old"]),

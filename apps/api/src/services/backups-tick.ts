@@ -12,8 +12,14 @@ import { services } from "@openmapx/core/server";
 import { and, eq, sql } from "drizzle-orm";
 import { adminJob } from "../db/admin-job-schema";
 import { ActiveMaintenanceConflict } from "./active-maintenance-conflict";
-import { type AttentionRaiseOutcome, raiseAttention, resolveAttention } from "./attention";
 import {
+  type AttentionRaiseOutcome,
+  listAttentionKeys,
+  raiseAttention,
+  resolveAttention,
+} from "./attention";
+import {
+  BACKUP_ATTENTION_KEYS,
   type BackupAttentionInput,
   type BackupAttentionOperation,
   evaluateBackupAttention,
@@ -36,7 +42,7 @@ import { mostRecentSlot, tickWaitsFor, updateActive } from "./backup-schedule";
 import { readBackupInventory, readBackupSettings } from "./backup-status";
 import { readTargetListing } from "./backup-targets/listing";
 import { activeBackupTarget } from "./backup-targets/registry";
-import { readTargetRuns } from "./backup-targets/retention";
+import { readTargetRuns, type StoredTargetRun } from "./backup-targets/retention";
 import { jobRunner } from "./job-runner";
 import {
   type ReleaseStatus,
@@ -114,7 +120,9 @@ export interface BackupsTickDeps {
   /** Finished `backup.copy.run` jobs, newest first, at most `limit`. */
   recentCopyRuns(limit: number): Promise<NonNullable<BackupAttentionInput["copyRuns"]>>;
   /** Every stored target retention run. */
-  targetRuns(): Promise<Array<{ targetId: string; finishedAt: string; ok: boolean }>>;
+  targetRuns(): Promise<StoredTargetRun[]>;
+  /** The keys of the stored `backup-copy-failed:` items. */
+  raisedCopyFailureKeys(): Promise<string[]>;
 }
 
 let apiStartedAt: Date | undefined;
@@ -176,6 +184,7 @@ export function backupsTickDeps(): BackupsTickDeps {
     failedCopies: readFailedCopyCount,
     recentCopyRuns: readRecentCopyRuns,
     targetRuns: () => readTargetRuns(),
+    raisedCopyFailureKeys: () => listAttentionKeys(BACKUP_ATTENTION_KEYS.copyFailedPrefix),
   };
 }
 
@@ -255,16 +264,24 @@ function newestCopyable(
   return newest;
 }
 
-/** A copy or a restore test: one of them runs at a time. */
-function isLongBackupJob(job: TickJob): boolean {
-  return job.type === "backup.copy.run" || job.type === "backup.verify.run";
+/**
+ * What holds a copy back: another copy or a restore test (one of them runs at
+ * a time), or a configuration handoff, which would cut the copy's stream.
+ */
+function holdsCopyBack(job: TickJob): boolean {
+  return (
+    job.type === "backup.copy.run" ||
+    job.type === "backup.verify.run" ||
+    job.type === "platform.apply"
+  );
 }
 
 /**
  * The copy step: the newest instance backup without this instance's sidecar
- * on the target is copied, unless a copy or restore test is active, an update
- * is active, or two copies of it failed. Copies a restart or an update cut
- * short do not count; the next day's backup is copied once two failed.
+ * on the target is copied, unless a copy or restore test, an update or a
+ * configuration handoff is active, or two copies of it failed. Copies a
+ * restart, an update or a handoff cut short do not count; the next day's
+ * backup is copied once two failed.
  */
 async function enqueueCopy(
   deps: BackupsTickDeps,
@@ -276,7 +293,7 @@ async function enqueueCopy(
   const newest = newestCopyable(inventory.backups);
   if (instanceId === null || newest === null) return;
   const current = await deps.activeJobs();
-  if (current.some(isLongBackupJob) || updateActive({ activeJobs: current, releaseOpen })) return;
+  if (current.some(holdsCopyBack) || updateActive({ activeJobs: current, releaseOpen })) return;
   const sidecars = await deps.targetSidecarObjects();
   if (sidecars === null || signal.aborted) return;
   if (sidecars.has(services.sidecarObjectName(instanceId, newest.backupId))) return;
@@ -387,13 +404,14 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
 
   if (signal.aborted) return;
   try {
-    const [scheduledRuns, operationRuns, staleFallbackSince, copyRuns, targetRuns] =
+    const [scheduledRuns, operationRuns, staleFallbackSince, copyRuns, targetRuns, copyKeys] =
       await Promise.all([
         deps.recentScheduledRuns(SCHEDULED_RUNS_READ),
         deps.latestOperationRuns(),
         deps.staleFallbackSince(),
         deps.recentCopyRuns(COPY_RUNS_READ),
         deps.targetRuns(),
+        deps.raisedCopyFailureKeys(),
       ]);
     const targetRun = targetRuns.find((run) => run.targetId === targetId);
     const { raise, resolve } = evaluateBackupAttention({
@@ -410,10 +428,21 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
       staleFallbackSince,
       operationRuns,
       copyRuns,
-      targetRun: targetRun ? { finishedAt: targetRun.finishedAt, ok: targetRun.ok } : null,
+      targetRun: targetRun
+        ? {
+            finishedAt: targetRun.finishedAt,
+            ok: targetRun.ok,
+            lastFailedAt: targetRun.lastFailedAt,
+          }
+        : null,
       targetId,
       recipients: inventory.recipients ?? null,
-      storedTargetIds: targetRuns.map((run) => run.targetId),
+      knownTargetIds: [
+        ...new Set([
+          ...targetRuns.map((run) => run.targetId),
+          ...copyKeys.map((key) => key.slice(BACKUP_ATTENTION_KEYS.copyFailedPrefix.length)),
+        ]),
+      ],
     });
     for (const input of raise) await deps.raiseAttention(input);
     for (const key of resolve) await deps.resolveAttention(key);

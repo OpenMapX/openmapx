@@ -6,30 +6,31 @@
  * `backup.export.open`. The sidecar is written last, so a copy exists on the
  * target exactly when its sidecar does.
  *
- * A copy whose stream or upload fails while an update is active (a
- * release-mode prepare closes every stream) fails with exactly
- * `interrupted by update`, which the tick neither counts nor raises an item
- * for. A copy cut by a configuration handoff that replaces the agent fails
- * with the transport error and counts toward the tick's two failures per
- * backup: from the API it looks like any other cut stream, it takes two
- * handoffs during copies of the same backup to stop that backup's copies, and
- * the next day's backup is copied then anyway.
+ * A copy whose stream cannot be opened or read, or whose upload fails, while
+ * an update is active (a release-mode prepare closes every stream) fails with
+ * exactly `interrupted by update`. A copy whose stream answers 503, or is cut,
+ * while a `platform.apply` job is active (a configuration handoff replaces the
+ * agent and its stream route refuses meanwhile) fails with exactly
+ * `interrupted by handoff`. The tick neither counts these nor raises an item
+ * for them, and copies again once the update or the handoff has ended. A cut
+ * stream without either of them is the copy's own failure and counts.
  */
 import { createHash } from "node:crypto";
+import { BackupStreamTransportError } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { assertValidBackupName } from "../admin-cli";
 import { readActiveJobs } from "../backup-job-reads";
 import { updateActive } from "../backup-schedule";
 import { readBackupInventory, readBackupSettings } from "../backup-status";
-import { openBackupStream } from "../backup-streams";
-import { INTERRUPTED_BY_UPDATE } from "../job-interruption";
+import { type OpenedBackupStream, openBackupStream } from "../backup-streams";
+import { INTERRUPTED_BY_HANDOFF, INTERRUPTED_BY_UPDATE } from "../job-interruption";
 import type { JobContext } from "../job-runner";
 import { readReleaseStatus } from "../release-status";
 import { invalidateTargetListing, rememberLifecycleRule } from "./listing";
 import { activeBackupTarget } from "./registry";
 import { applyTargetRetention, targetNaming } from "./retention";
 
-export { INTERRUPTED_BY_UPDATE };
+export { INTERRUPTED_BY_HANDOFF, INTERRUPTED_BY_UPDATE };
 
 export const NO_BACKUP_TARGET_MESSAGE = "No backup target is enabled";
 /** How long the delete of an incomplete payload may take, apart from the job's own signal. */
@@ -42,17 +43,44 @@ class IncompleteCopy extends Error {
   }
 }
 
-/** Whether an update is active now, read afresh; an unreadable status counts as active. */
-async function updateIsActive(): Promise<boolean> {
+/**
+ * What else is active now, read afresh: an update (an unreadable status or
+ * job table counts as one), else a configuration handoff, else nothing.
+ */
+async function activeInterruption(): Promise<"update" | "handoff" | null> {
   try {
     const [activeJobs, status] = await Promise.all([
       readActiveJobs(),
       readReleaseStatus({ maxAgeMs: 0 }),
     ]);
-    return updateActive({ activeJobs, releaseOpen: "unavailable" in status ? null : status.open });
+    if (updateActive({ activeJobs, releaseOpen: "unavailable" in status ? null : status.open }))
+      return "update";
+    return activeJobs.some((job) => job.type === "platform.apply") ? "handoff" : null;
   } catch {
-    return true;
+    return "update";
   }
+}
+
+/** The body as read, telling `onFailure` when reading the source itself failed. */
+function watchedSource(
+  body: ReadableStream<Uint8Array>,
+  onFailure: () => void,
+): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      let next: ReadableStreamReadResult<Uint8Array>;
+      try {
+        next = await reader.read();
+      } catch (error) {
+        onFailure();
+        throw error;
+      }
+      if (next.done) controller.close();
+      else controller.enqueue(next.value);
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
 }
 
 function bytesStream(bytes: Uint8Array): ReadableStream<Uint8Array> {
@@ -92,7 +120,14 @@ async function copyBackup(
   const { instanceId, retentionDays } = naming;
   const signal = ctx.signal;
 
-  const { lifecycleRule } = await provider.check(retentionDays, signal);
+  let lifecycleRule: "present" | "unchecked";
+  try {
+    ({ lifecycleRule } = await provider.check(retentionDays, signal));
+  } catch (error) {
+    // A refusal replaces whatever an earlier check found.
+    rememberLifecycleRule(target.id, "unchecked");
+    throw error;
+  }
   rememberLifecycleRule(target.id, lifecycleRule);
   const { objects } = await provider.list(`${instanceId}.`, signal);
   // Existence decides, not readability: an unreadable sidecar of this name
@@ -120,15 +155,19 @@ async function upload(
 ): Promise<void> {
   const { provider } = target;
   const signal = ctx.signal;
-  const opened = await openBackupStream(name, signal);
-  if (opened.manifest.name !== name)
-    throw new Error(`The agent opened ${opened.manifest.name} for ${name}`);
-  const expected = opened.contentLength;
-  const payloadName = services.payloadObjectName(instanceId, name, opened.encrypted);
   const hash = createHash("sha256");
+  let opened: OpenedBackupStream | undefined;
+  let payloadName: string | undefined;
   let received = 0;
-  await ctx.log(`Copying ${name} (${expected} bytes) to ${target.id}`);
+  let sourceFailed = false;
   try {
+    opened = await openBackupStream(name, signal);
+    if (opened.manifest.name !== name)
+      throw new Error(`The agent opened ${opened.manifest.name} for ${name}`);
+    const expected = opened.contentLength;
+    const file = services.payloadObjectName(instanceId, name, opened.encrypted);
+    payloadName = file;
+    await ctx.log(`Copying ${name} (${expected} bytes) to ${target.id}`);
     // A short or long stream errors here before the provider can complete
     // the object, so a cut stream never stores a short payload.
     const counted = new TransformStream<Uint8Array, Uint8Array>({
@@ -143,21 +182,40 @@ async function upload(
       },
     });
     const stored = await opened.read(
-      (body) => provider.put(payloadName, body.pipeThrough(counted), expected, signal),
+      (body) =>
+        provider.put(
+          file,
+          watchedSource(body, () => {
+            sourceFailed = true;
+          }).pipeThrough(counted),
+          expected,
+          signal,
+        ),
       signal,
     );
     if (received !== expected || stored.size !== expected)
       throw new IncompleteCopy(name, received === expected ? stored.size : received, expected);
   } catch (error) {
-    await provider
-      .delete(payloadName, AbortSignal.timeout(INCOMPLETE_DELETE_TIMEOUT_MS))
-      .catch(() => {});
+    if (payloadName !== undefined)
+      await provider
+        .delete(payloadName, AbortSignal.timeout(INCOMPLETE_DELETE_TIMEOUT_MS))
+        .catch(() => {});
     if (signal.aborted) throw error;
-    if (await updateIsActive()) throw new Error(INTERRUPTED_BY_UPDATE);
+    const interruption = await activeInterruption();
+    if (interruption === "update") throw new Error(INTERRUPTED_BY_UPDATE);
+    // The stream refused (the route answers 503 while a handoff is pending),
+    // could not be opened, or ended or failed before its last byte.
+    const streamFailed =
+      opened === undefined ||
+      (error instanceof BackupStreamTransportError && error.status === 503) ||
+      sourceFailed ||
+      (error instanceof IncompleteCopy && received < opened.contentLength);
+    if (interruption === "handoff" && streamFailed) throw new Error(INTERRUPTED_BY_HANDOFF);
     // A plain error: the runner reads an AbortError or TimeoutError name as
     // its own deadline, and this failure is the copy's.
     throw new Error(error instanceof Error ? error.message : String(error));
   }
+  const expected = opened.contentLength;
 
   const sidecar = services.buildBackupSidecar({
     instance: instanceId,

@@ -68,14 +68,17 @@ export interface BackupAttentionInput {
   >;
   /** Finished `backup.copy.run` jobs, newest first. Absent decides nothing off-host. */
   copyRuns?: Array<{ status: JobStatus; error: string | null; finishedAt: string | null }>;
-  /** The stored last retention run on the enabled target. */
-  targetRun?: { finishedAt: string; ok: boolean } | null;
+  /** The stored retention runs on the enabled target: the last one and when one last failed. */
+  targetRun?: { finishedAt: string; ok: boolean; lastFailedAt: string | null } | null;
   /** The enabled target, null when none is enabled. */
   targetId?: string | null;
   /** The agent's applied recipients; null when the agent could not state them. */
   recipients?: string[] | null;
-  /** Every target with a stored retention run; their copy items resolve once they are not enabled. */
-  storedTargetIds?: string[];
+  /**
+   * Every target with a stored retention run or a raised copy item; their copy
+   * items resolve once they are not enabled.
+   */
+  knownTargetIds?: string[];
 }
 
 type BackupEntry = BackupAttentionInput["inventory"]["backups"][number];
@@ -291,10 +294,12 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
 }
 
 /**
- * The off-host items, from stored state only. A copy that ended
- * `interrupted by restart` or `interrupted by update` is passed over; the
- * newer of the newest other finished copy and the stored retention run
- * decides `backup-copy-failed:<targetId>`.
+ * The off-host items, from stored state only. `backup-copy-failed:<targetId>`
+ * is raised while a copy or a retention run failed after the newest
+ * successful copy, and resolved only by a successful copy newer than every
+ * failure, or once the target is no longer enabled: a successful retention
+ * run clears nothing. Copies a restart, an update or a handoff cut short are
+ * passed over.
  */
 function evaluateOffHost(
   input: BackupAttentionInput,
@@ -302,39 +307,39 @@ function evaluateOffHost(
   raise: AttentionInput[],
   resolve: string[],
 ): void {
-  for (const stored of input.storedTargetIds ?? [])
-    if (stored !== targetId) resolve.push(`${K.copyFailedPrefix}${stored}`);
+  for (const known of input.knownTargetIds ?? [])
+    if (known !== targetId) resolve.push(`${K.copyFailedPrefix}${known}`);
   if (targetId === null) {
     resolve.push(K.offHostUnencrypted);
     return;
   }
 
-  const copy = (input.copyRuns ?? []).find(
-    (run) =>
-      (run.status === "succeeded" || run.status === "failed") &&
-      run.finishedAt !== null &&
-      !interruptedJobError(run.error),
+  const newestOf = (times: Array<string | null | undefined>): number | null => {
+    const parsed = times
+      .map((value) => (value ? Date.parse(value) : Number.NaN))
+      .filter((at) => !Number.isNaN(at));
+    return parsed.length > 0 ? Math.max(...parsed) : null;
+  };
+  const counted = (input.copyRuns ?? []).filter((run) => !interruptedJobError(run.error));
+  const lastCopySuccess = newestOf(
+    counted.filter((run) => run.status === "succeeded").map((run) => run.finishedAt),
   );
-  const readings = [
-    ...(copy?.finishedAt
-      ? [{ at: Date.parse(copy.finishedAt), failed: copy.status === "failed" }]
-      : []),
-    ...(input.targetRun
-      ? [{ at: Date.parse(input.targetRun.finishedAt), failed: !input.targetRun.ok }]
-      : []),
-  ].filter((reading) => !Number.isNaN(reading.at));
-  const newest = readings.sort((left, right) => right.at - left.at)[0];
+  const lastFailure = newestOf([
+    ...counted.filter((run) => run.status === "failed").map((run) => run.finishedAt),
+    input.targetRun?.ok === false ? input.targetRun.finishedAt : null,
+    input.targetRun?.lastFailedAt,
+  ]);
   const copyKey = `${K.copyFailedPrefix}${targetId}`;
-  if (newest?.failed)
+  if (lastFailure !== null && (lastCopySuccess === null || lastFailure > lastCopySuccess))
     raise.push(
       item(
         copyKey,
         "warning",
         "Copying backups off-host failed",
-        `The last copy or retention run on ${targetId} failed; the job or the target's status says why.`,
+        `A copy or retention run on ${targetId} failed after the last successful copy; the job or the target's status says why.`,
       ),
     );
-  else if (newest) resolve.push(copyKey);
+  else if (lastCopySuccess !== null) resolve.push(copyKey);
 
   if (input.recipients === undefined || input.recipients === null) return;
   if (input.recipients.length === 0)
