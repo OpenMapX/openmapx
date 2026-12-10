@@ -312,6 +312,20 @@ describe("GET /api/shares/:token (public)", () => {
     expiresAt: null,
   };
 
+  it("says when a live list holds more places than a share shows", async () => {
+    const { MAX_SNAPSHOT_PLACES } = await import("../../services/share-links.js");
+    dbMock.queueSelect([baseRow]);
+    dbMock.queueSelect([LIST_ROW]);
+    dbMock.queueSelect(
+      Array.from({ length: MAX_SNAPSHOT_PLACES + 1 }, (_, i) => ({ ...PLACE_ROW, name: `P${i}` })),
+    );
+    const res = await app.inject({ method: "GET", url: `/api/shares/${VALID_TOKEN}` });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.places).toHaveLength(MAX_SNAPSHOT_PLACES);
+    expect(body.placesTruncated).toBe(true);
+  });
+
   it("resolves a live list share to the public projection only", async () => {
     dbMock.queueSelect([baseRow]); // share by hash
     dbMock.queueSelect([LIST_ROW]); // live list

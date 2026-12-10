@@ -83,6 +83,9 @@ describe("persistable place ids", () => {
       "stylePoi:42",
       "osm:",
       "no-scheme",
+      `osm:${"1".repeat(196)}`,
+      `osm:${"1".repeat(197)}`,
+      "osm:node/1\nnode/2",
     ];
     for (const id of ids)
       expect(persistedPlaceIdSchema.safeParse(id).success, id).toBe(isPersistablePlaceId(id));

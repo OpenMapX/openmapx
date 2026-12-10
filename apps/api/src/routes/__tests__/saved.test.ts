@@ -738,8 +738,61 @@ describe("PUT /api/saved/labels/:label", () => {
     });
 
     expect(res.statusCode).toBe(200);
-    expect(dbMock.db.delete).not.toHaveBeenCalled();
+    // The replaced spelling is removed only from other rows: never the label itself.
+    const removed = whereArgs(dbMock, "delete");
+    expect(removed).toContain("labeled_place.id");
+    expect(removed).toContain("0193e4a0-0000-7000-8000-000000000201");
     expect(dbMock.db.update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("label spelling", () => {
+  it("stores Home and Work under their keys and matches any spelling of a label", async () => {
+    dbMock.queueSelect([{ id: "0193e4a0-0000-7000-8000-000000000201" }]);
+    const res = await app.inject({
+      method: "PUT",
+      url: "/api/saved/labels/%20Home%20",
+      payload: { name: "Flat", lat: 1, lng: 2 },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().label).toBe("home");
+    expect(whereArgs(dbMock, "select", 0)).toContain("lower(");
+    const updated = callArg(
+      (
+        itemAt(dbMock.db.update.mock.results, 0).value as {
+          set: { mock: { calls: unknown[][] } };
+        }
+      ).set,
+      0,
+      0,
+    ) as { label: string };
+    expect(updated.label).toBe("home");
+  });
+
+  it("updates the row a concurrent first write created instead of failing", async () => {
+    dbMock.queueSelect([]); // first attempt: no row yet
+    dbMock.db.insert.mockImplementationOnce(() =>
+      makeQueryChain(Promise.reject(uniqueViolation("labeled_place_user_id_label_key"))),
+    );
+    dbMock.queueSelect([{ id: "0193e4a0-0000-7000-8000-000000000202" }]); // retry finds it
+    const res = await app.inject({
+      method: "PUT",
+      url: "/api/saved/labels/Gym",
+      payload: { name: "Gym", lat: 1, lng: 2 },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ id: "0193e4a0-0000-7000-8000-000000000202", label: "Gym" });
+    expect(dbMock.db.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a blank label", async () => {
+    const res = await app.inject({
+      method: "PUT",
+      url: "/api/saved/labels/%20%20",
+      payload: { name: "Flat", lat: 1, lng: 2 },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(dbMock.db.transaction).not.toHaveBeenCalled();
   });
 });
 

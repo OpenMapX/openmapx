@@ -3327,6 +3327,7 @@
     "openInApp": "Open in OpenMapX",
     "openPlace": "Open",
     "places": "{count, plural, =0 {No places} one {# place} other {# places}}",
+    "placesTruncated": "The first {count, plural, one {# place} other {# places}} of a longer list",
     "unavailable": "This link is temporarily unavailable. Please try again in a moment.",
     "viewerNotice": "Someone shared this with you on OpenMapX.",
     "routeUnavailable": "Directions are currently unavailable — showing the shared stops instead.",

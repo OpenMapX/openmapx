@@ -18,10 +18,14 @@ import {
   placesToGpx,
   placesToKml,
 } from "@openmapx/core/saved-place-export";
-import { and, between, eq, isNull, sql } from "drizzle-orm";
+import { and, between, eq, isNull, ne, sql } from "drizzle-orm";
 import type { FastifyPluginAsync } from "fastify";
 import { db } from "../db/index";
-import { fieldContributorsColumns, SAVED_LIST_NAME_UNIQUE } from "../db/saved-schema";
+import {
+  fieldContributorsColumns,
+  LABELED_PLACE_LABEL_UNIQUE,
+  SAVED_LIST_NAME_UNIQUE,
+} from "../db/saved-schema";
 import { labeledPlace, savedList, savedPlace, user } from "../db/schema";
 import { isUniqueViolation } from "../db/unique-violation";
 import { planSavedImport, suffixedListName } from "../services/saved-import-plan";
@@ -51,6 +55,22 @@ function savedPlaceColumns() {
 // fall back to creation time and then the primary key, so a listing keeps one
 // order from request to request. Shared lists use the place order too, so a
 // share reads in the owner's order.
+
+/**
+ * A label as stored. Labels are one per spelling regardless of case, and Home
+ * and Work keep the lower-case keys the clients translate.
+ */
+function canonicalLabel(label: string): string {
+  const trimmed = label.trim();
+  const lower = trimmed.toLowerCase();
+  return lower === "home" || lower === "work" ? lower : trimmed;
+}
+
+/** Matches a stored label however it is spelt, as the unique index compares them. */
+function labelIs(label: string) {
+  return sql`lower(${labeledPlace.label}) = lower(${canonicalLabel(label)})`;
+}
+
 const LIST_ORDER = [savedList.sortOrder, savedList.createdAt, savedList.id] as const;
 export const PLACE_ORDER = [savedPlace.sortOrder, savedPlace.createdAt, savedPlace.id] as const;
 
@@ -266,6 +286,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
               name: savedPlace.name,
               lat: savedPlace.lat,
               lng: savedPlace.lng,
+              placeId: savedPlace.placeId,
               sortOrder: savedPlace.sortOrder,
             })
             .from(savedPlace)
@@ -276,7 +297,7 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
               ...place,
               ...fieldContributorsColumns(place.fieldContributors),
               listId,
-              placeId: null,
+              placeId: place.placeId ?? null,
               sortOrder,
             }),
           );
@@ -626,7 +647,8 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
   registerSavedRoute(fastify, "writeSavedLabel", async (req, reply) => {
     const userId = getUserId(req);
 
-    const { label } = req.params;
+    const label = canonicalLabel(req.params.label);
+    if (!label) return reply.status(400).send({ error: "Label must not be blank" });
     const body = req.body;
 
     const captured =
@@ -646,42 +668,60 @@ export const savedRoute: FastifyPluginAsync = async (fastify) => {
     };
 
     // Renaming a place's label removes the old one in the same transaction,
-    // so a failed write never leaves the place without either label.
-    return db.transaction(async (tx) => {
-      if (body.replaces !== undefined && body.replaces !== label) {
-        await tx
-          .delete(labeledPlace)
-          .where(and(eq(labeledPlace.userId, userId), eq(labeledPlace.label, body.replaces)));
-      }
+    // so a failed write never leaves the place without either label. Spellings
+    // are compared by the database, as its unique index compares them.
+    const write = () =>
+      db.transaction(async (tx) => {
+        const [existing] = await tx
+          .select({ id: labeledPlace.id })
+          .from(labeledPlace)
+          .where(and(eq(labeledPlace.userId, userId), labelIs(label)))
+          .limit(1);
 
-      const [existing] = await tx
-        .select({ id: labeledPlace.id })
-        .from(labeledPlace)
-        .where(and(eq(labeledPlace.userId, userId), eq(labeledPlace.label, label)))
-        .limit(1);
+        if (body.replaces !== undefined) {
+          await tx
+            .delete(labeledPlace)
+            .where(
+              and(
+                eq(labeledPlace.userId, userId),
+                labelIs(body.replaces),
+                ...(existing ? [ne(labeledPlace.id, existing.id)] : []),
+              ),
+            );
+        }
 
-      if (existing) {
-        await tx.update(labeledPlace).set(fields).where(eq(labeledPlace.id, existing.id));
-        return { id: existing.id, label };
-      }
+        if (existing) {
+          // The new spelling replaces the old one: "gym" written as "Gym" reads "Gym".
+          await tx
+            .update(labeledPlace)
+            .set({ ...fields, label })
+            .where(eq(labeledPlace.id, existing.id));
+          return { id: existing.id, label };
+        }
 
-      const [created] = await tx
-        .insert(labeledPlace)
-        .values({ userId, label, ...fields })
-        .returning({ id: labeledPlace.id });
-      if (!created) throw new Error("Saved label was not created");
-      return { id: created.id, label };
-    });
+        const [created] = await tx
+          .insert(labeledPlace)
+          .values({ userId, label, ...fields })
+          .returning({ id: labeledPlace.id });
+        if (!created) throw new Error("Saved label was not created");
+        return { id: created.id, label };
+      });
+    try {
+      return await write();
+    } catch (error) {
+      // A concurrent first write of the same label won the insert; this one
+      // now finds that row and updates it.
+      if (!isUniqueViolation(error, LABELED_PLACE_LABEL_UNIQUE)) throw error;
+      return write();
+    }
   });
 
   registerSavedRoute(fastify, "deleteSavedLabel", async (req, reply) => {
     const userId = getUserId(req);
 
-    const { label } = req.params;
-
     const result = await db
       .delete(labeledPlace)
-      .where(and(eq(labeledPlace.userId, userId), eq(labeledPlace.label, label)))
+      .where(and(eq(labeledPlace.userId, userId), labelIs(req.params.label)))
       .returning({ id: labeledPlace.id });
 
     if (result.length === 0) {

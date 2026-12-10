@@ -3,6 +3,7 @@ interface PlacedName {
   name: string;
   lat: number;
   lng: number;
+  placeId?: string | null;
 }
 
 /** Grid cells are 1e-5° wide, so a duplicate is always in a place's cell or a neighbour. */
@@ -11,8 +12,9 @@ const DUPLICATE_DEGREES = 1e-5;
 /**
  * Which incoming places to import into a list and at which sort order. A place
  * is a duplicate when the list, or an earlier place in the same batch, holds one
- * with the same name within 1e-5° in both latitude and longitude. Accepted places
- * are numbered after the list's highest order, in batch order.
+ * with the same name within 1e-5° in both latitude and longitude, or one for the
+ * same durable place id. Accepted places are numbered after the list's highest
+ * order, in batch order.
  */
 export function planSavedImport<T extends PlacedName>(
   existing: ReadonlyArray<PlacedName & { sortOrder: number }>,
@@ -30,7 +32,11 @@ export function planSavedImport<T extends PlacedName>(
     cell.push(place);
     cells.set(key, cell);
   };
-  for (const place of existing) remember(place);
+  const placeIds = new Set<string>();
+  for (const place of existing) {
+    remember(place);
+    if (place.placeId) placeIds.add(place.placeId);
+  }
   let order = existing.reduce((max, place) => Math.max(max, place.sortOrder), -1);
   const accepted: Array<{ place: T; sortOrder: number }> = [];
   for (const place of incoming) {
@@ -46,8 +52,9 @@ export function planSavedImport<T extends PlacedName>(
         );
       }
     }
-    if (duplicate) continue;
+    if (duplicate || (place.placeId && placeIds.has(place.placeId))) continue;
     remember(place);
+    if (place.placeId) placeIds.add(place.placeId);
     accepted.push({ place, sortOrder: ++order });
   }
   return { accepted, skippedDuplicates: incoming.length - accepted.length };

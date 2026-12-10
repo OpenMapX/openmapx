@@ -22,6 +22,7 @@ export type ResolvePublicShare200 =
       places: SharingResolvePublicShare200Schema0[];
       type: "list";
       mode: "live" | "snapshot";
+      placesTruncated?: true;
     }
   | {
       type: "route";

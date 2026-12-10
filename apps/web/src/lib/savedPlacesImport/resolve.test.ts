@@ -84,6 +84,7 @@ describe("import coordinate resolution", () => {
       status: "located",
       lat: 52,
       lng: 13,
+      placeId: "osm:node:1",
       geocoder: { provider: "geocoding-photon" },
     });
   });

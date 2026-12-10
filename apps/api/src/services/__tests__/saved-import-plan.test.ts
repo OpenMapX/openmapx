@@ -52,6 +52,22 @@ describe("planSavedImport", () => {
   });
 });
 
+describe("planSavedImport durable ids", () => {
+  it("skips a place whose id the list or the batch already holds", () => {
+    const plan = planSavedImport(
+      [{ name: "A", lat: 1, lng: 1, placeId: "osm:node/1", sortOrder: 0 }],
+      [
+        { name: "B", lat: 5, lng: 5, placeId: "osm:node/1" },
+        { name: "C", lat: 6, lng: 6, placeId: "osm:node/2" },
+        { name: "D", lat: 7, lng: 7, placeId: "osm:node/2" },
+        { name: "E", lat: 8, lng: 8 },
+      ],
+    );
+    expect(plan.accepted.map(({ place }) => place.name)).toEqual(["C", "E"]);
+    expect(plan.skippedDuplicates).toBe(2);
+  });
+});
+
 describe("suffixedListName", () => {
   it("leaves the first attempt unsuffixed and numbers later ones", () => {
     expect(suffixedListName("Trip", 1)).toBe("Trip");

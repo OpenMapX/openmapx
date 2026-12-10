@@ -38,6 +38,7 @@ export function parseKml(
       const extended = elements(mark, "ExtendedData")[0];
       const data = extended ? elements(extended, "Data") : [];
       const capture = data.find((element) => element.getAttribute("name") === "fieldContributors");
+      const placeIdData = data.find((element) => element.getAttribute("name") === "placeId");
       const fieldContributors = parseSavedPlaceContributors(capture && childText(capture, "value"));
       // The explicit format marker also identifies our exports without acquired credits.
       const ownExport =
@@ -72,6 +73,7 @@ export function parseKml(
           lng,
           status: "exact",
           address,
+          ...(ownExport && placeIdData ? { placeId: childText(placeIdData, "value") } : {}),
           fieldContributors,
           note: ownExport
             ? savedPlaceNoteFromDescription(description, { address, fieldContributors })

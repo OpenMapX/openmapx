@@ -102,6 +102,29 @@ describe("saved list imports", () => {
       }),
     ]);
   });
+  it("keeps an imported place's durable id and skips a place the list already holds by id", async () => {
+    state.queue.push(
+      LOCK,
+      [{ id: "0193e4a0-0000-7000-8000-000000000001", name: "Trip" }],
+      [{ name: "Old name", lat: 1, lng: 1, placeId: "osm:node/1", sortOrder: 0 }],
+      [{ count: 1 }],
+      [],
+      [],
+    );
+    const response = await request({ listId: "0193e4a0-0000-7000-8000-000000000001" }, [
+      { ...point, name: "Renamed", placeId: "osm:node/1" },
+      { ...point, name: "Kept", placeId: "osm:node/2" },
+    ]);
+    expect(response.json()).toMatchObject({ imported: 1, skippedDuplicates: 1 });
+    expect(state.inserted[0]?.rows).toEqual([
+      expect.objectContaining({ name: "Kept", placeId: "osm:node/2" }),
+    ]);
+  });
+  it("refuses a session-local id as an imported place id", async () => {
+    const response = await request({ name: "Trip" }, [{ ...point, placeId: "saved:abc" }]);
+    expect(response.statusCode).toBe(400);
+    expect(state.transactions).toBe(0);
+  });
   it("stores validated field captures without changing duplicate handling", async () => {
     const fieldContributors = { lat: [{ sourceId: "geo", name: "Geocoder" }], lng: [] };
     state.queue.push(

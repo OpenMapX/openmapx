@@ -13,7 +13,6 @@ import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
 import {
   CALLER_SHOWS_ERRORS,
-  isSystemSavedList,
   persistablePlaceId,
   savedPlaceKey,
   savedRowKey,
@@ -33,6 +32,7 @@ import { BRAND, BRAND_LIGHT } from "@/integration-api/runtime/theme";
 import { haptics } from "@/lib/haptics";
 import { resolveListIcon } from "@/lib/listIcon";
 import { type SavedWriteError, savedWriteError } from "@/lib/savedWriteError";
+import { useSavedListName } from "./useSavedListName";
 
 interface Props {
   open: boolean;
@@ -43,7 +43,7 @@ interface Props {
 export function SavePlaceDialog({ open, onClose, place }: Props) {
   const t = useTranslations("saved");
 
-  const resolveListName = (name: string) => (isSystemSavedList(name) ? t(name.slice(1)) : name);
+  const resolveListName = useSavedListName();
 
   const { data: lists, isLoading: listsLoading } = useSavedLists();
   // Session-local places store no id; they are matched by their coordinates.

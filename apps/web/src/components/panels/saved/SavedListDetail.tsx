@@ -6,7 +6,6 @@ import DeleteIcon from "@mui/icons-material/Delete";
 import DownloadIcon from "@mui/icons-material/Download";
 import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import LockIcon from "@mui/icons-material/Lock";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import ShareIcon from "@mui/icons-material/Share";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
@@ -51,8 +50,10 @@ import { resolveListIcon } from "@/lib/listIcon";
 import { openSavedPlace } from "@/lib/openSavedPlace";
 import { savedWriteError } from "@/lib/savedWriteError";
 import { ImportPlacesPicker } from "./ImportPlacesPicker";
+import { ListSharingStatus } from "./ListSharingStatus";
 import { SavedListRows } from "./SavedListRows";
 import { ShareListDialog } from "./ShareListDialog";
+import { useSavedListName } from "./useSavedListName";
 
 const iconTileSx = {
   mt: 0.5,
@@ -71,7 +72,7 @@ export function SavedListDetail() {
   const t = useTranslations("saved");
   const tCommon = useTranslations("common");
 
-  const resolveListName = (name: string) => (isSystemSavedList(name) ? t(name.slice(1)) : name);
+  const resolveListName = useSavedListName();
 
   const selectedListId = useSavedPlacesStore((s) => s.selectedListId);
   const clearSelectedList = useSavedPlacesStore((s) => s.clearSelectedList);
@@ -291,18 +292,8 @@ export function SavedListDetail() {
           </IconButton>
         </Box>
 
-        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 0.5 }}>
-          {list.isPrivate && <LockIcon sx={{ fontSize: 14, color: "text.secondary" }} />}
-          <Typography
-            variant="caption"
-            sx={{
-              color: "text.secondary",
-            }}
-          >
-            {list.isPrivate ? t("private") : t("shared")}
-            {" \u00b7 "}
-            {t("places", { count: list.placeCount })}
-          </Typography>
+        <Box sx={{ mt: 0.5 }}>
+          <ListSharingStatus listId={list.id} placeCount={list.placeCount} />
         </Box>
 
         <Box sx={{ display: "flex", gap: 1, mt: 1.5 }}>

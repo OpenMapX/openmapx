@@ -210,6 +210,13 @@ export {
   useScheduledDirections,
 } from "./useScheduledDirections";
 export { useSearchSuggestions } from "./useSearchSuggestions";
-export { useCreateShare, useRevokeShare, useRotateShare, useShares } from "./useShares";
+export {
+  SHARES_QUERY_KEY,
+  sharedListIds,
+  useCreateShare,
+  useRevokeShare,
+  useRotateShare,
+  useShares,
+} from "./useShares";
 export { type SunTimesResponse, useSunTimes } from "./useSunTimes";
 export { useTides } from "./useTides";

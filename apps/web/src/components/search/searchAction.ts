@@ -142,7 +142,7 @@ export function resolveSearchAction(
       kind: "place",
       flyTo: row.coordinates,
       place: createPlace({
-        ...idsFromPrimaryOrCoords(row.id, row.coordinates),
+        ...idsFromPrimaryOrCoords(row.placeId ?? row.id, row.coordinates),
         ...searchSelectionContributors(
           row,
           row.sublabel ? "sublabel" : "label",
