@@ -329,8 +329,8 @@ describe("usePlannedStopDetour", () => {
     ]);
     expect(requests[0]).toMatchObject({
       mode: "motorcycle",
-      avoidHighways: false,
-      avoidTolls: false,
+      avoidHighways: true,
+      avoidTolls: true,
       lang: "de",
       provider: "valhalla",
     });

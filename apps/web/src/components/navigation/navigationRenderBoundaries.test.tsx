@@ -483,7 +483,7 @@ describe("navigation render boundaries — NavStatusSlot subscribes to a derived
 });
 
 describe("navigation render boundaries — static-route fallback before the first fix", () => {
-  it("shows the route's own distance/duration and the upcoming step's distance while progress is still null", () => {
+  it("shows the route's own distance/duration and the distance to the upcoming turn while progress is still null", () => {
     const route = buildRoute();
     renderNavigationView();
     startNav(route);
@@ -493,7 +493,8 @@ describe("navigation render boundaries — static-route fallback before the firs
     const expectedStep = nth(route.steps, 1);
     const maneuverProps = lastManeuverBannerProps;
     if (!maneuverProps) throw new Error("ManeuverBanner never rendered");
-    expect(maneuverProps.distanceToManeuver).toBe(expectedStep.distance);
+    // The upcoming turn ends the current step, so it is that step's length away.
+    expect(maneuverProps.distanceToManeuver).toBe(nth(route.steps, 0).distance);
     expect(maneuverProps.instruction).toBe(expectedStep.instruction);
 
     const bottomBarProps = lastNavBottomBarProps;
