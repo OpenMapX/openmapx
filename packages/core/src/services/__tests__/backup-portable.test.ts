@@ -265,7 +265,8 @@ function flipByteIn(directory: string, file: string, at: number): void {
 /** A backup directory whose one database component is a sparse file of `sizeBytes`. */
 function syntheticSource(components: Array<{ file: string; sizeBytes: number }>): PortableSource {
   const directory = join(tmp, "synthetic");
-  mkdirSync(directory);
+  // Owner-only, as the backup store creates its directories whatever the umask.
+  mkdirSync(directory, { mode: 0o700 });
   const manifest = JSON.parse(readFileSync(join(fixtureDir, "manifest.json"), "utf8")) as Record<
     string,
     unknown
@@ -280,9 +281,11 @@ function syntheticSource(components: Array<{ file: string; sizeBytes: number }>)
     postgresUser: "postgres",
     postgresDb: "openmapx",
   }));
-  writeFileSync(join(directory, "manifest.json"), JSON.stringify(manifest, null, 2));
+  writeFileSync(join(directory, "manifest.json"), JSON.stringify(manifest, null, 2), {
+    mode: 0o600,
+  });
   for (const { file, sizeBytes } of components) {
-    writeFileSync(join(directory, file), "");
+    writeFileSync(join(directory, file), "", { mode: 0o600 });
     truncateSync(join(directory, file), sizeBytes);
   }
   return openPortableSource(directory);

@@ -58,6 +58,9 @@ const ALLOWED: Record<string, string[]> = {
   "components/admin/services/ArtifactTransfersSection.tsx": [
     `lastAcceptedJobId ? adminJobHref({ id: lastAcceptedJobId, source: "application" }) : "/admin/activity"`,
   ],
+  "components/admin/services/BackupTargetSection.tsx": [
+    'adminJobHref({ id: target.lastCopy.jobId, source: "application" })',
+  ],
   "components/admin/services/BackupsPage.tsx": [
     `lastAcceptedJobId ? adminJobHref({ id: lastAcceptedJobId, source: "application" }) : "/admin/activity"`,
   ],

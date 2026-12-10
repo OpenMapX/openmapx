@@ -264,11 +264,13 @@ describe.skipIf(
     holdPump();
     const admissionMarker = randomUUID();
     const actor = `synthetic-${admissionMarker}`;
+    // Not an administrator: deleting the last one is refused, and the
+    // database records only who requested the job.
     await state.db.insert(schema.user).values({
       id: actor,
       email: `${actor}@example.test`,
-      name: "Synthetic administrator",
-      role: "admin",
+      name: "Synthetic requester",
+      role: "user",
     });
     try {
       await jobRunner.enqueue(
