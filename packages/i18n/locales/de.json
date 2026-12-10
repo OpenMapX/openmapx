@@ -7232,6 +7232,7 @@
       "backup_download": "Sicherung heruntergeladen",
       "backup_prune": "Abgelaufene Sicherungen bereinigt",
       "backup_restore": "Sicherung wiederhergestellt",
+      "backup_restored": "Wiederherstellung abgeschlossen und Löschungen nachgeholt",
       "backup_verify": "Sicherungsprüfung oder Wiederherstellungstest gestartet",
       "cache_clear": "Cache geleert",
       "compose_render": "Compose-Datei erzeugt",

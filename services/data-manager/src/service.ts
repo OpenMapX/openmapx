@@ -8,6 +8,7 @@ import {
   remoteLeaseBackend,
 } from "@openmapx/core/build-artifacts";
 import { isDataExecutionTerminal } from "@openmapx/core/data-manager-contracts";
+import { assertNoPendingRestoreReplay } from "@openmapx/core/jobs";
 import { createFatalProcessHandler } from "@openmapx/core/server";
 import Fastify from "fastify";
 import { registerApi } from "./api.js";
@@ -223,6 +224,7 @@ async function start(): Promise<void> {
   const countries = transitAllowedCountries(operationsPolicy);
   const initialized = await initializeRequiredSubsystems({
     readiness,
+    assertNoPendingRestoreReplay: () => assertNoPendingRestoreReplay(sql),
     waitForDatabaseSchema: () =>
       waitForApiSchema(sql, {
         timeoutMs: API_SCHEMA_WAIT_TIMEOUT_MS,

@@ -131,6 +131,17 @@ const ERASURE_KEY = Buffer.from("0123456789abcdef0123456789abcdef");
 const SECRETS_KEY = Buffer.alloc(32, 5).toString("base64url");
 const HELPER_IMAGE = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
 
+/** The replay marker a restore set in the database it swapped in, as its read prints it. */
+function replayMarkerRead(command: string, args: string[], backup: string) {
+  if (command !== "docker" || !args.some((arg) => arg.includes("FROM restore_replay_pending")))
+    return undefined;
+  return Promise.resolve({
+    exitCode: 0,
+    stdout: `${JSON.stringify({ backup, restoredAt: "2026-12-10T06:30:00.123456Z" })}\n`,
+    stderr: "",
+  });
+}
+
 function setupRepo(): void {
   // Workspace marker so findRepoRoot accepts this dir.
   writeFileSync(join(tmp, "pnpm-workspace.yaml"), "packages: []\n");
@@ -1508,6 +1519,8 @@ describe("backup volume modes", () => {
       "timeline__openmapx-files.tar.gz": "tar",
     });
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) => {
+      const marker = replayMarkerRead(command, args, "protected-restore");
+      if (marker) return marker;
       if (command === "gunzip") {
         return Object.assign(Promise.resolve({ exitCode: 0, stdout: "", stderr: "" }), {
           stdout: Readable.from(["dump"]),
@@ -1718,6 +1731,8 @@ describe("backup volume modes", () => {
     });
     writeBackupFiles(dir, { "postgis.dump": "dump", "postgis-files.tar.gz": "tar" });
     vi.mocked(execa).mockImplementation(((command: string, args: string[]) => {
+      const marker = replayMarkerRead(command, args, "mixed-protected-restore");
+      if (marker) return marker;
       if (command === "gunzip") {
         return Object.assign(Promise.resolve({ exitCode: 0, stdout: "", stderr: "" }), {
           stdout: Readable.from(["dump"]),
@@ -1779,6 +1794,8 @@ describe("backup volume modes", () => {
       args: string[],
       options?: { input?: unknown },
     ) => {
+      const marker = replayMarkerRead(command, args, "stdin-erasure-replay");
+      if (marker) return marker;
       if (command === "gunzip") {
         return Object.assign(Promise.resolve({ exitCode: 0, stdout: "", stderr: "" }), {
           stdout: Readable.from(["dump"]),
@@ -1836,14 +1853,17 @@ describe("backup volume modes", () => {
         call[1].includes("psql") &&
         !call[1].includes("-At") &&
         typeof call[2]?.input === "string" &&
-        !call[2].input.includes("ALTER DATABASE"),
+        call[2].input.includes("_openmapx_erasure_subject"),
     );
     expect(replayCall).toBeDefined();
     expect(replayCall?.[1]).not.toContain("deleted-user");
     // It logs in as the API role, so no superuser session runs the erasure trigger.
-    expect(replayCall?.[1].join(" ")).toContain("psql -U openmapx_api");
+    expect(replayCall?.[1].join(" ")).toContain("psql -X -U openmapx_api -d openmapx ");
     // The restored users are listed by id alone; their email is never read.
-    const listCall = replayCalls.find((call) => call[0] === "docker" && call[1].includes("-At"));
+    const listCall = replayCalls.find(
+      (call) => call[0] === "docker" && call[1].some((arg) => arg.includes('FROM "user"')),
+    );
+    expect(listCall).toBeDefined();
     expect(listCall?.[1].join(" ")).not.toContain("email");
     const stdin = String(replayCall?.[2]?.input);
     // The id travels as COPY data; deleting the row runs the database's erasure trigger.

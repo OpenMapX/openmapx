@@ -216,6 +216,11 @@ export class FakeDockerEngine {
   private readonly probeTimers = new Set<NodeJS.Timeout>();
   /** The archive the last `pg_restore --list` read, which the restore's swap puts in place. */
   private restoreArchive?: string;
+  /** A restore's replay marker: set in the scratch database, live after the swap. */
+  private replayMarker: {
+    scratch?: { backup: string; restoredAt: string };
+    live?: { backup: string; restoredAt: string };
+  } = {};
   private rules: Rule[] = [];
   private ruleCounter = 0;
   private server?: Server;
@@ -500,6 +505,9 @@ export class FakeDockerEngine {
       ServerVersion: "29.0.0",
       ID: "CRASH:POINT",
       Name: "crash-point",
+      // A storage driver whose filesystem is not measured: the engine's
+      // containers have none, so the host's root is not mistaken for theirs.
+      Driver: "vfs",
     };
     return {
       code: 0,
@@ -1426,10 +1434,17 @@ export class FakeDockerEngine {
   }
 
   /** A script `psql` reads on stdin, as a restore sends them: the swap of the
-   * restored database puts the listed archive in place; giving the scratch
-   * database the live one's settings, closing restored jobs and revoking
-   * access to the replaced database change nothing the ledger holds. */
-  private async psqlScript(script: string, unsupported: () => Answer): Promise<Answer> {
+   * restored database puts the listed archive in place, with the replay
+   * marker the restore set in the scratch database, and the restore's final
+   * transaction deletes that marker when it is the one the restore read.
+   * Giving the scratch database the live one's settings, closing restored
+   * jobs and revoking access to the replaced database change nothing the
+   * ledger holds. */
+  private async psqlScript(
+    script: string,
+    database: string | undefined,
+    unsupported: () => Answer,
+  ): Promise<Answer> {
     if (script.includes("RENAME TO") && script.includes("__restore")) {
       const archive = this.restoreArchive;
       this.restoreArchive = undefined;
@@ -1443,6 +1458,27 @@ export class FakeDockerEngine {
           stderr: `ERROR:  ${error instanceof Error ? error.message : String(error)}\n`,
         };
       }
+      this.replayMarker = { live: this.replayMarker.scratch };
+      return { code: 0, stdout: "" };
+    }
+    if (/^INSERT INTO restore_replay_pending /m.test(script)) {
+      const [backup] = psqlBindArguments(script);
+      if (backup === undefined || !/^[a-z0-9_]+__restore$/.test(database ?? ""))
+        return unsupported();
+      this.replayMarker.scratch = {
+        backup,
+        restoredAt: new Date().toISOString().replace(/Z$/, "000Z"),
+      };
+      return { code: 0, stdout: "INSERT 0 1\n" };
+    }
+    if (/^DELETE FROM restore_replay_pending /m.test(script)) {
+      const [restoredAt] = psqlBindArguments(script);
+      if (restoredAt === undefined || this.replayMarker.live?.restoredAt !== restoredAt)
+        return {
+          code: 3,
+          stderr: "ERROR:  the replay marker changed during replay\n",
+        };
+      this.replayMarker = {};
       return { code: 0, stdout: "" };
     }
     const settings = script
@@ -1469,6 +1505,7 @@ export class FakeDockerEngine {
     unsupported: () => Answer,
   ): Promise<Answer> {
     let sql: string | undefined;
+    let database: string | undefined;
     let separator = "|";
     let unaligned = false;
     let tuplesOnly = false;
@@ -1492,11 +1529,22 @@ export class FakeDockerEngine {
       } else if (arg === "-F" || arg === "--field-separator") separator = value;
       else if (arg === "-v" || arg === "--set") {
         if (value !== "ON_ERROR_STOP=1") return unsupported();
-      } else if (!["-U", "--username", "-d", "--dbname"].includes(arg)) return unsupported();
+      } else if (arg === "-d" || arg === "--dbname") database = value;
+      else if (!["-U", "--username"].includes(arg)) return unsupported();
       index++;
     }
-    if (sql === undefined && stdin) return this.psqlScript(stdin, unsupported);
+    if (sql === undefined && stdin) return this.psqlScript(stdin, database, unsupported);
     if (sql === undefined || !unaligned || !tuplesOnly) return unsupported();
+    // A restore's read of its replay marker, which only the engine's swap brings in.
+    if (/\bFROM restore_replay_pending\b/.test(sql) && !sql.includes("to_regclass")) {
+      const marker = this.replayMarker.live;
+      return {
+        code: 0,
+        stdout: marker
+          ? `${JSON.stringify({ backup: marker.backup, restoredAt: marker.restoredAt })}\n`
+          : "",
+      };
+    }
     try {
       const rows = await this.hooks.queryDatabase(sql, {
         ...(env.PGTZ ? { timeZone: env.PGTZ } : {}),
@@ -1961,6 +2009,16 @@ function positional(args: readonly string[], valueFlags: string[]): string[] {
     else out.push(arg);
   }
   return out;
+}
+
+/** The arguments of a script's first `\bind`, as psql reads single-quoted ones. */
+function psqlBindArguments(script: string): string[] {
+  const line = script.split("\n").find((candidate) => candidate.includes(" \\bind "));
+  if (!line) return [];
+  const list = line.slice(line.indexOf(" \\bind ") + 7);
+  return [...list.matchAll(/'((?:[^'\\]|''|\\.)*)'/g)].map((match) =>
+    (match[1] ?? "").replace(/''/g, "'").replace(/\\(.)/g, "$1"),
+  );
 }
 
 export { digestOf };

@@ -41,6 +41,7 @@ vi.mock("node:fs", async (importOriginal) => {
 
 const ERASURE_KEY = Buffer.from("0123456789abcdef0123456789abcdef");
 const HELPER_IMAGE = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
+const MARKER_RESTORED_AT = "2026-12-10T06:30:00.123456Z";
 
 let rootDir: string;
 let infraDir: string;
@@ -226,6 +227,13 @@ beforeEach(() => {
         stderr: "",
       });
     }
+    if (command === "docker" && args.some((arg) => arg.includes("FROM restore_replay_pending"))) {
+      return Promise.resolve({
+        exitCode: 0,
+        stdout: `${JSON.stringify({ backup: "pre-update-1", restoredAt: MARKER_RESTORED_AT })}\n`,
+        stderr: "",
+      });
+    }
     if (command === "docker" && args.includes("openmapx-restore") && pgRestoreFails) {
       return Promise.resolve({ exitCode: 1, stdout: "", stderr: "pg_restore failed" });
     }
@@ -369,6 +377,86 @@ describe("restoreBackup core", () => {
       }),
     ).resolves.toEqual({ stopped: ["data-manager", "martin"] });
     expect(composeStarts()).toEqual(["api"]);
+  });
+
+  it("sets the replay marker in the scratch database before the swap and replays after onSwapped", async () => {
+    running(["postgis", "api"]);
+    let callsAtSwap = -1;
+    await restoreBackup(infraDir, {
+      backupId: "pre-update-1",
+      serviceIds: ["postgis"],
+      stopRunning: true,
+      leaveStopped: false,
+      onSwapped: (database) => {
+        expect(database).toBe("openmapx");
+        callsAtSwap = vi.mocked(execa).mock.calls.length;
+      },
+    });
+    const calls = vi.mocked(execa).mock.calls as unknown as Array<
+      [string, string[], { input?: string }?]
+    >;
+    const index = (match: (args: string[], input: string) => boolean) =>
+      calls.findIndex(([, args, options]) => match(args, options?.input ?? ""));
+    const marker = index((_args, input) => input.includes("INSERT INTO restore_replay_pending"));
+    const swap = index((_args, input) => /RENAME TO/.test(input));
+    const read = index((args) => args.some((arg) => arg.includes("FROM restore_replay_pending")));
+    const close = index((_args, input) => input.includes("DELETE FROM restore_replay_pending"));
+    expect(calls[marker]?.[1]).toEqual(
+      expect.arrayContaining(["-U", "openmapx_api", "-d", "openmapx__restore"]),
+    );
+    expect(calls[marker]?.[2]?.input).toContain("\\bind 'pre-update-1' \\g");
+    expect(marker).toBeGreaterThan(-1);
+    expect(marker).toBeLessThan(swap);
+    expect(swap).toBeLessThan(callsAtSwap);
+    expect(read).toBeGreaterThanOrEqual(callsAtSwap);
+    expect(close).toBeGreaterThan(read);
+    expect(calls[close]?.[2]?.input).toContain(`'${MARKER_RESTORED_AT}'`);
+    expect(composeStarts()).toEqual(["api"]);
+  });
+
+  it("sets no marker when the restored database is not the platform's", async () => {
+    writeBackup("other-db", [{ ...POSTGIS_DUMP, postgresDb: "dawarich" }], {
+      "postgis__openmapx-pgdata.dump": "dump",
+    });
+    running(["postgis"]);
+    const onSwapped = vi.fn();
+    await restoreBackup(infraDir, {
+      backupId: "other-db",
+      serviceIds: ["postgis"],
+      stopRunning: true,
+      leaveStopped: false,
+      onSwapped,
+    });
+    expect(sqlRun().some((sql) => sql.includes("restore_replay_pending"))).toBe(false);
+    expect(onSwapped).not.toHaveBeenCalled();
+  });
+
+  it("leaves the API and data-manager stopped when replay fails after the swap", async () => {
+    running(["postgis", "api", "data-manager", "martin"]);
+    const answer = vi.mocked(execa).getMockImplementation() as unknown as (
+      command: string,
+      args: string[],
+      options?: object,
+    ) => unknown;
+    vi.mocked(execa).mockImplementation(((command: string, args: string[], options?: object) =>
+      args.some((arg) => arg.includes('FROM "user"'))
+        ? Promise.resolve({ exitCode: 2, stdout: "", stderr: "connection refused" })
+        : answer(command, args, options)) as never);
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(
+        restoreBackup(infraDir, {
+          backupId: "pre-update-1",
+          serviceIds: ["postgis"],
+          stopRunning: true,
+          leaveStopped: false,
+        }),
+      ).rejects.toThrow("Unable to enumerate restored users");
+    } finally {
+      errorSpy.mockRestore();
+    }
+    expect(composeStarts()).toEqual(["martin"]);
+    expect(sqlRun().some((sql) => sql.includes("DELETE FROM restore_replay_pending"))).toBe(false);
   });
 
   it("restarts nothing when the load fails with leaveStopped", async () => {

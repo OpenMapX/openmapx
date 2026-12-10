@@ -83,8 +83,8 @@
       "default": "./src/utils/itemAt.ts"
     },
     "./jobs": {
-      "types": "./src/jobs/vocabulary.ts",
-      "default": "./src/jobs/vocabulary.ts"
+      "types": "./src/jobs/index.ts",
+      "default": "./src/jobs/index.ts"
     },
     "./storage": {
       "types": "./src/storage/storage-status.ts",

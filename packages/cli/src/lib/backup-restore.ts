@@ -1,13 +1,8 @@
 import { createReadStream, existsSync, lstatSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import {
-  assertErasureJournalKey,
-  isErasedSubject,
-  readErasureJournal,
-  readErasureJournalKeyFile,
-} from "@openmapx/core/erasure-journal";
+import { assertErasureJournalKey, readErasureJournal } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import kleur from "kleur";
@@ -36,8 +31,17 @@ import { databaseClientExec } from "./database-session";
 import { cliProcessOptions } from "./execution-deadline";
 import { log } from "./output";
 import { repoPaths } from "./paths";
-import { failRestoredJobsSql } from "./restored-job-cleanup";
+import {
+  erasureJournalPaths,
+  insertReplayMarkerScript,
+  PLATFORM_DATABASE,
+  readErasureJournalKey,
+  replayAndClose,
+  waitForPostgres,
+} from "./restore-replay";
 import { hasMigrationsNewerThan } from "./rollback";
+
+export { replayErasureRequests } from "./restore-replay";
 
 const { API_DATABASE_ROLE, CORE_SERVICE_ID } = coreServices;
 
@@ -46,6 +50,8 @@ export interface RestoreBackupInput {
   serviceIds?: readonly string[];
   stopRunning: boolean;
   leaveStopped: boolean;
+  /** Called once the platform database was swapped in, its replay marker set and not yet replayed. */
+  onSwapped?: (database: string) => void;
 }
 
 /** A service of the backup and the components that restore its data. */
@@ -121,45 +127,9 @@ async function verifyBackupComponentFile(
   return file;
 }
 
-async function waitForPostgres(
-  ctx: ComposeContext,
-  serviceId: string,
-  user: string,
-  database: string,
-): Promise<void> {
-  for (let attempt = 1; attempt <= 30; attempt += 1) {
-    const result = await execa(
-      "docker",
-      [
-        ...ctx.composeArgs,
-        "exec",
-        "-T",
-        serviceId,
-        "pg_isready",
-        "-U",
-        user,
-        "-d",
-        database,
-        "-t",
-        "1",
-      ],
-      {
-        ...cliProcessOptions(5_000),
-        cwd: ctx.cwd,
-        env: coreServices.composeEnvironment(),
-        extendEnv: false,
-        reject: false,
-      },
-    );
-    if (result.exitCode === 0) return;
-    if (attempt < 30) await new Promise((resolve) => setTimeout(resolve, 1_000));
-  }
-  throw new Error(`PostgreSQL did not become ready for erasure replay (${serviceId})`);
-}
-
 function containsOpenMapXDatabase(manifest: BackupManifest): boolean {
   return manifest.components.some(
-    (component) => component.kind === "database" && component.postgresDb === "openmapx",
+    (component) => component.kind === "database" && component.postgresDb === PLATFORM_DATABASE,
   );
 }
 
@@ -178,23 +148,6 @@ export function requiredDependentStops(
   return [CORE_SERVICE_ID.api, CORE_SERVICE_ID.dataManager, "martin"].filter((id) =>
     running.has(id),
   );
-}
-
-function erasureJournalPaths(rootDir?: string): { journalPath: string; keyPath: string } {
-  const infraDir = repoPaths(rootDir).infraDir;
-  return {
-    journalPath: join(infraDir, "data", "erasure", "journal.jsonl"),
-    keyPath: join(infraDir, "secrets", "erasure-journal-key"),
-  };
-}
-
-function readErasureJournalKey(rootDir?: string): Buffer {
-  const { journalPath, keyPath } = erasureJournalPaths(rootDir);
-  const parent = lstatSync(dirname(journalPath));
-  if (!parent.isDirectory() || parent.isSymbolicLink() || (parent.mode & 0o7777) !== 0o700) {
-    throw new Error("Erasure journal parent must be a protected 0700 directory");
-  }
-  return readErasureJournalKeyFile(keyPath, parent.uid);
 }
 
 export function validateRestoreDataProtection(
@@ -225,186 +178,6 @@ export function validateRestoreDataProtection(
   if (createdAt < journal.coverageStartedAt.getTime()) {
     throw new Error("Backup predates erasure journal coverage and cannot be restored safely");
   }
-}
-
-interface RestoredUser {
-  id: string;
-}
-
-export async function replayErasureRequests(opts: {
-  journalPath: string;
-  key: Uint8Array;
-  listUsers(): Promise<RestoredUser[]>;
-  eraseUser(user: RestoredUser): Promise<void>;
-}): Promise<number> {
-  const journal = readErasureJournal(opts.journalPath, opts.key);
-  assertErasureJournalKey(journal, opts.key);
-  const users = await opts.listUsers();
-  let erased = 0;
-  for (const user of users) {
-    if (!isErasedSubject(journal, opts.key, user.id)) continue;
-    await opts.eraseUser(user);
-    erased += 1;
-  }
-  return erased;
-}
-
-async function listRestoredUsers(
-  ctx: ComposeContext,
-  serviceId: string,
-  user: string,
-  database: string,
-): Promise<RestoredUser[]> {
-  const result = await execa(
-    "docker",
-    [
-      ...ctx.composeArgs,
-      ...databaseClientExec(serviceId),
-      "psql",
-      "-U",
-      user,
-      "-d",
-      database,
-      "-At",
-      "-c",
-      `SELECT json_build_object('id', id)::text FROM "user"`,
-    ],
-    {
-      ...cliProcessOptions(),
-      cwd: ctx.cwd,
-      env: coreServices.composeEnvironment(),
-      extendEnv: false,
-      reject: false,
-      maxBuffer: 16 * 1024 * 1024,
-    },
-  );
-  if (result.exitCode !== 0)
-    throw new Error(`Unable to enumerate restored users: ${result.stderr}`);
-  return (result.stdout ?? "")
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const parsed = JSON.parse(line) as Partial<RestoredUser>;
-      if (typeof parsed.id !== "string") {
-        throw new Error("Restored user query returned invalid data");
-      }
-      return { id: parsed.id };
-    });
-}
-
-async function eraseRestoredUser(
-  ctx: ComposeContext,
-  serviceId: string,
-  postgresUser: string,
-  database: string,
-  restoredUser: RestoredUser,
-): Promise<void> {
-  // The temp table carries the id as COPY data, never as SQL text. Deleting
-  // the row runs the database's erasure trigger, which clears every residue
-  // it can identify; offline-package rows, keyed by a hash only the API can
-  // compute, stay until their retention ends.
-  const statement = `BEGIN;
-CREATE TEMP TABLE _openmapx_erasure_subject (user_id text NOT NULL) ON COMMIT DROP;
-COPY _openmapx_erasure_subject (user_id) FROM STDIN;
-${postgresCopyTextField(restoredUser.id)}
-\\.
-DELETE FROM "user" restored_user
-USING _openmapx_erasure_subject subject
-WHERE restored_user.id = subject.user_id;
-COMMIT;
-`;
-  const result = await execa(
-    "docker",
-    [
-      ...ctx.composeArgs,
-      ...databaseClientExec(serviceId),
-      "psql",
-      "-U",
-      postgresUser,
-      "-d",
-      database,
-      "-v",
-      "ON_ERROR_STOP=1",
-    ],
-    {
-      ...cliProcessOptions(),
-      cwd: ctx.cwd,
-      env: coreServices.composeEnvironment(),
-      extendEnv: false,
-      reject: false,
-      input: statement,
-    },
-  );
-  if (result.exitCode !== 0) {
-    throw new Error(`Unable to replay user erasure (psql exit ${result.exitCode})`);
-  }
-}
-
-async function failRestoredJobs(
-  ctx: ComposeContext,
-  serviceId: string,
-  postgresUser: string,
-  database: string,
-): Promise<void> {
-  const result = await execa(
-    "docker",
-    [
-      ...ctx.composeArgs,
-      ...databaseClientExec(serviceId),
-      "psql",
-      "-U",
-      postgresUser,
-      "-d",
-      database,
-      "-v",
-      "ON_ERROR_STOP=1",
-    ],
-    {
-      ...cliProcessOptions(),
-      cwd: ctx.cwd,
-      env: coreServices.composeEnvironment(),
-      extendEnv: false,
-      reject: false,
-      input: failRestoredJobsSql(),
-    },
-  );
-  if (result.exitCode !== 0) {
-    throw new Error(`Unable to close jobs restored as in progress (psql exit ${result.exitCode})`);
-  }
-}
-
-function postgresCopyTextField(value: string): string {
-  if (value.includes("\0")) throw new Error("Restored user query returned invalid data");
-  return value
-    .replace(/\\/g, "\\\\")
-    .replace(/\t/g, "\\t")
-    .replace(/\n/g, "\\n")
-    .replace(/\r/g, "\\r")
-    .split("\u0008")
-    .join("\\b")
-    .replace(/\f/g, "\\f")
-    .split("\u000b")
-    .join("\\v");
-}
-
-/**
- * Replays erasures as the API's role, which owns the tables involved. Its
- * triggers on those tables then run with its own rights, never a superuser's.
- */
-async function replayOpenMapXErasures(
-  ctx: ComposeContext,
-  rootDir: string | undefined,
-  serviceId: string,
-  database: string,
-): Promise<number> {
-  const { journalPath } = erasureJournalPaths(rootDir);
-  return replayErasureRequests({
-    journalPath,
-    key: readErasureJournalKey(rootDir),
-    listUsers: () => listRestoredUsers(ctx, serviceId, API_DATABASE_ROLE, database),
-    eraseUser: (restoredUser) =>
-      eraseRestoredUser(ctx, serviceId, API_DATABASE_ROLE, database, restoredUser),
-  });
 }
 
 /**
@@ -588,16 +361,20 @@ export async function restoreBackup(
         const passes = plans.get(vol);
         if (passes === undefined) throw new Error(`No restore plan for ${vol.file}`);
         // The live database stays in place until the restored one replaces it.
+        const platform = db === PLATFORM_DATABASE;
         await pgRestoreFromFile(ctx, svc.id, file, user, db, passes, {
+          // The marker arrives with the restored data in the swap's transaction.
+          ...(platform ? { marker: input.backupId } : {}),
           before: () => {
-            if (db === "openmapx") protectedDatabaseSafe = false;
+            if (platform) protectedDatabaseSafe = false;
           },
           failed: () => {
-            if (db === "openmapx") protectedDatabaseSafe = true;
+            if (platform) protectedDatabaseSafe = true;
           },
         });
-        if (db === "openmapx") {
+        if (platform) {
           protectedDatabases.push({ serviceId: svc.id, postgresUser: user, database: db });
+          input.onSwapped?.(db);
         }
       }
 
@@ -625,11 +402,14 @@ export async function restoreBackup(
         active.add(target.serviceId);
         await waitForPostgres(ctx, target.serviceId, target.postgresUser, target.database);
       }
-      const erased = await replayOpenMapXErasures(ctx, rootDir, target.serviceId, target.database);
-      log.dim(`  replayed ${erased} retained user-erasure request(s)`);
-      // As the API's role, which owns the job tables, for the same reason.
-      await failRestoredJobs(ctx, target.serviceId, API_DATABASE_ROLE, target.database);
-      log.dim("  closed jobs that were in progress when the backup was taken");
+      await replayAndClose(ctx, {
+        infraDir,
+        serviceId: target.serviceId,
+        database: target.database,
+        backup: input.backupId,
+        createdAt: pre.stored.createdAt,
+        extensionDrift: [],
+      });
       if (startedForRestore.has(target.serviceId)) {
         log.dim(`  stopping ${target.serviceId} after erasure replay…`);
         await dockerCompose(ctx, ["stop", target.serviceId]);
@@ -661,9 +441,13 @@ export async function restoreBackup(
     if (!input.leaveStopped) {
       // Best-effort restart of everything we stopped, even on failure.
       for (const id of [...stopped].reverse()) {
-        if (id === CORE_SERVICE_ID.api && !protectedDatabaseSafe) {
+        // Both refuse to start on the unreplayed database anyway.
+        if (
+          (id === CORE_SERVICE_ID.api || id === CORE_SERVICE_ID.dataManager) &&
+          !protectedDatabaseSafe
+        ) {
           log.warn(
-            "Leaving the API stopped because the account database was not safely replayed after restore",
+            `Leaving ${id} stopped because the account database was not safely replayed after restore; run \`openmapx backup replay-erasures\``,
           );
           continue;
         }
@@ -745,13 +529,24 @@ async function pgRestoreFromFile(
   user: string,
   db: string,
   passes: readonly coreServices.RestorePass[],
-  swap: { before(): void; failed(): void },
+  swap: { marker?: string; before(): void; failed(): void },
 ): Promise<void> {
   const container = databaseContainer(ctx, serviceId, file);
   const kept = await coreServices.restoreIntoScratchDatabase(container, {
     superuser: user,
     db,
-    load: (scratch) => coreServices.restoreArchivePasses(container, passes, user, scratch),
+    load: async (scratch) => {
+      await coreServices.restoreArchivePasses(container, passes, user, scratch);
+      if (swap.marker === undefined) return;
+      // As the API's role, which owns the table.
+      const marked = await container.run(
+        ["psql", "-X", "-U", API_DATABASE_ROLE, "-d", scratch, "-v", "ON_ERROR_STOP=1"],
+        { input: insertReplayMarkerScript(swap.marker) },
+        false,
+      );
+      if (marked.exitCode !== 0)
+        throw new Error(`Setting the restore's replay marker failed: ${marked.stderr}`);
+    },
     beforeSwap: swap.before,
     swapFailed: swap.failed,
   });

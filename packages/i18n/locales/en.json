@@ -7232,6 +7232,7 @@
       "backup_download": "Backup downloaded",
       "backup_prune": "Expired backups pruned",
       "backup_restore": "Backup restored",
+      "backup_restored": "Restore completed and erasures replayed",
       "backup_verify": "Backup check or restore test started",
       "cache_clear": "Cache cleared",
       "compose_render": "Compose file rendered",

@@ -58,6 +58,7 @@ import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution
 import { withHostTargets, withServiceLease } from "../lib/host-effect";
 import { log, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
+import { replayErasuresCommand } from "../lib/restore-replay";
 import { cliComposeRunner } from "../lib/rollback";
 import { applyServiceSelection } from "../lib/service-selection";
 
@@ -1445,6 +1446,20 @@ export function registerBackupCommands(program: Command): void {
         }
       },
     );
+
+  backup
+    .command("replay-erasures")
+    .description(
+      "Finish a restore: replay the erasure journal into the restored database, close the jobs it caught in progress and clear its replay marker",
+    )
+    .action(async () => {
+      try {
+        await replayErasuresCommand();
+      } catch (err) {
+        log.err((err as Error).message);
+        process.exit(1);
+      }
+    });
 
   backup
     .command("prune")

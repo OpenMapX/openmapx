@@ -12,6 +12,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
+import { assertNoPendingRestoreReplay } from "@openmapx/core/jobs";
 import { envInt, envString } from "@openmapx/core/server-env";
 import { registerBuiltinIdSchemeViews } from "@openmapx/place-ids";
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
@@ -244,6 +245,15 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   });
 
   server.setErrorHandler(uniformErrorHandler);
+
+  // A restored database whose erasures were not replayed would serve deleted
+  // accounts; it is not migrated or served until `backup replay-erasures` ran.
+  try {
+    await assertNoPendingRestoreReplay(sql);
+  } catch (err) {
+    server.log.fatal(err, "Refusing to start");
+    throw err;
+  }
 
   // Run database migrations on startup (idempotent — skips already-applied migrations)
   const migrationsDir = join(import.meta.dirname ?? ".", "db", "migrations");

@@ -6,6 +6,7 @@ import {
   openControlInstallation,
   provisionControlDirectories,
 } from "@openmapx/core/build-artifacts";
+import { RESTORE_REPLAY_PENDING_MESSAGE, RestoreReplayPendingError } from "@openmapx/core/jobs";
 import { describe, expect, it, vi } from "vitest";
 import { DataManagerReadiness } from "../src/readiness.js";
 import { initializeRequiredSubsystems } from "../src/startup.js";
@@ -31,6 +32,7 @@ describe("initializeRequiredSubsystems", () => {
         initializeRequiredSubsystems({
           readiness: new DataManagerReadiness(),
           controlInstallation: installation,
+          assertNoPendingRestoreReplay: async () => {},
           waitForDatabaseSchema: async () => {},
           initializeOfflineStorage: async () => {},
           reconcileJobs: async () => {},
@@ -56,6 +58,9 @@ describe("initializeRequiredSubsystems", () => {
 
     const result = await initializeRequiredSubsystems({
       readiness,
+      assertNoPendingRestoreReplay: async () => {
+        calls.push("restore-replay");
+      },
       waitForDatabaseSchema: async () => {
         calls.push("schema");
       },
@@ -71,7 +76,7 @@ describe("initializeRequiredSubsystems", () => {
       },
     });
 
-    expect(calls).toEqual(["schema", "offline", "reconcile", "cron"]);
+    expect(calls).toEqual(["restore-replay", "schema", "offline", "reconcile", "cron"]);
     expect(result).toEqual({ cronHandles });
     expect(readiness.snapshot()).toEqual({ status: "starting", phase: "cron-schedulers" });
   });
@@ -83,6 +88,7 @@ describe("initializeRequiredSubsystems", () => {
     await expect(
       initializeRequiredSubsystems({
         readiness,
+        assertNoPendingRestoreReplay: async () => {},
         waitForDatabaseSchema: async () => {},
         initializeOfflineStorage: async () => {},
         reconcileJobs: async () => {
@@ -103,6 +109,7 @@ describe("initializeRequiredSubsystems", () => {
     await expect(
       initializeRequiredSubsystems({
         readiness,
+        assertNoPendingRestoreReplay: async () => {},
         waitForDatabaseSchema: async () => {
           throw new Error("schema behind");
         },
@@ -116,12 +123,36 @@ describe("initializeRequiredSubsystems", () => {
     expect(initializeOfflineStorage).not.toHaveBeenCalled();
   });
 
+  it("refuses before waiting for the schema while a restore awaits replay", async () => {
+    const readiness = new DataManagerReadiness();
+    const waitForDatabaseSchema = vi.fn();
+    const reconcileJobs = vi.fn();
+
+    await expect(
+      initializeRequiredSubsystems({
+        readiness,
+        assertNoPendingRestoreReplay: async () => {
+          throw new RestoreReplayPendingError(RESTORE_REPLAY_PENDING_MESSAGE);
+        },
+        waitForDatabaseSchema,
+        initializeOfflineStorage: vi.fn(),
+        reconcileJobs,
+        setupCronSchedulers: vi.fn(),
+      }),
+    ).rejects.toThrow(RESTORE_REPLAY_PENDING_MESSAGE);
+
+    expect(waitForDatabaseSchema).not.toHaveBeenCalled();
+    expect(reconcileJobs).not.toHaveBeenCalled();
+    expect(readiness.snapshot()).toEqual({ status: "failed", phase: "database-schema" });
+  });
+
   it("fails readiness when the cron scheduler cannot be constructed", async () => {
     const readiness = new DataManagerReadiness();
 
     await expect(
       initializeRequiredSubsystems({
         readiness,
+        assertNoPendingRestoreReplay: async () => {},
         waitForDatabaseSchema: async () => {},
         initializeOfflineStorage: async () => {},
         reconcileJobs: async () => {},
