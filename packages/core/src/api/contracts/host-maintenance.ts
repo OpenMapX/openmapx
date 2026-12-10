@@ -6,7 +6,6 @@ export const HOST_MUTATING_JOB_TYPES = [
   "system.converge",
   "system.revert",
   "platform.apply",
-  "system.diagnostics.collect",
   "service.start",
   "service.stop",
   "service.restart",

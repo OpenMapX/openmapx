@@ -189,7 +189,6 @@ afterEach(async () => {
 describe("admin system routes", () => {
   it.each([
     ["/admin/system/updates/check", {}],
-    ["/admin/system/diagnostics", {}],
     ["/admin/system/converge", {}],
     [
       "/admin/system/updates/apply",
@@ -215,7 +214,7 @@ describe("admin system routes", () => {
 
   it("answers the enqueue's refusal with 409 when the agent does not report whether an update is open", async () => {
     enqueue.mockRejectedValueOnce(new UpdateOpenUnknown());
-    const response = await app.inject({ method: "POST", url: "/admin/system/diagnostics" });
+    const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
     expect(response.statusCode).toBe(409);
     expect(response.json()).toEqual({
       error: "The operations agent did not report whether an update is open; try again.",
@@ -1153,7 +1152,7 @@ describe("admin system routes", () => {
 
   it("names the deployment state when host maintenance is unavailable", async () => {
     executeAndWait.mockResolvedValueOnce({ ...systemInspection, maintenanceReady: false });
-    const response = await app.inject({ method: "POST", url: "/admin/system/diagnostics" });
+    const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
     expect(response.statusCode).toBe(409);
     expect(response.json()).toEqual({
       error: "Host maintenance is unavailable through the operations agent.",
@@ -1179,7 +1178,6 @@ describe("admin system routes", () => {
 
   it.each([
     ["/admin/system/updates/check", undefined],
-    ["/admin/system/diagnostics", undefined],
     [
       "/admin/system/updates/apply",
       {
@@ -1286,11 +1284,90 @@ describe("admin system routes", () => {
       expect(findActive).not.toHaveBeenCalledWith(activeType);
     });
 
-    it("still refuses diagnostics behind an update", async () => {
-      const jobId = activeJob("system.update");
+    it("admits diagnostics beside an update", async () => {
+      activeJob("system.update");
+      const response = await app.inject({ method: "POST", url: "/admin/system/diagnostics" });
+      expect(response.statusCode).toBe(200);
+      expect(findActive).toHaveBeenCalledExactlyOnceWith("system.diagnostics.collect");
+    });
+  });
+
+  describe("diagnostics admission", () => {
+    it.each([undefined, {}, { report: false }, { report: true }])(
+      "queues the report flag from %j without inspecting maintenance readiness",
+      async (payload) => {
+        const response = await app.inject({
+          method: "POST",
+          url: "/admin/system/diagnostics",
+          payload,
+        });
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual({ ok: true, jobId: "job-system-1" });
+        expect(enqueue).toHaveBeenCalledWith(
+          "system.diagnostics.collect",
+          { report: payload?.report ?? false },
+          session.user.id,
+        );
+        expect(executeAndWait).not.toHaveBeenCalled();
+        expect(audit).toHaveBeenCalledWith(
+          expect.objectContaining({ action: "system.diagnostics.collect" }),
+        );
+      },
+    );
+
+    it.each(["queued", "running", "cancel_pending"])(
+      "refuses another %s diagnostics job",
+      async (status) => {
+        findActive.mockResolvedValueOnce({ id: "diagnostics-active", status });
+        const response = await app.inject({ method: "POST", url: "/admin/system/diagnostics" });
+        expect(response.statusCode).toBe(409);
+        expect(response.json()).toEqual({
+          error: "A diagnostics job is already active",
+          jobId: "diagnostics-active",
+        });
+        expect(enqueue).not.toHaveBeenCalled();
+        expect(audit).not.toHaveBeenCalled();
+      },
+    );
+
+    it("names only the diagnostics winner when concurrent admission loses", async () => {
+      findActive
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: "winner", status: "queued" });
+      enqueue.mockRejectedValueOnce(new ActiveMaintenanceConflict());
       const response = await app.inject({ method: "POST", url: "/admin/system/diagnostics" });
       expect(response.statusCode).toBe(409);
-      expect(response.json().jobId).toBe(jobId);
+      expect(response.json()).toEqual({
+        error: "A diagnostics job is already active",
+        jobId: "winner",
+      });
+      expect(findActive.mock.calls).toEqual([
+        ["system.diagnostics.collect"],
+        ["system.diagnostics.collect"],
+      ]);
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it.each([{ report: "true" }, { report: true, operation: "apply" }])(
+      "refuses invalid diagnostics input %j",
+      async (payload) => {
+        const response = await app.inject({
+          method: "POST",
+          url: "/admin/system/diagnostics",
+          payload,
+        });
+        expect(response.statusCode).toBe(400);
+        expect(enqueue).not.toHaveBeenCalled();
+      },
+    );
+
+    it("does not block an update check behind diagnostics", async () => {
+      findActive.mockImplementation(async (type: string) =>
+        type === "system.diagnostics.collect" ? { id: "diagnostics", status: "running" } : null,
+      );
+      const response = await app.inject({ method: "POST", url: "/admin/system/updates/check" });
+      expect(response.statusCode).toBe(200);
+      expect(findActive).not.toHaveBeenCalledWith("system.diagnostics.collect");
     });
   });
 

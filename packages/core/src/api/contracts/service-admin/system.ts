@@ -11,6 +11,9 @@ import {
 } from "./common";
 
 export const ADMIN_SYSTEM_UPDATE_CONFIRMATION = "UPDATE OPENMAPX";
+export const adminSystemDiagnosticsInputSchema = z.strictObject({
+  report: z.boolean().default(false),
+});
 const releaseIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
 const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const adminSystemDeploymentSchema = z.strictObject({
@@ -256,7 +259,7 @@ export const systemAdminOperations = {
     method: "POST",
     path: "/api/admin/system/diagnostics",
     auth: "admin",
-    request: { body: adminServiceEmptyMutationSchema },
+    request: { body: adminSystemDiagnosticsInputSchema.optional() },
     responses: maintenanceResponses,
   },
 } as const satisfies Record<string, AdminOperation>;

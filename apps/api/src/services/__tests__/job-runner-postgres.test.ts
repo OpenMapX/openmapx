@@ -147,42 +147,59 @@ describe.skipIf(
     return found;
   };
 
-  it("two concurrent update requests create exactly one job", async () => {
-    const admissionMarker = randomUUID();
-    const outcomes = await Promise.allSettled([
-      jobRunner.enqueue("system.update", { operation: "check", admissionMarker }, null),
-      jobRunner.enqueue("system.update", { operation: "check", admissionMarker }, null),
-    ]);
-    expect(await jobsMarked(admissionMarker)).toHaveLength(1);
-    expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
-    const rejected = outcomes.find((outcome) => outcome.status === "rejected");
-    const { ActiveMaintenanceConflict } = await import("../active-maintenance-conflict");
-    expect(rejected?.status === "rejected" && rejected.reason).toBeInstanceOf(
-      ActiveMaintenanceConflict,
-    );
-  });
+  it.each(["system.update", "system.diagnostics.collect"] as const)(
+    "two concurrent %s requests create exactly one job",
+    async (type) => {
+      const admissionMarker = randomUUID();
+      const outcomes = await Promise.allSettled([
+        jobRunner.enqueue(type, { operation: "check", admissionMarker }, null),
+        jobRunner.enqueue(type, { operation: "check", admissionMarker }, null),
+      ]);
+      expect(await jobsMarked(admissionMarker)).toHaveLength(1);
+      expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
+      const rejected = outcomes.find((outcome) => outcome.status === "rejected");
+      const { ActiveMaintenanceConflict } = await import("../active-maintenance-conflict");
+      expect(rejected?.status === "rejected" && rejected.reason).toBeInstanceOf(
+        ActiveMaintenanceConflict,
+      );
+    },
+  );
 
-  it("serializes an update against diagnostics but admits it once the active job is terminal", async () => {
+  it("serializes diagnostics requests until the active diagnostics job is terminal", async () => {
     const admissionMarker = randomUUID();
     const first = await jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null);
     await expect(
-      jobRunner.enqueue("system.update", { operation: "check", admissionMarker }, null),
+      jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null),
     ).rejects.toThrow(/already active/);
     await state.db.update(adminJob).set({ status: "cancel_pending" }).where(eq(adminJob.id, first));
     await expect(
-      jobRunner.enqueue("system.update", { operation: "check", admissionMarker }, null),
+      jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null),
     ).rejects.toThrow(/already active/);
     for (const terminal of ["succeeded", "failed", "cancelled"] as const) {
       await state.db.update(adminJob).set({ status: terminal }).where(eq(adminJob.id, first));
-      const next = await jobRunner.enqueue(
-        "system.update",
-        { operation: "check", admissionMarker },
-        null,
-      );
+      const next = await jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null);
       await state.db.update(adminJob).set({ status: terminal }).where(eq(adminJob.id, next));
     }
     expect((await jobsMarked(admissionMarker)).length).toBe(4);
   });
+
+  it.each(["system.update", "system.converge", "system.revert"] as const)(
+    "admits %s beside queued, running and cancelling diagnostics",
+    async (type) => {
+      const admissionMarker = randomUUID();
+      const diagnostics = await jobRunner.enqueue(
+        "system.diagnostics.collect",
+        { admissionMarker },
+        null,
+      );
+      for (const status of ["queued", "running", "cancel_pending"] as const) {
+        await state.db.update(adminJob).set({ status }).where(eq(adminJob.id, diagnostics));
+        const writer = await jobRunner.enqueue(type, { operation: "apply", admissionMarker }, null);
+        await state.db.update(adminJob).set({ status: "succeeded" }).where(eq(adminJob.id, writer));
+      }
+      expect(await jobsMarked(admissionMarker)).toHaveLength(4);
+    },
+  );
 
   it("does not serialize other job types behind an active update", async () => {
     const admissionMarker = randomUUID();

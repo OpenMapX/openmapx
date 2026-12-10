@@ -280,17 +280,14 @@ async function rejectUnavailable(
 const MAINTENANCE_HOLDER_TYPES = [
   ...new Set<AdminJobType>([...HOST_MUTATING_JOB_TYPES, ...SYSTEM_MAINTENANCE_JOB_TYPES]),
 ];
-/** What diagnostics and an update check wait for: no backup job, since both only read. */
+/** What an update check waits for: no backup job, since it only reads. */
 const READER_HOLDER_TYPES = MAINTENANCE_HOLDER_TYPES.filter(
   (type) => !(BACKUP_JOB_TYPES as readonly string[]).includes(type),
 );
 
-/** Whether a maintenance request only reads the host: diagnostics or an update check. */
+/** Whether a maintenance request only reads the host: an update check. */
 function readsOnly(type: (typeof SYSTEM_MAINTENANCE_JOB_TYPES)[number], payload: unknown): boolean {
-  return (
-    type === "system.diagnostics.collect" ||
-    (type === "system.update" && (payload as { operation?: unknown }).operation === "check")
-  );
+  return type === "system.update" && (payload as { operation?: unknown }).operation === "check";
 }
 
 /**
@@ -602,25 +599,31 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
     app,
     "runAdminSystemDiagnostics",
     async (request, reply) => {
-      const unavailable = await rejectUnavailable(request, reply);
-      if (unavailable) return unavailable;
-      const active = await activeMaintenanceJob({ readsOnly: true });
-      if (active) return maintenanceConflict(reply, active);
+      const conflict = (active: { id: string } | null) => {
+        reply.status(409);
+        return { error: "A diagnostics job is already active", jobId: active?.id };
+      };
+      const active = await jobRunner.findActive("system.diagnostics.collect");
+      if (active) return conflict(active);
       const admin = getAdminSession(request);
-      const admitted = await enqueueMaintenance(
-        reply,
-        "system.diagnostics.collect",
-        {},
-        admin.user.id,
-      );
-      if ("conflict" in admitted) return admitted.conflict;
+      let jobId: string;
+      try {
+        jobId = await jobRunner.enqueue(
+          "system.diagnostics.collect",
+          { report: request.body?.report ?? false },
+          admin.user.id,
+        );
+      } catch (error) {
+        if (!(error instanceof ActiveMaintenanceConflict)) throw error;
+        return conflict(await jobRunner.findActive("system.diagnostics.collect"));
+      }
       await writeAuditLog({
         actorId: admin.user.id,
         targetId: "openmapx",
         action: "system.diagnostics.collect",
         request,
       });
-      return { ok: true, jobId: admitted.jobId };
+      return { ok: true, jobId };
     },
     { preHandler: [systemMaintenanceLimit.preHandler()] },
   );

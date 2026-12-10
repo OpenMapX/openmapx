@@ -172909,7 +172909,12 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": {},
+                "properties": {
+                  "report": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
                 "additionalProperties": false
               }
             }

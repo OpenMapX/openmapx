@@ -1,5 +1,5 @@
 {
-  "id": "c0ef8b25-ff62-45d2-857c-9405a0d0ee32",
+  "id": "eb74df82-e11b-494d-a8a9-4972233fd932",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -1076,7 +1076,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"admin_job\".\"type\" IN ('system.update', 'system.converge', 'system.revert', 'system.diagnostics.collect') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
+          "where": "\"admin_job\".\"type\" IN ('system.update', 'system.converge', 'system.revert') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1109,6 +1109,22 @@
           ],
           "isUnique": true,
           "where": "\"admin_job\".\"type\" IN ('backup.copy.run', 'backup.verify.run') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "admin_job_active_diagnostics_key": {
+          "name": "admin_job_active_diagnostics_key",
+          "columns": [
+            {
+              "expression": "(true)",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"admin_job\".\"type\" IN ('system.diagnostics.collect') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
           "concurrently": false,
           "method": "btree",
           "with": {}

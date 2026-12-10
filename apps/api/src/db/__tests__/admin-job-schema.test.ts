@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   ACTIVE_BACKUP_LONG_JOB_INDEX,
   ACTIVE_BACKUP_MAINTENANCE_INDEX,
+  ACTIVE_DIAGNOSTICS_INDEX,
   ACTIVE_SYSTEM_MAINTENANCE_INDEX,
   adminJob,
 } from "../admin-job-schema";
@@ -19,13 +20,20 @@ function types(name: string): string[] {
 }
 
 describe("the admin job admission indexes", () => {
-  it("keep the update writers and their readers in one slot, without the scheduled backup", () => {
+  it("keep update jobs in one slot, without diagnostics or the scheduled backup", () => {
     expect(types(ACTIVE_SYSTEM_MAINTENANCE_INDEX)).toEqual([
       "system.update",
       "system.converge",
       "system.revert",
-      "system.diagnostics.collect",
     ]);
+  });
+
+  it("admit one diagnostics job independently of maintenance and backup jobs", () => {
+    expect(types(ACTIVE_DIAGNOSTICS_INDEX)).toEqual(["system.diagnostics.collect"]);
+    const index = getTableConfig(adminJob).indexes.find(
+      (entry) => entry.config.name === ACTIVE_DIAGNOSTICS_INDEX,
+    );
+    expect(index?.config.unique).toBe(true);
   });
 
   it("let a scheduled backup exclude the update writers but neither diagnostics nor an update check", () => {
@@ -52,6 +60,7 @@ describe("the admin job admission indexes", () => {
       ACTIVE_SYSTEM_MAINTENANCE_INDEX,
       ACTIVE_BACKUP_MAINTENANCE_INDEX,
       ACTIVE_BACKUP_LONG_JOB_INDEX,
+      ACTIVE_DIAGNOSTICS_INDEX,
     ])
       expect(predicate(name)).toContain(
         `"admin_job"."status" IN ('queued', 'running', 'cancel_pending')`,

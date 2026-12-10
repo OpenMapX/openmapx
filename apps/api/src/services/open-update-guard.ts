@@ -42,16 +42,6 @@ const REFUSED_WHILE_OPEN = new Set<string>([
   "backup.prune",
 ] satisfies AdminJobType[]);
 
-/**
- * Admitted while an update is open although the shared list names them.
- * Collecting diagnostics only reads the host and writes a report; nothing it
- * does changes a service, a generation or a volume, and a stuck update is when
- * an operator needs that report most.
- */
-const ADMITTED_WHILE_OPEN = new Set<string>([
-  "system.diagnostics.collect",
-] satisfies AdminJobType[]);
-
 /** The jobs that end an open update. */
 function endsOpenUpdate(type: AdminJobType, payload: Record<string, unknown>): boolean {
   return (type === "system.update" && payload.operation === "finish") || type === "system.revert";
@@ -75,13 +65,7 @@ export async function refuseWhileUpdateOpen(
   payload: Record<string, unknown>,
   actorId: string | null,
 ): Promise<void> {
-  if (
-    actorId === null ||
-    !REFUSED_WHILE_OPEN.has(type) ||
-    ADMITTED_WHILE_OPEN.has(type) ||
-    endsOpenUpdate(type, payload)
-  )
-    return;
+  if (actorId === null || !REFUSED_WHILE_OPEN.has(type) || endsOpenUpdate(type, payload)) return;
   const status = await readReleaseStatus();
   if ("unavailable" in status || (status.open && !status.update)) throw new UpdateOpenUnknown();
   if (status.open && status.update)

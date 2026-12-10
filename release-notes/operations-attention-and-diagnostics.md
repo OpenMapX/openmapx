@@ -23,6 +23,12 @@ and returns those checks, each message redacted, instead of an empty list; the
 result holds up to 1,024 checks. **Run diagnostics** shows the warnings and
 errors as its log; the information lines are in the checks.
 
+**Diagnostics admission.** Diagnostics jobs run outside the maintenance slot
+and the runner's two regular job slots, so an update, backup or busy data
+build does not hold up a diagnostics request. Only one diagnostics job may
+be queued or running at a time, including across API processes. The diagnostics
+request accepts an optional boolean `report` flag, defaulting to `false`.
+
 **Shared diagnostic filtering.** Core now provides one filter for service logs
 and free text used by diagnostics and notifications. It keeps only the useful
 pino fields for API and data-manager logs, drops request and database-detail
@@ -60,7 +66,7 @@ could not run. The step still never refuses.
 ## Who is affected
 
 Scripts that read `system.diagnostics` results or parse the output of
-`openmapx check`.
+`openmapx check`, and clients that submit diagnostics requests.
 
 ## Required action
 
