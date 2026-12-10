@@ -15,10 +15,12 @@ import {
   fchmodSync,
   fsyncSync,
   linkSync,
+  lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
   unlinkSync,
-  writeSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
@@ -78,6 +80,7 @@ export class RestoreInProgressError extends Error {
 }
 
 const TEMPORARY_PREFIX = ".restore-instance.";
+const TEMPORARY_FILE = /^\.restore-instance\.[0-9a-f]{32}\.tmp$/;
 const timestamp = z.iso.datetime().max(64);
 const stepRecordSchema = z.object({
   at: timestamp,
@@ -142,11 +145,46 @@ function dropUndefinedSteps(state: z.infer<typeof stateSchema>): RestoreInstance
 }
 
 /**
+ * Removes the temporary files still linked to the progress file: an
+ * exclusive creation that stopped between linking the file and removing its
+ * temporary name, which leaves the file with a second link.
+ */
+function removeLeftoverTemporaryFiles(infraDir: string): void {
+  const path = join(infraDir, RESTORE_INSTANCE_STATE_FILE);
+  let published: ReturnType<typeof lstatSync>;
+  try {
+    published = lstatSync(path);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return;
+    throw error;
+  }
+  const directory = dirname(path);
+  let removed = false;
+  for (const name of readdirSync(directory)) {
+    if (!TEMPORARY_FILE.test(name)) continue;
+    const candidate = join(directory, name);
+    let stats: ReturnType<typeof lstatSync>;
+    try {
+      stats = lstatSync(candidate);
+    } catch (error) {
+      if (errorCode(error) === "ENOENT") continue;
+      throw error;
+    }
+    if (stats.isFile() && stats.dev === published.dev && stats.ino === published.ino) {
+      unlinkIfPresent(candidate);
+      removed = true;
+    }
+  }
+  if (removed) fsyncDirectory(directory);
+}
+
+/**
  * The progress file, or null when there is none. This release's own record
  * only: a file it cannot parse is refused, since only the release that wrote
  * a run resumes it.
  */
 export function readRestoreInstanceState(infraDir: string): RestoreInstanceState | null {
+  removeLeftoverTemporaryFiles(infraDir);
   const text = readStateText(infraDir);
   if (text === null) return null;
   let raw: unknown;
@@ -210,7 +248,7 @@ function createExclusively(path: string, text: string): void {
   );
   try {
     fchmodSync(fd, 0o600);
-    writeSync(fd, text);
+    writeFileSync(fd, text, "utf8");
     fsyncSync(fd);
   } catch (error) {
     closeSync(fd);
@@ -241,7 +279,14 @@ export function writeRestoreInstanceState(
 ): void {
   const text = serialize(state);
   const path = join(infraDir, RESTORE_INSTANCE_STATE_FILE);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const created = mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  // Each new directory's own entry must be durable before the file in it.
+  if (created !== undefined) {
+    for (let directory = dirname(path); ; directory = dirname(directory)) {
+      fsyncDirectory(dirname(directory));
+      if (directory === created || directory === dirname(directory)) break;
+    }
+  }
   if (options.exclusive) createExclusively(path, text);
   else atomicWrite(path, text, 0o600);
 }
@@ -253,6 +298,10 @@ export function writeRestoreInstanceState(
  * with `runId`, the run's id are looked at, and unknown fields are ignored.
  * A file that cannot be read or parsed, or lacks `completedAt`, counts as a
  * restore in progress.
+ *
+ * Frozen rule: for any version, a non-empty string `completedAt` means the
+ * run is complete. A later format that needs another blocking rule uses a
+ * new file name, never a new version of this one.
  */
 export function assertNoRestoreInProgress(
   infraDir: string,

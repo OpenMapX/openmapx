@@ -522,6 +522,27 @@ describe("making a retained generation current", () => {
     expect(readAppliedServiceIds(infraDir, routed)).toEqual(new Set(["alpha"]));
   });
 
+  it("refuses to switch while a restore-instance run is open", async () => {
+    const { infraDir, g0, g1 } = await twoGenerations();
+    const dynamic = dynamicFiles(infraDir);
+    writeRestoreInstanceState(infraDir, {
+      version: 1,
+      runId: "r1",
+      backup: "b1",
+      manifestSha256: "a".repeat(64),
+      cliRelease: null,
+      startedAt: "2026-12-02T09:00:00.000Z",
+      steps: {},
+      wrote: [],
+      lease: null,
+      completedAt: null,
+    });
+    await expect(makeGenerationCurrent(infraDir, g0)).rejects.toThrow(RESTORE_IN_PROGRESS_MESSAGE);
+    expect(currentConfigurationGeneration(infraDir)).toBe(g1);
+    expect(readServiceSelectionFile(infraDir)).toEqual(["alpha", "beta"]);
+    expect(dynamicFiles(infraDir)).toEqual(dynamic);
+  });
+
   it("republishes the Traefik dynamic files the generation published", async () => {
     const { infraDir, g0, g0Dynamic } = await twoGenerations();
     const g1Dynamic = dynamicFiles(infraDir);

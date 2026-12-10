@@ -2074,6 +2074,8 @@ export async function makeGenerationCurrent(
   } = {},
 ): Promise<{ previousRevisionId: string | null; routesRestored: boolean }> {
   const result = await withConfigurationGenerationWriter(infraDir, async () => {
+    // Switching would start an old generation and overwrite the kit's selection.
+    assertNoRestoreInProgress(infraDir);
     // Validates the name and that the generation is still retained under generations/.
     configurationGenerationComposeFile(infraDir, revisionId);
     if (options.expectedCurrentRevisionId !== undefined) {

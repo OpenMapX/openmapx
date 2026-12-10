@@ -798,6 +798,8 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
     // configuration, which is read once and only when asked for.
     commands: (configuration: () => Promise<unknown>) => Promise<string[][]> | string[][],
   ) => {
+    // Nothing creates or starts containers while a restore-instance run is open.
+    services.assertNoRestoreInProgress(options.stack.infraDir);
     // The executing agent cannot outlive replacing itself; the self-update
     // handoff replaces these services from a helper container instead.
     if (operation.serviceId && refusesServiceCreation(operation.serviceId))
@@ -893,8 +895,6 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
     }
   };
   runtime["stack.start"] = async (operation, context) => {
-    // Nothing starts the stack while a restore-instance run is open.
-    services.assertNoRestoreInProgress(options.stack.infraDir);
     // A generation an earlier release rendered can still name services this
     // release retired; only their removal may touch them.
     const retired = (await options.retiredServiceIds?.()) ?? new Set<string>();

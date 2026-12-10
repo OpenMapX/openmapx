@@ -341,6 +341,15 @@ describe("fixed Docker runtime adapters", () => {
     await expect(dispatchOpsOperation(runtime, start, context())).rejects.toThrow(
       services.RESTORE_IN_PROGRESS_MESSAGE,
     );
+    for (const kind of ["service.start", "service.recreate"] as const) {
+      await expect(
+        dispatchOpsOperation(
+          runtime,
+          { kind, serviceId: "motis", expectedConfigurationRevisionId: prepared.revisionId },
+          context("motis"),
+        ),
+      ).rejects.toThrow(services.RESTORE_IN_PROGRESS_MESSAGE);
+    }
     expect(calls).toEqual([]);
     services.writeRestoreInstanceState(prepared.stack.infraDir, {
       ...open,

@@ -148,10 +148,39 @@ describe("the restore-instance progress file", () => {
     }
     writeRaw(rawFixture("restore-instance-state-v1.json"));
     expect(() => assertNoRestoreInProgress(infra)).not.toThrow();
+  });
+
+  it("reads back a completed file this release wrote", () => {
+    writeRestoreInstanceState(infra, state({ completedAt: "2026-12-02T10:47:40.000Z" }));
     expect(readRestoreInstanceState(infra)).toMatchObject({
       version: 1,
       completedAt: "2026-12-02T10:47:40.000Z",
     });
+  });
+
+  it("removes a temporary name an interrupted exclusive creation left linked to the file", () => {
+    writeRestoreInstanceState(infra, state({ completedAt: null }), { exclusive: true });
+    const leftover = join(infra, "state", `.restore-instance.${"c".repeat(32)}.tmp`);
+    linkSync(statePath(), leftover);
+    // An unrelated file with a similar name stays.
+    const unrelated = join(infra, "state", `.restore-instance.${"d".repeat(32)}.tmp`);
+    writeFileSync(unrelated, "{}");
+    expect(() => assertNoRestoreInProgress(infra, { runId: "r1" })).toThrow(
+      RESTORE_IN_PROGRESS_MESSAGE,
+    );
+    expect(readRestoreInstanceState(infra)?.runId).toBe("r1");
+    expect(readdirSync(join(infra, "state")).sort()).toEqual(
+      [".restore-instance.dddddddddddddddddddddddddddddddd.tmp", "restore-instance.json"].sort(),
+    );
+    expect(() => assertNoRestoreInProgress(infra, { runId: "r1" })).not.toThrow();
+  });
+
+  it("creates the state directory when it is missing", () => {
+    writeRestoreInstanceState(infra, state(), { exclusive: true });
+    expect(statSync(join(infra, "state")).mode & 0o777).toBe(0o700);
+    rmSync(join(infra, "state"), { recursive: true });
+    writeRestoreInstanceState(infra, state());
+    expect(readRestoreInstanceState(infra)?.runId).toBe("r1");
   });
 
   it("creates exclusively", () => {
