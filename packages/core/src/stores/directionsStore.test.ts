@@ -72,6 +72,16 @@ describe("selected route alternative", () => {
     expect(useDirectionsStore.getState().activeRouteIndex).toBe(2);
   });
 
+  it("keeps the selection when the same trip time arrives as a new date", () => {
+    const s = useDirectionsStore.getState();
+    s.setTripTime(new Date("2026-12-10T08:00:00Z"));
+    s.setActiveRouteIndex(2);
+    s.setTripTime(new Date("2026-12-10T08:00:00Z"));
+    expect(useDirectionsStore.getState().activeRouteIndex).toBe(2);
+    s.setTripTime(new Date("2026-12-10T09:00:00Z"));
+    expect(useDirectionsStore.getState().activeRouteIndex).toBe(0);
+  });
+
   it("falls back to the first route when an answer holds fewer alternatives", () => {
     expect(selectedRouteIndex(2, 3)).toBe(2);
     expect(selectedRouteIndex(2, 2)).toBe(0);

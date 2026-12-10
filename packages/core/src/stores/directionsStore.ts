@@ -242,6 +242,12 @@ function initialWaypoints(): Waypoint[] {
   ]);
 }
 
+/** Whether a request value is unchanged: a time picker hands over a new Date for the same time. */
+function sameRequestValue(a: unknown, b: unknown): boolean {
+  if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
+  return Object.is(a, b);
+}
+
 export const useDirectionsStore = create<DirectionsState>((set, get) => {
   const initWps = initialWaypoints();
   // A route edit releases an exact provider reference and an unconsumed handoff.
@@ -306,7 +312,8 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
       !("activeRouteIndex" in patch) &&
       Object.entries(patch).some(
         ([key, value]) =>
-          groundRouteKeys.has(key) && !Object.is(current[key as keyof DirectionsState], value),
+          groundRouteKeys.has(key) &&
+          !sameRequestValue(current[key as keyof DirectionsState], value),
       );
     set({
       ...patch,
