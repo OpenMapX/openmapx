@@ -8,4 +8,5 @@ export type GetAdminBackupStatus200Encryption =
 export const GetAdminBackupStatus200Encryption = {
   on: "on",
   off: "off",
+  unsupported: "unsupported",
 } as const;

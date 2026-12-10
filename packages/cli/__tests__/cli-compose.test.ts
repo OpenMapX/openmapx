@@ -172,9 +172,9 @@ describe("renderComposeForRepo", () => {
     const render = (extra: { restoreInstanceRunId?: string } = {}) =>
       renderComposeForRepo({ rootDir: tmp, domain: "example.com", services: ["alpha"], ...extra });
 
-    await expect(render()).rejects.toThrow(coreServices.RESTORE_IN_PROGRESS_MESSAGE);
+    await expect(render()).rejects.toThrow(coreServices.restoreInProgressMessage("b1"));
     await expect(render({ restoreInstanceRunId: "r2" })).rejects.toThrow(
-      coreServices.RESTORE_IN_PROGRESS_MESSAGE,
+      coreServices.restoreInProgressMessage("b1"),
     );
     // The run's kit files and keys must not appear beside it.
     expect(readdirSync(infraDir).sort()).toEqual(["state"]);

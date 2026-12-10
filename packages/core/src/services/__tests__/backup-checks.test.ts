@@ -174,6 +174,25 @@ describe("backup check record version 1", () => {
     expect(fromFixture.every((test) => !("reason" in test))).toBe(true);
   });
 
+  it("keeps a restore test whose skip cause a later release added, read as other", async () => {
+    const fixture = JSON.parse(readFixture("backup-checks-v1-restore-tests.json"));
+    const [, skipped, passed] = fixture.restoreTests;
+    fixture.restoreTests = [{ ...skipped, skipped: "a_later_cause" }, skipped, passed];
+    writeChecks(JSON.stringify(fixture));
+    const tests = readBackupChecks(infra).restoreTests;
+    expect(tests.map((test) => test.skipped)).toEqual(["other", "disk", null]);
+    await updateBackupChecks(infra, () => {});
+    const written = JSON.parse(readFileSync(join(infra, BACKUP_CHECKS_FILE), "utf8"));
+    expect(written.restoreTests[0].skipped).toBe("other");
+
+    writeChecks(readFixture("backup-checks-v1-restore-tests.json"));
+    expect(readBackupChecks(infra).restoreTests.map((test) => test.skipped)).toEqual([
+      null,
+      "disk",
+      null,
+    ]);
+  });
+
   it("reads a record without restoreTests as having none", () => {
     writeChecks(readFixture("backup-checks-v1.json"));
     expect(readBackupChecks(infra).restoreTests).toEqual([]);
@@ -183,7 +202,7 @@ describe("backup check record version 1", () => {
     const fixture = JSON.parse(readFixture("backup-checks-v1-restore-tests.json"));
     const [newest, skipped] = fixture.restoreTests;
     fixture.restoreTests = [
-      { ...newest, skipped: "busy" },
+      { ...newest, skipped: 7 },
       { ...newest, message: "m".repeat(257) },
       { ...newest, backup: "../b1" },
       "not a test",
@@ -239,10 +258,15 @@ describe("backup check record version 1", () => {
     expect(Object.keys(readBackupChecks(infra).backups)).toEqual(["2026-12-01T04-23-00Z"]);
   });
 
-  it("drops only a restore test whose skip reason it does not know and keeps the integrity check", () => {
+  it("reads a skip cause it does not know as other and drops only a malformed one", () => {
     const record = JSON.parse(readFixture("backup-checks-v1.json"));
     const name = "2026-12-01T04-23-00Z";
     record.backups[name].restoreTest.skipped = "busy";
+    writeChecks(JSON.stringify(record));
+    expect(readBackupChecks(infra).backups[name]?.restoreTest).toMatchObject({
+      skipped: "other",
+    });
+    record.backups[name].restoreTest.skipped = 7;
     writeChecks(JSON.stringify(record));
     const entry = readBackupChecks(infra).backups[name];
     expect(entry?.integrity).toEqual({ at: "2026-12-01T04:30:00.000Z", ok: true });

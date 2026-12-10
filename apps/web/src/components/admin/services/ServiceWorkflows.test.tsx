@@ -316,6 +316,28 @@ describe("service workflows through actual generated transport", () => {
     expect(within(corrupt as HTMLElement).getByText("corrupt")).toBeInTheDocument();
     expect(within(corrupt as HTMLElement).getByText("Invalid manifest")).toBeInTheDocument();
   });
+  it("says when the recipients cannot be encrypted to and offers no download", async () => {
+    setup((url) =>
+      url.pathname.endsWith("/backups/status")
+        ? Response.json({
+            ...backupStatus,
+            verifyWeekly: true,
+            lastRestoreTest: null,
+            verification: null,
+            encryption: "unsupported",
+          })
+        : undefined,
+    );
+    mount(<BackupsPage />);
+    expect(
+      await screen.findByText("Backups cannot be encrypted to the configured keys"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/nothing is written unencrypted/)).toBeInTheDocument();
+    const row = (await screen.findByText("snapshot-1")).closest("tr") as HTMLElement;
+    await waitFor(() =>
+      expect(within(row).getByRole("button", { name: "Download backup" })).toBeDisabled(),
+    );
+  });
   it.each([403, 500, 200])(
     "renders an inventory error for JSON %s instead of mounting broken inventory",
     async (status) => {

@@ -84,7 +84,11 @@ export {
   type BackupPruneSkipReason,
   backupPruneInventory,
 } from "./backup-prune-plan";
-export { BackupRecipientsRefusal } from "./backup-recipients";
+export {
+  BackupRecipientsRefusal,
+  isWritableRecipientList,
+  unusableRecipientsMessage,
+} from "./backup-recipients";
 export { backupRetentionExpiry } from "./backup-retention";
 export {
   assertBackupStoreHasRoom,
@@ -628,6 +632,7 @@ export {
   type RestoreInstanceStep,
   type RestoreInstanceStepRecord,
   readRestoreInstanceState,
+  restoreInProgressMessage,
   writeRestoreInstanceState,
 } from "./restore-instance-state";
 export {

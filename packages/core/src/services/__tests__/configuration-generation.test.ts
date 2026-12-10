@@ -68,7 +68,7 @@ import {
   releaseManifestDigest,
 } from "../release-manifest";
 import { releaseUpdateDirectory, writeReleaseRecordAtomically } from "../release-updates";
-import { RESTORE_IN_PROGRESS_MESSAGE, writeRestoreInstanceState } from "../restore-instance-state";
+import { restoreInProgressMessage, writeRestoreInstanceState } from "../restore-instance-state";
 import { TRAEFIK_ROUTES_FILE } from "../traefik-files";
 import type { LoadedService } from "../types";
 
@@ -138,17 +138,17 @@ describe("configuration generations", () => {
     writeRestoreInstanceState(infraDir, open);
     const options = { infraDir, services, input: input() };
     await expect(commitConfigurationGeneration(options)).rejects.toThrow(
-      RESTORE_IN_PROGRESS_MESSAGE,
+      restoreInProgressMessage("b1"),
     );
     // Nothing was written before the refusal.
     expect(existsSync(join(infraDir, CONFIGURATION_GENERATIONS))).toBe(false);
     expect(currentConfigurationGeneration(infraDir)).toBeNull();
     await expect(
       withConfigurationGenerationWriter(infraDir, (writer) => writer.commit(options)),
-    ).rejects.toThrow(RESTORE_IN_PROGRESS_MESSAGE);
+    ).rejects.toThrow(restoreInProgressMessage("b1"));
     await expect(
       commitConfigurationGeneration({ ...options, restoreInstanceRunId: "r2" }),
-    ).rejects.toThrow(RESTORE_IN_PROGRESS_MESSAGE);
+    ).rejects.toThrow(restoreInProgressMessage("b1"));
     await expect(
       commitConfigurationGeneration({ ...options, restoreInstanceRunId: "r1" }),
     ).resolves.toBeDefined();
@@ -537,7 +537,9 @@ describe("making a retained generation current", () => {
       lease: null,
       completedAt: null,
     });
-    await expect(makeGenerationCurrent(infraDir, g0)).rejects.toThrow(RESTORE_IN_PROGRESS_MESSAGE);
+    await expect(makeGenerationCurrent(infraDir, g0)).rejects.toThrow(
+      restoreInProgressMessage("b1"),
+    );
     expect(currentConfigurationGeneration(infraDir)).toBe(g1);
     expect(readServiceSelectionFile(infraDir)).toEqual(["alpha", "beta"]);
     expect(dynamicFiles(infraDir)).toEqual(dynamic);

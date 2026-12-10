@@ -47,6 +47,28 @@ export const receivedBackupRestoreTestReasonSchema = z
   .preprocess(readBackupRestoreTestReason, z.enum(BACKUP_RESTORE_TEST_REASONS).optional())
   .optional();
 
+/**
+ * Why a recorded restore test did not run: `disk`, too little free space.
+ * `other` stands for a cause a later release added; every reader reads an
+ * unknown value as `other`, so the test stays in the record as a skipped one.
+ */
+export const BACKUP_RESTORE_TEST_SKIPS = ["disk", "other"] as const;
+export type BackupRestoreTestSkip = (typeof BACKUP_RESTORE_TEST_SKIPS)[number];
+
+/** A read skip: a string this release does not know is `other`; anything else is read as it is. */
+export function readBackupRestoreTestSkip(value: unknown): unknown {
+  return typeof value === "string" &&
+    !(BACKUP_RESTORE_TEST_SKIPS as readonly string[]).includes(value)
+    ? "other"
+    : value;
+}
+
+/** The skip as a reader takes it; see {@link readBackupRestoreTestSkip}. */
+export const receivedBackupRestoreTestSkipSchema = z.preprocess(
+  readBackupRestoreTestSkip,
+  z.enum(BACKUP_RESTORE_TEST_SKIPS).nullable(),
+);
+
 /** A prune records at most this many problems. */
 export const BACKUP_PRUNE_MAX_PROBLEMS = 16;
 

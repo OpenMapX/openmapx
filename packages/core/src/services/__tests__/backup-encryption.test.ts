@@ -27,6 +27,7 @@ import {
   MIXED_RECIPIENTS_MESSAGE,
   mixesRecipientKinds,
   parseRecipientList,
+  unusableRecipientsMessage,
 } from "../backup-encryption";
 
 const fixtures = join(import.meta.dirname, "fixtures", "portable");
@@ -284,6 +285,22 @@ describe("recipient list", () => {
       `BACKUP_RECIPIENTS: ${MIXED_RECIPIENTS_MESSAGE}`,
     );
     expect(() => assertEncryptableRecipients([TAG])).toThrow(BackupRecipientsRefusal);
+  });
+
+  it("names why nothing can be encrypted to an applied list, never a key", () => {
+    expect(unusableRecipientsMessage([], "nothing was copied")).toBeNull();
+    expect(unusableRecipientsMessage([HYBRID], "nothing was copied")).toBeNull();
+    const unknown = unusableRecipientsMessage([VALID, TAG], "nothing was copied");
+    expect(unknown).toBe(
+      "Backup recipients include a key of a kind this release cannot encrypt to; nothing was copied. List age1… or age1pq1… keys of one kind",
+    );
+    const mixed = unusableRecipientsMessage([VALID, HYBRID], "nothing was downloaded");
+    expect(mixed).toBe(
+      "Backup recipients mix post-quantum (age1pq1…) and classic (age1…) keys, and age encrypts to one kind at a time; nothing was downloaded. List age1… or age1pq1… keys of one kind",
+    );
+    for (const message of [unknown, mixed]) {
+      for (const key of [VALID, TAG, HYBRID]) expect(message).not.toContain(key);
+    }
   });
 
   it("refuses to encrypt to an unknown kind or a mix, naming the problem and never the value", async () => {

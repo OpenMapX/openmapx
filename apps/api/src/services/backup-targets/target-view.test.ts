@@ -182,6 +182,15 @@ describe("readOffHostStatus", () => {
     });
     state.inventory = { backups: [], instanceId: ME, retentionDays: 30, recipients: [] };
     expect((await readOffHostStatus()).encryption).toBe("off");
+    // A key of a kind this release cannot encrypt to, or a mix of kinds.
+    const TAG = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
+    const HYBRID = `age1pq1${"q".repeat(1952)}`;
+    for (const recipients of [[TAG], [R1, TAG], [R1, HYBRID]]) {
+      state.inventory = { backups: [], instanceId: ME, retentionDays: 30, recipients };
+      expect((await readOffHostStatus()).encryption).toBe("unsupported");
+    }
+    state.inventory = { backups: [], instanceId: ME, retentionDays: 30, recipients: [HYBRID] };
+    expect((await readOffHostStatus()).encryption).toBe("on");
     state.inventory = { backups: [], instanceId: ME, retentionDays: 30 };
     expect((await readOffHostStatus()).encryption).toBeNull();
     state.inventory = null;

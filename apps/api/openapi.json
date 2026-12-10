@@ -136890,7 +136890,8 @@
                                           {
                                             "type": "string",
                                             "enum": [
-                                              "disk"
+                                              "disk",
+                                              "other"
                                             ]
                                           },
                                           {
@@ -140659,7 +140660,8 @@
                                 {
                                   "type": "string",
                                   "enum": [
-                                    "disk"
+                                    "disk",
+                                    "other"
                                   ]
                                 },
                                 {
@@ -140816,7 +140818,8 @@
                           "type": "string",
                           "enum": [
                             "on",
-                            "off"
+                            "off",
+                            "unsupported"
                           ]
                         },
                         {

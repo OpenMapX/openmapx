@@ -35,6 +35,8 @@ const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest(
 const state = vi.hoisted(() => ({
   target: null as unknown as FakeBackupTarget | null,
   inventory: {} as Partial<BackupInventory>,
+  /** The backups the agent's inventory lists. */
+  local: [] as string[],
   recipients: [] as string[],
   bytes: new Uint8Array(),
   endAfter: null as number | null,
@@ -52,7 +54,10 @@ vi.mock("./registry", async (importActual) => ({
   activeBackupTarget: () => (state.target ? { id: "fake-target", provider: state.target } : null),
 }));
 vi.mock("../backup-status", () => ({
-  readBackupInventory: async () => ({ backups: [], ...state.inventory }),
+  readBackupInventory: async () => ({
+    backups: state.local.map((backupId) => ({ backupId })),
+    ...state.inventory,
+  }),
   readBackupSettings: async () => ({ keepOffHost: 14 }),
 }));
 vi.mock("../backup-job-reads", () => ({ readActiveJobs: async () => state.activeJobs }));
@@ -107,7 +112,13 @@ vi.mock("../backup-streams", () => ({
   },
 }));
 
-const { handleBackupCopyJob, INTERRUPTED_BY_UPDATE } = await import("./copy");
+const {
+  handleBackupCopyJob,
+  INTERRUPTED_BY_DELETION,
+  INTERRUPTED_BY_RESTORE,
+  INTERRUPTED_BY_UPDATE,
+} = await import("./copy");
+const { interruptedJobError } = await import("../job-interruption");
 const { invalidateTargetListing, readTargetListing } = await import("./listing");
 
 function ctx(payload: Record<string, unknown>): JobContext {
@@ -134,6 +145,7 @@ const sidecarWritten = (name: string): services.BackupSidecar =>
 beforeEach(() => {
   state.target = fakeBackupTarget();
   state.inventory = { instanceId: ID, retentionDays: 30 };
+  state.local = ["b1", "b2"];
   state.recipients = [];
   state.bytes = encryptedBytes;
   state.endAfter = null;
@@ -234,6 +246,30 @@ describe("handleBackupCopyJob", () => {
     expect(target().calls()).toEqual(["check", "list"]);
   });
 
+  it("refuses up front, naming the cause and no key, when the recipients cannot be encrypted to", async () => {
+    const TAG = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
+    const HYBRID = `age1pq1${"q".repeat(1952)}`;
+    for (const [recipients, cause] of [
+      [
+        [R1, TAG],
+        /^Backup recipients include a key of a kind this release cannot encrypt to; nothing was copied\./,
+      ],
+      [
+        [R1, HYBRID],
+        /^Backup recipients mix post-quantum .* keys, and age encrypts to one kind at a time; nothing was copied\./,
+      ],
+    ] as const) {
+      state.inventory = { instanceId: ID, retentionDays: 30, recipients: [...recipients] };
+      const failure = await handleBackupCopyJob(ctx({ name: "b1" })).catch((error: Error) => error);
+      expect(failure).toBeInstanceOf(Error);
+      expect((failure as Error).message).toMatch(cause);
+      for (const key of recipients) expect((failure as Error).message).not.toContain(key);
+    }
+    expect(state.opened).toBe(0);
+    expect(target().calls()).toEqual([]);
+    expect(target().objects.size).toBe(0);
+  });
+
   it("keeps the agent's refusal of export.open when nothing else is active", async () => {
     state.openError = new Error("Backup b1 is corrupt");
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
@@ -288,6 +324,37 @@ describe("handleBackupCopyJob", () => {
     state.cut = false;
     state.readStatus = 503;
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/status 503/);
+  });
+
+  it("ends a stream cut by a restore as interrupted by restore, which does not count", async () => {
+    agentStreamEndsEarly(100);
+    state.cut = true;
+    state.activeJobs = [{ type: "backup.operation.run", payload: { operation: "restore" } }];
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
+      /^interrupted by restore$/,
+    );
+    expect(target().calls()).toContain(`delete ${ID}.b1.omxbackup`);
+    expect(interruptedJobError(INTERRUPTED_BY_RESTORE)).toBe(true);
+  });
+
+  it("ends a stream cut by the deletion of its backup as interrupted by deletion, which does not count", async () => {
+    agentStreamEndsEarly(100);
+    state.cut = true;
+    state.local = ["b2"];
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
+      /^interrupted by deletion$/,
+    );
+    expect(interruptedJobError(INTERRUPTED_BY_DELETION)).toBe(true);
+    // A delete job that is not a restore does not make the cut a restore's.
+    state.local = ["b1", "b2"];
+    state.activeJobs = [{ type: "backup.operation.run", payload: { operation: "delete" } }];
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/^other side closed$/);
+  });
+
+  it("keeps an upload failure as the copy's own while a restore runs", async () => {
+    state.activeJobs = [{ type: "backup.operation.run", payload: { operation: "restore" } }];
+    target().failing("put", new Error("Access denied"));
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/^Access denied$/);
   });
 
   it("forgets a checked expiry rule once a check fails, and names no refusal for a network error", async () => {

@@ -11,24 +11,39 @@
  * exactly `interrupted by update`. A copy whose stream answers 503, or is cut,
  * while a `platform.apply` job is active (a configuration handoff replaces the
  * agent and its stream route refuses meanwhile) fails with exactly
- * `interrupted by handoff`. The tick neither counts these nor raises an item
- * for them, and copies again once the update or the handoff has ended. A cut
- * stream without either of them is the copy's own failure and counts.
+ * `interrupted by handoff`. A stream that fails while a restore job is active
+ * fails with `interrupted by restore`, and one whose backup is no longer in
+ * the agent's inventory with `interrupted by deletion`: a restore ends every
+ * read and a prune the reads of the backups it deletes. The tick neither
+ * counts these nor raises an item for them, and copies the newest backup again
+ * on a later run. A cut stream without any of them is the copy's own failure
+ * and counts.
  */
 import { createHash } from "node:crypto";
 import { BackupStreamTransportError } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { assertValidBackupName } from "../admin-cli";
-import { activeBackupInterruption } from "../backup-interruption";
+import { activeBackupInterruption, backupStreamCutBy } from "../backup-interruption";
 import { readBackupInventory, readBackupSettings } from "../backup-status";
 import { type OpenedBackupStream, openBackupStream } from "../backup-streams";
-import { INTERRUPTED_BY_HANDOFF, INTERRUPTED_BY_UPDATE } from "../job-interruption";
+import {
+  INTERRUPTED_BY_DELETION,
+  INTERRUPTED_BY_HANDOFF,
+  INTERRUPTED_BY_RESTORE,
+  INTERRUPTED_BY_UPDATE,
+} from "../job-interruption";
 import type { JobContext } from "../job-runner";
 import { invalidateTargetListing, rememberCheckFailure, rememberLifecycleRule } from "./listing";
 import { activeBackupTarget, NO_BACKUP_TARGET_MESSAGE } from "./registry";
 import { applyTargetRetention, targetNaming } from "./retention";
 
-export { INTERRUPTED_BY_HANDOFF, INTERRUPTED_BY_UPDATE, NO_BACKUP_TARGET_MESSAGE };
+export {
+  INTERRUPTED_BY_DELETION,
+  INTERRUPTED_BY_HANDOFF,
+  INTERRUPTED_BY_RESTORE,
+  INTERRUPTED_BY_UPDATE,
+  NO_BACKUP_TARGET_MESSAGE,
+};
 
 /** How long the delete of an incomplete payload may take, apart from the job's own signal. */
 const INCOMPLETE_DELETE_TIMEOUT_MS = 60_000;
@@ -94,6 +109,13 @@ async function copyBackup(
     readBackupInventory({ maxAgeMs: 0 }),
     readBackupSettings(),
   ]);
+  // The agent refuses these too, but by then only an error class reaches the
+  // job; refusing here names the cause.
+  const unusable =
+    inventory.recipients === undefined
+      ? null
+      : services.unusableRecipientsMessage(inventory.recipients, "nothing was copied");
+  if (unusable !== null) throw new Error(unusable);
   const naming = targetNaming(inventory);
   if ("refused" in naming) throw new Error(naming.refused);
   const { instanceId, retentionDays } = naming;
@@ -190,6 +212,11 @@ async function upload(
       sourceFailed ||
       (error instanceof IncompleteCopy && received < opened.contentLength);
     if (interruption === "handoff" && streamFailed) throw new Error(INTERRUPTED_BY_HANDOFF);
+    // A restore ends every read of a backup and a prune ends the reads of
+    // the backups it deletes; neither is the copy's failure.
+    const cut = streamFailed ? await backupStreamCutBy(name) : null;
+    if (cut === "restore") throw new Error(INTERRUPTED_BY_RESTORE);
+    if (cut === "deletion") throw new Error(INTERRUPTED_BY_DELETION);
     // A plain error: the runner reads an AbortError or TimeoutError name as
     // its own deadline, and this failure is the copy's.
     throw new Error(error instanceof Error ? error.message : String(error));

@@ -277,6 +277,15 @@ export function BackupTargetSection({
             {target ? t("backupsPage.target.settings") : t("backupsPage.target.setup")}
           </Button>
         </Stack>
+        {status.encryption === "unsupported" && (
+          <Alert severity="error">
+            <AlertTitle>{t("backupsPage.target.unsupportedTitle")}</AlertTitle>
+            <Typography variant="body2">{t("backupsPage.target.unsupported")}</Typography>
+            <Typography variant="body2" sx={{ mt: 0.5 }}>
+              {t("backupsPage.target.unsupportedHint")}
+            </Typography>
+          </Alert>
+        )}
         {target && (
           <>
             {target.state === "pending" && (

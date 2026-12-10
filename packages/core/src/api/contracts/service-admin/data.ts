@@ -73,11 +73,17 @@ const adminBackupIntegrityCheckSchema = z.strictObject({
   at: adminTimestampSchema,
   ok: z.boolean(),
 });
+/**
+ * Why a restore test did not run: `disk`, too little free space. `other` is
+ * a cause this release does not know, which the agent may have recorded in a
+ * later release.
+ */
+export const ADMIN_BACKUP_RESTORE_TEST_SKIPS = ["disk", "other"] as const;
 const adminBackupRestoreTestCheckSchema = z.strictObject({
   at: adminTimestampSchema,
   ok: z.boolean(),
   durationMs: adminCountSchema,
-  skipped: z.enum(["disk"]).nullable(),
+  skipped: z.enum(ADMIN_BACKUP_RESTORE_TEST_SKIPS).nullable(),
 });
 /**
  * Why a restore test failed. `other` is a reason this release does not know,
@@ -94,17 +100,18 @@ export const ADMIN_BACKUP_RESTORE_TEST_REASONS = [
 /**
  * One recorded restore test: the backup it tested, when it started, how long
  * it ran, and whether the platform dump loaded. `skipped: "disk"` means it did
- * not run for lack of free space. `message` is the agent's English note, such
- * as why it failed or that free space could not be measured. `reason` says
- * why a failed test failed; null for a passed or skipped test and for one
- * recorded without a reason.
+ * not run for lack of free space, `skipped: "other"` for a cause this release
+ * does not know. `message` is the agent's English note, such as why it failed
+ * or that free space could not be measured. `reason` says why a failed test
+ * failed; null for a passed or skipped test and for one recorded without a
+ * reason.
  */
 const adminBackupRestoreTestSchema = z.strictObject({
   at: adminTimestampSchema,
   backup: z.string(),
   ok: z.boolean(),
   durationMs: adminCountSchema,
-  skipped: z.enum(["disk"]).nullable(),
+  skipped: z.enum(ADMIN_BACKUP_RESTORE_TEST_SKIPS).nullable(),
   message: z.string().nullable(),
   reason: z.enum(ADMIN_BACKUP_RESTORE_TEST_REASONS).nullable(),
 });
@@ -360,8 +367,13 @@ export const adminBackupStatusSchema = z.strictObject({
   inventoryAvailable: z.boolean(),
   /** When the newest backup with a copy on the off-host target was taken; null when none is listed. */
   newestOffHostCopyAt: adminTimestampSchema.nullable(),
-  /** Whether new copies and downloads are encrypted, from the recipients the agent applies; null when unknown. */
-  encryption: z.enum(["on", "off"]).nullable(),
+  /**
+   * Whether new copies and downloads are encrypted, from the recipients the
+   * agent applies; null when unknown. `unsupported`: a recipient is of a kind
+   * this release cannot encrypt to, or the kinds are mixed, so copies and
+   * downloads are refused.
+   */
+  encryption: z.enum(["on", "off", "unsupported"]).nullable(),
   /** The enabled off-host target; null while none is enabled. */
   target: adminBackupTargetStatusSchema.nullable(),
 });

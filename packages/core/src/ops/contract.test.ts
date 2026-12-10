@@ -1113,7 +1113,7 @@ describe("ops contract", () => {
     for (const invalid of [
       { ...result, extra: 1 },
       { integrity: { at, ok: true, extra: 1 } },
-      { integrity: { at, ok: true }, restoreTest: { ...result.restoreTest, skipped: "busy" } },
+      { integrity: { at, ok: true }, restoreTest: { ...result.restoreTest, skipped: 7 } },
       { integrity: { at, ok: true }, restoreTestCancelled: "timeout" },
       {},
       ...refused,
@@ -3128,6 +3128,33 @@ describe("backup inventory result budget", () => {
       ).toBe(reason);
     const received = parseReceivedOpsResult("backup.list", page([withoutReason])).restoreTests;
     expect(received?.[0]?.reason).toBeUndefined();
+  });
+
+  it("reads a skip cause a later agent added as other, keeping the test and the page", () => {
+    const first = worstEnvelope.restoreTests[0] as (typeof worstEnvelope.restoreTests)[number];
+    const entry = inventoryEntry("b1");
+    const later = { at, ok: false, durationMs: 0, skipped: "a_later_cause" };
+    const page = {
+      ...worstEnvelope,
+      backups: [{ ...entry, checks: { ...entry.checks, restoreTest: later } }],
+      nextCursor: null,
+      restoreTests: [{ ...first, skipped: "a_later_cause" }],
+    };
+    const received = parseReceivedOpsResult("backup.list", page);
+    expect(received.restoreTests).toEqual([{ ...first, skipped: "other" }]);
+    expect(received.backups[0]?.checks?.restoreTest).toEqual({ ...later, skipped: "other" });
+    const verify = parseReceivedOpsResult("backup.verify", {
+      integrity: { at, ok: true },
+      restoreTest: later,
+    });
+    expect(verify.restoreTest?.skipped).toBe("other");
+    for (const malformed of [7, true])
+      expect(() =>
+        parseReceivedOpsResult("backup.list", {
+          ...page,
+          restoreTests: [{ ...first, skipped: malformed }],
+        }),
+      ).toThrow();
   });
 
   it("fits the worst entry beside the reserve, so every page carries at least one entry", () => {

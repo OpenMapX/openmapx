@@ -5,7 +5,8 @@
  * earlier one wrote, so the reader ignores every field it does not know. A
  * malformed check, prune problem or restore test drops only itself; an entry
  * is dropped only when its component list is malformed, and the prune record
- * only when its time or outcome is.
+ * only when its time or outcome is. A restore test's `skipped` or `reason`
+ * that a later release added reads as `other`.
  */
 import { lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -16,7 +17,9 @@ import {
   BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH,
   BACKUP_RESTORE_TESTS_MAX,
   type BackupRestoreTestReason,
+  type BackupRestoreTestSkip,
   receivedBackupRestoreTestReasonSchema,
+  receivedBackupRestoreTestSkipSchema,
 } from "../ops/backup-prune";
 import { atomicWrite } from "../release-files";
 import { BACKUP_MAX_COMPONENTS, type BackupManifest } from "./backup-manifest";
@@ -49,7 +52,12 @@ const BACKUP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 export interface BackupCheckEntry {
   components: string[];
   integrity: { at: string; ok: boolean } | null;
-  restoreTest: { at: string; ok: boolean; durationMs: number; skipped: "disk" | null } | null;
+  restoreTest: {
+    at: string;
+    ok: boolean;
+    durationMs: number;
+    skipped: BackupRestoreTestSkip | null;
+  } | null;
 }
 
 export interface BackupPruneRecord {
@@ -65,8 +73,11 @@ export interface RestoreTestResult {
   backup: string;
   ok: boolean;
   durationMs: number;
-  /** Why the test did not run; a skipped test is not ok. */
-  skipped: "disk" | null;
+  /**
+   * Why the test did not run; a skipped test is not ok. A cause a later
+   * release added reads as `other`.
+   */
+  skipped: BackupRestoreTestSkip | null;
   /** A note on the outcome, at most `BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH` characters. */
   message: string | null;
   /**
@@ -94,7 +105,7 @@ const restoreTestSchema = z.object({
   at: timestamp,
   ok: z.boolean(),
   durationMs: z.number().int().min(0).safe(),
-  skipped: z.enum(["disk"]).nullable(),
+  skipped: receivedBackupRestoreTestSkipSchema,
 });
 const entrySchema = z.object({
   components: z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(BACKUP_MAX_COMPONENTS),
@@ -113,7 +124,7 @@ const restoreTestResultSchema = z.object({
   backup: z.string().regex(BACKUP_NAME),
   ok: z.boolean(),
   durationMs: z.number().int().min(0).safe(),
-  skipped: z.enum(["disk"]).nullable(),
+  skipped: receivedBackupRestoreTestSkipSchema,
   message: z.string().max(BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH).nullable(),
   reason: receivedBackupRestoreTestReasonSchema,
 });

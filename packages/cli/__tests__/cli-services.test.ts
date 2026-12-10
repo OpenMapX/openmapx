@@ -153,7 +153,7 @@ describe("services start", () => {
     coreServices.writeRestoreInstanceState(infraDir, open);
     const refused = await runCli(["services", "start", "valhalla"]);
     expect(refused.code).toBe(1);
-    expect(refused.errors.join("\n")).toContain(coreServices.RESTORE_IN_PROGRESS_MESSAGE);
+    expect(refused.errors.join("\n")).toContain(coreServices.restoreInProgressMessage("b1"));
     expect(runCliServiceLifecycle).not.toHaveBeenCalled();
 
     coreServices.writeRestoreInstanceState(infraDir, {

@@ -169,7 +169,14 @@ export async function readOffHostStatus(): Promise<OffHostStatus> {
     readTargetView(),
   ]);
   const recipients = inventory?.recipients ?? null;
-  const encryption = recipients === null ? null : recipients.length > 0 ? "on" : "off";
+  const encryption =
+    recipients === null
+      ? null
+      : !services.isWritableRecipientList(recipients)
+        ? "unsupported"
+        : recipients.length > 0
+          ? "on"
+          : "off";
   if (!view) return { newestOffHostCopyAt: null, encryption, target: null };
   const [lastCopy, targetRun] = await Promise.all([
     readLastCopyRun().catch(() => null),

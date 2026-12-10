@@ -8,9 +8,16 @@ const auth = installAdminRouteMocks();
 const mocks = vi.hoisted(() => ({
   fresh: vi.fn(async (_session: unknown): Promise<boolean> => true),
   open: vi.fn(),
+  inventory: vi.fn(
+    async (): Promise<{ backups: unknown[]; recipients?: string[] }> => ({
+      backups: [],
+      recipients: [],
+    }),
+  ),
 }));
 vi.mock("../../privacy/session-assurance", () => ({ hasFreshAssurance: mocks.fresh }));
 vi.mock("../../services/backup-streams", () => ({ openBackupStream: mocks.open }));
+vi.mock("../../services/backup-status", () => ({ readBackupInventory: mocks.inventory }));
 
 const BYTES = new Uint8Array(Array.from({ length: 3000 }, (_, index) => index % 251));
 const manifest = {
@@ -164,6 +171,43 @@ it("names the encrypted file", async () => {
   expect(auth.writeAuditLog).toHaveBeenCalledWith(
     expect.objectContaining({ details: { name: "b1", encrypted: true } }),
   );
+});
+
+/** Requests from another admin, so they do not use up the main admin's rate limit. */
+function asAnotherAdmin() {
+  auth.getAdminSession.mockReturnValue({
+    ...auth.session,
+    user: { ...auth.session.user, id: "recipients-admin" },
+  });
+}
+
+it("refuses with 409, naming the cause and no key, when the recipients cannot be encrypted to", async () => {
+  asAnotherAdmin();
+  const TAG = "age1tag1qv5y6u5hhnssv26swkdtleqf9efh38wzuuxrz4nm5rz75re5t9l2xh5gndj";
+  const X25519 = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
+  const HYBRID = `age1pq1${"q".repeat(1952)}`;
+  for (const [recipients, cause] of [
+    [[X25519, TAG], "include a key of a kind this release cannot encrypt to"],
+    [[X25519, HYBRID], "and age encrypts to one kind at a time"],
+  ] as const) {
+    mocks.inventory.mockResolvedValueOnce({ backups: [], recipients: [...recipients] });
+    const response = await app.inject({ method: "GET", url });
+    expect(response.statusCode).toBe(409);
+    const { error } = response.json() as { error: string };
+    expect(error).toContain(cause);
+    expect(error).toContain("nothing was downloaded");
+    for (const key of recipients) expect(error).not.toContain(key);
+  }
+  expect(agentCalls()).toEqual([]);
+  expect(auditActions()).toEqual([]);
+});
+
+it("leaves the decision to the agent when the inventory cannot be read", async () => {
+  asAnotherAdmin();
+  mocks.inventory.mockRejectedValueOnce(new Error("The operations agent did not answer"));
+  const response = await app.inject({ method: "GET", url });
+  expect(response.statusCode).toBe(200);
+  expect(mocks.open).toHaveBeenCalledTimes(1);
 });
 
 it("refuses a malformed name before any agent call", async () => {

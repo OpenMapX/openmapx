@@ -30,6 +30,7 @@ export {
   MIXED_RECIPIENTS_MESSAGE,
   mixesRecipientKinds,
   parseRecipientList,
+  unusableRecipientsMessage,
 } from "./backup-recipients";
 
 /**

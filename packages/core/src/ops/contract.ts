@@ -52,6 +52,7 @@ import {
   backupPruneResultSchema,
   backupTimestampSchema,
   receivedBackupRestoreTestReasonSchema,
+  receivedBackupRestoreTestSkipSchema,
 } from "./backup-prune";
 import {
   configurationGenerationRevisionSchema,
@@ -1188,11 +1189,16 @@ const release = z.strictObject({ releaseId: stableIdSchema });
 const backup = z.strictObject({ backupId: backupIdSchema });
 const backupSha256 = z.string().regex(/^[a-f0-9]{64}$/);
 const backupIntegrityCheck = z.strictObject({ at: backupTimestampSchema, ok: z.boolean() });
+/**
+ * A restore test's check. `skipped` is read tolerantly wherever it appears: a
+ * cause a later agent added reads as `other`, so the test is not dropped and
+ * a page of the inventory is not refused for it.
+ */
 const backupRestoreTestCheck = z.strictObject({
   at: backupTimestampSchema,
   ok: z.boolean(),
   durationMs: z.number().int().min(0).safe(),
-  skipped: z.enum(["disk"]).nullable(),
+  skipped: receivedBackupRestoreTestSkipSchema,
 });
 /** One recorded restore test, of whichever backup it tested. */
 const backupRestoreTestResult = z.strictObject({
@@ -1200,7 +1206,7 @@ const backupRestoreTestResult = z.strictObject({
   backup: backupIdSchema,
   ok: z.boolean(),
   durationMs: z.number().int().min(0).safe(),
-  skipped: z.enum(["disk"]).nullable(),
+  skipped: receivedBackupRestoreTestSkipSchema,
   message: z.string().max(BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH).nullable(),
   /** Why a failed test failed; absent from a test recorded before reasons were. */
   reason: z.enum(BACKUP_RESTORE_TEST_REASONS).optional(),

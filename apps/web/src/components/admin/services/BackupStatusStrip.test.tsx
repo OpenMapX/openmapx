@@ -86,6 +86,14 @@ describe("BackupStatusStrip", () => {
     expect(screen.queryByText("Expiry rule on the target")).toBeNull();
   });
 
+  it("says when the recipients are of a kind this release cannot encrypt to", async () => {
+    serveStatus({ encryption: "unsupported" });
+    render(<BackupStatusStrip />, { wrapper });
+    const encryption = (await screen.findByText("Encryption of copies and downloads"))
+      .parentElement as HTMLElement;
+    expect(encryption).toHaveTextContent("Unsupported keys");
+  });
+
   it("says when the target could not be listed yet and the rule is unknown", async () => {
     serveStatus({
       encryption: null,

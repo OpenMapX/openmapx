@@ -77,8 +77,24 @@ export interface RestoreInstanceState {
   completedAt: string | null;
 }
 
-export const RESTORE_IN_PROGRESS_MESSAGE =
-  "A restore is in progress; run `openmapx backup restore-instance --resume`, or reset.";
+/**
+ * The start guard's refusal, naming the command that resumes the run. The
+ * backup is filled in when the open run's record gives a valid name.
+ */
+export function restoreInProgressMessage(backup: string | null): string {
+  return `A restore is in progress; run \`openmapx backup restore-instance ${backup ?? "<name>"} --resume\`, or reset.`;
+}
+
+/** The refusal when the open run's backup cannot be read. */
+export const RESTORE_IN_PROGRESS_MESSAGE = restoreInProgressMessage(null);
+
+function readableBackupName(value: unknown): string | null {
+  return typeof value === "string" &&
+    value.length <= OPS_MAX_BACKUP_ID_LENGTH &&
+    BACKUP_NAME_PATTERN.test(value)
+    ? value
+    : null;
+}
 
 /** A restore-instance run is open, or its progress file cannot be read. */
 export class RestoreInProgressError extends Error {
@@ -304,7 +320,8 @@ export function writeRestoreInstanceState(
  * Throws `RestoreInProgressError` while a progress file without a completion
  * time exists, unless `runId` names its run. Every later release reads this:
  * only `version` (a positive integer), `completedAt` (a time or null) and,
- * with `runId`, the run's id are looked at, and unknown fields are ignored.
+ * with `runId`, the run's id decide, and unknown fields are ignored. The
+ * `backup` field, when it is a valid backup name, only fills in the message.
  * A file that cannot be read or parsed, or lacks `completedAt`, counts as a
  * restore in progress.
  *
@@ -340,5 +357,5 @@ export function assertNoRestoreInProgress(
     record.runId === options.runId
   )
     return;
-  throw new RestoreInProgressError();
+  throw new RestoreInProgressError(restoreInProgressMessage(readableBackupName(record.backup)));
 }

@@ -1,6 +1,8 @@
 import { ADMIN_BACKUP_DOWNLOAD_FRESH_SIGN_IN_LOCATION } from "@openmapx/core/api-contracts";
+import { services } from "@openmapx/core/server";
 import type { FastifyInstance } from "fastify";
 import { hasFreshAssurance } from "../privacy/session-assurance";
+import { readBackupInventory } from "../services/backup-status";
 import { type OpenedBackupStream, openBackupStream } from "../services/backup-streams";
 import { ApiOpsError } from "../services/ops-client";
 import { writeAuditLog } from "../utils/audit-log";
@@ -59,6 +61,15 @@ export async function adminBackupTransferRoute(app: FastifyInstance) {
           .header("location", ADMIN_BACKUP_DOWNLOAD_FRESH_SIGN_IN_LOCATION)
           .send();
       const { name } = request.params;
+      // The agent refuses these too, but its refusal reaches the API only as
+      // an error class; refusing here names the cause. An inventory that
+      // cannot be read leaves the decision to the agent.
+      const inventory = await readBackupInventory().catch(() => null);
+      const unusable =
+        inventory?.recipients === undefined
+          ? null
+          : services.unusableRecipientsMessage(inventory.recipients, "nothing was downloaded");
+      if (unusable !== null) return reply.code(409).send({ error: unusable });
       // A browser that leaves ends the agent's request, and with it the claim.
       const controller = new AbortController();
       const aborted = () => {

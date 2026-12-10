@@ -10,7 +10,8 @@
  * Writing is strict to the kinds this release encrypts to, one kind per list:
  * classic X25519 keys (`age1…`, what `age-keygen -pq=false` makes) or
  * post-quantum hybrid ML-KEM-768 + X25519 keys (`age1pq1…`, what plain
- * `age-keygen` makes from age 1.3 on). Stock age refuses to encrypt to both
+ * `age-keygen` makes from age 1.4 on, and `age-keygen -pq` in age 1.3).
+ * Stock age refuses to encrypt to both
  * kinds at once. The key bytes themselves are checked by the age
  * implementation on the server only (`backup-encryption.ts`).
  */
@@ -95,6 +96,22 @@ export function isWritableRecipientList(recipients: readonly string[]): boolean 
   } catch {
     return false;
   }
+}
+
+/**
+ * Why nothing can be encrypted to the applied list, ending with what did not
+ * happen (`outcome`, such as "nothing was copied"); null when the list is
+ * writable. The message names the cause and never a key.
+ */
+export function unusableRecipientsMessage(
+  recipients: readonly string[],
+  outcome: string,
+): string | null {
+  if (isWritableRecipientList(recipients)) return null;
+  const cause = recipients.some((recipient) => knownRecipientKind(recipient) === null)
+    ? "include a key of a kind this release cannot encrypt to"
+    : "mix post-quantum (age1pq1…) and classic (age1…) keys, and age encrypts to one kind at a time";
+  return `Backup recipients ${cause}; ${outcome}. List age1… or age1pq1… keys of one kind`;
 }
 
 /**

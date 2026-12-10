@@ -235,6 +235,8 @@ function backupPurpose(backup: AdminServiceBackup, t: ReturnType<typeof useTrans
 interface BackupRowActions {
   /** False while the page does not yet know whether a download would be encrypted. */
   downloadReady: boolean;
+  /** Whether the applied recipients cannot be encrypted to, so the API refuses every download. */
+  downloadUnsupported: boolean;
   /** Whether an off-host target is enabled to copy to. */
   copyTarget: boolean;
   onDownload: (backup: AdminServiceBackup) => void;
@@ -256,6 +258,7 @@ interface BackupRowActions {
 function BackupActions({
   backup,
   downloadReady,
+  downloadUnsupported,
   copyTarget,
   onDownload,
   onCopy,
@@ -281,7 +284,11 @@ function BackupActions({
     <Stack direction="row" spacing={0.5} sx={{ justifyContent: "flex-end" }}>
       <Tooltip
         title={
-          backup.corrupt ? t("backupsPage.download.corrupt") : t("backupsPage.download.action")
+          backup.corrupt
+            ? t("backupsPage.download.corrupt")
+            : downloadUnsupported
+              ? t("backupsPage.download.unsupported")
+              : t("backupsPage.download.action")
         }
       >
         <span>
@@ -289,7 +296,7 @@ function BackupActions({
             size="small"
             aria-label={t("backupsPage.download.action")}
             onClick={() => onDownload(backup)}
-            disabled={backup.corrupt || !downloadReady}
+            disabled={backup.corrupt || !downloadReady || downloadUnsupported}
           >
             <DownloadIcon fontSize="small" />
           </IconButton>
@@ -700,6 +707,7 @@ function BackupsView() {
   };
   const rowActions: BackupRowActions = {
     downloadReady: !recipients.isPending,
+    downloadUnsupported: status.data?.encryption === "unsupported",
     copyTarget: targetEnabled,
     onDownload: (backup) => {
       if (recipients.isSuccess && recipients.data.length > 0) void startDownload(backup);

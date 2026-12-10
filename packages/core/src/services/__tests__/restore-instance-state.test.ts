@@ -22,6 +22,7 @@ import {
   RestoreInProgressError,
   type RestoreInstanceState,
   readRestoreInstanceState,
+  restoreInProgressMessage,
   writeRestoreInstanceState,
 } from "../restore-instance-state";
 
@@ -75,12 +76,41 @@ describe("the restore-instance progress file", () => {
 
   it("refuses while a restore runs and passes the run that wrote it", () => {
     writeRestoreInstanceState(infra, state({ runId: "r1", completedAt: null }));
-    expect(() => assertNoRestoreInProgress(infra)).toThrow(RESTORE_IN_PROGRESS_MESSAGE);
+    expect(() => assertNoRestoreInProgress(infra)).toThrow(restoreInProgressMessage("b1"));
     expect(() => assertNoRestoreInProgress(infra)).toThrow(RestoreInProgressError);
     expect(() => assertNoRestoreInProgress(infra, { runId: "r1" })).not.toThrow();
     expect(() => assertNoRestoreInProgress(infra, { runId: "r2" })).toThrow(
-      RESTORE_IN_PROGRESS_MESSAGE,
+      restoreInProgressMessage("b1"),
     );
+  });
+
+  it("names the backup to resume when the open run's record gives it", () => {
+    expect(RESTORE_IN_PROGRESS_MESSAGE).toBe(
+      "A restore is in progress; run `openmapx backup restore-instance <name> --resume`, or reset.",
+    );
+    expect(restoreInProgressMessage("2026-12-01T04-30-00Z")).toBe(
+      "A restore is in progress; run `openmapx backup restore-instance 2026-12-01T04-30-00Z --resume`, or reset.",
+    );
+    writeRestoreInstanceState(infra, state({ backup: "2026-12-01T04-30-00Z", completedAt: null }));
+    expect(() => assertNoRestoreInProgress(infra)).toThrow(
+      restoreInProgressMessage("2026-12-01T04-30-00Z"),
+    );
+  });
+
+  it.each([
+    ["no backup field", { version: 1, completedAt: null }],
+    ["a backup that is no string", { version: 1, completedAt: null, backup: 7 }],
+    ["a backup that is no backup name", { version: 1, completedAt: null, backup: "a b; rm -rf" }],
+    ["a backup name above the bound", { version: 1, completedAt: null, backup: "a".repeat(4096) }],
+  ])("prints the placeholder for %s", (_label, record) => {
+    writeRaw(JSON.stringify(record));
+    let message = "";
+    try {
+      assertNoRestoreInProgress(infra);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toBe(RESTORE_IN_PROGRESS_MESSAGE);
   });
 
   it("passes once completed and when no file exists", () => {

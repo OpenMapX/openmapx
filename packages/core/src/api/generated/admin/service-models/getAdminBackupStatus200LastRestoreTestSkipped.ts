@@ -7,4 +7,5 @@ export type GetAdminBackupStatus200LastRestoreTestSkipped =
 
 export const GetAdminBackupStatus200LastRestoreTestSkipped = {
   disk: "disk",
+  other: "other",
 } as const;
