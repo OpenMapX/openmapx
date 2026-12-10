@@ -69,6 +69,7 @@ export function useNavTrafficSignals(): LngLat[] {
   const setLiveSpeedLimits = useNavigationStore((s) => s.setLiveSpeedLimits);
   const setRouteCountries = useNavigationStore((s) => s.setRouteCountries);
   const setLiveDataUnavailable = useNavigationStore((s) => s.setLiveDataUnavailable);
+  const reportLiveDataSource = useNavigationStore((s) => s.reportLiveDataSource);
   const setApproachWayIds = useNavigationStore((s) => s.setApproachWayIds);
   const setSignalEvidence = useNavigationStore((s) => s.setSignalEvidence);
   // The approach way of every maneuver matched so far (step index → OSM way id).
@@ -186,12 +187,13 @@ export function useNavTrafficSignals(): LngLat[] {
           countriesRef.current = appendCountrySpans(countriesRef.current, cum, 0, countriesByPoint);
           setRouteCountries(countriesRef.current);
         }
-        setLiveDataUnavailable(false);
+        // The lookup reports a failure in its answer rather than by throwing.
+        reportLiveDataSource("routeAttributes", !answer.failed);
         publishApproachWays(answer, route, 0, w.endMeters);
         publishSignalEvidence(answer, route, 0, w.trace.length - 1);
       })
       .catch(() => {
-        if (genRef.current === gen) setLiveDataUnavailable(true);
+        if (genRef.current === gen) reportLiveDataSource("routeAttributes", false);
       })
       .finally(() => {
         // Only release the lock if this is still the active generation; a stale
@@ -209,6 +211,7 @@ export function useNavTrafficSignals(): LngLat[] {
     cum,
     connectivity,
     setLiveDataUnavailable,
+    reportLiveDataSource,
     setLiveSpeedLimits,
     setRouteCountries,
     setApproachWayIds,
@@ -250,7 +253,7 @@ export function useNavTrafficSignals(): LngLat[] {
           writeLimits(limitsRef.current, startIndex, speedLimitsByPoint);
           setLiveSpeedLimits([...limitsRef.current]);
         }
-        setLiveDataUnavailable(false);
+        reportLiveDataSource("routeAttributes", !answer.failed);
         publishApproachWays(answer, route, windowStartMeters, w.endMeters);
         publishSignalEvidence(answer, route, startIndex, startIndex + w.trace.length - 1);
         if (found.length === 0) return;
@@ -268,7 +271,7 @@ export function useNavTrafficSignals(): LngLat[] {
         });
       })
       .catch(() => {
-        if (genRef.current === gen) setLiveDataUnavailable(true);
+        if (genRef.current === gen) reportLiveDataSource("routeAttributes", false);
       })
       .finally(() => {
         if (genRef.current === gen) fetchingRef.current = false;
@@ -279,7 +282,7 @@ export function useNavTrafficSignals(): LngLat[] {
     mode,
     cum,
     connectivity,
-    setLiveDataUnavailable,
+    reportLiveDataSource,
     setLiveSpeedLimits,
     setRouteCountries,
     publishApproachWays,

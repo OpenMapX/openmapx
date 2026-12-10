@@ -142,6 +142,47 @@ describe("navigationStore", () => {
     expect(useNavigationStore.getState().activeRouteIndex).toBe(1);
   });
 
+  it("selectRoute ends a reroute asked for the route being left", () => {
+    const store = useNavigationStore.getState();
+    const alt = { ...route, distance: 555 } as Route;
+    store.startGroundNavigation(
+      route,
+      "driving",
+      [
+        [0, 0],
+        [1, 1],
+      ],
+      [alt],
+    );
+    store.beginReroute();
+    store.selectRoute(1);
+    expect(useNavigationStore.getState()).toMatchObject({
+      status: "navigating",
+      activeRouteIndex: 1,
+      route: alt,
+    });
+  });
+
+  it("keeps live data unavailable until every failed source recovers", () => {
+    const store = useNavigationStore.getState();
+    store.startGroundNavigation(route, "driving", [
+      [0, 0],
+      [1, 1],
+    ]);
+    store.reportLiveDataSource("routeAttributes", false);
+    store.reportLiveDataSource("incidents", true);
+    expect(useNavigationStore.getState().liveDataUnavailable).toBe(true);
+    store.reportLiveDataSource("routeAttributes", true);
+    expect(useNavigationStore.getState().liveDataUnavailable).toBe(false);
+    store.reportLiveDataSource("incidents", false);
+    expect(useNavigationStore.getState().liveDataUnavailable).toBe(true);
+    store.stopNavigation();
+    expect(useNavigationStore.getState()).toMatchObject({
+      liveDataUnavailable: false,
+      failedLiveDataSources: [],
+    });
+  });
+
   it("addStop swaps in the through-route and persists the new waypoints", () => {
     const store = useNavigationStore.getState();
     store.startGroundNavigation(route, "driving", [

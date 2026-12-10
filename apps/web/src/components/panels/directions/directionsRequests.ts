@@ -1,6 +1,7 @@
 import {
   type BikeRoutingOptions,
   type DirectionsQueryParams,
+  honoursRoadAvoidance,
   type LngLat,
   type TravelMode,
   timeZoneAt,
@@ -59,8 +60,9 @@ export interface GroundRequestInput extends BikeRoutingOptions {
 export function buildGroundRequest(input: GroundRequestInput): GroundRouteRequest {
   return {
     mode: input.mode,
-    avoidHighways: input.avoidHighways,
-    avoidTolls: input.avoidTolls,
+    // As `useDirections` sends it, so a detour compares with the shown route.
+    avoidHighways: honoursRoadAvoidance(input.mode) && input.avoidHighways,
+    avoidTolls: honoursRoadAvoidance(input.mode) && input.avoidTolls,
     avoidFerries: input.avoidFerries,
     bikeProfile: input.bikeProfile,
     bikeHillPreference: input.bikeHillPreference,

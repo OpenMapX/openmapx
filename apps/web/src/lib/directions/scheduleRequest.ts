@@ -3,6 +3,7 @@
 import {
   type BikeRoutingOptions,
   bicycleOptions,
+  honoursRoadAvoidance,
   type ScheduleDirectionsRequest,
   type TravelMode,
   type Waypoint,
@@ -34,7 +35,7 @@ export function buildScheduleRequest(
   if (coords.length < 2 || coords.some((entry) => entry === null)) return null;
   if (input.waypoints.every((wp) => wp.schedule === undefined)) return null;
 
-  const driving = input.mode === "driving";
+  const motorised = honoursRoadAvoidance(input.mode);
   const wallClock =
     input.timeMode !== "now" && input.tripTime ? toDateTimeLocalString(input.tripTime) : undefined;
 
@@ -45,10 +46,9 @@ export function buildScheduleRequest(
     ...bicycleOptions(input.mode, input),
     ...(wallClock && input.timeMode === "depart" ? { departAt: wallClock } : {}),
     ...(wallClock && input.timeMode === "arrive" ? { arriveBy: wallClock } : {}),
-    // Highways and tolls only apply to driving; the UI hides their toggles for
-    // other modes, and `useDirections` already drops them the same way.
-    avoidHighways: driving && input.avoidHighways,
-    avoidTolls: driving && input.avoidTolls,
+    // Highways and tolls only apply to motorised modes, as in `useDirections`.
+    avoidHighways: motorised && input.avoidHighways,
+    avoidTolls: motorised && input.avoidTolls,
     avoidFerries: input.avoidFerries,
     avoidClosures: input.avoidClosures,
     units: input.units,
