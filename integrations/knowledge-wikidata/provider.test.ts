@@ -101,12 +101,14 @@ afterEach(() => {
 });
 
 describe("Wikidata knowledge provider", () => {
-  it("surfaces a card photo entity fetch failure without changing ordinary lookup fallback", async () => {
+  it("surfaces an entity fetch failure to card and ordinary lookups alike", async () => {
     mockFetch.mockResolvedValue(new Response("busy", { status: 503 }));
     await expect(
       wikidataSource.lookup({ wikidata: "Q243" }, "en", { cardPhoto: true }),
     ).rejects.toMatchObject({ status: 503 });
-    expect(await wikidataSource.lookup({ wikidata: "Q243" })).toBeNull();
+    await expect(wikidataSource.lookup({ wikidata: "Q243" })).rejects.toMatchObject({
+      status: 503,
+    });
   });
   it("starts all independent enrichment requests before waiting and retains partial results", async () => {
     const pending = new Map<string, ReturnType<typeof Promise.withResolvers<Response>>>();
@@ -210,10 +212,10 @@ describe("Wikidata knowledge provider", () => {
     expect(entityUrl).toContain("sitefilter=dewiki");
   });
 
-  it("returns null when the entity request fails", async () => {
+  it("rejects when the entity request fails, rather than answering no entity", async () => {
     routes = {}; // entity fetch resolves to 404.
 
-    expect(await wikidataSource.lookup({ wikidata: "Q243" })).toBeNull();
+    await expect(wikidataSource.lookup({ wikidata: "Q243" })).rejects.toThrow();
   });
 
   it("returns null when the entity is not present in the response", async () => {

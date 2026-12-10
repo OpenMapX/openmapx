@@ -6,8 +6,10 @@ import { describe, expect, it, vi } from "vitest";
 import { setup } from "../index";
 import manifest from "../manifest.json";
 
+const store = vi.hoisted(() => ({ loaded: true }));
 vi.mock("@openmapx/ourairports-data", () => ({
   startBackgroundLoad: () => () => {},
+  getStore: async () => (store.loaded ? {} : null),
   queryAirportsInBbox: vi.fn(async () => [
     {
       id: 1,
@@ -66,4 +68,39 @@ describe("airport acquisition before bbox caching", () => {
     );
     expect(bodies[0]).toBe(bodies[1]);
   });
+});
+
+it("answers 503 uncached before the airport catalogue has loaded", async () => {
+  store.loaded = false;
+  try {
+    const ctx = createMockIntegrationContext({ manifest: manifest as never });
+    const load = vi.fn();
+    ctx.cache.withCache = load as never;
+    setup(ctx);
+    const handler = ctx.registered.routes.find((route) => route.path === "/airports")?.handler;
+    if (!handler) throw new Error("Missing airport route");
+    const sent: { status?: number; headers: Record<string, string> } = { headers: {} };
+    const reply = {
+      header(name: string, value: string) {
+        sent.headers[name] = value;
+        return this;
+      },
+      status(code: number) {
+        sent.status = code;
+        return this;
+      },
+      send() {
+        return this;
+      },
+    };
+    await handler(
+      routeRequest({ query: { west: "-1", south: "-1", east: "1", north: "1" } }),
+      reply as never,
+    );
+    expect(sent.status).toBe(503);
+    expect(sent.headers["Cache-Control"]).toBe("no-cache");
+    expect(load).not.toHaveBeenCalled();
+  } finally {
+    store.loaded = true;
+  }
 });

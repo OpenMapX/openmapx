@@ -123,7 +123,7 @@ vi.mock("../../utils/cache.js", () => ({
   cacheGet: mockCacheGet,
   hashKey: mockHashKey,
   withCache: mockWithCache,
-  TTL: { places: { detail: 86400 }, photos: 3600 },
+  TTL: { places: { detail: 86400, incompleteDetail: 300 }, photos: 3600 },
 }));
 
 const mockAmbientPlace = vi.fn().mockResolvedValue(null);
@@ -1043,6 +1043,38 @@ describe("GET /places/:id", () => {
     expect(recovered.statusCode).toBe(200);
   });
 
+  it.each([
+    ["every source answered", false, 86400],
+    ["a knowledge source failed", true, 300],
+  ])("caches the place for its full time only when %s", async (_, fails, ttl) => {
+    mockLookupByOsmRef.mockResolvedValue(MOCK_PLACE);
+    mockGetPlaceKnowledge.mockImplementation(
+      async (_place: unknown, _lang: unknown, options: { onError?: (e: unknown) => void }) => {
+        if (fails) options.onError?.(new Error("knowledge down"));
+        return MOCK_ENRICHMENT;
+      },
+    );
+    let cachedFor: number | undefined;
+    mockWithCache.mockImplementationOnce(
+      async (
+        _key: string,
+        _ttl: number,
+        fn: () => unknown,
+        opts?: { ttlFor?: (value: unknown) => number },
+      ) => {
+        const value = await fn();
+        cachedFor = opts?.ttlFor?.(value);
+        return value;
+      },
+    );
+    const res = await app.inject({
+      method: "GET",
+      url: `/places/${encodeURIComponent("osm:node/12345")}`,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(cachedFor).toBe(ttl);
+  });
+
   it("returns place with knowledge data for OSM ref", async () => {
     mockLookupByOsmRef.mockResolvedValue(MOCK_PLACE);
     mockGetPlaceKnowledge.mockResolvedValue(MOCK_ENRICHMENT);
@@ -1067,6 +1099,7 @@ describe("GET /places/:id", () => {
     expect(mockGetPlaceKnowledge).toHaveBeenCalledWith(MOCK_PLACE, undefined, {
       jsonScope: expect.objectContaining({ getJson: expect.any(Function) }),
       signal: expect.any(AbortSignal),
+      onError: expect.any(Function),
     });
     // The scope and its consumers share one signal, so sharing stays cancellation-safe.
     const options = mockGetPlaceKnowledge.mock.calls[0]?.[2];
@@ -1617,6 +1650,7 @@ describe("GET /places/:id", () => {
     expect(mockGetPlaceKnowledge).toHaveBeenCalledWith(MOCK_PLACE, "de", {
       jsonScope: expect.objectContaining({ getJson: expect.any(Function) }),
       signal: expect.any(AbortSignal),
+      onError: expect.any(Function),
     });
     // The scope and its consumers share one signal, so sharing stays cancellation-safe.
     const options = mockGetPlaceKnowledge.mock.calls[0]?.[2];
@@ -1732,10 +1766,13 @@ describe("GET /places/:id", () => {
         "relation/62422",
         undefined,
         expect.any(AbortSignal),
+        expect.any(Function),
       );
       expect(mockSearchHeroPhotos).toHaveBeenCalledWith(adminPlace.osmTags, [], {
         getJson: expect.any(Function),
         signal: expect.any(AbortSignal),
+        strict: true,
+        onError: expect.any(Function),
       });
       expect(mockFetchAggregate).toHaveBeenCalled();
     } finally {

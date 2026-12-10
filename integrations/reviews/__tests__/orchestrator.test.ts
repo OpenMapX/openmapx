@@ -401,3 +401,15 @@ describe("registered review acquisition receipts", () => {
     ).not.toHaveProperty("submit");
   });
 });
+
+describe("review lookups when every provider fails", () => {
+  const subject = { lat: 50.77, lng: 6.08, name: "Cafe" };
+  it("rejects the list instead of answering that there are no reviews", async () => {
+    const down = reviewProvider("down");
+    vi.mocked(down.getReviews).mockRejectedValue(new Error("upstream down"));
+    await expect(fetchReviews(subject, [down])).rejects.toThrow("every review provider failed");
+    const up = reviewProvider("up");
+    vi.mocked(up.getReviews).mockResolvedValue([]);
+    await expect(fetchReviews(subject, [down, up])).resolves.toEqual([]);
+  });
+});

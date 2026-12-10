@@ -60,6 +60,54 @@ describe("geocoding orchestrator served-provider tagging", () => {
     expect(results[0]?.provider).toBe("geocoding-photon");
   });
 
+  it("answers nothing found only when every geocoder said so", async () => {
+    const down: GeocodingProvider = {
+      geocode: async () => {
+        throw new Error("down");
+      },
+      autocomplete: async () => {
+        throw new Error("down");
+      },
+      reverseGeocode: async () => {
+        throw new Error("down");
+      },
+    };
+    const order = ["geocoding-maptiler", "geocoding-photon"];
+    const failedThenEmpty = getGeocodingProvider(
+      ctxWith(
+        [
+          ["geocoding-maptiler", down],
+          ["geocoding-photon", provider([])],
+        ],
+        order,
+      ),
+    );
+    await expect(failedThenEmpty.geocode("q")).rejects.toThrow("down");
+    await expect(failedThenEmpty.autocomplete("q")).rejects.toThrow("down");
+    await expect(failedThenEmpty.reverseGeocode(0, 0)).rejects.toThrow("down");
+    const failedThenFound = getGeocodingProvider(
+      ctxWith(
+        [
+          ["geocoding-maptiler", down],
+          ["geocoding-photon", provider([result("b")])],
+        ],
+        order,
+      ),
+    );
+    expect((await failedThenFound.geocode("q")).map((r) => r.id)).toEqual(["b"]);
+    const allEmpty = getGeocodingProvider(
+      ctxWith(
+        [
+          ["geocoding-maptiler", provider([])],
+          ["geocoding-photon", provider([])],
+        ],
+        order,
+      ),
+    );
+    expect(await allEmpty.geocode("q")).toEqual([]);
+    expect(await allEmpty.reverseGeocode(0, 0)).toBeNull();
+  });
+
   it("tags autocomplete suggestions with the serving integration id", async () => {
     const ctx = ctxWith([["geocoding-maptiler", provider([result("a")])]]);
     const suggestions = await getGeocodingProvider(ctx).autocomplete("q");

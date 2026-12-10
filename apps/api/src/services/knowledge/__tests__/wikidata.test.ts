@@ -317,12 +317,11 @@ describe("wikidataSource", () => {
     });
   });
 
-  it("returns null on API error", async () => {
+  it("rejects on an API error, rather than answering no entity", async () => {
     mockFetch.mockResolvedValueOnce(mockNotOk());
 
     const { wikidataSource } = await loadModule();
-    const result = await wikidataSource.lookup({ wikidata: "Q64" }, "en");
-    expect(result).toBeNull();
+    await expect(wikidataSource.lookup({ wikidata: "Q64" }, "en")).rejects.toThrow();
   });
 
   it("returns null when entity is missing in response", async () => {

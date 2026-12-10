@@ -51,14 +51,20 @@ afterEach(() => {
 });
 
 describe("Wikipedia knowledge provider", () => {
-  it("surfaces a card photo summary rate limit while ordinary lookup stays empty", async () => {
+  it("surfaces a summary rate limit to card and ordinary lookups alike", async () => {
     mockFetch.mockResolvedValue(
       new Response("busy", { status: 429, headers: { "Retry-After": "9" } }),
     );
     await expect(
       wikipediaSource.lookup({ wikipedia: "en:Eiffel Tower" }, "en", { cardPhoto: true }),
     ).rejects.toMatchObject({ status: 429, retryAfterMs: 9000 });
-    expect(await wikipediaSource.lookup({ wikipedia: "en:Eiffel Tower" })).toBeNull();
+    await expect(wikipediaSource.lookup({ wikipedia: "en:Eiffel Tower" })).rejects.toMatchObject({
+      status: 429,
+    });
+  });
+  it("answers no article when Wikipedia has none", async () => {
+    mockFetch.mockResolvedValue(new Response("missing", { status: 404 }));
+    expect(await wikipediaSource.lookup({ wikipedia: "en:No Such Article" })).toBeNull();
   });
   it("returns null when the wikipedia tag is absent", async () => {
     expect(await wikipediaSource.lookup({})).toBeNull();

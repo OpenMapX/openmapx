@@ -8,7 +8,7 @@ import {
   snapshotContributors,
   withFeatureContributors,
 } from "@openmapx/mobility-core/contributors";
-import { queryAirportsInBbox, startBackgroundLoad } from "@openmapx/ourairports-data";
+import { getStore, queryAirportsInBbox, startBackgroundLoad } from "@openmapx/ourairports-data";
 
 const DEFAULT_BBOX_LIMIT = 1500;
 const MAX_BBOX_LIMIT = 5000;
@@ -133,6 +133,14 @@ export function setup(ctx: IntegrationContext): void {
       scheduledOnly ? "sched" : "all",
       limit,
     ].join(":");
+
+    // Before the catalogue has loaded (or while its download fails) there is
+    // no answer: an empty collection would be cached as "no airports here".
+    if (!(await getStore(ctx.log))) {
+      reply.header("Cache-Control", "no-cache");
+      reply.status(503).send({ error: "Airport data is not available yet" });
+      return;
+    }
 
     const collection = await ctx.cache.withCache(cacheKey, CACHE_TTL_SECONDS, async () => {
       const records = await queryAirportsInBbox(ctx.log, {

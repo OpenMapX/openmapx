@@ -18,6 +18,11 @@ export interface GeocodingBias {
   zoom?: number;
 }
 
+/**
+ * A geocoder. Each method rejects when it cannot answer (the upstream is down
+ * or refuses): an empty list, or null, asserts that nothing matches, and
+ * callers cache that answer for hours.
+ */
 export interface GeocodingProvider {
   geocode(query: string, lang?: string, proximity?: LngLat): Promise<SearchResult[]>;
   /** Optional caller context is forwarded to cancellable I/O when supported. */

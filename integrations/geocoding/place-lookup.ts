@@ -343,6 +343,8 @@ export async function fetchOsmBoundary(
   osmRef: string,
   lang?: string,
   signal?: AbortSignal,
+  /** Told when the lookup failed, as opposed to finding no boundary. */
+  onError?: (error: unknown) => void,
 ): Promise<{ boundary: AreaGeometry; boundingBox?: BBox; contributors: Attribution[] } | null> {
   const [osmType, osmId] = osmRef.split("/");
   const prefix = osmType === undefined ? undefined : OSM_TYPE_PREFIX[osmType];
@@ -382,7 +384,8 @@ export async function fetchOsmBoundary(
       boundingBox,
       contributors: snapshotContributors([OPENSTREETMAP_ATTRIBUTION]),
     };
-  } catch {
+  } catch (error) {
+    onError?.(error);
     return null;
   }
 }

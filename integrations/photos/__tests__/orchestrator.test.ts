@@ -12,6 +12,7 @@ import {
   createOsmImagePhotoProvider,
   getPhotoProviders,
   searchHeroPhotos,
+  searchPhotos,
 } from "../orchestrator.js";
 
 afterEach(() => vi.restoreAllMocks());
@@ -273,5 +274,22 @@ describe("searchHeroPhotos", () => {
     const provider = createOsmImagePhotoProvider({ http: { get } } as never);
     expect(await searchHeroPhotos({ image: "File:Missing.jpg" }, [provider])).toEqual([]);
     expect(get).toHaveBeenCalledOnce();
+  });
+});
+
+describe("photo search when every provider fails", () => {
+  it("rejects instead of answering that the place has no photos", async () => {
+    const down = photoProvider("down");
+    vi.mocked(down.search).mockRejectedValue(new Error("upstream down"));
+    await expect(searchPhotos({ lat: 50.77, lng: 6.08 }, [down])).rejects.toThrow(
+      "every photo provider failed",
+    );
+    await expect(
+      searchPhotos({ lat: 50.77, lng: 6.08 }, [down, photoProvider("up")]),
+    ).resolves.toEqual([]);
+    // The OSM image-tag provider asks nothing without tags, so it does not count as answering.
+    await expect(
+      searchPhotos({ lat: 50.77, lng: 6.08 }, [photoProvider("osm-images"), down]),
+    ).rejects.toThrow("every photo provider failed");
   });
 });
