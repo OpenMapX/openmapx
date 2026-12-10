@@ -6,6 +6,7 @@ import {
   rmSync,
   statSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -252,5 +253,18 @@ describe("recoverable lock", () => {
     expect(existsSync(path)).toBe(true);
     writeFileSync(path, "");
     await expect(recoverableLockHeld(path, neverAsked)).resolves.toBe(true);
+  });
+
+  it("treats a holder record left empty past the short grace as not held, as an acquisition does", async () => {
+    const path = lockPath();
+    writeFileSync(path, "");
+    const past = new Date(Date.now() - 5_000);
+    utimesSync(path, past, past);
+    await expect(recoverableLockHeld(path, neverAsked)).resolves.toBe(false);
+    expect(existsSync(path)).toBe(true);
+    // The acquisition that the reader predicts reclaims it.
+    const release = await acquireRecoverableLock(path, { purpose: "next writer", waitMs: 0 });
+    expect(readLockHolder(path)?.purpose).toBe("next writer");
+    release();
   });
 });

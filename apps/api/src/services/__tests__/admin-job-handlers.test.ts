@@ -501,6 +501,33 @@ describe("admin job handlers", () => {
       });
     });
 
+    it.each([
+      ["before integrity was read", null, "restore", "a restore"],
+      [
+        "after integrity passed",
+        { at: "2026-12-01T05:00:00.000Z", ok: true },
+        "update",
+        "a release update",
+      ],
+      ["before integrity was read", null, "deletion", "the backup's deletion"],
+    ] as const)(
+      "fails a verification cancelled %s, never reporting it as passed",
+      async (_when, integrity, reason, cause) => {
+        runAdminOperationMock.mockResolvedValueOnce({ integrity, restoreTestCancelled: reason });
+        await expect(
+          handleBackupVerifyJob(backupCtx({ name: "nightly", level: "restore" })),
+        ).rejects.toMatchObject({
+          message: `The verification of backup nightly was cancelled by ${cause}`,
+          result: {
+            backupId: "nightly",
+            level: "restore",
+            integrity,
+            restoreTestCancelled: reason,
+          },
+        });
+      },
+    );
+
     it("refuses an unknown level", async () => {
       runAdminOperationMock.mockClear();
       await expect(

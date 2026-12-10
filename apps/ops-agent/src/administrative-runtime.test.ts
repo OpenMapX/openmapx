@@ -1384,6 +1384,25 @@ describe("administrative backup runtime", () => {
       }
     });
 
+    it("reports no integrity, never a made-up pass, when cancelled before any was read or recorded", async () => {
+      const claims = new BackupClaims();
+      const run = vi.fn();
+      const { infraDir, verify } = await store({ backupClaims: claims, runFixedCli: run });
+      const held = holdHashing();
+      try {
+        const pending = verify("b2", "restore");
+        await held.hashing;
+        claims.cancel(["b2"], "restore");
+        const result = await pending;
+        expect(result).toEqual({ integrity: null, restoreTestCancelled: "restore" });
+        expect(parseOpsResult("backup.verify", result)).toEqual(result);
+        expect(run).not.toHaveBeenCalled();
+        expect(coreServices.readBackupChecks(infraDir).backups.b2).toBeUndefined();
+      } finally {
+        held.restore();
+      }
+    });
+
     it("runs no restore test of a backup that fails its integrity check", async () => {
       const run = vi.fn();
       const { backupsRoot, verify } = await store({ runFixedCli: run });

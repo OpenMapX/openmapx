@@ -18,6 +18,7 @@ import {
 import { canonicalJson } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import type { Command } from "commander";
+import { RESTORE_TEST_LOCK_NAME } from "../lib/backup-restore-test";
 import { completeCliCommand } from "../lib/control-context";
 import { settleMaintenanceFence } from "../lib/control-resolve";
 import { dockerCompose, dockerComposeStream } from "../lib/docker";
@@ -47,6 +48,8 @@ const LOCKS = {
   leases: () => join(leaseStoreDirectory(repoPaths().infraDir), "leases.lock"),
   writer: () => services.configurationWriterLockPath(repoPaths().infraDir),
   backups: () => services.backupStoreLockPath(repoPaths().infraDir),
+  [RESTORE_TEST_LOCK_NAME]: () =>
+    join(repoPaths().infraDir, services.BACKUP_RESTORE_TEST_LOCK_FILE),
 } as const;
 
 /**

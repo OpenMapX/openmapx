@@ -45,6 +45,7 @@ import {
   pendingHandoffs,
   readHandoffOutcome,
   readMaintenance,
+  releaseMaintenanceUnsettled,
   writeHandoffProgress,
 } from "./maintenance";
 import { applyFailure, maintenanceFailure } from "./maintenance-runtime";
@@ -1253,6 +1254,20 @@ describe("maintenance records the agent keeps", () => {
     expect(maintenance.interruptedSettleResult(row(false))).toBeUndefined();
   });
 
+  it("counts no configuration maintenance as an unsettled release maintenance, but an unreadable record as one", () => {
+    expect(releaseMaintenanceUnsettled(installation)).toBe(false);
+    admit();
+    expect(readMaintenance(installation, maintenanceId).record.state).not.toBe("settled");
+    expect(releaseMaintenanceUnsettled(installation)).toBe(false);
+    writePrivateRecord(
+      installationState(installation),
+      "maintenance",
+      "33333333-3333-4333-8333-000000000099.json",
+      { version: 99 },
+    );
+    expect(releaseMaintenanceUnsettled(installation)).toBe(true);
+  });
+
   it("logs a record it cannot read and keeps checking", async () => {
     admit();
     writePrivateRecord(
@@ -1602,6 +1617,25 @@ describe("a release maintenance", () => {
     const settled = await release.maintenance.settle(releaseId, "complete", signal());
     expect(settled).toHaveProperty("observedBy");
     expect(toMaintenanceResult(settled)).not.toHaveProperty("observedBy");
+  });
+
+  it.each([
+    ["preparing", true],
+    ["prepared", true],
+    ["applying", true],
+    ["settling", true],
+    ["recovery_required", true],
+    ["settled", false],
+  ] as const)("counts a release maintenance %s as unsettled: %s", (state, unsettled) => {
+    const file = readMaintenance(release.installation, releaseId);
+    writePrivateRecord(
+      installationState(release.installation),
+      "maintenance",
+      `${releaseId}.json`,
+      { ...file, record: { ...file.record, state } },
+    );
+    expect(record().state).toBe(state);
+    expect(releaseMaintenanceUnsettled(release.installation)).toBe(unsettled);
   });
 
   it("finds an update a stopped agent wrote but did not record", async () => {

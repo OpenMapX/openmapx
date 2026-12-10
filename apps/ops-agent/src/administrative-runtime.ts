@@ -1566,10 +1566,8 @@ export function createAdministrativeRuntime(
       } catch (error) {
         const reason = read.cancelled();
         if (reason === null || context.signal.aborted) throw error;
-        return {
-          integrity: recordedIntegrity() ?? { at: new Date().toISOString(), ok: true },
-          restoreTestCancelled: reason,
-        };
+        // Nothing completed: the last recorded check, or none. Never a pass nothing proved.
+        return { integrity: recordedIntegrity(), restoreTestCancelled: reason };
       }
       if (!integrity.ok) return { integrity };
       let failure: unknown = null;

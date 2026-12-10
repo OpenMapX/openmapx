@@ -260,6 +260,38 @@ describe.skipIf(
     expect(await jobsMarked(admissionMarker)).toHaveLength(2);
   });
 
+  it("answers a retained copy request that meets an active verification as an active-maintenance conflict", async () => {
+    holdPump();
+    const admissionMarker = randomUUID();
+    const actor = `synthetic-${admissionMarker}`;
+    await state.db.insert(schema.user).values({
+      id: actor,
+      email: `${actor}@example.test`,
+      name: "Synthetic administrator",
+      role: "admin",
+    });
+    try {
+      await jobRunner.enqueue(
+        "backup.verify.run",
+        { name: "nightly", level: "restore", admissionMarker },
+        null,
+      );
+      const { ActiveMaintenanceConflict } = await import("../active-maintenance-conflict");
+      await expect(
+        jobRunner.enqueueMaintenance(
+          "backup.copy.run",
+          { name: "nightly", admissionMarker },
+          actor,
+          `copy-request-${admissionMarker}`,
+        ),
+      ).rejects.toBeInstanceOf(ActiveMaintenanceConflict);
+      expect(await jobsMarked(admissionMarker)).toHaveLength(1);
+    } finally {
+      await jobsMarked(admissionMarker);
+      await state.db.delete(schema.user).where(eq(schema.user.id, actor));
+    }
+  });
+
   it("rejects a resumed old owner's log before insert/publication and stops forward work", async () => {
     const job = await seed("integration.reload");
     const ready = Promise.withResolvers<JobContext>();

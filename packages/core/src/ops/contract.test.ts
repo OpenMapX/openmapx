@@ -1100,15 +1100,29 @@ describe("ops contract", () => {
     for (const reason of ["update", "restore", "deletion"] as const) {
       const cancelled = { integrity: { at, ok: true }, restoreTestCancelled: reason };
       expect(parseOpsResult("backup.verify", cancelled)).toEqual(cancelled);
+      // Cancelled before any integrity was read or recorded: none is reported.
+      const unread = { integrity: null, restoreTestCancelled: reason };
+      expect(parseOpsResult("backup.verify", unread)).toEqual(unread);
+      expect(parseReceivedOpsResult("backup.verify", { ...unread, later: 1 })).toEqual(unread);
     }
+    const refused = [
+      { integrity: null },
+      { integrity: null, restoreTest: result.restoreTest },
+      { integrity: null, restoreTest: result.restoreTest, restoreTestCancelled: "update" },
+    ];
     for (const invalid of [
       { ...result, extra: 1 },
       { integrity: { at, ok: true, extra: 1 } },
       { integrity: { at, ok: true }, restoreTest: { ...result.restoreTest, skipped: "busy" } },
       { integrity: { at, ok: true }, restoreTestCancelled: "timeout" },
       {},
+      ...refused,
     ])
       expect(() => parseOpsResult("backup.verify", invalid)).toThrow();
+    // A reader ignores keys a later agent adds, but never reads a missing integrity as a pass.
+    expect(parseReceivedOpsResult("backup.verify", { ...result, later: 1 })).toEqual(result);
+    for (const invalid of refused)
+      expect(() => parseReceivedOpsResult("backup.verify", invalid)).toThrow();
   });
 
   describe("backup export", () => {

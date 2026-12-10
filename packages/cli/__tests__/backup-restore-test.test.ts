@@ -54,6 +54,8 @@ function recordedDocker(
     duringRestore?: () => void;
     containers?: Map<string, { name: string; labels: string[] }>;
     volumes?: Map<string, string[]>;
+    /** Whether the image the test runs is present; Docker never pulls it. */
+    imagePresent?: boolean;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -78,6 +80,14 @@ function recordedDocker(
     calls.push(record);
     const [verb, sub] = args;
     if (verb === "info") return ok(`${options.driver ?? "overlay2"}\n`);
+    if (verb === "image" && sub === "inspect")
+      return options.imagePresent === false
+        ? {
+            exitCode: 1,
+            stdout: "",
+            stderr: `Error response from daemon: No such image: ${args.at(-1)}\n`,
+          }
+        : ok(`sha256:${"e".repeat(64)}\n`);
     if (verb === "ps") {
       const filter = valueAfter(args, "--filter");
       return ok(
@@ -106,6 +116,12 @@ function recordedDocker(
       return ok();
     }
     if (verb === "run") {
+      if (options.imagePresent === false)
+        return {
+          exitCode: 125,
+          stdout: "",
+          stderr: `docker: Error response from daemon: No such image: ${args.at(-1)}\n`,
+        };
       ids += 1;
       const id = String(ids).padStart(64, "c");
       containers.set(id, {
@@ -146,7 +162,9 @@ function recordedDocker(
     throw Error(`Unexpected docker call: ${args.join(" ")}`);
   };
   const verbOf = (call: Call) =>
-    call.args[0] === "volume" ? `volume ${call.args[1]}` : (call.args[0] as string);
+    call.args[0] === "volume" || call.args[0] === "image"
+      ? `${call.args[0]} ${call.args[1]}`
+      : (call.args[0] as string);
   return {
     runDocker,
     calls,
@@ -243,11 +261,18 @@ describe("the restore test", () => {
     expect(run).toEqual(
       expect.arrayContaining([
         "-d",
+        "--pull=never",
         "--network",
         "none",
+        "--shm-size",
+        "1g",
         "--label",
         expect.stringMatching(/^openmapx\.backup-verify=[a-f0-9]{16}$/),
       ]),
+    );
+    expect(docker.call("image inspect").args.at(-1)).toBe(run.at(-1));
+    expect(docker.call("exec", "createdb").args).toEqual(
+      expect.arrayContaining(["createdb", "-T", "template0", "verify"]),
     );
     expect(run.filter((arg) => arg === "-v")).toHaveLength(1);
     expect(run.filter((arg) => arg === "-e")).toEqual(["-e"]);
@@ -327,6 +352,23 @@ describe("the restore test", () => {
     expect(coreServices.readBackupChecks(infra).backups.b1?.restoreTest?.ok).toBe(false);
     expect(lines.join("\n")).toContain("pg_restore: error: could not execute query");
     expect(lines.join("\n")).not.toContain("secret");
+  });
+
+  it("records a missing image without pulling it or creating anything", async () => {
+    const docker = recordedDocker({ imagePresent: false });
+    await expect(test(docker)).resolves.toMatchObject({
+      ok: false,
+      skipped: null,
+      message: "The postgis image is not present on this host",
+    });
+    expect(docker.verbs()).not.toContain("volume create");
+    expect(docker.verbs()).not.toContain("run");
+    expect(docker.calls.some((call) => call.args.includes("pull"))).toBe(false);
+    expect(coreServices.readBackupChecks(infra).restoreTests[0]).toMatchObject({
+      backup: "b1",
+      ok: false,
+      message: "The postgis image is not present on this host",
+    });
   });
 
   it("fails a dump whose bytes differ from its manifest even when it loads", async () => {

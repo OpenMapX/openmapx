@@ -1750,13 +1750,22 @@ export const OPS_RESULT_SCHEMAS = {
    * the backup's deletion or a prepared update cancels its restore test, it
    * records no test and names the reason in `restoreTestCancelled`;
    * `integrity` is then the check it completed, else the last one recorded,
-   * else what it read before the cancellation.
+   * else null: the run was cancelled before any integrity was read. A null
+   * `integrity` comes only with `restoreTestCancelled` and never with a
+   * `restoreTest`, and is never a pass.
    */
-  "backup.verify": z.strictObject({
-    integrity: backupIntegrityCheck,
-    restoreTest: backupRestoreTestCheck.optional(),
-    restoreTestCancelled: z.enum(["update", "restore", "deletion"]).optional(),
-  }),
+  "backup.verify": z
+    .strictObject({
+      integrity: backupIntegrityCheck.nullable(),
+      restoreTest: backupRestoreTestCheck.optional(),
+      restoreTestCancelled: z.enum(["update", "restore", "deletion"]).optional(),
+    })
+    .refine(
+      (result) =>
+        result.integrity !== null ||
+        (result.restoreTestCancelled !== undefined && result.restoreTest === undefined),
+      { message: "A verification without integrity must be a cancelled one" },
+    ),
   /**
    * One read of the backup's portable file on `GET /v1/backup-streams/:streamId`,
    * authenticated by the API token and `capability`. `contentLength` is the

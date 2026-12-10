@@ -339,12 +339,19 @@ export async function handleBackupScheduleJob(
   }
 }
 
+const VERIFY_CANCELLATION_CAUSE = {
+  update: "a release update",
+  restore: "a restore",
+  deletion: "the backup's deletion",
+} as const;
+
 /**
  * A `backup.verify.run` job: one `backup.verify` of the named backup. The
  * agent reads the backup under a read claim, not the store lock, so backups
  * are created meanwhile; the job is one of the long backup jobs admitted one
  * at a time (`BACKUP_LONG_JOB_TYPES`). The job fails when the backup does not
- * pass; the agent has recorded the check either way.
+ * pass; the agent has recorded the check either way. A run a restore, the
+ * backup's deletion or an update cancelled fails too: it proved nothing.
  */
 export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<string, unknown>> {
   try {
@@ -365,7 +372,16 @@ export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<str
       level,
       integrity: result.integrity,
       ...(result.restoreTest ? { restoreTest: result.restoreTest } : {}),
+      ...(result.restoreTestCancelled ? { restoreTestCancelled: result.restoreTestCancelled } : {}),
     };
+    // A cancelled run tested nothing, and may not have read the backup at all.
+    if (result.restoreTestCancelled)
+      throw new AdminJobFailure(
+        `The verification of backup ${backupId} was cancelled by ${VERIFY_CANCELLATION_CAUSE[result.restoreTestCancelled]}`,
+        outcome,
+      );
+    if (!result.integrity)
+      throw new AdminJobFailure(`Backup ${backupId} reported no integrity check`, outcome);
     if (!result.integrity.ok)
       throw new AdminJobFailure(`Backup ${backupId} failed its integrity check`, outcome);
     if (result.restoreTest && !result.restoreTest.ok && result.restoreTest.skipped === null)

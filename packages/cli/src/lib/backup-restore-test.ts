@@ -38,6 +38,9 @@ export const BACKUP_VERIFY_NAME_PREFIX = "openmapx-backup-verify-";
 export const RESTORE_TEST_BUSY_EXIT_CODE = 75;
 export const UNMEASURED_DOCKER_MESSAGE =
   "Free space on the Docker filesystem could not be measured";
+export const IMAGE_MISSING_MESSAGE = "The postgis image is not present on this host";
+/** The short name `openmapx control status` and `control clear --lock` give the restore-test lock. */
+export const RESTORE_TEST_LOCK_NAME = "restore-test";
 
 export type RestoreTestResult = coreServices.RestoreTestResult;
 
@@ -167,7 +170,12 @@ export async function withRestoreTestLock<T>(
   try {
     return await coreServices.withRecoverableLock(
       path,
-      { purpose: LOCK_PURPOSE, waitMs: 0, ...(signal ? { signal } : {}) },
+      {
+        purpose: LOCK_PURPOSE,
+        name: RESTORE_TEST_LOCK_NAME,
+        waitMs: 0,
+        ...(signal ? { signal } : {}),
+      },
       run,
     );
   } catch (error) {
@@ -205,6 +213,24 @@ export function restoreTestImage(infraDir: string): string {
     ? coreServices.readGenerationImageIds(infraDir, current).postgis
     : undefined;
   return recorded ?? referencePostgisImage(infraDir);
+}
+
+/**
+ * Whether Docker holds `image` locally. The test never pulls: registry access
+ * belongs to the operations agent's pull paths, and a pull would not fit the
+ * step's deadline either.
+ */
+async function imagePresence(
+  runDocker: DockerRunner,
+  image: string,
+  signal: AbortSignal,
+): Promise<"present" | "missing" | "unknown"> {
+  const inspected = await runDocker(["image", "inspect", "--format", "{{.Id}}", image], {
+    signal,
+    timeoutMs: STEP_TIMEOUT_MS,
+  });
+  if (inspected.exitCode === 0 && inspected.stdout.trim()) return "present";
+  return /no such image/i.test(inspected.stderr) ? "missing" : "unknown";
 }
 
 function formatGiB(bytes: number): string {
@@ -290,8 +316,13 @@ async function loadIntoThrowaway(input: {
       name,
       "--label",
       label,
+      // The image is never fetched here: its id or pinned reference was checked as present.
+      "--pull=never",
       "--network",
       "none",
+      // As the instance's service: parallel index builds during the load need more than Docker's 64 MiB.
+      "--shm-size",
+      "1g",
       "-e",
       "POSTGRES_HOST_AUTH_METHOD=trust",
       "-v",
@@ -315,7 +346,11 @@ async function loadIntoThrowaway(input: {
       return { ok: false, message: "PostgreSQL did not become ready within two minutes" };
     await delay(1_000, undefined, { signal }).catch(() => undefined);
   }
-  const created = await runDocker(["exec", name, "createdb", "-U", "postgres", "verify"], step);
+  // From the pristine template, so nothing an image's init script put into template1 shadows the dump's extensions.
+  const created = await runDocker(
+    ["exec", name, "createdb", "-U", "postgres", "-T", "template0", "verify"],
+    step,
+  );
   if (created.exitCode !== 0)
     return { ok: false, message: "The empty database could not be created" };
   input.log("Loading the platform database dump into the throwaway database");
@@ -434,6 +469,17 @@ export async function runRestoreTest(input: {
         const removed = await removeRestoreTestLeftovers(runDocker);
         if (removed > 0) log(`Removed ${removed} leftovers of an earlier restore test`);
         const image = restoreTestImage(infraDir);
+        const present = await imagePresence(runDocker, image, signal);
+        if (signal.aborted) return null;
+        if (present !== "present")
+          return finish({
+            ok: false,
+            skipped: null,
+            message:
+              present === "missing"
+                ? IMAGE_MISSING_MESSAGE
+                : "Docker could not inspect the postgis image",
+          });
         const nonce = randomBytes(8).toString("hex");
         if (!NONCE.test(nonce)) throw Error("Restore test nonce is malformed");
         const name = `${BACKUP_VERIFY_NAME_PREFIX}${nonce}`;
