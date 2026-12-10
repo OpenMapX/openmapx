@@ -3276,13 +3276,13 @@ describe("diagnostic checks", () => {
   it("refuses an unknown key in the agent and drops it in the API", () => {
     const result = {
       ok: true,
-      checks: [{ ...check("storage:docker"), measuredBy: "agent" }],
+      checks: [{ ...check("storage:docker"), measuredBy: "agent" }, check("backup.copy:offsite")],
       summary: "later",
     };
     expect(() => parseOpsResult("system.diagnostics", result)).toThrow();
     expect(parseReceivedOpsResult("system.diagnostics", result)).toEqual({
       ok: true,
-      checks: [check("storage:docker")],
+      checks: [check("storage:docker"), check("backup.copy:offsite")],
     });
     expect(() =>
       parseReceivedOpsResult("system.diagnostics", {

@@ -85,6 +85,15 @@ describe("collectChecks", () => {
     expect(
       checkExitCode(collectChecks({ ...base, rows: [{ Service: "api", State: "exited" }] })),
     ).toBe(0);
+    const stopped = collectChecks({
+      ...base,
+      rows: [{ Service: "api", State: "exited", Health: "unhealthy" }],
+    });
+    expect(checkExitCode(stopped)).toBe(0);
+    expect(stopped.find((entry) => entry.id === "service.health:api")).toMatchObject({
+      status: "pass",
+      message: "not running",
+    });
     expect(
       checkExitCode(
         collectChecks({

@@ -30,8 +30,6 @@ export interface CheckFacts {
   logDrivers: ReadonlyMap<string, { driver: string; maxSize: string | null }>;
 }
 
-const serviceIdSchema = diagnosticCheckSchema.shape.service.unwrap();
-
 function bounded(message: string): string {
   return message.length <= DIAGNOSTIC_CHECK_MESSAGE_MAX_LENGTH
     ? message
@@ -57,7 +55,8 @@ function serviceState(state: string): DiagnosticCheck["status"] {
   return state === "restarting" ? "fail" : "warn";
 }
 
-function serviceHealth(health: string): DiagnosticCheck["status"] {
+function serviceHealth(state: string, health: string): DiagnosticCheck["status"] {
+  if (state !== "running") return "pass";
   if (health === "" || health === "healthy") return "pass";
   return health === "unhealthy" ? "fail" : "warn";
 }
@@ -73,6 +72,7 @@ function storageMessage(filesystem: StorageStatus["filesystems"][number]): strin
 
 /** Every check, named by an id `system.diagnostics` accepts; messages are cut to 500 characters. */
 export function collectChecks(facts: CheckFacts): DiagnosticCheck[] {
+  const serviceIdSchema = diagnosticCheckSchema.shape.service.unwrap();
   const checks: DiagnosticCheck[] = [
     facts.envProblem === null
       ? check("env.owner", "pass", "infra/docker/.env is the deployment's alone")
@@ -128,8 +128,8 @@ export function collectChecks(facts: CheckFacts): DiagnosticCheck[] {
     checks.push(
       check(
         `service.health:${service}`,
-        serviceHealth(health),
-        health === "" ? "no health check" : health,
+        serviceHealth(state, health),
+        state !== "running" ? "not running" : health === "" ? "no health check" : health,
         service,
       ),
     );
@@ -200,7 +200,7 @@ export function printFactsBeforeListing(
  * results and the services' table. Storage and logging results never print
  * with ✗, which scripts read as a failed check. With `problemsOnly`, as
  * `check --json` prints beside its document, only the warnings and errors
- * the facts name print, without the table and the services' summary.
+ * the facts and service checks name print, without the table and the services' summary.
  */
 export function printCheckReport(
   facts: CheckFacts,
@@ -210,7 +210,11 @@ export function printCheckReport(
   printFactsBeforeListing(facts, options);
   for (const problem of facts.userProblems) log.err(problem);
   for (const entry of checks) {
-    if (entry.id.startsWith("storage:")) {
+    if (options.problemsOnly && entry.id.startsWith("service.") && entry.status !== "pass") {
+      const line = `${entry.id}: ${entry.message}`;
+      if (entry.status === "fail") log.err(line);
+      else log.warn(line);
+    } else if (entry.id.startsWith("storage:")) {
       const line = `Storage ${entry.id.slice("storage:".length)}: ${entry.message}`;
       if (entry.status !== "pass") log.warn(line);
       else if (!options.problemsOnly) log.info(line);

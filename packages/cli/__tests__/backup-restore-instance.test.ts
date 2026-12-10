@@ -37,6 +37,7 @@ import type { RenderRepoOptions } from "../src/commands/compose";
 import type { RestoreBackupInput } from "../src/lib/backup-restore";
 import { CheckFactsError } from "../src/lib/check-facts";
 import type { CheckFacts } from "../src/lib/check-results";
+import { cliProcessOptions } from "../src/lib/execution-deadline";
 import { HostAttemptStillRunning } from "../src/lib/host-attempt-takeover";
 import { HostTargetsBusyError } from "../src/lib/host-effect";
 import { RECOVERY_KIT_TEST_KEYS, writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
@@ -1376,13 +1377,16 @@ describe("steps 4 to 9", () => {
   it("records the failing checks of step 9 and still completes", async () => {
     await addBackup("b1");
     checkFacts = healthyFacts({
+      stateErrors: ["bad state"],
       rows: [{ Service: "valhalla", State: "running", Health: "unhealthy" }],
     });
     await expect(run()).resolves.toBe(0);
-    expect(printed()).toContain("The checks found failing services: service.health:valhalla");
+    expect(printed()).toContain(
+      "The checks found failures: deployment.state, service.health:valhalla",
+    );
     expect(readRestoreInstanceState(infra)?.steps["9"]).toEqual({
       at: expect.any(String),
-      failedChecks: ["service.health:valhalla"],
+      failedChecks: ["deployment.state", "service.health:valhalla"],
     });
     expect(state()?.completedAt).not.toBeNull();
   });
@@ -1391,6 +1395,46 @@ describe("steps 4 to 9", () => {
     await addBackup("b1");
     await expect(run()).resolves.toBe(0);
     expect(state()?.steps["9"]).toEqual({ at: expect.any(String), failedChecks: [] });
+  });
+
+  it("completes when the check facts never arrive within ten minutes", async () => {
+    await addBackup("b1");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      let checking!: () => void;
+      const started = new Promise<void>((resolve) => {
+        checking = resolve;
+      });
+      let options: ReturnType<typeof cliProcessOptions> | undefined;
+      const result = run(
+        {},
+        {
+          checkFacts: () => {
+            options = cliProcessOptions();
+            checking();
+            return new Promise<CheckFacts>(() => {});
+          },
+        },
+      );
+      await started;
+      expect(options?.timeout).toBe(600_000);
+      expect(options?.cancelSignal?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(599_999);
+      expect(state()?.completedAt).toBeNull();
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(result).resolves.toBe(0);
+      expect(options?.cancelSignal?.aborted).toBe(true);
+      expect(state()?.steps["9"]).toEqual({
+        at: expect.any(String),
+        failedChecks: [],
+        problem: "The checks did not finish within 10 minutes",
+      });
+      expect(state()?.completedAt).not.toBeNull();
+      expect(calls.at(-1)).toBe("openmapx data status");
+      expect(cliProcessOptions()).toEqual({});
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([
@@ -1406,10 +1450,22 @@ describe("steps 4 to 9", () => {
       "permission denied",
     ],
     ["the facts cannot be read", new Error("x".repeat(600)), `${"x".repeat(499)}…`],
+    ["a string is thrown", "read failed\nextra detail", "read failed"],
+    ["undefined is thrown", undefined, "undefined"],
+    ["null is thrown", null, "null"],
   ])("records a one-line problem when %s and still completes", async (_name, error, problem) => {
     await addBackup("b1");
-    checkFacts = error;
-    await expect(run()).resolves.toBe(0);
+    await expect(
+      run(
+        {},
+        {
+          checkFacts: async () => {
+            calls.push("check");
+            throw error;
+          },
+        },
+      ),
+    ).resolves.toBe(0);
     expect(state()?.steps["9"]).toEqual({ at: expect.any(String), failedChecks: [], problem });
     expect(printed()).toContain(`The checks could not run: ${problem}`);
     expect(calls.slice(-2)).toEqual(["check", "openmapx data status"]);

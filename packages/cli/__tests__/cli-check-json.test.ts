@@ -18,7 +18,11 @@ const facts: CheckFacts = {
   serviceFileReport: [{ level: "info", message: "Service file overrides in use." }],
   integrationWarnings: [],
   userProblems: [],
-  rows: [{ Service: "valhalla", State: "running", Health: "unhealthy" }],
+  rows: [
+    { Service: "valhalla", State: "running", Health: "unhealthy" },
+    { Service: "web", State: "exited" },
+    { Service: "api", State: "running", Health: "healthy" },
+  ],
   probes: new Map(),
   storage: null,
   logDrivers: new Map(),
@@ -79,7 +83,10 @@ it("writes exactly one stdout line that parses, whatever else the command logs",
   expect(stderr).toContain("bad state");
   expect(stderr).toContain("readable beyond its owner");
   expect(stderr).not.toContain("Service file overrides in use");
-  expect(stderr).not.toContain("valhalla");
+  expect(stderr).toContain("✗ service.health:valhalla: unhealthy");
+  expect(stderr).toContain("⚠ service.state:web: exited");
+  expect(stderr).not.toContain("service.state:api");
+  expect(stderr).not.toContain("service.health:api");
 });
 
 it("exits 2 with nothing on stdout when the containers cannot be listed", async () => {

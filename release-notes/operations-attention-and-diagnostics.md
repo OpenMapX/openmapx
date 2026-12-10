@@ -15,7 +15,8 @@ characters. It exits 0 whatever the checks found and 2 when the stack's
 containers cannot be listed. `openmapx check` without `--json` prints its table
 and exits as before, and now also reports the free space and inodes of the
 data, backups, state and Docker filesystems and running containers that log
-with `json-file` without `max-size`, as warnings (⚠).
+with `json-file` without `max-size`. Storage and logging problems print as
+warnings (⚠); passing storage results print as information.
 
 The operations agent's `system.diagnostics` now runs `openmapx check --json`
 and returns those checks, each message redacted, instead of an empty list; the
@@ -30,10 +31,7 @@ could not run. The step still never refuses.
 ## Who is affected
 
 Scripts that read `system.diagnostics` results or parse the output of
-`openmapx check`. An API of an earlier release refuses the new result (check
-ids now name their subject after a colon), so diagnostics run while only the
-agent is updated fail until the API is updated too; a release update updates
-both.
+`openmapx check`.
 
 ## Required action
 

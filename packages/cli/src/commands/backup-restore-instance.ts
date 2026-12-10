@@ -63,7 +63,11 @@ import {
   printFactsBeforeListing,
 } from "../lib/check-results";
 import { dockerComposeStream } from "../lib/docker";
-import { cliProcessOptions } from "../lib/execution-deadline";
+import {
+  cliProcessOptions,
+  LocalDeadlineExceededError,
+  withLocalDeadline,
+} from "../lib/execution-deadline";
 import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
 import {
   HostAttemptStillRunning,
@@ -1244,15 +1248,21 @@ async function checkInstance(run: LeasedRun): Promise<CheckRecord> {
   const { deps } = run;
   let recorded: CheckRecord;
   try {
-    const facts = await deps.checkFacts();
+    const facts = await withLocalDeadline(10 * 60_000, () => deps.checkFacts());
     const checks = collectChecks(facts);
     printCheckReport(facts, checks, { probe: true });
     recorded = { failedChecks: checks.filter((c) => c.status === "fail").map((c) => c.id) };
     if (checkExitCode(checks) !== 0)
-      deps.error(`The checks found failing services: ${recorded.failedChecks.join(", ")}`);
+      deps.error(`The checks found failures: ${recorded.failedChecks.join(", ")}`);
   } catch (error) {
     if (error instanceof CheckFactsError) printFactsBeforeListing(error.before);
-    const problem = oneLineProblem((error as Error).message);
+    const problem = oneLineProblem(
+      error instanceof LocalDeadlineExceededError
+        ? "The checks did not finish within 10 minutes"
+        : error instanceof Error
+          ? error.message
+          : String(error),
+    );
     deps.error(`The checks could not run: ${problem}`);
     recorded = { failedChecks: [], problem };
   }
