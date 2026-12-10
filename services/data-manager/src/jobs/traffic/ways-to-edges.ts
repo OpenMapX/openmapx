@@ -1,9 +1,10 @@
 import { createReadStream } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { runOpsOperation } from "../../ops-client.js";
 import { atomicWriteFile } from "../../utils/atomic-write.js";
+import { readGraphGeneration } from "./graph-generation.js";
 import {
   buildShortcutIndex,
   defaultShortcutIndexPath,
@@ -47,6 +48,8 @@ export interface RefreshWaysToEdgesDeps {
   shortcutIndexPath?: string;
   /** Test seam: invoked instead of reading the graph tiles beside `way_edges.txt`. */
   buildShortcutIndex?: (coveredEdges: Iterable<WayEdge>) => ReturnType<typeof buildShortcutIndex>;
+  /** Test seam: invoked instead of reading the generation record beside `traffic.tar`. */
+  readGraphGeneration?: () => Promise<string>;
   logger?: TrafficLogger;
 }
 
@@ -69,10 +72,15 @@ export interface RefreshWaysToEdgesResult {
  * it covers every routable way and is far too large to hold as a string.
  */
 export function defaultWayEdgesPath(): string {
-  const tarPath =
+  return join(defaultGraphDirectory(), "valhalla_tiles", WAY_EDGES_FILENAME);
+}
+
+/** The directory holding `traffic.tar`, the graph tiles and the generation record. */
+function defaultGraphDirectory(): string {
+  return dirname(
     process.env.TRAFFIC_TAR_PATH?.trim() ||
-    join(process.env.DATA_DIR ?? "/data", "valhalla", "osm-pbf", "traffic.tar");
-  return join(dirname(tarPath), "valhalla_tiles", WAY_EDGES_FILENAME);
+      join(process.env.DATA_DIR ?? "/data", "valhalla", "osm-pbf", "traffic.tar"),
+  );
 }
 
 async function* defaultReadWayEdgesLines(path: string): AsyncGenerator<string> {
@@ -149,26 +157,36 @@ export async function refreshWaysToEdges(
   const outputPath = deps.outputPath ?? defaultOutputPath();
   const json = JSON.stringify(result);
 
-  // The shortcut index goes first and names the map it belongs to, so a reader
-  // never pairs a new map with the previous map's shortcuts: until the map
-  // below replaces the old one, the old map simply has no matching index.
+  // The shortcut index goes first and names the map and the graph it belongs
+  // to, so a reader never pairs a new map with the previous map's shortcuts:
+  // until the map below replaces the old one, the old map simply has no
+  // matching index.
   let shortcutCount: number | null = null;
+  const shortcutIndexPath = deps.shortcutIndexPath ?? defaultShortcutIndexPath();
+  const graphGeneration =
+    deps.readGraphGeneration ?? (() => readGraphGeneration(defaultGraphDirectory()));
   try {
+    // The tiles are read between two looks at the graph's generation: tiles
+    // replaced meanwhile would be recovered as a graph that never existed.
+    const generation = await graphGeneration();
     const coveredEdges = Object.values(result).flat();
     const index = await (
       deps.buildShortcutIndex ??
       ((edges: Iterable<WayEdge>) => buildShortcutIndex(dirname(wayEdgesPath), edges))
     )(coveredEdges);
-    await saveShortcutIndex(
-      deps.shortcutIndexPath ?? defaultShortcutIndexPath(),
-      index,
-      waysToEdgesDigest(json),
-    );
+    if ((await graphGeneration()) !== generation)
+      throw new Error("The graph changed while its tiles were read");
+    await saveShortcutIndex(shortcutIndexPath, index, {
+      waysToEdgesDigest: waysToEdgesDigest(json),
+      graphGeneration: generation,
+    });
     shortcutCount = index.shortcuts.length;
     deps.logger?.info("ways-to-edges: shortcut index refreshed", { ...index.stats });
   } catch (err) {
     // The map still serves every search that travels regular edges, so it is
-    // written regardless; its digest leaves any older index unmatched.
+    // written regardless. The previous index goes: it must not outlive a
+    // refresh that could not confirm it.
+    await rm(shortcutIndexPath, { force: true }).catch(() => undefined);
     deps.logger?.warn?.(
       "ways-to-edges: shortcut index failed; shortcuts stay without live traffic",
       {
@@ -201,23 +219,25 @@ export async function loadWaysToEdges(
 }
 
 /**
- * The map together with the shortcut index built for exactly that map.
- * `shortcuts` is `null` when no index matches it: none was written yet, the
- * last refresh could not read the graph tiles, or the file is unreadable.
+ * The map together with the shortcut index built for exactly that map from
+ * the graph that is current. `shortcuts` is `null` when no index matches both:
+ * none was written yet, the last refresh could not read the graph tiles, the
+ * graph has changed since, its generation is unknown, or the file is
+ * unreadable.
  */
 export async function loadWaysToEdgesWithShortcuts(
-  deps: { path?: string; shortcutIndexPath?: string } = {},
+  deps: { path?: string; shortcutIndexPath?: string; graphDirectory?: string } = {},
 ): Promise<{ waysToEdges: Map<number, WayEdge[]>; shortcuts: ShortcutEdges[] | null }> {
   const raw = await readFile(deps.path ?? defaultOutputPath(), "utf8");
   const waysToEdges = parseWaysToEdges(raw);
   let shortcuts: ShortcutEdges[] | null = null;
   try {
-    shortcuts = await loadShortcutIndex(
-      deps.shortcutIndexPath ?? defaultShortcutIndexPath(),
-      waysToEdgesDigest(raw),
-    );
+    shortcuts = await loadShortcutIndex(deps.shortcutIndexPath ?? defaultShortcutIndexPath(), {
+      waysToEdgesDigest: waysToEdgesDigest(raw),
+      graphGeneration: await readGraphGeneration(deps.graphDirectory ?? defaultGraphDirectory()),
+    });
   } catch {
-    // An unreadable index is no index; the map must still load.
+    // An unreadable index or generation is no index; the map must still load.
   }
   return { waysToEdges, shortcuts };
 }

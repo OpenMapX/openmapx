@@ -66,7 +66,7 @@ describe("refreshWaysToEdges / loadWaysToEdges", () => {
     ]);
     const result = await refreshWaysToEdges(new Set([123]));
     expect(opsCalls).toEqual([{ kind: "valhalla.traffic.refreshWaysToEdges" }]);
-    expect(result).toEqual({ wayCount: 1, edgeCount: 2, shortcutCount: 0 });
+    expect(result).toEqual({ wayCount: 1, edgeCount: 2, shortcutCount: null });
     const written = JSON.parse(await readFile(outputPath, "utf8"));
     expect(written).toEqual({
       "123": [
@@ -114,7 +114,7 @@ describe("refreshWaysToEdges / loadWaysToEdges", () => {
     expect(await refreshWaysToEdges(new Set([1]))).toEqual({
       wayCount: 0,
       edgeCount: 0,
-      shortcutCount: 0,
+      shortcutCount: null,
     });
     expect(JSON.parse(await readFile(outputPath, "utf8"))).toEqual({});
   });
@@ -126,10 +126,60 @@ describe("refreshWaysToEdges / loadWaysToEdges", () => {
       BigInt(edge.level) | (BigInt(edge.tile) << 3n) | (BigInt(edge.index) << 25n);
     // Way 500 is the last edge under the motorway fixture's shortcut.
     const coveredPart = MOTORWAY.parts[3] as (typeof MOTORWAY.parts)[number];
+    /** The record the agent's maintenance leaves beside `traffic.tar`. */
+    const writeGeneration = (generation: string) =>
+      writeFile(
+        join(dataDir, "valhalla", "osm-pbf", "traffic-generations.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          graphGeneration: generation,
+          extractGeneration: generation,
+          waysToEdgesGeneration: generation,
+        }),
+      );
     const writeGraph = async () => {
       for (const tile of motorwayFixture()) writeGraphTile(tileDir(), tile);
       await writeEdges(join(tileDir(), "way_edges.txt"), [`500,1,${graphId(coveredPart)}`]);
+      await writeGeneration("g1");
     };
+
+    it("is no index once the graph has another generation, though the map reads the same", async () => {
+      await writeGraph();
+      await refreshWaysToEdges(new Set([500]));
+      expect((await loadWaysToEdgesWithShortcuts()).shortcuts).toHaveLength(1);
+      // Rebuilt tiles can keep every covered edge's id and still move a shortcut.
+      await writeGeneration("g2");
+      const loaded = await loadWaysToEdgesWithShortcuts();
+      expect(loaded.waysToEdges.size).toBe(1);
+      expect(loaded.shortcuts).toBeNull();
+    });
+
+    it("removes the previous index when a refresh of the very same map cannot rebuild it", async () => {
+      await writeGraph();
+      await refreshWaysToEdges(new Set([500]));
+      const result = await refreshWaysToEdges(new Set([500]), {
+        buildShortcutIndex: async () => {
+          throw new Error("Graph tile is truncated");
+        },
+      });
+      expect(result.shortcutCount).toBeNull();
+      await expect(readFile(shortcutIndexPath())).rejects.toMatchObject({ code: "ENOENT" });
+      expect((await loadWaysToEdgesWithShortcuts()).shortcuts).toBeNull();
+    });
+
+    it("writes no index when the graph changes while its tiles are read, or its generation is unknown", async () => {
+      await writeGraph();
+      const generations = ["g1", "g2"];
+      const changed = await refreshWaysToEdges(new Set([500]), {
+        readGraphGeneration: async () => generations.shift() as string,
+      });
+      expect(changed.shortcutCount).toBeNull();
+      await expect(readFile(shortcutIndexPath())).rejects.toMatchObject({ code: "ENOENT" });
+
+      await writeFile(join(dataDir, "valhalla", "osm-pbf", ".traffic-maintenance.json"), "{}");
+      expect((await refreshWaysToEdges(new Set([500]))).shortcutCount).toBeNull();
+      await expect(readFile(shortcutIndexPath())).rejects.toMatchObject({ code: "ENOENT" });
+    });
 
     it("recovers the shortcuts above the covered edges from the graph tiles beside way_edges.txt", async () => {
       await writeGraph();

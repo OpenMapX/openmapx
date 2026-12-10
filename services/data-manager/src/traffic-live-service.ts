@@ -177,7 +177,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         waysToEdges: await loadWaysToEdgesSeam(),
         shortcuts: options.loadShortcutEdges ? await options.loadShortcutEdges() : [],
       })
-    : () => loadWaysToEdgesWithShortcutsDefault();
+    : () => loadWaysToEdgesWithShortcutsDefault({ graphDirectory: dirname(trafficTarPath) });
   const trafficWriter = createLiveTrafficWriter({
     onFailure: (error) => {
       log.warn("traffic-live: writer terminated; owner restart required", { error });
@@ -400,7 +400,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         deps.scheduleGraphMaintenanceCheck();
       }
       // The shortcut index is no part of this: it is rebuilt with the map by
-      // every refresh and bound to that very map.
+      // every refresh and bound to that very map and the graph's generation.
       const hostGraphGeneration = createHash("sha256")
         .update(JSON.stringify([engineGeneration, [...waysToEdges]]))
         .digest("hex");
@@ -468,6 +468,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
       // to a day, because each one runs `valhalla_ways_to_edges` over the
       // whole graph and a refresh that keeps failing will fail again.
       if (shortcuts !== null) {
+        lastMissingShortcutsRefreshAt = 0;
         missingShortcutsRefreshIntervalMs = MISSING_WAYS_REFRESH_MIN_INTERVAL_MS;
       } else if (
         waysToEdges.size > 0 &&

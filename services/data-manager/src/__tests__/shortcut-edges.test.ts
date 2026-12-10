@@ -196,6 +196,16 @@ describe("buildShortcutIndex", () => {
     );
   });
 
+  it("refuses to bound an unrecovered shortcut whose road leaves the tiles on disk", async () => {
+    // The chain runs on into a tile that is missing; an edge beyond the gap
+    // must not pass for one under no shortcut.
+    const [first] = motorwayFixture();
+    writeGraphTile(tileDir, first as NonNullable<typeof first>);
+    await expect(buildShortcutIndex(tileDir, [edgeAt(MOTORWAY.tiles.T, 1)])).rejects.toThrow(
+      /under an unrecovered shortcut is missing/,
+    );
+  });
+
   it("refuses tiles that are not the graph the covered edges were listed from", async () => {
     writeMotorway();
     // An edge index the tile does not have.
@@ -217,12 +227,16 @@ describe("shortcut index file", () => {
     stats: { shortcuts: 1, unrecovered: 0, kept: 1 },
   };
 
-  it("round-trips for the way map it was built for and is no index for another", async () => {
+  const built = { waysToEdgesDigest: "a", graphGeneration: "g1" };
+
+  it("round-trips for the way map and graph it was built from and is no index for another", async () => {
     const path = join(tileDir, "traffic", "shortcut_edges.json");
-    expect(await loadShortcutIndex(path, "a")).toBeNull();
-    await saveShortcutIndex(path, index, "a");
-    expect(await loadShortcutIndex(path, "a")).toEqual(index.shortcuts);
-    expect(await loadShortcutIndex(path, "b")).toBeNull();
+    expect(await loadShortcutIndex(path, built)).toBeNull();
+    await saveShortcutIndex(path, index, built);
+    expect(await loadShortcutIndex(path, built)).toEqual(index.shortcuts);
+    expect(await loadShortcutIndex(path, { ...built, waysToEdgesDigest: "b" })).toBeNull();
+    // The same covered edges in a rebuilt graph: its shortcuts may differ.
+    expect(await loadShortcutIndex(path, { ...built, graphGeneration: "g2" })).toBeNull();
   });
 
   it("keeps an unrecovered entry marked", async () => {
@@ -231,8 +245,8 @@ describe("shortcut index file", () => {
       { ...MOTORWAY.shortcut, parts: MOTORWAY.parts.slice(0, 2), unrecovered: true as const },
       { ...MOTORWAY.shortcut, index: 3, parts: MOTORWAY.parts },
     ];
-    await saveShortcutIndex(path, { shortcuts, stats: index.stats }, "a");
-    expect(await loadShortcutIndex(path, "a")).toEqual(shortcuts);
+    await saveShortcutIndex(path, { shortcuts, stats: index.stats }, built);
+    expect(await loadShortcutIndex(path, built)).toEqual(shortcuts);
   });
 });
 
@@ -285,6 +299,21 @@ describe("shortcutLiveValue", () => {
     expect(shortcutLiveValue(point, keyed({ 1: { closed: false, kph: 10 } }))).toBeNull();
     // A closed part of no length still closes the shortcut.
     expect(shortcutLiveValue(point, keyed({ 1: { closed: true } }))).toEqual({ closed: true });
+  });
+
+  it("counts a measured part at the speed its record holds, not the finer one it was given", () => {
+    // 3 km/h is written as 2 km/h, and Valhalla drives the edge at that.
+    const value = shortcutLiveValue(shortcut, keyed({ 1: { closed: false, kph: 3.9 } }));
+    expect((value as { kph: number }).kph).toBeCloseTo(
+      10 / (1 / 2 + 2 / 120 + 3 / 80 + 4 / 130),
+      9,
+    );
+    // Above the 252 km/h a record can hold, it is 252.
+    const fast = shortcutLiveValue(
+      { ...shortcut, parts: [MOTORWAY.parts[0] as (typeof MOTORWAY.parts)[number]] },
+      keyed({ 1: { closed: false, kph: 300 } }),
+    );
+    expect(fast).toEqual({ closed: false, kph: 252 });
   });
 
   it("uses every measured part at its live speed", () => {

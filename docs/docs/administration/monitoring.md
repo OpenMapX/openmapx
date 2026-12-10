@@ -317,15 +317,23 @@ own in the same cycle:
 
 - closed when any edge beneath it is closed
 - otherwise the speed at which the shortcut takes as long as its edges do,
-  counting a measured edge at its live speed and an unmeasured one at its own
-  graph speed
+  counting a measured edge at the speed its record holds and an unmeasured one
+  at its own graph speed
 - no record while none of its edges carries a live value
+
+That speed equals the edges' travel time where Valhalla takes live speeds in
+full. Valhalla fades live speeds out over the first hour of a trip and blends
+in other speeds edge by edge, so further into a trip a shortcut's cost only
+approximates that of its edges.
 
 The shortcuts come from the graph tiles beside `way_edges.txt`. Every
 way-to-edge map refresh recovers them for the covered edges and stores them in
-`traffic/shortcut_edges.json`, bound to the map written by the same refresh. A
-map without a matching index (written by an older version, or by a refresh that
-could not read the tiles) still serves regular edges. The cycle then logs
+`traffic/shortcut_edges.json`, bound to the map written by the same refresh and
+to the graph generation in `traffic-generations.json`. A map without a matching
+index still serves regular edges. That is the case for a map written by an
+older version, after a refresh that could not read the tiles (which also
+removes the previous index), and once the graph's generation changes, as it
+does when predicted traffic is applied. The cycle then logs
 `no shortcut index for the way→edge map` and asks for a refresh: at once, an
 hour later, then at doubling intervals up to a day.
 

@@ -1145,6 +1145,25 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic shortcuts %s", (m
     });
   });
 
+  it("derives the shortcut from the speed the edge's record holds", async () => {
+    await writeLiveTraffic({
+      tarPath,
+      statePath,
+      csv: `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,3,100,jam\n`,
+      waysToEdges,
+      shortcuts: [SHORTCUT],
+    });
+    // The edge is written as 2 km/h, so its kilometre takes half an hour and
+    // the shortcut 0.6 h: 16.7 km/h, not the 23.6 km/h a raw 3 km/h suggests.
+    expect(decodeOverallAndBreakpoint1(readRecordBytes(tarPath, forwardRecordOffset()))).toEqual({
+      overall: 1,
+      breakpoint1: 255,
+    });
+    expect(readRecordBytes(tarPath, recordOffsetOf(SHORTCUT_INDEX))).toEqual(
+      encodeTrafficSpeed(16),
+    );
+  });
+
   it("applies a speed cap on an edge to the shortcut above it", async () => {
     await writeLiveTraffic({
       tarPath,

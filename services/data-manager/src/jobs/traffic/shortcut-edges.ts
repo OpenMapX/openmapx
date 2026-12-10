@@ -11,6 +11,7 @@ import {
   listGraphTiles,
   openGraphTiles,
 } from "./graph-tiles.js";
+import { representableTrafficSpeed } from "./traffic-speed.js";
 
 /**
  * Which regular edges each shortcut edge of the routing graph stands for.
@@ -162,6 +163,10 @@ export function recoverShortcut(tiles: GraphTileSource, id: GraphIdParts): Short
  * {@link recoverShortcut} could not establish: all edges on walks from its
  * begin node that stay on the same kind of road and are no longer than the
  * shortcut. The real chain is one of those walks.
+ *
+ * Throws when a walk leads into a tile that is not on disk: the set would
+ * then be cut short without saying so, and an edge beyond the gap would pass
+ * for one under no shortcut.
  */
 function possibleShortcutParts(tiles: GraphTileSource, id: GraphIdParts): ShortcutPart[] {
   const tile = tiles.tile(id.level, id.tile);
@@ -183,7 +188,10 @@ function possibleShortcutParts(tiles: GraphTileSource, id: GraphIdParts): Shortc
   ];
   for (let at = pending.pop(); at; at = pending.pop()) {
     const nodeTile = tiles.tile(at.node.level, at.node.tile);
-    if (!nodeTile || at.node.index >= nodeTile.nodeCount) continue;
+    if (!nodeTile || at.node.index >= nodeTile.nodeCount)
+      throw new Error(
+        `Graph tile ${at.node.level}:${at.node.tile} under an unrecovered shortcut is missing or incomplete`,
+      );
     const range = nodeTile.nodeEdges(at.node.index);
     for (let i = range.first; i < range.first + range.count; i++) {
       const edge = nodeTile.edge(i);
@@ -290,8 +298,14 @@ export type PartLiveState = { closed: true } | { closed: false; kph: number | nu
  * - Closed when any part is closed: the chain has no way round a closed edge.
  * - Otherwise the speed that makes the shortcut take as long as its parts do:
  *   total length over the sum of each part's travel time, with a measured part
- *   at its live speed and an unmeasured one at its own graph speed. A plain
- *   average of speeds would let a short crawl vanish in a long free stretch.
+ *   at the speed its own record holds (rounded down to the record's 2 km/h
+ *   steps, as Valhalla reads it) and an unmeasured one at its own graph speed.
+ *   A plain average of speeds would let a short crawl vanish in a long free
+ *   stretch.
+ *
+ * This matches the parts exactly only where Valhalla takes a live speed in
+ * full. It fades live speeds out over the first hour of a trip and blends in
+ * predicted or flow speeds per edge, which a single record cannot reproduce.
  */
 export function shortcutLiveValue(
   shortcut: ShortcutEdges,
@@ -304,10 +318,7 @@ export function shortcutLiveValue(
   for (const part of shortcut.parts) {
     const state = stateOf(part);
     if (state?.closed) return { closed: true };
-    const live =
-      state && state.kph !== null && Number.isFinite(state.kph) && state.kph >= 2
-        ? state.kph
-        : null;
+    const live = state ? representableTrafficSpeed(state.kph) : null;
     if (part.length === 0) continue;
     if (live !== null) measured = true;
     const kph = live ?? part.speed;
@@ -329,6 +340,14 @@ export function defaultShortcutIndexPath(): string {
   return join(process.env.DATA_DIR ?? "/data", "traffic", "shortcut_edges.json");
 }
 
+/** What a shortcut index was built from; it is an index for nothing else. */
+export interface ShortcutIndexBinding {
+  /** {@link waysToEdgesDigest} of the way→edge map it was filtered by. */
+  waysToEdgesDigest: string;
+  /** Generation of the graph tiles it was recovered from. */
+  graphGeneration: string;
+}
+
 /** The digest that ties a shortcut index to the way→edge map it was filtered by. */
 export function waysToEdgesDigest(waysToEdgesJson: string): string {
   return createHash("sha256").update(waysToEdgesJson).digest("hex");
@@ -337,9 +356,8 @@ export function waysToEdgesDigest(waysToEdgesJson: string): string {
 /** Numbers per part in the stored form: level, tile, index, length, speed. */
 const PART_FIELDS = 5;
 
-interface StoredShortcutIndex {
+interface StoredShortcutIndex extends ShortcutIndexBinding {
   schemaVersion: 1;
-  waysToEdgesDigest: string;
   stats: ShortcutIndexStats;
   /**
    * `[level, tile, index, [level, tile, index, length, speed, …]]` per
@@ -351,11 +369,11 @@ interface StoredShortcutIndex {
 export async function saveShortcutIndex(
   path: string,
   index: { shortcuts: ShortcutEdges[]; stats: ShortcutIndexStats },
-  digest: string,
+  binding: ShortcutIndexBinding,
 ): Promise<void> {
   const stored: StoredShortcutIndex = {
     schemaVersion: 1,
-    waysToEdgesDigest: digest,
+    ...binding,
     stats: index.stats,
     shortcuts: index.shortcuts.map((s) => {
       const parts = s.parts.flatMap((p) => [p.level, p.tile, p.index, p.length, p.speed]);
@@ -377,13 +395,13 @@ function natural(value: unknown): value is number {
 
 /**
  * Reads the index back. `null` when there is none, or when it was built for
- * another way→edge map than `expectedDigest` names: its shortcuts would then
- * be filtered by, and possibly recovered from, a different graph. A file that
+ * another way→edge map or from another graph than `expected` names: a
+ * shortcut's id and the edges beneath it hold for one graph only. A file that
  * is present but malformed throws.
  */
 export async function loadShortcutIndex(
   path: string,
-  expectedDigest: string,
+  expected: ShortcutIndexBinding,
 ): Promise<ShortcutEdges[] | null> {
   let raw: string;
   try {
@@ -395,7 +413,11 @@ export async function loadShortcutIndex(
   const stored = JSON.parse(raw) as Partial<StoredShortcutIndex> | null;
   if (stored?.schemaVersion !== 1 || !Array.isArray(stored.shortcuts))
     throw new Error("Invalid shortcut index");
-  if (stored.waysToEdgesDigest !== expectedDigest) return null;
+  if (
+    stored.waysToEdgesDigest !== expected.waysToEdgesDigest ||
+    stored.graphGeneration !== expected.graphGeneration
+  )
+    return null;
   return stored.shortcuts.map((entry) => {
     const [level, tile, index, flat, unrecovered] = entry as unknown[];
     if (
