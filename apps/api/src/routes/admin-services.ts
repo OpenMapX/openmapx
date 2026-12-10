@@ -24,7 +24,11 @@ import {
   readBackupInventory,
 } from "../services/backup-status";
 import { backupStoreHolder } from "../services/backup-store-holder";
-import { activeBackupTarget, NO_BACKUP_TARGET_MESSAGE } from "../services/backup-targets/registry";
+import {
+  activeBackupTarget,
+  NO_BACKUP_TARGET_MESSAGE,
+  targetNotSetUp,
+} from "../services/backup-targets/registry";
 import {
   copiedNames,
   readOffHostStatus,
@@ -1090,9 +1094,13 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         key,
       );
     if (retained) return { ok: true, jobId: retained };
-    if (copyOffHost === true && !activeBackupTarget()) {
-      reply.status(409);
-      return { error: NO_BACKUP_TARGET_MESSAGE };
+    if (copyOffHost === true) {
+      const target = activeBackupTarget();
+      const refused = target ? targetNotSetUp(target.provider)?.message : NO_BACKUP_TARGET_MESSAGE;
+      if (refused) {
+        reply.status(409);
+        return { error: refused };
+      }
     }
     const busy = await backupStoreConflict(reply);
     if (busy) return busy;
@@ -1284,6 +1292,11 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     if (!target) {
       reply.status(409);
       return { error: NO_BACKUP_TARGET_MESSAGE };
+    }
+    const notSetUp = targetNotSetUp(target.provider);
+    if (notSetUp) {
+      reply.status(409);
+      return { error: notSetUp.message };
     }
     const running = await longBackupJobConflict();
     if (running) {

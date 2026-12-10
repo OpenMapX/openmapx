@@ -52,6 +52,7 @@ vi.mock("node:fs", async (importOriginal) => {
 const FIXTURES_DIR = join(fileURLToPath(import.meta.url), "../__tests__/fixtures/integrations");
 
 import {
+  builtInConfigRefusal,
   failedIntegrationLoads,
   getAllIntegrations,
   getIntegration,
@@ -76,9 +77,15 @@ import { createExtensionSubjectData } from "./privacy/extension-subject-data.js"
 import { processLogger } from "./process-logger";
 import { beginBoot, initSafeMode } from "./safe-mode.js";
 import { makeRateLimitTierHook, type RateLimitTiers } from "./server-wiring.js";
+import {
+  type AdministrativeConfigurationReadContext as AdministrativeRead,
+  closeAdministrativeConfigurationRead,
+  openAdministrativeConfigurationRead,
+  withAdministrativeConfigurationReadScope,
+} from "./services/administrative-configuration-context.js";
 import { getAttributionIndex } from "./services/attribution/index.js";
 import { secretsKeyProblem } from "./services/secrets.js";
-import { resolveRequiresForIntegration } from "./services/service-registry.js";
+import { getServiceRegistry, resolveRequiresForIntegration } from "./services/service-registry.js";
 import { RateLimiter } from "./utils/rate-limit.js";
 
 const integrationHealthMocks = getIntegrationHealthMocks();
@@ -1308,6 +1315,102 @@ describe("initIntegrations — loader", () => {
       expect(getIntegration("fragile")?.loadState).toBe("loaded");
       expect(getIntegration("demo")?.loadState).toBe("loaded");
       expect((await app.inject("/api/integrations/demo/owned")).statusCode).toBe(200);
+    });
+
+    it("neither sets up nor fails on a built-in that is off by default when a configuration applies", async () => {
+      writeBuiltIn(
+        "dormant",
+        [
+          "// neither sets up nor fails on a built-in that is off by default",
+          "export function setup() {",
+          "  globalThis.__omxInstalledDormantSetUp = true;",
+          '  throw new Error("accessKeyId is not set");',
+          "}",
+        ].join("\n"),
+        {
+          configSchema: {
+            type: "object",
+            properties: {
+              enabled: { type: "boolean", default: false },
+              bucket: { type: "string" },
+            },
+          },
+        },
+      );
+      writeBuiltIn("steady", "export function setup() {}\n");
+      await initIntegrations(makeApp(), [builtIn()]);
+      expect(getIntegration("dormant")?.enabled).toBe(false);
+
+      // The administrative read an applied configuration change reloads with,
+      // carrying a saved setting but no `enabled`.
+      vi.mocked(getServiceRegistry).mockImplementationOnce(
+        () => ({ list: () => [] }) as unknown as ReturnType<typeof getServiceRegistry>,
+      );
+      const read = openAdministrativeConfigurationRead({
+        services: [],
+        integrations: getAllIntegrations(),
+        env: {},
+        serviceRows: [],
+        integrationRows: [
+          {
+            integrationId: "dormant",
+            config: { bucket: "backups" },
+          } as unknown as AdministrativeRead["integrationRows"][number],
+        ],
+        serviceSecretRows: [],
+        integrationSecretRows: [],
+        extensionSettingRows: [],
+        bindingRows: [],
+        bindingRevisionRows: [],
+      });
+      try {
+        await withAdministrativeConfigurationReadScope(read, () => reloadIntegrations(read));
+      } finally {
+        closeAdministrativeConfigurationRead(read);
+      }
+
+      expect(g.__omxInstalledDormantSetUp).toBeUndefined();
+      expect(getIntegration("dormant")).toMatchObject({
+        enabled: false,
+        config: { enabled: false, bucket: "backups" },
+      });
+      expect(getIntegration("steady")?.loadState).toBe("loaded");
+    });
+
+    it("asks a built-in's validate-config module about a configuration before it is saved", async () => {
+      writeBuiltIn("checked", "export function setup() {}\n");
+      writeFileSync(
+        join(builtInRoot, "checked", "validate-config.js"),
+        [
+          "// asks a built-in's validate-config module about a configuration",
+          "export function validateConfig(config) {",
+          '  if (String(config.endpoint).startsWith("http:")) throw new Error("endpoint must be https://");',
+          "}",
+        ].join("\n"),
+      );
+      writeBuiltIn("unchecked", "export function setup() {}\n");
+      writeInstalled(
+        "outsider",
+        "// asks a built-in's validate-config module\nexport function setup() {}\n",
+      );
+      writeFileSync(
+        join(installedRoot, "outsider", "validate-config.js"),
+        'export function validateConfig() { throw new Error("never asked"); }\n',
+      );
+      await initIntegrations(makeApp(), [builtIn(), installed()]);
+
+      const checked = getIntegration("checked");
+      if (!checked) throw new Error("checked did not load");
+      expect(await builtInConfigRefusal(checked, { endpoint: "http://example.com" })).toBe(
+        "endpoint must be https://",
+      );
+      expect(await builtInConfigRefusal(checked, { endpoint: "https://example.com" })).toBeNull();
+      const unchecked = getIntegration("unchecked");
+      if (!unchecked) throw new Error("unchecked did not load");
+      expect(await builtInConfigRefusal(unchecked, { endpoint: "http://example.com" })).toBeNull();
+      const outsider = getIntegration("outsider");
+      if (!outsider) throw new Error("outsider was not discovered");
+      expect(await builtInConfigRefusal(outsider, {})).toBeNull();
     });
 
     const HOSTILE_PROXY =

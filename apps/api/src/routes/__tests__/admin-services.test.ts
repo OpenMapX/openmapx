@@ -1,5 +1,6 @@
 import { SERVICE_ACTIONS } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
+import { BackupTargetNotSetUp } from "@openmapx/integration-framework/backup-target";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ActiveMaintenanceConflict } from "../../services/active-maintenance-conflict";
@@ -1176,6 +1177,18 @@ describe("backup administration", () => {
       expect(response.statusCode).toBe(409);
       expect(response.json()).toEqual({ error: "A copy or restore test is already running" });
       expect(mockWriteAuditLog).not.toHaveBeenCalled();
+    });
+
+    it("refuses a copy with the target's message while the target is not set up", async () => {
+      const message = "Set the access key ID and the secret access key";
+      offHost.target = {
+        id: "backup-target-s3",
+        provider: { notSetUp: () => new BackupTargetNotSetUp(message) },
+      };
+      const response = await app.inject(copyRequest());
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({ error: message });
+      expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
     });
 
     it("refuses a copy without a target, of a missing backup and of a corrupt one", async () => {

@@ -46,7 +46,7 @@ import { planLocalCountRetention, type RetentionCandidate } from "./backup-reten
 import { isoWeekStart, mostRecentSlot, tickWaitsFor, updateActive } from "./backup-schedule";
 import { readBackupInventory, readBackupSettings } from "./backup-status";
 import { readTargetListing } from "./backup-targets/listing";
-import { activeBackupTarget } from "./backup-targets/registry";
+import { activeBackupTarget, targetNotSetUp } from "./backup-targets/registry";
 import { readTargetRuns, type StoredTargetRun } from "./backup-targets/retention";
 import { jobRunner } from "./job-runner";
 import {
@@ -120,6 +120,8 @@ export interface BackupsTickDeps {
   resolveAttention(key: string): Promise<void>;
   /** The enabled off-host target's id, or null when none is enabled. */
   activeTargetId(): string | null;
+  /** Whether the enabled target still waits for settings or credentials. */
+  activeTargetNotSetUp(): boolean;
   /**
    * The names of this instance's sidecar objects on the enabled target, from
    * the cached listing, readable or not; null when the target cannot be listed.
@@ -182,6 +184,10 @@ export function backupsTickDeps(): BackupsTickDeps {
     raiseAttention: (input) => raiseAttention(input),
     resolveAttention: (key) => resolveAttention(key),
     activeTargetId: () => activeBackupTarget()?.id ?? null,
+    activeTargetNotSetUp: () => {
+      const target = activeBackupTarget();
+      return target !== null && targetNotSetUp(target.provider) !== null;
+    },
     targetSidecarObjects: async () => {
       // A target that cannot be listed is reported by its retention run, not here.
       const listing = await readTargetListing().catch(() => null);
@@ -491,8 +497,10 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
 
   if (signal.aborted) return;
   const targetId = deps.activeTargetId();
+  const targetNotSetUp = targetId !== null && deps.activeTargetNotSetUp();
   try {
-    if (targetId !== null) await enqueueCopy(deps, inventory, releaseOpen, signal);
+    if (targetId !== null && !targetNotSetUp)
+      await enqueueCopy(deps, inventory, releaseOpen, signal);
   } catch (error) {
     failures.push(error);
   }
@@ -543,6 +551,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
           }
         : null,
       targetId,
+      targetNotSetUp,
       recipients: inventory.recipients ?? null,
       knownTargetIds: [
         ...new Set([

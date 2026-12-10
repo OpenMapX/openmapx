@@ -763,11 +763,15 @@ up from **Off-host copies** on **System → Backups**, or under
 | Provider name             | Optional. Shown on the privacy page and in the administration instead of the endpoint, such as `Hetzner Object Storage`.                                                        |
 | Access key ID, secret key | A credential limited to the bucket that may read, write, list and delete objects and read the bucket's versioning, Object Lock and lifecycle settings. Stored as vault secrets. |
 
-The settings and the two credentials are saved separately, in any order. Until
-all of them are set, an enabled target copies nothing, and its check, listing
-and copies fail with "Set the endpoint and the bucket in the target's settings;
-nothing is copied until then" or "Set the access key ID and the secret access
-key in the target's credentials; nothing is copied until then".
+The settings and the two credentials are saved separately, in any order. Each
+value is checked when it is saved, so a public `http://` endpoint or a
+malformed bucket name is refused at once, even while other fields are empty.
+Until all of them are set, an enabled target is not set up: it copies nothing,
+its listing and a manual copy say "Set the endpoint and the bucket in the
+target's settings; nothing is copied until then" or "Set the access key ID and
+the secret access key in the target's credentials; nothing is copied until
+then", and neither the copy failure nor the unencrypted copies attention item
+is raised.
 
 The target is tested with MinIO. AWS S3, Backblaze B2, Cloudflare R2, Wasabi,
 Hetzner Object Storage, Scaleway, OVH and Garage are expected to work, as is

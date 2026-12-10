@@ -4,12 +4,14 @@
  * credentials never appear in an error message or a log line.
  */
 import { createHash, randomBytes } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 import { services as coreServices } from "@openmapx/core/server";
 import type { StreamHttpResponse } from "@openmapx/integration-framework";
 import {
   BackupTargetError,
   type BackupTargetErrorReason,
+  BackupTargetNotSetUp,
   type BackupTargetObject,
   type BackupTargetProvider,
   type BackupTargetUpload,
@@ -93,12 +95,6 @@ function optionalString(config: Record<string, unknown>, key: string): string | 
   return value.trim();
 }
 
-function requiredString(config: Record<string, unknown>, key: string): string {
-  const value = optionalString(config, key);
-  if (!value) throw new Error(`${key} is not set`);
-  return value;
-}
-
 function readEndpoint(raw: string): URL {
   let url: URL;
   try {
@@ -134,11 +130,54 @@ function readBoolean(config: Record<string, unknown>, key: string, fallback: boo
   throw new Error(`${key} must be true or false`);
 }
 
-export type S3TargetLocation = Omit<S3TargetSettings, "accessKeyId" | "secretAccessKey">;
+/** The configuration as far as it is saved: a required field that is blank is null. */
+export type S3TargetDraft = Omit<
+  S3TargetSettings,
+  "endpoint" | "bucket" | "accessKeyId" | "secretAccessKey"
+> & {
+  endpoint: URL | null;
+  bucket: string | null;
+  accessKeyId: string | null;
+  secretAccessKey: string | null;
+};
 
-function isBlank(config: Record<string, unknown>, key: string): boolean {
-  const value = config[key];
-  return value === undefined || value === null || (typeof value === "string" && !value.trim());
+function readAccessKey(config: Record<string, unknown>, key: string): string | null {
+  const value = optionalString(config, key) || null;
+  if (value !== null && !ACCESS_KEY_PATTERN.test(value))
+    throw new Error(`${key} must be printable text without spaces`);
+  return value;
+}
+
+/**
+ * Validates every field that is set, whether or not the others are; a
+ * required field that is blank is left null. Messages name keys, never values.
+ */
+export function readS3TargetDraft(config: Record<string, unknown>): S3TargetDraft {
+  const rawEndpoint = optionalString(config, "endpoint") || null;
+  const endpoint = rawEndpoint === null ? null : readEndpoint(rawEndpoint);
+  const region = optionalString(config, "region") || "us-east-1";
+  if (!REGION_PATTERN.test(region))
+    throw new Error("region may hold up to 64 letters, digits, _ and -");
+  const bucket = optionalString(config, "bucket") || null;
+  if (bucket !== null && !BUCKET_PATTERN.test(bucket))
+    throw new Error("bucket must be 3 to 63 letters, digits, . _ and -");
+  const prefix = readPrefix(optionalString(config, "prefix") ?? "");
+  const pathStyle = readBoolean(config, "pathStyle", false);
+  const providerName = optionalString(config, "providerName") || null;
+  if (providerName !== null && !PROVIDER_NAME_PATTERN.test(providerName))
+    throw new Error("providerName may hold up to 64 printable characters");
+  const accessKeyId = readAccessKey(config, "accessKeyId");
+  const secretAccessKey = readAccessKey(config, "secretAccessKey");
+  return {
+    endpoint,
+    region,
+    bucket,
+    prefix,
+    pathStyle,
+    providerName,
+    accessKeyId,
+    secretAccessKey,
+  };
 }
 
 /**
@@ -146,67 +185,88 @@ function isBlank(config: Record<string, unknown>, key: string): boolean {
  * credentials, is not set. Null when all are. An operator may save these in
  * any order, so a missing one leaves the target waiting, not refused.
  */
-export function missingS3TargetSettings(config: Record<string, unknown>): string | null {
-  if (isBlank(config, "endpoint") || isBlank(config, "bucket")) return MISSING_SETTINGS_MESSAGE;
-  if (isBlank(config, "accessKeyId") || isBlank(config, "secretAccessKey"))
+export function missingS3TargetSettings(draft: S3TargetDraft): string | null {
+  if (draft.endpoint === null || draft.bucket === null) return MISSING_SETTINGS_MESSAGE;
+  if (draft.accessKeyId === null || draft.secretAccessKey === null)
     return MISSING_CREDENTIALS_MESSAGE;
   return null;
 }
 
-/** Validates the settings other than the credentials. Messages name keys, never values. */
-export function readS3TargetLocation(config: Record<string, unknown>): S3TargetLocation {
-  const endpoint = readEndpoint(requiredString(config, "endpoint"));
-  const region = optionalString(config, "region") || "us-east-1";
-  if (!REGION_PATTERN.test(region))
-    throw new Error("region may hold up to 64 letters, digits, _ and -");
-  const bucket = requiredString(config, "bucket");
-  if (!BUCKET_PATTERN.test(bucket))
-    throw new Error("bucket must be 3 to 63 letters, digits, . _ and -");
-  const prefix = readPrefix(optionalString(config, "prefix") ?? "");
-  const pathStyle = readBoolean(config, "pathStyle", false);
-  const providerName = optionalString(config, "providerName") || null;
-  if (providerName !== null && !PROVIDER_NAME_PATTERN.test(providerName))
-    throw new Error("providerName may hold up to 64 printable characters");
-  return { endpoint, region, bucket, prefix, pathStyle, providerName };
-}
-
-/** Validates the integration configuration. Messages name keys, never values. */
+/** Validates the complete integration configuration. Messages name keys, never values. */
 export function readS3TargetSettings(config: Record<string, unknown>): S3TargetSettings {
-  const location = readS3TargetLocation(config);
-  const accessKeyId = requiredString(config, "accessKeyId");
-  if (!ACCESS_KEY_PATTERN.test(accessKeyId))
-    throw new Error("accessKeyId must be printable text without spaces");
-  const secretAccessKey = requiredString(config, "secretAccessKey");
-  if (!ACCESS_KEY_PATTERN.test(secretAccessKey))
-    throw new Error("secretAccessKey must be printable text without spaces");
-  return { ...location, accessKeyId, secretAccessKey };
+  const draft = readS3TargetDraft(config);
+  const required = <T>(value: T | null, key: string): T => {
+    if (value === null) throw new Error(`${key} is not set`);
+    return value;
+  };
+  return {
+    ...draft,
+    endpoint: required(draft.endpoint, "endpoint"),
+    bucket: required(draft.bucket, "bucket"),
+    accessKeyId: required(draft.accessKeyId, "accessKeyId"),
+    secretAccessKey: required(draft.secretAccessKey, "secretAccessKey"),
+  };
 }
 
 /** The target's name in the administration and on the privacy page. */
 export function s3TargetLabel(
-  location: Pick<S3TargetLocation, "endpoint" | "providerName">,
+  draft: Pick<S3TargetDraft, "endpoint" | "providerName">,
   privateEndpoint: boolean,
 ): string {
-  if (location.providerName) return location.providerName;
-  return privateEndpoint ? "S3 (self-hosted storage)" : `S3 (${location.endpoint.hostname})`;
+  if (draft.providerName) return draft.providerName;
+  if (draft.endpoint === null) return "S3";
+  return privateEndpoint ? "S3 (self-hosted storage)" : `S3 (${draft.endpoint.hostname})`;
+}
+
+export type PreparedS3Target =
+  | { kind: "ready"; settings: S3TargetSettings & { privateEndpoint: boolean } }
+  | { kind: "waiting"; label: string; prefix: string; message: string };
+
+/**
+ * Checks everything that is set, the endpoint's address included, and says
+ * whether the target can copy or still waits for a part. Throws, naming the
+ * key, for a value that is set but refused.
+ */
+export async function prepareS3Target(
+  config: Record<string, unknown>,
+  lookup: HostLookup,
+): Promise<PreparedS3Target> {
+  const draft = readS3TargetDraft(config);
+  let privateEndpoint = false;
+  if (draft.endpoint !== null) {
+    privateEndpoint = await isPrivateEndpointHost(draft.endpoint.hostname, lookup);
+    if (draft.endpoint.protocol === "http:" && !privateEndpoint)
+      throw new Error(HTTP_ENDPOINT_MESSAGE);
+  }
+  const message = missingS3TargetSettings(draft);
+  if (message !== null)
+    return {
+      kind: "waiting",
+      label: s3TargetLabel(draft, privateEndpoint),
+      prefix: draft.prefix,
+      message,
+    };
+  return { kind: "ready", settings: { ...readS3TargetSettings(config), privateEndpoint } };
 }
 
 /**
- * A target that is not set up yet. It sends nothing; its check, listing and
- * every copy fail with `message`, which the Backups page shows.
+ * A target that is not set up yet. It sends nothing; every operation fails
+ * with a {@link BackupTargetNotSetUp} carrying `message`, which the Backups
+ * page shows, and the host treats the target as not set up, not as failing.
  */
 export function createUnconfiguredS3BackupTarget(options: {
   label: string;
-  prefix?: string;
+  prefix: string;
   message: string;
 }): BackupTargetProvider {
+  const refusal = () => new BackupTargetNotSetUp(options.message);
   const refuse = async (): Promise<never> => {
-    throw new BackupTargetError("unavailable", options.message);
+    throw refusal();
   };
-  const prefix = options.prefix;
   return {
     label: () => options.label,
-    ...(prefix === undefined ? {} : { prefix: () => prefix }),
+    prefix: () => options.prefix,
+    notSetUp: refusal,
     put: refuse,
     get: refuse,
     list: refuse,
@@ -218,6 +278,10 @@ export function createUnconfiguredS3BackupTarget(options: {
 
 /** Resolves a host name to its addresses. */
 export type HostLookup = (hostname: string) => Promise<readonly string[]>;
+
+/** The host's resolver. */
+export const systemLookup: HostLookup = async (hostname) =>
+  (await lookup(hostname, { all: true, verbatim: true })).map((entry) => entry.address);
 
 let privateAddressList: BlockList | undefined;
 

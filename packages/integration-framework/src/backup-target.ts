@@ -19,7 +19,8 @@ export type BackupTargetErrorReason =
   | "not-found"
   | "quota"
   | "unavailable"
-  | "unsafe-bucket";
+  | "unsafe-bucket"
+  | "not-set-up";
 
 export class BackupTargetError extends Error {
   override name = "BackupTargetError";
@@ -28,6 +29,19 @@ export class BackupTargetError extends Error {
     message?: string,
   ) {
     super(message ?? `Backup target error: ${reason}`);
+  }
+}
+
+/**
+ * The refusal of a target whose settings or credentials are not all saved
+ * yet. Its message says what to set. The host treats such a target as not set
+ * up, not as failing: it copies nothing, records no failed run and raises no
+ * copy failure.
+ */
+export class BackupTargetNotSetUp extends BackupTargetError {
+  override name = "BackupTargetNotSetUp";
+  constructor(message: string) {
+    super("not-set-up", message);
   }
 }
 
@@ -51,6 +65,11 @@ export interface BackupTargetProvider {
    * the bucket's top level. The admin page names it in the expiry rule to add.
    */
   prefix?(): string;
+  /**
+   * The refusal every operation fails with while the target is not set up, or
+   * null (or no method) when it is set up. Answers at once, without a request.
+   */
+  notSetUp?(): BackupTargetNotSetUp | null;
   /** Stores one object of exactly `size` bytes; returns the size the target reports after storing. */
   put(
     name: string,

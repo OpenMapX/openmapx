@@ -1,4 +1,7 @@
-import type { BackupTargetProvider } from "@openmapx/integration-framework/backup-target";
+import {
+  BackupTargetNotSetUp,
+  type BackupTargetProvider,
+} from "@openmapx/integration-framework/backup-target";
 
 /**
  * The off-host backup targets built-in integrations registered through
@@ -50,4 +53,18 @@ export function activeBackupTarget(): { id: string; provider: BackupTargetProvid
   for (const [owner, { id, provider }] of [...registrations].reverse())
     if (owner.isBuiltIn && owner.enabled) return { id, provider };
   return null;
+}
+
+/**
+ * Why the target cannot copy yet, as the refusal its operations fail with, or
+ * null when it is set up. A provider whose answer cannot be read counts as set
+ * up, so its operations report what is wrong.
+ */
+export function targetNotSetUp(provider: BackupTargetProvider): BackupTargetNotSetUp | null {
+  try {
+    const refusal = provider.notSetUp?.() ?? null;
+    return refusal instanceof BackupTargetNotSetUp ? refusal : null;
+  } catch {
+    return null;
+  }
 }

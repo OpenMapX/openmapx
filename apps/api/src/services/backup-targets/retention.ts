@@ -6,10 +6,11 @@
  * expiry rule covers everything else.
  */
 import { services } from "@openmapx/core/server";
-import type {
-  BackupTargetObject,
-  BackupTargetProvider,
-  BackupTargetUpload,
+import {
+  BackupTargetNotSetUp,
+  type BackupTargetObject,
+  type BackupTargetProvider,
+  type BackupTargetUpload,
 } from "@openmapx/integration-framework/backup-target";
 import { db } from "../../db";
 import { backupTargetRun } from "../../db/backup-target-run-schema";
@@ -17,7 +18,7 @@ import type { BackupInventory } from "../backup-inventory";
 import { readBackupInventory, readBackupSettings } from "../backup-status";
 import { registerPeriodicTask } from "../scheduler";
 import { invalidateTargetListing, readTargetSidecars } from "./listing";
-import { activeBackupTarget } from "./registry";
+import { activeBackupTarget, targetNotSetUp } from "./registry";
 
 export const BACKUPS_TARGET_RETENTION_TASK = "backups-target-retention";
 const BACKUPS_TARGET_RETENTION_INTERVAL_MS = 21_600_000;
@@ -212,7 +213,8 @@ export async function readTargetRuns(database: typeof db = db): Promise<StoredTa
  * Lists this instance's objects, plans, deletes (sidecars before payloads,
  * then the stale uploads), and stores the run's result in `backup_target_run`.
  * A failed delete does not stop the others; the run then fails with the first
- * error. The listing is dropped either way.
+ * error. The listing is dropped either way. A target that is not set up
+ * records no run: it has nothing to expire.
  */
 export async function applyTargetRetention(
   target: { id: string; provider: BackupTargetProvider },
@@ -246,7 +248,7 @@ export async function applyTargetRetention(
     await record(true, null);
     return plan;
   } catch (error) {
-    await record(false, errorText(error));
+    if (!(error instanceof BackupTargetNotSetUp)) await record(false, errorText(error));
     throw error;
   } finally {
     invalidateTargetListing();
@@ -271,13 +273,13 @@ export function targetNaming(
 }
 
 /**
- * One run of the periodic task: nothing without an enabled target or while
- * the agent's inventory cannot be read. A run the agent's inventory cannot
- * name or expire is stored as failed.
+ * One run of the periodic task: nothing without an enabled target that is
+ * set up, or while the agent's inventory cannot be read. A run the agent's
+ * inventory cannot name or expire is stored as failed.
  */
 export async function runTargetRetention(signal: AbortSignal): Promise<void> {
   const target = activeBackupTarget();
-  if (!target) return;
+  if (!target || targetNotSetUp(target.provider)) return;
   const [inventory, settings] = await Promise.all([
     readBackupInventory({ maxAgeMs: 0 }),
     readBackupSettings(),

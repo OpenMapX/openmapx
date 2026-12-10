@@ -113,6 +113,11 @@ export interface BackupAttentionInput {
   targetRun?: { finishedAt: string; ok: boolean; lastFailedAt: string | null } | null;
   /** The enabled target, null when none is enabled. */
   targetId?: string | null;
+  /**
+   * The enabled target still waits for settings or credentials: nothing can be
+   * copied, so neither a copy failure nor unencrypted copies are reported.
+   */
+  targetNotSetUp?: boolean;
   /** The agent's applied recipients; null when the agent could not state them. */
   recipients?: string[] | null;
   /**
@@ -471,9 +476,10 @@ function evaluateRestoreTests(
  * The off-host items, from stored state only. `backup-copy-failed:<targetId>`
  * is raised while a copy or a retention run failed after the newest
  * successful copy, and resolved only by a successful copy newer than every
- * failure, or once the target is no longer enabled: a successful retention
- * run clears nothing. Copies a restart, an update, a handoff, a restore or a
- * deletion cut short are passed over.
+ * failure, or once the target is no longer enabled or not set up: a
+ * successful retention run clears nothing. Copies a restart, an update, a
+ * handoff, a restore or a deletion cut short are passed over. A target that
+ * is not set up raises neither item; its own status says what to set.
  */
 function evaluateOffHost(
   input: BackupAttentionInput,
@@ -485,6 +491,10 @@ function evaluateOffHost(
     if (known !== targetId) resolve.push(`${K.copyFailedPrefix}${known}`);
   if (targetId === null) {
     resolve.push(K.offHostUnencrypted);
+    return;
+  }
+  if (input.targetNotSetUp === true) {
+    resolve.push(`${K.copyFailedPrefix}${targetId}`, K.offHostUnencrypted);
     return;
   }
 

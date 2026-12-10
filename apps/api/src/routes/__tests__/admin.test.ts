@@ -128,7 +128,9 @@ const mockReloadIntegrations = vi
   .mockResolvedValue({ message: "Integrations reloaded", reloaded: 1, enabled: 1 });
 const mockResolveConfigWithSources = vi.fn().mockResolvedValue({});
 
+const mockBuiltInConfigRefusal = vi.fn(async (..._args: unknown[]): Promise<string | null> => null);
 vi.mock("../../integration-host.js", () => ({
+  builtInConfigRefusal: (...args: unknown[]) => mockBuiltInConfigRefusal(...args),
   getAllIntegrations: (...args: unknown[]) => mockGetAllIntegrations(...args),
   getIntegration: (...args: unknown[]) => mockGetIntegration(...args),
   reloadIntegrations: (...args: unknown[]) => mockReloadIntegrations(...args),
@@ -907,6 +909,26 @@ describe("PUT /admin/credentials/:integrationId/:key", () => {
     );
     expect(mockSetSecret).not.toHaveBeenCalled();
     expect(mockReloadIntegrations).not.toHaveBeenCalled();
+  });
+
+  it("refuses with 400, saving nothing, a value the built-in integration refuses", async () => {
+    mockGetSecretFields.mockReturnValueOnce([{ key: "apiKey", title: "API Key" }]);
+    mockBuiltInConfigRefusal.mockResolvedValueOnce("apiKey must be printable text without spaces");
+
+    const res = await app.inject({
+      method: "PUT",
+      url: "/admin/credentials/fuel/apiKey",
+      headers: { "idempotency-key": "admin-route-credential-set-0002" },
+      payload: { value: "has space", expectedRevision: "a".repeat(64) },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toEqual({ error: "apiKey must be printable text without spaces" });
+    expect(mockBuiltInConfigRefusal).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ apiKey: "has space" }),
+    );
+    expect(mockImmediateCredential).not.toHaveBeenCalled();
   });
 });
 

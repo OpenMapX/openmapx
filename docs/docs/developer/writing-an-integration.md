@@ -235,6 +235,16 @@ key's lowerCamel words joined by underscores, both uppercased. `apiKey` becomes
 manifest validation refuses others. Use the exported
 `integrationEnvVarName(id, key)` helper when displaying or generating a name.
 
+Operators save settings and credentials separately and in any order, so
+`setup` must not throw because a required value is still empty: register the
+provider in a waiting state and report what is missing when it is used. A
+built-in `setup` that throws during a configuration change aborts the whole
+update. To refuse a value that is set but invalid before it is saved, a
+built-in integration can ship `validate-config.ts` beside `index.ts` exporting
+`validateConfig(config)`. The host calls it with the configuration a settings
+or credential save would leave, and answers HTTP 400 with its message when it
+throws. Name keys in that message, never values.
+
 ### Helping operators obtain a key (`x-openmapx-setup`)
 
 A credential field is only useful if the operator can actually get a value for

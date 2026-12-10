@@ -3,6 +3,7 @@ import { assertTrustedConfigurationSchema } from "@openmapx/core/services/config
 import { validateManifest } from "@openmapx/integration-framework";
 import {
   BackupTargetError,
+  BackupTargetNotSetUp,
   type BackupTargetProvider,
   type SendingHttpClient,
 } from "@openmapx/integration-framework/backup-target";
@@ -11,12 +12,14 @@ import { describe, expect, it, vi } from "vitest";
 import { setup } from "./index.js";
 import {
   CLOCK_SKEW_MESSAGE,
+  HTTP_ENDPOINT_MESSAGE,
   LOCKED_BUCKET_MESSAGE,
   MISSING_CREDENTIALS_MESSAGE,
   MISSING_EXPIRY_RULE_MESSAGE,
   MISSING_SETTINGS_MESSAGE,
   VERSIONED_BUCKET_MESSAGE,
 } from "./provider.js";
+import { validateConfig } from "./validate-config.js";
 
 const SECRET = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
 const config = {
@@ -69,6 +72,12 @@ describe("backup-target-s3 saved in parts", () => {
   const signal = new AbortController().signal;
 
   async function expectWaiting(provider: BackupTargetProvider, message: string) {
+    const notSetUp = provider.notSetUp?.();
+    expect(notSetUp).toBeInstanceOf(BackupTargetNotSetUp);
+    expect(notSetUp?.message).toBe(message);
+    const refusal = await provider.check(30, signal).catch((caught: unknown) => caught);
+    expect(refusal).toBeInstanceOf(BackupTargetNotSetUp);
+    expect((refusal as BackupTargetNotSetUp).reason).toBe("not-set-up");
     await expect(provider.check(30, signal)).rejects.toThrow(message);
     await expect(provider.list("instance.", signal)).rejects.toThrow(message);
     await expect(provider.put("b1.omxbackup", new ReadableStream(), 0, signal)).rejects.toThrow(
@@ -132,10 +141,41 @@ describe("backup-target-s3 saved in parts", () => {
     expect(register).not.toHaveBeenCalled();
   });
 
+  it("refuses a public http:// endpoint saved without a bucket", async () => {
+    const draft = { endpoint: "http://52.219.170.10", bucket: undefined };
+    const { ctx, register } = builtInContext(draft);
+    await expect(setup(ctx)).rejects.toThrow(HTTP_ENDPOINT_MESSAGE);
+    expect(register).not.toHaveBeenCalled();
+    await expect(validateConfig({ ...config, ...draft })).rejects.toThrow(HTTP_ENDPOINT_MESSAGE);
+  });
+
+  it.each([
+    ["an endpoint with a path", { endpoint: "https://s3.example.com/backups", bucket: "" }, /path/],
+    ["a bucket name", { bucket: "x", accessKeyId: undefined }, /bucket/],
+    ["a prefix", { prefix: "../up", endpoint: undefined }, /prefix/],
+    ["an access key ID", { accessKeyId: "has space", secretAccessKey: undefined }, /accessKeyId/],
+  ])("checks %s that is set while another part is missing", async (_name, draft, pattern) => {
+    const error = await validateConfig({ ...config, ...draft }).catch((caught: unknown) => caught);
+    expect(String(error)).toMatch(pattern);
+    expect(String(error)).not.toContain(SECRET);
+    const { ctx, register } = builtInContext(draft);
+    await expect(setup(ctx)).rejects.toThrow(pattern);
+    expect(register).not.toHaveBeenCalled();
+  });
+
+  it("accepts a configuration whose only gaps are blank fields", async () => {
+    await expect(validateConfig({})).resolves.toBeUndefined();
+    await expect(
+      validateConfig({ ...config, accessKeyId: undefined, secretAccessKey: "" }),
+    ).resolves.toBeUndefined();
+    await expect(validateConfig(config)).resolves.toBeUndefined();
+  });
+
   it("copies once both parts are saved", async () => {
     const { ctx, register } = builtInContext({});
     await setup(ctx);
     const provider = register.mock.lastCall?.[0] as BackupTargetProvider;
+    expect(provider.notSetUp?.() ?? null).toBeNull();
     expect(provider.label()).toBe("S3 (self-hosted storage)");
     const error = await provider.check(0, signal).catch((caught: unknown) => caught);
     expect(String(error)).toMatch(/retention/);
