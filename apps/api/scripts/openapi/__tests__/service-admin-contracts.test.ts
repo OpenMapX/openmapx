@@ -66,6 +66,7 @@ const inventory = [
   ["createAdminServiceBackup", "POST", "/services/backups"],
   ["restoreAdminServiceBackup", "POST", "/services/backups/{name}/restore"],
   ["deleteAdminServiceBackup", "DELETE", "/services/backups/{name}"],
+  ["copyAdminServiceBackup", "POST", "/services/backups/{name}/copy"],
   ["downloadAdminServiceBackup", "GET", "/services/backups/{name}/download"],
   ["getAdminDeployment", "GET", "/deployment"],
   ["getAdminComposePreview", "GET", "/compose/preview"],
@@ -80,14 +81,14 @@ const inventory = [
   ["rotateAdminDawarichOidcSecret", "POST", "/dawarich/rotate-oidc-secret"],
 ] as const;
 
-it("collects exactly 73 actual service producers with complete statuses, media, headers and auth", async () => {
+it("collects exactly 74 actual service producers with complete statuses, media, headers and auth", async () => {
   const network = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error("Network denied"));
   try {
     const document = JSON.parse(await generateDocument());
     const tagged = Object.values(document.paths)
       .flatMap((item) => Object.values(item as object))
       .filter((value) => (value as { tags?: string[] }).tags?.includes("service-admin"));
-    expect(tagged).toHaveLength(73);
+    expect(tagged).toHaveLength(74);
     expect(Object.keys(serviceAdminOperations).sort()).toEqual(inventory.map(([id]) => id).sort());
     for (const [id, method, path] of inventory) {
       const contract = serviceAdminOperations[id];

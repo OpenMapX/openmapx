@@ -61,7 +61,9 @@ function JobLink({ jobId }: { jobId: string }) {
 /**
  * What the Backups page shows above the list: the last instance backup, the
  * next scheduled one, the backups filesystem, the last prune and the last run,
- * with the job that holds the backup slot and any staleness or failure.
+ * whether copies are encrypted and, with an off-host target, its newest copy
+ * and its expiry rule, with the job that holds the backup slot and any
+ * staleness or failure.
  */
 export function BackupStatusStrip() {
   const t = useTranslations("adminServices");
@@ -85,6 +87,14 @@ function BackupStatusView({ status }: { status: AdminBackupStatus }) {
     : null;
   const lastRun = status.lastRun;
   const prune = status.lastPrune;
+  // An older API states nothing about off-host copies.
+  const target = status.target ?? null;
+  const encryptionState = status.encryption ?? "unknown";
+  const expiryRuleState = target?.refusal
+    ? "refused"
+    : target?.state === "listed"
+      ? target.lifecycleRule
+      : "unknown";
   return (
     <Stack sx={{ gap: 1 }}>
       <Paper
@@ -173,6 +183,23 @@ function BackupStatusView({ status }: { status: AdminBackupStatus }) {
                 ? t("backupsPage.status.none")
                 : t("backupsPage.status.unknown")}
           </Fact>
+          <Fact label={t("backupsPage.status.encryption")}>
+            {t("backupsPage.status.encryptionValue", { state: encryptionState })}
+          </Fact>
+          {target && (
+            <>
+              <Fact label={t("backupsPage.status.newestOffHostCopy")}>
+                {status.newestOffHostCopyAt
+                  ? format.dateTime(status.newestOffHostCopyAt)
+                  : target.state === "listed"
+                    ? t("backupsPage.status.none")
+                    : t("backupsPage.status.unknown")}
+              </Fact>
+              <Fact label={t("backupsPage.status.expiryRule")}>
+                {t("backupsPage.status.expiryRuleValue", { state: expiryRuleState })}
+              </Fact>
+            </>
+          )}
         </Box>
       </Paper>
       {holder && holderJob && (

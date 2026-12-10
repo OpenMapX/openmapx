@@ -1,0 +1,205 @@
+/**
+ * The off-host target as the Backups page shows it: its name, this instance's
+ * copies on it, the expiry rule the bucket needs and whether the last check
+ * found it, copies only a removed key opens, sidecars that cannot be read,
+ * and the last copy and retention run. Everything comes from the cached
+ * listing, the cached inventory and stored job rows; a page read never
+ * probes the target beyond the listing.
+ */
+import type { AdminBackupStatus, AdminServiceBackups } from "@openmapx/core/api-contracts";
+import { services } from "@openmapx/core/server";
+import type { BackupTargetProvider } from "@openmapx/integration-framework/backup-target";
+import { readLastCopyRun } from "../backup-job-reads";
+import { readBackupInventory } from "../backup-status";
+import { readTargetListing, type TargetListing } from "./listing";
+import { activeBackupTarget } from "./registry";
+import { readTargetRuns } from "./retention";
+
+/** How long a page read waits for a listing that is not cached before it answers `pending`. */
+export const TARGET_LISTING_WAIT_MS = 5_000;
+const DAY_MS = 86_400_000;
+const ERROR_MAX_LENGTH = 512;
+
+export type TargetListingRead =
+  | { state: "listed"; listing: TargetListing }
+  | { state: "pending" }
+  | { state: "failed"; error: string };
+
+export interface TargetView {
+  id: string;
+  label: string;
+  prefix: string | null;
+  read: TargetListingRead;
+}
+
+export type OffHostStatus = Pick<
+  AdminBackupStatus,
+  "newestOffHostCopyAt" | "encryption" | "target"
+>;
+
+function messageOf(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  return (text || "The target could not be listed").slice(0, ERROR_MAX_LENGTH);
+}
+
+function labelOf(id: string, provider: BackupTargetProvider): string {
+  try {
+    return provider.label();
+  } catch {
+    return id;
+  }
+}
+
+function prefixOf(provider: BackupTargetProvider): string | null {
+  try {
+    return provider.prefix?.() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The enabled target and how far its listing got, or null without a target.
+ * A listing that is not cached and takes longer than `waitMs` reads as
+ * `pending`; it keeps running and answers the next read from the cache.
+ */
+export async function readTargetView(
+  options: { waitMs?: number } = {},
+): Promise<TargetView | null> {
+  const target = activeBackupTarget();
+  if (!target) return null;
+  const listed = readTargetListing().then(
+    (listing): TargetListingRead =>
+      listing === null
+        ? { state: "failed", error: "No backup target is enabled" }
+        : { state: "listed", listing },
+    (error: unknown): TargetListingRead => ({ state: "failed", error: messageOf(error) }),
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waited = new Promise<TargetListingRead>((resolve) => {
+    timer = setTimeout(
+      () => resolve({ state: "pending" }),
+      options.waitMs ?? TARGET_LISTING_WAIT_MS,
+    );
+    timer.unref?.();
+  });
+  try {
+    return {
+      id: target.id,
+      label: labelOf(target.id, target.provider),
+      prefix: prefixOf(target.provider),
+      read: await Promise.race([listed, waited]),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The names of the backups the target lists a copy of; empty unless listed. */
+export function copiedNames(view: TargetView | null): Set<string> {
+  if (view?.read.state !== "listed") return new Set();
+  return new Set(view.read.listing.sidecars.map((sidecar) => sidecar.name));
+}
+
+/** When the instance deletes a copy: its own expiry or its creation plus the retention, whichever is earlier. */
+function copyExpiry(sidecar: services.BackupSidecar, retentionDays: number | null): number {
+  const own = Date.parse(sidecar.expiresAt);
+  if (retentionDays === null) return own;
+  return Math.min(own, Date.parse(sidecar.createdAt) + retentionDays * DAY_MS);
+}
+
+/** The target and this instance's copies for the backup list; null without a target. */
+export function targetCopies(
+  view: TargetView | null,
+  inventory: { retentionDays: number | null } | null,
+): AdminServiceBackups["target"] {
+  if (!view) return null;
+  const retentionDays = inventory?.retentionDays ?? null;
+  const { read } = view;
+  return {
+    id: view.id,
+    label: view.label,
+    state: read.state,
+    error: read.state === "failed" ? read.error : null,
+    copies:
+      read.state === "listed"
+        ? read.listing.sidecars.map((sidecar) => ({
+            name: sidecar.name,
+            createdAt: sidecar.createdAt,
+            expiresAt: new Date(copyExpiry(sidecar, retentionDays)).toISOString(),
+            scope: sidecar.scope,
+            purpose: services.backupPurposeOf(sidecar.labels),
+            sizeBytes: sidecar.payload.sizeBytes,
+            encrypted: sidecar.payload.encrypted,
+          }))
+        : [],
+  };
+}
+
+/**
+ * The copies that only a recipient no longer configured can open, and when
+ * the last of them expires; null when there are none or the configured
+ * recipients are not known.
+ */
+function copiesNeedingRemovedKey(
+  sidecars: readonly services.BackupSidecar[],
+  recipients: readonly string[] | null,
+  retentionDays: number | null,
+): { count: number; until: string } | null {
+  if (recipients === null) return null;
+  const configured = new Set(recipients);
+  const stranded = sidecars.filter(
+    (sidecar) =>
+      sidecar.payload.encrypted &&
+      !sidecar.payload.recipients.some((recipient) => configured.has(recipient)),
+  );
+  if (stranded.length === 0) return null;
+  const until = Math.max(...stranded.map((sidecar) => copyExpiry(sidecar, retentionDays)));
+  return { count: stranded.length, until: new Date(until).toISOString() };
+}
+
+/**
+ * The off-host fields of the backup status. Never throws: what cannot be read
+ * is stated as unknown, and a target whose listing failed keeps its name and
+ * its last runs.
+ */
+export async function readOffHostStatus(): Promise<OffHostStatus> {
+  const [inventory, view] = await Promise.all([
+    readBackupInventory().catch(() => null),
+    readTargetView(),
+  ]);
+  const recipients = inventory?.recipients ?? null;
+  const encryption = recipients === null ? null : recipients.length > 0 ? "on" : "off";
+  if (!view) return { newestOffHostCopyAt: null, encryption, target: null };
+  const [lastCopy, targetRun] = await Promise.all([
+    readLastCopyRun().catch(() => null),
+    readTargetRuns()
+      .then((runs) => runs.find((run) => run.targetId === view.id) ?? null)
+      .catch(() => null),
+  ]);
+  const retentionDays = inventory?.retentionDays ?? null;
+  const listing = view.read.state === "listed" ? view.read.listing : null;
+  return {
+    newestOffHostCopyAt: listing?.sidecars[0]?.createdAt ?? null,
+    encryption,
+    target: {
+      id: view.id,
+      label: view.label,
+      prefix: view.prefix,
+      state: view.read.state,
+      error: view.read.state === "failed" ? view.read.error : null,
+      copyCount: listing ? listing.sidecars.length : null,
+      lifecycleRule: listing?.lifecycleRule ?? "unchecked",
+      refusal: listing?.refusal ?? null,
+      expiryDays: retentionDays === null ? null : retentionDays + 1,
+      copiesNeedingRemovedKey: listing
+        ? copiesNeedingRemovedKey(listing.sidecars, recipients, retentionDays)
+        : null,
+      unreadable: listing?.unreadable ?? [],
+      lastCopy,
+      lastRetention: targetRun
+        ? { at: targetRun.finishedAt, ok: targetRun.ok, error: targetRun.error }
+        : null,
+    },
+  };
+}

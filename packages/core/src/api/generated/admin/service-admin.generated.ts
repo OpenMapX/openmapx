@@ -17,6 +17,7 @@ import {
   clearAdminCacheRequest,
   clearAdminReleaseSelectionRequest,
   convergeAdminSystemRequest,
+  copyAdminServiceBackupRequest,
   createAdminArtifactTransferRequest,
   createAdminServiceBackupRequest,
   deleteAdminArtifactTransferRequest,
@@ -158,6 +159,18 @@ import type {
   ConvergeAdminSystem429,
   ConvergeAdminSystem500,
   ConvergeAdminSystemBody,
+  CopyAdminServiceBackup200,
+  CopyAdminServiceBackup400,
+  CopyAdminServiceBackup401,
+  CopyAdminServiceBackup403,
+  CopyAdminServiceBackup404,
+  CopyAdminServiceBackup409,
+  CopyAdminServiceBackup413,
+  CopyAdminServiceBackup415,
+  CopyAdminServiceBackup429,
+  CopyAdminServiceBackup500,
+  CopyAdminServiceBackupBody,
+  CopyAdminServiceBackupHeaders,
   CreateAdminArtifactTransfer200,
   CreateAdminArtifactTransfer400,
   CreateAdminArtifactTransfer401,
@@ -5235,6 +5248,117 @@ export const deleteAdminServiceBackup = async (
       method: "DELETE",
       headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
       body: JSON.stringify(deleteAdminServiceBackupBody),
+    },
+  );
+};
+
+export type copyAdminServiceBackupResponse200 = {
+  data: CopyAdminServiceBackup200;
+  status: 200;
+};
+
+export type copyAdminServiceBackupResponse400 = {
+  data: CopyAdminServiceBackup400;
+  status: 400;
+};
+
+export type copyAdminServiceBackupResponse401 = {
+  data: CopyAdminServiceBackup401;
+  status: 401;
+};
+
+export type copyAdminServiceBackupResponse403 = {
+  data: CopyAdminServiceBackup403;
+  status: 403;
+};
+
+export type copyAdminServiceBackupResponse404 = {
+  data: CopyAdminServiceBackup404;
+  status: 404;
+};
+
+export type copyAdminServiceBackupResponse409 = {
+  data: CopyAdminServiceBackup409;
+  status: 409;
+};
+
+export type copyAdminServiceBackupResponse413 = {
+  data: CopyAdminServiceBackup413;
+  status: 413;
+};
+
+export type copyAdminServiceBackupResponse415 = {
+  data: CopyAdminServiceBackup415;
+  status: 415;
+};
+
+export type copyAdminServiceBackupResponse429 = {
+  data: CopyAdminServiceBackup429;
+  status: 429;
+};
+
+export type copyAdminServiceBackupResponse500 = {
+  data: CopyAdminServiceBackup500;
+  status: 500;
+};
+
+export type copyAdminServiceBackupResponseSuccess = copyAdminServiceBackupResponse200 & {
+  headers: Headers;
+};
+export type copyAdminServiceBackupResponseError = (
+  | copyAdminServiceBackupResponse400
+  | copyAdminServiceBackupResponse401
+  | copyAdminServiceBackupResponse403
+  | copyAdminServiceBackupResponse404
+  | copyAdminServiceBackupResponse409
+  | copyAdminServiceBackupResponse413
+  | copyAdminServiceBackupResponse415
+  | copyAdminServiceBackupResponse429
+  | copyAdminServiceBackupResponse500
+) & {
+  headers: Headers;
+};
+
+export type copyAdminServiceBackupResponse =
+  | copyAdminServiceBackupResponseSuccess
+  | copyAdminServiceBackupResponseError;
+
+export const getCopyAdminServiceBackupUrl = (name: string) => {
+  return `/api/admin/services/backups/${encodeURIComponent(String(name))}/copy`;
+};
+
+export const copyAdminServiceBackup = async (
+  name: string,
+  headers: CopyAdminServiceBackupHeaders,
+  copyAdminServiceBackupBody?: CopyAdminServiceBackupBody,
+  options?: Parameters<typeof copyAdminServiceBackupRequest>[1],
+): Promise<copyAdminServiceBackupResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return copyAdminServiceBackupRequest<copyAdminServiceBackupResponse>(
+    getCopyAdminServiceBackupUrl(name),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers, ...getHeaders(options?.headers) },
+      body: JSON.stringify(copyAdminServiceBackupBody),
     },
   );
 };

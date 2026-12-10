@@ -2078,7 +2078,8 @@
     "invalidEntryCount": 1,
     "root": "ops-agent-managed",
     "importLeftovers": [],
-    "retentionDays": 30
+    "retentionDays": 30,
+    "target": null
   },
   "/api/admin/services/backups/status": {
     "lastSucceededAt": "2026-11-19T04:23:00.000Z",
@@ -2104,7 +2105,10 @@
     "verifying": false,
     "count": 3,
     "totalBytes": 35701916672,
-    "inventoryAvailable": true
+    "inventoryAvailable": true,
+    "newestOffHostCopyAt": null,
+    "encryption": null,
+    "target": null
   },
   "/api/privacy/admin/requests/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": {
     "request": {

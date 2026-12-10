@@ -101,6 +101,23 @@ vi.mock("../../services/backup-status.js", async (importActual) => ({
   readAdminBackupStatus: (...args: unknown[]) => mockReadAdminBackupStatus(...args),
 }));
 
+// The off-host target: none unless a test enables one.
+const offHost = vi.hoisted(() => ({
+  target: null as { id: string; provider: unknown } | null,
+  view: null as unknown,
+  status: null as unknown,
+}));
+vi.mock("../../services/backup-targets/registry.js", async (importActual) => ({
+  ...(await importActual<typeof import("../../services/backup-targets/registry.js")>()),
+  activeBackupTarget: () => offHost.target,
+}));
+vi.mock("../../services/backup-targets/target-view.js", async (importActual) => ({
+  ...(await importActual<typeof import("../../services/backup-targets/target-view.js")>()),
+  readTargetView: async () => offHost.view,
+  readOffHostStatus: async () =>
+    offHost.status ?? { newestOffHostCopyAt: null, encryption: null, target: null },
+}));
+
 // DB (needed for service config routes)
 const mockDbSelect = vi.fn();
 const mockDbInsert = vi.fn();
@@ -283,6 +300,9 @@ beforeAll(async () => {
 afterAll(() => app?.close());
 afterEach(async () => {
   (await import("../../services/backup-status")).invalidateBackupInventory();
+  offHost.target = null;
+  offHost.view = null;
+  offHost.status = null;
   vi.clearAllMocks();
   mockRegistryGet.mockReset();
   mockRegistryGet.mockReturnValue(null);
@@ -507,6 +527,7 @@ describe("backup administration", () => {
           serviceCount: 2,
           volumeCount: 3,
           totalBytes: 42,
+          locations: ["local"],
         },
       ],
       warnings: [],
@@ -514,6 +535,7 @@ describe("backup administration", () => {
       root: "ops-agent-managed",
       importLeftovers: [],
       retentionDays: 30,
+      target: null,
     });
     expect(mockExecuteAndWait).toHaveBeenCalledWith(
       mockOpsClient,
@@ -750,8 +772,51 @@ describe("backup administration", () => {
       scheduleEnabled: true,
       backupsFilesystem: { level: "ok" },
     });
-    expect(response.json()).toEqual(status);
+    expect(response.json()).toEqual({
+      ...status,
+      newestOffHostCopyAt: null,
+      encryption: null,
+      target: null,
+    });
     expect(mockRequireAdmin).toHaveBeenCalled();
+  });
+
+  it("adds the off-host target's state to the backup status", async () => {
+    const target = {
+      id: "backup-target-s3",
+      label: "S3 (Example Storage)",
+      prefix: "openmapx/",
+      state: "listed",
+      error: null,
+      copyCount: 2,
+      lifecycleRule: "unchecked",
+      refusal: "Locked buckets keep deleted backups; use a bucket without Object Lock",
+      expiryDays: 31,
+      copiesNeedingRemovedKey: { count: 1, until: "2027-01-06T04:00:00.000Z" },
+      unreadable: [{ object: "x.omxbackup.json", reason: "Backup sidecar is not JSON" }],
+      lastCopy: {
+        jobId: "job-copy",
+        name: "b1",
+        outcome: "failed",
+        at: "2026-12-09T05:00:00.000Z",
+        error: "Access denied",
+      },
+      lastRetention: { at: "2026-12-09T06:00:00.000Z", ok: true, error: null },
+    };
+    offHost.status = {
+      newestOffHostCopyAt: "2026-12-09T04:23:00.000Z",
+      encryption: "off",
+      target,
+    };
+    mockReadAdminBackupStatus.mockResolvedValueOnce(status);
+    const response = await app.inject({ method: "GET", url: "/admin/services/backups/status" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      ...status,
+      newestOffHostCopyAt: "2026-12-09T04:23:00.000Z",
+      encryption: "off",
+      target,
+    });
   });
 
   it("serves the database fields when the agent cannot list the store", async () => {
@@ -769,7 +834,12 @@ describe("backup administration", () => {
     mockReadAdminBackupStatus.mockResolvedValueOnce(partial);
     const response = await app.inject({ method: "GET", url: "/admin/services/backups/status" });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toEqual(partial);
+    expect(response.json()).toEqual({
+      ...partial,
+      newestOffHostCopyAt: null,
+      encryption: null,
+      target: null,
+    });
   });
 
   it("answers 503 when the backup status cannot be read", async () => {
@@ -887,6 +957,7 @@ describe("backup administration", () => {
       serviceCount: 2,
       volumeCount: 1,
       totalBytes: 31,
+      locations: ["local"],
     });
     // Newest first, then by name.
     expect(body.backups.slice(1)).toEqual(
@@ -899,6 +970,7 @@ describe("backup administration", () => {
           totalBytes: 0,
           corrupt: true,
           corruptReason,
+          locations: ["local"],
         }),
       ),
     );
@@ -932,6 +1004,271 @@ describe("backup administration", () => {
     });
     const body = (await app.inject({ method: "GET", url: "/admin/services/backups" })).json();
     expect(body.backups[0]).toMatchObject({ purpose: "manual", scope: "services", release: null });
+  });
+
+  describe("off-host copies", () => {
+    const INSTANCE = "11111111-1111-4111-8111-111111111111";
+    const local = (backupId: string, extra: Record<string, unknown> = {}) => ({
+      backupId,
+      createdAt: "2026-12-09T04:23:00.000Z",
+      serviceCount: 1,
+      volumeCount: 0,
+      totalBytes: 10,
+      ...extra,
+    });
+    const listing = (...backups: ReturnType<typeof local>[]) => ({
+      ...BACKUP_STORE,
+      instanceId: INSTANCE,
+      backups,
+    });
+    const enableTarget = () => {
+      offHost.target = { id: "backup-target-s3", provider: {} };
+    };
+    const sidecar = (name: string) =>
+      coreServices.buildBackupSidecar({
+        instance: INSTANCE,
+        manifest: {
+          name,
+          createdAt: "2026-12-09T04:23:00.000Z",
+          expiresAt: "2027-01-08T04:23:00.000Z",
+          scope: "instance",
+          labels: { "openmapx.purpose": "scheduled" },
+          release: null,
+        },
+        manifestSha256: "a".repeat(64),
+        payload: {
+          file: coreServices.payloadObjectName(INSTANCE, name, true),
+          sizeBytes: 99,
+          sha256: "b".repeat(64),
+          encrypted: true,
+          recipients: ["age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"],
+        },
+      });
+    const copyRequest = (name = "nightly") => ({
+      method: "POST" as const,
+      url: `/admin/services/backups/${name}/copy`,
+      headers: { "idempotency-key": "route-retained-mutation-fixture-0101" },
+      payload: {},
+    });
+
+    afterEach(() => mockJobRunnerFindActive.mockResolvedValue(null));
+
+    it("lists where each backup is kept and this instance's copies on the target", async () => {
+      enableTarget();
+      offHost.view = {
+        id: "backup-target-s3",
+        label: "S3 (Example Storage)",
+        prefix: "openmapx/",
+        read: {
+          state: "listed",
+          listing: {
+            targetId: "backup-target-s3",
+            sidecars: [sidecar("only-off-host"), sidecar("nightly")],
+            unreadable: [],
+            lifecycleRule: "present",
+            refusal: null,
+            listedAt: "2026-12-09T05:00:00.000Z",
+          },
+        },
+      };
+      mockExecuteAndWait.mockResolvedValueOnce(listing(local("nightly"), local("local-only")));
+      const body = (await app.inject({ method: "GET", url: "/admin/services/backups" })).json();
+      expect(
+        body.backups.map((backup: { name: string; locations: string[] }) => [
+          backup.name,
+          backup.locations,
+        ]),
+      ).toEqual([
+        ["local-only", ["local"]],
+        ["nightly", ["local", "target"]],
+      ]);
+      expect(body.target).toEqual({
+        id: "backup-target-s3",
+        label: "S3 (Example Storage)",
+        state: "listed",
+        error: null,
+        copies: ["only-off-host", "nightly"].map((name) => ({
+          name,
+          createdAt: "2026-12-09T04:23:00.000Z",
+          expiresAt: "2027-01-08T04:23:00.000Z",
+          scope: "instance",
+          purpose: "scheduled",
+          sizeBytes: 99,
+          encrypted: true,
+        })),
+      });
+    });
+
+    it("enqueues a copy of a local backup and records who asked", async () => {
+      enableTarget();
+      mockExecuteAndWait.mockResolvedValueOnce(listing(local("nightly")));
+      const response = await app.inject(copyRequest());
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ ok: true, jobId: "job-123" });
+      expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
+        "backup.copy.run",
+        { name: "nightly" },
+        fakeSession.user.id,
+        "route-retained-mutation-fixture-0101",
+      );
+      expect(callArg(mockWriteAuditLog, 0, 0)).toMatchObject({
+        action: "backup.copy",
+        targetId: "nightly",
+        details: { target: "backup-target-s3", jobId: "job-123" },
+      });
+    });
+
+    it("answers a retried copy with its job, even while another copy runs", async () => {
+      enableTarget();
+      mockLookupMaintenanceJob.mockResolvedValueOnce("job-retained");
+      mockJobRunnerFindActive.mockResolvedValue({ id: "job-running", status: "running" });
+      const response = await app.inject(copyRequest());
+      expect(response.json()).toEqual({ ok: true, jobId: "job-retained" });
+      expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+    });
+
+    it.each(["backup.copy.run", "backup.verify.run"])(
+      "refuses a manual copy while a %s job is queued or running",
+      async (type) => {
+        enableTarget();
+        mockJobRunnerFindActive.mockImplementation(async (active) =>
+          active === type ? { id: "job-long", status: "queued" } : null,
+        );
+        const response = await app.inject(copyRequest());
+        expect(response.statusCode).toBe(409);
+        expect(response.json()).toEqual({
+          error: "A copy or restore test is already running",
+          jobId: "job-long",
+        });
+        expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+      },
+    );
+
+    it("refuses a copy without a target, of a missing backup and of a corrupt one", async () => {
+      const refused = await app.inject(copyRequest());
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toEqual({ error: "No backup target is enabled" });
+
+      enableTarget();
+      mockExecuteAndWait.mockResolvedValueOnce(listing());
+      const missing = await app.inject(copyRequest());
+      expect(missing.statusCode).toBe(404);
+      expect(missing.json()).toEqual({ error: "Backup not found: nightly" });
+
+      mockExecuteAndWait.mockResolvedValueOnce(
+        listing(local("nightly", { corrupt: true, corruptReason: "missing_file" })),
+      );
+      const corrupt = await app.inject(copyRequest());
+      expect(corrupt.statusCode).toBe(409);
+      expect(corrupt.json()).toEqual({
+        error: "Backup 'nightly' is corrupt and cannot be copied: missing_file",
+      });
+      expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+    });
+
+    it("refuses a copy body with fields", async () => {
+      enableTarget();
+      const response = await app.inject({ ...copyRequest(), payload: { force: true } });
+      expect(response.statusCode).toBe(400);
+    });
+
+    it("passes copyOffHost to the create job only when a target is enabled", async () => {
+      const refused = await app.inject({
+        method: "POST",
+        url: "/admin/services/backups",
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0102" },
+        payload: { name: "manual-1", copyOffHost: true },
+      });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toEqual({ error: "No backup target is enabled" });
+
+      enableTarget();
+      const response = await app.inject({
+        method: "POST",
+        url: "/admin/services/backups",
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0103" },
+        payload: { name: "manual-1", copyOffHost: true },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
+        "backup.operation.run",
+        { operation: "create", name: "manual-1", copyOffHost: true },
+        fakeSession.user.id,
+        expect.any(String),
+      );
+      await app.inject({
+        method: "POST",
+        url: "/admin/services/backups",
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0104" },
+        payload: { name: "manual-2", copyOffHost: false },
+      });
+      expect(mockJobRunnerEnqueue).toHaveBeenLastCalledWith(
+        "backup.operation.run",
+        { operation: "create", name: "manual-2" },
+        fakeSession.user.id,
+        expect.any(String),
+      );
+    });
+
+    it("deletes a copy only on the target without the local check, the store holder or the agent", async () => {
+      enableTarget();
+      mockJobRunnerFindActive.mockImplementation(async (type) =>
+        type === "backup.schedule.run" ? { id: "holder-job", status: "running" } : null,
+      );
+      mockExecuteAndWait.mockClear();
+      const response = await app.inject({
+        method: "DELETE",
+        url: "/admin/services/backups/only-off-host",
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0105" },
+        payload: { locations: ["target"] },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(mockExecuteAndWait).not.toHaveBeenCalled();
+      expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
+        "backup.operation.run",
+        { operation: "delete", name: "only-off-host", locations: ["target"] },
+        fakeSession.user.id,
+        expect.any(String),
+      );
+      expect(callArg(mockWriteAuditLog, 0, 0)).toMatchObject({
+        action: "backup.delete",
+        targetId: "only-off-host",
+        details: { locations: ["target"], jobId: "job-123" },
+      });
+    });
+
+    it("refuses a delete naming the target while none is enabled, and malformed locations", async () => {
+      const refused = await app.inject({
+        method: "DELETE",
+        url: "/admin/services/backups/nightly",
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0106" },
+        payload: { locations: ["target"] },
+      });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toEqual({ error: "No backup target is enabled" });
+      for (const locations of [[], ["local", "local"], ["elsewhere"], "target"]) {
+        const response = await app.inject({
+          method: "DELETE",
+          url: "/admin/services/backups/nightly",
+          headers: { "idempotency-key": "route-retained-mutation-fixture-0107" },
+          payload: { locations },
+        });
+        expect(response.statusCode).toBe(400);
+      }
+      expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+    });
+
+    it("checks the local backup when a delete includes it", async () => {
+      enableTarget();
+      mockExecuteAndWait.mockResolvedValueOnce(listing());
+      const missing = await app.inject({
+        method: "DELETE",
+        url: "/admin/services/backups/nightly",
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0108" },
+        payload: { locations: ["local", "target"] },
+      });
+      expect(missing.statusCode).toBe(404);
+    });
   });
 });
 

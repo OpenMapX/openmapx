@@ -1232,6 +1232,15 @@ describe("settings and label", () => {
     );
   });
 
+  it("states the prefix the expiry rule must cover", async () => {
+    expect(
+      (await providerFor({ endpoint: "https://s3.example.com", prefix: "omx/prod" })).prefix?.(),
+    ).toBe("omx/prod/");
+    expect((await providerFor({ endpoint: "https://s3.example.com", prefix: "" })).prefix?.()).toBe(
+      "",
+    );
+  });
+
   it("normalises the prefix and applies defaults", () => {
     const settings = readS3TargetSettings({ ...base, prefix: "omx/prod" });
     expect(settings).toMatchObject({

@@ -11,7 +11,11 @@ import { JobOwnershipLost } from "./admin-job-state";
 import { getAdminOperation, parseAdminOperationInput } from "./admin-operation-catalog";
 import { assertKnownServiceIds, assertRegion } from "./admin-operation-input";
 import { invalidateBackupInventory, readBackupInventory } from "./backup-status";
-import type { JobContext } from "./job-runner";
+import { deleteTargetCopy } from "./backup-targets/delete-copy";
+import { invalidateTargetListing } from "./backup-targets/listing";
+import { activeBackupTarget, NO_BACKUP_TARGET_MESSAGE } from "./backup-targets/registry";
+import { UNKNOWN_INSTANCE_ID_MESSAGE } from "./backup-targets/retention";
+import { type JobContext, jobRunner } from "./job-runner";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
 import { checkpointServiceBatch, finishServiceBatch } from "./service-batch-result";
 import {
@@ -79,6 +83,79 @@ function backupJobLabels(purpose: "manual" | "scheduled", jobId: string): Record
   };
 }
 
+type BackupLocation = "local" | "target";
+
+/**
+ * Where a delete removes copies. A manual delete without locations removes
+ * both; a count-retention delete only the local backup, since the target
+ * keeps its own count.
+ */
+function deleteLocations(input: unknown, retention: boolean): BackupLocation[] {
+  if (input === undefined) return retention ? ["local"] : ["local", "target"];
+  if (
+    !Array.isArray(input) ||
+    input.length === 0 ||
+    new Set(input).size !== input.length ||
+    !input.every((location) => location === "local" || location === "target")
+  )
+    throw new Error("A backup delete names each location, local or target, at most once");
+  if (retention && input.includes("target"))
+    throw new Error("A retention delete removes only the local backup");
+  return input as BackupLocation[];
+}
+
+/**
+ * Deletes this instance's copy of `name` on the enabled target and returns
+ * the objects deleted. Without a target, a delete that named the target
+ * fails and any other skips it (null).
+ */
+async function deleteCopyOnTarget(
+  ctx: JobContext,
+  name: string,
+  named: boolean,
+): Promise<string[] | null> {
+  const target = activeBackupTarget();
+  if (!target) {
+    if (named) throw new Error(NO_BACKUP_TARGET_MESSAGE);
+    return null;
+  }
+  const { instanceId } = await readBackupInventory();
+  if (instanceId === null) throw new Error(UNKNOWN_INSTANCE_ID_MESSAGE);
+  try {
+    const deleted = await deleteTargetCopy(target, instanceId, name, ctx.signal);
+    await ctx.log(
+      deleted.length > 0
+        ? `Deleted the copy of ${name} on ${target.id}`
+        : `${target.id} holds no copy of ${name}`,
+    );
+    return deleted;
+  } finally {
+    invalidateTargetListing();
+  }
+}
+
+/**
+ * Enqueues the copy a create asked for, as its last step. While a copy or a
+ * restore test is queued or running, one long job at a time leaves it to the
+ * backup schedule, which copies the newest instance backup. Null when no
+ * copy was enqueued.
+ */
+async function enqueueCopyOfCreated(ctx: JobContext, name: string): Promise<string | null> {
+  if (!activeBackupTarget()) {
+    await ctx.log(`No backup target is enabled, so ${name} is not copied off the host`);
+    return null;
+  }
+  for (const type of ["backup.copy.run", "backup.verify.run"] as const) {
+    if (await jobRunner.findActive(type)) {
+      await ctx.log(
+        `A copy or a restore test is running, so the backup schedule copies the newest instance backup later instead of ${name} now`,
+      );
+      return null;
+    }
+  }
+  return jobRunner.enqueue("backup.copy.run", { name }, null);
+}
+
 /**
  * A `backup.operation.run` job: a manual create, a restore, or a delete,
  * manual or for count retention. Whatever its outcome, it drops the cached
@@ -101,6 +178,8 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
     stopRunning?: boolean;
     leaveStopped?: boolean;
     reason?: unknown;
+    copyOffHost?: unknown;
+    locations?: unknown;
   };
 
   const op = payload.operation;
@@ -124,7 +203,13 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
         },
         "admin-job.backup.create",
       );
-      return { operation: op, backupId: result.backupId };
+      const copyJobId =
+        payload.copyOffHost === true ? await enqueueCopyOfCreated(ctx, result.backupId) : null;
+      return {
+        operation: op,
+        backupId: result.backupId,
+        ...(copyJobId === null ? {} : { copyJobId }),
+      };
     }
     case "restore": {
       const backupId = nonEmptyString(payload.name);
@@ -151,6 +236,17 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
       assertValidBackupName(backupId);
       if (payload.reason !== undefined && payload.reason !== "retention")
         throw new Error(`Unsupported backup delete reason: ${String(payload.reason)}`);
+      const locations = deleteLocations(payload.locations, payload.reason === "retention");
+      // The target's copy goes first: a failure there leaves the local
+      // backup, so the delete can be asked for again.
+      const deletedOnTarget = locations.includes("target")
+        ? await deleteCopyOnTarget(ctx, backupId, payload.locations !== undefined)
+        : null;
+      const location = {
+        ...(payload.locations !== undefined ? { locations } : {}),
+        ...(deletedOnTarget === null ? {} : { deletedOnTarget }),
+      };
+      if (!locations.includes("local")) return { operation: op, backupId, ...location };
       const result = await executeAdminJobOperation(
         ctx,
         { kind: "backup.delete", backupId },
@@ -160,6 +256,7 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
         operation: op,
         backupId: result.backupId,
         ...(payload.reason === "retention" ? { reason: "retention" } : {}),
+        ...location,
       };
     }
     default:

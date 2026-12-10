@@ -28,6 +28,24 @@ export interface PublicLegalConfig {
   backupRetentionDays: number;
   /** Days administrator audit-log entries are kept (defaults to 365). */
   auditLogRetentionDays: number;
+  /**
+   * The enabled off-host backup target, named as the operator configured it,
+   * and whether its copies are encrypted (null when the instance could not
+   * tell); null while no target is enabled.
+   */
+  backupTarget: { label: string; encrypted: boolean | null } | null;
+}
+
+/** A label longer than any provider name the target accepts is not stated. */
+const BACKUP_TARGET_LABEL_MAX_LENGTH = 200;
+
+function backupTargetOf(raw: unknown): PublicLegalConfig["backupTarget"] {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const { label, encrypted } = raw as Record<string, unknown>;
+  if (typeof label !== "string") return null;
+  const text = label.trim();
+  if (!text || text.length > BACKUP_TARGET_LABEL_MAX_LENGTH) return null;
+  return { label: text, encrypted: typeof encrypted === "boolean" ? encrypted : null };
 }
 
 const asString = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -69,6 +87,7 @@ export async function fetchLegalConfig(): Promise<PublicLegalConfig | null> {
       privacySources: Array.isArray(data.privacySources) ? data.privacySources : [],
       backupRetentionDays: boundedNumber(data.backupRetentionDays, 30, 1, 36_500),
       auditLogRetentionDays: boundedNumber(data.auditLogRetentionDays, 365, 1, 36_500),
+      backupTarget: backupTargetOf(data.backupTarget),
     };
   } catch {
     return null;

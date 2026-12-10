@@ -32,6 +32,7 @@ const legal: PublicLegalConfig = {
   privacySources: [],
   backupRetentionDays: 14,
   auditLogRetentionDays: 730,
+  backupTarget: null,
 };
 
 function integration(id: string): IntegrationMetadata {
@@ -314,5 +315,54 @@ describe("privacy page backup statement", () => {
     expect(statement).toContain("Wiederherstellung nach einem Ausfall");
     expect(statement).toContain("Löschjournal");
     expect(statement).toContain("requests@example.test");
+  });
+
+  it("says the instance deletes backups at the end of the retention while no target is enabled", () => {
+    const en = backupStatement(render(<PrivacyContentEn legal={legal} />).container, "Backups");
+    expect(en).toContain("This instance deletes each backup when that period ends.");
+    expect(en).not.toContain("off this host");
+    const de = backupStatement(
+      render(<PrivacyContentDe legal={legal} />).container,
+      "Sicherungskopien",
+    );
+    expect(de).toContain("Diese Instanz löscht jede Sicherung, wenn diese Frist endet.");
+    expect(de).not.toContain("außerhalb dieses Servers");
+  });
+
+  it.each([
+    [true, "encrypted", "verschlüsselt"],
+    [false, "not encrypted", "nicht verschlüsselt"],
+  ])(
+    "names the off-host target and its expiry rule when copies are encrypted: %s",
+    (encrypted, en, de) => {
+      const withTarget = { ...legal, backupTarget: { label: "Example Storage", encrypted } };
+      const english = backupStatement(
+        render(<PrivacyContentEn legal={withTarget} />).container,
+        "Backups",
+      );
+      expect(english).toContain(
+        `Copies are also stored off this host with Example Storage, ${en}.`,
+      );
+      expect(english).toContain("the storage provider's expiry rule");
+      expect(english).toContain("under the same retention");
+      const german = backupStatement(
+        render(<PrivacyContentDe legal={withTarget} />).container,
+        "Sicherungskopien",
+      );
+      expect(german).toContain(
+        `Kopien werden außerdem außerhalb dieses Servers bei Example Storage gespeichert, ${de}.`,
+      );
+      expect(german).toContain("Ablaufregel des Speicheranbieters");
+    },
+  );
+
+  it("leaves the encryption unstated when the instance could not tell", () => {
+    const withTarget = { ...legal, backupTarget: { label: "Example Storage", encrypted: null } };
+    const english = backupStatement(
+      render(<PrivacyContentEn legal={withTarget} />).container,
+      "Backups",
+    );
+    expect(english).toContain("Copies are also stored off this host with Example Storage.");
+    expect(english).not.toContain("encrypted");
   });
 });

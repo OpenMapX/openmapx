@@ -26,13 +26,12 @@ import { type OpenedBackupStream, openBackupStream } from "../backup-streams";
 import { INTERRUPTED_BY_HANDOFF, INTERRUPTED_BY_UPDATE } from "../job-interruption";
 import type { JobContext } from "../job-runner";
 import { readReleaseStatus } from "../release-status";
-import { invalidateTargetListing, rememberLifecycleRule } from "./listing";
-import { activeBackupTarget } from "./registry";
+import { invalidateTargetListing, refusalText, rememberLifecycleRule } from "./listing";
+import { activeBackupTarget, NO_BACKUP_TARGET_MESSAGE } from "./registry";
 import { applyTargetRetention, targetNaming } from "./retention";
 
-export { INTERRUPTED_BY_HANDOFF, INTERRUPTED_BY_UPDATE };
+export { INTERRUPTED_BY_HANDOFF, INTERRUPTED_BY_UPDATE, NO_BACKUP_TARGET_MESSAGE };
 
-export const NO_BACKUP_TARGET_MESSAGE = "No backup target is enabled";
 /** How long the delete of an incomplete payload may take, apart from the job's own signal. */
 const INCOMPLETE_DELETE_TIMEOUT_MS = 60_000;
 
@@ -125,7 +124,7 @@ async function copyBackup(
     ({ lifecycleRule } = await provider.check(retentionDays, signal));
   } catch (error) {
     // A refusal replaces whatever an earlier check found.
-    rememberLifecycleRule(target.id, "unchecked");
+    rememberLifecycleRule(target.id, "unchecked", refusalText(error));
     throw error;
   }
   rememberLifecycleRule(target.id, lifecycleRule);

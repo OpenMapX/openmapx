@@ -37,6 +37,9 @@ const baseStatus: AdminBackupStatus = {
   count: 3,
   totalBytes: 12 * GiB,
   inventoryAvailable: true,
+  newestOffHostCopyAt: null,
+  encryption: "off",
+  target: null,
 };
 
 function serveStatus(overrides: Partial<AdminBackupStatus> = {}, status = 200) {
@@ -69,6 +72,44 @@ describe("BackupStatusStrip", () => {
     expect(await screen.findByText(/Next backup/)).toBeVisible();
     expect(screen.getByText(/50(\.0)? GB free/)).toBeVisible();
     expect(screen.getByText("Daily, at this instance's default time")).toBeVisible();
+  });
+
+  it("states whether copies are encrypted, and the target's facts only with a target", async () => {
+    serveStatus();
+    render(<BackupStatusStrip />, { wrapper });
+    expect(await screen.findByText("Encryption of copies and downloads")).toBeVisible();
+    expect(screen.getByText("Off")).toBeVisible();
+    expect(screen.queryByText("Newest off-host copy")).toBeNull();
+    expect(screen.queryByText("Expiry rule on the target")).toBeNull();
+  });
+
+  it("says when the target could not be listed yet and the rule is unknown", async () => {
+    serveStatus({
+      encryption: null,
+      target: {
+        id: "backup-target-s3",
+        label: "Example Storage",
+        prefix: null,
+        state: "pending",
+        error: null,
+        copyCount: null,
+        lifecycleRule: "unchecked",
+        refusal: null,
+        expiryDays: 31,
+        copiesNeedingRemovedKey: null,
+        unreadable: [],
+        lastCopy: null,
+        lastRetention: null,
+      },
+    });
+    render(<BackupStatusStrip />, { wrapper });
+    const newest = (await screen.findByText("Newest off-host copy")).parentElement as HTMLElement;
+    expect(newest).toHaveTextContent("Unknown");
+    const rule = screen.getByText("Expiry rule on the target").parentElement as HTMLElement;
+    expect(rule).toHaveTextContent("Unknown");
+    const encryption = screen.getByText("Encryption of copies and downloads")
+      .parentElement as HTMLElement;
+    expect(encryption).toHaveTextContent("Unknown");
   });
 
   it("says when the schedule is off", async () => {

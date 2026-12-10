@@ -1,5 +1,7 @@
 import type { PrivacySource } from "@openmapx/core/privacy";
 import type { FastifyPluginAsync } from "fastify";
+import { cachedBackupRecipients } from "../services/backup-status";
+import { activeBackupTarget } from "../services/backup-targets/registry";
 import { retentionPeriods } from "../services/retention-settings";
 import { resolveSettingValues } from "../services/settings";
 import { declareRouteAuth } from "../utils/route-auth";
@@ -29,6 +31,15 @@ const PUBLIC_LEGAL_SETTINGS = {
 } as const;
 type PublicLegalFact = keyof typeof PUBLIC_LEGAL_SETTINGS;
 
+/** The off-host target's name as the privacy page states it; its id when the provider cannot say. */
+function targetLabel(target: NonNullable<ReturnType<typeof activeBackupTarget>>): string {
+  try {
+    return target.provider.label();
+  } catch {
+    return target.id;
+  }
+}
+
 export const legalConfigRoute: FastifyPluginAsync = async (fastify) => {
   declareRouteAuth(fastify, "public");
 
@@ -37,6 +48,11 @@ export const legalConfigRoute: FastifyPluginAsync = async (fastify) => {
     const values = await resolveSettingValues(facts.map((fact) => PUBLIC_LEGAL_SETTINGS[fact]));
     const text = (fact: PublicLegalFact) => values[PUBLIC_LEGAL_SETTINGS[fact]] as string;
     const periods = await retentionPeriods();
+    // After the retention read, which asks the agent at most once a minute:
+    // whether copies are encrypted comes from that same answer, and stays
+    // unstated when the agent did not give one.
+    const target = activeBackupTarget();
+    const recipients = target ? cachedBackupRecipients() : null;
     const privacySources = (values[PUBLIC_LEGAL_SETTINGS.privacySources] as PrivacySource[]).map(
       ({ contactCode: _contactCode, instructionsCode: _instructionsCode, ...publicSource }) =>
         publicSource,
@@ -62,6 +78,12 @@ export const legalConfigRoute: FastifyPluginAsync = async (fastify) => {
       privacySources,
       backupRetentionDays: periods.backup,
       auditLogRetentionDays: periods.auditLog,
+      backupTarget: target
+        ? {
+            label: targetLabel(target),
+            encrypted: recipients === null ? null : recipients.length > 0,
+          }
+        : null,
     });
   });
 };

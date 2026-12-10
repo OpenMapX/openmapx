@@ -46,7 +46,8 @@ const state = vi.hoisted(() => ({
   cut: false,
 }));
 
-vi.mock("./registry", () => ({
+vi.mock("./registry", async (importActual) => ({
+  ...(await importActual<typeof import("./registry")>()),
   activeBackupTarget: () => (state.target ? { id: "fake-target", provider: state.target } : null),
 }));
 vi.mock("../backup-status", () => ({
@@ -300,7 +301,9 @@ describe("handleBackupCopyJob", () => {
         .filter((call) => call === "check").length;
     const checks = checkCount();
     invalidateTargetListing();
-    expect((await readTargetListing())?.lifecycleRule).toBe("unchecked");
+    const listing = await readTargetListing();
+    expect(listing?.lifecycleRule).toBe("unchecked");
+    expect(listing?.refusal).toBe("Add the expiry rule shown on the target page");
     expect(checkCount()).toBe(checks);
   });
 

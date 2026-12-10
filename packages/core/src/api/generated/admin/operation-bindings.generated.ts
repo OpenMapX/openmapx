@@ -146,6 +146,13 @@ export async function convergeAdminSystemRequest<T>(
 ): Promise<T> {
   return convergeAdminSystemBound<T>(url, options);
 }
+const copyAdminServiceBackupBound = bindAdminOperation("copyAdminServiceBackup");
+export async function copyAdminServiceBackupRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return copyAdminServiceBackupBound<T>(url, options);
+}
 const createAdminAccountBound = bindAdminOperation("createAdminAccount");
 export async function createAdminAccountRequest<T>(
   url: string,

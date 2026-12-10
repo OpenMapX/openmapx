@@ -425,10 +425,15 @@ function mergeFixture(base: unknown, overrides: unknown): unknown {
  * `FIXTURE_BACKUP_STATE`, the state the Backups page renders: `empty`,
  * `normal`, `running` (a scheduled backup holds the slot), `stale`, `failed`
  * (the last run and the last prune failed), `unsafe` (corrupt entries, an
- * unsafe one among them, and an import leftover) or `unavailable` (the agent
- * cannot list the store, so the list fails), each a set of answers in
- * `admin-backup-states.json` merged over the admin fixtures. Unset, the
- * admin fixtures answer as they are, which is the `normal` state.
+ * unsafe one among them, and an import leftover), `unavailable` (the agent
+ * cannot list the store, so the list fails), `offhost` (an S3 target with
+ * copies, one only on the target, a copy that needs a removed key and an
+ * unreadable sidecar), `copy-failed` (the last copy and the last cleanup on
+ * the target failed), `refused` (the target's check refused the bucket),
+ * `unencrypted` (a target without backup recipients) or `no-target`, each a
+ * set of answers in `admin-backup-states.json` merged over the admin
+ * fixtures. Unset, the admin fixtures answer as they are, which is the
+ * `normal` state.
  */
 const backupStates: Record<string, Record<string, object>> = JSON.parse(
   readFileSync(new URL("./admin-backup-states.json", import.meta.url), "utf8"),

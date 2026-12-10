@@ -7,6 +7,7 @@ import type { BackupTargetProvider } from "@openmapx/integration-framework/backu
  */
 
 export const ONLY_ONE_BACKUP_TARGET_MESSAGE = "Only one backup target is supported";
+export const NO_BACKUP_TARGET_MESSAGE = "No backup target is enabled";
 
 /** The loaded integration a provider belongs to, read live: setup can still fail after registering. */
 export interface BackupTargetOwner {

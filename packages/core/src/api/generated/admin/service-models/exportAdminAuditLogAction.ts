@@ -12,6 +12,7 @@ export const ExportAdminAuditLogAction = {
   ambient_placesrollback: "ambient_places.rollback",
   attentionacknowledge: "attention.acknowledge",
   authpolicyapply: "auth.policy.apply",
+  backupcopy: "backup.copy",
   backupcreate: "backup.create",
   backupdelete: "backup.delete",
   backupdownload: "backup.download",

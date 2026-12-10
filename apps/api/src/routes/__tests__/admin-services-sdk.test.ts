@@ -1757,6 +1757,9 @@ it("serves the backup status and the extended backup listing through the SDK", a
           count: 1,
           totalBytes: 42,
           inventoryAvailable: true,
+          newestOffHostCopyAt: null,
+          encryption: null,
+          target: null,
         },
       }),
     );

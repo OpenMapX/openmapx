@@ -54,6 +54,7 @@ const {
   readActiveBackupJob,
   readFailedCopyCount,
   readFailedRetentionDeletesSince,
+  readLastCopyRun,
   readLastCreateRun,
   readLastFailedCreateAt,
   readOldestJobCreatedAt,
@@ -130,6 +131,41 @@ describe("readRecentCopyRuns", () => {
     expect(where.sql).toContain(`"admin_job"."status" in ($2, $3)`);
     expect(where.params).toEqual(["backup.copy.run", "succeeded", "failed"]);
     expect(query.orderBy).toHaveLength(2);
+  });
+});
+
+describe("readLastCopyRun", () => {
+  it("reads the newest finished copy no interruption ended, with its name and error", async () => {
+    recorded.rows = [
+      [
+        {
+          id: "job-copy",
+          status: "failed",
+          name: "scheduled-01",
+          error: "Access denied",
+          finishedAt: new Date("2026-12-09T05:00:00.000Z"),
+          createdAt: new Date("2026-12-09T04:59:00.000Z"),
+        },
+      ],
+      [],
+    ];
+    await expect(readLastCopyRun()).resolves.toEqual({
+      jobId: "job-copy",
+      name: "scheduled-01",
+      outcome: "failed",
+      at: "2026-12-09T05:00:00.000Z",
+      error: "Access denied",
+    });
+    await expect(readLastCopyRun()).resolves.toBeNull();
+    const [query] = recorded.queries;
+    expect(query?.limit).toBe(1);
+    expect(query?.orderBy).toHaveLength(2);
+    const where = rendered(query?.where);
+    expect(where.sql).toContain(`"admin_job"."status" in ($2, $3)`);
+    expect(where.sql).toContain(
+      `("admin_job"."error" is null or not "admin_job"."error" IN ($4, $5, $6))`,
+    );
+    expect(where.params.slice(0, 3)).toEqual(["backup.copy.run", "succeeded", "failed"]);
   });
 });
 

@@ -78,6 +78,7 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
       "backup.delete",
       "backup.prune",
       "backup.download",
+      "backup.copy",
     ],
   },
   {

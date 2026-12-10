@@ -49,9 +49,21 @@ const inventory = vi.hoisted(() => ({
 vi.mock("../backup-status", () => ({
   readBackupInventory: (...args: unknown[]) => {
     inventory.read(...args);
-    return Promise.resolve({ backups: inventory.backups });
+    return Promise.resolve({ backups: inventory.backups, instanceId: INSTANCE });
   },
   invalidateBackupInventory: () => inventory.invalidate(),
+}));
+const INSTANCE = "11111111-1111-4111-8111-111111111111";
+const offHost = vi.hoisted(() => ({
+  target: null as unknown as
+    | import("../../__tests__/support/fake-backup-target").FakeBackupTarget
+    | null,
+  active: new Set<string>(),
+}));
+vi.mock("../backup-targets/registry", async (importActual) => ({
+  ...(await importActual<typeof import("../backup-targets/registry")>()),
+  activeBackupTarget: () =>
+    offHost.target ? { id: "backup-target-s3", provider: offHost.target } : null,
 }));
 vi.mock("../service-registry", () => ({
   getServiceRegistry: () => ({
@@ -67,8 +79,13 @@ vi.mock("../service-registry", () => ({
 const enqueue = vi.fn().mockResolvedValue("queued-job");
 const audit = vi.fn();
 vi.mock("../job-runner", () => ({
-  jobRunner: { enqueue: (...args: unknown[]) => enqueue(...args) },
+  jobRunner: {
+    enqueue: (...args: unknown[]) => enqueue(...args),
+    findActive: async (type: string) =>
+      offHost.active.has(type) ? { id: `active-${type}`, status: "running" } : null,
+  },
 }));
+const { fakeBackupTarget } = await import("../../__tests__/support/fake-backup-target");
 vi.mock("../../utils/audit-log", () => ({ writeAuditLog: (...args: unknown[]) => audit(...args) }));
 vi.mock("../../utils/require-admin", () => ({
   requireAdmin: async () => ({ user: { id: "admin" } }),
@@ -224,6 +241,128 @@ describe("admin job handlers", () => {
       runAdminOperationMock.mockRejectedValueOnce(new Error("agent failed"));
       await expect(handleBackupOperationJob(backupCtx(payload))).rejects.toThrow("agent failed");
       expect(inventory.invalidate).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("off-host copies of backup operations", () => {
+    const stored = (...names: string[]) => {
+      for (const name of names)
+        offHost.target?.objects.set(name, {
+          bytes: new Uint8Array([1]),
+          lastModified: "2026-12-01T00:00:00.000Z",
+        });
+    };
+    const beforeEachCase = () => {
+      runAdminOperationMock.mockClear();
+      enqueue.mockClear();
+      offHost.target = fakeBackupTarget();
+      offHost.active.clear();
+    };
+
+    it("enqueues a copy of a new manual backup as its last step when asked", async () => {
+      beforeEachCase();
+      const ctx = backupCtx({ operation: "create", name: "before-change", copyOffHost: true });
+      await expect(handleBackupOperationJob(ctx)).resolves.toEqual({
+        operation: "create",
+        backupId: "before-change",
+        copyJobId: "queued-job",
+      });
+      expect(enqueue).toHaveBeenCalledWith("backup.copy.run", { name: "before-change" }, null);
+      expect(agentCalls("backup.create")).toHaveLength(1);
+    });
+
+    it.each(["backup.copy.run", "backup.verify.run"])(
+      "leaves the copy to the schedule while a %s job is active",
+      async (type) => {
+        beforeEachCase();
+        offHost.active.add(type);
+        const ctx = backupCtx({ operation: "create", name: "before-change", copyOffHost: true });
+        await expect(handleBackupOperationJob(ctx)).resolves.toEqual({
+          operation: "create",
+          backupId: "before-change",
+        });
+        expect(enqueue).not.toHaveBeenCalled();
+        expect(ctx.log).toHaveBeenCalledWith(expect.stringMatching(/copy or a restore test/));
+      },
+    );
+
+    it("copies nothing when no target is enabled or the create did not ask", async () => {
+      beforeEachCase();
+      await handleBackupOperationJob(backupCtx({ operation: "create", name: "b" }));
+      offHost.target = null;
+      await handleBackupOperationJob(
+        backupCtx({ operation: "create", name: "b", copyOffHost: true }),
+      );
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it("deletes a copy only on the target without asking the agent", async () => {
+      beforeEachCase();
+      stored(`${INSTANCE}.b1.omxbackup.json`, `${INSTANCE}.b1.omxbackup.age`);
+      await expect(
+        handleBackupOperationJob(
+          backupCtx({ operation: "delete", name: "b1", locations: ["target"] }),
+        ),
+      ).resolves.toEqual({
+        operation: "delete",
+        backupId: "b1",
+        locations: ["target"],
+        deletedOnTarget: [`${INSTANCE}.b1.omxbackup.json`, `${INSTANCE}.b1.omxbackup.age`],
+      });
+      expect(agentCalls("backup.delete")).toEqual([]);
+      expect(offHost.target?.objects.size).toBe(0);
+    });
+
+    it("deletes both copies by default, the target's first", async () => {
+      beforeEachCase();
+      stored(`${INSTANCE}.b1.omxbackup.json`, `${INSTANCE}.b1.omxbackup`);
+      runAdminOperationMock.mockImplementationOnce(async (_ctx, operation) => {
+        // The target's copy is gone before the agent is asked.
+        expect(offHost.target?.objects.size).toBe(0);
+        return { backupId: operation.backupId };
+      });
+      await expect(
+        handleBackupOperationJob(backupCtx({ operation: "delete", name: "b1" })),
+      ).resolves.toMatchObject({ backupId: "b1", deletedOnTarget: expect.any(Array) });
+      expect(agentCalls("backup.delete")).toEqual([{ kind: "backup.delete", backupId: "b1" }]);
+    });
+
+    it("keeps the target's copies when count retention deletes a local backup", async () => {
+      beforeEachCase();
+      stored(`${INSTANCE}.b1.omxbackup.json`);
+      await handleBackupOperationJob(
+        backupCtx({ operation: "delete", name: "b1", reason: "retention" }),
+      );
+      expect(offHost.target?.calls()).toEqual([]);
+      expect(agentCalls("backup.delete")).toHaveLength(1);
+    });
+
+    it("fails a delete that names the target while none is enabled, and deletes locally by default", async () => {
+      beforeEachCase();
+      offHost.target = null;
+      await expect(
+        handleBackupOperationJob(
+          backupCtx({ operation: "delete", name: "b1", locations: ["target"] }),
+        ),
+      ).rejects.toThrow("No backup target is enabled");
+      await expect(
+        handleBackupOperationJob(backupCtx({ operation: "delete", name: "b1" })),
+      ).resolves.toEqual({ operation: "delete", backupId: "b1" });
+      await expect(
+        handleBackupOperationJob(
+          backupCtx({ operation: "delete", name: "b1", locations: ["elsewhere"] }),
+        ),
+      ).rejects.toThrow(/location/);
+    });
+
+    it("leaves the local backup when the target's delete fails", async () => {
+      beforeEachCase();
+      stored(`${INSTANCE}.b1.omxbackup.json`);
+      offHost.target?.failing("delete", new Error("Access denied"));
+      await expect(
+        handleBackupOperationJob(backupCtx({ operation: "delete", name: "b1" })),
+      ).rejects.toThrow("Access denied");
+      expect(agentCalls("backup.delete")).toEqual([]);
     });
   });
 

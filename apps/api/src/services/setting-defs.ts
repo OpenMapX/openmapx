@@ -588,7 +588,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: "backups.keepOffHost",
     label: "Daily backups kept off the host",
     description:
-      "How many daily backups the off-host target keeps; older ones are deleted. The backup retention period still applies. Defaults to 14. Not used by this release yet.",
+      "How many daily backups the off-host target keeps; older ones are deleted. The backup retention period still applies. Defaults to 14.",
     type: "number",
     env: true,
     default: 14,

@@ -28,6 +28,7 @@ const LEGAL: PublicLegalConfig = {
   privacySources: [],
   backupRetentionDays: 30,
   auditLogRetentionDays: 365,
+  backupTarget: null,
 };
 const contentByLocale = new Map<string, string>();
 function content(locale: (typeof LOCALES)[number]): string {

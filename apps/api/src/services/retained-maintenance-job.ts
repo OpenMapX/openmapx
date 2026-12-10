@@ -25,6 +25,7 @@ export type RetainedMaintenanceJobType = Extract<
   | "service.apply"
   | "service.batch.run"
   | "backup.operation.run"
+  | "backup.copy.run"
 >;
 export class MaintenanceRequestConflict extends Error {}
 function maintenanceRequestDigest(type: string, payload: unknown, actorId: string): string {

@@ -46,6 +46,11 @@ export interface BackupTargetUpload {
 export interface BackupTargetProvider {
   /** Shown in the admin UI and in the privacy disclosure, e.g. "S3 (Hetzner Object Storage)". */
   label(): string;
+  /**
+   * The key prefix objects are stored under, such as `openmapx/` or `""` for
+   * the bucket's top level. The admin page names it in the expiry rule to add.
+   */
+  prefix?(): string;
   /** Stores one object of exactly `size` bytes; returns the size the target reports after storing. */
   put(
     name: string,

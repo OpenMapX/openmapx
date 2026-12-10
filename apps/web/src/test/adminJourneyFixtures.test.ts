@@ -86,7 +86,20 @@ describe("admin journey fixtures", () => {
 
   it("offers every state the Backups page is shown in", () => {
     expect(Object.keys(backupStates).sort()).toEqual(
-      ["empty", "failed", "normal", "running", "stale", "unavailable", "unsafe"].sort(),
+      [
+        "copy-failed",
+        "empty",
+        "failed",
+        "no-target",
+        "normal",
+        "offhost",
+        "refused",
+        "running",
+        "stale",
+        "unavailable",
+        "unencrypted",
+        "unsafe",
+      ].sort(),
     );
     const status = (state: keyof typeof backupStates) =>
       merged(
@@ -112,6 +125,20 @@ describe("admin journey fixtures", () => {
     expect(unsafe.map((backup) => backup.corruptReason)).toEqual(
       expect.arrayContaining(["unsafe_entry", "missing_file"]),
     );
+    const target = (state: keyof typeof backupStates) =>
+      status(state).target as Record<string, unknown> | null;
+    expect(target("normal")).toBeNull();
+    expect(target("no-target")).toBeNull();
+    expect(target("offhost")).toMatchObject({ lifecycleRule: "present", refusal: null });
+    expect(target("offhost")?.copiesNeedingRemovedKey).not.toBeNull();
+    expect(target("copy-failed")?.lastCopy).toMatchObject({ outcome: "failed" });
+    expect(target("refused")?.refusal).toEqual(expect.any(String));
+    expect(status("unencrypted").encryption).toBe("off");
+    // A backup the list marks as copied is among the target's copies.
+    const offhost = backupStates.offhost["/api/admin/services/backups"];
+    const copies = new Set(offhost.target.copies.map((copy) => copy.name));
+    for (const backup of offhost.backups)
+      expect(copies.has(backup.name)).toBe(backup.locations.includes("target"));
   });
 
   it("marks a backup not fully restorable only for a cause the agent reports", () => {

@@ -10,13 +10,14 @@ import { useSettingText } from "@/lib/admin/useSettingText";
 
 /**
  * The `backups.*` settings this release acts on: the daily schedule and how
- * many backups the host keeps. The off-host count and the weekly restore test
- * stay stored but are not offered until a release uses them.
+ * many backups the host and the off-host target keep. The weekly restore test
+ * stays stored but is not offered until a release uses it.
  */
 const OFFERED_BACKUP_SETTINGS = [
   "backups.scheduleEnabled",
   "backups.scheduleTime",
   "backups.keepLocal",
+  "backups.keepOffHost",
 ] as const;
 
 export function BackupScheduleSettings() {

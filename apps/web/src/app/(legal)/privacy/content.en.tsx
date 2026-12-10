@@ -41,6 +41,7 @@ export default function PrivacyContent({
     serverLogRetentionDays,
     backupRetentionDays,
     auditLogRetentionDays,
+    backupTarget,
   } = legal;
   const T = privacyTitles("en");
   // Unknown extensions may add processing, so the overview keeps the bullet.
@@ -59,7 +60,7 @@ export default function PrivacyContent({
           mb: 4,
         }}
       >
-        Last updated: December 6, 2026
+        Last updated: December 10, 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -1261,8 +1262,17 @@ export default function PrivacyContent({
               {`backups are kept for up to ${backupRetentionDays} days under the configured backup retention`}{" "}
               and are used only to recover from failure, not for any other processing. Data deleted
               or changed recently may remain in backups until they expire: deleting live data does
-              not rewrite a backup. A restore replays a pseudonymous erasure journal, so a deleted
-              account stays deleted. To ask about your data in backups, write to {email}.
+              not rewrite a backup. This instance deletes each backup when that period ends.{" "}
+              {backupTarget &&
+                `Copies are also stored off this host with ${backupTarget.label}${
+                  backupTarget.encrypted === null
+                    ? ""
+                    : backupTarget.encrypted
+                      ? ", encrypted"
+                      : ", not encrypted"
+                }. They are deleted under the same retention, both by this instance and by the storage provider's expiry rule, which removes them even while this instance is unavailable. `}
+              A restore replays a pseudonymous erasure journal, so a deleted account stays deleted.
+              To ask about your data in backups, write to {email}.
             </Typography>
           </li>
           <li>

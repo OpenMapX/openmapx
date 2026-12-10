@@ -205,5 +205,308 @@
         "startedAt": "2026-11-20T04:23:04.000Z"
       }
     }
+  },
+  "offhost": {
+    "/api/admin/services/backups": {
+      "backups": [
+        {
+          "name": "backup-2026-11-19T04-23-00",
+          "createdAt": "2026-11-19T04:23:00.000Z",
+          "expiresAt": "2099-12-19T04:23:00.000Z",
+          "release": "2026.11.1",
+          "purpose": "scheduled",
+          "scope": "instance",
+          "labels": { "openmapx.purpose": "scheduled" },
+          "components": [
+            { "kind": "database", "serviceId": "postgis", "sizeBytes": 6442450944 },
+            {
+              "kind": "volume",
+              "serviceId": "valhalla",
+              "volumeId": "valhalla-tiles",
+              "sizeBytes": 10737418240
+            },
+            {
+              "kind": "volume",
+              "serviceId": "motis",
+              "volumeId": "motis-data",
+              "sizeBytes": 1610612736
+            },
+            { "kind": "recovery-kit", "sizeBytes": 8192 },
+            { "kind": "extension-state", "sizeBytes": 524288 }
+          ],
+          "checks": {
+            "integrity": { "at": "2026-11-19T05:02:00.000Z", "ok": true },
+            "restoreTest": {
+              "at": "2026-11-19T06:10:00.000Z",
+              "ok": true,
+              "durationMs": 412000,
+              "skipped": null
+            }
+          },
+          "restorable": true,
+          "extensions": [{ "id": "example-extension", "version": "1.2.0" }],
+          "serviceCount": 3,
+          "volumeCount": 2,
+          "totalBytes": 18790481920,
+          "locations": ["local", "target"]
+        },
+        {
+          "name": "pre-upgrade-2026-11-18",
+          "createdAt": "2026-11-18T16:40:00.000Z",
+          "expiresAt": "2099-12-18T16:40:00.000Z",
+          "release": "2026.11.1",
+          "purpose": "manual",
+          "scope": "services",
+          "labels": {},
+          "components": [
+            {
+              "kind": "volume",
+              "serviceId": "valhalla",
+              "volumeId": "valhalla-tiles",
+              "sizeBytes": 10737418240
+            }
+          ],
+          "checks": {
+            "integrity": { "at": "2026-11-18T16:52:00.000Z", "ok": true },
+            "restoreTest": null
+          },
+          "restorable": true,
+          "extensions": [],
+          "serviceCount": 1,
+          "volumeCount": 1,
+          "totalBytes": 10737418240,
+          "locations": ["local", "target"]
+        },
+        {
+          "name": "backup-2026-11-12T03-00-00",
+          "createdAt": "2026-11-12T03:00:00.000Z",
+          "expiresAt": "2099-12-12T03:00:00.000Z",
+          "release": "2026.10.3",
+          "purpose": "pre-update",
+          "scope": "services",
+          "labels": { "openmapx.purpose": "pre-update", "openmapx.targetRelease": "2026.11.1" },
+          "components": [
+            { "kind": "database", "serviceId": "postgis", "sizeBytes": 6174015488 },
+            { "kind": "future-kind", "sizeBytes": 1024 }
+          ],
+          "checks": { "integrity": null, "restoreTest": null },
+          "restorable": false,
+          "extensions": [],
+          "serviceCount": 1,
+          "volumeCount": 0,
+          "totalBytes": 6174016512,
+          "locations": ["local"]
+        },
+        {
+          "name": "backup-2026-11-05T03-00-00",
+          "createdAt": "2026-11-05T03:00:00.000Z",
+          "serviceCount": 0,
+          "volumeCount": 0,
+          "totalBytes": 0,
+          "corrupt": true,
+          "corruptReason": "invalid_manifest",
+          "locations": ["local"]
+        }
+      ],
+      "target": {
+        "id": "backup-target-s3",
+        "label": "Hetzner Object Storage",
+        "state": "listed",
+        "error": null,
+        "copies": [
+          {
+            "name": "backup-2026-11-19T04-23-00",
+            "createdAt": "2026-11-19T04:23:00.000Z",
+            "expiresAt": "2026-12-19T04:23:00.000Z",
+            "scope": "instance",
+            "purpose": "scheduled",
+            "sizeBytes": 18790481920,
+            "encrypted": true
+          },
+          {
+            "name": "pre-upgrade-2026-11-18",
+            "createdAt": "2026-11-18T16:40:00.000Z",
+            "expiresAt": "2026-12-18T16:40:00.000Z",
+            "scope": "services",
+            "purpose": "manual",
+            "sizeBytes": 10737418240,
+            "encrypted": true
+          },
+          {
+            "name": "backup-2026-11-16T04-23-00",
+            "createdAt": "2026-11-16T04:23:00.000Z",
+            "expiresAt": "2026-12-16T04:23:00.000Z",
+            "scope": "instance",
+            "purpose": "scheduled",
+            "sizeBytes": 18790481920,
+            "encrypted": true
+          }
+        ]
+      }
+    },
+    "/api/admin/services/backups/status": {
+      "newestOffHostCopyAt": "2026-11-19T04:23:00.000Z",
+      "encryption": "on",
+      "target": {
+        "id": "backup-target-s3",
+        "label": "Hetzner Object Storage",
+        "prefix": "openmapx/",
+        "state": "listed",
+        "error": null,
+        "copyCount": 3,
+        "lifecycleRule": "present",
+        "refusal": null,
+        "expiryDays": 31,
+        "copiesNeedingRemovedKey": { "count": 1, "until": "2026-12-16T04:23:00.000Z" },
+        "unreadable": [
+          {
+            "object": "6f1c2d9e-4b7a-4c1e-9f3a-2b8d7e5a1c40.backup-2026-11-10T04-23-00.omxbackup.json",
+            "reason": "Backup sidecar is not JSON"
+          }
+        ],
+        "lastCopy": {
+          "jobId": "aaaaaaaa-0000-4000-8000-000000000201",
+          "name": "backup-2026-11-19T04-23-00",
+          "outcome": "succeeded",
+          "at": "2026-11-19T05:12:00.000Z",
+          "error": null
+        },
+        "lastRetention": { "at": "2026-11-19T06:00:00.000Z", "ok": true, "error": null }
+      }
+    }
+  },
+  "copy-failed": {
+    "/api/admin/services/backups": {
+      "target": {
+        "id": "backup-target-s3",
+        "label": "Hetzner Object Storage",
+        "state": "listed",
+        "error": null,
+        "copies": [
+          {
+            "name": "backup-2026-11-16T04-23-00",
+            "createdAt": "2026-11-16T04:23:00.000Z",
+            "expiresAt": "2026-12-16T04:23:00.000Z",
+            "scope": "instance",
+            "purpose": "scheduled",
+            "sizeBytes": 18790481920,
+            "encrypted": true
+          }
+        ]
+      }
+    },
+    "/api/admin/services/backups/status": {
+      "newestOffHostCopyAt": "2026-11-16T04:23:00.000Z",
+      "encryption": "on",
+      "target": {
+        "id": "backup-target-s3",
+        "label": "Hetzner Object Storage",
+        "prefix": "openmapx/",
+        "state": "listed",
+        "error": null,
+        "copyCount": 1,
+        "lifecycleRule": "present",
+        "refusal": null,
+        "expiryDays": 31,
+        "copiesNeedingRemovedKey": null,
+        "unreadable": [],
+        "lastCopy": {
+          "jobId": "aaaaaaaa-0000-4000-8000-000000000202",
+          "name": "backup-2026-11-19T04-23-00",
+          "outcome": "failed",
+          "at": "2026-11-19T05:02:00.000Z",
+          "error": "S3 upload failed: 403 AccessDenied"
+        },
+        "lastRetention": {
+          "at": "2026-11-19T06:00:00.000Z",
+          "ok": false,
+          "error": "S3 delete failed: 403 AccessDenied"
+        }
+      }
+    }
+  },
+  "refused": {
+    "/api/admin/services/backups": {
+      "target": {
+        "id": "backup-target-s3",
+        "label": "Hetzner Object Storage",
+        "state": "listed",
+        "error": null,
+        "copies": []
+      }
+    },
+    "/api/admin/services/backups/status": {
+      "newestOffHostCopyAt": null,
+      "encryption": "on",
+      "target": {
+        "id": "backup-target-s3",
+        "label": "Hetzner Object Storage",
+        "prefix": "",
+        "state": "listed",
+        "error": null,
+        "copyCount": 0,
+        "lifecycleRule": "unchecked",
+        "refusal": "Versioned buckets keep deleted backups; add a rule that expires old versions, or use a bucket without versioning",
+        "expiryDays": 31,
+        "copiesNeedingRemovedKey": null,
+        "unreadable": [],
+        "lastCopy": {
+          "jobId": "aaaaaaaa-0000-4000-8000-000000000203",
+          "name": "backup-2026-11-19T04-23-00",
+          "outcome": "failed",
+          "at": "2026-11-19T05:00:00.000Z",
+          "error": "Versioned buckets keep deleted backups; add a rule that expires old versions, or use a bucket without versioning"
+        },
+        "lastRetention": null
+      }
+    }
+  },
+  "unencrypted": {
+    "/api/admin/services/backups": {
+      "target": {
+        "id": "backup-target-s3",
+        "label": "Hetzner Object Storage",
+        "state": "listed",
+        "error": null,
+        "copies": [
+          {
+            "name": "backup-2026-11-16T04-23-00",
+            "createdAt": "2026-11-16T04:23:00.000Z",
+            "expiresAt": "2026-12-16T04:23:00.000Z",
+            "scope": "instance",
+            "purpose": "scheduled",
+            "sizeBytes": 18790481920,
+            "encrypted": false
+          }
+        ]
+      }
+    },
+    "/api/admin/services/backups/status": {
+      "newestOffHostCopyAt": "2026-11-16T04:23:00.000Z",
+      "encryption": "off",
+      "target": {
+        "id": "backup-target-s3",
+        "label": "Hetzner Object Storage",
+        "prefix": "openmapx/",
+        "state": "listed",
+        "error": null,
+        "copyCount": 1,
+        "lifecycleRule": "present",
+        "refusal": null,
+        "expiryDays": 31,
+        "copiesNeedingRemovedKey": null,
+        "unreadable": [],
+        "lastCopy": null,
+        "lastRetention": { "at": "2026-11-19T06:00:00.000Z", "ok": true, "error": null }
+      }
+    }
+  },
+  "no-target": {
+    "/api/admin/services/backups": { "target": null },
+    "/api/admin/services/backups/status": {
+      "newestOffHostCopyAt": null,
+      "encryption": "off",
+      "target": null
+    }
   }
 }

@@ -184,6 +184,7 @@ export interface StoredTargetRun {
   targetId: string;
   finishedAt: string;
   ok: boolean;
+  error: string | null;
   lastFailedAt: string | null;
 }
 
@@ -194,6 +195,7 @@ export async function readTargetRuns(database: typeof db = db): Promise<StoredTa
       targetId: backupTargetRun.targetId,
       finishedAt: backupTargetRun.finishedAt,
       ok: backupTargetRun.ok,
+      error: backupTargetRun.error,
       lastFailedAt: backupTargetRun.lastFailedAt,
     })
     .from(backupTargetRun);
@@ -201,6 +203,7 @@ export async function readTargetRuns(database: typeof db = db): Promise<StoredTa
     targetId: row.targetId,
     finishedAt: row.finishedAt.toISOString(),
     ok: row.ok,
+    error: row.error,
     lastFailedAt: row.lastFailedAt?.toISOString() ?? null,
   }));
 }

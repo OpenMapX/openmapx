@@ -56,6 +56,7 @@ import {
   adminBackupDownloadRedirectHeadersSchema,
   adminBackupStatusSchema,
   adminServiceBackupCreateSchema,
+  adminServiceBackupDeleteSchema,
   adminServiceBackupParamsSchema,
   adminServiceBackupRestoreSchema,
   adminServiceBackupsSchema,
@@ -373,13 +374,29 @@ export const serviceAdminOperations = {
     request: {
       headers: adminServiceIdempotencyHeadersSchema,
       params: adminServiceBackupParamsSchema,
-      body: adminServiceEmptyMutationSchema,
+      body: adminServiceBackupDeleteSchema,
     },
     responses: {
       ...adminCommonResponses,
       200: adminJson(adminServiceAcceptedSchema),
       409: adminJson(httpErrorSchema),
       404: adminJson(httpErrorSchema),
+    },
+  },
+  copyAdminServiceBackup: {
+    method: "POST",
+    path: "/api/admin/services/backups/:name/copy",
+    auth: "admin",
+    request: {
+      headers: adminServiceIdempotencyHeadersSchema,
+      params: adminServiceBackupParamsSchema,
+      body: adminServiceEmptyMutationSchema,
+    },
+    responses: {
+      ...adminCommonResponses,
+      200: adminJson(adminServiceAcceptedSchema),
+      404: adminJson(httpErrorSchema),
+      409: adminJson(httpErrorSchema),
     },
   },
   downloadAdminServiceBackup: {

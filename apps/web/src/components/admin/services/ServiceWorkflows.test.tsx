@@ -141,7 +141,7 @@ const backup = {
   totalBytes: 1024,
 };
 /** What the list route adds to every answer. */
-const listExtras = { invalidEntryCount: 0, importLeftovers: [], retentionDays: 30 };
+const listExtras = { invalidEntryCount: 0, importLeftovers: [], retentionDays: 30, target: null };
 const backupStatus = {
   lastSucceededAt: at,
   lastInstanceBackupAt: null,
@@ -158,6 +158,9 @@ const backupStatus = {
   count: 1,
   totalBytes: 1024,
   inventoryAvailable: true,
+  newestOffHostCopyAt: null,
+  encryption: null,
+  target: null,
 };
 const operation: AdminOperationContract = {
   id: "update",

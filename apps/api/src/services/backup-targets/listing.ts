@@ -28,6 +28,8 @@ export interface TargetListing {
   sidecars: services.BackupSidecar[];
   unreadable: Array<{ object: string; reason: string }>;
   lifecycleRule: "present" | "unchecked";
+  /** Why the last check refused the target, when it did; the expiry rule then reads as unchecked. */
+  refusal: string | null;
   listedAt: string;
 }
 
@@ -114,11 +116,35 @@ export async function readTargetSidecars(
   return results.filter((entry) => entry !== null);
 }
 
-const lifecycleRules = new Map<string, "present" | "unchecked">();
+/** How much of a refusal's message the listing keeps. */
+const REFUSAL_MAX_LENGTH = 512;
 
-/** Remembers what the target's last `check()` said about its expiry rule. */
-export function rememberLifecycleRule(targetId: string, rule: "present" | "unchecked"): void {
-  lifecycleRules.set(targetId, rule);
+interface CheckOutcome {
+  rule: "present" | "unchecked";
+  refusal: string | null;
+}
+
+const lifecycleRules = new Map<string, CheckOutcome>();
+
+/**
+ * Remembers what the target's last `check()` said about its expiry rule and,
+ * when it refused the target, why.
+ */
+export function rememberLifecycleRule(
+  targetId: string,
+  rule: "present" | "unchecked",
+  refusal: string | null = null,
+): void {
+  lifecycleRules.set(targetId, {
+    rule,
+    refusal: refusal === null ? null : refusal.slice(0, REFUSAL_MAX_LENGTH),
+  });
+}
+
+/** The message of a refused `check()`, as the target page shows it. */
+export function refusalText(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  return text || "The target refused the check";
 }
 
 let generation = 0;
@@ -158,23 +184,26 @@ async function listTarget(
     (left, right) =>
       Date.parse(right.createdAt) - Date.parse(left.createdAt) || (left.name < right.name ? -1 : 1),
   );
-  let lifecycleRule = lifecycleRules.get(target.id);
-  if (lifecycleRule === undefined && retentionDays !== null) {
+  if (!lifecycleRules.has(target.id) && retentionDays !== null) {
     // Nothing in this process has checked the target yet. A refusal is
     // remembered too, so a refusing bucket is not probed at every listing;
     // the next copy checks again.
     try {
-      lifecycleRule = (await target.provider.check(retentionDays, signal)).lifecycleRule;
-    } catch {
-      lifecycleRule = "unchecked";
+      rememberLifecycleRule(
+        target.id,
+        (await target.provider.check(retentionDays, signal)).lifecycleRule,
+      );
+    } catch (error) {
+      rememberLifecycleRule(target.id, "unchecked", refusalText(error));
     }
-    rememberLifecycleRule(target.id, lifecycleRule);
   }
+  const checked = lifecycleRules.get(target.id);
   return {
     targetId: target.id,
     sidecars,
     unreadable,
-    lifecycleRule: lifecycleRule ?? "unchecked",
+    lifecycleRule: checked?.rule ?? "unchecked",
+    refusal: checked?.refusal ?? null,
     listedAt: new Date().toISOString(),
   };
 }

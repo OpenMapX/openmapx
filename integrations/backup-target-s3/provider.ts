@@ -910,6 +910,10 @@ export function createS3BackupTarget(
       return settings.privateEndpoint ? "S3 (self-hosted storage)" : `S3 (${endpoint.hostname})`;
     },
 
+    prefix() {
+      return prefix;
+    },
+
     async put(name, body, size, signal) {
       assertName(name);
       if (!Number.isSafeInteger(size) || size < 0)

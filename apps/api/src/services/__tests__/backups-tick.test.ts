@@ -270,7 +270,7 @@ const deps: BackupsTickDeps = {
       .reverse()
       .slice(0, limit)
       .map((job) => ({ status: job.status, error: job.error, finishedAt: job.finishedAt })),
-  targetRuns: async () => state.targetRuns,
+  targetRuns: async () => state.targetRuns.map((run) => ({ error: null, ...run })),
   raisedCopyFailureKeys: async () => state.raisedCopyFailureKeys,
   raiseAttention: async (input) => {
     state.attention.push(["raise", input]);

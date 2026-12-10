@@ -76,6 +76,17 @@ export async function readBackupInventory(
   }
 }
 
+/**
+ * The recipients the agent applies, from an inventory read within the last
+ * `BACKUP_INVENTORY_CACHE_MS`, without asking the agent; null when no such
+ * read holds them. Public readers use it after a read that may have filled
+ * the cache, so they never make the agent list the store on their own.
+ */
+export function cachedBackupRecipients(): string[] | null {
+  if (!cached || Date.now() - cached.startedAt > BACKUP_INVENTORY_CACHE_MS) return null;
+  return cached.inventory.recipients ?? null;
+}
+
 /** Drops the cached inventory; every read after this asks the agent again. */
 export function invalidateBackupInventory(): void {
   generation += 1;
@@ -172,6 +183,12 @@ export async function readBackupSummary(): Promise<BackupSummary> {
   return summarise(inventory, settings, lastFailedAt, new Date());
 }
 
+/** The backup status without the off-host target's fields, which `backup-targets/target-view` adds. */
+export type LocalBackupStatus = Omit<
+  AdminBackupStatus,
+  "newestOffHostCopyAt" | "encryption" | "target"
+>;
+
 /** The backups filesystem's figures, or null when storage cannot be read or no entry covers backups. */
 async function readBackupsFilesystem(): Promise<AdminBackupStatus["backupsFilesystem"]> {
   const status = await readStorageStatus();
@@ -197,7 +214,7 @@ async function readBackupsFilesystem(): Promise<AdminBackupStatus["backupsFilesy
  * default slot depends on the instance id the inventory carries). Throws when
  * the database does not answer.
  */
-export async function readAdminBackupStatus(): Promise<AdminBackupStatus> {
+export async function readAdminBackupStatus(): Promise<LocalBackupStatus> {
   const now = new Date();
   const [
     inventory,

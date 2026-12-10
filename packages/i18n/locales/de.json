@@ -6180,7 +6180,64 @@
         "concurrent": "Diagnose und Updateprüfung bleiben verfügbar, während eine Sicherung läuft.",
         "verifying": "Ein Wiederherstellungstest läuft.",
         "unavailable": "Der Stand der Sicherungen konnte nicht geladen werden.",
-        "storeUnavailable": "Der Sicherungsspeicher kann gerade nicht aufgelistet werden. Zeitplan, letzter Lauf und laufender Auftrag werden weiter angezeigt; die Liste erscheint wieder, sobald der Betriebs-Agent den Speicher lesen kann."
+        "storeUnavailable": "Der Sicherungsspeicher kann gerade nicht aufgelistet werden. Zeitplan, letzter Lauf und laufender Auftrag werden weiter angezeigt; die Liste erscheint wieder, sobald der Betriebs-Agent den Speicher lesen kann.",
+        "encryption": "Verschlüsselung von Kopien und Downloads",
+        "encryptionValue": "{state, select, on {An} off {Aus} other {Unbekannt}}",
+        "newestOffHostCopy": "Neueste externe Kopie",
+        "expiryRule": "Ablaufregel am Ziel",
+        "expiryRuleValue": "{state, select, present {Geprüft} refused {Bucket abgelehnt} unchecked {Konnte nicht geprüft werden} other {Unbekannt}}"
+      },
+      "copy": {
+        "action": "Jetzt extern kopieren",
+        "noTarget": "Es ist kein externes Ziel eingerichtet",
+        "corrupt": "Beschädigte Sicherung — kann nicht kopiert werden",
+        "copied": "Bereits außerhalb des Hosts kopiert",
+        "queued": "Kopie von {name} eingereiht ({jobId})",
+        "failed": "Die Kopie konnte nicht eingereiht werden.",
+        "alsoCopy": "Auch extern kopieren"
+      },
+      "delete": {
+        "locations": "Kopien löschen",
+        "local": "Auf diesem Host",
+        "target": "Am externen Ziel ({label})",
+        "noneSelected": "Wählen Sie mindestens einen Ort."
+      },
+      "target": {
+        "title": "Externe Kopien",
+        "none": "Es ist kein externes Ziel eingerichtet; Sicherungen liegen daher nur auf diesem Host. Geht der Host verloren, sind auch sie verloren.",
+        "copiesTo": "Kopien gehen an {label}.",
+        "setup": "S3-Sicherungsziel einrichten",
+        "settings": "Einstellungen des Ziels",
+        "pending": "Die Kopien am Ziel werden aufgelistet…",
+        "listFailed": "Das Ziel konnte nicht aufgelistet werden: {error}",
+        "copies": "{count, plural, =0 {Noch keine Kopien dieser Instanz am Ziel.} one {# Kopie dieser Instanz am Ziel.} other {# Kopien dieser Instanz am Ziel.}}",
+        "rule": "Ablauf (Expiration): {days} Tage für das Präfix {prefix}; unvollständige Multipart-Uploads nach 1 Tag abbrechen",
+        "ruleDaysUnknown": "Aufbewahrungsdauer der Sicherungen plus eins",
+        "rulePrefixRoot": "(oberste Ebene des Buckets)",
+        "ruleChecked": "Die Ablaufregel des Buckets wurde geprüft. Sie löscht Kopien auch, während diese Instanz nicht läuft:",
+        "ruleUnchecked": "Die Ablaufregel des Buckets konnte nicht geprüft werden. Stellen Sie sicher, dass der Bucket diese Regel hat, damit Kopien auch gelöscht werden, während diese Instanz nicht läuft:",
+        "ruleNeeded": "Die Regel, die der Bucket braucht:",
+        "refusedTitle": "Der Bucket wurde abgelehnt",
+        "refused": "Es wird nichts kopiert, bis der Bucket die Prüfung besteht: {detail}",
+        "unencryptedTitle": "Externe Kopien sind nicht verschlüsselt",
+        "unencrypted": "Diese Kopien enthalten den Geheimschlüssel der Instanz und ihr Anmeldegeheimnis. Wer sie lesen kann, kann gespeicherte Zugangsdaten entschlüsseln und sich als Nutzer dieser Instanz ausgeben.",
+        "unencryptedHint": "Fügen Sie unten in der Plattformkonfiguration Sicherungsempfänger hinzu, damit neue Kopien verschlüsselt werden.",
+        "lastCopyFailed": "Die letzte Kopie von {name} ist am {at} fehlgeschlagen: {error}",
+        "retentionFailed": "Die letzte Bereinigung am Ziel ist am {at} fehlgeschlagen: {error}",
+        "removedKey": "{count, plural, one {# Kopie braucht noch einen entfernten Schlüssel} other {# Kopien brauchen noch einen entfernten Schlüssel}}, bis {until}. Bewahren Sie diesen privaten Schlüssel bis dahin auf.",
+        "unreadable": "{count, plural, one {# Kopie am Ziel konnte nicht gelesen werden} other {# Kopien am Ziel konnten nicht gelesen werden}}. Sie werden gelöscht, sobald sie ablaufen.",
+        "unreadableItem": "{object}: {detail}",
+        "onlyOnTarget": "Nur am Ziel",
+        "copyFacts": "Erstellt {created}, läuft ab {expires}, {size}, {encrypted, select, yes {verschlüsselt} other {nicht verschlüsselt}}",
+        "deleteCopy": "Kopie am Ziel löschen",
+        "deleteCopyNamed": "Kopie von {name} am Ziel löschen",
+        "deleteAll": "Kopien dieser Instanz am Ziel löschen",
+        "deleteTitle": "Kopien am Ziel löschen",
+        "deleteOne": "Die Kopie von <strong>{name}</strong> bei {label} löschen? Eine lokale Sicherung dieses Namens bleibt erhalten.",
+        "deleteMany": "{count, plural, one {Die # Kopie dieser Instanz} other {Alle # Kopien dieser Instanz}} bei {label} löschen? Lokale Sicherungen bleiben erhalten.",
+        "deleteQueued": "{count, plural, one {# Löschung eingereiht} other {# Löschungen eingereiht}}",
+        "deleteFailed": "Die Löschung konnte nicht eingereiht werden.",
+        "deletePartlyQueued": "{count, plural, =0 {Keine Löschung wurde eingereiht} one {# Löschung wurde eingereiht} other {# Löschungen wurden eingereiht}}, bevor dies abgelehnt wurde: {error}"
       },
       "download": {
         "action": "Sicherung herunterladen",
@@ -6214,7 +6271,9 @@
         "unsafeDeleteRefused": "Dieser Eintrag ist kein Sicherungsverzeichnis und kann daher hier nicht gelöscht werden. Entfernen Sie ihn auf dem Host.",
         "importLeftovers": "{count, plural, one {Ein abgebrochener Import hat ein Verzeichnis hinterlassen} other {Abgebrochene Importe haben # Verzeichnisse hinterlassen}}: {names}. Die nächste geplante Bereinigung entfernt sie.",
         "invalidEntries": "{count, plural, one {# Sicherungseintrag konnte nicht validiert werden} other {# Sicherungseinträge konnten nicht validiert werden}}",
-        "expiresValue": "Läuft ab am {at}"
+        "expiresValue": "Läuft ab am {at}",
+        "locations": "Speicherorte",
+        "location": "{location, select, local {Dieser Host} target {Extern} other {{location}}}"
       },
       "restore": {
         "components": "Wiederherzustellende Dienste",
@@ -6937,7 +6996,7 @@
         },
         "keepOffHost": {
           "label": "Außerhalb des Hosts aufbewahrte tägliche Sicherungen",
-          "description": "Wie viele tägliche Sicherungen das externe Ziel aufbewahrt; ältere werden gelöscht. Die Aufbewahrungsfrist für Sicherungen gilt weiterhin. Standard: 14. Wird von dieser Version noch nicht verwendet."
+          "description": "Wie viele tägliche Sicherungen das externe Ziel aufbewahrt; ältere werden gelöscht. Die Aufbewahrungsfrist für Sicherungen gilt weiterhin. Standard: 14."
         },
         "verifyWeekly": {
           "label": "Wöchentlicher Wiederherstellungstest",
@@ -7143,6 +7202,7 @@
       "ambient_places_rollback": "Orte in der Nähe zurückgesetzt",
       "attention_acknowledge": "Hinweis bestätigt",
       "auth_policy_apply": "Anmelderichtlinie angewendet",
+      "backup_copy": "Sicherung außerhalb des Hosts kopiert",
       "backup_create": "Sicherung erstellt",
       "backup_delete": "Sicherung gelöscht",
       "backup_download": "Sicherung heruntergeladen",

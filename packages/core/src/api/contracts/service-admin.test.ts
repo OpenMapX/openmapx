@@ -78,6 +78,7 @@ const inventory = [
   ["createAdminServiceBackup", "POST", "/services/backups"],
   ["restoreAdminServiceBackup", "POST", "/services/backups/:name/restore"],
   ["deleteAdminServiceBackup", "DELETE", "/services/backups/:name"],
+  ["copyAdminServiceBackup", "POST", "/services/backups/:name/copy"],
   ["downloadAdminServiceBackup", "GET", "/services/backups/:name/download"],
   ["getAdminDeployment", "GET", "/deployment"],
   ["getAdminComposePreview", "GET", "/compose/preview"],
@@ -553,6 +554,7 @@ describe("canonical complete service administration contracts", () => {
           serviceCount: 1,
           volumeCount: 0,
           totalBytes: 1,
+          locations: ["local", "target"],
         },
       ],
       warnings: ["1 backup entry could not be validated"],
@@ -560,8 +562,50 @@ describe("canonical complete service administration contracts", () => {
       root: "ops-agent-managed",
       importLeftovers: [],
       retentionDays: 30,
+      target: {
+        id: "backup-target-s3",
+        label: "S3 (Example Storage)",
+        state: "listed",
+        error: null,
+        copies: [
+          {
+            name: "scheduled",
+            createdAt: at,
+            expiresAt: at,
+            scope: "instance",
+            purpose: "scheduled",
+            sizeBytes: 1,
+            encrypted: true,
+          },
+        ],
+      },
     };
     expect(response("listAdminServiceBackups", 200, backups)).toEqual(backups);
+    expect(response("listAdminServiceBackups", 200, { ...backups, target: null })).toMatchObject({
+      target: null,
+    });
+    expect(
+      contracts.adminServiceBackupsSchema.safeParse({
+        ...backups,
+        backups: [{ ...backups.backups[3], locations: ["elsewhere"] }],
+      }).success,
+    ).toBe(false);
+    const ops = contracts.serviceAdminOperations;
+    for (const body of [
+      undefined,
+      {},
+      { locations: ["target"] },
+      { locations: ["local", "target"] },
+    ])
+      expect(ops.deleteAdminServiceBackup.request.body.safeParse(body).success).toBe(true);
+    for (const body of [
+      { locations: [] },
+      { locations: ["local", "local"] },
+      { locations: ["elsewhere"] },
+      { locations: "target" },
+    ])
+      expect(ops.deleteAdminServiceBackup.request.body.safeParse(body).success).toBe(false);
+    expect(ops.copyAdminServiceBackup.request.body.safeParse({ force: true }).success).toBe(false);
     expect(
       contracts.adminServiceBackupsSchema.safeParse({
         ...backups,
@@ -613,6 +657,7 @@ describe("canonical complete service administration contracts", () => {
       "createAdminServiceBackup",
       "restoreAdminServiceBackup",
       "deleteAdminServiceBackup",
+      "copyAdminServiceBackup",
       "checkAdminServices",
       "startAdminCompose",
       "stopAdminCompose",
@@ -633,8 +678,16 @@ describe("canonical complete service administration contracts", () => {
     expect(
       ops.createAdminServiceBackup.request.body.parse({ scope: { serviceIds: ["postgis"] } }),
     ).toEqual({ scope: { serviceIds: ["postgis"] } });
-    for (const body of [{ scope: { serviceIds: [] } }, { scope: {} }, { purpose: "pre-update" }])
+    for (const body of [
+      { scope: { serviceIds: [] } },
+      { scope: {} },
+      { purpose: "pre-update" },
+      { copyOffHost: "yes" },
+    ])
       expect(ops.createAdminServiceBackup.request.body.safeParse(body).success).toBe(false);
+    expect(ops.createAdminServiceBackup.request.body.parse({ copyOffHost: true })).toEqual({
+      copyOffHost: true,
+    });
     expect(
       ops.runAdminServicesBulkAction.request.body.parse({
         action: "build",

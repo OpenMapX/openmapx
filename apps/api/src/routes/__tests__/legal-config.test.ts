@@ -48,6 +48,15 @@ vi.mock("../../db/schema", () => ({
 const readBackupInventoryPages = vi.hoisted(() => vi.fn());
 vi.mock("../../services/backup-inventory", () => ({ readBackupInventoryPages }));
 
+// The off-host target: none unless a test names one.
+const offHostTarget = vi.hoisted(() => ({ label: null as string | null }));
+vi.mock("../../services/backup-targets/registry", () => ({
+  activeBackupTarget: () =>
+    offHostTarget.label === null
+      ? null
+      : { id: "backup-target-s3", provider: { label: () => offHostTarget.label } },
+}));
+
 function inventoryRetention(retentionDays: number | null) {
   readBackupInventoryPages.mockResolvedValue({
     backups: [],
@@ -75,6 +84,7 @@ afterAll(() => app?.close());
 
 beforeEach(() => {
   selectResolveWith = [];
+  offHostTarget.label = null;
   invalidateBackupInventory();
   readBackupInventoryPages.mockRejectedValue(new Error("agent unavailable"));
   for (const key of [
@@ -128,6 +138,7 @@ describe("GET /legal-config", () => {
       privacySources: [],
       backupRetentionDays: 30,
       auditLogRetentionDays: 365,
+      backupTarget: null,
     });
   });
 
@@ -168,6 +179,7 @@ describe("GET /legal-config", () => {
       privacySources: [],
       backupRetentionDays: 30,
       auditLogRetentionDays: 730,
+      backupTarget: null,
     });
   });
 
@@ -267,6 +279,47 @@ describe("GET /legal-config", () => {
     ];
     const body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
     expect(body.backupRetentionDays).toBe(45);
+  });
+
+  it("names the enabled off-host target and whether its copies are encrypted", async () => {
+    offHostTarget.label = "S3 (Example Storage)";
+    inventoryRetention(30);
+    let body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
+    expect(body.backupTarget).toEqual({ label: "S3 (Example Storage)", encrypted: null });
+
+    invalidateBackupInventory();
+    readBackupInventoryPages.mockResolvedValue({
+      backups: [],
+      warningCount: 0,
+      importLeftovers: [],
+      lastPrune: null,
+      retentionDays: 30,
+      verifying: false,
+      instanceId: null,
+      recipients: ["age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"],
+    });
+    body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
+    expect(body.backupTarget).toEqual({ label: "S3 (Example Storage)", encrypted: true });
+
+    invalidateBackupInventory();
+    readBackupInventoryPages.mockResolvedValue({
+      backups: [],
+      warningCount: 0,
+      importLeftovers: [],
+      lastPrune: null,
+      retentionDays: 30,
+      verifying: false,
+      instanceId: null,
+      recipients: [],
+    });
+    body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
+    expect(body.backupTarget).toEqual({ label: "S3 (Example Storage)", encrypted: false });
+
+    // The agent not answering leaves the encryption unstated.
+    invalidateBackupInventory();
+    readBackupInventoryPages.mockRejectedValue(new Error("agent unavailable"));
+    body = (await app.inject({ method: "GET", url: "/legal-config" })).json();
+    expect(body.backupTarget).toEqual({ label: "S3 (Example Storage)", encrypted: null });
   });
 
   it("asks a failing agent once for repeated requests", async () => {

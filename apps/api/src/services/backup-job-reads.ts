@@ -210,6 +210,43 @@ export async function readRecentCopyRuns(
   }));
 }
 
+/** The newest finished copy that no restart, update or handoff cut short, or null. */
+export async function readLastCopyRun(): Promise<{
+  jobId: string;
+  name: string | null;
+  outcome: "succeeded" | "failed";
+  at: string;
+  error: string | null;
+} | null> {
+  const [row] = await db
+    .select({
+      id: adminJob.id,
+      status: adminJob.status,
+      name: sql<string | null>`${adminJob.payload}->>'name'`,
+      error: adminJob.error,
+      finishedAt: adminJob.finishedAt,
+      createdAt: adminJob.createdAt,
+    })
+    .from(adminJob)
+    .where(
+      and(
+        eq(adminJob.type, "backup.copy.run"),
+        inArray(adminJob.status, [...FINISHED]),
+        or(isNull(adminJob.error), not(INTERRUPTED_SQL)),
+      ),
+    )
+    .orderBy(...newestFirst)
+    .limit(1);
+  if (!row) return null;
+  return {
+    jobId: row.id,
+    name: typeof row.name === "string" ? row.name : null,
+    outcome: row.status === "succeeded" ? "succeeded" : "failed",
+    at: (row.finishedAt ?? row.createdAt).toISOString(),
+    error: row.status === "succeeded" ? null : row.error,
+  };
+}
+
 /** When the oldest job still in the table was created, or null when there is none. */
 export async function readOldestJobCreatedAt(): Promise<string | null> {
   const [row] = await db.select({ at: min(adminJob.createdAt) }).from(adminJob);

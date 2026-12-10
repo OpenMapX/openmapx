@@ -1,4 +1,5 @@
 import { services } from "@openmapx/core/server";
+import { BackupTargetError } from "@openmapx/integration-framework/backup-target";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type FakeBackupTarget,
@@ -130,6 +131,21 @@ describe("readTargetListing", () => {
     rememberLifecycleRule("refusing", "present");
     invalidateTargetListing();
     expect((await readTargetListing())?.lifecycleRule).toBe("present");
+  });
+
+  it("keeps why the last check refused the bucket until a check passes", async () => {
+    state.targetId = "refused-with-reason";
+    state.target?.failing(
+      "check",
+      new BackupTargetError("unsafe-bucket", "Locked buckets keep deleted backups"),
+    );
+    expect((await readTargetListing())?.refusal).toBe("Locked buckets keep deleted backups");
+    rememberLifecycleRule("refused-with-reason", "unchecked");
+    invalidateTargetListing();
+    expect((await readTargetListing())?.refusal).toBeNull();
+    rememberLifecycleRule("refused-with-reason", "unchecked", "x".repeat(2000));
+    invalidateTargetListing();
+    expect((await readTargetListing())?.refusal).toHaveLength(512);
   });
 
   it("refuses while the instance id is not known", async () => {
