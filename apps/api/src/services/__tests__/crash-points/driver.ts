@@ -38,6 +38,7 @@ import {
   createControlRootOperationKey,
   OPS_PROTOCOL_VERSION,
   OPS_PUBLIC_ERROR_MESSAGES,
+  type OpsJobStatus,
   RELEASE_HELPER_IMAGE_LABEL,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
@@ -1893,16 +1894,17 @@ export class CrashHost {
     operationId: string,
   ): Promise<{ status: number; state?: string; errorClass?: string }> {
     const response = await this.agentRequest("GET", `/v1/operations/${operationId}`);
+    // A status names a failed operation's class in its own `errorClass`; a
+    // refused read names its class in the error envelope.
     const body = response.body as {
-      result?: { state?: string; error?: { class?: string } };
+      result?: Partial<Pick<OpsJobStatus, "state" | "errorClass">>;
       error?: { class?: string };
     };
+    const errorClass = body.result?.errorClass ?? body.error?.class;
     return {
       status: response.status,
       ...(body.result?.state ? { state: body.result.state } : {}),
-      ...(body.result?.error?.class || body.error?.class
-        ? { errorClass: body.result?.error?.class ?? body.error?.class }
-        : {}),
+      ...(errorClass ? { errorClass } : {}),
     };
   }
 

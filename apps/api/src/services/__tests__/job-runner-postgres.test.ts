@@ -66,6 +66,7 @@ describe.skipIf(
   let root: string;
   const ids: string[] = [];
   beforeAll(async () => {
+    holdPump();
     const connectionUrl = process.env.OPENMAPX_ADMIN_JOB_TEST_DATABASE_URL;
     if (!connectionUrl) throw new Error("Explicit synthetic DB required");
     client = postgres(connectionUrl, {
@@ -85,10 +86,17 @@ describe.skipIf(
   });
   afterEach(async () => {
     vi.restoreAllMocks();
+    // The pump stays held across the whole file, with no await between the
+    // restore and the new spy. A pump timer one case scheduled would
+    // otherwise fire between cases, and a real pump keeps reading queued rows
+    // until none is left: it claims the next case's jobs and, with no
+    // handler registered here, fails them at once.
+    holdPump();
     vi.useRealTimers();
     if (ids.length) await state.db.delete(adminJob).where(inArray(adminJob.id, ids.splice(0)));
   });
   afterAll(async () => {
+    vi.restoreAllMocks();
     await client?.end({ timeout: 2 });
     if (root) await rm(root, { recursive: true });
     vi.unstubAllEnvs();
@@ -140,7 +148,6 @@ describe.skipIf(
   };
 
   it("two concurrent update requests create exactly one job", async () => {
-    holdPump();
     const admissionMarker = randomUUID();
     const outcomes = await Promise.allSettled([
       jobRunner.enqueue("system.update", { operation: "check", admissionMarker }, null),
@@ -156,7 +163,6 @@ describe.skipIf(
   });
 
   it("serializes an update against diagnostics but admits it once the active job is terminal", async () => {
-    holdPump();
     const admissionMarker = randomUUID();
     const first = await jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null);
     await expect(
@@ -179,7 +185,6 @@ describe.skipIf(
   });
 
   it("does not serialize other job types behind an active update", async () => {
-    holdPump();
     const admissionMarker = randomUUID();
     await jobRunner.enqueue("system.update", { operation: "check", admissionMarker }, null);
     const others = await Promise.all([
@@ -192,7 +197,6 @@ describe.skipIf(
   });
 
   it("refuses an update while a scheduled backup holds the maintenance slot", async () => {
-    holdPump();
     const admissionMarker = randomUUID();
     const slot = new Date().toISOString();
     await jobRunner.enqueue("backup.schedule.run", { slot, admissionMarker }, null);
@@ -218,7 +222,6 @@ describe.skipIf(
     ["an update check", "after"],
     ["an update check", "before"],
   ] as const)("admits %s beside a scheduled backup, enqueued %s it", async (reader, order) => {
-    holdPump();
     const admissionMarker = randomUUID();
     const enqueueBackup = () =>
       jobRunner.enqueue("backup.schedule.run", { slot: admissionMarker, admissionMarker }, null);
@@ -242,7 +245,6 @@ describe.skipIf(
   });
 
   it("admits a copy and a verification one at a time, beside a scheduled backup", async () => {
-    holdPump();
     const admissionMarker = randomUUID();
     await jobRunner.enqueue(
       "backup.verify.run",
@@ -261,7 +263,6 @@ describe.skipIf(
   });
 
   it("answers a retained copy request that meets an active verification as an active-maintenance conflict", async () => {
-    holdPump();
     const admissionMarker = randomUUID();
     const actor = `synthetic-${admissionMarker}`;
     // Not an administrator: deleting the last one is refused, and the
@@ -1180,7 +1181,6 @@ describe.skipIf(
   });
 
   it("fails an interrupted diagnostics job and resumes an interrupted restart by observation", async () => {
-    holdPump();
     const operationKey = "opk1_diagnosticsrestart01";
     const operationId = "job1_diagnosticsrestart01";
     const diagnostics = await seed("system.diagnostics.collect", {
