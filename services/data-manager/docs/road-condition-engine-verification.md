@@ -52,6 +52,21 @@ was 3.14 km northbound and 3.09 km southbound. A heading-0 exclusion lengthened
 only the northbound route, to 5.44 km. A heading-180 exclusion lengthened only
 the southbound route, to 5.37 km. Without a heading, both directions detoured.
 
+## Shortcut edges
+
+Valhalla's bidirectional search and cost matrix travel shortcut edges and read a shortcut's own `traffic.tar` record (`GraphTile::GetSpeed`, `GraphTile::IsClosed`); the time-dependent search skips shortcuts. `valhalla_ways_to_edges` lists no shortcuts, so the live writer derives each shortcut's record from the regular edges beneath it (`shortcut-edges.ts`, following `shortcut_recovery_t::recover_shortcut` of the pinned release). The synthetic fixture above is too small to contain a travelled shortcut.
+
+Verified locally on 2026-12-10 with the pinned image (`valhalla 3.9.1`, digest above), default hierarchy limits and the Geofabrik Brandenburg extract, on a 264 km depart-now car route from 51.499 N, 13.530 E to 53.316 N, 13.863 E. The marked edge lies on a secondary road 22 km into the route, under a shortcut the search expanded. Each row is the bidirectional route (`prioritize_bidirectional`, as OpenMapX requests it). The time-dependent search chose another road for this trip even without traffic, so it offers no comparison here.
+
+| Written to `traffic.tar` | Regular edges only               | Regular edges and their shortcut |
+| ------------------------ | -------------------------------- | -------------------------------- |
+| 6 km/h on the stretch    | 263.6 km, drives the stretch     | 281.6 km, avoids it              |
+| One edge closed          | 263.6 km, drives the closed edge | 281.6 km, avoids it              |
+
+On the opposite direction of the same trip, a closed edge 39 km before the destination was driven with regular records only (271.9 km) and avoided with the shortcut record (262.4 km). Recovery found all 25,866 shortcuts of that graph and all 9,764 of a Mecklenburg-Vorpommern graph, the counts `valhalla_build_tiles` logged.
+
+Limits of this evidence: an edge 12 km from the origin was avoided even without a shortcut record, because the search still expanded the regular edges there. With default limits neither graph had a highway-level (motorway, trunk, primary) shortcut travelled, even on a 323 km route; those came into use only after lowering `thor.bidirectional_astar.hierarchy_limits.max_up_transitions` for level 1 below its default of 400. Whether a denser or national graph reaches that default was not measured.
+
 ## Engine-owned watchdog and container loss
 
 The pinned image already contains Python 3; `services/valhalla/scripts/traffic-watchdog.py` uses only its standard library. It is the engine container's PID 1 and owns the original image entrypoint process group. It takes the shared writer lock, validates every index/tile bound and clears retained records **before** starting Valhalla, preserving the tar inode. During serving it checks the journal every two seconds. A lapsed lease (expired nonempty effects, an abandoned pending write, an uncertain journal) is cleared in place under the writer lock while the engine keeps serving: every record is bounds-checked and cleared, and the state and journal say nothing is written, so the next data-manager write starts from a known empty extract. A lease renewed while the lock was awaited is left alone. Only a missing, corrupt or impossible journal, or a clear that fails, stops the engine group; container restart clears offline before serving again. This protects against losing the entire data-manager container, in addition to DM's independent worker supervisor, without taking routing down while data-manager restarts.

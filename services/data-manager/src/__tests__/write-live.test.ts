@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type EdgeOverride, edgeKey } from "../jobs/traffic/conditions-to-edges.js";
 import { createLiveTrafficWriter } from "../jobs/traffic/live-writer-client.js";
+import type { ShortcutEdges } from "../jobs/traffic/shortcut-edges.js";
 import { encodeClosedTrafficSpeed, encodeTrafficSpeed } from "../jobs/traffic/traffic-speed.js";
 import type { WayEdge } from "../jobs/traffic/ways-to-edges.js";
 import { writeLiveTraffic as writeDirect } from "../jobs/traffic/write-live.js";
@@ -218,6 +219,8 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic %s", (mode) => {
       outOfBounds: 0,
       closedEdges: 0,
       cappedEdges: 0,
+      shortcutEdges: 0,
+      closedShortcuts: 0,
       overridesUnresolved: 0,
       appliedObservationIds: [],
     });
@@ -289,6 +292,8 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic %s", (mode) => {
       outOfBounds: 0,
       closedEdges: 0,
       cappedEdges: 0,
+      shortcutEdges: 0,
+      closedShortcuts: 0,
       overridesUnresolved: 0,
       appliedObservationIds: [],
     });
@@ -319,6 +324,8 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic %s", (mode) => {
       outOfBounds: 0,
       closedEdges: 0,
       cappedEdges: 0,
+      shortcutEdges: 0,
+      closedShortcuts: 0,
       overridesUnresolved: 0,
       appliedObservationIds: [],
     });
@@ -343,6 +350,8 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic %s", (mode) => {
       outOfBounds: 0,
       closedEdges: 0,
       cappedEdges: 0,
+      shortcutEdges: 0,
+      closedShortcuts: 0,
       overridesUnresolved: 0,
       appliedObservationIds: [],
     });
@@ -378,6 +387,8 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic %s", (mode) => {
       outOfBounds: 0,
       closedEdges: 0,
       cappedEdges: 0,
+      shortcutEdges: 0,
+      closedShortcuts: 0,
       overridesUnresolved: 0,
       appliedObservationIds: [],
     });
@@ -409,6 +420,8 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic %s", (mode) => {
       outOfBounds: 0,
       closedEdges: 0,
       cappedEdges: 0,
+      shortcutEdges: 0,
+      closedShortcuts: 0,
       overridesUnresolved: 0,
       appliedObservationIds: [],
     });
@@ -441,6 +454,8 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic %s", (mode) => {
       outOfBounds: 0,
       closedEdges: 0,
       cappedEdges: 0,
+      shortcutEdges: 0,
+      closedShortcuts: 0,
       overridesUnresolved: 0,
       appliedObservationIds: [],
     });
@@ -470,6 +485,8 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic %s", (mode) => {
       outOfBounds: 0,
       closedEdges: 0,
       cappedEdges: 0,
+      shortcutEdges: 0,
+      closedShortcuts: 0,
       overridesUnresolved: 0,
       appliedObservationIds: [],
     });
@@ -508,6 +525,8 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic %s", (mode) => {
       outOfBounds: 1,
       closedEdges: 0,
       cappedEdges: 0,
+      shortcutEdges: 0,
+      closedShortcuts: 0,
       overridesUnresolved: 0,
       appliedObservationIds: [],
     });
@@ -546,6 +565,8 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic %s", (mode) => {
       outOfBounds: 0,
       closedEdges: 0,
       cappedEdges: 0,
+      shortcutEdges: 0,
+      closedShortcuts: 0,
       overridesUnresolved: 0,
       appliedObservationIds: [],
     });
@@ -646,6 +667,8 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic overrides %s", (m
       outOfBounds: 0,
       closedEdges: 1,
       cappedEdges: 0,
+      shortcutEdges: 0,
+      closedShortcuts: 0,
       overridesUnresolved: 0,
       appliedObservationIds: ["a:1"],
     });
@@ -674,6 +697,8 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic overrides %s", (m
       outOfBounds: 0,
       closedEdges: 0,
       cappedEdges: 1,
+      shortcutEdges: 0,
+      closedShortcuts: 0,
       overridesUnresolved: 1,
       appliedObservationIds: [],
     });
@@ -882,6 +907,8 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic overrides %s", (m
       outOfBounds: 1,
       closedEdges: 0,
       cappedEdges: 0,
+      shortcutEdges: 0,
+      closedShortcuts: 0,
       overridesUnresolved: 1,
       // The closure never reached the tar, so its observation must NOT be
       // credited: a caller that trusted this would skip its own exclusion.
@@ -1031,5 +1058,304 @@ describe.each(["direct", "worker"] as const)("writeLiveTraffic overrides %s", (m
       version: 3,
     });
     expect(readTileHeader(tarPath, TILE_DATA_OFFSET).lastUpdate).toBeGreaterThan(1_700_000_000n);
+  });
+});
+
+const SHORTCUT_INDEX = 5;
+const SECOND_PART_INDEX = 4;
+/** A 10 km shortcut over the forward edge (1 km) and a second edge (9 km at 90 km/h). */
+const SHORTCUT: ShortcutEdges = {
+  level: LEVEL,
+  tile: TILE,
+  index: SHORTCUT_INDEX,
+  parts: [
+    { level: LEVEL, tile: TILE, index: FORWARD_INDEX, length: 1000, speed: 100 },
+    { level: LEVEL, tile: TILE, index: SECOND_PART_INDEX, length: 9000, speed: 90 },
+  ],
+};
+const recordOffsetOf = (index: number): number =>
+  TILE_DATA_OFFSET + TRAFFIC_TILE_HEADER_SIZE + TRAFFIC_SPEED_RECORD_SIZE * index;
+
+describe.each(["direct", "worker"] as const)("writeLiveTraffic shortcuts %s", (mode) => {
+  const owner = createLiveTrafficWriter();
+  const writeLiveTraffic = mode === "direct" ? writeDirect : owner.write;
+  afterAll(() => owner.close());
+  let dir: string;
+  let tarPath: string;
+  let statePath: string;
+  const wayId = 7001;
+  const waysToEdges = new Map<number, WayEdge[]>([[wayId, [FORWARD_EDGE]]]);
+  const jam = `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,10,100,jam\n`;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "openmapx-traffic-live-shortcut-"));
+    tarPath = join(dir, "traffic.tar");
+    statePath = join(dir, "live-state.json");
+    writeFileSync(tarPath, buildFixtureTar({ level: LEVEL, tile: TILE, edgeCount: EDGE_COUNT }));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("closes the shortcut above a closed edge, which a search on the shortcut reads instead", async () => {
+    const res = await writeLiveTraffic({
+      tarPath,
+      statePath,
+      csv: EMPTY_CSV,
+      waysToEdges,
+      overrides: overrideMap({ closed: true, observationId: "a:1", edge: FORWARD_EDGE }),
+      shortcuts: [SHORTCUT],
+    });
+
+    expect(res).toMatchObject({
+      written: 1,
+      closedEdges: 1,
+      shortcutEdges: 1,
+      closedShortcuts: 1,
+      overridesUnresolved: 0,
+      appliedObservationIds: ["a:1"],
+    });
+    expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeClosedTrafficSpeed());
+    expect(readRecordBytes(tarPath, recordOffsetOf(SHORTCUT_INDEX))).toEqual(
+      encodeClosedTrafficSpeed(),
+    );
+    // The open edge beneath the same shortcut keeps no record of its own.
+    expect(readRecordBytes(tarPath, recordOffsetOf(SECOND_PART_INDEX))).toEqual(Buffer.alloc(8));
+  });
+
+  it("gives the shortcut the speed that takes as long as its edges do in a jam", async () => {
+    const res = await writeLiveTraffic({
+      tarPath,
+      statePath,
+      csv: jam,
+      waysToEdges,
+      shortcuts: [SHORTCUT],
+    });
+
+    expect(res).toMatchObject({ written: 1, shortcutEdges: 1, closedShortcuts: 0 });
+    // 1 km at the measured 10 km/h and 9 km at the graph's 90 km/h take
+    // 0.2 h: 50 km/h over the shortcut's 10 km, far below its free 91 km/h.
+    expect(readRecordBytes(tarPath, recordOffsetOf(SHORTCUT_INDEX))).toEqual(
+      encodeTrafficSpeed(50),
+    );
+    expect(decodeOverallAndBreakpoint1(readRecordBytes(tarPath, forwardRecordOffset()))).toEqual({
+      overall: 5,
+      breakpoint1: 255,
+    });
+  });
+
+  it("applies a speed cap on an edge to the shortcut above it", async () => {
+    await writeLiveTraffic({
+      tarPath,
+      statePath,
+      csv: `way_id,dir,current_kph,free_flow_kph,los\n${wayId},f,100,100,free_flow\n`,
+      waysToEdges,
+      overrides: overrideMap({
+        closed: false,
+        capKph: 10,
+        observationId: "cap:1",
+        edge: FORWARD_EDGE,
+      }),
+      shortcuts: [SHORTCUT],
+    });
+    expect(readRecordBytes(tarPath, recordOffsetOf(SHORTCUT_INDEX))).toEqual(
+      encodeTrafficSpeed(50),
+    );
+  });
+
+  it("leaves a shortcut without a record while none of its edges is measured", async () => {
+    const res = await writeLiveTraffic({
+      tarPath,
+      statePath,
+      csv: EMPTY_CSV,
+      waysToEdges,
+      shortcuts: [SHORTCUT],
+    });
+    expect(res).toMatchObject({ written: 0, shortcutEdges: 0 });
+    expect(readRecordBytes(tarPath, recordOffsetOf(SHORTCUT_INDEX))).toEqual(Buffer.alloc(8));
+  });
+
+  it("clears the shortcut the cycle its edges stop carrying a value", async () => {
+    await writeLiveTraffic({ tarPath, statePath, csv: jam, waysToEdges, shortcuts: [SHORTCUT] });
+    const res = await writeLiveTraffic({
+      tarPath,
+      statePath,
+      csv: EMPTY_CSV,
+      waysToEdges,
+      shortcuts: [SHORTCUT],
+    });
+    expect(res).toMatchObject({ written: 0, shortcutEdges: 0 });
+    expect(readRecordBytes(tarPath, recordOffsetOf(SHORTCUT_INDEX))).toEqual(
+      encodeTrafficSpeed(null),
+    );
+    expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeTrafficSpeed(null));
+  });
+
+  it("withdraws a closure whose shortcut record cannot be written", async () => {
+    const warn = vi.fn();
+    const res = await writeLiveTraffic({
+      tarPath,
+      statePath,
+      csv: EMPTY_CSV,
+      waysToEdges,
+      overrides: overrideMap({ closed: true, observationId: "a:1", edge: FORWARD_EDGE }),
+      shortcuts: [{ ...SHORTCUT, index: EDGE_COUNT + 3 }],
+      ...(mode === "direct" ? { logger: { warn } } : {}),
+    });
+
+    // The edge itself is closed, but a search travelling the shortcut would
+    // pass it, so the observation may not count as applied.
+    expect(res).toMatchObject({
+      closedEdges: 1,
+      closedShortcuts: 0,
+      overridesUnresolved: 1,
+      outOfBounds: 1,
+      appliedObservationIds: [],
+    });
+    expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeClosedTrafficSpeed());
+  });
+
+  it("does not credit a closure that may lie under a shortcut while the shortcuts are unknown", async () => {
+    // The same tile on the arterial level, where shortcuts exist.
+    const level = 1;
+    writeFileSync(tarPath, buildFixtureTar({ level, tile: TILE, edgeCount: EDGE_COUNT }));
+    const edge: WayEdge = { ...FORWARD_EDGE, level };
+    const write = (shortcuts: ShortcutEdges[] | null) =>
+      writeLiveTraffic({
+        tarPath,
+        statePath,
+        csv: EMPTY_CSV,
+        waysToEdges: new Map([[wayId, [edge]]]),
+        overrides: overrideMap({ closed: true, observationId: "a:1", edge }),
+        shortcuts,
+      });
+
+    expect(await write(null)).toMatchObject({
+      closedEdges: 1,
+      overridesUnresolved: 1,
+      outOfBounds: 0,
+      appliedObservationIds: [],
+    });
+    expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeClosedTrafficSpeed());
+    // Known to lie under no shortcut, the same closure counts as applied.
+    expect(await write([])).toMatchObject({
+      overridesUnresolved: 0,
+      appliedObservationIds: ["a:1"],
+    });
+  });
+
+  it("credits a closure on the local level, which has no shortcuts, whatever is known", async () => {
+    const res = await writeLiveTraffic({
+      tarPath,
+      statePath,
+      csv: EMPTY_CSV,
+      waysToEdges,
+      overrides: overrideMap({ closed: true, observationId: "a:1", edge: FORWARD_EDGE }),
+      shortcuts: null,
+    });
+    expect(res).toMatchObject({ overridesUnresolved: 0, appliedObservationIds: ["a:1"] });
+  });
+
+  it("does not credit a closure under a shortcut whose edges are not certain", async () => {
+    const res = await writeLiveTraffic({
+      tarPath,
+      statePath,
+      csv: EMPTY_CSV,
+      waysToEdges,
+      overrides: overrideMap({ closed: true, observationId: "a:1", edge: FORWARD_EDGE }),
+      shortcuts: [{ ...SHORTCUT, unrecovered: true }],
+    });
+
+    expect(res).toMatchObject({
+      closedEdges: 1,
+      shortcutEdges: 0,
+      overridesUnresolved: 1,
+      outOfBounds: 0,
+      appliedObservationIds: [],
+    });
+    // The edge is closed all the same; the shortcut gets no record.
+    expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeClosedTrafficSpeed());
+    expect(readRecordBytes(tarPath, recordOffsetOf(SHORTCUT_INDEX))).toEqual(Buffer.alloc(8));
+  });
+
+  it("writes no speed for a shortcut whose edges are not certain", async () => {
+    const res = await writeLiveTraffic({
+      tarPath,
+      statePath,
+      csv: jam,
+      waysToEdges,
+      shortcuts: [{ ...SHORTCUT, unrecovered: true }],
+    });
+    expect(res).toMatchObject({ written: 1, shortcutEdges: 0, overridesUnresolved: 0 });
+    expect(readRecordBytes(tarPath, recordOffsetOf(SHORTCUT_INDEX))).toEqual(Buffer.alloc(8));
+  });
+
+  it("does not credit a closure whose shortcut lies in a tile the archive lacks", async () => {
+    const res = await writeLiveTraffic({
+      tarPath,
+      statePath,
+      csv: EMPTY_CSV,
+      waysToEdges,
+      overrides: overrideMap({ closed: true, observationId: "a:1", edge: FORWARD_EDGE }),
+      shortcuts: [{ ...SHORTCUT, tile: TILE + 1 }],
+    });
+    expect(res).toMatchObject({
+      closedShortcuts: 0,
+      overridesUnresolved: 1,
+      outOfBounds: 0,
+      appliedObservationIds: [],
+    });
+  });
+
+  it("replaces a closed shortcut record by a speed once only a jam remains beneath it", async () => {
+    await writeLiveTraffic({
+      tarPath,
+      statePath,
+      csv: jam,
+      waysToEdges,
+      overrides: overrideMap({ closed: true, observationId: "a:1", edge: FORWARD_EDGE }),
+      shortcuts: [SHORTCUT],
+    });
+    expect(readRecordBytes(tarPath, recordOffsetOf(SHORTCUT_INDEX))).toEqual(
+      encodeClosedTrafficSpeed(),
+    );
+    const res = await writeLiveTraffic({
+      tarPath,
+      statePath,
+      csv: jam,
+      waysToEdges,
+      shortcuts: [SHORTCUT],
+    });
+    expect(res).toMatchObject({ shortcutEdges: 1, closedShortcuts: 0 });
+    expect(readRecordBytes(tarPath, recordOffsetOf(SHORTCUT_INDEX))).toEqual(
+      encodeTrafficSpeed(50),
+    );
+  });
+
+  it("never lets a shortcut entry overwrite a measured edge, and withholds a closure beneath it", async () => {
+    const secondEdge: WayEdge = { ...FORWARD_EDGE, index: SECOND_PART_INDEX };
+    const res = await writeLiveTraffic({
+      tarPath,
+      statePath,
+      csv: jam,
+      waysToEdges,
+      overrides: overrideMap({ closed: true, observationId: "a:1", edge: secondEdge }),
+      // An index of another graph: its "shortcut" is this graph's measured edge.
+      shortcuts: [{ ...SHORTCUT, index: FORWARD_INDEX, parts: [SHORTCUT.parts[1] as never] }],
+    });
+    expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeTrafficSpeed(10));
+    expect(res).toMatchObject({ overridesUnresolved: 1, appliedObservationIds: [] });
+  });
+
+  it("never lets a shortcut entry overwrite a measured edge", async () => {
+    await writeLiveTraffic({
+      tarPath,
+      statePath,
+      csv: jam,
+      waysToEdges,
+      shortcuts: [{ ...SHORTCUT, index: FORWARD_INDEX, parts: [SHORTCUT.parts[0] as never] }],
+    });
+    expect(readRecordBytes(tarPath, forwardRecordOffset())).toEqual(encodeTrafficSpeed(10));
   });
 });

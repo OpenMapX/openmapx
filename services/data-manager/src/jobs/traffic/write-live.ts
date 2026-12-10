@@ -15,6 +15,7 @@ import { atomicWriteFile } from "../../utils/atomic-write.js";
 import { type EdgeOverride, edgeKey } from "./conditions-to-edges.js";
 import { recordTrafficGraphSuccess, trafficEvidencePath } from "./evidence.js";
 import { readTrafficGraphGeneration } from "./graph-generation.js";
+import { mayLieUnderShortcut, type ShortcutEdges, shortcutLiveValue } from "./shortcut-edges.js";
 import { encodeClosedTrafficSpeed, encodeTrafficSpeed } from "./traffic-speed.js";
 import type { WayEdge } from "./ways-to-edges.js";
 
@@ -86,6 +87,19 @@ export interface WriteLiveTrafficDeps {
    * reverts next cycle.
    */
   overrides?: Map<string, EdgeOverride & { edge: WayEdge }>;
+  /**
+   * The shortcut edges above the edges this cycle may write, each with the
+   * regular edges it replaces. Valhalla's bidirectional search and its matrix
+   * travel a shortcut instead of those edges and read the shortcut's own
+   * record, so every shortcut with a closed or measured edge beneath it gets a
+   * record derived from them (see `shortcutLiveValue`).
+   *
+   * `null` says the shortcuts are unknown, because no index matches the
+   * way→edge map. No shortcut is written then, and a closed edge on a level
+   * that has shortcuts is written but not credited: nothing shows that a
+   * search travelling a shortcut would be turned away from it.
+   */
+  shortcuts?: readonly ShortcutEdges[] | null;
   /** Where the write-state (successfully-written edge identities) is persisted. Defaults under `DATA_DIR`. */
   statePath?: string;
   /** Versioned dashboard evidence path. Defaults beside `statePath`. */
@@ -95,8 +109,9 @@ export interface WriteLiveTrafficDeps {
 
 export interface WriteLiveTrafficResult {
   /**
-   * Number of `TrafficSpeed` records actually written this cycle — one per
-   * edge, so an edge carrying both a CSV speed and an override counts once.
+   * Number of `TrafficSpeed` records actually written this cycle for regular
+   * edges — one per edge, so an edge carrying both a CSV speed and an override
+   * counts once. Shortcut records are counted in `shortcutEdges`.
    */
   written: number;
   /** Number of CSV rows whose way_id was found in `waysToEdges`. */
@@ -118,12 +133,22 @@ export interface WriteLiveTrafficResult {
    */
   cappedEdges: number;
   /**
+   * Shortcut records written from the regular edges beneath them, closed ones
+   * included. Optional, like `closedShortcuts`, so a stand-in writer that knows
+   * no shortcuts needs neither.
+   */
+  shortcutEdges?: number;
+  /** Of those, the shortcuts written as CLOSED because an edge beneath them is closed. */
+  closedShortcuts?: number;
+  /**
    * Override edges that could NOT be applied because their tile is absent from
    * this tar or their index is out of range — a closure that silently does
    * nothing is exactly what an operator needs to see. Kept separate from
    * `outOfBounds` (the tar/way-map version-mismatch signal): a missing tile is
    * an expected way-vintage gap, not a mismatch. An out-of-range override edge
-   * therefore increments BOTH counters.
+   * therefore increments BOTH counters. A shortcut above a closed edge whose
+   * own record could not be written as closed counts here as well: the closure
+   * then does not hold for a search that travels the shortcut.
    */
   overridesUnresolved: number;
   /**
@@ -133,6 +158,8 @@ export interface WriteLiveTrafficResult {
    * ALL of an event's per-request exclusions once it sees the id here, so a
    * partially-applied event must not appear — the graph would be closed on
    * some of its edges and wide open on the rest, with nothing excluding them.
+   * The same holds for a closed edge whose shortcut record was not written,
+   * and for one that may lie under a shortcut while the shortcuts are unknown.
    */
   appliedObservationIds: string[];
 }
@@ -186,6 +213,8 @@ interface PlannedWrite {
    */
   observationId: string | null;
   contributorIds: string[];
+  /** A shortcut record, derived from the regular edges beneath it. */
+  shortcut?: true;
 }
 
 /**
@@ -492,6 +521,8 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
     let closedEdges = 0;
     let cappedEdges = 0;
     let overridesUnresolved = 0;
+    let shortcutEdges = 0;
+    let closedShortcuts = 0;
     const writtenObservationIds = new Set<string>();
     // Observations with at least one override edge that did NOT resolve. They
     // are subtracted from the written set at the end, so a partially-applied
@@ -596,6 +627,61 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       });
     }
 
+    // Shortcut records come last, from the merged outcome of the regular edges
+    // beneath them, so a closure or a cap reaches a shortcut the same cycle it
+    // reaches its edges and leaves it the cycle it leaves them.
+    for (const shortcut of deps.shortcuts ?? []) {
+      // Every closed edge beneath the shortcut answers for its record, and
+      // loses its credit when that record cannot be written as closed.
+      const closing = new Set<string>();
+      for (const part of shortcut.parts) {
+        const below = planned.get(edgeKey(part));
+        if (below?.closed && !below.shortcut)
+          for (const id of below.contributorIds) closing.add(id);
+      }
+      const withholdClosures = (): void => {
+        if (closing.size === 0) return;
+        overridesUnresolved++;
+        for (const id of closing) unresolvedObservationIds.add(id);
+      };
+      const key = edgeKey(shortcut);
+      // An unrecovered shortcut gets no record: which edges it replaces is not
+      // certain. Nor does one whose id is a way's edge: a shortcut never is,
+      // so the index belongs to another graph and must not overwrite the edge.
+      if (shortcut.unrecovered || planned.has(key)) {
+        withholdClosures();
+        continue;
+      }
+      const value = shortcutLiveValue(shortcut, (part) => {
+        const below = planned.get(edgeKey(part));
+        if (!below) return undefined;
+        return below.closed ? { closed: true } : { closed: false, kph: below.kph };
+      });
+      if (value === null) continue;
+      const offset = resolveIdentityOffset(idxMap, shortcut, noteOutOfBounds);
+      if (offset === null) {
+        if (value.closed) withholdClosures();
+        continue;
+      }
+      planned.set(key, {
+        offset,
+        kph: value.closed ? null : value.kph,
+        closed: value.closed,
+        capped: false,
+        observationId: null,
+        contributorIds: value.closed ? [...closing] : [],
+        shortcut: true,
+      });
+    }
+
+    if (deps.shortcuts === null) {
+      for (const edge of planned.values()) {
+        if (!edge.closed || !mayLieUnderShortcut(edge.offset.identity.level)) continue;
+        overridesUnresolved++;
+        for (const id of edge.contributorIds) unresolvedObservationIds.add(id);
+      }
+    }
+
     const identities = new Map((previousIdentities ?? []).map((id) => [edgeKey(id), id]));
     for (const { offset } of planned.values())
       identities.set(edgeKey(offset.identity), offset.identity);
@@ -644,12 +730,17 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       }
     }
     if (validUntil <= Date.now()) planned.clear();
-    for (const { offset, kph, closed, capped, contributorIds } of planned.values()) {
+    for (const { offset, kph, closed, capped, contributorIds, shortcut } of planned.values()) {
       const record = closed ? encodeClosedTrafficSpeed() : encodeTrafficSpeed(kph);
       writeSync(fd, record, 0, TRAFFIC_SPEED_RECORD_SIZE, offset.recordOffset);
-      written++;
-      if (closed) closedEdges++;
-      if (capped) cappedEdges++;
+      if (shortcut) {
+        shortcutEdges++;
+        if (closed) closedShortcuts++;
+      } else {
+        written++;
+        if (closed) closedEdges++;
+        if (capped) cappedEdges++;
+      }
       // Recorded only here, after the record is on disk; the unresolved set is
       // subtracted below so a partly-written observation drops out entirely.
       for (const id of contributorIds) writtenObservationIds.add(id);
@@ -701,6 +792,8 @@ async function writeLiveTrafficLocked(deps: WriteLiveTrafficDeps): Promise<Write
       outOfBounds,
       closedEdges,
       cappedEdges,
+      shortcutEdges,
+      closedShortcuts,
       overridesUnresolved,
       appliedObservationIds: [...writtenObservationIds]
         .filter((id) => !unresolvedObservationIds.has(id))

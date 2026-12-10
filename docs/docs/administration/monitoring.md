@@ -303,6 +303,44 @@ The cycle renews leases when needed; expired snapshots expose no applied IDs or
 receipts. A recent timestamp alone does not prove that a returned route consumed
 the write.
 
+### Shortcut edges
+
+Valhalla contracts chains of regular edges on its highway and arterial levels
+into single shortcut edges. Its bidirectional search (every depart-now car or
+motorcycle route with two waypoints) and its cost matrix travel a shortcut
+instead of the edges beneath it once they are far enough from both ends of the
+trip, and read the shortcut's own record in `traffic.tar`. A closure or jam
+written only to the regular edges is invisible to them there.
+
+The writer therefore gives each shortcut above a written edge a record of its
+own in the same cycle:
+
+- closed when any edge beneath it is closed
+- otherwise the speed at which the shortcut takes as long as its edges do,
+  counting a measured edge at its live speed and an unmeasured one at its own
+  graph speed
+- no record while none of its edges carries a live value
+
+The shortcuts come from the graph tiles beside `way_edges.txt`. Every
+way-to-edge map refresh recovers them for the covered edges and stores them in
+`traffic/shortcut_edges.json`, bound to the map written by the same refresh. A
+map without a matching index (written by an older version, or by a refresh that
+could not read the tiles) still serves regular edges. The cycle then logs
+`no shortcut index for the way→edge map` and asks for a refresh: at once, an
+hour later, then at doubling intervals up to a day.
+
+A closure counts as applied only when a search on a shortcut is turned away
+too. It is written but not reported as applied when its shortcut record cannot
+be written, or when it lies on the highway or arterial level while no index
+matches the map. A few shortcuts cannot be traced back to their edges, as in
+Valhalla itself; the refresh logs their number as `unrecovered`. Their records
+stay empty, and a closure on an edge that may lie under one is likewise written
+but not reported as applied.
+
+Predicted speeds are baked into regular edges only. Where live speeds do not
+apply, a search that travels a shortcut costs it at the shortcut's own graph
+speed.
+
 ### How a closure is narrowed to the edges it really covers
 
 The cycle traces each bound span through the configured Valhalla
@@ -345,7 +383,8 @@ leg's own shape (`shape_match: edge_walk`) and reads each edge's current speed.
 The route's live-speed coverage counts only when every trace carries proof of the
 same write, graph generation and engine boot as the route. Coverage is complete
 when every edge carried a current speed; the writer puts one only on edges with a
-measured speed, and a road-event cap only lowers it. A failed or unproven trace
+measured speed, and a road-event cap only lowers it. A route consists of regular
+edges, so a shortcut record never counts towards coverage. A failed or unproven trace
 leaves coverage unknown and does not fail the route. Until the engine runs a
 watchdog that proves traces, no route carries coverage.
 
@@ -366,6 +405,9 @@ Open Data Manager's **Logs** drawer or run
 | `graph generations unavailable or changed; withholding live effects` | Engine identity and graph/map maintenance state                                                                                   |
 | `span tracing failed; partial spans remain unapplied`                | Valhalla reachability and trace responses; partial spans stay unapplied                                                           |
 | `bound ways missing from way→edge map, scheduling refresh`           | Graph/feed vintage; refresh is limited to at most hourly                                                                          |
+| `traffic-live: cycle complete`                                       | `shortcutEdges` written this cycle; `shortcutIndex` is the number of indexed shortcuts, or `missing`                              |
+| `no shortcut index for the way→edge map`                             | Shortcut edges get no live traffic until a refresh succeeds; see [Shortcut edges](#shortcut-edges)                                |
+| `ways-to-edges: shortcut index failed`                               | Data Manager could not read the graph tiles under `valhalla/osm-pbf/valhalla_tiles`; check that they exist and are readable       |
 | `conditions classification failed, writing no overrides`             | Classification failure; do not infer closures from live-speed success                                                             |
 | `span cache save failed`                                             | Persistence permissions; a restart will lose unsaved cache state                                                                  |
 | `skipped out-of-range edges (traffic.tar/waysToEdges mismatch)`      | Rebuild the graph-associated traffic/map artifacts through the normal maintenance workflow                                        |
