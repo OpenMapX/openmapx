@@ -9,13 +9,24 @@ import {
 export const PINO_SERVICE_IDS = ["api", "data-manager"] as const;
 export const GEOCODER_SERVICE_PATTERN = /^(?:nominatim|photon|pelias.*)$/i;
 const PRIVATE_SERVICE_PATTERN = /^(?:dawarich(?:-.*)?|local-ai)$/i;
+const REQUEST_LINE = new RegExp(
+  String.raw`\b(?:${["GET", "POST", "PUT", "DELETE", "HEAD", "PATCH", "OPTIONS"]
+    .map((word) => [...word].join(String.raw`\s*`))
+    .join("|")})\s+/`,
+);
+const DATABASE_LINE = new RegExp(
+  String.raw`(?:${["DETAIL", "STATEMENT", "CONTEXT", "HINT"]
+    .map((word) => [...word].join(String.raw`\s*`))
+    .join("|")})\s*:`,
+  "i",
+);
 
 export function isDroppedLine(serviceId: string | null, line: string): boolean {
   if (line.length > MAX_DIAGNOSTIC_LINE_LENGTH) return true;
   const normalized = normalizeDiagnosticLine(line);
   return (
-    /\b(GET|POST|PUT|DELETE|HEAD|PATCH|OPTIONS) \//.test(normalized) ||
-    /(?:^|[\s\]])(?:DETAIL|STATEMENT|CONTEXT|HINT):/i.test(normalized) ||
+    REQUEST_LINE.test(normalized) ||
+    DATABASE_LINE.test(normalized) ||
     (serviceId !== null &&
       (GEOCODER_SERVICE_PATTERN.test(serviceId) || PRIVATE_SERVICE_PATTERN.test(serviceId)))
   );

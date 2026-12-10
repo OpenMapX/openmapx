@@ -33,7 +33,7 @@ const NAMED_COORDINATES = new RegExp(
 );
 const COORDINATE_CANDIDATE = new RegExp(COORDINATE_NUMBER, "g");
 const LABELED_COORDINATE = new RegExp(
-  String.raw`\b(?:lat|lon|lng|latitude|longitude|x|y)["']?\s*[:=]\s*${COORDINATE_NUMBER}(?![\w.])`,
+  String.raw`\b(?:lat|lon|lng|latitude|longitude|x|y)["']?(?:\s*[:=]\s*|\s+)${COORDINATE_NUMBER}(?![\w.])`,
   "gi",
 );
 const HEX_TOKEN = /[\da-f]{32,}/gi;
@@ -41,8 +41,15 @@ const BASE64_TOKEN = /(?<![A-Za-z\d+/_-])[A-Za-z\d+/_-]{32,}={0,2}(?![A-Za-z\d+/
 
 export function normalizeDiagnosticLine(line: string): string {
   if (line.length > MAX_DIAGNOSTIC_LINE_LENGTH) return OVERSIZED_LINE;
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: remove controls before privacy drop rules.
-  return stripVTControlCharacters(line).replace(/[\x00-\x1f\x7f-\x9f]/g, "");
+  return (
+    line
+      // Normalize C1 before interpreting escape sequences to avoid consuming visible text.
+      .replace(/[\x80-\x9f\u200b-\u200f\u2028\u2029\u2060\ufeff]+/g, " ")
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: CSI, OSC and single-character ANSI escapes become separators.
+      .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])/g, " ")
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: controls must separate tokens before privacy matching.
+      .replace(/[\x00-\x1f\x7f]+/g, " ")
+  );
 }
 
 function scrubCredentials(text: string): string {
@@ -52,7 +59,15 @@ function scrubCredentials(text: string): string {
   for (const match of text.matchAll(keys)) {
     if (match.index < end) continue;
     const key = /^[\w-]+/.exec(match[0])?.[0] ?? "";
-    if (!/password|passwd|pass|secret|token|key|auth|credential|cookie/i.test(key)) continue;
+    const segments = key.replace(/([a-z\d])([A-Z])/g, "$1_$2");
+    if (
+      !/(?:^|[-_])(?:pass(?:word|wd)?|secret|token|key|auth(?:orization)?|credentials?|cookie)(?:$|[-_])/i.test(
+        segments,
+      ) &&
+      !/^(?:PGPASSWORD|apikey|accesskey|privatekey|accesstoken|refreshtoken)$/i.test(key)
+    ) {
+      continue;
+    }
     const start = match.index + match[0].length;
     let cursor = start;
     const quote = text[start];
@@ -66,6 +81,7 @@ function scrubCredentials(text: string): string {
         else if (character === quote) break;
       }
     } else {
+      if (text.startsWith("[redacted]", start)) cursor += "[redacted]".length;
       while (cursor < text.length && !/[\s'"&,;)\]}]/.test(text[cursor] ?? "")) cursor += 1;
     }
     parts.push(text.slice(end, start), "[redacted]");
@@ -77,7 +93,10 @@ function scrubCredentials(text: string): string {
 
 function withoutTrailing(text: string, characters: string): string {
   let end = text.length;
-  while (end > 0 && characters.includes(text[end - 1] ?? "")) end -= 1;
+  while (end > 0 && characters.includes(text[end - 1] ?? "")) {
+    if (text.endsWith("[redacted]", end)) break;
+    end -= 1;
+  }
   return text.slice(0, end);
 }
 
@@ -116,10 +135,15 @@ function scrubCoordinatePairs(text: string): string {
     const second = numbers[index + 1];
     if (!first || !second) continue;
     const gap = text.slice(first.index + first[0].length, second.index);
-    const separator = gap.trim().toLowerCase();
+    const separator = gap
+      .trim()
+      .replace(/^[NSEW]\b\s*/i, "")
+      .toLowerCase();
     if (gap.length === 0 || !["", ",", ";", "%2c", "%3b"].includes(separator)) continue;
     parts.push(text.slice(end, first.index), "<coordinate>");
     end = second.index + second[0].length;
+    const hemisphere = /^\s*[NSEW]\b/i.exec(text.slice(end));
+    if (hemisphere) end += hemisphere[0].length;
     index += 1;
   }
   parts.push(text.slice(end));
@@ -161,7 +185,12 @@ export function scrubPersonalData(text: string, context: PersonalDataContext): s
     const bracketed = candidate.startsWith("[");
     const address = bracketed ? candidate.slice(1, -1) : withoutTrailing(candidate, ".");
     const normalized = address.includes(":") ? address : address.split(".").map(Number).join(".");
-    return isIP(normalized) ? `<ip>${bracketed ? "" : candidate.slice(address.length)}` : candidate;
+    if (isIP(normalized)) return `<ip>${bracketed ? "" : candidate.slice(address.length)}`;
+    const withPort = /^(\d{1,3}(?:\.\d{1,3}){3})(:\d{1,5})$/.exec(address);
+    if (withPort?.[1] && isIP(withPort[1].split(".").map(Number).join("."))) {
+      return `<ip>${withPort[2]}${candidate.slice(address.length)}`;
+    }
+    return candidate;
   });
   scrubbed = scrubCoordinatePairs(scrubbed.replace(NAMED_COORDINATES, "<coordinate>")).replace(
     LABELED_COORDINATE,
@@ -178,9 +207,20 @@ export function removeLinks(text: string): string {
   return normalizeDiagnosticLine(text)
     .replace(URL, "[link removed]")
     .replace(/\/\/[^\s]+/g, "[link removed]")
-    .replace(/\S+/g, (candidate) =>
-      /(?<![\p{L}\p{N}-])[\p{L}\p{N}-]+\.[\p{L}\p{N}]/u.test(candidate)
-        ? "[link removed]"
-        : candidate,
-    );
+    .replace(/\S+/g, (candidate) => {
+      for (const match of candidate.matchAll(/[\p{L}\p{N}.-]+/gu)) {
+        const host = withoutTrailing(match[0], ".");
+        const suffix = host.slice(host.lastIndexOf(".") + 1).toLowerCase();
+        if (
+          host.includes(".") &&
+          !["js", "ts", "py", "sh", "md", "rs", "cs", "pl"].includes(suffix) &&
+          /^(?:[a-z]{2}|com|net|org|edu|gov|mil|int|info|biz|name|pro|app|dev|cloud|online|site|tech|store|xyz|example)$/i.test(
+            suffix,
+          )
+        ) {
+          return "[link removed]";
+        }
+      }
+      return candidate;
+    });
 }

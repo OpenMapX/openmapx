@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { CORPUS, PLANTED } from "./__fixtures__/log-corpus";
 import { filterServiceLogLines, filterText, isDroppedLine } from "./log-filter";
-import { removeLinks, safeProcessDiagnostic, scrubPersonalData } from "./scrub";
+import {
+  normalizeDiagnosticLine,
+  removeLinks,
+  safeProcessDiagnostic,
+  scrubPersonalData,
+} from "./scrub";
 
 const context = { domain: PLANTED.domain, instanceDir: PLANTED.instanceDir };
 
@@ -178,6 +183,97 @@ describe("diagnostic log filtering", () => {
 
 describe("personal data scrubbing", () => {
   it.each([
+    ["203.0.113.47:51234", "<ip>:51234"],
+    ["peer 10.0.0.5:5432", "peer <ip>:5432"],
+    ["ip\t203.0.113.4", "ip <ip>"],
+    ["48.137154\t11.576124", "<coordinate>"],
+    ["48.137154 N, 11.576124 E", "<coordinate>"],
+    ["Lat 48.137154 Lon 11.576124", "<coordinate> <coordinate>"],
+    ["48.137154 S; 11.576124 W", "<coordinate>"],
+    ["password=[redacted]", "password=[redacted]"],
+    ["password=[redacted]private-tail", "password=[redacted]"],
+    ["Cookie: [redacted]; session=private-tail", "Cookie: [redacted]"],
+    ['password="private value"', "password=[redacted]"],
+    ["jdbc:postgresql://db/a?user=u&password=p", "jdbc:postgresql://db/<path>"],
+    ["checks passed: 12", "checks passed: 12"],
+    ["keyboard=ready", "keyboard=ready"],
+    ["monkey: ready", "monkey: ready"],
+    ["author=operator", "author=operator"],
+    ["DB_PASSWORD=private", "DB_PASSWORD=[redacted]"],
+    ["api_key=private", "api_key=[redacted]"],
+    ["x-api-key: private", "x-api-key: [redacted]"],
+    ["apiKey=private", "apiKey=[redacted]"],
+  ])("preserves boundaries and existing redactions at every entry point: %s", (input, expected) => {
+    expect(scrubPersonalData(input, {})).toBe(expected);
+    expect(filterText(input, {})).toBe(expected);
+    expect(filterServiceLogLines("web", [input], {})).toEqual({ lines: [expected], dropped: 0 });
+  });
+
+  it.each([
+    ["one\ntwo", "one two"],
+    ["one\rtwo", "one two"],
+    ["one\ttwo", "one two"],
+    ["one\u0000\u0007two", "one two"],
+    ["one\u001b[31mtwo", "one two"],
+    ["one\u001b]0;title\u0007two", "one two"],
+    ["one\u009btwo", "one two"],
+    ["one\u200btwo", "one two"],
+  ])("spaces out controls instead of joining tokens: %s", (input, expected) => {
+    expect(normalizeDiagnosticLine(input)).toBe(expected);
+  });
+
+  it.each([
+    "line1\nSTATEMENT: INSERT Erika",
+    "multi\nDETAIL: Key (name)=(Erika)",
+    "line1\rDETAIL: Key (name)=(Erika)",
+    "LOG: x\tDETAIL: Erika",
+    "\u009bDETAIL: Erika",
+    "x\u009bDETAIL: Erika",
+    "DETAIL\u200b: Erika",
+    "DETAIL\u200c: Erika",
+    "DETAIL\u200d: Erika",
+    "DETAIL\u2060: Erika",
+    "DETAIL\ufeff: Erika",
+    "DE\u0000TAIL: Erika",
+  ])("drops database values after control normalization: %s", (msg) => {
+    expect(isDroppedLine(null, msg)).toBe(true);
+    expect(filterText(msg, {})).not.toContain("Erika");
+    expect(filterServiceLogLines("postgis", [msg], {})).toEqual({ lines: [], dropped: 1 });
+    for (const record of [
+      { time: 1, level: 30, msg },
+      { time: 1, level: 30, msg: "failed", err: { type: msg } },
+    ]) {
+      expect(filterServiceLogLines("api", [JSON.stringify(record)], {})).toEqual({
+        lines: [],
+        dropped: 1,
+      });
+    }
+  });
+
+  it.each(["G\u0000ET /private/Erika", "G\u001b[31mET /private/Erika"])(
+    "drops requests with control-separated method letters: %s",
+    (msg) => {
+      expect(filterText(msg, {})).toBe("");
+      expect(filterServiceLogLines("web", [msg], {})).toEqual({ lines: [], dropped: 1 });
+    },
+  );
+
+  it.each([
+    ["Update 1.4.2 available", "Update 1.4.2 available"],
+    ["Node.js", "Node.js"],
+    ["config.json", "config.json"],
+    ["e.g.", "e.g."],
+    ["see https://evil.example/x", "see [link removed]"],
+    ["see //evil.example/x", "see [link removed]"],
+    ["see evil.example/x", "see [link removed]"],
+    ["see evil.example", "see [link removed]"],
+    ["see example.com", "see [link removed]"],
+    ["see example.de/path", "see [link removed]"],
+  ])("removes title links while preserving ordinary dotted text: %s", (input, expected) => {
+    expect(removeLinks(input)).toBe(expected);
+  });
+
+  it.each([
     '{"password":"planted-private-value"}',
     '{"TOKEN": "planted-private-value"}',
     '{"secret":"planted-private-value"}',
@@ -302,6 +398,18 @@ describe("personal data scrubbing", () => {
       );
       expect(scrubPersonalData(input, context)).not.toContain("private-tail");
       expect(removeLinks(input)).not.toContain("private-tail");
+    }
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("keeps adversarial inputs within the accepted line limit fast", () => {
+    const started = performance.now();
+    for (const prefix of ["a", "a.", "-", "\u001b[", "DETAIL ", "48.137154 N, "]) {
+      const input = prefix.repeat(Math.floor(8000 / prefix.length));
+      filterText(input, context);
+      filterServiceLogLines("web", [input], context);
+      scrubPersonalData(input, context);
+      removeLinks(input);
     }
     expect(performance.now() - started).toBeLessThan(500);
   });

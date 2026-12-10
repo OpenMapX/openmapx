@@ -31,6 +31,9 @@ recognised secrets, personal data, instance paths and configured domains with
 placeholders, including JSON credentials, cookies, age identities and encoded
 coordinates. Oversized log lines are dropped before parsing or matching.
 Notification callers can also remove links from titles, including bare domains.
+Control characters become separators before filtering; IP addresses with ports
+and hemisphere coordinates are redacted. Notification titles retain version
+numbers, file names and ordinary words while removing recognised links.
 Free-text personal names outside the dropped lines cannot be recognised
 reliably; review reports before sharing them.
 
