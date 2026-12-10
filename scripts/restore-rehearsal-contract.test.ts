@@ -108,6 +108,12 @@ describe("restore rehearsal", () => {
     );
     expect(script).toMatch(/timeout --kill-after=\d+ \d+ docker run --rm -i/);
     expect(script).toMatch(/timeout --kill-after=\d+ \d+ pnpm -C scripts exec tsx/);
+    // Every timeout also kills a command that ignores its signal.
+    const timeouts = script
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("#") && /(^|[\s(])timeout\s/.test(line));
+    expect(timeouts.length).toBeGreaterThan(0);
+    for (const line of timeouts) expect(line).toMatch(/timeout --kill-after=\d+ /);
   });
 
   it("removes the event log's process id file when it stops the log", () => {

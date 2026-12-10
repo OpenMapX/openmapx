@@ -981,7 +981,7 @@ rehearsal_exit() {
     if [[ -n "$instance_dir" && -d "$instance_dir/infra/docker" ]]; then
       echo "--- control status ---" >&2
       (cd "$instance_dir" &&
-        timeout 60 ${instance_runner[@]+"${instance_runner[@]}"} "$instance_launcher" control status) >&2 2>&1 || true
+        timeout --kill-after=10 60 ${instance_runner[@]+"${instance_runner[@]}"} "$instance_launcher" control status) >&2 2>&1 || true
     fi
   fi
   stop_registry_forwarder
