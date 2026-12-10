@@ -14,9 +14,11 @@ backup every day on its own; see [Scheduled backups](#scheduled-backups).
 
 Backups contain personal data, credentials and service state. An instance
 backup also holds a recovery kit with the secrets key and `infra/docker/.env`,
-so a local backup is as sensitive as the host itself. Archives are compressed,
-not automatically encrypted. Restrict access, encrypt off-host copies and test
-recovery in an isolated deployment before depending on them.
+so a local backup is as sensitive as the host itself. Local archives are
+compressed, not encrypted. Downloads and off-host copies are encrypted once you
+set backup recipients (see
+[Off-host copies and encryption](#off-host-copies-and-encryption)). Restrict
+access, and test recovery in an isolated deployment before depending on it.
 
 ## What gets backed up
 
@@ -226,16 +228,31 @@ Redis (Valkey) is not backed up: it holds only caches, such as the transit
 registry snapshot and the merged extension catalog, which the services fill
 again after a restore.
 
-An instance backup holds the operations agent's extension state (see
-[Instance backups and service backups](#instance-backups-and-service-backups)),
-but `openmapx backup restore` does not write it back, and a backup of named
-services does not hold it. A restored database can therefore name extensions
-whose files are missing. Reinstall each at its recorded version to reattach the
-data kept in the database.
-A restore refuses an archive whose owning database roles are missing: reinstall
-an extension that provisioned roles **before** restoring its data. There is no
-automatic role reprovisioning or extension-scoped backup. Remote systems and
-unflagged volumes are outside the backup.
+Extension data is covered in three parts. The database dump holds every
+`ext_<id>` schema and the platform tables that record extensions: their
+settings and encrypted secrets, the installed versions and their migrations.
+Those secrets need `secrets-key`, which the recovery kit carries. An extension
+service's named volumes are captured when its manifest marks them
+`backup: true`. An instance backup also holds the operations agent's extension
+state: the community repository records with their approved grants and
+checked-out files, and the installed integrations' files with their SHA-256
+records, and its manifest lists each extension's id and installed version.
+Role password files and images are not in it: community images are pinned by
+digest and pulled again, and an image deleted from its registry leaves that
+extension failed while the instance starts.
+
+Only `openmapx backup restore-instance` writes the extension state back, on a
+fresh host (see [Rebuild on a new host](#rebuild-on-a-new-host)). It restores
+the extension records first, then provisions each extension's database roles
+with new passwords, then restores the data, the order PostgreSQL needs, since
+roles are in no database dump. On the same host, `openmapx backup restore`
+leaves the extensions as they are. It reports an extension that differs from
+the backup in the **Restored from backup** attention item, and refuses before
+anything stops when the archive needs a database role of an extension that is
+no longer installed: "This backup contains data of `<extension>`
+`<version>`, which is not installed. Install it again, then restore." There is
+no extension-scoped backup. Remote systems and unflagged volumes are outside
+the backup.
 
 :::caution[Save configuration and recovery material separately]
 
@@ -287,10 +304,13 @@ permissions and journal handling.
 
 :::
 
-Copy snapshot directories and the required recovery material off the deployment
-host. A copy on the same disk does not protect against disk loss. Verify the
-copy's integrity, restrict access and apply the same retention policy off-host.
-The local scheduler cannot remove copies in storage it does not control.
+Keep backups off the deployment host as well: a copy on the same disk does not
+protect against disk loss. The S3 backup target copies instance backups for you
+and deletes them again under the same retention (see
+[Off-host copies and encryption](#off-host-copies-and-encryption)). For copies
+you make with your own tools, verify their integrity, restrict access and apply
+the same retention yourself: OpenMapX cannot remove copies in storage it does
+not manage.
 
 :::warning[Backups retain user data independently]
 Ordinary synchronized content is not end-to-end encrypted. A database snapshot
@@ -309,9 +329,10 @@ configuration apply fails, the stricter expiry remains. When changing host-owned
 environment values directly, run pruning under the old policy before increasing
 it; the application cannot infer an earlier environment value after replacement.
 Database restores replay the external pseudonymous erasure journal before they
-finish, so an account deleted after the snapshot is deleted again. Restrict and
-encrypt every local and off-host copy, and apply the same expiry to off-host
-copies. The local scheduler cannot delete objects in storage it does not control. The
+finish, so an account deleted after the snapshot is deleted again. Restrict
+every local and off-host copy, and encrypt every copy that leaves the host.
+Copies on the S3 backup target expire like local backups; apply the same expiry
+to any copy you make by other means. The
 [user-data trust model](../developer/user-data-trust-model.md) describes the
 boundaries in detail.
 :::
@@ -327,6 +348,15 @@ response report state this to the people whose data you hold, with the backup
 retention the operations agent applies: `RETENTION_BACKUP_DAYS`, or the value
 adopted under **Edit backup retention policy** when an administrator adopted
 one. When the agent cannot be asked, they state the saved policy.
+
+Copies on the S3 backup target are under the same ceiling: the instance
+deletes each copy when the earlier of its recorded expiry and its creation
+time plus the current retention period has passed, and the bucket's lifecycle
+rule deletes it at most one day after the retention period even while the
+instance is down. While the target is enabled, the privacy page adds that
+copies are stored with the provider, named by the target's provider name or
+endpoint, and whether they are encrypted. You remain responsible for a
+processor agreement with that provider.
 
 The operator handles a person's request for data held in backups manually.
 Requests arrive through the published data-request contact, and the case keeps
@@ -474,7 +504,9 @@ whose directory already exists is refused rather than overwriting it, and so is
 a backup while the store already holds 512 backups. After a
 successful snapshot, the CLI prunes backups older than `RETENTION_BACKUP_DAYS`;
 the operations agent also performs that prune at startup and daily. Every
-`backup` command except `list` holds the backup-store lock for its whole run.
+`backup` command except `list`, `verify --restore-test`, `replay-erasures` and
+`restore-instance` holds the backup-store lock for its whole run;
+`restore-instance` holds it while it restores the data.
 
 The same actions are available without a shell, on **System → Backups** in the admin panel
 ([Admin panel](./admin-panel.md) maps the rest of the surface). Enter an optional
@@ -614,6 +646,12 @@ cleared:
   The newest restore test failed, two restore test jobs failed this week before a result was recorded (no further test runs that week), or, with the weekly test on, neither of the last two full weeks since the instance was set up has a passing test.
   When several hold, the most recent one is raised, so an acknowledged failure does not hide a later one.
   It names the backup, resolves when a later test passes, and can be acknowledged; an acknowledged occurrence does not return.
+- **Copying backups off-host failed** and **Off-host copies are not
+  encrypted**: warnings about the S3 backup target; see
+  [Off-host copies and encryption](#off-host-copies-and-encryption).
+
+A completed restore raises **Restored from backup**, for information, until it
+is acknowledged; see [Restoring](#restoring).
 
 ## Listing and inspecting backups
 
@@ -665,6 +703,193 @@ One copy or restore test runs at a time, and none starts while an update is acti
 A restore test started on the host holds the restore-test lock, and the page then says so and starts none.
 If no such command is running any more, the lock was left behind: on the host, `openmapx control status` shows it as `restore-test`, and `openmapx control clear --lock restore-test` removes it.
 
+## Off-host copies and encryption
+
+A backup that leaves the host, as a copy on the off-host target, a download or
+a host export, is one portable file: an uncompressed tar whose first member is
+`manifest.json`, followed by the backup's files. With backup recipients set it
+is encrypted with [age](https://age-encryption.org/) and named
+`<name>.omxbackup.age`, otherwise it is plain and named `<name>.omxbackup`.
+Local backups stay unencrypted in their private directory on the host that
+holds the live keys.
+
+### Encryption
+
+Set **Backup recipients** under the platform configuration on
+**System → Backups**, or `BACKUP_RECIPIENTS` in `infra/docker/.env` (see
+[Configuration](../install/configuration.md)). Both take up to eight age public
+keys, all of one kind: post-quantum hybrid keys (`age1pq1…`) or classic X25519
+keys (`age1…`). Create a key on a machine other than the host and keep it
+there:
+
+```bash
+age-keygen -o openmapx-backup-key.txt
+```
+
+Depending on its version, `age-keygen` writes a hybrid or a classic key; it
+prints the public key, and `age-keygen -y openmapx-backup-key.txt` prints it
+again. The instance only ever encrypts and never holds a key that decrypts, so
+a copy stays closed even to someone who takes over the instance later.
+
+New copies, downloads and exports use the recipients applied when they are
+made. Existing copies keep theirs, which their sidecars list: after you remove a
+key, the target section says how many copies still need it and until when.
+Keep that private key until then. Nothing is re-encrypted. A recipient list
+this release cannot encrypt to, such as a key of an unknown kind, makes copies
+and downloads fail; they are never written in plain instead.
+
+Without recipients, downloads, exports and copies are plain and carry the
+instance's secrets key and sign-in secret. While the target is enabled without
+recipients, the **Off-host copies are not encrypted** attention item stays
+raised.
+
+### The S3 backup target
+
+The built-in integration **S3 Backup Target** (`backup-target-s3`), disabled
+by default, copies backups to S3-compatible object storage you choose. Set it
+up from **Off-host copies** on **System → Backups**, or under
+**Integrations**:
+
+| Setting                   | What to enter                                                                                                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Endpoint URL              | The storage's S3 endpoint without a path. `http://` is accepted only for an address on your private network or this host, such as MinIO or `rclone serve s3`.                   |
+| Region                    | The storage's region; providers without regions accept the default `us-east-1`.                                                                                                 |
+| Bucket                    | The bucket, prepared as described below.                                                                                                                                        |
+| Prefix                    | The folder inside the bucket, such as `openmapx/`, or empty for the top level.                                                                                                  |
+| Path-style requests       | Addresses the bucket in the URL path; some self-hosted storage needs it, and private endpoints always use it.                                                                   |
+| Provider name             | Optional. Shown on the privacy page and in the administration instead of the endpoint, such as `Hetzner Object Storage`.                                                        |
+| Access key ID, secret key | A credential limited to the bucket that may read, write, list and delete objects and read the bucket's versioning, Object Lock and lifecycle settings. Stored as vault secrets. |
+
+The target is tested with MinIO. AWS S3, Backblaze B2, Cloudflare R2, Wasabi,
+Hetzner Object Storage, Scaleway, OVH and Garage are expected to work, as is
+SFTP, WebDAV or a NAS share behind `rclone serve s3` on any host.
+
+**Prepare the bucket.** Use a bucket without Object Lock: a locked bucket keeps
+deleted backups and is refused. Add a lifecycle rule for the prefix that
+expires objects one day after the backup retention (31 days with the
+default of 30) and aborts incomplete multipart uploads after one day. The target section
+shows the exact rule. On a versioned bucket, and Backblaze B2 reports every
+bucket as versioned, the same rule must also expire noncurrent versions within
+that time, or deleted copies would linger as old versions. With the AWS CLI,
+for prefix `openmapx/`:
+
+```json
+{
+  "Rules": [
+    {
+      "ID": "openmapx-backups",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "openmapx/" },
+      "Expiration": { "Days": 31 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 31 },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+    }
+  ]
+}
+```
+
+```bash
+aws s3api put-bucket-lifecycle-configuration --endpoint-url <endpoint> \
+  --bucket <bucket> --lifecycle-configuration file://lifecycle.json
+```
+
+Before every copy, and when the Backups page lists a newly configured target,
+OpenMapX writes, reads back and deletes a probe object and reads the bucket's
+versioning, Object Lock and lifecycle settings. It refuses the bucket, and
+copies nothing, with one of these messages:
+
+- "Locked buckets keep deleted backups; use a bucket without Object Lock";
+- "Versioned buckets keep deleted backups; add a rule that expires old
+  versions, or use a bucket without versioning", also when a versioned
+  bucket's lifecycle cannot be read;
+- "Add the expiry rule shown on the target page", when no enabled rule covering
+  the prefix expires objects within the retention period plus one day. A rule
+  may be shorter than that; then the bucket deletes copies earlier. Shorten the
+  rule before you lower the backup retention.
+
+Storage that does not implement the lifecycle read passes, and the status
+strip and target section say that the rule could not be checked. Make sure
+such storage removes old copies itself, since the instance deletes them only
+while it runs.
+
+Several instances may share a bucket and a prefix. Each copy is two objects
+named after the instance id: `<instance id>.<name>.omxbackup.age` (or
+`.omxbackup`) and, written last, its plaintext sidecar
+`<instance id>.<name>.omxbackup.json`. A copy exists exactly when its sidecar
+does. The sidecar holds the instance id, the backup's name, times, scope,
+labels, release, size, checksums and the recipients' public keys, so you can
+choose a backup without the key; it holds no personal data. An instance lists,
+expires and cleans up only objects with its own instance id.
+
+**What is copied.** After the scheduled backup, the API copies the newest
+instance backup that has no copy on the target, as a `backup.copy.run` job.
+**Copy off-host now** copies any backup that is not corrupt, and **Also copy
+off-host** on **Create Backup** copies the new one; while a copy or restore
+test runs, the schedule copies the newest instance backup later instead. One
+copy or restore test runs at a time, the scheduled copy waits while an update
+or a configuration change runs, and a scheduled backup runs beside a copy.
+**Copy off-host now** is recorded in the audit log as `backup.copy`. Each copy
+runs the retention on the target, and so does a
+periodic task every six hours: a copy is deleted when the earlier of its
+recorded expiry and its creation time plus the current retention period has
+passed, scheduled copies beyond `backups.keepOffHost` (14 by default) are
+deleted oldest first, and payloads without a sidecar and unfinished uploads of
+this instance older than a day are removed. Copies of manual, pre-update and
+pre-extension-update backups go only when they expire.
+
+**Deleting.** **Delete** on a backup asks where: on this host, on the target,
+or both. A copy that exists only on the target can be deleted on its own, and
+**Delete this instance's copies on the target** removes all of them, for
+example before you disable the target.
+
+**When a copy fails.** A copy or a retention run that fails raises the
+**Copying backups off-host failed** warning, which clears only with the next
+successful copy to that target or when the target is disabled. A refused
+bucket counts as a failure. After two failed copies of the same backup, the
+tick copies the next day's backup instead. A copy cut short by an API restart,
+an update or a configuration change ends as `interrupted by restart`,
+`interrupted by update` or `interrupted by handoff`, raises nothing and is
+copied again once that has ended.
+
+Copies hold personal data and leave the instance: the provider becomes a
+processor, and the agreement with it is yours to make. Keep the endpoint,
+bucket, prefix and access key together with your age key and away from the
+host: without them, you cannot fetch a copy after losing the host.
+
+### Download, export and import
+
+**Download backup** on a backup's row streams its portable file. It needs a
+sign-in from the last ten minutes, sending an older session to sign in again
+first, and is refused to an impersonated session. Each download is recorded in
+the audit log as `backup.download`. An interrupted download changes nothing.
+
+On the host, `openmapx backup export <name> --out <file>` writes the same
+bytes, and `openmapx backup import <file> --identity <key file>` adds a
+portable file to the store, decrypting it with your age key. When the sidecar
+of a copy lies beside the file under the same name with `.json` in place of
+`.age`, import also checks the file against it. See the
+[CLI reference](../developer/cli-reference.md#backup) for both.
+
+:::caution[A host export blocks scheduled backups]
+
+`openmapx backup export` holds the backup-store lock for its whole run, which
+takes hours for a large backup. A scheduled backup that starts meanwhile fails
+as busy and raises **The scheduled backup failed**. Export outside the backup
+slot, or download from the admin panel, which does not hold the lock.
+
+:::
+
+Without OpenMapX, the stock `age` and `tar` tools open a copy:
+
+```bash
+mkdir NAME
+age -d -i openmapx-backup-key.txt NAME.omxbackup.age | tar -x -C NAME
+```
+
+`NAME/manifest.json` lists each file's SHA-256, and the database dump restores
+with stock `pg_restore`, as in the
+[manual export procedure](#manual-backup-export-for-a-privacy-request).
+
 ## Restoring
 
 Restoring overwrites the current contents of the targeted volumes with what's in
@@ -700,18 +925,31 @@ OpenMapX database restore, every client of that database (`api`,
 `data-manager` and `martin`), and restarts them after a successful restore. The
 database server stays running because restoring the dump needs it. The API
 restarts only after the erasure journal has been replayed. If replay fails after
-the database was replaced, the API remains stopped so it cannot expose
-resurrected account data.
+the database was replaced, the API and data-manager remain stopped so they
+cannot expose resurrected account data, and the replay marker described below
+keeps them from starting until the replay has finished.
 
 Before it stops or changes anything, the CLI checks every file in the backup and
 plans every database restore against the live server. A backup it refuses leaves
 every service and volume as it was. What an operator needs to know:
 
+- **The backup must belong to this instance's key set.** The manifest records
+  the fingerprints of the secrets key and the erasure journal key, and a backup
+  taken under other keys is refused with "This backup belongs to another key
+  set; use restore-instance on a fresh host". A restored database could not
+  open its secrets with this host's key. To move an instance to another host,
+  follow [Rebuild on a new host](#rebuild-on-a-new-host).
+- **The Docker filesystem needs room.** The restore refuses when the
+  filesystem Docker keeps its data on would become critically full with three
+  times the size of the database dumps being restored, and names the free
+  space and the estimate. When that filesystem cannot be measured, it prints a
+  note and goes on.
+- **An extension whose data the backup holds must be installed.** See
+  [What gets skipped, and why](#what-gets-skipped-and-why).
 - **The database's roles must exist first.** The roles belong to the PostgreSQL
   server, not to any database, and are not in the dump. PostGIS creates the
-  platform's roles each time it starts, so to restore onto a new host or an
-  empty volume, render and start `postgis` on the new instance first, then
-  restore. A community service's own role (see
+  platform's roles each time it starts, so to restore onto an empty volume,
+  render and start `postgis` first, then restore. A community service's own role (see
   [Community extensions](./community-extensions.md)) must likewise exist, and
   be able to log in, before its database is restored. A backup with objects of
   a role the server lacks, or of a role that cannot log in, is refused.
@@ -776,6 +1014,36 @@ are accepted; there is no legacy conversion or recovery workflow.
 Compaction advances the coverage floor when old erasure requests are removed,
 so later increases in backup retention do not re-enable unsafe older backups.
 
+**The replay marker keeps the API down until replay has finished.** The
+restore writes a one-row marker, the table `restore_replay_pending`, into the
+restored database before it swaps that database in, so the marker arrives with
+the data. Once every erasure is replayed and the restored jobs are closed, one
+last transaction deletes the marker, records `backup.restored` in the audit log
+and raises the **Restored from backup** attention item, which names the backup,
+when it was taken and restored, any extension that differs from it, and that
+every change after the backup is gone. While the marker is set, whatever
+interrupted the restore, the API and data-manager refuse to start and the
+one-off database migration that `openmapx services update` and updates run
+refuses too, each with "This
+database was restored and the erasure journal has not been replayed. Run
+`openmapx backup replay-erasures`." A backup refuses to start meanwhile too.
+
+Fix whatever stopped the replay, then run in the instance directory:
+
+```bash
+openmapx backup replay-erasures
+openmapx services start api data-manager
+```
+
+`replay-erasures` reads the backup's name from the marker and, only when a
+restore is waiting, stops the API and data-manager, replays the journal into
+the live database, closes the restored jobs and clears the marker, then leaves
+both stopped for you to start. With no marker it prints "No restore is waiting
+for replay" and changes nothing. While a `restore-instance` run is open on the
+host it refuses and names `openmapx backup restore-instance <name> --resume`,
+which restores the rest of the backup before it replays (see
+[If the run stops](#if-the-run-stops)).
+
 A restore runs per service: a service's database and its volumes are restored
 together. To restore only part of a snapshot, name the services:
 
@@ -805,11 +1073,146 @@ conversion or automatic recovery bypass.
 
 :::
 
+## Rebuild on a new host
+
+When the host is lost, `openmapx backup restore-instance` rebuilds the instance
+on a fresh host from one instance backup: its configuration, keys, erasure
+journal, extensions, databases and volumes, in the release that took the
+backup. You need:
+
+- an instance backup: a copy on the off-host target or a downloaded file;
+- the age key the copy is encrypted to;
+- for a copy, the target's endpoint, bucket, prefix and access key.
+
+Keep the key and the target's details together, on a machine other than the
+host and nowhere the host can reach: with the host gone, nothing else knows
+them. If several instances share the prefix, keep your instance id with them
+too.
+
+1. Install Docker and the `openmapx` launcher as in
+   [Getting started](../install/getting-started.md#1-install-the-launcher).
+   Create the instance directory without `.env`, and do not render:
+
+   ```bash
+   sudo install -d -o openmapx -g openmapx /srv/openmapx
+   cd /srv/openmapx
+   sudo -u openmapx openmapx init . --no-env
+   ```
+
+2. Fetch the newest instance backup, and the one you want to restore if it is
+   older, with the provider's own tool, using the endpoint, bucket, prefix and
+   access key you kept with your key. Each copy is two objects,
+   `<instance id>.<backup name>.omxbackup.age` and its sidecar
+   `<instance id>.<backup name>.omxbackup.json`; every sidecar holds the
+   instance id in its `instance` field. List them with
+   `aws s3 ls s3://<bucket>/<prefix> --endpoint-url <endpoint>` or
+   `rclone ls <remote>:<bucket>/<prefix>`, and fetch both objects of each
+   backup with `aws s3 cp` or `rclone copy` into a directory inside the
+   instance directory, such as `/srv/openmapx/restore`. A downloaded file
+   works as well. The restore uses the erasure journal of the newest instance
+   backup in the store, so that accounts erased after the restored backup stay
+   erased.
+
+3. Import each file. The key file must lie inside the instance directory or
+   the current directory; put it there for the import only and remove it
+   afterwards:
+
+   ```bash
+   openmapx backup import restore/<instance id>.<backup name>.omxbackup.age \
+     --identity openmapx-backup-key.txt
+   ```
+
+   Each import checks the file against the sidecar beside it and prints the
+   backup's name, creation time and release.
+
+4. Restore the instance, through the launcher, as the instance directory's
+   owner:
+
+   ```bash
+   openmapx backup restore-instance <backup name>
+   ```
+
+   It switches to the backup's release by itself and prints each step: the
+   preconditions, the recovery kit, the extension state, the first render, the
+   database servers, the extension roles, the data, the second render and
+   start, and the check. It refuses a host whose `openmapx` Compose project
+   already has containers or volumes, or where
+   `infra/docker/secrets/secrets-key` exists. It writes the kit's `.env` with
+   `UID`, `GID`, `DOCKER_GID` and `OPENMAPX_HOST_DIR` set for this host and
+   names each value it changed. When the newest instance backup in the store is
+   not the one you restore, it asks "Is this the newest backup on any target?
+   Erasures after it are lost." Answer only after checking the target;
+   `--yes` answers yes. Restoring a large database takes hours.
+
+5. Point DNS at the new host if its address changed. Traefik reuses the
+   restored certificates or requests new ones.
+
+6. Rebuild the engine datasets that the check at the end of step 4 lists as
+   missing in its `openmapx data status` output; see
+   [Preparing data](../install/preparing-data.md). Everyone signs in again.
+
+The nightly restore rehearsal runs steps 2 to 4 and the check of step 6
+against a real stack.
+
+### If the run stops
+
+Each step is recorded in `infra/docker/state/restore-instance.json`. Fix what
+the error names, then continue from the step that did not finish:
+
+```bash
+openmapx backup restore-instance <backup name> --resume
+```
+
+`--resume` refuses another backup, a backup whose manifest changed and a
+release other than the one the run started in. When the interrupted run's
+launcher container is gone, `--resume` takes over its host lease. When it
+cannot tell, because the run started outside the launcher or another run holds
+the lease, it says so: once no other `openmapx` command runs on the host, run
+the `openmapx control resolve --op <key> --as failed` it prints, then
+`--resume` again.
+
+While the run is open, nothing else starts the stack: `openmapx compose up`,
+`compose render`, `services start` and the operations agent refuse with "A
+restore is in progress; run `openmapx backup restore-instance --resume`, or
+reset." `openmapx backup replay-erasures` refuses too, because the resume
+restores the rest of the backup before it replays. A run stopped after the
+platform database was swapped in leaves the replay marker, so the API refuses
+to start until `--resume` has replayed. `postgis` may come back after a reboot;
+that is harmless.
+
+### Starting over
+
+To abandon a run, remove the Compose project's containers and volumes and
+everything the run wrote below `infra/docker`, keep the imported backups, and
+begin again at step 1's `openmapx init`:
+
+```bash
+cd /srv/openmapx
+docker ps -aq --filter label=com.docker.compose.project=openmapx | xargs -r docker rm -f
+docker volume ls -q --filter label=com.docker.compose.project=openmapx | xargs -r docker volume rm
+sudo find infra/docker -mindepth 1 -maxdepth 1 ! -name backups -exec rm -rf {} +
+sudo -u openmapx openmapx init . --no-env
+```
+
+This is for a fresh host only: it deletes the configuration, the keys and the
+data of whatever runs in this instance directory.
+
+### After the rebuild
+
+The rebuilt instance keeps the backup's instance id, so it lists, copies and
+expires its own copies on the target as before. Acknowledge the **Restored
+from backup** attention item once you have checked the instance, and update
+through the normal update when you are ready. A restore test started on the
+host and killed leaves the restore-test lock behind; check with
+`openmapx control status` that no `backup verify --restore-test` runs, then
+remove it with `openmapx control clear --lock restore-test`.
+
 ## Back up before you upgrade
 
 Database migrations run on API startup and are forward-only. The update job
-therefore takes a pre-update backup of the OpenMapX database (`postgis` only)
-before it changes anything, unless you opt out in the update dialog in
+therefore takes a pre-update backup before it changes anything: a backup of
+the `postgis` service alone, the `pg_dump` of the OpenMapX database without
+any volume, recovery kit or extension state, unless you opt out in the update dialog in
 **System → Updates** or with `--no-backup`, and `openmapx update revert`
 restores it. A revert restores only the database, and like every database
 restore it signs every user out.
@@ -836,13 +1239,14 @@ A practical baseline for a self-hosted instance:
   `RETENTION_BACKUP_DAYS` to what your recovery policy and your disk allow.
 - Keep the update's pre-update backup enabled; take a manual instance backup
   first when you also need the other volumes back.
-- Copy the snapshot directories and current configuration/journal/key recovery
-  material off the host, and protect each copy like the host itself.
-- Act on the backup attention items, and run `backup verify <name>` on a backup
-  before you depend on it.
+- Set backup recipients and enable the S3 backup target, and keep the age key
+  and the target's endpoint, bucket, prefix and access key together, off the
+  host.
+- Keep the weekly restore test on, act on the backup attention items, and run
+  `backup verify <name>` on a backup before you depend on it.
 - Verify the automatic policy with `backup prune --retention-days 30`; use
   `backup delete <name>` for an exceptional early removal.
-- Test a restore in an isolated deployment, including erasure replay, API startup and required external services. Plan to rebuild excluded indexes as covered in
+- Rehearse [Rebuild on a new host](#rebuild-on-a-new-host) on a separate machine, including erasure replay, API startup and required external services. Plan to rebuild excluded indexes as covered in
   [Preparing data](../install/preparing-data.md).
 
 ## Where to go next

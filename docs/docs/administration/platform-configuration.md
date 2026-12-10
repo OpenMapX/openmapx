@@ -7,7 +7,7 @@ sidebar_position: 3
 # Platform configuration
 
 Open **Admin → System → Deployment** for domain, TLS contact and default region,
-**System → Updates** for the release selector, or **System → Backups** for retention.
+**System → Updates** for the release selector, or **System → Backups** for retention and backup recipients.
 Each topic shows its effective values and their current source. Host-owned fields are locked. Choose **Manage … in UI**
 to adopt a supported field, or **Return … to host** to use the current host value
 again. Editing and previewing do not save or restart anything. These host topics are
@@ -20,6 +20,7 @@ unavailable on hosted deployments. The hosted Data workspace offers Transit and 
 | Release channel    | `OPENMAPX_RELEASE`, otherwise `stable`      | The next explicit release check/selection; existing image pins stay selected                   |
 | Default region     | `OPENMAPX_REGION`, otherwise unset          | Subsequent data/build operations without an explicit region; deployment allowlists still apply |
 | Backup retention   | `RETENTION_BACKUP_DAYS`, otherwise 30 days  | Subsequent creation, restore validation and scheduled/manual pruning                           |
+| Backup recipients  | `BACKUP_RECIPIENTS`, otherwise none         | Subsequent downloads, exports and off-host copies                                              |
 
 The release channel is a select of `stable`, `preview` and `main`; its last option,
 **Exact version or digest**, opens a text field for an exact version, a digest or

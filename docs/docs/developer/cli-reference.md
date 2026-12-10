@@ -488,13 +488,38 @@ and the restore prerequisites and recovery procedure.
 another entry that is not a directory under a backup's name, as the operations
 agent's inventory reports it.
 
-Every `backup` command except `list` and `verify --restore-test` holds the
-backup-store lock (`infra/docker/backups/.backup-store.lock`) for its whole run, so it never
+Every `backup` command except `list`, `verify --restore-test`,
+`replay-erasures` and `restore-instance` holds the backup-store lock (`infra/docker/backups/.backup-store.lock`) for its whole run, so it never
 overlaps another backup command or a backup operation of the operations agent. A
 command that finds the lock held waits up to a minute, then fails naming the
 holder. `backup list` takes no lock and only reads.
 
 `backup verify <name> --restore-test` is the exception: it takes no backup-store lock, so backups are created while it runs, and holds the restore-test lock (`infra/docker/state/ops-agent/backup-restore-test.lock`) instead. A second restore test, from the host or from the operations agent, is refused at once with exit status 75; `openmapx control status` lists the lock as `restore-test`, and `openmapx control clear --lock restore-test` removes it when its holder has exited. The test is skipped, and recorded as skipped, when three times the dump would leave the Docker filesystem below its warning level. It removes containers and volumes labelled `openmapx.backup-verify` that an interrupted test left, then creates a volume and a container named `openmapx-backup-verify-<random>` from the `postgis` image of the current configuration, with no network, no secrets and a 1 GiB `/dev/shm`, restores the dump with `pg_restore --exit-on-error --no-owner --no-privileges` into an empty database created from `template0`, and removes both again. It never pulls the image: when the image is not present on the host, it records a failed test saying so and creates nothing. Exit status 0 means the dump loaded; 1 means it did not or the test was skipped; 130 means it was interrupted, in which case nothing is recorded. The result is recorded for the backup and in the list of recent restore tests, a failed test with its cause: the dump did not load, the image is missing, Docker could not run the throwaway database, or the dump does not match its manifest.
+
+`backup replay-erasures` finishes a restore whose erasure replay did not
+complete: when the live platform database holds a replay marker, it stops
+`api` and `data-manager` under a lease on them and `postgis`, replays the
+erasure journal into the database, closes the jobs the restore caught in
+progress, clears the marker and leaves both services stopped. Without a marker
+it prints "No restore is waiting for replay" and stops nothing. It refuses
+while a `restore-instance` run is open on the host. It takes no backup-store
+lock.
+
+`backup restore-instance <name>` rebuilds the instance on a fresh host from an
+instance backup in the local store, in the backup's release, which it switches
+to through the launcher; run it through the launcher as the instance
+directory's owner. Steps 1 to 3 write files only (the progress file
+`infra/docker/state/restore-instance.json`, the recovery kit and the extension
+state); steps 4 to 9 run under one host lease on every service: the first
+render, the database servers, the extension roles, the data (under the
+backup-store lock), the second render and start, and `openmapx check` with
+`openmapx data status`. Flags: `--resume` continues the open run from the step
+that did not finish, and takes over the host lease of an interrupted run whose
+launcher container is gone; `--yes` answers yes when it asks whether the newest
+backup in the store is the newest anywhere; `--local-release` restores a backup
+made by a locally built release with this CLI. While the progress file has no
+completion time, renders and starts refuse. See
+[Rebuild on a new host](../administration/backup-and-restore.md#rebuild-on-a-new-host).
 
 ## `cache`
 
