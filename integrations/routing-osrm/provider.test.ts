@@ -501,5 +501,8 @@ describe("osrmService trips without a route", () => {
     await expect(osrmService.getRoute(waypoints, "driving")).rejects.toThrow("OSRM error 400");
     vi.stubGlobal("fetch", async () => new Response("bad gateway", { status: 502 }));
     await expect(osrmService.getRoute(waypoints, "driving")).rejects.toThrow("OSRM error 502");
+    // A server error is not an answer, whatever code its body carries.
+    vi.stubGlobal("fetch", async () => Response.json({ code: "NoRoute" }, { status: 503 }));
+    await expect(osrmService.getRoute(waypoints, "driving")).rejects.toThrow("OSRM error 503");
   });
 });

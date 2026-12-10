@@ -247,6 +247,8 @@ export async function routeAroundPlannedClosures<T extends { routes: Route[] }>(
     } catch {
       break;
     }
+    // No route around the closures: keep the route that travels them and say so.
+    if (next.routes.length === 0) break;
     directed.push(...added);
     result = next;
     hits = closuresOnRoutes(result.routes, input.closures);

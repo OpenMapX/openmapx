@@ -98,3 +98,52 @@ describe("pinned directions provider", () => {
     );
   });
 });
+
+describe("an engine that finds no route", () => {
+  const unpinned = { waypoints: "0,0;0.002,0", mode: "driving" };
+  const engines = (secondRoutes: boolean) => [
+    {
+      integrationId: "routing-first",
+      providerId: "first",
+      getRoute: async () => createDirectionsResult([]),
+    },
+    {
+      integrationId: "routing-second",
+      providerId: "second",
+      getRoute: async () =>
+        createDirectionsResult(
+          secondRoutes
+            ? [
+                {
+                  geometry: [
+                    [0, 0],
+                    [0.002, 0],
+                  ],
+                  distance: 222,
+                  duration: 30,
+                  legs: [],
+                  steps: [],
+                  mode: "driving",
+                } as never,
+              ]
+            : [],
+        ),
+    },
+  ];
+
+  it("lets the next engine route the trip", async () => {
+    const environment = createRoutingHandlerEnvironment({ routingProviders: engines(true) });
+    const reply = createRoutingTestReply();
+    await environment.getHandler("/directions")({ query: unpinned }, reply);
+    expect(reply.code).toBe(200);
+    expect(reply.body).toMatchObject({ provider: "routing-second" });
+  });
+
+  it("answers no routes, not an outage, when no engine finds one", async () => {
+    const environment = createRoutingHandlerEnvironment({ routingProviders: engines(false) });
+    const reply = createRoutingTestReply();
+    await environment.getHandler("/directions")({ query: unpinned }, reply);
+    expect(reply.code).toBe(200);
+    expect(reply.body).toMatchObject({ routes: [], provider: "routing-first" });
+  });
+});

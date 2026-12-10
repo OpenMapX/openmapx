@@ -1024,6 +1024,20 @@ function isNoPath(error: unknown): boolean {
   return error instanceof ValhallaHttpError && error.status === 400 && error.errorCode === 442;
 }
 
+/**
+ * Valhalla's answers that a trip has no route: no path between the locations
+ * (442), locations in disconnected regions (170), or an end with no suitable
+ * road near it (171).
+ */
+function isUnroutable(error: unknown): boolean {
+  return (
+    error instanceof ValhallaHttpError &&
+    error.status === 400 &&
+    error.errorCode !== undefined &&
+    [170, 171, 442].includes(error.errorCode)
+  );
+}
+
 /** Extra requests at most when an end is reachable only through a local-access road. */
 const MAX_ACCESS_ATTEMPTS = 4;
 
@@ -1153,9 +1167,9 @@ export function createValhallaService(
           return post({ ...body, locations: buildLocations(waypoints, options) });
         })
         .catch((error: unknown) => {
-          // "No path" is Valhalla's answer that the trip has no route, not a
-          // failure to answer: the caller shows no routes instead of a retry.
-          if (isNoPath(error)) return null;
+          // Valhalla's answer that the trip has no route is not a failure to
+          // answer: the caller shows no routes instead of a retry.
+          if (isUnroutable(error)) return null;
           throw error;
         });
       if (data === null) return { waypoints, routes: [], activeRouteIndex: 0 };

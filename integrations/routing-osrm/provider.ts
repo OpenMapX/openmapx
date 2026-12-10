@@ -5,7 +5,7 @@
  */
 
 import type { DirectionsResult, Route, RouteLeg, RouteStep, TravelMode } from "@openmapx/core";
-import { fetchJson } from "@openmapx/core";
+import { FetchJsonHttpError, fetchJson } from "@openmapx/core";
 import type {
   ManeuverLane,
   ManeuverSign,
@@ -474,7 +474,13 @@ export const osrmService: RoutingProvider = {
         return `OSRM error ${status}`;
       },
     }).catch((error: unknown) => {
-      if (upstreamCode && OSRM_NO_ROUTE_CODES.has(upstreamCode)) return null;
+      if (
+        error instanceof FetchJsonHttpError &&
+        error.status === 400 &&
+        upstreamCode &&
+        OSRM_NO_ROUTE_CODES.has(upstreamCode)
+      )
+        return null;
       throw error;
     });
     if (data === null || (data.code === "Ok" && data.routes.length === 0)) {
