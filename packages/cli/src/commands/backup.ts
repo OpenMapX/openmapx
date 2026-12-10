@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -34,9 +34,12 @@ import {
   configuredBackupRetentionDays,
   ctxFromRepo,
   dockerCompose,
+  formatBytes,
   isValidBackupName,
   manifestTotalBytes,
+  readBackupDatabaseState,
   readBackupManifest,
+  readKeyFingerprints,
   recordBackupIntegrity,
   resolveBackupDir,
   sha256File,
@@ -53,13 +56,11 @@ import {
   withRestoreTestLock,
 } from "../lib/backup-restore-test";
 import { completeCliCommand } from "../lib/control-context";
-import { databaseClientExec } from "../lib/database-session";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
 import { withHostTargets, withServiceLease } from "../lib/host-effect";
 import { log, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { replayErasuresCommand } from "../lib/restore-replay";
-import { cliComposeRunner } from "../lib/rollback";
 import { applyServiceSelection } from "../lib/service-selection";
 
 import { BackupWriterUnresolvedError, pgDumpToFile, tarVolumeToFile } from "./backup-processes";
@@ -196,13 +197,6 @@ function safeSize(filePath: string): number {
   }
 }
 
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
-}
-
 /** Flush a directory entry after an atomic rename.  Directory fsync is
  * supported by the Linux hosts used for deployments; if it is unavailable the
  * caller receives an error instead of reporting a manifest as durable. */
@@ -261,61 +255,6 @@ function publishSerializedManifest(filePath: string, serialized: string): void {
 }
 
 // ─── Create ────────────────────────────────────────────────────────────────
-
-/**
- * SHA-256 of the key files a restore needs, read as bytes, so a restore can
- * tell whether the instance still holds the keys the backup was taken with.
- * The keys themselves never reach the manifest or a log.
- */
-function readKeyFingerprints(rootDir?: string): BackupManifest["keys"] {
-  const secrets = join(repoPaths(rootDir).infraDir, "secrets");
-  const fingerprint = (file: string) => {
-    const { bytes } = coreServices.readKeyFile(join(secrets, file), `The key file secrets/${file}`);
-    return createHash("sha256").update(bytes).digest("hex");
-  };
-  return {
-    secretsKey: fingerprint("secrets-key"),
-    erasureJournalKey: fingerprint("erasure-journal-key"),
-  };
-}
-
-/**
- * The platform database's state before a backup stops or dumps anything, in
- * the one read-only `psql -c` the backup makes: the newest applied
- * migration, the data-manager fence, a restore's pending erasure replay and
- * the installed extensions with their versions.
- */
-async function readBackupDatabaseState(
-  rootDir?: string,
-): Promise<coreServices.BackupDatabaseState> {
-  const run = cliComposeRunner(rootDir);
-  try {
-    const { stdout } = await run(
-      [
-        ...databaseClientExec(CORE_SERVICE_ID.postgis),
-        "psql",
-        "-U",
-        "postgres",
-        "-d",
-        "openmapx",
-        "-v",
-        "ON_ERROR_STOP=1",
-        "-At",
-        "-F",
-        "|",
-        "-c",
-        coreServices.BACKUP_DATABASE_STATE_SQL,
-      ],
-      {},
-    );
-    return coreServices.parseBackupDatabaseState(stdout);
-  } catch (error) {
-    throw new Error(
-      `Database state unavailable: ${(error as Error).message}; postgis must be running`,
-      { cause: error },
-    );
-  }
-}
 
 /** A backup refused before anything was written or stopped. */
 export class BackupPreflightError extends Error {}

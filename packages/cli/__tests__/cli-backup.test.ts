@@ -45,6 +45,7 @@ import {
   isValidBackupName,
   listRunningServices,
   readBackupManifest,
+  readKeyFingerprints,
   recordBackupIntegrity,
   resolveBackupDir,
 } from "../src/lib/backup-common";
@@ -162,12 +163,19 @@ function writeManifest(slug: string, body: Record<string, unknown>) {
  * key fingerprints and the longest expiry. A field given as `undefined` is
  * left out.
  */
+/** A backup of this instance, which records its live key files unless `manifest` names others. */
 function writeBackup(name: string, manifest: Record<string, unknown>): string {
   const dir = join(tmp, "infra", "docker", "backups", name);
   mkdirSync(dir, { recursive: true });
+  let keys: BackupManifest["keys"] | undefined;
+  try {
+    keys = readKeyFingerprints(tmp);
+  } catch {
+    keys = undefined;
+  }
   writeFileSync(
     join(dir, "manifest.json"),
-    JSON.stringify(formatOneManifest(manifest), null, 2),
+    JSON.stringify(formatOneManifest({ ...(keys ? { keys } : {}), ...manifest }), null, 2),
     "utf-8",
   );
   return dir;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   databaseSettingsQuery,
   databaseSwapSql,
+  MissingRestoreRoleError,
   planOwnerRestore,
   previousDatabaseRevocationSql,
   restoreDatabaseNames,
@@ -82,6 +83,17 @@ describe("planOwnerRestore", () => {
         roles,
       ),
     ).toThrow("community_role, a role this server lacks");
+    let missing: unknown;
+    try {
+      planOwnerRestore(
+        { ...listings, data: "5950; 0 21090 TABLE DATA public t community_role" },
+        roles,
+      );
+    } catch (error) {
+      missing = error;
+    }
+    expect(missing).toBeInstanceOf(MissingRestoreRoleError);
+    expect((missing as MissingRestoreRoleError).role).toBe("community_role");
     expect(() => planOwnerRestore({ ...listings, postData: "garbage" }, roles)).toThrow(
       "Unreadable backup entry",
     );

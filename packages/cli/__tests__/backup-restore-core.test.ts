@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -9,6 +17,7 @@ import {
 } from "@openmapx/core/build-artifacts";
 import { initializeErasureJournal } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
+import { instanceStorageRoots, measureStorage } from "@openmapx/core/storage";
 import { execa } from "execa";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -17,8 +26,17 @@ import {
   readBackupManifest,
 } from "../src/lib/backup-common";
 import { restoreBackup } from "../src/lib/backup-restore";
+import { replayAndClose } from "../src/lib/restore-replay";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
+vi.mock("@openmapx/core/storage", async (original) => {
+  const actual = await original<typeof import("@openmapx/core/storage")>();
+  return { ...actual, measureStorage: vi.fn(actual.measureStorage) };
+});
+vi.mock("../src/lib/restore-replay", async (original) => {
+  const actual = await original<typeof import("../src/lib/restore-replay")>();
+  return { ...actual, replayAndClose: vi.fn(actual.replayAndClose) };
+});
 
 // A file whose reads fail after it opened, as on a disk with read errors.
 const unreadable = vi.hoisted(() => ({ inode: undefined as number | undefined }));
@@ -42,6 +60,7 @@ vi.mock("node:fs", async (importOriginal) => {
 const ERASURE_KEY = Buffer.from("0123456789abcdef0123456789abcdef");
 const HELPER_IMAGE = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
 const MARKER_RESTORED_AT = "2026-12-10T06:30:00.123456Z";
+const GiB = 2 ** 30;
 
 let rootDir: string;
 let infraDir: string;
@@ -49,6 +68,81 @@ let runningServices: string[];
 let pgRestoreFails: boolean;
 let sawStoreLockDuringRun: boolean;
 let sawLeaseStoreDuringRun: boolean;
+/** What `docker info --format {{.Driver}}` prints. */
+let dockerDriver: string;
+/** The roles the server has, as `RESTORE_ROLES_QUERY` lists them. */
+let serverRoles: string;
+/** The data section of the archive, as `pg_restore --list` prints it. */
+let dataListing: string;
+/** `installed_extension` of the live platform database. */
+let liveExtensions: Array<{ id: string; version: string }>;
+
+const sha256Hex = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
+
+/** The fingerprints of the live key files, as a backup of this instance records them. */
+function liveKeys(): BackupManifest["keys"] {
+  const secrets = join(infraDir, "secrets");
+  return {
+    secretsKey: sha256Hex(readFileSync(join(secrets, "secrets-key"))),
+    erasureJournalKey: sha256Hex(readFileSync(join(secrets, "erasure-journal-key"))),
+  };
+}
+
+function writeLiveKey(file: "secrets-key" | "erasure-journal-key", contents: string): void {
+  const path = join(infraDir, "secrets", file);
+  rmSync(path, { force: true });
+  writeFileSync(path, contents, { mode: 0o444 });
+}
+
+/** A record of the operations agent for an installed extension's repository. */
+function agentRecord(extensionId: string): void {
+  const community = coreServices.agentStatePaths(infraDir).community;
+  mkdirSync(community, { recursive: true, mode: 0o700 });
+  const repository = sha256Hex(extensionId).slice(0, 16);
+  writeFileSync(
+    join(community, coreServices.communityRecordFileName(repository)),
+    JSON.stringify({
+      version: 1,
+      repository,
+      url: null,
+      commit: null,
+      extensionId,
+      manifests: null,
+      approvedGrants: {},
+      pending: null,
+    }),
+    { mode: 0o600 },
+  );
+}
+
+/** Adds an extension-state component listing `extensions` to a written backup. */
+function backupExtensions(
+  backupId: string,
+  extensions: Array<{ id: string; version: string }>,
+): void {
+  const directory = join(infraDir, "backups", backupId);
+  const contents = "state";
+  writeFileSync(join(directory, coreServices.EXTENSION_STATE_FILE), contents);
+  const manifest = readBackupManifest(join(directory, "manifest.json"));
+  manifest.components.push({
+    kind: "extension-state",
+    file: coreServices.EXTENSION_STATE_FILE,
+    sizeBytes: Buffer.byteLength(contents),
+    sha256: sha256Hex(contents),
+    extensions,
+  });
+  manifest.componentOrder.push(coreServices.EXTENSION_STATE_FILE);
+  writeFileSync(join(directory, "manifest.json"), coreServices.serializeBackupManifest(manifest));
+}
+
+/** Makes the restore plan refuse an archive entry owned by `role`, which the server lacks. */
+function plannerRefusesMissingRole(role: string): void {
+  dataListing = `5950; 0 21090 TABLE DATA public t openmapx_api\n5951; 0 21091 TABLE DATA ext_demo t ${role}\n`;
+}
+
+function replayInput(): Parameters<typeof replayAndClose>[1] | undefined {
+  return vi.mocked(replayAndClose).mock.calls.at(-1)?.[1];
+}
 
 const POSTGIS_DUMP: BackupServiceComponent = {
   kind: "database",
@@ -78,6 +172,7 @@ function writeBackup(
   backupId: string,
   components: BackupServiceComponent[],
   files: Record<string, string>,
+  options: { sizeBytes?: Record<string, number>; labels?: Record<string, string> } = {},
 ): void {
   const dir = join(infraDir, "backups", backupId);
   mkdirSync(dir, { recursive: true });
@@ -89,7 +184,7 @@ function writeBackup(
     const content = files[component.file] ?? "";
     return {
       ...component,
-      sizeBytes: Buffer.byteLength(content),
+      sizeBytes: options.sizeBytes?.[component.file] ?? Buffer.byteLength(content),
       sha256: createHash("sha256").update(content).digest("hex"),
     };
   });
@@ -99,10 +194,10 @@ function writeBackup(
     createdAt,
     expiresAt: coreServices.backupRetentionExpiry(createdAt, 30),
     scope: "services",
-    labels: { "openmapx.purpose": "pre-update" },
+    labels: { "openmapx.purpose": "pre-update", ...options.labels },
     release: null,
     databaseMigration: null,
-    keys: { secretsKey: "a".repeat(64), erasureJournalKey: "b".repeat(64) },
+    keys: liveKeys(),
     services: [...new Set(components.map((component) => component.service))].map((id) => ({
       id,
       version: "1.0.0",
@@ -194,6 +289,7 @@ beforeEach(() => {
     ERASURE_KEY.toString("base64url"),
     { mode: 0o444 },
   );
+  writeLiveKey("secrets-key", "live-secrets-key");
 
   writeBackup("pre-update-1", [POSTGIS_DUMP], { "postgis__openmapx-pgdata.dump": "dump" });
 
@@ -201,11 +297,20 @@ beforeEach(() => {
   pgRestoreFails = false;
   sawStoreLockDuringRun = false;
   sawLeaseStoreDuringRun = false;
+  dockerDriver = "";
+  serverRoles = "1 1 postgres\n0 1 openmapx_api\n";
+  dataListing = "5950; 0 21090 TABLE DATA public t openmapx_api\n";
+  liveExtensions = [];
+  vi.mocked(measureStorage).mockClear();
+  vi.mocked(replayAndClose).mockClear();
 
   vi.mocked(execa).mockImplementation(((command: string, args: string[]) => {
     if (existsSync(coreServices.backupStoreLockPath(infraDir))) sawStoreLockDuringRun = true;
     if (hasLeaseStoreArtifact()) sawLeaseStoreDuringRun = true;
 
+    if (command === "docker" && args[0] === "info") {
+      return Promise.resolve({ exitCode: 0, stdout: `${dockerDriver}\n`, stderr: "" });
+    }
     if (command === "docker" && args.includes("ps")) {
       return Promise.resolve({
         exitCode: 0,
@@ -214,18 +319,17 @@ beforeEach(() => {
       });
     }
     if (command === "docker" && args.some((arg) => arg.includes("rolcanlogin"))) {
-      return Promise.resolve({
-        exitCode: 0,
-        stdout: "1 1 postgres\n0 1 openmapx_api\n",
-        stderr: "",
-      });
+      return Promise.resolve({ exitCode: 0, stdout: serverRoles, stderr: "" });
     }
     if (command === "docker" && args.includes("--section=data")) {
-      return Promise.resolve({
-        exitCode: 0,
-        stdout: "5950; 0 21090 TABLE DATA public t openmapx_api\n",
-        stderr: "",
-      });
+      return Promise.resolve({ exitCode: 0, stdout: dataListing, stderr: "" });
+    }
+    if (command === "docker" && args.some((arg) => arg.includes("drizzle.__drizzle_migrations"))) {
+      const hex = (value: string) => Buffer.from(value, "utf8").toString("hex");
+      const extensions = liveExtensions
+        .map(({ id, version }) => `${hex(id)}:${hex(version)}`)
+        .join(",");
+      return Promise.resolve({ exitCode: 0, stdout: `2000|f|f|${extensions}\n`, stderr: "" });
     }
     if (command === "docker" && args.some((arg) => arg.includes("FROM restore_replay_pending"))) {
       return Promise.resolve({
@@ -604,6 +708,7 @@ describe("restoreBackup core", () => {
       writeFileSync(state, "STATE");
       const warnings = await restoreLoggingWarnings();
       expect(warnings).toEqual([
+        expect.stringContaining("Free space on the Docker filesystem could not be measured"),
         expect.stringContaining(`Backup integrity: ${STATE} has another digest`),
       ]);
       expect(coreServices.readBackupChecks(infraDir).backups["pre-update-1"]?.integrity?.ok).toBe(
@@ -617,6 +722,7 @@ describe("restoreBackup core", () => {
       unreadable.inode = statSync(state).ino;
       const warnings = await restoreLoggingWarnings();
       expect(warnings).toEqual([
+        expect.stringContaining("Free space on the Docker filesystem could not be measured"),
         expect.stringContaining(`Backup integrity: ${STATE} could not be read: EIO`),
       ]);
       expect(coreServices.readBackupChecks(infraDir).backups["pre-update-1"]?.integrity?.ok).toBe(
@@ -634,6 +740,204 @@ describe("restoreBackup core", () => {
       leaveStopped: false,
     });
     expect(coreServices.readBackupChecks(infraDir).backups).toEqual({});
+  });
+
+  describe("before anything stops", () => {
+    const restoreDump = (backupId = "pre-update-1") =>
+      restoreBackup(infraDir, {
+        backupId,
+        serviceIds: ["postgis"],
+        stopRunning: true,
+        leaveStopped: false,
+      });
+
+    async function refusal(backupId?: string): Promise<string> {
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await restoreDump(backupId);
+      } catch (error) {
+        return (error as Error).message;
+      } finally {
+        errorSpy.mockRestore();
+      }
+      throw new Error("The restore was not refused");
+    }
+
+    it.each([
+      ["secrets-key", "other"],
+      ["erasure-journal-key", ERASURE_KEY.toString("base64")],
+    ] as const)(
+      "refuses a backup of another key set (%s) before stopping anything",
+      async (file, contents) => {
+        running(["postgis", "api", "data-manager", "martin"]);
+        writeLiveKey(file, contents);
+        const message = await refusal();
+        expect(message).toBe(
+          "This backup belongs to another key set; use restore-instance on a fresh host",
+        );
+        expect(composeStops()).toEqual([]);
+        expect(composeStarts()).toEqual([]);
+      },
+    );
+
+    it("refuses when the scratch copy would leave docker critical, found through a shared filesystem", async () => {
+      running(["postgis", "api"]);
+      dockerDriver = "overlay2";
+      vi.mocked(measureStorage).mockResolvedValueOnce({
+        measuredAt: new Date().toISOString(),
+        filesystems: [
+          {
+            id: "data",
+            totalBytes: 100 * GiB,
+            freeBytes: 8 * GiB,
+            totalInodes: null,
+            freeInodes: null,
+            sharedWith: ["backups", "state", "docker"],
+            level: "ok",
+          },
+        ],
+      });
+      writeBackup(
+        "large",
+        [POSTGIS_DUMP],
+        { "postgis__openmapx-pgdata.dump": "dump" },
+        { sizeBytes: { "postgis__openmapx-pgdata.dump": 2 * GiB } },
+      );
+      expect(await refusal("large")).toBe(
+        "Not enough free space to restore: 8.00 GB free on the Docker filesystem, about 6.00 GB needed",
+      );
+      expect(vi.mocked(measureStorage)).toHaveBeenCalledWith(
+        instanceStorageRoots(infraDir, "overlay2"),
+      );
+      expect(composeStops()).toEqual([]);
+      expect(composeStarts()).toEqual([]);
+    });
+
+    it("restores when the Docker filesystem keeps its reserve", async () => {
+      running(["postgis"]);
+      dockerDriver = "overlay2";
+      vi.mocked(measureStorage).mockResolvedValueOnce({
+        measuredAt: new Date().toISOString(),
+        filesystems: [
+          {
+            id: "docker",
+            totalBytes: 100 * GiB,
+            freeBytes: 50 * GiB,
+            totalInodes: null,
+            freeInodes: null,
+            sharedWith: [],
+            level: "ok",
+          },
+        ],
+      });
+      await expect(restoreDump()).resolves.toEqual({ stopped: [] });
+    });
+
+    it("skips the space check with a note when the driver cannot be measured", async () => {
+      running(["postgis"]);
+      dockerDriver = "zfs";
+      const printed: string[] = [];
+      const errorSpy = vi.spyOn(console, "error").mockImplementation((line: unknown) => {
+        printed.push(String(line));
+      });
+      try {
+        await expect(restoreDump()).resolves.toEqual({ stopped: [] });
+      } finally {
+        errorSpy.mockRestore();
+      }
+      expect(printed).toEqual([
+        expect.stringContaining("Free space on the Docker filesystem could not be measured"),
+      ]);
+      expect(vi.mocked(measureStorage)).not.toHaveBeenCalled();
+    });
+
+    it("asks Docker for its driver only when a database is restored", async () => {
+      writeBackup("with-volume", [tarVolume("timeline", "openmapx-files")], {
+        "timeline__openmapx-files.tar.gz": "tar",
+      });
+      running(["timeline"]);
+      await restoreBackup(infraDir, {
+        backupId: "with-volume",
+        stopRunning: true,
+        leaveStopped: false,
+      });
+      const calls = vi.mocked(execa).mock.calls as unknown as Array<[string, string[]]>;
+      expect(calls.some(([, args]) => args[0] === "info")).toBe(false);
+    });
+
+    it("names a missing extension instead of the role", async () => {
+      running(["postgis", "api"]);
+      plannerRefusesMissingRole("demo_writer");
+      backupExtensions("pre-update-1", [{ id: "demo-ext", version: "1.0.0" }]);
+      expect(await refusal()).toBe(
+        "This backup contains data of demo-ext 1.0.0, which is not installed. Install it again, then restore.",
+      );
+      expect(composeStops()).toEqual([]);
+    });
+
+    it("names the extension of a backup labelled with it, which records no version", async () => {
+      running(["postgis", "api"]);
+      plannerRefusesMissingRole("demo_writer");
+      writeBackup(
+        "pre-extension-update",
+        [POSTGIS_DUMP],
+        { "postgis__openmapx-pgdata.dump": "dump" },
+        { labels: { "openmapx.extension": "demo-ext" } },
+      );
+      expect(await refusal("pre-extension-update")).toBe(
+        "This backup contains data of demo-ext, which is not installed. Install it again, then restore.",
+      );
+      expect(composeStops()).toEqual([]);
+    });
+
+    it("keeps the role refusal when every extension of the backup is installed", async () => {
+      running(["postgis", "api"]);
+      plannerRefusesMissingRole("demo_writer");
+      backupExtensions("pre-update-1", [{ id: "demo-ext", version: "1.0.0" }]);
+      agentRecord("demo-ext");
+      liveExtensions = [{ id: "demo-ext", version: "1.0.0" }];
+      expect(await refusal()).toBe(
+        "The backup has an entry owned by demo_writer, a role this server lacks",
+      );
+      expect(composeStops()).toEqual([]);
+    });
+
+    it("reports extension drift in the restored item", async () => {
+      running(["postgis"]);
+      backupExtensions("pre-update-1", [
+        { id: "demo-ext", version: "1.0.0" },
+        { id: "gone-ext", version: "2.0.0" },
+        { id: "same-ext", version: "3.0.0" },
+      ]);
+      agentRecord("demo-ext");
+      agentRecord("same-ext");
+      agentRecord("new-ext");
+      liveExtensions = [
+        { id: "demo-ext", version: "1.1.0" },
+        { id: "new-ext", version: "0.1.0" },
+        { id: "same-ext", version: "3.0.0" },
+      ];
+      await restoreDump();
+      expect(replayInput()?.extensionDrift).toEqual([
+        "demo-ext 1.0.0 → 1.1.0",
+        "gone-ext 2.0.0 → not installed",
+        "new-ext not in the backup → 0.1.0",
+      ]);
+      expect(sqlRun()).toEqual(
+        expect.arrayContaining([expect.stringContaining("demo-ext 1.0.0 → 1.1.0")]),
+      );
+    });
+
+    it("reports no drift for a backup without an extension list", async () => {
+      running(["postgis"]);
+      agentRecord("demo-ext");
+      liveExtensions = [{ id: "demo-ext", version: "1.1.0" }];
+      await restoreDump();
+      expect(replayInput()?.extensionDrift).toEqual([]);
+      expect(sqlRun().some((statement) => statement.includes("drizzle.__drizzle_migrations"))).toBe(
+        false,
+      );
+    });
   });
 
   it("refuses an infra directory that is not the instance's", async () => {

@@ -1,9 +1,16 @@
-import { createReadStream, existsSync, lstatSync } from "node:fs";
+import { createReadStream, existsSync, lstatSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { assertErasureJournalKey, readErasureJournal } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
+import {
+  filesystemFor,
+  instanceStorageRoots,
+  MEASURABLE_DOCKER_DRIVERS,
+  measureStorage,
+  storageLevel,
+} from "@openmapx/core/storage";
 import { execa } from "execa";
 import kleur from "kleur";
 import {
@@ -18,15 +25,19 @@ import {
   ctxFromRepo,
   dockerCompose,
   filterManifestServices,
+  formatBytes,
   isServiceComponent,
   listRunningServices,
+  readBackupDatabaseState,
   readBackupManifest,
+  readKeyFingerprints,
   recordBackupIntegrity,
   resolveBackupDir,
   sha256File,
 } from "./backup-common";
 import { resolveBackupHelperImage } from "./backup-helper-image";
 import { readAppliedRelease, runningMigrationHead } from "./backup-release";
+import { UNMEASURED_DOCKER_MESSAGE } from "./backup-restore-test";
 import { databaseClientExec } from "./database-session";
 import { cliProcessOptions } from "./execution-deadline";
 import { log } from "./output";
@@ -181,6 +192,140 @@ export function validateRestoreDataProtection(
 }
 
 /**
+ * Refuses a backup taken under other key files than the live ones. Only
+ * their fingerprints are compared; no key is read into a message.
+ */
+function assertSameKeySet(manifest: BackupManifest, rootDir: string): void {
+  const live = readKeyFingerprints(rootDir);
+  if (
+    live.secretsKey !== manifest.keys.secretsKey ||
+    live.erasureJournalKey !== manifest.keys.erasureJournalKey
+  )
+    throw new Error("This backup belongs to another key set; use restore-instance on a fresh host");
+}
+
+/**
+ * Refuses a restore whose scratch databases would leave the Docker
+ * filesystem critically full: each restored database is held twice until
+ * its swap, estimated as three times its dump. Prints a note and skips the
+ * check when Docker's storage driver keeps that filesystem unmeasured.
+ */
+async function assertRoomToRestore(infraDir: string, targets: RestoreTarget[]): Promise<void> {
+  const dumps = targets.flatMap((target) => target.databases);
+  if (dumps.length === 0) return;
+  const needed = 3 * dumps.reduce((total, dump) => total + dump.sizeBytes, 0);
+  const info = await execa("docker", ["info", "--format", "{{.Driver}}"], {
+    ...cliProcessOptions(),
+    reject: false,
+  });
+  const driver = info.exitCode === 0 ? String(info.stdout ?? "").trim() || null : null;
+  let docker: ReturnType<typeof filesystemFor>;
+  if (driver && (MEASURABLE_DOCKER_DRIVERS as readonly string[]).includes(driver)) {
+    try {
+      docker = filesystemFor(
+        await measureStorage(instanceStorageRoots(infraDir, driver)),
+        "docker",
+      );
+    } catch {
+      docker = undefined;
+    }
+  }
+  if (!docker) {
+    log.warn(UNMEASURED_DOCKER_MESSAGE);
+    return;
+  }
+  if (storageLevel({ ...docker, freeBytes: Math.max(0, docker.freeBytes - needed) }) === "critical")
+    throw new Error(
+      `Not enough free space to restore: ${formatBytes(docker.freeBytes)} free on the Docker filesystem, about ${formatBytes(needed)} needed`,
+    );
+}
+
+/**
+ * The extensions the operations agent's records hold: its community
+ * repositories' and its integrations'. A record the agent did not write
+ * vouches for nothing and is passed over.
+ */
+function recordedExtensionIds(infraDir: string): Set<string> {
+  const ids = new Set<string>();
+  const community = coreServices.agentStatePaths(infraDir).community;
+  let names: string[] = [];
+  try {
+    names = readdirSync(community);
+  } catch {
+    names = [];
+  }
+  for (const name of names) {
+    const repository = coreServices.communityRecordRepository(name);
+    if (repository === null) continue;
+    try {
+      const record = coreServices.readCommunityRepositoryRecord(community, repository);
+      if (record?.extensionId) ids.add(record.extensionId);
+      if (record?.pending && record.pending.phase !== "rolledBack")
+        ids.add(record.pending.next.extensionId);
+    } catch {
+      /* passed over */
+    }
+  }
+  try {
+    for (const record of coreServices.readIntegrationRecords(infraDir).records.values())
+      if (record.extensionId) ids.add(record.extensionId);
+  } catch {
+    /* passed over */
+  }
+  return ids;
+}
+
+/** The extension list of a backup's extension state, or null when it has none. */
+function extensionStateList(
+  manifest: BackupManifest,
+): Array<{ id: string; version: string }> | null {
+  const state = manifest.components.find(
+    (component): component is coreServices.BackupExtensionStateComponent =>
+      component.kind === "extension-state",
+  );
+  return state ? state.extensions.map(({ id, version }) => ({ id, version })) : null;
+}
+
+/**
+ * The extensions a backup names: its extension state's list and the
+ * extension its label names, whose version no backup records.
+ */
+function backupExtensions(manifest: BackupManifest): Array<{ id: string; version: string | null }> {
+  const named: Array<{ id: string; version: string | null }> = extensionStateList(manifest) ?? [];
+  const label = coreServices.BACKUP_RESERVED_LABELS.extension;
+  const labelled = Object.hasOwn(manifest.labels, label) ? manifest.labels[label] : undefined;
+  if (labelled !== undefined && !named.some((extension) => extension.id === labelled))
+    named.push({ id: labelled, version: null });
+  return named;
+}
+
+/**
+ * How the installed extensions differ from a backup's list, one line each:
+ * `<id> <version in backup> → <installed version or "not installed">`, then
+ * the installed extensions the backup does not list. An extension is
+ * installed when the agent's records or the live database hold it; its
+ * version is the live database's.
+ */
+function extensionDriftLines(
+  listed: ReadonlyArray<{ id: string; version: string }>,
+  recorded: ReadonlySet<string>,
+  live: ReadonlyArray<{ id: string; version: string }>,
+): string[] {
+  const liveVersions = new Map(live.map(({ id, version }) => [id, version]));
+  const installed = (id: string): string | null =>
+    liveVersions.get(id) ?? (recorded.has(id) ? "installed, version unknown" : null);
+  const lines: string[] = [];
+  for (const { id, version } of listed) {
+    const now = installed(id);
+    if (now !== version) lines.push(`${id} ${version} → ${now ?? "not installed"}`);
+  }
+  const inBackup = new Set(listed.map(({ id }) => id));
+  for (const id of [...new Set([...recorded, ...liveVersions.keys()])].sort())
+    if (!inBackup.has(id)) lines.push(`${id} not in the backup → ${installed(id)}`);
+  return lines;
+}
+
+/**
  * Synchronous, no-docker preflight: validates the backup name, loads + filters
  * the manifest, and checks that the running release knows the backed-up
  * database schema. Tested directly.
@@ -243,7 +388,9 @@ export async function restoreBackup(
     serviceIds: input.serviceIds,
   });
   if (pre.versionError) throw new Error(pre.versionError);
+  assertSameKeySet(pre.stored, rootDir);
   validateRestoreDataProtection(pre.manifest, { rootDir });
+  await assertRoomToRestore(infraDir, pre.targets);
   // Resolved only when a volume archive is restored, before anything is stopped.
   const helperImage = pre.targets.some((service) => service.volumes.length > 0)
     ? await resolveBackupHelperImage(infraDir)
@@ -271,6 +418,7 @@ export async function restoreBackup(
   // stopped or changed, so a backup that cannot be restored leaves the
   // deployment as it was.
   const plans = new Map<BackupDatabaseComponent, coreServices.RestorePass[]>();
+  let extensionDrift: string[] = [];
   try {
     const verified = new Set<string>();
     for (const svc of pre.targets) {
@@ -305,10 +453,33 @@ export async function restoreBackup(
           active.add(svc.id);
           startedForRestore.add(svc.id);
         }
-        plans.set(
-          vol,
-          await planDatabaseRestore(ctx, svc.id, file, vol.postgresUser, vol.postgresDb),
-        );
+        try {
+          plans.set(
+            vol,
+            await planDatabaseRestore(ctx, svc.id, file, vol.postgresUser, vol.postgresDb),
+          );
+        } catch (error) {
+          // Only provisioning an installed extension creates its database roles.
+          if (error instanceof coreServices.MissingRestoreRoleError) {
+            const recorded = recordedExtensionIds(infraDir);
+            const missing = backupExtensions(pre.stored).find(({ id }) => !recorded.has(id));
+            if (missing)
+              throw new Error(
+                `This backup contains data of ${missing.id}${missing.version === null ? "" : ` ${missing.version}`}, which is not installed. Install it again, then restore.`,
+              );
+          }
+          throw error;
+        }
+        const listed = extensionStateList(pre.stored);
+        if (vol.postgresDb === PLATFORM_DATABASE && listed !== null) {
+          // Read before the restored database replaces the live one's extensions.
+          const live = await readBackupDatabaseState(rootDir);
+          extensionDrift = extensionDriftLines(
+            listed,
+            recordedExtensionIds(infraDir),
+            live.installedExtensions,
+          );
+        }
       }
     }
   } catch (err) {
@@ -408,7 +579,7 @@ export async function restoreBackup(
         database: target.database,
         backup: input.backupId,
         createdAt: pre.stored.createdAt,
-        extensionDrift: [],
+        extensionDrift,
       });
       if (startedForRestore.has(target.serviceId)) {
         log.dim(`  stopping ${target.serviceId} after erasure replay…`);

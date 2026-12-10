@@ -287,6 +287,7 @@ export {
   API_DATABASE_ROLE,
   databaseSettingsQuery,
   databaseSwapSql,
+  MissingRestoreRoleError,
   planArchiveRestore,
   planOwnerRestore,
   previousDatabaseRevocationSql,

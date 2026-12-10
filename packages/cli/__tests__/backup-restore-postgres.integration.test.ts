@@ -422,6 +422,25 @@ async function sha256(path: string): Promise<string> {
   return hash.digest("hex");
 }
 
+/**
+ * The key fingerprints a backup of the fixture records: its live secrets
+ * key, written once when it has none, and the journal key every restore
+ * here expects, which each test sets before it restores.
+ */
+function backupKeys(): { secretsKey: string; erasureJournalKey: string } {
+  const secrets = join(fixture.infra, "secrets");
+  const secretsKey = join(secrets, "secrets-key");
+  if (!existsSync(secretsKey)) {
+    mkdirSync(secrets, { recursive: true, mode: 0o700 });
+    writeFileSync(secretsKey, randomBytes(32).toString("base64url"), { mode: 0o444 });
+  }
+  const fingerprint = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+  return {
+    secretsKey: fingerprint(readFileSync(secretsKey)),
+    erasureJournalKey: fingerprint(Buffer.from(GOOD_KEY.toString("base64url"))),
+  };
+}
+
 async function createDatabaseBackup(name: string, includeScratch = false): Promise<void> {
   const backupDir = join(fixture.infra, "backups", name);
   mkdirSync(backupDir, { recursive: true });
@@ -490,6 +509,7 @@ async function createDatabaseBackup(name: string, includeScratch = false): Promi
   const manifest = formatOneManifest({
     name,
     createdAt: new Date().toISOString(),
+    keys: backupKeys(),
     services: [{ id: "postgis" }],
     components,
   });
@@ -941,7 +961,7 @@ describe.skipIf(!runIntegration)("backup restore erasure replay with real Postgr
     ).toBe("1");
   }, 120_000);
 
-  it("rejects a journal key mismatch before restoring a backup with no users", async () => {
+  it("refuses a backup taken under another journal key before restoring a backup with no users", async () => {
     await resetMigratedDatabase();
     await psql(
       "CREATE TABLE restore_marker (value text NOT NULL); INSERT INTO restore_marker VALUES ('backup');",
@@ -962,7 +982,9 @@ describe.skipIf(!runIntegration)("backup restore erasure replay with real Postgr
         stopRunning: true,
         leaveStopped: false,
       }),
-    ).rejects.toThrow(/journal key|key.*journal|binding/i);
+    ).rejects.toThrow(
+      "This backup belongs to another key set; use restore-instance on a fresh host",
+    );
     expect(await psql("SELECT value FROM restore_marker;")).toBe("live");
     expect(await isServiceRunning("api")).toBe(true);
   }, 120_000);
