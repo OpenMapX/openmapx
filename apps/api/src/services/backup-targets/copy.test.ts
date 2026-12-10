@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { BackupStreamTransportError } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
+import { BackupTargetError } from "@openmapx/integration-framework/backup-target";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type FakeBackupTarget,
@@ -289,11 +290,24 @@ describe("handleBackupCopyJob", () => {
     await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/status 503/);
   });
 
-  it("forgets a checked expiry rule once check refuses, so the listing stops reporting it", async () => {
+  it("forgets a checked expiry rule once a check fails, and names no refusal for a network error", async () => {
     await handleBackupCopyJob(ctx({ name: "b1" }));
     invalidateTargetListing();
     expect((await readTargetListing())?.lifecycleRule).toBe("present");
-    target().failing("check", new Error("Add the expiry rule shown on the target page"));
+    target().failing("check", new BackupTargetError("unavailable", "connect ETIMEDOUT"));
+    await expect(handleBackupCopyJob(ctx({ name: "b2" }))).rejects.toThrow(/ETIMEDOUT/);
+    invalidateTargetListing();
+    expect(await readTargetListing()).toMatchObject({ lifecycleRule: "unchecked", refusal: null });
+  });
+
+  it("forgets a checked expiry rule once check refuses the bucket, so the listing stops reporting it", async () => {
+    await handleBackupCopyJob(ctx({ name: "b1" }));
+    invalidateTargetListing();
+    expect((await readTargetListing())?.lifecycleRule).toBe("present");
+    target().failing(
+      "check",
+      new BackupTargetError("unsafe-bucket", "Add the expiry rule shown on the target page"),
+    );
     await expect(handleBackupCopyJob(ctx({ name: "b2" }))).rejects.toThrow(/expiry rule/);
     const checkCount = () =>
       target()

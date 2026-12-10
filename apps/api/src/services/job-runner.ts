@@ -205,6 +205,21 @@ export const RESTART_FAILS_ADMIN_JOB_TYPES = [
 
 export { INTERRUPTED_BY_RESTART_ERROR };
 
+/**
+ * A backup delete recovered after a restart without a recorded agent
+ * operation: it was cut in its target step, or before it asked the agent for
+ * anything. No agent effect has started and deleting the target's copy again
+ * is harmless, so it ends as interrupted instead of waiting for recovery,
+ * which would hold back scheduled backups and updates.
+ */
+function restartCutBackupDelete(type: string, payload: unknown, ctx: JobContext): boolean {
+  return (
+    type === "backup.operation.run" &&
+    (payload as { operation?: unknown } | null)?.operation === "delete" &&
+    Object.keys(readProjection(ctx.protocol, ctx.checkpointResult).operations).length === 0
+  );
+}
+
 /** Routing only, never admission authority. The selected fixed producer must
  * still authenticate the original private packet, owned row/nonce, source and
  * every retained attempt before it can deliver an original continuation. */
@@ -1442,7 +1457,10 @@ class AdminJobRunner {
     if (!observe) this.announce(jobId, "running", { startedAt: new Date().toISOString() });
     const startedAtMs = Date.now();
     const pending = async (reason: OpsObservationPending["reason"], detail?: string) => {
-      if ((RESTART_FAILS_ADMIN_JOB_TYPES as readonly string[]).includes(type)) {
+      if (
+        (RESTART_FAILS_ADMIN_JOB_TYPES as readonly string[]).includes(type) ||
+        (observe && restartCutBackupDelete(type, executionPayload, ctx))
+      ) {
         processLogger.info(
           {
             component: "job-runner",

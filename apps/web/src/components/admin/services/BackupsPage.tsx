@@ -500,24 +500,13 @@ function BackupsView() {
   });
   const deleteMutation = useMutation({
     retry: false,
-    mutationFn: async ({
-      name,
-      locations,
-    }: {
-      name: string;
-      locations: AdminBackupLocation[] | undefined;
-    }) => {
+    mutationFn: async ({ name, locations }: { name: string; locations: AdminBackupLocation[] }) => {
       const execution = deleteOwner;
       const effect = { kind: "backups" } as const;
       const key = deleteIntent.forIntent(JSON.stringify([dialogGeneration, name, locations]));
       try {
         const result = await serviceOrThrow(
-          sdk.deleteAdminServiceBackup(
-            name,
-            { "idempotency-key": key },
-            locations ? { locations } : undefined,
-            { client },
-          ),
+          sdk.deleteAdminServiceBackup(name, { "idempotency-key": key }, { locations }, { client }),
         );
         register({ client, apiUrl, jobId: result.jobId, effect });
         if (execution.active) setLastAcceptedJobId(result.jobId);
@@ -565,8 +554,9 @@ function BackupsView() {
     setDeleteTarget(backup);
   };
   const deleteOnTarget = deleteTarget ? locationsOf(deleteTarget).includes("target") : false;
-  // A backup with a copy on the target names what goes; one without keeps the default.
-  const chosenLocations = deleteOnTarget ? deleteLocations : undefined;
+  // The dialog always names what goes: a backup without a copy on the target
+  // is deleted locally only, so an unreachable target cannot hold it back.
+  const chosenLocations: AdminBackupLocation[] = deleteOnTarget ? deleteLocations : ["local"];
   const toggleDeleteLocation = (location: AdminBackupLocation, checked: boolean) =>
     setDeleteLocations((current) =>
       checked
@@ -889,11 +879,7 @@ function BackupsView() {
           <Button
             color="error"
             variant="contained"
-            disabled={
-              deleteMutation.isPending ||
-              !deleteTarget ||
-              (chosenLocations !== undefined && chosenLocations.length === 0)
-            }
+            disabled={deleteMutation.isPending || !deleteTarget || chosenLocations.length === 0}
             onClick={() =>
               deleteTarget &&
               deleteMutation.mutate({ name: deleteTarget.name, locations: chosenLocations })

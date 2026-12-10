@@ -271,6 +271,20 @@ describe("admin job handlers", () => {
       expect(agentCalls("backup.create")).toHaveLength(1);
     });
 
+    it("logs a copy it cannot enqueue and still succeeds, leaving the copy to the schedule", async () => {
+      beforeEachCase();
+      enqueue.mockRejectedValueOnce(new Error("database unavailable"));
+      const ctx = backupCtx({ operation: "create", name: "before-change", copyOffHost: true });
+      await expect(handleBackupOperationJob(ctx)).resolves.toEqual({
+        operation: "create",
+        backupId: "before-change",
+      });
+      expect(ctx.log).toHaveBeenCalledWith(
+        expect.stringContaining("database unavailable"),
+        "stderr",
+      );
+    });
+
     it.each(["backup.copy.run", "backup.verify.run"])(
       "leaves the copy to the schedule while a %s job is active",
       async (type) => {
@@ -355,15 +369,37 @@ describe("admin job handlers", () => {
       ).rejects.toThrow(/location/);
     });
 
-    it("leaves the local backup when the target's delete fails", async () => {
+    it("leaves the local backup when the target's delete fails on a delete that names both", async () => {
       beforeEachCase();
       stored(`${INSTANCE}.b1.omxbackup.json`);
       offHost.target?.failing("delete", new Error("Access denied"));
       await expect(
-        handleBackupOperationJob(backupCtx({ operation: "delete", name: "b1" })),
+        handleBackupOperationJob(
+          backupCtx({ operation: "delete", name: "b1", locations: ["local", "target"] }),
+        ),
       ).rejects.toThrow("Access denied");
       expect(agentCalls("backup.delete")).toEqual([]);
     });
+
+    it.each([
+      ["list", new Error("connect ETIMEDOUT")],
+      ["delete", new Error("Access denied")],
+    ] as const)(
+      "deletes locally by default when the target's %s fails, and reports the failure",
+      async (call, error) => {
+        beforeEachCase();
+        stored(`${INSTANCE}.b1.omxbackup.json`);
+        offHost.target?.failing(call, error);
+        const ctx = backupCtx({ operation: "delete", name: "b1" });
+        await expect(handleBackupOperationJob(ctx)).resolves.toEqual({
+          operation: "delete",
+          backupId: "b1",
+          targetError: error.message,
+        });
+        expect(agentCalls("backup.delete")).toEqual([{ kind: "backup.delete", backupId: "b1" }]);
+        expect(ctx.log).toHaveBeenCalledWith(expect.stringContaining(error.message), "stderr");
+      },
+    );
   });
 
   describe("scheduled backups", () => {

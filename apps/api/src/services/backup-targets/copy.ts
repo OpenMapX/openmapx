@@ -26,7 +26,7 @@ import { type OpenedBackupStream, openBackupStream } from "../backup-streams";
 import { INTERRUPTED_BY_HANDOFF, INTERRUPTED_BY_UPDATE } from "../job-interruption";
 import type { JobContext } from "../job-runner";
 import { readReleaseStatus } from "../release-status";
-import { invalidateTargetListing, refusalText, rememberLifecycleRule } from "./listing";
+import { invalidateTargetListing, rememberCheckFailure, rememberLifecycleRule } from "./listing";
 import { activeBackupTarget, NO_BACKUP_TARGET_MESSAGE } from "./registry";
 import { applyTargetRetention, targetNaming } from "./retention";
 
@@ -123,11 +123,11 @@ async function copyBackup(
   try {
     ({ lifecycleRule } = await provider.check(retentionDays, signal));
   } catch (error) {
-    // A refusal replaces whatever an earlier check found.
-    rememberLifecycleRule(target.id, "unchecked", refusalText(error));
+    // A failed check replaces whatever an earlier check found.
+    rememberCheckFailure(provider, error);
     throw error;
   }
-  rememberLifecycleRule(target.id, lifecycleRule);
+  rememberLifecycleRule(provider, lifecycleRule);
   const { objects } = await provider.list(`${instanceId}.`, signal);
   // Existence decides, not readability: an unreadable sidecar of this name
   // still marks the copy as made, and retention removes it at its expiry.

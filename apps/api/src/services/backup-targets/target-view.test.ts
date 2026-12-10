@@ -1,6 +1,6 @@
 import { services } from "@openmapx/core/server";
 import { BackupTargetError } from "@openmapx/integration-framework/backup-target";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type FakeBackupTarget,
   fakeBackupTarget,
@@ -241,7 +241,8 @@ describe("readOffHostStatus", () => {
   });
 
   it("states why the bucket was refused", async () => {
-    rememberLifecycleRule(state.targetId, "unchecked", "Locked buckets keep deleted backups");
+    assert(state.target);
+    rememberLifecycleRule(state.target, "unchecked", "Locked buckets keep deleted backups");
     expect((await readOffHostStatus()).target).toMatchObject({
       lifecycleRule: "unchecked",
       refusal: "Locked buckets keep deleted backups",

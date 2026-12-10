@@ -1,6 +1,6 @@
 import { services } from "@openmapx/core/server";
 import { BackupTargetError } from "@openmapx/integration-framework/backup-target";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type FakeBackupTarget,
   fakeBackupTarget,
@@ -24,7 +24,9 @@ vi.mock("../backup-status", () => ({
 
 const {
   invalidateTargetListing,
+  lastTargetListing,
   readTargetListing,
+  rememberCheckFailure,
   rememberLifecycleRule,
   TARGET_SIDECAR_MAX_BYTES,
 } = await import("./listing");
@@ -113,39 +115,83 @@ describe("readTargetListing", () => {
   });
 
   it("checks the expiry rule once when nothing checked it", async () => {
-    state.targetId = "never-checked";
     expect((await readTargetListing())?.lifecycleRule).toBe("present");
     invalidateTargetListing();
     await readTargetListing();
     expect(state.target?.calls().filter((call) => call === "check")).toHaveLength(1);
   });
 
-  it("reports a refused check as unchecked and otherwise what the last check said", async () => {
-    state.targetId = "refusing";
-    state.target?.failing("check", new Error("unsafe"));
+  const checks = () => state.target?.calls().filter((call) => call === "check").length;
+
+  it("reports a refused bucket as unchecked and otherwise what the last check said", async () => {
+    state.target?.failing("check", new BackupTargetError("unsafe-bucket", "unsafe"));
     expect((await readTargetListing())?.lifecycleRule).toBe("unchecked");
     // The refusal is remembered: the next listing does not probe the bucket again.
     invalidateTargetListing();
     expect((await readTargetListing())?.lifecycleRule).toBe("unchecked");
-    expect(state.target?.calls().filter((call) => call === "check")).toHaveLength(1);
-    rememberLifecycleRule("refusing", "present");
+    expect(checks()).toBe(1);
+    if (state.target) rememberLifecycleRule(state.target, "present");
     invalidateTargetListing();
     expect((await readTargetListing())?.lifecycleRule).toBe("present");
   });
 
   it("keeps why the last check refused the bucket until a check passes", async () => {
-    state.targetId = "refused-with-reason";
-    state.target?.failing(
+    const target = state.target;
+    assert(target);
+    target.failing(
       "check",
       new BackupTargetError("unsafe-bucket", "Locked buckets keep deleted backups"),
     );
     expect((await readTargetListing())?.refusal).toBe("Locked buckets keep deleted backups");
-    rememberLifecycleRule("refused-with-reason", "unchecked");
+    rememberLifecycleRule(target, "unchecked");
     invalidateTargetListing();
     expect((await readTargetListing())?.refusal).toBeNull();
-    rememberLifecycleRule("refused-with-reason", "unchecked", "x".repeat(2000));
+    rememberCheckFailure(target, new BackupTargetError("unsafe-bucket", "x".repeat(2000)));
     invalidateTargetListing();
     expect((await readTargetListing())?.refusal).toHaveLength(512);
+  });
+
+  it.each([
+    ["an unreachable target", new BackupTargetError("unavailable", "connect ETIMEDOUT")],
+    ["refused credentials", new BackupTargetError("auth", "Access denied")],
+    ["any other error", new Error("socket hang up")],
+  ])(
+    "does not call %s a refused bucket, and checks again at the next listing",
+    async (_l, error) => {
+      state.target?.failing("check", error);
+      const listing = await readTargetListing();
+      expect(listing).toMatchObject({ lifecycleRule: "unchecked", refusal: null });
+      invalidateTargetListing();
+      await readTargetListing();
+      expect(checks()).toBe(2);
+    },
+  );
+
+  it("forgets a transient check failure that follows a refusal", async () => {
+    const target = state.target;
+    assert(target);
+    rememberCheckFailure(target, new BackupTargetError("unsafe-bucket", "Locked"));
+    rememberCheckFailure(target, new BackupTargetError("unavailable", "timeout"));
+    expect((await readTargetListing())?.refusal).toBeNull();
+  });
+
+  it("forgets what the check said once the target's settings change", async () => {
+    state.target?.failing("check", new BackupTargetError("unsafe-bucket", "Locked"));
+    expect((await readTargetListing())?.refusal).toBe("Locked");
+    // Saved settings set the integration up again, which registers a new provider.
+    state.target = fakeBackupTarget({ lifecycleRule: "present" });
+    expect(await readTargetListing()).toMatchObject({ lifecycleRule: "present", refusal: null });
+  });
+
+  it("keeps the last listing across invalidations without listing, until the provider changes", async () => {
+    state.target = fakeBackupTarget({ lifecycleRule: "present" });
+    expect(lastTargetListing()).toBeNull();
+    const listing = await readTargetListing();
+    invalidateTargetListing();
+    expect(lastTargetListing()).toBe(listing);
+    expect(state.target?.calls().filter((call) => call === "list")).toHaveLength(1);
+    state.target = fakeBackupTarget({ lifecycleRule: "present" });
+    expect(lastTargetListing()).toBeNull();
   });
 
   it("refuses while the instance id is not known", async () => {

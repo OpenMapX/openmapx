@@ -6225,7 +6225,7 @@
         "lastCopyFailed": "The last copy of {name} failed on {at}: {error}",
         "retentionFailed": "The last cleanup on the target failed on {at}: {error}",
         "removedKey": "{count, plural, one {# copy still needs a removed key} other {# copies still need a removed key}} until {until}. Keep that private key until then.",
-        "unreadable": "{count, plural, one {# copy on the target could not be read} other {# copies on the target could not be read}}. They are deleted once they expire.",
+        "unreadable": "{count, plural, one {# copy on the target could not be read} other {# copies on the target could not be read}}. This instance deletes them once their expiry has passed; the bucket's expiry rule removes those whose expiry cannot be read.",
         "unreadableItem": "{object}: {detail}",
         "onlyOnTarget": "Only on the target",
         "copyFacts": "Created {created}, expires {expires}, {size}, {encrypted, select, yes {encrypted} other {not encrypted}}",

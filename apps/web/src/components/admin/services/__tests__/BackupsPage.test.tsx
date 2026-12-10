@@ -555,7 +555,7 @@ describe("BackupsPage off-host copies", () => {
     );
   });
 
-  it("asks nothing about locations for a backup without an off-host copy", async () => {
+  it("asks nothing about locations for a backup without an off-host copy and deletes it locally", async () => {
     const user = userEvent.setup();
     serve([localOnly], withTarget());
     mount();
@@ -565,7 +565,7 @@ describe("BackupsPage off-host copies", () => {
     expect(within(dialog).queryByRole("checkbox")).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
     await vi.waitFor(() => expect(mutations).toHaveLength(1));
-    expect(mutations[0]?.body).toBeUndefined();
+    expect(mutations[0]?.body).toEqual({ locations: ["local"] });
   });
 
   it("states the target, the checked rule and the newest copy", async () => {

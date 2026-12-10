@@ -28,7 +28,7 @@ export interface TargetListing {
   sidecars: services.BackupSidecar[];
   unreadable: Array<{ object: string; reason: string }>;
   lifecycleRule: "present" | "unchecked";
-  /** Why the last check refused the target, when it did; the expiry rule then reads as unchecked. */
+  /** Why the last check refused the bucket as unsafe, when it did; the expiry rule then reads as unchecked. */
   refusal: string | null;
   listedAt: string;
 }
@@ -124,30 +124,39 @@ interface CheckOutcome {
   refusal: string | null;
 }
 
-const lifecycleRules = new Map<string, CheckOutcome>();
+// Keyed by the provider: saved target settings set its integration up again,
+// which registers a new provider, so what an earlier check said is forgotten.
+const lifecycleRules = new WeakMap<BackupTargetProvider, CheckOutcome>();
 
 /**
  * Remembers what the target's last `check()` said about its expiry rule and,
- * when it refused the target, why.
+ * when it refused the bucket, why.
  */
 export function rememberLifecycleRule(
-  targetId: string,
+  provider: BackupTargetProvider,
   rule: "present" | "unchecked",
   refusal: string | null = null,
 ): void {
-  lifecycleRules.set(targetId, {
+  lifecycleRules.set(provider, {
     rule,
     refusal: refusal === null ? null : refusal.slice(0, REFUSAL_MAX_LENGTH),
   });
 }
 
-/** The message of a refused `check()`, as the target page shows it. */
-export function refusalText(error: unknown): string {
-  const text = error instanceof Error ? error.message : String(error);
-  return text || "The target refused the check";
+/**
+ * Remembers a failed `check()`. Only a bucket the check refused as unsafe is
+ * remembered, with why; any other failure, such as an unreachable target or
+ * refused credentials, says nothing about the bucket, so it forgets the last
+ * outcome and the next listing checks again.
+ */
+export function rememberCheckFailure(provider: BackupTargetProvider, error: unknown): void {
+  if (error instanceof BackupTargetError && error.reason === "unsafe-bucket")
+    rememberLifecycleRule(provider, "unchecked", error.message || "The target refused the bucket");
+  else lifecycleRules.delete(provider);
 }
 
 let generation = 0;
+let listedProvider: BackupTargetProvider | null = null;
 let cached: { key: string; startedAt: number; listing: TargetListing } | null = null;
 let inFlight: {
   key: string;
@@ -155,6 +164,21 @@ let inFlight: {
   generation: number;
   promise: Promise<TargetListing>;
 } | null = null;
+
+// The newest listing this process completed, kept across invalidations for
+// readers that must never make the target list (the public privacy page).
+let last: { provider: BackupTargetProvider; startedAt: number; listing: TargetListing } | null =
+  null;
+
+/**
+ * The newest listing this process completed of the enabled target, however
+ * old, without listing it; null when none was made since the target's
+ * provider was registered.
+ */
+export function lastTargetListing(): TargetListing | null {
+  const target = activeBackupTarget();
+  return target && last?.provider === target.provider ? last.listing : null;
+}
 
 /** Drops the cached listing; a copy and a retention run call this when they end. */
 export function invalidateTargetListing(): void {
@@ -184,20 +208,20 @@ async function listTarget(
     (left, right) =>
       Date.parse(right.createdAt) - Date.parse(left.createdAt) || (left.name < right.name ? -1 : 1),
   );
-  if (!lifecycleRules.has(target.id) && retentionDays !== null) {
-    // Nothing in this process has checked the target yet. A refusal is
-    // remembered too, so a refusing bucket is not probed at every listing;
-    // the next copy checks again.
+  if (!lifecycleRules.has(target.provider) && retentionDays !== null) {
+    // Nothing in this process has checked the target yet. A refused bucket
+    // is remembered too, so it is not probed at every listing; the next copy
+    // checks again.
     try {
       rememberLifecycleRule(
-        target.id,
+        target.provider,
         (await target.provider.check(retentionDays, signal)).lifecycleRule,
       );
     } catch (error) {
-      rememberLifecycleRule(target.id, "unchecked", refusalText(error));
+      rememberCheckFailure(target.provider, error);
     }
   }
-  const checked = lifecycleRules.get(target.id);
+  const checked = lifecycleRules.get(target.provider);
   return {
     targetId: target.id,
     sidecars,
@@ -223,6 +247,11 @@ export async function readTargetListing(
   const inventory = await readBackupInventory();
   if (inventory.instanceId === null)
     throw new Error("The instance id is not known yet, so its copies cannot be listed");
+  // A listing of the provider that saved settings replaced answers no reader.
+  if (target.provider !== listedProvider) {
+    invalidateTargetListing();
+    listedProvider = target.provider;
+  }
   const key = `${target.id}\n${inventory.instanceId}`;
   const maxAgeMs = options.maxAgeMs ?? TARGET_LISTING_CACHE_MS;
   const now = Date.now();
@@ -246,6 +275,8 @@ export async function readTargetListing(
     const listing = await read.promise;
     if (read.generation === generation && (!cached || cached.startedAt <= read.startedAt))
       cached = { key, startedAt: read.startedAt, listing };
+    if (target.provider === listedProvider && (!last || last.startedAt <= read.startedAt))
+      last = { provider: target.provider, startedAt: read.startedAt, listing };
     return listing;
   } finally {
     if (inFlight === read) inFlight = null;

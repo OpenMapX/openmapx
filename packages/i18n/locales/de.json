@@ -6225,7 +6225,7 @@
         "lastCopyFailed": "Die letzte Kopie von {name} ist am {at} fehlgeschlagen: {error}",
         "retentionFailed": "Die letzte Bereinigung am Ziel ist am {at} fehlgeschlagen: {error}",
         "removedKey": "{count, plural, one {# Kopie braucht noch einen entfernten Schlüssel} other {# Kopien brauchen noch einen entfernten Schlüssel}}, bis {until}. Bewahren Sie diesen privaten Schlüssel bis dahin auf.",
-        "unreadable": "{count, plural, one {# Kopie am Ziel konnte nicht gelesen werden} other {# Kopien am Ziel konnten nicht gelesen werden}}. Sie werden gelöscht, sobald sie ablaufen.",
+        "unreadable": "{count, plural, one {# Kopie am Ziel konnte nicht gelesen werden} other {# Kopien am Ziel konnten nicht gelesen werden}}. Diese Instanz löscht sie, sobald ihr Ablaufdatum vorbei ist; die Ablaufregel des Buckets entfernt die, deren Ablaufdatum nicht lesbar ist.",
         "unreadableItem": "{object}: {detail}",
         "onlyOnTarget": "Nur am Ziel",
         "copyFacts": "Erstellt {created}, läuft ab {expires}, {size}, {encrypted, select, yes {verschlüsselt} other {nicht verschlüsselt}}",

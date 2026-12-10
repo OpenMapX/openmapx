@@ -107,28 +107,39 @@ function deleteLocations(input: unknown, retention: boolean): BackupLocation[] {
 /**
  * Deletes this instance's copy of `name` on the enabled target and returns
  * the objects deleted. Without a target, a delete that named the target
- * fails and any other skips it (null).
+ * fails and any other skips it (null). A delete that did not name the target
+ * tries it at best: a failure there is logged and returned, and the local
+ * delete goes ahead, leaving the copy to off-host retention and the bucket's
+ * expiry rule.
  */
 async function deleteCopyOnTarget(
   ctx: JobContext,
   name: string,
   named: boolean,
-): Promise<string[] | null> {
+): Promise<{ deleted: string[] } | { error: string } | null> {
   const target = activeBackupTarget();
   if (!target) {
     if (named) throw new Error(NO_BACKUP_TARGET_MESSAGE);
     return null;
   }
-  const { instanceId } = await readBackupInventory();
-  if (instanceId === null) throw new Error(UNKNOWN_INSTANCE_ID_MESSAGE);
   try {
+    const { instanceId } = await readBackupInventory();
+    if (instanceId === null) throw new Error(UNKNOWN_INSTANCE_ID_MESSAGE);
     const deleted = await deleteTargetCopy(target, instanceId, name, ctx.signal);
     await ctx.log(
       deleted.length > 0
         ? `Deleted the copy of ${name} on ${target.id}`
         : `${target.id} holds no copy of ${name}`,
     );
-    return deleted;
+    return { deleted };
+  } catch (error) {
+    if (named || ctx.signal.aborted) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    await ctx.log(
+      `Could not delete the copy of ${name} on ${target.id}, so only the local backup is deleted: ${message}`,
+      "stderr",
+    );
+    return { error: message };
   } finally {
     invalidateTargetListing();
   }
@@ -137,8 +148,9 @@ async function deleteCopyOnTarget(
 /**
  * Enqueues the copy a create asked for, as its last step. While a copy or a
  * restore test is queued or running, one long job at a time leaves it to the
- * backup schedule, which copies the newest instance backup. Null when no
- * copy was enqueued.
+ * backup schedule, which copies the newest instance backup, and so does a
+ * failure to enqueue: the backup exists, so the create still succeeds. Null
+ * when no copy was enqueued.
  */
 async function enqueueCopyOfCreated(ctx: JobContext, name: string): Promise<string | null> {
   if (!activeBackupTarget()) {
@@ -153,7 +165,16 @@ async function enqueueCopyOfCreated(ctx: JobContext, name: string): Promise<stri
       return null;
     }
   }
-  return jobRunner.enqueue("backup.copy.run", { name }, null);
+  try {
+    return await jobRunner.enqueue("backup.copy.run", { name }, null);
+  } catch (error) {
+    if (ctx.signal.aborted) throw error;
+    await ctx.log(
+      `Could not queue the copy of ${name}, so the backup schedule copies the newest instance backup later instead: ${error instanceof Error ? error.message : String(error)}`,
+      "stderr",
+    );
+    return null;
+  }
 }
 
 /**
@@ -237,14 +258,18 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
       if (payload.reason !== undefined && payload.reason !== "retention")
         throw new Error(`Unsupported backup delete reason: ${String(payload.reason)}`);
       const locations = deleteLocations(payload.locations, payload.reason === "retention");
-      // The target's copy goes first: a failure there leaves the local
-      // backup, so the delete can be asked for again.
-      const deletedOnTarget = locations.includes("target")
+      // The target's copy goes first: when the target was named, a failure
+      // there leaves the local backup, so the delete can be asked for again.
+      const onTarget = locations.includes("target")
         ? await deleteCopyOnTarget(ctx, backupId, payload.locations !== undefined)
         : null;
       const location = {
         ...(payload.locations !== undefined ? { locations } : {}),
-        ...(deletedOnTarget === null ? {} : { deletedOnTarget }),
+        ...(onTarget === null
+          ? {}
+          : "error" in onTarget
+            ? { targetError: onTarget.error }
+            : { deletedOnTarget: onTarget.deleted }),
       };
       if (!locations.includes("local")) return { operation: op, backupId, ...location };
       const result = await executeAdminJobOperation(
