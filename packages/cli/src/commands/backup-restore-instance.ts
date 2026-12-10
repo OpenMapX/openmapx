@@ -19,6 +19,7 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
+  realpathSync,
   renameSync,
   statSync,
   unlinkSync,
@@ -43,10 +44,11 @@ import {
 import { cliProcessOptions } from "../lib/execution-deadline";
 import { ownContainerId } from "../lib/host-attempt-takeover";
 import { loadInfraEnv } from "../lib/infra-env";
-import { reexecInRelease } from "../lib/launcher-reexec";
+import { type reexecInImage, reexecInRelease } from "../lib/launcher-reexec";
 import { log } from "../lib/output";
 import { repoPaths } from "../lib/paths";
 import { releaseResolutionDocker } from "../lib/release";
+import { unsafeInstanceCharacter } from "./init";
 
 type RecoveryKit = coreServices.RecoveryKit;
 type RestoreInstanceState = coreServices.RestoreInstanceState;
@@ -94,15 +96,18 @@ const NO_LAUNCHER_REFUSAL =
   "Run restore-instance through the openmapx launcher, which can switch to the backup's release";
 const NO_CONTAINER_ID = "Cannot identify this launcher container; run openmapx control status";
 const NO_SELECTOR = "This backup's release has no registry digest and no version to select it by";
-const KEY_PATHS = [
-  coreServices.RECOVERY_KIT_PATHS.secretsKey,
-  coreServices.RECOVERY_KIT_PATHS.erasureJournalKey,
-  coreServices.RECOVERY_KIT_PATHS.offlinePackagePrincipalKey,
-] as const;
+/** The kit's three key files. */
+function keyPaths(): string[] {
+  const paths = coreServices.RECOVERY_KIT_PATHS;
+  return [paths.secretsKey, paths.erasureJournalKey, paths.offlinePackagePrincipalKey];
+}
+
 /** The kit's optional files that are written where the kit names them, below `infra/docker`. */
-const OPERATOR_FILES = coreServices.RECOVERY_KIT_OPTIONAL_PATHS.filter(
-  (path) => path !== "service-selection.json",
-);
+function operatorFiles(): string[] {
+  return coreServices.RECOVERY_KIT_OPTIONAL_PATHS.filter(
+    (path) => path !== "service-selection.json",
+  );
+}
 
 function defaultDeps(rootDir: string): RestoreInstanceDeps {
   return {
@@ -279,17 +284,29 @@ async function switchToBackupRelease(
   });
 }
 
-/** One restore-instance run in this process. */
-interface RestoreRun {
+/** What the kit's checks read: the run's input, the backup and its kit. */
+interface KitContext {
   input: RestoreInstanceInput;
   deps: RestoreInstanceDeps;
   infraDir: string;
   rootDir: string;
   backup: StoredBackup;
   kit: RecoveryKit;
+}
+
+/** What the kit's checks decided: the journal's kit and the instance directory `.env` names. */
+interface KitChecks {
+  journalKit: RecoveryKit;
+  hostDir: string;
+}
+
+/** One restore-instance run in this process. */
+interface RestoreRun extends KitContext {
   /** The launcher container this run is in; null outside the launcher. */
   launcherContainerId: string | null;
   state: RestoreInstanceState;
+  /** Set when this process already checked the kit, before it created the progress file. */
+  checked: KitChecks | null;
 }
 
 function saveState(run: RestoreRun): void {
@@ -324,8 +341,11 @@ async function assertNoComposeObjects(deps: RestoreInstanceDeps): Promise<void> 
 
 /**
  * Step 1: the preconditions, then the progress file, created only when none
- * exists. A resume checks the same backup instead, and neither the host's
- * emptiness nor its keys. Returns null for a run that already completed.
+ * exists. A first run also checks the kit and asks about the journal before
+ * it creates the file, so a backup refused for good leaves the host unfenced.
+ * A resume checks the same backup instead, and neither the host's emptiness
+ * nor its keys. Returns "complete" for a run that already completed and
+ * "stopped" when the journal's backup was not confirmed.
  */
 async function startOrResume(
   input: RestoreInstanceInput,
@@ -333,7 +353,7 @@ async function startOrResume(
   infraDir: string,
   backup: StoredBackup,
   launcherContainerId: string | null,
-): Promise<RestoreRun | null> {
+): Promise<RestoreRun | "complete" | "stopped"> {
   const rootDir = resolve(infraDir, "..", "..");
   const owner = coreServices.checkoutOwner(infraDir);
   const euid = deps.euid();
@@ -381,9 +401,19 @@ async function startOrResume(
     }
     if (state.completedAt !== null) {
       deps.print(`The restore-instance run of backup ${name} completed at ${state.completedAt}`);
-      return null;
+      return "complete";
     }
-    return { input, deps, infraDir, rootDir, backup, kit, launcherContainerId, state };
+    return {
+      input,
+      deps,
+      infraDir,
+      rootDir,
+      backup,
+      kit,
+      launcherContainerId,
+      state,
+      checked: null,
+    };
   }
 
   const open = coreServices.readRestoreInstanceState(infraDir);
@@ -400,6 +430,8 @@ async function startOrResume(
       "infra/docker/secrets/secrets-key exists; restore-instance needs a fresh host, where nothing was rendered",
     );
   }
+  const checked = await checkKit({ input, deps, infraDir, rootDir, backup, kit });
+  if (checked === null) return "stopped";
   const now = new Date().toISOString();
   const state: RestoreInstanceState = {
     version: 1,
@@ -414,16 +446,19 @@ async function startOrResume(
     completedAt: null,
   };
   coreServices.writeRestoreInstanceState(infraDir, state, { exclusive: true });
-  return { input, deps, infraDir, rootDir, backup, kit, launcherContainerId, state };
+  return { input, deps, infraDir, rootDir, backup, kit, launcherContainerId, state, checked };
 }
 
 /**
  * Sets each of `values` in an env file's text: its assignments are replaced,
- * or one is appended. Returns the text and the names whose value changed.
+ * or one is appended. The names in `quoted` are written in double quotes,
+ * which the caller's values may not contain. Returns the text and the names
+ * whose value changed.
  */
 export function rewriteEnvAssignments(
   text: string,
   values: Readonly<Record<string, string>>,
+  quoted: readonly string[] = [],
 ): { text: string; changed: string[] } {
   const current = parseEnv(text);
   let lines = text.split("\n");
@@ -431,12 +466,13 @@ export function rewriteEnvAssignments(
   for (const [name, value] of Object.entries(values)) {
     if (current[name] === value) continue;
     changed.push(name);
+    const line = quoted.includes(name) ? `${name}="${value}"` : `${name}=${value}`;
     const assignment = new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`);
-    if (lines.some((line) => assignment.test(line))) {
-      lines = lines.map((line) => (assignment.test(line) ? `${name}=${value}` : line));
+    if (lines.some((existing) => assignment.test(existing))) {
+      lines = lines.map((existing) => (assignment.test(existing) ? line : existing));
     } else {
       if (lines.at(-1) === "") lines.pop();
-      lines.push(`${name}=${value}`, "");
+      lines.push(line, "");
     }
   }
   return { text: lines.join("\n"), changed };
@@ -447,7 +483,7 @@ export function rewriteEnvAssignments(
  * not the restored backup: same key set, intact, and not newer coverage than
  * the restored backup's age.
  */
-async function readJournalSourceKit(run: RestoreRun, sourceName: string): Promise<RecoveryKit> {
+async function readJournalSourceKit(run: KitContext, sourceName: string): Promise<RecoveryKit> {
   const restored = run.backup;
   const source = readStoredBackup(run.infraDir, sourceName);
   if (
@@ -463,8 +499,8 @@ async function readJournalSourceKit(run: RestoreRun, sourceName: string): Promis
   return readKit(source);
 }
 
-/** Step 2's question: whether the newest backup in the store is the newest anywhere. */
-async function chooseJournalKit(run: RestoreRun): Promise<RecoveryKit | null> {
+/** The question about the journal: whether the newest backup in the store is the newest anywhere. */
+async function chooseJournalKit(run: KitContext): Promise<RecoveryKit | null> {
   const { input, deps } = run;
   const source = journalSourceBackup(run.infraDir);
   if (source === null || source.name === run.backup.name) return run.kit;
@@ -474,7 +510,9 @@ async function chooseJournalKit(run: RestoreRun): Promise<RecoveryKit | null> {
   if (input.yes) deps.print(`${JOURNAL_QUESTION} Yes (--yes)`);
   else if (!(await input.ask(JOURNAL_QUESTION))) {
     deps.error(
-      "The erasure journal's backup was not confirmed; nothing was written. Import the newest backup from your targets, or pass --yes.",
+      input.resume
+        ? "The erasure journal's backup was not confirmed; no kit file was written. Import the newest backup from your targets and run restore-instance --resume again, or pass --resume --yes."
+        : "The erasure journal's backup was not confirmed; nothing was written. Import the newest backup from your targets and run restore-instance again, or pass --yes.",
     );
     return null;
   }
@@ -501,6 +539,70 @@ function kitRetentionDays(kit: RecoveryKit, env: Record<string, string | undefin
   } catch {
     throw new Error("The recovery kit's platform settings are not valid in this release");
   }
+}
+
+/**
+ * The checks a backup's kit fails for good, before anything of it is
+ * written: the journal's backup (asked), its key set and coverage, the
+ * kit's platform settings and retention, and the instance directory `.env`
+ * will name. Null when the journal's backup was not confirmed.
+ */
+async function checkKit(context: KitContext): Promise<KitChecks | null> {
+  const { manifest, name } = context.backup;
+  const hostDir =
+    process.env.OPENMAPX_LAUNCHER_VERSION === undefined
+      ? realpathSync(context.rootDir)
+      : context.rootDir;
+  const unsafe = unsafeInstanceCharacter(hostDir);
+  if (unsafe !== null) {
+    throw new Error(
+      `The instance directory ${JSON.stringify(hostDir)} contains ${unsafe}, which infra/docker/.env cannot hold`,
+    );
+  }
+  const journalKit = await chooseJournalKit(context);
+  if (journalKit === null) return null;
+  const kitEnv = kitBytes(context.kit, coreServices.RECOVERY_KIT_PATHS.env).toString("utf8");
+  const retentionDays = kitRetentionDays(context.kit, parseEnv(kitEnv));
+  const expiry = coreServices.backupRetentionExpiry(
+    manifest.createdAt,
+    retentionDays,
+    manifest.expiresAt,
+  );
+  if (Date.parse(expiry) < Date.now()) {
+    throw new Error(
+      `Backup ${name} exceeds the ${retentionDays}-day retention of its recovery kit and cannot be restored`,
+    );
+  }
+  return { journalKit, hostDir };
+}
+
+/**
+ * Removes the temporary copies an interrupted write of `path` left beside
+ * it, which may hold a key or the whole `.env`: this command's
+ * `.<name>.<16 hex>.tmp` and `atomicWrite`'s `<name>.tmp-<pid>-<uuid>`.
+ */
+function removeTemporaryCopies(path: string): void {
+  const directory = dirname(path);
+  const name = basename(path).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const leftover = new RegExp(
+    `^(?:\\.${name}\\.[0-9a-f]{16}\\.tmp|${name}\\.tmp-\\d+-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`,
+  );
+  let entries: string[];
+  try {
+    entries = readdirSync(directory);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return;
+    throw error;
+  }
+  let removed = false;
+  for (const entry of entries) {
+    if (!leftover.test(entry)) continue;
+    const candidate = join(directory, entry);
+    if (!lstatSync(candidate).isFile()) continue;
+    unlinkSync(candidate);
+    removed = true;
+  }
+  if (removed) fsyncDirectory(directory);
 }
 
 interface KitFile {
@@ -585,23 +687,13 @@ function prepareDirectory(infraDir: string, path: string): void {
  */
 async function writeRecoveryKitFiles(run: RestoreRun): Promise<boolean> {
   const { infraDir, kit, deps, state } = run;
-  const { manifest, name } = run.backup;
-  const journalKit = await chooseJournalKit(run);
-  if (journalKit === null) return false;
+  // A first run checked the kit before it fenced the host; a resume checks it here.
+  const checked = run.checked ?? (await checkKit(run));
+  if (checked === null) return false;
+  const { journalKit, hostDir } = checked;
 
   const paths = coreServices.RECOVERY_KIT_PATHS;
   const kitEnv = kitBytes(kit, paths.env).toString("utf8");
-  const retentionDays = kitRetentionDays(kit, parseEnv(kitEnv));
-  const expiry = coreServices.backupRetentionExpiry(
-    manifest.createdAt,
-    retentionDays,
-    manifest.expiresAt,
-  );
-  if (Date.parse(expiry) < Date.now()) {
-    throw new Error(
-      `Backup ${name} exceeds the ${retentionDays}-day retention of its recovery kit and cannot be restored`,
-    );
-  }
   const owner = coreServices.checkoutOwner(infraDir);
   let dockerGid: number;
   try {
@@ -611,12 +703,16 @@ async function writeRecoveryKitFiles(run: RestoreRun): Promise<boolean> {
       `The group of the Docker socket ${DOCKER_SOCKET} cannot be read (${(error as Error).message}), so DOCKER_GID cannot be set`,
     );
   }
-  const env = rewriteEnvAssignments(kitEnv, {
-    UID: String(owner.uid),
-    GID: String(owner.gid),
-    DOCKER_GID: String(dockerGid),
-    OPENMAPX_HOST_DIR: run.rootDir,
-  });
+  const env = rewriteEnvAssignments(
+    kitEnv,
+    {
+      UID: String(owner.uid),
+      GID: String(owner.gid),
+      DOCKER_GID: String(dockerGid),
+      OPENMAPX_HOST_DIR: hostDir,
+    },
+    ["OPENMAPX_HOST_DIR"],
+  );
 
   const selection = kit.entries.get("service-selection.json");
   const files: KitFile[] = [
@@ -636,9 +732,9 @@ async function writeRecoveryKitFiles(run: RestoreRun): Promise<boolean> {
           },
         ]
       : []),
-    ...KEY_PATHS.map((path) => ({ path, bytes: kitBytes(kit, path), mode: 0o444 })),
+    ...keyPaths().map((path) => ({ path, bytes: kitBytes(kit, path), mode: 0o444 })),
     { path: JOURNAL_FILE, bytes: kitBytes(journalKit, paths.journal), mode: 0o600 },
-    ...OPERATOR_FILES.flatMap((path) => {
+    ...operatorFiles().flatMap((path) => {
       const entry = kit.entries.get(path);
       return entry ? [{ path, bytes: entry.bytes, mode: (entry.mode & 0o600) | 0o400 }] : [];
     }),
@@ -651,6 +747,7 @@ async function writeRecoveryKitFiles(run: RestoreRun): Promise<boolean> {
       );
     }
   }
+  for (const file of files) removeTemporaryCopies(join(infraDir, file.path));
 
   for (const file of files) {
     if (!state.wrote.includes(file.path)) {
@@ -722,7 +819,8 @@ export async function restoreInstance(
     // A resumed run reads the settings an earlier run wrote.
     if (input.resume) deps.loadEnv();
     const run = await startOrResume(input, deps, infraDir, backup, launcherContainerId);
-    if (run === null) return 0;
+    if (run === "complete") return 0;
+    if (run === "stopped") return 1;
     for (const step of FILE_STEPS) {
       if (run.state.steps[step.step]) continue;
       deps.print(`Step ${step.step}: ${step.title}`);
@@ -758,18 +856,25 @@ async function askOnTerminal(question: string): Promise<boolean> {
  * repository this process names, which a run on a fresh host took from the
  * backup's kit; there is no `.env` to read it from yet.
  */
-function reexecuteInBackupRelease(
+export function reexecuteInBackupRelease(
   selector: string,
   argv: readonly string[],
   options: { manifestDigest?: string } = {},
+  injected: {
+    docker?: coreServices.ReleaseResolutionDocker;
+    pull?: (reference: string) => Promise<void>;
+    run?: typeof reexecInImage;
+  } = {},
 ): Promise<number> {
   return reexecInRelease(selector, argv, {
     ...options,
     resolve: (named) =>
       coreServices.resolveReleaseManifest(named, {
         repository: process.env[coreServices.RELEASE_REPOSITORY_ENV] || undefined,
-        docker: releaseResolutionDocker(),
+        docker: injected.docker ?? releaseResolutionDocker(),
       }),
+    ...(injected.pull ? { pull: injected.pull } : {}),
+    ...(injected.run ? { run: injected.run } : {}),
   });
 }
 

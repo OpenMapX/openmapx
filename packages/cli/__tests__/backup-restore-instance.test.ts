@@ -15,15 +15,17 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { parseEnv } from "node:util";
-import { appendErasureRequest } from "@openmapx/core/erasure-journal";
+import { appendErasureRequest, initializeErasureJournal } from "@openmapx/core/erasure-journal";
 import { services as coreServices } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { releaseProvenance } from "../../core/src/services/__fixtures__/release-provenance";
 import {
   backupReleaseSelector,
   journalSourceBackup,
   type RestoreInstanceDeps,
   type RestoreInstanceInput,
+  reexecuteInBackupRelease,
   registerRestoreInstanceCommand,
   restoreInstance,
 } from "../src/commands/backup-restore-instance";
@@ -154,6 +156,8 @@ interface BackupOptions {
   extensions?: Array<{ id: string; version: string }>;
   /** What the manifest's extension-state component lists, when it differs. */
   manifestExtensions?: Array<{ id: string; version: string }>;
+  /** Replaces the kit's platform.json. */
+  kitPlatform?: string;
   /** Runs on the source host before its kit is written. */
   prepare?: (source: string) => void | Promise<void>;
 }
@@ -207,6 +211,16 @@ async function addBackup(name: string, options: BackupOptions = {}) {
   mkdirSync(directory, { mode: 0o700 });
   const kitFile = join(directory, "recovery-kit.tar");
   const { journal } = await coreServices.writeRecoveryKit(source, kitFile);
+  if (options.kitPlatform !== undefined) {
+    const { entries } = await coreServices.readRecoveryKit(kitFile);
+    const replaced = [...entries.values()].map((entry) =>
+      entry.path === "platform.json"
+        ? { ...entry, bytes: Buffer.from(options.kitPlatform ?? "") }
+        : entry,
+    );
+    rmSync(kitFile);
+    writeFileSync(kitFile, ustar(replaced), { mode: 0o600 });
+  }
   const stateFile = join(directory, "extension-state.tar.gz");
   await coreServices.writeExtensionState(source, stateFile, {
     readInstalledExtensions: async () => extensions,
@@ -267,6 +281,36 @@ function expectNoKitFiles(): void {
   expect(readdirSync(join(infra, "secrets"))).toEqual([]);
   expect(existsSync(join(infra, coreServices.INSTANCE_ID_FILE))).toBe(false);
   expect(existsSync(join(infra, RESTORE_INSTANCE_PLATFORM_FILE))).toBe(false);
+}
+
+/** No kit file and no progress file: the host is not fenced. */
+function expectUnfenced(): void {
+  expectNoKitFiles();
+  expect(existsSync(join(infra, RESTORE_INSTANCE_STATE_FILE))).toBe(false);
+}
+
+/** A ustar archive of regular files, as the kit reader reads one. */
+function ustar(entries: ReadonlyArray<{ path: string; mode: number; bytes: Buffer }>): Buffer {
+  const blocks: Buffer[] = [];
+  const octal = (value: number, width: number) => `${value.toString(8).padStart(width - 1, "0")}\0`;
+  for (const entry of entries) {
+    const header = Buffer.alloc(512);
+    header.write(entry.path, 0, 100, "utf8");
+    header.write(octal(entry.mode, 8), 100, "ascii");
+    header.write(octal(0, 8), 108, "ascii");
+    header.write(octal(0, 8), 116, "ascii");
+    header.write(octal(entry.bytes.length, 12), 124, "ascii");
+    header.write(octal(0, 12), 136, "ascii");
+    header.write("        ", 148, "ascii");
+    header.write("0", 156, "ascii");
+    header.write("ustar\u000000", 257, "ascii");
+    let sum = 0;
+    for (const byte of header) sum += byte;
+    header.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148, "ascii");
+    blocks.push(header, entry.bytes, Buffer.alloc((512 - (entry.bytes.length % 512)) % 512));
+  }
+  blocks.push(Buffer.alloc(1024));
+  return Buffer.concat(blocks);
 }
 
 describe("the release switch", () => {
@@ -565,7 +609,7 @@ describe("step 2", () => {
     expect(state()?.wrote).toContain("state/ops-agent/service-selection.json");
   });
 
-  it("asks before using a newer backup's journal and stops on no with nothing written", async () => {
+  it("asks before using a newer backup's journal and stops on no without fencing the host", async () => {
     await addBackup("older-restored", { createdAt: new Date(Date.now() - 3 * DAY).toISOString() });
     await addBackup("newer-journal", { createdAt: new Date(Date.now() - DAY).toISOString() });
     const ask = vi.fn(async () => false);
@@ -574,8 +618,104 @@ describe("step 2", () => {
       "Is this the newest backup on any target? Erasures after it are lost.",
     );
     expect(printed()).toContain("newer-journal");
+    expect(printed()).toContain("run restore-instance again, or pass --yes");
+    expectUnfenced();
+    // What the message offers is accepted.
+    await run({ name: "older-restored", yes: true });
+    expect(stepsDone()).toEqual(["1", "2", "3"]);
+  });
+
+  it("asks again in a resumed step 2 and names --resume when stopped there", async () => {
+    await addBackup("older-restored", { createdAt: new Date(Date.now() - 3 * DAY).toISOString() });
+    await run({ name: "older-restored" });
+    const recorded = state();
+    if (!recorded) throw new Error("no progress file");
+    rmSync(join(infra, ".env"));
+    coreServices.writeRestoreInstanceState(infra, {
+      ...recorded,
+      steps: { "1": recorded.steps["1"] ?? { at: new Date().toISOString() } },
+    });
+    await addBackup("newer-journal", { createdAt: new Date(Date.now() - DAY).toISOString() });
+    const ask = vi.fn(async () => false);
+    await expect(run({ name: "older-restored", resume: true, yes: false, ask })).resolves.toBe(1);
+    expect(ask).toHaveBeenCalledOnce();
+    expect(printed()).toContain("run restore-instance --resume again, or pass --resume --yes");
+    expect(stepsDone()).toEqual(["1"]);
+    await run({ name: "older-restored", resume: true, yes: true });
+    expect(stepsDone()).toEqual(["1", "2", "3"]);
+  });
+
+  it("refuses a newer journal backup whose coverage starts after the restored backup", async () => {
+    await addBackup("older-restored", { createdAt: new Date(Date.now() - 3 * DAY).toISOString() });
+    await addBackup("newer-journal", {
+      createdAt: new Date(Date.now() - DAY).toISOString(),
+      prepare: (source) => {
+        const journal = join(source, "data", "erasure", "journal.jsonl");
+        rmSync(journal);
+        initializeErasureJournal(
+          journal,
+          Buffer.from(RECOVERY_KIT_TEST_KEYS.erasureJournalKey, "base64url"),
+          new Date(Date.now() - 2 * DAY),
+        );
+      },
+    });
+    await expect(run({ name: "older-restored" })).resolves.toBe(1);
+    expect(printed()).toContain(
+      "Backup older-restored predates the erasure journal coverage of newer-journal and cannot be restored safely",
+    );
+    expectUnfenced();
+  });
+
+  it("refuses a kit whose platform.json this release does not accept", async () => {
+    await addBackup("b1", { kitPlatform: '{"version":1,"unknownField":true}\n' });
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain("The recovery kit's platform.json is not valid in this release");
+    expectUnfenced();
+  });
+
+  it("refuses when the Docker socket's group cannot be read, before writing", async () => {
+    await addBackup("b1");
+    await expect(
+      run(
+        {},
+        {
+          dockerSocketGroup: () => {
+            throw new Error("ENOENT");
+          },
+        },
+      ),
+    ).resolves.toBe(1);
+    expect(printed()).toContain(
+      "The group of the Docker socket /var/run/docker.sock cannot be read (ENOENT), so DOCKER_GID cannot be set",
+    );
     expect(stepsDone()).toEqual(["1"]);
     expectNoKitFiles();
+  });
+
+  it("removes temporary copies an interrupted write left, and nothing else", async () => {
+    await addBackup("b1");
+    await run();
+    const recorded = state();
+    if (!recorded) throw new Error("no progress file");
+    coreServices.writeRestoreInstanceState(infra, {
+      ...recorded,
+      steps: { "1": recorded.steps["1"] ?? { at: new Date().toISOString() } },
+    });
+    const leftovers = [
+      join(infra, "secrets", ".secrets-key.0123456789abcdef.tmp"),
+      join(infra, "..env.fedcba9876543210.tmp"),
+      join(
+        infra,
+        "state",
+        `restore-instance-platform.json.tmp-123-${"0".repeat(8)}-0000-0000-0000-${"0".repeat(12)}`,
+      ),
+    ];
+    for (const path of leftovers) writeFileSync(path, "copy", { mode: 0o600 });
+    const kept = join(infra, "secrets", ".secrets-key.backup");
+    writeFileSync(kept, "kept", { mode: 0o600 });
+    await run({ resume: true });
+    for (const path of leftovers) expect(existsSync(path)).toBe(false);
+    expect(readFileSync(kept, "utf8")).toBe("kept");
   });
 
   it("uses the newer backup's journal when the question is answered", async () => {
@@ -619,7 +759,7 @@ describe("step 2", () => {
     expect(printed()).toContain(
       "The newest instance backup newer-journal, whose erasure journal a restore uses, belongs to another key set than older-restored",
     );
-    expectNoKitFiles();
+    expectUnfenced();
   });
 
   it("refuses a backup the kit's own retention no longer covers before writing", async () => {
@@ -631,8 +771,7 @@ describe("step 2", () => {
     expect(printed()).toContain(
       "Backup b1 exceeds the 30-day retention of its recovery kit and cannot be restored",
     );
-    expect(stepsDone()).toEqual(["1"]);
-    expectNoKitFiles();
+    expectUnfenced();
   });
 
   it("refuses a kit file this run did not write", async () => {
@@ -790,6 +929,109 @@ describe("resume", () => {
     dockerCalls = [];
     await run({ resume: true });
     expect(dockerCalls).toEqual([]);
+  });
+});
+
+describe("the instance directory in .env", () => {
+  it("names the real path, quoted, outside the launcher", async () => {
+    delete process.env.OPENMAPX_LAUNCHER_VERSION;
+    delete process.env.OPENMAPX_LAUNCHER_RELEASE;
+    await addBackup("b1", { release: null });
+    const link = join(root, "linked");
+    symlinkSync(join(root, "instance"), link);
+    await run({ infraDir: join(link, "infra", "docker"), localRelease: true });
+    expect(envOf().OPENMAPX_HOST_DIR).toBe(join(root, "instance"));
+    expect(readFileSync(join(infra, ".env"), "utf8")).toContain(
+      `OPENMAPX_HOST_DIR="${join(root, "instance")}"`,
+    );
+  });
+
+  it("refuses a directory .env cannot hold before fencing the host", async () => {
+    await addBackup("b1");
+    const spaced = join(root, "with space");
+    symlinkSync(join(root, "instance"), spaced);
+    await expect(run({ infraDir: join(spaced, "infra", "docker") })).resolves.toBe(1);
+    expect(printed()).toContain(
+      `The instance directory ${JSON.stringify(spaced)} contains the character " ", which infra/docker/.env cannot hold`,
+    );
+    expectUnfenced();
+  });
+});
+
+describe("reexecuteInBackupRelease", () => {
+  const sha = (character: string) => `sha256:${character.repeat(64)}`;
+  const releaseManifest = (prefix: string) => ({
+    schemaVersion: 1,
+    release: "v1.0.0",
+    images: {
+      api: `${prefix}/api@${sha("a")}`,
+      web: `${prefix}/web@${sha("b")}`,
+      "data-manager": `${prefix}/data-manager@${sha("c")}`,
+      "ops-agent": `${prefix}/ops-agent@${sha("d")}`,
+      "transitous-runner": `${prefix}/transitous-runner@${sha("e")}`,
+    },
+    ...releaseProvenance(),
+    product: { version: "1.0.0" },
+  });
+  const canonical = (manifest: unknown) =>
+    `sha256:${coreServices.releaseManifestDigest(coreServices.parseReleaseManifest(JSON.stringify(manifest)))}`;
+
+  /** A registry serving `manifest` under the registry digest `sha("1")`. */
+  function registry(manifest: unknown) {
+    const calls: string[][] = [];
+    const docker: coreServices.ReleaseResolutionDocker = async (args) => {
+      calls.push([...args]);
+      if (args[0] === "pull") return { stdout: `Digest: ${sha("1")}\n`, stderr: "" };
+      if (args[0] === "image") return { stdout: `${sha("2")}\n`, stderr: "" };
+      if (args[0] === "create") return { stdout: `${"f".repeat(64)}\n`, stderr: "" };
+      if (args[0] === "cp") {
+        writeFileSync(String(args[2]), JSON.stringify(manifest), { mode: 0o600 });
+        return { stdout: "", stderr: "" };
+      }
+      return { stdout: "", stderr: "" };
+    };
+    return { docker, calls };
+  }
+
+  it("resolves in the manifest repository the process names and runs the verified image", async () => {
+    process.env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY = "registry.example.org/fork/release-manifest";
+    const manifest = releaseManifest("registry.example.org/fork");
+    const { docker, calls } = registry(manifest);
+    const pull = vi.fn(async () => undefined);
+    const runImage = vi.fn(async () => 7);
+    const injected = { docker, pull, run: runImage };
+    const options = { manifestDigest: canonical(manifest) };
+    await expect(reexecuteInBackupRelease(sha("1"), ARGV, options, injected)).resolves.toBe(7);
+    expect(calls[0]).toEqual(["pull", `registry.example.org/fork/release-manifest@${sha("1")}`]);
+    expect(pull).toHaveBeenCalledWith(`registry.example.org/fork/ops-agent@${sha("d")}`);
+    expect(runImage).toHaveBeenCalledWith({
+      image: `registry.example.org/fork/ops-agent@${sha("d")}`,
+      release: canonical(manifest),
+      argv: ARGV,
+    });
+  });
+
+  it("falls back to the default repository for an empty value", async () => {
+    const manifest = releaseManifest("ghcr.io/openmapx");
+    const manifestDigest = canonical(manifest);
+    process.env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY = "";
+    const { docker, calls } = registry(manifest);
+    const injected = { docker, pull: async () => undefined, run: async () => 0 };
+    await reexecuteInBackupRelease(sha("1"), ARGV, { manifestDigest }, injected);
+    expect(calls[0]).toEqual(["pull", `ghcr.io/openmapx/release-manifest@${sha("1")}`]);
+  });
+
+  it("refuses a manifest of another canonical digest before pulling its image", async () => {
+    const manifest = releaseManifest("ghcr.io/openmapx");
+    const { docker } = registry(manifest);
+    const pull = vi.fn(async () => undefined);
+    const runImage = vi.fn(async () => 0);
+    const injected = { docker, pull, run: runImage };
+    await expect(
+      reexecuteInBackupRelease(sha("1"), ARGV, { manifestDigest: sha("0") }, injected),
+    ).rejects.toThrow(`not ${sha("0")}; nothing was re-executed`);
+    expect(pull).not.toHaveBeenCalled();
+    expect(runImage).not.toHaveBeenCalled();
   });
 });
 
