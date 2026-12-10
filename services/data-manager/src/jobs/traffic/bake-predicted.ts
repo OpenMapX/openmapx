@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { envString } from "@openmapx/core/server-env";
 import { runOpsOperation } from "../../ops-client.js";
 import { fetchCoveredWayIds } from "./covered-ways.js";
+import { tileSuffix } from "./graph-tiles.js";
 import {
   encodePredictedSpeeds,
   expandHourlyToBuckets,
@@ -30,39 +31,13 @@ import {
  *   string form, e.g. `0/3198/5`.
  * - The per-tile CSV FILE PATH the tool reads is keyed by Valhalla's
  *   `FileSuffix` — the SAME tileid, zero-padded and `/`-split (`tileSuffix`
- *   below), e.g. tile 3198 level 0 lives at `<csvdir>/0/003/198.csv`. The
+ *   in `graph-tiles.ts`), e.g. tile 3198 level 0 lives at `<csvdir>/0/003/198.csv`. The
  *   tool derives which tile a row belongs to FROM the file path it was read
  *   from, not from the row content — rows written to the wrong file are
  *   silently skipped by the tool, so this grouping must be exact.
  */
 
-/** Hard-coded compile-time hierarchy tile sizes (degrees) Valhalla ships with. */
-const TILE_SIZE_DEGREES_BY_LEVEL: Record<number, number> = { 0: 4, 1: 1, 2: 0.25 };
-
-function tileCountForLevel(level: number): number {
-  const size = TILE_SIZE_DEGREES_BY_LEVEL[level];
-  if (size === undefined) {
-    throw new Error(`bake-predicted: unknown Valhalla hierarchy level ${level}`);
-  }
-  return (360 / size) * (180 / size);
-}
-
-/**
- * Valhalla's `FileSuffix` for a tile: zero-pad `tileid` to a width equal to
- * the base-10 digit count of `(tileCount - 1)` for that level, rounded UP to
- * the nearest multiple of 3, then insert `/` every 3 digits. VALIDATED
- * against real staging tiles: `(0,3198)->"0/003/198"`, `(1,51313)->
- * "1/051/313"`, `(2,820133)->"2/000/820/133"`.
- */
-export function tileSuffix(level: number, tileid: number): string {
-  const maxId = tileCountForLevel(level) - 1;
-  const digitCount = String(maxId).length;
-  const width = Math.ceil(digitCount / 3) * 3;
-  const padded = String(tileid).padStart(width, "0");
-  const groups: string[] = [];
-  for (let i = 0; i < padded.length; i += 3) groups.push(padded.slice(i, i + 3));
-  return `${level}/${groups.join("/")}`;
-}
+export { tileSuffix };
 
 /** One OpenConditions predicted-speed profile segment (`segments/profiles.json`). */
 export interface ProfileSegment {

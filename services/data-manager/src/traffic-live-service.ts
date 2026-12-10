@@ -27,6 +27,7 @@ import { plannedClosures } from "./jobs/traffic/planned-closures.js";
 import { fetchTrafficPolicy, type TrafficPolicy } from "./jobs/traffic/policy.js";
 import { buildTrafficReceipts, type TrafficApplicationSnapshot } from "./jobs/traffic/receipts.js";
 import { readConditionsDocument, readSpeedCsv } from "./jobs/traffic/road-conditions-documents.js";
+import type { ShortcutEdges } from "./jobs/traffic/shortcut-edges.js";
 import {
   loadSpanEdgeCache,
   type ResolveSpanEdgesResult,
@@ -37,7 +38,7 @@ import {
   traceSpanEdges as traceSpanEdgesDefault,
 } from "./jobs/traffic/span-edges.js";
 import {
-  loadWaysToEdges as loadWaysToEdgesDefault,
+  loadWaysToEdgesWithShortcuts as loadWaysToEdgesWithShortcutsDefault,
   type WayEdge,
 } from "./jobs/traffic/ways-to-edges.js";
 import {
@@ -57,6 +58,8 @@ export const TRAFFIC_LEASE_RENEWAL_MS = 45_000;
 /** Bounds a single OpenConditions speed-feed fetch; mirrors `fetchJson`'s default. */
 const TRAFFIC_LIVE_FETCH_TIMEOUT_MS = 10_000;
 const MISSING_WAYS_REFRESH_MIN_INTERVAL_MS = 3_600_000;
+/** A refresh that keeps failing to produce a shortcut index is retried this rarely at most. */
+const MISSING_SHORTCUTS_REFRESH_MAX_INTERVAL_MS = 24 * 3_600_000;
 
 interface TrafficLiveLog {
   info: (msg: string, extra?: Record<string, unknown>) => void;
@@ -111,6 +114,13 @@ export interface TrafficLiveOptions {
    */
   loadWaysToEdges?: () => Promise<Map<number, WayEdge[]>>;
   /**
+   * Test seam beside `loadWaysToEdges`: the shortcut index for that map, or
+   * `null` for a map that has none. Left out, the map counts as having an
+   * empty index. Unused without `loadWaysToEdges`, where the real loader reads
+   * the map and its index together.
+   */
+  loadShortcutEdges?: () => Promise<ShortcutEdges[] | null>;
+  /**
    * Whether road-event overrides are written (`active`) or only computed
    * (`shadow`). Defaults to `TRAFFIC_ROAD_CONDITIONS_MODE`, then `shadow`.
    */
@@ -161,7 +171,13 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
 
   const fetchLiveTrafficCsv = options.fetchLiveTrafficCsv ?? (() => readSpeedCsv(feedRead));
 
-  const loadCoveredWaysToEdges = options.loadWaysToEdges ?? (() => loadWaysToEdgesDefault());
+  const loadWaysToEdgesSeam = options.loadWaysToEdges;
+  const loadCoveredWaysToEdges = loadWaysToEdgesSeam
+    ? async () => ({
+        waysToEdges: await loadWaysToEdgesSeam(),
+        shortcuts: options.loadShortcutEdges ? await options.loadShortcutEdges() : [],
+      })
+    : () => loadWaysToEdgesWithShortcutsDefault({ graphDirectory: dirname(trafficTarPath) });
   const trafficWriter = createLiveTrafficWriter({
     onFailure: (error) => {
       log.warn("traffic-live: writer terminated; owner restart required", { error });
@@ -210,6 +226,8 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
   // The last policy lease a cycle read, for request-time planned closures.
   let lastPolicy: TrafficPolicy | null = null;
   let lastMissingWaysRefreshAt = 0;
+  let lastMissingShortcutsRefreshAt = 0;
+  let missingShortcutsRefreshIntervalMs = MISSING_WAYS_REFRESH_MIN_INTERVAL_MS;
 
   const valhallaUrl =
     options.valhallaUrl ?? envString("TRAFFIC_VALHALLA_URL", "http://openmapx-valhalla:8002");
@@ -343,6 +361,9 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         log.warn("traffic-live: policy authority unavailable; withholding road-event effects");
       }
       let waysToEdges = new Map<number, WayEdge[]>();
+      // `null` while no shortcut index matches the map: shortcut edges then get
+      // no record, and searches that travel them miss this cycle's traffic.
+      let shortcuts: ShortcutEdges[] | null = [];
       // Set when the engine's graph cannot be attested: every live effect waits.
       let graphUnattested = false;
       let engineGeneration: string | undefined;
@@ -357,7 +378,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         // graph IDs with a new engine epoch. The writer checks again under lock.
         const before = await captureGraphState();
         try {
-          waysToEdges = await loadCoveredWaysToEdges();
+          ({ waysToEdges, shortcuts } = await loadCoveredWaysToEdges());
         } catch (err) {
           if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
           log.info("traffic-live: way-to-edge map unavailable; clearing prior effects");
@@ -372,11 +393,14 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
           "traffic-live: graph generations unavailable or changed; withholding live effects",
         );
         waysToEdges = new Map();
+        shortcuts = [];
         policy = null;
         graphUnattested = true;
         csv = "way_id,dir,current_kph,free_flow_kph,los\n";
         deps.scheduleGraphMaintenanceCheck();
       }
+      // The shortcut index is no part of this: it is rebuilt with the map by
+      // every refresh and bound to that very map and the graph's generation.
       const hostGraphGeneration = createHash("sha256")
         .update(JSON.stringify([engineGeneration, [...waysToEdges]]))
         .digest("hex");
@@ -427,6 +451,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
           err: (err as Error).message,
         });
       }
+      let refreshMap = false;
       if (
         mapped.missingWayIds.size > 0 &&
         Date.now() - lastMissingWaysRefreshAt > MISSING_WAYS_REFRESH_MIN_INTERVAL_MS
@@ -435,10 +460,35 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         log.info("traffic-live: bound ways missing from way→edge map, scheduling refresh", {
           missing: mapped.missingWayIds.size,
         });
-        // Fire-and-forget: a `valhalla_ways_to_edges` run is far slower than a
-        // 2-minute cycle, and this cycle's write must not wait on it.
-        void deps.refreshWaysToEdges();
+        refreshMap = true;
       }
+      // The index is written by the same refresh as the map. A map from before
+      // shortcut records existed, or one whose index could not be built, gets
+      // another refresh: after an hour at first, then at doubling intervals up
+      // to a day, because each one runs `valhalla_ways_to_edges` over the
+      // whole graph and a refresh that keeps failing will fail again.
+      if (shortcuts !== null) {
+        lastMissingShortcutsRefreshAt = 0;
+        missingShortcutsRefreshIntervalMs = MISSING_WAYS_REFRESH_MIN_INTERVAL_MS;
+      } else if (
+        waysToEdges.size > 0 &&
+        (lastMissingShortcutsRefreshAt === 0 ||
+          Date.now() - lastMissingShortcutsRefreshAt > missingShortcutsRefreshIntervalMs)
+      ) {
+        if (lastMissingShortcutsRefreshAt !== 0)
+          missingShortcutsRefreshIntervalMs = Math.min(
+            missingShortcutsRefreshIntervalMs * 2,
+            MISSING_SHORTCUTS_REFRESH_MAX_INTERVAL_MS,
+          );
+        lastMissingShortcutsRefreshAt = Date.now();
+        log.warn(
+          "traffic-live: no shortcut index for the way→edge map; shortcut edges get no live traffic, scheduling refresh",
+        );
+        refreshMap = true;
+      }
+      // Fire-and-forget: a `valhalla_ways_to_edges` run is far slower than a
+      // 2-minute cycle, and this cycle's write must not wait on it.
+      if (refreshMap) void deps.refreshWaysToEdges();
       // Live speeds alone hold the full lease. Written road-event overrides
       // also hold it to the policy, the conditions set and each contributing
       // effect's own deadline.
@@ -478,6 +528,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         csv,
         waysToEdges,
         overrides,
+        shortcuts,
         statePath: trafficLiveStatePath,
         evidencePath: trafficEvidenceFile,
         logger: log,
@@ -526,6 +577,7 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         candidateEdges: mapped.overrides.size,
         closedEdges: result.closedEdges,
         cappedEdges: result.cappedEdges,
+        closedShortcuts: result.closedShortcuts ?? 0,
         overridesUnresolved: result.overridesUnresolved,
         requestedClosures: mapped.appliedObservationIds.size,
         appliedConditions: trafficConditionsApplied.observationIds.length,
@@ -580,6 +632,8 @@ export function createTrafficLiveService(deps: TrafficLiveServiceDeps) {
         total: result.total,
         matchRatePct,
         outOfBounds: result.outOfBounds,
+        shortcutEdges: result.shortcutEdges ?? 0,
+        shortcutIndex: shortcuts === null ? "missing" : shortcuts.length,
       });
       // A non-zero out-of-bounds count means waysToEdges references edges the
       // current traffic.tar doesn't have — a version mismatch the daily

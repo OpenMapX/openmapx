@@ -129,6 +129,7 @@ interface Seams {
   fetchLiveTrafficCsv?: () => Promise<string>;
   fetchConditionsJson?: () => Promise<string>;
   loadWaysToEdges?: () => Promise<Map<number, WayEdge[]>>;
+  loadShortcutEdges?: CronSetupOptions["loadShortcutEdges"];
   writeLiveTraffic?: (deps: WriteLiveTrafficDeps) => Promise<WriteLiveTrafficResult>;
   trafficConditionsStaleMs?: number;
   getCoveredWayIds?: CronSetupOptions["getCoveredWayIds"];
@@ -174,6 +175,7 @@ function setupCronWithSeams(seams: Seams) {
     fetchLiveTrafficCsv: seams.fetchLiveTrafficCsv ?? (async () => HEADER_ONLY_CSV),
     fetchConditionsJson: seams.fetchConditionsJson ?? (async () => closureFeed()),
     loadWaysToEdges: seams.loadWaysToEdges ?? (async () => waysToEdgesWithWay10()),
+    loadShortcutEdges: seams.loadShortcutEdges,
     writeLiveTraffic: seams.writeLiveTraffic ?? (async (deps) => writeResult(deps)),
     trafficConditionsStaleMs: seams.trafficConditionsStaleMs,
     getCoveredWayIds: seams.getCoveredWayIds,
@@ -402,6 +404,82 @@ describe("traffic-live conditions merge", () => {
 
     expect(refreshWaysToEdges).not.toHaveBeenCalled();
 
+    handles.stop();
+  });
+
+  it("hands the writer the shortcuts above the map's edges", async () => {
+    const shortcut = {
+      level: 0,
+      tile: 1,
+      index: 9,
+      parts: [{ level: 0, tile: 1, index: 5, length: 1200, speed: 100 }],
+    };
+    const write = vi.fn(async (deps: WriteLiveTrafficDeps) => writeResult(deps));
+    const refreshWaysToEdges = vi.fn(async () => ({ wayCount: 1, edgeCount: 1 }));
+    const handles = setupCronWithSeams({
+      loadShortcutEdges: async () => [shortcut],
+      getCoveredWayIds: async () => new Set<number>([10]),
+      refreshWaysToEdges,
+      writeLiveTraffic: write,
+    });
+
+    await handles.trafficLive.run();
+    await flush();
+
+    expect(write.mock.calls[0]?.[0].shortcuts).toEqual([shortcut]);
+    expect(refreshWaysToEdges).not.toHaveBeenCalled();
+    handles.stop();
+  });
+
+  it("asks for a refresh at most once per hour while the map has no shortcut index, and still writes", async () => {
+    const warn = vi.fn();
+    const write = vi.fn(async (deps: WriteLiveTrafficDeps) => writeResult(deps));
+    const refreshWaysToEdges = vi.fn(async () => ({ wayCount: 1, edgeCount: 1 }));
+    const handles = setupCronWithSeams({
+      loadShortcutEdges: async () => null,
+      getCoveredWayIds: async () => new Set<number>([10]),
+      refreshWaysToEdges,
+      writeLiveTraffic: write,
+      logger: { info: () => {}, warn, error: () => {} },
+    });
+
+    await handles.trafficLive.run();
+    await flush();
+    await handles.trafficLive.run();
+    await flush();
+
+    expect(refreshWaysToEdges).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("no shortcut index"));
+    expect(write).toHaveBeenCalledTimes(2);
+    // The writer is told the shortcuts are unknown, not that there are none.
+    expect(write.mock.calls[0]?.[0].shortcuts).toBeNull();
+    // The closure on the regular edge is still written.
+    expect(write.mock.calls[0]?.[0].overrides?.size).toBe(1);
+    handles.stop();
+  });
+
+  it("retries a refresh that yields no shortcut index at doubling intervals", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-06T00:00:00.000Z"));
+    const refreshWaysToEdges = vi.fn(async () => ({ wayCount: 1, edgeCount: 1 }));
+    const handles = setupCronWithSeams({
+      loadShortcutEdges: async () => null,
+      getCoveredWayIds: async () => new Set<number>([10]),
+      refreshWaysToEdges,
+    });
+    const cycleAfter = async (minutes: number) => {
+      await vi.advanceTimersByTimeAsync(minutes * 60_000);
+      await handles.trafficLive.run();
+      await vi.advanceTimersByTimeAsync(0);
+      return refreshWaysToEdges.mock.calls.length;
+    };
+
+    expect(await cycleAfter(0)).toBe(1);
+    expect(await cycleAfter(59)).toBe(1);
+    // An hour after the first, then two hours after the second.
+    expect(await cycleAfter(2)).toBe(2);
+    expect(await cycleAfter(119)).toBe(2);
+    expect(await cycleAfter(2)).toBe(3);
     handles.stop();
   });
 
