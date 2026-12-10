@@ -15,7 +15,12 @@ import {
   unavailableSchema,
 } from "../storage/storage-schema";
 import { filterServiceLogLines, filterText } from "./log-filter";
-import { type PersonalDataContext, safeProcessDiagnostic, scrubPersonalData } from "./scrub";
+import {
+  type PersonalDataContext,
+  removeLinks,
+  safeProcessDiagnostic,
+  scrubPersonalData,
+} from "./scrub";
 
 export const DIAGNOSTICS_REPORT_FORMAT = "openmapx-diagnostics";
 export const DIAGNOSTICS_REPORT_MAX_BYTES = 2 * 1024 * 1024;
@@ -288,7 +293,8 @@ const IMAGE_DIGEST = /^sha256:[\da-f]{64}$/;
 
 /**
  * Builds the report from what the caller collected. Every free text passes
- * the diagnostics filter; identifiers that may embed a host pass the
+ * the diagnostics filter and then has its links removed; identifiers that
+ * may embed a host pass the
  * personal-data scrub. A section that fails validation becomes unavailable.
  * When the document exceeds `DIAGNOSTICS_REPORT_MAX_BYTES`, the service logs
  * are halved, keeping the newest lines, then the API log, until it fits.
@@ -297,7 +303,8 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
   const { context } = input;
   const omitted: string[] = [];
 
-  const text = (value: string, max = MAX_SHORT_TEXT) => clip(filterText(value, context), max);
+  const freeText = (value: string) => withoutLinks(filterText(value, context));
+  const text = (value: string, max = MAX_SHORT_TEXT) => clip(freeText(value), max);
   const nullableText = (value: string | null, max = MAX_SHORT_TEXT) =>
     value === null ? null : text(value, max);
   const identifier = (value: string) =>
@@ -315,7 +322,7 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
     return keep === "first" ? list.slice(0, max) : list.slice(list.length - max);
   }
   function unavailable(name: string, reason: string): Unavailable {
-    const filtered = clip(filterText(reason, context).trim(), MAX_UNAVAILABLE_LENGTH) || "filtered";
+    const filtered = clip(freeText(reason).trim(), MAX_UNAVAILABLE_LENGTH) || "filtered";
     omitted.push(`${name}: unavailable (${filtered})`);
     return { unavailable: filtered };
   }
@@ -471,13 +478,13 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
     const tail = bounded(`logs.services.${id}`, rawLines, REPORT_SERVICE_LOG_LINES, "last");
     const { lines, dropped } = filterServiceLogLines(rawId, tail, context);
     if (dropped > 0) omitted.push(`logs.services.${id}: ${dropped} lines dropped by the filter`);
-    serviceLogs[id] = lines;
+    serviceLogs[id] = lines.map(removeLinks);
   }
 
   let apiLogs: DiagnosticsApiLogEntry[] = [];
   let droppedApiEntries = 0;
   for (const entry of bounded("logs.api", input.apiLogs, REPORT_API_LOG_ENTRIES, "last")) {
-    const message = filterText(entry.message, context);
+    const message = freeText(entry.message);
     if (message.trim() === "") {
       droppedApiEntries += 1;
       continue;
@@ -545,6 +552,11 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
       throw new Error("The diagnostics report exceeds its size limit without log lines");
     }
   }
+}
+
+/** `removeLinks` per line, so a multi-line text keeps its line breaks. */
+function withoutLinks(text: string): string {
+  return text.split("\n").map(removeLinks).join("\n");
 }
 
 function limitOmitted(notes: readonly string[]): string[] {

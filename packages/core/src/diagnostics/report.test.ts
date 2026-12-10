@@ -283,6 +283,42 @@ describe("diagnostics report", () => {
     expect(report.update).toMatchObject({ lastCheck: null, lastCheckUnreadable: true });
   });
 
+  it("removes third-party links from free text and log lines", () => {
+    const report = buildDiagnosticsReport({
+      ...input(),
+      serviceLogs: { valhalla: ["fetch https://tiles.thirdparty.net/styles/a failed"] },
+      apiLogs: [
+        { time: at, level: "error", source: "jobs", message: "see https://cdn.vendor.io/x" },
+      ],
+      jobs: {
+        failed: [
+          {
+            type: "data.operation.run",
+            error: "download https://feeds.vendor.io/gtfs.zip refused\nretry later",
+            createdAt: at,
+            finishedAt: at,
+          },
+        ],
+      },
+    });
+    const text = JSON.stringify(report);
+    for (const host of ["tiles.thirdparty.net", "cdn.vendor.io", "feeds.vendor.io"]) {
+      expect(text).not.toContain(host);
+    }
+    expect(report.logs.services.valhalla).toEqual(["fetch [link removed] failed"]);
+    expect((report.jobs as { failed: Array<{ error: string }> }).failed[0]?.error).toBe(
+      "download [link removed] refused\nretry later",
+    );
+  });
+
+  it("keeps ordinary dotted words when removing links", () => {
+    const report = buildDiagnosticsReport({
+      ...input(),
+      serviceLogs: { valhalla: ["reading config.json for release 1.4.2"] },
+    });
+    expect(report.logs.services.valhalla).toEqual(["reading config.json for release 1.4.2"]);
+  });
+
   it("scrubs attention keys and image references", () => {
     const report = buildDiagnosticsReport({
       ...input(),
