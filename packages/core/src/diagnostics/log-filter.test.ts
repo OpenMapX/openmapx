@@ -178,6 +178,135 @@ describe("diagnostic log filtering", () => {
 
 describe("personal data scrubbing", () => {
   it.each([
+    '{"password":"planted-private-value"}',
+    '{"TOKEN": "planted-private-value"}',
+    '{"secret":"planted-private-value"}',
+    '{"apiKey":"planted-private-value"}',
+    '{"client_secret":"planted-private-value"}',
+    "DB_PASSWORD=planted-private-value",
+    "PGPASSWORD=planted-private-value",
+    "SMTP_PASS=planted-private-value",
+    "refresh_token=planted-private-value",
+    "SERVICE_SECRET=planted-private-value",
+    "SERVICE_KEY=planted-private-value",
+    "x-api-key: planted-private-value",
+    "aws_secret_access_key=planted-private-value",
+    "Cookie: sid=public; session=planted-private-value",
+    "Set-Cookie: sid=planted-private-value; Secure; HttpOnly",
+    'password="planted-private-value with spaces"',
+    'password="escaped \\" planted-private-value"',
+    "Authorization: Bearer planted-private-value",
+    '{"authorization":"Bearer planted-private-value"}',
+    "AGE-SECRET-KEY-1PLANTEDPRIVATEVALUE1234",
+    "AGE-SECRET-KEY-PQ-1PLANTEDPRIVATEVALUE1234",
+    "age-secret-key-1plantedprivatevalue1234",
+    "key=aB1cD2eF3gH4iJ5kL6mN7oP8qR9sT0uV",
+    "value=aB1cD2eF3gH4iJ5kL6mN7oP8qR9sT0uV",
+    "postgresql://openmapx:hun@ter2@db",
+    `${"custom".repeat(10)}://openmapx:hun@ter2@db`,
+  ])("redacts secret text at every diagnostic entry point: %s", (input) => {
+    for (const output of [
+      scrubPersonalData(input, {}),
+      filterText(input, {}),
+      ...filterServiceLogLines("web", [input], {}).lines,
+    ]) {
+      expect(output).not.toContain("planted-private-value");
+      expect(output).not.toMatch(/plantedprivatevalue/i);
+      expect(output).not.toContain("aB1cD2eF3gH4iJ5kL6mN7oP8qR9sT0uV");
+      expect(output).not.toContain("ter2");
+    }
+  });
+
+  it.each([
+    "[1] \u001b[1mDETAIL\u001b[0m: Key (name)=(Erika)",
+    "DETAIL\u0000: Key (name)=(Erika)",
+    "\u0007STATEMENT: INSERT ('Erika')",
+    "[1]DETAIL: Key (name)=(Erika)",
+    'CONTEXT: COPY t, line 1, column c: "Erika"',
+    "HINT: Erika is already present",
+  ])("drops normalized database value-bearing lines: %s", (msg) => {
+    expect(isDroppedLine(null, msg)).toBe(true);
+    expect(filterText(msg, {})).toBe("");
+    expect(filterServiceLogLines("postgis", [msg], {})).toEqual({ lines: [], dropped: 1 });
+    expect(filterServiceLogLines("api", [JSON.stringify({ time: 1, level: 30, msg })], {})).toEqual(
+      { lines: [], dropped: 1 },
+    );
+  });
+
+  it.each(["Nominatim", "PHOTON", "PeLiAs-api", "dawarich", "Dawarich-sidekiq", "LOCAL-AI"])(
+    "excludes every line of privacy-sensitive service %s",
+    (service) => {
+      const lines = ["ready", "s\u0000earch Erika", "text=Marienplatz+8 took 3ms"];
+      expect(filterServiceLogLines(service, lines, {})).toEqual({ lines: [], dropped: 3 });
+    },
+  );
+
+  it.each([
+    '{"lat":48.137154,"lon":11.576124}',
+    "lng=11.576124&lat=48.137154",
+    "latitude=48.137154&longitude=11.576124",
+    "lat: 48.137154 lng: 11.576124",
+    "point=48.137154%2C11.576124",
+    "point=48.137154%3B11.576124",
+    "x=48.137154 y=11.576124",
+  ])("scrubs labeled and encoded coordinates: %s", (input) => {
+    expect(filterText(input, {})).not.toContain("48.137154");
+    expect(filterText(input, {})).not.toContain("11.576124");
+  });
+
+  it.each(["erika.mustermann%40example.net", "erika@münchen.de", "user@localhost"])(
+    "scrubs email variant %s",
+    (input) => expect(scrubPersonalData(input, {})).toBe("<email>"),
+  );
+
+  it("scrubs padded IP addresses and home paths on path boundaries", () => {
+    expect(scrubPersonalData("203.000.113.047", {})).toBe("<ip>");
+    expect(scrubPersonalData("/home/erika/openmapxother", context)).toBe(
+      "<instance>/openmapxother",
+    );
+    expect(scrubPersonalData("/home/erika /home/erikab /home/erika/openmapx", context)).toBe(
+      "<instance> /home/erikab <instance>",
+    );
+    expect(scrubPersonalData("/Users/erika/logs", { instanceDir: "/Users/erika/map" })).toBe(
+      "<instance>/logs",
+    );
+    expect(scrubPersonalData("/srv/maps-other /srv/maps/file", { instanceDir: "/srv/maps" })).toBe(
+      "/srv/maps-other <instance>/file",
+    );
+  });
+
+  it("removes bare and protocol-relative links from titles", () => {
+    expect(removeLinks("see evil.example/x and //host/x and evil.example now")).toBe(
+      "see [link removed] and [link removed] and [link removed] now",
+    );
+    expect(removeLinks("see (evil.example/x) now")).toBe("see [link removed] now");
+  });
+
+  it("scrubs configured domains followed by sentence punctuation", () => {
+    expect(scrubPersonalData("ready at maps.example.org.", context)).toBe("ready at <domain>.");
+  });
+
+  it.each([")", "]", ",", "."])("keeps URL closing punctuation %s", (punctuation) => {
+    expect(scrubPersonalData(`(https://h/private${punctuation}`, {})).toBe(
+      `(https://h/<path>${punctuation}`,
+    );
+  });
+
+  it("fails closed on oversized adversarial lines without blocking the event loop", () => {
+    const started = performance.now();
+    for (const prefix of ["a", "a.", "-", "\u001b["]) {
+      const input = `${prefix.repeat(300_000)} password=private-tail`;
+      expect(filterText(input, context)).not.toContain("private-tail");
+      expect(filterServiceLogLines("web", [input], context).lines.join("")).not.toContain(
+        "private-tail",
+      );
+      expect(scrubPersonalData(input, context)).not.toContain("private-tail");
+      expect(removeLinks(input)).not.toContain("private-tail");
+    }
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it.each([
     ["2001:db8:0:0:0:8a2e:370:7334", "<ip>"],
     ["2001:db8::8a2e:370:7334", "<ip>"],
     ["::1", "<ip>"],

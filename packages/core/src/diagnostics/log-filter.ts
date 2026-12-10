@@ -1,15 +1,23 @@
-import { type PersonalDataContext, safeProcessDiagnostic, scrubPersonalData } from "./scrub";
+import {
+  MAX_DIAGNOSTIC_LINE_LENGTH,
+  normalizeDiagnosticLine,
+  type PersonalDataContext,
+  safeProcessDiagnostic,
+  scrubPersonalData,
+} from "./scrub";
 
 export const PINO_SERVICE_IDS = ["api", "data-manager"] as const;
-export const GEOCODER_SERVICE_PATTERN = /^(nominatim|photon|pelias.*)$/;
+export const GEOCODER_SERVICE_PATTERN = /^(?:nominatim|photon|pelias.*)$/i;
+const PRIVATE_SERVICE_PATTERN = /^(?:dawarich(?:-.*)?|local-ai)$/i;
 
 export function isDroppedLine(serviceId: string | null, line: string): boolean {
+  if (line.length > MAX_DIAGNOSTIC_LINE_LENGTH) return true;
+  const normalized = normalizeDiagnosticLine(line);
   return (
-    /\b(GET|POST|PUT|DELETE|HEAD|PATCH|OPTIONS) \/\S*/.test(line) ||
-    /(^|\s)(DETAIL|STATEMENT):\s/.test(line) ||
+    /\b(GET|POST|PUT|DELETE|HEAD|PATCH|OPTIONS) \//.test(normalized) ||
+    /(?:^|[\s\]])(?:DETAIL|STATEMENT|CONTEXT|HINT):/i.test(normalized) ||
     (serviceId !== null &&
-      GEOCODER_SERVICE_PATTERN.test(serviceId) &&
-      /search|query|q=/i.test(line))
+      (GEOCODER_SERVICE_PATTERN.test(serviceId) || PRIVATE_SERVICE_PATTERN.test(serviceId)))
   );
 }
 
@@ -47,12 +55,15 @@ export function filterServiceLogLines(
   let dropped = 0;
   const pino = PINO_SERVICE_IDS.some((id) => id === serviceId);
   for (const line of lines) {
-    const rendered = pino ? renderPinoLine(line) : line;
+    const rendered =
+      line.length > MAX_DIAGNOSTIC_LINE_LENGTH ? null : pino ? renderPinoLine(line) : line;
     if (rendered === null || isDroppedLine(serviceId, rendered)) {
       dropped += 1;
       continue;
     }
-    filtered.push(scrubPersonalData(safeProcessDiagnostic(rendered), context));
+    filtered.push(
+      scrubPersonalData(safeProcessDiagnostic(normalizeDiagnosticLine(rendered)), context),
+    );
   }
   return { lines: filtered, dropped };
 }
@@ -61,6 +72,6 @@ export function filterText(text: string, context: PersonalDataContext): string {
   return text
     .split("\n")
     .filter((line) => !isDroppedLine(null, line))
-    .map((line) => scrubPersonalData(safeProcessDiagnostic(line), context))
+    .map((line) => scrubPersonalData(safeProcessDiagnostic(normalizeDiagnosticLine(line)), context))
     .join("\n");
 }

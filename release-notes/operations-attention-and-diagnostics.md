@@ -26,10 +26,13 @@ errors as its log; the information lines are in the checks.
 **Shared diagnostic filtering.** Core now provides one filter for service logs
 and free text used by diagnostics and notifications. It keeps only the useful
 pino fields for API and data-manager logs, drops request and database-detail
-lines and geocoder searches, and replaces recognised secrets, personal data,
-instance paths and configured domains with placeholders. Notification callers
-can also remove links from titles. Free-text personal names outside the dropped
-lines cannot be recognised reliably; review reports before sharing them.
+lines, and excludes all logs from geocoders, dawarich and local-ai. It replaces
+recognised secrets, personal data, instance paths and configured domains with
+placeholders, including JSON credentials, cookies, age identities and encoded
+coordinates. Oversized log lines are dropped before parsing or matching.
+Notification callers can also remove links from titles, including bare domains.
+Free-text personal names outside the dropped lines cannot be recognised
+reliably; review reports before sharing them.
 
 `openmapx backup restore-instance` runs the checks in its own process in its
 last step and records the ids of the failed checks in
