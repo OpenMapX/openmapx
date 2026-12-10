@@ -43,14 +43,19 @@ export type RestoreInstanceStep = `${(typeof RESTORE_INSTANCE_STEPS)[number]}`;
  */
 export const RESTORE_INSTANCE_STATE_MAX_BYTES = 4 * 1024 * 1024;
 
+/** The longest `problem` a step record holds. */
+export const RESTORE_INSTANCE_PROBLEM_MAX_LENGTH = 500;
+
 /**
  * One finished step. `failedChecks` (step 9 only) holds the ids of the checks
- * that failed; a release that does not record them leaves it out. Unknown
+ * that failed; a release that does not record them leaves it out. `problem`
+ * (step 9 only) is the one-line reason the checks could not run. Unknown
  * fields of a step record are ignored.
  */
 export interface RestoreInstanceStepRecord {
   at: string;
   failedChecks?: string[];
+  problem?: string;
 }
 
 export interface RestoreInstanceState {
@@ -110,6 +115,7 @@ const timestamp = z.iso.datetime().max(64);
 const stepRecordSchema = z.object({
   at: timestamp,
   failedChecks: z.array(z.string().min(1).max(256)).max(1024).optional(),
+  problem: z.string().min(1).max(RESTORE_INSTANCE_PROBLEM_MAX_LENGTH).optional(),
 });
 const stateSchema = z.object({
   version: z.literal(1),
@@ -161,10 +167,11 @@ function dropUndefinedSteps(state: z.infer<typeof stateSchema>): RestoreInstance
   for (const step of RESTORE_INSTANCE_STEPS) {
     const record = state.steps[String(step) as RestoreInstanceStep];
     if (record === undefined) continue;
-    steps[String(step) as RestoreInstanceStep] =
-      record.failedChecks === undefined
-        ? { at: record.at }
-        : { at: record.at, failedChecks: [...record.failedChecks] };
+    steps[String(step) as RestoreInstanceStep] = {
+      at: record.at,
+      ...(record.failedChecks === undefined ? {} : { failedChecks: [...record.failedChecks] }),
+      ...(record.problem === undefined ? {} : { problem: record.problem }),
+    };
   }
   return { ...state, steps };
 }

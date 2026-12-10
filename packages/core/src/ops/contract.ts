@@ -391,7 +391,8 @@ export const OPS_KIND_POLICIES = {
   "backup.verify": asyncEffect("api", 12 * 3600_000),
   // Opens the stream and returns; the bytes travel on the stream route.
   "backup.export.open": sync("api", 30_000),
-  "system.diagnostics": asyncEffect("api", 10 * 60_000, 256 * 1024),
+  // Up to 1,024 checks of 500 characters each; never lowered.
+  "system.diagnostics": asyncEffect("api", 10 * 60_000, 1024 * 1024),
   "system.inspect": sync("api", 30_000, 256 * 1024),
   "host.storage.inspect": sync("api", 15_000, 16 * 1024),
   "serviceRepository.inspect": asyncEffect("api", 5 * 60_000, 1024 * 1024),
@@ -1445,6 +1446,26 @@ const communityServicesInspectResultSchema = z.strictObject({
     .max(256),
 });
 
+/**
+ * A check id: a dotted name, optionally followed by `:` and the subject it
+ * names (`service.health:valhalla`, `storage:docker`). Every later release
+ * must read the ids an earlier one wrote.
+ */
+export const DIAGNOSTIC_CHECK_ID_PATTERN = /^[a-z][a-z0-9.-]*(:[a-z0-9][a-z0-9._-]*)?$/;
+export const DIAGNOSTIC_CHECK_MESSAGE_MAX_LENGTH = 500;
+export const DIAGNOSTIC_CHECKS_MAX = 1024;
+export const diagnosticCheckSchema = z.strictObject({
+  id: z.string().max(128).regex(DIAGNOSTIC_CHECK_ID_PATTERN),
+  service: serviceIdSchema.optional(),
+  status: z.enum(["pass", "warn", "fail"]),
+  message: z.string().max(DIAGNOSTIC_CHECK_MESSAGE_MAX_LENGTH),
+});
+/** What `openmapx check --json` prints: one line holding this document. */
+export const diagnosticCheckDocumentSchema = z.strictObject({
+  checks: z.array(diagnosticCheckSchema).max(DIAGNOSTIC_CHECKS_MAX),
+});
+export type DiagnosticCheck = z.infer<typeof diagnosticCheckSchema>;
+
 export const OPS_RESULT_SCHEMAS = {
   ...standaloneIntegrationResultSchemas,
   ...artifactTransferResultSchemas,
@@ -1798,9 +1819,7 @@ export const OPS_RESULT_SCHEMAS = {
   }),
   "system.diagnostics": z.strictObject({
     ok: z.boolean(),
-    checks: z
-      .array(z.strictObject({ id: stableIdSchema, status: z.enum(["pass", "fail", "warn"]) }))
-      .max(128),
+    checks: diagnosticCheckDocumentSchema.shape.checks,
   }),
   "system.inspect": z.strictObject({
     dockerReachable: z.boolean(),

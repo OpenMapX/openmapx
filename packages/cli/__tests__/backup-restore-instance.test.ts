@@ -35,6 +35,8 @@ import {
 } from "../src/commands/backup-restore-instance";
 import type { RenderRepoOptions } from "../src/commands/compose";
 import type { RestoreBackupInput } from "../src/lib/backup-restore";
+import { CheckFactsError } from "../src/lib/check-facts";
+import type { CheckFacts } from "../src/lib/check-results";
 import { HostAttemptStillRunning } from "../src/lib/host-attempt-takeover";
 import { HostTargetsBusyError } from "../src/lib/host-effect";
 import { RECOVERY_KIT_TEST_KEYS, writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
@@ -74,6 +76,23 @@ let composeObjects: { containers: string; volumes: string };
 let loadEnv: ReturnType<typeof vi.fn<() => void>>;
 
 const ALL_STEPS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+
+/** A stack whose every check passes. */
+function healthyFacts(overrides: Partial<CheckFacts> = {}): CheckFacts {
+  return {
+    envProblem: null,
+    envPermissionWarning: null,
+    stateErrors: [],
+    serviceFileReport: [],
+    integrationWarnings: [],
+    userProblems: [],
+    rows: [{ Service: "api", State: "running", Health: "healthy" }],
+    probes: new Map(),
+    storage: null,
+    logDrivers: new Map(),
+    ...overrides,
+  };
+}
 /** The release the backup's selector resolves to. */
 const RELEASE_MANIFEST = { release: "v1.0.0" } as unknown as coreServices.ReleaseManifest;
 
@@ -97,7 +116,8 @@ let failing: Set<string>;
 /** What the live platform database says about the restore. */
 let live: { marker: string | null; recorded: boolean };
 let refusedRoles: Array<{ role: string; reason: "foreign-owner" | "invalid" }>;
-let checkExit: number;
+/** What step 9's checks read, or why they cannot be read. */
+let checkFacts: CheckFacts | Error;
 let storeLockHeld: boolean;
 let underStoreLock: string[];
 /** The fake lease store: every lease taken, and those still held. */
@@ -168,7 +188,7 @@ beforeEach(() => {
   failing = new Set();
   live = { marker: null, recorded: false };
   refusedRoles = [];
-  checkExit = 0;
+  checkFacts = healthyFacts();
   storeLockHeld = false;
   underStoreLock = [];
   leases = { acquired: [], held: new Set(), kinds: new Map(), settled: [] };
@@ -350,7 +370,12 @@ function deps(overrides: Partial<RestoreInstanceDeps> = {}): Partial<RestoreInst
     },
     runCli: async (args) => {
       calls.push(`openmapx ${args.join(" ")}`);
-      return args[0] === "check" ? checkExit : 0;
+      return 0;
+    },
+    checkFacts: async () => {
+      calls.push("check");
+      if (checkFacts instanceof Error) throw checkFacts;
+      return checkFacts;
     },
     exit: (code) => {
       exitCodes.push(code);
@@ -1275,7 +1300,7 @@ describe("steps 4 to 9", () => {
       "restore",
       "render",
       "up",
-      "openmapx check",
+      "check",
       "openmapx data status",
     ]);
     const runId = state()?.runId;
@@ -1348,11 +1373,46 @@ describe("steps 4 to 9", () => {
     expect(stepsDone()).toEqual(["1", "2", "3", "4"]);
   });
 
-  it("reports a failed check and still completes", async () => {
+  it("records the failing checks of step 9 and still completes", async () => {
     await addBackup("b1");
-    checkExit = 1;
+    checkFacts = healthyFacts({
+      rows: [{ Service: "valhalla", State: "running", Health: "unhealthy" }],
+    });
     await expect(run()).resolves.toBe(0);
-    expect(printed()).toContain("openmapx check reported problems (exit 1)");
+    expect(printed()).toContain("The checks found failing services: service.health:valhalla");
+    expect(readRestoreInstanceState(infra)?.steps["9"]).toEqual({
+      at: expect.any(String),
+      failedChecks: ["service.health:valhalla"],
+    });
+    expect(state()?.completedAt).not.toBeNull();
+  });
+
+  it("records no failing check when every check passes", async () => {
+    await addBackup("b1");
+    await expect(run()).resolves.toBe(0);
+    expect(state()?.steps["9"]).toEqual({ at: expect.any(String), failedChecks: [] });
+  });
+
+  it.each([
+    [
+      "the containers cannot be listed",
+      new CheckFactsError("permission denied\nwhile trying to connect", 1, {
+        envProblem: null,
+        envPermissionWarning: null,
+        stateErrors: [],
+        serviceFileReport: [],
+        integrationWarnings: [],
+      }),
+      "permission denied",
+    ],
+    ["the facts cannot be read", new Error("x".repeat(600)), `${"x".repeat(499)}…`],
+  ])("records a one-line problem when %s and still completes", async (_name, error, problem) => {
+    await addBackup("b1");
+    checkFacts = error;
+    await expect(run()).resolves.toBe(0);
+    expect(state()?.steps["9"]).toEqual({ at: expect.any(String), failedChecks: [], problem });
+    expect(printed()).toContain(`The checks could not run: ${problem}`);
+    expect(calls.slice(-2)).toEqual(["check", "openmapx data status"]);
     expect(state()?.completedAt).not.toBeNull();
   });
 
@@ -1506,7 +1566,7 @@ describe("steps 4 to 9", () => {
       "restore",
       "render",
       "up",
-      "openmapx check",
+      "check",
       "openmapx data status",
     ]);
     await expect(run({ name: "other", resume: true })).resolves.toBe(1);

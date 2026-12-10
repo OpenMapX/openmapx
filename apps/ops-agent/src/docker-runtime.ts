@@ -143,6 +143,12 @@ export interface StreamingProcessOptions {
   redact: (message: string) => string;
   /** Only the fixed CLI adapter supplies a private managed context. */
   env?: NodeJS.ProcessEnv;
+  /**
+   * Keeps stdout as the child wrote it, neither redacted nor emitted as log
+   * lines, and returns it. A child writing more than `maxBytes` is stopped and
+   * the process fails with `runtime`.
+   */
+  captureStdout?: { maxBytes: number };
 }
 
 function childEnvironment(): NodeJS.ProcessEnv {
@@ -160,14 +166,16 @@ export async function runContainedStreamingProcess(
   file: string,
   args: readonly string[],
   options: StreamingProcessOptions,
-): Promise<ProcessDiagnostics> {
+): Promise<ProcessDiagnostics & { stdout?: string }> {
   assertPosixProcessGroupsSupported();
   if (options.signal.aborted || options.timeout <= 0)
     throw new OpsExecutionFailure("timeout", { diagnostics: { tail: [], truncated: false } });
+  const capture = options.captureStdout;
   if (
     !Number.isSafeInteger(options.timeout) ||
     (options.killGraceMs !== undefined &&
-      (!Number.isSafeInteger(options.killGraceMs) || options.killGraceMs < 1))
+      (!Number.isSafeInteger(options.killGraceMs) || options.killGraceMs < 1)) ||
+    (capture !== undefined && (!Number.isSafeInteger(capture.maxBytes) || capture.maxBytes < 1))
   )
     throw new OpsExecutionFailure("runtime", { diagnostics: { tail: [], truncated: false } });
   const output = createBoundedProcessOutput(options);
@@ -192,13 +200,31 @@ export async function runContainedStreamingProcess(
   }, options.timeout);
   options.signal.addEventListener("abort", abort, { once: true });
   if (options.signal.aborted) abort();
-  child.stdout?.on("data", (chunk: Buffer) => output.write("stdout", chunk));
+  const captured: Buffer[] = [];
+  let capturedBytes = 0;
+  let overflowed = false;
+  child.stdout?.on("data", (chunk: Buffer) => {
+    if (!capture) {
+      output.write("stdout", chunk);
+      return;
+    }
+    if (overflowed) return;
+    capturedBytes += chunk.byteLength;
+    if (capturedBytes > capture.maxBytes) {
+      overflowed = true;
+      captured.length = 0;
+      group.terminate();
+      return;
+    }
+    captured.push(chunk);
+  });
   child.stderr?.on("data", (chunk: Buffer) => output.write("stderr", chunk));
   try {
     const exit = await group.closed;
     const diagnostics = output.end();
     if (
       timedOut ||
+      overflowed ||
       options.signal.aborted ||
       exit.spawnFailed ||
       exit.residualDescendants ||
@@ -220,7 +246,9 @@ export async function runContainedStreamingProcess(
       }
       throw error;
     }
-    return diagnostics;
+    return capture
+      ? { ...diagnostics, stdout: Buffer.concat(captured).toString("utf8") }
+      : diagnostics;
   } finally {
     clearTimeout(timer);
     options.signal.removeEventListener("abort", abort);

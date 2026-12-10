@@ -54,6 +54,14 @@ import {
   type RestoreBackupInput,
   restoreBackup,
 } from "../lib/backup-restore";
+import { CheckFactsError, gatherCheckFacts } from "../lib/check-facts";
+import {
+  type CheckFacts,
+  checkExitCode,
+  collectChecks,
+  printCheckReport,
+  printFactsBeforeListing,
+} from "../lib/check-results";
 import { dockerComposeStream } from "../lib/docker";
 import { cliProcessOptions } from "../lib/execution-deadline";
 import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
@@ -81,6 +89,7 @@ import { unsafeInstanceCharacter } from "./init";
 type RecoveryKit = coreServices.RecoveryKit;
 type RestoreInstanceState = coreServices.RestoreInstanceState;
 type RestoreInstanceStep = coreServices.RestoreInstanceStep;
+type RestoreInstanceStepRecord = coreServices.RestoreInstanceStepRecord;
 
 /** Runs this command again in the release `selector` names; resolves to that run's exit code. */
 export type RestoreInstanceReexecute = (
@@ -144,6 +153,8 @@ export interface RestoreInstanceDeps {
   restoreBackup(infraDir: string, input: RestoreBackupInput): Promise<unknown>;
   /** Runs this CLI with `args`; resolves to its exit code. */
   runCli(args: readonly string[]): Promise<number>;
+  /** What `openmapx check` reads, with the in-network probes; throws when it cannot be read. */
+  checkFacts(): Promise<CheckFacts>;
   exit(code: number): never;
   docker(args: readonly string[]): Promise<{ exitCode: number; stdout: string; stderr: string }>;
   ownContainerId(): Promise<string | null>;
@@ -268,6 +279,7 @@ function defaultDeps(rootDir: string): RestoreInstanceDeps {
       });
       return result.exitCode ?? 1;
     },
+    checkFacts: () => gatherCheckFacts({ infraDir: join(rootDir, "infra", "docker"), probe: true }),
     exit: (code) => process.exit(code),
   };
 }
@@ -1219,23 +1231,56 @@ async function renderAndStart(run: LeasedRun): Promise<void> {
   if (enabledServiceIds.length > 0) await composeOrThrow(run, ["up", "-d", ...enabledServiceIds]);
 }
 
-/** Step 9: the checks, which report and never refuse. */
-async function checkInstance(run: LeasedRun): Promise<void> {
+/** What step 9 records beside `at`. */
+type CheckRecord = Required<Pick<RestoreInstanceStepRecord, "failedChecks">> &
+  Pick<RestoreInstanceStepRecord, "problem">;
+
+/**
+ * Step 9: the checks of `openmapx check`, run in this process, which report
+ * and never refuse. Records the ids of the failed checks, and a one-line
+ * problem when the checks could not be read.
+ */
+async function checkInstance(run: LeasedRun): Promise<CheckRecord> {
   const { deps } = run;
-  const check = await deps.runCli(["check"]);
-  if (check !== 0) deps.error(`openmapx check reported problems (exit ${check})`);
+  let recorded: CheckRecord;
+  try {
+    const facts = await deps.checkFacts();
+    const checks = collectChecks(facts);
+    printCheckReport(facts, checks, { probe: true });
+    recorded = { failedChecks: checks.filter((c) => c.status === "fail").map((c) => c.id) };
+    if (checkExitCode(checks) !== 0)
+      deps.error(`The checks found failing services: ${recorded.failedChecks.join(", ")}`);
+  } catch (error) {
+    if (error instanceof CheckFactsError) printFactsBeforeListing(error.before);
+    const problem = oneLineProblem((error as Error).message);
+    deps.error(`The checks could not run: ${problem}`);
+    recorded = { failedChecks: [], problem };
+  }
   deps.print(
     "A backup holds no engine datasets: rebuild those `openmapx data status` lists as missing.",
   );
   const status = await deps.runCli(["data", "status"]);
   if (status !== 0) deps.error(`openmapx data status failed (exit ${status})`);
+  return recorded;
 }
 
-/** The steps under the host lease, in order. */
+/** An error's first line, bounded as the progress file records it. */
+function oneLineProblem(message: string): string {
+  const line =
+    message
+      .split("\n")
+      .find((entry) => entry.trim() !== "")
+      ?.trim() ?? "";
+  const problem = line === "" ? "unknown error" : line;
+  const max = coreServices.RESTORE_INSTANCE_PROBLEM_MAX_LENGTH;
+  return problem.length <= max ? problem : `${problem.slice(0, max - 1)}…`;
+}
+
+/** The steps under the host lease, in order; step 9 returns what its record holds beside `at`. */
 const LEASED_STEPS: ReadonlyArray<{
   step: RestoreInstanceStep;
   title: string;
-  run: (run: LeasedRun) => Promise<void>;
+  run: (run: LeasedRun) => Promise<void | CheckRecord>;
 }> = [
   { step: "4", title: "first render", run: firstRender },
   { step: "5", title: "database servers", run: startDatabases },
@@ -1367,10 +1412,10 @@ async function leasedSteps(run: LeasedRun): Promise<void> {
       for (const step of LEASED_STEPS) {
         if (run.state.steps[step.step]) continue;
         deps.print(`Step ${step.step}: ${step.title}`);
-        await step.run(run);
+        const recorded = await step.run(run);
         if (step.step === "9") {
           const now = new Date().toISOString();
-          run.state.steps["9"] = { at: now };
+          run.state.steps["9"] = { at: now, ...(recorded ?? {}) };
           run.state.completedAt = now;
           saveState(run);
         } else {

@@ -111,6 +111,10 @@ describe("reviewed ops foundation contract", () => {
       execution: "sync",
       maxResultBytes: 1024 * 1024,
     });
+    expect(OPS_KIND_POLICIES["system.diagnostics"]).toMatchObject({
+      execution: "async",
+      maxResultBytes: 1024 * 1024,
+    });
     expect(OPS_KIND_POLICIES["backup.verify"]).toMatchObject({
       role: "api",
       execution: "async",

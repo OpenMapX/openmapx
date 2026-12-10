@@ -1820,6 +1820,28 @@ describe("the fixed CLI", () => {
     }
     expect(lines).toEqual(["held=unset", "held=1"]);
   });
+
+  it("returns stdout when asked to capture it, and emits only stderr", async () => {
+    const entryDirectory = mkdtempSync(join(tmpdir(), "openmapx-fixed-cli-"));
+    temporaryRoots.push(entryDirectory);
+    writeFileSync(
+      join(entryDirectory, "cli.mjs"),
+      'console.error("checking");\nconsole.log(JSON.stringify({ args: process.argv.slice(2) }));\n',
+      { mode: 0o644 },
+    );
+    const lines: string[] = [];
+    const run = createDefaultFixedCli("/unused", join(entryDirectory, "index.mjs"));
+    const options = {
+      signal: AbortSignal.timeout(10_000),
+      emitLog: (stream: "stdout" | "stderr", message: string) =>
+        lines.push(`${stream}: ${message}`),
+    };
+    await expect(run(["check", "--json"], { ...options, captureStdout: true })).resolves.toEqual({
+      stdout: '{"args":["check","--json"]}\n',
+    });
+    expect(lines).toEqual(["stderr: checking"]);
+    await expect(run(["check"], options)).resolves.toBeUndefined();
+  });
 });
 
 describe("administrative data runtime", () => {
@@ -2219,19 +2241,96 @@ describe("administrative build runtime", () => {
 });
 
 describe("administrative diagnostics runtime", () => {
-  it("runs only the fixed diagnostics command and returns a bounded typed result", async () => {
-    const calls: string[][] = [];
+  const document = JSON.stringify({
+    checks: [
+      {
+        id: "service.health:valhalla",
+        service: "valhalla",
+        status: "fail",
+        message: "token=abc unhealthy",
+      },
+      { id: "storage:data", status: "pass", message: "80 GB free" },
+    ],
+  });
+  const expected = {
+    ok: false,
+    checks: [
+      {
+        id: "service.health:valhalla",
+        service: "valhalla",
+        status: "fail",
+        message: "token=[redacted] unhealthy",
+      },
+      { id: "storage:data", status: "pass", message: "80 GB free" },
+    ],
+  };
+
+  it("returns the checks the fixed CLI printed", async () => {
+    const calls: Array<{ args: string[]; capture?: boolean }> = [];
     const runtime = createUnavailableRuntime();
     createAdministrativeRuntime(runtime, {
       rootDir: temporaryRoot(),
-      runFixedCli: async (args) => {
-        calls.push([...args]);
+      runFixedCli: async (args, options) => {
+        calls.push({ args: [...args], capture: options.captureStdout });
+        return { stdout: document };
       },
+    });
+    const result = await dispatchOpsOperation(
+      runtime,
+      { kind: "system.diagnostics" },
+      context("system.diagnostics"),
+    );
+    expect(calls).toEqual([{ args: ["check", "--json"], capture: true }]);
+    expect(result).toEqual(expected);
+  });
+
+  it("parses the last non-empty line of what the CLI printed", async () => {
+    const runtime = createUnavailableRuntime();
+    createAdministrativeRuntime(runtime, {
+      rootDir: temporaryRoot(),
+      runFixedCli: async () => ({ stdout: `note\n${document}\n` }),
     });
     await expect(
       dispatchOpsOperation(runtime, { kind: "system.diagnostics" }, context("system.diagnostics")),
-    ).resolves.toEqual({ ok: true, checks: [] });
-    expect(calls).toEqual([["check"]]);
+    ).resolves.toEqual(expected);
+  });
+
+  it("passes when no check fails and keeps a redacted message within its bound", async () => {
+    const runtime = createUnavailableRuntime();
+    createAdministrativeRuntime(runtime, {
+      rootDir: temporaryRoot(),
+      runFixedCli: async () => ({
+        stdout: JSON.stringify({
+          checks: [{ id: "env.mode", status: "warn", message: `password=x ${"y".repeat(488)}` }],
+        }),
+      }),
+    });
+    const result = (await dispatchOpsOperation(
+      runtime,
+      { kind: "system.diagnostics" },
+      context("system.diagnostics"),
+    )) as { ok: boolean; checks: Array<{ message: string }> };
+    expect(result.ok).toBe(true);
+    expect(result.checks[0]?.message).toMatch(/^password=\[redacted\]/);
+    expect(result.checks[0]?.message.length).toBeLessThanOrEqual(500);
+  });
+
+  it.each([
+    ["no document", "not json"],
+    ["nothing", ""],
+    [
+      "a document the agent refuses",
+      JSON.stringify({ checks: [{ id: "Service:x", status: "pass", message: "" }] }),
+    ],
+  ])("fails the operation when the CLI printed %s", async (_name, stdout) => {
+    const runtime = createUnavailableRuntime();
+    createAdministrativeRuntime(runtime, {
+      rootDir: temporaryRoot(),
+      runFixedCli: async () => ({ stdout }),
+    });
+    await expect(
+      dispatchOpsOperation(runtime, { kind: "system.diagnostics" }, context("system.diagnostics")),
+    ).rejects.toMatchObject({ errorClass: "runtime" });
   });
 });
 

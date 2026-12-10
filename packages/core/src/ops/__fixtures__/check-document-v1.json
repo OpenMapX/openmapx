@@ -1,0 +1,21 @@
+{
+  "checks": [
+    { "id": "env.owner", "status": "pass", "message": "infra/docker/.env belongs to the deployment's user" },
+    { "id": "env.mode", "status": "warn", "message": "infra/docker/.env is mode 0644 — readable beyond its owner. Run: chmod 600 infra/docker/.env" },
+    { "id": "deployment.state", "status": "pass", "message": "Nothing stops stack commands" },
+    { "id": "service-files", "status": "pass", "message": "Service file overrides in use, in place of the release's files (infra/docker/overrides/services): martin/config/martin.yaml." },
+    { "id": "integrations.unloaded", "status": "pass", "message": "Every installed integration is loaded" },
+    { "id": "deployment.user", "status": "fail", "message": "UID in infra/docker/.env is 1001, but the instance directory belongs to uid 1000: the stack's containers would not own the files they share with it." },
+    { "id": "service.state:api", "service": "api", "status": "pass", "message": "running" },
+    { "id": "service.health:api", "service": "api", "status": "pass", "message": "healthy" },
+    { "id": "service.probe:api", "service": "api", "status": "pass", "message": "ok" },
+    { "id": "service.state:valhalla", "service": "valhalla", "status": "pass", "message": "running" },
+    { "id": "service.health:valhalla", "service": "valhalla", "status": "fail", "message": "unhealthy" },
+    { "id": "service.state:pelias-pip", "service": "pelias-pip", "status": "warn", "message": "exited" },
+    { "id": "service.health:pelias-pip", "service": "pelias-pip", "status": "pass", "message": "no health check" },
+    { "id": "storage:data", "status": "fail", "message": "1.86 GB free of 93.13 GB (2 %), inodes 500000" },
+    { "id": "storage:docker", "status": "pass", "message": "80.00 GB free of 200.00 GB (40 %)" },
+    { "id": "logging:api", "service": "api", "status": "pass", "message": "local" },
+    { "id": "logging:valhalla", "service": "valhalla", "status": "warn", "message": "json-file without max-size: its log grows without bound" }
+  ]
+}

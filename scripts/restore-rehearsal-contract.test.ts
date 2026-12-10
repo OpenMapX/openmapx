@@ -156,6 +156,26 @@ describe("restore rehearsal", () => {
     expect(sourced.stdout.trim()).toBe("rehearsal_main");
   });
 
+  it("fails when restore-instance's step 9 recorded a failing service check or no checks", () => {
+    const snippet =
+      /cat "\$new_dir\/infra\/docker\/state\/restore-instance\.json" \| node -e '([^']+)' \|\| fail "restore-instance's step 9/.exec(
+        script,
+      )?.[1];
+    expect(snippet).toContain("failedChecks");
+    expect(snippet).toContain('id.startsWith("service.")');
+    const verdict = (step: unknown) =>
+      spawnSync(process.execPath, ["-e", snippet ?? "process.exit(9)"], {
+        input: JSON.stringify({ steps: { "9": step } }),
+        encoding: "utf8",
+      }).status;
+    const at = "2026-12-10T10:00:00.000Z";
+    expect(verdict({ at, failedChecks: [] })).toBe(0);
+    expect(verdict({ at, failedChecks: ["storage:data", "deployment.user"] })).toBe(0);
+    expect(verdict({ at, failedChecks: ["service.health:valhalla"] })).toBe(1);
+    expect(verdict({ at, failedChecks: [], problem: "docker compose ps failed" })).toBe(1);
+    expect(verdict({ at })).toBe(1);
+  });
+
   it("parses as bash", () => {
     const checked = spawnSync("bash", ["-n", "scripts/ci/restore-rehearsal.sh"], {
       cwd: root,

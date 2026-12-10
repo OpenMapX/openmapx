@@ -2138,6 +2138,67 @@ describe("fixed Docker runtime adapters", () => {
   );
 });
 
+describe("streaming process stdout capture", () => {
+  it("returns stdout as written across chunks without emitting or redacting it", async () => {
+    const lines: Array<[string, string]> = [];
+    // Written in pieces, as a pipe delivers a long line, with a split UTF-8 character.
+    const script = [
+      "const out = (text) => new Promise((done) => process.stdout.write(text, () => setTimeout(done, 20)))",
+      "(async () => {",
+      "  console.error('progress on stderr')",
+      "  await out('note\\n{\"checks\":')",
+      "  await out(Buffer.from([0x5b, 0x22, 0xc3]))",
+      "  await out(Buffer.from([0xa9, 0x22, 0x5d]))",
+      "  await out('} token=abc\\n')",
+      "})()",
+    ].join(";");
+    const result = await runContainedStreamingProcess(process.execPath, ["-e", script], {
+      signal: new AbortController().signal,
+      timeout: 5000,
+      onLine: (stream, message) => lines.push([stream, message]),
+      redact: (message) => message.replace("abc", "[redacted]"),
+      captureStdout: { maxBytes: 1024 },
+    });
+    expect(result.stdout).toBe('note\n{"checks":["é"]} token=abc\n');
+    expect(lines.every(([stream]) => stream === "stderr")).toBe(true);
+    expect(result.tail).toEqual([{ stream: "stderr", message: "progress on stderr" }]);
+  });
+
+  it("stops a child that writes more than the bound and fails with runtime", async () => {
+    const completion = runContainedStreamingProcess(
+      process.execPath,
+      ["-e", "setInterval(() => process.stdout.write('x'.repeat(512)), 5)"],
+      {
+        signal: new AbortController().signal,
+        timeout: 10_000,
+        killGraceMs: 20,
+        onLine: () => undefined,
+        redact: (x) => x,
+        captureStdout: { maxBytes: 4096 },
+      },
+    );
+    await expect(completion).rejects.toMatchObject({
+      name: "OpsExecutionFailure",
+      errorClass: "runtime",
+    });
+  });
+
+  it("returns no stdout when nothing asks for it", async () => {
+    const result = await runContainedStreamingProcess(
+      process.execPath,
+      ["-e", "console.log('shown')"],
+      {
+        signal: new AbortController().signal,
+        timeout: 5000,
+        onLine: () => undefined,
+        redact: (x) => x,
+      },
+    );
+    expect(result.stdout).toBeUndefined();
+    expect(result.tail).toEqual([{ stream: "stdout", message: "shown" }]);
+  });
+});
+
 describe("durable streaming process containment", () => {
   it("does not kill a noisy successful child when projection fails", async () => {
     const diagnostics = await runContainedStreamingProcess(
