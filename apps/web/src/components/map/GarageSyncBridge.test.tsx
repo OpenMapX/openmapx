@@ -194,6 +194,40 @@ describe("GarageSyncBridge", () => {
   });
 });
 
+describe("the account's default car", () => {
+  it.each([
+    ["keeps the account's default", true, false],
+    ["takes the local default for an account without one", false, true],
+  ])("%s", async (_, accountHasDefault, importedAsDefault) => {
+    session.value = { user: { id: "user-1" } };
+    const post = vi
+      .spyOn(boundary, "post")
+      .mockResolvedValue({ id: "0193e4a0-0000-7000-8002-000000000011" } as never);
+    vi.spyOn(boundary, "put").mockResolvedValue({
+      id: "0193e4a0-0000-7000-8002-000000000012",
+    } as never);
+    vi.spyOn(boundary, "get").mockResolvedValue({
+      vehicles: [
+        {
+          ...LOCAL_VEHICLE,
+          id: "0193e4a0-0000-7000-8002-000000000010",
+          name: "Account Car",
+          isDefault: accountHasDefault,
+        },
+      ],
+      parked: [],
+    } as never);
+
+    render(<GarageSyncBridge />, { wrapper });
+
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post).toHaveBeenCalledWith(
+      "/api/vehicles",
+      expect.objectContaining({ name: "Local Car", isDefault: importedAsDefault }),
+    );
+  });
+});
+
 describe("garage import parking ownership", () => {
   it("preserves two vehicle-specific pins under their new account IDs", async () => {
     session.value = { user: { id: "user-1" } };

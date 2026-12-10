@@ -37,6 +37,9 @@ export interface DateTimeFieldProps {
   dateLabel?: string;
   /** Shows a button that clears the value. */
   clearable?: boolean;
+  /** Earliest and latest selectable dates, local `YYYY-MM-DD`. */
+  minDate?: string;
+  maxDate?: string;
   error?: boolean;
   disabled?: boolean;
   "aria-describedby"?: string;
@@ -54,6 +57,8 @@ export function DateTimeField({
   label,
   dateLabel,
   clearable = false,
+  minDate,
+  maxDate,
   error = false,
   disabled = false,
   "aria-describedby": describedBy,
@@ -101,7 +106,7 @@ export function DateTimeField({
           const time = hours === null || minutes === null ? nextFiveMinutes() : { hours, minutes };
           emit(nextDate, time.hours, time.minutes);
         }}
-        slotProps={{ inputLabel: { shrink: true } }}
+        slotProps={{ inputLabel: { shrink: true }, htmlInput: { min: minDate, max: maxDate } }}
         sx={{ flex: 1, minWidth: 0 }}
       />
       <Box sx={{ flexShrink: 0 }}>

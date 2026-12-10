@@ -6,10 +6,23 @@ import { apiClient, configureApiClient } from "../api/client";
 import { configureStorage, type StorageAdapter } from "../platform/storage";
 import { LOCAL_VEHICLES_KEY } from "../vehicles";
 
-const session = vi.hoisted(() => ({ value: null as { user: { id: string } } | null }));
-vi.mock("../auth/useSession", () => ({ useSession: () => ({ data: session.value }) }));
+const session = vi.hoisted(() => ({
+  value: null as { user: { id: string } } | null,
+  isPending: false,
+  error: null as unknown,
+}));
+vi.mock("../auth/useSession", () => ({
+  useSession: () => ({ data: session.value, isPending: session.isPending, error: session.error }),
+}));
+const auth = vi.hoisted(() => ({ getSession: vi.fn() }));
+vi.mock("../auth/client", () => ({ authClient: { getSession: auth.getSession } }));
 
-import { useDefaultVehicle, useSaveParkedLocation, useVehicles } from "./useGarage";
+import {
+  useDefaultVehicle,
+  useSaveParkedLocation,
+  useUpdateParkedLocation,
+  useVehicles,
+} from "./useGarage";
 
 function memoryStorage(): StorageAdapter & { map: Map<string, string> } {
   const map = new Map<string, string>();
@@ -54,6 +67,10 @@ beforeEach(() => {
   storage = memoryStorage();
   configureStorage(storage);
   session.value = null;
+  session.isPending = false;
+  session.error = null;
+  auth.getSession.mockReset();
+  auth.getSession.mockResolvedValue({ data: null, error: new TypeError("Failed to fetch") });
   configureApiClient({ baseUrl: "http://garage.test", credentials: "include" });
   vi.stubGlobal(
     "fetch",
@@ -178,6 +195,114 @@ describe("useSaveParkedLocation", () => {
       expect.objectContaining({ method: "PUT", body: JSON.stringify(DRAFT) }),
     );
     expect(storage.map.get("openmapx:garage:parked")).toBeUndefined();
+  });
+});
+
+describe("an unknown session", () => {
+  const DRAFT = {
+    vehicleId: null,
+    lat: 51.55,
+    lng: 6.6,
+    address: null,
+    note: null,
+    expiresAt: null,
+    source: "manual" as const,
+    accuracyMeters: null,
+  };
+
+  it("asks the server whose parking it is while the session loads", async () => {
+    storage.map.set("openmapx:garage:owner", "user-1");
+    session.isPending = true;
+    auth.getSession.mockResolvedValue({ data: { user: { id: "user-1" } }, error: null });
+    const put = vi.mocked(fetch).mockImplementation(async () =>
+      json({
+        ...DRAFT,
+        id: "0193e4a0-0000-7000-8002-000000000002",
+        savedAt: LOCAL_ROW.createdAt,
+        updatedAt: LOCAL_ROW.updatedAt,
+      }),
+    );
+    const { result } = renderHook(() => useSaveParkedLocation(), { wrapper: wrapper(client()) });
+    await result.current.mutateAsync(DRAFT);
+    expect(put).toHaveBeenCalledWith(
+      "http://garage.test/api/parking",
+      expect.objectContaining({ method: "PUT" }),
+    );
+    expect(storage.map.get("openmapx:garage:parked")).toBeUndefined();
+  });
+
+  it("does not read a remembered account's garage before the server names the account", async () => {
+    storage.map.set("openmapx:garage:owner", "user-1");
+    session.isPending = true;
+    const { result } = renderHook(() => useVehicles(), { wrapper: wrapper(client()) });
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("writes nothing locally for a remembered account whose session cannot be confirmed", async () => {
+    storage.map.set("openmapx:garage:owner", "user-1");
+    session.error = new TypeError("Failed to fetch");
+    const { result } = renderHook(() => useSaveParkedLocation(), { wrapper: wrapper(client()) });
+    await expect(result.current.mutateAsync(DRAFT)).rejects.toThrow(/session/);
+    expect(storage.map.get("openmapx:garage:parked")).toBeUndefined();
+  });
+
+  it("keeps a signed-out garage local while the session cannot be read", async () => {
+    storage.map.set("openmapx:garage:owner", "local");
+    session.error = new TypeError("Failed to fetch");
+    const { result } = renderHook(() => useSaveParkedLocation(), { wrapper: wrapper(client()) });
+    await result.current.mutateAsync(DRAFT);
+    expect(JSON.parse(storage.map.get("openmapx:garage:parked") ?? "[]")).toHaveLength(1);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(auth.getSession).not.toHaveBeenCalled();
+  });
+
+  it("refuses a write, and reads nothing, before any owner is known", async () => {
+    session.isPending = true;
+    const { result } = renderHook(
+      () => ({ save: useSaveParkedLocation(), vehicles: useVehicles() }),
+      { wrapper: wrapper(client()) },
+    );
+    await expect(result.current.save.mutateAsync(DRAFT)).rejects.toThrow(/session/);
+    expect(result.current.vehicles.fetchStatus).toBe("idle");
+    expect(storage.map.get("openmapx:garage:parked")).toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("remembers the owner the server named", async () => {
+    session.value = { user: { id: "user-9" } };
+    renderHook(() => useVehicles(), { wrapper: wrapper(client()) });
+    await waitFor(() => expect(storage.map.get("openmapx:garage:owner")).toBe("user-9"));
+    session.value = null;
+    renderHook(() => useVehicles(), { wrapper: wrapper(client()) });
+    await waitFor(() => expect(storage.map.get("openmapx:garage:owner")).toBe("local"));
+  });
+});
+
+describe("local validation", () => {
+  it("refuses a local parking change the server would refuse and keeps the record", async () => {
+    const record = {
+      id: "0193e4a0-0000-7000-8002-000000000003",
+      vehicleId: null,
+      lat: 51.55,
+      lng: 6.6,
+      address: null,
+      note: null,
+      expiresAt: null,
+      source: "manual",
+      accuracyMeters: null,
+      savedAt: LOCAL_ROW.createdAt,
+      updatedAt: LOCAL_ROW.updatedAt,
+    };
+    storage.map.set("openmapx:garage:parked", JSON.stringify([record]));
+    const { result } = renderHook(() => useUpdateParkedLocation(), { wrapper: wrapper(client()) });
+    const tooFar = new Date(Date.now() + 40 * 86_400_000).toISOString();
+    await expect(result.current.mutateAsync({ id: record.id, expiresAt: tooFar })).rejects.toThrow(
+      /expiry/,
+    );
+    const stored = JSON.parse(storage.map.get("openmapx:garage:parked") ?? "[]");
+    expect(stored).toHaveLength(1);
+    expect(stored[0].expiresAt).toBeNull();
   });
 });
 

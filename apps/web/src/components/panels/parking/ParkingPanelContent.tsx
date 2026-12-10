@@ -14,6 +14,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import {
   formatRelativeTime,
+  MAX_EXPIRY_AHEAD_MS,
   PANEL,
   useClearParkedLocation,
   useDirectionsStore,
@@ -42,6 +43,24 @@ function toLocalInput(iso: string | null): string {
   const at = new Date(iso);
   const offset = at.getTimezoneOffset() * 60_000;
   return new Date(at.getTime() - offset).toISOString().slice(0, 16);
+}
+
+/** A local calendar date as `YYYY-MM-DD`. */
+function localDate(at: Date): string {
+  return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+}
+
+/**
+ * The dates an expiry may fall on: from today to the last local day whose
+ * every minute is within the furthest expiry a parking record accepts, so any
+ * time picked on them is kept. Days are local days: one across a
+ * daylight-saving change is not 24 hours long.
+ */
+export function expiryDateRange(now: number): { minDate: string; maxDate: string } {
+  const latest = new Date(now + MAX_EXPIRY_AHEAD_MS);
+  const last = new Date(latest.getFullYear(), latest.getMonth(), latest.getDate(), 23, 59);
+  if (last.getTime() > latest.getTime()) last.setDate(last.getDate() - 1);
+  return { minDate: localDate(new Date(now)), maxDate: localDate(last) };
 }
 
 function formatRemaining(ms: number): string {
@@ -254,6 +273,7 @@ export function ParkingPanelContent() {
             label={t("expires")}
             dateLabel={t("expires")}
             value={toLocalInput(record.expiresAt)}
+            {...expiryDateRange(tick)}
             clearable
             onChange={(next) =>
               update.mutate({

@@ -1,7 +1,7 @@
 "use client";
 
 import type { LabeledPlace, SavedList, SavedPlace } from "@openmapx/core";
-import { STORAGE_KEYS, useSession } from "@openmapx/core";
+import { STORAGE_KEYS, sessionOwner, useSession } from "@openmapx/core";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { idbDelete, idbGet, idbSet } from "@/lib/idbStore";
@@ -35,25 +35,6 @@ function removeSavedQueries(queryClient: QueryClient): void {
 function dropSavedCaches(queryClient: QueryClient): Promise<void> {
   removeSavedQueries(queryClient);
   return idbDelete(MIRROR_KEY);
-}
-
-/**
- * Whose saved data this device may show right now: the user id when signed in;
- * `null` once the server has answered that there is no session (signed out,
- * expired or revoked; a 401 counts); `undefined` while that is unknown because
- * the lookup is still pending or failed without an answer (offline, server
- * unreachable). Only `null` proves the previous owner has left.
- */
-function sessionOwner(state: {
-  data?: { user?: { id?: string } | null } | null;
-  isPending?: boolean;
-  error?: unknown;
-}): string | null | undefined {
-  const userId = state.data?.user?.id;
-  if (userId) return userId;
-  if (state.isPending) return undefined;
-  if (state.error && (state.error as { status?: unknown }).status !== 401) return undefined;
-  return null;
 }
 
 /**
