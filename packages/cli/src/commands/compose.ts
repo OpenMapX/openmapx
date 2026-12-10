@@ -75,6 +75,12 @@ export interface RenderRepoOptions {
    */
   platform?: coreServices.PlatformConfiguration;
   /**
+   * The saved service settings, integration settings and service secrets to
+   * render with in place of the applied generation's: a recovery kit's, on a
+   * fresh host whose database only the API can project.
+   */
+  configuration?: coreServices.RecoveryKitConfiguration;
+  /**
    * Services this generation leaves out, whatever the selection names. The
    * caller passes every service that depends on one, too.
    */
@@ -360,8 +366,9 @@ export async function renderComposeWithWriter(
     : loadIntegrationSchemas(paths.root);
   // The database is the admin panel's: what it saved arrives through the
   // generation it last applied. The env layer is this host's.
-  const saved = readAppliedConfiguration(paths.infraDir);
-  const platform = opts.platform ?? saved.platform;
+  const appliedConfiguration = readAppliedConfiguration(paths.infraDir);
+  const saved = opts.configuration ?? appliedConfiguration;
+  const platform = opts.platform ?? appliedConfiguration.platform;
   const savedConfigs = new Map(saved.serviceConfigs.map((entry) => [entry.serviceId, entry]));
   const serviceConfigs = services.flatMap((service) => {
     const { id } = service.manifest;

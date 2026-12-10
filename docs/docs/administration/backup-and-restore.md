@@ -67,7 +67,14 @@ Besides the database dumps and volume archives it holds:
   `data/erasure/journal.jsonl`, the applied platform configuration and the
   instance id, plus, when the host has them, the service selection, the
   Transitous API keys and feed proxy file and the artifact transfer policy.
-  Configuration generations are not in it.
+  When the host has an applied configuration, the kit also holds the service
+  settings, integration settings and service secrets that configuration was
+  rendered from, extensions' generated secrets among them, as
+  `configuration.json`. This file includes the old host's provisioned database
+  connection strings; the render drops them and uses the new host's role
+  credentials. The kit's `.env` already holds the Postgres superuser password,
+  so the kit is as sensitive as the host. Configuration generations themselves
+  are not in it.
 - **The extension state** (`extension-state.tar.gz`): the operations agent's
   records of the installed extensions, the community repository records with
   their approved grants and checkouts, and the installed integrations' files
@@ -256,8 +263,9 @@ the backup.
 
 :::caution[Save configuration and recovery material separately]
 
-An instance backup's recovery kit holds `infra/docker/.env`, the key files and
-the erasure journal as they were when the backup was taken, but it lies in the
+An instance backup's recovery kit holds `infra/docker/.env`, the key files, the
+applied service settings and secrets and the erasure journal as they were when
+the backup was taken, but it lies in the
 same directory as the data it unlocks. A backup of named services holds no
 recovery material at all, and no backup holds the configuration generations.
 Protect recovery copies of the configuration actually used by your deployment,
@@ -1161,7 +1169,9 @@ too.
    already has containers or volumes, or where
    `infra/docker/secrets/secrets-key` exists. It writes the kit's `.env` with
    `UID`, `GID`, `DOCKER_GID` and `OPENMAPX_HOST_DIR` set for this host and
-   names each value it changed. When the newest instance backup in the store is
+   names each value it changed. Both renders use the kit's service settings
+   and secrets, so the extensions start with the settings and generated
+   secrets they had. When the newest instance backup in the store is
    not the one you restore, it asks "Is this the newest backup on any target?
    Erasures after it are lost." Answer only after checking the target;
    `--yes` answers yes. Restoring a large database takes hours.

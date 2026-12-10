@@ -729,6 +729,9 @@ async function checkKit(context: KitContext): Promise<KitChecks | null> {
       `The instance directory ${JSON.stringify(hostDir)} contains ${unsafe}, which infra/docker/.env cannot hold`,
     );
   }
+  // The renders read it; refused here, as they would refuse it.
+  const configuration = context.kit.entries.get(coreServices.RECOVERY_KIT_CONFIGURATION_PATH);
+  if (configuration) coreServices.parseRecoveryKitConfiguration(configuration.bytes);
   const journalKit = await chooseJournalKit(context);
   if (journalKit === null) return null;
   const kitEnv = kitBytes(context.kit, coreServices.RECOVERY_KIT_PATHS.env).toString("utf8");
@@ -885,6 +888,7 @@ async function writeRecoveryKitFiles(run: RestoreRun): Promise<boolean> {
   );
 
   const selection = kit.entries.get("service-selection.json");
+  const configuration = kit.entries.get(coreServices.RECOVERY_KIT_CONFIGURATION_PATH);
   const files: KitFile[] = [
     { path: ENV_FILE, bytes: Buffer.from(env.text), mode: 0o600 },
     {
@@ -893,6 +897,15 @@ async function writeRecoveryKitFiles(run: RestoreRun): Promise<boolean> {
       mode: 0o600,
     },
     { path: coreServices.INSTANCE_ID_FILE, bytes: kitBytes(kit, paths.instanceId), mode: 0o644 },
+    ...(configuration
+      ? [
+          {
+            path: coreServices.RESTORE_INSTANCE_CONFIGURATION_FILE,
+            bytes: configuration.bytes,
+            mode: 0o600,
+          },
+        ]
+      : []),
     ...(selection
       ? [
           {
@@ -1058,6 +1071,39 @@ function restoredPlatform(infraDir: string): coreServices.PlatformConfiguration 
   return parsed.data;
 }
 
+/**
+ * The kit's service settings and secrets, which step 2 wrote for both
+ * renders, as render options; none when the kit had none, or once the second
+ * render's generation holds them.
+ */
+function restoredConfiguration(
+  infraDir: string,
+): { configuration: coreServices.RecoveryKitConfiguration } | Record<string, never> {
+  const path = join(infraDir, coreServices.RESTORE_INSTANCE_CONFIGURATION_FILE);
+  let bytes: Buffer;
+  try {
+    bytes = readFileSync(path);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return {};
+    throw new Error(
+      `infra/docker/${coreServices.RESTORE_INSTANCE_CONFIGURATION_FILE} cannot be read`,
+    );
+  }
+  return { configuration: coreServices.parseRecoveryKitConfiguration(bytes) };
+}
+
+/** Removes the kit's settings and secrets once a generation holds them; a resume renders from it. */
+function removeRestoredConfiguration(infraDir: string): void {
+  const path = join(infraDir, coreServices.RESTORE_INSTANCE_CONFIGURATION_FILE);
+  try {
+    unlinkSync(path);
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return;
+    throw error;
+  }
+  fsyncDirectory(dirname(path));
+}
+
 /** Step 4: the first render, without the extension services whose roles do not exist yet. */
 async function firstRender(run: LeasedRun): Promise<void> {
   const release = await backupRelease(run);
@@ -1071,6 +1117,7 @@ async function firstRender(run: LeasedRun): Promise<void> {
   }
   await run.deps.render({
     platform: restoredPlatform(run.infraDir),
+    ...restoredConfiguration(run.infraDir),
     release,
     ...(excluded.length > 0 ? { excludeServiceIds: excluded } : {}),
     restoreInstanceRunId: run.state.runId,
@@ -1208,14 +1255,20 @@ async function restoreData(run: LeasedRun): Promise<void> {
   });
 }
 
-/** Step 8: the second render with the full selection, then the start. */
+/**
+ * Step 8: the second render with the full selection, then the start. The
+ * first render left out the extension services, and their settings with
+ * them, so this one reads the kit's again; its generation then holds them.
+ */
 async function renderAndStart(run: LeasedRun): Promise<void> {
   const release = await backupRelease(run);
   const { enabledServiceIds } = await run.deps.render({
+    ...restoredConfiguration(run.infraDir),
     release,
     restoreInstanceRunId: run.state.runId,
     pullMissingImages: true,
   });
+  removeRestoredConfiguration(run.infraDir);
   if (enabledServiceIds.length > 0) await composeOrThrow(run, ["up", "-d", ...enabledServiceIds]);
 }
 
