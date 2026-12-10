@@ -8,8 +8,10 @@ import {
 } from "@openmapx/integration-framework/backup-target";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  CLOCK_SKEW_MESSAGE,
   createS3BackupTarget,
   type HostLookup,
+  HTTP_ENDPOINT_MESSAGE,
   isPrivateEndpointHost,
   readS3TargetSettings,
 } from "./provider.js";
@@ -55,6 +57,7 @@ const bucketReplies = fixture("bucket-settings", [
   "lifecycleMissing",
   "lifecycleLegacyPrefix",
   "lifecycleAndFilter",
+  "lifecycleBothExpirations",
   "notImplemented",
   "methodNotAllowed",
 ]);
@@ -234,20 +237,37 @@ class FakeS3 {
 const step = (label: string, reply: Responder) => new Script([{ label, reply }]);
 
 const s3 = {
+  /** `failPart` answers 500 on every attempt; `flakyPart` answers 503 once, then succeeds. */
   multipart(
-    options: { parts?: number; failPart?: number; onPart?: (n: number) => void } = {},
+    options: {
+      parts?: number;
+      failPart?: number;
+      flakyPart?: number;
+      onPart?: (n: number) => void;
+    } = {},
   ): Script {
     const parts = options.parts ?? 4;
+    const ok = (n: number): Reply => ({
+      status: 200,
+      headers: { etag: `"etag-${n}"`, "x-amz-request-id": `r${n}` },
+    });
     let script = step("POST ?uploads", multipartReplies.initiate);
     for (let n = 1; n <= parts; n++) {
+      if (n === options.failPart) {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          script = script.and(step(`PUT ?partNumber=${n}`, multipartReplies.partFailed));
+        }
+        break;
+      }
+      if (n === options.flakyPart) {
+        script = script.and(step(`PUT ?partNumber=${n}`, errorReplies.slowDown));
+      }
       script = script.and(
         step(`PUT ?partNumber=${n}`, () => {
           options.onPart?.(n);
-          if (n === options.failPart) return multipartReplies.partFailed;
-          return { status: 200, headers: { etag: `"etag-${n}"`, "x-amz-request-id": `r${n}` } };
+          return ok(n);
         }),
       );
-      if (n === options.failPart) break;
     }
     return script;
   },
@@ -276,14 +296,24 @@ const s3 = {
       )
       .and(step("DELETE", { status: 204 }));
   },
-  versioning(status?: "Enabled" | "Suspended"): Script {
-    const reply =
-      status === "Enabled"
-        ? bucketReplies.versioningEnabled
-        : status === "Suspended"
-          ? bucketReplies.versioningSuspended
-          : bucketReplies.versioningNever;
-    return step("GET ?versioning", reply);
+  versioning(
+    state?: "Enabled" | "Suspended" | "not-implemented" | "not-allowed" | "denied",
+  ): Script {
+    const reply = {
+      Enabled: bucketReplies.versioningEnabled,
+      Suspended: bucketReplies.versioningSuspended,
+      "not-implemented": bucketReplies.notImplemented,
+      "not-allowed": bucketReplies.methodNotAllowed,
+      denied: errorReplies.accessDenied,
+    }[state ?? "Enabled"];
+    return step("GET ?versioning", state === undefined ? bucketReplies.versioningNever : reply);
+  },
+  versioningStatus(status: string): Script {
+    return step("GET ?versioning", {
+      status: 200,
+      headers: { "content-type": "application/xml" },
+      body: `<VersioningConfiguration><Status>${status}</Status></VersioningConfiguration>`,
+    });
   },
   objectLock(state: "Enabled" | "missing" | "not-implemented" | "not-allowed"): Script {
     const reply = {
@@ -301,6 +331,7 @@ const s3 = {
       status?: string;
       tag?: boolean;
       legacy?: boolean;
+      noncurrentDays?: number;
     }[],
   ): Script {
     const ruleXml = rules
@@ -315,7 +346,11 @@ const s3 = {
           rule.days === undefined
             ? "<Expiration><Date>2027-01-01T00:00:00Z</Date></Expiration>"
             : `<Expiration><Days>${rule.days}</Days></Expiration>`;
-        return `<Rule><ID>r</ID>${filter}<Status>${rule.status ?? "Enabled"}</Status>${expiration}</Rule>`;
+        const noncurrent =
+          rule.noncurrentDays === undefined
+            ? ""
+            : `<NoncurrentVersionExpiration><NoncurrentDays>${rule.noncurrentDays}</NoncurrentDays></NoncurrentVersionExpiration>`;
+        return `<Rule><ID>r</ID>${filter}<Status>${rule.status ?? "Enabled"}</Status>${expiration}${noncurrent}</Rule>`;
       })
       .join("");
     return step("GET ?lifecycle", {
@@ -376,6 +411,7 @@ async function providerFor(
       random: () => "0123456789abcdef",
       multipartThreshold: PART,
       minimumPartSize: PART,
+      retryDelaysMs: [0, 0],
     },
   );
 }
@@ -504,18 +540,170 @@ describe("put", () => {
     expect(fake.methods()).not.toContain("POST ?uploadId");
   });
 
-  it("aborts when the provider reports an error inside a 200 completion", async () => {
+  it("retries an error inside a 200 completion, then aborts", async () => {
+    const provider = await providerFor();
+    const failed = step("POST ?uploadId", multipartReplies.completeFailedInside200);
+    record(s3.multipart({ parts: 4 }).and(failed).and(failed).and(failed).and(s3.abort()));
+    await expect(
+      provider.put(`${ID}.b1.omxbackup`, zeroStream(SIZE), SIZE, signal),
+    ).rejects.toMatchObject({ reason: "unavailable" });
+    expect(fake.methods().filter((label) => label === "POST ?uploadId")).toHaveLength(3);
+    expect(fake.last().label).toBe("DELETE ?uploadId");
+  });
+
+  it("retries a part that answers 503 once, signing it again", async () => {
+    let clock = Date.parse("2026-12-01T04:23:00Z");
+    const tick = () => {
+      clock += 1000;
+      return new Date(clock);
+    };
+    const provider = await providerFor({}, { now: tick });
+    record(s3.multipart({ parts: 4, flakyPart: 2 }).and(s3.completeAndHead(SIZE)));
+    await expect(
+      provider.put(`${ID}.b1.omxbackup`, zeroStream(SIZE), SIZE, signal),
+    ).resolves.toEqual({ size: SIZE });
+    const attempts = fake.exchanges.filter((exchange) => exchange.label === "PUT ?partNumber=2");
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]?.bodySha256).toBe(attempts[1]?.bodySha256);
+    expect(attempts[0]?.headers["x-amz-date"]).not.toBe(attempts[1]?.headers["x-amz-date"]);
+  });
+
+  it("does not retry a part once the job is aborted", async () => {
+    const provider = await providerFor();
+    const job = new AbortController();
+    record(
+      step("POST ?uploads", multipartReplies.initiate)
+        .and(
+          step("PUT ?partNumber=1", () => {
+            job.abort(new Error("job cancelled"));
+            return errorReplies.slowDown;
+          }),
+        )
+        .and(s3.abort()),
+    );
+    await expect(
+      provider.put(`${ID}.b1.omxbackup`, zeroStream(SIZE), SIZE, job.signal),
+    ).rejects.toThrow("job cancelled");
+    expect(fake.methods()).toEqual(["POST ?uploads", "PUT ?partNumber=1", "DELETE ?uploadId"]);
+  });
+
+  it("does not retry a part refused with 403", async () => {
     const provider = await providerFor();
     record(
-      s3
-        .multipart({ parts: 4 })
-        .and(step("POST ?uploadId", multipartReplies.completeFailedInside200))
+      step("POST ?uploads", multipartReplies.initiate)
+        .and(step("PUT ?partNumber=1", errorReplies.accessDenied))
         .and(s3.abort()),
     );
     await expect(
       provider.put(`${ID}.b1.omxbackup`, zeroStream(SIZE), SIZE, signal),
-    ).rejects.toMatchObject({ reason: "unavailable" });
+    ).rejects.toMatchObject({ reason: "auth" });
+    expect(fake.methods()).toEqual(["POST ?uploads", "PUT ?partNumber=1", "DELETE ?uploadId"]);
+  });
+
+  it("retries the size check after a transport error", async () => {
+    const provider = await providerFor();
+    record(
+      step("PUT", { status: 200, headers: { etag: '"x"' } })
+        .and(
+          step("HEAD", () => {
+            throw new Error("socket hang up");
+          }),
+        )
+        .and(s3.head(600)),
+    );
+    await expect(
+      provider.put(`${ID}.b1.omxbackup.json`, zeroStream(600), 600, signal),
+    ).resolves.toEqual({ size: 600 });
+  });
+
+  it("accepts a retried completion whose first attempt already completed", async () => {
+    const provider = await providerFor();
+    record(
+      s3
+        .multipart({ parts: 4 })
+        .and(step("POST ?uploadId", multipartReplies.partFailed))
+        .and(step("POST ?uploadId", errorReplies.noSuchUpload))
+        .and(s3.head(SIZE))
+        .and(s3.head(SIZE)),
+    );
+    await expect(
+      provider.put(`${ID}.b1.omxbackup`, zeroStream(SIZE), SIZE, signal),
+    ).resolves.toEqual({ size: SIZE });
+    expect(fake.methods()).not.toContain("DELETE ?uploadId");
+  });
+
+  it("re-checks an http:// endpoint before each part", async () => {
+    let addresses = ["10.0.0.9"];
+    const provider = await providerFor(
+      { endpoint: "http://minio.example.org:9000" },
+      { lookup: async () => addresses },
+    );
+    record(
+      step("POST ?uploads", multipartReplies.initiate)
+        .and(
+          step("PUT ?partNumber=1", () => {
+            addresses = ["52.219.170.10"];
+            return { status: 200, headers: { etag: '"etag-1"' } };
+          }),
+        )
+        .and(s3.abort()),
+    );
+    await expect(
+      provider.put(`${ID}.b1.omxbackup`, zeroStream(SIZE), SIZE, signal),
+    ).rejects.toMatchObject({ reason: "unavailable", message: HTTP_ENDPOINT_MESSAGE });
+    expect(fake.methods()).not.toContain("PUT ?partNumber=2");
+  });
+
+  it("fails when an http:// endpoint name stops resolving", async () => {
+    let resolvable = true;
+    const provider = await providerFor(
+      { endpoint: "http://minio:9000" },
+      {
+        lookup: async () => {
+          if (!resolvable) throw new Error("ENOTFOUND");
+          return ["10.0.0.9"];
+        },
+      },
+    );
+    record(new Script([]));
+    resolvable = false;
+    await expect(provider.delete("x", signal)).rejects.toMatchObject({ reason: "unavailable" });
+    expect(fake.exchanges).toEqual([]);
+  });
+
+  it("stops a stalled source when the job is aborted, and aborts the upload", async () => {
+    const provider = await providerFor();
+    const job = new AbortController();
+    let cancelled = false;
+    let delivered = false;
+    const stalled = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!delivered) {
+          delivered = true;
+          controller.enqueue(new Uint8Array(PART));
+        }
+        // Never enqueues again and never closes.
+        return new Promise(() => {});
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    record(
+      step("POST ?uploads", multipartReplies.initiate)
+        .and(
+          step("PUT ?partNumber=1", () => {
+            setTimeout(() => job.abort(new Error("job cancelled")), 10);
+            return { status: 200, headers: { etag: '"etag-1"' } };
+          }),
+        )
+        .and(s3.abort()),
+    );
+    await expect(provider.put(`${ID}.b1.omxbackup`, stalled, SIZE, job.signal)).rejects.toThrow(
+      "job cancelled",
+    );
     expect(fake.last().label).toBe("DELETE ?uploadId");
+    expect(cancelled).toBe(true);
   });
 
   it("aborts when a part answer carries no ETag", async () => {
@@ -716,17 +904,86 @@ describe("get and delete", () => {
     await expect(provider.abortUpload(`${ID}.b1.omxbackup`, "u1", signal)).resolves.toBe(undefined);
     expect(fake.last().url.searchParams.get("uploadId")).toBe("u1");
   });
+
+  it("treats a 404 without a code as an upload already gone", async () => {
+    const provider = await providerFor();
+    record(step("DELETE ?uploadId", { status: 404 }));
+    await expect(provider.abortUpload(`${ID}.b1.omxbackup`, "u1", signal)).resolves.toBe(undefined);
+  });
+
+  it("reports a missing bucket on abort instead of treating it as done", async () => {
+    const provider = await providerFor();
+    record(
+      step("DELETE ?uploadId", {
+        status: 404,
+        body: "<Error><Code>NoSuchBucket</Code><Message>The specified bucket does not exist</Message></Error>",
+      }),
+    );
+    await expect(provider.abortUpload(`${ID}.b1.omxbackup`, "u1", signal)).rejects.toMatchObject({
+      reason: "not-found",
+    });
+  });
 });
 
 describe("check", () => {
-  const UNSAFE =
-    "Versioned or locked buckets keep deleted backups; use a bucket without versioning";
+  const LOCKED = "Locked buckets keep deleted backups; use a bucket without Object Lock";
+  const VERSIONED =
+    "Versioned buckets keep deleted backups; add a rule that expires old versions, or use a bucket without versioning";
   const NO_RULE = "Add the expiry rule shown on the target page";
+  const versionedBucket = (status: "Enabled" | "Suspended" = "Enabled") =>
+    s3.probe().and(s3.versioning(status)).and(s3.objectLock("missing"));
 
   it.each([
-    ["versioning", s3.probe().and(s3.versioning("Enabled")), UNSAFE],
-    ["suspended versioning", s3.probe().and(s3.versioning("Suspended")), UNSAFE],
-    ["object lock", s3.probe().and(s3.versioning()).and(s3.objectLock("Enabled")), UNSAFE],
+    [
+      "versioning and only a current-version rule",
+      versionedBucket().and(s3.lifecycle([{ prefix: "omx/", days: 31 }])),
+      VERSIONED,
+    ],
+    [
+      "suspended versioning and only a current-version rule",
+      versionedBucket("Suspended").and(s3.lifecycle([{ prefix: "omx/", days: 31 }])),
+      VERSIONED,
+    ],
+    [
+      "versioning and old versions kept longer than retention + 1",
+      versionedBucket().and(s3.lifecycle([{ prefix: "omx/", days: 31, noncurrentDays: 32 }])),
+      VERSIONED,
+    ],
+    [
+      "versioning and a noncurrent rule for another prefix",
+      versionedBucket().and(
+        s3.lifecycle([
+          { prefix: "omx/", days: 31 },
+          { prefix: "logs/", days: 1, noncurrentDays: 1 },
+        ]),
+      ),
+      VERSIONED,
+    ],
+    [
+      "versioning and a lifecycle read that is not implemented",
+      versionedBucket().and(s3.lifecycleReply(bucketReplies.notImplemented)),
+      VERSIONED,
+    ],
+    [
+      "versioning, a noncurrent rule but no current-version rule",
+      versionedBucket().and(s3.lifecycle([{ prefix: "omx/", noncurrentDays: 1 }])),
+      NO_RULE,
+    ],
+    ["an unknown versioning status", s3.probe().and(s3.versioningStatus("Paused")), VERSIONED],
+    ["object lock", s3.probe().and(s3.versioning()).and(s3.objectLock("Enabled")), LOCKED],
+    [
+      "object lock in upper case",
+      s3
+        .probe()
+        .and(s3.versioning())
+        .and(
+          step("GET ?object-lock", {
+            status: 200,
+            body: "<ObjectLockConfiguration><ObjectLockEnabled>ENABLED</ObjectLockEnabled></ObjectLockConfiguration>",
+          }),
+        ),
+      LOCKED,
+    ],
     [
       "no lifecycle configuration (404 NoSuchLifecycleConfiguration)",
       s3.safeBucket().and(s3.lifecycleReply(bucketReplies.lifecycleMissing)),
@@ -790,6 +1047,98 @@ describe("check", () => {
     const provider = await providerFor();
     record(s3.safeBucket().and(s3.lifecycle([{ prefix: "", days: 31 }])));
     await expect(provider.check(30, signal)).resolves.toEqual({ lifecycleRule: "present" });
+  });
+
+  it("passes a B2-style bucket: versioning Enabled and a rule with both expirations", async () => {
+    const provider = await providerFor();
+    record(versionedBucket().and(s3.lifecycleReply(bucketReplies.lifecycleBothExpirations)));
+    await expect(provider.check(30, signal)).resolves.toEqual({ lifecycleRule: "present" });
+  });
+
+  it("passes a versioned bucket whose two rules expire current and old versions", async () => {
+    const provider = await providerFor();
+    record(
+      versionedBucket("Suspended").and(
+        s3.lifecycle([
+          { prefix: "", days: 31 },
+          { prefix: "omx/", noncurrentDays: 31 },
+        ]),
+      ),
+    );
+    await expect(provider.check(30, signal)).resolves.toEqual({ lifecycleRule: "present" });
+  });
+
+  it.each(["enabled", " ENABLED "])(
+    "reads the versioning status %j case-insensitively",
+    async (status) => {
+      const provider = await providerFor();
+      record(
+        s3
+          .probe()
+          .and(s3.versioningStatus(status))
+          .and(s3.objectLock("missing"))
+          .and(s3.lifecycle([{ prefix: "omx/", days: 31 }])),
+      );
+      await expect(provider.check(30, signal)).rejects.toMatchObject({ message: VERSIONED });
+    },
+  );
+
+  it("treats a Disabled versioning status as not versioned", async () => {
+    const provider = await providerFor();
+    record(
+      s3
+        .probe()
+        .and(s3.versioningStatus("Disabled"))
+        .and(s3.objectLock("missing"))
+        .and(s3.lifecycle([{ prefix: "omx/", days: 31 }])),
+    );
+    await expect(provider.check(30, signal)).resolves.toEqual({ lifecycleRule: "present" });
+  });
+
+  it.each(["not-implemented", "not-allowed"] as const)(
+    "treats a versioning read that is %s as not versioned",
+    async (state) => {
+      const provider = await providerFor();
+      record(
+        s3
+          .probe()
+          .and(s3.versioning(state))
+          .and(s3.objectLock("missing"))
+          .and(s3.lifecycleReply(bucketReplies.notImplemented)),
+      );
+      await expect(provider.check(30, signal)).resolves.toEqual({ lifecycleRule: "unchecked" });
+    },
+  );
+
+  it("fails when the versioning read is refused with 403", async () => {
+    const provider = await providerFor();
+    record(s3.probe().and(s3.versioning("denied")));
+    await expect(provider.check(30, signal)).rejects.toMatchObject({ reason: "auth" });
+  });
+
+  it("reports a skewed host clock as unavailable, not as a credential problem", async () => {
+    const provider = await providerFor();
+    record(
+      step("PUT", {
+        status: 403,
+        body: "<Error><Code>RequestTimeTooSkewed</Code><Message>The difference between the request time and the current time is too large.</Message></Error>",
+      }),
+    );
+    await expect(provider.check(30, signal)).rejects.toMatchObject({
+      reason: "unavailable",
+      message: CLOCK_SKEW_MESSAGE,
+    });
+  });
+
+  it("retries a listing page that answers 503", async () => {
+    const provider = await providerFor();
+    record(
+      step("GET ?list-type=2", errorReplies.slowDown)
+        .and(step("GET ?list-type=2", listingReplies.objectsPage2))
+        .and(step("GET ?uploads", listingReplies.uploads)),
+    );
+    const listed = await provider.list(`${ID}.`, signal);
+    expect(listed.objects).toHaveLength(1);
   });
 
   it.each(["not-implemented", "not-allowed"] as const)(

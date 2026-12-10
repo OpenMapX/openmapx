@@ -8,6 +8,12 @@ import type {
 import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
 import { describe, expect, it, vi } from "vitest";
 import { setup } from "./index.js";
+import {
+  CLOCK_SKEW_MESSAGE,
+  LOCKED_BUCKET_MESSAGE,
+  MISSING_EXPIRY_RULE_MESSAGE,
+  VERSIONED_BUCKET_MESSAGE,
+} from "./provider.js";
 
 const SECRET = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
 const config = {
@@ -87,6 +93,22 @@ describe("backup-target-s3 manifest", () => {
     // The trusted configuration schema has no quantifier braces; the code
     // enforces the same grammar, ^[A-Za-z0-9._/-]{0,200}$.
     expect(properties.prefix).toMatchObject({ pattern: "^[A-Za-z0-9._/-]*$", maxLength: 200 });
+  });
+
+  it("localizes the check messages the provider throws", () => {
+    const read = (locale: string) =>
+      JSON.parse(readFileSync(new URL(`./strings/${locale}.json`, import.meta.url), "utf8"));
+    const en = read("en").targetPage;
+    const de = read("de").targetPage;
+    expect(en.check).toEqual({
+      lockedBucket: LOCKED_BUCKET_MESSAGE,
+      versionedBucket: VERSIONED_BUCKET_MESSAGE,
+      missingExpiryRule: MISSING_EXPIRY_RULE_MESSAGE,
+      clockSkew: CLOCK_SKEW_MESSAGE,
+    });
+    expect(Object.keys(de.check).sort()).toEqual(Object.keys(en.check).sort());
+    expect(en.bucketRules).toMatch(/noncurrent versions/);
+    expect(de.bucketRules).toMatch(/noncurrent versions/);
   });
 
   it("passes the trusted configuration schema check", () => {

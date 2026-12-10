@@ -165,7 +165,8 @@ export function readVersioningStatus(xml: string): string | undefined {
 }
 
 export function readObjectLockEnabled(xml: string): boolean {
-  return text(parseS3Xml(xml, "ObjectLockConfiguration").ObjectLockEnabled) === "Enabled";
+  const value = text(parseS3Xml(xml, "ObjectLockConfiguration").ObjectLockEnabled);
+  return value?.trim().toLowerCase() === "enabled";
 }
 
 export interface LifecycleRule {
@@ -175,6 +176,13 @@ export interface LifecycleRule {
   /** A tag or object-size condition narrows the rule to some objects. */
   narrowed: boolean;
   expirationDays: number | undefined;
+  /** `NoncurrentVersionExpiration.NoncurrentDays`: how long an old version is kept. */
+  noncurrentDays: number | undefined;
+}
+
+function days(value: unknown): number | undefined {
+  const raw = text(value)?.trim();
+  return raw && /^\d{1,6}$/.test(raw) ? Number(raw) : undefined;
 }
 
 const NARROWING = ["Tag", "ObjectSizeGreaterThan", "ObjectSizeLessThan"];
@@ -187,12 +195,15 @@ export function readLifecycleRules(xml: string): LifecycleRule[] {
     const narrowed = NARROWING.some((name) => name in filter || name in and);
     const prefix = text(filter.Prefix) ?? text(and.Prefix) ?? text(rule.Prefix) ?? "";
     const expiration = isNode(rule.Expiration) ? rule.Expiration : {};
-    const days = text(expiration.Days);
+    const noncurrent = isNode(rule.NoncurrentVersionExpiration)
+      ? rule.NoncurrentVersionExpiration
+      : {};
     return {
-      enabled: text(rule.Status) === "Enabled",
+      enabled: text(rule.Status)?.trim().toLowerCase() === "enabled",
       prefix,
       narrowed,
-      expirationDays: days && /^\d{1,6}$/.test(days) ? Number(days) : undefined,
+      expirationDays: days(expiration.Days),
+      noncurrentDays: days(noncurrent.NoncurrentDays),
     };
   });
 }

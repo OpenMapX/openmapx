@@ -7,5 +7,14 @@
       "dataSent": "Sicherungsdateien mit den Konten, gespeicherten Orten, Einstellungen und weiteren gespeicherten personenbezogenen Daten der Instanz; verschlüsselt, wenn die Sicherungsverschlüsselung aktiv ist. Neben jeder Datei eine unverschlüsselte Beschreibung: Instanz-ID, Name der Sicherung, Zeitpunkte, Labels, Release, Größen, Prüfsummen und öffentliche Verschlüsselungsschlüssel. Kurze Prüfobjekte, die sofort gelöscht werden",
       "dataReceived": "Objektlisten, gespeicherte Größen, die Versionierungs-, Objektsperr- und Lebenszykluseinstellungen des Buckets sowie die zurückgelesenen Beschreibungen"
     }
+  },
+  "targetPage": {
+    "bucketRules": "Verwende einen Bucket ohne Objektsperre (Object Lock). Lege für das Präfix eine Lebenszyklusregel an, die Objekte einen Tag nach der Aufbewahrungsdauer der Sicherungen ablaufen lässt. Bewahrt der Bucket Versionen auf (Backblaze B2 tut das immer), muss die Regel auch ältere Versionen (noncurrent versions) innerhalb dieser Zeit ablaufen lassen, damit gelöschte Kopien nicht als alte Versionen liegen bleiben.",
+    "check": {
+      "lockedBucket": "Gesperrte Buckets behalten gelöschte Sicherungen; verwende einen Bucket ohne Objektsperre",
+      "versionedBucket": "Versionierte Buckets behalten gelöschte Sicherungen; lege eine Regel an, die alte Versionen ablaufen lässt, oder verwende einen Bucket ohne Versionierung",
+      "missingExpiryRule": "Lege die auf der Zielseite gezeigte Ablaufregel an",
+      "clockSkew": "Die Uhr des Hosts weicht um mehr als 15 Minuten von der des Speichers ab; prüfe die Zeitsynchronisation des Hosts"
+    }
   }
 }

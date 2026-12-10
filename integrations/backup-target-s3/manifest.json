@@ -33,7 +33,7 @@
       "bucket": {
         "type": "string",
         "title": "Bucket",
-        "description": "A bucket without versioning or object lock, with an expiry rule for the prefix below.",
+        "description": "A bucket without Object Lock, with a lifecycle rule for the prefix below that expires objects one day after the backup retention. On a versioned bucket (Backblaze B2 always is), the rule must also expire noncurrent (old) versions within that time.",
         "minLength": 3,
         "maxLength": 63,
         "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*[A-Za-z0-9]$"
@@ -41,7 +41,7 @@
       "prefix": {
         "type": "string",
         "title": "Prefix",
-        "description": "Folder inside the bucket for this instance's copies, such as openmapx/. Leave empty to use the bucket's top level.",
+        "description": "Folder inside the bucket for this instance's copies, such as openmapx/. Letters, digits and . _ / -, without a leading /, an empty segment, or a . or .. segment. Leave empty to use the bucket's top level.",
         "default": "",
         "maxLength": 200,
         "pattern": "^[A-Za-z0-9._/-]*$"
@@ -65,8 +65,9 @@
         "x-openmapx-secret": true,
         "x-openmapx-setup": {
           "steps": [
-            "Create a bucket without versioning or object lock at your storage provider.",
+            "Create a bucket without Object Lock at your storage provider; a bucket without versioning is simplest.",
             "Add a lifecycle rule that expires objects under the prefix one day after the backup retention.",
+            "If the bucket keeps versions (Backblaze B2 always does), let the same rule also expire noncurrent versions within that time.",
             "Create an access key limited to that bucket and copy its ID and secret."
           ],
           "notes": "The copies leave this instance. Turn on backup encryption so the provider stores only ciphertext."

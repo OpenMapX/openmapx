@@ -39,6 +39,11 @@
     "headers": { "content-type": "application/xml" },
     "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<LifecycleConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Rule><ID>sized</ID><Filter><And><Prefix>omx/</Prefix><ObjectSizeGreaterThan>1024</ObjectSizeGreaterThan></And></Filter><Status>Enabled</Status><Expiration><Days>7</Days></Expiration></Rule><Rule><ID>whole</ID><Filter><And><Prefix>om</Prefix></And></Filter><Status>Enabled</Status><Expiration><Days>20</Days></Expiration><AbortIncompleteMultipartUpload><DaysAfterInitiation>2</DaysAfterInitiation></AbortIncompleteMultipartUpload></Rule></LifecycleConfiguration>"
   },
+  "lifecycleBothExpirations": {
+    "status": 200,
+    "headers": { "content-type": "application/xml" },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<LifecycleConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Rule><ID>omx-expiry</ID><Filter><Prefix>omx/</Prefix></Filter><Status>Enabled</Status><Expiration><Days>31</Days></Expiration><NoncurrentVersionExpiration><NoncurrentDays>1</NoncurrentDays></NoncurrentVersionExpiration></Rule></LifecycleConfiguration>"
+  },
   "notImplemented": {
     "status": 501,
     "headers": { "content-type": "application/xml" },

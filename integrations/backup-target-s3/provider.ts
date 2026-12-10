@@ -36,9 +36,13 @@ import {
   signS3Request,
 } from "./sigv4.js";
 
-export const UNSAFE_BUCKET_MESSAGE =
-  "Versioned or locked buckets keep deleted backups; use a bucket without versioning";
+export const LOCKED_BUCKET_MESSAGE =
+  "Locked buckets keep deleted backups; use a bucket without Object Lock";
+export const VERSIONED_BUCKET_MESSAGE =
+  "Versioned buckets keep deleted backups; add a rule that expires old versions, or use a bucket without versioning";
 export const MISSING_EXPIRY_RULE_MESSAGE = "Add the expiry rule shown on the target page";
+export const CLOCK_SKEW_MESSAGE =
+  "The host clock differs from the storage's by more than 15 minutes; check the host's time synchronisation";
 export const HTTP_ENDPOINT_MESSAGE =
   "An http:// endpoint must be on a private or loopback address; use https:// for any other storage";
 
@@ -161,25 +165,33 @@ export function readS3TargetSettings(config: Record<string, unknown>): S3TargetS
 /** Resolves a host name to its addresses. */
 export type HostLookup = (hostname: string) => Promise<readonly string[]>;
 
-const PRIVATE_ADDRESSES = new BlockList();
-PRIVATE_ADDRESSES.addSubnet("0.0.0.0", 8, "ipv4");
-PRIVATE_ADDRESSES.addSubnet("10.0.0.0", 8, "ipv4");
-PRIVATE_ADDRESSES.addSubnet("100.64.0.0", 10, "ipv4");
-PRIVATE_ADDRESSES.addSubnet("127.0.0.0", 8, "ipv4");
-PRIVATE_ADDRESSES.addSubnet("169.254.0.0", 16, "ipv4");
-PRIVATE_ADDRESSES.addSubnet("172.16.0.0", 12, "ipv4");
-PRIVATE_ADDRESSES.addSubnet("192.168.0.0", 16, "ipv4");
-PRIVATE_ADDRESSES.addAddress("::1", "ipv6");
-PRIVATE_ADDRESSES.addSubnet("fc00::", 7, "ipv6");
-PRIVATE_ADDRESSES.addSubnet("fe80::", 10, "ipv6");
+let privateAddressList: BlockList | undefined;
+
+function privateAddresses(): BlockList {
+  if (privateAddressList) return privateAddressList;
+  const list = new BlockList();
+  list.addSubnet("0.0.0.0", 8, "ipv4");
+  list.addSubnet("10.0.0.0", 8, "ipv4");
+  list.addSubnet("100.64.0.0", 10, "ipv4");
+  list.addSubnet("127.0.0.0", 8, "ipv4");
+  list.addSubnet("169.254.0.0", 16, "ipv4");
+  list.addSubnet("172.16.0.0", 12, "ipv4");
+  list.addSubnet("192.168.0.0", 16, "ipv4");
+  list.addAddress("::1", "ipv6");
+  list.addSubnet("fc00::", 7, "ipv6");
+  list.addSubnet("fe80::", 10, "ipv6");
+  privateAddressList = list;
+  return list;
+}
 
 function isPrivateAddress(address: string): boolean {
   const literal = address.replace(/^\[|\]$/g, "");
   const family = isIP(literal);
-  if (family === 4) return PRIVATE_ADDRESSES.check(literal, "ipv4");
+  const list = privateAddresses();
+  if (family === 4) return list.check(literal, "ipv4");
   if (family !== 6) return false;
   const dotted = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(literal)?.[1];
-  if (dotted) return PRIVATE_ADDRESSES.check(dotted, "ipv4");
+  if (dotted) return list.check(dotted, "ipv4");
   const hex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(literal);
   if (hex) {
     const v4 = hex
@@ -187,9 +199,9 @@ function isPrivateAddress(address: string): boolean {
       .map((group) => Number.parseInt(group, 16))
       .flatMap((group) => [group >> 8, group & 0xff])
       .join(".");
-    return PRIVATE_ADDRESSES.check(v4, "ipv4");
+    return list.check(v4, "ipv4");
   }
-  return PRIVATE_ADDRESSES.check(literal, "ipv6");
+  return list.check(literal, "ipv6");
 }
 
 /** Names that only resolve inside a local network. */
@@ -207,17 +219,20 @@ function looksLocal(hostname: string): boolean {
 /**
  * Whether the endpoint host is a private or loopback address: a literal
  * address in those ranges, or a name whose every address is. When the name
- * cannot be resolved, local-only names count as private.
+ * cannot be resolved, local-only names count as private unless `strict` is
+ * set, in which case the lookup failure is thrown.
  */
 export async function isPrivateEndpointHost(
   hostname: string,
   lookup: HostLookup,
+  strict = false,
 ): Promise<boolean> {
   if (isIP(hostname.replace(/^\[|\]$/g, ""))) return isPrivateAddress(hostname);
   let addresses: readonly string[];
   try {
     addresses = await lookup(hostname);
-  } catch {
+  } catch (error) {
+    if (strict) throw error;
     return looksLocal(hostname);
   }
   return addresses.length > 0 && addresses.every(isPrivateAddress);
@@ -233,13 +248,23 @@ export interface S3TargetOptions {
   multipartThreshold?: number;
   /** The smallest part (64 MiB); see `multipartPartSize`. */
   minimumPartSize?: number;
+  /**
+   * Waits before the second and third attempt of a retried request
+   * (1 s and 4 s, each with jitter).
+   */
+  retryDelaysMs?: readonly number[];
 }
 
 interface S3Response {
   status: number;
   headers: Readonly<Record<string, string>>;
   text: string;
+  /** How many attempts the request took. */
+  attempts: number;
 }
+
+/** Which answers a retried request sends again. */
+type RetryPolicy = "none" | "transient" | "completion";
 
 interface S3Request {
   method: "GET" | "PUT" | "POST" | "DELETE" | "HEAD";
@@ -251,6 +276,40 @@ interface S3Request {
   idleTimeoutMs?: number;
   maxBytes?: number;
   signal: AbortSignal;
+  retry?: RetryPolicy;
+}
+
+const TRANSIENT_STATUSES = new Set([500, 502, 503, 504]);
+const TRANSIENT_CODES = new Set([
+  "SlowDown",
+  "InternalError",
+  "RequestTimeout",
+  "ServiceUnavailable",
+]);
+const CLOCK_CODES = new Set(["RequestTimeTooSkewed", "RequestExpired"]);
+const DEFAULT_RETRY_DELAYS_MS = [1000, 4000] as const;
+
+/** Rejects with the signal's reason as soon as it aborts. */
+function raceAbort<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    operation.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+function wait(ms: number, signal: AbortSignal): Promise<void> {
+  return raceAbort(new Promise<void>((resolve) => setTimeout(resolve, ms)), signal);
 }
 
 /** Reads exact byte counts from a stream, one buffer at a time. */
@@ -258,15 +317,25 @@ class ByteReader {
   private pending: Uint8Array = new Uint8Array();
   consumed = 0;
 
-  constructor(private readonly reader: ReadableStreamDefaultReader<Uint8Array>) {}
+  constructor(
+    private readonly reader: ReadableStreamDefaultReader<Uint8Array>,
+    private readonly signal: AbortSignal,
+  ) {}
 
-  /** Up to `length` bytes; fewer only when the stream ends. */
+  /** Up to `length` bytes; fewer only when the stream ends. A job abort stops a stalled read. */
   async read(length: number): Promise<Uint8Array> {
     const out = new Uint8Array(length);
     let filled = 0;
     while (filled < length) {
       if (this.pending.length === 0) {
-        const { done, value } = await this.reader.read();
+        let chunk: ReadableStreamReadResult<Uint8Array>;
+        try {
+          chunk = await raceAbort(this.reader.read(), this.signal);
+        } catch (error) {
+          if (this.signal.aborted) await this.reader.cancel(this.signal.reason).catch(() => {});
+          throw error;
+        }
+        const { done, value } = chunk;
         if (done) break;
         this.pending = value;
         continue;
@@ -328,6 +397,9 @@ export function createS3BackupTarget(
     code: string | undefined,
   ): BackupTargetError => {
     const safeCode = code && !secrets.some((secret) => code.includes(secret)) ? code : undefined;
+    // A wrong host clock is refused as 403 but is no credential problem.
+    if (safeCode && CLOCK_CODES.has(safeCode))
+      return new BackupTargetError("unavailable", CLOCK_SKEW_MESSAGE);
     let reason: BackupTargetErrorReason = "unavailable";
     if (status === 401 || status === 403) reason = "auth";
     if (status === 404) reason = "not-found";
@@ -353,11 +425,44 @@ export function createS3BackupTarget(
     return search ? `${base}?${search}` : base;
   };
 
+  /**
+   * Defence in depth for `http://` endpoints given by name: before each
+   * operation, part and completion, every address must still be private. The
+   * transport resolves on its own, so this narrows, but does not close, the
+   * window for a name that starts resolving publicly.
+   */
   const guardEndpoint = async (signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
     if (!recheckEndpoint) return;
-    if (!(await isPrivateEndpointHost(endpoint.hostname, options.lookup)))
-      throw new BackupTargetError("unavailable", HTTP_ENDPOINT_MESSAGE);
+    let isPrivate: boolean;
+    try {
+      isPrivate = await isPrivateEndpointHost(endpoint.hostname, options.lookup, true);
+    } catch {
+      signal.throwIfAborted();
+      throw new BackupTargetError(
+        "unavailable",
+        "The http:// endpoint's name could not be resolved; nothing was sent",
+      );
+    }
+    if (!isPrivate) throw new BackupTargetError("unavailable", HTTP_ENDPOINT_MESSAGE);
+  };
+
+  const retryDelays = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+  const jittered = (ms: number) =>
+    options.retryDelaysMs ? ms : Math.round(ms * (0.5 + Math.random()));
+
+  const shouldRetry = (policy: RetryPolicy, response: S3Response): boolean => {
+    if (policy === "none") return false;
+    if (policy === "completion") {
+      if (response.status >= 500) return true;
+      if (response.status !== 200) return false;
+      const code = readS3ErrorCode(response.text);
+      return code !== undefined && TRANSIENT_CODES.has(code);
+    }
+    if (TRANSIENT_STATUSES.has(response.status)) return true;
+    if (response.status < 400) return false;
+    const code = readS3ErrorCode(response.text);
+    return code !== undefined && TRANSIENT_CODES.has(code);
   };
 
   const readBody = async (response: StreamHttpResponse): Promise<string> => {
@@ -371,20 +476,14 @@ export function createS3BackupTarget(
     throw new BackupTargetError("unavailable", `S3 ${operation} failed: ${detail}`);
   };
 
-  /** Sends one signed request; the response body is read unless `stream` is asked for. */
-  async function send(operation: string, request: S3Request): Promise<S3Response>;
-  async function send(
-    operation: string,
+  async function sendOnce(
     request: S3Request,
-    stream: true,
-  ): Promise<S3Response | StreamHttpResponse>;
-  async function send(
-    operation: string,
-    request: S3Request,
-    stream?: true,
+    attempt: number,
+    stream: boolean,
   ): Promise<S3Response | StreamHttpResponse> {
     const url = urlFor(request.key, request.query);
     const body = request.body;
+    // Each attempt is signed when it is sent, with a fresh x-amz-date.
     const signed = signS3Request({
       method: request.method,
       url: new URL(url),
@@ -409,16 +508,50 @@ export function createS3BackupTarget(
       responseHeaders: S3_RESPONSE_HEADERS,
       redirect: "error",
     };
-    try {
-      const response = await options.http.send(request.method, url, sendOptions);
-      if (stream && response.status >= 200 && response.status < 300) return response;
-      return {
-        status: response.status,
-        headers: response.headers,
-        text: await readBody(response),
-      };
-    } catch (error) {
-      return transportFailure(operation, error, request.signal);
+    const response = await options.http.send(request.method, url, sendOptions);
+    if (stream && response.status >= 200 && response.status < 300) return response;
+    return {
+      status: response.status,
+      headers: response.headers,
+      text: await readBody(response),
+      attempts: attempt,
+    };
+  }
+
+  /**
+   * Sends one signed request; the response body is read unless `stream` is
+   * asked for. A request with a retry policy is sent up to three times on a
+   * transient answer or a transport error, never after the job's signal aborts.
+   */
+  async function send(operation: string, request: S3Request): Promise<S3Response>;
+  async function send(
+    operation: string,
+    request: S3Request,
+    stream: true,
+  ): Promise<S3Response | StreamHttpResponse>;
+  async function send(
+    operation: string,
+    request: S3Request,
+    stream?: true,
+  ): Promise<S3Response | StreamHttpResponse> {
+    const policy = request.retry ?? "none";
+    const attempts = policy === "none" ? 1 : retryDelays.length + 1;
+    for (let attempt = 1; ; attempt++) {
+      let response: S3Response | StreamHttpResponse;
+      try {
+        response = await sendOnce(request, attempt, stream === true);
+      } catch (error) {
+        if (request.signal.aborted || attempt >= attempts) {
+          return transportFailure(operation, error, request.signal);
+        }
+        await wait(jittered(retryDelays[attempt - 1] ?? 0), request.signal);
+        continue;
+      }
+      if ("stream" in response || attempt >= attempts || !shouldRetry(policy, response)) {
+        return response;
+      }
+      request.signal.throwIfAborted();
+      await wait(jittered(retryDelays[attempt - 1] ?? 0), request.signal);
     }
   }
 
@@ -455,6 +588,7 @@ export function createS3BackupTarget(
         headers: { "content-type": "application/octet-stream" },
         timeoutMs,
         signal,
+        retry: "transient",
       }),
     );
   }
@@ -462,13 +596,26 @@ export function createS3BackupTarget(
   async function storedSize(key: string, signal: AbortSignal): Promise<number> {
     const response = expectSuccess(
       "size check",
-      await send("size check", { method: "HEAD", key, timeoutMs: CONTROL_TIMEOUT_MS, signal }),
+      await send("size check", {
+        method: "HEAD",
+        key,
+        timeoutMs: CONTROL_TIMEOUT_MS,
+        signal,
+        retry: "transient",
+      }),
     );
     const length = Number(response.headers["content-length"]);
     if (!Number.isSafeInteger(length) || length < 0)
       throw new BackupTargetError("unavailable", "S3 size check answer has no size");
     return length;
   }
+
+  /** A 404 with `NoSuchUpload`, or without a code, means the upload is already gone. */
+  const uploadAlreadyGone = (response: S3Response): boolean => {
+    if (response.status !== 404) return false;
+    const code = readS3ErrorCode(response.text);
+    return code === undefined || code === "NoSuchUpload";
+  };
 
   async function abortMultipart(key: string, uploadId: string): Promise<void> {
     // A fresh deadline: the job's signal is already aborted when the job was cancelled.
@@ -479,7 +626,7 @@ export function createS3BackupTarget(
       timeoutMs: CONTROL_TIMEOUT_MS,
       signal: AbortSignal.timeout(CONTROL_TIMEOUT_MS),
     });
-    if (response.status === 404) return;
+    if (uploadAlreadyGone(response)) return;
     expectSuccess("upload abort", response);
   }
 
@@ -509,6 +656,7 @@ export function createS3BackupTarget(
         const expected = Math.min(partSize, size - offset);
         const bytes = await reader.read(expected);
         if (bytes.length !== expected) throw streamLengthError();
+        await guardEndpoint(signal);
         const response = expectSuccess(
           "part upload",
           await send("part upload", {
@@ -522,6 +670,7 @@ export function createS3BackupTarget(
             timeoutMs: "none",
             idleTimeoutMs: PART_IDLE_TIMEOUT_MS,
             signal,
+            retry: "transient",
           }),
         );
         const etag = response.headers.etag;
@@ -530,19 +679,23 @@ export function createS3BackupTarget(
         offset += expected;
       }
       if (!(await reader.atEnd())) throw streamLengthError();
-      signal.throwIfAborted();
-      const completed = expectSuccess(
-        "upload completion",
-        await send("upload completion", {
-          method: "POST",
-          key,
-          query: [["uploadId", uploadId]],
-          body: new TextEncoder().encode(buildCompleteMultipartUpload(parts)),
-          headers: { "content-type": "application/xml" },
-          timeoutMs: OBJECT_TIMEOUT_MS,
-          signal,
-        }),
-      );
+      await guardEndpoint(signal);
+      const answer = await send("upload completion", {
+        method: "POST",
+        key,
+        query: [["uploadId", uploadId]],
+        body: new TextEncoder().encode(buildCompleteMultipartUpload(parts)),
+        headers: { "content-type": "application/xml" },
+        timeoutMs: OBJECT_TIMEOUT_MS,
+        signal,
+        retry: "completion",
+      });
+      // A retried completion whose first attempt succeeded finds the upload gone.
+      if (answer.attempts > 1 && uploadAlreadyGone(answer)) {
+        const stored = await storedSize(key, signal).catch(() => -1);
+        if (stored === size) return;
+      }
+      const completed = expectSuccess("upload completion", answer);
       const result = parsed("upload completion", () => readCompleteMultipartUpload(completed.text));
       if (!result.ok) throw failure("upload completion", completed.status, result.code);
     } catch (error) {
@@ -571,6 +724,7 @@ export function createS3BackupTarget(
           timeoutMs: CONTROL_TIMEOUT_MS,
           maxBytes: LISTING_RESPONSE_BYTES,
           signal,
+          retry: "transient",
         }),
       );
       const listed = parsed("listing", () => readListObjectsV2(response.text));
@@ -614,6 +768,7 @@ export function createS3BackupTarget(
           timeoutMs: CONTROL_TIMEOUT_MS,
           maxBytes: LISTING_RESPONSE_BYTES,
           signal,
+          retry: "transient",
         }),
       );
       const listed = parsed("upload listing", () => readListMultipartUploads(response.text));
@@ -642,7 +797,13 @@ export function createS3BackupTarget(
     try {
       readBack = expectSuccess(
         "probe read",
-        await send("probe read", { method: "GET", key, timeoutMs: CONTROL_TIMEOUT_MS, signal }),
+        await send("probe read", {
+          method: "GET",
+          key,
+          timeoutMs: CONTROL_TIMEOUT_MS,
+          signal,
+          retry: "transient",
+        }),
       ).text;
     } catch (error) {
       readError = error;
@@ -654,6 +815,7 @@ export function createS3BackupTarget(
         key,
         timeoutMs: CONTROL_TIMEOUT_MS,
         signal: readError === undefined ? signal : AbortSignal.timeout(CONTROL_TIMEOUT_MS),
+        retry: "transient",
       }),
     );
     if (readError !== undefined) throw readError;
@@ -678,14 +840,23 @@ export function createS3BackupTarget(
     });
   }
 
-  async function assertNotVersioned(signal: AbortSignal): Promise<void> {
+  /**
+   * Whether the bucket keeps old versions. `Enabled` and `Suspended` do (a
+   * suspended bucket still holds the versions made before); an empty status
+   * or `Disabled` does not. A store that does not implement the read (501,
+   * 405) cannot have versioning switched on through S3. Any other value is
+   * refused.
+   */
+  async function isVersioned(signal: AbortSignal): Promise<boolean> {
     const response = await bucketSetting("versioning read", "versioning", signal);
     const code = readS3ErrorCode(response.text);
-    if (unsupported(response.status, code)) return;
+    if (unsupported(response.status, code)) return false;
     expectSuccess("versioning read", response);
     const status = parsed("versioning read", () => readVersioningStatus(response.text));
-    if (status === "Enabled" || status === "Suspended")
-      throw new BackupTargetError("unsafe-bucket", UNSAFE_BUCKET_MESSAGE);
+    const normalized = status?.trim().toLowerCase() ?? "";
+    if (normalized === "" || normalized === "disabled") return false;
+    if (normalized === "enabled" || normalized === "suspended") return true;
+    throw new BackupTargetError("unsafe-bucket", VERSIONED_BUCKET_MESSAGE);
   }
 
   async function assertNotLocked(signal: AbortSignal): Promise<void> {
@@ -695,29 +866,41 @@ export function createS3BackupTarget(
     if (response.status === 404 && code === "ObjectLockConfigurationNotFoundError") return;
     expectSuccess("object lock read", response);
     if (parsed("object lock read", () => readObjectLockEnabled(response.text)))
-      throw new BackupTargetError("unsafe-bucket", UNSAFE_BUCKET_MESSAGE);
+      throw new BackupTargetError("unsafe-bucket", LOCKED_BUCKET_MESSAGE);
   }
 
+  /**
+   * The bucket's expiry: a rule covering the prefix must expire objects
+   * within `retentionDays + 1` days, and on a versioned bucket a rule must
+   * also expire noncurrent versions within that bound.
+   */
   async function lifecycleRule(
     retentionDays: number,
+    versioned: boolean,
     signal: AbortSignal,
   ): Promise<"present" | "unchecked"> {
     const response = await bucketSetting("lifecycle read", "lifecycle", signal);
     const code = readS3ErrorCode(response.text);
-    if (unsupported(response.status, code)) return "unchecked";
+    if (unsupported(response.status, code)) {
+      if (versioned) throw new BackupTargetError("unsafe-bucket", VERSIONED_BUCKET_MESSAGE);
+      return "unchecked";
+    }
     if (response.status === 404 && code === "NoSuchLifecycleConfiguration")
       throw new BackupTargetError("unsafe-bucket", MISSING_EXPIRY_RULE_MESSAGE);
     expectSuccess("lifecycle read", response);
-    const rules = parsed("lifecycle read", () => readLifecycleRules(response.text));
-    const covered = rules.some(
-      (rule) =>
-        rule.enabled &&
-        !rule.narrowed &&
-        prefix.startsWith(rule.prefix) &&
-        rule.expirationDays !== undefined &&
-        rule.expirationDays <= retentionDays + 1,
+    const rules = parsed("lifecycle read", () => readLifecycleRules(response.text)).filter(
+      (rule) => rule.enabled && !rule.narrowed && prefix.startsWith(rule.prefix),
     );
-    if (!covered) throw new BackupTargetError("unsafe-bucket", MISSING_EXPIRY_RULE_MESSAGE);
+    const bound = retentionDays + 1;
+    const expiresCurrent = rules.some(
+      (rule) => rule.expirationDays !== undefined && rule.expirationDays <= bound,
+    );
+    if (!expiresCurrent) throw new BackupTargetError("unsafe-bucket", MISSING_EXPIRY_RULE_MESSAGE);
+    const expiresNoncurrent = rules.some(
+      (rule) => rule.noncurrentDays !== undefined && rule.noncurrentDays <= bound,
+    );
+    if (versioned && !expiresNoncurrent)
+      throw new BackupTargetError("unsafe-bucket", VERSIONED_BUCKET_MESSAGE);
     return "present";
   }
 
@@ -734,7 +917,7 @@ export function createS3BackupTarget(
       await guardEndpoint(signal);
       const key = `${prefix}${name}`;
       const source = body.getReader();
-      const reader = new ByteReader(source);
+      const reader = new ByteReader(source, signal);
       try {
         if (size <= threshold) {
           const bytes = await reader.read(size);
@@ -798,7 +981,7 @@ export function createS3BackupTarget(
         signal,
       });
       // An upload that is already gone needs no abort.
-      if (response.status === 404) return;
+      if (uploadAlreadyGone(response)) return;
       expectSuccess("upload abort", response);
     },
 
@@ -807,9 +990,9 @@ export function createS3BackupTarget(
         throw new BackupTargetError("unavailable", "The retention is not a number of days");
       await guardEndpoint(signal);
       await probe(signal);
-      await assertNotVersioned(signal);
+      const versioned = await isVersioned(signal);
       await assertNotLocked(signal);
-      return { lifecycleRule: await lifecycleRule(retentionDays, signal) };
+      return { lifecycleRule: await lifecycleRule(retentionDays, versioned, signal) };
     },
   };
 }
