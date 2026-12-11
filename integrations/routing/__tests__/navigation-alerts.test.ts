@@ -58,6 +58,15 @@ function flags(alert: RawRoadAlert | undefined) {
   return alert?.roads.map(({ wayId, forward, backward }) => ({ wayId, forward, backward }));
 }
 
+it("does not recurse to untagged vertices", () => {
+  const query = buildNavigationAlertsQuery({ south: 51.2, west: 6.6, north: 51.3, east: 6.7 });
+  expect(query).not.toContain("node(w.");
+  expect(query).not.toContain("->.near");
+  expect(query).not.toContain("->.undirectedRoads");
+  expect(query).toContain("node.alerts(w.roads)");
+  expect(query).toContain('(way(around.undirected:40)["highway"]; - .roads;);out body;');
+});
+
 describe("mapAlertElements — Kaarst, Maubisstraße × Grünstraße / Matthias-Claudius-Straße", () => {
   const alerts = mapAlertElements(kaarst.elements);
 
