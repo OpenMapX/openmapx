@@ -573,7 +573,7 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   kindOnly("docker.status"),
   kindOnly("stack.status"),
   kindOnly("services.inspect"),
-  kindOnly("configuration.inspect"),
+  kindOnly("configuration.inspect").extend({ includeServiceSelection: z.literal(true).optional() }),
   kindOnly("configuration.sources.inspect"),
   configurationMaintenancePrepareSchema,
   configurationMaintenanceInspectSchema,
@@ -1527,6 +1527,19 @@ export const OPS_RESULT_SCHEMAS = {
     missingSettings: missingServiceSettingsSchema.nullable(),
   }),
   "configuration.inspect": z.strictObject({
+    serviceSelection: z
+      .strictObject({
+        enabledServiceIds: serviceIdListSchema,
+        osmQueryEngines: z
+          .array(
+            z.strictObject({
+              serviceId: serviceIdSchema,
+              port: z.number().int().min(1).max(65535),
+            }),
+          )
+          .max(256),
+      })
+      .optional(),
     revisionId: configurationGenerationRevisionSchema.nullable(),
     platform: platformConfigurationSchema.optional(),
     integrationConfigDigests: z

@@ -1,6 +1,8 @@
 import { join } from "node:path";
 import { findRepoRoot, services } from "@openmapx/core/server";
+import { parseOsmQueryEngineSeed } from "@openmapx/core/utils/platform-endpoints";
 import { readCommunityServices } from "./community-service-inventory";
+import { createApiOpsClient } from "./ops-client";
 import {
   loadOsmQuerySettings,
   recomputeOsmQueryEngineState,
@@ -31,7 +33,11 @@ function appliedServiceIds(
   loaded: readonly services.LoadedService[],
 ): ReadonlySet<string> {
   const baked = parseServiceIdList(process.env[APPLIED_SERVICES_ENV]);
-  if (baked) return new Set(baked);
+  if (baked)
+    return new Set([
+      ...baked,
+      ...parseOsmQueryEngineSeed(process.env).map(({ serviceId }) => serviceId),
+    ]);
   const infraDir = join(rootDir, "infra", "docker");
   // A service the generation selected that is no longer installed is left
   // out with a warning, as a baked list naming it would be: a failed
@@ -56,6 +62,8 @@ function appliedServiceIds(
 
 const COMMUNITY_READ_TIMEOUT_MS = 15_000;
 const COMMUNITY_RETRY_MS = 60_000;
+const SELECTION_UNAVAILABLE =
+  "Committed service selection unavailable; retaining the container seed.";
 const AGENT_UNREACHABLE = "The operations agent is unreachable";
 
 interface CommunityServices {
@@ -126,8 +134,38 @@ async function readAgentCommunityServices(strict: boolean): Promise<CommunitySer
 
 /** The enabled set last applied to the registry, including ids it has not loaded yet. */
 let appliedIds: ReadonlySet<string> = new Set();
-/** Whether a configuration apply updated the enabled set in this process. */
+/** A committed snapshot or in-process apply supersedes the container environment. */
+let engineSeed: ReturnType<typeof parseOsmQueryEngineSeed> | undefined;
 let hasAppliedSelection = false;
+
+/** The protected API container survives selection applies. Its env may be
+ * older than the active generation even after a process restart. */
+async function restoreAppliedSelection(): Promise<void> {
+  const warning = warnings.indexOf(SELECTION_UNAVAILABLE);
+  if (warning !== -1) warnings.splice(warning, 1);
+  if (
+    hasAppliedSelection ||
+    !process.env.OPS_AGENT_URL?.trim() ||
+    !parseServiceIdList(process.env[APPLIED_SERVICES_ENV])
+  )
+    return;
+  try {
+    const result = await createApiOpsClient().execute(
+      { kind: "configuration.inspect", includeServiceSelection: true },
+      { signal: AbortSignal.timeout(COMMUNITY_READ_TIMEOUT_MS) },
+    );
+    if (result.execution !== "sync" || !result.value.revisionId || !result.value.serviceSelection)
+      throw new Error("Missing committed selection");
+    // A concurrent apply while we waited is newer than this observation.
+    if (hasAppliedSelection) return;
+    appliedIds = new Set(result.value.serviceSelection.enabledServiceIds);
+    engineSeed = result.value.serviceSelection.osmQueryEngines;
+    hasAppliedSelection = true;
+  } catch {
+    warnings.push(SELECTION_UNAVAILABLE);
+    scheduleCommunityRetry();
+  }
+}
 
 class ApiServiceRegistry extends ServiceRegistry {
   override applyEnabledIds(enabledIds: Set<string>): void {
@@ -164,10 +202,7 @@ export async function initServiceRegistry(options: { strict?: boolean } = {}): P
   // Reset warnings on each init so a hot-reload path doesn't accumulate stale entries.
   warnings.length = 0;
   const next = await loadRegistry(await readAgentCommunityServices(options.strict === true));
-  // In a container deployment, OPENMAPX_APPLIED_SERVICES is baked at boot and
-  // does not change in-process. Keep the enabled set last applied at runtime
-  // so reloading community manifests does not revert it; when no boot-time env
-  // is set, keep reading the on-disk selection as before.
+  await restoreAppliedSelection();
   const baked = parseServiceIdList(process.env[APPLIED_SERVICES_ENV]);
   // Compute the applied set before installing `next`, so a failure here keeps
   // the previous registry. The apply recomputes the OSM query engine state,
@@ -211,6 +246,7 @@ export async function initServiceRegistryAtBoot(log: {
 async function refreshCommunityServices(): Promise<void> {
   const next = await loadRegistry(await readAgentCommunityServices(false));
   if (!registry) return;
+  await restoreAppliedSelection();
   registry = next;
   next.applyInitialEnabledIds(new Set(appliedIds));
 }
@@ -298,4 +334,6 @@ export function resolveRequiresForIntegration(
 
 // Before the registry exists (a settings save at boot, a failed init) there is
 // nothing to read; the engine state keeps the seed or its last value.
-setOsmQueryRegistryReader(() => (registry ? { services: registry.list(), appliedIds } : undefined));
+setOsmQueryRegistryReader(() =>
+  registry ? { services: registry.list(), appliedIds, engineSeed } : undefined,
+);

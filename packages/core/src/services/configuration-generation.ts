@@ -29,6 +29,7 @@ import {
   type TrustedConfigurationPayload,
   trustedConfigurationPayloadSchema,
 } from "../ops/trusted-config";
+import { OSM_QUERY_ENGINES_ENV, parseOsmQueryEngineSeed } from "../utils/platform-endpoints";
 import { ensureTraefikDynamicDirectory } from "./agent-state";
 import { assertRenderableRecipients } from "./backup-encryption";
 import { BACKUP_RECIPIENTS_ENV, parseRecipientList } from "./backup-recipients";
@@ -984,6 +985,10 @@ export function readAppliedComposeServiceIds(
   infraDir: string,
   expectedRevisionId: string,
 ): string[] {
+  return readAppliedComposeSelection(infraDir, expectedRevisionId).enabledServiceIds;
+}
+
+function readAppliedComposeSelection(infraDir: string, expectedRevisionId: string) {
   if (currentConfigurationGeneration(infraDir) !== expectedRevisionId)
     throw Error("Configuration revision changed");
   const file = configurationGenerationComposeFile(infraDir, expectedRevisionId),
@@ -998,7 +1003,16 @@ export function readAppliedComposeServiceIds(
   const ids = Object.keys(value);
   if (ids.length > 256 || !ids.every(isComponentId))
     throw Error("Invalid generated service closure");
-  return ids;
+  // Only project the generated engine IDs and ports. No arbitrary environment
+  // values or Compose definitions cross the agent boundary.
+  const api = (value as Record<string, { environment?: Record<string, unknown> }>)[
+    CORE_SERVICE_ID.api
+  ];
+  const seed = api?.environment?.[OSM_QUERY_ENGINES_ENV];
+  const osmQueryEngines = parseOsmQueryEngineSeed({
+    [OSM_QUERY_ENGINES_ENV]: typeof seed === "string" ? seed : undefined,
+  }).filter(({ serviceId }) => ids.includes(serviceId));
+  return { enabledServiceIds: ids, osmQueryEngines };
 }
 
 function readOwnGenerationFile(path: string, modes: readonly bigint[]): string {
@@ -1420,6 +1434,7 @@ export function readGenerationConfiguration(
  */
 export function inspectAppliedConfiguration(
   infraDir: string,
+  options: { includeServiceSelection?: boolean } = {},
 ): OpsResultFor<"configuration.inspect"> {
   const revisionId = currentConfigurationGeneration(infraDir);
   if (revisionId === null) return { revisionId, integrationConfigDigests: [] };
@@ -1437,6 +1452,9 @@ export function inspectAppliedConfiguration(
   });
   return {
     revisionId,
+    ...(options.includeServiceSelection
+      ? { serviceSelection: readAppliedComposeSelection(infraDir, revisionId) }
+      : {}),
     ...(resolved.platform
       ? { platform: platformConfigurationSchema.parse(resolved.platform) }
       : {}),

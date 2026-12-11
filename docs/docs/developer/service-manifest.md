@@ -1072,8 +1072,13 @@ operation parsing and its fingerprint bind the condition through execution. Miss
 compatibility parser. CLI renders create fresh identities even for repeated
 content, preventing an old condition from becoming true again through content
 reuse. A conflict leaves the current generation and its follow-up files intact.
-The API observation returns only the current revision and bounded fingerprints
-of named integration projections, never configuration values or service secrets.
+The API observation returns the current revision, platform settings and bounded
+fingerprints of named integration projections. At startup the API requests
+`includeServiceSelection` to recover enabled service IDs and OSM engine IDs and
+ports from that same generation's Compose file. This survives an in-place apply
+followed by a restart with stale container environment variables. If inspection
+fails, the API keeps its rendered seed and retries. The agent never sends the
+Compose file, arbitrary environment values or service secrets.
 A direct replay whose initial condition is no longer current conflicts; duplicate
 accepted operations use the existing journal's settled result.
 

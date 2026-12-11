@@ -23,10 +23,13 @@ export function osmQueryEngineStateFor(
   services: readonly LoadedService[],
   appliedIds: ReadonlySet<string>,
   settings: { primaryEngine: string; publicFallback: boolean },
-  env: Record<string, string | undefined> = process.env,
+  envOrSeed:
+    | Record<string, string | undefined>
+    | ReturnType<typeof parseOsmQueryEngineSeed> = process.env,
 ): OsmQueryEngineState {
   const loaded = new Map(services.map((service) => [service.manifest.id, service]));
-  const seed = new Map(parseOsmQueryEngineSeed(env).map((entry) => [entry.serviceId, entry.port]));
+  const seedEntries = Array.isArray(envOrSeed) ? envOrSeed : parseOsmQueryEngineSeed(envOrSeed);
+  const seed = new Map(seedEntries.map((entry) => [entry.serviceId, entry.port]));
   const ports = new Map<string, number>();
   for (const id of appliedIds) {
     const service = loaded.get(id);
