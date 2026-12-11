@@ -124,6 +124,7 @@ describe("ServiceCatalog runtime facts", () => {
     await screen.findByRole("link", { name: "Service image" });
     const chip = row("Service image").getByText("Image changed").closest(".MuiChip-root");
     expect(chip).toHaveTextContent(/another image than the current configuration names/);
+    expect(chip).toHaveTextContent("Open the service and apply changes.");
     expect(chip).not.toHaveAttribute("aria-label");
   });
 

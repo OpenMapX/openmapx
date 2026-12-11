@@ -165,6 +165,17 @@ function filterServices(
   });
 }
 
+function ListFreshness({ updatedAt }: { updatedAt: number }) {
+  const tRuntime = useTranslations("adminServices.runtime");
+  const format = useAdminFormat();
+  useNow(AGE_TICK_MS);
+  return (
+    <Typography variant="caption" sx={{ color: "text.secondary" }}>
+      {tRuntime("listFreshness", { age: format.relative(updatedAt) })}
+    </Typography>
+  );
+}
+
 export function ServiceCatalog() {
   const { apiUrl } = useActivityClient();
   return <ServiceCatalogView key={apiUrl} />;
@@ -178,8 +189,6 @@ function ServiceCatalogView() {
   const showToast = useAdminToast();
   const [lastAcceptedJobId, setLastAcceptedJobId] = useState<string | null>(null);
   const { data, dataUpdatedAt, isLoading, isError, refetch } = useServicesList({ poll: true });
-  const format = useAdminFormat();
-  useNow(AGE_TICK_MS);
 
   const [search, setSearch] = useState("");
   const [quality, setQuality] = useState<QualityFilter>("all");
@@ -635,11 +644,7 @@ function ServiceCatalogView() {
           })}
         </Typography>
       )}
-      {data && dataUpdatedAt > 0 && (
-        <Typography variant="caption" sx={{ color: "text.secondary" }}>
-          {t("runtime.listFreshness", { age: format.relative(dataUpdatedAt) })}
-        </Typography>
-      )}
+      {data && dataUpdatedAt > 0 && <ListFreshness updatedAt={dataUpdatedAt} />}
     </Stack>
   );
 }

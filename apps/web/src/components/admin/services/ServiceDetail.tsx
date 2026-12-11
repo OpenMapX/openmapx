@@ -567,6 +567,7 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
   const reason = (action: import("@openmapx/core/ops").ServiceAction) =>
     serviceActionReason(data.actions?.[action], t);
   const isBusy = actionMutation.isPending;
+  const actionLabel = data.status === "running" ? t("applyChanges") : t("start");
 
   async function runAction(action: AdminServiceAction["action"]) {
     if (reason(action))
@@ -609,8 +610,8 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
                 variant="outlined"
               />
             </Tooltip>
+            <ServiceDriftChip drift={data.drift} actionLabel={actionLabel} />
             <ServiceHealthLabel health={data.health} />
-            <ServiceDriftChip drift={data.drift} />
             {!data.enabled && <Chip label={t("disabled")} size="small" variant="outlined" />}
           </>
         }
@@ -624,7 +625,7 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
               disabled={isBusy || !!reason(startAction)}
               onClick={() => void runAction(startAction).catch(() => {})}
             >
-              {data.status === "running" ? t("applyChanges") : t("start")}
+              {actionLabel}
             </Button>
             <Button
               variant="outlined"
@@ -719,12 +720,7 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
         </Tabs>
 
         <div role="tabpanel" id={`service-panel-${tab}`} aria-labelledby={`service-tab-${tab}`}>
-          {tab === 0 && (
-            <OverviewTab
-              data={data}
-              actionLabel={data.status === "running" ? t("applyChanges") : t("start")}
-            />
-          )}
+          {tab === 0 && <OverviewTab data={data} actionLabel={actionLabel} />}
           {tab === 1 && (
             <ConfigTab
               data={data}

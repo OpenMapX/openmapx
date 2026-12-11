@@ -901,16 +901,16 @@
         "consumes": [],
         "enabled": true,
         "isBuiltIn": true,
-        "status": "restarting",
-        "health": "unknown",
-        "restartCount": 7,
+        "status": "running",
+        "health": "unhealthy",
+        "restartCount": 3,
         "startedAt": "2026-11-25T09:30:00.000Z",
-        "drift": "current",
+        "drift": null,
         "actions": {
           "start": {
-            "available": true,
+            "available": false,
             "execution": "direct",
-            "reason": null,
+            "reason": "not_running",
             "workflow": null
           },
           "stop": {
@@ -950,9 +950,9 @@
             "workflow": null
           },
           "apply": {
-            "available": false,
+            "available": true,
             "execution": "direct",
-            "reason": "not_running",
+            "reason": null,
             "workflow": null
           }
         }
@@ -973,16 +973,16 @@
         ],
         "enabled": true,
         "isBuiltIn": true,
-        "status": "unverified",
-        "health": "unknown",
+        "status": "running",
+        "health": "none",
         "restartCount": 0,
         "startedAt": "2026-11-25T08:00:00.000Z",
         "drift": null,
         "actions": {
           "start": {
-            "available": true,
+            "available": false,
             "execution": "direct",
-            "reason": null,
+            "reason": "not_running",
             "workflow": null
           },
           "stop": {
@@ -1021,6 +1021,78 @@
             "reason": null,
             "workflow": null
           },
+          "apply": {
+            "available": true,
+            "execution": "direct",
+            "reason": null,
+            "workflow": null
+          }
+        }
+      },
+      {
+        "id": "osrm",
+        "name": "OSRM",
+        "version": "1.0.0",
+        "description": "Routing engine.",
+        "quality": "built-in",
+        "provides": ["routing-engine"],
+        "consumes": [],
+        "enabled": true,
+        "isBuiltIn": true,
+        "status": "restarting",
+        "health": "unknown",
+        "restartCount": 7,
+        "startedAt": "2026-11-25T09:30:00.000Z",
+        "drift": "current",
+        "actions": {
+          "start": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "build": {
+            "available": false,
+            "execution": "direct",
+            "reason": "not_buildable",
+            "workflow": null
+          },
+          "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "apply": {
+            "available": false,
+            "execution": "direct",
+            "reason": "not_running",
+            "workflow": null
+          }
+        }
+      },
+      {
+        "id": "otp",
+        "name": "OpenTripPlanner",
+        "version": "1.0.0",
+        "description": "Transit routing.",
+        "quality": "built-in",
+        "provides": ["transit-engine"],
+        "consumes": [],
+        "enabled": true,
+        "isBuiltIn": true,
+        "status": "unverified",
+        "health": "unknown",
+        "restartCount": 0,
+        "startedAt": "2026-11-25T08:00:00.000Z",
+        "drift": null,
+        "actions": {
+          "start": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "build": {
+            "available": false,
+            "execution": "direct",
+            "reason": "not_buildable",
+            "workflow": null
+          },
+          "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
           "apply": {
             "available": false,
             "execution": "direct",
@@ -1097,14 +1169,22 @@
       }
     ],
     "capabilityInventory": {
-      "recognized": ["api", "routing", "geocoding", "transit", "overpass"],
+      "recognized": [
+        "api",
+        "routing",
+        "geocoding",
+        "transit",
+        "routing-engine",
+        "transit-engine",
+        "overpass"
+      ],
       "unrecognized": []
     },
     "summary": {
-      "running": 2,
+      "running": 4,
       "stopped": 3,
       "unknown": 0,
-      "total": 5
+      "total": 7
     }
   },
   "/api/admin/services/api": {
@@ -1235,6 +1315,100 @@
     "directory": "/opt/openmapx/services/pelias",
     "isBuiltIn": true,
     "enabled": true,
+    "status": "running",
+    "health": "unhealthy",
+    "restartCount": 3,
+    "startedAt": "2026-11-25T09:30:00.000Z",
+    "drift": null,
+    "actions": {
+      "start": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_running",
+        "workflow": null
+      },
+      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "build": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_buildable",
+        "workflow": null
+      },
+      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "apply": { "available": true, "execution": "direct", "reason": null, "workflow": null }
+    }
+  },
+  "/api/admin/services/motis": {
+    "acquisition": {
+      "state": "available",
+      "reason": null
+    },
+    "manifest": {
+      "id": "motis",
+      "name": "MOTIS",
+      "version": "2.4.0",
+      "description": "Transit routing.",
+      "license": "MIT",
+      "quality": "built-in",
+      "container": {
+        "image": "ghcr.io/motis-project/motis",
+        "tag": "2.4.0"
+      },
+      "provides": ["transit"]
+    },
+    "directory": "/opt/openmapx/services/motis",
+    "isBuiltIn": true,
+    "enabled": true,
+    "status": "running",
+    "health": "none",
+    "restartCount": 0,
+    "startedAt": "2026-11-25T08:00:00.000Z",
+    "drift": null,
+    "actions": {
+      "start": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_running",
+        "workflow": null
+      },
+      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "build": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_buildable",
+        "workflow": null
+      },
+      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "apply": { "available": true, "execution": "direct", "reason": null, "workflow": null }
+    }
+  },
+  "/api/admin/services/osrm": {
+    "acquisition": {
+      "state": "available",
+      "reason": null
+    },
+    "manifest": {
+      "id": "osrm",
+      "name": "OSRM",
+      "version": "1.0.0",
+      "description": "Routing engine.",
+      "license": "BSD-2-Clause",
+      "quality": "built-in",
+      "container": {
+        "image": "ghcr.io/project-osrm/osrm-backend",
+        "tag": "latest"
+      },
+      "provides": ["routing-engine"]
+    },
+    "directory": "/opt/openmapx/services/osrm",
+    "isBuiltIn": true,
+    "enabled": true,
     "status": "restarting",
     "health": "unknown",
     "restartCount": 7,
@@ -1261,25 +1435,25 @@
       }
     }
   },
-  "/api/admin/services/motis": {
+  "/api/admin/services/otp": {
     "acquisition": {
       "state": "available",
       "reason": null
     },
     "manifest": {
-      "id": "motis",
-      "name": "MOTIS",
-      "version": "2.4.0",
+      "id": "otp",
+      "name": "OpenTripPlanner",
+      "version": "1.0.0",
       "description": "Transit routing.",
-      "license": "MIT",
+      "license": "LGPL-3.0",
       "quality": "built-in",
       "container": {
-        "image": "ghcr.io/motis-project/motis",
-        "tag": "2.4.0"
+        "image": "opentripplanner/opentripplanner",
+        "tag": "2.10.0"
       },
-      "provides": ["transit"]
+      "provides": ["transit-engine"]
     },
-    "directory": "/opt/openmapx/services/motis",
+    "directory": "/opt/openmapx/services/otp",
     "isBuiltIn": true,
     "enabled": true,
     "status": "unverified",

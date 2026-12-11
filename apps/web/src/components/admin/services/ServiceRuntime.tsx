@@ -39,10 +39,16 @@ const AGE_TICK_MS = 15_000;
  * How the container differs from the current configuration. A current
  * container, or one whose drift is not known, shows nothing.
  */
-export function ServiceDriftChip({ drift }: { drift: AdminServiceDrift | null }) {
+export function ServiceDriftChip({
+  drift,
+  actionLabel,
+}: {
+  drift: AdminServiceDrift | null;
+  actionLabel?: string;
+}) {
   const t = useTranslations("adminServices.runtime");
   if (!drift || drift === "current") return null;
-  const hint = t("driftHint", { drift });
+  const hint = actionLabel ? t("driftHint", { drift, actionLabel }) : t("driftListHint", { drift });
   return (
     <Tooltip title={hint} describeChild>
       <Chip
@@ -112,16 +118,11 @@ export function ServiceRuntimeCard({
   if (!measurable) statistics = <Typography variant="body2">{t("notRunning")}</Typography>;
   else if (stats.isError)
     statistics = (
-      <Typography variant="body2" role="status">
+      <Typography variant="body2">
         {isMissingReading(stats.error) ? t("noReading") : t("unavailable")}
       </Typography>
     );
-  else if (!reading)
-    statistics = (
-      <Typography variant="body2" role="status">
-        {t("loading")}
-      </Typography>
-    );
+  else if (!reading) statistics = <Typography variant="body2">{t("loading")}</Typography>;
   else {
     const limit = reading.memoryLimitBytes;
     const share = limit === null ? null : reading.memoryBytes / limit;
@@ -211,7 +212,9 @@ export function ServiceRuntimeCard({
                 : t("restartsValue", { count: service.restartCount })
             }
           />
-          {statistics}
+          <Box role="status" aria-live="polite">
+            {statistics}
+          </Box>
         </Stack>
       </CardContent>
     </Card>

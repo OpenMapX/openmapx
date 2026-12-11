@@ -77,7 +77,7 @@ describe("ServiceDetail managed Dawarich setup", () => {
 
 describe("ServiceDetail runtime facts", () => {
   const caches: ReturnType<typeof createTestQueryClient>[] = [];
-  let statsAnswers: Response[] = [];
+  let statsAnswers: (Response | Promise<Response>)[] = [];
   let statsRequests = 0;
 
   beforeEach(() => {
@@ -95,7 +95,7 @@ describe("ServiceDetail runtime facts", () => {
       if (url.pathname === "/api/admin/services/redis/stats") {
         statsRequests++;
         return (
-          statsAnswers.shift() ?? Response.json({ error: "No fixture" }, { status: 500 })
+          await (statsAnswers.shift() ?? Response.json({ error: "No fixture" }, { status: 500 }))
         ).clone();
       }
       return Response.json({ error: "No fixture" }, { status: 404 });
@@ -136,7 +136,9 @@ describe("ServiceDetail runtime facts", () => {
     expect(
       screen.getByRole("progressbar", { name: "Memory use against the limit" }),
     ).toHaveAttribute("aria-valuenow", "25");
-    expect(screen.getByText(/^Measured .+\. A reading is at most 30 seconds old/)).toBeVisible();
+    expect(
+      screen.getByText(/^Measured .+\. OpenMapX keeps a reading for up to 30 seconds/),
+    ).toBeVisible();
     expect(screen.getByText("2 since the container was created")).toBeVisible();
     expect(statsRequests).toBe(1);
 
@@ -159,9 +161,7 @@ describe("ServiceDetail runtime facts", () => {
     runtime = { ...runtime, status: "restarting", health: "unknown", restartCount: 7 };
     statsAnswers = [Response.json({ error: "No statistics for this service" }, { status: 404 })];
     await mount();
-    expect(
-      await screen.findByText("No statistics: the container is not running right now."),
-    ).toBeVisible();
+    expect(await screen.findByText("No statistics for this container right now.")).toBeVisible();
     expect(screen.getByText("7 since the container was created")).toBeVisible();
   });
 
@@ -182,9 +182,49 @@ describe("ServiceDetail runtime facts", () => {
     expect(await screen.findByText("Configuration changed")).toBeVisible();
     expect(
       screen.getByText(
-        "OpenMapX cannot verify that this container belongs to this installation. Start recreates it from the current configuration.",
+        "OpenMapX cannot verify that this container belongs to this installation. “Start” recreates it from the current configuration.",
       ),
     ).toBeVisible();
+  });
+
+  it.each([
+    ["running", "image", "Apply changes"],
+    ["exited", "definition", "Start"],
+    ["restarting", "image", "Start"],
+    ["paused", "definition", "Start"],
+  ])("names the available recreate action for a %s container", async (status, drift, label) => {
+    runtime = { ...runtime, status, drift };
+    statsAnswers = [stats()];
+    await mount();
+    expect(screen.getByRole("button", { name: label })).toBeVisible();
+    const chip = screen
+      .getByText(/^(Image changed|Configuration changed)$/)
+      .closest(".MuiChip-root");
+    expect(chip).toHaveTextContent(`“${label}” recreates it`);
+    const health = screen.getByText("Healthy");
+    expect(chip?.compareDocumentPosition(health)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("keeps one live region across loading, readings and errors", async () => {
+    const pending = Promise.withResolvers<Response>();
+    statsAnswers = [
+      pending.promise,
+      Response.json({ error: "Statistics are unavailable" }, { status: 503 }),
+      stats({ cpuPercent: 40 }),
+    ];
+    await mount();
+    const region = screen.getByRole("status");
+    expect(region).toHaveAttribute("aria-live", "polite");
+    expect(region).toHaveTextContent("Reading statistics…");
+    pending.resolve(stats());
+    expect(await screen.findByText("12.5%")).toBeVisible();
+    expect(screen.getByRole("status")).toBe(region);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh statistics" }));
+    await screen.findByText(/Statistics are unavailable right now/);
+    expect(screen.getByRole("status")).toBe(region);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh statistics" }));
+    expect(await screen.findByText("40%")).toBeVisible();
+    expect(screen.getByRole("status")).toBe(region);
   });
 });
 
