@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -10,6 +10,7 @@ import {
   openControlInstallation,
   openLeaseStore,
   provisionControlDirectories,
+  TargetBusyError,
 } from "@openmapx/core/build-artifacts";
 import type { ExecutionRef } from "@openmapx/core/ops";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -67,6 +68,15 @@ describe("lease operations for data-manager", () => {
     });
     await expect(acquire(owner("ops-agent"), ["redis"])).rejects.toBeInstanceOf(LeaseRefused);
     await expect(acquire(owner("data-manager"), ["unknown"])).rejects.toBeInstanceOf(LeaseRefused);
+  });
+
+  it("preserves a busy refusal when the holder cannot be decoded", async () => {
+    await acquire(owner("data-manager"), ["osrm"]);
+    const file = join(leaseStoreDirectory(root), "leases.json");
+    const raw = JSON.parse(readFileSync(file, "utf8"));
+    raw.leases[0].children = null;
+    writeFileSync(file, JSON.stringify(raw));
+    await expect(acquire(owner("data-manager"), ["osrm"])).rejects.toBeInstanceOf(TargetBusyError);
   });
 
   it("answers busy with the holder instead of failing", async () => {

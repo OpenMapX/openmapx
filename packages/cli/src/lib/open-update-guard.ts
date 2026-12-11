@@ -18,7 +18,8 @@ import { repoPaths } from "./paths";
  * `control` exits (`status`, `clear`, `resolve`, `safe-mode`), every read, and
  * the data-manager's own data steps. Commands that go through the
  * administrative API (`system converge`, `extensions …`, `update apply`) are
- * refused there.
+ * refused there. `compose rotate-redis-password` requires stopped clients
+ * and rewrites credentials without creating a generation.
  */
 const REFUSED_WHILE_UPDATE_OPEN: Record<string, (options: Record<string, unknown>) => boolean> = {
   "compose render": () => true,

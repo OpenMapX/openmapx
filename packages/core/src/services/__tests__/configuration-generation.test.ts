@@ -673,6 +673,15 @@ describe("making a retained generation current", () => {
     ).toEqual(g0Routes);
   });
 
+  it("refuses an unsafe auth.yml before restoring the dynamic files", async () => {
+    const { infraDir, g0 } = await twoGenerations();
+    const before = dynamicFiles(infraDir);
+    writeOperatorAuth(infraDir, AUTH_A);
+    chmodSync(join(infraDir, "overrides/services/traefik/config/dynamic/auth.yml"), 0o666);
+    await expect(makeGenerationCurrent(infraDir, g0)).rejects.toThrow(/auth.yml/);
+    expect(dynamicFiles(infraDir)).toEqual(before);
+  });
+
   it("keeps an operator's auth.yml added after the generation it makes current", async () => {
     const { infraDir, g0, g0Dynamic } = await twoGenerations();
     expect(Object.keys(g0Dynamic)).not.toContain("auth.yml");
