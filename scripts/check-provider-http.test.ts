@@ -18,6 +18,32 @@ const NO_EXCEPTIONS: ProviderHttpExceptions = {
 };
 
 describe("raw fetch", () => {
+  it("finds indexed global fetch but leaves injected clients alone", () => {
+    const source = [
+      'globalThis["fetch"](url);',
+      "window?.['fetch'](url);",
+      "const send = self[`fetch`];",
+      "global['fetch'](url);",
+      "client['fetch'](url);",
+    ].join("\n");
+    expect(lines(source, "raw-fetch")).toEqual([1, 2, 3, 4]);
+  });
+
+  it.each(["node:http", "node:https", "http", "https", "undici", "axios", "got", "node-fetch"])(
+    "finds direct HTTP imports from %s",
+    (name) => {
+      const source = [
+        `import client from "${name}";`,
+        `const load = () => import("${name}");`,
+        `const lib = require(\`${name}\`);`,
+        `import other = require("${name}");`,
+        `export * from "${name}";`,
+        `const description = "${name}";`,
+      ].join("\n");
+      expect(lines(source, "raw-fetch")).toEqual([1, 2, 3, 4, 5]);
+    },
+  );
+
   it("finds global fetch called, passed on or reached through a global object", () => {
     const source = [
       "export async function load(url) {",

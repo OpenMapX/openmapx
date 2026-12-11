@@ -7,7 +7,7 @@
  * `fetchJson` for public, unkeyed JSON from a fixed host; `safeFetch*` when the
  * URL comes from data or configuration. This analysis refuses three things:
  *
- * 1. Raw `fetch`, called or passed on as a value. It bypasses the host's
+ * 1. Raw `fetch` or direct HTTP library imports. These bypass the host's
  *    timeouts, byte ceilings, redirect rules and test seam.
  * 2. `fetchJson` in a module that reads a credential (a secret, a key or token
  *    name, or an authorization or key header). A credentialed request needs the
@@ -53,6 +53,32 @@ const CREDENTIAL_NAME =
 const CREDENTIAL_TOKEN_NAME = /^[a-z][a-zA-Z0-9]*Token$/;
 const CREDENTIAL_STRING = /^(?:authorization|x-api-key|[\w-]*api[-_]?key|app_?key|appid)$/i;
 const GLOBAL_RECEIVERS = new Set(["globalThis", "window", "self", "global"]);
+const HTTP_MODULES = new Set([
+  "node:http",
+  "node:https",
+  "http",
+  "https",
+  "undici",
+  "axios",
+  "got",
+  "node-fetch",
+]);
+
+function importsHttpModule(node: ts.Node): boolean {
+  let specifier: ts.Expression | undefined;
+  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+    specifier = node.moduleSpecifier;
+  } else if (ts.isExternalModuleReference(node)) {
+    specifier = node.expression;
+  } else if (
+    ts.isCallExpression(node) &&
+    (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+  ) {
+    specifier = node.arguments[0];
+  }
+  return !!specifier && ts.isStringLiteralLike(specifier) && HTTP_MODULES.has(specifier.text);
+}
 
 function lastName(expression: ts.Expression): string | undefined {
   let inner = expression;
@@ -241,10 +267,13 @@ export function findProviderHttpFindings(
       record("raw-fetch", node.parent);
     }
     if (
-      ts.isPropertyAccessExpression(node) &&
-      node.name.text === "fetch" &&
-      ts.isIdentifier(node.expression) &&
-      GLOBAL_RECEIVERS.has(node.expression.text)
+      importsHttpModule(node) ||
+      (((ts.isPropertyAccessExpression(node) && node.name.text === "fetch") ||
+        (ts.isElementAccessExpression(node) &&
+          ts.isStringLiteralLike(node.argumentExpression) &&
+          node.argumentExpression.text === "fetch")) &&
+        ts.isIdentifier(node.expression) &&
+        GLOBAL_RECEIVERS.has(node.expression.text))
     ) {
       record("raw-fetch", node);
     }
@@ -280,7 +309,7 @@ export function findProviderHttpFindings(
 
 export const PROVIDER_HTTP_ADVICE: Readonly<Record<ProviderHttpRule, string>> = {
   "raw-fetch":
-    "calls raw fetch. Use ctx.http or an injected HttpClient; see Choosing the HTTP path.",
+    "calls raw fetch or imports an HTTP library. Use ctx.http or an injected HttpClient.",
   "credentialed-fetch-json":
     "reads a credential and calls fetchJson. Use ctx.http or an injected HttpClient for credentialed requests.",
   "null-island":
