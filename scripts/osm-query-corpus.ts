@@ -39,11 +39,6 @@ export function buildOsmQueryCorpus(): Array<{ id: string; caller: string; ql: s
       ql: buildPresetQuery({ amenity: "fuel", brand: "*" }, bbox),
     },
     {
-      id: "poi-preset-empty",
-      caller: "packages/core/src/places/overpass.service.ts",
-      ql: buildPresetQuery({}, bbox),
-    },
-    {
       id: "poi-text",
       caller: "packages/core/src/places/overpass.service.ts",
       ql: buildTextQuery("Aral", bbox),

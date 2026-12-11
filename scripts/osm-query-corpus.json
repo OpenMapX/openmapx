@@ -10,11 +10,6 @@
     "ql": "[out:json][timeout:15];\n(\n  node[\"amenity\"=\"fuel\"][\"brand\"](51.16,6.6,51.24,6.8);\n  way[\"amenity\"=\"fuel\"][\"brand\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
   },
   {
-    "id": "poi-preset-empty",
-    "caller": "packages/core/src/places/overpass.service.ts",
-    "ql": "[out:json][timeout:15];\n(\n);\nout center 1001;"
-  },
-  {
     "id": "poi-text",
     "caller": "packages/core/src/places/overpass.service.ts",
     "ql": "[out:json][timeout:25];\n(\n  node[\"name\"~\"Aral\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"office\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"office\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"

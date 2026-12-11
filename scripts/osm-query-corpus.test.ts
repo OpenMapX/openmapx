@@ -98,14 +98,9 @@ describe("OSM query corpus", () => {
     }
   });
 
-  it("covers the empty tag-set preset's empty union", () => {
-    const ql = buildOsmQueryCorpus().find((entry) => entry.id === "poi-preset-empty")?.ql;
-    expect(ql).toMatch(/;\n\(\n\);\n/);
-  });
-
   it("ids are unique", () => {
     const ids = buildOsmQueryCorpus().map((entry) => entry.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toHaveLength(17);
+    expect(ids).toHaveLength(16);
   });
 });

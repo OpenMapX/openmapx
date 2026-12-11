@@ -270,6 +270,8 @@ export async function searchByCategory(
   filters: OsmFilter[],
   bbox: BoundingBox,
 ): Promise<PoiSearchOutcome> {
+  // An empty union matches nothing, and regol-server refuses it outright.
+  if (filters.length === 0) return { results: [], truncated: false };
   return overpassPoiSearch(buildCategoryQuery(filters, bbox));
 }
 
@@ -283,6 +285,8 @@ export async function searchByOsmTags(
   tags: Record<string, string>,
   bbox: BoundingBox,
 ): Promise<PoiSearchOutcome> {
+  // An empty tag-set would match every element in the area; ask nothing.
+  if (Object.keys(tags).length === 0) return { results: [], truncated: false };
   return overpassPoiSearch(buildPresetQuery(tags, bbox));
 }
 
