@@ -23,7 +23,7 @@ const input: AttentionInput = {
 };
 
 function client(outcome: AttentionRaiseOutcome) {
-  const raisedAt = new Date("2026-11-25T10:00:00Z");
+  const raisedAt = "2026-11-25 10:00:00.123456+00";
   const unsafe = vi.fn().mockResolvedValueOnce([{ outcome }]);
   const savepointSql = { unsafe: vi.fn().mockResolvedValue([{ raised_at: raisedAt }]) };
   const savepoint = vi.fn(async (run: (sql: typeof savepointSql) => Promise<void>) =>
@@ -54,7 +54,7 @@ describe("raising attention with notification enqueueing", () => {
       expect(sql.savepoint).toHaveBeenCalledOnce();
       expect(enqueueNotifications).toHaveBeenCalledWith(
         sql.savepointSql,
-        { key: input.key, severity: "warning", raisedAt: sql.raisedAt.toISOString() },
+        { key: input.key, severity: "warning", raisedAt: "2026-11-25T10:00:00.123Z" },
         ["email", "webhook"],
         expect.any(Date),
       );

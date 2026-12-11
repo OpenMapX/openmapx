@@ -199,8 +199,8 @@ dbDescribe("stored attention list", () => {
     const [email] =
       await fixture.sql`SELECT occurrence, due_at, created_at FROM attention_notification WHERE channel = 'email'`;
     expect(email?.occurrence).toBe(notificationOccurrence(item));
-    expect(email?.due_at.toISOString()).toBe("2026-11-25T10:06:00.000Z");
-    expect(email?.created_at.toISOString()).toBe(now.toISOString());
+    expect(new Date(email?.due_at).toISOString()).toBe("2026-11-25T10:06:00.000Z");
+    expect(new Date(email?.created_at).toISOString()).toBe(later.toISOString());
     await fixture.sql`UPDATE attention_notification SET status = 'failed'`;
     await enqueueNotifications(fixture.sql, item, ["email", "webhook"], later);
     expect(

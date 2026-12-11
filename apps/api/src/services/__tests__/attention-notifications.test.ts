@@ -51,6 +51,7 @@ describe("attention notifications", () => {
     for (const [statement, values] of unsafe.mock.calls) {
       expect(statement).toMatch(/ON CONFLICT \(attention_key, occurrence, channel\) DO UPDATE/i);
       expect(statement).toMatch(/WHERE attention_notification.status = 'canceled'/);
+      expect(statement).toContain("created_at = EXCLUDED.created_at");
       expect(statement).not.toContain("storage-low:data");
       expect(values).toEqual(
         expect.arrayContaining([

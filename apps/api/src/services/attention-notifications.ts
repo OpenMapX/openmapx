@@ -59,7 +59,8 @@ export async function enqueueNotifications(
       VALUES ($1::text, $2::text, $3::text, $4::text, $5::timestamptz, $6::timestamptz, $6::timestamptz)
       ON CONFLICT (attention_key, occurrence, channel) DO UPDATE
       SET status = 'pending', due_at = EXCLUDED.due_at, attempts = 0,
-        sent_at = NULL, last_error_code = NULL, updated_at = EXCLUDED.updated_at
+        sent_at = NULL, last_error_code = NULL,
+        created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at
       WHERE attention_notification.status = 'canceled'`,
       [item.key, notificationOccurrence(item), channel, item.severity, dueAt, at],
     );

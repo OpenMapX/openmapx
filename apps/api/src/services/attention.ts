@@ -58,14 +58,14 @@ export async function raiseAttention(
     ) {
       try {
         await sql.savepoint(async (savepoint) => {
-          const [item] = await savepoint.unsafe<{ raised_at: Date }[]>(
+          const [item] = await savepoint.unsafe<{ raised_at: string }[]>(
             "SELECT raised_at FROM attention_item WHERE key = $1::text",
             [parsed.key],
           );
           if (!item) throw new Error("The raised attention item is missing");
           await enqueueNotifications(
             savepoint,
-            { key: parsed.key, severity, raisedAt: item.raised_at.toISOString() },
+            { key: parsed.key, severity, raisedAt: new Date(item.raised_at).toISOString() },
             channelsFor(parsed.key),
             new Date(),
           );
