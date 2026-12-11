@@ -5681,7 +5681,7 @@
     "activeBinding": "Active: {binding}",
     "applySavedBinding": "Apply saved binding",
     "noInstalledServicesProvideThis": "No installed services provide this capability",
-    "platformOrderedCapability": "OpenMapX uses every enabled OSM query engine in the platform's order, set in Settings → Map → OSM queries. Without one, it uses the public Overpass API.",
+    "platformOrderedCapability": "OpenMapX uses every enabled OSM query engine in the platform's order, set in Settings → Map → OSM queries. Without an engine, features that allow external queries use the configured Overpass URL or, by default, the public Overpass API. Harbour facilities require a self-hosted engine.",
     "openOsmQuerySettings": "Open OSM query settings",
     "requiredServices": "Required Services",
     "bindingSavedAndActive": "Binding saved and active.",

@@ -18,8 +18,14 @@ const managedRow = {
 };
 const state = vi.hoisted(() => ({ read: {} as Record<string, unknown> }));
 state.read = {
-  services: [],
-  integrations: [{ id: "example", manifest: { id: "example" }, directory: "/x" }],
+  services: [{ enabled: true, manifest: { id: "overpass", provides: ["osm-query"] } }],
+  integrations: [
+    {
+      id: "example",
+      manifest: { id: "example", requires: [{ capability: "osm-query", optional: true }] },
+      directory: "/x",
+    },
+  ],
   bindingRows: [],
   bindingRevisionRows: [],
   integrationRows: [],
@@ -30,6 +36,10 @@ state.read = {
   env: {},
 };
 
+vi.mock("../integration-binding-state", async (original) => {
+  const actual = await original<typeof import("../integration-binding-state")>();
+  return { ...actual, capturedBindingState: () => actual.bindingState("example", [], []) };
+});
 vi.mock("../../db", () => ({ db: { select: () => ({ from: async () => [] }) } }));
 vi.mock("../administrative-configuration-writer-owner", () => ({
   withAdministrativeConfigurationRead: async (_options: unknown, run: (read: unknown) => unknown) =>
@@ -108,4 +118,41 @@ describe("keys an extension setting manages", () => {
     );
     expect(plan.denials).toEqual(["integration:example:REGION:MANAGED_BY_EXTENSION_SETTING"]);
   });
+});
+
+it("denies a platform-ordered capability even when the imported binding names an enabled provider", async () => {
+  const plan = await prepareMigrationPlan(
+    {
+      format: "openmapx-configuration",
+      version: 1,
+      exportedAt: new Date(0).toISOString(),
+      settings: {},
+      integrations: [],
+      serviceConfigs: [],
+      installations: [],
+      prerequisites: [],
+      bindings: [{ integrationId: "example", capability: "osm-query", serviceId: "overpass" }],
+    },
+    { actorId: "actor", operationKey: "key" } as never,
+    false,
+  );
+  expect(plan.denials).toEqual(["integration:example:osm-query:BINDING_PLATFORM_ORDERED"]);
+  expect(plan.overlay.changes).toEqual([]);
+});
+
+it("refuses a platform-ordered binding submitted directly to the commit participant", async () => {
+  const { prepareIntegrationBindingChange } = await import("../integration-binding-participant");
+  const { bindingState } = await import("../integration-binding-state");
+  await expect(
+    prepareIntegrationBindingChange(
+      {
+        integrationId: "example",
+        capability: "osm-query",
+        serviceId: "overpass",
+        expectedServiceId: null,
+        expectedRevision: bindingState("example", [], []).revision,
+      },
+      { integrationIds: ["example"] } as never,
+    ),
+  ).rejects.toMatchObject({ code: "BINDING_PLATFORM_ORDERED" });
 });
