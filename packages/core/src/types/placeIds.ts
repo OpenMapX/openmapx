@@ -16,12 +16,22 @@ export const SESSION_LOCAL_PLACE_ID_SCHEMES = [
 ] as const;
 export type SessionLocalPlaceIdScheme = (typeof SESSION_LOCAL_PLACE_ID_SCHEMES)[number];
 
-/** True when `id` follows the id grammar and names a durable record. */
+/** The longest place id the server stores. */
+export const MAX_PERSISTED_PLACE_ID_LENGTH = 200;
+
+/**
+ * True when `id` follows the id grammar, names a durable record and is one the
+ * server stores: within its length and on a single line, as the saved-place
+ * contract requires. A client that keeps an id the server refuses would have a
+ * whole save or import refused for it.
+ */
 export function isPersistablePlaceId(id: string): boolean {
   const parsed = parseId(id);
   return (
     parsed !== null &&
-    !(SESSION_LOCAL_PLACE_ID_SCHEMES as readonly string[]).includes(parsed.scheme)
+    !(SESSION_LOCAL_PLACE_ID_SCHEMES as readonly string[]).includes(parsed.scheme) &&
+    id.length <= MAX_PERSISTED_PLACE_ID_LENGTH &&
+    !/[\n\r\u2028\u2029]/.test(id)
   );
 }
 

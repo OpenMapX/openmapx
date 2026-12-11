@@ -22,6 +22,7 @@ import { useDataSourceStore } from "../stores/dataSourceStore";
 import type { DataSourceDetail } from "../types/dataSource";
 import type { ReverseGeocodingResult } from "../types/geocoding";
 import type { Place } from "../types/place";
+import { isPersistablePlaceId } from "../types/placeIds";
 import { useDataSourceMatch } from "./useDataSourceMatch";
 import { useOpeningHoursClock } from "./useOpeningHoursClock";
 import { usePlaceDetails } from "./usePlaceDetails";
@@ -68,6 +69,10 @@ function mergePlaceFields(
   const isDataSourcePlace = isDataSourceItem || selected.dataSourceDetail !== undefined;
 
   const fields: Record<string, Attribution[]> = {};
+  // A place without a durable id is known by where it is: whether it is saved,
+  // and which row it is, follow its coordinates. A looked-up record found near
+  // it must not move it, or a saved point reads as unsaved once details load.
+  const positionIsIdentity = !isPersistablePlaceId(selected.id);
   const keepsAddressIdentity =
     !isDataSourcePlace &&
     selected.category?.toLowerCase() === "address" &&
@@ -83,6 +88,7 @@ function mergePlaceFields(
         primaryScheme: selected.primaryScheme,
         ids: { ...(nom.ids ?? {}), ...selected.ids },
         directOsmReference: selected.directOsmReference,
+        coordinates: positionIsIdentity ? selected.coordinates : nom.coordinates,
         name:
           isDataSourcePlace || keepsAddressIdentity
             ? selected.name || nom.name
@@ -130,6 +136,7 @@ function mergePlaceFields(
       transfer(field, nom ?? selected);
   }
   for (const field of ["id", "primaryScheme"] as const) transfer(field, selected);
+  if (positionIsIdentity) transfer("coordinates", selected);
   transfer("directOsmReference", selected);
   transfer(
     "name",

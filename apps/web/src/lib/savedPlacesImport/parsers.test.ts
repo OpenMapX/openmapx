@@ -538,6 +538,7 @@ const exportedPlace = {
   lat: 52,
   lng: 13,
   address: 'Road & <lane> "20"',
+  placeId: "osm:node/123",
   note: "Keep & <literal> > \"quotes\" and 'apostrophes'\n\nSecond line",
   fieldContributors: captured,
 };
@@ -547,7 +548,7 @@ describe("OpenMapX export round trips", () => {
     ["gpx", () => placesToGpx([exportedPlace])],
     ["kml", () => placesToKml([exportedPlace])],
   ] as const)(
-    "preserves names, clean notes, addresses and validated captures in %s",
+    "preserves names, clean notes, addresses, place ids and validated captures in %s",
     (format, output) => {
       expect(parse(`export.${format}`, output())[0]?.places[0]).toEqual({
         ...exportedPlace,
@@ -555,6 +556,10 @@ describe("OpenMapX export round trips", () => {
       });
     },
   );
+  it("drops a session-local place id from an imported file", () => {
+    const text = JSON.stringify(placesToGeoJson([{ ...exportedPlace, placeId: "saved:row" }]));
+    expect(parse("export.geojson", text)[0]?.places[0]).not.toHaveProperty("placeId");
+  });
   it.each(["gpx", "kml"])(
     "keeps edited descriptions when the generated suffix is no longer exact in %s",
     (format) => {

@@ -3,7 +3,22 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { configureApiClient } from "../api/client";
-import { useCreateShare, useRevokeShare, useRotateShare, useShares } from "./useShares";
+import type { OwnerShare } from "../types/share";
+import {
+  sharedListIds,
+  useCreateShare,
+  useRevokeShare,
+  useRotateShare,
+  useShares,
+} from "./useShares";
+
+const session = vi.hoisted(() => ({ userId: "user-a" as string | null }));
+vi.mock("../auth/useSession", () => ({
+  useSession: () => ({
+    data: session.userId ? { user: { id: session.userId } } : null,
+    isPending: false,
+  }),
+}));
 
 let client: QueryClient;
 function wrapper({ children }: { children: ReactNode }) {
@@ -17,6 +32,7 @@ beforeEach(() => {
   configureApiClient({ baseUrl: "https://sharing.example", credentials: "include" });
 });
 afterEach(() => {
+  session.userId = "user-a";
   client.clear();
   vi.unstubAllGlobals();
 });
@@ -27,7 +43,7 @@ it("rejects malformed owner success before publishing the query cache", async ()
   );
   const { result } = renderHook(() => useShares(), { wrapper });
   await waitFor(() => expect(result.current.isError).toBe(true));
-  expect(client.getQueryData(["shares"])).toBeUndefined();
+  expect(client.getQueryData(["shares", "user-a"])).toBeUndefined();
 });
 it("returns the creation receipt and encodes opaque IDs for rotate/revoke", async () => {
   const token = "A".repeat(43),
@@ -99,4 +115,40 @@ it("refreshes owner inventory after a mutation even when the initial read is sti
   });
   await waitFor(() => expect(result.current.read.data).toEqual([]));
   expect(firstSignal?.aborted).toBe(true);
+});
+it("keeps each owner's links apart and asks nothing while signed out", async () => {
+  const fetcher = vi.fn(async () => Response.json({ shares: [] }, { headers }));
+  vi.stubGlobal("fetch", fetcher);
+  client.setQueryData(["shares", "user-b"], [{ id: "someone else's" }]);
+  const { result, rerender } = renderHook(() => useShares(), { wrapper });
+  await waitFor(() => expect(result.current.data).toEqual([]));
+  session.userId = null;
+  rerender();
+  expect(result.current.data).toBeUndefined();
+  expect(fetcher).toHaveBeenCalledOnce();
+});
+it("counts a list as shared while an unexpired link names it", () => {
+  const at = "2026-12-10T12:00:00.000Z";
+  const link = (targetId: string, expiresAt: string | null): OwnerShare => ({
+    id: targetId,
+    targetType: "list",
+    targetId,
+    mode: "live",
+    label: "",
+    createdAt: at,
+    updatedAt: at,
+    expiresAt,
+  });
+  const now = Date.parse(at);
+  expect(sharedListIds(undefined, now)).toBeUndefined();
+  expect([
+    ...(sharedListIds(
+      [
+        link("open", null),
+        link("later", "2026-12-11T00:00:00.000Z"),
+        link("expired", "2026-12-09T00:00:00.000Z"),
+      ],
+      now,
+    ) ?? []),
+  ]).toEqual(["open", "later"]);
 });

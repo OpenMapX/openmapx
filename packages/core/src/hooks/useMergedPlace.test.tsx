@@ -307,3 +307,51 @@ it("keeps the transit stop a place was opened for when OSM details arrive", () =
   expect(result.current.place?.name).toBe("Bf Deutz/Messe / LANXESS arena");
   expect(result.current.place?.transitStop).toEqual(selected.transitStop);
 });
+
+it("keeps a saved point where it was saved when a nearby record loads", async () => {
+  const { savedPlaceKey } = await import("../types/placeIds");
+  state.reverse = null;
+  state.matched = null;
+  const selected: Place = {
+    id: "saved:row-1",
+    primaryScheme: "saved",
+    ids: { saved: "row-1" },
+    name: "Cafe",
+    address: "",
+    coordinates: [8.123456, 50.654321],
+  };
+  state.nom = {
+    id: "osm:node/9",
+    primaryScheme: "osm",
+    ids: { osm: "node/9" },
+    name: "Cafe",
+    address: "Street 1",
+    coordinates: [8.1236, 50.6545],
+    fieldContributors: { coordinates: [{ sourceId: "osm", name: "OSM" }] },
+  } as Place;
+  const { result, unmount } = renderHook(() => useMergedPlace(selected));
+  expect(result.current.place?.coordinates).toEqual([8.123456, 50.654321]);
+  expect(result.current.place?.address).toBe("Street 1");
+  expect(savedPlaceKey(result.current.place ?? selected)).toBe(savedPlaceKey(selected));
+  expect(result.current.place?.fieldContributors?.coordinates).toBeUndefined();
+  unmount();
+  state.nom = null;
+});
+
+it("takes a durable record's own coordinates", () => {
+  state.reverse = null;
+  state.matched = null;
+  const selected = {
+    id: "osm:node/9",
+    primaryScheme: "osm",
+    ids: { osm: "node/9" },
+    name: "Cafe",
+    address: "",
+    coordinates: [8.1, 50.6],
+  } as Place;
+  state.nom = { ...selected, coordinates: [8.1236, 50.6545], address: "Street 1" } as Place;
+  const { result, unmount } = renderHook(() => useMergedPlace(selected));
+  expect(result.current.place?.coordinates).toEqual([8.1236, 50.6545]);
+  unmount();
+  state.nom = null;
+});

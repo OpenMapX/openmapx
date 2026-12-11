@@ -5,7 +5,8 @@ import de from "../../../../../packages/i18n/locales/de.json";
 import en from "../../../../../packages/i18n/locales/en.json";
 import { SharedLinksSection } from "./SharedLinksSection";
 
-vi.mock("@openmapx/core", () => ({
+vi.mock("@openmapx/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core")>()),
   useShares: () => ({
     data: [
       {
@@ -21,6 +22,14 @@ vi.mock("@openmapx/core", () => ({
         label: "Never",
         targetType: "route",
         mode: "snapshot",
+        createdAt: "2026-01-01T12:00:00Z",
+        expiresAt: null,
+      },
+      {
+        id: "favorites",
+        label: "$favorites",
+        targetType: "list",
+        mode: "live",
         createdAt: "2026-01-01T12:00:00Z",
         expiresAt: null,
       },
@@ -57,6 +66,9 @@ describe("SharedLinksSection expiry", () => {
       const permanent = screen.getByText("Never", { selector: "p" }).parentElement?.parentElement;
       expect(permanent?.textContent).toContain(`${expiry}: ${never}`);
       expect(screen.getByText("Past").parentElement?.parentElement?.textContent).toContain(expired);
+      // A list every account starts with reads in the reader's language, not as its key.
+      expect(screen.queryByText("$favorites")).toBeNull();
+      expect(screen.getByText(messages.saved.favorites, { selector: "p" })).toBeTruthy();
     },
   );
 });

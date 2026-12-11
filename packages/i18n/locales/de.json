@@ -3327,6 +3327,7 @@
     "openInApp": "In OpenMapX öffnen",
     "openPlace": "Öffnen",
     "places": "{count, plural, =0 {Keine Orte} one {# Ort} other {# Orte}}",
+    "placesTruncated": "Die ersten {count, plural, one {# Ort} other {# Orte}} einer längeren Liste",
     "unavailable": "Dieser Link ist vorübergehend nicht verfügbar. Bitte versuche es gleich noch einmal.",
     "viewerNotice": "Jemand hat dies über OpenMapX mit dir geteilt.",
     "routeUnavailable": "Die Route ist derzeit nicht verfügbar — stattdessen werden die geteilten Stationen angezeigt.",

@@ -650,7 +650,6 @@ CREATE TABLE "labeled_place" (
 	"field_contributors_version" smallint,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "labeled_place_user_id_label_key" UNIQUE("user_id","label"),
 	CONSTRAINT "labeled_place_place_id_check" CHECK ("labeled_place"."place_id" ~ '^[a-z][a-z0-9-]*:.+' and split_part("labeled_place"."place_id", ':', 1) not in ('style-poi', 'saved', 'label', 'coordinate')),
 	CONSTRAINT "labeled_place_lat_check" CHECK ("labeled_place"."lat" between -90 and 90),
 	CONSTRAINT "labeled_place_lng_check" CHECK ("labeled_place"."lng" between -180 and 180),
@@ -1286,6 +1285,7 @@ CREATE INDEX "installed_integration_installed_by_user_id_idx" ON "installed_inte
 CREATE INDEX "integration_secret_updated_by_user_id_idx" ON "integration_secret" USING btree ("updated_by_user_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "integration_task_run_running_key" ON "integration_task_run" USING btree ("integration_id","task_name") WHERE "integration_task_run"."status" = 'running';--> statement-breakpoint
 CREATE INDEX "integration_task_run_started_at_idx" ON "integration_task_run" USING btree ("started_at");--> statement-breakpoint
+CREATE UNIQUE INDEX "labeled_place_user_id_lower_label_key" ON "labeled_place" USING btree ("user_id",lower("label"));--> statement-breakpoint
 CREATE INDEX "mangrove_keypair_wrap_user_id_idx" ON "mangrove_keypair_wrap" USING btree ("user_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "mangrove_keypair_wrap_user_id_passphrase_key" ON "mangrove_keypair_wrap" USING btree ("user_id") WHERE "mangrove_keypair_wrap"."wrap_type" = 'passphrase';--> statement-breakpoint
 CREATE INDEX "mobile_auth_handoff_user_id_expires_at_idx" ON "mobile_auth_handoff" USING btree ("user_id","expires_at");--> statement-breakpoint

@@ -83,10 +83,15 @@ export const sharesRoute: FastifyPluginAsync = async (fastify) => {
         .from(savedPlace)
         .where(eq(savedPlace.listId, list.id))
         .orderBy(...PLACE_ORDER)
-        .limit(MAX_SNAPSHOT_PLACES);
-      const snap = listSnapshotFrom(list, places);
+        .limit(MAX_SNAPSHOT_PLACES + 1);
+      // A live list can outgrow what a share shows; say so rather than cut silently.
+      const truncated = places.length > MAX_SNAPSHOT_PLACES;
+      const snap = listSnapshotFrom(list, places.slice(0, MAX_SNAPSHOT_PLACES));
       if (!snap) throw gone();
-      return sendPublic(toPublicListShare("live", snap));
+      return sendPublic({
+        ...toPublicListShare("live", snap),
+        ...(truncated ? { placesTruncated: true as const } : {}),
+      });
     },
     { preHandler: shareResolveLimit.preHandler() },
   );

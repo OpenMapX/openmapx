@@ -122,7 +122,9 @@ export function SharedViewClient({ share }: { share: PublicShare | null }) {
                   </Typography>
                 </Box>
                 <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                  {t("places", { count: share.places.length })}
+                  {share.placesTruncated
+                    ? t("placesTruncated", { count: share.places.length })
+                    : t("places", { count: share.places.length })}
                   {" · "}
                   {t("viewerNotice")}
                 </Typography>

@@ -68,6 +68,8 @@ export const sharingListSnapshotSchema = z.strictObject({
 export const sharingPublicListSchema = sharingListSnapshotSchema.extend({
   type: z.literal("list"),
   mode: z.enum(["live", "snapshot"]),
+  /** A live list holds more places than a share shows; these are its first ones. */
+  placesTruncated: z.literal(true).optional(),
 });
 export const sharingPublicRouteSchema = z.strictObject({
   type: z.literal("route"),

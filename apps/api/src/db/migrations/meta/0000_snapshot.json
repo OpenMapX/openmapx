@@ -1,5 +1,5 @@
 {
-  "id": "c0ef8b25-ff62-45d2-857c-9405a0d0ee32",
+  "id": "d90d1900-cf79-4634-b468-a9ecd5a5b724",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -5466,7 +5466,29 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "labeled_place_user_id_lower_label_key": {
+          "name": "labeled_place_user_id_lower_label_key",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "lower(\"label\")",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "labeled_place_user_id_fkey": {
           "name": "labeled_place_user_id_fkey",
@@ -5483,16 +5505,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "labeled_place_user_id_label_key": {
-          "name": "labeled_place_user_id_label_key",
-          "nullsNotDistinct": false,
-          "columns": [
-            "user_id",
-            "label"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
         "labeled_place_place_id_check": {

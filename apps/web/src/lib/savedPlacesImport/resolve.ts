@@ -3,6 +3,7 @@ import {
   ApiClientError,
   apiClient,
   haversineDistance,
+  persistablePlaceId,
   type SearchResult,
 } from "@openmapx/core";
 import { captureSavedPlaceContributors } from "@openmapx/core/saved-place-contributors";
@@ -142,6 +143,10 @@ export async function resolveImportPlaces(
           place.lng = match.coordinates[0];
           place.status = "located";
           place.geocoder = match;
+          // The place it was found as, so it reads as saved there too.
+          const durable = persistablePlaceId(match.id);
+          if (durable) place.placeId = durable;
+          else delete place.placeId;
           const { lat: _lat, lng: _lng, ...retained } = place.fieldContributors ?? {};
           const captured = captureSavedPlaceContributors(match, ["lat", "lng"]);
           place.fieldContributors = { ...retained, ...captured };
