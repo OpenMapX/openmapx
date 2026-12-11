@@ -47,7 +47,8 @@ export interface ReleaseRecoveryDeps extends ReleaseLauncherDeps {
   runningHelperAttempts(signal: AbortSignal): Promise<string[]>;
   /** The image reference of every service a retained generation enables. */
   generationImages(revisionId: string, signal: AbortSignal): Promise<string[]>;
-  imageNeed?(reference: string): Promise<services.ImageNeed>;
+  /** Whose credentials pull `reference`; required, so no pull falls back to the host's login. */
+  imageNeed(reference: string): Promise<services.ImageNeed>;
   /** `docker image pull --platform` of one reference, bounded only by `signal` and the pull bound. */
   pullImage(
     reference: string,
@@ -207,10 +208,7 @@ async function pullMissingImages(
   for (const reference of missing) {
     context.emitLog("stdout", `Pulling ${reference}`);
     try {
-      const need = (await deps.imageNeed?.(reference)) ?? {
-        image: reference,
-        credentials: "host" as const,
-      };
+      const need = await deps.imageNeed(reference);
       await services.ensureImages([need], {
         infraDir: deps.infraDir,
         env: imagePullEnvironment(),

@@ -34,7 +34,8 @@ function fixture() {
   const root = mkdtempSync(join(tmpdir(), "openmapx-cli-images-"));
   roots.push(root);
   const infraDir = join(root, "infra", "docker");
-  mkdirSync(infraDir, { recursive: true });
+  // A render prepares the agent's state directory before any anonymous pull.
+  mkdirSync(join(infraDir, "state", "ops-agent"), { recursive: true });
   const composePath = join(infraDir, "compose.yml");
   writeFileSync(
     composePath,
@@ -233,8 +234,10 @@ it.each([
     expect(pull?.env.DOCKER_CONFIG).toBe(services.anonymousRegistryDirectory(infraDir));
     expect(pull?.env.DOCKER_HOST).toBe("unix:///Users/operator/.colima/default/docker.sock");
     expect(pull?.env.DOCKER_CONTEXT).toBeUndefined();
-    // The inspection before it reaches the same daemon.
-    expect(calls[0]?.env.DOCKER_HOST).toBe("unix:///Users/operator/.colima/default/docker.sock");
+    // The inspection before it keeps the host's configuration, which selects the same context.
+    expect(calls[0]?.args[1]).toBe("inspect");
+    expect(calls[0]?.env.DOCKER_CONFIG).toBe(hostConfig);
+    expect(calls[0]?.env.DOCKER_HOST).toBeUndefined();
   },
 );
 
@@ -248,7 +251,7 @@ it("refuses an anonymous pull when the active context cannot be resolved", async
   ).rejects.toThrow(
     "The Docker endpoint of the active context gone could not be resolved, so community images cannot be pulled without credentials on it.",
   );
-  expect(calls).toEqual([]);
+  expect(calls.map(({ args }) => args[1])).toEqual(["inspect"]);
 });
 
 it("refuses an anonymous pull when the active context has no docker endpoint", async () => {
@@ -260,7 +263,7 @@ it("refuses an anonymous pull when the active context has no docker endpoint", a
   await expect(
     ensureComposeImages(["demo"], { withDependencies: false, paths, loaded, run }),
   ).rejects.toThrow("The Docker endpoint of the active context bare could not be resolved");
-  expect(calls).toEqual([]);
+  expect(calls.map(({ args }) => args[1])).toEqual(["inspect"]);
 });
 
 it.each([
@@ -271,6 +274,7 @@ it.each([
   ],
   ["the context is the default", { DOCKER_CONTEXT: "default" }, ["demo"]],
   ["every image is built-in", { DOCKER_CONTEXT: "colima" }, ["postgis"]],
+  ["the community image is already present", { DOCKER_CONTEXT: "unresolvable" }, ["demo"]],
 ])("resolves no context when %s", async (_case, env, ids) => {
   const { paths, loaded } = fixture();
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);

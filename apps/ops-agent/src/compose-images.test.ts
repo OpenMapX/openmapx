@@ -1,6 +1,30 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { services } from "@openmapx/core/server";
 import { expect, it } from "vitest";
-import { imageNeedForReference } from "./compose-images";
+import { composeImageNeeds, imageNeedForReference } from "./compose-images";
+
+it("reads only service ids after up, skipping the values of its options", () => {
+  const directory = mkdtempSync(join(tmpdir(), "omx-compose-images-"));
+  try {
+    const file = join(directory, "compose.yml");
+    writeFileSync(
+      file,
+      "services:\n  motis:\n    image: example/motis:1\n  web:\n    image: example/web:1\n",
+    );
+    const needs = composeImageNeeds(
+      [
+        ...["compose", "-f", file, "up", "-d", "--no-deps", "--pull", "never", "-t", "10"],
+        ...["--scale", "web=1", "--wait-timeout", "60", "--timeout=5", "motis"],
+      ],
+      [service("motis", "example/motis"), service("web", "example/web")],
+    );
+    expect(needs.map((need) => need.image)).toEqual(["example/motis:1"]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 const service = (id: string, image: string, extension?: string): services.LoadedService => ({
   manifest: { id, name: id, version: "1.0.0", quality: "built-in", container: { image, tag: "1" } },

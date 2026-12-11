@@ -1,5 +1,5 @@
 import { chmodSync, lstatSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { safeProcessDiagnostic } from "../diagnostics/scrub";
 import { atomicWrite } from "../release-files";
 import { agentStatePaths } from "./agent-state";
@@ -17,8 +17,20 @@ export function anonymousRegistryDirectory(infraDir: string): string {
 
 /** An empty, private Docker configuration, with no credential helpers or auths. */
 export function prepareAnonymousRegistry(infraDir: string): string {
+  // A relative or empty path would place it under the working directory.
+  if (!isAbsolute(infraDir))
+    throw new Error("The anonymous registry configuration needs an absolute instance directory");
+  // The agent's own state directory, which every render and the agent's
+  // startup prepare. Created here by another user, such as root running the
+  // host CLI, the configuration would be that user's and stop the agent.
+  const parent = agentStatePaths(infraDir).directory;
+  const parentStats = lstatSync(parent, { throwIfNoEntry: false });
+  if (!parentStats?.isDirectory() || parentStats.uid !== process.geteuid?.())
+    throw new Error(
+      `The operations agent's state directory ${parent} is missing or belongs to another user. Pull community images as the deployment's user, after the stack has been rendered.`,
+    );
   const directory = anonymousRegistryDirectory(infraDir);
-  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  if (!lstatSync(directory, { throwIfNoEntry: false })) mkdirSync(directory, { mode: 0o700 });
   const stats = lstatSync(directory);
   if (!stats.isDirectory() || stats.uid !== process.geteuid?.())
     throw new Error("The anonymous registry configuration is not an owned directory");
@@ -84,11 +96,14 @@ export async function pullImage(
     Buffer.byteLength(firstLine) <= 2048
       ? firstLine
       : "[registry diagnostic omitted: output limit]";
+  // An anonymous pull ran with an empty configuration, so its registry line
+  // holds no host credential; it tells a private image from a typo, a DNS
+  // failure or a rate limit.
   throw new ImagePullError(
     reference,
     credentials,
     credentials === "anonymous"
-      ? `The image ${reference}${options.extensionId ? ` of ${options.extensionId}` : ""} could not be pulled without credentials. Community images must be publicly pullable.`
+      ? `The image ${reference}${options.extensionId ? ` of ${options.extensionId}` : ""} could not be pulled without credentials. Community images must be publicly pullable.${diagnostic ? ` Docker reported: ${diagnostic}` : ""}`
       : `The image ${reference} could not be pulled${diagnostic ? `: ${diagnostic}` : ""}`,
   );
 }

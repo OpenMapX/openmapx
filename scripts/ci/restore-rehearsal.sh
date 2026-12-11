@@ -956,7 +956,12 @@ rehearsal_assert_restored() {
       console.error(`step 9 could not run the checks: ${step.problem}`);
       process.exit(1);
     }
-    const failed = step.failedChecks.filter((id) => id.startsWith("service."));
+    // Step 9 runs right after `compose up -d`: a container still restarting
+    // while a dependency comes up fails service.state, which the stack check
+    // below covers once it settles. Health and probe failures count here.
+    const failed = step.failedChecks.filter(
+      (id) => id.startsWith("service.health:") || id.startsWith("service.probe:"),
+    );
     if (failed.length > 0) {
       console.error(`step 9 recorded failing service checks: ${failed.join(", ")}`);
       process.exit(1);

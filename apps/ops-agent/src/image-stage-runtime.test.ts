@@ -115,7 +115,7 @@ it.each([
             tail: [
               {
                 stream: "stderr",
-                message: `The image ${reference} of demo could not be pulled without credentials. Community images must be publicly pullable.`,
+                message: `The image ${reference} of demo could not be pulled without credentials. Community images must be publicly pullable. Docker reported: denied password=[redacted]`,
               },
             ],
           },

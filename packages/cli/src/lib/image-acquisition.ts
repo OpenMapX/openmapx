@@ -97,14 +97,39 @@ export interface ImageAcquisitionOptions {
   signal?: AbortSignal;
 }
 
+/**
+ * Inspections and host pulls run in this process's environment. The active
+ * context's endpoint is resolved only when an anonymous pull actually runs,
+ * so a start whose images are all present never inspects the context.
+ */
 async function pullOptions(
   options: ImageAcquisitionOptions,
   needs: readonly services.ImageNeed[],
 ): Promise<services.PullOptions> {
+  const infraDir = options.infraDir ?? repoPaths().infraDir;
+  const base = options.run ?? imagePullRunner;
+  const anonymous = needs.filter((need) => need.credentials === "anonymous");
+  let pinned: Promise<NodeJS.ProcessEnv> | undefined;
+  const run: services.PullRunner = async (args, runOptions) => {
+    if (
+      args[1] !== "pull" ||
+      anonymous.length === 0 ||
+      runOptions.env.DOCKER_CONFIG !== services.anonymousRegistryDirectory(infraDir)
+    )
+      return base(args, runOptions);
+    pinned ??= imagePullEnvironmentFor(anonymous);
+    const { DOCKER_HOST } = await pinned;
+    const env = { ...runOptions.env };
+    if (DOCKER_HOST) {
+      env.DOCKER_HOST = DOCKER_HOST;
+      delete env.DOCKER_CONTEXT;
+    }
+    return base(args, { ...runOptions, env });
+  };
   return {
-    infraDir: options.infraDir ?? repoPaths().infraDir,
-    env: await imagePullEnvironmentFor(needs),
-    run: options.run ?? imagePullRunner,
+    infraDir,
+    env: imagePullEnvironment(),
+    run,
     ...(options.platform ? { platform: options.platform } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
   };

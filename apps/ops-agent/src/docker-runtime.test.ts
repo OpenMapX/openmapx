@@ -321,7 +321,7 @@ describe("fixed Docker runtime adapters", () => {
                 {
                   stream: "stderr",
                   message:
-                    "The image example/motis:1 of demo could not be pulled without credentials. Community images must be publicly pullable.",
+                    "The image example/motis:1 of demo could not be pulled without credentials. Community images must be publicly pullable. Docker reported: denied password=[redacted]",
                 },
               ],
             },

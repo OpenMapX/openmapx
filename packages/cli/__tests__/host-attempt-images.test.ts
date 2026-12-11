@@ -29,7 +29,8 @@ function manifest(id: string, image: string) {
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "openmapx-host-attempt-images-"));
   infraDir = join(root, "infra", "docker");
-  mkdirSync(infraDir, { recursive: true });
+  // A render prepares the agent's state directory before any anonymous pull.
+  mkdirSync(join(infraDir, "state", "ops-agent"), { recursive: true, mode: 0o700 });
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages: []\n");
   for (const [id, image] of [
     ["ops-agent", "ghcr.io/openmapx/ops-agent"],

@@ -282,7 +282,7 @@ describe("service pull runtime", () => {
     });
   });
 
-  it("reports the public-image rule as the only diagnostic line of a refused anonymous pull", async () => {
+  it("reports the public-image rule and the registry's reason as the one diagnostic line of a refused anonymous pull", async () => {
     const host = await pullHost();
     const revision = services.currentConfigurationGeneration(host.infraDir);
     if (!revision) throw new Error("Missing current configuration generation");
@@ -327,7 +327,7 @@ describe("service pull runtime", () => {
         {
           stream: "stderr",
           message:
-            "The image example/motis:1 of demo could not be pulled without credentials. Community images must be publicly pullable.",
+            "The image example/motis:1 of demo could not be pulled without credentials. Community images must be publicly pullable. Docker reported: Error response from daemon: pull access denied, repository does not exist",
         },
       ],
       truncated: false,

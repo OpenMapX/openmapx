@@ -1,6 +1,7 @@
 import {
   chmodSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -24,9 +25,11 @@ import {
 import type { LoadedService } from "../types";
 
 const roots: string[] = [];
+/** An instance directory whose agent state directory a render has prepared. */
 const directory = () => {
   const root = mkdtempSync(join(tmpdir(), "omx-image-pull-"));
   roots.push(root);
+  mkdirSync(join(root, "state", "ops-agent"), { recursive: true, mode: 0o700 });
   return root;
 };
 afterEach(() => {
@@ -133,26 +136,60 @@ describe("image acquisition", () => {
     expect(lstatSync(target).mode & 0o777).toBe(0o664);
   });
 
-  it("reports anonymous refusals without registry diagnostics or credentials", async () => {
+  it("reports anonymous refusals with the registry's first line, scrubbed of credentials", async () => {
     const run: PullRunner = async () => ({
       exitCode: 1,
-      stderr: "password=private-value\nregistry refused",
+      stderr: "denied: password=private-value\nsecond-secret",
     });
-    await expect(
-      pullImage("registry.example/demo:1", "anonymous", {
-        run,
-        infraDir: directory(),
-        env: {},
-        extensionId: "demo",
-      }),
-    ).rejects.toMatchObject({
+    const error = await pullImage("registry.example/demo:1", "anonymous", {
+      run,
+      infraDir: directory(),
+      env: {},
+      extensionId: "demo",
+    }).catch((error: unknown) => error);
+    expect(error).toMatchObject({
       name: "ImagePullError",
       credentials: "anonymous",
       reference: "registry.example/demo:1",
-      message:
-        "The image registry.example/demo:1 of demo could not be pulled without credentials. Community images must be publicly pullable.",
     });
+    const { message } = error as Error;
+    expect(message).toMatch(
+      /^The image registry\.example\/demo:1 of demo could not be pulled without credentials\. Community images must be publicly pullable\. Docker reported: denied: /,
+    );
+    expect(message).not.toMatch(/private-value|second-secret/);
+    await expect(
+      pullImage("registry.example/demo:1", "anonymous", {
+        run: async () => ({ exitCode: 1, stderr: "" }),
+        infraDir: directory(),
+        env: {},
+      }),
+    ).rejects.toThrow(
+      /^The image registry\.example\/demo:1 could not be pulled without credentials\. Community images must be publicly pullable\.$/,
+    );
   });
+
+  it("refuses an instance whose agent state directory is missing or another user's", () => {
+    const root = mkdtempSync(join(tmpdir(), "omx-image-pull-"));
+    roots.push(root);
+    expect(() => prepareAnonymousRegistry(root)).toThrow(
+      /state directory .* is missing or belongs to another user/,
+    );
+    expect(lstatSync(join(root, "state"), { throwIfNoEntry: false })).toBeUndefined();
+    mkdirSync(join(root, "state"));
+    writeFileSync(join(root, "state", "ops-agent"), "");
+    expect(() => prepareAnonymousRegistry(root)).toThrow(/missing or belongs to another user/);
+  });
+
+  it.each(["", "relative/infra"])(
+    "refuses to place the anonymous configuration under the working directory for %j",
+    async (infraDir) => {
+      expect(() => prepareAnonymousRegistry(infraDir)).toThrow(/absolute instance directory/);
+      const run = async () => ({ exitCode: 0, stderr: "" });
+      await expect(
+        pullImage("registry.example/demo:1", "anonymous", { run, infraDir, env: {} }),
+      ).rejects.toThrow(/absolute instance directory/);
+    },
+  );
 
   it("scrubs and bounds a host pull's diagnostic to its first line", async () => {
     const run: PullRunner = async () => ({

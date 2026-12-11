@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { services } from "@openmapx/core/server";
@@ -46,6 +46,8 @@ beforeEach(() => {
   calls.length = 0;
   pullConfigs.length = 0;
   infraDir = mkdtempSync(join(tmpdir(), "openmapx-generation-images-"));
+  // A render prepares the agent's state directory before any anonymous pull.
+  mkdirSync(join(infraDir, "state", "ops-agent"), { recursive: true });
   images = new Map([["example/api:1", id("a")]]);
   pullable = new Map([
     ["example/data-manager:1", id("d")],
@@ -101,7 +103,7 @@ it("pulls a community service's image without the host's Docker configuration", 
   expect(pullConfigs[pulls.indexOf("example/data-manager:1")]).toBe("/operator/docker");
 });
 
-it("names each image it could not pull in a warning, a community one by the rule", async () => {
+it("names each image it could not pull in a warning, a community one by the rule and Docker's reason", async () => {
   pullable.delete("community/demo:1");
   const warnings: string[] = [];
   await pulledImageIds(
@@ -111,7 +113,7 @@ it("names each image it could not pull in a warning, a community one by the rule
   );
   expect(warnings).toEqual([
     "The image example/local-ai:dev could not be pulled: manifest unknown",
-    "The image community/demo:1 of demo could not be pulled without credentials. Community images must be publicly pullable.",
+    "The image community/demo:1 of demo could not be pulled without credentials. Community images must be publicly pullable. Docker reported: manifest unknown",
   ]);
 });
 
