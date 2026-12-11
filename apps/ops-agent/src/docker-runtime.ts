@@ -21,6 +21,7 @@ import {
   services,
 } from "@openmapx/core/server";
 import { composeImageNeeds } from "./compose-images";
+import { rememberExtensionMounts } from "./extension-resources-runtime";
 import {
   createFeedProxyValidationInvocation,
   parseFeedProxyValidationCompletion,
@@ -104,6 +105,7 @@ export interface DockerRuntimeOptions {
   execFile?: ExecFile;
   ownedServices?: OwnedServiceResolver;
   loadServices?(): Promise<readonly services.LoadedService[]>;
+  extensionOwner?(serviceId: string): Promise<string | null>;
   followLogs?: FollowLogs;
   /**
    * Owner of the shared `/data` mount. Artifacts a container writes as root
@@ -1133,7 +1135,8 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
       [...composePrefix(), "up", "-d", "--force-recreate", "--no-deps", operation.serviceId],
     ]);
   runtime["service.remove"] = async (operation, context) => {
-    if (!(await options.retiredServiceIds?.())?.has(operation.serviceId))
+    const owner = await options.extensionOwner?.(operation.serviceId);
+    if (!owner && !(await options.retiredServiceIds?.())?.has(operation.serviceId))
       return changed(
         [...composePrefix(), "rm", "-sf", operation.serviceId],
         context,
@@ -1161,7 +1164,7 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
           tail: [
             {
               stream: "stderr",
-              message: `The container "${name}" of the retired service "${operation.serviceId}" cannot be verified as one this installation created. Remove it on the host (docker rm -f ${name}), then retry.`,
+              message: `The container "${name}" of the ${owner ? "community" : "retired"} service "${operation.serviceId}" cannot be verified as one this installation created. Remove it on the host (docker rm -f ${name}), then retry.`,
             },
           ],
           truncated: false,
@@ -1178,7 +1181,13 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
     )
       throw new Error("Owned service claim changed");
     context.signal.throwIfAborted();
-    return changed(["rm", "-f", current.containerId], context, LIFECYCLE_TIMEOUT_MS);
+    const retainedVolumes = owner
+      ? await rememberExtensionMounts(options.stack.infraDir, owner, current.containerId, (args) =>
+          run(args, context.signal),
+        )
+      : [];
+    const result = await changed(["rm", "-f", current.containerId], context, LIFECYCLE_TIMEOUT_MS);
+    return retainedVolumes.length ? { ...result, retainedVolumes } : result;
   };
   runtime["service.logs"] = async (operation, context) => {
     const target = await ownedTarget(operation.serviceId, context, "logs");

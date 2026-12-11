@@ -339,6 +339,14 @@ export async function createProductionOpsRuntime(
     trafficDataRoot: join(options.stack.infraDir, "data"),
     ownedServices: owned,
     loadServices: async () => (await options.loadAuthority()).services,
+    extensionOwner: async (id) => {
+      const authority = await options.loadAuthority();
+      const loaded = authority.services.find((service) => service.manifest.id === id);
+      if (loaded) return loaded.isBuiltIn ? null : (loaded.extension?.id ?? null);
+      return (
+        authority.retiredServices?.find((service) => service.serviceId === id)?.extensionId ?? null
+      );
+    },
     retiredServiceIds: async () => retiredServiceIds(await options.loadAuthority()),
   });
   installHostStorageRuntime(runtime, {
@@ -379,6 +387,7 @@ export async function createProductionOpsRuntime(
     execFile: options.docker?.execFile ?? runContainedProcess,
   });
   installExtensionResourcesRuntime(runtime, {
+    infraDir: options.stack.infraDir,
     execFile: options.docker?.execFile ?? runContainedProcess,
     loadAuthority: options.loadAuthority,
   });
@@ -593,6 +602,13 @@ export async function createProductionOpsRuntime(
         return handler(operation, context);
       }
       const service = authority.services.find((s) => s.serviceId === operation.serviceId);
+      if (
+        operation.kind === "service.remove" &&
+        service &&
+        !service.isBuiltIn &&
+        !authority.enabledServiceIds.has(operation.serviceId)
+      )
+        return handler(operation, context);
       const decision = decideServiceAction(
         { ...authority, services: service ? [service] : [] },
         snapshot,

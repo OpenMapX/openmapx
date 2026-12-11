@@ -108,6 +108,7 @@ import {
   communityServiceRepository,
   getServiceRegistry,
   initServiceRegistry,
+  restoreEnabledServiceIds,
 } from "./service-registry";
 import { applyTrustedConfiguration } from "./trusted-config-operations";
 import {
@@ -259,24 +260,7 @@ export function restoreAppliedSelectionFromJob(
   const toEnable = missing.filter((id) => newestCommitted.includes(id));
   if (toEnable.length === 0) return;
 
-  const currentEnabled = new Set(
-    registry
-      .list()
-      .filter((service) => service.enabled)
-      .map((service) => service.manifest.id),
-  );
-  for (const id of toEnable) currentEnabled.add(id);
-
-  if (
-    "applyInitialEnabledIds" in registry &&
-    typeof (registry as { applyInitialEnabledIds?: unknown }).applyInitialEnabledIds === "function"
-  ) {
-    (registry as { applyInitialEnabledIds(ids: Set<string>): void }).applyInitialEnabledIds(
-      currentEnabled,
-    );
-  } else {
-    registry.applyEnabledIds(currentEnabled);
-  }
+  restoreEnabledServiceIds(toEnable);
 }
 
 /**
@@ -432,11 +416,12 @@ class RollbackIncomplete extends Error {
 
 /**
  * A rollback that finished. `leftStopped` names services it did not restart
- * because the administrator deselected them since the run: nothing of the
- * run is left behind, the selection decides.
+ * because the administrator deselected them since the run. The volumes
+ * attached to those containers survive the rollback.
  */
 interface RollbackDone {
   leftStopped: string[];
+  retainedVolumes: string[];
 }
 
 /** An undo that would overwrite a change made since the run; `leftBehind` names what stays. */
@@ -496,7 +481,7 @@ function failedInstall(
   ledger: Pick<InstallLedger, "installedBefore">,
   failure: InstallFailure,
   rollback:
-    | { outcome: "completed"; leftStopped?: string[] }
+    | ({ outcome: "completed" } & Partial<RollbackDone>)
     | { outcome: "incomplete"; leftBehind: string[] },
 ): AdminJobFailure {
   return new AdminJobFailure(failureSentence(ledger, failure), {
@@ -1453,6 +1438,7 @@ async function finishRollback(
   throw failedInstall(ledger, failure, {
     outcome: "completed",
     ...(leftStopped.length > 0 ? { leftStopped } : {}),
+    ...(done?.retainedVolumes?.length ? { retainedVolumes: done.retainedVolumes } : {}),
   });
 }
 
@@ -1652,6 +1638,7 @@ async function rollbackInstall(
   // the data an uninstall kept or the installed version's, stay: only
   // labelled volumes missing from the record taken before the first mutation
   // go, and none when there is no record.
+  let retainedVolumes: string[] = [];
   const removeVolumesThisRunMade = async () => {
     const before = ledger.volumesBefore ?? null;
     if (before === null)
@@ -1665,7 +1652,7 @@ async function rollbackInstall(
       await removeExtensionVolumes(extensionId, {
         ctx,
         operationKey: key("extension.volumes.rollback", ctx.jobId),
-        keep: before,
+        keep: [...new Set([...before, ...retainedVolumes])],
       });
   };
 
@@ -1789,8 +1776,22 @@ async function rollbackInstall(
         await serviceStart(serviceId, ctx, "extension-restore", attempt);
       }
       return { leftStopped: deselected };
-    })) as { leftStopped?: string[] } | null | undefined;
+    })) as Partial<RollbackDone> | null | undefined;
     leftStopped = selectionUndo?.leftStopped ?? [];
+    // Keep each receipt independently, including when a later removal needs a retry.
+    for (const serviceId of leftStopped) {
+      const label = `container of ${serviceId}`;
+      remaining.push(label);
+      const mounts = await undo(`deselected:${serviceId}`, [label], async () => {
+        const removed = await dockerComposeAction(serviceId, "remove", {
+          ctx,
+          operationKey: key("extension.service.deselected", `${ctx.jobId}:${serviceId}`),
+        });
+        if (removed.exitCode !== 0) throw new Error(`Could not stop ${serviceId}`);
+        return removed.retainedVolumes ?? [];
+      });
+      if (Array.isArray(mounts)) retainedVolumes = [...new Set([...retainedVolumes, ...mounts])];
+    }
   }
 
   // An update's own volumes go once the installed version runs again, which
@@ -1824,7 +1825,7 @@ async function rollbackInstall(
     );
   if (firstInstall) await undoSettings();
   stopIfUnfinished();
-  return { leftStopped };
+  return { leftStopped, retainedVolumes };
 }
 
 /** Whether an uninstall keeps the extension's data for a later reinstall or removes it. */
@@ -2177,5 +2178,17 @@ export async function handleExtensionRemoveJob(ctx: JobContext): Promise<Record<
   if (typeof id !== "string" || !id) throw new Error("extension remove job is missing id");
   if (data !== "keep" && data !== "remove")
     throw new Error("extension remove job is missing the data choice");
-  return removeExtension(ctx, id, data);
+  try {
+    return await removeExtension(ctx, id, data);
+  } catch (error) {
+    if (!isPending(error) && !ctx.signal.aborted) {
+      try {
+        const { enforceRevocations } = await import("./extension-revocation-check");
+        await enforceRevocations({ only: id, exceptJobId: ctx.jobId });
+      } catch (refreshError) {
+        await ctx.log(safeDiagnostic(refreshError), "stderr").catch(() => {});
+      }
+    }
+    throw error;
+  }
 }

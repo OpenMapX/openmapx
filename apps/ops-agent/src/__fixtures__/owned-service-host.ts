@@ -303,6 +303,8 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       const ids = args.slice(4);
       if (ids.some((id) => !rows.some((row) => row.Id === id))) throw Error("Contained process failed");
       stdout = ids.flatMap((id) => rows.filter((row) => row.Id === id)).map((r) => JSON.stringify(r)).join("\n");
+    } else if (args[0] === "container" && args[1] === "inspect" && args[3] === "{{json .Mounts}}" && rows.some((row) => row.Id === args[4])) {
+      stdout = "[]";
     } else if (args[0] === "container" && args[1] === "inspect")
       stdout = malformedInspect ? "{" : args[3] === "{{json .}}"
         ? args.slice(4).map(id => JSON.stringify(runtimeInspections[id] ?? null)).join("\n") : rows.map((r) => JSON.stringify(r)).join("\n");

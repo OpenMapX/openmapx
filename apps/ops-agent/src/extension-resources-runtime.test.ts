@@ -1,7 +1,11 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { type OpsOperation, opsOperationFingerprint } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { beforeEach, describe, expect, it } from "vitest";
 import { testExecution } from "./__fixtures__/execution";
+import { createDockerRuntime } from "./docker-runtime";
 import {
   dockerHostPathProbe,
   installExtensionResourcesRuntime,
@@ -34,7 +38,9 @@ function matches(object: DockerObject, args: readonly string[]): boolean {
     .filter((_, index) => args[index - 1] === "--filter")
     .every((filter) => {
       const [key, value] = filter.replace(/^label=/, "").split("=");
-      return object.labels[key ?? ""] === value;
+      return value === undefined
+        ? Object.hasOwn(object.labels, key ?? "")
+        : object.labels[key ?? ""] === value;
     });
 }
 
@@ -68,9 +74,10 @@ async function fakeDocker(file: string, args: readonly string[]) {
   throw new Error(`Unexpected docker ${args.join(" ")}`);
 }
 
-function runtime() {
+function runtime(infraDir?: string) {
   const instance = createUnavailableRuntime();
   installExtensionResourcesRuntime(instance, {
+    infraDir,
     execFile: fakeDocker,
     loadAuthority: async () => ({
       revisionId: "authority-v1",
@@ -202,6 +209,81 @@ describe("extension resources runtime", () => {
       ],
     });
     expect(calls.some((call) => call.args[1] === "rm")).toBe(false);
+  });
+
+  it("remembers only anonymous mounts of a verified container across a kept uninstall", async () => {
+    const infraDir = mkdtempSync(join(tmpdir(), "extension-mounts-"));
+    const containerId = "c".repeat(64);
+    const snapshot = {
+      serviceId: "worker",
+      containerId,
+      state: "running" as const,
+      configHash: null,
+      provenance: {
+        project: STACK_PROJECT,
+        composeWorkingDirectory: infraDir,
+        composeConfigFiles: [],
+        imageId: `sha256:${"f".repeat(64)}`,
+      },
+    };
+    const context = {
+      execution: testExecution(),
+      signal: new AbortController().signal,
+      emitLog() {},
+      claim: {
+        operation: { kind: "service.remove", serviceId: "worker" } as const,
+        fingerprint: "a".repeat(64),
+        source: "registry" as const,
+        capability: { revisionId: "v1", values: { ownedService: JSON.stringify(snapshot) } },
+      },
+    };
+    const labels = { "com.docker.volume.anonymous": "" };
+    docker.volumes = [
+      { name: "attached", labels },
+      { name: "unrelated", labels },
+      { name: "named", labels: {} },
+    ];
+    try {
+      const instance = createDockerRuntime({
+        stack: { infraDir, composePath: join(infraDir, "compose.yml") },
+        fileExists: () => false,
+        extensionOwner: async () => "demo-ext",
+        ownedServices: { inspectOwnedServices: async () => [snapshot] },
+        execFile: async (file, args) => {
+          if (args[0] === "container" && args.at(-1) === containerId)
+            return {
+              stdout: JSON.stringify([
+                { Type: "volume", Name: "attached" },
+                { Type: "volume", Name: "named" },
+                { Type: "bind" },
+              ]),
+              stderr: "",
+            };
+          if (args.join(" ") === `rm -f ${containerId}`) return { stdout: "", stderr: "" };
+          return fakeDocker(file, args);
+        },
+      });
+      await expect(
+        dispatchOpsOperation(instance, context.claim.operation, context),
+      ).resolves.toEqual({
+        changed: true,
+        retainedVolumes: ["attached", "named"],
+      });
+      const purge = { kind: "extensionVolumes.remove", extensionId: "demo-ext" } as const;
+      const remove = (operation: OpsOperation) =>
+        dispatchOpsOperation(runtime(infraDir), operation, {
+          ...context,
+          claim: { ...context.claim, operation, fingerprint: opsOperationFingerprint(operation) },
+        });
+      await expect(remove({ ...purge, keep: [] })).resolves.toMatchObject({ removed: [] });
+      docker.containersUsing.attached = ["other"];
+      await expect(remove(purge)).resolves.toMatchObject({ inUse: ["attached"] });
+      docker.containersUsing.attached = [];
+      await expect(remove(purge)).resolves.toMatchObject({ removed: ["attached"] });
+      await expect(remove(purge)).resolves.toMatchObject({ removed: [] });
+    } finally {
+      rmSync(infraDir, { recursive: true, force: true });
+    }
   });
 
   it("leaves the volumes it is told to keep", async () => {

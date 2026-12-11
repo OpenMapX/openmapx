@@ -149,7 +149,7 @@ export async function removeExtensionVolumes(
     {
       kind: "extensionVolumes.remove",
       extensionId,
-      ...(options.keep && options.keep.length > 0 ? { keep: [...options.keep] } : {}),
+      ...(options.keep ? { keep: [...options.keep] } : {}),
     },
     "extension.volumes.remove",
     { operationKey: options.operationKey },
