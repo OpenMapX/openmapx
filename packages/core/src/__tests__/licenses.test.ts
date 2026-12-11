@@ -320,6 +320,22 @@ describe("scanLicenses", () => {
     ]);
   });
 
+  it("keeps dependencies of a third-party package whose own notice is hidden", () => {
+    const root = makeFixtureRoot();
+    const rootPath = join(root, "package.json");
+    writeFileSync(rootPath, JSON.stringify({ dependencies: { parent: "1" } }));
+    for (const pkg of [{ name: "parent", dependencies: { child: "1" } }, { name: "child" }]) {
+      const dir = join(root, "node_modules", pkg.name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "package.json"), JSON.stringify({ ...pkg, version: "1.0.0" }));
+    }
+    const notices = scanLicenses({
+      rootPackageJsonPaths: [rootPath],
+      skipNamePrefixes: ["parent"],
+    });
+    expect(notices.map((notice) => notice.name)).toEqual(["child"]);
+  });
+
   it("skips linked workspace packages and scoped prefixes but keeps third-party packages with similar names", () => {
     const root = makeFixtureRoot();
     writeFileSync(
@@ -370,7 +386,7 @@ describe("scanLicenses", () => {
 
     const notices = scanLicenses({
       rootPackageJsonPaths: [join(root, "package.json")],
-      skipNamePrefixes: ["@openmapx/"],
+      skipSubtreeNamePrefixes: ["@openmapx/"],
     });
 
     expect(notices.map((notice) => notice.name)).toEqual(["web-streams-polyfill"]);

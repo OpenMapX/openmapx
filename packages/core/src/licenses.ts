@@ -44,11 +44,13 @@ export interface ScanLicensesOptions {
    * roots themselves are not emitted as notices.
    */
   rootPackageJsonPaths: string[];
+  /** Omit matching packages' own notices but continue scanning their dependencies. */
+  skipNamePrefixes?: string[];
   /**
    * Skip matching packages and their dependency subtrees. Dependencies
    * reachable through another package are still included.
    */
-  skipNamePrefixes?: string[];
+  skipSubtreeNamePrefixes?: string[];
   /** Include local and private dependencies when their code is redistributed in an artifact. */
   includeLocalPackages?: boolean;
   /**
@@ -158,15 +160,16 @@ export function scanLicenses(opts: ScanLicensesOptions): LicenseNotice[] {
     const pkgVersion = pkg.version ?? "";
     const pkgDir = dirname(realPath);
 
-    if (skipPrefixes.some((prefix) => pkgName.startsWith(prefix))) continue;
+    if (opts.skipSubtreeNamePrefixes?.some((prefix) => pkgName.startsWith(prefix))) continue;
 
     const isSkipped =
+      skipPrefixes.some((prefix) => pkgName.startsWith(prefix)) ||
       // Defensive: workspace packages with `main`/`exports` pointing at TS
       // source rarely live inside a `node_modules/` tree. If the resolved
       // dir doesn't contain a `node_modules` segment, treat it as a local
       // workspace package even if no prefix matched.
-      !opts.includeLocalPackages &&
-      (pkg.private === true || !pkgDir.includes(`${sep}node_modules${sep}`));
+      (!opts.includeLocalPackages &&
+        (pkg.private === true || !pkgDir.includes(`${sep}node_modules${sep}`)));
 
     if (!isSkipped) {
       const key = `${pkgName}@${pkgVersion}`;
