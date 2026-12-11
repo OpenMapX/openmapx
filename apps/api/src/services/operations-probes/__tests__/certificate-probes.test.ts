@@ -57,7 +57,7 @@ describe("certificateReadings", () => {
         severity: "warning",
         source: "operations",
         title: "The TLS certificate expires in 13 days",
-        action: { label: "Open Health", href: "/admin/system/health" },
+        action: { label: "Open Deployment", href: "/admin/system/deployment" },
       },
     });
     expect(expiring(2)).toMatchObject({ kind: "bad", item: { severity: "critical" } });
@@ -78,7 +78,11 @@ describe("certificateReadings", () => {
     ).toMatchObject({
       kind: "bad",
       rule: { raiseAfter: 2, clearAfter: 2 },
-      item: { severity: "critical", title: "The TLS certificate is not trusted" },
+      item: {
+        severity: "critical",
+        title: "The TLS certificate is not trusted",
+        action: { label: "Open Deployment", href: "/admin/system/deployment" },
+      },
     });
     expect(untrusted({})).toMatchObject({ kind: "good" });
   });

@@ -44,6 +44,11 @@ const openJob = (jobId: string, source: "application" | "data-manager"): Attenti
   href: jobHref(jobId, source),
 });
 const openHealth: AttentionAction = { label: "Open Health", href: HEALTH_HREF };
+// The Deployment page holds the domain and the ACME email the certificate is issued for.
+const openDeployment: AttentionAction = {
+  label: "Open Deployment",
+  href: "/admin/system/deployment",
+};
 const openNotificationSettings: AttentionAction = {
   label: "Open settings",
   href: NOTIFICATIONS_HREF,
@@ -154,11 +159,11 @@ export const OPERATIONS_ITEM_TEXT = {
       days < 0
         ? "The TLS certificate has expired"
         : `The TLS certificate expires in ${days} ${days === 1 ? "day" : "days"}`,
-    action: openHealth,
+    action: openDeployment,
   }),
   "tls-certificate-untrusted": (): OperationsItemText => ({
     title: "The TLS certificate is not trusted",
-    action: openHealth,
+    action: openDeployment,
   }),
   "notifications-unconfigured": (): OperationsItemText => ({
     title: "No notification channel is configured",
