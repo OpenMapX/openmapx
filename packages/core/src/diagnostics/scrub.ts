@@ -1,6 +1,8 @@
 import { isIP } from "node:net";
+import { domainToASCII } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { DIAGNOSTIC_CREDENTIAL_KEY_SOURCE, scrubSecrets } from "../scrub-secrets";
+import { TOP_LEVEL_DOMAINS } from "./top-level-domains";
 
 const QUOTED_CREDENTIAL = new RegExp(
   String.raw`\b((?:authorization|${DIAGNOSTIC_CREDENTIAL_KEY_SOURCE})\s*[:=]\s*)(["']).*$`,
@@ -46,15 +48,18 @@ export function normalizeDiagnosticLine(line: string): string {
   return (
     line
       // Normalize C1 before interpreting escape sequences to avoid consuming visible text.
-      .replace(/[\x80-\x9f\u2028\u2029\p{Cf}\p{M}]+/gu, "\u0000")
+      .replace(/[\x80-\x9f\u200b\u200e\u200f\u2028\u2029\u2060\ufeff]+/g, "\u0000")
       // biome-ignore lint/suspicious/noControlCharactersInRegex: CSI, OSC and single-character ANSI escapes become separators.
       .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])/g, "\u0000")
       // Rejoin a disguised credential key only. Other controls must still separate tokens.
-      // biome-ignore lint/suspicious/noControlCharactersInRegex: detect interrupted keys before spacing controls.
-      .replace(/(?<![\w\x00-\x1f\x7f-])[\w\x00-\x1f\x7f-]+(?=["']? *[:=])/g, (key) => {
-        const joined = key.replace(/[^\w-]/g, "");
-        return joined !== key && isCredentialKey(joined) ? joined : key;
-      })
+      .replace(
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: detect interrupted keys before spacing controls.
+        /(?<![\w\x00-\x1f\x7f\p{Cf}\p{M}-])[\w\x00-\x1f\x7f\p{Cf}\p{M}-]+(?=["']? *[:=])/gu,
+        (key) => {
+          const joined = key.replace(/[^\w-]/g, "");
+          return joined !== key && isCredentialKey(joined) ? joined : key;
+        },
+      )
       // biome-ignore lint/suspicious/noControlCharactersInRegex: controls must separate tokens before privacy matching.
       .replace(/[\x00-\x1f\x7f]+/g, " ")
   );
@@ -225,23 +230,47 @@ export function scrubPersonalData(text: string, context: PersonalDataContext): s
   });
 }
 
+// These operation and job names end in real top-level domains. Match the
+// whole identifier so a different host in the same namespace is still removed.
+const DOTTED_IDENTIFIERS = new Set([
+  "backup.copy.run",
+  "backup.export.open",
+  "backup.operation.run",
+  "backup.schedule.run",
+  "backup.verify.run",
+  "configuration.candidate.read",
+  "data.link",
+  "data.operation.run",
+  "lease.read",
+  "service.batch.run",
+  "service.build",
+]);
+
 export function removeLinks(text: string): string {
-  return normalizeDiagnosticLine(text)
+  const line = normalizeDiagnosticLine(text)
     .replace(URL, "[link removed]")
-    .replace(/\/\/[^\s]+/g, "[link removed]")
-    .replace(/\S+/g, (candidate) => {
-      for (const match of candidate.matchAll(/[\p{L}\p{N}.-]+/gu)) {
-        const host = withoutTrailing(match[0], ".");
-        const suffix = host.slice(host.lastIndexOf(".") + 1).toLowerCase();
-        if (
-          host.includes(".") &&
-          host !== "service.restart" &&
-          !["js", "ts", "json", "cs"].includes(suffix) &&
-          /^(?:\p{L}{2,63}|xn--[a-z0-9-]{1,59})$/u.test(suffix)
-        ) {
-          return "[link removed]";
-        }
-      }
-      return candidate;
-    });
+    .replace(/\/\/[^\s"'\\]+/g, "[link removed]");
+  const parts: string[] = [];
+  let end = 0;
+  for (const match of line.matchAll(/\(?[\p{L}\p{N}\p{M}.-]+/gu)) {
+    if (match.index < end) continue;
+    const host = withoutTrailing(match[0].replace(/^\(/, ""), ".");
+    const dot = host.lastIndexOf(".");
+    if (dot <= 0) continue;
+    const suffix = domainToASCII(host.slice(dot + 1)).toLowerCase();
+    const www = /^www\./i.test(host);
+    if (!www && suffix !== "example" && !TOP_LEVEL_DOMAINS.has(suffix)) continue;
+    const after = match.index + match[0].length;
+    const tail = /^(?::\d+)?(?:[/?#][^\s"'\\]*)?/.exec(line.slice(after))?.[0] ?? "";
+    if (
+      !tail &&
+      !www &&
+      (DOTTED_IDENTIFIERS.has(host) ||
+        ["js", "ts", "py", "sh", "md", "rs", "cs", "pl"].includes(suffix))
+    )
+      continue;
+    parts.push(line.slice(end, match.index), "[link removed]");
+    end = after + tail.length;
+  }
+  return parts.join("") + line.slice(end);
 }
