@@ -152,6 +152,19 @@ describe("TransitItineraryLayer", () => {
     );
   });
 
+  it("fits a detailed chain without passing its vertices as call arguments", () => {
+    const bus = nth(nth(state.directions.transitItineraries, 0).legs, 1);
+    bus.geometry.coordinates = Array.from({ length: 150_000 }, () => [9, 51]);
+    render(<TransitItineraryLayer />);
+    expect(state.fitBounds).toHaveBeenCalledWith(
+      [
+        [8, 50],
+        [9, 51],
+      ],
+      80,
+    );
+  });
+
   it("draws nothing and keeps the camera for an itinerary without legs", () => {
     state.directions = { ...state.directions, transitItineraries: [{ legs: [] }] };
     render(<TransitItineraryLayer />);

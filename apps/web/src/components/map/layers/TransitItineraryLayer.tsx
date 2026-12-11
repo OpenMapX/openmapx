@@ -27,6 +27,7 @@ import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { selectTransitMapPreview } from "@/integration-api/map/useTransitItineraryOnMap";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { PRIMARY_BLUE_HEX } from "@/integration-api/runtime/theme";
+import { positionBounds } from "@/lib/positionBounds";
 import { ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
 import { shouldRefineLegGeometry } from "./legGeometryRefine";
 import { TransitWalkRouteLayer } from "./TransitWalkRouteLayer";
@@ -291,22 +292,16 @@ export function TransitItineraryLayer() {
     if (!mapReady || navActive || fittedRef.current === itinerary) return;
     fittedRef.current = itinerary;
     if (!itinerary) return;
-    const allCoords: [number, number][] = [];
-    for (const leg of itinerary.legs) {
-      for (const coord of leg.geometry.coordinates) {
-        allCoords.push(coord);
-      }
-    }
-    if (allCoords.length < 2) return;
-    const lngs = allCoords.map((c) => c[0]);
-    const lats = allCoords.map((c) => c[1]);
-    fitBounds(
-      [
-        [Math.min(...lngs), Math.min(...lats)],
-        [Math.max(...lngs), Math.max(...lats)],
-      ],
-      80,
-    );
+    const coords = itinerary.legs.flatMap((leg) => leg.geometry.coordinates);
+    const bounds = coords.length > 1 ? positionBounds(coords) : null;
+    if (bounds)
+      fitBounds(
+        [
+          [bounds.west, bounds.south],
+          [bounds.east, bounds.north],
+        ],
+        80,
+      );
   }, [mapReady, itinerary, fitBounds, navActive]);
 
   return <TransitWalkRouteLayer leg={activeWalk} legIndex={navLegIndex} />;

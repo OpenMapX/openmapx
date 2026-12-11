@@ -8,6 +8,7 @@ import {
   useRoutingEngineCatalog,
   useRoutingEngines,
 } from "@/lib/useRoutingEngines";
+import { isTimedGroundMode } from "./directionsRequests";
 import {
   GROUND_FALLBACK_MODES,
   type GroundFallbackMode,
@@ -31,8 +32,9 @@ export type RecoveryEngine = Pick<
 
 export interface RouteRecoveryRequest {
   mode: TravelMode;
-  /** The trip pins a departure, an arrival or a stop window. */
+  /** A stop window applies to every candidate, the trip clock only to timed modes. */
   scheduled: boolean;
+  hasTripTime?: boolean;
   avoidIncidents: boolean;
   failed: string | undefined;
   engines: readonly RecoveryEngine[];
@@ -45,10 +47,11 @@ export interface OtherEngineOption {
 }
 
 function serves(engine: RecoveryEngine, mode: TravelMode, request: RouteRecoveryRequest) {
+  const scheduled = request.scheduled || (request.hasTripTime && isTimedGroundMode(mode));
   return (
     engine.available &&
     engine.modes.includes(mode) &&
-    (!request.scheduled || engine.timeAware) &&
+    (!scheduled || engine.timeAware) &&
     (!request.avoidIncidents || engine.exclusions)
   );
 }
@@ -134,7 +137,8 @@ export function useRouteRecovery({
   const stopWindows = waypoints.some((wp) => wp.schedule !== undefined);
   const options = routeRecoveryOptions({
     mode,
-    scheduled: stopWindows || (timeMode !== "now" && tripTime !== null),
+    scheduled: stopWindows,
+    hasTripTime: timeMode !== "now" && tripTime !== null,
     avoidIncidents,
     // EV and stop-window trips are planned by their own endpoints, which take no pin.
     failed: isEvMode || stopWindows ? undefined : failedEngine,

@@ -789,6 +789,26 @@ describe("DirectionsPanelContent", () => {
     screen.getByRole("button", { name: "directions.changeDestination" });
   });
 
+  it("offers untimed fallback engines after switching from a timed drive to walking", () => {
+    seedOriginDestination();
+    const store = useDirectionsStore.getState();
+    store.setTimeMode("depart");
+    store.setTripTime(new Date(2026, 8, 1, 9, 30));
+    store.setMode("walking");
+    capabilityServices = {
+      "routing-first": { available: true, modes: ["walking"], exclusions: true },
+      "routing-second": { available: true, modes: ["walking"], exclusions: true, timeAware: false },
+    };
+    useDirectionsMock.mockReturnValue({
+      data: { routes: [], provider: "routing-first" },
+      isLoading: false,
+      isError: false,
+    });
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "directions.tryEngine" }));
+    expect(useDirectionsStore.getState().routingProvider).toBe("routing-second");
+  });
+
   it("plans an empty answer again on another engine that can serve the trip", () => {
     seedOriginDestination();
     capabilityServices = {
