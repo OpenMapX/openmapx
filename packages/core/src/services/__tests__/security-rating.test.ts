@@ -37,7 +37,11 @@ describe("computeServiceSecurityRating", () => {
     expect(rating.score).toBe(3);
     expect(rating.grants).toEqual(grants.map((grant) => grant.id));
     expect(rating.factors).toContain("-2 host-level grants: capability:NET_ADMIN, privileged");
-    expect(rating.factors).toContain("-1 additional grants: capability:CHOWN, gpu");
+    expect(rating.factorDetails).toContainEqual({
+      delta: -1,
+      code: "additionalGrants",
+      params: { grants: "capability:CHOWN, gpu" },
+    });
   });
 
   it("gives no credit for ownsSchema", () => {

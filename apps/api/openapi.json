@@ -45475,6 +45475,18 @@
                           "title": {
                             "type": "string"
                           },
+                          "code": {
+                            "type": "string"
+                          },
+                          "params": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": [
+                                "string",
+                                "number"
+                              ]
+                            }
+                          },
                           "detail": {
                             "type": [
                               "string",
@@ -85451,6 +85463,32 @@
                                 "items": {
                                   "type": "string"
                                 }
+                              },
+                              "factorDetails": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "delta": {
+                                      "type": "number"
+                                    },
+                                    "code": {
+                                      "type": "string"
+                                    },
+                                    "params": {
+                                      "type": "object",
+                                      "additionalProperties": {
+                                        "type": "string"
+                                      }
+                                    }
+                                  },
+                                  "required": [
+                                    "delta",
+                                    "code",
+                                    "params"
+                                  ],
+                                  "additionalProperties": false
+                                }
                               }
                             },
                             "required": [
@@ -85754,6 +85792,28 @@
                       "type": "array",
                       "items": {
                         "type": "string"
+                      }
+                    },
+                    "warningDetails": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "params": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "params"
+                        ],
+                        "additionalProperties": false
                       }
                     },
                     "problems": {
@@ -86690,6 +86750,32 @@
                                       "type": "array",
                                       "items": {
                                         "type": "string"
+                                      }
+                                    },
+                                    "factorDetails": {
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "delta": {
+                                            "type": "number"
+                                          },
+                                          "code": {
+                                            "type": "string"
+                                          },
+                                          "params": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                              "type": "string"
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "delta",
+                                          "code",
+                                          "params"
+                                        ],
+                                        "additionalProperties": false
                                       }
                                     }
                                   },
@@ -123628,6 +123714,18 @@
                           },
                           "title": {
                             "type": "string"
+                          },
+                          "code": {
+                            "type": "string"
+                          },
+                          "params": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": [
+                                "string",
+                                "number"
+                              ]
+                            }
                           },
                           "detail": {
                             "type": [
@@ -173018,6 +173116,28 @@
                         "boolean",
                         "null"
                       ]
+                    },
+                    "revertVariableNames": {
+                      "type": "object",
+                      "properties": {
+                        "added": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "removed": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "added",
+                        "removed"
+                      ],
+                      "additionalProperties": false
                     },
                     "lastCheck": {
                       "anyOf": [

@@ -112,6 +112,12 @@ export const adminSystemStatusSchema = z.strictObject({
    * is open or the agent could not compare them.
    */
   revertEnvironmentChanged: z.boolean().nullable().optional(),
+  revertVariableNames: z
+    .strictObject({
+      added: z.array(z.string()),
+      removed: z.array(z.string()),
+    })
+    .optional(),
   /** Null before the first scheduled check; see `lastCheckUnreadable`. */
   lastCheck: adminSystemUpdateCheckSchema.nullable().optional(),
   /** Present, with `lastCheck` null, when the check's record could not be read. */

@@ -1,5 +1,5 @@
 {
-  "id": "4b67d874-11ec-4488-9870-734c209bf0c2",
+  "id": "a7c7e398-a1af-437a-9219-342e4f5a31cf",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -1365,6 +1365,18 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "params": {
+          "name": "params",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "detail": {
           "name": "detail",

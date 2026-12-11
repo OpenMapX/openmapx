@@ -431,7 +431,7 @@ describe("GET /admin/overview", () => {
       stored("outbound", { label: "Open", href: "https://example.test/" }),
       stored("no-label", { href: "/admin" }),
       stored("not-an-object", "/admin"),
-      stored("none", null),
+      { ...stored("none", null), code: "service-unhealthy", params: { serviceId: "demo" } },
     ];
     const database = {
       select: () => ({ from: () => ({ where: () => ({ orderBy: async () => rows }) }) }),
@@ -446,6 +446,10 @@ describe("GET /admin/overview", () => {
     const res = await app.inject({ method: "GET", url: "/admin/overview" });
 
     expect(res.statusCode).toBe(200);
+    expect(res.json().attention.at(-1)).toMatchObject({
+      code: "service-unhealthy",
+      params: { serviceId: "demo" },
+    });
     expect(
       Object.fromEntries(
         res.json().attention.map((item: AttentionItem) => [item.key, item.action]),

@@ -421,9 +421,15 @@ describe("admin system routes", () => {
         progress: progressOf("partial"),
         open: true,
       };
-      readReleaseStatus.mockResolvedValueOnce({ ...open, revertEnvironmentChanged: true });
+      const revertVariableNames = { added: ["NEW_VAR"], removed: ["OLD_VAR"] };
+      readReleaseStatus.mockResolvedValueOnce({
+        ...open,
+        revertEnvironmentChanged: true,
+        revertVariableNames,
+      });
       expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({
         revertEnvironmentChanged: true,
+        revertVariableNames,
       });
       readReleaseStatus.mockResolvedValueOnce({ ...open, revertEnvironmentChanged: false });
       expect((await app.inject({ method: "GET", url: "/admin/system" })).json()).toMatchObject({

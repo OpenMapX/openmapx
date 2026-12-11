@@ -33,6 +33,8 @@ describe("notificationReadings", () => {
           key: KEY,
           severity: "info",
           source: "operations",
+          code: KEY,
+          params: {},
           title: "No notification channel is configured",
           action: { label: "Open settings", href: "/admin/settings/notifications" },
         },

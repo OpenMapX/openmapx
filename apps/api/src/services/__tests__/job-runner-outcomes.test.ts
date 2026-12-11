@@ -790,7 +790,7 @@ it("records busy observation holder detail and logs once per distinct holder acr
     unknown
   >;
   expect(firstResultPatch).toMatchObject({
-    observation: { state: "unknown", reason: "busy", detail: holderA },
+    observation: { state: "unknown", reason: "busy", detail: holderA, heldBy: holderA },
   });
   expect(store.logInserts).toHaveLength(1);
   expect(JSON.stringify(store.logInserts[0]?.params)).toContain(holderA);
@@ -808,7 +808,7 @@ it("records busy observation holder detail and logs once per distinct holder acr
     unknown
   >;
   expect(secondResultPatch).toMatchObject({
-    observation: { state: "unknown", reason: "busy", detail: holderA },
+    observation: { state: "unknown", reason: "busy", detail: holderA, heldBy: holderA },
   });
   expect(store.logInserts).toHaveLength(1);
 
@@ -819,7 +819,7 @@ it("records busy observation holder detail and logs once per distinct holder acr
     new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL),
   );
   expect(thirdResultPatch).toMatchObject({
-    observation: { state: "unknown", reason: "busy", detail: holderB },
+    observation: { state: "unknown", reason: "busy", detail: holderB, heldBy: holderB },
   });
   expect(store.logInserts).toHaveLength(2);
   expect(JSON.stringify(store.logInserts[1]?.params)).toContain(holderB);

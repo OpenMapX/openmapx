@@ -1561,7 +1561,7 @@ class AdminJobRunner {
           observation: {
             state: "unknown",
             reason,
-            ...(validatedDetail ? { detail: validatedDetail } : {}),
+            ...(validatedDetail ? { detail: validatedDetail, heldBy: validatedDetail } : {}),
             nextCheckAt: new Date(
               Date.now() + Math.min(60_000, 5_000 * 2 ** (attempts - 1)),
             ).toISOString(),

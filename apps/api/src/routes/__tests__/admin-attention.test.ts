@@ -27,6 +27,8 @@ const item: AttentionItem = {
   severity: "warning",
   source: "operations",
   title: "Disk space low (data)",
+  code: "storage-low",
+  params: { filesystems: "data" },
   detail: "Less than 10 % of the data volume is free.",
   action: { label: "Open", href: "/admin/system/storage" },
   clearance: "condition",

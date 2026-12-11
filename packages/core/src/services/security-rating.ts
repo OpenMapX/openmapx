@@ -21,6 +21,7 @@ export interface ServiceSecurityRating {
   deploymentVariables: string[];
   /** Human-readable score breakdown (each line is a + / - contribution). */
   factors: string[];
+  factorDetails?: { delta: number; code: string; params: Record<string, string> }[];
 }
 
 const MIN_SCORE = 1;
@@ -69,6 +70,7 @@ export function computeServiceSecurityRating(
   grants: readonly Grant[],
 ): ServiceSecurityRating {
   const factors: string[] = [];
+  const factorDetails: NonNullable<ServiceSecurityRating["factorDetails"]> = [];
   let score = BASE_SCORE;
 
   const hostPorts = manifest.exposure?.hostPorts?.length ?? 0;
@@ -81,24 +83,37 @@ export function computeServiceSecurityRating(
 
   if (hostPorts === 0) {
     score += 1;
+    factorDetails.push({ delta: 1, code: "noPorts", params: {} });
     factors.push("+1 no host ports published (inter-container only)");
   } else {
     score -= hostPorts;
+    factorDetails.push({ delta: -hostPorts, code: "ports", params: { count: String(hostPorts) } });
     factors.push(`-${hostPorts} publishes ${hostPorts} host port(s)`);
   }
 
   if (hostLevel.length > 0) {
     score -= 2;
+    factorDetails.push({ delta: -2, code: "hostGrants", params: { grants: hostLevel.join(", ") } });
     factors.push(`-2 host-level grants: ${hostLevel.join(", ")}`);
   }
 
   if (elevated.length > 0) {
     score -= 1;
-    factors.push(`-1 additional grants: ${elevated.join(", ")}`);
+    factorDetails.push({
+      delta: -1,
+      code: "additionalGrants",
+      params: { grants: elevated.join(", ") },
+    });
+    factors.push(`Additional grants: ${elevated.join(", ")} (-1)`);
   }
 
   if (deploymentVariables.length > 0) {
     score -= 2;
+    factorDetails.push({
+      delta: -2,
+      code: "variables",
+      params: { names: deploymentVariables.join(", ") },
+    });
     factors.push(
       `-2 reads ${deploymentVariables.length} deployment environment variable(s): ${deploymentVariables.join(", ")}`,
     );
@@ -113,5 +128,6 @@ export function computeServiceSecurityRating(
     secretCount,
     deploymentVariables,
     factors,
+    factorDetails,
   };
 }

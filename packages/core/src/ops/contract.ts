@@ -1745,6 +1745,12 @@ export const OPS_RESULT_SCHEMAS = {
      * update is open and that record can be read.
      */
     revertEnvironmentChanged: z.boolean().optional(),
+    revertVariableNames: z
+      .strictObject({
+        added: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/)),
+        removed: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/)),
+      })
+      .optional(),
   }),
   /** The attempt the agent launched; its outcome is read through `release.status`. */
   "release.finish": z.strictObject({ attemptId: z.uuid() }),
