@@ -94,7 +94,9 @@ function inventoryOf(
     },
     summary: {
       running: services.filter((s) => s.status === "running").length,
-      stopped: services.filter((s) => s.status === "not-running" || s.status === "exited").length,
+      stopped: services.filter(
+        (s) => s.status !== "running" && s.status !== "unknown" && s.status !== "unverified",
+      ).length,
       unverified: services.filter((s) => s.status === "unverified").length,
       unknown: services.filter((s) => s.status === "unknown").length,
       total: services.length,

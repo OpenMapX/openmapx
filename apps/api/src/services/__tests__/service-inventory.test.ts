@@ -39,8 +39,6 @@ it("distinguishes successful empty inventory from a failure and preserves unknow
     summary: { stopped: 1, unknown: 0 },
     services: [{ status: "not-running" }],
   });
-  inspect.mockResolvedValue({ services: [{ serviceId: "motis", state: "exited" }] });
-  expect((await readServiceInventory()).summary).toMatchObject({ stopped: 1, unverified: 0 });
   inspect.mockResolvedValue({ services: [{ serviceId: "motis", state: "unverified" }] });
   expect((await readServiceInventory()).summary).toMatchObject({ stopped: 0, unverified: 1 });
   inspect.mockResolvedValue({ services: [{ serviceId: "motis", state: "unknown" }] });
@@ -48,6 +46,17 @@ it("distinguishes successful empty inventory from a failure and preserves unknow
     acquisition: { state: "available" },
     summary: { stopped: 0, unknown: 1 },
     services: [{ status: "unknown" }],
+  });
+});
+it.each(["created", "restarting", "paused", "stopped"])("counts %s as stopped", async (state) => {
+  list.mockReturnValue([serviceFixture("motis")]);
+  inspect.mockResolvedValue({ services: [{ serviceId: "motis", state }] });
+  expect((await readServiceInventory()).summary).toEqual({
+    running: 0,
+    stopped: 1,
+    unverified: 0,
+    unknown: 0,
+    total: 1,
   });
 });
 it("takes a running container's health from the service inspection, and unknown otherwise", async () => {
