@@ -58,6 +58,11 @@ export interface AutocompleteResult extends ContributingRecord {
   directOsmReference?: DirectOsmReference;
   fieldContributors?: FieldContributors;
   id: string;
+  /**
+   * The place id a row opens when it is not the row's own id: a labelled
+   * place's stored place id, or its `label:` handle when it has none.
+   */
+  placeId?: string;
   label: string;
   sublabel?: string;
   coordinates?: LngLat;

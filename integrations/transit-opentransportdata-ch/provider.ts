@@ -1339,7 +1339,10 @@ async function getVehicleJourney(
       serviceInfo,
       occupancyForecast,
     );
-    const stops = calls.map((call) => mapJourneyStopFromCall(runtime, call, datasets));
+    const serviceCanceled = tripInfo.service?.canceled === true;
+    const stops = calls.map((call) =>
+      mapJourneyStopFromCall(runtime, call, datasets, serviceCanceled),
+    );
     return {
       contributors: snapshotContributors(
         swissContributors(runtime, "ojp"),

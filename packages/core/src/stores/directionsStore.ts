@@ -70,6 +70,19 @@ function makeEmptyWaypoint(): Waypoint {
 /** Origin, destination and stops together; routing requests are bounded by this. */
 export const MAX_DIRECTIONS_WAYPOINTS = 10;
 
+/**
+ * The selected alternative within an answer of `routeCount` routes: a refreshed
+ * answer can bring fewer alternatives than the one the selection was made in,
+ * and then its first route is the one shown and followed.
+ */
+export function selectedRouteIndex(activeRouteIndex: number, routeCount: number): number {
+  return Number.isInteger(activeRouteIndex) &&
+    activeRouteIndex >= 0 &&
+    activeRouteIndex < routeCount
+    ? activeRouteIndex
+    : 0;
+}
+
 function hasWindow(schedule: WaypointSchedule | undefined): boolean {
   return (
     schedule !== undefined &&
@@ -229,6 +242,12 @@ function initialWaypoints(): Waypoint[] {
   ]);
 }
 
+/** Whether a request value is unchanged: a time picker hands over a new Date for the same time. */
+function sameRequestValue(a: unknown, b: unknown): boolean {
+  if (a instanceof Date && b instanceof Date) return a.getTime() === b.getTime();
+  return Object.is(a, b);
+}
+
 export const useDirectionsStore = create<DirectionsState>((set, get) => {
   const initWps = initialWaypoints();
   // A route edit releases an exact provider reference and an unconsumed handoff.
@@ -261,13 +280,41 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
     "bikePreferSmoothSurfaces",
     "bikeSpeedKmh",
   ]);
+  // Everything a ground route request is built from. The selected alternative
+  // indexes one answer, so changing any of these makes it point into another.
+  const groundRouteKeys = new Set([
+    "waypoints",
+    "mode",
+    "isEvMode",
+    "timeMode",
+    "tripTime",
+    "avoidHighways",
+    "avoidTolls",
+    "avoidFerries",
+    "bikeProfile",
+    "bikeHillPreference",
+    "bikePreferQuietRoads",
+    "bikePreferSmoothSurfaces",
+    "bikeSpeedKmh",
+    "evSocStartPct",
+    "evSocArrivalMinPct",
+    "evForceNonExclusive",
+  ]);
   const update = (patch: Partial<DirectionsState>) => {
+    const current = get();
     const release =
-      (get().pendingTransitSelection || get().transitReference) &&
+      (current.pendingTransitSelection || current.transitReference) &&
       Object.keys(patch).some((key) => routingKeys.has(key));
     const unpin =
-      get().routingProvider !== null &&
+      current.routingProvider !== null &&
       Object.keys(patch).some((key) => pinnedRequestKeys.has(key));
+    const reselect =
+      !("activeRouteIndex" in patch) &&
+      Object.entries(patch).some(
+        ([key, value]) =>
+          groundRouteKeys.has(key) &&
+          !sameRequestValue(current[key as keyof DirectionsState], value),
+      );
     set({
       ...patch,
       ...(release && {
@@ -277,6 +324,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
         activeItineraryIndex: 0,
       }),
       ...(unpin && { routingProvider: null }),
+      ...(reselect && { activeRouteIndex: 0 }),
     });
   };
 

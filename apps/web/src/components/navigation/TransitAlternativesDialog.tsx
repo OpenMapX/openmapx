@@ -28,6 +28,7 @@ import Dialog from "@/components/ui/Dialog";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import { prepareTransitStart } from "@/lib/mobile/transitCapture";
+import { transitClockText } from "@/lib/transitTime";
 
 function identity() {
   const s = useNavigationStore.getState();
@@ -231,7 +232,8 @@ export function TransitAlternativesDialog({
                   variant="body1"
                   sx={{ fontWeight: 600, fontVariantNumeric: "tabular-nums" }}
                 >
-                  {fmt.time(trip.startTime)} – {fmt.time(trip.endTime)}
+                  {transitClockText(fmt.time, trip.startTime, trip.legs[0]?.from)} –{" "}
+                  {transitClockText(fmt.time, trip.endTime, trip.legs.at(-1)?.to)}
                 </Typography>
                 <Typography variant="body1" sx={{ fontWeight: 700 }}>
                   {formatDuration(trip.duration, locale)}

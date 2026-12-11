@@ -162,6 +162,7 @@ export const savedImportSchema = z.strictObject({
         address: z.string().max(500).optional(),
         lat: latitude,
         lng: longitude,
+        placeId: persistedPlaceIdSchema.optional(),
         note: z.string().max(2000).optional(),
         fieldContributors: savedFieldContributorsSchema.optional(),
       }),

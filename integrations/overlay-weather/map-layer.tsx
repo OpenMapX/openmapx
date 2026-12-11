@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  type CurrentWeather,
   type RadarMeta,
   useDebouncedCallback,
   useOverlayExclusion,
@@ -31,6 +32,21 @@ const OWM_LAYER_MAP: Record<WeatherSubLayer, string | null> = {
   pressure: "pressure_new",
   precipitation: "precipitation_new",
 };
+
+interface CurrentWeatherAnswer {
+  current?: CurrentWeather;
+  contributors?: unknown;
+  source?: string;
+}
+
+interface ReverseGeocodeAnswer {
+  city?: string;
+  address?: string;
+  contributors?: unknown;
+  sourceIds?: string[];
+  sourceId?: string;
+  source?: string;
+}
 
 export function WeatherLayer() {
   const { mapRef, mapReady, styleVersion } = useMap();
@@ -286,43 +302,68 @@ export function WeatherLayer() {
     return subscribeStyleLoaded(map, syncLayer);
   }, [mapReady, styleVersion, currentMap, layerVisible, activeSubLayer, env.apiUrl]);
 
-  // Fetch current weather + reverse geocode for viewport center (displayed in legend)
+  // Fetch current weather + reverse geocode for viewport center (displayed in legend).
+  // Only the latest viewport's answer may reach the legend: a newer move, or
+  // the layer going away, aborts the request in flight, so a slow answer for
+  // an earlier center never overwrites a newer one, and weather and place
+  // name always describe the same point.
+  const weatherRequestRef = useRef<AbortController | null>(null);
   const debouncedWeatherFetch = useDebouncedCallback(async () => {
     const map = mapRef.current;
     if (!map || !layerVisible) return;
+    weatherRequestRef.current?.abort();
+    const request = new AbortController();
+    weatherRequestRef.current = request;
+    const { signal } = request;
     const center = map.getCenter();
     const lat = center.lat.toFixed(2);
     const lng = center.lng.toFixed(2);
-    try {
-      const [weatherRes, geoRes] = await Promise.all([
-        fetch(`${env.apiUrl}/api/integrations/weather/current?lat=${lat}&lng=${lng}`),
-        fetch(`${env.apiUrl}/api/integrations/geocoding/geocode/reverse?lat=${lat}&lng=${lng}`),
-      ]);
-      if (weatherRes.ok) {
-        const data = await weatherRes.json();
-        useWeatherStore
-          .getState()
-          .setCurrentWeather(
-            data.current,
-            resolve({ contributors: data.contributors, sourceIds: [data.source] }),
-            [Number(lng), Number(lat)],
-          );
+    const readJson = async <T,>(url: string): Promise<T | null> => {
+      try {
+        const res = await fetch(url, { signal });
+        return res.ok ? ((await res.json()) as T) : null;
+      } catch {
+        return null;
       }
-      if (geoRes.ok) {
-        const geo = await geoRes.json();
-        const name = geo?.city ?? geo?.address?.split(",")[0] ?? "";
-        useWeatherStore.getState().setLocationName(
-          name,
-          resolve({
-            contributors: geo.contributors,
-            sourceIds:
-              geo.sourceIds ??
-              [geo.sourceId ?? geo.source].filter((id): id is string => typeof id === "string"),
-          }),
-        );
-      }
-    } catch {
-      // silent
+    };
+    const [data, geo] = await Promise.all([
+      readJson<CurrentWeatherAnswer>(
+        `${env.apiUrl}/api/integrations/weather/current?lat=${lat}&lng=${lng}`,
+      ),
+      readJson<ReverseGeocodeAnswer>(
+        `${env.apiUrl}/api/integrations/geocoding/geocode/reverse?lat=${lat}&lng=${lng}`,
+      ),
+    ]);
+    if (signal.aborted) return;
+    weatherRequestRef.current = null;
+    const store = useWeatherStore.getState();
+    // A failed half is cleared rather than kept: the previous center's weather
+    // under this center's name (or the reverse) would describe neither.
+    if (data?.current) {
+      store.setCurrentWeather(
+        data.current,
+        resolve({
+          contributors: data.contributors,
+          sourceIds: typeof data.source === "string" ? [data.source] : [],
+        }),
+        [Number(lng), Number(lat)],
+      );
+    } else {
+      store.setCurrentWeather(null);
+    }
+    if (geo) {
+      const name = geo.city ?? geo.address?.split(",")[0] ?? "";
+      store.setLocationName(
+        name,
+        resolve({
+          contributors: geo.contributors,
+          sourceIds:
+            geo.sourceIds ??
+            [geo.sourceId ?? geo.source].filter((id): id is string => typeof id === "string"),
+        }),
+      );
+    } else {
+      store.setLocationName("");
     }
   }, 1500);
 
@@ -333,6 +374,8 @@ export function WeatherLayer() {
     map.on("moveend", debouncedWeatherFetch);
     return () => {
       map.off("moveend", debouncedWeatherFetch);
+      weatherRequestRef.current?.abort();
+      weatherRequestRef.current = null;
     };
   }, [mapReady, mapRef, layerVisible, debouncedWeatherFetch]);
 

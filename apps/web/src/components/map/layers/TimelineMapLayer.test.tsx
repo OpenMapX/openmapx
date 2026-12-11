@@ -1,6 +1,7 @@
 import type { PersonalTimelineDayV1, TimelineConnectionView } from "@openmapx/core";
 import { PANEL, usePersonalTimelineStore, useSidebarStore } from "@openmapx/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { act, createFakeMap, type FakeMap, render } from "@/test";
 
 let fake: FakeMap;
@@ -230,36 +231,41 @@ describe("TimelineMapLayer", () => {
     expect(fitBounds).toHaveBeenCalledTimes(2);
   });
 
-  it("selects an entry only from timeline layer clicks and synchronizes pointer feedback", () => {
+  it("selects an entry from a timeline click, keeps it from the plain map, and shows a pointer", () => {
     openTimeline();
-    const on = vi.spyOn(fake.map, "on");
     render(<TimelineMapLayer />);
+    const at = { point: { x: 4, y: 4 }, originalEvent: new MouseEvent("click") };
 
-    expect(on).toHaveBeenCalledWith(
-      "click",
-      PERSONAL_TIMELINE_TRACKS_LAYER_ID,
-      expect.any(Function),
-    );
-    expect(on).toHaveBeenCalledWith(
-      "click",
-      PERSONAL_TIMELINE_VISITS_LAYER_ID,
-      expect.any(Function),
-    );
-    act(() => fake.emit("click", { features: [{ properties: { id: "visit-1" } }] }));
+    // Registered with the overlay arbiter, which the plain-map click handler consults.
+    expect(INTERACTIVE_LAYER_IDS.has(PERSONAL_TIMELINE_TRACKS_LAYER_ID)).toBe(true);
+    expect(INTERACTIVE_LAYER_IDS.has(PERSONAL_TIMELINE_VISITS_LAYER_ID)).toBe(true);
+
+    act(() => fake.emit("click", at));
+    expect(usePersonalTimelineStore.getState().selectedEntryId).toBeNull();
+
+    fake.setRenderedFeatures(PERSONAL_TIMELINE_VISITS_LAYER_ID, [
+      { properties: { id: "visit-1" } } as never,
+    ]);
+    act(() => fake.emit("click", at));
     expect(usePersonalTimelineStore.getState().selectedEntryId).toBe("visit-1");
 
-    act(() => fake.emit("mouseenter"));
+    act(() => fake.emit("mousemove", at));
     expect(fake.map.getCanvas().style.cursor).toBe("pointer");
-    act(() => fake.emit("mouseleave"));
+    fake.setRenderedFeatures(PERSONAL_TIMELINE_VISITS_LAYER_ID, []);
+    act(() => fake.emit("mousemove", at));
     expect(fake.map.getCanvas().style.cursor).toBe("");
   });
 
   it("removes all sources, layers, handlers, cursor and selection when the panel closes", () => {
     openTimeline();
     act(() => usePersonalTimelineStore.getState().selectEntry("visit-1"));
-    const off = vi.spyOn(fake.map, "off");
     render(<TimelineMapLayer />);
-    act(() => fake.emit("mouseenter"));
+    const at = { point: { x: 4, y: 4 }, originalEvent: new MouseEvent("mousemove") };
+    fake.setRenderedFeatures(PERSONAL_TIMELINE_VISITS_LAYER_ID, [
+      { properties: { id: "visit-1" } } as never,
+    ]);
+    act(() => fake.emit("mousemove", at));
+    expect(fake.map.getCanvas().style.cursor).toBe("pointer");
 
     act(() => useSidebarStore.getState().closeAll());
 
@@ -269,16 +275,8 @@ describe("TimelineMapLayer", () => {
     expect(fake.state.layers.has(PERSONAL_TIMELINE_VISITS_LAYER_ID)).toBe(false);
     expect(fake.map.getCanvas().style.cursor).toBe("");
     expect(usePersonalTimelineStore.getState().selectedEntryId).toBeNull();
-    expect(off).toHaveBeenCalledWith(
-      "click",
-      PERSONAL_TIMELINE_TRACKS_LAYER_ID,
-      expect.any(Function),
-    );
-    expect(off).toHaveBeenCalledWith(
-      "click",
-      PERSONAL_TIMELINE_VISITS_LAYER_ID,
-      expect.any(Function),
-    );
+    expect(INTERACTIVE_LAYER_IDS.has(PERSONAL_TIMELINE_TRACKS_LAYER_ID)).toBe(false);
+    expect(INTERACTIVE_LAYER_IDS.has(PERSONAL_TIMELINE_VISITS_LAYER_ID)).toBe(false);
     expect(fake.state.handlers.get("click")?.size ?? 0).toBe(0);
   });
 });

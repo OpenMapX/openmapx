@@ -14,7 +14,9 @@
       "lockedBucket": "Locked buckets keep deleted backups; use a bucket without Object Lock",
       "versionedBucket": "Versioned buckets keep deleted backups; add a rule that expires old versions, or use a bucket without versioning",
       "missingExpiryRule": "Add the expiry rule shown on the target page",
-      "clockSkew": "The host clock differs from the storage's by more than 15 minutes; check the host's time synchronisation"
+      "clockSkew": "The host clock differs from the storage's by more than 15 minutes; check the host's time synchronisation",
+      "missingSettings": "Set the endpoint and the bucket in the target's settings; nothing is copied until then",
+      "missingCredentials": "Set the access key ID and the secret access key in the target's credentials; nothing is copied until then"
     }
   }
 }

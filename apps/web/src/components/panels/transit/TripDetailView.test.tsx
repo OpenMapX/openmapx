@@ -52,7 +52,8 @@ vi.mock("next-intl", () => ({
 
 const secondaryJourney = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }));
 
-vi.mock("@openmapx/core", () => ({
+vi.mock("@openmapx/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core")>()),
   routeColor: (route?: { color?: string | null; mode?: string }, fallback?: string) =>
     route?.color
       ? `#${String(route.color).replace(/^#/, "")}`

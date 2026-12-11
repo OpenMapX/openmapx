@@ -34,7 +34,7 @@ import {
 } from "../job-interruption";
 import type { JobContext } from "../job-runner";
 import { invalidateTargetListing, rememberCheckFailure, rememberLifecycleRule } from "./listing";
-import { activeBackupTarget, NO_BACKUP_TARGET_MESSAGE } from "./registry";
+import { activeBackupTarget, NO_BACKUP_TARGET_MESSAGE, targetNotSetUp } from "./registry";
 import { applyTargetRetention, targetNaming } from "./retention";
 
 export {
@@ -105,6 +105,8 @@ async function copyBackup(
   const target = activeBackupTarget();
   if (!target) throw new Error(NO_BACKUP_TARGET_MESSAGE);
   const { provider } = target;
+  const notSetUp = targetNotSetUp(provider);
+  if (notSetUp) throw notSetUp;
   const [inventory, settings] = await Promise.all([
     readBackupInventory({ maxAgeMs: 0 }),
     readBackupSettings(),

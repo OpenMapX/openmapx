@@ -13,7 +13,7 @@ it.each<Record<string, string>>([
 ])("falls back while preserving bike intent and supplier %j", async (preferences) => {
   const brouter = createBrouterProvider(
     {
-      http: { get: vi.fn().mockRejectedValue(new Error("coverage unavailable")) },
+      http: { getText: vi.fn().mockRejectedValue(new Error("coverage unavailable")) },
     } as unknown as IntegrationContext,
     "http://brouter:17777",
   );

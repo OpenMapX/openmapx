@@ -225,6 +225,8 @@ export function setup(ctx: IntegrationContext): void {
       reply.header("Cache-Control", "public, max-age=86400");
       reply.send({ url });
     } catch {
+      // The hotel's website could not be read; ask again next time.
+      reply.header("Cache-Control", "no-cache");
       reply.status(204).send({});
     }
   });

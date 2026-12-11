@@ -15,7 +15,8 @@ const values = vi.hoisted(() => {
   };
 });
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
-vi.mock("@openmapx/core", () => ({
+vi.mock("@openmapx/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core")>()),
   useLinkedTransitDepartures: () => ({
     data: values.departures,
     attributions: [{ sourceId: "z", name: "Envelope Z" }],
@@ -42,7 +43,7 @@ describe("displayed board provenance", () => {
   it("credits only the active tab and selected mode", () => {
     render(
       <PlaceDeparturesView
-        place={{ name: "Stop" } as never}
+        place={{ name: "Stop", coordinates: [13.4, 52.5] } as never}
         modeFilter="rail"
         onBack={() => {}}
         onDepartureClick={() => {}}
@@ -63,7 +64,7 @@ describe("departures and arrivals toggle", () => {
   it("keeps the way back to departures when arrivals run out", () => {
     const renderBoard = () => (
       <PlaceDeparturesView
-        place={{ name: "Stop" } as never}
+        place={{ name: "Stop", coordinates: [13.4, 52.5] } as never}
         onBack={() => {}}
         onDepartureClick={() => {}}
       />

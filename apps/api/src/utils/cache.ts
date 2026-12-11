@@ -49,7 +49,11 @@ export async function withCacheStatus<T>(
   key: string,
   ttlSeconds: number,
   fn: () => Promise<T>,
-  opts?: { staleOnError?: boolean },
+  opts?: {
+    staleOnError?: boolean;
+    /** How long this result may be cached, when that depends on what came back. */
+    ttlFor?: (value: T) => number;
+  },
 ): Promise<CacheResult<T>> {
   const cached = await cacheGet<T>(key);
   if (cached !== null) {
@@ -72,9 +76,10 @@ export async function withCacheStatus<T>(
 
   const promise = (async () => {
     const result = await fn();
-    await cacheSet(key, result, ttlSeconds);
+    const ttl = opts?.ttlFor ? opts.ttlFor(result) : ttlSeconds;
+    await cacheSet(key, result, ttl);
     if (opts?.staleOnError) {
-      await cacheSet(`stale:${key}`, result, ttlSeconds * 3);
+      await cacheSet(`stale:${key}`, result, ttl * 3);
     }
     return result;
   })();
@@ -103,8 +108,9 @@ export async function withCache<T>(
   key: string,
   ttlSeconds: number,
   fn: () => Promise<T>,
+  opts?: { ttlFor?: (value: T) => number },
 ): Promise<T> {
-  const { data } = await withCacheStatus(key, ttlSeconds, fn);
+  const { data } = await withCacheStatus(key, ttlSeconds, fn, opts);
   return data;
 }
 
@@ -154,6 +160,8 @@ export const TTL = {
   },
   places: {
     detail: 86400,
+    /** A place some enrichment failed for: asked again soon, not kept a day without it. */
+    incompleteDetail: 300,
   },
   directions: 3600,
   isochrone: 3600,

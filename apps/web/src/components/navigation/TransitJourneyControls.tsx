@@ -129,7 +129,12 @@ export function TransitJourneyControls({
           </Box>
           <Box sx={{ textAlign: "right", flexShrink: 0, maxWidth: 120 }}>
             {Number.isFinite(departure) ? (
-              <DepartureTime {...departureTime} variant="subtitle1" fontWeight={700} />
+              <DepartureTime
+                {...departureTime}
+                location={ride?.from}
+                variant="subtitle1"
+                fontWeight={700}
+              />
             ) : (
               <Typography variant="subtitle1">{t("timeUnknown")}</Typography>
             )}

@@ -73,6 +73,27 @@ function sourceIds(e: RoadConditionEvent): string[] {
 }
 
 /**
+ * An answer no provider gave is not an empty one: when every asked provider
+ * failed, the aggregate fails too, so the caller answers unavailable and caches
+ * nothing. An empty 200 would read as a clear road, and navigation arms its
+ * closure baseline from it. Some providers failing still answers with the rest.
+ */
+function rejectWhenEveryProviderFailed(
+  settled: readonly PromiseSettledResult<unknown>[],
+  what: string,
+): void {
+  const failures = settled.filter(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (settled.length > 0 && failures.length === settled.length) {
+    throw new AggregateError(
+      failures.map((failure) => failure.reason),
+      `every ${what} provider failed`,
+    );
+  }
+}
+
+/**
  * Fans the query out to every enabled provider in parallel, tolerating
  * individual failures (`Promise.allSettled`), stamps each event with the
  * producing integration id, drops events whose `source` the operator's data-use
@@ -125,6 +146,7 @@ export async function aggregateRoadConditions(
       ctx.log.warn(`[road-conditions] provider ${providerId} failed`, res?.reason);
     }
   }
+  rejectWhenEveryProviderFailed(settled, "road conditions");
 
   const allowed =
     disallowed.size > 0
@@ -188,6 +210,7 @@ export async function aggregateRoadFlow(
       ctx.log.warn(`[road-conditions] provider ${providerId} failed getFlow`, res?.reason);
     }
   }
+  rejectWhenEveryProviderFailed(settled, "road flow");
 
   const disallowed = (await ctx.getDisallowedSourceIds?.()) ?? new Set<string>();
   return disallowed.size > 0

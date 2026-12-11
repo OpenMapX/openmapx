@@ -64,6 +64,24 @@ interface RadarMeta {
   nowcast: RadarFrame[];
 }
 
+/** Frames RainViewer published lately on one host, for viewers a refresh behind. */
+interface RecentRadarFrames {
+  host: string;
+  frames: RadarFrame[];
+}
+
+const RADAR_META_KEY = "weather:radar:meta";
+const RADAR_META_TTL_S = 300;
+const RADAR_RECENT_FRAMES_KEY = "weather:radar:recent-frames";
+/** RainViewer serves a past frame for about two hours after publishing it. */
+const RADAR_FRAME_RETENTION_S = 2 * 60 * 60;
+/** Two hours of ten-minute frames plus nowcasts, with room to spare. */
+const MAX_RECENT_RADAR_FRAMES = 64;
+
+function framePaths(meta: RadarMeta): string[] {
+  return [...meta.past, ...meta.nowcast].map((frame) => frame.path);
+}
+
 const ALLOWED_OWM_LAYERS = [
   "temp_new",
   "clouds_new",
@@ -90,42 +108,72 @@ export function setup(ctx: HostIntegrationContext): void {
     return true;
   };
 
+  /**
+   * Fetches the radar metadata from RainViewer and remembers its frames.
+   * Rejects when RainViewer cannot be reached or names an untrusted host, so
+   * nothing is cached for it.
+   */
+  const fetchRadarMeta = async (): Promise<RadarMeta> => {
+    const writer = await captureCacheWriter(ctx.cache);
+    const data = await ctx.http.get<{
+      host: string;
+      radar: { past: RadarFrame[]; nowcast: RadarFrame[] };
+    }>("https://api.rainviewer.com/public/weather-maps.json", {
+      headers: { "User-Agent": USER_AGENT },
+      timeoutMs: FETCH_TIMEOUT_MS,
+    });
+    const host = canonicalizeRainViewerHost(data.host);
+    if (!host) throw new Error("RainViewer named an untrusted host");
+    const meta: RadarMeta = {
+      host,
+      past: data.radar.past ?? [],
+      nowcast: data.radar.nowcast ?? [],
+    };
+    // A viewer keeps animating the frames it was given until its own next
+    // refresh, after RainViewer has already moved on: frames published in the
+    // last two hours stay servable from the same host, each by its own time.
+    const previous = await ctx.cache.get<RecentRadarFrames>(RADAR_RECENT_FRAMES_KEY);
+    const oldest = Date.now() / 1000 - RADAR_FRAME_RETENTION_S;
+    const frames = [
+      ...(previous?.host === host && Array.isArray(previous.frames) ? previous.frames : []),
+      ...meta.past,
+      ...meta.nowcast,
+    ]
+      .filter((frame) => typeof frame.path === "string" && frame.time >= oldest)
+      .filter((frame, index, all) => all.findIndex((f) => f.path === frame.path) === index)
+      .slice(-MAX_RECENT_RADAR_FRAMES);
+    await writer.set(RADAR_RECENT_FRAMES_KEY, { host, frames }, RADAR_FRAME_RETENTION_S);
+    return meta;
+  };
+
+  /**
+   * The current radar metadata, cached for five minutes. Both radar routes read
+   * it, so a tile asked for after the cached copy expired refreshes it instead
+   * of failing; concurrent misses share one refresh. Null when it cannot be had.
+   */
+  const loadRadarMeta = async (): Promise<RadarMeta | null> => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const meta = await ctx.cache.withCache(RADAR_META_KEY, RADAR_META_TTL_S, fetchRadarMeta);
+        const host = canonicalizeRainViewerHost(meta.host);
+        if (host) return { ...meta, host };
+        // A copy cached before hosts were checked; drop it and fetch afresh.
+        await ctx.cache.del(RADAR_META_KEY);
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  };
+
   ctx.registerRoute("GET", "/radar/meta", async (_req, reply) => {
     if (await denyIfRadarGated(reply)) return;
-    const cached = await ctx.cache.get<RadarMeta>("weather:radar:meta");
-    if (cached) {
-      const host = canonicalizeRainViewerHost(cached.host);
-      if (host) {
-        reply.send({ ...cached, host });
-        return;
-      }
-      await ctx.cache.del("weather:radar:meta");
-    }
-
-    try {
-      const writer = await captureCacheWriter(ctx.cache);
-      const data = await ctx.http.get<{
-        host: string;
-        radar: { past: RadarFrame[]; nowcast: RadarFrame[] };
-      }>("https://api.rainviewer.com/public/weather-maps.json", {
-        headers: { "User-Agent": USER_AGENT },
-        timeoutMs: FETCH_TIMEOUT_MS,
-      });
-      const host = canonicalizeRainViewerHost(data.host);
-      if (!host) {
-        reply.status(502).send({ error: "RainViewer unavailable" });
-        return;
-      }
-      const meta: RadarMeta = {
-        host,
-        past: data.radar.past ?? [],
-        nowcast: data.radar.nowcast ?? [],
-      };
-      await writer.set("weather:radar:meta", meta, 300);
-      reply.send(meta);
-    } catch {
+    const meta = await loadRadarMeta();
+    if (!meta) {
       reply.status(502).send({ error: "RainViewer unavailable" });
+      return;
     }
+    reply.send(meta);
   });
 
   // The frame path is allowlisted against the cached metadata before the
@@ -152,20 +200,25 @@ export function setup(ctx: HostIntegrationContext): void {
         return;
       }
 
-      const cached = await ctx.cache.get<RadarMeta>("weather:radar:meta");
-      const radarHost = cached ? canonicalizeRainViewerHost(cached.host) : null;
-      if (!cached || !radarHost) {
+      const meta = await loadRadarMeta();
+      if (!meta) {
         reply.status(503).send({ error: "Radar metadata not available" });
         return;
       }
 
-      const allowedPaths = [...cached.past, ...cached.nowcast].map((f) => f.path);
-      if (!allowedPaths.includes(framePath)) {
+      const recent = await ctx.cache.get<RecentRadarFrames>(RADAR_RECENT_FRAMES_KEY);
+      const oldest = Date.now() / 1000 - RADAR_FRAME_RETENTION_S;
+      const allowed =
+        framePaths(meta).includes(framePath) ||
+        (recent?.host === meta.host &&
+          Array.isArray(recent.frames) &&
+          recent.frames.some((frame) => frame.path === framePath && frame.time >= oldest));
+      if (!allowed) {
         reply.status(400).send({ error: "Invalid radar frame path" });
         return;
       }
 
-      await radarTile(radarHost, framePath)(req, reply);
+      await radarTile(meta.host, framePath)(req, reply);
     },
     { rateLimitTier: "tile" },
   );

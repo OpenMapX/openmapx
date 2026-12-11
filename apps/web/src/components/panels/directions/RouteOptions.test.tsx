@@ -47,6 +47,17 @@ it("keeps driving controls separate", () => {
   expect(screen.getByRole("checkbox", { name: "Highways" })).toBeTruthy();
 });
 
+it.each([
+  ["motorcycle", true],
+  ["walking", false],
+] as const)("offers highway and toll avoidance for %s: %s", (mode, offered) => {
+  useDirectionsStore.setState({ mode });
+  draw();
+  expect(screen.queryByRole("checkbox", { name: "Highways" }) !== null).toBe(offered);
+  expect(screen.queryByRole("checkbox", { name: "Tolls" }) !== null).toBe(offered);
+  expect(screen.getByRole("checkbox", { name: "Ferries" })).toBeTruthy();
+});
+
 it("applies surface preference and optional pace and restores automatic", () => {
   useDirectionsStore.setState({ mode: "cycling" });
   draw();

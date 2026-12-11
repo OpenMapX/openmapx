@@ -7,6 +7,7 @@ import {
   coordinateId,
   decodeShortPlusCode,
   detectShortPlusCodeCity,
+  makeId,
   matchCategorySuggestions,
   matchRecentSearches,
   parseCoordinateInput,
@@ -197,6 +198,8 @@ export function useSuggestionRows({
         ? [
             {
               id: `labeled-${lp.id}`,
+              // Opens the same place the Labels list opens, saved state included.
+              placeId: lp.placeId ?? makeId("label", { label: lp.id }),
               label,
               sublabel: lp.name + (lp.address ? ` — ${lp.address}` : ""),
               coordinates: [lp.lng, lp.lat],

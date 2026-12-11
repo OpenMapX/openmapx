@@ -296,6 +296,43 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         .values({ id: OTHER_LIST, userId: "other-import-user", name: "Other" });
       expect((await send({ listId: OTHER_LIST })).statusCode).toBe(404);
     });
+    it("keeps one label per spelling, whatever its case", async () => {
+      const writeLabel = (label: string, name: string) =>
+        app.inject({
+          method: "PUT",
+          url: `/api/saved/labels/${label}`,
+          payload: { ...point, name },
+        });
+      expect((await writeLabel("gym", "First")).statusCode).toBe(200);
+      expect((await writeLabel("Gym", "Second")).statusCode).toBe(200);
+      const rows = await fixture.db
+        .select({ label: labeledPlace.label, name: labeledPlace.name })
+        .from(labeledPlace)
+        .where(eq(labeledPlace.userId, "import-user"));
+      expect(rows).toEqual([{ label: "Gym", name: "Second" }]);
+      // Naming its own other spelling as replaced keeps the label.
+      expect(
+        (
+          await app.inject({
+            method: "PUT",
+            url: "/api/saved/labels/GYM",
+            payload: { ...point, name: "Third", replaces: "gym" },
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(
+        await fixture.db
+          .select({ label: labeledPlace.label, name: labeledPlace.name })
+          .from(labeledPlace)
+          .where(eq(labeledPlace.userId, "import-user")),
+      ).toEqual([{ label: "GYM", name: "Third" }]);
+      await expect(
+        fixture.sql`INSERT INTO labeled_place (user_id, label, name, lat, lng) VALUES ('import-user', 'gym', 'Fourth', 1, 1)`,
+      ).rejects.toThrow();
+      expect(
+        (await app.inject({ method: "DELETE", url: "/api/saved/labels/gYm" })).statusCode,
+      ).toBe(200);
+    });
     it("replaces a label atomically and keeps the old one when the new write fails", async () => {
       const writeLabel = (label: string, payload: object) =>
         app.inject({ method: "PUT", url: `/api/saved/labels/${label}`, payload });

@@ -50,6 +50,9 @@ export function GarageSyncBridge() {
         const byName = new Map(remote.vehicles.map((v) => [v.name.trim().toLowerCase(), v.id]));
         const vehicleIds = new Map<string, string>();
         const parkedIds = new Set(parking.parked.map((p) => p.vehicleId));
+        // The account's default car stays its default: a car brought from this
+        // browser only becomes the default of an account that has none.
+        let accountHasDefault = remote.vehicles.some((v) => v.isDefault);
 
         for (const vehicle of local.vehicles) {
           if (cancelled) return;
@@ -60,7 +63,11 @@ export function GarageSyncBridge() {
             continue;
           }
           const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...draft } = vehicle;
-          const created = sdk.unwrapGarageResponse(await sdk.createGarageVehicle(draft, options));
+          const isDefault = draft.isDefault && !accountHasDefault;
+          const created = sdk.unwrapGarageResponse(
+            await sdk.createGarageVehicle({ ...draft, isDefault }, options),
+          );
+          if (isDefault) accountHasDefault = true;
           byName.set(name, created.id);
           vehicleIds.set(vehicle.id, created.id);
         }

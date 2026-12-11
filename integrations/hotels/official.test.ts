@@ -100,12 +100,14 @@ describe("official hotel website acquisition", () => {
     );
   });
 
-  it("returns null when the bounded homepage request fails", async () => {
+  it("rejects when the bounded homepage request fails, so no absence is cached", async () => {
     serverMocks.safeFetchTextResponse.mockRejectedValue(
       new Error('URL host "hotel.example" is not allowed'),
     );
 
-    await expect(fetchOfficialBookingUrl("https://hotel.example", dates, log)).resolves.toBeNull();
+    await expect(fetchOfficialBookingUrl("https://hotel.example", dates, log)).rejects.toThrow(
+      "not allowed",
+    );
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
@@ -154,7 +156,7 @@ describe("official hotel website acquisition", () => {
 
     await expect(
       fetchOfficialBookingUrl("https://hotel.example", dates, log, controller.signal),
-    ).resolves.toBeNull();
+    ).rejects.toThrow("fixture canceled");
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 });

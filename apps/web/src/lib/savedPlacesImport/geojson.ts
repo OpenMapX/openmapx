@@ -83,6 +83,7 @@ export function parseGeojson(
         address,
         note,
         ...coords,
+        placeId: text(p.placeId),
         fieldContributors: parseSavedPlaceContributors(p.fieldContributors),
       }),
     ];

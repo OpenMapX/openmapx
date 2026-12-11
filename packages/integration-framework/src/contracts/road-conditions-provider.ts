@@ -43,12 +43,20 @@ export interface RoadConditionsProvider {
   /** When set, the orchestrator skips this provider for non-overlapping bboxes. */
   readonly coverage?: { bbox: BBox } | { all: true };
   getOperationalEvidence?(): Promise<OperationalEvidence>;
+  /**
+   * The situations in the box. Reject when they cannot be known (the source is
+   * unreachable, or not read yet after a start): an empty list asserts that
+   * the road is clear, and navigation and caches take it as such.
+   */
   getEvents(bbox: BBox, opts?: RoadConditionsQuery): Promise<RoadConditionEvent[]>;
   /** Every situation in the box with each effect's routing evidence; reject anything
    * incomplete. Display-only lists cannot establish routing coverage. */
   getRoutingEvents?(bbox: BBox): Promise<{ complete: true; events: RoadConditionEvent[] }>;
 
-  /** Optional live speed/congestion segments for the traffic-flow overlay. */
+  /**
+   * Optional live speed/congestion segments for the traffic-flow overlay.
+   * Rejects, like `getEvents`, when the flow cannot be known.
+   */
   getFlow?(bbox: BBox, opts?: RoadFlowQuery): Promise<RoadFlowSegment[]>;
 
   /**

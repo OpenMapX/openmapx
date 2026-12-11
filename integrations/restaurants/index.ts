@@ -7,9 +7,14 @@ import { normalizeWebsite, resolveRestaurantLinks } from "./menu.js";
 
 const POSITIVE_TTL = 7 * 24 * 60 * 60; // 7 days — menus rarely move
 const NEGATIVE_TTL = 24 * 60 * 60; // 1 day — give new menus a chance to appear
+// A website that could not be read says nothing about its menu: try it again
+// soon, without crawling a site that is down on every place opened.
+const UNREACHABLE_TTL = 15 * 60;
 
 interface CachedMenu {
   found: boolean;
+  /** The website could not be read; kept briefly, never as "no menu". */
+  unreachable?: true;
   menuUrl?: string;
   source?: string;
   format?: string;
@@ -57,12 +62,18 @@ export function setup(ctx: IntegrationContext): void {
                 orderUrl: resolved.orderUrl ?? undefined,
                 providerOrderUrls: resolved.providerOrderUrls,
               }
-            : { found: false };
-        await writer.set(cacheKey, result, result.found ? POSITIVE_TTL : NEGATIVE_TTL);
+            : resolved.unreachable
+              ? { found: false, unreachable: true }
+              : { found: false };
+        await writer.set(
+          cacheKey,
+          result,
+          result.found ? POSITIVE_TTL : result.unreachable ? UNREACHABLE_TTL : NEGATIVE_TTL,
+        );
       }
 
       if (!result.found) {
-        reply.header("Cache-Control", "public, max-age=3600");
+        reply.header("Cache-Control", result.unreachable ? "no-cache" : "public, max-age=3600");
         reply.status(204).send({});
         return;
       }

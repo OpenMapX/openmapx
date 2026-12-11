@@ -284,6 +284,7 @@ const NAMED_BY_PURPOSE: Record<string, string> = {
   data_subject_request_preservation_request_registration_key: "data_subject_request_preservation",
   data_subject_request_user_id_kind_active_key: "data_subject_request",
   integration_task_run_running_key: "integration_task_run",
+  labeled_place_user_id_lower_label_key: "labeled_place",
   mangrove_keypair_wrap_user_id_passphrase_key: "mangrove_keypair_wrap",
   offline_package_job_request_key_live_key: "offline_package_job",
   personal_vehicle_user_id_default_key: "personal_vehicle",

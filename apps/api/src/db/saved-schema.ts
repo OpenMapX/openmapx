@@ -15,6 +15,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema";
@@ -44,6 +45,8 @@ function persistedPlaceId(column: AnyPgColumn): SQL {
 
 /** Unique per account; a write that repeats a list name raises this constraint. */
 export const SAVED_LIST_NAME_UNIQUE = "saved_list_user_id_name_key";
+/** One label per account and spelling, whatever its case. */
+export const LABELED_PLACE_LABEL_UNIQUE = "labeled_place_user_id_lower_label_key";
 
 export const savedList = pgTable(
   "saved_list",
@@ -133,7 +136,8 @@ export const labeledPlace = pgTable(
       columns: [table.userId],
       foreignColumns: [user.id],
     }).onDelete("cascade"),
-    unique("labeled_place_user_id_label_key").on(table.userId, table.label),
+    // "Gym" and "gym" are one label: a second spelling must not make a second row.
+    uniqueIndex(LABELED_PLACE_LABEL_UNIQUE).on(table.userId, sql`lower(${table.label})`),
     check("labeled_place_place_id_check", persistedPlaceId(table.placeId)),
     check("labeled_place_lat_check", sql`${table.lat} between -90 and 90`),
     check("labeled_place_lng_check", sql`${table.lng} between -180 and 180`),

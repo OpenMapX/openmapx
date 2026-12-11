@@ -3,6 +3,7 @@ import {
   appendFileSync,
   chmodSync,
   copyFileSync,
+  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -24,6 +25,8 @@ import { serviceSelectionPath, writeServiceSelectionFile } from "../deployment";
 import { ensureInstanceId, readInstanceId } from "../instance-id";
 import {
   checkRecoveryKitSources,
+  parseRecoveryKitConfiguration,
+  RECOVERY_KIT_CONFIGURATION_PATH,
   RECOVERY_KIT_OPTIONAL_PATHS,
   RECOVERY_KIT_PATHS,
   readKeyFile,
@@ -320,6 +323,111 @@ describe("the recovery kit", () => {
     );
     expect(kit.unknownPaths).toEqual([]);
     expect(statSync(out).mode & 0o777).toBe(0o600);
+  });
+
+  it("records the applied generation's settings and generated secrets, owner-only, for a fresh host's render", async () => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    const ingest: LoadedService = {
+      ...service("ingest"),
+      manifest: {
+        ...service("ingest").manifest,
+        configSchema: {
+          type: "object",
+          required: ["SECRETS_KEY"],
+          properties: {
+            MODE: { type: "string" },
+            SECRETS_KEY: { type: "string", "x-openmapx-secret": true },
+          },
+        },
+      },
+    };
+    await commitConfigurationGeneration({
+      infraDir: infra,
+      services: [ingest],
+      input: {
+        domain: "maps.example.test",
+        selectedRoots: ["ingest"],
+        serviceConfigs: [{ serviceId: "ingest", values: { MODE: "saved" } }],
+        integrationConfigs: [],
+        serviceSecrets: [{ serviceId: "ingest", values: { SECRETS_KEY: "generated-value" } }],
+        transitCredentialsRevision: "c".repeat(64),
+      },
+    });
+    const out = join(tmp, "recovery-kit.tar");
+    await writeRecoveryKit(infra, out);
+    const kit = await readRecoveryKit(out);
+    const entry = kit.entries.get(RECOVERY_KIT_CONFIGURATION_PATH);
+    expect(entry?.mode).toBe(0o600);
+    expect(kit.unknownPaths).toEqual([]);
+    expect(parseRecoveryKitConfiguration(entry?.bytes ?? Buffer.alloc(0))).toEqual({
+      serviceConfigs: [{ serviceId: "ingest", values: { MODE: "saved" } }],
+      integrationConfigs: [],
+      serviceSecrets: [{ serviceId: "ingest", values: { SECRETS_KEY: "generated-value" } }],
+      transitCredentialsRevision: "c".repeat(64),
+    });
+  });
+
+  it("refuses an applied configuration the kit cannot restore, naming only the failing field", async () => {
+    const infra = await infraWithKeysJournalAndGeneration();
+    const ingest = service("ingest");
+    ingest.manifest.configSchema = {
+      type: "object",
+      properties: { SECRETS_KEY: { type: "string", "x-openmapx-secret": true } },
+    };
+    await commitConfigurationGeneration({
+      infraDir: infra,
+      services: [ingest],
+      input: {
+        domain: "maps.example.test",
+        selectedRoots: ["ingest"],
+        serviceConfigs: [],
+        integrationConfigs: [],
+        serviceSecrets: [
+          { serviceId: "ingest", values: { SECRETS_KEY: "private-secret".repeat(6_000) } },
+        ],
+      },
+    });
+    let message = "";
+    try {
+      checkRecoveryKitSources(infra);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain("The applied configuration generation cannot be recorded");
+    expect(message).toContain("serviceSecrets.0.values.SECRETS_KEY");
+    expect(message).toContain("re-apply the configuration");
+    expect(message).not.toContain("private-secret");
+    expect(message).not.toContain("is not valid in this release");
+    const out = join(tmp, "refused-recovery-kit.tar");
+    await expect(writeRecoveryKit(infra, out)).rejects.toThrow(new Error(message));
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("reads a configuration a later release extended and refuses one it cannot use without naming a value", () => {
+    const configuration = {
+      version: 1,
+      serviceConfigs: [],
+      integrationConfigs: [],
+      serviceSecrets: [{ serviceId: "ingest", values: { SECRETS_KEY: "generated-value" } }],
+    };
+    expect(
+      parseRecoveryKitConfiguration(
+        Buffer.from(JSON.stringify({ ...configuration, futureField: true })),
+      ).serviceSecrets,
+    ).toEqual(configuration.serviceSecrets);
+    for (const bytes of [
+      "{",
+      JSON.stringify({ ...configuration, version: 2 }),
+      JSON.stringify({ ...configuration, serviceSecrets: [{ serviceId: "ingest", values: 1 }] }),
+      JSON.stringify({
+        ...configuration,
+        serviceSecrets: [{ serviceId: "Bad Id", values: { SECRETS_KEY: "generated-value" } }],
+      }),
+    ]) {
+      expect(() => parseRecoveryKitConfiguration(Buffer.from(bytes))).toThrow(
+        /^The recovery kit's configuration\.json is not valid in this release$/,
+      );
+    }
   });
 
   it("records version 1 alone without a generation, no selection without the file, and present optional files", async () => {

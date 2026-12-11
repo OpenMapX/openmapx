@@ -123,4 +123,62 @@ describe("POST /directions/ev — input hardening", () => {
     expect(succeeding).toHaveBeenCalledOnce();
     expect(reply.body).toMatchObject({ provider: "routing-second" });
   });
+
+  const noRoute = (): DirectionsResult => ({ waypoints: [], routes: [], activeRouteIndex: 0 });
+  const twoEngines = (
+    first: () => Promise<DirectionsResult>,
+    second: () => Promise<DirectionsResult>,
+  ) =>
+    createRoutingHandlerEnvironment({
+      routingProviders: [
+        {
+          integrationId: "routing-first",
+          providerId: "engine-a",
+          priority: 10,
+          getRoute: vi.fn(first),
+        },
+        {
+          integrationId: "routing-second",
+          providerId: "engine-b",
+          priority: 20,
+          getRoute: vi.fn(second),
+        },
+      ],
+    });
+
+  it("asks the next engine when the first finds no route", async () => {
+    const environment = twoEngines(
+      async () => noRoute(),
+      async () => makeDirectionsResult(),
+    );
+    const reply = createRoutingTestReply();
+
+    await environment.getHandler("/directions/ev")({ body: VALID_BODY }, reply);
+
+    expect(reply.code).toBe(200);
+    expect(reply.body).toMatchObject({ provider: "routing-second" });
+    expect((reply.body as DirectionsResult).routes).toHaveLength(1);
+  });
+
+  it("answers no routes, not an outage, when no engine finds one", async () => {
+    const environment = twoEngines(
+      async () => noRoute(),
+      async () => {
+        throw new Error("second engine unavailable");
+      },
+    );
+    const reply = createRoutingTestReply();
+
+    await environment.getHandler("/directions/ev")({ body: VALID_BODY }, reply);
+
+    expect(reply.code).toBe(200);
+    expect(reply.header).toHaveBeenCalledWith("Cache-Control", "no-store");
+    expect(reply.body).toMatchObject({
+      routes: [],
+      provider: "routing-first",
+      stops: [],
+      totals: { driveSeconds: 0, chargeSeconds: 0, energyKwh: 0 },
+      warnings: [],
+    });
+  });
 });

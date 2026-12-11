@@ -14,7 +14,9 @@
       "lockedBucket": "Gesperrte Buckets behalten gelöschte Sicherungen; verwende einen Bucket ohne Objektsperre",
       "versionedBucket": "Versionierte Buckets behalten gelöschte Sicherungen; lege eine Regel an, die alte Versionen ablaufen lässt, oder verwende einen Bucket ohne Versionierung",
       "missingExpiryRule": "Lege die auf der Zielseite gezeigte Ablaufregel an",
-      "clockSkew": "Die Uhr des Hosts weicht um mehr als 15 Minuten von der des Speichers ab; prüfe die Zeitsynchronisation des Hosts"
+      "clockSkew": "Die Uhr des Hosts weicht um mehr als 15 Minuten von der des Speichers ab; prüfe die Zeitsynchronisation des Hosts",
+      "missingSettings": "Lege in den Einstellungen des Ziels den Endpunkt und den Bucket fest; bis dahin wird nichts kopiert",
+      "missingCredentials": "Lege in den Zugangsdaten des Ziels die Zugriffsschlüssel-ID und den geheimen Zugriffsschlüssel fest; bis dahin wird nichts kopiert"
     }
   }
 }

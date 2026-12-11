@@ -90,6 +90,7 @@ describe("getVehiclePositions", () => {
         secondaryLabel: "Köln Hbf -> Berlin Hbf",
         positionKind: "observed",
         tripId: "ris:j-live",
+        trainNumber: "521",
         lat: GERMANY_CENTER.lat,
         lng: GERMANY_CENTER.lng,
         bearing: 180,
@@ -123,6 +124,41 @@ describe("getVehiclePositions", () => {
     const result = await registerProvider().getVehiclePositions([5.87, 47.27, 15.04, 55.06]);
     expect(result.data).toHaveLength(1);
     expect(result.data[0]?.displayLabel).toBe("LIVE");
+    expect(result.data[0]?.positionKind).toBe("observed");
+  });
+
+  it("marks an emulated position as an estimate, not an observation", async () => {
+    mockPositions(
+      { positions: [] },
+      {
+        positions: [
+          liveEntry({
+            journeyID: "j-emulated",
+            info: { transportAtStart: { journeyNumber: 25055, category: "RB" } },
+          }),
+        ],
+      },
+    );
+
+    const result = await registerProvider().getVehiclePositions([5.87, 47.27, 15.04, 55.06]);
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0]).toMatchObject({
+      positionKind: "interpolated",
+      displayLabel: "RB 25055",
+      trainNumber: "25055",
+    });
+  });
+
+  it.each([
+    [{ journeyNumber: 578, journeyName: "ICE 578" }, "578"],
+    [{ journeyName: "IC 2013" }, "2013"],
+    [{ journeyName: "RE 5" }, undefined],
+    [{ journeyNumber: 0, journeyName: "Sonderzug" }, undefined],
+  ])("reads the train number of %j", async (transportAtStart, trainNumber) => {
+    mockPositions({ positions: [liveEntry({ info: { transportAtStart } })] }, { positions: [] });
+
+    const result = await registerProvider().getVehiclePositions([5.87, 47.27, 15.04, 55.06]);
+    expect(result.data[0]?.trainNumber).toBe(trainNumber);
   });
 
   it("returns no data when credentials are not configured", async () => {

@@ -46,6 +46,16 @@ export async function fetchReviews(
   const settled = await Promise.allSettled(
     providers.map((p) => p.getReviews(subject).then((reviews) => ({ id: p.id, reviews }))),
   );
+  const failures = settled.filter(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  // No provider answering is not "no reviews": the list would be cached as such.
+  if (failures.length === settled.length) {
+    throw new AggregateError(
+      failures.map((failure) => failure.reason),
+      "every review provider failed",
+    );
+  }
   const seen = new Set<string>();
   const merged: Review[] = [];
   for (const result of settled) {

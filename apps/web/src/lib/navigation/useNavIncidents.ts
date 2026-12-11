@@ -90,6 +90,7 @@ export function useNavIncidents(): NavIncidentResource {
   const avoidIncidents = useSettingsStore((s) => s.avoidIncidents);
   const connectivity = useNavigationStore((s) => s.connectivity);
   const setLiveDataUnavailable = useNavigationStore((s) => s.setLiveDataUnavailable);
+  const reportLiveDataSource = useNavigationStore((s) => s.reportLiveDataSource);
   // Under native authority the shell already fetches road conditions for the
   // route it is guiding, and acts on them. A second poller here would fetch the
   // same data to feed a reroute decision this page does not get to make.
@@ -124,6 +125,9 @@ export function useNavIncidents(): NavIncidentResource {
       abortRef.current?.abort();
       ownerRouteRef.current = route;
       setState(INACTIVE_STATE("disabled"));
+      // A source that is not asked has not failed: an earlier failure must not
+      // keep live data reading as unavailable for the rest of the trip.
+      reportLiveDataSource("incidents", true);
       return;
     }
 
@@ -135,6 +139,7 @@ export function useNavIncidents(): NavIncidentResource {
     if (!boxes) {
       ownerRouteRef.current = route;
       setState(INACTIVE_STATE("loading"));
+      reportLiveDataSource("incidents", true);
       return;
     }
 
@@ -155,7 +160,7 @@ export function useNavIncidents(): NavIncidentResource {
       abortRef.current = controller;
       void fetchWindow(boxes, controller.signal).then((result) => {
         if (controller.signal.aborted || ownerRouteRef.current !== route) return;
-        setLiveDataUnavailable(!result.ok);
+        reportLiveDataSource("incidents", result.ok);
         setState((prev) => {
           if (result.ok) {
             return {
@@ -182,7 +187,15 @@ export function useNavIncidents(): NavIncidentResource {
       clearInterval(timer);
       abortRef.current?.abort();
     };
-  }, [route, bucket, fetchEnabled, connectivity, active, setLiveDataUnavailable]);
+  }, [
+    route,
+    bucket,
+    fetchEnabled,
+    connectivity,
+    active,
+    setLiveDataUnavailable,
+    reportLiveDataSource,
+  ]);
 
   // The active route's snap index, rebuilt only when the route identity
   // changes (mirrors `useNavigationEngine`'s `matcherRef`/`matcherFor`).

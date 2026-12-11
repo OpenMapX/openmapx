@@ -1,4 +1,9 @@
-import { type CategoryPlace, type DataSourceResult, presentOpeningHoursInfo } from "@openmapx/core";
+import {
+  type CategoryPlace,
+  type DataSourceResult,
+  presentOpeningHoursInfo,
+  serverNow,
+} from "@openmapx/core";
 import type { I18nToken } from "@openmapx/integration-framework/strings";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 
@@ -91,7 +96,10 @@ function closedByHours(place: CategoryPlace, now: number): boolean {
  * there now: it is private or for permit holders, a space kept for one group,
  * or closed by its hours.
  */
-export function fromPlaceSearch(place: CategoryPlace, now = Date.now()): NearbyParkingPlace | null {
+export function fromPlaceSearch(
+  place: CategoryPlace,
+  now = serverNow(),
+): NearbyParkingPlace | null {
   const tags = place.osmTags ?? {};
   const access = tags.access ? OSM_ACCESS[tags.access] : undefined;
   if (!openToVisitors(access)) return null;

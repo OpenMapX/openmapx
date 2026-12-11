@@ -33,6 +33,12 @@ import { BACKUP_DIGEST_PATTERN, BACKUP_NAME_PATTERN } from "./backup-manifest";
 export const RESTORE_INSTANCE_STATE_FILE = "state/restore-instance.json";
 /** Relative to `infra/docker`: the kit's `platform.json`, which the first render reads. */
 export const RESTORE_INSTANCE_PLATFORM_FILE = "state/restore-instance-platform.json";
+/**
+ * Relative to `infra/docker`: the kit's `configuration.json`, with secrets,
+ * which both renders read. The second render's generation holds it, so that
+ * render removes it.
+ */
+export const RESTORE_INSTANCE_CONFIGURATION_FILE = "state/restore-instance-configuration.json";
 export const RESTORE_INSTANCE_STEPS = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 export type RestoreInstanceStep = `${(typeof RESTORE_INSTANCE_STEPS)[number]}`;
 

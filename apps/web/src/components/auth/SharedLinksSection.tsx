@@ -9,12 +9,14 @@ import Typography from "@mui/material/Typography";
 import { useRevokeShare, useRotateShare, useShares } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
 import { forwardRef, useState } from "react";
+import { useSavedListName } from "@/components/panels/saved/useSavedListName";
 import { ShareLinkCreated } from "@/components/share/ShareLinkCreated";
 
 export const SharedLinksSection = forwardRef<HTMLHeadingElement>(
   function SharedLinksSection(_props, headingRef) {
     const t = useTranslations("share");
     const locale = useLocale();
+    const listName = useSavedListName();
     const { data: shares } = useShares();
     const rotateShare = useRotateShare();
     const revokeShare = useRevokeShare();
@@ -46,7 +48,7 @@ export const SharedLinksSection = forwardRef<HTMLHeadingElement>(
                     label={share.targetType === "list" ? t("typeList") : t("typeRoute")}
                   />
                   <Typography sx={{ flex: 1, minWidth: 0 }} noWrap>
-                    {share.label}
+                    {share.targetType === "list" ? listName(share.label) : share.label}
                   </Typography>
                   <IconButton
                     size="small"

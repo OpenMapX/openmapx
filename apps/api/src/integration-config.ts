@@ -191,12 +191,15 @@ export async function resolveIntegrationConfigWithSourcesStrict(
       if (!retained) throw Error("Captured integration configuration unavailable");
       return structuredClone(retained);
     }
+    const declared = (manifest.configSchema?.properties ?? manifest.configSchema ?? {}) as Record<
+      string,
+      { default?: unknown; type?: string }
+    >;
+    // The switch keeps a declared default, as at cold start: an integration
+    // off by default stays off when any configuration is applied.
     const properties: Record<string, { default?: unknown; type?: string }> = {
-      ...((manifest.configSchema?.properties ?? manifest.configSchema ?? {}) as Record<
-        string,
-        { default?: unknown; type?: string }
-      >),
-      enabled: { type: "boolean" },
+      ...declared,
+      enabled: { ...declared.enabled, type: "boolean" },
     };
     const result: Record<string, ConfigValueWithSource> = {};
     for (const [key, definition] of Object.entries(properties)) {

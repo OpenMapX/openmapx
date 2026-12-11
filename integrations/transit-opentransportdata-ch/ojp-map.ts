@@ -337,7 +337,9 @@ export function buildDepartureFromStopEvent(
     service.operatingDayRef && service.journeyRef
       ? providerId(`${service.operatingDayRef}|${service.journeyRef}`)
       : providerId(service.journeyRef || `${route.id}:${scheduledAt}`);
+  const canceled = service.canceled === true || call.notServiced === true;
   const departure: Departure = {
+    ...(canceled ? { canceled: true } : {}),
     contributors: snapshotContributors(
       swissContributors(runtime, "ojp"),
       route.contributors ?? [],
@@ -409,8 +411,14 @@ function mapOjpTripLeg(
       ? providerId(`${leg.service.operatingDayRef}|${leg.service.journeyRef}`)
       : undefined;
   const routeId = routeIdFromService(leg.service);
+  const cancelled =
+    leg.kind === "timed" &&
+    (leg.service?.canceled === true ||
+      leg.boardCall?.notServiced === true ||
+      leg.alightCall?.notServiced === true);
   return {
     fieldContributors: {
+      ...(cancelled ? { cancelled: swissContributors(runtime, "ojp") } : {}),
       mode: swissContributors(runtime, "ojp"),
       route: swissContributors(runtime, "ojp"),
       from: swissContributors(runtime, "ojp"),
@@ -438,6 +446,7 @@ function mapOjpTripLeg(
       fareAssignment ? swissContributors(runtime, "ojp-fare") : [],
     ),
     _intermediateStopCount: leg.intermediateCalls.length,
+    ...(cancelled ? { cancelled: true } : {}),
     alightNameSuffix: leg.alightCall?.nameSuffix,
     boardNameSuffix: leg.boardCall?.nameSuffix,
     endTime:
@@ -636,6 +645,7 @@ export function mapJourneyStopFromCall(
   runtime: SwissProviderRuntime,
   call: OjpCall,
   datasets: SwissStopDatasets,
+  serviceCanceled = false,
 ): VehicleJourney["stops"][number] {
   const rawRef = call.stopPointRef;
   const { servicePoint, stopPoint } = rawRef ? findServicePoint(rawRef, datasets) : {};
@@ -645,6 +655,7 @@ export function mapJourneyStopFromCall(
   const scheduledDeparture = call.departureTimetabled;
   const expectedDeparture = call.departureEstimated;
   return {
+    ...(serviceCanceled || call.notServiced ? { canceled: true } : {}),
     contributors: swissContributors(
       runtime,
       "ojp",

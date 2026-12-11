@@ -89,3 +89,17 @@ describe("DateTimeField", () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 });
+
+it("limits the selectable dates when bounds are given", () => {
+  render(
+    <DateTimeField
+      label="Pickup"
+      value=""
+      onChange={() => {}}
+      minDate="2026-12-10"
+      maxDate="2027-01-08"
+    />,
+  );
+  expect(dateInput().min).toBe("2026-12-10");
+  expect(dateInput().max).toBe("2027-01-08");
+});

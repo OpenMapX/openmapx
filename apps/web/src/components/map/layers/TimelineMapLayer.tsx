@@ -13,15 +13,22 @@ import type * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef } from "react";
 import { calendarDateInTimeZone } from "@/components/panels/timeline/TimelineDayHeader";
 import { useMap } from "@/integration-api/map/MapContext";
-import { getMapClickOwner } from "@/integration-api/map/mapClickOwnership";
 import type { MapLayerGroup, SlottedLayer } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
+import { useMapOverlayInteraction } from "@/integration-api/map/useMapOverlayInteraction";
 import { PRIMARY_BLUE_HEX } from "@/integration-api/runtime/theme";
 
 export const PERSONAL_TIMELINE_TRACKS_SOURCE_ID = "personal-timeline-tracks-source";
 export const PERSONAL_TIMELINE_VISITS_SOURCE_ID = "personal-timeline-visits-source";
 export const PERSONAL_TIMELINE_TRACKS_LAYER_ID = "personal-timeline-tracks-layer";
 export const PERSONAL_TIMELINE_VISITS_LAYER_ID = "personal-timeline-visits-layer";
+// Queried together, so a visit drawn over its track is the one picked.
+const TIMELINE_INTERACTIVE_LAYER_IDS = [
+  PERSONAL_TIMELINE_VISITS_LAYER_ID,
+  PERSONAL_TIMELINE_TRACKS_LAYER_ID,
+];
+// Above context overlays such as air quality, below search results and saved places.
+const TIMELINE_INTERACTION_PRIORITY = 100;
 
 function withSlot(
   layer: maplibregl.AddLayerObject,
@@ -84,7 +91,7 @@ function buildTimelineLayerGroup(
 }
 
 function ActiveTimelineGeometry({ ownerId, date }: { ownerId: string; date: string }) {
-  const { mapRef, fitBounds } = useMap();
+  const { fitBounds } = useMap();
   const dayQuery = usePersonalTimelineDay(ownerId, date, true);
   const selectedEntryId = usePersonalTimelineStore((state) => state.selectedEntryId);
   const selectEntry = usePersonalTimelineStore((state) => state.selectEntry);
@@ -112,40 +119,18 @@ function ActiveTimelineGeometry({ ownerId, date }: { ownerId: string; date: stri
     );
   }, [date, day, fitBounds, ownerId]);
 
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !day) return;
-
-    const onClick = (event: maplibregl.MapLayerMouseEvent) => {
-      if (getMapClickOwner(event)) return;
-      const id = event.features?.[0]?.properties?.id;
+  // Through the overlay arbiter, which also tells the plain-map click handler
+  // the click was taken: a tap on the track used to drop a pin under it too.
+  useMapOverlayInteraction({
+    id: "personal-timeline",
+    layerIds: TIMELINE_INTERACTIVE_LAYER_IDS,
+    priority: TIMELINE_INTERACTION_PRIORITY,
+    enabled: !!day,
+    onClick: ({ features }) => {
+      const id = features.find((feature) => feature.properties?.id)?.properties?.id;
       if (typeof id === "string" && id.length > 0) selectEntry(id);
-    };
-    const onEnter = () => {
-      map.getCanvas().style.cursor = "pointer";
-    };
-    const onLeave = () => {
-      map.getCanvas().style.cursor = "";
-    };
-
-    for (const layerId of [PERSONAL_TIMELINE_TRACKS_LAYER_ID, PERSONAL_TIMELINE_VISITS_LAYER_ID]) {
-      map.on("click", layerId, onClick);
-      map.on("mouseenter", layerId, onEnter);
-      map.on("mouseleave", layerId, onLeave);
-    }
-
-    return () => {
-      for (const layerId of [
-        PERSONAL_TIMELINE_TRACKS_LAYER_ID,
-        PERSONAL_TIMELINE_VISITS_LAYER_ID,
-      ]) {
-        map.off("click", layerId, onClick);
-        map.off("mouseenter", layerId, onEnter);
-        map.off("mouseleave", layerId, onLeave);
-      }
-      map.getCanvas().style.cursor = "";
-    };
-  }, [day, mapRef, selectEntry]);
+    },
+  });
 
   return null;
 }

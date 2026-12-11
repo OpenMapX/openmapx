@@ -164,7 +164,9 @@ const mockReloadIntegrations = vi
   .mockResolvedValue({ message: "Integrations reloaded", reloaded: 1, enabled: 1 });
 const mockResolveConfigWithSources = vi.fn().mockResolvedValue({});
 
+const mockBuiltInConfigRefusal = vi.fn(async (..._args: unknown[]): Promise<string | null> => null);
 vi.mock("../../integration-host.js", () => ({
+  builtInConfigRefusal: (...args: unknown[]) => mockBuiltInConfigRefusal(...args),
   inspectIntegrationRuntime: () => null,
   getAllIntegrations: (...args: unknown[]) => mockGetAllIntegrations(...args),
   getIntegration: (...args: unknown[]) => mockGetIntegration(...args),
@@ -583,6 +585,31 @@ describe("actual integration producers through generated SDK", () => {
       }
     },
   );
+  it("refuses with 400, applying nothing, a setting the built-in integration refuses", async () => {
+    const sdk = await import("@openmapx/core/api-admin-sdk"),
+      { app, client } = await wire();
+    const id = MOCK_INTEGRATION.id;
+    const refusal = "An http:// endpoint must be on a private or loopback address";
+    mockBuiltInConfigRefusal.mockResolvedValueOnce(refusal);
+    try {
+      const response = await sdk.patchAdminIntegrationConfig(
+        id,
+        { nested: { count: 9 } },
+        { "idempotency-key": crypto.randomUUID() },
+        { client },
+      );
+      expect(response).toMatchObject({
+        status: 400,
+        data: { error: "Invalid configuration", errors: [refusal] },
+      });
+      expect(mockBuiltInConfigRefusal).toHaveBeenLastCalledWith(expect.objectContaining({ id }), {
+        nested: { count: 9 },
+      });
+      expect(mockApply).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
   it.each(["patch", "enable", "disable"] as const)(
     "does not perform a route-local inverse after an older ordinary %s producer fails",
     async (kind) => {

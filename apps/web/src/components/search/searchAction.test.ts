@@ -251,3 +251,23 @@ describe("resolveLabeledPlaceAction", () => {
     });
   });
 });
+
+it.each([
+  ["its stored place id", "osm:node/42", "osm:node/42"],
+  ["its label handle", "label:row-1", "label:row-1"],
+])("opens a labelled row as the place it labels, by %s", (_, placeId, id) => {
+  const action = resolveSearchAction(
+    {
+      id: "labeled-row-1",
+      placeId,
+      label: "Home",
+      sublabel: "Flat — Hauptstraße 1",
+      type: "labeled_place",
+      coordinates: HAMBURG,
+    },
+    { ...context, recordHistory: false },
+  );
+  expect(action.kind === "select" && action.target.kind === "place" && action.target.place.id).toBe(
+    id,
+  );
+});

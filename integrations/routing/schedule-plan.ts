@@ -72,10 +72,22 @@ function wallClockIn(instantMs: number, timeZone: string): string {
 }
 
 export interface SchedulePlanHooks {
-  onProviderCall?: (providerId: string, outcome: "ok" | "error", durationMs: number) => void;
+  onProviderCall?: (
+    providerId: string,
+    outcome: "ok" | "empty" | "error",
+    durationMs: number,
+  ) => void;
 }
 
-type ChainCall = (waypoints: [number, number][], options: RoutingOptions) => Promise<ServedRoute>;
+/**
+ * The first route an eligible engine finds, or `null` when an engine answered
+ * that no route connects the waypoints and none found one. Rejects only when
+ * every engine failed to answer.
+ */
+type ChainCall = (
+  waypoints: [number, number][],
+  options: RoutingOptions,
+) => Promise<ServedRoute | null>;
 
 export async function runSchedulePlan(
   request: ParsedScheduleRequest,
@@ -110,25 +122,36 @@ export async function runSchedulePlan(
   const callChain: ChainCall = async (waypoints, options) => {
     let lastError: unknown;
     let previousId: string | undefined;
+    // An engine that finds no route says so; the next may still find one, so
+    // "no route" is the answer only once none does, as for plain directions.
+    let noRoute = false;
     for (const entry of eligible) {
       const candidate = entry.resolved;
       const startedAt = performance.now();
+      let route: Route | undefined;
       try {
         const result = captureRoutingResult(
           await candidate.provider.getRoute(waypoints, request.travelMode, options),
           candidate,
         );
-        const route = result.routes[result.activeRouteIndex] ?? result.routes[0];
-        if (!route) throw new Error("provider returned no route");
-        hooks.onProviderCall?.(candidate.integrationId, "ok", performance.now() - startedAt);
-        if (previousId) noteFallback(previousId, candidate.integrationId);
-        return { route, servedBy: entry };
+        route = result.routes[result.activeRouteIndex] ?? result.routes[0];
       } catch (error) {
         hooks.onProviderCall?.(candidate.integrationId, "error", performance.now() - startedAt);
         previousId = candidate.integrationId;
         lastError = routingChainError(lastError, error);
+        continue;
       }
+      if (!route) {
+        hooks.onProviderCall?.(candidate.integrationId, "empty", performance.now() - startedAt);
+        previousId = candidate.integrationId;
+        noRoute = true;
+        continue;
+      }
+      hooks.onProviderCall?.(candidate.integrationId, "ok", performance.now() - startedAt);
+      if (previousId) noteFallback(previousId, candidate.integrationId);
+      return { route, servedBy: entry };
     }
+    if (noRoute) return null;
     throw lastError ?? new Error("All routing providers failed");
   };
 
@@ -201,6 +224,10 @@ export async function runSchedulePlan(
         ? { arriveBy: wallClockIn(instantMs, zone) }
         : { departAt: wallClockIn(instantMs, zone) }),
     });
+    // No route between the leg's ends: the walk reports it unreachable. A
+    // failure to answer rejects instead and fails the plan, so an outage is
+    // never served, or cached, as an unreachable stop.
+    if (call === null) return null;
     return { seconds: call.route.duration, payload: call };
   };
 
@@ -215,7 +242,7 @@ export async function runSchedulePlan(
     (payload): payload is ServedRoute => payload !== undefined,
   );
   const legRoutes = retained.map((call) => call.route);
-  // Every leg failed. There is no geometry to draw, but the schedule still
+  // No leg has a route. There is no geometry to draw, but the schedule still
   // carries the `unreachable` violation that explains why, and the caller needs
   // that far more than it needs an exception.
   const routes = legRoutes.length > 0 ? [concatenateRoutes(legRoutes)] : [];
@@ -226,8 +253,10 @@ export async function runSchedulePlan(
  * A dwell-only trip on an engine that models service time natively is one round
  * trip, and the engine's own clock advances across each stop, so later legs are
  * costed for the later hour. Returns `null` when the request or the chain does
- * not qualify, or when the engine did not return one leg per requested segment —
- * in which case the caller falls through to leg chaining rather than guessing.
+ * not qualify, when no engine finds a route through every waypoint, or when the
+ * engine did not return one leg per requested segment — in which case the
+ * caller falls through to leg chaining, which finds the leg that cannot be
+ * routed, rather than guessing.
  */
 async function trySingleCall(
   request: ParsedScheduleRequest,
@@ -246,6 +275,7 @@ async function trySingleCall(
     ...(anchor.kind === "departAt" ? { departAt: anchor.wallClock } : {}),
     ...(anchor.kind === "arriveBy" ? { arriveBy: anchor.wallClock } : {}),
   });
+  if (call === null) return null;
 
   const legSeconds = call.route.legs.map((leg) => leg.duration);
   if (legSeconds.length !== request.waypoints.length - 1) return null;

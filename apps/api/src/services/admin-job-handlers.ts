@@ -15,7 +15,11 @@ import { activeBackupInterruption } from "./backup-interruption";
 import { invalidateBackupInventory, readBackupInventory } from "./backup-status";
 import { deleteTargetCopy } from "./backup-targets/delete-copy";
 import { invalidateTargetListing } from "./backup-targets/listing";
-import { activeBackupTarget, NO_BACKUP_TARGET_MESSAGE } from "./backup-targets/registry";
+import {
+  activeBackupTarget,
+  NO_BACKUP_TARGET_MESSAGE,
+  targetNotSetUp,
+} from "./backup-targets/registry";
 import { UNKNOWN_INSTANCE_ID_MESSAGE } from "./backup-targets/retention";
 import { INTERRUPTED_BY_UPDATE } from "./job-interruption";
 import { type JobContext, jobRunner } from "./job-runner";
@@ -109,8 +113,8 @@ function deleteLocations(input: unknown, retention: boolean): BackupLocation[] {
 
 /**
  * Deletes this instance's copy of `name` on the enabled target and returns
- * the objects deleted. Without a target, a delete that named the target
- * fails and any other skips it (null). A delete that did not name the target
+ * the objects deleted. Without a target, or with one that is not set up, a
+ * delete that named the target fails and any other skips it (null). A delete that did not name the target
  * tries it at best: a failure there is logged and returned, and the local
  * delete goes ahead, leaving the copy to off-host retention and the bucket's
  * expiry rule.
@@ -123,6 +127,12 @@ async function deleteCopyOnTarget(
   const target = activeBackupTarget();
   if (!target) {
     if (named) throw new Error(NO_BACKUP_TARGET_MESSAGE);
+    return null;
+  }
+  // A target that is not set up holds no copy this instance could reach.
+  const notSetUp = targetNotSetUp(target.provider);
+  if (notSetUp) {
+    if (named) throw notSetUp;
     return null;
   }
   try {
@@ -156,8 +166,14 @@ async function deleteCopyOnTarget(
  * when no copy was enqueued.
  */
 async function enqueueCopyOfCreated(ctx: JobContext, name: string): Promise<string | null> {
-  if (!activeBackupTarget()) {
+  const target = activeBackupTarget();
+  if (!target) {
     await ctx.log(`No backup target is enabled, so ${name} is not copied off the host`);
+    return null;
+  }
+  const notSetUp = targetNotSetUp(target.provider);
+  if (notSetUp) {
+    await ctx.log(`${notSetUp.message} (${name} is not copied off the host)`);
     return null;
   }
   for (const type of BACKUP_LONG_JOB_TYPES) {

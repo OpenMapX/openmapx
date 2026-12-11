@@ -111,7 +111,8 @@ export async function disallowedPhotoIntegrationIds(
  * When `osmTags` are provided in the query, providers that support tag-based
  * lookups will include those results with higher priority.
  *
- * Never throws — individual provider failures are silently dropped.
+ * Individual provider failures are dropped; when every provider failed the
+ * search rejects, since an empty gallery would be cached as "no photos here".
  */
 export async function searchPhotos(
   query: PhotoQuery,
@@ -123,6 +124,20 @@ export async function searchPhotos(
   const results = await Promise.allSettled(
     providers.map((p) => p.search({ ...query, limit: perProvider })),
   );
+  // The OSM image-tag provider has nothing to ask without tags; it answers
+  // empty without acquiring anything, so it does not count as having answered.
+  const asked = results.filter(
+    (_, index) => providers[index]?.id !== OSM_IMAGES_PROVIDER_ID || query.osmTags,
+  );
+  const failures = asked.filter(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  );
+  if (asked.length > 0 && failures.length === asked.length) {
+    throw new AggregateError(
+      failures.map((failure) => failure.reason),
+      "every photo provider failed",
+    );
+  }
 
   // OSM image tags first (highest priority), then provider results
   const all: PlacePhoto[] = [];

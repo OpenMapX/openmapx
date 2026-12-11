@@ -4,7 +4,12 @@ import {
 } from "@openmapx/core/api-contracts";
 import { integrationEnvVarName, type LoadedIntegration } from "@openmapx/integration-framework";
 import type { FastifyInstance } from "fastify";
-import { getAllIntegrations, getIntegration, inspectIntegrationRuntime } from "../integration-host";
+import {
+  builtInConfigRefusal,
+  getAllIntegrations,
+  getIntegration,
+  inspectIntegrationRuntime,
+} from "../integration-host";
 import {
   createDirectAdminOpsKey,
   DIRECT_OPS_IDEMPOTENCY_HEADER,
@@ -297,6 +302,10 @@ export async function adminIntegrationsRoute(app: FastifyInstance): Promise<void
     }
     if (Object.keys(updates).length === 0) {
       return reply.status(400).send({ error: "No valid fields to update" });
+    }
+    const refusal = await builtInConfigRefusal(integration, updates);
+    if (refusal !== null) {
+      return reply.status(400).send({ error: "Invalid configuration", errors: [refusal] });
     }
 
     const reloadResult = await persistAndApplyIntegrationConfig({

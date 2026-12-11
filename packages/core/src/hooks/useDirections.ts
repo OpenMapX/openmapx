@@ -3,6 +3,7 @@ import { type FetchDirectionsParams, fetchDirections } from "../api/directions";
 import { type BikeRoutingOptions, bicycleOptions } from "../routing/bicycleOptions";
 import type { LngLat } from "../types/geometry";
 import type { TravelMode } from "../types/routing";
+import { honoursRoadAvoidance } from "../utils/roadAvoidance";
 import { useRoadConditionLease } from "./useRoadConditionLease";
 
 export interface DirectionsQueryParams extends BikeRoutingOptions {
@@ -24,13 +25,13 @@ export interface DirectionsQueryParams extends BikeRoutingOptions {
   provider?: string;
 }
 
-// Highways and tolls only apply to driving; the UI hides their toggles for
-// other modes, so a stale flag (set while driving) must never reach a cycling /
-// walking route. Ferries can be avoided on foot or bike too, so it is not gated.
+// Highways and tolls only apply to motorised modes, so a stale flag must never
+// reach a cycling or walking route.
 function effectiveAvoid(mode: TravelMode, avoidHighways: boolean, avoidTolls: boolean) {
+  const honoured = honoursRoadAvoidance(mode);
   return {
-    avoidHighways: mode === "driving" && avoidHighways,
-    avoidTolls: mode === "driving" && avoidTolls,
+    avoidHighways: honoured && avoidHighways,
+    avoidTolls: honoured && avoidTolls,
   };
 }
 

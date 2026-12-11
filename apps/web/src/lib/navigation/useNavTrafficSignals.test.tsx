@@ -87,7 +87,8 @@ describe("useNavTrafficSignals approach ways", () => {
     match.answer = () => window({ failed: true, geometry: [] });
     start();
     renderHook(() => useNavTrafficSignals());
-    await waitFor(() => expect(useNavigationStore.getState().liveDataUnavailable).toBe(false));
+    // The failed lookup is reported as live data being unavailable.
+    await waitFor(() => expect(useNavigationStore.getState().liveDataUnavailable).toBe(true));
     expect(useNavigationStore.getState().approachWayIds ?? {}).toEqual({});
   });
 });
@@ -117,7 +118,8 @@ describe("useNavTrafficSignals signal evidence", () => {
     match.answer = () => window({ failed: true, geometry: [] });
     start();
     renderHook(() => useNavTrafficSignals());
-    await waitFor(() => expect(useNavigationStore.getState().liveDataUnavailable).toBe(false));
+    // The failed lookup is reported as live data being unavailable.
+    await waitFor(() => expect(useNavigationStore.getState().liveDataUnavailable).toBe(true));
     expect(useNavigationStore.getState().signalSpans).toEqual([]);
     expect(useNavigationStore.getState().signalsAlong).toBeNull();
   });

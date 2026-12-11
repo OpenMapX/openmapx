@@ -3,14 +3,33 @@
 import Box from "@mui/material/Box";
 import Skeleton from "@mui/material/Skeleton";
 import Typography from "@mui/material/Typography";
-import { useSunTimes } from "@openmapx/core";
+import { timeZoneAt, tzOffsetMinutes, useSunTimes } from "@openmapx/core";
 import { useTranslations } from "next-intl";
+import { useMemo } from "react";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 
 interface Props {
   lat: number;
   lng: number;
+}
+
+/**
+ * The zone to show the place's sun times in. The server's zone comes first;
+ * a browser whose Intl data predates it (a newly introduced or renamed IANA
+ * id) would throw formatting with it, so the offline lookup for the
+ * coordinate stands in, and UTC, labelled as such, when neither is known.
+ */
+export function sunTimesZone(
+  serverZone: string | undefined,
+  lat: number,
+  lng: number,
+  at: Date = new Date(),
+): { timeZone: string; labelled: boolean } {
+  for (const zone of [serverZone, timeZoneAt(lat, lng)]) {
+    if (zone && tzOffsetMinutes(at, zone) !== null) return { timeZone: zone, labelled: false };
+  }
+  return { timeZone: "UTC", labelled: true };
 }
 
 function formatDayLength(seconds: number): string {
@@ -23,6 +42,7 @@ export function PlaceSunTimes({ lat, lng }: Props) {
   const t = useTranslations("sunTimes");
   const dtf = useDateTimeFormat();
   const { data, isLoading } = useSunTimes(lat, lng);
+  const zone = useMemo(() => sunTimesZone(data?.timezone, lat, lng), [data?.timezone, lat, lng]);
 
   if (isLoading)
     return (
@@ -34,8 +54,7 @@ export function PlaceSunTimes({ lat, lng }: Props) {
 
   if (!data) return null;
 
-  const tz = data.timezone;
-  const fmt = (iso: string) => dtf.time(iso, { timeZone: tz });
+  const fmt = (iso: string) => dtf.time(iso, { timeZone: zone.timeZone });
 
   return (
     <Box sx={{ py: 1 }}>
@@ -75,6 +94,12 @@ export function PlaceSunTimes({ lat, lng }: Props) {
           {fmt(data.astronomicalTwilightEnd)}
         </Typography>
       </Box>
+
+      {zone.labelled && (
+        <Typography sx={{ fontSize: 12, color: "text.secondary", mt: 0.5 }}>
+          {t("timesInUtc")}
+        </Typography>
+      )}
 
       <SectionAttribution attributions={data.contributors ?? []} />
     </Box>

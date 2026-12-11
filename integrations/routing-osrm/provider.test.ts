@@ -477,3 +477,32 @@ describe("osrmService admission ceiling", () => {
     expect(wrapped.admissionCeiling?.()).toEqual({ perMinute: 60, perDay: 10_000 });
   });
 });
+
+describe("osrmService trips without a route", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const waypoints: [number, number][] = [
+    [0, 0],
+    [0.001, 0],
+  ];
+
+  it.each(["NoRoute", "NoSegment"])("answers no routes for OSRM's %s", async (code) => {
+    vi.stubGlobal("fetch", async () => Response.json({ code, message: "x" }, { status: 400 }));
+    await expect(osrmService.getRoute(waypoints, "driving")).resolves.toEqual({
+      waypoints,
+      routes: [],
+      activeRouteIndex: 0,
+    });
+  });
+
+  it("fails on any other OSRM error", async () => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ code: "InvalidQuery", message: "x" }, { status: 400 }),
+    );
+    await expect(osrmService.getRoute(waypoints, "driving")).rejects.toThrow("OSRM error 400");
+    vi.stubGlobal("fetch", async () => new Response("bad gateway", { status: 502 }));
+    await expect(osrmService.getRoute(waypoints, "driving")).rejects.toThrow("OSRM error 502");
+    // A server error is not an answer, whatever code its body carries.
+    vi.stubGlobal("fetch", async () => Response.json({ code: "NoRoute" }, { status: 503 }));
+    await expect(osrmService.getRoute(waypoints, "driving")).rejects.toThrow("OSRM error 503");
+  });
+});

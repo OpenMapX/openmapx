@@ -396,9 +396,9 @@ describe("Wikimedia photo provider — geosearch", () => {
     expect(geoUrl).toContain("ggsradius=500");
   });
 
-  it("returns an empty array when the geosearch call fails", async () => {
+  it("rejects when the geosearch call fails, rather than answering no photos", async () => {
     routes = {}; // every fetch resolves to 404.
 
-    expect(await wikimediaProvider.search({ lat: 48.8584, lng: 2.2945 })).toEqual([]);
+    await expect(wikimediaProvider.search({ lat: 48.8584, lng: 2.2945 })).rejects.toThrow();
   });
 });

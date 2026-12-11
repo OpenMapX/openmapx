@@ -175,7 +175,7 @@ describe("directionsQueryKey", () => {
 });
 
 describe("directionsRequestFor", () => {
-  it("is the request a motorcycle route was fetched with: no highway or toll avoidance", () => {
+  it("is the request a motorcycle route was fetched with, highway and toll avoidance included", () => {
     expect(
       directionsRequestFor({
         waypoints,
@@ -191,8 +191,8 @@ describe("directionsRequestFor", () => {
     ).toEqual({
       waypoints,
       mode: "motorcycle",
-      avoidHighways: false,
-      avoidTolls: false,
+      avoidHighways: true,
+      avoidTolls: true,
       avoidFerries: true,
       avoidClosures: true,
       units: "imperial",

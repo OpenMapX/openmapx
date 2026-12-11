@@ -517,9 +517,12 @@ export {
 } from "./recoverable-lock";
 export {
   checkRecoveryKitSources,
+  parseRecoveryKitConfiguration,
+  RECOVERY_KIT_CONFIGURATION_PATH,
   RECOVERY_KIT_OPTIONAL_PATHS,
   RECOVERY_KIT_PATHS,
   type RecoveryKit,
+  type RecoveryKitConfiguration,
   type RecoveryKitEntry,
   type RecoveryKitJournalSummary,
   readKeyFile,
@@ -650,6 +653,7 @@ export {
 export {
   assertNoRestoreInProgress,
   RESTORE_IN_PROGRESS_MESSAGE,
+  RESTORE_INSTANCE_CONFIGURATION_FILE,
   RESTORE_INSTANCE_PLATFORM_FILE,
   RESTORE_INSTANCE_PROBLEM_MAX_LENGTH,
   RESTORE_INSTANCE_STATE_FILE,

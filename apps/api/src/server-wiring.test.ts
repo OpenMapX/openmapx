@@ -434,6 +434,7 @@ describe("corsOptions", () => {
     expect(res.headers["access-control-expose-headers"]).toContain("ETag");
     expect(res.headers["access-control-expose-headers"]).toContain("Content-Range");
     expect(res.headers["access-control-expose-headers"]).toContain("X-OpenMapX-Fetched-At");
+    expect(res.headers["access-control-expose-headers"]).toContain("Date");
     expect(res.headers["access-control-expose-headers"]).toContain("X-OpenMapX-Stale");
     expect(res.headers["access-control-expose-headers"]).toContain("X-OpenMapX-Truncated");
     expect(res.headers["access-control-expose-headers"]).toContain("X-OpenMapX-Sources");

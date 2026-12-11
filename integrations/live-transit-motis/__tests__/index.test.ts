@@ -95,11 +95,21 @@ describe("live-transit-motis provider", () => {
       {
         id: "ms:vehicle-1",
         provider: "transit-motis-local",
-        tripId: "ms:trip-1",
+        tripId: "ms:20260831_11:20_de-DELFI_3509110349",
         mode: "rail",
         label: "ICE 612",
         lat: 50.1,
         lng: 8.6,
+        updatedAt: "2026-08-31T12:00:00.000Z",
+      },
+      {
+        id: "mo:20260831_11:40_no-Entur_VYG:ServiceJourney:2273_764892-R",
+        provider: "transitous",
+        tripId: "mo:20260831_11:40_no-Entur_VYG:ServiceJourney:2273_764892-R",
+        mode: "rail",
+        label: "L1",
+        lat: 59.9,
+        lng: 10.7,
         updatedAt: "2026-08-31T12:00:00.000Z",
       },
     ]);
@@ -129,8 +139,17 @@ describe("live-transit-motis provider", () => {
         mode: "rail",
         displayLabel: "ICE 612",
         positionKind: "interpolated",
+        trainNumber: "612",
+      }),
+      expect.objectContaining({
+        displayLabel: "L1",
+        positionKind: "interpolated",
+        scheduledJourney: { id: "VYG:ServiceJourney:2273_764892-R", operatingDay: "2026-08-31" },
       }),
     ]);
+    expect(result?.data[0]).not.toHaveProperty("scheduledJourney");
+    // "L1" names a line, not a run.
+    expect(result?.data[1]).not.toHaveProperty("trainNumber");
   });
 
   it("maps MOTIS alerts on a stop to ServiceAlerts", async () => {

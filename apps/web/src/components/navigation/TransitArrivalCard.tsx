@@ -10,6 +10,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { tripPlaceName } from "@/components/panels/directions/transitSummary";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { useTripEndLabels } from "@/lib/navigation/useTripEndLabels";
+import { transitClockText } from "@/lib/transitTime";
 
 /**
  * Transit arrival summary: names the destination and recaps the trip (total
@@ -44,7 +45,8 @@ export function TransitArrivalCard({
             </Typography>
           )}
           <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            {formatDuration(itinerary.duration, locale)} · {fmt.time(itinerary.endTime)}
+            {formatDuration(itinerary.duration, locale)} ·{" "}
+            {transitClockText(fmt.time, itinerary.endTime, last?.to)}
           </Typography>
         </Box>
       </Box>

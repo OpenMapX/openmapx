@@ -80,6 +80,7 @@ export {
   roadConditionFeatureToEvent,
 } from "./roadConditions";
 export { fetchRouteMatchWindow, type RouteMatchWindow } from "./routeAttributes";
+export { serverNow } from "./serverClock";
 export { fetchSpeedLimit } from "./speedLimit";
 export { searchStreetLevelImages } from "./streetLevel";
 export { fetchTrafficSignals } from "./trafficSignals";

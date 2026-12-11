@@ -1850,6 +1850,11 @@
             "minimum": -180,
             "maximum": 180
           },
+          "placeId": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^(?!(?:style-poi|saved|label|coordinate):)[a-z][a-z0-9-]*:.+$"
+          },
           "note": {
             "type": "string",
             "maxLength": 2000
@@ -243513,6 +243518,12 @@
                           "enum": [
                             "live",
                             "snapshot"
+                          ]
+                        },
+                        "placesTruncated": {
+                          "type": "boolean",
+                          "enum": [
+                            true
                           ]
                         }
                       },

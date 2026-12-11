@@ -677,30 +677,26 @@ rehearsal_manual_backup() {
 rehearsal_destroy_old_instance() {
   step "Publish release R2 and install its launcher"
   publish_release
-  local r2_image r2_id references reference id
+  local r2_image r2_id containers container id
   r2_image="$(release_image update-smoke-r2 ops-agent)" || fail "R2 has no ops-agent image"
   install_launcher "$r2_image" "$new_launcher"
   r2_id="$(docker image inspect --format '{{.Id}}' "$r2_image")" || fail "R2's ops-agent image is missing"
 
   step "Record the images the old instance runs"
-  local images_file="$old_dir/infra/docker/state/ops-agent/configuration/current/images.json"
-  references="$(sudo -n cat "$images_file" | node -e '
-    const { images } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-    for (const id of new Set(Object.values(images))) console.log(id);
-  ')" || fail "the old generation's images.json cannot be read"
-  # The extension's services and every other container of the stack as well,
-  # whatever images.json lists.
-  references+=$'\n'"$(docker ps --all --filter "label=com.docker.compose.project=$project" --format '{{.Image}}')"
+  # Include extension containers, but not services that are not running. The
+  # ps image display can omit a digest, making a later lookup assume :latest.
+  containers="$(docker ps --quiet --filter "label=com.docker.compose.project=$project" --filter status=running)" ||
+    fail "the old instance's running containers cannot be listed"
   removed_images="$work/removed-images.txt"
   : >"$removed_images"
-  while IFS= read -r reference; do
-    [[ -n "$reference" ]] || continue
-    id="$(docker image inspect --format '{{.Id}}' "$reference")" || fail "the image $reference is missing"
+  while IFS= read -r container; do
+    [[ -n "$container" ]] || continue
+    id="$(docker inspect --format '{{.Image}}' "$container")" || fail "the container $container cannot be inspected"
     [[ "$id" != "$r2_id" ]] || continue
     grep -qF "$id " "$removed_images" && continue
     docker image inspect --format '{{.Id}} {{range .RepoDigests}}{{.}} {{end}}{{range .RepoTags}}{{.}} {{end}}' "$id" \
-      >>"$removed_images"
-  done <<<"$references"
+      >>"$removed_images" || fail "the image $id of container $container is missing"
+  done <<<"$containers"
   [[ -s "$removed_images" ]] || fail "the old instance ran no images"
 
   step "Destroy the old instance"

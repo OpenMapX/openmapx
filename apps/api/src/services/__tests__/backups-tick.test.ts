@@ -81,6 +81,7 @@ let state: {
   attention: Array<["raise", AttentionInput] | ["resolve", string]>;
   nextId: number;
   targetId: string | null;
+  targetNotSetUp: boolean;
   sidecarObjects: Set<string> | null;
   targetRuns: Array<{
     targetId: string;
@@ -257,6 +258,7 @@ const deps: BackupsTickDeps = {
     return id;
   },
   activeTargetId: () => state.targetId,
+  activeTargetNotSetUp: () => state.targetNotSetUp,
   targetSidecarObjects: async () => state.sidecarObjects,
   failedCopies: async (name) =>
     state.jobs.filter(
@@ -321,6 +323,7 @@ beforeEach(() => {
     attention: [],
     nextId: 0,
     targetId: null,
+    targetNotSetUp: false,
     sidecarObjects: new Set(),
     targetRuns: [],
     raisedCopyFailureKeys: [],
@@ -1047,6 +1050,32 @@ describe("runBackupsTick, copy step", () => {
       expect.arrayContaining([`backup-copy-failed:${TARGET}`, "backup-offhost-unencrypted"]),
     );
     expect(state.attention).toContainEqual(["resolve", "backup-copy-failed:backup-target-old"]);
+  });
+
+  it("treats a target that waits for its settings as not set up: no copy, no copy failure", async () => {
+    state.targetNotSetUp = true;
+    state.inventory = { ...(state.inventory as BackupInventory), recipients: [] };
+    state.raisedCopyFailureKeys = [`backup-copy-failed:${TARGET}`];
+    jobs([failedCopy("scheduled-10", "Access denied")]);
+    state.targetRuns = [
+      {
+        targetId: TARGET,
+        finishedAt: "2026-12-10T06:00:00.000Z",
+        ok: false,
+        lastFailedAt: "2026-12-10T06:00:00.000Z",
+      },
+    ];
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toEqual([]);
+    expect(raisedKeys()).not.toContain(`backup-copy-failed:${TARGET}`);
+    expect(raisedKeys()).not.toContain("backup-offhost-unencrypted");
+    expect(state.attention).toContainEqual(["resolve", `backup-copy-failed:${TARGET}`]);
+    expect(state.attention).toContainEqual(["resolve", "backup-offhost-unencrypted"]);
+
+    state.targetNotSetUp = false;
+    state.attention = [];
+    await runBackupsTick(deps, signal);
+    expect(raisedKeys()).toContain(`backup-copy-failed:${TARGET}`);
   });
 
   it("resolves the raised copy failure of a disabled target that never stored a retention run", async () => {

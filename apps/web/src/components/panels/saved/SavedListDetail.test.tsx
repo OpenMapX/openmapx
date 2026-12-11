@@ -36,6 +36,7 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
   useUpdateList: () => ({ mutate: state.update }),
   useDeleteList: () => ({ mutate: state.remove }),
   useUpdatePlace: () => ({ mutate: state.updatePlace }),
+  useShares: () => ({ data: [] }),
 }));
 
 const { SavedListDetail } = await import("./SavedListDetail");

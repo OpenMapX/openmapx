@@ -226,24 +226,24 @@ describe("osrmService", () => {
       await expect(osrmService.getRoute(waypoints, "driving")).rejects.toThrow("OSRM error 503");
     });
 
-    it("throws when code is not Ok", async () => {
+    it("throws when a successful answer carries a code other than Ok", async () => {
       mockFetch.mockResolvedValueOnce(mockOk({ code: "NoRoute", routes: [] }));
 
       const { osrmService } = await loadModule();
 
       await expect(osrmService.getRoute(waypoints, "driving")).rejects.toThrow(
-        "OSRM returned no routes",
+        "OSRM answered NoRoute",
       );
     });
 
-    it("throws when routes array is empty", async () => {
+    it("answers no routes when OSRM finds none", async () => {
       mockFetch.mockResolvedValueOnce(mockOk({ code: "Ok", routes: [] }));
 
       const { osrmService } = await loadModule();
 
-      await expect(osrmService.getRoute(waypoints, "driving")).rejects.toThrow(
-        "OSRM returned no routes",
-      );
+      await expect(osrmService.getRoute(waypoints, "driving")).resolves.toMatchObject({
+        routes: [],
+      });
     });
 
     it("produces legs array with per-leg steps and geometry", async () => {

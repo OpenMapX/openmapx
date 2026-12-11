@@ -2,7 +2,6 @@
 
 import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from "@mui/icons-material/Delete";
-import LockIcon from "@mui/icons-material/Lock";
 import MoreVertIcon from "@mui/icons-material/MoreVert";
 import UploadFileIcon from "@mui/icons-material/UploadFile";
 import Alert from "@mui/material/Alert";
@@ -21,7 +20,6 @@ import Typography from "@mui/material/Typography";
 import type { SavedList } from "@openmapx/core";
 import {
   CALLER_SHOWS_ERRORS,
-  isSystemSavedList,
   useCreateList,
   useDeleteList,
   useSavedLists,
@@ -38,13 +36,15 @@ import { resolveListIcon } from "@/lib/listIcon";
 import { type SavedWriteError, savedWriteError } from "@/lib/savedWriteError";
 
 import { ImportPlacesPicker } from "./ImportPlacesPicker";
+import { ListSharingStatus } from "./ListSharingStatus";
+import { useSavedListName } from "./useSavedListName";
 
 export function SavedListsTab() {
   const importInput = useRef<HTMLInputElement>(null);
   const t = useTranslations("saved");
   const tCommon = useTranslations("common");
 
-  const resolveListName = (name: string) => (isSystemSavedList(name) ? t(name.slice(1)) : name);
+  const resolveListName = useSavedListName();
 
   const { data: lists, isLoading } = useSavedLists();
   const selectList = useSavedPlacesStore((s) => s.selectList);
@@ -175,19 +175,7 @@ export function SavedListsTab() {
               >
                 {resolveListName(list.name)}
               </Typography>
-              <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                {list.isPrivate && <LockIcon sx={{ fontSize: 14, color: "text.secondary" }} />}
-                <Typography
-                  variant="caption"
-                  sx={{
-                    color: "text.secondary",
-                  }}
-                >
-                  {list.isPrivate ? t("private") : t("shared")}
-                  {" \u00b7 "}
-                  {t("places", { count: list.placeCount })}
-                </Typography>
-              </Box>
+              <ListSharingStatus listId={list.id} placeCount={list.placeCount} />
             </Box>
           </ClickableRow>
           <IconButton

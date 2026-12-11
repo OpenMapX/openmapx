@@ -1,7 +1,7 @@
 "use client";
 
 import type { RoadConditionRouteImpact, Route, Waypoint } from "@openmapx/core";
-import { useDirectionsStore, useSettingsStore } from "@openmapx/core";
+import { honoursRoadAvoidance, useDirectionsStore, useSettingsStore } from "@openmapx/core";
 import { useLocale } from "next-intl";
 import { useSyncExternalStore } from "react";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
@@ -123,8 +123,8 @@ export function useGroundRouteStart({
           routeProvider: provider,
           routeSelectionIntent: index === 0 ? "automatic" : "userSelected",
           routeOptions: {
-            avoidHighways: route.mode === "driving" && avoidHighways,
-            avoidTolls: route.mode === "driving" && avoidTolls,
+            avoidHighways: honoursRoadAvoidance(route.mode) && avoidHighways,
+            avoidTolls: honoursRoadAvoidance(route.mode) && avoidTolls,
             avoidFerries,
             ...(route.mode === "cycling"
               ? {

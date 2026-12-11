@@ -132,25 +132,23 @@ export const motisGeocodingService: GeocodingProviderImpl = {
           text: query,
           language: lang ? [lang] : undefined,
         },
+        throwOnError: true,
       });
       const results = (data ?? []).map((m) => matchToSearchResult(m, instance));
       if (results.length > 0 || instance === transitousInstance) return results;
-    } catch {
-      if (instance === transitousInstance) return [];
+    } catch (error) {
+      if (instance === transitousInstance) throw error;
     }
-    // Fall back to Transitous
-    try {
-      const { data } = await motisGeocode({
-        client: transitousInstance.client,
-        query: {
-          text: query,
-          language: lang ? [lang] : undefined,
-        },
-      });
-      return (data ?? []).map((m) => matchToSearchResult(m, transitousInstance));
-    } catch {
-      return [];
-    }
+    // Fall back to Transitous; its failure is the caller's to see, not "no match".
+    const { data } = await motisGeocode({
+      client: transitousInstance.client,
+      query: {
+        text: query,
+        language: lang ? [lang] : undefined,
+      },
+      throwOnError: true,
+    });
+    return (data ?? []).map((m) => matchToSearchResult(m, transitousInstance));
   },
 
   async autocomplete(
@@ -166,22 +164,23 @@ export const motisGeocodingService: GeocodingProviderImpl = {
     };
     const instance = await preferredMotisClient();
     try {
-      const { data } = await motisGeocode({ client: instance.client, query: geocodeQuery });
+      const { data } = await motisGeocode({
+        client: instance.client,
+        query: geocodeQuery,
+        throwOnError: true,
+      });
       const results = (data ?? []).map((m) => matchToAutocompleteResult(m, instance));
       if (results.length > 0 || instance === transitousInstance) return results;
-    } catch {
-      if (instance === transitousInstance) return [];
+    } catch (error) {
+      if (instance === transitousInstance) throw error;
     }
-    // Fall back to Transitous
-    try {
-      const { data } = await motisGeocode({
-        client: transitousInstance.client,
-        query: geocodeQuery,
-      });
-      return (data ?? []).map((m) => matchToAutocompleteResult(m, transitousInstance));
-    } catch {
-      return [];
-    }
+    // Fall back to Transitous; its failure is the caller's to see, not "no match".
+    const { data } = await motisGeocode({
+      client: transitousInstance.client,
+      query: geocodeQuery,
+      throwOnError: true,
+    });
+    return (data ?? []).map((m) => matchToAutocompleteResult(m, transitousInstance));
   },
 
   async reverseGeocode(
@@ -192,11 +191,14 @@ export const motisGeocodingService: GeocodingProviderImpl = {
     const instances = (await isMotisLocalReachable())
       ? [motisLocalInstance, transitousInstance]
       : [transitousInstance];
+    let failure: unknown;
+    let failed = false;
     for (const inst of instances) {
       try {
         const { data } = await motisReverseGeocode({
           client: inst.client,
           query: { place: `${lat},${lng}` },
+          throwOnError: true,
         });
         const match = data?.[0];
         if (!match) continue;
@@ -210,10 +212,13 @@ export const motisGeocodingService: GeocodingProviderImpl = {
         const city = defaultArea?.name ?? "";
 
         return { address, city, sourceIds: sourceIdsFor(inst) };
-      } catch {
-        // Try next instance
+      } catch (error) {
+        // Try the next instance; if none answers, the failure is reported.
+        failure = error;
+        failed = true;
       }
     }
+    if (failed) throw failure;
     return null;
   },
 };

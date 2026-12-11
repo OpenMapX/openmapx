@@ -173,7 +173,8 @@ export function extractOfficialBookingUrl(
 /**
  * Fetch the hotel's homepage (SSRF-safe, per-hop public-IP check + byte cap —
  * mirrors integrations/restaurants/menu.ts fetchText) and extract an official
- * booking deep link. Returns null on any failure.
+ * booking deep link. Null when the page has none; rejects when the page could
+ * not be read, so that is never cached as "no booking link".
  */
 export async function fetchOfficialBookingUrl(
   website: string,
@@ -197,6 +198,6 @@ export async function fetchOfficialBookingUrl(
     return extractOfficialBookingUrl(response.text, response.finalUrl, dates);
   } catch (err) {
     log.debug?.(`[hotels] official lookup failed ${website}: ${(err as Error).message}`);
-    return null;
+    throw err;
   }
 }

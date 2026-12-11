@@ -1,5 +1,6 @@
 import {
   type ConnectorStandard,
+  type EvDirectionsResult,
   type EvVehicleSpec,
   type JunctionLookupResult,
   type LngLat,
@@ -33,7 +34,7 @@ import {
   type ParsedDirectionsRequest,
   parseDirectionsRequest,
 } from "./directions-request.js";
-import { runEvPlan } from "./ev-plan.js";
+import { EvNoRouteError, runEvPlan } from "./ev-plan.js";
 import {
   buildJunctionsQuery,
   JUNCTION_CACHE_TTL_SECONDS,
@@ -417,6 +418,9 @@ export function setup(ctx: HostIntegrationContext): void {
 
       const planWith = async (chain: typeof resolvedChain, options: RoutingOptions) => {
         let lastErr: unknown;
+        // An engine whose graph cannot connect the ends says so; the next one
+        // may still route the trip, so its answer is kept until none does.
+        let noRoute: DirectionsResult | undefined;
         for (const resolved of chain) {
           const providerStartedAt = performance.now();
           try {
@@ -429,6 +433,10 @@ export function setup(ctx: HostIntegrationContext): void {
               },
               performance.now() - providerStartedAt,
             );
+            if (r.routes.length === 0) {
+              noRoute ??= captureRoutingResult(r, resolved);
+              continue;
+            }
             return captureRoutingResult(r, resolved);
           } catch (err) {
             ctx.metricsRecorder?.recordProviderCall(
@@ -442,6 +450,7 @@ export function setup(ctx: HostIntegrationContext): void {
             );
           }
         }
+        if (noRoute) return noRoute;
         throw lastErr ?? new Error("All routing providers failed");
       };
 
@@ -1181,6 +1190,9 @@ export function setup(ctx: HostIntegrationContext): void {
           requireTimeAware: Boolean(planArgs.departAt),
         });
         let result: Awaited<ReturnType<typeof runEvPlan>> | undefined;
+        // An engine that finds no route says so; the next one may still route
+        // the trip, so its answer is kept until none does.
+        let noRoute: EvNoRouteError | undefined;
         let lastError: unknown;
         for (const resolved of chain) {
           try {
@@ -1190,6 +1202,10 @@ export function setup(ctx: HostIntegrationContext): void {
             result = await runEvPlan(ctx, () => [resolved], planArgs);
             break;
           } catch (error) {
+            if (error instanceof EvNoRouteError) {
+              noRoute ??= error;
+              continue;
+            }
             if ((error as { status?: number }).status === 400) throw error;
             lastError = routingChainError(lastError, error);
             ctx.log.warn(
@@ -1197,6 +1213,23 @@ export function setup(ctx: HostIntegrationContext): void {
               error as Error,
             );
           }
+        }
+        if (!result && noRoute) {
+          const empty: EvDirectionsResult = {
+            routes: [],
+            activeRouteIndex: 0,
+            waypoints: planArgs.waypoints,
+            provider: noRoute.provider,
+            ...(noRoute.roadConditionImpact
+              ? { roadConditionImpact: noRoute.roadConditionImpact }
+              : {}),
+            stops: [],
+            totals: { contributors: [], driveSeconds: 0, chargeSeconds: 0, energyKwh: 0 },
+            warnings: [],
+          };
+          reply.header("Cache-Control", "no-store");
+          reply.send(empty);
+          return;
         }
         if (!result) {
           throw lastError ?? Object.assign(new Error("no routing provider"), { status: 503 });

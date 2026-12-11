@@ -174,6 +174,8 @@ export interface FasterRouteProposal {
 }
 
 export type NavigationConnectivity = "online" | "offline";
+/** A ground navigation source of live data: road incidents, or the route's map-matched attributes. */
+export type GroundLiveDataSource = "incidents" | "routeAttributes";
 export type RerouteAvailability = "available" | "unavailable";
 
 /**
@@ -282,6 +284,8 @@ interface NavigationState {
   rerouteUnavailable: boolean;
   /** True when live incidents/traffic/alerts are not known to be current. */
   liveDataUnavailable: boolean;
+  /** The ground live sources whose latest lookup failed; any of them keeps live data unavailable. */
+  failedLiveDataSources: readonly GroundLiveDataSource[];
   /** Browser itinerary refresh is single-use; recovery of vehicle data cannot repair its chain. */
   transitRefreshUnavailable: boolean;
   /** Monotonic UI intent consumed by the web navigation engine for one retry. */
@@ -367,6 +371,11 @@ interface NavigationState {
   setConnectivity: (value: NavigationConnectivity) => void;
   setRerouteUnavailable: (value: boolean) => void;
   setLiveDataUnavailable: (value: boolean) => void;
+  /**
+   * One ground live source's latest outcome. Live data reads as current only
+   * when none of them failed, so one source's success cannot hide another's failure.
+   */
+  reportLiveDataSource: (source: GroundLiveDataSource, ok: boolean) => void;
   markTransitRefreshUnavailable: (requestId: string | null) => void;
   requestRerouteRetry: () => void;
   restoreGroundNavigation: (snapshot: NavigationSessionSnapshot) => void;
@@ -533,6 +542,7 @@ const INITIAL = {
   connectivity: "online" as NavigationConnectivity,
   rerouteUnavailable: false,
   liveDataUnavailable: false,
+  failedLiveDataSources: [] as readonly GroundLiveDataSource[],
   transitRefreshUnavailable: false,
   rerouteRetryNonce: 0,
   navigationStartedAtMs: null as number | null,
@@ -656,12 +666,18 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
     }));
   },
   // Switch the followed route to a shown alternative. The alternatives share the
-  // held assessment, so it and its lease timer stay as they are.
+  // held assessment, so it and its lease timer stay as they are. A reroute in
+  // flight was asked for the route being left, so the choice ends it.
   selectRoute: (index) =>
     transitionRoute(set, (s) => {
       const next = s.routes[index];
       if (!next || index === s.activeRouteIndex) return null;
-      return { route: next, activeRouteIndex: index, routeSelectionIntent: "userSelected" };
+      return {
+        route: next,
+        activeRouteIndex: index,
+        routeSelectionIntent: "userSelected",
+        ...(s.status === "rerouting" ? { status: "navigating" as const } : {}),
+      };
     }),
   addStop: (route, waypoints, provider) =>
     transitionRoute(set, (s) => ({
@@ -841,6 +857,18 @@ export const useNavigationStore = create<NavigationState>((set, get) => ({
     }),
   setRerouteUnavailable: (rerouteUnavailable) => set({ rerouteUnavailable }),
   setLiveDataUnavailable: (liveDataUnavailable) => set({ liveDataUnavailable }),
+  reportLiveDataSource: (source, ok) =>
+    set((current) => {
+      const others = current.failedLiveDataSources.filter((failed) => failed !== source);
+      const failedLiveDataSources = ok ? others : [...others, source];
+      return {
+        failedLiveDataSources,
+        liveDataUnavailable:
+          failedLiveDataSources.length > 0 ||
+          current.connectivity === "offline" ||
+          current.roadConditionImpact?.availability === "expired",
+      };
+    }),
   markTransitRefreshUnavailable: (requestId) => {
     const s = get();
     if (

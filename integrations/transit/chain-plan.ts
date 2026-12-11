@@ -91,7 +91,7 @@ export async function planTransitChain(args: PlanTransitChainArgs): Promise<Chai
     segmentIndex: number,
     instantMs: number,
     pinArrival: boolean,
-  ): Promise<ChainedTripSegment> => {
+  ): Promise<ChainedTripSegment | null> => {
     const from = itemAt(args.waypoints, segmentIndex, "segment start waypoint");
     const to = itemAt(args.waypoints, segmentIndex + 1, "segment end waypoint");
     const request: TripPlanRequest = {
@@ -117,9 +117,11 @@ export async function planTransitChain(args: PlanTransitChainArgs): Promise<Chai
       ? instantMs
       : itemAt(resolved.stops, segmentIndex + 1, "resolved stop").latestArrivalMs;
     const chosen = selectItinerary(itineraries, deadline);
+    // No connection is an answer: the walk reports the segment unreachable.
+    // A planner failure rejects instead and fails the chain.
     if (!chosen) {
       warnings.push({ kind: "no-connection", segmentIndex });
-      throw new Error(`no itinerary for segment ${segmentIndex}`);
+      return null;
     }
     provider ??= result.data?.provider;
 
@@ -172,10 +174,8 @@ export async function planTransitChain(args: PlanTransitChainArgs): Promise<Chai
     let deadline = Math.min(resolved.anchorMs, finalStop.latestArrivalMs ?? resolved.anchorMs);
     const violations = [...resolved.violations];
     for (let index = resolved.stops.length - 2; index >= 0; index -= 1) {
-      let segment: ChainedTripSegment;
-      try {
-        segment = await runSegment(index, deadline, true);
-      } catch {
+      const segment = await runSegment(index, deadline, true);
+      if (!segment) {
         violations.push({ kind: "unreachable", fromIndex: index, toIndex: index + 1 });
         break;
       }
@@ -205,6 +205,7 @@ export async function planTransitChain(args: PlanTransitChainArgs): Promise<Chai
       resolved,
       forward: async (segmentIndex, departureMs) => {
         const segment = await runSegment(segmentIndex, departureMs, false);
+        if (!segment) return null;
         // Forward cost still includes waiting from the requested departure.
         return {
           seconds: Math.round((Date.parse(segment.itinerary.endTime) - departureMs) / 1000),

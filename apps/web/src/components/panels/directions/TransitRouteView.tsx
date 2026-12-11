@@ -36,6 +36,7 @@ import { ensureNotificationPermission } from "@/lib/navigation/navNotify";
 import { primeSpeechSynthesis } from "@/lib/navigation/useNavigationVoice";
 import {
   stopTransitTime,
+  type TransitClockLocation,
   type TransitTime,
   type TransitTimeEvent,
   transitDelayMinutes,
@@ -154,12 +155,15 @@ function LiveStopTime({
   event = "departure",
   tripId,
   stopId,
+  location,
   emphasis = false,
 }: {
   time: TransitTime;
   event?: TransitTimeEvent;
   tripId?: string;
   stopId?: string;
+  /** Where the event happens: the time reads in that place's local clock. */
+  location?: TransitClockLocation | null;
   /** Body-sized and in full colour, as the times column of the trip's timeline. */
   emphasis?: boolean;
 }) {
@@ -177,6 +181,7 @@ function LiveStopTime({
         variant={emphasis ? "body2" : "caption"}
         canceled={stop?.canceled}
         muted={!emphasis}
+        location={location}
       />
       {changed && prediction && stop && (
         <AttributionStrip attributions={contributorsForRecords([stop])} variant="inline" />

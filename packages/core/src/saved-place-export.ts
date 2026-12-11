@@ -99,9 +99,10 @@ export function placesToGpx(places: ExportPlace[]): string {
       );
     }
     const capture = captureForPlace(place);
-    if (capture !== undefined || place.address) {
+    if (capture !== undefined || place.address || place.placeId) {
       lines.push("    <extensions>");
       if (place.address) lines.push(`      <omx:address>${escapeXml(place.address)}</omx:address>`);
+      if (place.placeId) lines.push(`      <omx:placeId>${escapeXml(place.placeId)}</omx:placeId>`);
       if (capture !== undefined)
         lines.push(
           `      <omx:fieldContributors>${escapeXml(JSON.stringify(capture))}</omx:fieldContributors>`,
@@ -136,6 +137,8 @@ export function placesToKml(places: ExportPlace[]): string {
     if (desc) lines.push(`      <description>${escapeXml(escapeXml(desc))}</description>`);
     const capture = captureForPlace(place);
     lines.push('      <ExtendedData><Data name="openmapx:savedPlace"><value>1</value></Data>');
+    if (place.placeId)
+      lines.push(`        <Data name="placeId"><value>${escapeXml(place.placeId)}</value></Data>`);
     if (capture !== undefined)
       lines.push(
         `        <Data name="fieldContributors"><value>${escapeXml(JSON.stringify(capture))}</value></Data>`,

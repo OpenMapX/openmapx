@@ -276,6 +276,7 @@ export function TransitLegTimeline({
                   event={isWalk && i > 0 ? "arrival" : "departure"}
                   tripId={liveTrip(!isWalk ? leg.tripId : legs[i - 1]?.tripId)}
                   stopId={leg.from.stopId}
+                  location={leg.from}
                   emphasis
                 />
               }
@@ -495,6 +496,7 @@ export function TransitLegTimeline({
                     event="arrival"
                     tripId={liveTrip(!isWalk ? leg.tripId : undefined)}
                     stopId={leg.to.stopId}
+                    location={leg.to}
                     emphasis
                   />
                 }

@@ -1,6 +1,12 @@
 import type { TripLeg, VehicleJourneyStop } from "@openmapx/mobility-core/transit";
 import { describe, expect, it } from "vitest";
-import { legTransitTime, stopTransitTime, transitDelayMinutes } from "./transitTime";
+import {
+  legTransitTime,
+  stopTransitTime,
+  transitClockText,
+  transitClockZone,
+  transitDelayMinutes,
+} from "./transitTime";
 
 const time = (clock: string) => `2026-11-06T${clock}Z`;
 describe("transit time evidence", () => {
@@ -95,5 +101,56 @@ describe("transit time evidence", () => {
         scheduledDeparture: time("08:44:00"),
       }),
     ).toEqual({ expectedAt: time("08:45:00") });
+  });
+});
+
+describe("transitClockZone", () => {
+  const tokyo = { lat: 35.6812, lng: 139.7671 };
+  const at = "2026-11-06T08:44:00Z";
+  it("reads a stop's times in its zone and flags a clock the viewer does not keep", () => {
+    expect(transitClockZone(tokyo, at, "Europe/Berlin")).toEqual({
+      timeZone: "Asia/Tokyo",
+      offsetLabel: "UTC+9",
+      foreign: true,
+    });
+  });
+  it("does not flag a stop that keeps the viewer's clock", () => {
+    expect(transitClockZone(tokyo, at, "Asia/Seoul")).toEqual({
+      timeZone: "Asia/Tokyo",
+      offsetLabel: "UTC+9",
+      foreign: false,
+    });
+  });
+  it("labels by the offset at the event, across a daylight-saving change", () => {
+    const berlin = { lat: 52.525, lng: 13.369 };
+    expect(transitClockZone(berlin, "2026-07-01T08:00:00Z", "UTC").offsetLabel).toBe("UTC+2");
+    expect(transitClockZone(berlin, "2026-12-01T08:00:00Z", "UTC").offsetLabel).toBe("UTC+1");
+  });
+  it.each([
+    ["no location", undefined],
+    ["an unplaced stop", { lat: undefined, lng: undefined }],
+    ["a non-finite coordinate", { lat: Number.NaN, lng: 10 }],
+  ])("falls back to the viewer's clock for %s", (_, location) => {
+    expect(transitClockZone(location, at, "Europe/Berlin")).toEqual({});
+  });
+});
+
+describe("transitClockText", () => {
+  const format = (value: string | number | Date, options?: { timeZone?: string }) =>
+    new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZone: options?.timeZone ?? "UTC",
+    }).format(new Date(value));
+  it("adds the offset only when the stop keeps another clock than the viewer", () => {
+    const tokyo = { lat: 35.6812, lng: 139.7671 };
+    const text = transitClockText(format, Date.parse("2026-11-06T08:44:00Z"), tokyo);
+    expect(text).toBe(
+      new Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Tokyo"
+        ? "17:44"
+        : "17:44 UTC+9",
+    );
+    expect(transitClockText(format, "2026-11-06T08:44:00Z", null)).toBe("08:44");
   });
 });

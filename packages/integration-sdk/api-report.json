@@ -2202,6 +2202,9 @@
           "nlpIntent?": {
             "signature": "SearchIntent | undefined"
           },
+          "placeId?": {
+            "signature": "string | undefined"
+          },
           "presetIconKey?": {
             "signature": "string | undefined"
           },
@@ -2390,6 +2393,9 @@
           },
           "nlpIntent?": {
             "signature": "SearchIntent | undefined"
+          },
+          "placeId?": {
+            "signature": "string | undefined"
           },
           "presetIconKey?": {
             "signature": "string | undefined"
@@ -8000,6 +8006,9 @@
           "routeId?": {
             "signature": "string | undefined"
           },
+          "scheduledJourney?": {
+            "signature": "ScheduledJourneyRef | undefined"
+          },
           "secondaryLabel?": {
             "signature": "string | undefined"
           },
@@ -8008,6 +8017,9 @@
           },
           "speed?": {
             "signature": "number | undefined"
+          },
+          "trainNumber?": {
+            "signature": "string | undefined"
           },
           "tripId?": {
             "signature": "string | undefined"
@@ -8219,6 +8231,18 @@
           }
         },
         "signature": "extends ContributingRecord"
+      },
+      "ScheduledJourneyRef": {
+        "kind": "interface",
+        "members": {
+          "id": {
+            "signature": "string"
+          },
+          "operatingDay?": {
+            "signature": "string | undefined"
+          }
+        },
+        "signature": ""
       },
       "ServiceAlert": {
         "kind": "interface",

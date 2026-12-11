@@ -59,6 +59,37 @@ describe("useSearchSuggestions", () => {
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
   });
 
+  it("keeps no earlier answer under text too short to ask about", async () => {
+    const response = { suggestions: [{ id: "berlin" }], attributions: [], partial: false };
+    vi.spyOn(apiClient, "get").mockResolvedValue(response as never);
+    const { rerender, result } = renderHook(
+      ({ query }) => useSearchSuggestions(query, "en", null, 8),
+      { initialProps: { query: "Berlin" }, wrapper: createQueryWrapper() },
+    );
+    await waitFor(() => expect(result.current.data).toEqual(response));
+    rerender({ query: "x" });
+    expect(result.current.data).toBeUndefined();
+    rerender({ query: "Paris" });
+    expect(result.current.data).toBeUndefined();
+  });
+
+  it("keeps the last answer while the same text is typed on", async () => {
+    const response = { suggestions: [{ id: "berlin" }], attributions: [], partial: false };
+    let release: (value: unknown) => void = () => {};
+    vi.spyOn(apiClient, "get")
+      .mockResolvedValueOnce(response as never)
+      .mockReturnValueOnce(new Promise((resolve) => (release = resolve)) as never);
+    const { rerender, result } = renderHook(
+      ({ query }) => useSearchSuggestions(query, "en", null, 8),
+      { initialProps: { query: "Berl" }, wrapper: createQueryWrapper() },
+    );
+    await waitFor(() => expect(result.current.data).toEqual(response));
+    rerender({ query: "Berlin" });
+    expect(result.current.data).toEqual(response);
+    expect(result.current.isPlaceholderData).toBe(true);
+    release(response);
+  });
+
   it("does not request fewer than two normalized letters or digits", () => {
     const get = vi.spyOn(apiClient, "get").mockResolvedValue({} as never);
 

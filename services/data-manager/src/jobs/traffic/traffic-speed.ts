@@ -31,6 +31,15 @@ const UNKNOWN_TRAFFIC_SPEED_RAW = 127;
 const WHOLE_EDGE_BREAKPOINT = 255;
 
 /**
+ * The speed Valhalla reads back from a record written for `kph`: even, at most
+ * 252 km/h; `null` for a value the record holds as "unknown".
+ */
+export function representableTrafficSpeed(kph: number | null): number | null {
+  if (kph === null || !Number.isFinite(kph) || kph < 2) return null;
+  return Math.min(Math.floor(kph / 2), MAX_REAL_ENCODED_SPEED) * 2;
+}
+
+/**
  * Encodes a live speed (km/h) as an 8-byte little-endian `TrafficSpeed`
  * record. `null` (and any unrepresentable sub-2 km/h or non-finite input, treated the
  * same as `null`) produces the "unknown" sentinel record — used to clear a

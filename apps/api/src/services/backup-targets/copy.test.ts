@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { BackupStreamTransportError } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
-import { BackupTargetError } from "@openmapx/integration-framework/backup-target";
+import {
+  BackupTargetError,
+  BackupTargetNotSetUp,
+} from "@openmapx/integration-framework/backup-target";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type FakeBackupTarget,
@@ -401,6 +404,14 @@ describe("handleBackupCopyJob", () => {
     expect(state.opened).toBe(0);
     expect((await handleBackupCopyJob(ctx({ name: "b1" }))).uploaded).toBe(true);
     expect(target().objects.has(`${OTHER}.b1.omxbackup.json`)).toBe(true);
+  });
+
+  it("refuses with the target's message, touching nothing, while the target is not set up", async () => {
+    const refusal = new BackupTargetNotSetUp("Set the access key ID");
+    state.target = { ...target(), notSetUp: () => refusal };
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toBe(refusal);
+    expect(state.opened).toBe(0);
+    expect(target().calls()).toEqual([]);
   });
 
   it("stops before streaming when check refuses", async () => {

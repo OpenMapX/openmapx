@@ -5,13 +5,18 @@ import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
 
-const state = vi.hoisted(() => ({ lists: [] as SavedList[], create: vi.fn() }));
+const state = vi.hoisted(() => ({
+  lists: [] as SavedList[],
+  create: vi.fn(),
+  shares: [] as unknown[] | undefined,
+}));
 vi.mock("./ImportPlacesPicker", () => ({ ImportPlacesPicker: () => null }));
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   useSavedLists: () => ({ data: state.lists, isLoading: false }),
   useCreateList: () => ({ mutate: state.create, isPending: false }),
   useDeleteList: () => ({ mutate: vi.fn() }),
+  useShares: () => ({ data: state.shares }),
 }));
 
 const { SavedListsTab } = await import("./SavedListsTab");
@@ -29,6 +34,33 @@ function renderTab() {
 beforeEach(() => {
   state.create.mockReset();
   state.lists = [list("$favorites")];
+  state.shares = [];
+});
+
+describe("list sharing status", () => {
+  const link = (targetId: string, expiresAt: string | null) => ({
+    id: `link-${targetId}`,
+    targetType: "list",
+    targetId,
+    mode: "live",
+    label: targetId,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    expiresAt,
+  });
+  it("says shared while an unexpired link names the list, private otherwise", () => {
+    state.lists = [list("Trip"), list("Old"), list("Mine")];
+    state.shares = [link("Trip", null), link("Old", "2020-01-01T00:00:00.000Z")];
+    renderTab();
+    expect(screen.getAllByText(new RegExp(`^${en.saved.shared} · `))).toHaveLength(1);
+    expect(screen.getAllByText(new RegExp(`^${en.saved.private} · `))).toHaveLength(2);
+  });
+  it("names neither while the links are unknown", () => {
+    state.lists = [list("Trip")];
+    state.shares = undefined;
+    renderTab();
+    expect(screen.queryByText(new RegExp(`${en.saved.shared}|${en.saved.private}`))).toBeNull();
+  });
 });
 
 describe("creating a list from the Lists tab", () => {

@@ -160,8 +160,8 @@ describe("Flickr photo provider", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it("returns an empty array when the upstream call fails", async () => {
+  it("rejects when the upstream call fails, rather than answering no photos", async () => {
     mockFetch.mockResolvedValueOnce(httpStatus(500));
-    expect(await flickrPhotoProvider.search(QUERY)).toEqual([]);
+    await expect(flickrPhotoProvider.search(QUERY)).rejects.toThrow();
   });
 });

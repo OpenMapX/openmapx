@@ -1,5 +1,6 @@
 import { SERVICE_ACTIONS } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
+import { BackupTargetNotSetUp } from "@openmapx/integration-framework/backup-target";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ActiveMaintenanceConflict } from "../../services/active-maintenance-conflict";
@@ -1179,6 +1180,18 @@ describe("backup administration", () => {
       expect(mockWriteAuditLog).not.toHaveBeenCalled();
     });
 
+    it("refuses a copy with the target's message while the target is not set up", async () => {
+      const message = "Set the access key ID and the secret access key";
+      offHost.target = {
+        id: "backup-target-s3",
+        provider: { notSetUp: () => new BackupTargetNotSetUp(message) },
+      };
+      const response = await app.inject(copyRequest());
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toEqual({ error: message });
+      expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+    });
+
     it("refuses a copy without a target, of a missing backup and of a corrupt one", async () => {
       const refused = await app.inject(copyRequest());
       expect(refused.statusCode).toBe(409);
@@ -1270,6 +1283,23 @@ describe("backup administration", () => {
         targetId: "only-off-host",
         details: { locations: ["target"], jobId: "job-123" },
       });
+    });
+
+    it("refuses a delete naming the target with the target's message while it is not set up", async () => {
+      const message = "Set the endpoint and the bucket";
+      offHost.target = {
+        id: "backup-target-s3",
+        provider: { notSetUp: () => new BackupTargetNotSetUp(message) },
+      };
+      const refused = await app.inject({
+        method: "DELETE",
+        url: "/admin/services/backups/nightly",
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0108" },
+        payload: { locations: ["target"] },
+      });
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toEqual({ error: message });
+      expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
     });
 
     it("refuses a delete naming the target while none is enabled, and malformed locations", async () => {

@@ -14,6 +14,8 @@ export interface RestaurantLinksResult {
   menu: MenuResult | null;
   orderUrl: string | null;
   providerOrderUrls: string[];
+  /** Set when the website could not be read, so nothing is known about its links. */
+  unreachable?: true;
 }
 
 const FETCH_TIMEOUT_MS = 8000;
@@ -463,7 +465,7 @@ export async function resolveRestaurantLinks(
   }
 
   const html = await fetchText(normalized, log, signal);
-  if (!html) return { menu: null, orderUrl: null, providerOrderUrls: [] };
+  if (!html) return { menu: null, orderUrl: null, providerOrderUrls: [], unreachable: true };
 
   const orderLinks = extractOrderLinks(html, normalized);
 

@@ -954,6 +954,18 @@ describe("MOTIS timetable transport evidence", () => {
       "MOTIS timetable unavailable",
     );
   });
+  it.each([
+    [getDepartures, false],
+    [getArrivals, true],
+  ] as const)("asks MOTIS for upcoming events (arriveBy %#)", async (read, arriveBy) => {
+    mocks.stoptimes.mockResolvedValue({ data: { stopTimes: [] } });
+    await read(instance, "ms:root", 60);
+    expect(nth(mocks.stoptimes.mock.calls, 0)[0].query).toMatchObject({
+      arriveBy,
+      direction: "LATER",
+      window: 3600,
+    });
+  });
   it("accepts a successfully empty timetable", async () => {
     mocks.stoptimes.mockResolvedValue({ data: { stopTimes: [] } });
     await expect(getDepartures(instance, "ms:root", 60)).resolves.toEqual([]);

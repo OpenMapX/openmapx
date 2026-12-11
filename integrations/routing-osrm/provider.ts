@@ -5,7 +5,7 @@
  */
 
 import type { DirectionsResult, Route, RouteLeg, RouteStep, TravelMode } from "@openmapx/core";
-import { fetchJson } from "@openmapx/core";
+import { FetchJsonHttpError, fetchJson } from "@openmapx/core";
 import type {
   ManeuverLane,
   ManeuverSign,
@@ -26,6 +26,23 @@ let OSRM_URL = DEFAULT_OSRM_URL;
  */
 const PUBLIC_DEMO_HOST = new URL(DEFAULT_OSRM_URL).hostname;
 const PUBLIC_DEMO_CEILING = Object.freeze({ perMinute: 60, perDay: 10_000 });
+
+/**
+ * OSRM codes meaning the trip has no route: the ends are not connected, or one
+ * of them is too far from any road to snap to.
+ */
+const OSRM_NO_ROUTE_CODES = new Set(["NoRoute", "NoSegment"]);
+
+/** The `code` of an OSRM error body, when it has one. */
+export function osrmErrorCode(body: string | undefined): string | undefined {
+  if (!body) return undefined;
+  try {
+    const parsed = JSON.parse(body) as { code?: unknown };
+    return typeof parsed.code === "string" ? parsed.code : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function usesPublicDemo(): boolean {
   try {
@@ -448,12 +465,28 @@ export const osrmService: RoutingProvider = {
     }
     if (exclude.length > 0) url.searchParams.set("exclude", exclude.join(","));
 
+    // OSRM answers a trip it cannot route with HTTP 400 and a code saying so;
+    // that is an answer (no route), not a failure to answer.
+    let upstreamCode: string | undefined;
     const data = await fetchJson<OsrmResponse>(url.toString(), {
-      errorMessage: ({ status }) => `OSRM error ${status}`,
+      errorMessage: ({ status, body }) => {
+        upstreamCode = osrmErrorCode(body);
+        return `OSRM error ${status}`;
+      },
+    }).catch((error: unknown) => {
+      if (
+        error instanceof FetchJsonHttpError &&
+        error.status === 400 &&
+        upstreamCode &&
+        OSRM_NO_ROUTE_CODES.has(upstreamCode)
+      )
+        return null;
+      throw error;
     });
-    if (data.code !== "Ok" || data.routes.length === 0) {
-      throw new Error("OSRM returned no routes");
+    if (data === null || (data.code === "Ok" && data.routes.length === 0)) {
+      return { waypoints, routes: [], activeRouteIndex: 0 };
     }
+    if (data.code !== "Ok") throw new Error(`OSRM answered ${data.code}`);
 
     return {
       waypoints,

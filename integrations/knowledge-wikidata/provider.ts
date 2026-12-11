@@ -131,10 +131,11 @@ export const wikidataSource: KnowledgeProvider = {
         ? undefined
         : context?.jsonScope;
 
+    // A failed request rejects: the caller tells "Wikidata had nothing" from
+    // "Wikidata could not be asked", and only caches the first for long.
     const data = await fetchJson<{ entities?: Record<string, WdEntity> }>(url.toString(), {
       headers: HEADERS,
       timeoutMs: 4000,
-      ...(context?.cardPhoto ? {} : { nullOnError: true as const }),
       signal: context?.signal,
     });
     if (!data) return null;

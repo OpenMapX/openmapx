@@ -20,6 +20,11 @@ export interface SavedImportSavedPlacesBodySchema0 {
    * @maximum 180
    */
   lng: number;
+  /**
+   * @maxLength 200
+   * @pattern ^(?!(?:style-poi|saved|label|coordinate):)[a-z][a-z0-9-]*:.+$
+   */
+  placeId?: string;
   /** @maxLength 2000 */
   note?: string;
   fieldContributors?: SavedImportSavedPlacesBodySchema0FieldContributors;

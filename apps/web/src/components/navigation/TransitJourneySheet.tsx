@@ -61,6 +61,7 @@ function RideStops({
           <DepartureTime
             {...stopTransitTime(stop)}
             canceled={stop.canceled}
+            location={stop}
             variant="caption"
             fontWeight={isNext ? 700 : 400}
             muted={passed}
@@ -213,6 +214,7 @@ export function TransitJourneySheet({
           stopName={nextTransitLeg.from.name}
           targetTripId={nextTransitLeg.tripId}
           targetRouteShortName={nextTransitLeg.route?.shortName}
+          location={nextTransitLeg.from}
         />
       )}
     </Box>

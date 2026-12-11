@@ -1,4 +1,4 @@
-import type { SearchResult } from "@openmapx/core";
+import { persistablePlaceId, type SearchResult } from "@openmapx/core";
 import type { SavedPlaceFieldContributors } from "@openmapx/core/saved-place-contributors";
 
 export const SAVED_IMPORT_ACCEPT = ".zip,.csv,.json,.geojson,.gpx,.kml,.kmz";
@@ -6,6 +6,8 @@ export const SAVED_IMPORT_ACCEPT = ".zip,.csv,.json,.geojson,.gpx,.kml,.kmz";
 export type ImportStatus = "exact" | "approximate" | "needsLookup" | "located" | "unresolved";
 export interface ImportPlace {
   name: string;
+  /** The durable place the row stands for, from an OpenMapX export or a located lookup. */
+  placeId?: string;
   address?: string;
   note?: string;
   lat?: number;
@@ -66,8 +68,11 @@ export function validCoordinates(lat: number, lng: number): boolean {
   );
 }
 export function makePlace(input: ImportPlace): ImportPlace {
+  const { placeId, ...rest } = input;
+  const durable = persistablePlaceId(placeId);
   return {
-    ...input,
+    ...rest,
+    ...(durable ? { placeId: durable } : {}),
     name: truncate(input.name.trim(), 500),
     address: input.address ? truncate(input.address, 500) : undefined,
     note: input.note ? truncate(input.note, 2000) : undefined,

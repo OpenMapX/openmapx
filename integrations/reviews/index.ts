@@ -65,7 +65,8 @@ export function setup(ctx: HostIntegrationContext): void {
     try {
       const aggregate = await ctx.cache.withCache(key, READ_TTL_SECONDS, () => {
         const providers = getReviewProviders(ctx);
-        return fetchAggregate(subject, providers);
+        // Strict: a failure is answered as unavailable, never cached as no rating.
+        return fetchAggregate(subject, providers, { strict: true });
       });
       reply.header("Cache-Control", "no-store");
       reply.send({ aggregate });

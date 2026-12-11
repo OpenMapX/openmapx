@@ -1,3 +1,4 @@
+import { BackupTargetNotSetUp } from "@openmapx/integration-framework/backup-target";
 import Fastify from "fastify";
 import { describe, expect, it, vi } from "vitest";
 
@@ -373,6 +374,34 @@ describe("admin job handlers", () => {
           backupCtx({ operation: "delete", name: "b1", locations: ["elsewhere"] }),
         ),
       ).rejects.toThrow(/location/);
+    });
+
+    it("treats a target that is not set up like none, failing only a delete that names it", async () => {
+      beforeEachCase();
+      const refusal = new BackupTargetNotSetUp("Set the endpoint and the bucket");
+      const waiting = { ...fakeBackupTarget(), notSetUp: () => refusal };
+      offHost.target = waiting;
+      await expect(
+        handleBackupOperationJob(
+          backupCtx({ operation: "delete", name: "b1", locations: ["target"] }),
+        ),
+      ).rejects.toBe(refusal);
+      const ctx = backupCtx({ operation: "delete", name: "b1" });
+      await expect(handleBackupOperationJob(ctx)).resolves.toEqual({
+        operation: "delete",
+        backupId: "b1",
+      });
+      expect(agentCalls("backup.delete")).toEqual([{ kind: "backup.delete", backupId: "b1" }]);
+      expect(ctx.log).not.toHaveBeenCalledWith(expect.anything(), "stderr");
+      expect(waiting.calls()).toEqual([]);
+
+      const created = backupCtx({ operation: "create", name: "b2", copyOffHost: true });
+      await expect(handleBackupOperationJob(created)).resolves.toEqual({
+        operation: "create",
+        backupId: "b2",
+      });
+      expect(enqueue).not.toHaveBeenCalled();
+      expect(created.log).not.toHaveBeenCalledWith(expect.anything(), "stderr");
     });
 
     it("leaves the local backup when the target's delete fails on a delete that names both", async () => {

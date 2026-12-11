@@ -286,6 +286,7 @@
     "OccupancyLevel",
     "RealtimeProvider",
     "RouteStop",
+    "ScheduledJourneyRef",
     "ServiceAlert",
     "StopTransfer",
     "TransitAccessibilityItem",

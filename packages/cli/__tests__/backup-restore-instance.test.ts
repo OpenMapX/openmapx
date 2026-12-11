@@ -42,8 +42,12 @@ import { HostAttemptStillRunning } from "../src/lib/host-attempt-takeover";
 import { HostTargetsBusyError } from "../src/lib/host-effect";
 import { RECOVERY_KIT_TEST_KEYS, writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
-const { RESTORE_INSTANCE_STATE_FILE, RESTORE_INSTANCE_PLATFORM_FILE, readRestoreInstanceState } =
-  coreServices;
+const {
+  RESTORE_INSTANCE_CONFIGURATION_FILE,
+  RESTORE_INSTANCE_STATE_FILE,
+  RESTORE_INSTANCE_PLATFORM_FILE,
+  readRestoreInstanceState,
+} = coreServices;
 
 const MANIFEST_DIGEST = "a".repeat(64);
 const OCI_DIGEST = "d".repeat(64);
@@ -434,6 +438,8 @@ interface BackupOptions {
   manifestExtensions?: Array<{ id: string; version: string }>;
   /** Replaces the kit's platform.json. */
   kitPlatform?: string;
+  /** Sets the kit's configuration.json. */
+  kitConfiguration?: string;
   /** Runs on the source host before its kit is written. */
   prepare?: (source: string) => void | Promise<void>;
   /** Services with a volume archive, beside the platform database's dump. */
@@ -491,13 +497,25 @@ async function addBackup(name: string, options: BackupOptions = {}) {
   mkdirSync(directory, { mode: 0o700 });
   const kitFile = join(directory, "recovery-kit.tar");
   const { journal } = await coreServices.writeRecoveryKit(source, kitFile);
-  if (options.kitPlatform !== undefined) {
+  if (options.kitPlatform !== undefined || options.kitConfiguration !== undefined) {
     const { entries } = await coreServices.readRecoveryKit(kitFile);
-    const replaced = [...entries.values()].map((entry) =>
-      entry.path === "platform.json"
-        ? { ...entry, bytes: Buffer.from(options.kitPlatform ?? "") }
-        : entry,
-    );
+    const replaced = [...entries.values()]
+      .filter(
+        (entry) =>
+          options.kitConfiguration === undefined ||
+          entry.path !== coreServices.RECOVERY_KIT_CONFIGURATION_PATH,
+      )
+      .map((entry) =>
+        entry.path === "platform.json" && options.kitPlatform !== undefined
+          ? { ...entry, bytes: Buffer.from(options.kitPlatform) }
+          : entry,
+      );
+    if (options.kitConfiguration !== undefined)
+      replaced.push({
+        path: coreServices.RECOVERY_KIT_CONFIGURATION_PATH,
+        mode: 0o600,
+        bytes: Buffer.from(options.kitConfiguration),
+      });
     rmSync(kitFile);
     writeFileSync(kitFile, ustar(replaced), { mode: 0o600 });
   }
@@ -1009,6 +1027,24 @@ describe("step 2", () => {
     expectUnfenced();
   });
 
+  it("refuses a kit whose configuration.json this release cannot use, without naming a value", async () => {
+    await addBackup("b1", {
+      kitConfiguration: JSON.stringify({
+        version: 1,
+        serviceConfigs: [],
+        integrationConfigs: [],
+        serviceSecrets: [{ serviceId: "Bad Id", values: { SECRETS_KEY: "kit-secret-value" } }],
+      }),
+    });
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain(
+      "The recovery kit's configuration.json is not valid in this release",
+    );
+    expect(printed()).not.toContain("kit-secret-value");
+    expectUnfenced();
+    expect(existsSync(join(infra, RESTORE_INSTANCE_CONFIGURATION_FILE))).toBe(false);
+  });
+
   it("refuses when the Docker socket's group cannot be read, before writing", async () => {
     await addBackup("b1");
     await expect(
@@ -1356,6 +1392,122 @@ describe("steps 4 to 9", () => {
     expect(stepsDone()).toEqual(ALL_STEPS);
     expect(state()?.completedAt).not.toBeNull();
     expect(printed()).toContain("openmapx data status");
+  });
+
+  it("brings back an extension's settings and generated secrets for both renders, then removes the copy", async () => {
+    const storeSecrets = { SECRETS_KEY: "generated-store-secret" };
+    await addBackup("b1", {
+      extensions: demo,
+      // The source host applied the extension's settings, as its admin panel did.
+      prepare: async (source) => {
+        await coreServices.commitConfigurationGeneration({
+          infraDir: source,
+          services: [
+            {
+              manifest: {
+                id: "demo-store",
+                name: "demo-store",
+                version: "1.0.0",
+                quality: "built-in",
+                container: { image: "example/demo-store", tag: "1" },
+                configSchema: {
+                  type: "object",
+                  required: ["SECRETS_KEY"],
+                  properties: {
+                    REGION: { type: "string" },
+                    SECRETS_KEY: { type: "string", "x-openmapx-secret": true },
+                  },
+                },
+              },
+              directory: "/trusted/services/demo-store",
+              isBuiltIn: true,
+              enabled: false,
+            },
+          ],
+          input: {
+            domain: "backup.example.test",
+            selectedRoots: [],
+            serviceConfigs: [{ serviceId: "demo-store", values: { REGION: "eu" } }],
+            integrationConfigs: [],
+            serviceSecrets: [{ serviceId: "demo-store", values: storeSecrets }],
+          },
+        });
+      },
+    });
+    const modes: number[] = [];
+    await expect(
+      run(
+        {},
+        {
+          render: async (options) => {
+            modes.push(statSync(join(infra, RESTORE_INSTANCE_CONFIGURATION_FILE)).mode & 0o777);
+            calls.push("render");
+            renderCalls.push(options);
+            return { enabledServiceIds: ["api", "postgis"] };
+          },
+        },
+      ),
+    ).resolves.toBe(0);
+    const configuration = {
+      serviceConfigs: [{ serviceId: "demo-store", values: { REGION: "eu" } }],
+      integrationConfigs: [],
+      serviceSecrets: [{ serviceId: "demo-store", values: storeSecrets }],
+    };
+    expect(renderCalls.map((options) => options.configuration)).toEqual([
+      configuration,
+      configuration,
+    ]);
+    expect(modes).toEqual([0o600, 0o600]);
+    expect(state()?.wrote).toContain(RESTORE_INSTANCE_CONFIGURATION_FILE);
+    // The second render's generation holds them now.
+    expect(existsSync(join(infra, RESTORE_INSTANCE_CONFIGURATION_FILE))).toBe(false);
+    expect(printed()).not.toContain(storeSecrets.SECRETS_KEY);
+    expect(stepsDone()).toEqual(ALL_STEPS);
+  });
+
+  it("keeps the kit configuration for the second render when resuming before step 8", async () => {
+    const configuration = {
+      serviceConfigs: [{ serviceId: "demo-store", values: { REGION: "eu" } }],
+      integrationConfigs: [],
+      serviceSecrets: [{ serviceId: "demo-store", values: { SECRETS_KEY: "resumed-secret" } }],
+    };
+    await addBackup("b1", {
+      extensions: demo,
+      kitConfiguration: JSON.stringify({ version: 1, ...configuration }),
+    });
+    failing.add("restore");
+    await expect(run()).resolves.toBe(1);
+    expect(stepsDone()).toEqual(["1", "2", "3", "4", "5", "6"]);
+    expect(renderCalls).toHaveLength(1);
+    expect(existsSync(join(infra, RESTORE_INSTANCE_CONFIGURATION_FILE))).toBe(true);
+    renderCalls = [];
+
+    await expect(run({ resume: true })).resolves.toBe(0);
+    expect(renderCalls).toHaveLength(1);
+    expect(renderCalls.at(-1)?.configuration).toEqual(configuration);
+    expect(existsSync(join(infra, RESTORE_INSTANCE_CONFIGURATION_FILE))).toBe(false);
+    expect(printed()).not.toContain("resumed-secret");
+    expect(stepsDone()).toEqual(ALL_STEPS);
+  });
+
+  it("renders from the applied generation on a resume after the second render removed the copy", async () => {
+    await addBackup("b1", {
+      kitConfiguration: JSON.stringify({
+        version: 1,
+        serviceConfigs: [],
+        integrationConfigs: [],
+        serviceSecrets: [],
+      }),
+    });
+    failing.add("up");
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain("docker compose up -d api postgis failed (exit 1)");
+    expect(renderCalls[1]).toHaveProperty("configuration");
+    expect(existsSync(join(infra, RESTORE_INSTANCE_CONFIGURATION_FILE))).toBe(false);
+    renderCalls = [];
+    await expect(run({ resume: true })).resolves.toBe(0);
+    expect(renderCalls).toHaveLength(1);
+    expect(renderCalls[0]).not.toHaveProperty("configuration");
   });
 
   it("refuses a release whose canonical digest differs from the backup's before rendering", async () => {

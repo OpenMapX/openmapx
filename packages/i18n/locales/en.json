@@ -3023,6 +3023,13 @@
     "radarUnavailable": "Radar data currently unavailable",
     "owmNotConfigured": "Configure OWM_API_KEY for additional layers"
   },
+  "appError": {
+    "title": "Something went wrong",
+    "body": "OpenMapX ran into an unexpected error. Try again, or reload the page.",
+    "retry": "Try again",
+    "reload": "Reload page",
+    "sectionFailed": "This section couldn't be shown."
+  },
   "sunTimes": {
     "sunriseSunset": "Sunrise & sunset",
     "sunrise": "Sunrise",
@@ -3032,7 +3039,8 @@
     "civilTwilight": "Civil twilight",
     "nauticalTwilight": "Nautical twilight",
     "astronomicalTwilight": "Astronomical twilight",
-    "noData": "Sun times data unavailable"
+    "noData": "Sun times data unavailable",
+    "timesInUtc": "Times in UTC"
   },
   "localTime": {
     "localTimeAt": "{time} local time",
@@ -3327,6 +3335,7 @@
     "openInApp": "Open in OpenMapX",
     "openPlace": "Open",
     "places": "{count, plural, =0 {No places} one {# place} other {# places}}",
+    "placesTruncated": "The first {count, plural, one {# place} other {# places}} of a longer list",
     "unavailable": "This link is temporarily unavailable. Please try again in a moment.",
     "viewerNotice": "Someone shared this with you on OpenMapX.",
     "routeUnavailable": "Directions are currently unavailable — showing the shared stops instead.",

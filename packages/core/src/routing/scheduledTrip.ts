@@ -9,10 +9,20 @@ export interface LegTravelResult {
   payload?: unknown;
 }
 
-/** How long leg `legIndex` takes when it is left at `departureMs`. */
-export type ForwardLegOracle = (legIndex: number, departureMs: number) => Promise<LegTravelResult>;
-/** How long leg `legIndex` takes when it must land at `arrivalMs`. */
-export type BackwardLegOracle = (legIndex: number, arrivalMs: number) => Promise<LegTravelResult>;
+/**
+ * How long leg `legIndex` takes when it is left at `departureMs`, or `null`
+ * when no route connects its ends. A rejection means the leg could not be
+ * answered, and fails the plan.
+ */
+export type ForwardLegOracle = (
+  legIndex: number,
+  departureMs: number,
+) => Promise<LegTravelResult | null>;
+/** How long leg `legIndex` takes when it must land at `arrivalMs`; `null` and rejections as for {@link ForwardLegOracle}. */
+export type BackwardLegOracle = (
+  legIndex: number,
+  arrivalMs: number,
+) => Promise<LegTravelResult | null>;
 
 export interface ScheduledTripResult {
   schedule: TripSchedule;
@@ -63,10 +73,8 @@ export async function planScheduledTrip(args: {
       anchorMs,
     );
     for (let leg = 0; leg < legCount; leg += 1) {
-      let travel: LegTravelResult;
-      try {
-        travel = await forward(leg, departure);
-      } catch {
+      const travel = await forward(leg, departure);
+      if (travel === null) {
         violations.push({
           kind: "unreachable",
           fromIndex: itemAt(stops, leg, "resolved stop").index,
@@ -87,10 +95,8 @@ export async function planScheduledTrip(args: {
     const lastDeadline = itemAt(stops, last, "resolved stop").latestArrivalMs;
     let arrival = lastDeadline === null ? anchorMs : Math.min(anchorMs, lastDeadline);
     for (let leg = legCount - 1; leg >= 0; leg -= 1) {
-      let travel: LegTravelResult;
-      try {
-        travel = await backward(leg, arrival);
-      } catch {
+      const travel = await backward(leg, arrival);
+      if (travel === null) {
         violations.push({
           kind: "unreachable",
           fromIndex: itemAt(stops, leg, "resolved stop").index,
@@ -104,8 +110,8 @@ export async function planScheduledTrip(args: {
     }
   }
 
-  // A failed leg truncates the trip rather than erasing it: a schedule that is
-  // right up to the break is more useful than none at all. Forward walks keep a
+  // An unreachable leg truncates the trip rather than erasing it: a schedule
+  // that is right up to the break is more useful than none at all. Forward walks keep a
   // prefix, backward walks keep a suffix, and either way the retained stops stay
   // contiguous with the anchor.
   const solved = legSeconds.filter((seconds): seconds is number => seconds !== undefined);

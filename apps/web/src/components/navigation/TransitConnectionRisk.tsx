@@ -11,6 +11,7 @@ import type { TripLeg } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
+import { transitClockText } from "@/lib/transitTime";
 import { liveArrivalDelayMs } from "./TransitNavBottomBar";
 
 /** Earliest alternative departure that leaves after `notBeforeMs`, or null. */
@@ -90,7 +91,9 @@ export function TransitConnectionRisk({
         </Typography>
         {alt && (
           <Typography variant="caption" noWrap>
-            {t("connectionAlternative", { time: fmt.time(alt.startTime) })}
+            {t("connectionAlternative", {
+              time: transitClockText(fmt.time, alt.startTime, nextLeg.from),
+            })}
             {alt.routeShortName ? ` · ${alt.routeShortName}` : ""}
           </Typography>
         )}

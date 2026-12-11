@@ -195,9 +195,10 @@ export function setup(ctx: HostIntegrationContext): void {
       reply.header("Cache-Control", "public, max-age=60");
       reply.send(fc);
     } catch (err) {
+      // Unknown traffic is not free-flowing traffic.
       ctx.log.error("road-conditions flow aggregation failed", err);
       reply.header("Cache-Control", "no-cache");
-      reply.send({ type: "FeatureCollection", features: [] });
+      reply.status(503).send({ error: "road-conditions flow aggregation failed" });
     }
   });
 

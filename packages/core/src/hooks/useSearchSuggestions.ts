@@ -45,6 +45,17 @@ export function useSearchSuggestions(
     enabled: searchableLength >= 2,
     staleTime: 5 * 60_000,
     gcTime: RAPID_QUERY_POLICY.gcTime,
-    placeholderData: keepPreviousData,
+    // Keep the last answer on screen while the next one loads, as long as the
+    // text is still being typed or trimmed. Text too short to ask about, or an
+    // unrelated query, shows nothing until it is answered: an earlier search's
+    // places must not stand under a query they no longer answer.
+    placeholderData: (previous, previousQuery) => {
+      if (searchableLength < 2) return undefined;
+      const previousText = previousQuery?.queryKey[1];
+      return typeof previousText === "string" &&
+        (normalizedQuery.startsWith(previousText) || previousText.startsWith(normalizedQuery))
+        ? keepPreviousData(previous)
+        : undefined;
+    },
   });
 }

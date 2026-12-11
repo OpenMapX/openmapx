@@ -443,6 +443,39 @@ describe("useNavigationEngine", () => {
     expect(useNavigationStore.getState().destinationWaypoints).toEqual(captured);
   });
 
+  it("leaves rerouting when the rider picks an alternative while the reroute is in flight", async () => {
+    const alternative = { ...route, distance: 777 } as Route;
+    useNavigationStore.getState().startGroundNavigation(
+      route,
+      "driving",
+      [
+        [0, 0],
+        [0.004, 0],
+      ],
+      [alternative],
+    );
+    let resolveResponse: (response: { routes: Route[]; activeRouteIndex: number }) => void =
+      () => {};
+    fetchDirections.mockReturnValue(
+      new Promise((resolve) => {
+        resolveResponse = resolve;
+      }),
+    );
+    renderHook(() => useNavigationEngine(disabledResource));
+    await triggerOffRoute();
+    expect(useNavigationStore.getState().status).toBe("rerouting");
+
+    act(() => useNavigationStore.getState().selectRoute(1));
+    expect(useNavigationStore.getState().status).toBe("navigating");
+    await act(async () => {
+      resolveResponse({ routes: [{ ...route, distance: 999 } as Route], activeRouteIndex: 0 });
+    });
+    expect(useNavigationStore.getState()).toMatchObject({
+      status: "navigating",
+      route: alternative,
+    });
+  });
+
   it("suppresses concurrent reroute attempts", async () => {
     useNavigationStore.getState().startGroundNavigation(route, "driving", [
       [0, 0],

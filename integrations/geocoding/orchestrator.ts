@@ -77,8 +77,9 @@ function tagRecord<T extends ContributingRecord & { provider?: string; sourceIds
 /**
  * Returns a GeocodingProvider that tries the operator's selected geocoders in
  * order (the geocoding integration's `providerOrder`, by integration id). The
- * first one with results answers; an error moves on to the next, and the last
- * one's error is thrown.
+ * first one with results answers; an error moves on to the next. When none has
+ * results and one of them failed, the call fails with that error: "nothing
+ * found" is only an answer when every geocoder gave it, since it is cached.
  *
  * The selection is resolved at call time, so a call fails with "No geocoding
  * provider is selected and loaded" when none of it is loaded. Each result
@@ -88,41 +89,53 @@ export function getGeocodingProvider(ctx: HostIntegrationContext): GeocodingProv
   return {
     async geocode(query, lang, proximity) {
       const chain = selectedChain(ctx);
-      for (const [i, { provider, integrationId }] of chain.entries()) {
+      let failure: unknown;
+      let failed = false;
+      for (const { provider, integrationId } of chain) {
         try {
           const catalogue = captureIntegrationContributorCatalogue(ctx, "geocoding");
           const results = await provider.geocode(query, lang, proximity);
           if (results.length > 0) return tagProvider(catalogue, results, integrationId);
         } catch (err) {
-          if (i === chain.length - 1) throw err;
+          failure = err;
+          failed = true;
         }
       }
+      if (failed) throw failure;
       return [];
     },
     async autocomplete(query, lang, bias) {
       const chain = selectedChain(ctx);
-      for (const [i, { provider, integrationId }] of chain.entries()) {
+      let failure: unknown;
+      let failed = false;
+      for (const { provider, integrationId } of chain) {
         try {
           const catalogue = captureIntegrationContributorCatalogue(ctx, "geocoding");
           const results = await provider.autocomplete(query, lang, bias);
           if (results.length > 0) return tagProvider(catalogue, results, integrationId);
         } catch (err) {
-          if (i === chain.length - 1) throw err;
+          failure = err;
+          failed = true;
         }
       }
+      if (failed) throw failure;
       return [];
     },
     async reverseGeocode(lat, lng, lang) {
       const chain = selectedChain(ctx);
-      for (const [i, { provider, integrationId }] of chain.entries()) {
+      let failure: unknown;
+      let failed = false;
+      for (const { provider, integrationId } of chain) {
         try {
           const catalogue = captureIntegrationContributorCatalogue(ctx, "geocoding");
           const result = await provider.reverseGeocode(lat, lng, lang);
           if (result) return tagRecord(catalogue, result, integrationId);
         } catch (err) {
-          if (i === chain.length - 1) throw err;
+          failure = err;
+          failed = true;
         }
       }
+      if (failed) throw failure;
       return null;
     },
   };

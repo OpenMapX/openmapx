@@ -326,6 +326,21 @@ describe("GET /events failure semantics", () => {
   });
 });
 
+describe("GET /events when every provider fails", () => {
+  it("answers 503 uncached, not an empty 200 that reads as a clear road", async () => {
+    const h = eventsHarness({
+      providers: [
+        eventsProvider("road-conditions-broken", async () => {
+          throw new Error("upstream down");
+        }),
+      ],
+    });
+    const res = await h.get({ bbox: "13.39,52.49,13.41,52.51" });
+    expect(res.status).toBe(503);
+    expect(res.headers["Cache-Control"]).toBe("no-cache");
+  });
+});
+
 describe("GET /events reply cap", () => {
   it("keeps the most severe situations, in their order, when providers return more than the cap", async () => {
     // A degree apart, so deduplication keeps every one.

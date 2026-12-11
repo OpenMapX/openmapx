@@ -1,5 +1,6 @@
 import type { EvChargeStop, LngLat, Route, TravelMode } from "@openmapx/core";
 import {
+  selectedRouteIndex,
   useDirections,
   useDirectionsStore,
   useEvDirections,
@@ -249,11 +250,13 @@ export function useDrawnDirectionsRoutes(): DrawnDirectionsRoutes {
   // time constraint, the plain route otherwise.
   const activeResult = isEvMode ? evData : scheduleRequest ? scheduledData : data;
 
+  const routes = navigating ? EMPTY_ROUTES : (activeResult?.routes ?? EMPTY_ROUTES);
   return {
-    routes: navigating ? EMPTY_ROUTES : (activeResult?.routes ?? EMPTY_ROUTES),
-    // A scheduled trip is a single chained route, so the stored alternate index
-    // would point past the end of it.
-    activeRouteIndex: scheduleRequest && !isEvMode ? 0 : activeRouteIndex,
+    routes,
+    // A scheduled trip is a single chained route, and a refreshed answer can
+    // hold fewer alternatives, so the stored index may point past the end.
+    activeRouteIndex:
+      scheduleRequest && !isEvMode ? 0 : selectedRouteIndex(activeRouteIndex, routes.length),
     provider: activeResult?.provider,
     mode,
     isEvMode,
