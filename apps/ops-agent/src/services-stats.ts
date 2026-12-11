@@ -85,25 +85,31 @@ function readLine(line: string, hostMemoryBytes: number): StatsLine | null {
     typeof row.MemUsage === "string" ? row.MemUsage.split("/") : [];
   const memoryBytes = size(used);
   const limitBytes = size(limit);
-  // A container that is starting or stopping reads `--` until Docker samples it.
+  // A container that is starting or stopping reads `--`, and one whose cgroup
+  // Docker cannot read yet reads `0B / 0B`: neither is a reading.
   const entry =
-    cpuPercent === null || memoryBytes === null || limitBytes === null || rest.length > 0
+    cpuPercent === null ||
+    memoryBytes === null ||
+    limitBytes === null ||
+    limitBytes === 0 ||
+    rest.length > 0
       ? null
       : {
           cpuPercent,
           memoryBytes,
-          memoryLimitBytes:
-            limitBytes === 0 || unlimited(limitBytes, hostMemoryBytes) ? null : limitBytes,
+          memoryLimitBytes: unlimited(limitBytes, hostMemoryBytes) ? null : limitBytes,
         };
   return { id: row.ID, name: row.Name.replace(/^\//, ""), entry };
 }
 
 /**
  * The services' entries of `docker stats --no-stream --format '{{json .}}'`,
- * which lists every running container of the host. A line belongs to a
- * service when its 12-character ID starts the service's container id, or else
- * when its name is the service's container name. A service without a line or
- * whose line has no reading yet has no entry.
+ * which lists every running container of the host. A service with a known
+ * container takes only the line whose 12-character ID starts that container's
+ * id, never a line that merely holds its name, which may belong to a container
+ * the agent does not own. Only a service without a known container is matched
+ * by its container name. A service without a line or whose line has no
+ * reading yet has no entry.
  */
 export function parseDockerStatsLines(
   stdout: string,
@@ -115,23 +121,15 @@ export function parseDockerStatsLines(
     .filter((line) => line.trim())
     .map((line) => readLine(line, hostMemoryBytes))
     .filter((line): line is StatsLine => line !== null);
-  const byId = new Map<string, StatsLine>();
-  const claimed = new Set<StatsLine>();
-  for (const service of services) {
-    const line = service.containerId
-      ? lines.find((candidate) => service.containerId?.startsWith(candidate.id))
-      : undefined;
-    if (line) {
-      byId.set(service.serviceId, line);
-      claimed.add(line);
-    }
-  }
+  const claimed = new Set(
+    lines.filter((line) => services.some((service) => service.containerId?.startsWith(line.id))),
+  );
   const entries: ServicesStatsEntry[] = [];
   for (const service of services) {
     const name = coreServices.serviceContainerName(service.serviceId);
-    const line =
-      byId.get(service.serviceId) ??
-      lines.find((candidate) => !claimed.has(candidate) && candidate.name === name);
+    const line = service.containerId
+      ? lines.find((candidate) => service.containerId?.startsWith(candidate.id))
+      : lines.find((candidate) => !claimed.has(candidate) && candidate.name === name);
     if (line?.entry) entries.push({ serviceId: service.serviceId, ...line.entry });
     if (entries.length >= MAX_SERVICES) break;
   }
@@ -196,11 +194,15 @@ export function installServicesStatsRuntime(
       ),
     ]);
     const host = parseDockerInfo(info);
+    // An owned container that is not running has no sample of its own; a line
+    // holding its name would be another container's.
     return {
       host,
       services: parseDockerStatsLines(
         stats,
-        owned.map(({ serviceId, containerId }) => ({ serviceId, containerId })),
+        owned
+          .filter((snapshot) => snapshot.state === "running")
+          .map(({ serviceId, containerId }) => ({ serviceId, containerId })),
         host.memoryBytes,
       ),
     };

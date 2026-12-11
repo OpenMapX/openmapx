@@ -1888,6 +1888,18 @@ describe("POST /admin/services/check", () => {
     const body = res.json();
     expect(body.statuses).toEqual([{ service: "motis", state: "running" }]);
     expect(body.checkedAt).toBeTruthy();
+    // A second check within the shared reading's lifetime answers that reading's time.
+    const later = vi.spyOn(Date, "now").mockReturnValue(Date.parse(body.checkedAt) + 5_000);
+    try {
+      const again = await app.inject({
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0002" },
+        method: "POST",
+        url: "/admin/services/check",
+      });
+      expect(again.json().checkedAt).toBe(body.checkedAt);
+    } finally {
+      later.mockRestore();
+    }
     expect(mockWriteAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({ action: "service.health.check" }),
     );

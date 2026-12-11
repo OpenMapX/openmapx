@@ -65,7 +65,7 @@ import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../serv
 import { osmExtractFor, readDataManagerDatasets } from "../services/osm-extract";
 import { lookupMaintenanceJob } from "../services/retained-maintenance-job";
 import { isSecretsConfigured, secretsKeyProblem } from "../services/secrets";
-import { readServiceInventory } from "../services/service-inventory";
+import { readServiceInventory, readServiceInventoryReading } from "../services/service-inventory";
 import { getServiceRegistry } from "../services/service-registry";
 import { listServiceSecrets } from "../services/service-secrets";
 import { applyTrustedConfiguration } from "../services/trusted-config-operations";
@@ -1020,7 +1020,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
   // POST /admin/services/check — docker compose ps summary
   registerServiceAdminRoute(app, "checkAdminServices", async (request) => {
     const adminSession = getAdminSession(request);
-    const inventory = await readServiceInventory();
+    const { inventory, at } = await readServiceInventoryReading();
     await writeAuditLog({
       actorId: adminSession.user.id,
       action: "service.health.check",
@@ -1029,7 +1029,8 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     return {
       acquisition: inventory.acquisition,
       statuses: inventory.services.map((s) => ({ service: s.id, state: s.status })),
-      checkedAt: new Date().toISOString(),
+      // When the shared inspection was taken, which may be up to 10 seconds ago.
+      checkedAt: new Date(at).toISOString(),
     };
   });
 

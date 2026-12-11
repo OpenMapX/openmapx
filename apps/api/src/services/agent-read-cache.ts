@@ -51,8 +51,11 @@ export function classifyAgentReadFailure(error: unknown): {
     const { errorClass: raw, status } = error as { errorClass?: unknown; status?: unknown };
     if (typeof raw === "string") {
       const errorClass = (raw === "expired" ? "timeout" : raw) as AgentReadErrorClass;
+      // A busy class on a server error is a failure, not a refusal; recovery
+      // required is a refusal at any status (the agent sends it at 500).
       const refused =
-        REFUSING_CLASSES.has(errorClass) && !(typeof status === "number" && status >= 500);
+        REFUSING_CLASSES.has(errorClass) &&
+        !(errorClass === "busy" && typeof status === "number" && status >= 500);
       return { failure: refused ? "refused" : "unreachable", errorClass };
     }
   }
@@ -91,7 +94,9 @@ function cachedRead<T>(ttlMs: number, keep: (value: T) => boolean) {
   let generation = 0;
   return {
     read(fetch: (at: () => number) => Promise<T>, now: () => number): Promise<T> {
-      if (cached && now() - cached.at < ttlMs) return Promise.resolve(cached.value);
+      // A clock stepped back gives a negative age: that reading is not trusted as fresh.
+      const age = cached ? now() - cached.at : -1;
+      if (cached && age >= 0 && age < ttlMs) return Promise.resolve(cached.value);
       if (inFlight) return inFlight;
       const started = generation;
       const request = fetch(now).then((value) => {

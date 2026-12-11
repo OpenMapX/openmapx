@@ -83,6 +83,15 @@ describe("readCachedServicesInspect", () => {
     expect(executeAndWait).toHaveBeenCalledTimes(2);
   });
 
+  it("asks again when the clock steps back", async () => {
+    let clock = 60_000;
+    const execute = mockExecuteAndWait(INSPECT);
+    await readCachedServicesInspect(() => clock);
+    clock = 59_000;
+    await readCachedServicesInspect(() => clock);
+    expect(execute).toHaveBeenCalledTimes(2);
+  });
+
   it("reads an unconfigured agent as unreachable", async () => {
     createApiOpsClient.mockImplementationOnce(() => {
       throw new Error("Ops agent configuration is unavailable");
@@ -151,6 +160,7 @@ describe("classifyAgentReadFailure", () => {
     [new OpsClientError("busy", 429), "refused"],
     [new OpsClientError("busy", 409), "refused"],
     [new OpsClientError("recovery_required", 409), "refused"],
+    [new OpsClientError("recovery_required", 500), "refused"],
     [new OpsClientError("authentication", 401), "unreachable"],
     [new OpsClientError("other_release", 409), "unreachable"],
     [new OpsClientError("validation", 400), "unreachable"],

@@ -28,7 +28,7 @@ describe("docker stats lines", () => {
       parseDockerStatsLines(
         stdout,
         [
-          { serviceId: "api", containerId: full("9") },
+          { serviceId: "api" },
           { serviceId: "web", containerId: full("b") },
           { serviceId: "valhalla", containerId: full("c") },
         ],
@@ -45,7 +45,7 @@ describe("docker stats lines", () => {
     ]);
   });
 
-  it("reads Docker's full line, its size units and a zero limit, and ignores other containers", () => {
+  it("reads Docker's full line and its size units, and an unread cgroup and other containers as nothing", () => {
     const line = (fields: Record<string, string>) =>
       JSON.stringify({
         BlockIO: "0B / 0B",
@@ -58,7 +58,7 @@ describe("docker stats lines", () => {
       });
     const stdout = [
       line({ ID: "aaaaaaaaaaaa", Name: "openmapx-api", MemUsage: "3.98MiB / 1.5GiB" }),
-      line({ ID: "dddddddddddd", Name: "openmapx-photon", MemUsage: "1.2kB / 0B" }),
+      line({ ID: "dddddddddddd", Name: "openmapx-photon", MemUsage: "0B / 0B" }),
       line({
         ID: "eeeeeeeeeeee",
         Name: "someone-elses-db",
@@ -87,7 +87,31 @@ describe("docker stats lines", () => {
       ),
     ).toEqual([
       { serviceId: "api", cpuPercent: 0, memoryBytes: 4_173_332, memoryLimitBytes: 1_610_612_736 },
-      { serviceId: "photon", cpuPercent: 0, memoryBytes: 1_200, memoryLimitBytes: null },
+    ]);
+  });
+
+  it("never takes a line by name for a service whose own container is not in the sample", () => {
+    const stdout = [
+      '{"ID":"aaaaaaaaaaaa","Name":"openmapx-api","CPUPerc":"5.00%","MemUsage":"1GiB / 2GiB"}',
+      '{"ID":"bbbbbbbbbbbb","Name":"openmapx-web","CPUPerc":"1.00%","MemUsage":"1MiB / 2GiB"}',
+    ].join("\n");
+    expect(
+      parseDockerStatsLines(
+        stdout,
+        [
+          { serviceId: "api", containerId: full("9") },
+          { serviceId: "photon", containerId: full("b") },
+          { serviceId: "web" },
+        ],
+        HOST_MEMORY,
+      ),
+    ).toEqual([
+      {
+        serviceId: "photon",
+        cpuPercent: 1,
+        memoryBytes: 1_048_576,
+        memoryLimitBytes: 2_147_483_648,
+      },
     ]);
   });
 
@@ -222,6 +246,14 @@ describe("services.stats", () => {
     expect(SERVICES_STATS_DOCKER_INFO_TEMPLATE).toBe(
       '{"cpus":{{json .NCPU}},"memoryBytes":{{json .MemTotal}},"dockerVersion":{{json .ServerVersion}}}',
     );
+  });
+
+  it("skips an owned container that is not running, even when a running one holds its name", async () => {
+    const stopped = { ...snapshot("web", full("9")), state: "stopped" as const };
+    const { stats } = setup(fakeDocker(), [snapshot("api", full("a")), stopped]);
+    await expect(stats()).resolves.toMatchObject({
+      services: [{ serviceId: "api" }],
+    });
   });
 
   it("answers with no entries when no owned container runs", async () => {

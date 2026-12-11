@@ -3,7 +3,11 @@ import type {
   AdminServiceStatus,
   AdminServices,
 } from "@openmapx/core/api-contracts";
-import { SERVICE_ACTIONS, serviceActionsSchema } from "@openmapx/core/ops";
+import {
+  type ReceivedOpsResultFor,
+  SERVICE_ACTIONS,
+  serviceActionsSchema,
+} from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { readCachedServicesInspect } from "./agent-read-cache";
 import { getServiceRegistry } from "./service-registry";
@@ -19,10 +23,24 @@ const unavailableActions = () =>
   );
 
 export async function readServiceInventory(): Promise<AdminServices> {
+  return (await readServiceInventoryReading()).inventory;
+}
+
+/** The inventory and when the shared inspection it rests on was taken. */
+export async function readServiceInventoryReading(): Promise<{
+  inventory: AdminServices;
+  at: number;
+}> {
   const registered = getServiceRegistry().list();
   // A failed read preserves registry rows and unknown acquisition; never infer stopped.
   const read = await readCachedServicesInspect();
-  const inspection = read.ok ? read.result : undefined;
+  return { inventory: inventoryOf(registered, read.ok ? read.result : undefined), at: read.at };
+}
+
+function inventoryOf(
+  registered: ReturnType<ReturnType<typeof getServiceRegistry>["list"]>,
+  inspection: ReceivedOpsResultFor<"services.inspect"> | undefined,
+): AdminServices {
   const services = registered.map((service) => {
     const observed = inspection?.services.find((row) => row.serviceId === service.manifest.id);
     const status: AdminServiceStatus = !inspection
