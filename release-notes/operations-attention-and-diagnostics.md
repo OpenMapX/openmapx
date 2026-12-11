@@ -77,10 +77,11 @@ downloads the report and writes it to `--out` (default
 existing file and writes nothing when the job fails or the report cannot be
 read. With `--offline` it builds the same filtered report on the host without
 the API or the database, for an instance whose API does not start: container
-state, health, restarts, start time and image, statistics, storage, the checks
-without deep probes, the failing services' log tails and the last update. The
-instance, attention, jobs, extensions and backups sections then read as
-unavailable and the API log is empty.
+state, health, restarts and start time, statistics, storage, the checks without
+deep probes, the failing services' log tails and the last update. The instance
+section (release and images), attention, jobs, extensions and backups need the
+API and read as unavailable, and the API log is empty. It redacts the `DOMAIN`
+of `infra/docker/.env`, whatever the shell sets.
 
 `openmapx backup restore-instance` runs the checks in its own process in its
 last step and records the ids of the failed checks in

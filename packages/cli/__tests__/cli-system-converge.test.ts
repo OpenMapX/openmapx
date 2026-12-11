@@ -183,7 +183,7 @@ describe("openmapx system converge", () => {
     const program = new Command();
     registerSystemCommands(program);
     const system = program.commands.find((command) => command.name() === "system");
-    expect(system?.commands.map((command) => command.name())).toContain("converge");
+    expect(system?.commands.map((command) => command.name())).toEqual(["converge", "diagnostics"]);
     const notice = readFileSync(
       join(import.meta.dirname, "../src/lib/host-release-attempt.ts"),
       "utf8",

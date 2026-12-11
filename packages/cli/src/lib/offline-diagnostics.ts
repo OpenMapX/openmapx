@@ -5,8 +5,17 @@
  * directory, and builds the same filtered document as the API through
  * `buildDiagnosticsReport`.
  */
-import { closeSync, constants, fchmodSync, openSync, writeSync } from "node:fs";
-import { resolve } from "node:path";
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  openSync,
+  readFileSync,
+  unlinkSync,
+  writeSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
+import { parseEnv } from "node:util";
 import {
   buildDiagnosticsReport,
   type DiagnosticsReport,
@@ -22,6 +31,7 @@ import { execa } from "execa";
 import { CheckFactsError, gatherCheckFacts } from "./check-facts";
 import { collectChecks } from "./check-results";
 import { dockerCompose } from "./docker";
+import { cliProcessOptions } from "./execution-deadline";
 import { loadRegistryWithSelection } from "./service-selection";
 
 /**
@@ -66,8 +76,8 @@ async function runDocker(
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   if (options.compose) return dockerCompose(args);
   const result = await execa("docker", args, {
+    ...cliProcessOptions(DOCKER_READ_TIMEOUT_MS),
     reject: false,
-    timeout: DOCKER_READ_TIMEOUT_MS,
     maxBuffer: DOCKER_OUTPUT_MAX_BYTES,
     // `docker logs` writes the container's stderr to its own; one stream keeps their order.
     all: args[0] === "logs",
@@ -145,11 +155,16 @@ function errorClass(error: unknown): string {
   return "Error";
 }
 
-async function section<T>(read: () => Promise<T>): Promise<Section<T>> {
+/** `reason` is fixed text naming what failed; the error's class is its only detail. */
+function unavailableReason(reason: string, error: unknown): string {
+  return `${reason} (${errorClass(error)})`;
+}
+
+async function section<T>(reason: string, read: () => Promise<T>): Promise<Section<T>> {
   try {
     return await read();
   } catch (error) {
-    return { unavailable: errorClass(error) };
+    return { unavailable: unavailableReason(reason, error) };
   }
 }
 
@@ -321,7 +336,9 @@ export async function collectOfflineReport(input: OfflineReportInput): Promise<D
   const { infraDir, docker } = input;
   const omitted: string[] = [];
 
-  const rows = await section(async () => composeRows(await docker.composePs()));
+  const rows = await section("docker compose ps failed", async () =>
+    composeRows(await docker.composePs()),
+  );
   const listed = isAvailable(rows) ? rows : [];
   const inspected = new Map<string, Inspected>();
   if (listed.length > 0) {
@@ -336,11 +353,11 @@ export async function collectOfflineReport(input: OfflineReportInput): Promise<D
         if (parsed) inspected.set(name, parsed);
       });
     } catch (error) {
-      omitted.push(`services: containers not inspected (${errorClass(error)})`);
+      omitted.push(`services: ${unavailableReason("docker inspect failed", error)}`);
     }
   }
 
-  const info = await section(async () => {
+  const info = await section("docker info failed", async () => {
     const values = jsonValues((await docker.info()).trim());
     const [cpus, memory, version, driver] = values ?? [];
     if (typeof cpus !== "number" || typeof memory !== "number" || typeof version !== "string")
@@ -361,15 +378,21 @@ export async function collectOfflineReport(input: OfflineReportInput): Promise<D
         isAvailable(info) ? info.host.memoryBytes : null,
       );
     } catch (error) {
-      omitted.push(`services: statistics unavailable (${errorClass(error)})`);
+      omitted.push(`services: ${unavailableReason("docker stats failed", error)}`);
     }
   }
 
-  const storage = await section(() =>
+  const storage = await section("storage not measured", () =>
     measureStorage(instanceStorageRoots(infraDir, isAvailable(info) ? info.driver : null)),
   );
-  const checks = await section(input.checks ?? (() => defaultChecks(infraDir)));
-  const registered = await section(input.services ?? (() => defaultServices(infraDir)));
+  const checks = await section(
+    "checks not gathered",
+    input.checks ?? (() => defaultChecks(infraDir)),
+  );
+  const registered = await section(
+    "service registry not read",
+    input.services ?? (() => defaultServices(infraDir)),
+  );
 
   let services: Section<DiagnosticsService[]>;
   if (!isAvailable(rows)) services = rows;
@@ -407,11 +430,11 @@ export async function collectOfflineReport(input: OfflineReportInput): Promise<D
         REPORT_SERVICE_LOG_LINES,
       );
     } catch (error) {
-      omitted.push(`logs.services.${id}: unavailable (${errorClass(error)})`);
+      omitted.push(`logs.services.${id}: ${unavailableReason("docker logs failed", error)}`);
     }
   }
 
-  const update = await section(async () => ({
+  const update = await section("update state not read", async () => ({
     lastCheck: null,
     lastUpdate: coreServices.readLastReleaseUpdate(infraDir),
   }));
@@ -441,6 +464,19 @@ export async function collectOfflineReport(input: OfflineReportInput): Promise<D
  * a link included, instead of overwriting it.
  */
 export function writeReportFile(path: string, report: DiagnosticsReport): void {
+  writePrivateFile(path, Buffer.from(`${JSON.stringify(report, null, 2)}\n`, "utf8"));
+}
+
+/**
+ * Writes `bytes` to a new file readable by this user only. Refuses a path
+ * that exists, a link included; a write that fails removes the partial file.
+ */
+export function writePrivateFile(
+  path: string,
+  bytes: Uint8Array,
+  write: (fd: number, buffer: Uint8Array, offset: number) => number = (fd, buffer, offset) =>
+    writeSync(fd, buffer, offset),
+): void {
   let fd: number;
   try {
     fd = openSync(
@@ -455,10 +491,34 @@ export function writeReportFile(path: string, report: DiagnosticsReport): void {
   }
   try {
     fchmodSync(fd, 0o600);
-    const bytes = Buffer.from(`${JSON.stringify(report, null, 2)}\n`, "utf8");
     let written = 0;
-    while (written < bytes.length) written += writeSync(fd, bytes, written);
-  } finally {
+    while (written < bytes.length) written += write(fd, bytes, written);
+  } catch (error) {
     closeSync(fd);
+    unlinkSync(path);
+    throw error;
   }
+  closeSync(fd);
+}
+
+/**
+ * The domain the report redacts: `DOMAIN` of the deployment's `.env`, which
+ * Compose gives the containers, whatever the shell sets. The file is read
+ * even when its owner or mode make stack commands refuse it, because the
+ * value only names what to remove. Without a `.env`, the shell's `DOMAIN`.
+ * Throws when the file exists but cannot be read, so no report is written
+ * that could keep the domain.
+ */
+export function redactionDomain(infraDir: string, env: NodeJS.ProcessEnv = process.env) {
+  const path = join(infraDir, ".env");
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return env.DOMAIN?.trim() || null;
+    throw new Error(
+      "infra/docker/.env cannot be read, so the report could keep the instance's domain; nothing was written",
+    );
+  }
+  return parseEnv(text).DOMAIN?.trim() || env.DOMAIN?.trim() || null;
 }

@@ -4,6 +4,7 @@ import { withAdminSessionOptions } from "../lib/admin-session";
 import {
   collectOfflineReport,
   createOfflineDockerReads,
+  redactionDomain,
   writeReportFile,
 } from "../lib/offline-diagnostics";
 import { log } from "../lib/output";
@@ -58,10 +59,15 @@ export function registerSystemCommands(program: Command): void {
       const out = resolveInvocationPath(options.out ?? defaultReportPath());
       try {
         if (options.offline) {
+          if (options.sessionFile || options.apiOrigin || options.allowLoopbackHttp)
+            throw new Error(
+              "--offline reaches no API; leave out --session-file, --api-origin and --allow-loopback-http",
+            );
           if (existsSync(out)) throw new Error(`${out} already exists; choose another --out`);
+          const infraDir = repoPaths().infraDir;
           const report = await collectOfflineReport({
-            infraDir: repoPaths().infraDir,
-            domain: process.env.DOMAIN?.trim() || null,
+            infraDir,
+            domain: redactionDomain(infraDir),
             docker: createOfflineDockerReads(),
             now: () => new Date(),
           });

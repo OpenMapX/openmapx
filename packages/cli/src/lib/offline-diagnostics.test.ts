@@ -1,4 +1,14 @@
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type DiagnosticsReport, diagnosticsReportSchema } from "@openmapx/core/diagnostics";
@@ -8,6 +18,8 @@ import {
   createOfflineDockerReads,
   OFFLINE_INSPECT_TEMPLATE,
   type OfflineDockerReads,
+  redactionDomain,
+  writePrivateFile,
   writeReportFile,
 } from "./offline-diagnostics";
 
@@ -304,9 +316,9 @@ describe("collectOfflineReport", () => {
       },
       now: () => NOW,
     });
-    expect(report.services).toEqual({ unavailable: "Error" });
-    expect(report.host).toEqual({ unavailable: "Error" });
-    expect(report.checks).toEqual({ unavailable: "Error" });
+    expect(report.services).toEqual({ unavailable: "docker compose ps failed (Error)" });
+    expect(report.host).toEqual({ unavailable: "docker info failed (Error)" });
+    expect(report.checks).toEqual({ unavailable: "checks not gathered (Error)" });
     expect(JSON.stringify(report)).not.toMatch(/erika|docker\.sock/);
   });
 });
@@ -373,7 +385,70 @@ describe("createOfflineDockerReads", () => {
   });
 });
 
+describe("redactionDomain", () => {
+  function infraDir(envText: string | null, mode = 0o600): string {
+    const dir = temporaryDir();
+    if (envText !== null) {
+      writeFileSync(join(dir, ".env"), envText);
+      chmodSync(join(dir, ".env"), mode);
+    }
+    return dir;
+  }
+
+  it("redacts the domain of .env when the shell sets another", async () => {
+    const dir = infraDir("DOMAIN=maps.example.org\nPOSTGRES_PASSWORD=x\n");
+    const domain = redactionDomain(dir, { DOMAIN: "other.example.net" });
+    expect(domain).toBe("maps.example.org");
+    const report = await collectOfflineReport({
+      infraDir: INFRA_DIR,
+      domain,
+      docker: recordingDocker([], { logs: ["tile request for maps.example.org failed"] }),
+      services: SERVICES,
+      checks: CHECKS,
+      now: () => NOW,
+    });
+    expect(JSON.stringify(report)).not.toContain("maps.example.org");
+    expect(report.logs.services.valhalla?.join("\n")).toContain("<domain>");
+  });
+
+  it("reads a .env the stack commands refuse for its mode", () => {
+    const dir = infraDir("DOMAIN=maps.example.org\n", 0o666);
+    expect(redactionDomain(dir, {})).toBe("maps.example.org");
+  });
+
+  it("falls back to the shell only without a .env, or without DOMAIN in it", () => {
+    expect(redactionDomain(infraDir(null), { DOMAIN: "maps.example.org" })).toBe(
+      "maps.example.org",
+    );
+    expect(redactionDomain(infraDir("OTHER=1\n"), { DOMAIN: "maps.example.org" })).toBe(
+      "maps.example.org",
+    );
+    expect(redactionDomain(infraDir(null), {})).toBeNull();
+  });
+
+  it("refuses when .env exists but cannot be read", () => {
+    const dir = temporaryDir();
+    mkdirSync(join(dir, ".env"));
+    expect(() => redactionDomain(dir, { DOMAIN: "maps.example.org" })).toThrow(
+      /cannot be read.*nothing was written/,
+    );
+  });
+});
+
 describe("writeReportFile", () => {
+  it("removes the partial file when a write fails", () => {
+    const path = join(temporaryDir(), "r.json");
+    let calls = 0;
+    expect(() =>
+      writePrivateFile(path, Buffer.from("0123456789"), (fd, buffer, offset) => {
+        calls += 1;
+        if (calls > 1) throw Object.assign(new Error("no space"), { code: "ENOSPC" });
+        return writeSync(fd, buffer, offset, 4);
+      }),
+    ).toThrow("no space");
+    expect(existsSync(path)).toBe(false);
+  });
+
   it("writes a private file and never overwrites one", () => {
     const path = join(temporaryDir(), "r.json");
     writeReportFile(path, REPORT);

@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import type { FastifyReply, FastifyRequest } from "fastify";
+// The `adminSession` request property, for every program that compiles this file.
+import type {} from "./require-admin";
 
 interface Bucket {
   tokens: number;
