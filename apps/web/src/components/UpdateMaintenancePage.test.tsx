@@ -12,6 +12,16 @@ import {
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 
+it("accepts only HTTP error statuses as fixture overrides", async () => {
+  const { fixtureApiStatus } = await import("../../e2e/fixtureApiStatus.mts");
+  expect(fixtureApiStatus(undefined)).toBeUndefined();
+  expect(fixtureApiStatus("")).toBeUndefined();
+  for (const status of ["400", "502", "599"]) expect(fixtureApiStatus(status)).toBe(Number(status));
+  for (const invalid of ["399", "600", "502x", "5e2"]) {
+    expect(() => fixtureApiStatus(invalid)).toThrow(/FIXTURE_API_STATUS/);
+  }
+});
+
 const API_URL = "https://maps.example.test";
 
 type Answer = { status: number; body?: unknown } | "network-error" | "no-answer";
@@ -300,6 +310,27 @@ describe("UpdateMaintenanceGate", () => {
     await settle();
     expect(apiStatusRequests()).toBe(2);
     expect(screen.getByText(FAILED)).toBeVisible();
+  });
+
+  it("ignores programming errors and throttles repeated network failures", async () => {
+    vi.useFakeTimers();
+    apiUp();
+    stubFetch();
+    const { unmount } = render(withEnv(<UpdateMaintenanceGate>app</UpdateMaintenanceGate>));
+    await settle();
+    act(() => reportApiError(new TypeError("Cannot read properties of undefined")));
+    await settle();
+    expect(apiStatusRequests()).toBe(1);
+    for (let i = 0; i < 2; i++) {
+      act(() => reportApiError(new TypeError("Failed to fetch")));
+      await settle();
+    }
+    expect(apiStatusRequests()).toBe(2);
+    unmount();
+    await vi.advanceTimersByTimeAsync(2 * BACKGROUND_CHECK_MS);
+    act(() => reportApiError(new TypeError("Failed to fetch")));
+    await settle();
+    expect(apiStatusRequests()).toBe(2);
   });
 
   it("does not check for an ordinary failed request", async () => {

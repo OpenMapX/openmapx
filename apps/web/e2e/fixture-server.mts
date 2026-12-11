@@ -13,6 +13,7 @@ import {
   notificationState,
   notificationsOverview,
 } from "./admin-notifications-fixtures.mts";
+import { fixtureApiStatus } from "./fixtureApiStatus.mts";
 import { installedUiCapabilities, installedUiPayload } from "./installed-ui-payload.mts";
 
 /**
@@ -145,21 +146,6 @@ const origin = `http://127.0.0.1:${port}`;
 /** Where a browser reaches this server; a gateway in front of it sets its own. */
 const publicOrigin = process.env.FIXTURE_PUBLIC_ORIGIN ?? origin;
 
-/**
- * `FIXTURE_API_STATUS`, the status `/api/status` answers instead of a normal
- * status, or `undefined` when unset. Anything but an HTTP error status stops
- * the server here instead of failing on the first request.
- */
-function fixtureApiStatus(raw: string | undefined): number | undefined {
-  if (raw === undefined || raw === "") return undefined;
-  const status = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
-  if (!Number.isInteger(status) || status < 400 || status > 599) {
-    throw new Error(
-      `FIXTURE_API_STATUS must be an HTTP error status from 400 to 599, not ${JSON.stringify(raw)}.`,
-    );
-  }
-  return status;
-}
 const apiStatusOverride = fixtureApiStatus(process.env.FIXTURE_API_STATUS);
 
 /** Select a deterministic Health page with FIXTURE_HEALTH_STATE; the default includes a report. */
