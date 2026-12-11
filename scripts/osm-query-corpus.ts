@@ -46,7 +46,7 @@ export function buildOsmQueryCorpus(): Array<{ id: string; caller: string; ql: s
     {
       id: "poi-text",
       caller: "packages/core/src/places/overpass.service.ts",
-      ql: buildTextQuery("Aral", { south: 51.199, west: 6.761, north: 51.203, east: 6.765 }),
+      ql: buildTextQuery("Aral", bbox),
     },
     {
       id: "poi-attributes",

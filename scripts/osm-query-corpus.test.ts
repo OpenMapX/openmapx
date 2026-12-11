@@ -9,11 +9,7 @@ const blockedConstructs = [
   ["way-node recursion", /node\s*\(w[.)]/, "node(w.roads);"],
   ["downward recursion", />\s*;/, ">;"],
   ["upward recursion", /<\s*;/, "<;"],
-  [
-    "direct element IDs",
-    /\b(?:rel|relation|node|way|nwr|area)\s*\(\s*\d+(?:\s*,\s*\d+)*\s*\)/,
-    "nwr(123);",
-  ],
+  ["direct element IDs", /\b(?:rel|relation|node|way|nwr|area)\s*\(\s*\d+\s*\)/, "nwr(123);"],
   ["area tag selectors", /\barea\s*\[/, 'area["name"="Neuss"];'],
   ["is_in", /\bis_in\b/, "is_in(51.2,6.7);"],
   ["map_to_area", /\bmap_to_area\b/, "map_to_area;"],
@@ -34,6 +30,12 @@ const blockedConstructs = [
   ],
 ] as const;
 
+// Quoted keys and values can contain any of the words above, so blank them before matching.
+const withoutQuotedStrings = (ql: string) => ql.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+
+const isBlocked = (ql: string) =>
+  blockedConstructs.some(([, pattern]) => pattern.test(withoutQuotedStrings(ql)));
+
 describe("OSM query corpus", () => {
   it("corpus file is current", () => {
     expect(JSON.parse(readFileSync(corpusPath, "utf8"))).toEqual(buildOsmQueryCorpus());
@@ -42,24 +44,37 @@ describe("OSM query corpus", () => {
   it("contains none of the known unsupported constructs", () => {
     for (const entry of buildOsmQueryCorpus()) {
       for (const [label, pattern] of blockedConstructs) {
-        expect(entry.ql, `${entry.id}: ${label}`).not.toMatch(pattern);
+        expect(withoutQuotedStrings(entry.ql), `${entry.id}: ${label}`).not.toMatch(pattern);
       }
     }
   });
 
   it.each(blockedConstructs)("blocklist rejects %s", (_label, pattern, sample) => {
-    expect(sample).toMatch(pattern);
+    expect(withoutQuotedStrings(sample)).toMatch(pattern);
+  });
+
+  it.each([
+    "node(50,6,52,7);",
+    'node["is_in"="Neuss"];',
+    'node["brand"="make"];',
+    'node["name"~"foreach|convert"];',
+    'node["name"="A (user) note"];',
+    'node["name"="Way out meta"];',
+    'way["area"="yes"];',
+  ])("blocklist accepts %s", (ql) => {
+    expect(isBlocked(ql)).toBe(false);
   });
 
   it.each(["rel", "relation", "node", "way", "nwr", "area"])(
     "blocks direct %s ID selectors",
     (type) => {
-      expect(blockedConstructs.some(([, pattern]) => pattern.test(`${type}(123);`))).toBe(true);
+      expect(isBlocked(`${type}(123);`)).toBe(true);
     },
   );
 
   it("blocks a direct id evaluator as well as one after another function call", () => {
-    expect(blockedConstructs.some(([, pattern]) => pattern.test("node(if: id() > 1);"))).toBe(true);
+    expect(isBlocked("node(if: id() > 1);")).toBe(true);
+    expect(isBlocked("node(if: count_tags() > 0 && id() > 1);")).toBe(true);
   });
 
   it("hiking entry uses a route relation inside the fixture area", () => {
