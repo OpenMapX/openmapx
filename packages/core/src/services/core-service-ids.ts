@@ -81,6 +81,13 @@ export const CONTROL_PLANE_SERVICE_IDS = [opsAgent, api, traefik] as const;
 export const CORE_RESTART_SERVICE_IDS = [api, traefik] as const;
 export type CoreRestartServiceId = (typeof CORE_RESTART_SERVICE_IDS)[number];
 
+/**
+ * Services that are stopped between uses as a matter of course, with no admin
+ * job recording it: the staging MOTIS is stopped by the operations agent after
+ * every transit build. A stopped one is not a problem.
+ */
+export const ON_DEMAND_SERVICE_IDS = ["motis-staging"] as const;
+
 /** The root services of a default installation. */
 export const DEFAULT_SELECTED_SERVICE_IDS = [
   traefik,

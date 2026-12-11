@@ -252,6 +252,7 @@ export {
   type CoreRestartServiceId,
   type CoreServiceId,
   DEFAULT_SELECTED_SERVICE_IDS,
+  ON_DEMAND_SERVICE_IDS,
   PROTECTED_CONFIGURATION_SERVICE_IDS,
   RELEASE_PINNED_SERVICE_IDS,
   type ReleasePinnedServiceId,

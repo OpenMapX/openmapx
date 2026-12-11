@@ -119,11 +119,38 @@ minute in one API process at a time. It counts consecutive good and bad readings
 per attention key in the database, so an API restart or a restored database
 keeps the counts, and raises or resolves its items only after sustained
 readings. Monitoring pauses while an update, converge or revert runs, or while a
-backup restore runs, unless that job waits for recovery. This release adds the
-sweep without probes, so it raises nothing yet. The daily retention run now
+backup restore runs, unless that job waits for recovery. The daily retention run now
 deletes acknowledged attention items that only needed acknowledging after
 7 days, stored readings not updated for 7 days, and sent, failed or canceled
 notification records after 30 days.
+
+**Agent and service items.** On a self-hosted instance the sweep raises stored
+attention items, with source `operations`, for the operations agent and the
+services:
+
+- `ops-agent-unreachable` (warning, critical from the fifth reading) after two
+  minutes in which the agent could not be asked, timed out or refused the API's
+  token or release. A busy agent or a pending configuration handoff is not
+  counted. During an update, converge, revert or restore the agent is judged
+  again once the job has run for an hour and the agent has not answered for
+  thirty minutes.
+- `service-unhealthy:<id>` after three unhealthy readings, or two while the
+  container is restarting; a container that is still starting is not judged.
+- `service-stopped:<id>` after two readings for `api`, `web`, `postgis`,
+  `redis`, `traefik` and `data-manager`, and after 30 minutes for other
+  services (info). A service an administrator stopped, alone or in a batch, and
+  the staging MOTIS between transit builds are not reported; the administrator's
+  stop is remembered after its job is pruned.
+- `service-unverified:<id>` after two readings of a container that fails the
+  provenance check.
+- `service-crash-loop:<id>` when the same container's restart count rises by
+  three within ten minutes, cleared after 30 minutes without a restart.
+
+Items for the six core services above are critical. Each clears after the
+stated number of good readings, and the items of a service that is disabled or
+removed resolve at once. A service under a lease (a backup archiving it, a
+build) and every service that depends on it are not judged while the lease's
+deadline lies ahead.
 
 `openmapx backup restore-instance` runs the checks in its own process in its
 last step and records the ids of the failed checks in

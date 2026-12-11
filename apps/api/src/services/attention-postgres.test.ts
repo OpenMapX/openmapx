@@ -8,6 +8,7 @@ import { acknowledgeAttention, listAttention, raiseAttention, resolveAttention }
 import { createDatabaseObservationStore, pruneAttentionState } from "./attention-observations";
 import { evaluateBackupAttention } from "./backup-attention";
 import { applyTargetRetention, readTargetRuns, recordTargetRun } from "./backup-targets/retention";
+import { readLastLifecycleJobs } from "./operations-probes/service-probes";
 import { readMonitoringPause } from "./operations-sweep";
 
 const dbDescribe = process.env.OPENMAPX_RUN_DATABASE_TESTS === "1" ? describe : describe.skip;
@@ -517,6 +518,63 @@ dbDescribe("stored attention list", () => {
             SELECT attention_key AS key FROM attention_notification ORDER BY attention_key`
         ).map((r) => r.key),
       ).toEqual(["pending-old", "sent-recent"]);
+    });
+
+    it("finds the newest finished lifecycle job of each service, batches included", async () => {
+      const finished = async (
+        type: string,
+        status: string,
+        payload: unknown,
+        minutesAgo: number,
+      ) => {
+        const id = await insertJob({ type, status: "running", payload });
+        await fixture.sql`
+          UPDATE admin_job SET status = ${status},
+            finished_at = now() - ${`${minutesAgo} minutes`}::interval
+          WHERE id = ${id}`;
+      };
+      await finished("service.stop", "succeeded", { service: "photon" }, 50);
+      await finished("service.start", "failed", { service: "photon" }, 40);
+      await finished(
+        "service.batch.run",
+        "succeeded",
+        { action: "stop", serviceIds: ["photon", "otp"], all: false },
+        30,
+      );
+      await finished("service.restart", "succeeded", { service: "otp" }, 20);
+      await finished(
+        "service.batch.run",
+        "succeeded",
+        { action: "restart", serviceIds: ["valhalla"], all: false },
+        10,
+      );
+      await finished(
+        "service.batch.run",
+        "succeeded",
+        { action: "stop", serviceIds: [], all: true },
+        5,
+      );
+      await insertJob({ type: "service.start", status: "running", payload: { service: "redis" } });
+
+      const jobs = await readLastLifecycleJobs(["photon", "otp", "redis", "web"], fixture.db);
+      expect(
+        Object.fromEntries(
+          [...jobs].map(([service, job]) => [service, `${job.type}:${job.status}`]),
+        ),
+      ).toEqual({
+        photon: "service.stop:succeeded",
+        otp: "service.stop:succeeded",
+        redis: "service.stop:succeeded",
+        web: "service.stop:succeeded",
+      });
+      await fixture.sql`DELETE FROM admin_job WHERE payload -> 'all' = 'true'::jsonb`;
+      const withoutAll = await readLastLifecycleJobs(["photon", "otp", "redis"], fixture.db);
+      expect(
+        Object.fromEntries(
+          [...withoutAll].map(([service, job]) => [service, `${job.type}:${job.status}`]),
+        ),
+      ).toEqual({ photon: "service.stop:succeeded", otp: "service.restart:succeeded" });
+      expect(withoutAll.get("photon")?.finishedAt).toMatch(/Z$/);
     });
   });
 

@@ -395,12 +395,12 @@ describe("monitoringPauseOf", () => {
 });
 
 describe("registerOperationsSweep", () => {
-  it("registers the sweep every minute with no probes yet", () => {
+  it("registers the sweep every minute with the agent and service probes", () => {
     registerOperationsSweep();
     expect(registerPeriodicTask).toHaveBeenCalledWith(
       expect.objectContaining({ name: "operations-sweep", intervalMs: 60_000 }),
     );
     expect(OPERATIONS_SWEEP_TASK).toBe("operations-sweep");
-    expect(OPERATIONS_PROBES).toEqual([]);
+    expect(OPERATIONS_PROBES.map((probe) => probe.name)).toEqual(["agent", "services"]);
   });
 });
