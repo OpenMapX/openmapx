@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cumulativeDistances } from "../../navigation/deadReckon";
+import { projectRoadAlertsOntoRoute } from "../../navigation/roadAlertProjection";
+import type { LngLat } from "../../types/geometry";
 import { configureApiClient } from "../client";
 import { fetchRoadAlerts } from "../roadAlerts";
 
@@ -42,16 +45,34 @@ describe("fetchRoadAlerts", () => {
     ]);
   });
 
-  it("preserves the answering instance on each alert, including an explicit empty receipt", async () => {
-    const alerts = [{ id: "stop:1" }, { id: "stop:2" }];
-    for (const contributors of [[{ sourceId: "overpass-kumi", name: "Overpass Kumi" }], []]) {
+  it.each([
+    { contributors: [{ sourceId: "overpass-kumi", name: "Overpass Kumi" }] },
+    { contributors: [] },
+  ])(
+    "preserves the receipt $contributors on each fetched and projected alert",
+    async ({ contributors }) => {
+      const line: LngLat[] = [
+        [6.6, 51.2],
+        [6.61, 51.2],
+        [6.62, 51.2],
+      ];
+      const alerts = [1, 2].map((anchorIndex) => ({
+        id: `stop:${anchorIndex}`,
+        type: "stop",
+        lat: 51.2,
+        lng: line[anchorIndex]?.[0],
+        roads: [{ wayId: 1, line, anchorIndex, forward: true, backward: false }],
+      }));
       respond({ alerts, contributors });
-      expect((await fetchRoadAlerts(BBOX)).map((alert) => alert.contributors)).toEqual([
-        contributors,
-        contributors,
-      ]);
-    }
-  });
+      const raw = await fetchRoadAlerts(BBOX);
+      expect(raw.map((alert) => alert.contributors)).toEqual([contributors, contributors]);
+      const projected = projectRoadAlertsOntoRoute(raw, line, cumulativeDistances(line), {
+        fromMeters: 0,
+        toMeters: 2000,
+      });
+      expect(projected.map((alert) => alert.contributors)).toEqual([contributors, contributors]);
+    },
+  );
 
   it("gives an alert without road information no roads", async () => {
     // An answer cached before the server described each alert's roads.
