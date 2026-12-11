@@ -105,6 +105,7 @@ function api(options: {
         finishedAt: null,
         cancelable: true,
         source: "application",
+        initiator: null,
         status,
         result:
           status === "succeeded"

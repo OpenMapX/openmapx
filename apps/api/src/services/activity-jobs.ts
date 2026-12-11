@@ -44,6 +44,7 @@ export interface ActivityJob {
   createdBy: string | null;
   actorLabel: string;
   actor: ActorSummary | null;
+  initiator?: "watchdog" | null;
   createdAt: Date;
   startedAt: Date | null;
   finishedAt: Date | null;
@@ -59,6 +60,7 @@ interface ActivityJobRow {
   error: string | null;
   progress: number | null;
   createdBy: string | null;
+  initiator: "watchdog" | null;
   trigger: DataJobTrigger | null;
   triggeredByUserId: string | null;
   createdAt: Date;
@@ -109,14 +111,21 @@ export function dataManagerActor(
   }
 }
 
-function applicationWhere(filter?: ActivityJobFilter) {
-  return filter ? inArray(adminJob.status, APPLICATION_STATUSES[filter]) : undefined;
+function applicationWhere(filter?: ActivityJobFilter, type?: string) {
+  return and(
+    filter ? inArray(adminJob.status, APPLICATION_STATUSES[filter]) : undefined,
+    type ? sql`${adminJob.type} = ${type}` : undefined,
+  );
 }
 
-function dataManagerWhere(filter?: ActivityJobFilter) {
-  if (!filter) return undefined;
-  const ordinary = inArray(dataManagerJob.status, DATA_MANAGER_STATUSES[filter]);
-  return filter === "active" ? or(ordinary, dataManagerRecoveryPending()) : ordinary;
+function dataManagerWhere(filter?: ActivityJobFilter, type?: string) {
+  const ordinary = filter
+    ? inArray(dataManagerJob.status, DATA_MANAGER_STATUSES[filter])
+    : undefined;
+  return and(
+    filter === "active" ? or(ordinary, dataManagerRecoveryPending()) : ordinary,
+    type ? eq(dataManagerJob.kind, type) : undefined,
+  );
 }
 function dataManagerRecoveryPending() {
   return sql<boolean>`coalesce(${dataManagerJob.status}='interrupted' AND ${dataManagerJob.finishedAt} IS NULL AND ${dataManagerJob.executionState}->>'publication'='unknown',false)`;
@@ -137,7 +146,7 @@ function currentDataManagerMutation(job: {
   );
 }
 
-function applicationSelect(filter?: ActivityJobFilter) {
+function applicationSelect(filter?: ActivityJobFilter, type?: string) {
   return db
     .select({
       source: sql<ActivityJobSource>`'application'::text`.as("source"),
@@ -148,6 +157,11 @@ function applicationSelect(filter?: ActivityJobFilter) {
       error: adminJob.error,
       progress: adminJob.progress,
       createdBy: adminJob.createdByUserId,
+      initiator: sql<
+        "watchdog" | null
+      >`CASE WHEN ${adminJob.payload}->>'initiator' = 'watchdog' THEN 'watchdog' ELSE null END`.as(
+        "initiator",
+      ),
       trigger: sql<DataJobTrigger | null>`null::text`.as("trigger"),
       triggeredByUserId: sql<string | null>`null::text`.as("triggered_by_user_id"),
       createdAt: adminJob.createdAt,
@@ -158,10 +172,10 @@ function applicationSelect(filter?: ActivityJobFilter) {
       ),
     })
     .from(adminJob)
-    .where(applicationWhere(filter));
+    .where(applicationWhere(filter, type));
 }
 
-function dataManagerSelect(filter?: ActivityJobFilter) {
+function dataManagerSelect(filter?: ActivityJobFilter, type?: string) {
   return db
     .select({
       source: sql<ActivityJobSource>`'data-manager'::text`.as("source"),
@@ -172,6 +186,7 @@ function dataManagerSelect(filter?: ActivityJobFilter) {
       error: sql<string | null>`null::text`.as("error"),
       progress: sql<number | null>`null::integer`.as("progress"),
       createdBy: sql<string | null>`null::text`.as("created_by"),
+      initiator: sql<"watchdog" | null>`null::text`.as("initiator"),
       trigger: sql<DataJobTrigger | null>`${dataManagerJob.trigger}`.as("trigger"),
       triggeredByUserId: sql<string | null>`${dataManagerJob.triggeredByUserId}`.as(
         "triggered_by_user_id",
@@ -185,14 +200,19 @@ function dataManagerSelect(filter?: ActivityJobFilter) {
         ),
     })
     .from(dataManagerJob)
-    .where(dataManagerWhere(filter));
+    .where(dataManagerWhere(filter, type));
 }
 
-function integrationTaskWhere(filter?: ActivityJobFilter) {
-  return filter ? inArray(integrationTaskRun.status, INTEGRATION_TASK_STATUSES[filter]) : undefined;
+function integrationTaskWhere(filter?: ActivityJobFilter, type?: string) {
+  return and(
+    filter ? inArray(integrationTaskRun.status, INTEGRATION_TASK_STATUSES[filter]) : undefined,
+    type
+      ? sql`${integrationTaskRun.integrationId} || ':' || ${integrationTaskRun.taskName} = ${type}`
+      : undefined,
+  );
 }
 
-function integrationTaskSelect(filter?: ActivityJobFilter) {
+function integrationTaskSelect(filter?: ActivityJobFilter, type?: string) {
   return db
     .select({
       source: sql<ActivityJobSource>`'integration-task'::text`.as("source"),
@@ -205,6 +225,7 @@ function integrationTaskSelect(filter?: ActivityJobFilter) {
       error: integrationTaskRun.error,
       progress: sql<number | null>`null::integer`.as("progress"),
       createdBy: sql<string | null>`null::text`.as("created_by"),
+      initiator: sql<"watchdog" | null>`null::text`.as("initiator"),
       trigger: sql<DataJobTrigger | null>`null::text`.as("trigger"),
       triggeredByUserId: sql<string | null>`null::text`.as("triggered_by_user_id"),
       createdAt: integrationTaskRun.startedAt,
@@ -213,32 +234,55 @@ function integrationTaskSelect(filter?: ActivityJobFilter) {
       cancelable: sql<boolean>`false`.as("cancelable"),
     })
     .from(integrationTaskRun)
-    .where(integrationTaskWhere(filter));
+    .where(integrationTaskWhere(filter, type));
 }
 
 export async function listActivityJobs(options: {
   filter?: ActivityJobFilter;
+  type?: string;
+  source?: ActivityJobSource;
   limit: number;
   offset: number;
 }): Promise<{ jobs: ActivityJob[]; total: number }> {
   const limit = Math.min(Math.max(options.limit, 1), 200);
   const offset = Math.max(options.offset, 0);
-  const appQuery = applicationSelect(options.filter);
-  const dataManagerQuery = dataManagerSelect(options.filter);
-
-  const integrationTaskQuery = integrationTaskSelect(options.filter);
-
+  const { filter, type, source } = options;
+  const appQuery = applicationSelect(filter, type);
+  const dataManagerQuery = dataManagerSelect(filter, type);
+  const integrationTaskQuery = integrationTaskSelect(filter, type);
+  const query =
+    source === "application"
+      ? appQuery
+      : source === "data-manager"
+        ? dataManagerQuery
+        : source === "integration-task"
+          ? integrationTaskQuery
+          : unionAll(appQuery, dataManagerQuery, integrationTaskQuery);
   const [rows, [applicationCount], [dataManagerCount], [integrationTaskCount]] = await Promise.all([
-    unionAll(appQuery, dataManagerQuery, integrationTaskQuery)
-      .orderBy((fields) => desc(fields.createdAt))
+    query
+      .orderBy(
+        desc(
+          source === "data-manager"
+            ? dataManagerJob.admittedAt
+            : source === "integration-task"
+              ? integrationTaskRun.startedAt
+              : sql.identifier("created_at"),
+        ),
+      )
       .limit(limit)
       .offset(offset),
-    db.select({ total: count() }).from(adminJob).where(applicationWhere(options.filter)),
-    db.select({ total: count() }).from(dataManagerJob).where(dataManagerWhere(options.filter)),
-    db
-      .select({ total: count() })
-      .from(integrationTaskRun)
-      .where(integrationTaskWhere(options.filter)),
+    !source || source === "application"
+      ? db.select({ total: count() }).from(adminJob).where(applicationWhere(filter, type))
+      : [],
+    !source || source === "data-manager"
+      ? db.select({ total: count() }).from(dataManagerJob).where(dataManagerWhere(filter, type))
+      : [],
+    !source || source === "integration-task"
+      ? db
+          .select({ total: count() })
+          .from(integrationTaskRun)
+          .where(integrationTaskWhere(filter, type))
+      : [],
   ]);
 
   const typedRows = rows as ActivityJobRow[];
@@ -266,6 +310,7 @@ export async function listActivityJobs(options: {
         createdBy,
         actorLabel: parsedActor.label,
         actor: createdBy ? (actors.get(createdBy) ?? null) : null,
+        ...(row.source === "application" ? { initiator: row.initiator } : {}),
         createdAt: row.createdAt,
         startedAt: row.startedAt,
         finishedAt: row.finishedAt,
@@ -333,6 +378,13 @@ export async function getActivityJob(id: string, source: ActivityJobSource) {
     return {
       ...job,
       createdBy,
+      initiator:
+        job.payload &&
+        typeof job.payload === "object" &&
+        "initiator" in job.payload &&
+        job.payload.initiator === "watchdog"
+          ? ("watchdog" as const)
+          : null,
       result: activityAdminJobResult(job.result),
       payload: publicAdminJobPayload(job.type, job.payload),
       source,

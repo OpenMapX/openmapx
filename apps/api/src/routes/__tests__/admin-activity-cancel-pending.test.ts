@@ -79,6 +79,7 @@ it("keeps the real runner's durable pending outcome observable through Fastify a
                 row.createdByUserId,
                 null,
                 null,
+                null,
                 row.createdAt,
                 row.startedAt,
                 row.finishedAt,

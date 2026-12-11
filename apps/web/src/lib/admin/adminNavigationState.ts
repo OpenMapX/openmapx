@@ -5,6 +5,8 @@ const QUERY_KEYS = new Set([
   "page",
   "job",
   "source",
+  "type",
+  "jobSource",
   "returnTo",
   "case",
   "section",

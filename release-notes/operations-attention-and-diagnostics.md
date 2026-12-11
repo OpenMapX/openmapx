@@ -4,6 +4,13 @@ impacts: [breaking, migration]
 
 ## What changes
 
+**Activity filters and actors.** Activity can filter jobs by their source and exact
+type, including scheduled integration task types such as `demo:refresh`.
+`GET /api/admin/jobs` accepts the same `source` and `type` filters. Application
+jobs expose a nullable `initiator` (`watchdog` when applicable), and jobs without
+a user show Watchdog or System. Failed application jobs link to their originating
+administration page to start a fresh operation with its normal confirmations.
+
 **Structured checks.** `openmapx check --json` prints the checks as one JSON
 document, `{"checks": [...]}`, on a single stdout line. Each check has an `id`
 (`env.owner`, `env.mode`, `deployment.state`, `service-files`,

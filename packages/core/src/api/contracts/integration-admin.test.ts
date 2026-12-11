@@ -148,7 +148,7 @@ const overview = {
     { type: "health_check_failed", severity: "error", message: "Probe failed", target: "sample" },
   ],
   recentActivity: [audit],
-  activeJobs: [job],
+  activeJobs: [{ ...job, initiator: null }],
 };
 const reload = { ok: true, message: "Reloaded", reloaded: 3, enabled: 2 };
 const source = {
@@ -473,7 +473,7 @@ describe("integration administration canonical producer contracts", () => {
           },
         ],
         activeJobs: [
-          job,
+          { ...job, initiator: null },
           { ...job, source: "data-manager", status: "interrupted", actor: null, cancelable: false },
         ],
       }),

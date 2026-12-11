@@ -113268,6 +113268,28 @@
           },
           {
             "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9._:-]{0,127}$"
+            },
+            "in": "query",
+            "name": "type",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "application",
+                "data-manager",
+                "integration-task"
+              ]
+            },
+            "in": "query",
+            "name": "source",
+            "required": false
+          },
+          {
+            "schema": {
               "default": 50,
               "type": "integer",
               "minimum": 1,
@@ -113377,6 +113399,19 @@
                                   "application"
                                 ]
                               },
+                              "initiator": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "watchdog"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "status": {
                                 "type": "string",
                                 "enum": [
@@ -113429,6 +113464,7 @@
                               "finishedAt",
                               "cancelable",
                               "source",
+                              "initiator",
                               "status",
                               "actor"
                             ],
@@ -115294,6 +115330,19 @@
                             "application"
                           ]
                         },
+                        "initiator": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "watchdog"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "status": {
                           "type": "string",
                           "enum": [
@@ -115442,6 +115491,7 @@
                         "finishedAt",
                         "cancelable",
                         "source",
+                        "initiator",
                         "status",
                         "result",
                         "logs",
@@ -123000,6 +123050,19 @@
                                   "application"
                                 ]
                               },
+                              "initiator": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "enum": [
+                                      "watchdog"
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "status": {
                                 "type": "string",
                                 "enum": [
@@ -123052,6 +123115,7 @@
                               "finishedAt",
                               "cancelable",
                               "source",
+                              "initiator",
                               "status",
                               "actor"
                             ],

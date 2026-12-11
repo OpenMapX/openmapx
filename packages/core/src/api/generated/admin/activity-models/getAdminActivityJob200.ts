@@ -21,6 +21,7 @@ export type GetAdminActivityJob200 =
       finishedAt: string | null;
       cancelable: boolean;
       source: "application";
+      initiator: "watchdog" | null;
       status: "queued" | "running" | "cancel_pending" | "succeeded" | "failed" | "cancelled";
       /** Recursive JSON. Objects with an own __proto__ key are rejected at every depth. */
       result: AdminGetAdminActivityJob200Schema0 | null;

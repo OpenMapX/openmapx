@@ -142,7 +142,13 @@ describe("Activity generated SDK consumers", () => {
     vi.stubGlobal("fetch", async (input: string) => {
       const { result: _, logs: __, stages: ___, ...row } = job();
       return Response.json({
-        jobs: [{ ...row, actor: null, actorLabel: new URL(input).origin }],
+        jobs: [
+          {
+            ...row,
+            actor: { id: "user", name: new URL(input).origin, email: "admin@example.test" },
+            createdBy: "user",
+          },
+        ],
         total: 1,
       });
     });

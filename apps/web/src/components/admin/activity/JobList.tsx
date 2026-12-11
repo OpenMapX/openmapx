@@ -2,10 +2,12 @@
 
 import KeyboardArrowRightIcon from "@mui/icons-material/KeyboardArrowRight";
 import RefreshIcon from "@mui/icons-material/Refresh";
+import Autocomplete from "@mui/material/Autocomplete";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import IconButton from "@mui/material/IconButton";
+import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
@@ -13,12 +15,18 @@ import TableCell from "@mui/material/TableCell";
 import TableContainer from "@mui/material/TableContainer";
 import TableHead from "@mui/material/TableHead";
 import TableRow from "@mui/material/TableRow";
+import TextField from "@mui/material/TextField";
 import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { listAdminActivityJobs, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
-import type { AdminActivityJob, AdminActivityJobsResponse } from "@openmapx/core/api-contracts";
+import {
+  ADMIN_JOB_TYPES,
+  type AdminActivityJob,
+  type AdminActivityJobsResponse,
+  adminActivityJobSourceSchema,
+} from "@openmapx/core/api-contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -28,6 +36,7 @@ import { useAdminQueryState } from "@/lib/admin/useAdminQueryState";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { JobStatusChip } from "../shared/JobStatusChip";
+import { useJobTypeLabel } from "../shared/jobTypeLabel";
 import { TableSkeleton } from "../shared/TableSkeleton";
 import { ActorCell } from "./ActorCell";
 import { useActivityJobLabel } from "./activityJobLabel";
@@ -108,7 +117,15 @@ function JobRow({
           <JobStatusChip status={job.status} />
         </TableCell>
         <TableCell>
-          <ActorCell actorId={job.createdBy} actor={job.actor} fallbackLabel={job.actorLabel} />
+          <ActorCell
+            actorId={job.createdBy}
+            actor={job.actor}
+            fallbackLabel={
+              job.source === "application"
+                ? t(job.initiator === "watchdog" ? "actorWatchdog" : "actorSystem")
+                : job.actorLabel
+            }
+          />
         </TableCell>
         <TableCell>
           <Tooltip title={dtf.dateTime(job.createdAt)}>
@@ -133,6 +150,11 @@ export function JobList() {
   const queryClient = useQueryClient();
   const { params, update } = useAdminQueryState();
   const selection = parseAdminJobSelection(params);
+  const parsedSource = adminActivityJobSourceSchema.safeParse(params.get("source"));
+  const sourceFilter = parsedSource.success ? parsedSource.data : undefined;
+  const rawType = params.get("type") ?? "";
+  const typeFilter = /^[a-z0-9][a-z0-9._:-]{0,127}$/.test(rawType) ? rawType : "";
+  const typeLabel = useJobTypeLabel();
   const rawStatus = params.get("status");
   const statusFilter: StatusFilter =
     rawStatus === "active" || rawStatus === "completed" || rawStatus === "failed"
@@ -144,11 +166,27 @@ export function JobList() {
     offset = page * rowsPerPage;
 
   const { data, isLoading, isFetching, isError } = useQuery<AdminActivityJobsResponse>({
-    queryKey: ["admin", "jobs", "list", apiUrl, statusFilter, rowsPerPage, offset],
+    queryKey: [
+      "admin",
+      "jobs",
+      "list",
+      apiUrl,
+      statusFilter,
+      sourceFilter,
+      typeFilter,
+      rowsPerPage,
+      offset,
+    ],
     queryFn: async ({ signal }) =>
       unwrapAdminResponse(
         await listAdminActivityJobs(
-          { limit: rowsPerPage, offset, status: statusFilter === "all" ? undefined : statusFilter },
+          {
+            limit: rowsPerPage,
+            offset,
+            status: statusFilter === "all" ? undefined : statusFilter,
+            source: sourceFilter,
+            type: typeFilter || undefined,
+          },
           { client, signal, timeoutMs: ACTIVITY_READ_TIMEOUT_MS },
         ),
       ),
@@ -184,7 +222,7 @@ export function JobList() {
             )}
             <Button
               size="small"
-              onClick={() => update({ job: null, source: null, returnTo: null })}
+              onClick={() => update({ job: null, jobSource: null, returnTo: null })}
             >
               {t("closeJobDetails")}
             </Button>
@@ -221,6 +259,44 @@ export function JobList() {
               <ToggleButton value="completed">{t("completed")}</ToggleButton>
               <ToggleButton value="failed">{t("failed")}</ToggleButton>
             </ToggleButtonGroup>
+
+            <TextField
+              select
+              size="small"
+              label={t("filterSource")}
+              value={sourceFilter ?? ""}
+              onChange={(event) =>
+                update(
+                  {
+                    source: event.target.value || null,
+                    page: null,
+                    job: null,
+                    jobSource: null,
+                    returnTo: null,
+                  },
+                  "replace",
+                )
+              }
+              sx={{ minWidth: 170 }}
+            >
+              <MenuItem value="">{t("all")}</MenuItem>
+              <MenuItem value="application">{t("application")}</MenuItem>
+              <MenuItem value="data-manager">{t("dataManager")}</MenuItem>
+              <MenuItem value="integration-task">{t("integrationTask")}</MenuItem>
+            </TextField>
+            <Autocomplete
+              freeSolo={sourceFilter !== "application"}
+              size="small"
+              value={typeFilter || null}
+              options={sourceFilter === "application" ? [...ADMIN_JOB_TYPES] : []}
+              getOptionLabel={(type) => (sourceFilter === "application" ? typeLabel(type) : type)}
+              onChange={(_, type) => {
+                if (!type || /^[a-z0-9][a-z0-9._:-]{0,127}$/.test(type))
+                  update({ type: type || null, page: null }, "replace");
+              }}
+              renderInput={(props) => <TextField {...props} label={t("filterType")} />}
+              sx={{ minWidth: 240 }}
+            />
 
             <Box sx={{ flexGrow: 1 }} />
 
@@ -290,7 +366,7 @@ export function JobList() {
                     job={job}
                     label={jobLabel(job)}
                     onSelect={() =>
-                      update({ tab: "jobs", job: job.id, source: job.source, returnTo: null })
+                      update({ tab: "jobs", job: job.id, jobSource: job.source, returnTo: null })
                     }
                   />
                 ))}

@@ -27,8 +27,19 @@ it.each([
 ])("rejects ambiguous or unsafe job selections", (query) => {
   expect(parseAdminJobSelection(new URLSearchParams(query))).toBeNull();
 });
-it("keeps both source and id, never treating source as a list filter", () => {
+it("keeps source and id in existing job links", () => {
   expect(parseAdminJobSelection(new URLSearchParams("job=job-1&source=data-manager"))).toEqual({
+    id: "job-1",
+    source: "data-manager",
+    returnTo: null,
+  });
+});
+it("selects a job independently of the source list filter", () => {
+  expect(
+    parseAdminJobSelection(
+      new URLSearchParams("job=job-1&source=application&jobSource=data-manager"),
+    ),
+  ).toEqual({
     id: "job-1",
     source: "data-manager",
     returnTo: null,

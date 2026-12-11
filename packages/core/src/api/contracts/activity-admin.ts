@@ -6,6 +6,9 @@ import {
   TERMINAL_JOB_STATUSES,
 } from "../../jobs/vocabulary";
 import { opsFailureResultSchema, processDiagnosticsSchema } from "../../ops/job-evidence";
+
+export { ADMIN_JOB_TYPES } from "../../jobs/vocabulary";
+
 export const adminJobObservationSchema = z.strictObject({
   state: z.literal("unknown"),
   reason: z.enum([
@@ -75,6 +78,7 @@ const fields = {
 const application = z.strictObject({
   ...fields,
   source: z.literal("application"),
+  initiator: z.enum(["watchdog"]).nullable(),
   status: adminApplicationJobStatusSchema,
 });
 const dataManager = z.strictObject({
@@ -211,6 +215,11 @@ const integerQuery = (min: number, max: number) =>
   );
 export const adminActivityJobsQuerySchema = z.strictObject({
   status: z.enum(["active", "completed", "failed"]).optional(),
+  type: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9._:-]{0,127}$/)
+    .optional(),
+  source: adminActivityJobSourceSchema.optional(),
   limit: integerQuery(1, 200).default(50),
   offset: integerQuery(0, Number.MAX_SAFE_INTEGER).default(0),
 });

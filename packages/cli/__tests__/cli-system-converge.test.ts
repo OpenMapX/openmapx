@@ -61,6 +61,7 @@ async function api(job: { status: "succeeded" | "failed"; result: unknown; error
         finishedAt: new Date().toISOString(),
         cancelable: false,
         source: "application",
+        initiator: null,
         status: job.status,
         result: job.result,
         logs: [],
