@@ -81,7 +81,7 @@ export async function overpassPoiSearch(query: string): Promise<PoiSearchOutcome
   };
 }
 
-function buildCategoryQuery(filters: OsmFilter[], bbox: BoundingBox): string {
+export function buildCategoryQuery(filters: OsmFilter[], bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
   const lines = filters
@@ -99,7 +99,7 @@ function buildCategoryQuery(filters: OsmFilter[], bbox: BoundingBox): string {
  * independent OR alternative). Wildcard values (`"*"`) become key-existence
  * predicates (`["key"]`) instead of literal-string matches.
  */
-function buildPresetQuery(tags: Record<string, string>, bbox: BoundingBox): string {
+export function buildPresetQuery(tags: Record<string, string>, bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
   const tagPredicates = Object.entries(tags)
@@ -327,7 +327,7 @@ export function escapeOverpassRegex(value: string): string {
   return value.replace(/[\\.*+?()[\]{}^$|"]/g, "\\$&");
 }
 
-function buildTextQuery(query: string, bbox: BoundingBox): string {
+export function buildTextQuery(query: string, bbox: BoundingBox): string {
   const { south, west, north, east } = bbox;
   const bboxStr = `${south},${west},${north},${east}`;
   const escaped = escapeOverpassRegex(query.trim());
