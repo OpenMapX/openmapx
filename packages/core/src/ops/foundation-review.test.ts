@@ -47,6 +47,7 @@ const requiredKinds = [
   "integrationConfig.apply",
   "vault.apply",
   "release.status",
+  "services.stats",
 ] as const;
 
 describe("reviewed ops foundation contract", () => {
@@ -147,6 +148,26 @@ describe("reviewed ops foundation contract", () => {
     ] as const) {
       expect(OPS_KIND_POLICIES[kind].execution).toBe("async");
     }
+  });
+
+  it("reviews services.stats as a bounded synchronous API read", () => {
+    expect(OPS_OPERATION_KINDS).toContain("services.stats");
+    expect(OPS_KIND_POLICIES["services.stats"]).toMatchObject({
+      role: "api",
+      execution: "sync",
+      timeoutMs: 20_000,
+      maxResultBytes: 64 * 1024,
+    });
+    const longest = {
+      host: { cpus: 512, memoryBytes: Number.MAX_SAFE_INTEGER, dockerVersion: "x".repeat(64) },
+      services: Array.from({ length: 256 }, (_, index) => ({
+        serviceId: `service-${String(index).padStart(3, "0")}-${"a".repeat(36)}`,
+        cpuPercent: 12_345.678_901_234,
+        memoryBytes: Number.MAX_SAFE_INTEGER,
+        memoryLimitBytes: Number.MAX_SAFE_INTEGER,
+      })),
+    };
+    expect(parseBoundedOpsResult("services.stats", longest)).toEqual(longest);
   });
 
   it("strictly validates the exact result schema for the requested kind", () => {

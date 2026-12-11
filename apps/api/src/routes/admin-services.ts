@@ -16,6 +16,7 @@ import {
   getServiceSelectionSummary,
   validateServiceSelectionForWrite,
 } from "../services/admin-cli";
+import { readCachedServicesStats } from "../services/agent-read-cache";
 import { activeBackupInterruption } from "../services/backup-interruption";
 import type { BackupInventory } from "../services/backup-inventory";
 import {
@@ -299,6 +300,27 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       drift: observed.drift,
       actions: observed.actions,
       acquisition: inventory.acquisition,
+    };
+  });
+
+  // GET /admin/services/:id/stats — the service's shared statistics sample
+  registerServiceAdminRoute(app, "getAdminServiceStats", async (req, reply) => {
+    let known: boolean;
+    try {
+      known = Boolean(getServiceRegistry().get(req.params.id));
+    } catch {
+      return reply.code(503).send({ error: "Service registry not available" });
+    }
+    if (!known) return reply.code(404).send({ error: "Service not found" });
+    const stats = await readCachedServicesStats();
+    if (!stats) return reply.code(503).send({ error: "Service statistics are not available" });
+    const sample = stats.services.find((entry) => entry.serviceId === req.params.id);
+    if (!sample) return reply.code(404).send({ error: "The service has no statistics" });
+    return {
+      cpuPercent: sample.cpuPercent,
+      memoryBytes: sample.memoryBytes,
+      memoryLimitBytes: sample.memoryLimitBytes,
+      at: new Date(stats.at).toISOString(),
     };
   });
 

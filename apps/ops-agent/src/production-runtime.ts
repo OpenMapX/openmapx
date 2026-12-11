@@ -59,6 +59,7 @@ import {
 } from "./service-action-policy";
 import { installServiceLifecycleRuntime } from "./service-lifecycle-runtime";
 import { installServicePullRuntime } from "./service-pull-runtime";
+import { installServicesStatsRuntime } from "./services-stats";
 import { resolveBootstrapEnabledServiceIds } from "./startup-authority";
 import { installTransitCredentialsRuntime } from "./transit-credentials-runtime";
 import { createTransitousLockRuntime } from "./transitous-lock-runtime";
@@ -342,6 +343,10 @@ export async function createProductionOpsRuntime(
   installHostStorageRuntime(runtime, {
     infraDir: options.stack.infraDir,
     execFile: options.docker?.execFile ?? runContainedProcess,
+  });
+  installServicesStatsRuntime(runtime, {
+    execFile: options.docker?.execFile ?? runContainedProcess,
+    ownedServices: owned,
   });
   installTrustedConfigurationRuntime(runtime, {
     services: initial.services,

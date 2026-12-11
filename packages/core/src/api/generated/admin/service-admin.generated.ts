@@ -44,6 +44,7 @@ import {
   getAdminServiceDataRequest,
   getAdminServiceRequest,
   getAdminServiceSelectionRequest,
+  getAdminServiceStatsRequest,
   getAdminSettingsRequest,
   getAdminSharedMobilityRequest,
   getAdminSystemStatusRequest,
@@ -455,6 +456,16 @@ import type {
   GetAdminServiceSelection429,
   GetAdminServiceSelection500,
   GetAdminServiceSelection503,
+  GetAdminServiceStats200,
+  GetAdminServiceStats400,
+  GetAdminServiceStats401,
+  GetAdminServiceStats403,
+  GetAdminServiceStats404,
+  GetAdminServiceStats413,
+  GetAdminServiceStats415,
+  GetAdminServiceStats429,
+  GetAdminServiceStats500,
+  GetAdminServiceStats503,
   GetAdminSettings200,
   GetAdminSettings400,
   GetAdminSettings401,
@@ -7240,6 +7251,91 @@ export const streamAdminServiceLogs: (
   options: AdminTextStreamRequestOptions,
 ) => ReturnType<typeof streamAdminServiceLogsClient.streamAdminServiceLogs> =
   streamAdminServiceLogsClient.streamAdminServiceLogs;
+
+export type getAdminServiceStatsResponse200 = {
+  data: GetAdminServiceStats200;
+  status: 200;
+};
+
+export type getAdminServiceStatsResponse400 = {
+  data: GetAdminServiceStats400;
+  status: 400;
+};
+
+export type getAdminServiceStatsResponse401 = {
+  data: GetAdminServiceStats401;
+  status: 401;
+};
+
+export type getAdminServiceStatsResponse403 = {
+  data: GetAdminServiceStats403;
+  status: 403;
+};
+
+export type getAdminServiceStatsResponse404 = {
+  data: GetAdminServiceStats404;
+  status: 404;
+};
+
+export type getAdminServiceStatsResponse413 = {
+  data: GetAdminServiceStats413;
+  status: 413;
+};
+
+export type getAdminServiceStatsResponse415 = {
+  data: GetAdminServiceStats415;
+  status: 415;
+};
+
+export type getAdminServiceStatsResponse429 = {
+  data: GetAdminServiceStats429;
+  status: 429;
+};
+
+export type getAdminServiceStatsResponse500 = {
+  data: GetAdminServiceStats500;
+  status: 500;
+};
+
+export type getAdminServiceStatsResponse503 = {
+  data: GetAdminServiceStats503;
+  status: 503;
+};
+
+export type getAdminServiceStatsResponseSuccess = getAdminServiceStatsResponse200 & {
+  headers: Headers;
+};
+export type getAdminServiceStatsResponseError = (
+  | getAdminServiceStatsResponse400
+  | getAdminServiceStatsResponse401
+  | getAdminServiceStatsResponse403
+  | getAdminServiceStatsResponse404
+  | getAdminServiceStatsResponse413
+  | getAdminServiceStatsResponse415
+  | getAdminServiceStatsResponse429
+  | getAdminServiceStatsResponse500
+  | getAdminServiceStatsResponse503
+) & {
+  headers: Headers;
+};
+
+export type getAdminServiceStatsResponse =
+  | getAdminServiceStatsResponseSuccess
+  | getAdminServiceStatsResponseError;
+
+export const getGetAdminServiceStatsUrl = (id: string) => {
+  return `/api/admin/services/${encodeURIComponent(String(id))}/stats`;
+};
+
+export const getAdminServiceStats = async (
+  id: string,
+  options?: Parameters<typeof getAdminServiceStatsRequest>[1],
+): Promise<getAdminServiceStatsResponse> => {
+  return getAdminServiceStatsRequest<getAdminServiceStatsResponse>(getGetAdminServiceStatsUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
 
 export type getAdminSettingsResponse200 = {
   data: GetAdminSettings200;

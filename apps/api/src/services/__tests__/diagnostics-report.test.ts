@@ -52,6 +52,7 @@ const installed = vi.hoisted(() => ({
 vi.mock("../extension-store", () => ({ listInstalledExtensions: installed.list }));
 vi.mock("../extension-admin-state", () => ({ installedExtensionStates: installed.states }));
 
+import { resetAgentReadCacheForTests } from "../agent-read-cache";
 import {
   collectDiagnosticsReport,
   type DiagnosticsSources,
@@ -106,6 +107,7 @@ function sources(): DiagnosticsSources {
   };
 }
 afterEach(() => {
+  resetAgentReadCacheForTests();
   vi.useRealTimers();
   queries.calls.length = 0;
   queries.rows = [];
@@ -114,40 +116,52 @@ afterEach(() => {
 });
 
 describe("diagnostics collection", () => {
-  it("joins the service registry with typed inspections and leaves statistics uncollected", async () => {
+  it("joins the service registry with the shared inspection and statistics", async () => {
     vi.stubEnv("DOMAIN", "localhost");
     inspection.registry.mockReturnValue([
       { manifest: { id: "valhalla" }, enabled: true, isBuiltIn: false },
+      { manifest: { id: "photon" }, enabled: true, isBuiltIn: true },
     ]);
-    inspection.read.mockImplementation(async (_client, operation) =>
-      operation.kind === "system.inspect"
-        ? {
-            release: {
-              currentReleaseId: "release-1",
-              currentVersion: "1.2.3",
-              configuredSelector: "stable",
-            },
-            services: [
-              {
-                serviceId: "api",
-                pinnedImage: "ghcr.io/openmapx/api:stable",
-                containerState: "running",
-              },
-            ],
-          }
-        : {
-            services: [
-              {
-                serviceId: "valhalla",
-                state: "running",
-                health: "healthy",
-                restartCount: 2,
-                drift: "current",
-              },
-            ],
+    const results: Record<string, unknown> = {
+      "services.stats": {
+        host: { cpus: 8, memoryBytes: 16_000_000_000, dockerVersion: "27.3.1" },
+        services: [
+          {
+            serviceId: "valhalla",
+            cpuPercent: 12.5,
+            memoryBytes: 536_870_912,
+            memoryLimitBytes: 2_147_483_648,
           },
-    );
-    const { instance: _instance, services: _services, ...other } = sources();
+        ],
+      },
+      "system.inspect": {
+        release: {
+          currentReleaseId: "release-1",
+          currentVersion: "1.2.3",
+          configuredSelector: "stable",
+        },
+        services: [
+          {
+            serviceId: "api",
+            pinnedImage: "ghcr.io/openmapx/api:stable",
+            containerState: "running",
+          },
+        ],
+      },
+      "services.inspect": {
+        services: [
+          {
+            serviceId: "valhalla",
+            state: "running",
+            health: "healthy",
+            restartCount: 2,
+            drift: "current",
+          },
+        ],
+      },
+    };
+    inspection.read.mockImplementation(async (_client, operation) => results[operation.kind]);
+    const { instance: _instance, services: _services, host: _host, ...other } = sources();
     try {
       const report = await collectDiagnosticsReport(ctx, other);
       expect(report.instance).toMatchObject({
@@ -156,6 +170,11 @@ describe("diagnostics collection", () => {
         domainConfigured: false,
         mailConfigured: false,
         images: [{ component: "api", image: "ghcr.io/openmapx/api:stable", running: true }],
+      });
+      expect(report.host).toEqual({
+        cpus: 8,
+        memoryBytes: 16_000_000_000,
+        dockerVersion: "27.3.1",
       });
       expect(report.services).toEqual([
         {
@@ -167,14 +186,57 @@ describe("diagnostics collection", () => {
           restartCount: 2,
           drift: "current",
           startedAt: null,
+          cpuPercent: 12.5,
+          memoryBytes: 536_870_912,
+          memoryLimitBytes: 2_147_483_648,
+        },
+        {
+          id: "photon",
+          enabled: true,
+          builtIn: true,
+          state: "stopped",
+          health: null,
+          restartCount: null,
+          drift: null,
+          startedAt: null,
           cpuPercent: null,
           memoryBytes: null,
           memoryLimitBytes: null,
         },
       ]);
+      const kinds = inspection.read.mock.calls.map(([, operation]) => operation.kind);
+      expect(kinds.filter((kind) => kind === "services.inspect")).toHaveLength(1);
+      expect(kinds.filter((kind) => kind === "services.stats")).toHaveLength(1);
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("keeps the services without statistics and marks the host unavailable when sampling fails", async () => {
+    inspection.registry.mockReturnValue([
+      { manifest: { id: "valhalla" }, enabled: true, isBuiltIn: false },
+    ]);
+    inspection.read.mockImplementation(async (_client, operation) => {
+      if (operation.kind === "services.stats") throw new Error("agent 10.0.0.5 unavailable");
+      return { services: [{ serviceId: "valhalla", state: "running" }] };
+    });
+    const { services: _services, host: _host, ...other } = sources();
+    const report = await collectDiagnosticsReport(ctx, other);
+    expect(report.host).toEqual({ unavailable: "statistics unavailable" });
+    expect(report.services).toMatchObject([
+      { id: "valhalla", state: "running", cpuPercent: null, memoryBytes: null },
+    ]);
+  });
+
+  it("marks the services unavailable when the shared inspection fails", async () => {
+    inspection.registry.mockReturnValue([
+      { manifest: { id: "valhalla" }, enabled: true, isBuiltIn: false },
+    ]);
+    inspection.read.mockRejectedValue(new Error("agent 10.0.0.5 unavailable"));
+    const { services: _services, ...other } = sources();
+    const report = await collectDiagnosticsReport(ctx, other);
+    expect(report.services).toEqual({ unavailable: "agent unreachable" });
+    expect(JSON.stringify(report)).not.toContain("10.0.0.5");
   });
   it("degrades rejected and timed out sections without exposing error text", async () => {
     vi.useFakeTimers();

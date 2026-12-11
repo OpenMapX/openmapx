@@ -130,6 +130,7 @@
       "serviceSelection.inspect",
       "services.buildAll",
       "services.inspect",
+      "services.stats",
       "stack.render",
       "stack.start",
       "stack.status",
@@ -207,6 +208,15 @@
       "callSiteIds": [],
       "semanticSources": ["apps/ops-agent/src/production-runtime.ts#createProductionOpsRuntime"],
       "typedKinds": ["services.inspect"]
+    },
+    {
+      "id": "agent.services-stats",
+      "callSiteIds": [],
+      "semanticSources": [
+        "apps/ops-agent/src/services-stats.ts#installServicesStatsRuntime",
+        "apps/api/src/services/agent-read-cache.ts#readCachedServicesStats"
+      ],
+      "typedKinds": ["services.stats"]
     },
     {
       "id": "api.admin-cli.data",

@@ -86,6 +86,7 @@ export const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   "docker.status",
   "stack.status",
   "services.inspect",
+  "services.stats",
   "configuration.inspect",
   "configuration.hardlinks.inspect",
   "service.logs",
@@ -110,6 +111,7 @@ export const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
 ]);
 export const MONITORING_READ_KINDS = new Set<OpsOperationKind>([
   "services.inspect",
+  "services.stats",
   "system.inspect",
   "backup.list",
   "host.storage.inspect",

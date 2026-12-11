@@ -3,9 +3,9 @@ import type {
   AdminServiceStatus,
   AdminServices,
 } from "@openmapx/core/api-contracts";
-import { type OpsResultFor, SERVICE_ACTIONS, serviceActionsSchema } from "@openmapx/core/ops";
+import { SERVICE_ACTIONS, serviceActionsSchema } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
-import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "./ops-client";
+import { readCachedServicesInspect } from "./agent-read-cache";
 import { getServiceRegistry } from "./service-registry";
 
 const unavailableActions = () =>
@@ -20,17 +20,9 @@ const unavailableActions = () =>
 
 export async function readServiceInventory(): Promise<AdminServices> {
   const registered = getServiceRegistry().list();
-  let inspection: OpsResultFor<"services.inspect"> | undefined;
-  try {
-    inspection = await executeAndWait(
-      createApiOpsClient(),
-      { kind: "services.inspect" },
-      createDurableOpsKey("admin.services.inspect", "current"),
-      { signal: AbortSignal.timeout(15_000) },
-    );
-  } catch {
-    /* Preserve registry rows and unknown acquisition; never infer stopped. */
-  }
+  // A failed read preserves registry rows and unknown acquisition; never infer stopped.
+  const read = await readCachedServicesInspect();
+  const inspection = read.ok ? read.result : undefined;
   const services = registered.map((service) => {
     const observed = inspection?.services.find((row) => row.serviceId === service.manifest.id);
     const status: AdminServiceStatus = !inspection

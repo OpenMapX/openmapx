@@ -10,7 +10,13 @@ vi.mock("../ops-client", () => ({
   executeAndWait: inspect,
 }));
 vi.mock("../service-registry", () => ({ getServiceRegistry: () => ({ list }) }));
-const { readServiceInventory } = await import("../service-inventory");
+const { readServiceInventory: readSharedInventory } = await import("../service-inventory");
+const { resetAgentReadCacheForTests } = await import("../agent-read-cache");
+/** Each read in these cases asks the agent afresh; the shared read has its own case. */
+const readServiceInventory = () => {
+  resetAgentReadCacheForTests();
+  return readSharedInventory();
+};
 const { hostControlConfigured, isSelfHostedDeployment } = await import("../deployment-mode");
 afterEach(() => vi.unstubAllEnvs());
 it("keeps known rows unknown and every action unavailable on acquisition failure", async () => {
@@ -146,4 +152,14 @@ it("passes the agent's runtime facts through and shows an unverified container",
     startedAt: null,
     drift: null,
   });
+});
+
+it("shares one agent inspection between requests that arrive together", async () => {
+  resetAgentReadCacheForTests();
+  list.mockReturnValue([serviceFixture("motis")]);
+  inspect.mockClear();
+  inspect.mockResolvedValue({ services: [] });
+  await Promise.all([readSharedInventory(), readSharedInventory()]);
+  await readSharedInventory();
+  expect(inspect).toHaveBeenCalledTimes(1);
 });

@@ -16,6 +16,7 @@ import { db } from "../db";
 import { adminJob, appLog, dataManagerJob } from "../db/schema";
 import { isSafeModeActive } from "../safe-mode";
 import { mailConfigured } from "../utils/email";
+import { readCachedServicesInspect, readCachedServicesStats } from "./agent-read-cache";
 import { listAttention } from "./attention";
 import { readBackupSummary } from "./backup-status";
 import { installedExtensionStates } from "./extension-admin-state";
@@ -41,9 +42,7 @@ export type DiagnosticsSources = {
 };
 
 function defaultSources(ctx: JobContext): DiagnosticsSources {
-  const inspect = <
-    K extends "system.inspect" | "services.inspect" | "service.logs" | "system.diagnostics",
-  >(
+  const inspect = <K extends "system.inspect" | "service.logs" | "system.diagnostics">(
     operation: Extract<OpsOperation, { kind: K }>,
     signal: AbortSignal,
     identity = "current",
@@ -84,13 +83,24 @@ function defaultSources(ctx: JobContext): DiagnosticsSources {
         mailConfigured: configured,
       };
     },
-    host: async () => ({ unavailable: "not collected" }),
-    services: async (signal) => {
-      const inspection = await inspect({ kind: "services.inspect" }, signal);
+    host: async () => {
+      const stats = await readCachedServicesStats();
+      return stats ? stats.host : { unavailable: "statistics unavailable" };
+    },
+    // The shared reads the services pages use; statistics are optional.
+    services: async () => {
+      const [read, stats] = await Promise.all([
+        readCachedServicesInspect(),
+        readCachedServicesStats(),
+      ]);
+      if (!read.ok) return { unavailable: `agent ${read.failure}` };
       return getServiceRegistry()
         .list()
         .map((service) => {
-          const observed = inspection.services.find((row) => row.serviceId === service.manifest.id);
+          const observed = read.result.services.find(
+            (row) => row.serviceId === service.manifest.id,
+          );
+          const sample = stats?.services.find((row) => row.serviceId === service.manifest.id);
           return {
             id: service.manifest.id,
             enabled: service.enabled,
@@ -100,9 +110,9 @@ function defaultSources(ctx: JobContext): DiagnosticsSources {
             restartCount: observed?.restartCount ?? null,
             startedAt: observed?.startedAt ?? null,
             drift: observed?.drift ?? null,
-            cpuPercent: null,
-            memoryBytes: null,
-            memoryLimitBytes: null,
+            cpuPercent: sample?.cpuPercent ?? null,
+            memoryBytes: sample?.memoryBytes ?? null,
+            memoryLimitBytes: sample?.memoryLimitBytes ?? null,
           };
         });
     },

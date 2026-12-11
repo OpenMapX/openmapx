@@ -61,6 +61,7 @@ const inventory = [
   ["getAdminCoverageSource", "GET", "/coverage/source"],
   ["listAdminServices", "GET", "/services"],
   ["getAdminService", "GET", "/services/:id"],
+  ["getAdminServiceStats", "GET", "/services/:id/stats"],
   ["getAdminServiceConfig", "GET", "/services/:id/config"],
   ["updateAdminServiceConfig", "POST", "/services/:id/config"],
   ["getAdminServiceCredentials", "GET", "/services/:id/credentials"],
@@ -473,6 +474,23 @@ describe("canonical complete service administration contracts", () => {
     expect(
       contracts.adminServiceSummarySchema.safeParse({ ...summary, restartCount: -1 }).success,
     ).toBe(false);
+  });
+  it("answers one service's statistics sample with a nullable memory limit", () => {
+    const sample = {
+      cpuPercent: 12.5,
+      memoryBytes: 536_870_912,
+      memoryLimitBytes: null,
+      at: "2026-12-11T10:00:00.000Z",
+    };
+    expect(response("getAdminServiceStats", 200, sample)).toEqual(sample);
+    expect(
+      response("getAdminServiceStats", 200, { ...sample, memoryLimitBytes: 2_147_483_648 }),
+    ).toMatchObject({ memoryLimitBytes: 2_147_483_648 });
+    for (const wrong of [{ memoryLimitBytes: 0 }, { cpuPercent: -1 }, { at: "now" }, { pids: 3 }])
+      expect(() => response("getAdminServiceStats", 200, { ...sample, ...wrong })).toThrow();
+    expect(response("getAdminServiceStats", 503, { error: "unavailable" })).toEqual({
+      error: "unavailable",
+    });
   });
   it("declares the held roots and engine holds the agent's release.status reports", () => {
     const statusFields = contracts.adminSystemStatusSchema.shape;

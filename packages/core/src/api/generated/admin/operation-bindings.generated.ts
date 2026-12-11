@@ -549,6 +549,13 @@ export async function getAdminServiceSelectionRequest<T>(
 ): Promise<T> {
   return getAdminServiceSelectionBound<T>(url, options);
 }
+const getAdminServiceStatsBound = bindAdminOperation("getAdminServiceStats");
+export async function getAdminServiceStatsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getAdminServiceStatsBound<T>(url, options);
+}
 const getAdminSettingsBound = bindAdminOperation("getAdminSettings");
 export async function getAdminSettingsRequest<T>(
   url: string,

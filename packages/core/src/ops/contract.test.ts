@@ -275,6 +275,7 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
   "docker.status": { kind: "docker.status" },
   "stack.status": { kind: "stack.status" },
   "services.inspect": { kind: "services.inspect" },
+  "services.stats": { kind: "services.stats" },
   "configuration.inspect": { kind: "configuration.inspect" },
   "configuration.sources.inspect": { kind: "configuration.sources.inspect" },
   "configurationMaintenance.prepare": {
@@ -772,6 +773,39 @@ describe("ops contract", () => {
       parseReceivedOpsResult("services.inspect", {
         services: [{ serviceId: "api", state: "drifting", actions }],
       }),
+    ).toThrow();
+  });
+
+  it("refuses an unknown statistics field in the agent and drops it in the API", () => {
+    const host = { cpus: 4, memoryBytes: 8_160_437_862, dockerVersion: "27.3.1" };
+    const entry = {
+      serviceId: "api",
+      cpuPercent: 12.5,
+      memoryBytes: 536_870_912,
+      memoryLimitBytes: null,
+    };
+    const later = {
+      host: { ...host, kernel: "6.8" },
+      services: [{ ...entry, pids: 12 }],
+      sampledAt: "later",
+    };
+    expect(parseOpsResult("services.stats", { host, services: [entry] })).toEqual({
+      host,
+      services: [entry],
+    });
+    expect(() => parseOpsResult("services.stats", later)).toThrow();
+    expect(parseReceivedOpsResult("services.stats", later)).toEqual({ host, services: [entry] });
+    for (const wrong of [
+      { cpuPercent: -1 },
+      { memoryBytes: 1.5 },
+      { memoryLimitBytes: 0 },
+      { serviceId: "Not An Id" },
+    ])
+      expect(() =>
+        parseOpsResult("services.stats", { host, services: [{ ...entry, ...wrong }] }),
+      ).toThrow();
+    expect(() =>
+      parseOpsResult("services.stats", { host: { ...host, cpus: 0 }, services: [] }),
     ).toThrow();
   });
 

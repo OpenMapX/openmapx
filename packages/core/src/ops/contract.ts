@@ -172,6 +172,7 @@ export const OPS_OPERATION_KINDS = [
   "docker.status",
   "stack.status",
   "services.inspect",
+  "services.stats",
   "stack.render",
   "configuration.inspect",
   "configuration.hardlinks.inspect",
@@ -332,6 +333,8 @@ export const OPS_KIND_POLICIES = {
   "docker.status": sync("api", 5_000),
   "stack.status": sync("api", 15_000, 256 * 1024),
   "services.inspect": sync("api", 15_000, 512 * 1024),
+  // `docker stats --no-stream` samples for about two seconds before it answers.
+  "services.stats": sync("api", 20_000, 64 * 1024),
   "configuration.inspect": sync("api", 15_000),
   "configuration.hardlinks.inspect": sync("api", 15_000, 1024 * 1024),
   "configuration.sources.inspect": sync("api", 15_000, 128 * 1024),
@@ -574,6 +577,7 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   kindOnly("docker.status"),
   kindOnly("stack.status"),
   kindOnly("services.inspect"),
+  kindOnly("services.stats"),
   kindOnly("configuration.inspect"),
   kindOnly("configuration.sources.inspect"),
   configurationMaintenancePrepareSchema,
@@ -1491,6 +1495,28 @@ export const OPS_RESULT_SCHEMAS = {
             .optional(),
           leasedUntil: timestampSchema.optional(),
           drift: z.enum(["current", "definition", "image", "missing"]).optional(),
+        }),
+      )
+      .max(MAX_STACK_SERVICES),
+  }),
+  /**
+   * One `docker stats` sample of the registered services' running containers;
+   * a stopped or not yet sampled container has no entry. A memory limit is
+   * null when the container has none.
+   */
+  "services.stats": z.strictObject({
+    host: z.strictObject({
+      cpus: z.number().int().positive(),
+      memoryBytes: z.number().int().nonnegative(),
+      dockerVersion: z.string().max(64),
+    }),
+    services: z
+      .array(
+        z.strictObject({
+          serviceId: serviceIdSchema,
+          cpuPercent: z.number().nonnegative(),
+          memoryBytes: z.number().int().nonnegative(),
+          memoryLimitBytes: z.number().int().positive().nullable(),
         }),
       )
       .max(MAX_STACK_SERVICES),

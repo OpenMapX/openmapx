@@ -32,14 +32,28 @@ request accepts an optional boolean `report` flag, defaulting to `false`.
 **Report collection and download.** Setting `report` to `true` collects the
 filtered report in the API. Each section has a 30-second deadline; checks have
 five minutes. A section that fails or times out is marked unavailable while
-the other sections remain. Host statistics are marked not collected until
-statistics acquisition is available. SMTP counts as configured only when a
+the other sections remain. The host section holds the processors, memory and
+Docker version, and each running service carries its CPU and memory use and
+memory limit; without a statistics sample the host reads as unavailable and the
+services keep their other facts. SMTP counts as configured only when a
 host is configured; provider credentials are checked without decrypting them.
 Activity details and job events carry a small `reportSummary` with the byte
 count, section availability, omissions and service log names. The full report
 is retained with the job and is available only through the audited administrator
 download at `/api/admin/system/diagnostics/:jobId/report`. Downloaded reports
 remain readable as opaque JSON after a rollback to an older release.
+
+**Service statistics.** The operations agent has a new read, `services.stats`:
+one `docker stats` sample of the registered services' running containers
+(CPU percent, memory in bytes and the memory limit, null for a container
+without one) with the host's processors, memory and Docker version. The new
+administrator route `GET /api/admin/services/:id/stats` answers
+`{ cpuPercent, memoryBytes, memoryLimitBytes, at }` for one service, 404 for an
+unknown service or one without a sample (a stopped container), and 503 when
+the agent cannot sample. The API keeps one sample for up to 30 seconds, and
+the services list, service detail and diagnostics report share one
+`services.inspect` reading for up to 10 seconds, so a service's state can lag
+the agent by that long.
 
 **Shared diagnostic filtering.** Core now provides one filter for service logs
 and free text used by diagnostics and notifications. It keeps only the useful
