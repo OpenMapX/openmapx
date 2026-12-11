@@ -163,7 +163,7 @@ async function fetchOverpass(
     });
 
     if (res.status === 429) throw new OverpassRateLimitError();
-    if (res.status === 504 || res.status === 408) throw new OverpassUnavailableError();
+    if ([502, 503, 504, 408].includes(res.status)) throw new OverpassUnavailableError();
     if (!res.ok) throw new Error(`Overpass API error: ${res.status}`);
 
     // A 200 that isn't JSON is Overpass's error page, never a SyntaxError.

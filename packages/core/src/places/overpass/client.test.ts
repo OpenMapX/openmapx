@@ -130,6 +130,27 @@ describe("overpassQuery", () => {
     expect(result.results[0]?.contributors?.some((row) => row.sourceId === "primary")).toBe(false);
   });
 
+  it.each([502, 503])("maps %s to OverpassUnavailableError", async (status) => {
+    setOverpassUrl("http://overpass.test");
+    const fetchMock = vi.fn().mockResolvedValue(new Response("unavailable", { status }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to kumi on 502 only for the public default", async () => {
+    vi.stubEnv("OVERPASS_URL", "");
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("unavailable", { status: 502 }))
+      .mockResolvedValueOnce(Response.json({ elements: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(overpassQuery(QUERY)).resolves.toMatchObject({ elements: [] });
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("https://overpass.kumi.systems/api/interpreter");
+  });
+
   it("keeps other failures as they are", async () => {
     setOverpassUrl("http://overpass.test");
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("oops", { status: 500 })));
