@@ -1,3 +1,5 @@
+import { scrubUrl } from "../scrub-secrets";
+
 // Kept apart from safe-download so code that only classifies the error does not
 // load the pinned fetch transport and its HTTP client.
 
@@ -18,10 +20,10 @@ export class SafeFetchHttpError extends Error {
   readonly finalUrl: string;
 
   constructor(status: number, finalUrl: string, retryAfterSeconds: number | null) {
-    super(`Request failed: HTTP ${status} for ${finalUrl}`);
+    super(`Request failed: HTTP ${status} from ${URL.parse(finalUrl)?.hostname || "unknown host"}`);
     this.name = "SafeFetchHttpError";
     this.status = status;
     this.retryAfterSeconds = retryAfterSeconds;
-    this.finalUrl = finalUrl;
+    this.finalUrl = scrubUrl(finalUrl);
   }
 }

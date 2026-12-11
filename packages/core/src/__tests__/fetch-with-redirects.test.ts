@@ -44,6 +44,17 @@ async function flushTasks(): Promise<void> {
 }
 
 describe("fetchWithRedirects", () => {
+  it.each([true, false])("omits sensitive URLs when redirect validation returns %s", async (ok) => {
+    const url = "https://api.test/private?key=fixture";
+    await expect(
+      fetchWithRedirects(url, {
+        fetchImplementation: async () => Response.redirect(url),
+        maxRedirects: 0,
+        validateRedirectUrl: () => ok,
+      }),
+    ).rejects.toThrow(/^(Too many redirects|Redirect target rejected)[^?]*api\.test$/);
+  });
+
   it("follows non-standard 203 redirects when explicitly enabled", async () => {
     const fetchMock = vi
       .fn()
