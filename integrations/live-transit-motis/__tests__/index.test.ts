@@ -95,7 +95,7 @@ describe("live-transit-motis provider", () => {
       {
         id: "ms:vehicle-1",
         provider: "transit-motis-local",
-        tripId: "ms:trip-1",
+        tripId: "ms:20260831_11:20_de-DELFI_3509110349",
         mode: "rail",
         label: "ICE 612",
         lat: 50.1,

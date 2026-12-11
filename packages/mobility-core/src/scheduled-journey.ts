@@ -62,16 +62,17 @@ export function observedJourneys(
 
 /**
  * Categories of long-distance and international trains, whose public name is
- * the category and the train's operating number (`ICE 204`, `EC 151`).
- * Regional and suburban names (`RE5`, `S1`) name a line instead, so they are
- * not read as train numbers.
+ * the category, a space and the train number (`ICE 204`, `EC 151`). Without
+ * the space a name can be a line: SBB's `IC6` is a line, not train 6.
+ * Regional and suburban names (`RE5`, `S1`) name a line too, so none of them
+ * is read as a train number.
  */
-const LONG_DISTANCE_NAME = /^(?:ICE|IC|EC|ECE|EN|NJ|RJ|RJX|TGV|FLX|ES|EST|D)\s?0*(\d{1,6})$/u;
+const LONG_DISTANCE_NAME = /^(?:ICE|IC|EC|ECE|EN|NJ|RJ|RJX|TGV|FLX|ES|EST|D) +0*(\d{1,6})$/u;
 /** A line name followed by the run's operating number, as DELFI names regional trains: `RB10 (25055)`. */
 const LINE_WITH_NUMBER = /^\S.*\(0*(\d{1,6})\)$/u;
 
 /**
- * The operating number a rail run's public name carries: the number of a
+ * The train number a rail run's public name carries: the number of a
  * long-distance name, or the parenthesized number after a line. Undefined for
  * a name that carries none, such as a bare line name.
  */
@@ -82,14 +83,24 @@ export function trainNumberOf(name: string | null | undefined): string | undefin
 }
 
 /**
+ * The train number of a MOTIS trip, read from its route name, only for trips
+ * of the German DELFI feed (`YYYYMMDD_HH:MM_de-DELFI_…`, without the OpenMapX
+ * instance prefix). DELFI names German trains by their public train number,
+ * the numbering DB RIS reports; other feeds name lines and runs their own way.
+ */
+export function motisTrainNumber(tripId: string, routeName: string | null | undefined) {
+  return /^\d{8}_\d{2}:\d{2}_de-DELFI_/u.test(tripId) ? trainNumberOf(routeName) : undefined;
+}
+
+/**
  * How far apart two reports of one train may be. A schedule estimate trails
- * or leads a delayed train, so the radius is generous; operating numbers are
- * unique within a network for the day, so two trains with one number are
- * never this close.
+ * or leads a delayed train, so the radius is generous; train numbers are
+ * unique within the German network for the day, so two trains with one number
+ * are never this close.
  */
 export const SAME_TRAIN_RADIUS_M = 30_000;
 
-/** Whether two rail vehicles report the same run: one operating number, close together. */
+/** Whether two rail vehicles report the same run: one train number, close together. */
 export function sameTrain(a: LiveTransitVehicle, b: LiveTransitVehicle): boolean {
   return (
     a.mode === "rail" &&

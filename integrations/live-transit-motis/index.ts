@@ -21,7 +21,7 @@ import { createMotisInstance, type MotisInstance } from "@openmapx/mobility-core
 import { wrapMotisWithFeedAttribution } from "@openmapx/mobility-core/motis-contributors";
 import { getMotisVehicleRadar } from "@openmapx/mobility-core/motis-radar";
 import { withAttribution } from "@openmapx/mobility-core/result";
-import { motisScheduledJourney, trainNumberOf } from "@openmapx/mobility-core/scheduled-journey";
+import { motisScheduledJourney, motisTrainNumber } from "@openmapx/mobility-core/scheduled-journey";
 import type { LiveTransitVehicle } from "@openmapx/mobility-core/transit";
 
 const attribution = createManifestAttribution();
@@ -178,9 +178,12 @@ async function getInterpolatedVehicles(
     const scheduledJourney = vehicle.tripId
       ? motisScheduledJourney(stripPrefix(vehicle.tripId))
       : undefined;
-    // MOTIS names a train by its route short name (`ICE 204`, `RB10 (25055)`).
+    // DELFI names a German train by its route short name (`ICE 204`, `RB10 (25055)`).
     const mode = vehicle.mode ?? "bus";
-    const trainNumber = mode === "rail" ? trainNumberOf(vehicle.label) : undefined;
+    const trainNumber =
+      mode === "rail" && vehicle.tripId
+        ? motisTrainNumber(stripPrefix(vehicle.tripId), vehicle.label)
+        : undefined;
     return {
       ...vehicle,
       sourceId,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   motisScheduledJourney,
+  motisTrainNumber,
   SAME_TRAIN_RADIUS_M,
   sameScheduledJourney,
   sameTrain,
@@ -48,7 +49,7 @@ describe("scheduled journey references", () => {
 describe("train numbers", () => {
   it.each([
     ["ICE 204", "204"],
-    ["ICE204", "204"],
+    ["ICE 6", "6"],
     ["EC 151", "151"],
     ["NJ 0420", "420"],
     ["RB10 (25055)", "25055"],
@@ -58,12 +59,27 @@ describe("train numbers", () => {
     expect(trainNumberOf(name)).toBe(number);
   });
 
-  it.each(["RE5", "S1", "RB 10", "Bus 61", "", "ICE", "(25055)"])(
+  it.each(["RE5", "S1", "RB 10", "Bus 61", "", "ICE", "(25055)", "IC6", "ICE204"])(
     "reads no train number from the line name %j",
     (name) => {
       expect(trainNumberOf(name)).toBeUndefined();
     },
   );
+
+  it("reads a MOTIS train number only from the German DELFI feed", () => {
+    expect(motisTrainNumber("20261211_05:16_de-DELFI_3509110349", "ICE 204")).toBe("204");
+    expect(motisTrainNumber("20261211_08:02_de-DELFI_3509013811", "RB10 (25055)")).toBe("25055");
+    // SBB's IC6 line and a Trenitalia EC from Transitous: not DELFI, not read.
+    expect(
+      motisTrainNumber("20261211_09:31_ch-opentransportdata_1.TA.91-6-A-j26-1.1.H", "IC 6"),
+    ).toBeUndefined();
+    expect(
+      motisTrainNumber(
+        "20261211_08:02_it-trenitalia_0083_60083_0_v_6-151-33CC-0083_v_6-151-33CC-0083",
+        "EC 151",
+      ),
+    ).toBeUndefined();
+  });
 
   const train = (partial: Partial<LiveTransitVehicle>): LiveTransitVehicle => ({
     id: "t",

@@ -79,7 +79,7 @@ function toLiveVehicle(
     transport?.category ?? (isEmulated ? (entry as RisEmulatedEntry).category : undefined);
   const fallbackJourneyName = [category, transport?.journeyNumber].filter(Boolean).join(" ");
   const journeyName = transport?.journeyName || fallbackJourneyName || entry.journeyID;
-  // RIS states the run's operating number; an older answer only names it.
+  // RIS states the run's public train number; an answer without it may still name it.
   const trainNumber =
     typeof transport?.journeyNumber === "number" &&
     Number.isSafeInteger(transport.journeyNumber) &&
