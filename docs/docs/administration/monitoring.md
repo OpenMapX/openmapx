@@ -220,9 +220,10 @@ finish or diagnose a container that won't come up. Full coverage is in
 Docker's default `json-file` log driver never rotates, so a busy container's log
 can fill the disk. OpenMapX therefore gives every container Docker's `local` log
 driver, rotated at 20 MB per file and 5 files per container (`max-size` `20m`,
-`max-file` `5`). Built-in services use this default; a community service keeps
-the `logging` block of its manifest only when its installation approved the
-`logging` grant.
+`max-file` `5`). Built-in services use this default. A community service whose
+manifest sets `logging` (the elevated `logging` grant, refused until its
+installation approves it) keeps that block; every other service gets the
+default.
 
 To leave the log driver to the Docker daemon instead, set
 `OPENMAPX_CONTAINER_LOGGING=daemon` in `infra/docker/.env`. Containers then get
@@ -232,10 +233,23 @@ journald, syslog or a logging plugin. A value this release does not know also
 leaves the driver to the daemon, and `openmapx check` warns about it
 (`logging.mode`).
 
+A log collector such as Filebeat, Fluent Bit, Vector or Promtail that reads
+Docker's `json-file` files under `/var/lib/docker/containers` receives nothing
+from a container that logs with `local`, whose files have a different format.
+On such a host, set `OPENMAPX_CONTAINER_LOGGING=daemon` before updating and give
+`daemon.json` its own limits, for example
+`"log-opts": {"max-size": "20m", "max-file": "5"}`, because with `daemon`
+OpenMapX writes no rotation for any container. Alternatively, have the collector
+read logs through the Docker API (`docker logs`).
+
 A container keeps the log driver it was created with. A change, including the
 move to `local` when updating from a release without this default, takes effect
 when the container is recreated: **Apply** or **Recreate** on its service page,
-or `openmapx services update <id>`. Until then `openmapx check` warns about each
+or `openmapx services update <id>`. Apply and Recreate never replace the
+database (`postgis`), the cache (`redis`), the control plane (`api`,
+`ops-agent`, `traefik`) or `data-manager`; these move when an update replaces
+them or through `openmapx services update <id>` on the host. Recreating
+`postgis` restarts the database. Until then `openmapx check` warns about each
 running container that still logs with `json-file` without `max-size`
 (`logging:<id>`).
 

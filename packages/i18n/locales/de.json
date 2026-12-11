@@ -5304,7 +5304,7 @@
     "grantRiskElevated": "Zusätzlicher Zugriff",
     "grantHostNetworkScope": "Host-Netzwerk: Der Dienst erreicht die API wie ein vertrauenswürdiger Proxy und kann so die Client-Adresse bestimmen, die Ratenbegrenzung und Prüfprotokoll sehen.",
     "grantGpuScope": "Grafikprozessoren: Die Freigabe gilt für jeden Treiber und alle Optionen, die dieser Dienst verlangt.",
-    "grantLoggingScope": "Logs: Die Freigabe gilt für jeden Logging-Treiber und alle Optionen, die dieser Dienst verlangt.",
+    "grantLoggingScope": "Logs: Die Freigabe gilt für jeden Logging-Treiber und alle Optionen, die dieser Dienst verlangt, und hebt die Log-Rotation von OpenMapX (5 Dateien zu je 20 MB) auf, sodass der Dienst selbst bestimmt, wie viel Speicherplatz seine Logs belegen.",
     "noGrants": "Läuft in einem Standard-Container ohne zusätzlichen Zugriff.",
     "sharedNetworkNotice": "Dienste verschiedener Erweiterungen in einem gemeinsamen Netzwerk können einander erreichen.",
     "capabilityAlreadyProvided": "{count, plural, one {Eine andere installierte Erweiterung stellt} other {Andere installierte Erweiterungen stellen}} {capability} bereits bereit: {names}. Die Plattform liest nur einen Anbieter einer Fähigkeit.",

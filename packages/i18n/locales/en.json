@@ -5304,7 +5304,7 @@
     "grantRiskElevated": "Additional access",
     "grantHostNetworkScope": "Host network: the service reaches the API as a trusted proxy would, so it can choose the client address that rate limits and the audit log see.",
     "grantGpuScope": "Graphics processors: the approval covers any driver and options this service asks for.",
-    "grantLoggingScope": "Logs: the approval covers any logging driver and options this service asks for.",
+    "grantLoggingScope": "Logs: the approval covers any logging driver and options this service asks for, and removes OpenMapX's log rotation (5 files of 20 MB), so the service decides how much disk its logs use.",
     "noGrants": "Runs in a default container with no additional access.",
     "sharedNetworkNotice": "Services of different extensions on a shared network can reach each other.",
     "capabilityAlreadyProvided": "{count, plural, one {Another installed extension already provides} other {Other installed extensions already provide}} {capability}: {names}. The platform reads one provider of a capability.",
