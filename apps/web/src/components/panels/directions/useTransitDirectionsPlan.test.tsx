@@ -278,6 +278,43 @@ describe("transit planning controller", () => {
       expect(view.result.current.replanOptions.rentalFormFactors).toEqual(rentalFormFactors);
     },
   );
+  it("uses the rental inventory that offers the requested vehicle for direct and chained trips", () => {
+    const available = {
+      source: "cars",
+      instance: "second",
+      datasetEpoch: "E2",
+      rentalFormFactors: ["CAR"],
+    };
+    mocks.capabilities.mockReturnValue({
+      data: {
+        providers: [
+          {
+            id: "local",
+            metadata: {
+              source: "bikes",
+              instance: "first",
+              datasetEpoch: "E1",
+              rentalFormFactors: ["BICYCLE"],
+            },
+          },
+          { id: "hosted", metadata: available },
+        ],
+      },
+    });
+    const props = () => snapshot({ transitAccessMode: "car_share" });
+    const view = renderHook(() => useTransitDirectionsPlan(props()));
+    const scope = {
+      rentalSource: "cars",
+      rentalInstance: "second",
+      capabilityEpoch: "E2",
+      rentalFormFactors: ["CAR"],
+    };
+    expect(lastPlan()).toMatchObject(scope);
+    act(() => useDirectionsStore.getState().setWaypointSchedule(0, { dwellSeconds: 60 }));
+    view.rerender();
+    expect(mocks.chain.mock.calls.at(-1)?.[0]).toMatchObject(scope);
+    expect(view.result.current.replanOptions).toMatchObject(scope);
+  });
   it("preserves rental metadata and immutable captured navigation options", () => {
     mocks.capabilities.mockReturnValue({
       data: {

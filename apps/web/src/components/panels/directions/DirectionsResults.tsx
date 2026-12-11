@@ -99,7 +99,11 @@ export function DirectionsResults({
         {chain.data && (
           <>
             {chain.data.segments.length === 0 && <NoRoutesFound actions={recovery} />}
-            <TransitChainView plan={chain.data} waypointLabels={waypoints.map((wp) => wp.label)} />
+            <TransitChainView
+              replanOptions={transit.replanOptions}
+              plan={chain.data}
+              waypointLabels={waypoints.map((wp) => wp.label)}
+            />
           </>
         )}
       </RouteResultStates>

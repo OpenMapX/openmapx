@@ -12,15 +12,18 @@ import {
 import { useMemo } from "react";
 import type { TransitDirectionsSnapshot } from "./useTransitDirectionsPlan";
 
-/**
- * The dataset a plan is made against: the metadata of the first planner, in
- * the operator's order, that reports any. Whichever planner that is, its
- * epoch binds the plan and its rental source names the rental filters.
- */
-export function transitPlanningMetadata<M>(
+/** Bind rentals to the first advertised inventory that offers the requested vehicle. */
+export function transitPlanningMetadata<M extends { rentalFormFactors?: readonly string[] }>(
   capabilities: { providers: readonly { id: string; metadata?: M }[] } | undefined,
+  factors?: readonly string[],
 ): M | undefined {
-  return capabilities?.providers.find((provider) => provider.metadata)?.metadata;
+  return capabilities?.providers.find(
+    ({ metadata }) =>
+      metadata &&
+      (!factors ||
+        !metadata.rentalFormFactors ||
+        metadata.rentalFormFactors.some((factor) => factors.includes(factor.toUpperCase()))),
+  )?.metadata;
 }
 
 /**
@@ -95,7 +98,7 @@ export function useTransitPlanRequest({
     transitAccessMode === "bike" || transitAccessMode === "bike_share"
       ? savedHillPreference
       : "default";
-  const metadata = transitPlanningMetadata(transitPlanningCapabilities);
+  const metadata = transitPlanningMetadata(transitPlanningCapabilities, rentalFormFactors);
   const rentalSource = rentalFormFactors ? metadata?.source : undefined;
   const rentalInstance = rentalFormFactors ? metadata?.instance : undefined;
   const capabilityEpoch = metadata?.datasetEpoch;

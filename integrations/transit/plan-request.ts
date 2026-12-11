@@ -1,4 +1,5 @@
 import { parseWgs84Point, type TripPlanRequest } from "@openmapx/integration-framework";
+import type { TransitPlanner } from "./orchestrator.js";
 import { transitRequestFingerprint, verifyTransitPageToken } from "./page-token.js";
 import { parseModes } from "./route-helpers.js";
 
@@ -129,6 +130,7 @@ export function parsePlanEndpoints(q: Record<string, string>): Parsed<PlanEndpoi
 export interface PlanRequest {
   request: TripPlanRequest;
   fingerprint: string;
+  planner?: TransitPlanner;
 }
 
 /**
@@ -167,13 +169,24 @@ export function parsePlanOptions(
   if (!rentals.ok) return rentals;
   const fingerprint = transitRequestFingerprint(q);
   let pageCursor: string | undefined;
+  let planner: TransitPlanner | undefined;
+  let rentalFilters = rentals.value;
+  let capabilityEpoch = q.capability_epoch;
   if (q.page_token) {
     try {
       const token = verifyTransitPageToken(q.page_token, pageSecret, fingerprint);
-      if (q.capability_epoch && token.datasetEpoch !== q.capability_epoch) {
+      // The fingerprint binds the original query. A rental cursor belongs to
+      // the inventory that actually answered, including after fallback.
+      if (rentalFilters?.direct) {
+        const { source, instance, datasetEpoch } = token;
+        const filter = { ...rentalFilters.direct, source, instance, datasetEpoch };
+        rentalFilters = { direct: filter, preTransit: filter, postTransit: filter };
+        capabilityEpoch = datasetEpoch;
+      } else if (q.capability_epoch && token.datasetEpoch !== q.capability_epoch) {
         throw new Error("dataset epoch changed");
       }
       pageCursor = token.cursor;
+      planner = token.planner;
     } catch {
       return { ok: false, error: "Invalid, expired, or stale transit page token" };
     }
@@ -183,6 +196,7 @@ export function parsePlanOptions(
     ok: true,
     value: {
       fingerprint,
+      planner,
       request: {
         regionalAlternatives: true,
         from,
@@ -195,8 +209,8 @@ export function parsePlanOptions(
         transferBuffer: transferBuffer as "standard" | "relaxed" | "extra",
         requireBikeTransport: q.require_bike_transport === "true",
         bikeHillPreference: bikeHillPreference as "default" | "avoid" | "strongly-avoid",
-        rentalFilters: rentals.value,
-        capabilityEpoch: q.capability_epoch,
+        rentalFilters,
+        capabilityEpoch,
         pageCursor,
         preTransitModes: parseModes(q.pre_modes),
         postTransitModes: parseModes(q.post_modes),

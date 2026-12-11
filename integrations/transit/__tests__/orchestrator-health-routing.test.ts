@@ -225,6 +225,109 @@ describe("orchestrator hard planning capability selection", () => {
     expect(result.data).not.toBeNull();
   });
 
+  const rentalPlanner = (id: string, factor: "CAR" | "BICYCLE") =>
+    makeProvider({
+      id,
+      role: id === "bikes" ? "baseline" : "fallback",
+      planningMetadata: { source: id, instance: id, datasetEpoch: id, rentalFormFactors: [factor] },
+      capabilities: {
+        ...makeProvider({}).capabilities,
+        planning: true,
+        planningFeatures: {
+          chaining: true,
+          maxTransfers: true,
+          transferBuffer: true,
+          wheelchairRequired: true,
+          bikeTransport: true,
+          elevation: true,
+          rentalFilters: true,
+          detailedTransfers: true,
+          paging: true,
+          refresh: true,
+        },
+      },
+      planTrip: vi.fn().mockResolvedValue(withAttribution([plan], ATTR, freshnessNow())),
+    });
+  const carRequest = {
+    from: { lat: 1, lng: 1 },
+    to: { lat: 2, lng: 2 },
+    capabilityEpoch: "cars",
+    rentalFilters: {
+      direct: {
+        formFactors: ["CAR" as const],
+        source: "cars",
+        instance: "cars",
+        datasetEpoch: "cars",
+      },
+    },
+  };
+  it("skips a rental planner that cannot serve the requested vehicle", async () => {
+    const local = rentalPlanner("bikes", "BICYCLE");
+    const hosted = rentalPlanner("cars", "CAR");
+    const orchestrator = createTransitOrchestrator(
+      makeCtx([local, hosted], { isHealthy: async () => true }),
+    );
+    await orchestrator.planTrip(carRequest, 3);
+    expect(local.planTrip).not.toHaveBeenCalled();
+    expect(hosted.planTrip).toHaveBeenCalledOnce();
+  });
+  it("uses the fallback inventory for vehicle types but never transfers scoped IDs", async () => {
+    const local = rentalPlanner("bikes", "CAR");
+    const hosted = rentalPlanner("cars", "CAR");
+    const unavailable = vi.fn().mockRejectedValue(new Error("offline"));
+    local.planTrip = unavailable;
+    const orchestrator = createTransitOrchestrator(
+      makeCtx([local, hosted], { isHealthy: async () => true }),
+    );
+    const localFilter = {
+      ...carRequest.rentalFilters.direct,
+      source: "bikes",
+      instance: "bikes",
+      datasetEpoch: "bikes",
+    };
+    const request = {
+      ...carRequest,
+      capabilityEpoch: "bikes",
+      rentalFilters: { direct: localFilter },
+    };
+    const answer = await orchestrator.planTrip(request, 3);
+    expect(answer.data).not.toBeNull();
+    expect(unavailable).toHaveBeenCalledOnce();
+    expect(hosted.planTrip).toHaveBeenCalledWith(carRequest);
+    const scoped = {
+      ...request,
+      rentalFilters: { direct: { ...localFilter, providerIds: ["local-only"] } },
+    };
+    await expect(orchestrator.planTrip(scoped, 3)).resolves.toMatchObject({ data: null });
+    expect(hosted.planTrip).toHaveBeenCalledOnce();
+  });
+
+  it("does not send inventory-specific IDs to a planner with no declared inventory", async () => {
+    const local = { ...rentalPlanner("bikes", "CAR"), planningMetadata: undefined };
+    const hosted = rentalPlanner("cars", "CAR");
+    const orchestrator = createTransitOrchestrator(
+      makeCtx([local, hosted], { isHealthy: async () => true }),
+    );
+    const scoped = {
+      ...carRequest,
+      rentalFilters: { direct: { ...carRequest.rentalFilters.direct, groupIds: ["car-group"] } },
+    };
+    await orchestrator.planTrip(scoped);
+    expect(local.planTrip).not.toHaveBeenCalled();
+    expect(hosted.planTrip).toHaveBeenCalledWith(scoped);
+  });
+
+  it("distinguishes a cooling chain planner from a missing capability", async () => {
+    const hosted = rentalPlanner("cars", "CAR");
+    const plain = makeProvider({ planTrip: vi.fn() });
+    const orchestrator = createTransitOrchestrator(
+      makeCtx([plain, hosted], { isHealthy: async (id) => id !== hosted.id }),
+    );
+    await expect(orchestrator.planTrip(carRequest, 3)).resolves.toMatchObject({ data: null });
+    expect(plain.planTrip).not.toHaveBeenCalled();
+    expect(hosted.planTrip).not.toHaveBeenCalled();
+  });
+
   it("rejects instead of silently dropping unsupported constraints", async () => {
     const provider = makeProvider({
       capabilities: { ...makeProvider({}).capabilities, planning: true },

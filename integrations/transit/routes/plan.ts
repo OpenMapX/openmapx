@@ -52,7 +52,7 @@ export function createPlanHandlers(orchestrator: TransitOrchestrator, session: R
       const { request: planRequest, fingerprint } = parsed.value;
       let planRes: Awaited<ReturnType<typeof orchestrator.planTrip>>;
       try {
-        planRes = await orchestrator.planTrip(planRequest);
+        planRes = await orchestrator.planTrip(planRequest, 2, parsed.value.planner);
       } catch (error) {
         if (error instanceof UnsupportedTransitPlanningCapabilitiesError) {
           reply.status(422).send({
@@ -75,6 +75,8 @@ export function createPlanHandlers(orchestrator: TransitOrchestrator, session: R
         source: plan.source ?? plan.provider ?? "transit-motis-local",
         instance: plan.instance ?? plan.provider ?? "local",
         datasetEpoch: plan.datasetEpoch ?? q.capability_epoch ?? "active",
+        ...planRes.rentalScope,
+        planner: planRes.planner,
         fingerprint,
       };
       if (plan.previousPageCursor) {

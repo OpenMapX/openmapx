@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { nth } from "@/test";
+import { TransitChainView } from "./TransitChainView";
 import { TransitItineraryCard } from "./TransitRouteView";
 import { SAMPLE_TRANSIT_ITINERARY } from "./TransitRouteView.fixtures";
 
@@ -99,6 +100,57 @@ vi.mock("@/lib/transitOccupancy", () => ({
   OCCUPANCY_COLOR: { low: "#0f9d58", medium: "#fbbc04", high: "#f57c00", overcrowded: "#d93025" },
   OCCUPANCY_KEY: { low: "low", medium: "medium", high: "high", overcrowded: "overcrowded" },
 }));
+
+const startTransit = vi.fn().mockResolvedValue({ ok: true });
+vi.mock("@/lib/mobile/useStartNavigation", () => ({
+  useStartNavigation: () => ({ startTransit }),
+}));
+vi.mock("@/lib/navigation/navNotify", () => ({ ensureNotificationPermission: vi.fn() }));
+vi.mock("@/lib/navigation/useNavigationVoice", () => ({ primeSpeechSynthesis: vi.fn() }));
+vi.mock("./TripScheduleCard", () => ({ TripScheduleCard: () => null }));
+vi.mock("@/components/ui/AttributionStrip", () => ({ AttributionStrip: () => null }));
+
+it("passes chain access requirements to navigation when starting a segment", async () => {
+  const itinerary = itineraryWith([railLeg]);
+  const replanOptions = {
+    rentalFormFactors: ["CAR"],
+    rentalSource: "cars",
+    wheelchairRequired: true,
+  };
+  render(
+    <TransitChainView
+      plan={{
+        segments: [
+          {
+            fromIndex: 0,
+            toIndex: 1,
+            itinerary,
+            alternatives: [],
+            boardingWaitSeconds: 0,
+            delaySeconds: 0,
+          },
+        ],
+        schedule: {
+          stops: [],
+          legs: [],
+          departure: itinerary.startTime,
+          arrival: itinerary.endTime,
+          totalTravelSeconds: itinerary.duration,
+          totalDwellSeconds: 0,
+          totalWaitSeconds: 0,
+          multiDay: false,
+          violations: [],
+        },
+        fidelity: "exact",
+        warnings: [],
+      }}
+      waypointLabels={["A", "B"]}
+      replanOptions={replanOptions}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "start" }));
+  expect(startTransit).toHaveBeenCalledWith(expect.objectContaining({ itinerary, replanOptions }));
+});
 
 describe("TransitItineraryCard", () => {
   it("shows each boarded leg's own departure, known platform, and vehicle direction", () => {

@@ -68,7 +68,7 @@ function tripPlan(cursors: { next?: string; previous?: string } = {}): TripPlan 
 }
 
 /** The route under a real orchestrator with one planner, whose requests are the boundary. */
-function fixture(rentalFilters = false) {
+function fixture(rentalFilters = false, withFallback = false) {
   const planTrip = vi.fn(async (_request: TripPlanRequest) =>
     withAttribution(
       [tripPlan({ next: "cursor-next", previous: "cursor-prev" })],
@@ -82,6 +82,9 @@ function fixture(rentalFilters = false) {
     priority: 1,
     role: "baseline",
     coverage: { all: true },
+    planningMetadata: withFallback
+      ? { source: "local", instance: "first", datasetEpoch: "E1", rentalFormFactors: ["CAR"] }
+      : undefined,
     attribution: [],
     capabilities: {
       stops: {
@@ -117,6 +120,22 @@ function fixture(rentalFilters = false) {
     healthCheck: async () => ({ status: "up" }),
     planTrip,
   };
+  const fallbackPlan = vi.fn(async (_request: TripPlanRequest) =>
+    withAttribution([tripPlan({ next: "hosted-next" })], [], freshnessNow()),
+  );
+  const fallback: TransitProvider = {
+    ...provider,
+    id: "fallback",
+    prefix: "fb:",
+    role: "fallback",
+    planningMetadata: {
+      source: "hosted",
+      instance: "hosted",
+      datasetEpoch: "E2",
+      rentalFormFactors: ["CAR"],
+    },
+    planTrip: fallbackPlan,
+  };
   const handlers = new Map<string, Handler>();
   const ctx = {
     cache: {
@@ -134,8 +153,9 @@ function fixture(rentalFilters = false) {
     getProviderOrder: () => [],
     getIntegrationsByDomain: () => [
       {
+        id: "planner-test",
         manifest: { dataSources: [{ sourceId: "test-source" }] },
-        providers: new Map([["transit", [provider]]]),
+        providers: new Map([["transit", withFallback ? [provider, fallback] : [provider]]]),
       },
     ],
     registerSearchSuggestionProvider: () => {},
@@ -178,7 +198,7 @@ function fixture(rentalFilters = false) {
         ...options,
       },
     );
-  return { plan, chain, planTrip };
+  return { plan, chain, planTrip, fallbackPlan };
 }
 
 beforeEach(() => {
@@ -203,6 +223,12 @@ describe("POST /plan/chain", () => {
       expect(nth(planTrip.mock.calls, 0)[0][field]).toBe(instant);
     },
   );
+  it("keeps an explicit UTC offset and seconds on the first segment", async () => {
+    const { chain, planTrip } = fixture();
+    const reply = await chain({ departureTime: "2026-10-25T02:30:45+01:00" });
+    expect(reply.statusCode).toBe(200);
+    expect(nth(planTrip.mock.calls, 0)[0].departureTime).toBe("2026-10-25T01:30:45.000Z");
+  });
   it("resolves a local arrival in the destination zone", async () => {
     const { chain, planTrip } = fixture();
     await chain({
@@ -388,6 +414,44 @@ describe("GET /plan page tokens", () => {
     const page = (reply.body as { data: TripPlan }).data;
     return { ...route, page };
   }
+
+  it.each([true, false])(
+    "returns a rental cursor only to its issuing fallback planner (scoped %s)",
+    async (scoped) => {
+      const { plan, planTrip, fallbackPlan } = fixture(true, true);
+      const query = {
+        ...search,
+        pre_modes: "RENTAL",
+        rental_form_factors: "CAR",
+        ...(scoped
+          ? { rental_source: "local", rental_instance: "first", capability_epoch: "E1" }
+          : {}),
+      };
+      planTrip.mockRejectedValueOnce(new Error("offline"));
+      const first = await plan(query);
+      expect(first.statusCode).toBe(200);
+      const token = (first.body as { data: TripPlan }).data.nextPageToken;
+      const second = await plan({ ...query, page_token: token ?? "" });
+      expect(second.statusCode).toBe(200);
+      expect(planTrip).toHaveBeenCalledOnce();
+      expect(nth(fallbackPlan.mock.calls, 1)[0]).toMatchObject({
+        pageCursor: "hosted-next",
+        capabilityEpoch: "E2",
+        rentalFilters: { preTransit: { source: "hosted", instance: "hosted", datasetEpoch: "E2" } },
+      });
+    },
+  );
+  it("keeps a fallback cursor on the same planner without a vehicle filter", async () => {
+    const { plan, planTrip, fallbackPlan } = fixture(true, true);
+    const query = { ...search, pre_modes: "RENTAL" };
+    planTrip.mockRejectedValueOnce(new Error("offline"));
+    const first = await plan(query);
+    const token = (first.body as { data: TripPlan }).data.nextPageToken;
+    const second = await plan({ ...query, page_token: token ?? "" });
+    expect(second.statusCode).toBe(200);
+    expect(planTrip).toHaveBeenCalledOnce();
+    expect(nth(fallbackPlan.mock.calls, 1)[0].pageCursor).toBe("hosted-next");
+  });
 
   it("signs the planner's cursors instead of passing them out", async () => {
     const { page } = await firstPage();
