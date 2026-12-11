@@ -1,6 +1,13 @@
 import type { AdminOverview, AttentionItem } from "@openmapx/core/api-contracts";
 
-export const ATTENTION_STATES = ["empty", "mixed", "acknowledged", "critical", "many"] as const;
+export const ATTENTION_STATES = [
+  "empty",
+  "mixed",
+  "acknowledged",
+  "critical",
+  "many",
+  "operations",
+] as const;
 const RAISED_AT = "2026-11-19T07:58:00.000Z";
 const ACKNOWLEDGED_AT = "2026-11-19T08:12:00.000Z";
 function item(overrides: Partial<AttentionItem> = {}): AttentionItem {
@@ -38,6 +45,58 @@ const mixed = () => [
     clearance: "acknowledge",
   }),
 ];
+/** Items the operations sweep raises, with the texts and actions the API stores for them. */
+const OPERATIONS_AT = "2026-12-10T21:14:00.000Z";
+const operations = () => [
+  item({
+    key: "service-unhealthy:pelias",
+    title: "Service pelias is unhealthy",
+    detail: null,
+    action: { label: "Open service", href: "/admin/system/services/pelias" },
+    raisedAt: OPERATIONS_AT,
+    updatedAt: OPERATIONS_AT,
+  }),
+  item({
+    key: "storage-low:data",
+    severity: "warning",
+    title: "Disk space low (data, backups, state)",
+    detail: null,
+    action: { label: "Open Health", href: "/admin/system/health" },
+    raisedAt: "2026-12-10T18:02:00.000Z",
+    updatedAt: OPERATIONS_AT,
+  }),
+  item({
+    key: "notification-delivery-failing:webhook",
+    severity: "warning",
+    title: "Notifications by webhook are failing",
+    detail: null,
+    action: { label: "Open settings", href: "/admin/settings/notifications" },
+    raisedAt: "2026-12-10T21:20:00.000Z",
+    updatedAt: "2026-12-10T21:20:00.000Z",
+  }),
+  item({
+    key: "tls-certificate-expiring",
+    severity: "warning",
+    title: "The TLS certificate expires in 12 days",
+    detail: null,
+    action: { label: "Open Health", href: "/admin/system/health" },
+    raisedAt: "2026-12-09T06:00:00.000Z",
+    updatedAt: "2026-12-10T06:00:00.000Z",
+  }),
+  item({
+    key: "service-watchdog-restarted:photon",
+    severity: "info",
+    title: "The watchdog restarted photon",
+    detail: null,
+    action: {
+      label: "Open job",
+      href: "/admin/activity?tab=jobs&job=job-7a90&jobSource=application",
+    },
+    clearance: "acknowledge",
+    raisedAt: "2026-12-10T04:31:00.000Z",
+    updatedAt: "2026-12-10T04:31:00.000Z",
+  }),
+];
 
 /** Mutable only within one fixture server, so acknowledgement can be exercised without an API. */
 export function createAttentionFixture(state: string | undefined, base: unknown) {
@@ -64,7 +123,9 @@ export function createAttentionFixture(state: string | undefined, base: unknown)
                     action: { label: "Open services", href: "/admin/system/services" },
                   }),
                 )
-              : overview.attention,
+              : state === "operations"
+                ? operations()
+                : overview.attention,
   );
   return (
     pathname: string,

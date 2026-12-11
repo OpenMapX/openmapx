@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { HEALTH_STATES, healthFixture, healthReport } from "../../e2e/admin-health-fixtures.mts";
 
 describe("Health journey fixtures", () => {
-  it.each(["healthy", "failing", "running", "report", "empty", "unavailable"])(
+  it.each(["healthy", "failing", "running", "report", "attention", "empty", "unavailable"])(
     "renders %s with contract-valid answers",
     (state) => {
       expect(HEALTH_STATES).toContain(state);

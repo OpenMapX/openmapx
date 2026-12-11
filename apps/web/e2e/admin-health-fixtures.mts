@@ -8,9 +8,13 @@ export const HEALTH_STATES = [
   "failing",
   "running",
   "report",
+  "attention",
   "empty",
   "unavailable",
 ] as const;
+/** `attention` has a report as `report` does, with a failing check and a filesystem low on space. */
+const withReport = (state: string) => state === "report" || state === "attention";
+const failing = (state: string) => state === "failing" || state === "attention";
 export const HEALTH_REPORT_ID = "11111111-1111-4111-8111-111111111111";
 const RUNNING_ID = "22222222-2222-4222-8222-222222222222";
 const AT = "2026-12-10T10:00:00.000Z";
@@ -28,9 +32,10 @@ export function healthReport() {
 export function healthFixture(state: string, url: URL, method: string) {
   const checks = [
     {
-      id: "service.health:valhalla",
-      status: state === "failing" ? "fail" : "pass",
-      message: state === "failing" ? "The service is unhealthy." : "The service is healthy.",
+      // `attention` fails the service the services list and the attention item report unhealthy.
+      id: state === "attention" ? "service.health:pelias" : "service.health:valhalla",
+      status: failing(state) ? "fail" : "pass",
+      message: failing(state) ? "The service is unhealthy." : "The service is healthy.",
     },
     { id: "env.mode", status: "pass", message: "Deployment mode is configured." },
   ];
@@ -60,8 +65,8 @@ export function healthFixture(state: string, url: URL, method: string) {
     id: HEALTH_REPORT_ID,
     type: "system.diagnostics.collect",
     status: "succeeded",
-    payload: { report: state === "report" },
-    result: { checks, ...(state === "report" ? { reportSummary } : {}) },
+    payload: { report: withReport(state) },
+    result: { checks, ...(withReport(state) ? { reportSummary } : {}) },
     error: null,
     progress: 100,
     createdBy: null,
@@ -90,11 +95,11 @@ export function healthFixture(state: string, url: URL, method: string) {
           {
             id: "data",
             totalBytes: 2 ** 40,
-            freeBytes: 2 ** 39,
+            freeBytes: state === "attention" ? 2 ** 40 / 16 : 2 ** 39,
             totalInodes: 1_000_000,
             freeInodes: 500_000,
             sharedWith: ["backups", "state"],
-            level: "ok",
+            level: state === "attention" ? "warning" : "ok",
           },
           {
             id: "docker",

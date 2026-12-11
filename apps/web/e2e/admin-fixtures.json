@@ -638,7 +638,7 @@
     ]
   },
   "/api/admin/jobs": {
-    "total": 6,
+    "total": 7,
     "jobs": [
       {
         "id": "job-7f3a",
@@ -662,6 +662,25 @@
           "name": "Ada Admin",
           "email": "ada@example.test"
         }
+      },
+      {
+        "id": "job-7a90",
+        "type": "service.restart",
+        "payload": {
+          "service": "photon"
+        },
+        "error": null,
+        "progress": 1,
+        "createdBy": null,
+        "actorLabel": "Watchdog",
+        "createdAt": "2026-11-19T08:02:00.000Z",
+        "startedAt": "2026-11-19T08:02:00.000Z",
+        "finishedAt": "2026-11-19T08:02:41.000Z",
+        "cancelable": false,
+        "source": "application",
+        "initiator": "watchdog",
+        "status": "succeeded",
+        "actor": null
       },
       {
         "id": "dm-31c0",

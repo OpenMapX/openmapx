@@ -7,10 +7,17 @@ import { expect, it } from "vitest";
 import { ATTENTION_STATES, createAttentionFixture } from "../../e2e/admin-attention-fixtures.mts";
 import fixtures from "../../e2e/admin-fixtures.json";
 
-it("offers empty, mixed, acknowledged, critical and many attention states", () => {
-  expect(ATTENTION_STATES).toEqual(["empty", "mixed", "acknowledged", "critical", "many"]);
+it("offers empty, mixed, acknowledged, critical, many and operations attention states", () => {
+  expect(ATTENTION_STATES).toEqual([
+    "empty",
+    "mixed",
+    "acknowledged",
+    "critical",
+    "many",
+    "operations",
+  ]);
 });
-it.each([undefined, "empty", "mixed", "acknowledged", "critical", "many"])(
+it.each([undefined, "empty", "mixed", "acknowledged", "critical", "many", "operations"])(
   "keeps overview and bell consistent in %s",
   (state) => {
     const fixture = createAttentionFixture(state, fixtures["/api/admin/overview"]);
