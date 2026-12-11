@@ -30,10 +30,13 @@ export const adminSettingSchema = z.strictObject({
    * is the default). */
   unreadable: z.literal(true).optional(),
 });
+export const ADMIN_SETTINGS_GROUP_NOTICES = ["mail-not-configured"] as const;
 export const adminSettingsGroupSchema = z.strictObject({
   id: z.string(),
   label: z.string(),
   settings: z.array(adminSettingSchema),
+  /** Conditions the editor shows beside the group, such as mail missing for email alerts. */
+  notices: z.array(z.enum(ADMIN_SETTINGS_GROUP_NOTICES)).optional(),
 });
 export const adminSettingsSchema = z.strictObject({ groups: z.array(adminSettingsGroupSchema) });
 export const adminSettingsUpdatedSchema = z.strictObject({

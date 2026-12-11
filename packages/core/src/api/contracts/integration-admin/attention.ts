@@ -85,3 +85,13 @@ export const adminAttentionListSchema = z.strictObject({ items: z.array(attentio
 export const adminAttentionKeyParamsSchema = z.strictObject({
   key: z.string().regex(ATTENTION_KEY_PATTERN),
 });
+/** `skipped`: the channel is off, mail is not configured, or no webhook URL is set. */
+export const ATTENTION_TEST_NOTIFICATION_OUTCOMES = ["sent", "skipped", "failed"] as const;
+export type AttentionTestNotificationOutcome =
+  (typeof ATTENTION_TEST_NOTIFICATION_OUTCOMES)[number];
+export const adminAttentionTestNotificationRequestSchema = z.strictObject({}).optional();
+export const adminAttentionTestNotificationSchema = z.strictObject({
+  email: z.enum(ATTENTION_TEST_NOTIFICATION_OUTCOMES),
+  webhook: z.enum(ATTENTION_TEST_NOTIFICATION_OUTCOMES),
+});
+export type AdminAttentionTestNotification = z.infer<typeof adminAttentionTestNotificationSchema>;

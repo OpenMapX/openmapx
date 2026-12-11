@@ -4871,6 +4871,10 @@
         "label": "Data use",
         "description": "Application data-use policy"
       },
+      "notifications": {
+        "label": "Notifications",
+        "description": "Alerts to administrators by email and webhook, and a test message"
+      },
       "services": {
         "label": "Services",
         "description": "Inspect and operate application services"
@@ -6686,6 +6690,16 @@
     "hiddenSetting": "This setting is hidden by the current policy or provider selection. Change that selection only if you intend to change the effective configuration.",
     "savedEmailProvider": "Saved provider: {provider}. Priority: EmailLabs → Lettermint → SMTP. Other configured providers remain available as fallbacks; send a test message to check delivery.",
     "providerState": "{state, select, saved {Saved provider} configured {Configured} other {Optional}}",
+    "notifications": {
+      "mailNotConfigured": "Mail is not configured, so no notification can be sent by email.",
+      "openEmailSettings": "Email settings",
+      "sendTest": "Send test notification",
+      "testResults": "Test notification",
+      "testFailed": "The test notification could not be sent. Try again in a moment.",
+      "channel": "{channel, select, email {Email} webhook {Webhook} other {{channel}}}",
+      "outcome": "{outcome, select, sent {Sent} skipped {Skipped} failed {Failed} other {{outcome}}}",
+      "deliveryFailing": "{channel, select, email {Notifications by email are failing. Check the mail provider, then send a test notification.} webhook {Notifications by webhook are failing. Check the webhook URL and its receiver, then send a test notification.} other {Notifications are failing on one channel. Send a test notification to check it.}}"
+    },
     "editor": {
       "envOverrides": "env overrides",
       "envOverrideHelp": "Overridden by environment variable {envVar}. Change the env var to update this value.",
@@ -7071,6 +7085,24 @@
         "verifyWeekly": {
           "label": "Weekly restore test",
           "description": "Once a week, load the newest instance backup's database into a throwaway container to prove it restores. The instance is not touched."
+        }
+      },
+      "operations": {
+        "notifySeverity": {
+          "label": "Notify about problems",
+          "description": "Lowest severity to notify administrators about; Off disables notifications."
+        },
+        "notifyEmail": {
+          "label": "Email notifications",
+          "description": "Send operational alerts to active administrators through the configured mail provider."
+        },
+        "notifyWebhookUrl": {
+          "label": "Notification webhook URL",
+          "description": "Optional HTTP or HTTPS endpoint. Stored as a secret; empty disables webhooks."
+        },
+        "watchdog": {
+          "label": "Restart unhealthy services",
+          "description": "Allow the watchdog to restart persistently unhealthy services within its limits."
         }
       }
     }

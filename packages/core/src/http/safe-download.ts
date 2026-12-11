@@ -574,7 +574,10 @@ export interface SafeFetchJsonOptions {
    * Hostnames (exact or "*.suffix") permitted to resolve to a private address.
    * Defaults to none. Transit and mobility feed downloads opt in to the
    * operator's feed mirrors by passing `privateFeedHostAllowlist()`; other
-   * callers must not, because that setting covers feed mirrors only.
+   * callers must not, because that setting covers feed mirrors only. The
+   * second permitted caller is the operator-configured notification webhook
+   * (`safePostJson`), which passes only its own URL's host: an administrator
+   * entered that URL, and a self-hosted receiver commonly runs on the LAN.
    */
   allowPrivateHosts?: string[];
   /**
@@ -710,7 +713,7 @@ interface SafeFetchResponseContext {
 
 async function consumeSafeFetchResponse<T>(
   url: string,
-  opts: SafeFetchJsonOptions,
+  opts: SafeFetchJsonOptions & { returnRedirects?: boolean },
   consume: (context: SafeFetchResponseContext) => Promise<T>,
 ): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? 15_000;
@@ -795,6 +798,7 @@ async function consumeSafeFetchResponse<T>(
       method: opts.method,
       body: opts.body,
       maxRedirects,
+      returnRedirects: opts.returnRedirects,
       timeoutMs: Math.max(1, operationDeadlineAt - Date.now()),
       signal: operationSignal,
       cleanupDeadlineAt: operationDeadlineAt,
@@ -886,6 +890,77 @@ export async function safeFetchStatus(
     headers: response.headers,
     finalUrl,
   }));
+}
+
+export type SafePostErrorCode = "timeout" | "refused" | "dns";
+
+/**
+ * A failed `safePostJson`, by class only. The URL can carry a secret (a
+ * webhook token), so neither the message nor a cause ever includes it.
+ */
+export class SafePostError extends Error {
+  constructor(readonly code: SafePostErrorCode) {
+    super(`Webhook request failed: ${code}`);
+    this.name = "SafePostError";
+  }
+}
+
+export interface SafePostJsonOptions {
+  /** Private hosts this request may reach, exact or "*.suffix"; empty for none. */
+  allowPrivateHosts: string[];
+  /** Redirects are never followed: a 3xx is returned as the status. */
+  maxRedirects: 0;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}
+
+function isTimeoutError(error: unknown): boolean {
+  for (let current = error, depth = 0; current && depth < 4; depth += 1) {
+    if (current instanceof Error && current.name === "TimeoutError") return true;
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return false;
+}
+
+/**
+ * POST a JSON body through the same pinned SSRF-safe lifecycle as
+ * `safeFetchStatus` and return only the status; the response body is canceled
+ * unread. Every failure becomes a `SafePostError` with a class code, so
+ * nothing about the URL reaches an error message or a log. A caller's own
+ * abort is rethrown as its reason.
+ */
+export async function safePostJson(
+  url: string,
+  body: unknown,
+  options: SafePostJsonOptions,
+): Promise<{ status: number }> {
+  if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0) {
+    throw new Error("safePostJson timeoutMs must be a positive safe integer");
+  }
+  const timeout = AbortSignal.timeout(options.timeoutMs);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  try {
+    return await consumeSafeFetchResponse(
+      url,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "content-type": "application/json" },
+        allowPrivateHosts: options.allowPrivateHosts,
+        maxRedirects: 0,
+        returnRedirects: true,
+        timeoutMs: options.timeoutMs,
+        signal,
+      },
+      async ({ response }) => ({ status: response.status }),
+    );
+  } catch (error) {
+    if (options.signal?.aborted) throw options.signal.reason;
+    if (timeout.aborted || isTimeoutError(error)) throw new SafePostError("timeout");
+    if (error instanceof HttpDestinationError && error.reason === "resolution")
+      throw new SafePostError("dns");
+    throw new SafePostError("refused");
+  }
 }
 
 /**

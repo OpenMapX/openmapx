@@ -269,6 +269,34 @@ be read, due notifications wait. The operations sweep raises the information ite
 `notifications-unconfigured` when notifications are on but neither mail is
 configured and enabled nor a webhook is set.
 
+**Notification webhook.** When `operations.notifyWebhookUrl` is set, each
+batch is also posted there as one JSON document with `format`
+`openmapx-attention`, `version` 1, a `batchId`, `sentAt`, a one-line `message`
+(`OpenMapX: 2 problems need attention. <title>. <title>.`) and `items`, each
+with the notification's `id` (stable across retries, so a receiver can drop a
+repeat), `key`, `severity`, `title`, `url` (`https://<DOMAIN>/admin`) and
+`raisedAt`. Receivers can rely on these fields within version 1. The request
+times out after 10 seconds and never follows a redirect; any answer outside
+2xx, a 3xx included, counts as a failure and is retried like a mail. The URL may
+name a private address, since an administrator entered it; only that host is
+allowed, and the usual public-address rules still apply to everything else.
+Neither the URL nor the receiver's answer is logged or stored: a failure is
+recorded only as `http_<status>`, `timeout`, `refused` or `dns`.
+
+**Test notification and the Notifications page.** Settings → Notifications
+(`/admin/settings/notifications`) holds the four Operations settings, with the
+webhook URL shown as a secret. **Send test notification** calls the new
+administrator route `POST /api/admin/attention/test-notification`, limited to
+one request every 15 seconds, which mails every administrator and posts one
+item with key `test` to the webhook at once, outside the queue, and answers
+`{ "email": …, "webhook": … }`, each `sent`, `skipped` (channel off, mail not
+configured, no administrator address or no URL) or `failed`. A sent channel
+clears its `notification-delivery-failing` item, which the page also shows
+while it is open. When no mail provider is configured, the page says so and
+links to the email settings; `GET /api/admin/settings` marks the Operations
+group with `notices: ["mail-not-configured"]` then. English and German are
+available.
+
 ## Who is affected
 
 Scripts that read `system.diagnostics` results or parse the output of

@@ -14,6 +14,7 @@ import { adminRecipients } from "./admin-recipients";
 import { appLogger } from "./app-logger";
 import { raiseAttention, resolveAttention } from "./attention";
 import type { NotificationChannel } from "./attention-notification-queue";
+import { sendWebhook as httpWebhookSender, type WebhookSender } from "./attention-webhook";
 import { OPERATIONS_ITEM_TEXT, operationsItem } from "./operations-probes/item-text";
 import { registerPeriodicTask } from "./scheduler";
 
@@ -24,6 +25,7 @@ export {
   type NotificationChannel,
   notificationOccurrence,
 } from "./attention-notification-queue";
+export type { WebhookBatch, WebhookSender } from "./attention-webhook";
 
 export const NOTIFICATION_RATE_WINDOW_MS = 86_400_000;
 export const NOTIFICATION_RETRY_DELAYS_MS = [60_000, 120_000, 240_000, 480_000] as const;
@@ -228,28 +230,11 @@ export function notificationEmail(
   return { subject: t("subject", { count: items.length }), text: lines.join("\n") };
 }
 
-export interface WebhookBatch {
-  batchId: string;
-  sentAt: string;
-  items: Array<{
-    id: string;
-    key: string;
-    severity: "warning" | "critical";
-    title: string;
-    raisedAt: string;
-  }>;
-}
-
-export type WebhookSender = (
-  url: string,
-  batch: WebhookBatch,
-) => Promise<{ ok: true } | { ok: false; code: string }>;
-
 export interface DispatchOptions {
   database?: typeof defaultDb;
   now?: () => Date;
   sendEmail?: typeof sendMail;
-  /** Webhook rows are claimed only when a sender is given. */
+  /** Defaults to the HTTP sender. */
   sendWebhook?: WebhookSender;
   readSettings?: () => Promise<NotificationSettings>;
   recipients?: typeof adminRecipients;
@@ -323,7 +308,7 @@ export async function dispatchAttentionNotifications(
     .where(eq(attentionItem.key, BACKUP_RESTORED_KEY));
   const newestRestoreAt = restored ? toDate(restored.raisedAt) : null;
 
-  const channels: NotificationChannel[] = options.sendWebhook ? ["email", "webhook"] : ["email"];
+  const channels: NotificationChannel[] = ["email", "webhook"];
   for (const channel of channels) {
     if (options.signal?.aborted) break;
     // One channel's failure must not keep the other from delivering.
@@ -565,8 +550,8 @@ async function planAndSend(
     }
   } else {
     const url = settings.webhookUrl;
-    const sender = context.sendWebhook;
-    if (!url || !sender || context.signal?.aborted) return null;
+    const sender = context.sendWebhook ?? httpWebhookSender;
+    if (!url || context.signal?.aborted) return null;
     try {
       outcome = await sender(url, {
         batchId: uuidv7(),
@@ -659,6 +644,85 @@ async function cancelRows(
     )
     .returning({ id: attentionNotification.id });
   return canceled.length;
+}
+
+export const TEST_NOTIFICATION_TITLE = "Test notification from OpenMapX";
+export type TestNotificationOutcome = "sent" | "skipped" | "failed";
+
+/**
+ * Sends one test notification on each channel now, outside the queue: a mail
+ * to every administrator and one webhook call. A channel that is off, has no
+ * mail provider, recipient or URL is `skipped`. A `sent` channel resolves its
+ * delivery-failure item. Only error class codes are logged.
+ */
+export async function sendTestNotification(
+  options: Pick<
+    DispatchOptions,
+    "database" | "now" | "sendEmail" | "sendWebhook" | "readSettings" | "recipients"
+  > = {},
+): Promise<{ email: TestNotificationOutcome; webhook: TestNotificationOutcome }> {
+  const database = options.database ?? defaultDb;
+  const at = (options.now ?? (() => new Date()))();
+  const settings = await (options.readSettings ?? readNotificationSettings)();
+  const item = {
+    severity: "warning" as const,
+    title: TEST_NOTIFICATION_TITLE,
+  };
+
+  const email = async (): Promise<TestNotificationOutcome> => {
+    if (!settings.email || !settings.mailConfigured) return "skipped";
+    try {
+      const recipients = await (options.recipients ?? adminRecipients)(database, at);
+      if (recipients.length === 0) return "skipped";
+      const mail = notificationEmail([item], process.env.DOMAIN);
+      let outcome: TestNotificationOutcome = "sent";
+      for (const recipient of recipients) {
+        try {
+          await (options.sendEmail ?? sendMail)({
+            to: recipient.email,
+            ...mail,
+            disclosure: { userId: recipient.userId, operationCode: "admin-operations-alert" },
+          });
+        } catch (error) {
+          warn("The test notification mail was not sent", error);
+          outcome = "failed";
+        }
+      }
+      return outcome;
+    } catch (error) {
+      warn("The test notification mail was not sent", error);
+      return "failed";
+    }
+  };
+
+  const webhook = async (): Promise<TestNotificationOutcome> => {
+    const url = settings.webhookUrl;
+    if (!url) return "skipped";
+    try {
+      const outcome = await (options.sendWebhook ?? httpWebhookSender)(url, {
+        batchId: uuidv7(),
+        sentAt: at.toISOString(),
+        items: [{ id: uuidv7(), key: "test", ...item, raisedAt: at.toISOString() }],
+      });
+      return outcome.ok ? "sent" : "failed";
+    } catch (error) {
+      warn("The test notification webhook was not called", error);
+      return "failed";
+    }
+  };
+
+  const [emailOutcome, webhookOutcome] = await Promise.all([email(), webhook()]);
+  for (const [channel, outcome] of [
+    ["email", emailOutcome],
+    ["webhook", webhookOutcome],
+  ] as const) {
+    if (outcome !== "sent") continue;
+    const failingKey = `${DELIVERY_FAILING}:${channel}`;
+    await resolveAttention(failingKey, database).catch((error) =>
+      warn(`The ${failingKey} item could not be resolved`, error),
+    );
+  }
+  return { email: emailOutcome, webhook: webhookOutcome };
 }
 
 export function registerAttentionNotifications(): void {

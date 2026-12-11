@@ -1343,6 +1343,13 @@ export async function streamAdminServiceLogsRequest<T>(
 ): Promise<T> {
   return streamAdminServiceLogsBound<T>(url, options);
 }
+const testAdminAttentionNotificationBound = bindAdminOperation("testAdminAttentionNotification");
+export async function testAdminAttentionNotificationRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return testAdminAttentionNotificationBound<T>(url, options);
+}
 const testAdminIntegrationCredentialsBound = bindAdminOperation("testAdminIntegrationCredentials");
 export async function testAdminIntegrationCredentialsRequest<T>(
   url: string,

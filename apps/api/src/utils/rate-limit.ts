@@ -270,6 +270,9 @@ export const userModerationLimit = new RateLimiter({ max: 5, windowMs: 60_000 })
 
 export const emailTestLimit = new RateLimiter({ max: 1, windowMs: 15_000 });
 
+/** A test notification mails every administrator and calls the webhook once. */
+export const attentionTestNotificationLimit = new RateLimiter({ max: 1, windowMs: 15_000 });
+
 function envInt(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();
   if (!raw) return fallback;

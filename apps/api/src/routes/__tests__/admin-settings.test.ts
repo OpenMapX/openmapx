@@ -40,7 +40,9 @@ const mockLoadEmailConfig = vi.fn();
 const mockSendViaEmailLabs = vi.fn().mockResolvedValue(undefined);
 const mockSendViaLettermint = vi.fn().mockResolvedValue(undefined);
 const mockSendViaSmtp = vi.fn().mockResolvedValue(undefined);
+const mockMailConfigured = vi.fn().mockResolvedValue(true);
 vi.mock("../../utils/email.js", () => ({
+  mailConfigured: (...args: unknown[]) => mockMailConfigured(...args),
   loadEmailConfig: (...args: unknown[]) => mockLoadEmailConfig(...args),
   sendViaEmailLabs: (...args: unknown[]) => mockSendViaEmailLabs(...args),
   sendViaLettermint: (...args: unknown[]) => mockSendViaLettermint(...args),
@@ -167,6 +169,26 @@ describe("GET /admin/settings", () => {
         expect.objectContaining({ key: "operations.watchdog", value: true }),
       ]),
     );
+    expect(operations).not.toHaveProperty("notices");
+  });
+
+  it("notes on the operations group that mail is not configured", async () => {
+    mockMailConfigured.mockResolvedValueOnce(false);
+    const body = (await app.inject({ method: "GET", url: "/admin/settings" })).json();
+    const notices = Object.fromEntries(
+      body.groups.map((group: { id: string; notices?: string[] }) => [group.id, group.notices]),
+    );
+    expect(notices.operations).toEqual(["mail-not-configured"]);
+    expect(Object.values(notices).filter(Boolean)).toHaveLength(1);
+  });
+
+  it("shows the settings without the notice when mail cannot be checked", async () => {
+    mockMailConfigured.mockRejectedValueOnce(new Error("database unavailable"));
+    const res = await app.inject({ method: "GET", url: "/admin/settings" });
+    expect(res.statusCode).toBe(200);
+    expect(
+      res.json().groups.find((group: { id: string }) => group.id === "operations"),
+    ).not.toHaveProperty("notices");
   });
 
   it("reflects database overrides when rows are returned", async () => {

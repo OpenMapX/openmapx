@@ -66,6 +66,7 @@ const inventory = [
   ["getAdminOverview", "GET", "/api/admin/overview"],
   ["listAdminAttention", "GET", "/api/admin/attention"],
   ["acknowledgeAdminAttention", "POST", "/api/admin/attention/:key/acknowledge"],
+  ["testAdminAttentionNotification", "POST", "/api/admin/attention/test-notification"],
 ];
 const health = {
   id: "sample",
@@ -388,9 +389,18 @@ describe("integration administration canonical producer contracts", () => {
           },
         ],
       },
+      testAdminAttentionNotification: { email: "sent", webhook: "skipped" },
     };
     for (const [id, fixture] of Object.entries(fixtures))
       expect(success(id as keyof typeof fixtures, fixture)).toEqual(fixture);
+    // The test result names outcomes only, never a receiver's code or URL.
+    expect(
+      contracts.adminAttentionTestNotificationSchema.safeParse({
+        email: "sent",
+        webhook: "failed",
+        code: "http_500",
+      }).success,
+    ).toBe(false);
   });
   it("preserves unfamiliar nested manifest/schema/source JSON while checking known metadata", () => {
     // Raw wire metadata must survive even when its future schema is not understood here.

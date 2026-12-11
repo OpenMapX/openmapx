@@ -8,6 +8,11 @@ import {
   healthFixture,
   healthReport,
 } from "./admin-health-fixtures.mts";
+import {
+  createNotificationsFixture,
+  notificationState,
+  notificationsOverview,
+} from "./admin-notifications-fixtures.mts";
 import { installedUiCapabilities, installedUiPayload } from "./installed-ui-payload.mts";
 
 /**
@@ -476,10 +481,22 @@ const adminFixtures: Record<string, Body> = [
     overrides ? (mergeFixture(fixtures, overrides) as Record<string, Body>) : fixtures,
   baseAdminFixtures,
 );
+/**
+ * `FIXTURE_NOTIFICATIONS_STATE`, the state the Notifications settings page
+ * renders: `email-only` (the default), `webhook` (a webhook URL is set),
+ * `test-sent` (the test reaches both channels), `test-failed` (the webhook
+ * fails the test), `delivery-failing` (email delivery is failing, with its
+ * attention item) or `mail-not-configured` (the group carries that notice).
+ */
+const notificationsState = notificationState(process.env.FIXTURE_NOTIFICATIONS_STATE);
+const notificationsFixture = createNotificationsFixture(
+  notificationsState,
+  adminFixtures["/api/admin/settings"],
+);
 /** empty, mixed, acknowledged, critical or many; unset preserves the default overview items. */
 const attentionFixture = createAttentionFixture(
   process.env.FIXTURE_ATTENTION_STATE,
-  adminFixtures["/api/admin/overview"],
+  notificationsOverview(notificationsState, adminFixtures["/api/admin/overview"]),
 );
 /**
  * `FIXTURE_SERVICE_STATS=unavailable` answers every service's statistics with
@@ -535,6 +552,8 @@ function installedUiFile(root: URL, relativePath: string): Answer | undefined {
 function resolve(url: URL, request: IncomingMessage): Answer | undefined {
   const attention = attentionFixture(url.pathname, request.method ?? "GET");
   if (attention) return attention;
+  const notifications = notificationsFixture(url.pathname, request.method ?? "GET");
+  if (notifications) return notifications;
   const health = healthFixture(healthState, url, request.method ?? "GET");
   if (health) return health;
   if (url.pathname === `/api/admin/system/diagnostics/${HEALTH_REPORT_ID}/report`)

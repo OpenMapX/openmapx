@@ -26,6 +26,12 @@ import { createJobProbe, jobReadings, readJobRows } from "./operations-probes/jo
 import { readLastLifecycleJobs } from "./operations-probes/service-probes";
 import { readMonitoringPause, runOperationsSweep } from "./operations-sweep";
 
+const { defaultWebhookSender } = vi.hoisted(() => ({ defaultWebhookSender: vi.fn() }));
+vi.mock("./attention-webhook", async (original) => ({
+  ...(await original<typeof import("./attention-webhook")>()),
+  sendWebhook: defaultWebhookSender,
+}));
+
 const dbDescribe = process.env.OPENMAPX_RUN_DATABASE_TESTS === "1" ? describe : describe.skip;
 
 /** A psql meta-command argument: single-quoted, with psql's backslash escapes. */
@@ -1392,19 +1398,22 @@ dbDescribe("stored attention list", () => {
       expect((await rows()).map((row) => row.last_error_code)).toEqual(["too-old", "too-old"]);
     });
 
-    it("cancels mail without recipients and claims webhook rows only with a sender", async () => {
+    it("cancels mail without recipients and sends webhook rows with the default sender", async () => {
+      defaultWebhookSender.mockReset().mockResolvedValue({ ok: true });
       await raiseAttention(disk("warning"), fixture.db);
       advance(300_000);
       expect(
         await dispatchAttentionNotifications({ ...deps(), sendWebhook: undefined }),
-      ).toMatchObject({ sent: 0, canceled: 1 });
+      ).toMatchObject({ sent: 1, canceled: 1 });
+      expect(defaultWebhookSender).toHaveBeenCalledTimes(1);
+      expect(defaultWebhookSender.mock.calls[0]?.[0]).toBe("https://ntfy.example/t");
       expect(await rows()).toEqual([
         expect.objectContaining({
           channel: "email",
           status: "canceled",
           last_error_code: "no_recipients",
         }),
-        expect.objectContaining({ channel: "webhook", status: "pending", attempts: 0 }),
+        expect.objectContaining({ channel: "webhook", status: "sent", attempts: 1 }),
       ]);
     });
 

@@ -1,0 +1,25 @@
+{
+  "format": "openmapx-attention",
+  "version": 1,
+  "batchId": "0193b0c7-1d2e-7c3a-9f00-4b1d2e3f4a5b",
+  "sentAt": "2026-11-25T10:05:00.000Z",
+  "message": "OpenMapX: 2 problems need attention. Disk space low (data). Service valhalla is unhealthy.",
+  "items": [
+    {
+      "id": "0193b0c7-0000-7000-8000-000000000001",
+      "key": "storage-low:data",
+      "severity": "warning",
+      "title": "Disk space low (data)",
+      "url": "https://maps.example.org/admin",
+      "raisedAt": "2026-11-25T10:00:00.000Z"
+    },
+    {
+      "id": "0193b0c7-0000-7000-8000-000000000002",
+      "key": "service-unhealthy:valhalla",
+      "severity": "warning",
+      "title": "Service valhalla is unhealthy",
+      "url": "https://maps.example.org/admin",
+      "raisedAt": "2026-11-25T09:58:00.000Z"
+    }
+  ]
+}

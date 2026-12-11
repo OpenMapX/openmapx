@@ -4871,6 +4871,10 @@
         "label": "Datennutzung",
         "description": "Richtlinie zur Datennutzung der Anwendung"
       },
+      "notifications": {
+        "label": "Benachrichtigungen",
+        "description": "Hinweise an Administratoren per E-Mail und Webhook sowie eine Testnachricht"
+      },
       "services": {
         "label": "Dienste",
         "description": "Anwendungsdienste prüfen und bedienen"
@@ -6686,6 +6690,16 @@
     "hiddenSetting": "Diese Einstellung ist durch die aktuelle Richtlinie oder Anbieterauswahl ausgeblendet. Ändern Sie diese Auswahl nur, wenn Sie die wirksame Konfiguration ändern möchten.",
     "savedEmailProvider": "Gespeicherter Anbieter: {provider}. Priorität: EmailLabs → Lettermint → SMTP. Weitere konfigurierte Anbieter bleiben als Ausweichmöglichkeit verfügbar; senden Sie eine Testnachricht, um die Zustellung zu prüfen.",
     "providerState": "{state, select, saved {Gespeicherter Anbieter} configured {Konfiguriert} other {Optional}}",
+    "notifications": {
+      "mailNotConfigured": "Mail ist nicht konfiguriert, daher kann keine Benachrichtigung per E-Mail gesendet werden.",
+      "openEmailSettings": "E-Mail-Einstellungen",
+      "sendTest": "Testbenachrichtigung senden",
+      "testResults": "Testbenachrichtigung",
+      "testFailed": "Die Testbenachrichtigung konnte nicht gesendet werden. Versuchen Sie es gleich noch einmal.",
+      "channel": "{channel, select, email {E-Mail} webhook {Webhook} other {{channel}}}",
+      "outcome": "{outcome, select, sent {Gesendet} skipped {Übersprungen} failed {Fehlgeschlagen} other {{outcome}}}",
+      "deliveryFailing": "{channel, select, email {Benachrichtigungen per E-Mail schlagen fehl. Prüfen Sie den Mail-Anbieter und senden Sie dann eine Testbenachrichtigung.} webhook {Benachrichtigungen per Webhook schlagen fehl. Prüfen Sie die Webhook-URL und ihren Empfänger und senden Sie dann eine Testbenachrichtigung.} other {Benachrichtigungen schlagen auf einem Kanal fehl. Senden Sie eine Testbenachrichtigung, um ihn zu prüfen.}}"
+    },
     "editor": {
       "envOverrides": "durch Umgebung vorgegeben",
       "envOverrideHelp": "Durch die Umgebungsvariable {envVar} vorgegeben. Ändern Sie die Umgebungsvariable, um diesen Wert zu aktualisieren.",
@@ -7071,6 +7085,24 @@
         "verifyWeekly": {
           "label": "Wöchentlicher Wiederherstellungstest",
           "description": "Einmal pro Woche die Datenbank der neuesten Instanzsicherung in einen Wegwerf-Container laden, um zu zeigen, dass sie sich wiederherstellen lässt. Die Instanz selbst bleibt unberührt."
+        }
+      },
+      "operations": {
+        "notifySeverity": {
+          "label": "Über Probleme benachrichtigen",
+          "description": "Niedrigster Schweregrad, über den Administratoren benachrichtigt werden; Aus schaltet Benachrichtigungen ab."
+        },
+        "notifyEmail": {
+          "label": "Benachrichtigungen per E-Mail",
+          "description": "Betriebshinweise über den konfigurierten Mail-Anbieter an aktive Administratoren senden."
+        },
+        "notifyWebhookUrl": {
+          "label": "Webhook-URL für Benachrichtigungen",
+          "description": "Optionaler HTTP- oder HTTPS-Endpunkt. Wird als Geheimnis gespeichert; leer schaltet Webhooks ab."
+        },
+        "watchdog": {
+          "label": "Fehlerhafte Dienste neu starten",
+          "description": "Dem Watchdog erlauben, dauerhaft fehlerhafte Dienste innerhalb seiner Grenzen neu zu starten."
         }
       }
     }

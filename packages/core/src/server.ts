@@ -66,6 +66,9 @@ export {
   type SafeFetchJsonOptions,
   type SafeFetchStatusOptions,
   type SafeJsonResponse,
+  SafePostError,
+  type SafePostErrorCode,
+  type SafePostJsonOptions,
   type SafeStatusResponse,
   type SafeTextResponse,
   safeDownload,
@@ -74,6 +77,7 @@ export {
   safeFetchStatus,
   safeFetchText,
   safeFetchTextResponse,
+  safePostJson,
 } from "./http/safe-download";
 export { currentlyOpen, currentOpeningHoursInfo } from "./opening-hours/currentOpeningHours";
 // Server-only opening-hours runtime (imports the LGPL-3 `opening_hours`
