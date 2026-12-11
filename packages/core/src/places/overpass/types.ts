@@ -10,6 +10,7 @@ export interface OverpassNode {
 }
 
 export interface OverpassWay {
+  geometry?: Array<{ lat: number; lon: number }>;
   type: "way";
   id: number;
   center?: { lat: number; lon: number };

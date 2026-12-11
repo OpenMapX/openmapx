@@ -1,14 +1,13 @@
-import type { LineStringGeometry, MultiLineStringGeometry, OverpassElement } from "@openmapx/core";
-import {
-  buildNodeMap,
-  buildWayMap,
-  overpassQuery,
-  reconstructLineString,
-  reconstructMultiLineString,
-  reconstructMultiPolygon,
-  reconstructPolygon,
+import type {
+  LineStringGeometry,
+  MultiLineStringGeometry,
+  MultiPolygonGeometry,
+  OverpassElement,
+  PolygonGeometry,
 } from "@openmapx/core";
+import { overpassQuery } from "@openmapx/core";
 import { withContributors } from "@openmapx/mobility-core/contributors";
+import { buildWinterSportsAreaQuery, buildWinterSportsQuery } from "./query";
 import type {
   WinterSportsArea,
   WinterSportsFeaturesResponse,
@@ -16,19 +15,10 @@ import type {
   WinterSportsPiste,
 } from "./types";
 
-function buildPistesAndLiftsQuery(
-  south: number,
-  west: number,
-  north: number,
-  east: number,
-): string {
-  const bbox = `${south},${west},${north},${east}`;
-  return `[out:json][timeout:30];(way["piste:type"](${bbox});relation["piste:type"](${bbox});way["aerialway"~"cable_car|gondola|chair_lift|mixed_lift|drag_lift|t-bar|j-bar|platter|rope_tow|magic_carpet"](${bbox}););out body;>;out skel qt;`;
-}
-
-function buildAreasQuery(south: number, west: number, north: number, east: number): string {
-  const bbox = `${south},${west},${north},${east}`;
-  return `[out:json][timeout:20];(way["landuse"="winter_sports"](${bbox});relation["landuse"="winter_sports"](${bbox});relation["site"="piste"](${bbox}););out body;>;out skel qt;`;
+function coordinates(
+  geometry: Array<{ lat: number; lon: number }> | undefined,
+): [number, number][] {
+  return (geometry ?? []).map(({ lat, lon }) => [lon, lat]);
 }
 
 function parseBool(tags: Record<string, string>, key: string): boolean {
@@ -49,8 +39,6 @@ function parseNullableInt(tags: Record<string, string>, key: string): number | n
 }
 
 function extractPistes(elements: OverpassElement[]): WinterSportsPiste[] {
-  const nodeMap = buildNodeMap(elements);
-  const wayMap = buildWayMap(elements);
   const pistes: WinterSportsPiste[] = [];
 
   for (const el of elements) {
@@ -59,10 +47,15 @@ function extractPistes(elements: OverpassElement[]): WinterSportsPiste[] {
 
     let geometry: LineStringGeometry | MultiLineStringGeometry | null = null;
 
-    if (el.type === "way" && el.nodes) {
-      geometry = reconstructLineString(el.nodes, nodeMap);
+    if (el.type === "way") {
+      const line = coordinates(el.geometry);
+      if (line.length >= 2) geometry = { type: "LineString", coordinates: line };
     } else if (el.type === "relation") {
-      geometry = reconstructMultiLineString(el, wayMap, nodeMap);
+      const lines = (el.members ?? [])
+        .filter((member) => member.type === "way")
+        .map((member) => coordinates(member.geometry))
+        .filter((line) => line.length >= 2);
+      if (lines.length > 0) geometry = { type: "MultiLineString", coordinates: lines };
     }
 
     if (!geometry) continue;
@@ -84,16 +77,16 @@ function extractPistes(elements: OverpassElement[]): WinterSportsPiste[] {
 }
 
 function extractLifts(elements: OverpassElement[]): WinterSportsLift[] {
-  const nodeMap = buildNodeMap(elements);
   const lifts: WinterSportsLift[] = [];
 
   for (const el of elements) {
-    if (el.type !== "way" || !el.nodes) continue;
+    if (el.type !== "way") continue;
     const tags = el.tags ?? {};
     if (!tags.aerialway) continue;
 
-    const geometry = reconstructLineString(el.nodes, nodeMap);
-    if (!geometry) continue;
+    const line = coordinates(el.geometry);
+    if (line.length < 2) continue;
+    const geometry: LineStringGeometry = { type: "LineString", coordinates: line };
 
     lifts.push({
       id: `osm:way/${el.id}`,
@@ -113,20 +106,26 @@ function extractLifts(elements: OverpassElement[]): WinterSportsLift[] {
 }
 
 function extractAreas(elements: OverpassElement[]): WinterSportsArea[] {
-  const nodeMap = buildNodeMap(elements);
-  const wayMap = buildWayMap(elements);
   const areas: WinterSportsArea[] = [];
 
   for (const el of elements) {
     const tags = el.tags ?? {};
     if (tags.landuse !== "winter_sports" && tags.site !== "piste") continue;
 
-    let geometry: ReturnType<typeof reconstructPolygon | typeof reconstructMultiPolygon> = null;
+    let geometry: PolygonGeometry | MultiPolygonGeometry | null = null;
 
-    if (el.type === "way" && el.nodes) {
-      geometry = reconstructPolygon(el.nodes, nodeMap);
+    if (el.type === "way") {
+      const ring = coordinates(el.geometry);
+      if (ring.length >= 4) geometry = { type: "Polygon", coordinates: [ring] };
     } else if (el.type === "relation") {
-      geometry = reconstructMultiPolygon(el, wayMap, nodeMap);
+      const rings = (el.members ?? [])
+        .filter(
+          (member) => member.type === "way" && (member.role === "outer" || member.role === ""),
+        )
+        .map((member) => coordinates(member.geometry))
+        .filter((ring) => ring.length >= 4);
+      if (rings.length > 0)
+        geometry = { type: "MultiPolygon", coordinates: rings.map((ring) => [ring]) };
     }
 
     if (!geometry) continue;
@@ -147,8 +146,8 @@ export async function fetchWinterSportsFeatures(
   north: number,
   east: number,
 ): Promise<WinterSportsFeaturesResponse> {
-  const query = buildPistesAndLiftsQuery(south, west, north, east);
-  const areasQuery = buildAreasQuery(south, west, north, east);
+  const query = buildWinterSportsQuery(south, west, north, east);
+  const areasQuery = buildWinterSportsAreaQuery(south, west, north, east);
 
   const [mainResult, areasResult] = await Promise.allSettled([
     overpassQuery(query),

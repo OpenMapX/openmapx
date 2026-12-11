@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 const query = vi.hoisted(() => vi.fn());
 vi.mock("@openmapx/core", async (importOriginal) => ({
@@ -7,6 +7,101 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
 }));
 
 import { fetchWinterSportsFeatures } from "./overpass";
+import { buildWinterSportsAreaQuery, buildWinterSportsQuery } from "./query";
+
+beforeEach(() => query.mockReset());
+
+const line = [
+  { lat: 51.2, lon: 6.7 },
+  { lat: 51.21, lon: 6.71 },
+];
+const ring = [...line, { lat: 51.2, lon: 6.71 }, line[0]];
+const lineCoordinates = [
+  [6.7, 51.2],
+  [6.71, 51.21],
+];
+const ringCoordinates = [...lineCoordinates, [6.71, 51.2], [6.7, 51.2]];
+
+async function features(main: unknown[], areas: unknown[] = []) {
+  query.mockResolvedValueOnce({ elements: main }).mockResolvedValueOnce({ elements: areas });
+  return fetchWinterSportsFeatures(51.16, 6.6, 51.24, 6.8);
+}
+
+it("piste way geometry from geometry array", async () => {
+  const result = await features([
+    { type: "way", id: 1, tags: { "piste:type": "downhill" }, geometry: line },
+  ]);
+  expect(result.pistes[0]?.geometry).toEqual({ type: "LineString", coordinates: lineCoordinates });
+});
+
+it("relation piste from member geometry", async () => {
+  const result = await features([
+    {
+      type: "relation",
+      id: 2,
+      tags: { "piste:type": "nordic" },
+      members: [
+        { type: "way", ref: 1, role: "", geometry: line },
+        { type: "node", ref: 3, role: "", geometry: line },
+        { type: "way", ref: 4, role: "", geometry: [] },
+      ],
+    },
+  ]);
+  expect(result.pistes[0]?.geometry).toEqual({
+    type: "MultiLineString",
+    coordinates: [lineCoordinates],
+  });
+});
+
+it("area way polygon from geometry", async () => {
+  const result = await features(
+    [],
+    [{ type: "way", id: 3, tags: { landuse: "winter_sports" }, geometry: ring }],
+  );
+  expect(result.areas[0]?.geometry).toEqual({ type: "Polygon", coordinates: [ringCoordinates] });
+});
+
+it("area relation outer rings from member geometry", async () => {
+  const result = await features(
+    [],
+    [
+      {
+        type: "relation",
+        id: 4,
+        tags: { site: "piste" },
+        members: [
+          { type: "way", ref: 1, role: "outer", geometry: ring },
+          { type: "way", ref: 2, role: "", geometry: ring },
+          { type: "way", ref: 3, role: "inner", geometry: ring },
+          { type: "way", ref: 4, role: "outer", geometry: line },
+        ],
+      },
+    ],
+  );
+  expect(result.areas[0]?.geometry).toEqual({
+    type: "MultiPolygon",
+    coordinates: [[ringCoordinates], [ringCoordinates]],
+  });
+});
+
+it("lift from way geometry", async () => {
+  const result = await features([
+    { type: "way", id: 5, tags: { aerialway: "chair_lift" }, geometry: line },
+  ]);
+  expect(result.lifts[0]?.geometry).toEqual({ type: "LineString", coordinates: lineCoordinates });
+});
+
+it("queries have no recursion", async () => {
+  await features([]);
+  expect(query.mock.calls.map(([ql]) => ql)).toEqual([
+    buildWinterSportsQuery(51.16, 6.6, 51.24, 6.8),
+    buildWinterSportsAreaQuery(51.16, 6.6, 51.24, 6.8),
+  ]);
+  for (const [ql] of query.mock.calls) {
+    expect(ql).toMatch(/out body geom;$/);
+    expect(ql).not.toContain(">;");
+  }
+});
 
 it("keeps independently acquired piste and area credits on their own records", async () => {
   const a = { sourceId: "osm-a", name: "Main archive" },
@@ -21,7 +116,13 @@ it("keeps independently acquired piste and area credits on their own records", a
       contributors: [a],
       elements: [
         ...nodes,
-        { type: "way", id: 10, nodes: [1, 2], tags: { "piste:type": "downhill", name: "Piste" } },
+        {
+          type: "way",
+          id: 10,
+          nodes: [1, 2],
+          geometry: nodes.slice(0, 2),
+          tags: { "piste:type": "downhill", name: "Piste" },
+        },
       ],
     })
     .mockResolvedValueOnce({
@@ -32,6 +133,7 @@ it("keeps independently acquired piste and area credits on their own records", a
           type: "way",
           id: 20,
           nodes: [1, 2, 3, 1],
+          geometry: [...nodes, nodes[0]],
           tags: { landuse: "winter_sports", name: "Area" },
         },
       ],

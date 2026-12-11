@@ -8,14 +8,6 @@ export {
   setOverpassContributorResolver,
   setOverpassUrl,
 } from "./client";
-export {
-  buildNodeMap,
-  buildWayMap,
-  reconstructLineString,
-  reconstructMultiLineString,
-  reconstructMultiPolygon,
-  reconstructPolygon,
-} from "./geometry";
 export type {
   LineStringGeometry,
   MultiLineStringGeometry,
