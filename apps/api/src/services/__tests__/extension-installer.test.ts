@@ -1999,6 +1999,7 @@ describe("installExtension", () => {
         retainedVolumes: ["demo-data"],
       },
     });
+    expect(ctx.log).toHaveBeenCalledWith("Retained volumes: demo-data.");
     expect(composeMock).toHaveBeenCalledWith("svc-one", "remove", expect.anything());
     expect(removeExtensionVolumes).toHaveBeenCalledWith(
       "bundle-x",

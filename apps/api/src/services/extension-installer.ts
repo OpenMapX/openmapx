@@ -1435,6 +1435,8 @@ async function finishRollback(
         `Left stopped because they are no longer selected: ${leftStopped.join(", ")}. Select them again to start them.`,
       )
       .catch(() => {});
+  if (done?.retainedVolumes?.length)
+    await ctx.log(`Retained volumes: ${done.retainedVolumes.join(", ")}.`).catch(() => {});
   throw failedInstall(ledger, failure, {
     outcome: "completed",
     ...(leftStopped.length > 0 ? { leftStopped } : {}),
@@ -1781,7 +1783,8 @@ async function rollbackInstall(
     // Keep each receipt independently, including when a later removal needs a retry.
     for (const serviceId of leftStopped) {
       const label = `container of ${serviceId}`;
-      remaining.push(label);
+      const volumes = remaining.indexOf("volumes");
+      remaining.splice(volumes < 0 ? remaining.length : volumes, 0, label);
       const mounts = await undo(`deselected:${serviceId}`, [label], async () => {
         const removed = await dockerComposeAction(serviceId, "remove", {
           ctx,
