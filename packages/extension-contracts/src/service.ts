@@ -582,27 +582,27 @@ const serviceManifestShape = {
   exposure: exposureSchema.optional(),
   requests: serviceRequestsSchema.optional(),
 
+  buildCommand: z.string().optional(),
+  buildImages: z.record(componentIdSchema, buildImageSchema).optional(),
+
   ui: uiSchema.optional(),
   subjectData: serviceSubjectDataSchema.optional(),
 };
 
 /** A built-in service manifest. Unknown top-level keys are refused. */
-export const serviceManifestSchema = z.strictObject({
-  ...serviceManifestShape,
-  buildCommand: z.string().optional(),
-  buildImages: z.record(componentIdSchema, buildImageSchema).optional(),
-});
+export const serviceManifestSchema = z.strictObject(serviceManifestShape);
 
 /**
  * A third-party service manifest: it states the extension protocol it was
  * written for and a semantic version, and may only call itself `community`.
  */
-export const communityServiceManifestSchema = z.strictObject({
-  ...serviceManifestShape,
-  version: semverSchema,
-  platform: platformVersionSchema,
-  quality: z.literal("community"),
-});
+export const communityServiceManifestSchema = serviceManifestSchema
+  .omit({ buildCommand: true, buildImages: true })
+  .extend({
+    version: semverSchema,
+    platform: platformVersionSchema,
+    quality: z.literal("community"),
+  });
 
 export interface ManifestValidationResult {
   valid: boolean;
