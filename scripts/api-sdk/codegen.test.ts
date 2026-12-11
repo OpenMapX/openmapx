@@ -1071,10 +1071,13 @@ describe("service administration custom-client generation", () => {
         ["header", request?.headers],
       ] as const) {
         if (!shape) continue;
-        // Request parameters are what a caller sends, as the route producer
-        // emits them: a field with a default stays optional.
-        const emitted = routeJsonSchema(shape, { identity: `${id}${location}`, io: "input" });
-        const required = emitted.required as string[] | undefined;
+        // Match the route producer's output schemas with separate input optionality.
+        const emitted = routeJsonSchema(shape, { identity: `${id}${location}`, io: "output" });
+        let required = emitted.required as string[] | undefined;
+        if (location !== "path" && "shape" in shape) {
+          const fields = shape.shape as Record<string, import("zod").ZodType>;
+          required = required?.filter((key) => !fields[key]?.isOptional());
+        }
         for (const [name, field] of Object.entries(emitted.properties as Record<string, unknown>))
           parameters.push({
             in: location,

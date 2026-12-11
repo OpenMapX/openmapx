@@ -18,6 +18,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useActivityClient } from "@/components/admin/activity/activityQueries";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
+import { createBlobSink } from "@/lib/admin/downloadSink";
 import { serviceOrThrow } from "@/lib/admin/serviceAdmin";
 
 import { BoundedServiceLogBuffer } from "./service-log-buffer";
@@ -33,18 +34,6 @@ function utcFileTimestamp(at: Date): string {
     .toISOString()
     .replace(/[-:]/g, "")
     .replace(/\.\d{3}Z$/, "Z");
-}
-
-function saveTextFile(text: string, filename: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
-  const anchor = document.createElement("a");
-  try {
-    anchor.href = url;
-    anchor.download = filename;
-    anchor.click();
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }
 
 interface ServiceLogsDrawerProps {
@@ -116,7 +105,8 @@ function ServiceLogsSession({
   const t = useTranslations("adminServices");
   const [output, setOutput] = useState({ lines: [] as string[], truncated: false });
   const [streaming, setStreaming] = useState(open),
-    [error, setError] = useState<string | null>(null);
+    [error, setError] = useState<string | null>(null),
+    [downloadError, setDownloadError] = useState<string | null>(null);
   const [tail, setTail] = useState(200),
     [follow, setFollow] = useState(true),
     [duration, setDuration] = useState(900),
@@ -184,7 +174,7 @@ function ServiceLogsSession({
 
   async function handleDownload() {
     setDownloading(true);
-    setError(null);
+    setDownloadError(null);
     try {
       const chunks: string[] = [];
       const response = await streamAdminServiceLogs(
@@ -194,13 +184,15 @@ function ServiceLogsSession({
         { client, onTextChunk: (chunk) => void chunks.push(chunk) },
       );
       await serviceOrThrow(Promise.resolve(response));
-      saveTextFile(
-        chunks.join(""),
+      const sink = createBlobSink(
         attachmentName(response.headers.get("content-disposition")) ??
           `${serviceId}-${utcFileTimestamp(new Date())}.log`,
+        "text/plain;charset=utf-8",
       );
+      await sink.write(new TextEncoder().encode(chunks.join("")), new AbortController().signal);
+      await sink.close();
     } catch (error) {
-      setError(adminErrorText(error, t("serviceRequestFailed")));
+      setDownloadError(adminErrorText(error, t("serviceRequestFailed")));
     } finally {
       setDownloading(false);
     }
@@ -370,6 +362,9 @@ function ServiceLogsSession({
           </span>
         </Tooltip>
       </Stack>
+      {downloadError && (
+        <Alert severity="error">{t("errorDetail", { error: downloadError })}</Alert>
+      )}
       {output.truncated && <Alert severity="info">{t("earlierOutputWasDiscardedDisplay")}</Alert>}
       {!streaming && !error && (
         <Typography variant="caption" sx={{ px: 2, pb: 1 }}>

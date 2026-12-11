@@ -70,7 +70,7 @@ import { getServiceRegistry } from "../services/service-registry";
 import { listServiceSecrets } from "../services/service-secrets";
 import { applyTrustedConfiguration } from "../services/trusted-config-operations";
 import { writeAuditLog } from "../utils/audit-log";
-import { dockerComposeLogs } from "../utils/docker-compose";
+import { dockerComposeLogSnapshot, dockerComposeLogs } from "../utils/docker-compose";
 import { maskSecretConfigValues } from "../utils/mask-config.js";
 import { serviceActionLimit, serviceLogDownloadLimit } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
@@ -974,16 +974,28 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       });
       const tail = Number(req.query.lines ?? 200);
       const maxDurationSeconds = Number(req.query.maxDurationSeconds ?? 900);
-      // Hijack bypasses Fastify header flushing; set the actual raw response.
-      reply.raw.setHeader("Content-Type", "text/plain; charset=utf-8");
       if (download) {
+        let snapshot: Awaited<ReturnType<typeof dockerComposeLogSnapshot>>;
+        try {
+          snapshot = await dockerComposeLogSnapshot(req.params.id, tail);
+        } catch {
+          return reply.code(503).send({ error: "Service log snapshot is not available" });
+        }
+        reply.raw.setHeader("Content-Type", "text/plain; charset=utf-8");
         reply.raw.setHeader(
           "Content-Disposition",
           `attachment; filename="${req.params.id}-${serviceLogTimestamp(new Date())}.log"`,
         );
         reply.raw.setHeader("Cache-Control", "no-store");
         reply.raw.setHeader("X-Content-Type-Options", "nosniff");
+        reply.hijack();
+        for (const line of snapshot.lines) reply.raw.write(`${line}\n`);
+        if (snapshot.truncated) reply.raw.write("Log snapshot truncated.\n");
+        reply.raw.end();
+        return reply;
       }
+      // Hijack bypasses Fastify header flushing; set the actual raw response.
+      reply.raw.setHeader("Content-Type", "text/plain; charset=utf-8");
       reply.hijack();
       // Community and built-in services stream through the same typed
       // agent operation; the API no longer spawns a Docker log process.

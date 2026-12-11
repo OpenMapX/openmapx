@@ -19,7 +19,13 @@ const dockerComposeLogs = vi.hoisted(() =>
     out.end();
   }),
 );
-vi.mock("../../utils/docker-compose.js", () => ({ dockerComposeLogs }));
+const dockerComposeLogSnapshot = vi.hoisted(() =>
+  vi.fn(async () => ({
+    lines: ["2026-12-11T10:00:00Z started", "2026-12-11T10:00:01Z token=[REDACTED]"],
+    truncated: false,
+  })),
+);
+vi.mock("../../utils/docker-compose.js", () => ({ dockerComposeLogs, dockerComposeLogSnapshot }));
 
 const AT = new Date("2026-12-11T10:15:30.123Z");
 const IDEMPOTENCY = { "idempotency-key": "018f7b8a-3c7a-7b91-a9b0-9d6dd0f51ab1" };
@@ -57,14 +63,32 @@ describe("GET /admin/services/:id/logs?download=true", () => {
     expect(response.body).toBe(
       "2026-12-11T10:00:00Z started\n2026-12-11T10:00:01Z token=[REDACTED]\n",
     );
-    expect(dockerComposeLogs).toHaveBeenCalledWith(
-      "motis",
-      expect.anything(),
-      expect.objectContaining({ tail: 500, follow: false, operationKey: expect.any(String) }),
-    );
+    expect(dockerComposeLogSnapshot).toHaveBeenCalledWith("motis", 500);
     expect(writeAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({ targetId: "motis", action: "service.log.read" }),
     );
+  });
+
+  it("answers a failed snapshot with an error and no attachment", async () => {
+    registry.get.mockReturnValue(serviceFixture("motis"));
+    dockerComposeLogSnapshot.mockRejectedValueOnce(new Error("Agent unavailable"));
+
+    const response = await logs("download=true&follow=false");
+
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toEqual({ error: "Service log snapshot is not available" });
+    expect(response.headers["content-disposition"]).toBeUndefined();
+    expect(response.headers["content-type"]).toContain("application/json");
+  });
+
+  it("marks a truncated snapshot in the downloaded file", async () => {
+    registry.get.mockReturnValue(serviceFixture("motis"));
+    dockerComposeLogSnapshot.mockResolvedValueOnce({ lines: ["last line"], truncated: true });
+
+    const response = await logs("download=true&follow=false");
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toBe("last line\nLog snapshot truncated.\n");
   });
 
   it.each(["download=true&follow=true", "download=true"])(

@@ -641,6 +641,13 @@ Activity observer owns accepted-job terminal effects; log closure alone cannot
 prove a service action completed. The generated operation table, transport and
 focused producer tests are the authority for each status and lifetime.
 
+With `download=true`, the caller must send `follow=false`; otherwise the route
+answers 400 `{"error":"Download needs follow=false"}`. A successful snapshot sets
+`Content-Disposition: attachment; filename="<id>-<UTC yyyymmddThhmmssZ>.log"`;
+this header is not part of the declared response or OpenAPI document. A failed
+snapshot answers 503 without an attachment header. Downloads alone are limited
+to 12 requests per minute per administrator; inline reads are unaffected.
+
 Regenerate OpenAPI before the SDK and run both freshness checks after changing
 this family. Host configuration revision ownership is documented in
 [Service manifest](./service-manifest.md#configuration-generation-ownership-and-outcomes).

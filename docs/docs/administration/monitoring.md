@@ -281,9 +281,13 @@ it to scroll back. Two things worth knowing about retention:
 
 The switch above the filters chooses between the two: **Since last restart, all
 levels** reads the ring buffer, and **Stored warnings and errors** reads
-`app_log` for the whole retention period, newest first, with the same filters
-(its search matches the message only). Stored mode does not auto-refresh; use
-**Refresh** to reload it.
+`app_log` for all retained rows, newest first, with the same filters (its search
+matches the message only). Rows preserved for a data-subject request can appear
+beyond the configured retention period. Stored mode does not auto-refresh; use
+**Refresh** to reload it. The source picker lists at most 100 sources from a fixed
+30-day window, alphabetically, and ignores the level filter and other filters.
+Sources with only older rows can be missing from the picker when retention is
+longer or rows are preserved; those rows still appear with source **All**.
 
 Persisted application logs are pruned daily using the server-log retention,
 `RETENTION_SERVER_LOG_DAYS` or the value set in the administration (30 days by

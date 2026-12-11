@@ -868,9 +868,49 @@ it("downloads the tail as a file without interrupting the live view", async () =
     );
     expect(nth(saved, 0).name).toBe("demo-20261211T101530Z.log");
     expect(await nth(saved, 0).text).toBe("first\ntoken=[REDACTED]\n");
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
     // The live reader keeps running.
     expect(nth(calls, 0).init.signal?.aborted).toBe(false);
     expect(screen.getByText("live-log")).toBeInTheDocument();
+  } finally {
+    click.mockRestore();
+  }
+});
+
+it.each([true, false])("keeps the live reader's error when a download succeeds=%s", async (ok) => {
+  const download = pending<Response>();
+  vi.stubGlobal("fetch", async (url: string) =>
+    new URL(url).searchParams.get("download") === "true"
+      ? download.promise
+      : Response.json({ error: "Live reader unavailable" }, { status: 503 }),
+  );
+  vi.stubGlobal(
+    "URL",
+    Object.assign(URL, {
+      createObjectURL: vi.fn(() => "blob:service-log"),
+      revokeObjectURL: vi.fn(),
+    }),
+  );
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  try {
+    mount(<ServiceLogsPanel active serviceId="demo" serviceName="Demo" />);
+    await screen.findByText(/Live reader unavailable/);
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    expect(screen.getByText(/Live reader unavailable/)).toBeInTheDocument();
+    await act(async () => {
+      download.resolve(
+        ok
+          ? new Response("snapshot\n", { headers: { "content-type": "text/plain" } })
+          : Response.json({ error: "Snapshot unavailable" }, { status: 503 }),
+      );
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Download" })).toBeEnabled());
+    expect(screen.getByText(/Live reader unavailable/)).toBeInTheDocument();
+    if (ok) expect(click).toHaveBeenCalledOnce();
+    else {
+      expect(screen.getByText(/Snapshot unavailable/)).toBeInTheDocument();
+      expect(click).not.toHaveBeenCalled();
+    }
   } finally {
     click.mockRestore();
   }

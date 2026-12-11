@@ -100,9 +100,9 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       // Other suites share this database, so every row and filter is scoped
       // to this test's own sources.
       const run = randomUUID().slice(0, 8);
-      const mail = `stored-${run}-mail`;
-      const jobs = `stored-${run}-jobs`;
-      const old = `stored-${run}-old`;
+      const mail = `!stored-${run}-mail`;
+      const jobs = `!stored-${run}-jobs`;
+      const old = `!stored-${run}-old`;
       const mailLog = await insertStoredLog({
         level: "warn",
         source: mail,
@@ -161,12 +161,12 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       ).toBe(0);
 
       const { sources } = await listStoredAppLogs({ limit: 1, offset: 0 }, db);
-      const ours = sources.filter((source) => source.startsWith(`stored-${run}-`));
+      const ours = sources.filter((source) => source.startsWith(`!stored-${run}-`));
       expect(ours).toEqual([jobs, mail]);
     });
 
     it("pages stored entries newest first", async () => {
-      const source = `stored-${randomUUID().slice(0, 8)}-paging`;
+      const source = `!stored-${randomUUID().slice(0, 8)}-paging`;
       const first = await insertStoredLog({ level: "warn", source, message: "first", daysAgo: 2 });
       const second = await insertStoredLog({
         level: "warn",
