@@ -528,6 +528,16 @@ integration("code planted for another role", () => {
     await db?.stop();
   });
 
+  it("checks data-manager commands inside CREATE SCHEMA and rolls back a refused schema", async () => {
+    await permissionDenied(
+      roles.dataManager.unsafe(
+        "CREATE SCHEMA osm_search CREATE TABLE places (id int) CREATE VIEW v AS SELECT 1 AS id",
+      ),
+    );
+    await roles.dataManager.unsafe("CREATE SCHEMA osm_search CREATE TABLE places (id int)");
+    await roles.dataManager.unsafe("DROP SCHEMA osm_search CASCADE");
+  });
+
   it("refuses data-manager's domain whose check would change the API's search path", async () => {
     await roles.dataManager.unsafe(`
       CREATE SCHEMA osm_search;
