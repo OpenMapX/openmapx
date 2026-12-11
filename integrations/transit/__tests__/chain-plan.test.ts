@@ -259,6 +259,60 @@ describe("planTransitChain", () => {
     expect(plan.segments).toHaveLength(1);
   });
 
+  it("reports no-connection on a backward solve when a segment is empty", async () => {
+    const planTrip = vi.fn(async (request: TripPlanRequest) => {
+      if (request.to.lat === BONN.lat) return result([]);
+      const arrival = Date.parse(request.arrivalTime as string);
+      return result([
+        itinerary(
+          new Date(arrival - 40 * 60_000).toISOString(),
+          new Date(arrival - 5 * 60_000).toISOString(),
+        ),
+      ]);
+    });
+
+    const plan = await planTransitChain({
+      waypoints: [COLOGNE, BONN, AACHEN],
+      schedules: [null, null, null],
+      anchor: { kind: "arriveBy", wallClock: "2026-09-01T18:00" },
+      baseRequest: {},
+      planTrip,
+      capabilities: CAPABILITIES,
+    });
+
+    expect(plan.warnings).toContainEqual({ kind: "no-connection", segmentIndex: 0 });
+    expect(plan.schedule.violations).toContainEqual({
+      kind: "unreachable",
+      fromIndex: 0,
+      toIndex: 1,
+    });
+    expect(plan.segments).toHaveLength(1);
+  });
+
+  it.each([
+    ["departAt", { kind: "departAt", wallClock: "2026-09-01T09:00" }],
+    ["arriveBy", { kind: "arriveBy", wallClock: "2026-09-01T18:00" }],
+  ] as const)(
+    "fails rather than report a planner failure as unreachable (%s)",
+    async (_, anchor) => {
+      const outage = new Error("transit planner unavailable");
+      const planTrip = vi.fn(async () => {
+        throw outage;
+      });
+
+      await expect(
+        planTransitChain({
+          waypoints: [COLOGNE, BONN, AACHEN],
+          schedules: [null, null, null],
+          anchor,
+          baseRequest: {},
+          planTrip,
+          capabilities: CAPABILITIES,
+        }),
+      ).rejects.toBe(outage);
+    },
+  );
+
   it("warns when a provider returns a segment that departs before the previous one lands", async () => {
     let call = 0;
     const planTrip = vi.fn(async () => {

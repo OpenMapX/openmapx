@@ -2,6 +2,29 @@ import { bicycleOptions, type LngLat, type RoutingOptions } from "@openmapx/core
 import type { IntegrationContext, RoutingProvider } from "@openmapx/integration-framework";
 import { mapBrouterRoute } from "./mapper.js";
 
+/**
+ * The reasons BRouter (pinned 1.7.10) gives, as a plain-text HTTP 400, when the
+ * trip has no route: a waypoint not near any way the profile may use, an end
+ * cut off from the rest of the network, or a search that found no track. Any
+ * other 400 (a missing segment file, the watchdog stopping a slow search) is a
+ * failure to answer, and so is every other status.
+ */
+const NO_ROUTE_REASONS = [
+  /^(?:start|target) island detected for section \d+$/u,
+  /^\S+-position not mapped in existing datafile$/u,
+  /^no track found(?: at pass=\d+)?$/u,
+];
+const GEOJSON_TYPES = ["application/vnd.geo+json", "application/geo+json", "application/json"];
+const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
+
+/** Thrown for an answer that says the trip has no route. */
+class BrouterNoRouteError extends Error {}
+
+function isNoRouteAnswer(status: number, body: string): boolean {
+  const reason = body.trim();
+  return status === 400 && NO_ROUTE_REASONS.some((pattern) => pattern.test(reason));
+}
+
 /** Profile globals belong to the checksum-pinned 1.7.10 distribution. */
 function brouterParameters(
   waypoints: LngLat[],
@@ -73,18 +96,28 @@ export function createBrouterProvider(ctx: IntegrationContext, endpoint: string)
       if (mode !== "cycling" || options.departAt || options.arriveBy)
         throw new Error("BRouter supports untimed cycling routes only");
       const params = brouterParameters(waypoints, options);
-      const acquire = async (alternativeidx: number) =>
-        mapBrouterRoute(
-          await ctx.http.get(url, {
-            params: { ...params, alternativeidx },
-            timeoutMs: 35000,
-            maxResponseBytes: 32 * 1024 * 1024,
-          }),
-          waypoints,
-          options,
-        );
-      const route = await acquire(0),
-        routes = [route];
+      const acquire = async (alternativeidx: number) => {
+        const response = await ctx.http.getText(url, {
+          params: { ...params, alternativeidx },
+          timeoutMs: 35000,
+          maxBytes: MAX_RESPONSE_BYTES,
+          contentTypes: GEOJSON_TYPES,
+        });
+        if (isNoRouteAnswer(response.status, response.body)) throw new BrouterNoRouteError();
+        if (response.status < 200 || response.status >= 300)
+          throw new Error(`BRouter error ${response.status}`);
+        return mapBrouterRoute(JSON.parse(response.body) as unknown, waypoints, options);
+      };
+      let route: Awaited<ReturnType<typeof acquire>>;
+      try {
+        route = await acquire(0);
+      } catch (error) {
+        // No route is an answer: the routing chain may still ask another engine.
+        if (error instanceof BrouterNoRouteError)
+          return { waypoints, routes: [], activeRouteIndex: 0 };
+        throw error;
+      }
+      const routes = [route];
       if (options.alternatives !== false) {
         try {
           const alt = await acquire(1);

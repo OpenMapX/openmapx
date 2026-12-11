@@ -1,5 +1,8 @@
 import type { LoadedIntegration } from "@openmapx/integration-framework";
-import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
+import {
+  createFencedMemoryCache,
+  createMockIntegrationContext,
+} from "@openmapx/integration-framework/testing";
 import type { LngLat } from "@openmapx/mobility-core/geometry";
 import type { DirectionsResult, RoutingProvider } from "@openmapx/provider-kit/routing";
 import { describe, expect, it, vi } from "vitest";
@@ -150,6 +153,56 @@ describe("POST /directions/schedule", () => {
   it("returns 503 when no routing provider is registered", async () => {
     const sent = await post(newContext(), { waypoints: [COLOGNE, BONN] });
     expect(sent.status).toBe(503);
+  });
+
+  it("answers an engine outage as unavailable and does not keep it", async () => {
+    let down = true;
+    const provider: RoutingProvider = {
+      id: "valhalla",
+      supportedModes: ["driving"],
+      supportsTimeAware: true,
+      getRoute: vi.fn(async (waypoints): Promise<DirectionsResult> => {
+        if (down) throw new Error("engine down");
+        const [from, to] = waypoints as [[number, number], [number, number]];
+        return {
+          waypoints,
+          activeRouteIndex: 0,
+          routes: [
+            {
+              distance: 1_000,
+              duration: 60,
+              geometry: [from, to],
+              legs: [{ distance: 1_000, duration: 60, geometry: [from, to], steps: [] }],
+              steps: [],
+              mode: "driving",
+            },
+          ],
+        };
+      }),
+    };
+    // A cache that keeps values, as the host's does.
+    const ctx = createMockIntegrationContext({ cache: createFencedMemoryCache() });
+    ctx.getIntegrationsByDomain = (domain) =>
+      domain === "routing" ? [routingIntegration("routing-valhalla", provider)] : [];
+    setup(ctx);
+    const body = {
+      waypoints: [COLOGNE, BONN, COLOGNE],
+      schedules: [null, { departAfter: "2026-09-01T12:00" }, null],
+      departAt: "2026-09-01T09:00",
+    };
+    const failed = await post(ctx, body);
+    expect(failed.status).toBe(502);
+    expect(failed.payload).toEqual({ error: "Routing unavailable" });
+
+    // Once the engine is back, the same request is planned, not served an
+    // unreachable stop kept from the outage.
+    down = false;
+    const planned = await post(ctx, body);
+    expect(planned.status).toBe(200);
+    const result = planned.payload as { schedule: { violations: { kind: string }[] } };
+    expect(result.schedule.violations.map((violation) => violation.kind)).not.toContain(
+      "unreachable",
+    );
   });
 
   it("returns an explicit unsupported assessment and disables HTTP caching", async () => {

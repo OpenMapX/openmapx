@@ -76,6 +76,13 @@ function resultOf(waypoints: [number, number][]): DirectionsResult {
   };
 }
 
+/** An engine's answer that no route connects the waypoints. */
+const noRouteOf = (waypoints: [number, number][]): DirectionsResult => ({
+  waypoints,
+  routes: [],
+  activeRouteIndex: 0,
+});
+
 const windowedRequest = () =>
   parseScheduleRequest({
     waypoints: [COLOGNE, BONN, AACHEN],
@@ -282,12 +289,10 @@ describe("retained schedule provider metadata", () => {
             });
       const primary = vi.fn<GetRoute>(async (waypoints) => {
         if (nth(waypoints, 0)[0] === (direction === "forward" ? BONN[0] : COLOGNE[0]))
-          throw new Error("unreachable");
+          return noRouteOf(waypoints);
         return resultOf(waypoints);
       });
-      const backup = vi.fn<GetRoute>(async () => {
-        throw new Error("unreachable");
-      });
+      const backup = vi.fn<GetRoute>(async (waypoints) => noRouteOf(waypoints));
       const result = await runSchedulePlan(request, [
         provider({ id: "valhalla", temporal: NATIVE_DWELL }, primary),
         provider({ id: "osrm", temporal: APPROXIMATE }, backup),
@@ -308,9 +313,7 @@ describe("retained schedule provider metadata", () => {
   );
 
   it("does not advertise any serving provider or support when every leg is unreachable", async () => {
-    const dead = vi.fn<GetRoute>(async () => {
-      throw new Error("unreachable");
-    });
+    const dead = vi.fn<GetRoute>(async (waypoints) => noRouteOf(waypoints));
     const result = await runSchedulePlan(windowedRequest(), [
       provider({ id: "valhalla", temporal: NATIVE_DWELL }, dead),
       provider({ id: "osrm", temporal: APPROXIMATE }, dead),
@@ -461,8 +464,9 @@ describe("runSchedulePlan", () => {
     expect(result.schedule.violations).toEqual([]);
   });
 
-  it("reports an unreachable leg when every provider fails", async () => {
-    const dead = vi.fn<GetRoute>(async () => {
+  it("reports an unreachable leg when no provider finds a route", async () => {
+    const noRoute = vi.fn<GetRoute>(async (waypoints) => noRouteOf(waypoints));
+    const down = vi.fn<GetRoute>(async () => {
       throw new Error("engine down");
     });
     const result = await runSchedulePlan(
@@ -470,7 +474,10 @@ describe("runSchedulePlan", () => {
         waypoints: [COLOGNE, BONN, AACHEN],
         schedules: [null, { departAfter: "2026-09-01T12:00" }, null],
       }),
-      [provider({ id: "valhalla", supportsTimeAware: true }, dead)],
+      [
+        provider({ id: "valhalla", supportsTimeAware: true }, noRoute),
+        provider({ id: "osrm", supportsTimeAware: true }, down),
+      ],
     );
     expect(result.schedule.violations).toContainEqual({
       kind: "unreachable",
@@ -478,6 +485,63 @@ describe("runSchedulePlan", () => {
       toIndex: 1,
     });
     expect(result.routes).toEqual([]);
+  });
+
+  it("fails rather than report an outage as an unreachable leg", async () => {
+    const outage = new Error("engine down");
+    const dead = vi.fn<GetRoute>(async () => {
+      throw outage;
+    });
+    await expect(
+      runSchedulePlan(
+        parseScheduleRequest({
+          waypoints: [COLOGNE, BONN, AACHEN],
+          schedules: [null, { departAfter: "2026-09-01T12:00" }, null],
+        }),
+        [provider({ id: "valhalla", supportsTimeAware: true }, dead)],
+      ),
+    ).rejects.toThrow("engine down");
+  });
+
+  it("finds the unreachable leg when a native-dwell single call finds no route", async () => {
+    const getRoute = vi.fn<GetRoute>(async (waypoints) =>
+      waypoints.length > 2 || nth(waypoints, 0)[0] === BONN[0]
+        ? noRouteOf(waypoints)
+        : resultOf(waypoints),
+    );
+    const result = await runSchedulePlan(
+      parseScheduleRequest({
+        waypoints: [COLOGNE, BONN, AACHEN],
+        schedules: [null, { dwellSeconds: 1800 }, null],
+        departAt: "2026-09-01T09:00",
+      }),
+      [provider({ id: "valhalla", temporal: NATIVE_DWELL }, getRoute)],
+    );
+    expect(getRoute).toHaveBeenCalledTimes(3);
+    expect(nth(getRoute.mock.calls, 1)[0]).toEqual([COLOGNE, BONN]);
+    expect(result.schedule.violations).toContainEqual({
+      kind: "unreachable",
+      fromIndex: 1,
+      toIndex: 2,
+    });
+    expect(nth(result.routes, 0).legs).toHaveLength(1);
+  });
+
+  it("fails when a native-dwell single call cannot be answered", async () => {
+    const getRoute = vi.fn<GetRoute>(async () => {
+      throw new Error("engine down");
+    });
+    await expect(
+      runSchedulePlan(
+        parseScheduleRequest({
+          waypoints: [COLOGNE, BONN, AACHEN],
+          schedules: [null, { dwellSeconds: 1800 }, null],
+          departAt: "2026-09-01T09:00",
+        }),
+        [provider({ id: "valhalla", temporal: NATIVE_DWELL }, getRoute)],
+      ),
+    ).rejects.toThrow("engine down");
+    expect(getRoute).toHaveBeenCalledOnce();
   });
 
   it("warns when dwell was requested at an endpoint", async () => {

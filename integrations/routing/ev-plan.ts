@@ -6,6 +6,7 @@ import {
   type EvVehicleSpec,
   matchesAnyOperator,
   normalizeOperator,
+  type RoadConditionRouteImpact,
   type Route,
   type RoutingOptions,
 } from "@openmapx/core";
@@ -46,6 +47,21 @@ const TIGHT_MARGIN_BAND_FRACTION = 0.05;
 
 /** Upper bound on the sites one corridor window asks a provider for. */
 const MAX_SITES_PER_WINDOW = 8000;
+
+/**
+ * The engine found no route between the trip's ends. It is an answer, not an
+ * outage: the route handler asks the next engine and, when none routes the
+ * trip, answers an empty plan.
+ */
+export class EvNoRouteError extends Error {
+  constructor(
+    readonly provider: string,
+    readonly roadConditionImpact: RoadConditionRouteImpact | undefined,
+  ) {
+    super("No route between the trip's ends");
+    this.name = "EvNoRouteError";
+  }
+}
 
 export interface EvPlanArgs {
   waypoints: [number, number][];
@@ -273,7 +289,15 @@ export async function runEvPlan(
     const baseDirections = await routingProvider.getRoute(args.waypoints, "driving", routingOpts);
     const baseRoute =
       baseDirections.routes[baseDirections.activeRouteIndex] ?? baseDirections.routes[0];
-    if (!baseRoute) throw Object.assign(new Error("no base route"), { status: 502 });
+    if (!baseRoute) {
+      // The engine connected no route between the ends. That is an answer, as
+      // it is for plain directions: the caller may still ask another engine,
+      // and a client shows "no route" rather than an outage.
+      throw new EvNoRouteError(
+        resolved.integrationId,
+        await verifyRouteTraffic(ctx, [], responseRoadConditionImpact, resolved.integrationId),
+      );
+    }
 
     const sites = chargingSites(ctx);
     let partialChargerData = false;
