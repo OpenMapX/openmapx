@@ -561,7 +561,8 @@ function byOrdinal(a: string, b: string): number {
 }
 
 function discoverProcessCallSites(): { callSites: string[]; exemptedLoaders: number } {
-  const files = [join(root, "apps/api/src"), join(root, "services/data-manager/src")]
+  const files = ["apps/api/src", "services/data-manager/src", "packages/core/src"]
+    .map((directory) => join(root, directory))
     .flatMap(productionTypescriptFiles)
     .sort();
   const discovered: string[] = [];
@@ -715,7 +716,11 @@ describe("production authority inventory", () => {
     }
     for (const entry of inventory.callSites) {
       const [, , , , owner, effectId] = entry.split("|");
-      expect(["ops-agent", "data-manager-worker", "transitous-runner"]).toContain(owner);
+      if (entry.startsWith("packages/core/src/services/__fixtures__/compose-path-host.ts|")) {
+        expect(owner).toBe("test-fixture");
+      } else {
+        expect(["ops-agent", "data-manager-worker", "transitous-runner"]).toContain(owner);
+      }
       expect(effectId).toMatch(/^[a-z][A-Za-z0-9.-]+$/);
     }
   });

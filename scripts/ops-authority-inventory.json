@@ -1,6 +1,16 @@
 {
   "schemaVersion": 2,
   "callSites": [
+    "packages/core/src/build-artifacts/motis-portable.ts|execute|1|git|transitous-runner|transitous.git-read",
+    "packages/core/src/services/__fixtures__/compose-path-host.ts|spawnSync|1|/usr/bin/which|test-fixture|compose.locate",
+    "packages/core/src/services/__fixtures__/compose-path-host.ts|spawnSync|2|docker|test-fixture|compose.probe",
+    "packages/core/src/services/database-fingerprint.ts|promisify|1|execFile|ops-agent|database.fingerprint",
+    "packages/core/src/services/database-fingerprint.ts|runner|1|DATABASE_FINGERPRINT_EXEC_ARGS|ops-agent|database.fingerprint",
+    "packages/core/src/services/recoverable-lock.ts|execFile|1|docker|ops-agent|lock.container-running",
+    "packages/core/src/services/release-resolution.ts|run|1|docker|ops-agent|release.resolve",
+    "packages/core/src/services/release-resolution.ts|run|1|reference|ops-agent|release.pull",
+    "packages/core/src/services/service-drift.ts|promisify|1|execFile|ops-agent|service.drift",
+    "packages/core/src/spawn.ts|spawn|1|cmd|ops-agent|community.git-clone",
     "services/data-manager/src/jobs/atomic-download.ts|execa|1|curl|data-manager-worker|data-manager.download-inspect",
     "services/data-manager/src/jobs/atomic-download.ts|execa|2|curl|data-manager-worker|data-manager.download",
     "services/data-manager/src/jobs/convert-overpass.ts|execa|1|osmium|data-manager-worker|data-manager.convert-overpass",
