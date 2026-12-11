@@ -2,7 +2,7 @@
 
 import { useMeasurementStore } from "@integrations/overlay-tool-measurement/store";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   configureMapClickOwnership,
   getMapClickOwner,
@@ -92,6 +92,39 @@ vi.mock("@/lib/map", async (importOriginal) => {
     __test: test,
     loadMaptilerStyle: vi.fn(),
     loadOpenMapXStyle: vi.fn(() => stylePromise),
+  };
+});
+
+const nativeShell = vi.hoisted(() => ({
+  active: false,
+  permission: null as "foreground" | "background" | "denied" | null,
+  fix: null as { lat: number; lng: number } | null,
+}));
+vi.mock("@/lib/mobile/useMobileRuntime", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/mobile/useMobileRuntime")>();
+  return {
+    ...actual,
+    useMobileRuntime: () => {
+      const runtime = actual.useMobileRuntime();
+      return nativeShell.active
+        ? { ...runtime, browserAuthority: false, permission: nativeShell.permission }
+        : runtime;
+    },
+  };
+});
+vi.mock("@/lib/mobile/useForegroundLocation", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/mobile/useForegroundLocation")>();
+  return {
+    ...actual,
+    // Like the real hook while the shell negotiates, a new function each render.
+    useForegroundLocation: () => {
+      const browserFix = actual.useForegroundLocation();
+      if (!nativeShell.active) return browserFix;
+      return async () =>
+        nativeShell.fix
+          ? { status: "ok" as const, fix: { ...nativeShell.fix, accuracy: 5, timestampMs: 0 } }
+          : { status: "unavailable" as const };
+    },
   };
 });
 
@@ -666,6 +699,42 @@ describe("MapCanvas", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(maplibreTest.instances).toHaveLength(2));
     expect(maplibreTest.options[1]).toMatchObject({ center: [11, 22], zoom: 7 });
+  });
+
+  it("places the first fix when the installed app's permission arrives, without rebuilding the map", async () => {
+    maplibreTest.reset();
+    mapStyleTest.reset();
+    useMapStore.setState({ center: [11, 22], userLocation: null, zoom: 7 });
+    nativeShell.active = true;
+    nativeShell.permission = null;
+    nativeShell.fix = null;
+    onTestFinished(() => {
+      nativeShell.active = false;
+    });
+
+    const view = render(<MapCanvas />);
+    await waitFor(() => expect(maplibreTest.instances).toHaveLength(1));
+    view.rerender(<MapCanvas />);
+    expect(useMapStore.getState().userLocation).toBeNull();
+
+    nativeShell.permission = "foreground";
+    nativeShell.fix = { lat: 50.78, lng: 6.08 };
+    view.rerender(<MapCanvas />);
+    await waitFor(() => expect(useMapStore.getState().userLocation).toEqual([6.08, 50.78]));
+    expect(maplibreTest.instances).toHaveLength(1);
+    expect(maplibreTest.instances[0]?.remove).not.toHaveBeenCalled();
+    expect(maplibreTest.instances[0]?.jumpTo).toHaveBeenCalledWith(
+      { center: [6.08, 50.78], zoom: 14 },
+      { programmatic: true },
+    );
+
+    // A later change in the shell asks for no second fix.
+    useMapStore.setState({ userLocation: null });
+    nativeShell.permission = "background";
+    view.rerender(<MapCanvas />);
+    await act(async () => {});
+    expect(useMapStore.getState().userLocation).toBeNull();
+    expect(maplibreTest.instances).toHaveLength(1);
   });
 
   it("persists the viewport for a programmatic move outside navigation", async () => {

@@ -46,7 +46,10 @@ export function NavManeuverSlot() {
   const upcomingIndex = route ? upcomingManeuverIndex(stepIndex, route.steps.length) : 0;
   const step = route ? route.steps[upcomingIndex] : null;
   const nextStep = route ? route.steps[upcomingIndex + 1] : undefined;
-  const distanceToManeuver = progress?.distanceToNextManeuver ?? step?.distance ?? 0;
+  // Before the first fix, the maneuver is the whole current step away: a step's
+  // distance is the road after its own maneuver, up to the next one.
+  const distanceToManeuver =
+    progress?.distanceToNextManeuver ?? route?.steps[stepIndex]?.distance ?? 0;
   const speedMps = progress?.speedMps ?? 0;
   // Detailed guidance becomes relevant only inside the approach window (a lead
   // time before the maneuver that stretches on the motorway) — so on a long

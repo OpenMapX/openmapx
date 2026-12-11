@@ -2,7 +2,12 @@
 
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
-import { timeZoneAt, useDirectionsStore, useSettingsStore } from "@openmapx/core";
+import {
+  selectedRouteIndex,
+  timeZoneAt,
+  useDirectionsStore,
+  useSettingsStore,
+} from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import { useTranslations } from "next-intl";
 import { useShallow } from "zustand/react/shallow";
@@ -102,8 +107,8 @@ export function GroundRouteResults({ ground, recovery, details }: GroundRouteRes
     );
   }
 
-  const stopSearchRoute =
-    isTimedGroundMode(mode) && data ? (data.routes[activeRouteIndex] ?? data.routes[0]) : undefined;
+  const selectedIndex = data ? selectedRouteIndex(activeRouteIndex, data.routes.length) : 0;
+  const stopSearchRoute = isTimedGroundMode(mode) && data ? data.routes[selectedIndex] : undefined;
   // Under the route cards of a plain driving or motorcycle trip, with or
   // without stops; the EV, scheduled and ride branches never render it.
   const stopSearch =
@@ -144,7 +149,7 @@ export function GroundRouteResults({ ground, recovery, details }: GroundRouteRes
                   <RouteCard
                     route={route}
                     index={i}
-                    active={i === activeRouteIndex}
+                    active={i === selectedIndex}
                     isFastest={i === ground.fastestRouteIndex}
                     onSelect={() => {
                       useDirectionsStore.getState().setActiveRouteIndex(i);

@@ -1,7 +1,11 @@
 import { assert, beforeEach, describe, expect, it } from "vitest";
 import { transitPlanQueryKey } from "../api/transit";
 import { providerPlanSelection } from "../travel-plans/__fixtures__/providerPlan";
-import { MAX_DIRECTIONS_WAYPOINTS, useDirectionsStore } from "./directionsStore";
+import {
+  MAX_DIRECTIONS_WAYPOINTS,
+  selectedRouteIndex,
+  useDirectionsStore,
+} from "./directionsStore";
 
 function reset() {
   // close() restores the initial transit-options state.
@@ -28,6 +32,61 @@ describe("directionsStore routing pin", () => {
     s.setRoutingProvider("routing-acme");
     s.close();
     expect(useDirectionsStore.getState().routingProvider).toBeNull();
+  });
+});
+
+describe("selected route alternative", () => {
+  beforeEach(reset);
+  // Avoid choices persist across tests, so each change flips the current value.
+  function toggle(
+    key: "avoidHighways" | "avoidTolls" | "avoidFerries",
+    setter: "setAvoidHighways" | "setAvoidTolls" | "setAvoidFerries",
+  ) {
+    const s = useDirectionsStore.getState();
+    s[setter](!s[key]);
+  }
+
+  it.each([
+    ["the highway choice", () => toggle("avoidHighways", "setAvoidHighways")],
+    ["the toll choice", () => toggle("avoidTolls", "setAvoidTolls")],
+    ["the ferry choice", () => toggle("avoidFerries", "setAvoidFerries")],
+    [
+      "a trip time",
+      () => useDirectionsStore.getState().setTripTime(new Date("2026-12-10T08:00:00Z")),
+    ],
+    ["a departure mode", () => useDirectionsStore.getState().setTimeMode("depart")],
+    ["an EV charge level", () => useDirectionsStore.getState().setEvSocStartPct(55)],
+  ])("goes back to the first route after %s", (_, change) => {
+    useDirectionsStore.getState().setActiveRouteIndex(2);
+    change();
+    expect(useDirectionsStore.getState().activeRouteIndex).toBe(0);
+  });
+
+  it("keeps the selection when nothing the request is built from changes", () => {
+    const s = useDirectionsStore.getState();
+    s.hydrateRoutePrefs();
+    s.setActiveRouteIndex(2);
+    s.setAvoidFerries(useDirectionsStore.getState().avoidFerries);
+    s.hydrateRoutePrefs();
+    s.setTransitDepartureTime(new Date("2026-12-10T08:00:00Z"));
+    expect(useDirectionsStore.getState().activeRouteIndex).toBe(2);
+  });
+
+  it("keeps the selection when the same trip time arrives as a new date", () => {
+    const s = useDirectionsStore.getState();
+    s.setTripTime(new Date("2026-12-10T08:00:00Z"));
+    s.setActiveRouteIndex(2);
+    s.setTripTime(new Date("2026-12-10T08:00:00Z"));
+    expect(useDirectionsStore.getState().activeRouteIndex).toBe(2);
+    s.setTripTime(new Date("2026-12-10T09:00:00Z"));
+    expect(useDirectionsStore.getState().activeRouteIndex).toBe(0);
+  });
+
+  it("falls back to the first route when an answer holds fewer alternatives", () => {
+    expect(selectedRouteIndex(2, 3)).toBe(2);
+    expect(selectedRouteIndex(2, 2)).toBe(0);
+    expect(selectedRouteIndex(0, 0)).toBe(0);
+    expect(selectedRouteIndex(-1, 2)).toBe(0);
   });
 });
 

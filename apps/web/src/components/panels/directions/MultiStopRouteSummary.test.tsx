@@ -185,8 +185,8 @@ describe("MultiStopRouteSummary Start under browser authority", () => {
           routeSelectionIntent: "automatic",
           roadConditionImpact,
           routeOptions: {
-            avoidHighways: mode === "driving",
-            avoidTolls: mode === "driving",
+            avoidHighways: mode === "driving" || mode === "motorcycle",
+            avoidTolls: mode === "driving" || mode === "motorcycle",
             avoidFerries: true,
             avoidClosures: true,
           },

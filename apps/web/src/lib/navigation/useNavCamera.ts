@@ -296,6 +296,9 @@ export function useNavCamera(surface?: { padding: ResolvedPadding; maxPitch: num
   // in-progress gesture before it crosses the pan/zoom threshold — the reason a
   // pinch or drag wouldn't take hold while the puck (and camera) were moving.
   const userInteractingRef = useRef(false);
+  // The map the gesture listeners are on: a pointer held down on a map being
+  // left cannot be released on its replacement, but a style reload keeps it.
+  const gestureMapRef = useRef<maplibregl.Map | null>(null);
   // The map follow was last entered on.
   const followMapRef = useRef<maplibregl.Map | null>(null);
 
@@ -804,10 +807,16 @@ export function useNavCamera(surface?: { padding: ResolvedPadding; maxPitch: num
   // follow (the recenter control resumes it); a zoom keeps following but hands
   // zoom control to the user. While any gesture is in flight the follow loop is
   // suspended so it can't fight it. Our own programmatic moves pass
-  // `{ programmatic: true }` and are ignored.
+  // `{ programmatic: true }` and are ignored. `styleVersion` announces a
+  // replacement map, which the listeners must move to.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: styleVersion is the trigger for re-binding, not a value the body reads.
   useEffect(() => {
     const map = mapRef?.current;
     if (!map || !active) return;
+    if (gestureMapRef.current !== map) {
+      gestureMapRef.current = map;
+      userInteractingRef.current = false;
+    }
     const suspend = () => {
       userCamActivityUntilRef.current = performance.now() + USER_CAM_SUSPEND_MS;
       // Stay awake across the whole suspension window: its expiry is what hands
@@ -879,7 +888,6 @@ export function useNavCamera(surface?: { padding: ResolvedPadding; maxPitch: num
       map.off("touchcancel", onPointerUp);
       map.off("mouseup", onPointerUp);
       map.off("wheel", onUserMove);
-      userInteractingRef.current = false;
     };
-  }, [mapRef, active, requestFrame]);
+  }, [mapRef, active, requestFrame, styleVersion]);
 }

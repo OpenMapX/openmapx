@@ -100,6 +100,13 @@ export function MapCanvas({
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [retryKey, setRetryKey] = useState(0);
   const attemptRef = useRef(0);
+  // The map the current attempt builds, for the first location fix to land on.
+  const mapInitializationRef = useRef<Promise<maplibregl.Map | undefined> | null>(null);
+  // Whether the camera belongs to someone other than the first fix: a view the
+  // page opened on, the view the map was last left on, or a move the user made.
+  const cameraTakenRef = useRef(false);
+  // The attempt whose first location fix has been asked for.
+  const initialFixAttemptRef = useRef<number | null>(null);
   const { mode, systemMode } = useColorScheme();
   const resolvedMode = mode === "system" ? systemMode : mode;
   const mapStyle = resolvedMode === "dark" ? "streets-v2-dark" : "bright-v2";
@@ -333,49 +340,18 @@ export function MapCanvas({
       return undefined;
     });
 
-    // If location permission is already granted, move to the user's location
-    // (zoom 14) and show the marker when it arrives — without prompting. Opening
-    // the map is not a moment to spend somebody's one permission prompt.
     // A view the page opened on (a shared link, a reload, the view the map was
-    // last left on) or a move the user made while the fix was on its way wins:
-    // the fix then only places the marker. A slow fix used to pull a linked
-    // view, and what was being searched there, over to the user's own town.
-    let cameraTaken = linkedView || lastView !== null;
-    const recenter = (lngLat: LngLat) =>
-      void mapInitialization.then((map) => {
-        if (!isActive() || attemptFailed || !map || mapRef.current !== map) return;
-        setUserLocation(lngLat);
-        if (cameraTaken) return;
-        map.jumpTo({ center: lngLat, zoom: 14 }, { programmatic: true });
+    // last left on) or a move the user made while the first fix was on its way
+    // wins: the fix then only places the marker. A slow fix used to pull a
+    // linked view, and what was being searched there, over to the user's town.
+    cameraTakenRef.current = linkedView || lastView !== null;
+    mapInitializationRef.current = mapInitialization.then((map) => {
+      if (!map) return undefined;
+      map.on("movestart", (event: { originalEvent?: unknown }) => {
+        if (event.originalEvent) cameraTakenRef.current = true;
       });
-
-    const takeFix = () => {
-      void mapInitialization.then((map) =>
-        map?.on("movestart", (event: { originalEvent?: unknown }) => {
-          if (event.originalEvent) cameraTaken = true;
-        }),
-      );
-      void requestFix().then((result) => {
-        if (!isActive() || attemptFailed || result.status !== "ok") return;
-        recenter([result.fix.lng, result.fix.lat]);
-      });
-    };
-
-    if (carSurface) {
-      // The car is a read-only renderer; never acquire a location fix here.
-    } else if (locationAuthority === "native") {
-      // The shell already told us what the OS granted it, so no query is needed
-      // and none would be meaningful inside a WebView anyway.
-      if (nativePermission === "foreground" || nativePermission === "background") takeFix();
-    } else if (navigator.permissions && navigator.geolocation) {
-      navigator.permissions
-        .query({ name: "geolocation" })
-        .then((result) => {
-          if (!isActive() || attemptFailed) return;
-          if (result.state === "granted") takeFix();
-        })
-        .catch(() => undefined);
-    }
+      return map;
+    });
 
     return () => {
       destroyed = true;
@@ -385,18 +361,68 @@ export function MapCanvas({
     env,
     carSurface,
     onSurfaceError,
-    locationAuthority,
     mapRef,
-    nativePermission,
     notifyMapReady,
     notifyStyleReload,
-    requestFix,
     retryKey,
     setBearing,
     setCenter,
     setPitch,
-    setUserLocation,
     setZoom,
+  ]);
+
+  // If location permission is already granted, move to the user's location
+  // (zoom 14) and show the marker when it arrives, once per map attempt and
+  // without prompting: opening the map is not a moment to spend somebody's one
+  // permission prompt. This is kept apart from building the map: the installed
+  // app learns its permission after the page starts, and a later grant must
+  // place the marker rather than rebuild a map every layer and listener is
+  // bound to. The fix is asked for at once; it lands when the map exists.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: retryKey starts a new attempt, which asks again; the body reads the attempt from its ref.
+  useEffect(() => {
+    // The car is a read-only renderer; never acquire a location fix here.
+    if (carSurface) return;
+    const attempt = attemptRef.current;
+    if (initialFixAttemptRef.current === attempt) return;
+    let disposed = false;
+    const current = () => attempt === attemptRef.current;
+    const takeFix = () => {
+      initialFixAttemptRef.current = attempt;
+      void requestFix().then((result) => {
+        if (!current() || result.status !== "ok") return;
+        const lngLat: LngLat = [result.fix.lng, result.fix.lat];
+        void mapInitializationRef.current?.then((map) => {
+          if (!current() || !map || mapRef.current !== map) return;
+          setUserLocation(lngLat);
+          if (cameraTakenRef.current) return;
+          map.jumpTo({ center: lngLat, zoom: 14 }, { programmatic: true });
+        });
+      });
+    };
+    if (locationAuthority === "native") {
+      // The shell already told us what the OS granted it, so no query is needed
+      // and none would be meaningful inside a WebView anyway.
+      if (nativePermission === "foreground" || nativePermission === "background") takeFix();
+    } else if (navigator.permissions && navigator.geolocation) {
+      navigator.permissions
+        .query({ name: "geolocation" })
+        .then((result) => {
+          if (disposed || !current() || initialFixAttemptRef.current === attempt) return;
+          if (result.state === "granted") takeFix();
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      disposed = true;
+    };
+  }, [
+    carSurface,
+    locationAuthority,
+    mapRef,
+    nativePermission,
+    requestFix,
+    retryKey,
+    setUserLocation,
   ]);
 
   const retry = () => {

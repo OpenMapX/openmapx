@@ -621,7 +621,7 @@ export function CategoryResultMarkers() {
 
   useMapOverlayInteraction({
     id: "category-transit-stops",
-    layerIds: [TRANSIT_LAYER_ID],
+    layerIds: [TRANSIT_LAYER_ID, TRANSIT_LABEL_LAYER_ID],
     priority: TRANSIT_INTERACTION_PRIORITY,
     onClick: ({ features: [feature] }) => {
       if (!feature) return;

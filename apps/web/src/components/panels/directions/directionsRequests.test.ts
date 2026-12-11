@@ -61,7 +61,8 @@ describe("buildGroundRequest", () => {
       }),
     ).toEqual({
       mode: "cycling",
-      avoidHighways: true,
+      // As `useDirections` sends it: highways are for motorised modes only.
+      avoidHighways: false,
       avoidTolls: false,
       avoidFerries: true,
       bikeProfile: "road",
@@ -74,6 +75,29 @@ describe("buildGroundRequest", () => {
       lang: "de",
       departAt: "2026-11-20T08:05",
       arriveBy: undefined,
+    });
+  });
+});
+
+describe("highway and toll avoidance", () => {
+  const base = {
+    avoidHighways: true,
+    avoidTolls: true,
+    avoidFerries: true,
+    avoidClosures: false,
+    units: "metric" as const,
+    lang: "en",
+  };
+  it.each([
+    ["driving", true],
+    ["motorcycle", true],
+    ["cycling", false],
+    ["walking", false],
+  ] as const)("is honoured for %s: %s", (mode, honoured) => {
+    expect(buildGroundRequest({ ...base, mode })).toMatchObject({
+      avoidHighways: honoured,
+      avoidTolls: honoured,
+      avoidFerries: true,
     });
   });
 });

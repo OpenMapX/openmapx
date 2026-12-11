@@ -125,8 +125,10 @@ export function NavManeuverArrowLayer() {
   // In 3D navigation, from z16.5 (where 2.4 m is wide enough to read), the
   // arrow stands in the scene instead of being painted over it.
   const sceneActive = useNavigationSceneStore((s) => s.active);
-  const { mapRef, mapReady } = useMap();
+  const { mapRef, mapReady, styleVersion } = useMap();
   const [closeEnough, setCloseEnough] = useState(false);
+  // `styleVersion` announces a replacement map, which the listener must move to.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: styleVersion is the trigger for re-binding, not a value the body reads.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -136,7 +138,7 @@ export function NavManeuverArrowLayer() {
     return () => {
       map.off("zoom", sync);
     };
-  }, [mapRef, mapReady]);
+  }, [mapRef, mapReady, styleVersion]);
   // Without an outline (a turn too tangled to draw one), the flat arrow stays.
   const hasOutline = data.features.some((feature) => feature.geometry.type === "Polygon");
   const raised = sceneActive && closeEnough && hasOutline;

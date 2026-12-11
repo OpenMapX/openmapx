@@ -15,6 +15,7 @@ import Typography from "@mui/material/Typography";
 import {
   BIKE_HILL_PREFERENCES,
   BIKE_PROFILES,
+  honoursRoadAvoidance,
   isBikeHillPreference,
   isBikeProfile,
   TRANSIT_ACCESS_OPTIONS,
@@ -449,8 +450,8 @@ export function RouteOptions() {
   const avoidIncidents = useSettingsStore((s) => s.avoidIncidents);
   const setAvoidIncidents = useSettingsStore((s) => s.setAvoidIncidents);
 
-  // Highways and tolls only apply to driving; ferries can be avoided on foot or bike too.
-  const isDriving = mode === "driving";
+  // Highways and tolls only apply to motorised modes; ferries can be avoided on foot or bike too.
+  const motorised = honoursRoadAvoidance(mode);
   const isTransit = mode === "transit";
 
   return (
@@ -463,7 +464,7 @@ export function RouteOptions() {
         <Box sx={{ display: "flex", gap: 4 }}>
           <Box sx={{ flex: 1 }}>
             <ColumnHeading label={t("avoid")} />
-            {isDriving && (
+            {motorised && (
               <>
                 <CheckRow
                   label={t("highways")}

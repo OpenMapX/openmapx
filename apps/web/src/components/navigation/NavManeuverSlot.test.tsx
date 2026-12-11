@@ -1,5 +1,11 @@
 import type { RoundaboutTurn, Route } from "@openmapx/core";
-import { roundaboutGlyph, roundaboutTurnAt, useNavigationStore } from "@openmapx/core";
+import {
+  formatMeasurementDistance,
+  roundaboutGlyph,
+  roundaboutTurnAt,
+  useNavigationStore,
+  useSettingsStore,
+} from "@openmapx/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -169,6 +175,14 @@ describe("NavManeuverSlot", () => {
     expect(turn?.circulation).toBe("ccw");
     const drawn = [...view.container.querySelectorAll("svg path")].map((p) => p.getAttribute("d"));
     expect(drawn).toContain(roundaboutGlyph(turn as RoundaboutTurn).fills[0]);
+  });
+
+  it("counts the whole current step down to the first turn before any fix", () => {
+    useNavigationStore.setState({ progress: null });
+    useSettingsStore.setState({ units: "metric" });
+    const view = mount();
+    expect(view.container.textContent).toContain(formatMeasurementDistance(1000, "metric"));
+    expect(view.container.textContent).not.toContain(formatMeasurementDistance(400, "metric"));
   });
 
   it("passes the upcoming step's sign to the banner", () => {

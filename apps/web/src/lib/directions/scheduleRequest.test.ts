@@ -87,7 +87,18 @@ describe("buildScheduleRequest", () => {
     expect(arriving).toMatchObject({ arriveBy: "2026-09-01T09:30" });
   });
 
-  it("drops highway and toll avoidance outside driving, matching useDirections", () => {
+  it("keeps highway and toll avoidance for a motorcycle", () => {
+    const request = buildScheduleRequest({
+      ...BASE,
+      mode: "motorcycle",
+      avoidHighways: true,
+      avoidTolls: true,
+      waypoints: [waypoint("a", [0, 0], { dwellSeconds: 60 }), waypoint("b", [1, 1])],
+    });
+    expect(request).toMatchObject({ avoidHighways: true, avoidTolls: true });
+  });
+
+  it("drops highway and toll avoidance outside motorised modes, matching useDirections", () => {
     const request = buildScheduleRequest({
       ...BASE,
       mode: "cycling",

@@ -129,6 +129,18 @@ describe("useNavIncidents — truthful status", () => {
     expect(result.current.incidents).toEqual([]);
   });
 
+  it("stops counting a failed lookup once incidents are no longer asked for", async () => {
+    fetchRoadConditionsWithStatus.mockResolvedValue({ ok: false, events: [] });
+    startNav();
+    renderHook(() => useNavIncidents());
+    await flush();
+    expect(useNavigationStore.getState().liveDataUnavailable).toBe(true);
+
+    act(() => useSettingsStore.setState({ incidentAlerts: false, avoidIncidents: false }));
+    await flush();
+    expect(useNavigationStore.getState().liveDataUnavailable).toBe(false);
+  });
+
   it("reports offline and never fresh while connectivity is offline", async () => {
     fetchRoadConditionsWithStatus.mockResolvedValue({ ok: true, events: [] });
     startNav();

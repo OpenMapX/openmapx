@@ -115,6 +115,7 @@ export {
 } from "./plusCode";
 export { pointInIsochroneGeometry } from "./pointInPolygon";
 export { decodePolyline, encodePolyline } from "./polyline";
+export { honoursRoadAvoidance } from "./roadAvoidance";
 export {
   isSystemSavedList,
   MAX_SAVED_LISTS_PER_USER,

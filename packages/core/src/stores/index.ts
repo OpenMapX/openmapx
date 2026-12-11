@@ -17,7 +17,11 @@ export {
 } from "./createOverlayStore";
 export { useDataSourceStore } from "./dataSourceStore";
 export type { DirectionsState } from "./directionsStore";
-export { MAX_DIRECTIONS_WAYPOINTS, useDirectionsStore } from "./directionsStore";
+export {
+  MAX_DIRECTIONS_WAYPOINTS,
+  selectedRouteIndex,
+  useDirectionsStore,
+} from "./directionsStore";
 export { type FlightEndpoint, useFlightStore } from "./flightStore";
 export { useHotelSearchStore } from "./hotelSearchStore";
 export {
@@ -36,6 +40,7 @@ export { useMapStore } from "./mapStore";
 export { useMenuStore } from "./menuStore";
 export type {
   AlertAvailability,
+  GroundLiveDataSource,
   NativeApplyOutcome,
   NativeConfidence,
   NativeNavigationProjection,

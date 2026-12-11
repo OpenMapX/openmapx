@@ -798,6 +798,22 @@ describe("useNavCamera lifecycle", () => {
     expect(eases(replacement)).toBe(1);
   });
 
+  it("honours gestures on a replacement map and lets go of the old one", async () => {
+    const harness = await mountNavCamera();
+    applyFix(START_ALONG);
+    harness.frames.flush(60, FRAME_MS);
+
+    const replacement = createFakeMap({ zoom: 10 });
+    mapContextTest.mapRef.current = replacement.map;
+    mapContextTest.styleVersion += 1;
+    harness.rerender();
+
+    act(() => harness.fake.emit("dragstart", {}));
+    expect(useNavigationStore.getState().cameraMode).toBe("follow");
+    act(() => replacement.emit("dragstart", {}));
+    expect(useNavigationStore.getState().cameraMode).toBe("free");
+  });
+
   it("does not attach a marker that arrives after navigation stopped", async () => {
     const frames = createFrameHarness(CLOCK_START);
     vi.stubGlobal("requestAnimationFrame", frames.request);
@@ -865,6 +881,20 @@ describe("useNavCamera camera ownership", () => {
     act(() => fake.emit("touchend", { originalEvent: { touches: [] } }));
     frames.flush(60, FRAME_MS);
     expect(fake.state.cameraTransitions.length).toBeGreaterThan(transitions);
+  });
+
+  it("keeps a pointer held down through a style reload of the same map", async () => {
+    const harness = await mountNavCamera();
+    applyFix(START_ALONG);
+    harness.frames.flush(60, FRAME_MS);
+    const transitions = harness.fake.state.cameraTransitions.length;
+
+    act(() => harness.fake.emit("touchstart"));
+    mapContextTest.styleVersion += 1;
+    harness.rerender();
+    applyFix(START_ALONG + FIX_STEP_METERS);
+    harness.frames.flush(120, FRAME_MS);
+    expect(harness.fake.state.cameraTransitions).toHaveLength(transitions);
   });
 
   it.each(["outside mouse release", "window blur"])(
