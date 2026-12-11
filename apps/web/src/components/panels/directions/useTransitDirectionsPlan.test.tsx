@@ -165,6 +165,35 @@ describe("transit planning controller", () => {
     expect(mocks.germany.mock.calls.at(-1)).toEqual([null, null]);
     expect(lastPlan().deutschlandticketOnly).toBe(false);
   });
+  it("keeps cycling preferences out of walking access plans, chains and replans", () => {
+    const props = snapshot({ transitAccessMode: "walk", bikeHillPreference: "avoid" });
+    const view = renderHook((p: TransitDirectionsSnapshot) => useTransitDirectionsPlan(p), {
+      initialProps: props,
+    });
+    expect(lastPlan().bikeHillPreference).toBe("default");
+    expect(view.result.current.replanOptions.bikeHillPreference).toBe("default");
+    useDirectionsStore.getState().setWaypointSchedule(0, { dwellSeconds: 300 });
+    view.rerender({ ...props, waypoints: useDirectionsStore.getState().waypoints });
+    expect(mocks.chain.mock.calls.at(-1)?.[0]).toMatchObject({ bikeHillPreference: "default" });
+  });
+  it.each([
+    ["car_share", ["CAR"]],
+    ["bike_share", ["BICYCLE", "CARGO_BICYCLE"]],
+    ["scooter_share", ["SCOOTER_STANDING", "SCOOTER_SEATED", "MOPED"]],
+  ] as const)(
+    "retains %s for chained plans and replans",
+    (transitAccessMode, rentalFormFactors) => {
+      mocks.capabilities.mockReturnValue(epoch("E1", "source"));
+      useDirectionsStore.getState().setWaypointSchedule(0, { dwellSeconds: 300 });
+      const view = renderHook(() => useTransitDirectionsPlan(snapshot({ transitAccessMode })));
+      expect(mocks.chain.mock.calls.at(-1)?.[0]).toMatchObject({
+        rentalFormFactors,
+        rentalSource: "source",
+        capabilityEpoch: "E1",
+      });
+      expect(view.result.current.replanOptions.rentalFormFactors).toEqual(rentalFormFactors);
+    },
+  );
   it("preserves rental metadata and immutable captured navigation options", () => {
     mocks.capabilities.mockReturnValue({
       data: {
@@ -413,7 +442,11 @@ const routingChanges: Change[] = [
   },
   { name: "transferBuffer", next: { transferBuffer: "relaxed" } },
   { name: "requireBikeTransport", next: { requireBikeTransport: true } },
-  { name: "bikeHillPreference", next: { bikeHillPreference: "avoid" } },
+  {
+    name: "bikeHillPreference",
+    initial: { transitAccessMode: "bike" },
+    next: { bikeHillPreference: "avoid" },
+  },
   { name: "preferred modes", next: { transitPreferredModes: ["bus"] } },
   { name: "access mode", next: { transitAccessMode: "bike" } },
   {

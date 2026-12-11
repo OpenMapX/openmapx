@@ -11,7 +11,7 @@ const FORM_FACTORS = [
   "MOPED",
 ] as const;
 type RentalFormFactor = (typeof FORM_FACTORS)[number];
-const RENTAL_FORM_FACTORS: ReadonlySet<string> = new Set(FORM_FACTORS);
+export const RENTAL_FORM_FACTORS: ReadonlySet<string> = new Set(FORM_FACTORS);
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -49,6 +49,50 @@ export function planInstant(
   // Reject calendar or clock values the parser would roll over, such as 02-30 or 24:00.
   if (instant.toISOString().slice(0, 19) !== `${day}T${clock}`) return null;
   return `${day}T${clock}Z`;
+}
+
+export function parseRentalFilters(
+  q: Record<string, string | undefined>,
+): Parsed<TripPlanRequest["rentalFilters"]> {
+  const rentalFormFactors = parseBoundedList(q.rental_form_factors, RENTAL_FORM_FACTORS);
+  const rentalProviderIds = parseBoundedList(q.rental_provider_ids);
+  const rentalGroupIds = parseBoundedList(q.rental_group_ids);
+  const hasRentalSelection =
+    rentalFormFactors.length > 0 || rentalProviderIds.length > 0 || rentalGroupIds.length > 0;
+  const hasRentalMode = [q.pre_modes, q.post_modes, q.direct_modes].some((modes) =>
+    (modes ?? "").split(",").includes("RENTAL"),
+  );
+  if (hasRentalSelection && !hasRentalMode) {
+    return { ok: false, error: "rental filters require an explicit rental access mode" };
+  }
+  if (q.require_bike_transport === "true" && rentalFormFactors.includes("CAR")) {
+    return { ok: false, error: "bike transport cannot be combined with car share" };
+  }
+  if (
+    (rentalProviderIds.length > 0 || rentalGroupIds.length > 0) &&
+    (!q.rental_source || !q.rental_instance || !q.capability_epoch)
+  ) {
+    return {
+      ok: false,
+      error: "provider/group rental filters require source, instance, and capability epoch",
+    };
+  }
+  const rentalFilter = hasRentalSelection
+    ? {
+        formFactors: rentalFormFactors as RentalFormFactor[],
+        providerIds: rentalProviderIds,
+        groupIds: rentalGroupIds,
+        source: q.rental_source ?? "transit-motis-local",
+        instance: q.rental_instance ?? "local",
+        datasetEpoch: q.capability_epoch ?? "active",
+      }
+    : undefined;
+  return {
+    ok: true,
+    value: rentalFilter
+      ? { direct: rentalFilter, preTransit: rentalFilter, postTransit: rentalFilter }
+      : undefined,
+  };
 }
 
 /** The trip's two ends and its departure or arrival instant. */
@@ -119,39 +163,8 @@ export function parsePlanOptions(
   if (!["default", "avoid", "strongly-avoid"].includes(bikeHillPreference)) {
     return { ok: false, error: "invalid bike_hill_preference" };
   }
-  const rentalFormFactors = parseBoundedList(q.rental_form_factors, RENTAL_FORM_FACTORS);
-  const rentalProviderIds = parseBoundedList(q.rental_provider_ids);
-  const rentalGroupIds = parseBoundedList(q.rental_group_ids);
-  const hasRentalSelection =
-    rentalFormFactors.length > 0 || rentalProviderIds.length > 0 || rentalGroupIds.length > 0;
-  const hasRentalMode = [q.pre_modes, q.post_modes, q.direct_modes].some((modes) =>
-    (modes ?? "").split(",").includes("RENTAL"),
-  );
-  if (hasRentalSelection && !hasRentalMode) {
-    return { ok: false, error: "rental filters require an explicit rental access mode" };
-  }
-  if (q.require_bike_transport === "true" && rentalFormFactors.includes("CAR")) {
-    return { ok: false, error: "bike transport cannot be combined with car share" };
-  }
-  if (
-    (rentalProviderIds.length > 0 || rentalGroupIds.length > 0) &&
-    (!q.rental_source || !q.rental_instance || !q.capability_epoch)
-  ) {
-    return {
-      ok: false,
-      error: "provider/group rental filters require source, instance, and capability epoch",
-    };
-  }
-  const rentalFilter = hasRentalSelection
-    ? {
-        formFactors: rentalFormFactors as RentalFormFactor[],
-        providerIds: rentalProviderIds,
-        groupIds: rentalGroupIds,
-        source: q.rental_source ?? "transit-motis-local",
-        instance: q.rental_instance ?? "local",
-        datasetEpoch: q.capability_epoch ?? "active",
-      }
-    : undefined;
+  const rentals = parseRentalFilters(q);
+  if (!rentals.ok) return rentals;
   const fingerprint = transitRequestFingerprint(q);
   let pageCursor: string | undefined;
   if (q.page_token) {
@@ -182,9 +195,7 @@ export function parsePlanOptions(
         transferBuffer: transferBuffer as "standard" | "relaxed" | "extra",
         requireBikeTransport: q.require_bike_transport === "true",
         bikeHillPreference: bikeHillPreference as "default" | "avoid" | "strongly-avoid",
-        rentalFilters: rentalFilter
-          ? { direct: rentalFilter, preTransit: rentalFilter, postTransit: rentalFilter }
-          : undefined,
+        rentalFilters: rentals.value,
         capabilityEpoch: q.capability_epoch,
         pageCursor,
         preTransitModes: parseModes(q.pre_modes),

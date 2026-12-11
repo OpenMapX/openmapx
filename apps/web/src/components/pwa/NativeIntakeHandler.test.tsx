@@ -285,7 +285,9 @@ it("reports an item gone from the empty inbox as expired rather than an active t
   expect(f.complete).not.toHaveBeenCalled();
 });
 
-it("automatically opens the provider trip without showing a confirmation dialog", async () => {
+it("automatically opens the provider trip without showing a confirmation dialog", async ({
+  onTestFinished,
+}) => {
   const { dbNavigatorExamples } = await import(
     "../../../../../packages/core/src/travel-plans/__fixtures__/dbNavigator"
   );
@@ -296,9 +298,13 @@ it("automatically opens the provider trip without showing a confirmation dialog"
     scheme: "openmapx",
   });
   f.text.mockResolvedValue(dbNavigatorExamples[3]);
+  const previous = useDirectionsStore.getState().bikeHillPreference;
+  onTestFinished(() => useDirectionsStore.getState().setBikeHillPreference(previous));
+  useDirectionsStore.getState().setBikeHillPreference("avoid");
   render(<NativeIntakeHandler />);
   expect(screen.queryByRole("dialog")).toBeNull();
   await waitFor(() => expect(travel.resolve).toHaveBeenCalledTimes(1));
+  expect(travel.resolve.mock.calls[0]?.[3]).toMatchObject({ bikeHillPreference: "default" });
   await waitFor(() => expect(f.complete).toHaveBeenCalledWith(item.id, "opened"));
   expect(useDirectionsStore.getState().transitItineraries[0]).toMatchObject(
     nth(travelResult.plan.data.itineraries, 0),

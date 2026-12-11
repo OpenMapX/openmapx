@@ -1,5 +1,6 @@
 import { MAX_DWELL_SECONDS, type ScheduleAnchor, type WaypointSchedule } from "@openmapx/core";
 import type { TripPlanRequest } from "@openmapx/integration-framework";
+import { parseRentalFilters, planInstant, RENTAL_FORM_FACTORS } from "./plan-request.js";
 
 /**
  * A chain issues one planner call per segment, so this cap bounds latency
@@ -80,6 +81,21 @@ function stringArray(value: unknown, name: string): string[] | undefined {
   return value as string[];
 }
 
+// A plain minute belongs to the endpoint's time zone. An ISO instant from
+// the picker already identifies one occurrence, including in a DST fold.
+function tripTime(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(value) ||
+    !planInstant(value.slice(0, 10), value.slice(11, 19)) ||
+    (value.length > 16 && !Number.isFinite(Date.parse(value)))
+  ) {
+    fail("Trip time must be a local YYYY-MM-DDTHH:mm or an ISO instant");
+  }
+  return value;
+}
+
 export function parseChainRequest(body: unknown): ParsedChainRequest {
   const raw = (body ?? {}) as Record<string, unknown>;
 
@@ -97,8 +113,8 @@ export function parseChainRequest(body: unknown): ParsedChainRequest {
     schedules = raw.schedules.map(parseWaypointSchedule);
   }
 
-  const departureTime = typeof raw.departureTime === "string" ? raw.departureTime : undefined;
-  const arrivalTime = typeof raw.arrivalTime === "string" ? raw.arrivalTime : undefined;
+  const departureTime = tripTime(raw.departureTime);
+  const arrivalTime = tripTime(raw.arrivalTime);
   if (departureTime && arrivalTime) fail("departureTime and arrivalTime are mutually exclusive");
   const anchor: ScheduleAnchor = arrivalTime
     ? { kind: "arriveBy", wallClock: arrivalTime }
@@ -129,6 +145,23 @@ export function parseChainRequest(body: unknown): ParsedChainRequest {
   ) {
     fail("maxTransfers must be an integer from 0 to 8");
   }
+  const preTransitModes = stringArray(raw.preTransitModes, "preTransitModes");
+  const postTransitModes = stringArray(raw.postTransitModes, "postTransitModes");
+  const directModes = stringArray(raw.directModes, "directModes");
+  const factors = stringArray(raw.rentalFormFactors, "rentalFormFactors");
+  if (factors?.some((factor) => !RENTAL_FORM_FACTORS.has(factor)))
+    fail("Invalid rental form factor");
+  const rentals = parseRentalFilters({
+    rental_form_factors: factors?.join(","),
+    rental_source: typeof raw.rentalSource === "string" ? raw.rentalSource : undefined,
+    rental_instance: typeof raw.rentalInstance === "string" ? raw.rentalInstance : undefined,
+    capability_epoch: typeof raw.capabilityEpoch === "string" ? raw.capabilityEpoch : undefined,
+    pre_modes: preTransitModes?.join(","),
+    post_modes: postTransitModes?.join(","),
+    direct_modes: directModes?.join(","),
+    require_bike_transport: raw.requireBikeTransport === true ? "true" : undefined,
+  });
+  if (!rentals.ok) fail(rentals.error);
   const numItinerariesRaw = raw.numItineraries;
   const numItineraries =
     typeof numItinerariesRaw === "number" && Number.isFinite(numItinerariesRaw)
@@ -151,9 +184,10 @@ export function parseChainRequest(body: unknown): ParsedChainRequest {
         | "avoid"
         | "strongly-avoid",
       ...(typeof raw.capabilityEpoch === "string" ? { capabilityEpoch: raw.capabilityEpoch } : {}),
-      preTransitModes: stringArray(raw.preTransitModes, "preTransitModes"),
-      postTransitModes: stringArray(raw.postTransitModes, "postTransitModes"),
-      directModes: stringArray(raw.directModes, "directModes"),
+      preTransitModes,
+      postTransitModes,
+      directModes,
+      rentalFilters: rentals.value,
       deutschlandticketOnly: raw.deutschlandticketOnly === true,
     },
   };

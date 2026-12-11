@@ -370,7 +370,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
       if (
         Boolean(params.wheelchairRequired) !== current.wheelchairRequired ||
         Boolean(params.requireBikeTransport) !== current.requireBikeTransport ||
-        (params.bikeHillPreference ?? "default") !== current.bikeHillPreference
+        (params.bikeHillPreference ?? "default") !== "default"
       )
         return false;
       const wanted = new Set(params.modes ?? []);

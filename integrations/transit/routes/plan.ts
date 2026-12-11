@@ -1,6 +1,6 @@
 import { TIME_AWARE_TEMPORAL_DEFAULT } from "@openmapx/core";
 import { type RouteHandler, scalarQueries } from "@openmapx/integration-framework";
-import { planTransitChain } from "../chain-plan.js";
+import { planTransitChain, TransitChainUnavailableError } from "../chain-plan.js";
 import { ChainRequestValidationError, parseChainRequest } from "../chain-request.js";
 import {
   type TransitOrchestrator,
@@ -164,6 +164,10 @@ export function createPlanHandlers(orchestrator: TransitOrchestrator, session: R
         reply.header("Cache-Control", "private, max-age=30");
         reply.send(plan);
       } catch (error) {
+        if (error instanceof TransitChainUnavailableError) {
+          reply.status(503).send({ error: "Trip planning unavailable for a segment" });
+          return;
+        }
         if (error instanceof UnsupportedTransitPlanningCapabilitiesError) {
           reply.status(422).send({
             error: "No transit planner can honor the selected requirements",

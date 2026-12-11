@@ -17,7 +17,10 @@ interface Reply {
   status(code: number): Reply;
   send(value: unknown): Reply;
 }
-type Handler = (request: { query: Record<string, string> }, reply: Reply) => Promise<void>;
+type Handler = (
+  request: { query: Record<string, string>; body?: unknown },
+  reply: Reply,
+) => Promise<void>;
 
 const BRUSSELS = { from_lat: "50.85", from_lng: "4.35" };
 const ANTWERP = { to_lat: "51.22", to_lng: "4.42" };
@@ -65,7 +68,7 @@ function tripPlan(cursors: { next?: string; previous?: string } = {}): TripPlan 
 }
 
 /** The route under a real orchestrator with one planner, whose requests are the boundary. */
-function fixture() {
+function fixture(rentalFilters = false) {
   const planTrip = vi.fn(async (_request: TripPlanRequest) =>
     withAttribution(
       [tripPlan({ next: "cursor-next", previous: "cursor-prev" })],
@@ -100,7 +103,8 @@ function fixture() {
         wheelchairRequired: true,
         bikeTransport: false,
         elevation: false,
-        rentalFilters: false,
+        chaining: true,
+        rentalFilters,
         detailedTransfers: false,
         paging: true,
         refresh: false,
@@ -140,9 +144,9 @@ function fixture() {
   } as unknown as HostIntegrationContext;
   setup(ctx);
 
-  async function plan(query: Record<string, string>) {
-    const handler = handlers.get("GET /plan");
-    if (!handler) throw new Error("Missing GET /plan");
+  async function invoke(route: string, query: Record<string, string>, body?: unknown) {
+    const handler = handlers.get(route);
+    if (!handler) throw new Error(`Missing ${route}`);
     const reply: Reply = {
       statusCode: 200,
       header() {
@@ -157,10 +161,24 @@ function fixture() {
         return this;
       },
     };
-    await handler({ query }, reply);
+    await handler({ query, body }, reply);
     return reply;
   }
-  return { plan, planTrip };
+  const plan = (query: Record<string, string>) => invoke("GET /plan", query);
+  const chain = (options: Record<string, unknown> = {}) =>
+    invoke(
+      "POST /plan/chain",
+      {},
+      {
+        waypoints: [
+          { lat: 50.85, lng: 4.35 },
+          { lat: 51, lng: 4.4 },
+          { lat: 51.22, lng: 4.42 },
+        ],
+        ...options,
+      },
+    );
+  return { plan, chain, planTrip };
 }
 
 beforeEach(() => {
@@ -172,6 +190,79 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+});
+
+describe("POST /plan/chain", () => {
+  it.each(["departureTime", "arrivalTime"] as const)(
+    "preserves an absolute %s across a DST fold",
+    async (field) => {
+      const { chain, planTrip } = fixture();
+      const instant = "2026-10-25T01:30:00.000Z";
+      const reply = await chain({ [field]: instant });
+      expect(reply.statusCode).toBe(200);
+      expect(nth(planTrip.mock.calls, 0)[0][field]).toBe(instant);
+    },
+  );
+  it("resolves a local arrival in the destination zone", async () => {
+    const { chain, planTrip } = fixture();
+    await chain({
+      arrivalTime: "2026-11-10T18:00",
+      schedules: [null, null, { timeZone: "America/New_York" }],
+    });
+    expect(nth(planTrip.mock.calls, 0)[0].arrivalTime).toBe("2026-11-10T23:00:00.000Z");
+  });
+  it.each(["2026-02-30T12:00", "2026-02-30T12:00:00Z", "bad", "", 4])(
+    "rejects an invalid anchor %s before planning",
+    async (departureTime) => {
+      const { chain, planTrip } = fixture();
+      expect((await chain({ departureTime })).statusCode).toBe(400);
+      expect(planTrip).not.toHaveBeenCalled();
+    },
+  );
+  it("distinguishes an exhausted provider chain from an authoritative empty timetable", async () => {
+    const { chain, planTrip } = fixture();
+    planTrip.mockRejectedValueOnce(new Error("provider offline"));
+    expect((await chain()).statusCode).toBe(503);
+    planTrip.mockResolvedValueOnce(
+      withAttribution([{ ...tripPlan(), itineraries: [] }], [], freshnessNow()),
+    );
+    const empty = await chain();
+    expect(empty.statusCode).toBe(200);
+    expect(empty.body).toMatchObject({ warnings: [{ kind: "no-connection", segmentIndex: 0 }] });
+  });
+  const rental = {
+    preTransitModes: ["RENTAL"],
+    postTransitModes: ["RENTAL"],
+    directModes: ["RENTAL"],
+    rentalFormFactors: ["CAR"],
+    rentalSource: "source",
+    rentalInstance: "instance",
+    capabilityEpoch: "E1",
+  };
+  it("binds the selected rental type to every segment", async () => {
+    const { chain, planTrip } = fixture(true);
+    expect((await chain(rental)).statusCode).toBe(200);
+    expect(planTrip).toHaveBeenCalledTimes(2);
+    const filter = {
+      formFactors: ["CAR"],
+      source: "source",
+      instance: "instance",
+      datasetEpoch: "E1",
+    };
+    for (const [request] of planTrip.mock.calls)
+      expect(request.rentalFilters).toMatchObject({
+        direct: filter,
+        preTransit: filter,
+        postTransit: filter,
+      });
+  });
+  it("refuses unsupported and invalid rental filters without querying unfiltered", async () => {
+    const { chain, planTrip } = fixture();
+    expect((await chain(rental)).statusCode).toBe(422);
+    expect((await chain({ ...rental, rentalFormFactors: ["INVALID"] })).statusCode).toBe(400);
+    expect((await chain({ rentalFormFactors: ["CAR"] })).statusCode).toBe(400);
+    expect(planTrip).not.toHaveBeenCalled();
+  });
 });
 
 describe("GET /plan parameters", () => {

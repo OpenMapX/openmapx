@@ -298,7 +298,7 @@ export function NativeIntakeHandler() {
           {
             wheelchairRequired: directions.wheelchairRequired,
             requireBikeTransport: directions.requireBikeTransport,
-            bikeHillPreference: directions.bikeHillPreference,
+            bikeHillPreference: "default",
             capabilityEpoch: transitPlanningMetadata(capabilities)?.datasetEpoch || undefined,
           },
         );

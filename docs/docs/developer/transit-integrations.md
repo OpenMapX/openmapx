@@ -151,6 +151,8 @@ with optional `chaining` and `temporal`. Missing advanced flags mean unsupported
 The orchestrator filters planners against the requested constraints and reports
 unsupported combinations instead of silently weakening them.
 
+`POST /plan/chain` accepts absolute ISO timestamps for `departureTime` or `arrivalTime` and also accepts local `YYYY-MM-DDTHH:mm` values at the origin or destination respectively. Stop windows remain local to each stop. The chain applies the selected rental form factors and dataset metadata to every segment. A planner that cannot meet a required capability produces HTTP 422 when no other matching planner can meet it. Exhausting the provider chain without an answer produces HTTP 503. Only an authoritative empty timetable produces a no-connection warning.
+
 A normal successful empty query is valid. Leave a capability enabled when the
 upstream supports it but has no matching data; disable it for an unimplemented
 operation.

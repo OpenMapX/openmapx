@@ -41,7 +41,7 @@ export function useTransitPlanRequest({
   maxTransfers,
   transferBuffer,
   requireBikeTransport,
-  bikeHillPreference,
+  bikeHillPreference: savedHillPreference,
   deutschlandticketOnly,
 }: TransitDirectionsSnapshot) {
   const origin = waypoints[0]?.coords ?? null;
@@ -91,7 +91,14 @@ export function useTransitPlanRequest({
 
   const accessModes = TRANSIT_ACCESS_MOTIS_MODES[transitAccessMode];
   const rentalFormFactors = TRANSIT_ACCESS_RENTAL_FORM_FACTORS[transitAccessMode];
-  const activePlanningMetadata = transitPlanningMetadata(transitPlanningCapabilities);
+  const bikeHillPreference =
+    transitAccessMode === "bike" || transitAccessMode === "bike_share"
+      ? savedHillPreference
+      : "default";
+  const metadata = transitPlanningMetadata(transitPlanningCapabilities);
+  const rentalSource = rentalFormFactors ? metadata?.source : undefined;
+  const rentalInstance = rentalFormFactors ? metadata?.instance : undefined;
+  const capabilityEpoch = metadata?.datasetEpoch;
 
   // Snapshot of the resolved MOTIS options to hand to navigation, so an on-trip
   // replan reuses the same modes/access/wheelchair/D-Ticket gate the plan used.
@@ -103,6 +110,10 @@ export function useTransitPlanRequest({
       transferBuffer,
       requireBikeTransport,
       bikeHillPreference,
+      rentalFormFactors,
+      rentalSource,
+      rentalInstance,
+      capabilityEpoch,
       preTransitModes: accessModes.preTransitModes,
       postTransitModes: accessModes.postTransitModes,
       directModes: accessModes.directModes,
@@ -115,6 +126,10 @@ export function useTransitPlanRequest({
       transferBuffer,
       requireBikeTransport,
       bikeHillPreference,
+      rentalFormFactors,
+      rentalSource,
+      rentalInstance,
+      capabilityEpoch,
       accessModes,
       deutschlandticketActive,
     ],
@@ -136,56 +151,13 @@ export function useTransitPlanRequest({
             schedules: waypoints.map((wp) => wp.schedule ?? null),
             ...(departAt ? { departureTime: departAt } : {}),
             ...(arriveBy ? { arrivalTime: arriveBy } : {}),
-            modes: effectiveMotisModes,
-            wheelchairRequired,
-            ...(maxTransfers !== null ? { maxTransfers } : {}),
-            transferBuffer,
-            requireBikeTransport,
-            bikeHillPreference,
-            preTransitModes: accessModes.preTransitModes,
-            postTransitModes: accessModes.postTransitModes,
-            directModes: accessModes.directModes,
-            deutschlandticketOnly: deutschlandticketActive,
-            ...(activePlanningMetadata?.datasetEpoch
-              ? { capabilityEpoch: activePlanningMetadata.datasetEpoch }
-              : {}),
+            ...replanOptions,
           }
         : null,
-    [
-      isChained,
-      routeWaypoints,
-      waypoints,
-      departAt,
-      arriveBy,
-      effectiveMotisModes,
-      wheelchairRequired,
-      maxTransfers,
-      transferBuffer,
-      requireBikeTransport,
-      bikeHillPreference,
-      accessModes,
-      deutschlandticketActive,
-      activePlanningMetadata,
-    ],
+    [isChained, routeWaypoints, waypoints, departAt, arriveBy, replanOptions],
   );
 
-  const planArgs = {
-    numItineraries: effectiveNumItineraries,
-    modes: effectiveMotisModes,
-    wheelchairRequired,
-    maxTransfers: maxTransfers ?? undefined,
-    transferBuffer,
-    requireBikeTransport,
-    bikeHillPreference,
-    rentalFormFactors,
-    capabilityEpoch: activePlanningMetadata?.datasetEpoch,
-    rentalSource: rentalFormFactors ? activePlanningMetadata?.source : undefined,
-    rentalInstance: rentalFormFactors ? activePlanningMetadata?.instance : undefined,
-    preTransitModes: accessModes.preTransitModes,
-    postTransitModes: accessModes.postTransitModes,
-    directModes: accessModes.directModes,
-    deutschlandticketOnly: deutschlandticketActive,
-  };
+  const planArgs = { numItineraries: effectiveNumItineraries, ...replanOptions };
 
   return {
     origin,
