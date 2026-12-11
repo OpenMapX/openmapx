@@ -336,10 +336,23 @@ export function installExtensionResourcesRuntime(
           await rm(join(directory, name), { force: true });
           continue;
         }
-        const labels = await docker(
-          ["volume", "inspect", "--format", "{{json .Labels}}", name],
-          signal,
-        );
+        let labels: string;
+        try {
+          labels = await docker(
+            ["volume", "inspect", "--format", "{{json .Labels}}", name],
+            signal,
+          );
+        } catch (error) {
+          // The contained runner strips stderr. Confirm absence before forgetting ownership.
+          signal.throwIfAborted();
+          const listed = await docker(
+            ["volume", "ls", "--format", "{{.Name}}", "--filter", `name=${name}`],
+            signal,
+          );
+          if (lines(listed).includes(name)) throw error;
+          await rm(join(directory, name), { force: true });
+          continue;
+        }
         if (anonymous(labels)) names.add(name);
       }
     }

@@ -305,6 +305,14 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       stdout = ids.flatMap((id) => rows.filter((row) => row.Id === id)).map((r) => JSON.stringify(r)).join("\n");
     } else if (args[0] === "container" && args[1] === "inspect" && args[3] === "{{json .Mounts}}" && rows.some((row) => row.Id === args[4])) {
       stdout = "[]";
+    } else if (args[0] === "container" && args[1] === "inspect" && args[3] === '{{json (index .Config "StopTimeout")}}') {
+      if (!rows.some((row) => row.Id === args[4])) throw Error("Contained process failed");
+      stdout = "null\n";
+    } else if (args[0] === "container" && args[1] === "stop") {
+      const target = rows.find((row) => row.Id === args.at(-1));
+      if (!target) throw Error("Contained process failed");
+      target.State = "exited";
+      stdout = target.Id;
     } else if (args[0] === "container" && args[1] === "inspect")
       stdout = malformedInspect ? "{" : args[3] === "{{json .}}"
         ? args.slice(4).map(id => JSON.stringify(runtimeInspections[id] ?? null)).join("\n") : rows.map((r) => JSON.stringify(r)).join("\n");

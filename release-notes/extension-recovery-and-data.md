@@ -4,7 +4,7 @@ impacts: [security]
 
 ## What changes
 
-Rolling back an extension update removes a deselected service's container and reports the volumes it kept. Removing extension data also deletes anonymous volumes recorded when the operations agent removed the extension's containers. A kept uninstall leaves those volumes available for later purge.
+Rolling back an extension update gracefully stops a deselected service's container before removal and logs the volumes it kept. Removing extension data also deletes anonymous volumes recorded when the operations agent removed the extension's containers. A kept uninstall leaves those volumes available for later purge.
 
 A service with unreadable database role state is omitted from Compose until its credentials are repaired. A failed uninstall refreshes advisory notices. Revocation requests time out after five seconds and retain the last known denials on failure.
 

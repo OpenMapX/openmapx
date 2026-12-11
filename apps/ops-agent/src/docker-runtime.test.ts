@@ -181,7 +181,7 @@ describe("removing a service this release cannot run", () => {
       retiredServiceIds: async () => new Set(["old-svc"]),
       execFile: async (_file, args) => {
         calls.push([...args]);
-        return { stdout: "", stderr: "" };
+        return { stdout: args[1] === "inspect" ? "null\n" : "", stderr: "" };
       },
     });
 
@@ -194,7 +194,10 @@ describe("removing a service this release cannot run", () => {
         retiredContext(retired),
       ),
     ).resolves.toEqual({ changed: true });
-    expect(calls).toEqual([["rm", "-f", "c".repeat(64)]]);
+    expect(calls.slice(-2)).toEqual([
+      ["container", "stop", "--time", "10", retired.containerId],
+      ["rm", "-f", retired.containerId],
+    ]);
     expect(calls.flat()).not.toContain("compose");
   });
 

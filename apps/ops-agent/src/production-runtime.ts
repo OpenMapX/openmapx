@@ -339,14 +339,6 @@ export async function createProductionOpsRuntime(
     trafficDataRoot: join(options.stack.infraDir, "data"),
     ownedServices: owned,
     loadServices: async () => (await options.loadAuthority()).services,
-    extensionOwner: async (id) => {
-      const authority = await options.loadAuthority();
-      const loaded = authority.services.find((service) => service.manifest.id === id);
-      if (loaded) return loaded.isBuiltIn ? null : (loaded.extension?.id ?? null);
-      return (
-        authority.retiredServices?.find((service) => service.serviceId === id)?.extensionId ?? null
-      );
-    },
     retiredServiceIds: async () => retiredServiceIds(await options.loadAuthority()),
   });
   installHostStorageRuntime(runtime, {
@@ -579,10 +571,8 @@ export async function createProductionOpsRuntime(
       context: OpsExecutionContext,
     ) => {
       context.signal.throwIfAborted();
-      const authority = serviceActionAuthority(
-        await options.loadAuthority(),
-        options.stack.infraDir,
-      );
+      const registry = await options.loadAuthority();
+      const authority = serviceActionAuthority(registry, options.stack.infraDir);
       const snapshot = (await owned.inspectOwnedServices(context.signal)).find(
         (s) => s.serviceId === operation.serviceId,
       );
@@ -595,6 +585,19 @@ export async function createProductionOpsRuntime(
           JSON.stringify(admitted.provenance) !== JSON.stringify(snapshot.provenance)
         )
           throw new Error("Owned service claim changed");
+      }
+      if (operation.kind === "service.remove") {
+        const id = operation.serviceId;
+        const loaded = registry.services.find((service) => service.manifest.id === id);
+        const owner = loaded
+          ? loaded.extension?.id
+          : registry.retiredServices?.find((service) => service.serviceId === id)?.extensionId;
+        const { infraDir } = options.stack;
+        const revision = !loaded?.isBuiltIn && services.currentConfigurationGeneration(infraDir);
+        const applied =
+          !!loaded?.isBuiltIn ||
+          (!!revision && services.readAppliedComposeServiceIds(infraDir, revision).includes(id));
+        context = { ...context, serviceRemoval: { owner: owner ?? null, applied } };
       }
       if (authority.retiredServiceIds?.has(operation.serviceId)) {
         if (!decideRetiredServiceOperation(authority, operation.serviceId, operation.kind))
