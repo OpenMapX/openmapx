@@ -1,6 +1,6 @@
 import z from "zod/v4";
 import { checkCapabilityName } from "./capabilities";
-import { componentIdSchema, isComponentId } from "./identifiers";
+import { componentIdSchema, isComponentId, reservedIdError } from "./identifiers";
 import { platformVersionSchema } from "./platform";
 import { semverSchema } from "./semver";
 import type { ManifestValidationResult } from "./service";
@@ -287,5 +287,7 @@ export function validateExtensionManifest(raw: unknown): ManifestValidationResul
       ),
     };
   }
-  return { valid: true, errors: [] };
+  const ids = [result.data.id, ...extensionComponentSummary(result.data).map(({ id }) => id)];
+  const errors = [...new Set(ids)].map(reservedIdError).filter((error) => error !== undefined);
+  return { valid: errors.length === 0, errors };
 }

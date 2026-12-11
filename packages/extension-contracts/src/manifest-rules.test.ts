@@ -47,6 +47,21 @@ const community = { firstParty: false };
 const builtIn = { firstParty: true };
 
 describe("component ids", () => {
+  it.each(["catalog", "core", "openmapx", "openmapx-future", "weather", "api"])(
+    "reserves %s across community manifests and bundle references",
+    (id) => {
+      const error = `Id "${id}" is reserved by OpenMapX`;
+      expect(validateManifest({ ...communityIntegration, id }, community).errors).toContain(error);
+      expect(validateServiceManifest({ ...communityService, id }, community).errors).toContain(
+        error,
+      );
+      expect(validateExtensionManifest({ ...extension, id }).errors).toContain(error);
+      const integrations = [{ ...extension.integrations[0], id }];
+      expect(validateExtensionManifest({ ...extension, integrations }).errors).toContain(error);
+      expect(validateManifest({ ...communityIntegration, id }, builtIn).valid).toBe(true);
+    },
+  );
+
   it.each(["a", "osm", "live-transit-entur", "a1-b2", "x".repeat(48)])("accepts %s", (id) => {
     expect(isComponentId(id)).toBe(true);
     expect(componentIdSchema.safeParse(id).success).toBe(true);

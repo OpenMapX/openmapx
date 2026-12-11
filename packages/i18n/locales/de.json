@@ -5274,7 +5274,7 @@
     "viewChangelog": "Was sich in dieser Version geändert hat",
     "cannotInstallTitle": "Diese Erweiterung kann hier nicht installiert werden",
     "cannotUpdateTitle": "Diese Erweiterung kann hier nicht aktualisiert werden",
-    "refusalIdReserved": "OpenMapX reserviert die Kennung dieser Erweiterung, daher kann sie nicht installiert werden.",
+    "refusalIdReserved": "Diese Erweiterung oder eine ihrer Komponenten verwendet eine für OpenMapX reservierte Kennung.",
     "refusalPlatformUnsupported": "Diese Erweiterung benötigt eine neuere Version von OpenMapX.",
     "refusalRevoked": "Diese Erweiterung wurde aus dem Katalog genommen oder mit einem kritischen Sicherheitshinweis versehen.",
     "refusalManifestInvalid": "Die Beschreibung der Erweiterung widerspricht sich selbst oder den Repositorys, die sie nennt.",

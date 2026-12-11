@@ -5274,7 +5274,7 @@
     "viewChangelog": "What changed in this version",
     "cannotInstallTitle": "This extension cannot be installed here",
     "cannotUpdateTitle": "This extension cannot be updated here",
-    "refusalIdReserved": "OpenMapX reserves this extension's id, so it cannot be installed.",
+    "refusalIdReserved": "OpenMapX reserves an id used by this extension or one of its components.",
     "refusalPlatformUnsupported": "This extension needs a newer version of OpenMapX.",
     "refusalRevoked": "This extension was delisted or flagged with a critical security advisory.",
     "refusalManifestInvalid": "The extension's description contradicts itself or the repositories it names.",

@@ -9,7 +9,7 @@ import {
   HOST_PATH_PATTERN,
   isReservedDatabaseName,
 } from "./grants";
-import { componentIdSchema } from "./identifiers";
+import { componentIdSchema, reservedIdError } from "./identifiers";
 import { platformVersionSchema } from "./platform";
 import { isValidSecretKey, SECRET_KEY_RE } from "./secret-key";
 import { semverSchema } from "./semver";
@@ -708,6 +708,8 @@ export function validateServiceManifest(
   }
   const m = result.data as ServiceManifest;
   const errors: string[] = [];
+  const reserved = !provenance.firstParty && reservedIdError(m.id);
+  if (reserved) errors.push(reserved);
   errors.push(...checkManifestSandbox(m, provenance));
 
   if (m.selectionDependencies?.includes(m.id)) {

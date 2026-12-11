@@ -1,10 +1,13 @@
+import { globSync, readFileSync } from "node:fs";
+import { extensionAdminOperations } from "@openmapx/core/api-contracts";
 import type { services as coreServices } from "@openmapx/core/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../db", () => ({ db: {} }));
 
-const { assertExtensionIdRoutable, extensionNameClaims, publisherKey, RESERVED_EXTENSION_IDS } =
-  await import("../extension-name-claims");
+const { assertExtensionIdRoutable, extensionNameClaims, publisherKey } = await import(
+  "../extension-name-claims"
+);
 const { ExtensionPreflightError } = await import("../extension-errors");
 
 type ExtensionManifest = coreServices.ExtensionManifest;
@@ -106,20 +109,23 @@ describe("extension name claims", () => {
     expect(publisherKey(trust, url)).toBe(key);
   });
 
-  it("reserves the fixed path segments of the admin extension routes as extension ids", () => {
-    expect([...RESERVED_EXTENSION_IDS].sort()).toEqual([
-      "catalog",
-      "install",
-      "install-preview",
-      "installed",
-      "refresh-catalog",
-      "retained",
-      "sources",
-    ]);
-    expect(() => assertExtensionIdRoutable("catalog")).toThrow(ExtensionPreflightError);
-    expect(() => assertExtensionIdRoutable("catalog")).toThrow(
-      'Extension id "catalog" is reserved: /api/admin/extensions/catalog is a fixed path of the admin API',
-    );
+  it("reserves every fixed admin route and built-in component id", () => {
+    const prefix = "/api/admin/extensions/";
+    for (const { path } of Object.values(extensionAdminOperations)) {
+      if (!path.startsWith(prefix)) continue;
+      const segment = path.slice(prefix.length).split("/")[0];
+      if (segment && !segment.startsWith(":"))
+        expect(() => assertExtensionIdRoutable(segment)).toThrow(ExtensionPreflightError);
+    }
+    const root = new URL("../../../../../", import.meta.url);
+    for (const pattern of ["services/*/service.json", "integrations/*/manifest.json"]) {
+      const paths = globSync(pattern, { cwd: root }).filter((path) => !path.includes("/_"));
+      expect(paths.length).toBeGreaterThan(0);
+      for (const path of paths) {
+        const { id } = JSON.parse(readFileSync(new URL(path, root), "utf8"));
+        expect(() => assertExtensionIdRoutable(id), path).toThrow(ExtensionPreflightError);
+      }
+    }
     expect(() => assertExtensionIdRoutable("openconditions")).not.toThrow();
   });
 });
