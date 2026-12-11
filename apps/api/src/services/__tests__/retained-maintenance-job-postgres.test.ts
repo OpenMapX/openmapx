@@ -917,6 +917,7 @@ dbDescribe("retained finite maintenance requests", () => {
         host.calls.some(
           (args) =>
             args[0] === "pull" ||
+            (args[0] === "image" && args[1] === "pull") ||
             args[0] === "run" ||
             args.includes("up") ||
             args.includes("restart"),

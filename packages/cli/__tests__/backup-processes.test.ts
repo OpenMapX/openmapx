@@ -657,54 +657,61 @@ it.each([
   { signal: "SIGINT" as const, group: false },
   { signal: "SIGTERM" as const, group: true },
   { signal: "SIGINT" as const, group: true },
-])("actual CLI drains its writer on $signal (group=$group)", async ({ signal, group }) => {
-  fixtureMode("hold-ignore");
-  const child = fork(
-    resolve(import.meta.dirname, "../src/index.ts"),
-    ["backup", "create", "--name", "interrupted"],
-    {
-      execArgv: ["--import", createRequire(import.meta.url).resolve("tsx/esm")],
-      detached: true,
-      cwd: root,
-      env: { ...process.env },
-      stdio: ["ignore", "pipe", "pipe", "ipc"],
-    },
-  );
-  let output = "";
-  child.stdout?.on("data", (chunk) => {
-    output = (output + chunk).slice(-4096);
-  });
-  child.stderr?.on("data", (chunk) => {
-    output = (output + chunk).slice(-4096);
-  });
-  const exited = new Promise<unknown>((resolveExit, reject) => {
-    child.once("exit", (code, exitSignal) => resolveExit({ code, signal: exitSignal }));
-    child.once("error", reject);
-  }).catch((error: unknown) => error);
-  try {
-    await vi.waitFor(() => expect(existsSync(join(root, "started")), output).toBe(true), {
-      timeout: 5000,
-    });
-    const writer = Number(readFileSync(join(root, "started"), "utf8"));
-    if (!child.pid) throw Error("Missing owned CLI fixture PID");
-    if (group) process.kill(-child.pid, signal);
-    else {
-      child.kill(signal);
-      child.kill(signal); // Repeat Node-only signals must not bypass draining.
-    }
-    await vi.waitFor(
-      () => expect(child.exitCode !== null || child.signalCode !== null, output).toBe(true),
-      { timeout: 5000 },
+])(
+  "actual CLI drains its writer on $signal (group=$group)",
+  { timeout: 40000 },
+  async ({ signal, group }) => {
+    fixtureMode("hold-ignore");
+    const child = fork(
+      resolve(import.meta.dirname, "../src/index.ts"),
+      ["backup", "create", "--name", "interrupted"],
+      {
+        execArgv: ["--import", createRequire(import.meta.url).resolve("tsx/esm")],
+        detached: true,
+        cwd: root,
+        env: { ...process.env },
+        stdio: ["ignore", "pipe", "pipe", "ipc"],
+      },
     );
-    expect(await exited, output).toEqual({ code: 130, signal: null });
-    expect(() => process.kill(writer, 0)).toThrow();
-    expect(existsSync(join(root, "infra/docker/backups/interrupted"))).toBe(false);
-  } finally {
-    if (child.pid) {
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {}
+    let output = "";
+    child.stdout?.on("data", (chunk) => {
+      output = (output + chunk).slice(-4096);
+    });
+    child.stderr?.on("data", (chunk) => {
+      output = (output + chunk).slice(-4096);
+    });
+    const exited = new Promise<unknown>((resolveExit, reject) => {
+      child.once("exit", (code, exitSignal) => resolveExit({ code, signal: exitSignal }));
+      child.once("error", reject);
+    }).catch((error: unknown) => error);
+    try {
+      // The writer starts after the forked CLI transpiles and loads the CLI and
+      // core sources, which takes about 2 s cold locally and over 5 s on a busy
+      // runner: only the drain below is bounded tightly.
+      await vi.waitFor(() => expect(existsSync(join(root, "started")), output).toBe(true), {
+        timeout: 20000,
+      });
+      const writer = Number(readFileSync(join(root, "started"), "utf8"));
+      if (!child.pid) throw Error("Missing owned CLI fixture PID");
+      if (group) process.kill(-child.pid, signal);
+      else {
+        child.kill(signal);
+        child.kill(signal); // Repeat Node-only signals must not bypass draining.
+      }
+      await vi.waitFor(
+        () => expect(child.exitCode !== null || child.signalCode !== null, output).toBe(true),
+        { timeout: 5000 },
+      );
+      expect(await exited, output).toEqual({ code: 130, signal: null });
+      expect(() => process.kill(writer, 0)).toThrow();
+      expect(existsSync(join(root, "infra/docker/backups/interrupted"))).toBe(false);
+    } finally {
+      if (child.pid) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {}
+      }
+      await exited;
     }
-    await exited;
-  }
-});
+  },
+);
