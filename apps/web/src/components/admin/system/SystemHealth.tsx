@@ -301,20 +301,20 @@ function HealthContent() {
             <Typography component="h3" variant="subtitle2">
               {t("sections")}
             </Typography>
-            <Box component="ul" sx={{ m: 0, pl: 3 }}>
+            <Typography component="ul" variant="body2" sx={{ m: 0, pl: 3 }}>
               {Object.entries(latestReport.summary.sections).map(([name, status]) => (
                 <li key={name}>{t("section", { name, status })}</li>
               ))}
-            </Box>
+            </Typography>
             <Typography component="h3" variant="subtitle2">
               {t("omitted")}
             </Typography>
             {latestReport.summary.omitted.length ? (
-              <Box component="ul" sx={{ m: 0, pl: 3 }}>
+              <Typography component="ul" variant="body2" sx={{ m: 0, pl: 3 }}>
                 {[...new Set(latestReport.summary.omitted)].map((item) => (
                   <li key={item}>{item}</li>
                 ))}
-              </Box>
+              </Typography>
             ) : (
               <Typography variant="body2">{t("noneOmitted")}</Typography>
             )}
@@ -322,11 +322,11 @@ function HealthContent() {
               {t("logServices")}
             </Typography>
             {latestReport.summary.logServices.length ? (
-              <Box component="ul" sx={{ m: 0, pl: 3 }}>
+              <Typography component="ul" variant="body2" sx={{ m: 0, pl: 3 }}>
                 {latestReport.summary.logServices.map((service) => (
                   <li key={service}>{service}</li>
                 ))}
-              </Box>
+              </Typography>
             ) : (
               <Typography variant="body2">{t("noLogs")}</Typography>
             )}

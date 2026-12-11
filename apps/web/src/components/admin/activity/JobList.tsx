@@ -318,6 +318,7 @@ export function JobList() {
               size="small"
               label={t("filterSource")}
               value={sourceFilter ?? ""}
+              slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
               onChange={(event) =>
                 update(
                   {

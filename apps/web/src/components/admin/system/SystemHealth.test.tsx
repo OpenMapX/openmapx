@@ -176,6 +176,17 @@ describe("SystemHealth", () => {
     expect(screen.getByText("openmapx system diagnostics --offline").tagName).toBe("CODE");
   });
 
+  it("sets the report's lists in the card's body type", async () => {
+    installFetch();
+    mount();
+    const lists = [
+      await screen.findByText("Host: Unavailable"),
+      screen.getByText("host: agent unavailable"),
+      screen.getByText((_, node) => node?.tagName === "LI" && node.textContent === "valhalla"),
+    ].map((entry) => entry.closest("ul"));
+    for (const list of lists) expect(list).toHaveClass("MuiTypography-body2");
+  });
+
   it("skips cancelled jobs and retains the latest report when newer checks have no report", async () => {
     installFetch({
       completed: [

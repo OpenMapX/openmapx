@@ -45,33 +45,42 @@ export function AdminAttentionBell() {
         anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
         transformOrigin={{ vertical: "top", horizontal: "right" }}
       >
+        {/* Only the items scroll, so the title and Show all stay in view. */}
         <Stack
           id={id}
           role="dialog"
           aria-label={t("attentionBellTitle")}
           sx={{
-            p: 2,
-            gap: 1.5,
             width: 420,
             maxWidth: "calc(100vw - 32px)",
-            maxHeight: "min(640px, 80dvh)",
-            overflowY: "auto",
+            maxHeight: "min(640px, calc(100dvh - 96px))",
+            overflow: "hidden",
           }}
         >
-          <Typography variant="subtitle2">{t("attentionBellTitle")}</Typography>
-          {query.isPending && <LinearProgress aria-label={t("attentionBellLoading")} />}
-          {query.isError && (
-            <CompactAlert severity="error">{t("attentionBellFailed")}</CompactAlert>
-          )}
-          {query.data && (
-            <AttentionList
-              items={[...waiting, ...acknowledged].slice(0, 8)}
-              onNavigate={() => setAnchor(null)}
-            />
-          )}
-          <Button component={Link} href="/admin" size="small" onClick={() => setAnchor(null)}>
-            {t("attentionBellShowAll")}
-          </Button>
+          <Typography variant="subtitle2" sx={{ px: 2, pt: 2, pb: 1.5, flexShrink: 0 }}>
+            {t("attentionBellTitle")}
+          </Typography>
+          <Stack
+            sx={{ px: 2, pb: 1.5, gap: 1.5, flex: "1 1 auto", minHeight: 0, overflowY: "auto" }}
+          >
+            {query.isPending && <LinearProgress aria-label={t("attentionBellLoading")} />}
+            {query.isError && (
+              <CompactAlert severity="error">{t("attentionBellFailed")}</CompactAlert>
+            )}
+            {query.data && (
+              <AttentionList
+                items={[...waiting, ...acknowledged].slice(0, 8)}
+                onNavigate={() => setAnchor(null)}
+              />
+            )}
+          </Stack>
+          <Stack
+            sx={{ px: 2, py: 1, flexShrink: 0, borderTop: "1px solid", borderColor: "divider" }}
+          >
+            <Button component={Link} href="/admin" size="small" onClick={() => setAnchor(null)}>
+              {t("attentionBellShowAll")}
+            </Button>
+          </Stack>
         </Stack>
       </Popover>
     </>

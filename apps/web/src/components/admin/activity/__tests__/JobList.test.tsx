@@ -53,6 +53,12 @@ it("keeps source and type filters in the URL and sends both through the SDK", as
   );
 });
 
+it("names All in the Source filter when no source is chosen", async () => {
+  vi.stubGlobal("fetch", async () => Response.json({ jobs: [], total: 0 }));
+  mount(<JobList />);
+  expect(screen.getByLabelText("Source")).toHaveTextContent("All");
+});
+
 it("accepts a source-qualified integration type and restores it from the URL", async () => {
   history.reset("/admin/activity?tab=jobs&source=integration-task&page=3");
   const urls: URL[] = [];

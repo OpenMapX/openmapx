@@ -79,7 +79,7 @@ const operations = () => [
     severity: "warning",
     title: "The TLS certificate expires in 12 days",
     detail: null,
-    action: { label: "Open Health", href: "/admin/system/health" },
+    action: { label: "Open Deployment", href: "/admin/system/deployment" },
     raisedAt: "2026-12-09T06:00:00.000Z",
     updatedAt: "2026-12-10T06:00:00.000Z",
   }),

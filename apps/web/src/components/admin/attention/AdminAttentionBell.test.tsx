@@ -43,6 +43,32 @@ it("shows the shared error badge and the first eight items in server order", asy
   );
   expect(screen.getByRole("link", { name: "Show all" })).toHaveAttribute("href", "/admin");
 });
+it("scrolls the items inside the popover and keeps Show all outside the scrolling area", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ items })),
+  );
+  render(
+    <QueryClientProvider client={client}>
+      <AdminAttentionBell />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Attention: 2 unacknowledged items" }),
+  );
+  const scrolling = (node: Element) => {
+    for (let at: Element | null = node; at; at = at.parentElement)
+      if (getComputedStyle(at).overflowY === "auto") return at;
+    return null;
+  };
+  const dialog = screen.getByRole("dialog", { name: "Needs attention" });
+  const list = scrolling(screen.getByText("Stored item 0"));
+  expect(list).not.toBeNull();
+  expect(dialog.contains(list)).toBe(true);
+  expect(list).not.toBe(dialog);
+  expect(getComputedStyle(dialog).overflowY).not.toBe("auto");
+  expect(list?.contains(screen.getByRole("link", { name: "Show all" }))).toBe(false);
+});
 it("shows an empty state without a badge", async () => {
   vi.stubGlobal(
     "fetch",
