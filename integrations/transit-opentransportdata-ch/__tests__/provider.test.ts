@@ -1533,3 +1533,113 @@ it("does not let a delayed shared observation overwrite newer local data", async
   expect((await pending)?.shortName).toBe("IC99");
   expect((await second.getRoute("otdch:ojp:91006:H"))?.shortName).toBe("IC99");
 });
+
+describe("OJP cancellations without a GTFS-RT update", () => {
+  function serveOjp(rewrite: { stopEvent?: string; trip?: string; tripInfo?: string }) {
+    const defaultImpl = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (input: string | URL, init?: RequestInit) => {
+      const body = String(init?.body ?? "");
+      if (String(input) === GTFS_RT_ENDPOINT)
+        return new Response(
+          new Uint8Array(encodeGtfsRtFeed({ header: { gtfsRealtimeVersion: "2.0" }, entity: [] })),
+        );
+      if (
+        String(input) === OJP_ENDPOINT &&
+        rewrite.stopEvent &&
+        body.includes("OJPStopEventRequest")
+      )
+        return new Response(rewrite.stopEvent);
+      if (String(input) === OJP_ENDPOINT && rewrite.trip && body.includes("OJPTripRequest"))
+        return new Response(rewrite.trip);
+      if (String(input) === OJP_ENDPOINT && rewrite.tripInfo && body.includes("OJPTripInfoRequest"))
+        return new Response(rewrite.tripInfo);
+      if (!defaultImpl) throw new Error("missing fixture");
+      return defaultImpl(input, init);
+    });
+  }
+
+  it("marks a departure whose OJP service is cancelled", async () => {
+    const provider = await loadProvider();
+    serveOjp({
+      stopEvent: STOP_EVENT_RESPONSE_XML.replace(
+        "<OperatingDayRef>2025-02-03</OperatingDayRef>",
+        "<OperatingDayRef>2025-02-03</OperatingDayRef><Cancelled>true</Cancelled>",
+      ),
+    });
+    const departure = nth(await provider.getDepartures("otdch:8507000", 30), 0);
+    expect(departure.canceled).toBe(true);
+    expect(departure.serviceInfo?.canceled).toBe(true);
+    expect(contributorsForField(departure, "canceled").map((r) => r.sourceId)).toEqual([
+      "opentransportdata-ch-ojp",
+    ]);
+  });
+
+  it("marks a departure whose stop the service no longer calls at", async () => {
+    const provider = await loadProvider();
+    serveOjp({
+      stopEvent: STOP_EVENT_RESPONSE_XML.replace(
+        "<Order>1</Order>",
+        "<Order>1</Order><NotServicedStop>true</NotServicedStop>",
+      ),
+    });
+    const departure = nth(await provider.getDepartures("otdch:8507000", 30), 0);
+    expect(departure.canceled).toBe(true);
+    expect(departure.serviceInfo?.canceled).toBeUndefined();
+  });
+
+  it("keeps a running service uncancelled", async () => {
+    const provider = await loadProvider();
+    serveOjp({ stopEvent: STOP_EVENT_RESPONSE_XML });
+    const departure = nth(await provider.getDepartures("otdch:8507000", 30), 0);
+    expect(departure.canceled).toBeUndefined();
+  });
+
+  it("marks a journey leg whose OJP service is cancelled", async () => {
+    const provider = await loadProvider();
+    serveOjp({
+      trip: TRIP_RESPONSE_XML.replace(
+        "<VehicleRef>TRAIN:1</VehicleRef>",
+        "<VehicleRef>TRAIN:1</VehicleRef><Cancelled>true</Cancelled>",
+      ),
+    });
+    const plan = await provider.planTrip({
+      from: { lat: 46.948, lng: 7.438 },
+      to: { lat: 46.758, lng: 7.629 },
+      departureTime: "2025-02-03T14:45:00Z",
+    });
+    const legs = plan?.itineraries[0]?.legs ?? [];
+    expect(legs.map((leg) => leg.cancelled === true)).toEqual([false, true]);
+    expect(contributorsForField(nth(legs, 1), "cancelled").map((r) => r.sourceId)).toEqual([
+      "opentransportdata-ch-ojp",
+    ]);
+  });
+
+  it("cancels every stop of a journey whose OJP service is cancelled", async () => {
+    const provider = await loadProvider();
+    serveOjp({
+      tripInfo: TRIP_INFO_RESPONSE_XML.replace(
+        "</OnwardCall>\n          <Service>",
+        "</OnwardCall>\n          <Service><Cancelled>true</Cancelled>",
+      ),
+    });
+    const journey = await provider.getVehicleJourney("otdch:2025-02-03|ojp-92-12-_-j25-1-419-TA");
+    expect(journey?.stops.length).toBeGreaterThan(1);
+    expect(journey?.stops.every((stop) => stop.canceled === true)).toBe(true);
+  });
+
+  it("cancels only the stop the service no longer calls at", async () => {
+    const provider = await loadProvider();
+    serveOjp({
+      tripInfo: TRIP_INFO_RESPONSE_XML.replace(
+        "<StopPointName><Text>Münsingen</Text></StopPointName>",
+        "<StopPointName><Text>Münsingen</Text></StopPointName><NotServicedStop>true</NotServicedStop>",
+      ),
+    });
+    const journey = await provider.getVehicleJourney("otdch:2025-02-03|ojp-92-12-_-j25-1-419-TA");
+    expect(journey?.stops.map((stop) => [stop.name, stop.canceled === true])).toEqual([
+      ["Bern", false],
+      ["Münsingen", true],
+      ["Thun", false],
+    ]);
+  });
+});

@@ -14,7 +14,7 @@ import { useTranslations } from "next-intl";
 import { AttributionStrip } from "@/components/ui/AttributionStrip";
 import { BRAND } from "@/integration-api/runtime/theme";
 import { OCCUPANCY_COLOR, OCCUPANCY_KEY } from "@/lib/transitOccupancy";
-import { stopTransitTime } from "@/lib/transitTime";
+import { stopTransitTime, type TransitClockLocation } from "@/lib/transitTime";
 import { PanelDetailHeader } from "../shared/PanelDetailHeader";
 import { AlertsBanner } from "./AlertsBanner";
 import { DepartureTime } from "./DepartureTime";
@@ -24,9 +24,11 @@ import { RouteBadge } from "./RouteBadge";
 interface TripDetailViewProps {
   departure: MergedDeparture;
   onBack: () => void;
+  /** Where the departure leaves from: its time reads in that place's local clock. */
+  location?: TransitClockLocation | null;
 }
 
-export function TripDetailView({ departure, onBack }: TripDetailViewProps) {
+export function TripDetailView({ departure, onBack, location }: TripDetailViewProps) {
   const t = useTranslations("transit");
   const tc = useTranslations("common");
   const journeyQuery = useVehicleJourney(departure.tripId || null, departure.tripIds);
@@ -35,6 +37,10 @@ export function TripDetailView({ departure, onBack }: TripDetailViewProps) {
   const { data: alerts } = alertsQuery;
 
   const isCanceled = departure.canceled === true;
+  const boardStopId = departure.stop?.id;
+  const boardLocation =
+    location ??
+    (boardStopId ? journey?.stops.find((stop) => stop.stopId === boardStopId) : undefined);
   const lineColor = routeColor(departure.route, BRAND);
   // The departure's own details, such as the train number sources write into
   // the line's name, until the trip lookup says more.
@@ -85,6 +91,7 @@ export function TripDetailView({ departure, onBack }: TripDetailViewProps) {
               scheduledAt={departure.scheduledAt}
               expectedAt={departure.expectedAt}
               canceled={isCanceled}
+              location={boardLocation}
             />
             {isCanceled && (
               <Typography
@@ -415,7 +422,12 @@ export function TripDetailView({ departure, onBack }: TripDetailViewProps) {
                   />
                   {/* Time + delay */}
                   <Box sx={{ width: 62, textAlign: "right", flexShrink: 0, whiteSpace: "nowrap" }}>
-                    <DepartureTime {...time} variant="caption" canceled={isCanceledStop} />
+                    <DepartureTime
+                      {...time}
+                      variant="caption"
+                      canceled={isCanceledStop}
+                      location={stop}
+                    />
                   </Box>
                   {/* Name + platform */}
                   <Box sx={{ flex: 1, minWidth: 0 }}>

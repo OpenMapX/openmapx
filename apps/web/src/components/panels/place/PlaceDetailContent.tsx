@@ -249,7 +249,13 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
 
   // View priority: TripDetailView > LineDetail > StopBoardView > DeparturesView > StopMode > normal
   if (activeTripDep) {
-    return <TripDetailView departure={activeTripDep} onBack={() => setActiveTripDep(null)} />;
+    return (
+      <TripDetailView
+        departure={activeTripDep}
+        onBack={() => setActiveTripDep(null)}
+        location={{ lat: place.coordinates[1], lng: place.coordinates[0] }}
+      />
+    );
   }
 
   if (selectedRoute) {
@@ -270,6 +276,7 @@ function PlaceDetailContentInner({ place, isLoading, onClose }: Props) {
         title={activeStopBoard.title}
         onBack={() => setActiveStopBoard(null)}
         onDepartureClick={(dep) => setActiveTripDep(dep)}
+        location={{ lat: place.coordinates[1], lng: place.coordinates[0] }}
       />
     );
   }

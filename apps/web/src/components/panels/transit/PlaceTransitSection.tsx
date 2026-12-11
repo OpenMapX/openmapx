@@ -275,6 +275,7 @@ export function PlaceTransitSection({
                 onOpenTripDetail ? (dep) => onOpenTripDetail(dep as MergedDeparture) : undefined
               }
               hasAlert={alertRouteIds.has(dep.route.id)}
+              location={{ lat: place.coordinates[1], lng: place.coordinates[0] }}
             />
           ))}
         </Box>

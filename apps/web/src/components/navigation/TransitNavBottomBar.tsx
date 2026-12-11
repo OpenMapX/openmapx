@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { useMobileRuntime } from "@/lib/mobile/useMobileRuntime";
 import { useNavigationMutations } from "@/lib/mobile/useNavigationMutations";
+import { transitClockText } from "@/lib/transitTime";
 import { useNow } from "@/lib/useNow";
 import { NavBottomBar } from "./NavBottomBar";
 
@@ -93,7 +94,9 @@ export function TransitNavBottomBar({
       menuToggle={menuToggle}
       secondary={
         <>
-          {t("arriveAt", { time: fmt.time(arrivalMs) })}
+          {t("arriveAt", {
+            time: transitClockText(fmt.time, arrivalMs, itinerary.legs.at(-1)?.to),
+          })}
           {delayMinutes >= 1 && (
             <Box component="span" sx={{ ml: 1, color: "error.main", fontWeight: 700 }}>
               {t("delayMinutes", { minutes: delayMinutes })}

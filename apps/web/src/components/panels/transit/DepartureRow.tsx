@@ -10,6 +10,7 @@ import type { Freshness } from "@openmapx/mobility-core/freshness";
 import type { Departure, MergedDeparture, TripRemark } from "@openmapx/mobility-core/transit";
 import { useTranslations } from "next-intl";
 import { departureRealtimeEvidence } from "@/lib/transit-data-status";
+import type { TransitClockLocation } from "@/lib/transitTime";
 import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
 import { DepartureTime } from "./DepartureTime";
 import { OccupancyIndicator } from "./OccupancyIndicator";
@@ -28,6 +29,8 @@ interface DepartureRowProps {
   onClick?: (dep: Departure) => void;
   /** Show a warning indicator when the route has an active severe/critical alert. */
   hasAlert?: boolean;
+  /** Where the board is: its times read in that place's local clock. */
+  location?: TransitClockLocation | null;
 }
 
 function topRemark(remarks: TripRemark[]): TripRemark | undefined {
@@ -42,6 +45,7 @@ export function DepartureRow({
   freshness,
   queryFailed,
   now = Date.now(),
+  location,
 }: DepartureRowProps) {
   const t = useTranslations("transit");
   const isCanceled = departure.canceled === true;
@@ -113,6 +117,7 @@ export function DepartureRow({
             scheduledAt={departure.scheduledAt}
             expectedAt={departure.expectedAt}
             canceled={isCanceled}
+            location={location}
           />
           {isCanceled && (
             <Typography

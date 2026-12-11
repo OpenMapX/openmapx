@@ -13,6 +13,7 @@ import type { Departure, MergedDeparture } from "@openmapx/mobility-core/transit
 import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
+import type { TransitClockLocation } from "@/lib/transitTime";
 import { useNow } from "@/lib/useNow";
 import { useSearchBarClearance } from "../searchBarClearance";
 import { AlertsBanner } from "./AlertsBanner";
@@ -24,6 +25,8 @@ interface StopBoardViewProps {
   title: string;
   onBack: () => void;
   onDepartureClick: (departure: MergedDeparture) => void;
+  /** Where the stop is: its times read in that place's local clock. */
+  location?: TransitClockLocation | null;
 }
 
 function toMergedDeparture(departure: Departure): MergedDeparture {
@@ -36,7 +39,13 @@ function toMergedDeparture(departure: Departure): MergedDeparture {
   };
 }
 
-export function StopBoardView({ stopId, title, onBack, onDepartureClick }: StopBoardViewProps) {
+export function StopBoardView({
+  stopId,
+  title,
+  onBack,
+  onDepartureClick,
+  location,
+}: StopBoardViewProps) {
   const t = useTranslations("transit");
   const tc = useTranslations("common");
   const now = useNow(30_000);
@@ -174,6 +183,7 @@ export function StopBoardView({ stopId, title, onBack, onDepartureClick }: StopB
                   queryFailed={activeQuery.isError}
                   onClick={(item) => onDepartureClick(toMergedDeparture(item))}
                   hasAlert={alertRouteIds.has(departure.route.id)}
+                  location={location}
                 />
               </Box>
             ))}

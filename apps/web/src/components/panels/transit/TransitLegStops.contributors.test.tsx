@@ -8,7 +8,8 @@ vi.mock("next-intl", () => ({
 vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
   useDateTimeFormat: () => ({ time: (value: unknown) => value }),
 }));
-vi.mock("@openmapx/core", () => ({
+vi.mock("@openmapx/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core")>()),
   useVehicleJourney: () => ({
     data: {
       stops: [

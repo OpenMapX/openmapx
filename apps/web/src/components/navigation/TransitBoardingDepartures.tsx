@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { PanelSectionTitle } from "@/components/panels/shared/PanelSectionTitle";
 import { DepartureRow } from "@/components/panels/transit/DepartureRow";
 import { TransitQueryNotice } from "@/components/panels/transit/TransitDataStatus";
+import type { TransitClockLocation } from "@/lib/transitTime";
 import { useNow } from "@/lib/useNow";
 
 /** How many upcoming departures to list. */
@@ -22,11 +23,14 @@ export function TransitBoardingDepartures({
   stopName,
   targetTripId,
   targetRouteShortName,
+  location,
 }: {
   stopId: string;
   stopName: string;
   targetTripId?: string;
   targetRouteShortName?: string;
+  /** Where the stop is: its times read in that place's local clock. */
+  location?: TransitClockLocation | null;
 }) {
   const t = useTranslations("navigation");
   const now = useNow(30_000);
@@ -67,6 +71,7 @@ export function TransitBoardingDepartures({
           now={now}
           freshness={query.freshness}
           queryFailed={query.isError}
+          location={location}
         />
       ))}
     </Box>

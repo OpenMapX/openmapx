@@ -201,6 +201,7 @@ export function PlaceDeparturesView({
                   queryFailed={activeQuery.isError}
                   onClick={(dep) => onDepartureClick(dep as MergedDeparture)}
                   hasAlert={alertRouteIds.has(dep.route.id)}
+                  location={{ lat: place.coordinates[1], lng: place.coordinates[0] }}
                 />
               </Box>
             ))}

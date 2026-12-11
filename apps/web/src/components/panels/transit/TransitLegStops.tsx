@@ -109,6 +109,7 @@ export function TransitLegStops({ tripId, stopCount, fromStopId, toStopId }: Tra
                     {...stopTransitTime(stop)}
                     variant="caption"
                     canceled={stop.canceled}
+                    location={stop}
                   />
                 </Box>
                 <Box sx={{ flex: 1, minWidth: 0 }}>

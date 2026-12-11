@@ -7,7 +7,10 @@ vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 vi.mock("@/integration-api/runtime/useDateTimeFormat", () => ({
   useDateTimeFormat: () => ({ time: (v: string) => v.slice(11, 16) }),
 }));
-vi.mock("@openmapx/core", () => ({ routeColor: () => "#333333" }));
+vi.mock("@openmapx/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@openmapx/core")>()),
+  routeColor: () => "#333333",
+}));
 
 const bus: MergedDeparture = {
   tripId: "ms:b1",
