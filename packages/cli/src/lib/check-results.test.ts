@@ -14,6 +14,7 @@ const base: CheckFacts = {
   probes: new Map(),
   storage: null,
   logDrivers: new Map(),
+  containerLoggingValue: null,
 };
 
 const criticalStorage: CheckFacts["storage"] = {
@@ -156,6 +157,29 @@ describe("collectChecks", () => {
       ["service.health:osrm", "pass"],
     ]);
   });
+
+  it("warns about a logging value this release does not know", () => {
+    expect(
+      collectChecks({ ...base, containerLoggingValue: "journald" }).find(
+        (c) => c.id === "logging.mode",
+      ),
+    ).toMatchObject({
+      status: "warn",
+      message:
+        "OPENMAPX_CONTAINER_LOGGING=journald is not known to this release; Docker's daemon default applies",
+    });
+    expect(
+      collectChecks({ ...base, containerLoggingValue: null }).find((c) => c.id === "logging.mode")
+        ?.status,
+    ).toBe("pass");
+    expect(
+      collectChecks({ ...base, containerLoggingValue: "daemon" }).find(
+        (c) => c.id === "logging.mode",
+      )?.status,
+    ).toBe("pass");
+    const passing = collectChecks(base).find((c) => c.id === "logging.mode");
+    expect(diagnosticCheckSchema.safeParse(passing).success).toBe(true);
+  });
 });
 
 describe("parseLogDrivers", () => {
@@ -190,11 +214,13 @@ describe("printCheckReport", () => {
       rows: [{ Service: "api", State: "running", Health: "healthy" }],
       storage: criticalStorage,
       logDrivers: new Map([["api", { driver: "json-file", maxSize: null }]]),
+      containerLoggingValue: "journald",
     };
     printCheckReport(facts, collectChecks(facts), { probe: false });
     const printed = errors.mock.calls.flat().map(String).join("\n");
     expect(printed).toContain("Storage data: 1.86 GB free of 93.13 GB (2 %)");
     expect(printed).toContain("Logging api: json-file without max-size");
+    expect(printed).toContain("OPENMAPX_CONTAINER_LOGGING=journald is not known to this release");
     expect(printed).not.toContain("✗");
   });
 });

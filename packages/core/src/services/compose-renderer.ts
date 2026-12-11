@@ -11,6 +11,11 @@ import {
 import { serviceConfigEnvName } from "./config-env-names";
 import { configSchemaKeys } from "./config-resolver";
 import { resolveConsumesDependencies } from "./consumes-dependencies";
+import {
+  type ContainerLoggingMode,
+  DEFAULT_CONTAINER_LOGGING,
+  readContainerLoggingMode,
+} from "./container-logging";
 import { serviceContainerName, serviceNetworkAlias } from "./core-service-ids";
 import { STACK_PROJECT } from "./deployment";
 import {
@@ -381,6 +386,14 @@ export interface RenderContext {
    */
   externalProxyNetwork?: string | null;
   /**
+   * Log driver of the containers whose manifest sets no `logging` (see
+   * `container-logging.ts`): `local` writes the rotating default, `daemon`
+   * leaves the driver to the Docker daemon. `undefined` reads
+   * `OPENMAPX_CONTAINER_LOGGING`; `null` writes the default regardless of the
+   * environment.
+   */
+  containerLogging?: ContainerLoggingMode | null;
+  /**
    * IPv4 subnet of the extensions network, as `.env` sets it; `undefined`
    * means the default. Rendered into the network and into the environment of
    * the built-ins that exclude it from their trusted proxies, never read from
@@ -399,6 +412,11 @@ export interface RenderContext {
 function externalProxyNetwork(ctx: RenderContext): string | undefined {
   if (ctx.externalProxyNetwork === null) return undefined;
   return ctx.externalProxyNetwork ?? readExternalProxyNetwork();
+}
+
+function containerLoggingMode(ctx: RenderContext): ContainerLoggingMode {
+  if (ctx.containerLogging === null) return "local";
+  return ctx.containerLogging ?? readContainerLoggingMode();
 }
 
 /**
@@ -1092,7 +1110,14 @@ export function renderServiceSnippet(
     );
   }
 
+  // A manifest's own block wins; a community one only renders once its
+  // installation approved the `logging` grant.
   if (c.logging) snippet.logging = c.logging;
+  else if (containerLoggingMode(ctx) === "local")
+    snippet.logging = {
+      driver: DEFAULT_CONTAINER_LOGGING.driver,
+      options: { ...DEFAULT_CONTAINER_LOGGING.options },
+    };
   const limits = resolveServiceRuntimeResources(m, resolved ?? {});
   if (limits.memory || limits.cpus || c.gpu) {
     const resources: NonNullable<NonNullable<typeof snippet.deploy>["resources"]> = {};

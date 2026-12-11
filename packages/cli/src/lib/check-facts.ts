@@ -487,5 +487,6 @@ export async function gatherCheckFacts(input: {
     probes,
     storage: await instanceStorage(infraDir),
     logDrivers: await runningLogDrivers(rows),
+    containerLoggingValue: coreServices.readContainerLoggingValue(process.env),
   };
 }

@@ -14,7 +14,7 @@ administration page to start a fresh operation with its normal confirmations.
 **Structured checks.** `openmapx check --json` prints the checks as one JSON
 document, `{"checks": [...]}`, on a single stdout line. Each check has an `id`
 (`env.owner`, `env.mode`, `deployment.state`, `service-files`,
-`integrations.unloaded`, `deployment.user`, and per service
+`integrations.unloaded`, `deployment.user`, `logging.mode`, and per service
 `service.state:<id>`, `service.health:<id>`, `service.probe:<id>` and
 `logging:<id>`, per filesystem `storage:<filesystem>`), an optional `service`,
 a `status` (`pass`, `warn` or `fail`) and a `message` of at most 500
@@ -28,6 +28,27 @@ warnings (⚠); passing storage results print as information.
 The operations agent's `system.diagnostics` now runs `openmapx check --json`
 and returns those checks, each message redacted, instead of an empty list; the
 result holds up to 1,024 checks. The Health page renders their ids, statuses and messages.
+
+**Container log rotation.** Every rendered container now logs with Docker's
+`local` driver, rotated at 20 MB per file and 5 files, instead of Docker's
+non-rotating `json-file` default. The six built-in services that set their own
+`json-file` rotation (BRouter, Dawarich and its Sidekiq worker, MOTIS, MOTIS
+staging and Overpass) use the same default now. A community service keeps the
+`logging` block of its manifest only when its installation approved the
+`logging` grant, as before; otherwise it gets the default too. The new `.env`
+setting `OPENMAPX_CONTAINER_LOGGING=daemon` writes no log settings, so the Docker
+daemon's own default applies; the operations agent receives it with the other
+deployment settings. A value this release does not know also leaves the driver to
+the daemon, and the new check `logging.mode` warns about it.
+
+A container keeps the log driver it was created with. Each existing container
+moves to the `local` driver when it is recreated, for example when an update
+replaces it, by **Apply** or **Recreate** on its service page, or by
+`openmapx services update <id>`; Compose sees the changed configuration and
+recreates it. Until then `openmapx check` warns `logging:<id>` for each running
+container that still logs with `json-file` without `max-size`. Service logs, the
+logs stream and the diagnostics report read through `docker logs`, which reads
+the `local` driver.
 
 **Health page.** System → Health replaces Diagnostics at `/admin/system/health`. It shows one storage bar per filesystem, shared paths, free bytes and inodes, with links to Data and Backups. **Run checks** shows the latest successful diagnostics checks; **Create report** adds a filtered report. Its preview shows section availability, omissions and included service logs from `reportSummary`, and **Download** opens the audited report route. Both actions wait while a diagnostics job is active. English and German are available; an unavailable agent leaves storage unavailable and the last results readable.
 
@@ -327,11 +348,15 @@ available.
 
 Scripts that read `system.diagnostics` results or parse the output of
 `openmapx check`, clients that submit diagnostics requests, and clients that
-read `attention` or `systemHealth` from `GET /api/admin/overview`.
+read `attention` or `systemHealth` from `GET /api/admin/overview`. Hosts that
+set a log driver for every container in Docker's `daemon.json` get the `local`
+driver on each container OpenMapX recreates.
 
 ## Required action
 
-Only for scripts and API clients. Scripts that parse `openmapx check` output
+A host that ships container logs through a driver set in `daemon.json` sets
+`OPENMAPX_CONTAINER_LOGGING=daemon` in `infra/docker/.env` before updating.
+Otherwise, only for scripts and API clients. Scripts that parse `openmapx check` output
 should switch to `openmapx check --json` and read the document instead of the
 exit code. Clients of `GET /api/admin/overview` that read `attention[].type`,
 `message`, `target` or `job` must read the stored item fields instead, or use

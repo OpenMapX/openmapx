@@ -9,6 +9,7 @@ import {
   type DiagnosticCheck,
   diagnosticCheckSchema,
 } from "@openmapx/core/ops";
+import { services as coreServices } from "@openmapx/core/server";
 import type { StorageStatus } from "@openmapx/core/storage";
 import { formatBytes } from "./backup-common";
 import { skippedProbeDetail } from "./check-facts";
@@ -28,6 +29,8 @@ export interface CheckFacts {
   storage: StorageStatus | null;
   /** The log driver of each running container, by service id. */
   logDrivers: ReadonlyMap<string, { driver: string; maxSize: string | null }>;
+  /** `OPENMAPX_CONTAINER_LOGGING`, trimmed, or null when it is unset or blank. */
+  containerLoggingValue: string | null;
 }
 
 function bounded(message: string): string {
@@ -148,6 +151,22 @@ export function collectChecks(facts: CheckFacts): DiagnosticCheck[] {
     checks.push(check(`storage:${filesystem.id}`, status, storageMessage(filesystem)));
   }
 
+  checks.push(
+    coreServices.isKnownContainerLoggingValue(facts.containerLoggingValue)
+      ? check(
+          "logging.mode",
+          "pass",
+          facts.containerLoggingValue === null
+            ? "Containers log with the local driver, rotated"
+            : `${coreServices.CONTAINER_LOGGING_ENV}=${facts.containerLoggingValue}: Docker's daemon default applies`,
+        )
+      : check(
+          "logging.mode",
+          "warn",
+          `${coreServices.CONTAINER_LOGGING_ENV}=${facts.containerLoggingValue} is not known to this release; Docker's daemon default applies`,
+        ),
+  );
+
   for (const [service, { driver, maxSize }] of facts.logDrivers) {
     if (!serviceIdSchema.safeParse(service).success) continue;
     checks.push(
@@ -220,6 +239,8 @@ export function printCheckReport(
       else if (!options.problemsOnly) log.info(line);
     } else if (entry.id.startsWith("logging:") && entry.status !== "pass") {
       log.warn(`Logging ${entry.id.slice("logging:".length)}: ${entry.message}`);
+    } else if (entry.id === "logging.mode" && entry.status !== "pass") {
+      log.warn(entry.message);
     }
   }
   if (options.problemsOnly) return;

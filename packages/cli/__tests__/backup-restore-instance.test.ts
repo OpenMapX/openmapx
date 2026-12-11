@@ -91,6 +91,7 @@ function healthyFacts(overrides: Partial<CheckFacts> = {}): CheckFacts {
     probes: new Map(),
     storage: null,
     logDrivers: new Map(),
+    containerLoggingValue: null,
     ...overrides,
   };
 }

@@ -26,6 +26,7 @@ const facts: CheckFacts = {
   probes: new Map(),
   storage: null,
   logDrivers: new Map(),
+  containerLoggingValue: null,
 };
 
 let stdout: string[];

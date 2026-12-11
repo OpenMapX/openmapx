@@ -215,6 +215,35 @@ output live, tailing the most recent lines. It uses the same output as the equiv
 finish or diagnose a container that won't come up. Full coverage is in
 [Services administration](./services-administration.md).
 
+### Container log rotation
+
+Docker's default `json-file` log driver never rotates, so a busy container's log
+can fill the disk. OpenMapX therefore gives every container Docker's `local` log
+driver, rotated at 20 MB per file and 5 files per container (`max-size` `20m`,
+`max-file` `5`). Built-in services use this default; a community service keeps
+the `logging` block of its manifest only when its installation approved the
+`logging` grant.
+
+To leave the log driver to the Docker daemon instead, set
+`OPENMAPX_CONTAINER_LOGGING=daemon` in `infra/docker/.env`. Containers then get
+no log settings from OpenMapX, and the daemon's default from
+`/etc/docker/daemon.json` applies, for example a host that ships logs through
+journald, syslog or a logging plugin. A value this release does not know also
+leaves the driver to the daemon, and `openmapx check` warns about it
+(`logging.mode`).
+
+A container keeps the log driver it was created with. A change, including the
+move to `local` when updating from a release without this default, takes effect
+when the container is recreated: **Apply** or **Recreate** on its service page,
+or `openmapx services update <id>`. Until then `openmapx check` warns about each
+running container that still logs with `json-file` without `max-size`
+(`logging:<id>`).
+
+The service **Logs** tab, `services logs` and the diagnostics report read logs
+through `docker logs`, which reads the `local` driver. With a daemon driver that
+keeps no local copy (dual logging turned off in `daemon.json`), these show no
+lines; read the logs where the daemon ships them.
+
 ### Application logs
 
 Open **Activity → Application Logs** for the API and integration log stream. It renders the API's structured (pino) log stream with a console-style view:

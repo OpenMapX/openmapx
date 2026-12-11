@@ -241,6 +241,15 @@ export {
 } from "./configuration-schema";
 export { inspectListedContainers, isNoSuchContainerError } from "./container-inspection";
 export {
+  CONTAINER_LOGGING_ENV,
+  type ContainerLoggingMode,
+  DEFAULT_CONTAINER_LOGGING,
+  isKnownContainerLoggingValue,
+  KNOWN_CONTAINER_LOGGING_VALUES,
+  readContainerLoggingMode,
+  readContainerLoggingValue,
+} from "./container-logging";
+export {
   type ContainerBindMounts,
   readContainerBindMounts,
 } from "./container-mounts";
