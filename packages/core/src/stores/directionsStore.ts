@@ -153,6 +153,8 @@ export interface DirectionsState {
   routingProvider: string | null;
   setRoutingProvider: (integrationId: string | null) => void;
   transitItineraries: TripItinerary[];
+  /** Chosen legs across all segments, for map display only. */
+  transitChainPreview: Pick<TripItinerary, "legs"> | null;
   transitTimeMode: "now" | "depart" | "arrive";
   transitReference: TransitReferenceParams | null;
   pendingTransitSelection: PendingTransitSelection | null;
@@ -352,6 +354,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
     activeRouteIndex: 0,
     routingProvider: null,
     setRoutingProvider: (routingProvider) => set({ routingProvider, activeRouteIndex: 0 }),
+    transitChainPreview: null,
     transitItineraries: [],
     transitTimeMode: "now",
     transitReference: null,
@@ -435,6 +438,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
           { id: newWaypointId(), coords: origin, label: first.name, type: "origin" },
           { id: newWaypointId(), coords: destination, label: last.name, type: "destination" },
         ]),
+        transitChainPreview: null,
         transitItineraries: itineraries,
         activeItineraryIndex: index,
         transitPreferredModes: preferred,
@@ -486,6 +490,7 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
         evSocStartPct: 80,
         evSocArrivalMinPct: 10,
         evForceNonExclusive: false,
+        transitChainPreview: null,
         transitItineraries: [],
         activeItineraryIndex: 0,
         transitTimeMode: "now" as const,

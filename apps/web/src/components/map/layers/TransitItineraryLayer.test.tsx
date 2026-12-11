@@ -119,6 +119,39 @@ describe("TransitItineraryLayer", () => {
     expect(state.fitBounds).toHaveBeenCalledTimes(1);
   });
 
+  it("refines two sections of the same trip independently across a via stop", async () => {
+    const bus = nth(nth(state.directions.transitItineraries, 0).legs, 1);
+    const section = (from: string, to: string) => ({
+      ...bus,
+      tripId: "through-service",
+      from: { ...bus.from, stopId: from },
+      to: { ...bus.to, stopId: to },
+    });
+    state.directions.transitItineraries = [{ legs: [section("A", "B"), section("B", "C")] }];
+    const first = {
+      type: "LineString",
+      coordinates: [
+        [8, 50],
+        [9, 51],
+      ],
+    };
+    const second = {
+      type: "LineString",
+      coordinates: [
+        [9, 51],
+        [10, 52],
+      ],
+    };
+    state.get.mockResolvedValueOnce({ data: first }).mockResolvedValueOnce({ data: second });
+    render(<TransitItineraryLayer />);
+    await waitFor(() =>
+      expect(features("transit-itinerary-source")).toMatchObject([
+        { geometry: first },
+        { geometry: second },
+      ]),
+    );
+  });
+
   it("draws nothing and keeps the camera for an itinerary without legs", () => {
     state.directions = { ...state.directions, transitItineraries: [{ legs: [] }] };
     render(<TransitItineraryLayer />);

@@ -160,6 +160,7 @@ export function useTransitPlanRequest({
   const planArgs = { numItineraries: effectiveNumItineraries, ...replanOptions };
 
   return {
+    allWaypointsFilled,
     origin,
     destination,
     /** The debounced departure time, set only while transit plans a depart-at trip. */

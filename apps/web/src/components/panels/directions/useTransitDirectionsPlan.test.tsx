@@ -2,7 +2,9 @@ import { apiClient, useDirectionsStore } from "@openmapx/core";
 import type { TripItinerary, TripPlan } from "@openmapx/mobility-core/transit";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createQueryWrapper, createTestQueryClient, nth } from "@/test";
+import { TransitItineraryLayer } from "@/components/map/layers/TransitItineraryLayer";
+import { selectTransitItineraryOnMap } from "@/integration-api/map/useTransitItineraryOnMap";
+import { createFakeMap, createQueryWrapper, createTestQueryClient, nth, render } from "@/test";
 import {
   signTransitPageToken,
   transitRequestFingerprint,
@@ -14,6 +16,16 @@ import {
   type TransitDirectionsSnapshot,
   useTransitDirectionsPlan,
 } from "./useTransitDirectionsPlan";
+
+const map = createFakeMap({ styleLoaded: true });
+const fitBounds = vi.fn();
+const mapRef = { current: map.map };
+vi.mock("@/integration-api/map/MapContext", () => ({
+  useMap: () => ({ mapRef, mapReady: true, styleVersion: 0, fitBounds }),
+}));
+vi.mock("@/integration-api/overlay/useRenderedMapAttributions", () => ({
+  useRenderedMapAttributions: vi.fn(),
+}));
 
 const mocks = vi.hoisted(() => ({
   plan: vi.fn(),
@@ -92,6 +104,78 @@ afterEach(() => {
 });
 
 describe("transit planning controller", () => {
+  it("replaces a direct map preview with just the chosen chain legs and clears stale geometry on edits", () => {
+    const store = useDirectionsStore.getState();
+    store.setMode("transit");
+    const direct = nth(providerPlanSelection().plan.data.itineraries, 0);
+    const leg = nth(direct.legs, 0);
+    const hop = (id: string, coordinates: [number, number][]) =>
+      itinerary(id, {
+        legs: [{ ...leg, tripId: undefined, geometry: { type: "LineString", coordinates } }],
+      });
+    const first = hop("first", [
+      [13, 52],
+      [12, 51],
+    ]);
+    const second = hop("second", [
+      [12, 51],
+      [14, 53],
+    ]);
+    const ordinary = hop("direct", [
+      [13, 52],
+      [14, 53],
+    ]);
+    mocks.plan.mockReturnValue({ data: response([ordinary]) });
+    const view = renderHook((props: TransitDirectionsSnapshot) => useTransitDirectionsPlan(props), {
+      initialProps: snapshot(),
+    });
+    render(<TransitItineraryLayer />);
+    const features = () =>
+      (
+        map.state.sources.get("transit-itinerary-source")?.data as
+          | { features: unknown[] }
+          | undefined
+      )?.features ?? [];
+    expect(features()).toHaveLength(1);
+    mocks.plan.mockReturnValue({ data: undefined });
+    act(() => store.addWaypoint(0));
+    view.rerender(snapshot());
+    expect(features()).toHaveLength(0);
+    expect(lastPlan().origin).toBeNull();
+    act(() => store.setWaypoint(1, [12, 51], "Via"));
+    view.rerender(snapshot());
+    expect(selectTransitItineraryOnMap(useDirectionsStore.getState())).toBe(false);
+    mocks.chain.mockReturnValue({
+      data: {
+        segments: [
+          { itinerary: first, alternatives: [ordinary] },
+          { itinerary: second, alternatives: [] },
+        ],
+      },
+    });
+    view.rerender(snapshot());
+    expect(features()).toMatchObject([
+      { geometry: first.legs[0]?.geometry },
+      { geometry: second.legs[0]?.geometry },
+    ]);
+    expect(selectTransitItineraryOnMap(useDirectionsStore.getState())).toBe(true);
+    expect(fitBounds).toHaveBeenLastCalledWith(
+      [
+        [12, 51],
+        [14, 53],
+      ],
+      80,
+    );
+    mocks.chain.mockReturnValue({ data: undefined, isError: true });
+    act(() => store.setWaypoint(1, [11, 50], "New via"));
+    view.rerender(snapshot());
+    expect(features()).toHaveLength(0);
+    mocks.plan.mockReturnValue({ data: response([ordinary]) });
+    act(() => store.removeWaypoint(1));
+    view.rerender(snapshot());
+    expect(features()).toHaveLength(1);
+  });
+
   it("uses only point-to-point acquisition for an ordinary two-stop trip", () => {
     const view = renderHook(() => useTransitDirectionsPlan(snapshot()));
     expect(view.result.current.isChained).toBe(false);
