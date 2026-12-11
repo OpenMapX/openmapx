@@ -1,5 +1,6 @@
 import {
   type ConnectorStandard,
+  type EvDirectionsResult,
   type EvVehicleSpec,
   type JunctionLookupResult,
   type LngLat,
@@ -33,7 +34,7 @@ import {
   type ParsedDirectionsRequest,
   parseDirectionsRequest,
 } from "./directions-request.js";
-import { runEvPlan } from "./ev-plan.js";
+import { EvNoRouteError, runEvPlan } from "./ev-plan.js";
 import {
   buildJunctionsQuery,
   JUNCTION_CACHE_TTL_SECONDS,
@@ -1191,21 +1192,20 @@ export function setup(ctx: HostIntegrationContext): void {
         let result: Awaited<ReturnType<typeof runEvPlan>> | undefined;
         // An engine that finds no route says so; the next one may still route
         // the trip, so its answer is kept until none does.
-        let noRoute: Awaited<ReturnType<typeof runEvPlan>> | undefined;
+        let noRoute: EvNoRouteError | undefined;
         let lastError: unknown;
         for (const resolved of chain) {
           try {
             // Re-run the entire plan for the next provider. This makes the base
             // route, charger matrix, and final route use one provider and one
             // freshly evaluated road-condition request contract.
-            const planned = await runEvPlan(ctx, () => [resolved], planArgs);
-            if (planned.routes.length === 0) {
-              noRoute ??= planned;
-              continue;
-            }
-            result = planned;
+            result = await runEvPlan(ctx, () => [resolved], planArgs);
             break;
           } catch (error) {
+            if (error instanceof EvNoRouteError) {
+              noRoute ??= error;
+              continue;
+            }
             if ((error as { status?: number }).status === 400) throw error;
             lastError = routingChainError(lastError, error);
             ctx.log.warn(
@@ -1214,7 +1214,23 @@ export function setup(ctx: HostIntegrationContext): void {
             );
           }
         }
-        result ??= noRoute;
+        if (!result && noRoute) {
+          const empty: EvDirectionsResult = {
+            routes: [],
+            activeRouteIndex: 0,
+            waypoints: planArgs.waypoints,
+            provider: noRoute.provider,
+            ...(noRoute.roadConditionImpact
+              ? { roadConditionImpact: noRoute.roadConditionImpact }
+              : {}),
+            stops: [],
+            totals: { contributors: [], driveSeconds: 0, chargeSeconds: 0, energyKwh: 0 },
+            warnings: [],
+          };
+          reply.header("Cache-Control", "no-store");
+          reply.send(empty);
+          return;
+        }
         if (!result) {
           throw lastError ?? Object.assign(new Error("no routing provider"), { status: 503 });
         }
