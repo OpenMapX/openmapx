@@ -164,8 +164,7 @@ describe("SystemMaintenance", () => {
     expect(markup).toContain("Update OpenMapX");
     expect(markup).toContain("Update available");
     expect(markup).toContain("1 update available");
-    expect(markup).toContain("Deep diagnostics");
-    expect(markup).toContain("Host-control readiness");
+    expect(markup).not.toContain("Run diagnostics");
   });
 
   it("lets the update replace an outdated agent first", async () => {
@@ -186,7 +185,7 @@ describe("SystemMaintenance", () => {
       render(<SystemMaintenance />);
       expect(screen.getByRole("button", { name: "Update OpenMapX" })).toBeDisabled();
       expect(screen.getByRole("alert")).toHaveTextContent("Host update required");
-      expect(screen.getByRole("alert")).toHaveTextContent("Inspect Activity and host diagnostics");
+      expect(screen.getByRole("alert")).toHaveTextContent("Inspect Activity and the Health page");
       expect(screen.getByRole("alert")).not.toHaveTextContent("system update");
       expect(screen.getByRole("link", { name: "Host recovery guide" })).toHaveAttribute(
         "href",

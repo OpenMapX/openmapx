@@ -446,7 +446,7 @@ integration's configuration schema only while its `manifest.json` has exactly
 the recorded bytes; `api` serves only the files whose bytes match. File
 owners and modes in the store decide nothing. An integration the
 agent did not install, or whose files changed, is left out and reported (in the
-agent's startup log and in **Run diagnostics**) without affecting the others.
+agent's startup log and in the checks on **System → Health**) without affecting the others.
 Install it again to fix it.
 
 Each record also names its owner: the extension that installed it, or the

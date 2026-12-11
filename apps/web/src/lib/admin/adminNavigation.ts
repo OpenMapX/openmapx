@@ -52,7 +52,7 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
   destination("deployment", "/admin/system/deployment", "system", true),
   destination("updates", "/admin/system/updates", "system", true),
   destination("backups", "/admin/system/backups", "system", true),
-  destination("diagnostics", "/admin/system/diagnostics", "system", true),
+  destination("health", "/admin/system/health", "system", true),
   destination("cache", "/admin/system/cache", "system"),
   destination("configuration-transfer", "/admin/system/configuration-transfer", "system"),
 ];

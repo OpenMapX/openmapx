@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { crc32, deflateSync } from "node:zlib";
+import {
+  HEALTH_REPORT_ID,
+  HEALTH_STATES,
+  healthFixture,
+  healthReport,
+} from "./admin-health-fixtures.mts";
 import { installedUiCapabilities, installedUiPayload } from "./installed-ui-payload.mts";
 
 /**
@@ -150,8 +156,19 @@ function fixtureApiStatus(raw: string | undefined): number | undefined {
 }
 const apiStatusOverride = fixtureApiStatus(process.env.FIXTURE_API_STATUS);
 
+/** Select a deterministic Health page with FIXTURE_HEALTH_STATE; the default includes a report. */
+const healthState = process.env.FIXTURE_HEALTH_STATE ?? "report";
+if (!HEALTH_STATES.some((state) => state === healthState))
+  throw new Error(`FIXTURE_HEALTH_STATE must be one of ${HEALTH_STATES.join(", ")}.`);
+
 type Body = string | Uint8Array | object | null;
-type Answer = { status?: number; body: Body; contentType?: string; nosniff?: boolean };
+type Answer = {
+  status?: number;
+  body: Body;
+  contentType?: string;
+  nosniff?: boolean;
+  downloadName?: string;
+};
 type Route = (url: URL) => Answer;
 
 const json = (body: Body, status = 200) => ({ status, body });
@@ -510,6 +527,13 @@ function installedUiFile(root: URL, relativePath: string): Answer | undefined {
 }
 
 function resolve(url: URL, request: IncomingMessage): Answer | undefined {
+  const health = healthFixture(healthState, url, request.method ?? "GET");
+  if (health) return health;
+  if (url.pathname === `/api/admin/system/diagnostics/${HEALTH_REPORT_ID}/report`)
+    return {
+      body: healthReport(),
+      downloadName: "openmapx-diagnostics-fixture.json",
+    };
   if (BACKUP_LIST_UNAVAILABLE && url.pathname === "/api/admin/services/backups")
     return json({ error: "The operations agent cannot list the backup store" }, 503);
   const stats = serviceStats(url.pathname);
@@ -564,6 +588,7 @@ function send(
   body: Body,
   contentType = "application/json",
   nosniff = false,
+  downloadName?: string,
 ): void {
   const allowedOrigin = request.headers.origin;
   response.writeHead(status, {
@@ -571,6 +596,7 @@ function send(
     // What the admin API sends; contracts such as coverage require it.
     "cache-control": "private, no-store",
     ...(nosniff ? { "x-content-type-options": "nosniff" } : {}),
+    ...(downloadName ? { "content-disposition": `attachment; filename="${downloadName}"` } : {}),
     ...(allowedOrigin
       ? {
           "access-control-allow-origin": allowedOrigin,
@@ -594,7 +620,15 @@ const server = createServer((request, response) => {
   }
   const answer = resolve(url, request);
   if (answer) {
-    send(request, response, answer.status ?? 200, answer.body, answer.contentType, answer.nosniff);
+    send(
+      request,
+      response,
+      answer.status ?? 200,
+      answer.body,
+      answer.contentType,
+      answer.nosniff,
+      answer.downloadName,
+    );
     return;
   }
   // Line breaks in a request target would forge extra log lines.

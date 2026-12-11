@@ -492,14 +492,16 @@ back to the release's file.
   The one exception is Traefik's dynamic directory. A YAML or TOML file there,
   such as `traefik/config/dynamic/auth.yml`, is added to Traefik's
   configuration. `generated-routes.yml` is render's own.
-- Render's output, the operations agent's log, `openmapx check` and
-  **Run diagnostics** list the overrides in use, by name only. That list is
-  information. A changed release file under an override, or an ignored
-  override, is a warning (⚠), and so is shown apart in Run diagnostics.
+- Render's output, the operations agent's log and `openmapx check` list the
+  overrides in use, by name only. That list is information. In
+  `openmapx check --json` and in **Run checks** on **System → Health** it is
+  the message of the `service-files` check, which passes while the list is
+  only information. A changed release file under an override, or an ignored
+  override, makes that check a warning (⚠).
 
 **When a release changes a file you override.** The agent's state records, for
 each override, the release file it replaced. When a later release changes that
-file, render, `check` and Run diagnostics say so, and the override keeps
+file, render, `check` and Health's checks say so, and the override keeps
 replacing it. Compare your override with the new release file, carry over what
 you need, and save the override again. **Editing the override is how you
 acknowledge the release's change**: render then records the current release

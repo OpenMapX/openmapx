@@ -589,8 +589,9 @@ instance was set up (its first account was created, or, before that, from
 before the API started) is not taken, so a new instance's first scheduled
 backup runs at its first slot after setup.
 
-**While a backup runs**, scheduled or manual, **Collect diagnostics** and the
-update check stay available, because both only read. Other host changes, such
+**While a backup runs**, scheduled or manual, **Run checks** and **Create
+report** on System → Health and the update check stay available, because they
+only read. Other host changes, such
 as an update, are refused with a 409 that names the backup job. A manual
 backup, restore, deletion or prune, and an extension update that takes a
 backup, are refused with a 409 naming the scheduled backup that holds the

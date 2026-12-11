@@ -43,6 +43,10 @@ const ALLOWED: Record<string, string[]> = {
   "components/admin/data/DataWorkspace.tsx": ["entry.href"],
   "components/admin/shared/AdminTopicNavigation.tsx": ["entry.href"],
   "components/admin/activity/JobList.tsx": ["selection.returnTo"],
+  // jobOriginPage returns a fixed admin path, encoding a service id and refusing dot segments.
+  "components/admin/activity/JobDetail.tsx": ["originPage"],
+  // The API base joined with the SDK's diagnostics report route, whose job id it encodes.
+  "components/admin/system/SystemHealth.tsx": ["downloadHref"],
   // adminJobHref validates the source/id and encodes every runtime part into an internal query.
   "components/admin/activity/AdminJobLink.tsx": ["adminJobHref({ id, source, returnTo })"],
   "components/admin/activity/AdminJobTray.tsx": [

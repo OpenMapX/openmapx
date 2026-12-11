@@ -584,8 +584,8 @@ document `{"checks": [...]}`, each check with an `id` (such as `env.owner`,
 optional `service`, a `status` (`pass`, `warn` or `fail`) and a `message` of at
 most 500 characters. Warnings and errors still print, on stderr. It exits 0 whatever the
 checks found, so read the result from the document, and 2 when the stack's
-containers cannot be listed. **System → Run diagnostics** runs it through the
-operations agent, which redacts every message.
+containers cannot be listed. **Run checks** on **System → Health** runs it through the
+operations agent, which redacts every message, and lists each check's id, status and message.
 
 ## `launcher`
 

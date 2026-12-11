@@ -27,8 +27,9 @@ warnings (⚠); passing storage results print as information.
 
 The operations agent's `system.diagnostics` now runs `openmapx check --json`
 and returns those checks, each message redacted, instead of an empty list; the
-result holds up to 1,024 checks. **Run diagnostics** shows the warnings and
-errors as its log; the information lines are in the checks.
+result holds up to 1,024 checks. The Health page renders their ids, statuses and messages.
+
+**Health page.** System → Health replaces Diagnostics at `/admin/system/health`. It shows one storage bar per filesystem, shared paths, free bytes and inodes, with links to Data and Backups. **Run checks** shows the latest successful diagnostics checks; **Create report** adds a filtered report. Its preview shows section availability, omissions and included service logs from `reportSummary`, and **Download** opens the audited report route. Both actions wait while a diagnostics job is active. English and German are available; an unavailable agent leaves storage unavailable and the last results readable.
 
 **Diagnostics admission.** Diagnostics jobs run outside the maintenance slot
 and the runner's two regular job slots, so an update, backup or busy data

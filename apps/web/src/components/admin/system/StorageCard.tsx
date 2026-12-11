@@ -1,0 +1,101 @@
+"use client";
+
+import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import LinearProgress from "@mui/material/LinearProgress";
+import Paper from "@mui/material/Paper";
+import Stack from "@mui/material/Stack";
+import Typography from "@mui/material/Typography";
+import { getAdminSystemStorage } from "@openmapx/core/api-admin-sdk";
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { useTranslations } from "next-intl";
+import { useActivityClient } from "@/components/admin/activity/activityQueries";
+import { ErrorState } from "@/components/admin/shared/ErrorState";
+import { useAdminFormat } from "@/lib/admin/adminFormat";
+import { SERVICE_READ_TIMEOUT_MS } from "@/lib/admin/serviceAdmin";
+
+export function StorageCard() {
+  const t = useTranslations("adminSystem.health");
+  const format = useAdminFormat();
+  const { client, apiUrl } = useActivityClient();
+  const storage = useQuery({
+    queryKey: ["admin", "system", "health", apiUrl, "storage"],
+    queryFn: ({ signal }) =>
+      getAdminSystemStorage({ client, signal, timeoutMs: SERVICE_READ_TIMEOUT_MS }),
+    retry: false,
+    refetchInterval: 30_000,
+  });
+  const data = storage.data?.data;
+  return (
+    <Paper component="section" variant="outlined" sx={{ p: 2, minWidth: 0 }}>
+      <Typography component="h2" variant="h6" sx={{ mb: 2 }}>
+        {t("storage")}
+      </Typography>
+      {storage.isPending ? (
+        <Typography>{t("loading")}</Typography>
+      ) : storage.isError ? (
+        <ErrorState message={t("storageFailed")} onRetry={() => void storage.refetch()} />
+      ) : data && "filesystems" in data ? (
+        <Stack sx={{ gap: 2 }}>
+          {data.filesystems.map((filesystem) => (
+            <Box key={filesystem.id}>
+              <Typography component="h3" variant="subtitle2">
+                {filesystem.id}
+              </Typography>
+              {filesystem.sharedWith.length > 0 && (
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                  {t("sharedWith", { names: filesystem.sharedWith.join(", ") })}
+                </Typography>
+              )}
+              <LinearProgress
+                variant="determinate"
+                value={
+                  filesystem.totalBytes > 0
+                    ? Math.min(
+                        100,
+                        Math.max(0, (1 - filesystem.freeBytes / filesystem.totalBytes) * 100),
+                      )
+                    : 0
+                }
+                color={
+                  filesystem.level === "critical"
+                    ? "error"
+                    : filesystem.level === "warning"
+                      ? "warning"
+                      : "success"
+                }
+                aria-label={t("storageUsed", { name: filesystem.id })}
+                sx={{ my: 1 }}
+              />
+              <Typography variant="body2">
+                {t("freeBytes", {
+                  free: format.bytes(filesystem.freeBytes),
+                  capacity: format.bytes(filesystem.totalBytes),
+                })}
+              </Typography>
+              <Typography variant="body2">
+                {filesystem.freeInodes === null
+                  ? t("inodesUnavailable")
+                  : t("freeInodes", { count: filesystem.freeInodes })}
+              </Typography>
+            </Box>
+          ))}
+          <Typography variant="caption" sx={{ color: "text.secondary" }}>
+            {t("measuredAt", { when: format.timestamp(data.measuredAt) })}
+          </Typography>
+        </Stack>
+      ) : (
+        <Typography>{t("unavailable")}</Typography>
+      )}
+      <Stack direction="row" sx={{ gap: 1, mt: 1, flexWrap: "wrap" }}>
+        <Button component={Link} href="/admin/data">
+          {t("data")}
+        </Button>
+        <Button component={Link} href="/admin/system/backups">
+          {t("backups")}
+        </Button>
+      </Stack>
+    </Paper>
+  );
+}
