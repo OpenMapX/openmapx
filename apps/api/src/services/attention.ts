@@ -60,10 +60,22 @@ export async function resolveAttention(key: string, database?: typeof db): Promi
  * not, for a source that resolves its own items once their condition is gone.
  */
 export async function listAttentionKeys(prefix: string, database?: typeof db): Promise<string[]> {
+  return listAttentionKeysUnder([prefix], database);
+}
+
+/**
+ * The keys of the stored items that start with any of `prefixes`, in one
+ * query; none for an empty list.
+ */
+export async function listAttentionKeysUnder(
+  prefixes: readonly string[],
+  database?: typeof db,
+): Promise<string[]> {
+  if (prefixes.length === 0) return [];
   const rows = await (database ?? db)
     .select({ key: attentionItem.key })
     .from(attentionItem)
-    .where(sql`starts_with(${attentionItem.key}, ${prefix})`);
+    .where(or(...prefixes.map((prefix) => sql`starts_with(${attentionItem.key}, ${prefix})`)));
   return rows.map((row) => row.key);
 }
 

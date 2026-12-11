@@ -5,8 +5,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fakeBackupTarget } from "../__tests__/support/fake-backup-target";
 import { createMigratedPostgresContainer } from "../test/postgres-fixture";
 import { acknowledgeAttention, listAttention, raiseAttention, resolveAttention } from "./attention";
+import { createDatabaseObservationStore, pruneAttentionState } from "./attention-observations";
 import { evaluateBackupAttention } from "./backup-attention";
 import { applyTargetRetention, readTargetRuns, recordTargetRun } from "./backup-targets/retention";
+import { readMonitoringPause } from "./operations-sweep";
 
 const dbDescribe = process.env.OPENMAPX_RUN_DATABASE_TESTS === "1" ? describe : describe.skip;
 
@@ -336,6 +338,186 @@ dbDescribe("stored attention list", () => {
         fixture.db,
       ),
     ).rejects.toThrow();
+  });
+
+  describe("observations and the monitoring pause", () => {
+    beforeEach(async () => {
+      await fixture.sql`DELETE FROM attention_observation`;
+      await fixture.sql`DELETE FROM admin_job`;
+    });
+
+    async function insertJob(job: {
+      type: string;
+      status: string;
+      payload: unknown;
+      result?: unknown;
+      startedAt?: Date;
+    }): Promise<string> {
+      const [row] = await fixture.sql<{ id: string }[]>`
+        INSERT INTO admin_job (type, status, payload, result, started_at)
+        VALUES (${job.type}, ${job.status}, ${JSON.stringify(job.payload)}::jsonb,
+          ${job.result === undefined ? null : JSON.stringify(job.result)}::jsonb,
+          ${job.status === "queued" ? null : (job.startedAt ?? new Date())})
+        RETURNING id`;
+      if (!row) throw new Error("no job");
+      return row.id;
+    }
+
+    it("reads the pause from running and cancel_pending jobs only", async () => {
+      const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+      const paused = async () => (await readMonitoringPause(fixture.db)).paused;
+      const update = await insertJob({
+        type: "system.update",
+        status: "queued",
+        payload: { operation: "apply" },
+      });
+      expect(await paused()).toBe(false);
+      // One update job at a time: the queued one becomes a running check.
+      await fixture.sql`
+        UPDATE admin_job SET status = 'running', started_at = now(),
+          payload = ${JSON.stringify({ operation: "check" })}::jsonb
+        WHERE id = ${update}`;
+      expect(await paused()).toBe(false);
+      await insertJob({
+        type: "backup.operation.run",
+        status: "running",
+        payload: { operation: "create" },
+      });
+      expect(await paused()).toBe(false);
+      const restore = await insertJob({
+        type: "backup.operation.run",
+        status: "running",
+        payload: { operation: "restore" },
+        result: { observation: { reason: "recovery_required" } },
+        startedAt: twoHoursAgo,
+      });
+      expect(await paused()).toBe(false);
+      await fixture.sql`
+        UPDATE admin_job SET result = ${JSON.stringify({ observation: { reason: "transport" } })}::jsonb
+        WHERE id = ${restore}`;
+      expect(await readMonitoringPause(fixture.db)).toEqual({ paused: true, since: twoHoursAgo });
+      await fixture.sql`UPDATE admin_job SET status = 'cancel_pending' WHERE id = ${restore}`;
+      expect(await paused()).toBe(true);
+      await fixture.sql`
+        UPDATE admin_job SET status = 'failed', finished_at = now() WHERE id = ${restore}`;
+      expect(await paused()).toBe(false);
+    });
+
+    it("stores, reads by prefix and removes observations, and lists item keys by prefix", async () => {
+      const store = createDatabaseObservationStore(fixture.db);
+      const since = new Date(Date.now() - 60_000);
+      await store.write({
+        key: "storage-low:data",
+        badCount: 2,
+        goodCount: 0,
+        since,
+        data: { x: 1 },
+      });
+      await store.write({
+        key: "service-stopped:web",
+        badCount: 1,
+        goodCount: 0,
+        since,
+        data: null,
+      });
+      await store.write({
+        key: "storage-low:data",
+        badCount: 3,
+        goodCount: 0,
+        since,
+        data: { x: 2 },
+      });
+      expect(await store.read(["storage-low:"])).toEqual(
+        new Map([
+          [
+            "storage-low:data",
+            { key: "storage-low:data", badCount: 3, goodCount: 0, since, data: { x: 2 } },
+          ],
+        ]),
+      );
+      expect([...(await store.read(["storage-low:", "service-"])).keys()].sort()).toEqual([
+        "service-stopped:web",
+        "storage-low:data",
+      ]);
+      expect((await store.read([])).size).toBe(0);
+      await store.remove("storage-low:data");
+      expect([...(await store.read(["storage-low:", "service-"])).keys()]).toEqual([
+        "service-stopped:web",
+      ]);
+
+      for (const key of ["storage-low:docker", "service-unhealthy:web", "backup-stale"])
+        await raiseAttention(
+          { key, severity: "warning", source: "operations", title: key },
+          fixture.db,
+        );
+      expect([...(await store.itemKeys(["storage-low:", "service-unhealthy:"]))].sort()).toEqual([
+        "service-unhealthy:web",
+        "storage-low:docker",
+      ]);
+      expect((await store.itemKeys([])).size).toBe(0);
+    });
+
+    it("prunes old observations, old acknowledged items and old settled notifications", async () => {
+      const store = createDatabaseObservationStore(fixture.db);
+      await store.write({ key: "a", badCount: 2, goodCount: 0, since: new Date(), data: { x: 1 } });
+      await store.write({ key: "b", badCount: 1, goodCount: 0, since: new Date(), data: null });
+      await fixture.sql`
+        UPDATE attention_observation SET updated_at = now() - interval '8 days' WHERE key = 'a'`;
+
+      const acknowledged = {
+        severity: "warning",
+        source: "operations",
+        title: "Failed",
+        clearance: "acknowledge",
+        occurrenceRef: "job-1",
+      } as const;
+      await raiseAttention({ ...acknowledged, key: "job-failed:application:x" }, fixture.db);
+      await raiseAttention({ ...acknowledged, key: "job-failed:application:y" }, fixture.db);
+      await raiseAttention(
+        { key: "storage-low:docker", severity: "warning", source: "operations", title: "Low" },
+        fixture.db,
+      );
+      for (const key of [
+        "job-failed:application:x",
+        "job-failed:application:y",
+        "storage-low:docker",
+      ])
+        await acknowledgeAttention(key, fixture.db);
+      await fixture.sql`
+        UPDATE attention_item SET acknowledged_at = now() - interval '8 days'
+        WHERE key IN ('job-failed:application:x', 'storage-low:docker')`;
+
+      const notification = async (key: string, status: string, age: string) =>
+        fixture.sql`
+          INSERT INTO attention_notification
+            (attention_key, occurrence, channel, severity, status, due_at, updated_at)
+          VALUES (${key}, 'o', 'email', 'warning', ${status}, now(), now() - ${age}::interval)`;
+      await notification("k", "sent", "31 days");
+      await notification("pending-old", "pending", "31 days");
+      await notification("sent-recent", "sent", "29 days");
+
+      expect(await pruneAttentionState(new Date(), fixture.db)).toEqual({
+        observations: 1,
+        acknowledged: 1,
+        notifications: 1,
+      });
+      expect(
+        (await fixture.sql<{ key: string }[]>`SELECT key FROM attention_observation`).map(
+          (r) => r.key,
+        ),
+      ).toEqual(["b"]);
+      expect(
+        (await fixture.sql<{ key: string }[]>`SELECT key FROM attention_item ORDER BY key`).map(
+          (r) => r.key,
+        ),
+      ).toEqual(["job-failed:application:y", "storage-low:docker"]);
+      expect(
+        (
+          await fixture.sql<{ key: string }[]>`
+            SELECT attention_key AS key FROM attention_notification ORDER BY attention_key`
+        ).map((r) => r.key),
+      ).toEqual(["pending-old", "sent-recent"]);
+    });
   });
 
   it("stores a failed target retention run so the next tick in another process raises the item", async () => {

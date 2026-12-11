@@ -114,6 +114,17 @@ section (release and images), attention, jobs, extensions and backups need the
 API and read as unavailable, and the API log is empty. It redacts the `DOMAIN`
 of `infra/docker/.env`, whatever the shell sets.
 
+**Operations sweep.** The API runs a periodic task, `operations-sweep`, every
+minute in one API process at a time. It counts consecutive good and bad readings
+per attention key in the database, so an API restart or a restored database
+keeps the counts, and raises or resolves its items only after sustained
+readings. Monitoring pauses while an update, converge or revert runs, or while a
+backup restore runs, unless that job waits for recovery. This release adds the
+sweep without probes, so it raises nothing yet. The daily retention run now
+deletes acknowledged attention items that only needed acknowledging after
+7 days, stored readings not updated for 7 days, and sent, failed or canceled
+notification records after 30 days.
+
 `openmapx backup restore-instance` runs the checks in its own process in its
 last step and records the ids of the failed checks in
 `infra/docker/state/restore-instance.json`, or a one-line reason when they
