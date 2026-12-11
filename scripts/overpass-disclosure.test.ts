@@ -49,6 +49,15 @@ function parseFile(path: string): ts.SourceFile {
 function identifiersIn(node: ts.Node): Set<string> {
   const names = new Set<string>();
   const visit = (child: ts.Node): void => {
+    if (
+      ts.isTypeNode(child) ||
+      (ts.isImportClause(child) && child.isTypeOnly) ||
+      ((ts.isExportDeclaration(child) ||
+        ts.isExportSpecifier(child) ||
+        ts.isImportSpecifier(child)) &&
+        child.isTypeOnly)
+    )
+      return;
     if (ts.isIdentifier(child) || ts.isPrivateIdentifier(child)) names.add(child.text);
     ts.forEachChild(child, visit);
   };
@@ -132,6 +141,7 @@ function coreFileExposesClient(path: string, seen = new Set<string>()): boolean 
   return source.statements.some((statement) => {
     if (
       !ts.isExportDeclaration(statement) ||
+      statement.isTypeOnly ||
       statement.exportClause ||
       !statement.moduleSpecifier ||
       !ts.isStringLiteral(statement.moduleSpecifier) ||
@@ -155,47 +165,202 @@ function coreModuleExposesClient(specifier: string): boolean {
   return target ? coreFileExposesClient(join(REPO, "packages/core", target)) : true;
 }
 
-/**
- * Whether a module uses `@openmapx/core` code that reaches the Overpass
- * client: a named import or re-export of such a name, a namespace import or
- * `export *` of a core module that exposes one, or a dynamic `import()` of
- * core in a module that names one.
- */
-function usesOverpassClient(source: ts.SourceFile, reaching: ReadonlySet<string>): boolean {
-  const fromCore = (specifier: ts.Expression | undefined): specifier is ts.StringLiteral =>
-    specifier !== undefined && ts.isStringLiteral(specifier) && CORE_MODULE.test(specifier.text);
-  const named = (elements: ts.NodeArray<ts.ImportSpecifier | ts.ExportSpecifier>): boolean =>
-    elements.some((element) => reaching.has((element.propertyName ?? element.name).text));
+type ModuleExports = ReadonlyMap<string, ReadonlySet<string>>;
+const EMPTY: ReadonlySet<string> = new Set();
 
-  let uses = false;
-  const visit = (node: ts.Node): void => {
-    if (uses) return;
-    if (ts.isImportDeclaration(node) && fromCore(node.moduleSpecifier)) {
-      const bindings = node.importClause?.namedBindings;
+/** Match TS source paths, including JS specifiers, package subpaths and tsconfig's @integrations/*. */
+function integrationExports(
+  from: string,
+  specifier: string,
+  modules: ModuleExports,
+): ReadonlySet<string> {
+  const alias = /^(?:@integrations\/|@openmapx\/integration-)(.+)$/.exec(specifier)?.[1];
+  if (!alias && !specifier.startsWith(".")) return EMPTY;
+  const base = (alias ? resolve(INTEGRATIONS, alias) : resolve(from, "..", specifier)).replace(
+    /\.js$/,
+    "",
+  );
+  return (
+    modules.get(base) ??
+    modules.get(`${base}.ts`) ??
+    modules.get(`${base}.tsx`) ??
+    modules.get(join(base, "index.ts")) ??
+    modules.get(join(base, "index.tsx")) ??
+    EMPTY
+  );
+}
+
+/** Keep a named namespace local when all its uses select unrelated exports. */
+function namespaceReachesClient(binding: ts.Identifier, names: ReadonlySet<string>): boolean {
+  const visit = (node: ts.Node): boolean | undefined => {
+    if (ts.isTypeNode(node)) return;
+    if (ts.isIdentifier(node) && node !== binding && node.text === binding.text) {
+      const parent = node.parent;
+      if (ts.isPropertyAccessExpression(parent) && parent.expression === node)
+        return names.has(parent.name.text) || undefined;
+      if (ts.isElementAccessExpression(parent) && ts.isStringLiteralLike(parent.argumentExpression))
+        return names.has(parent.argumentExpression.text) || undefined;
+      return true;
+    }
+    return ts.forEachChild(node, visit);
+  };
+  return visit(binding.getSourceFile()) === true;
+}
+
+/** Narrow a literal import to a direct property or destructured bindings when possible. */
+function dynamicBindings(node: ts.CallExpression, names: ReadonlySet<string>): string[] {
+  let parent = node.parent;
+  let awaited = false;
+  while (ts.isAwaitExpression(parent) || ts.isParenthesizedExpression(parent)) {
+    if (ts.isAwaitExpression(parent)) awaited = true;
+    parent = parent.parent;
+  }
+  // import(...).then(...) reads the promise, not a module export called "then".
+  if (awaited && ts.isPropertyAccessExpression(parent))
+    return names.has(parent.name.text) ? [parent.name.text] : [];
+  if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name))
+    return namespaceReachesClient(parent.name, names) ? [parent.name.text] : [];
+  if (ts.isVariableDeclaration(parent) && ts.isObjectBindingPattern(parent.name)) {
+    return parent.name.elements.flatMap((element) => {
+      const key = element.propertyName ?? element.name;
+      if (element.dotDotDotToken || ts.isComputedPropertyName(key)) return [element.name.getText()];
+      return (ts.isIdentifier(key) || ts.isStringLiteral(key)) && names.has(key.text)
+        ? [element.name.getText()]
+        : [];
+    });
+  }
+  // An opaque namespace can expose any of the module's reaching exports.
+  return ["*"];
+}
+
+/**
+ * Trace runtime bindings within one module. Only exported names propagate
+ * to its consumers: a Nominatim helper can share a file with an OSM lookup.
+ */
+function moduleUsage(source: ts.SourceFile, reaching: ReadonlySet<string>, modules: ModuleExports) {
+  const local = new Set<string>();
+  const exported = new Set<string>();
+  const namesFrom = (specifier: string, namespace = false) => {
+    if (!CORE_MODULE.test(specifier))
+      return integrationExports(source.fileName, specifier, modules);
+    return namespace && !coreModuleExposesClient(specifier) ? EMPTY : reaching;
+  };
+  for (const statement of source.statements) {
+    if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
+      const clause = statement.importClause;
+      if (!clause || clause.isTypeOnly) continue;
+      const bindings = clause.namedBindings;
+      const names = namesFrom(
+        statement.moduleSpecifier.text,
+        !!bindings && ts.isNamespaceImport(bindings),
+      );
+      if (clause.name && names.has("default")) local.add(clause.name.text);
       if (bindings && ts.isNamespaceImport(bindings)) {
-        uses = coreModuleExposesClient(node.moduleSpecifier.text);
-      } else if (bindings && named(bindings.elements)) uses = true;
-    } else if (ts.isExportDeclaration(node) && fromCore(node.moduleSpecifier)) {
-      const clause = node.exportClause;
-      if (!clause || ts.isNamespaceExport(clause)) {
-        uses = coreModuleExposesClient(node.moduleSpecifier.text);
-      } else if (named(clause.elements)) uses = true;
+        if (names.size) local.add(bindings.name.text);
+      } else {
+        for (const item of bindings?.elements ?? []) {
+          if (!item.isTypeOnly && names.has((item.propertyName ?? item.name).text))
+            local.add(item.name.text);
+        }
+      }
     } else if (
-      ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      fromCore(node.arguments[0])
+      ts.isExportDeclaration(statement) &&
+      !statement.isTypeOnly &&
+      statement.moduleSpecifier &&
+      ts.isStringLiteral(statement.moduleSpecifier)
     ) {
-      // What the module is used for is not followed: any reaching name in the file counts.
-      if ([...identifiersIn(source)].some((name) => reaching.has(name))) uses = true;
+      const clause = statement.exportClause;
+      const names = namesFrom(
+        statement.moduleSpecifier.text,
+        !clause || ts.isNamespaceExport(clause),
+      );
+      if (!clause) {
+        for (const name of names) if (name !== "default") exported.add(name);
+      } else if (ts.isNamespaceExport(clause)) {
+        if (names.size) exported.add(clause.name.text);
+      } else {
+        for (const item of clause.elements) {
+          if (!item.isTypeOnly && names.has((item.propertyName ?? item.name).text))
+            exported.add(item.name.text);
+        }
+      }
+    }
+  }
+
+  const declarations = topLevelDeclarations(source);
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      const specifier = node.arguments[0];
+      if (!specifier || !ts.isStringLiteralLike(specifier)) return;
+      const names = namesFrom(specifier.text, true);
+      if (!names.size) return;
+      const bindings = dynamicBindings(node, names);
+      if (!bindings.length) return;
+      const enclosing = declarations.find(
+        ([, body]) => body.pos <= node.pos && body.end >= node.end,
+      );
+      if (enclosing) local.add(enclosing[0]);
+      else for (const name of bindings) local.add(name);
     }
     ts.forEachChild(node, visit);
   };
   visit(source);
-  return uses;
+
+  if (local.size) {
+    const references = declarations.map(([name, body]) => [name, identifiersIn(body)] as const);
+    let previous: number;
+    do {
+      previous = local.size;
+      for (const [name, refs] of references) {
+        if ([...refs].some((ref) => local.has(ref))) local.add(name);
+      }
+    } while (local.size > previous);
+    for (const [name, body] of declarations) {
+      if (!local.has(name)) continue;
+      const declaration = ts.isVariableDeclaration(body.parent) ? body.parent : body;
+      if (
+        !ts.isVariableDeclaration(declaration) &&
+        !ts.isFunctionDeclaration(declaration) &&
+        !ts.isClassDeclaration(declaration)
+      )
+        continue;
+      const flags = ts.getCombinedModifierFlags(declaration);
+      if (flags & ts.ModifierFlags.Export)
+        exported.add(flags & ts.ModifierFlags.Default ? "default" : name);
+    }
+    for (const statement of source.statements) {
+      if (
+        ts.isExportAssignment(statement) &&
+        [...identifiersIn(statement.expression)].some((ref) => local.has(ref))
+      )
+        exported.add("default");
+      if (
+        !ts.isExportDeclaration(statement) ||
+        statement.isTypeOnly ||
+        statement.moduleSpecifier ||
+        !statement.exportClause ||
+        !ts.isNamedExports(statement.exportClause)
+      )
+        continue;
+      for (const item of statement.exportClause.elements) {
+        if (!item.isTypeOnly && local.has((item.propertyName ?? item.name).text))
+          exported.add(item.name.text);
+      }
+    }
+  }
+  return { uses: local.size > 0 || exported.size > 0, exported };
+}
+
+function usesOverpassClient(
+  source: ts.SourceFile,
+  reaching: ReadonlySet<string>,
+  modules: ModuleExports = new Map(),
+): boolean {
+  return moduleUsage(source, reaching, modules).uses;
 }
 
 function fileUsesOverpassClient(path: string): boolean {
-  return usesOverpassClient(parseFile(path), CORE_REACHING);
+  return usesOverpassClient(parseFile(path), CORE_REACHING, INTEGRATION_EXPORTS);
 }
 
 interface Manifest {
@@ -215,74 +380,27 @@ function integrationIds(): string[] {
     .map((entry) => entry.name);
 }
 
-/**
- * Follow named helpers across integration packages. A module-level dependency
- * alone is too coarse: photos imports Nominatim helpers from the same file
- * as lookupByOsmFilters. Scope names to their integration so, for example,
- * one integration's setup does not implicate every other setup.
- */
-function integrationCallers(): Set<string> {
-  const ids = integrationIds();
+/** Propagate named exports across barrels and cycles until no module gains another name. */
+function integrationCallers(sources: readonly ts.SourceFile[]) {
   const users = new Set<string>();
-  const reaching = new Set<string>();
-  const refs = new Map<string, Set<string>>();
-  const link = (name: string, target: string) => {
-    const edges = refs.get(name) ?? new Set<string>();
-    edges.add(target);
-    refs.set(name, edges);
-  };
-  for (const id of ids) {
-    for (const path of sourceFiles(join(INTEGRATIONS, id))) {
-      const source = parseFile(path);
-      if (usesOverpassClient(source, CORE_REACHING)) users.add(id);
-      for (const [name, body] of topLevelDeclarations(source)) {
-        for (const ref of identifiersIn(body)) link(`${id}:${name}`, `${id}:${ref}`);
-      }
-      for (const statement of source.statements) {
-        if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
-        const spec = statement.moduleSpecifier;
-        if (!spec || !ts.isStringLiteral(spec)) continue;
-        const bindings = ts.isImportDeclaration(statement)
-          ? statement.importClause?.namedBindings
-          : statement.exportClause;
-        const target = spec.text.startsWith(".")
-          ? relative(INTEGRATIONS, resolve(path, "..", spec.text)).split("/")[0]
-          : /^@openmapx\/integration-([^/]+)/.exec(spec.text)?.[1];
-        const fromCore = CORE_MODULE.test(spec.text);
-        if (!fromCore && (!target || !ids.includes(target))) continue;
-        if (!bindings || ts.isNamespaceImport(bindings) || ts.isNamespaceExport(bindings)) {
-          if (fromCore && coreModuleExposesClient(spec.text))
-            reaching.add(`${id}:${bindings?.name.text ?? "*"}`);
-          else if (target && target !== id)
-            link(`${id}:${bindings?.name.text ?? "*"}`, `${target}:*`);
-          continue;
-        }
-        for (const item of bindings.elements) {
-          if (item.isTypeOnly) continue;
-          const name = (item.propertyName ?? item.name).text;
-          const local = `${id}:${item.name.text}`;
-          if (fromCore) {
-            if (CORE_REACHING.has(name)) reaching.add(local);
-          } else link(local, `${target}:${name}`);
-        }
-      }
-    }
-  }
-  let changed = true;
-  while (changed) {
+  const modules = new Map<string, ReadonlySet<string>>();
+  let changed: boolean;
+  do {
     changed = false;
-    for (const name of reaching) reaching.add(`${name.split(":")[0]}:*`);
-    for (const [name, targets] of refs) {
-      if (!reaching.has(name) && [...targets].some((target) => reaching.has(target))) {
-        reaching.add(name);
+    for (const source of sources) {
+      const { uses, exported } = moduleUsage(source, CORE_REACHING, modules);
+      if (uses) users.add(relative(INTEGRATIONS, source.fileName).split("/")[0] ?? "");
+      if (exported.size > (modules.get(source.fileName)?.size ?? 0)) {
+        modules.set(source.fileName, exported);
         changed = true;
       }
     }
-  }
-  for (const id of ids) if (reaching.has(`${id}:*`)) users.add(id);
-  return users;
+  } while (changed);
+  return { users, modules };
 }
-const INTEGRATION_CALLERS = integrationCallers();
+const { users: INTEGRATION_CALLERS, modules: INTEGRATION_EXPORTS } = integrationCallers(
+  integrationIds().flatMap((id) => sourceFiles(join(INTEGRATIONS, id)).map(parseFile)),
+);
 
 function queriesOverpass(integration: string): boolean {
   return INTEGRATION_CALLERS.has(integration);
@@ -341,13 +459,15 @@ function callsWithoutLocalOnly(source: ts.SourceFile, reaching: ReadonlySet<stri
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
       continue;
     }
-    if (!CORE_MODULE.test(statement.moduleSpecifier.text)) continue;
+    if (statement.importClause?.isTypeOnly || !CORE_MODULE.test(statement.moduleSpecifier.text))
+      continue;
     const bindings = statement.importClause?.namedBindings;
     if (!bindings || ts.isNamespaceImport(bindings)) {
       if (bindings) offenders.push(`line ${line(statement)}: namespace import of core`);
       continue;
     }
     for (const element of bindings.elements) {
+      if (element.isTypeOnly) continue;
       const imported = (element.propertyName ?? element.name).text;
       if (imported in optionsIndex) aliases.set(element.name.text, imported);
       else if (reaching.has(imported)) {
@@ -523,4 +643,70 @@ import { searchByCategory } from "@openmapx/core";`),
     "line 5: overpassQuerySafe without localOnly: true",
     "line 6: overpassQuery used without a call",
   ]);
+});
+
+it("traces literal imports, export-star barrels and repository aliases to the exporting module", () => {
+  const modules = {
+    "source/mixed.ts": `import { overpassQuery as ask } from "@openmapx/core";
+      export function lookup() { return ask("query") }
+      export function address() { return "local" }`,
+    "source/safe.ts": "export function lookup() { return 1 }",
+    "barrel/index.ts": 'export * from "../source/mixed.js";',
+    "forward/index.ts": 'export { lookup as find } from "@openmapx/integration-barrel";',
+    "static/index.ts": 'import { lookup as run } from "../barrel"; run();',
+    "aliased/index.ts": 'import { lookup } from "@integrations/source/mixed";',
+    "dynamic/index.ts":
+      'export async function go() { const { lookup: run } = await import("../source/mixed.js"); return run(); }',
+    "via-dynamic/index.ts": 'import { go } from "../dynamic";',
+    "dynamic-alias/index.ts":
+      'async function run() { return (await import("@integrations/forward")).find() }',
+    "promise/index.ts":
+      'export const run = () => import("@integrations/source/mixed").then(({lookup}) => lookup());',
+    "unrelated/index.ts": 'import { address } from "../barrel";',
+    "safe-dynamic/index.ts": 'const { address } = await import("@integrations/source/mixed");',
+    "safe-namespace/index.ts":
+      'const helpers = await import("@integrations/source/mixed"); helpers.address();',
+    "same-name/index.ts": 'import { lookup } from "../source/safe";',
+    "type-only/index.ts": 'import type { lookup } from "../source/mixed";',
+    "type-export/index.ts": 'export type * from "../source/mixed";',
+    "type-specifier/index.ts": 'export { type lookup, address } from "../source/mixed";',
+  };
+  const { users: callers, modules: exportedNames } = integrationCallers(
+    Object.entries(modules)
+      .reverse()
+      .map(([name, text]) => parse(join(INTEGRATIONS, name), text)),
+  );
+  const apiUses = (text: string) =>
+    usesOverpassClient(
+      parse(join(REPO, "apps/api/src/sample.ts"), text),
+      CORE_REACHING,
+      exportedNames,
+    );
+  expect(apiUses('import { find } from "@integrations/forward";')).toBe(true);
+  expect(apiUses('import { address } from "@integrations/source/mixed";')).toBe(false);
+  expect([...callers].sort()).toEqual([
+    "aliased",
+    "barrel",
+    "dynamic",
+    "dynamic-alias",
+    "forward",
+    "promise",
+    "source",
+    "static",
+    "via-dynamic",
+  ]);
+});
+
+it.each([
+  'import type { overpassQuery } from "@openmapx/core";',
+  'import { type searchByCategory, bboxCacheKey } from "@openmapx/core";',
+  'import type * as core from "@openmapx/core";',
+  'export type { overpassQuery } from "@openmapx/core";',
+  'export { type overpassQuerySafe, bboxCacheKey } from "@openmapx/core";',
+  'export type * from "@openmapx/core";',
+])("ignores erased core bindings in both scans: %s", (text) => {
+  const source = parse(join(INTEGRATIONS, "sample/index.ts"), text);
+  expect(usesOverpassClient(source, CORE_REACHING)).toBe(false);
+  expect([...integrationCallers([source]).users]).toEqual([]);
+  expect(callsWithoutLocalOnly(source, CORE_REACHING)).toEqual([]);
 });
