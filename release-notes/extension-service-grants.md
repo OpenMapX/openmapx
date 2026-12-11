@@ -73,8 +73,8 @@ says, so a community container cannot choose the client address that rate
 limits, sessions and the audit log see; the sign-in path now also takes the
 client address the API resolved instead of reading `X-Forwarded-For` itself. A
 container granted host networking does reach the API as a trusted proxy would;
-the review says so. Community containers now drop the `NET_RAW` capability
-unless they are granted `capability:NET_RAW`.
+the review says so. Community containers drop every Linux capability and get
+back only the ones granted as `capability:<NAME>`.
 
 ### Database roles for extensions
 

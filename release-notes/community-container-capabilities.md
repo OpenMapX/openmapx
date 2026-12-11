@@ -18,5 +18,7 @@ capabilities may see startup or runtime failures when containers are recreated.
 Before upgrading, test community images with all capabilities dropped. Authors
 should set ownership during the image build and start as a non-root user.
 Request any remaining capabilities individually in `container.capAdd`.
-OpenMapX rejects `ALL`. Operators should review each new `capability:<NAME>`
-grant and install a compatible extension version before recreating the service.
+OpenMapX rejects `ALL`. Before upgrading, operators should check that each
+installed community extension runs without default capabilities (OpenConditions
+0.9.0 does). If one does not, update it to a version that requests the
+capabilities it needs, or disable it, before upgrading.

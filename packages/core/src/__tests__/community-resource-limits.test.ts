@@ -180,6 +180,12 @@ describe("community container hardening", () => {
     expect(renderServiceSnippet(service({}, { builtIn: true }), {})).not.toHaveProperty("cap_drop");
   });
 
+  it("keeps a first-party service's declared capability drop", () => {
+    expect(
+      renderServiceSnippet(service({ capDrop: ["ALL"] }, { builtIn: true }), {}),
+    ).toMatchObject({ cap_drop: ["ALL"] });
+  });
+
   it("never renders a community service under a listed first-party id", () => {
     const community = service({ memory: "256m" }, { builtIn: false });
     community.manifest = { ...community.manifest, id: "nominatim" };
