@@ -1,6 +1,7 @@
-import { PLATFORM_ENDPOINTS } from "../utils/platform-endpoints";
+import { OSM_QUERY_ENGINES_ENV, PLATFORM_ENDPOINTS } from "../utils/platform-endpoints";
 import { serviceNetworkAlias } from "./core-service-ids";
 import { readExternalProxyNetwork } from "./external-proxy";
+import { isOsmQueryEngineCandidate, orderOsmQueryEngines } from "./osm-query-engines";
 import { buildProducerIndex, selectProducer } from "./producer-index";
 import type { LoadedService } from "./types";
 
@@ -71,7 +72,6 @@ export function formatServiceIdList(ids: Iterable<string>): string {
  * environment.
  */
 const SERVICE_ENV_URL_MAP: Array<{ serviceId: string; envVar: string; internalPort: number }> = [
-  { serviceId: "overpass", envVar: PLATFORM_ENDPOINTS.overpass.envVar, internalPort: 80 },
   { serviceId: "nominatim", envVar: PLATFORM_ENDPOINTS.nominatim.envVar, internalPort: 8080 },
   { serviceId: "motis", envVar: PLATFORM_ENDPOINTS.motis.envVar, internalPort: 8080 },
 ];
@@ -99,6 +99,19 @@ export function buildApiServiceEnv(
       enabledServices.map((service) => service.manifest.id),
     ),
   };
+
+  const engines = enabledServices.filter(isOsmQueryEngineCandidate);
+  const byId = new Map(engines.map((service) => [service.manifest.id, service]));
+  const ordered = orderOsmQueryEngines([...byId.keys()], "auto");
+  next[OSM_QUERY_ENGINES_ENV] = ordered
+    .map((id) => `${id}:${byId.get(id)?.manifest.container.expose?.[0]}`)
+    .join(",");
+  const first = ordered[0];
+  if (first) {
+    const port = byId.get(first)?.manifest.container.expose?.[0];
+    next[PLATFORM_ENDPOINTS.overpass.envVar] =
+      `\${OVERPASS_URL:-http://${serviceNetworkAlias(first)}:${port}}`;
+  }
 
   // For services that the API reaches via process.env rather than the live
   // service registry, default to the Docker-internal URL when the service is

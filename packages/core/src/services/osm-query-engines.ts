@@ -1,0 +1,48 @@
+import {
+  type OsmQueryEngineState,
+  orderOsmQueryEngines,
+  parseOsmQueryEngineSeed,
+} from "../utils/platform-endpoints";
+import { serviceNetworkAlias } from "./core-service-ids";
+import { getProvidedCapabilityNames, type LoadedService } from "./types";
+
+export { orderOsmQueryEngines } from "../utils/platform-endpoints";
+
+/** Eligibility only: selection is supplied explicitly by each caller. */
+export function isOsmQueryEngineCandidate(service: LoadedService): boolean {
+  return (
+    getProvidedCapabilityNames(service.manifest.provides).includes("osm-query") &&
+    (service.isBuiltIn ||
+      service.extension?.approvedGrants.includes("reachable-by-platform") === true) &&
+    service.manifest.container.networkMode !== "host" &&
+    service.manifest.container.expose?.[0] !== undefined
+  );
+}
+
+export function osmQueryEngineStateFor(
+  services: readonly LoadedService[],
+  appliedIds: ReadonlySet<string>,
+  settings: { primaryEngine: string; publicFallback: boolean },
+  env: Record<string, string | undefined> = process.env,
+): OsmQueryEngineState {
+  const loaded = new Map(services.map((service) => [service.manifest.id, service]));
+  const seed = new Map(parseOsmQueryEngineSeed(env).map((entry) => [entry.serviceId, entry.port]));
+  const ports = new Map<string, number>();
+  for (const id of appliedIds) {
+    const service = loaded.get(id);
+    // A known ineligible provider may never regain eligibility through the seed.
+    const port = service
+      ? isOsmQueryEngineCandidate(service)
+        ? service.manifest.container.expose?.[0]
+        : undefined
+      : seed.get(id);
+    if (port !== undefined) ports.set(id, port);
+  }
+  return {
+    engines: orderOsmQueryEngines([...ports.keys()], settings.primaryEngine).map((serviceId) => ({
+      serviceId,
+      url: `http://${serviceNetworkAlias(serviceId)}:${ports.get(serviceId)}`,
+    })),
+    publicFallback: settings.publicFallback,
+  };
+}

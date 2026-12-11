@@ -1,4 +1,5 @@
 import type { PlatformEndpointId } from "@openmapx/extension-contracts";
+import { serviceNetworkAlias } from "../services/core-service-ids";
 
 export { ENDPOINT_URL_TEMPLATE, isPlatformEndpointId } from "@openmapx/extension-contracts";
 
@@ -10,6 +11,8 @@ export { ENDPOINT_URL_TEMPLATE, isPlatformEndpointId } from "@openmapx/extension
 export interface PlatformEndpointDefinition {
   /** The built-in service that self-hosts it; null when none does. */
   serviceId: string | null;
+  /** Ordered platform providers rather than a single required service. */
+  capability?: string;
   /** The operator's URL for an instance elsewhere. */
   envVar: string;
   /** The public instance used when nothing else is set; null when there is none. */
@@ -22,6 +25,7 @@ export const PLATFORM_ENDPOINTS: Readonly<Record<PlatformEndpointId, PlatformEnd
   {
     overpass: {
       serviceId: "overpass",
+      capability: "osm-query",
       envVar: "OVERPASS_URL",
       publicDefault: "https://overpass-api.de",
       routeSuffix: "/api/interpreter",
@@ -100,8 +104,12 @@ export function resolvePlatformEndpoint(
     const suffix = definition.routeSuffix;
     return suffix && trimmed.endsWith(suffix) ? trimmed.slice(0, -suffix.length) : trimmed;
   };
+  if (definition.capability) {
+    const engine = getOsmQueryEngineState(env).engines[0];
+    if (engine) return { url: base(engine.url), source: "service" };
+  }
   const candidates: Array<[unknown, ResolvedPlatformEndpoint["source"]]> = [
-    [inputs.selfHostedUrl, "service"],
+    [definition.capability ? null : inputs.selfHostedUrl, "service"],
     [inputs.configuredUrl, "setting"],
     [env[definition.envVar], "operator"],
     [definition.publicDefault, "default"],
@@ -110,4 +118,55 @@ export function resolvePlatformEndpoint(
     if (typeof value === "string" && value.trim()) return { url: base(value), source };
   }
   return null;
+}
+
+export const OSM_QUERY_ENGINES_ENV = "OPENMAPX_OSM_QUERY_ENGINES";
+export type OsmQueryEngine = { serviceId: string; url: string };
+export type OsmQueryEngineState = { engines: OsmQueryEngine[]; publicFallback: boolean };
+let osmQueryEngineState: OsmQueryEngineState | null = null;
+
+/** Client-safe ordering, also used by the registry and Compose renderer. */
+export function orderOsmQueryEngines(ids: string[], primary: string): string[] {
+  const rank = (id: string) =>
+    id === primary && primary !== "auto"
+      ? 0
+      : id === "regol-server"
+        ? 1
+        : id === "overpass"
+          ? 2
+          : 3;
+  return [...new Set(ids)].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
+}
+
+export function parseOsmQueryEngineSeed(
+  env: Record<string, string | undefined>,
+): Array<{ serviceId: string; port: number }> {
+  const entries = new Map<string, number>();
+  for (const token of (env[OSM_QUERY_ENGINES_ENV] ?? "").split(",")) {
+    const match = /^([a-z0-9]+(?:-[a-z0-9]+)*):(\d+)$/.exec(token.trim());
+    if (!match) continue;
+    const serviceId = match[1];
+    const port = Number(match[2]);
+    if (serviceId && serviceId.length <= 48 && Number.isInteger(port) && port > 0 && port <= 65535)
+      entries.set(serviceId, port);
+  }
+  return [...entries].map(([serviceId, port]) => ({ serviceId, port }));
+}
+
+/** Null restores the render-baked seed used before the API registry is ready. */
+export function setOsmQueryEngineState(state: OsmQueryEngineState | null): void {
+  osmQueryEngineState = state;
+}
+export function getOsmQueryEngineState(
+  env: Record<string, string | undefined> = process.env,
+): OsmQueryEngineState {
+  if (osmQueryEngineState) return osmQueryEngineState;
+  const ports = new Map(parseOsmQueryEngineSeed(env).map((e) => [e.serviceId, e.port]));
+  return {
+    engines: orderOsmQueryEngines([...ports.keys()], "auto").map((serviceId) => ({
+      serviceId,
+      url: `http://${serviceNetworkAlias(serviceId)}:${ports.get(serviceId)}`,
+    })),
+    publicFallback: false,
+  };
 }
