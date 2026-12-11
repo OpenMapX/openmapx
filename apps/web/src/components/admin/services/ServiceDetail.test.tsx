@@ -219,6 +219,9 @@ describe("ServiceDetail runtime facts", () => {
     pending.resolve(stats());
     expect(await screen.findByText("12.5%")).toBeVisible();
     expect(screen.getByRole("status")).toBe(region);
+    // The reading's age re-words on every tick, so it stays out of the announcements.
+    expect(region).not.toHaveTextContent(/Measured/);
+    expect(screen.getByText(/^Measured /)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Refresh statistics" }));
     await screen.findByText(/Statistics are unavailable right now/);
     expect(screen.getByRole("status")).toBe(region);

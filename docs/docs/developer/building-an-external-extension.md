@@ -552,8 +552,12 @@ needs a login fails the install, update or enable before any container starts,
 with:
 
 ```text
-The image <image>:<tag>@<digest> of <extension-id> could not be pulled without credentials. Community images must be publicly pullable.
+The image <image>:<tag>@<digest> of <extension-id> could not be pulled without credentials. Community images must be publicly pullable. Docker reported: <reason>
 ```
+
+`<reason>` is the first line Docker printed, with credentials removed. It tells
+a private image from a mistyped reference, a name that does not resolve or a
+registry's rate limit.
 
 `reachable-by-platform` joins `openmapx-extensions`, shared with API,
 data-manager and other granted extensions: those extensions can reach one another.

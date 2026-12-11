@@ -139,6 +139,7 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
       "diagnostics.report.download",
       "safe_mode.leave",
       "attention.acknowledge",
+      "attention.test_notification.send",
       "dawarich.provision",
       "dawarich.oidc_secret.rotate",
     ],

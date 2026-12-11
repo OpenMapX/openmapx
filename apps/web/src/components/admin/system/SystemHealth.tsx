@@ -262,7 +262,15 @@ function HealthContent() {
             </Stack>
           </>
         ) : (
-          !readFailed && <Typography>{latest ? t("checksUnavailable") : t("noChecks")}</Typography>
+          !readFailed && (
+            <Typography>
+              {latest
+                ? t("checksUnavailable")
+                : completed.data?.jobs.length
+                  ? t("noRecentChecks")
+                  : t("noChecks")}
+            </Typography>
+          )
         )}
       </Paper>
       <Paper component="section" variant="outlined" sx={{ p: 2 }}>

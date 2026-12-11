@@ -1,5 +1,5 @@
 ---
-impacts: [breaking, migration]
+impacts: [breaking, migration, operator-action]
 ---
 
 ## What changes
@@ -44,10 +44,10 @@ the daemon, and the new check `logging.mode` warns about it.
 
 A container keeps the log driver it was created with. Each existing container
 moves to the `local` driver when it is recreated, for example when an update
-replaces it, by **Apply** or **Recreate** on its service page, or by
-`openmapx services update <id>`; Compose sees the changed configuration and
-recreates it. Apply and Recreate never replace the database (`postgis`), the
-cache (`redis`), the control plane (`api`, `ops-agent`, `traefik`) or
+replaces it, by **Apply changes** (or **Start** for a stopped service) on its
+service page, or by `openmapx services update <id>`; Compose sees the changed
+configuration and recreates it. The service page never replaces the database
+(`postgis`), the cache (`redis`), the control plane (`api`, `ops-agent`, `traefik`) or
 `data-manager`: these move when an update replaces them or through
 `openmapx services update <id>` on the host. Recreating `postgis` restarts the
 database. Until then `openmapx check` warns `logging:<id>` for each running
@@ -55,7 +55,17 @@ container that still logs with `json-file` without `max-size`. Service logs, the
 logs stream and the diagnostics report read through `docker logs`, which reads
 the `local` driver.
 
-**Health page.** System → Health replaces Diagnostics at `/admin/system/health`. It shows one storage bar per filesystem, shared paths, free bytes and inodes, with links to Data and Backups. **Run checks** shows the latest successful diagnostics checks; **Create report** adds a filtered report. Its preview shows section availability, omissions and included service logs from `reportSummary`, and **Download** opens the audited report route. Both actions wait while a diagnostics job is active. English and German are available; an unavailable agent leaves storage unavailable and the last results readable.
+**Health page.** System → Health replaces Diagnostics at `/admin/system/health`;
+the old address `/admin/system/diagnostics` redirects there permanently. The
+old host-readiness panel (Docker, Compose, host checkout) is no longer shown
+there. The page shows one storage bar per filesystem,
+shared paths, free bytes and inodes, with links to Data and Backups. **Run
+checks** shows the latest successful diagnostics checks; **Create report** adds
+a filtered report. Its preview shows section availability, omissions and
+included service logs from `reportSummary`, and **Download** opens the audited
+report route. Both actions wait while a diagnostics job is active. English and
+German are available; an unavailable agent leaves storage unavailable and the
+last results readable.
 
 **Diagnostics admission.** Diagnostics jobs run outside the maintenance slot
 and the runner's two regular job slots, so an update, backup or busy data
@@ -192,9 +202,9 @@ services:
 - `service-crash-loop:<id>` when the same container's restart count rises by
   three within ten minutes, cleared after 30 minutes without a restart.
 
-Items for the six core services above are critical. Each clears after the
-stated number of good readings, and the items of a service that is disabled or
-removed resolve at once. A service under a lease (a backup archiving it, a
+The unhealthy and stopped items of the six core services are critical. Each
+item clears after the stated number of good readings, and the items of a
+service that is disabled or removed resolve at once. A service under a lease (a backup archiving it, a
 build) and every service that depends on it are not judged while the lease's
 deadline lies ahead.
 
@@ -332,7 +342,8 @@ mail of it was accepted, so when one administrator's address is refused, the
 other administrators receive the same message again on each retry, up to five
 times. After the last retry the dispatcher raises
 `notification-delivery-failing:<channel>`, notified only on the other channel,
-and the next successful batch on that channel clears it. Without a recipient
+and the next successful batch on that channel clears it, as does turning that
+channel or all notifications off. Without a recipient
 the mail notifications are cancelled. While the notification settings cannot
 be read, due notifications wait. The operations sweep raises the information item
 `notifications-unconfigured` when notifications are on but neither mail is
@@ -359,7 +370,9 @@ administrator route `POST /api/admin/attention/test-notification`, limited to
 one request every 15 seconds, which mails every administrator and posts one
 item with key `test` to the webhook at once, outside the queue, and answers
 `{ "email": …, "webhook": … }`, each `sent`, `skipped` (channel off, mail not
-configured, no administrator address or no URL) or `failed`. A sent channel
+configured, no administrator address or no URL) or `failed`. The audit log
+records each test with these outcomes as `attention.test_notification.send`.
+A sent channel
 clears its `notification-delivery-failing` item, which the page also shows
 while it is open. When no mail provider is configured, the page says so and
 links to the email settings; `GET /api/admin/settings` marks the Operations
@@ -373,8 +386,10 @@ makes its images present through the one pull path first. A community image
 that cannot be pulled without credentials fails the install, update or enable
 of its extension before any of its containers starts, and the job's error is
 the agent's own sentence: `The image <reference> of <extension> could not be
-pulled without credentials. Community images must be publicly pullable.`
-`OPENMAPX_DOCKER_CONFIG_DIR` serves only built-in images.
+pulled without credentials. Community images must be publicly pullable.`,
+followed by `Docker reported:` and Docker's first line with credentials
+removed. The host CLI reports the same. `OPENMAPX_DOCKER_CONFIG_DIR` serves
+only built-in images.
 
 ## Who is affected
 
@@ -414,12 +429,16 @@ before updating and gives `daemon.json` its own limits, for example
 `"log-opts": {"max-size": "20m", "max-file": "5"}` (with `daemon`, OpenMapX
 writes no rotation for any container, including the six built-ins that rotated
 their `json-file` logs before), or switches the collector to read logs through
-the Docker API (`docker logs`). Otherwise, only for scripts and API clients. Scripts that parse `openmapx check` output
-should switch to `openmapx check --json` and read the document instead of the
-exit code. Clients of `GET /api/admin/overview` that read `attention[].type`,
-`message`, `target` or `job` must read the stored item fields instead, or use
-`GET /api/admin/attention` or `openmapx attention --json`. Monitors that took
-`systemHealth` as a sign of failing integrations should read
-`integrations.unhealthy` instead. Publishers of community extensions whose
-service images need a registry login make those images public; logging the
-host in to the registry no longer lets OpenMapX pull them.
+the Docker API (`docker logs`).
+
+Publishers of community extensions whose service images need a registry login
+make those images public; logging the host in to the registry no longer lets
+OpenMapX pull them.
+
+Other installations need to act only for scripts and API clients. Scripts that
+parse `openmapx check` output should switch to `openmapx check --json` and read
+the document instead of the exit code. Clients of `GET /api/admin/overview` that
+read `attention[].type`, `message`, `target` or `job` must read the stored item
+fields instead, or use `GET /api/admin/attention` or `openmapx attention --json`.
+Monitors that took `systemHealth` as a sign of failing integrations should read
+`integrations.unhealthy` instead.

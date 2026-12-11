@@ -163,9 +163,6 @@ export function ServiceRuntimeCard({
             </Stack>
           }
         />
-        <Typography variant="caption" sx={{ color: "text.secondary" }}>
-          {t("measured", { age: format.relative(reading.at) })}
-        </Typography>
       </Stack>
     );
   }
@@ -215,6 +212,12 @@ export function ServiceRuntimeCard({
           <Box role="status" aria-live="polite">
             {statistics}
           </Box>
+          {/* Outside the live region: its age re-words every tick and is not news. */}
+          {measurable && !stats.isError && reading && (
+            <Typography variant="caption" sx={{ color: "text.secondary", mt: -0.5 }}>
+              {t("measured", { age: format.relative(reading.at) })}
+            </Typography>
+          )}
         </Stack>
       </CardContent>
     </Card>

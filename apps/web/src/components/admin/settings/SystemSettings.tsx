@@ -187,6 +187,12 @@ function SettingField({
   text: SettingsEditorText;
 }) {
   const [showSecret, setShowSecret] = useState(false);
+  const tSettings = useTranslations("adminSettings");
+  // A select option the catalogue does not name shows its stored value.
+  const optionLabel = (option: string) => {
+    const key = `settings.${setting.key}.options.${option}`;
+    return tSettings.has(key) ? tSettings(key) : option;
+  };
   const disabled = setting.envOverride;
   // A stored secret the current key cannot open, or a stored value the setting
   // does not accept, until a replacement is entered.
@@ -225,7 +231,7 @@ function SettingField({
         >
           {setting.options.map((opt) => (
             <MenuItem key={opt} value={opt}>
-              {opt}
+              {optionLabel(opt)}
             </MenuItem>
           ))}
         </Select>
@@ -811,11 +817,18 @@ const OUTCOME_COLOR = { sent: "success", skipped: "default", failed: "error" } a
 /** Sends one test notification on every channel and shows each channel's outcome. */
 function TestNotificationSection() {
   const t = useTranslations("adminSettings");
-  const { client } = useActivityClient();
+  const { client, apiUrl } = useActivityClient();
+  const queryClient = useQueryClient();
   const send = useMutation({
     retry: false,
     mutationFn: async () =>
       unwrapAdminResponse(await testAdminAttentionNotification({}, { client })),
+    // A sent channel clears its delivery-failure item on the server.
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "attention", apiUrl] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "overview", apiUrl] }),
+      ]),
   });
   return (
     <Stack sx={{ gap: 1, flexBasis: "100%" }}>

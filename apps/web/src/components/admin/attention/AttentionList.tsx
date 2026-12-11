@@ -13,12 +13,22 @@ import { safeHref } from "@openmapx/core";
 import type { AttentionItem } from "@openmapx/core/api-contracts";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { CompactAlert } from "../shared/CompactAlert";
 import { useAcknowledgeAttention } from "./useAttention";
 
-function AttentionRow({ item, onNavigate }: { item: AttentionItem; onNavigate?: () => void }) {
+function AttentionRow({
+  item,
+  onNavigate,
+  onAcknowledge,
+  onAcknowledgeFailed,
+}: {
+  item: AttentionItem;
+  onNavigate?: () => void;
+  onAcknowledge?: (key: string) => void;
+  onAcknowledgeFailed?: (key: string) => void;
+}) {
   const t = useTranslations("adminOverview");
   const format = useAdminFormat();
   const [expanded, setExpanded] = useState(false);
@@ -35,6 +45,8 @@ function AttentionRow({ item, onNavigate }: { item: AttentionItem; onNavigate?: 
   return (
     <Box
       component="li"
+      data-attention-key={item.key}
+      tabIndex={-1}
       sx={{
         listStyle: "none",
         border: "1px solid",
@@ -119,7 +131,12 @@ function AttentionRow({ item, onNavigate }: { item: AttentionItem; onNavigate?: 
               <Button
                 size="small"
                 aria-label={t("attentionAcknowledgeItem", { title: item.title })}
-                onClick={() => acknowledge.mutate(item.key)}
+                onClick={() => {
+                  onAcknowledge?.(item.key);
+                  acknowledge.mutate(item.key, {
+                    onError: () => onAcknowledgeFailed?.(item.key),
+                  });
+                }}
                 disabled={acknowledge.isPending}
               >
                 {t(acknowledge.isPending ? "attentionAcknowledging" : "attentionAcknowledge")}
@@ -147,19 +164,55 @@ export function AttentionList({
   const t = useTranslations("adminOverview");
   const [showAcknowledged, setShowAcknowledged] = useState(false);
   const acknowledgedId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
+  // The waiting row whose Acknowledge button was pressed, and its position.
+  const acknowledging = useRef<{ key: string; index: number } | null>(null);
   const waiting = items.filter((item) => item.acknowledgedAt === null);
   const acknowledged = items.filter(
     (item) => item.acknowledgedAt !== null && item.clearance === "condition",
   );
+  const waitingKeys = waiting.map((item) => item.key).join("\n");
+
+  // The pressed button unmounts once its row leaves the waiting list; focus
+  // then moves to the row now in its place, or to the list.
+  useEffect(() => {
+    const pending = acknowledging.current;
+    const list = listRef.current;
+    if (!pending || !list) return;
+    const keys = waitingKeys === "" ? [] : waitingKeys.split("\n");
+    if (keys.includes(pending.key)) return;
+    acknowledging.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body && !active.contains(list)) return;
+    const nextKey = keys[Math.min(pending.index, keys.length - 1)];
+    const next = [...list.querySelectorAll<HTMLElement>("[data-attention-key]")].find(
+      (row) => row.dataset.attentionKey === nextKey,
+    );
+    (next ?? list).focus();
+  }, [waitingKeys]);
+
   const rows = (entries: readonly AttentionItem[]) => (
     <Stack component="ul" sx={{ gap: 1, m: 0, p: 0, minWidth: 0 }}>
       {entries.map((item) => (
-        <AttentionRow key={item.key} item={item} onNavigate={onNavigate} />
+        <AttentionRow
+          key={item.key}
+          item={item}
+          onNavigate={onNavigate}
+          onAcknowledge={(key) => {
+            acknowledging.current = {
+              key,
+              index: waiting.findIndex((entry) => entry.key === key),
+            };
+          }}
+          onAcknowledgeFailed={(key) => {
+            if (acknowledging.current?.key === key) acknowledging.current = null;
+          }}
+        />
       ))}
     </Stack>
   );
   return (
-    <Stack sx={{ gap: 1, minWidth: 0 }}>
+    <Stack ref={listRef} tabIndex={-1} sx={{ gap: 1, minWidth: 0 }}>
       {waiting.length === 0 && acknowledged.length === 0 && (
         <Typography variant="body2" sx={{ color: "text.secondary" }}>
           {t("attentionEmpty")}

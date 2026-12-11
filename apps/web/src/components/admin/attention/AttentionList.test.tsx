@@ -57,6 +57,23 @@ it("shows stored text, source, severity, relative age and an expandable detail",
   );
 });
 
+it.each([
+  ["operations", "Source: Operations", "Quelle: Betrieb"],
+  ["backups", "Source: Backups", "Quelle: Sicherungen"],
+  ["updates", "Source: Updates", "Quelle: Aktualisierungen"],
+  ["extensions", "Source: Extensions", "Quelle: Erweiterungen"],
+  ["demo-extension", "Source: demo-extension", "Quelle: demo-extension"],
+])("names the source %s in English and German", async (source, english, german) => {
+  mount([item({ source })]);
+  expect(screen.getByText(new RegExp(english))).toBeInTheDocument();
+  const { createTranslator } = await vi.importActual<typeof import("next-intl")>("next-intl");
+  const { default: de } = await import("@openmapx/i18n/locales/de.json");
+  const t = createTranslator({ locale: "de", messages: de, namespace: "adminOverview" as never });
+  expect((t as (key: string, values: object) => string)("attentionSource", { source })).toBe(
+    german,
+  );
+});
+
 it("collapses acknowledged condition items separately and hides cleared notices", async () => {
   mount([
     item({ acknowledgedAt: "2026-11-25T11:00:00Z" }),
@@ -96,6 +113,35 @@ it("acknowledges by key and invalidates the list and overview", async () => {
   expect(fetch).toHaveBeenCalledWith(
     "http://admin.test/api/admin/attention/service-unhealthy%3Aapi/acknowledge",
     expect.objectContaining({ method: "POST", credentials: "include" }),
+  );
+});
+
+it("moves focus to the row in its place, then to the list, once an acknowledged row leaves", async () => {
+  const fetch = vi.fn(async () => new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", fetch);
+  const client = createTestQueryClient();
+  clients.push(client);
+  const api = item();
+  const web = item({ key: "service-unhealthy:web", title: "Web is unhealthy" });
+  const view = (items: AttentionItem[]) => (
+    <QueryClientProvider client={client}>
+      <AttentionList items={items} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(view([api, web]));
+  await userEvent.click(screen.getByRole("button", { name: "Acknowledge: API is unhealthy" }));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  const acknowledgedApi = { ...api, acknowledgedAt: "2026-11-25T11:00:00Z" };
+  rerender(view([web, acknowledgedApi]));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByText("Web is unhealthy").closest("li")),
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Acknowledge: Web is unhealthy" }));
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  rerender(view([acknowledgedApi, { ...web, acknowledgedAt: "2026-11-25T11:01:00Z" }]));
+  await waitFor(() => expect(document.activeElement?.tagName).toBe("DIV"));
+  expect(document.activeElement).toContainElement(
+    screen.getByRole("button", { name: "Acknowledged (2)" }),
   );
 });
 

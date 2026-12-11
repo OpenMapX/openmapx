@@ -475,8 +475,8 @@ to the release's copy. For example, an override of
 beside `openmapx` for the 3D view's street detail.
 
 Render uses the override in place of the release's file. Because the copy's
-directory is named after what it holds, `services update` (or **Recreate** in
-the admin panel) gives the service its new file. Delete the override to go
+directory is named after what it holds, `services update` (or **Apply changes**
+on the service page in the admin panel) gives the service its new file. Delete the override to go
 back to the release's file.
 
 - An override is a whole file, owned by the deployment's user, with one link,

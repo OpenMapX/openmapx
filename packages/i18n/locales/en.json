@@ -5814,7 +5814,7 @@
     "needsAttention": "Needs Attention",
     "attentionEmpty": "Nothing needs attention.",
     "attentionSeverity": "{severity, select, critical {Critical} warning {Warning} other {Information}}",
-    "attentionSource": "{source, select, operations {Source: Operations} platform {Source: Platform} backups {Source: Backups} other {Source: {source}}}",
+    "attentionSource": "{source, select, operations {Source: Operations} backups {Source: Backups} updates {Source: Updates} extensions {Source: Extensions} other {Source: {source}}}",
     "attentionRaised": "Raised {time}",
     "attentionAcknowledge": "Acknowledge",
     "attentionAcknowledgeItem": "Acknowledge: {title}",
@@ -7095,7 +7095,12 @@
       "operations": {
         "notifySeverity": {
           "label": "Notify about problems",
-          "description": "Lowest severity to notify administrators about; Off disables notifications."
+          "description": "Lowest severity to notify administrators about; Off disables notifications.",
+          "options": {
+            "warning": "Warnings and critical problems",
+            "critical": "Critical problems only",
+            "off": "Off"
+          }
         },
         "notifyEmail": {
           "label": "Email notifications",
@@ -7313,6 +7318,7 @@
       "ambient_places_resume": "Nearby places build resumed",
       "ambient_places_rollback": "Nearby places rolled back",
       "attention_acknowledge": "Acknowledged an attention item",
+      "attention_test_notification_send": "Test notification sent",
       "auth_policy_apply": "Authentication policy applied",
       "backup_copy": "Backup copied off the host",
       "backup_create": "Backup created",
@@ -7434,6 +7440,7 @@
       "checks": "Checks",
       "runChecks": "Run checks",
       "noChecks": "No checks yet.",
+      "noRecentChecks": "None of the recent diagnostics runs succeeded. Run the checks again.",
       "checksUnavailable": "The latest checks are unavailable.",
       "ran": "Ran {when}",
       "checkStatus": "{status, select, pass {Pass} warn {Warning} other {Fail}}",
@@ -7442,7 +7449,7 @@
       "privacy": "Filtered for secrets and personal data. Read it before you share it.",
       "reportCreated": "Created {when} · {size}",
       "sections": "Sections",
-      "section": "{name}: {status, select, available {Available} other {Unavailable}}",
+      "section": "{name, select, instance {Instance} host {Host} services {Services} checks {Checks} storage {Storage} attention {Attention items} jobs {Jobs} extensions {Extensions} update {Update} backups {Backups} other {{name}}}: {status, select, available {Available} other {Unavailable}}",
       "omitted": "Omitted",
       "noneOmitted": "Nothing omitted.",
       "logServices": "Services with included logs",

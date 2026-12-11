@@ -109,7 +109,14 @@ describe("notifications settings", () => {
       "password",
     );
     expect(screen.getAllByText("Notify about problems").length).toBeGreaterThan(0);
-    expect(screen.getByRole("combobox")).toHaveTextContent("warning");
+    expect(screen.getByRole("combobox")).toHaveTextContent("Warnings and critical problems");
+    await userEvent.click(screen.getByRole("combobox"));
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Warnings and critical problems",
+      "Critical problems only",
+      "Off",
+    ]);
+    await userEvent.keyboard("{Escape}");
     expect(screen.getByText("Email notifications")).toBeTruthy();
     expect(screen.getByText("Restart unhealthy services")).toBeTruthy();
     expect(screen.queryByText(/Mail is not configured/)).toBeNull();
@@ -151,6 +158,17 @@ describe("notifications settings", () => {
       "href",
       "/admin/settings/email",
     );
+  });
+
+  it("reads the attention list again after a test, which may have cleared a failure", async () => {
+    const requests = renderNotifications("delivery-failing");
+    const user = userEvent.setup();
+    await screen.findByText(/Notifications by email are failing/);
+    const reads = () => requests.filter((line) => line === "GET /api/admin/attention").length;
+    const before = reads();
+    expect(before).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "Send test notification" }));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 
   it("shows a failing delivery channel", async () => {

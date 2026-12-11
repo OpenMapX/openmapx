@@ -338,11 +338,14 @@ pulls on its own. A community image must therefore be publicly pullable. One
 that needs a login fails the install, update or enable with:
 
 ```text
-The image <image>:<tag>@<digest> of <extension-id> could not be pulled without credentials. Community images must be publicly pullable.
+The image <image>:<tag>@<digest> of <extension-id> could not be pulled without credentials. Community images must be publicly pullable. Docker reported: <reason>
 ```
 
-Logging the host in to the registry does not help; the extension's publisher
-has to make the image public.
+`<reason>` is the first line Docker printed, with credentials removed. When it
+says that access was denied, logging the host in to the registry does not help;
+the extension's publisher has to make the image public. Other reasons, such as
+a name that does not resolve or a registry's rate limit, point at the host or
+the registry instead.
 
 It attempts rollback on failure; a rollback or cleanup failure still requires
 operator investigation. Do not assume a failed job left every component

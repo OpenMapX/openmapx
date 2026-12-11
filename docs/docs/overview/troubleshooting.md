@@ -87,7 +87,10 @@ If you operate the instance, attach its diagnostics report. It describes the
 release, services, checks, storage, open attention items and failed jobs, with
 the logs of the services that fail, in one file. Create it on **System →
 Health** with **Create report**, then **Download**, or on the host with
-`openmapx system diagnostics`. When the API does not start, run
+`openmapx system diagnostics --session-file <file>`, which signs in with an
+administrator's session as the
+[CLI reference](../developer/cli-reference.md#environment) describes. When the
+API does not start, run
 `openmapx system diagnostics --offline` on the host instead; it reads Docker and
 the instance's files without the API or the database.
 

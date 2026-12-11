@@ -181,7 +181,7 @@ Notices are the items whose `clearance` is `acknowledge`. The core services are
 | `tls-certificate-expiring`                   | warning below 14 days; critical below 3 days or expired | The certificate on port 443 for `DOMAIN` expires soon, read hourly; not checked for `localhost`, an IP address or a set `OPENMAPX_PROXY_NETWORK` | Two good readings                                                 |
 | `tls-certificate-untrusted`                  | critical                                                | The certificate on port 443 is issued by itself, such as Traefik's default certificate                                                           | Two good readings                                                 |
 | `notifications-unconfigured`                 | info                                                    | Notifications are on, but neither mail nor a webhook is set up                                                                                   | Mail or a webhook set up, or notifications off                    |
-| `notification-delivery-failing:<channel>`    | warning                                                 | A notification on `email` or `webhook` still failed after its retries; notified on the other channel only                                        | The next successful delivery or test notification on that channel |
+| `notification-delivery-failing:<channel>`    | warning                                                 | A notification on `email` or `webhook` still failed after its retries; notified on the other channel only                                        | The next successful send or test on it, or the channel turned off |
 | `platform-update-available:<manifestDigest>` | info; warning for a release with security fixes         | A newer release is available on the channel                                                                                                      | The update is applied or no longer the newest                     |
 | `platform-update-check-failing`              | info                                                    | The daily release check has not succeeded for 7 days                                                                                             | A successful check                                                |
 | `platform-update-failed`                     | warning, notice                                         | An update changed nothing                                                                                                                        | Acknowledged, or a later update succeeds                          |
@@ -228,7 +228,8 @@ reaches the API only when it is recreated: run `openmapx services update api`
 on the host.
 
 **Send test notification** on that page sends one message on every channel at
-once and shows for each whether it was sent, skipped or failed. When no mail
+once and shows for each whether it was sent, skipped or failed. Activity
+records each test as `attention.test_notification.send`. When no mail
 provider is configured, the page says so and links to the email settings.
 
 When an item is raised or becomes more severe, a notification is due five
@@ -251,7 +252,8 @@ Notifications that are due together go out as one message per channel. A failed
 send is retried after 1, 2, 4 and 8 minutes; delivery is at least once, so a
 receiver can get a repeat. After the last retry the item
 `notification-delivery-failing:<channel>` is raised and sent on the other
-channel only.
+channel only. It ends with the next successful send or test notification on
+that channel, or when that channel or all notifications are turned off.
 
 ### Email
 
@@ -271,17 +273,25 @@ they were raised, never their details:
 {
   "format": "openmapx-attention",
   "version": 1,
-  "batchId": "0193b0c8-5d6e-7b1a-9c2f-3e4d5a6b7c8d",
-  "sentAt": "2026-11-25T10:00:00Z",
+  "batchId": "0193b0c7-1d2e-7c3a-9f00-4b1d2e3f4a5b",
+  "sentAt": "2026-11-25T10:05:00.000Z",
   "message": "OpenMapX: 2 problems need attention. Disk space low (data). Service valhalla is unhealthy.",
   "items": [
     {
-      "id": "0193b0c7-1a2b-7c3d-8e4f-5a6b7c8d9e0f",
+      "id": "0193b0c7-0000-7000-8000-000000000001",
       "key": "storage-low:data",
-      "severity": "critical",
+      "severity": "warning",
       "title": "Disk space low (data)",
       "url": "https://maps.example.org/admin",
-      "raisedAt": "2026-11-25T09:54:10Z"
+      "raisedAt": "2026-11-25T10:00:00.000Z"
+    },
+    {
+      "id": "0193b0c7-0000-7000-8000-000000000002",
+      "key": "service-unhealthy:valhalla",
+      "severity": "warning",
+      "title": "Service valhalla is unhealthy",
+      "url": "https://maps.example.org/admin",
+      "raisedAt": "2026-11-25T09:58:00.000Z"
     }
   ]
 }
@@ -308,8 +318,10 @@ Add its template parameters to the topic URL so the notification shows the
 https://ntfy.example.org/openmapx?template=yes&title=OpenMapX&message=%7B%7B.message%7D%7D
 ```
 
-`%7B%7B.message%7D%7D` is `{{.message}}`, encoded for the URL. On a protected
-topic, add the access token the way your ntfy server accepts it in the URL.
+`%7B%7B.message%7D%7D` is `{{.message}}`, encoded for the URL. The setting
+refuses a URL with a user name or password (`user:password@`). For a protected
+topic, add ntfy's `auth` query parameter to the URL instead, which carries the
+access token as described in ntfy's documentation on authentication.
 
 ## Watchdog
 
@@ -328,8 +340,9 @@ revert or scheduled backup is queued or running. Each restart needs three
 fresh unhealthy readings.
 
 A service is restarted at most three times in 60 minutes. A restart the agent
-refused as busy does not count; every other failure does. When the service is
-still unhealthy after the last allowed restart, the critical item
+refused as busy does not count; every other failure does, and so does a queued
+restart that finds the service no longer running and restarts nothing. When
+the service is still unhealthy after the last allowed restart, the critical item
 `service-watchdog-exhausted:<id>` is raised and the watchdog leaves the service
 alone until it has been healthy for ten readings, the watchdog is switched off,
 or the service is disabled or removed. Fix the cause from the service's logs.
@@ -399,6 +412,12 @@ journald, syslog or a logging plugin. A value this release does not know also
 leaves the driver to the daemon, and `openmapx check` warns about it
 (`logging.mode`).
 
+The host CLI reads the value from `.env` each time it renders. The operations
+agent, which renders for the admin panel, receives it when its own container is
+created. After changing the value, run `openmapx services update ops-agent` on
+the host before you use **Apply changes** in the admin panel; otherwise the
+panel renders with the previous value.
+
 A log collector such as Filebeat, Fluent Bit, Vector or Promtail that reads
 Docker's `json-file` files under `/var/lib/docker/containers` receives nothing
 from a container that logs with `local`, whose files have a different format.
@@ -410,9 +429,9 @@ read logs through the Docker API (`docker logs`).
 
 A container keeps the log driver it was created with. A change, including the
 move to `local` when updating from a release without this default, takes effect
-when the container is recreated: **Apply** or **Recreate** on its service page,
-or `openmapx services update <id>`. Apply and Recreate never replace the
-database (`postgis`), the cache (`redis`), the control plane (`api`,
+when the container is recreated: **Apply changes** (or **Start** for a stopped
+service) on its service page, or `openmapx services update <id>`. The service
+page never replaces the database (`postgis`), the cache (`redis`), the control plane (`api`,
 `ops-agent`, `traefik`) or `data-manager`; these move when an update replaces
 them or through `openmapx services update <id>` on the host. Recreating
 `postgis` restarts the database. Until then `openmapx check` warns about each

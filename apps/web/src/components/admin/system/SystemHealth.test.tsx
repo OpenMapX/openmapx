@@ -145,7 +145,8 @@ describe("SystemHealth", () => {
     expect(
       screen.getByText("Filtered for secrets and personal data. Read it before you share it."),
     ).toBeVisible();
-    expect(await screen.findByText("host: Unavailable")).toBeVisible();
+    expect(await screen.findByText("Host: Unavailable")).toBeVisible();
+    expect(screen.getByText("Instance: Available")).toBeVisible();
     expect(screen.getByText("laterSection: Available")).toBeVisible();
     expect(screen.getByText("host: agent unavailable")).toBeVisible();
     expect(screen.getByText("valhalla")).toBeVisible();
@@ -280,6 +281,22 @@ describe("SystemHealth", () => {
     ).toBeVisible();
     expect(screen.getByText("No checks yet.")).toBeVisible();
     expect(screen.getByRole("button", { name: "Create report" })).toBeEnabled();
+  });
+
+  it("says when none of the recent runs succeeded instead of claiming no checks ran", async () => {
+    installFetch({
+      completed: [
+        job({ id: "failed", type: "system.diagnostics.collect", status: "failed" }),
+        job({ id: "cancelled", type: "system.diagnostics.collect", status: "cancelled" }),
+      ],
+    });
+    mount();
+    expect(
+      await screen.findByText(
+        "None of the recent diagnostics runs succeeded. Run the checks again.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("No checks yet.")).not.toBeInTheDocument();
   });
 
   it("shows a conflict message without automatically repeating the submission", async () => {
