@@ -131,11 +131,15 @@ async function gatherIntegrationInput(): Promise<Omit<IntegrationProbeInput, "st
     id: integration.id,
     enabled: integration.enabled,
   }));
+  const taskRuns = await readIntegrationTaskRuns();
+  // Before the scheduler exists nothing is known about declared tasks, so
+  // only a task with no runs left is gone.
+  const declaredTasks = activeIntegrationTasks();
   return {
     integrations,
     health: getCachedHealthStatus,
-    taskRuns: await readIntegrationTaskRuns(),
-    declaredTasks: activeIntegrationTasks(),
+    taskRuns,
+    ...(declaredTasks ? { declaredTasks } : {}),
   };
 }
 

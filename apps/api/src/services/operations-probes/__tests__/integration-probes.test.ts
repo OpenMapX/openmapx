@@ -1,10 +1,26 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createSweepHarness } from "../../__tests__/sweep-harness";
 import {
   createIntegrationProbe,
   type IntegrationProbeInput,
   integrationReadings,
 } from "../integration-probes";
+
+const host = vi.hoisted(() => ({
+  activeIntegrationTasks: vi.fn<() => Map<string, Set<string>> | undefined>(),
+  getAllIntegrations: vi.fn(() => [{ id: "demo", enabled: true }]),
+  taskRuns: [] as Array<{ integration_id: string; task_name: string; statuses: string[] }>,
+}));
+
+vi.mock("../../../integration-host", () => ({
+  activeIntegrationTasks: host.activeIntegrationTasks,
+  getAllIntegrations: host.getAllIntegrations,
+}));
+vi.mock("../../integration-health", () => ({ getCachedHealthStatus: () => undefined }));
+vi.mock("../../../db", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../db")>()),
+  db: { execute: async () => host.taskRuns },
+}));
 
 type Gathered = Omit<IntegrationProbeInput, "storedKeys">;
 
@@ -176,5 +192,28 @@ describe("createIntegrationProbe", () => {
       "integration-unhealthy:demo",
       "integration-task-failing:demo:nightly-sync",
     ]);
+  });
+
+  it("keeps task items while the scheduler is not known yet", async () => {
+    const stored = "integration-task-failing:demo:nightly-sync";
+    const failing = ["failed", "failed", "failed"];
+    host.taskRuns = [{ integration_id: "demo", task_name: "nightly-sync", statuses: failing }];
+    host.activeIntegrationTasks.mockReturnValue(undefined);
+    const before = createSweepHarness({ items: [stored] });
+    await before.run([createIntegrationProbe()]);
+    expect(before.resolved).toEqual([]);
+    expect(before.raised.map((item) => item.key)).toEqual([stored]);
+
+    host.activeIntegrationTasks.mockReturnValue(new Map([["demo", new Set(["refresh"])]]));
+    const after = createSweepHarness({ items: [stored] });
+    await after.run([createIntegrationProbe()]);
+    expect(after.resolved).toEqual([stored]);
+  });
+
+  it("knows no declared tasks before the scheduler exists", async () => {
+    const actual = await vi.importActual<typeof import("../../../integration-host")>(
+      "../../../integration-host",
+    );
+    expect(actual.activeIntegrationTasks()).toBeUndefined();
   });
 });

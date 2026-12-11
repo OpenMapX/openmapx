@@ -1347,9 +1347,12 @@ function integrationScheduler(): IntegrationScheduler {
   return scheduler;
 }
 
-/** The scheduled tasks the running integrations declared, by integration id. */
-export function activeIntegrationTasks(): Map<string, Set<string>> {
-  return scheduler ? scheduler.activeTasks() : new Map();
+/**
+ * The scheduled tasks the running integrations declared, by integration id;
+ * undefined until the scheduler exists, when nothing is known about them yet.
+ */
+export function activeIntegrationTasks(): Map<string, Set<string>> | undefined {
+  return scheduler?.activeTasks();
 }
 
 /**
