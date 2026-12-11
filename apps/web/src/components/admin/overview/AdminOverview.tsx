@@ -31,6 +31,8 @@ import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { useIntegrationAdmin, useIntegrationReload } from "@/lib/admin/integrationAdmin";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useActivityJobLabel } from "../activity/activityJobLabel";
+import { AttentionList } from "../attention/AttentionList";
+import { useAttentionReadEnabled } from "../attention/useAttention";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { useAdminToast } from "../shared/AdminToast";
 import { useAuditActionLabel } from "../shared/auditActionLabel";
@@ -115,11 +117,19 @@ export function AdminOverview() {
   const admin = useIntegrationAdmin();
   const owner = useAdminMutationOwner(admin.client);
   const showToast = useAdminToast();
-  const [attentionExpanded, setAttentionExpanded] = useState(false);
   const [credentialsExpanded, setCredentialsExpanded] = useState(false);
 
-  const { data, isLoading } = useQuery({ ...admin.queries.overview(), refetchInterval: 60_000 });
-  const credentialsOverview = useQuery({ ...admin.queries.credentials(), refetchInterval: 60_000 });
+  const canRefresh = useAttentionReadEnabled();
+  const { data, isPending: isLoading } = useQuery({
+    ...admin.queries.overview(),
+    refetchInterval: 60_000,
+    enabled: canRefresh,
+  });
+  const credentialsOverview = useQuery({
+    ...admin.queries.credentials(),
+    refetchInterval: 60_000,
+    enabled: canRefresh,
+  });
   const activeJobLabel = useActivityJobLabel(data?.activeJobs);
 
   const healthSweep = useMutation({
@@ -217,31 +227,18 @@ export function AdminOverview() {
       />
 
       {/* Attention list */}
-      {data.attention.length > 0 && (
-        <Box>
-          <Typography
-            variant="subtitle1"
-            gutterBottom
-            sx={{
-              fontWeight: 600,
-            }}
-          >
-            {t("needsAttention")}
-          </Typography>
-          <CompactAlertList
-            items={data.attention.map((item) => ({
-              id: item.key,
-              severity: item.severity === "critical" ? "error" : item.severity,
-              // Stored server text, written by the raising code; shown verbatim.
-              message: item.detail ? `${item.title}: ${item.detail}` : item.title,
-              href: item.action?.href ?? "/admin",
-              actionLabel: item.action?.label ?? t("view"),
-            }))}
-            expanded={attentionExpanded}
-            onExpandedChange={setAttentionExpanded}
-          />
-        </Box>
-      )}
+      <Box>
+        <Typography
+          variant="subtitle1"
+          gutterBottom
+          sx={{
+            fontWeight: 600,
+          }}
+        >
+          {t("needsAttention")}
+        </Typography>
+        <AttentionList items={data.attention} />
+      </Box>
       {credentialsOverview.isError && (
         <CompactAlert severity="error" variant="outlined">
           {t("failedToLoadCredentialsSummary")}

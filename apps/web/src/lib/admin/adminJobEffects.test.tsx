@@ -79,6 +79,10 @@ describe("one layout observer shared by extension and service adapters", () => {
         svcKey = ["admin", "services", "", "list"],
         other = ["admin", "extensions", "http://other.test", "installed"];
       for (const k of [extKey, svcKey, other]) qc.setQueryData(k, {});
+      const attentionKey = ["admin", "attention", ""];
+      const otherAttention = ["admin", "attention", "http://other.test"];
+      qc.setQueryData(attentionKey, []);
+      qc.setQueryData(otherAttention, []);
       fireEvent.click(screen.getByText("Extension"));
       fireEvent.click(screen.getByText("Service"));
       await waitFor(() =>
@@ -92,9 +96,12 @@ describe("one layout observer shared by extension and service adapters", () => {
       await act(() => qc.invalidateQueries({ queryKey: ["admin", "jobs", "detail"] }));
       expect(qc.getQueryState(extKey)?.isInvalidated).toBe(false);
       expect(qc.getQueryState(svcKey)?.isInvalidated).toBe(false);
+      expect(qc.getQueryState(attentionKey)?.isInvalidated).toBe(false);
       phase = "service";
       await act(() => qc.invalidateQueries({ queryKey: ["admin", "jobs", "detail"] }));
       await waitFor(() => expect(qc.getQueryState(svcKey)?.isInvalidated).toBe(true));
+      await waitFor(() => expect(qc.getQueryState(attentionKey)?.isInvalidated).toBe(true));
+      expect(qc.getQueryState(otherAttention)?.isInvalidated).toBe(false);
       expect(qc.getQueryState(extKey)?.isInvalidated).toBe(false);
       phase = "done";
       await act(() => qc.invalidateQueries({ queryKey: ["admin", "jobs", "detail"] }));

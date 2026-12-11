@@ -723,7 +723,8 @@ describe("integration administration browser behavior", () => {
     });
     mount(<AdminOverview />);
     expect(await screen.findByText("Service photon is unhealthy")).toBeInTheDocument();
-    expect(screen.getByText("transit-sync failed: boom")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "transit-sync failed" }));
+    expect(screen.getByText("boom")).toBeVisible();
     expect(screen.getByRole("link", { name: "Open service" })).toHaveAttribute(
       "href",
       "/admin/system/services/photon",

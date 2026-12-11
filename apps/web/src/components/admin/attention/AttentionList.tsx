@@ -1,0 +1,186 @@
+"use client";
+
+import ErrorOutlineIcon from "@mui/icons-material/ErrorOutlined";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
+import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import Box from "@mui/material/Box";
+import Button from "@mui/material/Button";
+import Collapse from "@mui/material/Collapse";
+import Stack from "@mui/material/Stack";
+import Typography from "@mui/material/Typography";
+import { safeHref } from "@openmapx/core";
+import type { AttentionItem } from "@openmapx/core/api-contracts";
+import Link from "next/link";
+import { useTranslations } from "next-intl";
+import { useId, useState } from "react";
+import { useAdminFormat } from "@/lib/admin/adminFormat";
+import { CompactAlert } from "../shared/CompactAlert";
+import { useAcknowledgeAttention } from "./useAttention";
+
+function AttentionRow({ item, onNavigate }: { item: AttentionItem; onNavigate?: () => void }) {
+  const t = useTranslations("adminOverview");
+  const format = useAdminFormat();
+  const [expanded, setExpanded] = useState(false);
+  const detailId = useId();
+  const acknowledge = useAcknowledgeAttention();
+  const severity = item.severity === "critical" ? "error" : item.severity;
+  const Icon =
+    item.severity === "critical"
+      ? ErrorOutlineIcon
+      : item.severity === "warning"
+        ? WarningAmberIcon
+        : InfoOutlinedIcon;
+  const href = safeHref(item.action?.href);
+  return (
+    <Box
+      component="li"
+      sx={{
+        listStyle: "none",
+        border: "1px solid",
+        borderColor: "divider",
+        borderRadius: 1.5,
+        p: 1.5,
+        minWidth: 0,
+      }}
+    >
+      <Stack direction="row" sx={{ gap: 1, alignItems: "flex-start" }}>
+        <Icon
+          color={severity}
+          fontSize="small"
+          titleAccess={t("attentionSeverity", { severity: item.severity })}
+          sx={{ mt: 0.5, flexShrink: 0 }}
+        />
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          {item.detail ? (
+            <Button
+              color="inherit"
+              onClick={() => setExpanded(!expanded)}
+              aria-expanded={expanded}
+              aria-controls={detailId}
+              endIcon={
+                <ExpandMoreIcon sx={{ transform: expanded ? "rotate(180deg)" : undefined }} />
+              }
+              sx={{
+                p: 0,
+                textAlign: "left",
+                justifyContent: "flex-start",
+                minWidth: 0,
+                overflowWrap: "anywhere",
+              }}
+            >
+              {item.title}
+            </Button>
+          ) : (
+            <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
+              {item.title}
+            </Typography>
+          )}
+          <Typography
+            variant="caption"
+            component="div"
+            sx={{ color: "text.secondary", overflowWrap: "anywhere" }}
+          >
+            {t("attentionSource", { source: item.source })}
+            {" · "}
+            <Box component="time" dateTime={item.raisedAt} title={format.timestamp(item.raisedAt)}>
+              {t("attentionRaised", { time: format.relative(item.raisedAt) })}
+            </Box>
+          </Typography>
+          {item.detail && (
+            <Collapse in={expanded} unmountOnExit>
+              <Typography
+                id={detailId}
+                variant="body2"
+                sx={{ mt: 1, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+              >
+                {item.detail}
+              </Typography>
+            </Collapse>
+          )}
+          <Stack direction="row" sx={{ gap: 1, mt: 1, flexWrap: "wrap", alignItems: "center" }}>
+            {item.action && href && (
+              <Button
+                component={Link}
+                href={safeHref(item.action.href)}
+                size="small"
+                variant="outlined"
+                onClick={onNavigate}
+                sx={{ overflowWrap: "anywhere", maxWidth: "100%" }}
+              >
+                {item.action.label}
+              </Button>
+            )}
+            {item.acknowledgedAt ? (
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                {t("attentionAcknowledgedAt", { time: format.timestamp(item.acknowledgedAt) })}
+              </Typography>
+            ) : (
+              <Button
+                size="small"
+                onClick={() => acknowledge.mutate(item.key)}
+                disabled={acknowledge.isPending}
+              >
+                {t(acknowledge.isPending ? "attentionAcknowledging" : "attentionAcknowledge")}
+              </Button>
+            )}
+          </Stack>
+          {acknowledge.isError && (
+            <CompactAlert severity="error" sx={{ mt: 1 }}>
+              {t("attentionAcknowledgeFailed")}
+            </CompactAlert>
+          )}
+        </Box>
+      </Stack>
+    </Box>
+  );
+}
+
+export function AttentionList({
+  items,
+  onNavigate,
+}: {
+  items: readonly AttentionItem[];
+  onNavigate?: () => void;
+}) {
+  const t = useTranslations("adminOverview");
+  const [showAcknowledged, setShowAcknowledged] = useState(false);
+  const acknowledgedId = useId();
+  const waiting = items.filter((item) => item.acknowledgedAt === null);
+  const acknowledged = items.filter(
+    (item) => item.acknowledgedAt !== null && item.clearance === "condition",
+  );
+  const rows = (entries: readonly AttentionItem[]) => (
+    <Stack component="ul" sx={{ gap: 1, m: 0, p: 0, minWidth: 0 }}>
+      {entries.map((item) => (
+        <AttentionRow key={item.key} item={item} onNavigate={onNavigate} />
+      ))}
+    </Stack>
+  );
+  return (
+    <Stack sx={{ gap: 1, minWidth: 0 }}>
+      {waiting.length === 0 && acknowledged.length === 0 && (
+        <Typography variant="body2" sx={{ color: "text.secondary" }}>
+          {t("attentionEmpty")}
+        </Typography>
+      )}
+      {rows(waiting)}
+      {acknowledged.length > 0 && (
+        <>
+          <Button
+            onClick={() => setShowAcknowledged(!showAcknowledged)}
+            aria-expanded={showAcknowledged}
+            aria-controls={acknowledgedId}
+            endIcon={<ExpandMoreIcon />}
+            sx={{ alignSelf: "flex-start" }}
+          >
+            {t("attentionAcknowledged", { count: acknowledged.length })}
+          </Button>
+          <Collapse in={showAcknowledged} unmountOnExit>
+            <Box id={acknowledgedId}>{rows(acknowledged)}</Box>
+          </Collapse>
+        </>
+      )}
+    </Stack>
+  );
+}

@@ -208,7 +208,15 @@ longer changes `systemHealth`: a failing health check appears only as the
 information item `integration-unhealthy:<id>` after five readings, and
 `integrations.unhealthy` still gives the live count. The
 Overview shows each item's title and detail as the server wrote them, with its
-action's link.
+action's link. The header bell and Overview sidebar entry share a count of
+unacknowledged warning and critical items, coloured by the highest severity.
+The bell opens the first eight items and links to the full overview list.
+Each row shows its source, age, expandable detail and action. **Acknowledge**
+mutes a condition item and moves it into the collapsed acknowledged section;
+notices that only need acknowledgement disappear. The header list refreshes
+every minute while visible and after an observed job settles, pausing while
+a form dialog is open or an administrator has unsaved drafts. English and
+German are available.
 
 **`openmapx attention`.** The new command lists the stored items through the
 administrative API as the administrator session (`--session-file`, as for

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { crc32, deflateSync } from "node:zlib";
+import { createAttentionFixture } from "./admin-attention-fixtures.mts";
 import {
   HEALTH_REPORT_ID,
   HEALTH_STATES,
@@ -475,6 +476,11 @@ const adminFixtures: Record<string, Body> = [
     overrides ? (mergeFixture(fixtures, overrides) as Record<string, Body>) : fixtures,
   baseAdminFixtures,
 );
+/** empty, mixed, acknowledged, critical or many; unset preserves the default overview items. */
+const attentionFixture = createAttentionFixture(
+  process.env.FIXTURE_ATTENTION_STATE,
+  adminFixtures["/api/admin/overview"],
+);
 /**
  * `FIXTURE_SERVICE_STATS=unavailable` answers every service's statistics with
  * 503, as the API does when the operations agent is busy or refuses the read.
@@ -527,6 +533,8 @@ function installedUiFile(root: URL, relativePath: string): Answer | undefined {
 }
 
 function resolve(url: URL, request: IncomingMessage): Answer | undefined {
+  const attention = attentionFixture(url.pathname, request.method ?? "GET");
+  if (attention) return attention;
   const health = healthFixture(healthState, url, request.method ?? "GET");
   if (health) return health;
   if (url.pathname === `/api/admin/system/diagnostics/${HEALTH_REPORT_ID}/report`)

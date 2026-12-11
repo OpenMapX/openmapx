@@ -9,6 +9,7 @@ import SettingsIcon from "@mui/icons-material/Settings";
 import DataIcon from "@mui/icons-material/Storage";
 import ExtensionsIcon from "@mui/icons-material/Store";
 import Box from "@mui/material/Box";
+import Chip from "@mui/material/Chip";
 import Divider from "@mui/material/Divider";
 import Drawer from "@mui/material/Drawer";
 import List from "@mui/material/List";
@@ -18,6 +19,7 @@ import ListItemText from "@mui/material/ListItemText";
 import Toolbar from "@mui/material/Toolbar";
 import Typography from "@mui/material/Typography";
 import useMediaQuery from "@mui/material/useMediaQuery";
+import { attentionBadge } from "@openmapx/core/api-contracts";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -26,6 +28,7 @@ import {
   adminPrimaryNavigation,
   adminWorkspaceForPath,
 } from "@/lib/admin/adminNavigation";
+import { useAttentionItems } from "./attention/useAttention";
 import { SIDEBAR_WIDTH, TOPBAR_HEIGHT } from "./layoutConstants";
 
 const ICONS: Record<AdminWorkspace, React.ElementType> = {
@@ -54,6 +57,9 @@ export function AdminSidebar({
   const pathname = usePathname();
   const desktop = useMediaQuery("(min-width:900px)", { defaultMatches: true });
   const t = useTranslations("adminNavigation");
+  const tShared = useTranslations("adminShared");
+  const attention = useAttentionItems({ enabled: role === "admin" });
+  const badge = attentionBadge(attention.data ?? []);
   const active = adminWorkspaceForPath(pathname);
   const onNavigate = (event: React.MouseEvent) => {
     if (
@@ -110,6 +116,15 @@ export function AdminSidebar({
                   },
                 }}
               />
+              {entry.workspace === "overview" && role === "admin" && badge.count > 0 && (
+                <Chip
+                  size="small"
+                  color={badge.color ?? "default"}
+                  label={badge.count}
+                  aria-label={tShared("attentionBellCount", { count: badge.count })}
+                  sx={{ height: 22, ml: 0.5 }}
+                />
+              )}
             </ListItemButton>
           );
         })}
