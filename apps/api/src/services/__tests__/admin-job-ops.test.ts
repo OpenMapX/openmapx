@@ -1428,6 +1428,20 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
     return { ctx, client, reserved, deadlineAt };
   }
 
+  it("does not claim an expired refusal that predates cancellation", async () => {
+    const { ctx, client, reserved } = await unsent();
+    const projection = readProjection(ctx.protocol, ctx.checkpointResult);
+    projection.operations[reserved.operationKey] = {
+      ...reserved,
+      phase: "refused",
+      terminal: true,
+      errorClass: "expired",
+    };
+    await expect(
+      cancelAdminJobOperations({}, { operations: projection }, client as never),
+    ).resolves.toBe("already_terminal");
+  });
+
   it("ends the cancel once the deadline of a reservation the agent never admitted has passed", async () => {
     const { ctx, client, reserved, deadlineAt } = await unsent();
     const cancel = (now: number) =>

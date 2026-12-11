@@ -56,6 +56,8 @@ export interface ProjectedOperation {
   failureResult?: OpsFailureResult;
   diagnostics?: ProcessDiagnostics;
   errorClass?: string;
+  /** Cancellation established that this reservation was never admitted. */
+  canceledBeforeAdmission?: true;
   mirrorStopped?: boolean;
   cursor: number;
   events: number;
@@ -137,6 +139,13 @@ export function readProjection(protocol: unknown, result?: unknown): OpsProjecti
     if (!Object.hasOwn(OPS_KIND_POLICIES, operation.kind as string))
       throw new JobObservationPending("invalid_identity");
     if (!["admitting", "observing", "terminal", "refused"].includes(operation.phase as string))
+      throw new JobObservationPending("invalid_identity");
+    if (
+      operation.canceledBeforeAdmission !== undefined &&
+      (operation.canceledBeforeAdmission !== true ||
+        operation.phase !== "refused" ||
+        operation.errorClass !== "expired")
+    )
       throw new JobObservationPending("invalid_identity");
     const checked =
       operation.operation === undefined
