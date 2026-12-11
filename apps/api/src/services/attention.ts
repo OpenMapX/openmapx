@@ -12,7 +12,7 @@ import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { attentionItem, attentionNotification } from "../db/schema";
 import { appLogger } from "./app-logger";
-import { channelsFor, enqueueNotifications } from "./attention-notifications";
+import { channelsFor, enqueueNotifications } from "./attention-notification-queue";
 
 export type AttentionRaiseOutcome = "inserted" | "escalated" | "changed" | "unchanged";
 

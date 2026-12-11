@@ -8,8 +8,8 @@ const { warn, enqueueNotifications } = vi.hoisted(() => ({
 }));
 vi.mock("../../db", () => ({ db: {} }));
 vi.mock("../app-logger", () => ({ appLogger: { add: warn } }));
-vi.mock("../attention-notifications", async (original) => ({
-  ...(await original<typeof import("../attention-notifications")>()),
+vi.mock("../attention-notification-queue", async (original) => ({
+  ...(await original<typeof import("../attention-notification-queue")>()),
   enqueueNotifications,
 }));
 

@@ -60,7 +60,7 @@ export default function PrivacyContentDe({
           mb: 4,
         }}
       >
-        Zuletzt aktualisiert: 10. Dezember 2026
+        Zuletzt aktualisiert: 11. Dezember 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -1107,6 +1107,12 @@ export default function PrivacyContentDe({
           </li>
           <li>
             <Typography>Zwei-Faktor-Authentifizierungscodes</Typography>
+          </li>
+          <li>
+            <Typography>
+              Betriebshinweise an Administratorkonten, wenn diese Instanz Aufmerksamkeit erfordert
+              (nur die Dringlichkeit und ein kurzer Titel jedes Problems)
+            </Typography>
           </li>
         </ul>
         {(() => {

@@ -1,16 +1,23 @@
-import type { AttentionInput } from "@openmapx/core/api-contracts";
+import { type AttentionInput, attentionInputSchema } from "@openmapx/core/api-contracts";
 import { attentionUpsertStatement } from "@openmapx/core/attention";
 import { RESTORED_JOB_FAILURE_REASON } from "@openmapx/core/jobs";
 import postgres from "postgres";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBackupTarget } from "../__tests__/support/fake-backup-target";
 import { user } from "../db/schema";
 import { privacyAlertRecipients } from "../privacy/request-service";
 import { createMigratedPostgresContainer } from "../test/postgres-fixture";
+import type { sendMail } from "../utils/email";
 import { adminRecipients } from "./admin-recipients";
 import { appLogger } from "./app-logger";
 import { acknowledgeAttention, listAttention, raiseAttention, resolveAttention } from "./attention";
-import { enqueueNotifications, notificationOccurrence } from "./attention-notifications";
+import {
+  dispatchAttentionNotifications,
+  enqueueNotifications,
+  type NotificationSettings,
+  notificationOccurrence,
+  type WebhookSender,
+} from "./attention-notifications";
 import { createDatabaseObservationStore, pruneAttentionState } from "./attention-observations";
 import { evaluateBackupAttention } from "./backup-attention";
 import { applyTargetRetention, readTargetRuns, recordTargetRun } from "./backup-targets/retention";
@@ -1057,5 +1064,289 @@ dbDescribe("stored attention list", () => {
     await expect(
       fixture.sql`UPDATE backup_target_run SET error = ${"e".repeat(1025)}`,
     ).rejects.toMatchObject({ constraint_name: "backup_target_run_error_length_check" });
+  });
+
+  describe("notification delivery", () => {
+    const disk = (severity: "warning" | "critical") =>
+      ({
+        key: "storage-low:data",
+        severity,
+        source: "operations",
+        title: "Disk space low (data)",
+      }) as const;
+    const unhealthy = (service: string) =>
+      ({
+        key: `service-unhealthy:${service}`,
+        severity: "warning",
+        source: "operations",
+        title: `Service ${service} is unhealthy`,
+      }) as const;
+    const deliverable: NotificationSettings = {
+      severity: "warning",
+      email: true,
+      webhookUrl: "https://ntfy.example/t",
+      mailConfigured: true,
+    };
+    const sendEmail = vi.fn<typeof sendMail>();
+    const sendWebhook = vi.fn<WebhookSender>();
+    const deps = () => ({
+      database: fixture.db,
+      sendEmail,
+      sendWebhook,
+      readSettings: async () => deliverable,
+    });
+    // raiseAttention and the dispatcher both read the faked clock; the
+    // database's own now() keeps real time, a second ahead of it.
+    const advance = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+    async function admins(...emails: string[]) {
+      await fixture.db.insert(user).values(
+        emails.map((email, index) => ({
+          id: `notify-admin-${index}`,
+          name: `Admin ${index}`,
+          email,
+          role: "admin",
+        })),
+      );
+    }
+
+    async function rows(filter: { channel?: string; key?: string; severity?: string } = {}) {
+      const all = await fixture.sql<
+        {
+          attention_key: string;
+          channel: string;
+          severity: string;
+          status: string;
+          attempts: number;
+          last_error_code: string | null;
+        }[]
+      >`SELECT attention_key, channel, severity, status, attempts, last_error_code
+        FROM attention_notification ORDER BY created_at, severity DESC, channel`;
+      return all.filter(
+        (row) =>
+          (!filter.channel || row.channel === filter.channel) &&
+          (!filter.key || row.attention_key === filter.key) &&
+          (!filter.severity || row.severity === filter.severity),
+      );
+    }
+
+    const keys = async () =>
+      (await fixture.sql<{ key: string }[]>`SELECT key FROM attention_item`).map((row) => row.key);
+
+    beforeEach(async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() - 1_000);
+      sendEmail.mockReset().mockResolvedValue(undefined);
+      sendWebhook.mockReset().mockResolvedValue({ ok: true });
+      await fixture.sql`DELETE FROM "user" WHERE role = 'admin'`;
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("sends one message at critical when the item escalates inside the delay", async () => {
+      await admins("a@example.net");
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(180_000);
+      await raiseAttention(disk("critical"), fixture.db);
+      advance(120_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({
+        sent: 0,
+        canceled: 2,
+      });
+      expect(await rows({ severity: "warning" })).toEqual([
+        expect.objectContaining({ status: "canceled", last_error_code: "superseded" }),
+        expect.objectContaining({ status: "canceled", last_error_code: "superseded" }),
+      ]);
+      advance(180_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 2 });
+      expect(sendWebhook).toHaveBeenCalledTimes(1);
+      expect(sendWebhook.mock.calls[0]?.[0]).toBe("https://ntfy.example/t");
+      expect(sendWebhook.mock.calls[0]?.[1].items).toEqual([
+        expect.objectContaining({
+          key: "storage-low:data",
+          severity: "critical",
+          title: "Disk space low (data)",
+        }),
+      ]);
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+      expect(sendEmail.mock.calls[0]?.[0].text).toContain("Critical: Disk space low (data)");
+    });
+
+    it("sends nothing for an item that resolves within five minutes", async () => {
+      await raiseAttention(disk("warning"), fixture.db);
+      await resolveAttention("storage-low:data", fixture.db);
+      advance(300_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({
+        sent: 0,
+        canceled: 2,
+      });
+      expect((await rows()).map((row) => row.last_error_code)).toEqual(["item-gone", "item-gone"]);
+    });
+
+    it("batches due items into one mail per recipient and one webhook call", async () => {
+      await admins("a@example.net", "b@example.net");
+      await fixture.db.insert(user).values({
+        id: "notify-banned",
+        name: "Banned",
+        email: "banned@example.net",
+        role: "admin",
+        banned: true,
+      });
+      await raiseAttention(disk("warning"), fixture.db);
+      await raiseAttention(unhealthy("valhalla"), fixture.db);
+      advance(300_000);
+      expect(await dispatchAttentionNotifications(deps())).toEqual({
+        sent: 4,
+        retried: 0,
+        failed: 0,
+        canceled: 0,
+      });
+      expect(sendEmail).toHaveBeenCalledTimes(2);
+      expect(sendEmail.mock.calls.map(([mail]) => mail.to).sort()).toEqual([
+        "a@example.net",
+        "b@example.net",
+      ]);
+      expect(sendEmail.mock.calls[0]?.[0]).toMatchObject({
+        subject: "[OpenMapX] 2 problems need attention",
+        disclosure: { operationCode: "admin-operations-alert" },
+      });
+      expect(sendWebhook).toHaveBeenCalledTimes(1);
+      expect(sendWebhook.mock.calls[0]?.[1].items).toHaveLength(2);
+      expect((await rows()).every((row) => row.status === "sent")).toBe(true);
+    });
+
+    it("sends a flapping key at most once per channel and day", async () => {
+      for (let i = 0; i < 5; i++) {
+        await raiseAttention(disk("warning"), fixture.db);
+        advance(300_000);
+        await dispatchAttentionNotifications(deps());
+        await resolveAttention("storage-low:data", fixture.db);
+        advance(3_600_000);
+      }
+      expect(sendWebhook).toHaveBeenCalledTimes(1);
+      expect(await rows({ channel: "webhook" })).toHaveLength(5);
+      expect(
+        (await rows({ channel: "webhook" })).filter(
+          (row) => row.last_error_code === "rate-limited",
+        ),
+      ).toHaveLength(4);
+    });
+
+    it("retries a partial email failure after 1, 2, 4 and 8 minutes, then fails and raises on the other channel only", async () => {
+      await admins("a@example.net", "b@example.net");
+      sendEmail.mockImplementation(async ({ to }) => {
+        if (to === "b@example.net") throw new Error("550");
+      });
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(300_000);
+      for (const wait of [0, 60_000, 120_000, 240_000, 480_000]) {
+        advance(wait);
+        await dispatchAttentionNotifications(deps());
+      }
+      expect(sendEmail).toHaveBeenCalledTimes(10);
+      expect((await rows({ channel: "email" }))[0]).toMatchObject({
+        status: "failed",
+        attempts: 5,
+        last_error_code: "ERROR",
+      });
+      expect(await keys()).toContain("notification-delivery-failing:email");
+      expect(await rows({ key: "notification-delivery-failing:email" })).toEqual([
+        expect.objectContaining({ channel: "webhook", status: "pending" }),
+      ]);
+    });
+
+    it("resolves the delivery failure of a channel when a batch succeeds", async () => {
+      await admins("a@example.net");
+      await raiseAttention(
+        {
+          key: "notification-delivery-failing:email",
+          severity: "warning",
+          source: "operations",
+          title: "Notifications by email are failing",
+        },
+        fixture.db,
+      );
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(300_000);
+      await dispatchAttentionNotifications(deps());
+      expect(await keys()).toEqual(["storage-low:data"]);
+    });
+
+    it("requeues a stale claim, so a mail may be sent twice but never lost", async () => {
+      await admins("a@example.net");
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(300_000);
+      await fixture.sql`UPDATE attention_notification SET status = 'sending', updated_at = now() - interval '6 minutes'`;
+      await dispatchAttentionNotifications(deps());
+      expect(await rows()).toEqual([
+        expect.objectContaining({ status: "sent", attempts: 1 }),
+        expect.objectContaining({ status: "sent", attempts: 1 }),
+      ]);
+    });
+
+    it("drops rows from before a restore and rows due more than a day ago", async () => {
+      await admins("a@example.net");
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(60_000);
+      const { text, values } = attentionUpsertStatement(
+        attentionInputSchema.parse({
+          key: "backup-restored",
+          severity: "info",
+          source: "backups",
+          clearance: "acknowledge",
+          occurrenceRef: new Date().toISOString(),
+          title: "Restored from backup demo",
+        }),
+      );
+      await fixture.sql.unsafe(text, values);
+      advance(300_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({
+        sent: 0,
+        canceled: 2,
+      });
+      expect((await rows()).map((row) => row.last_error_code)).toEqual(["restored", "restored"]);
+
+      await fixture.sql`DELETE FROM attention_notification`;
+      await fixture.sql`DELETE FROM attention_item`;
+      await raiseAttention(disk("warning"), fixture.db);
+      await fixture.sql`UPDATE attention_notification SET due_at = due_at - interval '25 hours'`;
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({
+        sent: 0,
+        canceled: 2,
+      });
+      expect((await rows()).map((row) => row.last_error_code)).toEqual(["too-old", "too-old"]);
+    });
+
+    it("cancels mail without recipients and claims webhook rows only with a sender", async () => {
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(300_000);
+      expect(
+        await dispatchAttentionNotifications({ ...deps(), sendWebhook: undefined }),
+      ).toMatchObject({ sent: 0, canceled: 1 });
+      expect(await rows()).toEqual([
+        expect.objectContaining({
+          channel: "email",
+          status: "canceled",
+          last_error_code: "no_recipients",
+        }),
+        expect.objectContaining({ channel: "webhook", status: "pending", attempts: 0 }),
+      ]);
+    });
+
+    it("leaves due rows untouched when the settings cannot be read", async () => {
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(300_000);
+      await dispatchAttentionNotifications({
+        ...deps(),
+        readSettings: async () => {
+          throw new Error("undecryptable");
+        },
+      });
+      expect((await rows()).map((row) => [row.status, row.attempts])).toEqual([
+        ["pending", 0],
+        ["pending", 0],
+      ]);
+    });
   });
 });

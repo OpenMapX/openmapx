@@ -408,6 +408,7 @@ describe("registerOperationsSweep", () => {
       "jobs",
       "integrations",
       "certificate",
+      "notifications",
     ]);
   });
 });

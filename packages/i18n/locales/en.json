@@ -7741,5 +7741,13 @@
   "impersonation": {
     "impersonating": "Impersonating <strong>{name}</strong> ({email})",
     "stopImpersonating": "Stop Impersonating"
+  },
+  "operationsNotifications": {
+    "subject": "[OpenMapX] {count, plural, one {# problem needs} other {# problems need}} attention",
+    "severity": {
+      "warning": "Warning",
+      "critical": "Critical"
+    },
+    "link": "Details: {url}"
   }
 }

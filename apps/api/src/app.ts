@@ -101,6 +101,7 @@ import {
 import { validateAdminOperationCatalog } from "./services/admin-operation-catalog";
 import { serviceApply, serviceRestart, serviceStart, serviceStop } from "./services/admin-ops";
 import { readLoadableIntegrations } from "./services/agent-integrations";
+import { registerAttentionNotifications } from "./services/attention-notifications";
 import { pruneAttentionState } from "./services/attention-observations";
 import { handleBackupCopyJob } from "./services/backup-targets/copy";
 import { registerBackupsTargetRetention } from "./services/backup-targets/retention";
@@ -748,6 +749,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     registerBackupsTick();
     registerBackupsTargetRetention();
     registerOperationsSweep();
+    registerAttentionNotifications();
     startPeriodicTasks();
     // Extensions this release cannot run are disabled once no system update is
     // active. An update completes through the job observation pass started

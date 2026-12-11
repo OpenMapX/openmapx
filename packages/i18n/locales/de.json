@@ -7741,5 +7741,13 @@
   "impersonation": {
     "impersonating": "Angemeldet als <strong>{name}</strong> ({email})",
     "stopImpersonating": "Identitätswechsel beenden"
+  },
+  "operationsNotifications": {
+    "subject": "[OpenMapX] {count, plural, one {# Problem erfordert} other {# Probleme erfordern}} Aufmerksamkeit",
+    "severity": {
+      "warning": "Warnung",
+      "critical": "Kritisch"
+    },
+    "link": "Details: {url}"
   }
 }

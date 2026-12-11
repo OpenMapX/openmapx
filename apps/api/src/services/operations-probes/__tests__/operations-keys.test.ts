@@ -169,6 +169,7 @@ describe("operations attention keys", () => {
       "jobs",
       "integrations",
       "certificate",
+      "notifications",
     ]);
     expect(OPERATIONS_PROBES.flatMap((probe) => probe.prefixes)).toEqual(
       expect.arrayContaining([
@@ -179,6 +180,7 @@ describe("operations attention keys", () => {
         "integration-task-failing:",
         "tls-certificate-expiring",
         "tls-certificate-untrusted",
+        "notifications-unconfigured",
       ]),
     );
   });

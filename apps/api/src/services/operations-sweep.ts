@@ -16,6 +16,7 @@ import { isSelfHostedDeployment } from "./deployment-mode";
 import { createCertificateProbe } from "./operations-probes/certificate-probes";
 import { createIntegrationProbe } from "./operations-probes/integration-probes";
 import { createJobProbe } from "./operations-probes/job-probes";
+import { createNotificationProbe } from "./operations-probes/notification-probes";
 import { createAgentProbe, createServiceProbe } from "./operations-probes/service-probes";
 import { createStorageProbe } from "./operations-probes/storage-probes";
 import { registerPeriodicTask } from "./scheduler";
@@ -84,6 +85,7 @@ export const OPERATIONS_PROBES: Probe[] = [
   createJobProbe(),
   createIntegrationProbe(),
   createCertificateProbe(),
+  createNotificationProbe(),
 ];
 
 function warn(fields: Record<string, unknown>, message: string): void {

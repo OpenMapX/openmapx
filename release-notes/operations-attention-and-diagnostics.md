@@ -241,10 +241,31 @@ The Operations settings group adds `operations.notifySeverity` (`warning`,
 `critical`, `off`, default `warning`), `operations.notifyEmail` (default `true`),
 `operations.notifyWebhookUrl` (secret, empty by default), and
 `operations.watchdog` (default `true`), with matching `OPERATIONS_*` environment
-variables. The baseline includes these setting keys. Delivery will apply the
-settings at send time and limit each key to one notification per channel in
-24 hours, with an exception for escalation; the dispatcher and watchdog runner
-are separate additions. No mail or webhook is sent by enqueueing alone.
+variables. The baseline includes these setting keys.
+
+**Notification delivery.** The API's periodic task `attention-notifications`
+runs every 30 seconds and applies the settings when a notification is due. It
+cancels a notification when its item is gone, acknowledged or downgraded, when
+the item escalated inside the delay (one message is sent at the higher
+severity), when the severity is below `operations.notifySeverity` or the
+channel is off, when the same key was sent on that channel within 24 hours at
+the same or a higher severity, when it is due more than 24 hours ago, or when
+it was created before the latest restore from a backup. A service that flaps
+therefore sends nothing, and a key that flaps for a day sends at most one
+message per channel. Nothing is sent when an item resolves. All due
+notifications of a channel go out together: one mail to every administrator
+who has an address and is not banned, in the instance's default language, with
+one line per problem (severity and title, links and personal data removed,
+never the detail) and a link to `https://<DOMAIN>/admin`. Mail is recorded in
+the disclosure ledger as `admin-operations-alert`. A failed or partial send is
+retried after 1, 2, 4 and 8 minutes, so an administrator may receive a
+message twice. After the last retry the dispatcher raises
+`notification-delivery-failing:<channel>`, notified only on the other channel,
+and the next successful batch on that channel clears it. Without a recipient
+the mail notifications are cancelled. While the notification settings cannot
+be read, due notifications wait. The operations sweep raises the information item
+`notifications-unconfigured` when notifications are on but neither mail is
+configured and enabled nor a webhook is set.
 
 ## Who is affected
 
