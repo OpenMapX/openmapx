@@ -19,7 +19,12 @@ export function clearOsmQueryEngineCooldowns(): void {
   unavailableUntil.clear();
 }
 
-export type OverpassFallbackReason = "unavailable" | "rate-limited" | "unsupported-query";
+export type OverpassFallbackReason =
+  | "unavailable"
+  | "rate-limited"
+  | "unsupported-query"
+  | "cooldown"
+  | "redirect";
 type FallbackReporter = (from: string, to: string, reason: OverpassFallbackReason) => void;
 let reporter: FallbackReporter | undefined;
 /** The API installs one that logs and counts each hop; no query text reaches it. */

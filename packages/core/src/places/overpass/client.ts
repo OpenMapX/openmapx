@@ -14,6 +14,9 @@ import type { OverpassResponse } from "./types";
 
 export { setOverpassFallbackReporter } from "./fallback";
 
+/** A redirect is a refusal to answer here, never evidence of an outage. */
+class OverpassRedirectError extends Error {}
+
 /** A 400: the query was refused. `regol` when regol-server said so (`X-OSM-Query-Engine`). */
 class OverpassRefusedError extends Error {
   constructor(readonly regol: boolean) {
@@ -190,6 +193,7 @@ async function fetchOverpass(
   try {
     const res = await fetch(target.url, {
       method: "POST",
+      redirect: "manual",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
         "User-Agent": USER_AGENT,
@@ -204,11 +208,17 @@ async function fetchOverpass(
       throw hopUnavailable(deadline.signal.aborted || isTimeout(error));
     });
 
-    if (res.status === 429) throw new OverpassRateLimitError();
-    if ([502, 503, 504, 408].includes(res.status)) throw hopUnavailable(false);
-    if (res.status === 400)
-      throw new OverpassRefusedError(res.headers.get("X-OSM-Query-Engine") === "regol-server");
-    if (!res.ok) throw new Error(`Overpass API error: ${res.status}`);
+    if (!res.ok) {
+      // Do not wait for a streaming error body or let cleanup change the hop error.
+      void res.body?.cancel().catch(() => {});
+      if (res.status >= 300 && res.status < 400)
+        throw new OverpassRedirectError(`Overpass API error: ${res.status}`);
+      if (res.status === 429) throw new OverpassRateLimitError();
+      if ([502, 503, 504, 408].includes(res.status)) throw hopUnavailable(false);
+      if (res.status === 400)
+        throw new OverpassRefusedError(res.headers.get("X-OSM-Query-Engine") === "regol-server");
+      throw new Error(`Overpass API error: ${res.status}`);
+    }
 
     // A 200 that isn't JSON is Overpass's error page, never a SyntaxError.
     const body = await readBoundedResponseText(res, OVERPASS_MAX_RESPONSE_BYTES, {
@@ -264,6 +274,7 @@ interface OverpassHop {
   id: string;
   url: string;
   local: boolean;
+  skippedEngines?: string[];
 }
 
 const PUBLIC_HOPS: readonly OverpassHop[] = [
@@ -290,20 +301,25 @@ interface OverpassChain {
 function overpassChain(localOnly: boolean): OverpassChain {
   const state = getOsmQueryEngineState();
   if (state.engines.length > 0) {
-    const local = (engines: typeof state.engines): OverpassHop[] =>
-      engines.map((engine) => ({ id: engine.serviceId, url: engine.url, local: true }));
-    const ready = local(
-      state.engines.filter((engine) => !isOsmQueryEngineCoolingDown(engine.serviceId)),
-    );
-    const publicLeg =
-      localOnly || !state.publicFallback
-        ? []
-        : PUBLIC_HOPS.filter((hop) => !isOsmQueryEngineCoolingDown(hop.id));
-    const hops = [...ready, ...publicLeg];
-    return {
-      hops: hops.length > 0 ? hops : local(state.engines.slice(0, 1)),
-      chainDeadline: true,
-    };
+    const local = state.engines.map(({ serviceId, url }) => ({ id: serviceId, url, local: true }));
+    const hops: OverpassHop[] = [];
+    let skippedEngines: string[] = [];
+    for (const hop of local) {
+      if (isOsmQueryEngineCoolingDown(hop.id)) {
+        skippedEngines.push(hop.id);
+      } else {
+        hops.push({ ...hop, skippedEngines });
+        skippedEngines = [];
+      }
+    }
+    if (!localOnly && state.publicFallback) {
+      for (const hop of PUBLIC_HOPS) {
+        if (isOsmQueryEngineCoolingDown(hop.id)) continue;
+        hops.push({ ...hop, skippedEngines });
+        skippedEngines = [];
+      }
+    }
+    return { hops: hops.length ? hops : local.slice(0, 1), chainDeadline: true };
   }
   if (localOnly) return { hops: [], chainDeadline: false };
   const endpoint = resolvePlatformEndpoint("overpass");
@@ -319,7 +335,7 @@ function overpassChain(localOnly: boolean): OverpassChain {
  * Why `error` from `hop` lets the query move to `next`, or null when it
  * must not: unavailable and rate-limited move on; a busy local engine (the
  * `duplicate_query` page) only to another local engine; a 400 only when regol-server refused the query and
- * `next` is another local engine. Neither of the last two ever starts the
+ * `next` is local Overpass. Redirects also stay local. None of these starts the
  * public leg. A 200 with a remark is an answer, and a timeout page or the
  * caller's abort is no reason to ask elsewhere.
  */
@@ -332,11 +348,12 @@ function fallbackReason(
     return hop.local && isBusyPage(error) && !next.local ? null : "unavailable";
   }
   if (error instanceof OverpassRateLimitError) return "rate-limited";
+  if (error instanceof OverpassRedirectError) return next.local ? "redirect" : null;
   if (
     error instanceof OverpassRefusedError &&
     error.regol &&
     next.local &&
-    next.id !== "regol-server"
+    next.id === "overpass"
   ) {
     return "unsupported-query";
   }
@@ -361,7 +378,18 @@ export async function overpassQuery(
   // After regol-server refused the query, or a local engine was busy with
   // it, only another local engine may try it.
   let localOnlyNow = false;
+  let previous: { id: string; reason: OverpassFallbackReason; error: unknown } | undefined;
   for (const [index, hop] of hops.entries()) {
+    // A local request or the first public request may have outlived the opt-in.
+    // The no-engine default also stops if an engine was enabled in the meantime.
+    if (!hop.local) {
+      const current = getOsmQueryEngineState();
+      if (chainDeadline ? !current.publicFallback : current.engines.length > 0) {
+        throw previous?.error ?? new OverpassUnavailableError();
+      }
+    }
+    if (previous) reportOverpassFallback(previous.id, hop.id, previous.reason);
+    for (const id of hop.skippedEngines ?? []) reportOverpassFallback(id, hop.id, "cooldown");
     const budget = Math.min(OVERPASS_REQUEST_TIMEOUT_MS, deadline - Date.now());
     try {
       return await fetchOverpass(`${hop.url}/api/interpreter`, query, options, budget);
@@ -374,10 +402,14 @@ export async function overpassQuery(
       const next = hops[index + 1];
       const reason = next ? fallbackReason(error, hop, next) : null;
       if (!next || !reason || (localOnlyNow && !next.local) || Date.now() >= deadline) throw error;
-      if (reason === "unsupported-query" || (hop.local && isBusyPage(error))) {
+      if (
+        reason === "unsupported-query" ||
+        reason === "redirect" ||
+        (hop.local && isBusyPage(error))
+      ) {
         localOnlyNow = true;
       }
-      reportOverpassFallback(hop.id, next.id, reason);
+      previous = { id: hop.id, reason, error };
     }
   }
   throw new OverpassUnavailableError();
