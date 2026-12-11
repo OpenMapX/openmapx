@@ -339,7 +339,17 @@ describe("scanLicenses", () => {
     mkdirSync(scopedDir, { recursive: true });
     writeFileSync(
       join(scopedDir, "package.json"),
-      JSON.stringify({ name: "@openmapx/core", version: "0.0.0", license: "AGPL-3.0-or-later" }),
+      JSON.stringify({
+        name: "@openmapx/core",
+        version: "0.0.0",
+        dependencies: { "sdk-only": "1", "web-streams-polyfill": "3.3.3" },
+      }),
+    );
+    const sdkOnly = join(root, "node_modules", "sdk-only");
+    mkdirSync(sdkOnly);
+    writeFileSync(
+      join(sdkOnly, "package.json"),
+      JSON.stringify({ name: "sdk-only", version: "1.0.0", license: "MIT" }),
     );
 
     const polyfillDir = join(root, "node_modules", "web-streams-polyfill");

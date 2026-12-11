@@ -45,9 +45,8 @@ export interface ScanLicensesOptions {
    */
   rootPackageJsonPaths: string[];
   /**
-   * Skip packages whose name starts with any of these prefixes — used to
-   * exclude workspace packages from the notice list (they're not third-party
-   * dependencies and have no separate license obligation).
+   * Skip matching packages and their dependency subtrees. Dependencies
+   * reachable through another package are still included.
    */
   skipNamePrefixes?: string[];
   /** Include local and private dependencies when their code is redistributed in an artifact. */
@@ -159,14 +158,15 @@ export function scanLicenses(opts: ScanLicensesOptions): LicenseNotice[] {
     const pkgVersion = pkg.version ?? "";
     const pkgDir = dirname(realPath);
 
+    if (skipPrefixes.some((prefix) => pkgName.startsWith(prefix))) continue;
+
     const isSkipped =
-      skipPrefixes.some((prefix) => pkgName.startsWith(prefix)) ||
       // Defensive: workspace packages with `main`/`exports` pointing at TS
       // source rarely live inside a `node_modules/` tree. If the resolved
       // dir doesn't contain a `node_modules` segment, treat it as a local
       // workspace package even if no prefix matched.
-      (!opts.includeLocalPackages &&
-        (pkg.private === true || !pkgDir.includes(`${sep}node_modules${sep}`)));
+      !opts.includeLocalPackages &&
+      (pkg.private === true || !pkgDir.includes(`${sep}node_modules${sep}`));
 
     if (!isSkipped) {
       const key = `${pkgName}@${pkgVersion}`;
