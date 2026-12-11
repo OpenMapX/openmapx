@@ -1428,6 +1428,21 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
     return { ctx, client, reserved, deadlineAt };
   }
 
+  it("ignores an unrelated cancellation marker on a busy refusal", async () => {
+    const { ctx, client, reserved } = await unsent();
+    const projection = readProjection(ctx.protocol, ctx.checkpointResult);
+    projection.operations[reserved.operationKey] = {
+      ...reserved,
+      phase: "refused",
+      terminal: true,
+      errorClass: "busy",
+      canceledBeforeAdmission: true,
+    };
+    await expect(
+      cancelAdminJobOperations({}, { operations: projection }, client as never),
+    ).resolves.toBe("already_terminal");
+  });
+
   it("does not claim an expired refusal that predates cancellation", async () => {
     const { ctx, client, reserved } = await unsent();
     const projection = readProjection(ctx.protocol, ctx.checkpointResult);

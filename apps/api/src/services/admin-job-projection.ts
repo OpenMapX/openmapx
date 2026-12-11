@@ -140,13 +140,6 @@ export function readProjection(protocol: unknown, result?: unknown): OpsProjecti
       throw new JobObservationPending("invalid_identity");
     if (!["admitting", "observing", "terminal", "refused"].includes(operation.phase as string))
       throw new JobObservationPending("invalid_identity");
-    if (
-      operation.canceledBeforeAdmission !== undefined &&
-      (operation.canceledBeforeAdmission !== true ||
-        operation.phase !== "refused" ||
-        operation.errorClass !== "expired")
-    )
-      throw new JobObservationPending("invalid_identity");
     const checked =
       operation.operation === undefined
         ? undefined
@@ -232,8 +225,14 @@ export function readProjection(protocol: unknown, result?: unknown): OpsProjecti
     }
     if (parsed && parsed.kind !== operation.kind)
       throw new JobObservationPending("invalid_identity");
+    const { canceledBeforeAdmission, ...fields } = operation;
     operations[key] = {
-      ...operation,
+      ...fields,
+      ...(canceledBeforeAdmission === true &&
+      operation.phase === "refused" &&
+      operation.errorClass === "expired"
+        ? { canceledBeforeAdmission: true }
+        : {}),
       ...(parsed ? { operation: parsed } : {}),
     } as ProjectedOperation;
   }
