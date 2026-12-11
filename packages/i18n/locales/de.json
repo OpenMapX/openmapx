@@ -3023,6 +3023,13 @@
     "radarUnavailable": "Radardaten derzeit nicht verfügbar",
     "owmNotConfigured": "OWM_API_KEY konfigurieren für weitere Layer"
   },
+  "appError": {
+    "title": "Etwas ist schiefgelaufen",
+    "body": "OpenMapX ist auf einen unerwarteten Fehler gestoßen. Versuchen Sie es erneut oder laden Sie die Seite neu.",
+    "retry": "Erneut versuchen",
+    "reload": "Seite neu laden",
+    "sectionFailed": "Dieser Abschnitt konnte nicht angezeigt werden."
+  },
   "sunTimes": {
     "sunriseSunset": "Sonnenauf- & -untergang",
     "sunrise": "Sonnenaufgang",
@@ -3032,7 +3039,8 @@
     "civilTwilight": "Bürgerliche Dämmerung",
     "nauticalTwilight": "Nautische Dämmerung",
     "astronomicalTwilight": "Astronomische Dämmerung",
-    "noData": "Sonnenzeitdaten nicht verfügbar"
+    "noData": "Sonnenzeitdaten nicht verfügbar",
+    "timesInUtc": "Zeiten in UTC"
   },
   "localTime": {
     "localTimeAt": "{time} Ortszeit",

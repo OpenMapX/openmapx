@@ -26,6 +26,7 @@ export type {
   MergedRoute,
   OccupancyLevel,
   RouteStop,
+  ScheduledJourneyRef,
   ServiceAlert,
   StopTransfer,
   TransitAccessibilityItem,

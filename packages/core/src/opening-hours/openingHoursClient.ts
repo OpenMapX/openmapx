@@ -5,6 +5,7 @@
 // not import the LGPL-3 `opening_hours` library, so they are safe to bundle
 // into the browser.
 
+import { serverNow } from "../api/serverClock";
 import type { OpeningHoursInfo } from "../types/openingHoursInfo";
 import type { OpeningHoursSource } from "./openingHoursSource";
 
@@ -46,11 +47,14 @@ export function isOpenAtSlot(
   const hourIdx = hour ?? now.getHours();
   return isOpenAtBitmap(info.weekBitmap, dayIdx, hourIdx);
 }
-/** A stale calculated verdict is neutral even when raw hours remain cached. */
+/**
+ * A stale calculated verdict is neutral even when raw hours remain cached.
+ * `validUntil` is on the server's clock, so `now` is too (`serverNow`).
+ */
 export function presentOpeningHoursInfo(
   info: OpeningHoursInfo | undefined,
   raw: string | undefined,
-  now = Date.now(),
+  now = serverNow(),
 ): OpeningHoursInfo | undefined {
   if (!raw) return undefined;
   const expiry = info?.validUntil ? Date.parse(info.validUntil) : Number.NaN;
@@ -74,7 +78,7 @@ export function matchingOpeningHours(
     | null
     | undefined
   >,
-  now = Date.now(),
+  now = serverNow(),
 ): { info?: OpeningHoursInfo; source?: OpeningHoursSource } {
   const info = candidates.find(
     (candidate) => candidate?.openingHours === raw && candidate?.openingHoursInfo,
@@ -88,7 +92,7 @@ export function matchingOpeningHours(
 /** Project active list results before hours filters and presentation. */
 export function presentCategoryOpeningHours<
   T extends { openingHours?: string; openingHoursInfo?: OpeningHoursInfo },
->(results: T[], now = Date.now()): T[] {
+>(results: T[], now = serverNow()): T[] {
   return results.map((place) =>
     place.openingHours
       ? {

@@ -471,6 +471,9 @@ export function corsOptions(trustedWebOrigins: readonly string[] = configuredTru
       "X-OpenMapX-Stale",
       "X-OpenMapX-Truncated",
       "X-OpenMapX-Sources",
+      // Not CORS-safelisted. The client measures the server clock from it, so
+      // server-clock deadlines (opening-hours verdicts) are judged correctly.
+      "Date",
     ],
   };
 }

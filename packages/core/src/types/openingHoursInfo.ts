@@ -81,7 +81,10 @@ export interface LocationContext {
  * `../opening-hours/openingHours.ts`.
  */
 export interface OpeningHoursInfo {
-  /** Calculation expiry only; never an upstream observation or check date. */
+  /**
+   * Calculation expiry only; never an upstream observation or check date. It
+   * is on the server's clock: clients compare it with `serverNow()`.
+   */
   validUntil?: string;
   /** Current status as structured data. Null when there is no raw value. */
   status: OpeningHoursStatus | null;

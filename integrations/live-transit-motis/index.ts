@@ -21,6 +21,7 @@ import { createMotisInstance, type MotisInstance } from "@openmapx/mobility-core
 import { wrapMotisWithFeedAttribution } from "@openmapx/mobility-core/motis-contributors";
 import { getMotisVehicleRadar } from "@openmapx/mobility-core/motis-radar";
 import { withAttribution } from "@openmapx/mobility-core/result";
+import { motisScheduledJourney } from "@openmapx/mobility-core/scheduled-journey";
 import type { LiveTransitVehicle } from "@openmapx/mobility-core/transit";
 
 const attribution = createManifestAttribution();
@@ -173,13 +174,19 @@ async function getInterpolatedVehicles(
   bbox: BBox,
 ): Promise<LiveTransitVehicle[]> {
   const vehicles = await getMotisVehicleRadar(instance, bbox);
-  return vehicles.map((vehicle) => ({
-    ...vehicle,
-    sourceId,
-    mode: vehicle.mode ?? "bus",
-    displayLabel: vehicle.label ?? "Transit",
-    positionKind: "interpolated",
-  }));
+  return vehicles.map((vehicle) => {
+    const scheduledJourney = vehicle.tripId
+      ? motisScheduledJourney(stripPrefix(vehicle.tripId))
+      : undefined;
+    return {
+      ...vehicle,
+      sourceId,
+      mode: vehicle.mode ?? "bus",
+      displayLabel: vehicle.label ?? "Transit",
+      positionKind: "interpolated",
+      ...(scheduledJourney ? { scheduledJourney } : {}),
+    };
+  });
 }
 
 export function setup(ctx: HostIntegrationContext): void {
