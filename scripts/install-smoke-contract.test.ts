@@ -1436,3 +1436,357 @@ esac
     expect(result.stdout).toBe("");
   });
 });
+
+/** The body of a shell function of the install smoke script, up to its closing brace. */
+function functionBody(source: string, name: string): string {
+  const start = source.indexOf(`\n${name}() {\n`);
+  expect(start).toBeGreaterThan(-1);
+  return source.slice(start, source.indexOf("\n}\n", start) + 3);
+}
+
+describe("operations case", () => {
+  const workflowText = readFileSync(resolve(root, ".github/workflows/install-smoke.yml"), "utf8");
+  const scratch: string[] = [];
+  afterEach(() => {
+    for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+  const tempDir = () => {
+    const dir = mkdtempSync(join(tmpdir(), "smoke-operations-test-"));
+    scratch.push(dir);
+    return dir;
+  };
+
+  it("runs case_operations only behind its switch, after the install, with its own Docker configuration", () => {
+    const main = functionBody(script, "main");
+    expect(main).toMatch(/INSTALL_SMOKE_OPERATIONS:-}" == "1" ]]; then\s+case_operations/);
+    expect(main.indexOf("case_install")).toBeLessThan(main.indexOf("case_operations"));
+    expect(main.indexOf("OPENMAPX_DOCKER_CONFIG_DIR")).toBeGreaterThan(-1);
+    expect(main.indexOf("OPENMAPX_DOCKER_CONFIG_DIR")).toBeLessThan(main.indexOf("case_install"));
+    expect(workflowText).toMatch(
+      /INSTALL_SMOKE_OPERATIONS: \$\{\{ \(github\.event_name == 'schedule' \|\| github\.event_name == 'workflow_dispatch'\) && '1' \|\| '' \}\}/,
+    );
+  });
+
+  it("sets the switch only on nightly and manual runs", () => {
+    const runStep = Object.values(workflow.jobs)
+      .flatMap((job) => job.steps as (Step & { env?: Record<string, string> })[])
+      .find((step) => step.run === "bash scripts/ci/install-smoke.sh");
+    const expression = runStep?.env?.INSTALL_SMOKE_OPERATIONS ?? "";
+    const evaluate = (event_name: string) =>
+      expression.replace(/\$\{\{(.*?)\}\}/g, (_, value) =>
+        String(runInNewContext(value, { github: { event_name } })),
+      );
+    expect(evaluate("schedule")).toBe("1");
+    expect(evaluate("workflow_dispatch")).toBe("1");
+    expect(evaluate("push")).toBe("");
+    expect(evaluate("pull_request")).toBe("");
+    expect(workflowText.split("INSTALL_SMOKE_OPERATIONS")).toHaveLength(2);
+  });
+
+  it("gives the agent an empty Docker configuration of its own before the install, and runs the case after the extension cases", () => {
+    const stubs = `case_install() { echo install; printf 'override:%s\\n' \${environment_overrides[@]+"\${environment_overrides[@]}"};
+         [[ -z "$operations_docker_config" ]] || cat "$operations_docker_config/config.json"; };
+       case_store_extension() { echo store; }; case_extension_lifecycle() { echo lifecycle; };
+       case_operations() { echo operations; }; case_retry_after_failed_start() { echo retry; };
+       build_images() { :; }; pull_third_party_images() { :; };
+       docker() { :; }; trap() { :; }; env_file=/nonexistent/.env; main; rm -rf "$work"`;
+    const off = sourced(stubs, {
+      INSTALL_SMOKE_OPERATIONS: "",
+      INSTALL_SMOKE_STORE_EXTENSION: "",
+      INSTALL_SMOKE_LIFECYCLE_EXTENSION: "",
+    });
+    expect(off.stdout).toContain("Install smoke check passed");
+    expect(off.stdout).not.toContain("operations");
+    expect(off.stdout).not.toContain("OPENMAPX_DOCKER_CONFIG_DIR");
+
+    const on = sourced(stubs, {
+      INSTALL_SMOKE_OPERATIONS: "1",
+      INSTALL_SMOKE_STORE_EXTENSION: "demo",
+      INSTALL_SMOKE_LIFECYCLE_EXTENSION: "other",
+    });
+    expect(on.status, on.stderr).toBe(0);
+    expect(on.stdout.match(/^(install|store|lifecycle|operations|retry)$/gm)).toEqual([
+      "install",
+      "store",
+      "lifecycle",
+      "operations",
+      "retry",
+    ]);
+    expect(on.stdout).toMatch(/^override:OPENMAPX_DOCKER_CONFIG_DIR=\/.+\/docker-config$/m);
+    expect(on.stdout).toMatch(/^\{\}$/m);
+  });
+
+  it("writes the overrides into the environment file after the template's values", () => {
+    const dir = tempDir();
+    mkdirSync(join(dir, "infra/docker/secrets"), { recursive: true });
+    copyFileSync(
+      resolve(root, "infra/docker/.env.example"),
+      join(dir, "infra/docker/.env.example"),
+    );
+    const result = sourced(
+      `root=${JSON.stringify(dir)}; cd "$root"; pnpm() { :; }; docker_socket_gid() { echo 999; }
+       environment_overrides=("OPENMAPX_DOCKER_CONFIG_DIR=/work/docker-config")
+       configure_environment`,
+      { INSTALL_SMOKE_STORE_EXTENSION: "" },
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const env = readFileSync(join(dir, "infra/docker/.env"), "utf8");
+    expect(env.match(/^OPENMAPX_DOCKER_CONFIG_DIR=.*$/gm)).toEqual([
+      "OPENMAPX_DOCKER_CONFIG_DIR=/work/docker-config",
+    ]);
+  });
+
+  it("runs every step, and the anonymous pull only with a store extension", () => {
+    const body = (ext: string) =>
+      sourced(
+        `cookie_file=/dev/null; operations_log_driver() { echo log-driver; }; operations_statistics() { echo statistics; };
+         operations_stopped_service() { echo stopped-service; }; operations_report() { echo report; };
+         operations_anonymous_pull() { echo "anonymous-pull $1"; }; create_admin_session() { echo session; };
+         case_operations`,
+        { INSTALL_SMOKE_STORE_EXTENSION: ext },
+      );
+    const steps = (output: string) =>
+      output.match(/^(session|log-driver|statistics|stopped-service|report|anonymous-pull.*)$/gm);
+    const without = body("");
+    expect(without.status, without.stderr).toBe(0);
+    expect(steps(without.stdout)).toEqual([
+      "session",
+      "log-driver",
+      "statistics",
+      "stopped-service",
+      "report",
+    ]);
+    const withExtension = body("openconditions");
+    expect(steps(withExtension.stdout)).toEqual([
+      "session",
+      "log-driver",
+      "statistics",
+      "stopped-service",
+      "report",
+      "anonymous-pull openconditions",
+    ]);
+  });
+
+  it("keeps the stopped-service item and its notifications across an API restart", () => {
+    const run = (raisedAfter: string, rowsAfter: string) => {
+      const dir = tempDir();
+      const log = join(dir, "calls.log");
+      const result = sourced(
+        `record() { printf '%s\\n' "$*" >> ${JSON.stringify(log)}; }
+         admin_api() { record "api $*"; echo '{"ok":true,"groups":[{"settings":[{"key":"operations.notifyWebhookUrl","source":"database"}]}]}'; }
+         docker() { record "docker $*"; }
+         wait_for_attention() { record "wait $*"; }
+         wait_services_healthy() { record "healthy $*"; }
+         sleep() { record "sleep $*"; restarted=1; }
+         restarted=0
+         attention_field() { if ((restarted)); then echo ${JSON.stringify(raisedAfter)}; else echo '"2026-12-11T00:00:00.000Z"'; fi; }
+         notification_rows() { if ((restarted)); then echo ${rowsAfter}; else echo 2; fi; }
+         operations_stopped_service`,
+      );
+      return { result, calls: existsSync(log) ? readFileSync(log, "utf8") : "" };
+    };
+    const kept = run('"2026-12-11T00:00:00.000Z"', "2");
+    expect(kept.result.status, kept.result.stderr).toBe(0);
+    expect(kept.calls.trim().split("\n")).toEqual([
+      'api PATCH /api/admin/settings {"operations.notifyWebhookUrl":"http://127.0.0.1:9/hook"}',
+      "docker stop openmapx-web",
+      "wait present service-stopped:web 180",
+      "docker restart openmapx-api",
+      "healthy api",
+      "sleep 150",
+      "docker start openmapx-web",
+      "wait absent service-stopped:web 180",
+      'api PATCH /api/admin/settings {"operations.notifyWebhookUrl":""}',
+    ]);
+    const reraised = run('"2026-12-11T00:03:00.000Z"', "2");
+    expect(reraised.result.status).not.toBe(0);
+    expect(reraised.result.stderr).toContain("was not kept");
+    const notifiedAgain = run('"2026-12-11T00:00:00.000Z"', "4");
+    expect(notifiedAgain.result.status).not.toBe(0);
+    expect(notifiedAgain.result.stderr).toContain("queued another notification");
+  });
+
+  it("requires every project container to log with the local driver", () => {
+    const run = (drivers: string) =>
+      sourced(
+        `project_containers() { printf 'a\\nb\\n'; }
+         docker() { case "$1" in inspect) case "$4" in a) echo "/openmapx-api local" ;; b) echo "/openmapx-web ${drivers}" ;; esac ;; logs) echo line ;; esac; }
+         operations_log_driver`,
+      );
+    expect(run("local").status, run("local").stderr).toBe(0);
+    const failed = run("json-file");
+    expect(failed.status).not.toBe(0);
+    expect(failed.stderr).toContain("/openmapx-web logs with json-file");
+  });
+
+  it("finds each filesystem by its id or among the ids sharing it", () => {
+    const status = (filesystems: unknown[]) =>
+      JSON.stringify({ measuredAt: "2026-12-11T00:00:00.000Z", filesystems });
+    const entry = (id: string, sharedWith: string[], totalBytes = 100) => ({
+      id,
+      totalBytes,
+      freeBytes: 50,
+      totalInodes: 10,
+      freeInodes: 5,
+      sharedWith,
+      level: "ok",
+    });
+    const check = (body: string) => sourced(`storage_has_figures "$BODY"`, { BODY: body });
+    const oneDisk = check(status([entry("data", ["backups", "state", "docker"])]));
+    expect(oneDisk.status, oneDisk.stderr).toBe(0);
+    const missing = check(status([entry("data", ["backups", "state"])]));
+    expect(missing.status).not.toBe(0);
+    expect(missing.stderr).toContain("docker");
+    const empty = check(status([entry("data", ["backups", "state", "docker"], 0)]));
+    expect(empty.status).not.toBe(0);
+  });
+
+  it("accepts statistics only with figures", () => {
+    const check = (body: string) => sourced(`service_stats_valid "$BODY"`, { BODY: body });
+    expect(
+      check(
+        JSON.stringify({
+          cpuPercent: 0.4,
+          memoryBytes: 1024,
+          memoryLimitBytes: null,
+          at: "2026-12-11T00:00:00.000Z",
+        }),
+      ).status,
+    ).toBe(0);
+    expect(check(JSON.stringify({ cpuPercent: 0.4, memoryBytes: 0 })).status).not.toBe(0);
+    expect(check("not json").status).not.toBe(0);
+  });
+
+  it("counts every planted value in the report and fails on any hit", () => {
+    const dir = tempDir();
+    const report = join(dir, "report.json");
+    writeFileSync(
+      report,
+      '{"logs":{"services":{"web":["connect [credential] at [coordinates]"]}}}\n',
+    );
+    const clean = sourced(
+      `assert_report_clean "$REPORT" update-smoke@openmapx.org PlantedPw1 48.137154 "Smoke Planted Person"`,
+      { REPORT: report },
+    );
+    expect(clean.status, clean.stderr).toBe(0);
+    writeFileSync(
+      report,
+      '{"logs":{"services":{"web":["connect postgres://smoke:PlantedPw1@db/x"]}}}\n',
+    );
+    const leaked = sourced(`assert_report_clean "$REPORT" 48.137154 PlantedPw1`, {
+      REPORT: report,
+    });
+    expect(leaked.status).not.toBe(0);
+    expect(leaked.stderr).toContain("PlantedPw1");
+    expect(leaked.stderr).not.toContain("48.137154");
+  });
+
+  it("matches the runner's addresses as whole addresses only", () => {
+    const dir = tempDir();
+    const report = join(dir, "report.json");
+    writeFileSync(report, '{"host":{"dockerVersion":"10.1.0.45"}}\n');
+    const partial = sourced(`assert_report_without_addresses "$REPORT" 10.1.0.4`, {
+      REPORT: report,
+    });
+    expect(partial.status, partial.stderr).toBe(0);
+    const whole = sourced(`assert_report_without_addresses "$REPORT" 10.1.0.45 fe80::1`, {
+      REPORT: report,
+    });
+    expect(whole.status).not.toBe(0);
+    expect(whole.stderr).toContain("10.1.0.45");
+  });
+
+  it("requires the filtered logs of the stopped services in the report", () => {
+    const dir = tempDir();
+    const report = join(dir, "report.json");
+    const write = (services: Record<string, string[]>) =>
+      writeFileSync(
+        report,
+        JSON.stringify({ format: "openmapx-diagnostics", logs: { services, api: [] } }),
+      );
+    write({ "data-manager": ["started"], web: ["Ready"] });
+    const kept = sourced(`report_has_service_logs "$REPORT" data-manager web`, { REPORT: report });
+    expect(kept.status, kept.stderr).toBe(0);
+    write({ "data-manager": ["started"], web: [] });
+    const dropped = sourced(`report_has_service_logs "$REPORT" data-manager web`, {
+      REPORT: report,
+    });
+    expect(dropped.status).not.toBe(0);
+    expect(dropped.stderr).toContain("web");
+  });
+
+  it("plants the bad credential for ghcr.io and every registry of the extension's images", () => {
+    const dir = tempDir();
+    const result = sourced(
+      `operations_docker_config=${JSON.stringify(dir)}
+       plant_registry_credential "$(printf 'ghcr.io/example/one:1@sha256:%064d\\nquay.io/example/two:2\\nexample/three\\n' 0)"
+       stat -c %a "$operations_docker_config/config.json" 2>/dev/null || stat -f %Lp "$operations_docker_config/config.json"`,
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe("600");
+    const config = JSON.parse(readFileSync(join(dir, "config.json"), "utf8")) as {
+      auths: Record<string, { auth: string }>;
+    };
+    expect(Object.keys(config.auths).sort()).toEqual([
+      "ghcr.io",
+      "https://index.docker.io/v1/",
+      "quay.io",
+    ]);
+    for (const value of Object.values(config.auths))
+      expect(Buffer.from(value.auth, "base64").toString()).toMatch(/^[^:]+:.+$/);
+  });
+
+  it("accepts pulls of the extension's images only, and requires each of them", () => {
+    const digest = `sha256:${"a".repeat(64)}`;
+    const images = `ghcr.io/example/feed:1.2@${digest}\nexample/worker:3`;
+    const check = (pulled: string) =>
+      sourced(`assert_only_pulled "$IMAGES" "$PULLED"`, { IMAGES: images, PULLED: pulled });
+    const both = check(`ghcr.io/example/feed@${digest}\nexample/worker:3`);
+    expect(both.status, both.stderr).toBe(0);
+    const builtIn = check(
+      `ghcr.io/example/feed@${digest}\nexample/worker:3\nghcr.io/openmapx/api:main`,
+    );
+    expect(builtIn.status).not.toBe(0);
+    expect(builtIn.stderr).toContain("ghcr.io/openmapx/api:main");
+    const missing = check(`example/worker:3`);
+    expect(missing.status).not.toBe(0);
+    expect(missing.stderr).toContain("ghcr.io/example/feed");
+    expect(check("").status).not.toBe(0);
+  });
+
+  it("learns the images, removes them, plants the credential, reinstalls and restores the empty configuration", () => {
+    const dir = tempDir();
+    const log = join(dir, "calls.log");
+    const result = sourced(
+      `operations_docker_config=${JSON.stringify(dir)}
+       store_extension_setting_args=(--set-file "instanceId=/tmp/setting-1")
+       record() { printf '%s\\n' "$*" >> ${JSON.stringify(log)}; }
+       install_case_extension() { record "install $*"; extension_id=openconditions; extension_services=(feed); }
+       service_containers() { echo "c-$1"; }
+       extension_job() { record "job $*"; }
+       docker() {
+         case "$1" in
+           inspect) echo "ghcr.io/example/feed:1 sha256:abc" ;;
+           image) record "docker $*" ;;
+           events) record "$*"; echo "ghcr.io/example/feed:1" ;;
+         esac
+       }
+       plant_registry_credential() { record "plant"; printf '{"auths":{}}' > "$operations_docker_config/config.json"; }
+       operations_anonymous_pull openconditions`,
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const calls = readFileSync(log, "utf8").trim().split("\n");
+    expect(calls[0]).toBe(
+      "install --allow-stateless openconditions --set-file instanceId=/tmp/setting-1",
+    );
+    expect(calls[1]).toBe("job extensions remove openconditions --remove-data --yes");
+    expect(calls[2]).toBe("docker image rm --force sha256:abc");
+    expect(calls[3]).toBe("plant");
+    expect(calls[4]).toBe(calls[0]);
+    expect(calls[5]).toMatch(
+      /^events --since \d+ --until \d+ --filter type=image --filter event=pull --format \{\{\.Actor\.ID\}\}$/,
+    );
+    expect(calls[6]).toBe(calls[1]);
+    expect(readFileSync(join(dir, "config.json"), "utf8").trim()).toBe("{}");
+  });
+});

@@ -28,6 +28,11 @@
 # INSTALL_SMOKE_LIFECYCLE_EXTENSION names an extension to install on the first
 # project and take through disable, enable, uninstall and data removal; empty
 # or unset skips that case.
+# INSTALL_SMOKE_OPERATIONS=1 gives the operations agent its own empty Docker
+# configuration and adds the operations case on the first project: log driver,
+# statistics and storage, a stopped core service noticed across an API restart,
+# the diagnostics report's filter, and, when INSTALL_SMOKE_STORE_EXTENSION is
+# set, that extension's images pulled without the agent's registry credentials.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -40,6 +45,15 @@ timeout_seconds="${INSTALL_SMOKE_TIMEOUT_SECONDS:-600}"
 work=""
 admin_email="update-smoke@openmapx.org"
 admin_password=""
+domain="localhost"
+# The operations agent's Docker configuration directory in the operations case,
+# so that case can plant a registry credential without touching the runner's.
+operations_docker_config=""
+# KEY=value settings configure_environment writes after its own.
+environment_overrides=()
+# The --set-file options of the store extension's settings, kept for the
+# operations case's install of the same extension.
+store_extension_setting_args=()
 cookie_file=""
 blocker="openmapx-install-smoke-port-80-$$"
 current_step="starting"
@@ -716,7 +730,7 @@ configure_environment() {
   chmod go-w . infra "$infra" "$infra/secrets"
   cp "$infra/.env.example" "$env_file"
   chmod 600 "$env_file"
-  set_env DOMAIN localhost
+  set_env DOMAIN "$domain"
   set_env ACME_EMAIL install-smoke@openmapx.org
   set_env_secret POSTGRES_PASSWORD
   set_env_secret BETTER_AUTH_SECRET
@@ -726,6 +740,10 @@ configure_environment() {
   set_env TRANSITOUS_SYNC_CRON disabled
   set_env NOTABLE_PLACES_REFRESH_CRON off
   set_env OPENMAPX_RELEASE local
+  local override
+  for override in ${environment_overrides[@]+"${environment_overrides[@]}"}; do
+    set_env "${override%%=*}" "${override#*=}"
+  done
   if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then
     set_env_secret MARTIN_DB_PASSWORD
     openmapx services enable martin || fail "could not enable martin"
@@ -991,6 +1009,7 @@ case_store_extension() {
     (umask 077 && printf '%s\n' "$value" >"$setting_file")
     setting_args+=(--set-file "$key=$setting_file")
   done
+  store_extension_setting_args=(${setting_args[@]+"${setting_args[@]}"})
 
   install_case_extension --allow-stateless "$ext" ${setting_args[@]+"${setting_args[@]}"}
   run_acceptance_phase "$acceptance_script" install
@@ -1075,6 +1094,349 @@ case_extension_lifecycle() {
   ! retains_extension_data "$extension_id" || fail "data of $extension_id is still listed as kept"
 }
 
+# The agent's Docker configuration for the operations case: an empty
+# config.json in a directory of its own, readable by the deployment user only.
+prepare_operations_docker_config() {
+  operations_docker_config="$work/docker-config"
+  (umask 077 && mkdir -p "$operations_docker_config" &&
+    printf '{}\n' >"$operations_docker_config/config.json")
+}
+
+# Waits until every listed service runs and, where it has a healthcheck, is
+# healthy, and fails after $timeout_seconds:
+#   wait_services_healthy <service id>...
+wait_services_healthy() {
+  local deadline=$((SECONDS + timeout_seconds)) service container line state health pending
+  while true; do
+    pending=""
+    for service in "$@"; do
+      container="$(service_containers "$service" | head -1)"
+      if [[ -z "$container" ]]; then
+        pending+=" $service(missing)"
+        continue
+      fi
+      line="$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container")"
+      read -r state health <<<"$line"
+      if [[ "$state" != "running" || (-n "$health" && "$health" != "healthy") ]]; then
+        pending+=" $service(${state}${health:+/$health})"
+      fi
+    done
+    [[ -n "$pending" ]] || return 0
+    ((SECONDS < deadline)) || fail "not healthy after ${timeout_seconds}s:$pending"
+    sleep 5
+  done
+}
+
+# Prints one field of an attention item as JSON, or "absent" when the list
+# holds no item with the key:
+#   attention_field <key> <field>
+attention_field() {
+  local body
+  body="$(admin_api GET /api/admin/attention)" || fail "the attention items could not be listed"
+  BODY="$body" node -e '
+    const [key, field] = process.argv.slice(1);
+    const found = JSON.parse(process.env.BODY).items.find((item) => item.key === key);
+    console.log(found ? JSON.stringify(found[field] ?? null) : "absent");
+  ' "$1" "$2"
+}
+
+# Waits until the attention list holds (present) or no longer holds (absent)
+# an item with the key, and fails after the timeout:
+#   wait_for_attention present|absent <key> <timeout seconds>
+wait_for_attention() {
+  local want="$1" key="$2" deadline=$((SECONDS + $3)) seen
+  while true; do
+    if attention_has "$key"; then seen=present; else seen=absent; fi
+    [[ "$seen" != "$want" ]] || return 0
+    ((SECONDS < deadline)) || fail "the attention item $key is still $seen after $3s"
+    sleep 10
+  done
+}
+
+# Counts the notification rows of an attention key, whatever their status.
+notification_rows() {
+  postgis_query "SELECT count(*) FROM public.attention_notification WHERE attention_key = '$1'" ||
+    fail "the notifications of $1 could not be counted"
+}
+
+# Whether a services/<id>/stats answer carries figures.
+service_stats_valid() {
+  BODY="$1" node -e '
+    const stats = JSON.parse(process.env.BODY);
+    const ok =
+      typeof stats.cpuPercent === "number" && stats.cpuPercent >= 0 &&
+      typeof stats.memoryBytes === "number" && stats.memoryBytes > 0;
+    process.exit(ok ? 0 : 1);
+  ' 2>/dev/null
+}
+
+# Whether a system/storage answer has figures for every filesystem. On a
+# one-disk host one entry stands for several: a filesystem is the entry with
+# its id or the entry whose sharedWith names it.
+storage_has_figures() {
+  BODY="$1" node -e '
+    const { filesystems } = JSON.parse(process.env.BODY);
+    const missing = ["data", "backups", "state", "docker"].filter((id) => {
+      const entry = filesystems.find((fs) => fs.id === id || fs.sharedWith.includes(id));
+      return !entry || !(entry.totalBytes > 0) || typeof entry.freeBytes !== "number";
+    });
+    if (missing.length > 0) {
+      console.error(`no storage figures for ${missing.join(", ")}`);
+      process.exit(1);
+    }
+  '
+}
+
+# Fails when the report holds any of the values, and names each one it holds:
+#   assert_report_clean <report> <value>...
+assert_report_clean() {
+  local report="$1" value count leaks=""
+  shift
+  for value in "$@"; do
+    [[ -n "$value" ]] || continue
+    count="$(grep -c -F -e "$value" -- "$report" || true)"
+    ((count == 0)) || leaks+=" $value($count)"
+  done
+  [[ -z "$leaks" ]] || fail "the diagnostics report holds planted or identifying values:$leaks"
+}
+
+# As assert_report_clean for addresses, which match only as whole addresses,
+# so 10.1.0.4 does not match 10.1.0.45:
+#   assert_report_without_addresses <report> <address>...
+assert_report_without_addresses() {
+  local report="$1" address count leaks=""
+  shift
+  for address in "$@"; do
+    [[ -n "$address" ]] || continue
+    count="$(grep -c -F -w -e "$address" -- "$report" || true)"
+    ((count == 0)) || leaks+=" $address($count)"
+  done
+  [[ -z "$leaks" ]] || fail "the diagnostics report holds the runner's addresses:$leaks"
+}
+
+# Fails unless the report is a diagnostics report whose filtered log lines of
+# each listed service are not empty:
+#   report_has_service_logs <report> <service id>...
+report_has_service_logs() {
+  local report="$1"
+  shift
+  node -e '
+    const fs = require("node:fs");
+    const [file, ...ids] = process.argv.slice(1);
+    const report = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (report.format !== "openmapx-diagnostics") {
+      console.error("the file is not a diagnostics report");
+      process.exit(1);
+    }
+    const empty = ids.filter((id) => {
+      const lines = report.logs?.services?.[id];
+      return !Array.isArray(lines) || lines.length === 0;
+    });
+    if (empty.length > 0) {
+      console.error(`the report holds no log lines of ${empty.join(", ")}`);
+      process.exit(1);
+    }
+  ' "$report" "$@" || fail "the diagnostics report lacks the stopped services' logs"
+}
+
+# Writes the operations case's Docker configuration with a credential that no
+# registry accepts, for ghcr.io and for the registry of each listed image:
+#   plant_registry_credential <image reference per line>
+plant_registry_credential() {
+  local config
+  config="$(node -e '
+    const images = process.argv[1].split("\n").map((line) => line.trim()).filter(Boolean);
+    const registry = (image) => {
+      const first = image.split("/")[0];
+      const named = image.includes("/") && (first.includes(".") || first.includes(":") || first === "localhost");
+      return named ? first : "https://index.docker.io/v1/";
+    };
+    const auth = Buffer.from("openmapx-smoke:not-a-valid-token").toString("base64");
+    const auths = {};
+    for (const host of ["ghcr.io", ...images.map(registry)]) auths[host] = { auth };
+    console.log(JSON.stringify({ auths }));
+  ' "$1")" || fail "could not write the invalid registry credential"
+  (umask 077 && printf '%s\n' "$config" >"$operations_docker_config/config.json.new" &&
+    mv "$operations_docker_config/config.json.new" "$operations_docker_config/config.json")
+}
+
+# Fails unless the pulled references are exactly the listed images, compared
+# by repository, since Docker may name a pull by tag or by digest:
+#   assert_only_pulled <image reference per line> <pulled reference per line>
+assert_only_pulled() {
+  node -e '
+    const lines = (text) => text.split("\n").map((line) => line.trim()).filter(Boolean);
+    const repository = (reference) => {
+      let name = reference.split("@")[0];
+      if (name.lastIndexOf(":") > name.lastIndexOf("/")) name = name.slice(0, name.lastIndexOf(":"));
+      return name.replace(/^docker\.io\//, "").replace(/^library\//, "");
+    };
+    const expected = new Set(lines(process.argv[1]).map(repository));
+    const pulled = lines(process.argv[2]);
+    const pulledRepositories = new Set(pulled.map(repository));
+    const unexpected = pulled.filter((reference) => !expected.has(repository(reference)));
+    const missing = [...expected].filter((name) => !pulledRepositories.has(name));
+    if (unexpected.length > 0) console.error(`pulled besides the extension: ${unexpected.join(", ")}`);
+    if (missing.length > 0) console.error(`not pulled: ${missing.join(", ")}`);
+    process.exit(unexpected.length > 0 || missing.length > 0 ? 1 : 0);
+  ' "$1" "$2" || fail "the pulls after the invalid credential was planted are not the extension's alone"
+}
+
+# Every container of the project logs with Docker's local driver, and docker
+# logs reads it.
+operations_log_driver() {
+  step "Check that every container logs with the local driver"
+  local containers container line
+  containers="$(project_containers)" || fail "docker ps could not list the project's containers"
+  [[ -n "$containers" ]] || fail "the project has no containers"
+  while IFS= read -r container; do
+    [[ -n "$container" ]] || continue
+    line="$(docker inspect --format '{{.Name}} {{.HostConfig.LogConfig.Type}}' "$container")" ||
+      fail "docker inspect could not read the log driver of $container"
+    [[ "${line##* }" == local ]] || fail "container ${line% *} logs with ${line##* }, not local"
+  done <<<"$containers"
+  docker logs --tail 1 openmapx-api >/dev/null 2>&1 || fail "docker logs cannot read openmapx-api"
+}
+
+# The statistics and storage routes answer with figures for the running stack.
+operations_statistics() {
+  step "Read the API's statistics and the storage figures"
+  local deadline=$((SECONDS + 120)) body=""
+  # A container has no sample until the agent's first reading of it.
+  until body="$(admin_api GET /api/admin/services/api/stats 2>/dev/null)" &&
+    service_stats_valid "$body"; do
+    ((SECONDS < deadline)) || fail "GET /api/admin/services/api/stats gave no figures within 120s"
+    sleep 5
+  done
+  body="$(admin_api GET /api/admin/system/storage)" || fail "GET /api/admin/system/storage failed"
+  storage_has_figures "$body" || fail "GET /api/admin/system/storage gave no figures"
+}
+
+# A core service stopped outside OpenMapX raises service-stopped once: an API
+# restart keeps the item and queues no second notification, and starting the
+# service clears it. The webhook names a port nothing listens on, so the item
+# queues a webhook notification beside the email one.
+operations_stopped_service() {
+  step "Notice a core service stopped outside OpenMapX"
+  local key="service-stopped:web" body raised count
+  body="$(admin_api PATCH /api/admin/settings '{"operations.notifyWebhookUrl":"http://127.0.0.1:9/hook"}')" ||
+    fail "the notification webhook could not be set"
+  BODY="$body" node -e '
+    const setting = JSON.parse(process.env.BODY).groups
+      .flatMap((group) => group.settings)
+      .find((entry) => entry.key === "operations.notifyWebhookUrl");
+    process.exit(setting?.source === "database" ? 0 : 1);
+  ' || fail "the notification webhook was not stored"
+  docker stop openmapx-web >/dev/null || fail "docker stop openmapx-web failed"
+  wait_for_attention present "$key" 180
+  raised="$(attention_field "$key" raisedAt)"
+  count="$(notification_rows "$key")"
+  [[ "$count" == 2 ]] || fail "expected an email and a webhook notification of $key, found $count"
+
+  step "Restart the API and keep the item"
+  docker restart openmapx-api >/dev/null || fail "docker restart openmapx-api failed"
+  wait_services_healthy api
+  # Two sweeps of the restarted API.
+  sleep 150
+  [[ "$(attention_field "$key" raisedAt)" == "$raised" ]] ||
+    fail "$key was not kept as it was across the API restart"
+  [[ "$(notification_rows "$key")" == "$count" ]] ||
+    fail "the API restart queued another notification of $key"
+
+  step "Start the service and clear the item"
+  docker start openmapx-web >/dev/null || fail "docker start openmapx-web failed"
+  wait_for_attention absent "$key" 180
+  admin_api PATCH /api/admin/settings '{"operations.notifyWebhookUrl":""}' >/dev/null ||
+    fail "the notification webhook could not be cleared"
+}
+
+# Plants personal data and secrets where the report collects (a user's name in
+# the database, which the report never copies; a pino line in data-manager and
+# plain lines in web, both then stopped so their logs are included), creates
+# the report, and requires the filter to keep useful lines and drop every
+# planted or identifying value.
+operations_report() {
+  step "Plant personal data and secrets"
+  local planted_email="smoke-planted@openmapx.org" planted_password address addresses=()
+  read -r planted_password < <(openssl rand -hex 24) || fail "could not generate a password"
+  curl --silent --show-error --insecure --fail --max-time 30 \
+    --header "content-type: application/json" --header "origin: https://localhost" \
+    --data @- "https://localhost/api/auth/sign-up/email" >/dev/null \
+    <<<"{\"email\":\"$planted_email\",\"password\":\"$planted_password\",\"name\":\"Smoke Planted Person\"}" ||
+    fail "the planted user could not sign up"
+  docker exec openmapx-data-manager sh -c 'printf "%s\n" "{\"level\":40,\"time\":$(date +%s000),\"msg\":\"connecting to postgres://smoke:PlantedPw1@db/x from 48.137154,11.576124\",\"req\":{\"url\":\"/search?q=zzsmokeplanted\"}}" > /proc/1/fd/1' ||
+    fail "could not write the planted line to the data-manager log"
+  docker exec openmapx-web sh -c 'printf "%s\n" "GET /api/search?q=zzsmokeplanted 200" "connect postgres://smoke:PlantedPw1@db/x at 48.137154;11.576124" > /proc/1/fd/1' ||
+    fail "could not write the planted lines to the web log"
+  docker stop openmapx-data-manager openmapx-web >/dev/null || fail "could not stop data-manager and web"
+
+  step "Create the diagnostics report"
+  admin_cli system diagnostics --out "$work/report.json" || fail "openmapx system diagnostics failed"
+  report_has_service_logs "$work/report.json" data-manager web
+  assert_report_clean "$work/report.json" "$admin_email" "$planted_email" "$domain" \
+    zzsmokeplanted "Smoke Planted Person" 48.137154 PlantedPw1
+  read -r -a addresses < <(hostname -I) || fail "hostname -I could not list the runner's addresses"
+  ((${#addresses[@]} > 0)) || fail "hostname -I listed no address"
+  assert_report_without_addresses "$work/report.json" "${addresses[@]}"
+
+  docker start openmapx-data-manager openmapx-web >/dev/null || fail "could not start data-manager and web"
+  wait_services_healthy data-manager web
+}
+
+# With an invalid registry credential in the agent's Docker configuration, an
+# extension install pulls the extension's images without credentials, and
+# nothing else. The extension is installed once to learn its images, which are
+# then removed so the measured install has to pull them.
+#   operations_anonymous_pull <catalogue id or manifest URL>
+operations_anonymous_pull() {
+  local ext="$1" service container line images="" ids="" id since pulled
+  step "Install the extension to learn its images"
+  install_case_extension --allow-stateless "$ext" \
+    ${store_extension_setting_args[@]+"${store_extension_setting_args[@]}"}
+  for service in ${extension_services[@]+"${extension_services[@]}"}; do
+    container="$(service_containers "$service" | head -1)"
+    [[ -n "$container" ]] || fail "service $service has no container"
+    line="$(docker inspect --format '{{.Config.Image}} {{.Image}}' "$container")" ||
+      fail "docker inspect could not read the image of $service"
+    images+="${line% *}"$'\n'
+    ids+="${line##* }"$'\n'
+  done
+  [[ -n "$images" ]] || fail "extension $extension_id has no service image to pull"
+
+  step "Remove the extension and its images"
+  extension_job extensions remove "$extension_id" --remove-data --yes
+  while IFS= read -r id; do
+    [[ -n "$id" ]] || continue
+    docker image rm --force "$id" >/dev/null || fail "could not remove the image $id"
+  done < <(printf '%s' "$ids" | sort -u)
+
+  step "Install the extension with an invalid registry credential planted"
+  plant_registry_credential "$images"
+  since="$(date +%s)"
+  install_case_extension --allow-stateless "$ext" \
+    ${store_extension_setting_args[@]+"${store_extension_setting_args[@]}"}
+  pulled="$(docker events --since "$since" --until "$(date +%s)" --filter type=image \
+    --filter event=pull --format '{{.Actor.ID}}')" || fail "docker events could not list the pulls"
+  assert_only_pulled "$images" "$pulled"
+
+  step "Remove the extension and restore the empty Docker configuration"
+  extension_job extensions remove "$extension_id" --remove-data --yes
+  (umask 077 && printf '{}\n' >"$operations_docker_config/config.json")
+}
+
+# The operations features on the stack case_install left running.
+case_operations() {
+  step "Case: operations"
+  [[ -s "$cookie_file" ]] || create_admin_session
+  operations_log_driver
+  operations_statistics
+  operations_stopped_service
+  operations_report
+  if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then
+    operations_anonymous_pull "$INSTALL_SMOKE_STORE_EXTENSION"
+  fi
+}
+
 # Nothing is cleaned up until the preconditions pass: they exist to keep this
 # script away from a deployment it did not create, so a refusal must not run
 # the cleanup that deletes one.
@@ -1097,12 +1459,19 @@ main() {
 
   build_images
   pull_third_party_images
+  if [[ "${INSTALL_SMOKE_OPERATIONS:-}" == "1" ]]; then
+    prepare_operations_docker_config
+    environment_overrides+=("OPENMAPX_DOCKER_CONFIG_DIR=$operations_docker_config")
+  fi
   case_install
   if [[ -n "${INSTALL_SMOKE_STORE_EXTENSION:-}" ]]; then
     case_store_extension
   fi
   if [[ -n "${INSTALL_SMOKE_LIFECYCLE_EXTENSION:-}" ]]; then
     case_extension_lifecycle
+  fi
+  if [[ "${INSTALL_SMOKE_OPERATIONS:-}" == "1" ]]; then
+    case_operations
   fi
   case_retry_after_failed_start
 

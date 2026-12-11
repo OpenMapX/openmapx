@@ -85,6 +85,13 @@ body:
       label: Screenshots and additional context
       description: Attach images or recordings that show the problem. Include workarounds or other relevant details, and redact personal information.
   - type: textarea
+    id: diagnostics-report
+    attributes:
+      label: Diagnostics report (self-hosted)
+      description: |
+        Attach the report from System → Health → Create report, or from `openmapx system diagnostics` on the host (`--offline` when the API does not start).
+        It is filtered for secrets and personal data, but a filter can miss free text a service logs: read it before you attach it.
+  - type: textarea
     id: logs
     attributes:
       label: Relevant logs
