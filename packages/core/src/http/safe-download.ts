@@ -214,7 +214,7 @@ export async function resolvePublicConnectionAddresses(
 ): Promise<FetchConnectionAddress[]> {
   validatePublicUrl(url.toString());
   throwIfAborted(signal);
-  const resolution = resolvePublicHostOrThrow(url.hostname);
+  const resolution = resolvePublicAddresses(url.hostname);
   return signal ? abortable(resolution, signal) : resolution;
 }
 
@@ -379,7 +379,7 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
   const remainingOperationMs = Math.max(1, operationDeadlineAt - Date.now());
   const timeoutSignal = AbortSignal.timeout(remainingOperationMs);
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeoutSignal]) : timeoutSignal;
-  await abortable(resolvePublicHostOrThrow(opts.url.hostname), signal);
+  await abortable(resolvePublicAddresses(opts.url.hostname), signal);
   const pinnedTransport = createPinnedFetchTransport();
 
   const fetchOpts: FetchWithRedirectsOptions = {
@@ -395,7 +395,7 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
     resolveConnectionAddresses: async (nextUrl) => {
       throwIfAborted(signal);
       assertAllowedDownloadUrl(nextUrl);
-      return abortable(resolvePublicHostOrThrow(nextUrl.hostname), signal);
+      return abortable(resolvePublicAddresses(nextUrl.hostname), signal);
     },
     pinnedFetchImplementation: pinnedTransport.fetch,
     releaseResponse: (response, options) =>
@@ -628,20 +628,6 @@ export interface SafeStatusResponse {
   status: number;
   headers: Headers;
   finalUrl: string;
-}
-
-/**
- * Resolve `hostname` and reject private targets, rethrowing without the
- * resolved IP so an operator-facing error never echoes an internal address.
- */
-async function resolvePublicHostOrThrow(hostname: string): Promise<FetchConnectionAddress[]> {
-  try {
-    return await resolvePublicAddresses(hostname);
-  } catch {
-    throw new Error(
-      `URL host "${hostname}" is not allowed (private, internal, or unresolvable address)`,
-    );
-  }
 }
 
 /**
