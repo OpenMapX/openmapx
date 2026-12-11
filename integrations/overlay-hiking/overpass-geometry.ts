@@ -1,4 +1,5 @@
 import { overpassQuery } from "@openmapx/core";
+import { buildRouteGeometryQuery } from "./query.js";
 
 /**
  * Overpass `out body geom` returns inline geometry on members,
@@ -26,7 +27,7 @@ interface GeomFeature {
 export async function fetchRouteGeometry(
   relationId: number,
 ): Promise<{ type: "FeatureCollection"; features: GeomFeature[] }> {
-  const query = `[out:json][timeout:25];relation(${relationId});out body geom;way(r);out body;`;
+  const query = buildRouteGeometryQuery(relationId);
   const raw = await overpassQuery(query);
   const elements = raw.elements as unknown as GeomElement[];
 
