@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { Route } from "../../types/routing";
+import type { LngLat } from "../../types/geometry";
+import type { Route, RouteLeg } from "../../types/routing";
 import { cumulativeDistances, distanceAtVertex, positionAt } from "../deadReckon";
 import { navOptionsForMode } from "../options";
 import { processFix } from "../processFix";
+import { remainingWaypoints } from "../reroute";
+import { prepareRouteMatcher } from "../routeMatcher";
 import { simulatePositions } from "../simulatePositions";
 import type { FixInput, NavTickResult, NavTickState } from "../types";
 
@@ -654,6 +657,239 @@ describe("processFix arrival after the final manoeuvre", () => {
         [0.0005, 0],
       ]),
     ).toEqual([false, false, false]);
+  });
+});
+
+describe("processFix on a retraced road", () => {
+  const a: LngLat = [7, 50];
+  const b: LngLat = [7, 50.01];
+  function leg(from: LngLat, to: LngLat): RouteLeg {
+    return {
+      geometry: [from, to],
+      distance: 1112,
+      duration: 100,
+      steps: [
+        {
+          instruction: "Depart",
+          maneuver: { type: "depart" },
+          coordinates: [from, to],
+          distance: 1112,
+          duration: 100,
+        },
+        {
+          instruction: "Arrive",
+          maneuver: { type: "arrive" },
+          coordinates: [to],
+          distance: 0,
+          duration: 0,
+        },
+      ],
+    };
+  }
+  const legs = [leg(a, b), leg(b, a)];
+  const trip: Route = {
+    mode: "driving",
+    distance: 2224,
+    duration: 200,
+    legs,
+    steps: legs.flatMap((leg) => leg.steps),
+    geometry: [a, b, b, a],
+  };
+  const matcher = prepareRouteMatcher(trip.geometry);
+
+  function drive() {
+    let state = emptyState;
+    let timestampMs = 0;
+    return (north: number, heading?: number, longitude = 7) => {
+      const coords: LngLat = [longitude, 50 + north * 0.0001];
+      const fix = { coords, timestampMs, accuracy: 3, heading, speed: 11.12 };
+      const result = processFix(trip, fix, state, opts, matcher);
+      state = result.nextState;
+      timestampMs += 1000;
+      return result;
+    };
+  }
+
+  it("follows the return leg through the duplicated stop and arrives back at the start", () => {
+    const fix = drive();
+    const ticks = Array.from({ length: 201 }, (_, n) => (n < 100 ? fix(n, 0) : fix(200 - n, 180)));
+    for (const [n, tick] of ticks.entries()) {
+      expect(tick.progress?.alongMeters, `fix ${n}`).toBeCloseTo(n * 11.12, 0);
+    }
+    expect(ticks[150]?.progress).toMatchObject({
+      currentStepIndex: 2,
+      segmentIndex: 2,
+      bearing: 180,
+      distanceRemaining: expect.closeTo(556, 0),
+    });
+    expect(ticks.some((tick) => tick.needsReroute)).toBe(false);
+    expect(ticks.findIndex((tick) => tick.arrived)).toBe(197); // Within 35 m of home.
+    expect(ticks.at(-1)?.arrived).toBe(true);
+  });
+
+  it("drops the visited stop when a real deviation triggers a reroute on the way back", () => {
+    const fix = drive();
+    fix(99, 0);
+    fix(100, 180);
+    fix(99, 180);
+    const deviation = Array.from({ length: 5 }, (_, i) => fix(98 - i, 180, 7.001));
+    const reroute = deviation.find((tick) => tick.needsReroute);
+    expect(reroute?.offRoute).toBe(true);
+    const from = reroute?.nextState.lastRaw;
+    if (!from || !reroute?.progress) throw new Error("Missing reroute origin or progress");
+    const stops = remainingWaypoints(matcher, [a, b, a], from, reroute.progress.alongMeters);
+    expect(stops).toEqual([from, a]);
+  });
+
+  it("still reroutes for a sustained reversal before reaching the stop", () => {
+    const fix = drive();
+    fix(50, 0);
+    const reversal = Array.from({ length: 11 }, (_, i) => fix(49 - i, 180));
+    expect(reversal.at(-1)?.progress?.alongMeters).toBeCloseTo(434, 0);
+    expect(reversal.at(-1)?.needsReroute).toBe(true);
+  });
+
+  it("uses the travel direction when fixes straddle the turnaround", () => {
+    const fix = drive();
+    fix(98.5, 0);
+    expect(fix(99.5, 0).progress?.segmentIndex).toBe(0);
+    expect(fix(99.5, 180).progress?.segmentIndex).toBe(2);
+    expect(fix(98.5, 180).progress?.currentStepIndex).toBe(2);
+  });
+
+  it.each([
+    { mode: "driving", speed: 2, miss: 3, heading: 180, accuracy: 5 },
+    { mode: "driving", speed: 2, miss: 3, heading: 180, accuracy: 25 },
+    { mode: "driving", speed: 1.4, miss: 3, heading: 180, accuracy: 5 },
+    { mode: "driving", speed: 1.6, miss: 3, heading: 180, accuracy: 18 },
+    { mode: "walking", speed: 1.4, miss: 0.7, heading: undefined, accuracy: 5 },
+    { mode: "walking", speed: 1.4, miss: 0.7, heading: undefined, accuracy: 25 },
+    { mode: "walking", speed: undefined, miss: 0.7, heading: undefined, accuracy: 5 },
+  ] as const)(
+    "recovers a $mode turnaround between slow fixes (speed $speed, accuracy $accuracy)",
+    ({ mode, speed, miss, heading, accuracy }) => {
+      let state = emptyState;
+      const options = navOptionsForMode(mode);
+      const distances = [
+        miss + 3,
+        miss,
+        ...Array.from({ length: 18 }, (_, i) => miss + (speed ?? 1.4) * (i + 1)),
+        1112,
+      ];
+      const ticks = distances.map((distance, n) => {
+        const result = processFix(
+          trip,
+          {
+            coords: [7, 50.01 - distance / 111200],
+            timestampMs: n * 1000,
+            speed,
+            heading: n > 1 ? heading : undefined,
+            accuracy,
+          },
+          state,
+          options,
+          matcher,
+        );
+        state = result.nextState;
+        return result;
+      });
+      expect(ticks[1]?.progress?.segmentIndex).toBe(0);
+      expect(ticks.at(-2)?.progress?.segmentIndex).toBe(2);
+      expect(ticks.some((tick) => tick.needsReroute)).toBe(false);
+      expect(ticks.at(-1)?.arrived).toBe(true);
+    },
+  );
+
+  it.each([
+    {
+      scenario: "retains heading and travel when fixes straddle the turn outside GPS accuracy",
+      speed: 10,
+      samples: [
+        [0, 7, 0],
+        [2000, 13, 2],
+        [3000, 23, 2],
+      ],
+    },
+    {
+      scenario: "recognizes the return after a fix gap across the entire turn window",
+      speed: undefined,
+      samples: [
+        [0, 3, 0],
+        [1000, 3, 0],
+        [15000, 28, 2],
+        [16000, 30, 2],
+      ],
+    },
+  ] as const)("$scenario", ({ speed, samples }) => {
+    let state = emptyState;
+    for (const [timestampMs, distance, expectedSegment] of samples) {
+      const result = processFix(
+        trip,
+        {
+          coords: [7, 50.01 - distance / 111200],
+          timestampMs,
+          accuracy: 5,
+          heading: speed === undefined ? undefined : timestampMs === 0 ? 0 : 180,
+          speed,
+        },
+        state,
+        opts,
+        matcher,
+      );
+      expect(result.progress?.segmentIndex).toBe(expectedSegment);
+      state = result.nextState;
+    }
+  });
+
+  it("keeps a stationary or premature retreat on the outbound road", () => {
+    for (const [speed, distances] of [
+      [0, [2, 6, 9, 10, 5]],
+      [2, [17, 19, 21, 23, 25]],
+    ] as const) {
+      let state = emptyState;
+      for (const [n, distance] of distances.entries()) {
+        const result = processFix(
+          trip,
+          {
+            coords: [7, 50.01 - distance / 111200],
+            timestampMs: n * 1000,
+            speed,
+            heading: 180,
+            accuracy: 5,
+          },
+          state,
+          opts,
+          matcher,
+        );
+        state = result.nextState;
+        expect(result.progress?.segmentIndex).toBe(0);
+      }
+    }
+  });
+
+  it("keeps the active leg through small backward GPS corrections", () => {
+    const fix = drive();
+    fix(98.5);
+    fix(99.5);
+    expect(fix(99.4).progress?.segmentIndex).toBe(0);
+    fix(100);
+    expect(fix(99).progress?.segmentIndex).toBe(2);
+    expect(fix(99.1, 0).progress?.segmentIndex).toBe(2);
+  });
+
+  it("tracks the second pass over the same road in the same direction after a loop", () => {
+    const c: LngLat = [7.01, 50];
+    const loop: Route = { ...trip, geometry: [a, b, c, a, b], legs: [], steps: [], distance: 4260 };
+    let state = emptyState;
+    const fixes: LngLat[] = [a, b, c, [7.0001, 50], a, [7, 50.0001]];
+    const ticks = fixes.map((coords, n) => {
+      const tick = processFix(loop, { coords, timestampMs: n * 100_000, accuracy: 3 }, state, opts);
+      state = tick.nextState;
+      return tick;
+    });
+    expect(ticks[0]?.progress?.segmentIndex).toBe(0);
+    expect(ticks[1]?.arrived).toBe(false);
+    expect(ticks.at(-1)?.progress?.segmentIndex).toBe(3);
   });
 });
 
