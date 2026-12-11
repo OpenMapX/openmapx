@@ -22,6 +22,7 @@ state.read = {
   integrations: [
     {
       id: "example",
+      enabled: true,
       manifest: { id: "example", requires: [{ capability: "osm-query", optional: true }] },
       directory: "/x",
     },
@@ -38,7 +39,7 @@ state.read = {
 
 vi.mock("../integration-binding-state", async (original) => {
   const actual = await original<typeof import("../integration-binding-state")>();
-  return { ...actual, capturedBindingState: () => actual.bindingState("example", [], []) };
+  return { ...actual, capturedBindingState: vi.fn(() => actual.bindingState("example", [], [])) };
 });
 vi.mock("../../db", () => ({ db: { select: () => ({ from: async () => [] }) } }));
 vi.mock("../administrative-configuration-writer-owner", () => ({
@@ -155,4 +156,40 @@ it("refuses a platform-ordered binding submitted directly to the commit particip
       { integrationIds: ["example"] } as never,
     ),
   ).rejects.toMatchObject({ code: "BINDING_PLATFORM_ORDERED" });
+});
+
+it("prepares removal of a stored platform-ordered binding against its current revision", async () => {
+  const { prepareIntegrationBindingChange, integrationBindingParticipation } = await import(
+    "../integration-binding-participant"
+  );
+  const { bindingState, capturedBindingState } = await import("../integration-binding-state");
+  const row = {
+    integrationId: "example",
+    capability: "osm-query",
+    serviceId: "overpass",
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    ownerExtensionId: null,
+    _rowVersion: "1",
+  };
+  const before = bindingState("example", [row], []);
+  vi.mocked(capturedBindingState).mockReturnValueOnce(before);
+  const writer = { integrationIds: ["example"] } as never;
+  const intent = await prepareIntegrationBindingChange(
+    {
+      integrationId: "example",
+      capability: "osm-query",
+      serviceId: null,
+      expectedServiceId: "overpass",
+      expectedRevision: before.revision,
+    },
+    writer,
+  );
+  expect(integrationBindingParticipation(intent, writer).overlay.changes).toMatchObject([
+    {
+      capability: "osm-query",
+      serviceId: null,
+      desiredRevision: bindingState("example", [], []).desiredRevision,
+    },
+  ]);
 });

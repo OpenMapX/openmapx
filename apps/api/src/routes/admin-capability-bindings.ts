@@ -78,7 +78,7 @@ export async function registerCapabilityBindingRoutes(app: FastifyInstance): Pro
         },
         actorId: string,
       ) => {
-        if (isPlatformOrderedCapability(req.params.capability))
+        if (req.body.serviceId !== undefined && isPlatformOrderedCapability(req.params.capability))
           throw new IntegrationBindingConflict("BINDING_PLATFORM_ORDERED");
         const integration = getIntegration(req.params.integrationId);
         if (

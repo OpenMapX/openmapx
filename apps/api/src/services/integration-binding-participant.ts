@@ -95,7 +95,7 @@ export async function prepareIntegrationBindingChange(
   writer: AdministrativeConfigurationWriter,
 ): Promise<IntegrationBindingIntent> {
   const input = integrationBindingInputSchema.parse(raw);
-  if (isPlatformOrderedCapability(input.capability))
+  if (input.serviceId !== null && isPlatformOrderedCapability(input.capability))
     throw new IntegrationBindingConflict("BINDING_PLATFORM_ORDERED");
   active(writer);
   if (!writer.integrationIds.includes(input.integrationId))

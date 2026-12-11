@@ -686,6 +686,26 @@ describe("actual integration producers through generated SDK", () => {
       await app.close();
     }
   });
+  it("submits a guarded DELETE for an obsolete platform-ordered binding", async () => {
+    const { app } = await wire();
+    try {
+      const payload = { ...expectedBinding, expectedServiceId: "overpass" };
+      const result = await app.inject({
+        method: "DELETE",
+        url: "/api/admin/integrations/fixture/bindings/osm-query",
+        headers: bindingHeaders(),
+        payload,
+      });
+      expect(result.statusCode).toBe(200);
+      expect(mockImmediateBinding).toHaveBeenCalledWith(
+        expect.objectContaining({
+          input: { ...payload, integrationId: "fixture", capability: "osm-query", serviceId: null },
+        }),
+      );
+    } finally {
+      await app.close();
+    }
+  });
   it("authenticates bindings before their body, rejects failed writes and never leaks backend errors", async () => {
     const sdk = await import("@openmapx/core/api-admin-sdk");
     const { app, client } = await wire();
