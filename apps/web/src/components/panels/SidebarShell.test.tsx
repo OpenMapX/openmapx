@@ -32,6 +32,27 @@ function ClearanceProbe() {
   return <span data-testid="probe">{useSearchBarClearance() ?? "none"}</span>;
 }
 
+it("names the desktop panel, focuses it and restores the opener on dismissal", () => {
+  isMobileRef.current = false;
+  const opener = document.createElement("button");
+  document.body.append(opener);
+  opener.focus();
+  const dismiss = vi.fn();
+  const { unmount } = render(
+    <SidebarShell ariaLabel="Places" onDismiss={dismiss}>
+      <h2>Places</h2>
+    </SidebarShell>,
+  );
+  const region = screen.getByRole("region", { name: "Places" });
+  expect(region).toHaveFocus();
+  fireEvent.keyDown(region, { key: "Escape" });
+  expect(dismiss).toHaveBeenCalledOnce();
+  unmount();
+  expect(opener).toHaveFocus();
+  opener.remove();
+  isMobileRef.current = true;
+});
+
 describe("SidebarShell on mobile", () => {
   it("defaults to LIST_DETENTS when no detents prop is passed", async () => {
     render(<SidebarShell>content</SidebarShell>);

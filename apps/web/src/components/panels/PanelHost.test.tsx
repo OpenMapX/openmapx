@@ -38,6 +38,7 @@ describe("PanelHost desktop place shells", () => {
     const { container } = render(<PanelHost />);
 
     expect(await screen.findByText("Docked place content")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /place/i })).toBeVisible();
     expect(screen.queryByText("Floating place content")).not.toBeInTheDocument();
     expect(container.querySelectorAll(".MuiPaper-root")).toHaveLength(1);
     expect(getMapObstructionInsets().left).toBe(400);

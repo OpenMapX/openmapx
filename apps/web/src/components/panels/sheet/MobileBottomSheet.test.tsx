@@ -42,6 +42,33 @@ class IntersectionObserverStub {
 globalThis.IntersectionObserver =
   IntersectionObserverStub as unknown as typeof IntersectionObserver;
 
+it("focuses and names the sidebar sheet and restores focus on close", () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const opener = document.createElement("button");
+  document.body.append(opener);
+  opener.focus();
+  const close = vi.fn();
+  const view = render(
+    <MobileBottomSheet
+      id="sidebar"
+      zIndex={1}
+      detents={TWO_SNAP}
+      onDismiss={close}
+      ariaLabel="Places"
+    >
+      <h2>Places</h2>
+    </MobileBottomSheet>,
+  );
+  const region = screen.getByRole("region", { name: "Places" });
+  expect(region).toHaveFocus();
+  fireEvent.keyDown(region, { key: "Escape" });
+  expect(close).toHaveBeenCalledOnce();
+  view.unmount();
+  expect(opener).toHaveFocus();
+  opener.remove();
+  vi.unstubAllGlobals();
+});
+
 describe("keyboardDetent", () => {
   it.each([
     { label: "three", config: { ...PLACE_DETENTS, initial: "peek" as const }, upper: 3, middle: 2 },
