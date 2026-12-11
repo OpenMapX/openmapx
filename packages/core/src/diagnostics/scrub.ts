@@ -246,6 +246,20 @@ const DOTTED_IDENTIFIERS = new Set([
   "service.build",
 ]);
 
+// Reserved and private-use suffixes outside the root zone that still name
+// hosts on an operator's network.
+const PRIVATE_SUFFIXES = new Set([
+  "corp",
+  "example",
+  "home",
+  "internal",
+  "intranet",
+  "lan",
+  "local",
+  "localdomain",
+  "localhost",
+]);
+
 export function removeLinks(text: string): string {
   const line = normalizeDiagnosticLine(text)
     .replace(URL, "[link removed]")
@@ -259,7 +273,7 @@ export function removeLinks(text: string): string {
     if (dot <= 0) continue;
     const suffix = domainToASCII(host.slice(dot + 1)).toLowerCase();
     const www = /^www\./i.test(host);
-    if (!www && suffix !== "example" && !TOP_LEVEL_DOMAINS.has(suffix)) continue;
+    if (!www && !PRIVATE_SUFFIXES.has(suffix) && !TOP_LEVEL_DOMAINS.has(suffix)) continue;
     const after = match.index + match[0].length;
     const tail = /^(?::\d+)?(?:[/?#][^\s"'\\]*)?/.exec(line.slice(after))?.[0] ?? "";
     if (

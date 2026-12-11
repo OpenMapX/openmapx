@@ -420,6 +420,12 @@ describe("personal data scrubbing", () => {
     expect(removeLinks("see (evil.example/x) now")).toBe("see [link removed] now");
   });
 
+  it("removes hosts under private network suffixes", () => {
+    expect(removeLinks("nas.internal nas.local router.lan box.localdomain pc.home")).toBe(
+      "[link removed] [link removed] [link removed] [link removed] [link removed]",
+    );
+  });
+
   it("scrubs configured domains followed by sentence punctuation", () => {
     expect(scrubPersonalData("ready at maps.example.org.", context)).toBe("ready at <domain>.");
   });
