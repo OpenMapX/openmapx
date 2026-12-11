@@ -1115,7 +1115,8 @@ wait_services_healthy() {
         pending+=" $service(missing)"
         continue
       fi
-      line="$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container")"
+      line="$(docker inspect --format '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container")" ||
+        fail "docker inspect could not read the state of $service ($container)"
       read -r state health <<<"$line"
       if [[ "$state" != "running" || (-n "$health" && "$health" != "healthy") ]]; then
         pending+=" $service(${state}${health:+/$health})"
@@ -1125,6 +1126,50 @@ wait_services_healthy() {
     ((SECONDS < deadline)) || fail "not healthy after ${timeout_seconds}s:$pending"
     sleep 5
   done
+}
+
+# Whether the services list answer reports every listed service as not
+# running (exited, created or not running):
+#   services_stopped_in <services list body> <service id>...
+services_stopped_in() {
+  BODY="$1" node -e '
+    const ids = process.argv.slice(1);
+    const { services = [] } = JSON.parse(process.env.BODY);
+    const stopped = new Set(["exited", "created", "not-running"]);
+    const running = ids.filter((id) => !stopped.has(services.find((s) => s.id === id)?.status));
+    if (running.length > 0) {
+      console.error(`still running for the API: ${running.join(", ")}`);
+      process.exit(1);
+    }
+  ' "${@:2}"
+}
+
+# Waits until the API reports every listed service as not running, and fails
+# after the timeout. The API shares one container reading for up to 10 seconds
+# between its pages, its checks and the diagnostics report, so a report made
+# right after docker stop can still see the services running:
+#   wait_services_stopped_in_api <timeout seconds> <service id>...
+wait_services_stopped_in_api() {
+  local timeout="$1" deadline=$((SECONDS + $1)) body=""
+  shift
+  until body="$(admin_api GET /api/admin/services 2>/dev/null)" &&
+    services_stopped_in "$body" "$@" 2>/dev/null; do
+    if ((SECONDS >= deadline)); then
+      [[ -z "$body" ]] || services_stopped_in "$body" "$@" || true
+      fail "the API did not report $* as stopped within ${timeout}s"
+    fi
+    sleep 3
+  done
+}
+
+# Fails unless the container's recent log holds the text, so a check that a
+# report leaves out a planted value cannot pass because the value never
+# reached the log:
+#   assert_log_contains <container> <text>
+assert_log_contains() {
+  local output
+  output="$(docker logs --tail 50 "$1" 2>&1)" || fail "docker logs could not read $1"
+  grep -qF -e "$2" <<<"$output" || fail "the planted text $2 did not reach the log of $1"
 }
 
 # Prints one field of an attention item as JSON, or "absent" when the list
@@ -1175,7 +1220,7 @@ service_stats_valid() {
 # its id or the entry whose sharedWith names it.
 storage_has_figures() {
   BODY="$1" node -e '
-    const { filesystems } = JSON.parse(process.env.BODY);
+    const { filesystems = [] } = JSON.parse(process.env.BODY);
     const missing = ["data", "backups", "state", "docker"].filter((id) => {
       const entry = filesystems.find((fs) => fs.id === id || fs.sharedWith.includes(id));
       return !entry || !(entry.totalBytes > 0) || typeof entry.freeBytes !== "number";
@@ -1308,8 +1353,16 @@ operations_statistics() {
     ((SECONDS < deadline)) || fail "GET /api/admin/services/api/stats gave no figures within 120s"
     sleep 5
   done
-  body="$(admin_api GET /api/admin/system/storage)" || fail "GET /api/admin/system/storage failed"
-  storage_has_figures "$body" || fail "GET /api/admin/system/storage gave no figures"
+  # Storage answers 503 while the agent cannot be read.
+  deadline=$((SECONDS + 120))
+  until body="$(admin_api GET /api/admin/system/storage 2>/dev/null)" &&
+    storage_has_figures "$body" 2>/dev/null; do
+    if ((SECONDS >= deadline)); then
+      [[ -z "$body" ]] || storage_has_figures "$body" || true
+      fail "GET /api/admin/system/storage gave no figures within 120s"
+    fi
+    sleep 5
+  done
 }
 
 # A core service stopped outside OpenMapX raises service-stopped once: an API
@@ -1338,10 +1391,13 @@ operations_stopped_service() {
   wait_services_healthy api
   # Two sweeps of the restarted API.
   sleep 150
-  [[ "$(attention_field "$key" raisedAt)" == "$raised" ]] ||
-    fail "$key was not kept as it was across the API restart"
-  [[ "$(notification_rows "$key")" == "$count" ]] ||
-    fail "the API restart queued another notification of $key"
+  local raised_after count_after
+  raised_after="$(attention_field "$key" raisedAt)"
+  count_after="$(notification_rows "$key")"
+  [[ "$raised_after" == "$raised" ]] ||
+    fail "$key was not kept as it was across the API restart (raisedAt $raised, then $raised_after)"
+  [[ "$count_after" == "$count" ]] ||
+    fail "the API restart queued another notification of $key ($count rows, then $count_after)"
 
   step "Start the service and clear the item"
   docker start openmapx-web >/dev/null || fail "docker start openmapx-web failed"
@@ -1366,15 +1422,21 @@ operations_report() {
     fail "the planted user could not sign up"
   docker exec openmapx-data-manager sh -c 'printf "%s\n" "{\"level\":40,\"time\":$(date +%s000),\"msg\":\"connecting to postgres://smoke:PlantedPw1@db/x from 48.137154,11.576124\",\"req\":{\"url\":\"/search?q=zzsmokeplanted\"}}" > /proc/1/fd/1' ||
     fail "could not write the planted line to the data-manager log"
-  docker exec openmapx-web sh -c 'printf "%s\n" "GET /api/search?q=zzsmokeplanted 200" "connect postgres://smoke:PlantedPw1@db/x at 48.137154;11.576124" > /proc/1/fd/1' ||
+  # The smoke runs with DOMAIN=localhost, which has no parent domain, so a host
+  # below the domain is planted; the parent-domain rule is not covered here.
+  docker exec openmapx-web sh -c 'printf "%s\n" "GET /api/search?q=zzsmokeplanted 200" "connect postgres://smoke:PlantedPw1@db/x at 48.137154;11.576124" "upstream smoke-host.localhost did not answer" > /proc/1/fd/1' ||
     fail "could not write the planted lines to the web log"
+  assert_log_contains openmapx-data-manager PlantedPw1
+  assert_log_contains openmapx-web zzsmokeplanted
+  assert_log_contains openmapx-web smoke-host.localhost
   docker stop openmapx-data-manager openmapx-web >/dev/null || fail "could not stop data-manager and web"
+  wait_services_stopped_in_api 60 data-manager web
 
   step "Create the diagnostics report"
   admin_cli system diagnostics --out "$work/report.json" || fail "openmapx system diagnostics failed"
   report_has_service_logs "$work/report.json" data-manager web
   assert_report_clean "$work/report.json" "$admin_email" "$planted_email" "$domain" \
-    zzsmokeplanted "Smoke Planted Person" 48.137154 PlantedPw1
+    zzsmokeplanted "Smoke Planted Person" 48.137154 PlantedPw1 smoke-host
   read -r -a addresses < <(hostname -I) || fail "hostname -I could not list the runner's addresses"
   ((${#addresses[@]} > 0)) || fail "hostname -I listed no address"
   assert_report_without_addresses "$work/report.json" "${addresses[@]}"
@@ -1389,32 +1451,46 @@ operations_report() {
 # then removed so the measured install has to pull them.
 #   operations_anonymous_pull <catalogue id or manifest URL>
 operations_anonymous_pull() {
-  local ext="$1" service container line images="" ids="" id since pulled
+  local ext="$1" service container line pairs="" images="" image id since pulled
   step "Install the extension to learn its images"
   install_case_extension --allow-stateless "$ext" \
     ${store_extension_setting_args[@]+"${store_extension_setting_args[@]}"}
+  step "Read the images of the extension's services"
   for service in ${extension_services[@]+"${extension_services[@]}"}; do
     container="$(service_containers "$service" | head -1)"
     [[ -n "$container" ]] || fail "service $service has no container"
     line="$(docker inspect --format '{{.Config.Image}} {{.Image}}' "$container")" ||
       fail "docker inspect could not read the image of $service"
-    images+="${line% *}"$'\n'
-    ids+="${line##* }"$'\n'
+    pairs+="$line"$'\n'
   done
-  [[ -n "$images" ]] || fail "extension $extension_id has no service image to pull"
 
   step "Remove the extension and its images"
   extension_job extensions remove "$extension_id" --remove-data --yes
-  while IFS= read -r id; do
+  # An image another container still uses (one a built-in service shares)
+  # stays, and is then not expected to be pulled.
+  while read -r image id; do
     [[ -n "$id" ]] || continue
-    docker image rm --force "$id" >/dev/null || fail "could not remove the image $id"
-  done < <(printf '%s' "$ids" | sort -u)
+    if [[ -n "$(docker ps --all --quiet --filter "ancestor=$id")" ]]; then
+      echo "Keeping $image: another container uses it"
+      continue
+    fi
+    if docker image inspect "$id" >/dev/null 2>&1; then
+      docker image rm --force "$id" >/dev/null || fail "could not remove the image $id"
+    fi
+    images+="$image"$'\n'
+  done < <(printf '%s' "$pairs" | sort -u)
+  if [[ -z "$images" ]]; then
+    echo "Skipping the anonymous pull: extension $extension_id has no image of its own to pull"
+    (umask 077 && printf '{}\n' >"$operations_docker_config/config.json")
+    return 0
+  fi
 
   step "Install the extension with an invalid registry credential planted"
   plant_registry_credential "$images"
   since="$(date +%s)"
   install_case_extension --allow-stateless "$ext" \
     ${store_extension_setting_args[@]+"${store_extension_setting_args[@]}"}
+  step "Compare the pulls with the extension's images"
   pulled="$(docker events --since "$since" --until "$(date +%s)" --filter type=image \
     --filter event=pull --format '{{.Actor.ID}}')" || fail "docker events could not list the pulls"
   assert_only_pulled "$images" "$pulled"

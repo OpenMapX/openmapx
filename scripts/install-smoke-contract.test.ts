@@ -1754,28 +1754,64 @@ describe("operations case", () => {
     expect(check("").status).not.toBe(0);
   });
 
-  it("learns the images, removes them, plants the credential, reinstalls and restores the empty configuration", () => {
+  /** Step 5 against stubs: `services` are the extension's enabled services, `shared` the image ids another container uses. */
+  function anonymousPull(options: { services: string; shared?: string }) {
     const dir = tempDir();
     const log = join(dir, "calls.log");
     const result = sourced(
       `operations_docker_config=${JSON.stringify(dir)}
+       printf '{}\\n' > "$operations_docker_config/config.json"
        store_extension_setting_args=(--set-file "instanceId=/tmp/setting-1")
        record() { printf '%s\\n' "$*" >> ${JSON.stringify(log)}; }
-       install_case_extension() { record "install $*"; extension_id=openconditions; extension_services=(feed); }
+       install_case_extension() { record "install $*"; extension_id=openconditions; extension_services=(${options.services}); step "Install the extension"; }
        service_containers() { echo "c-$1"; }
        extension_job() { record "job $*"; }
        docker() {
          case "$1" in
-           inspect) echo "ghcr.io/example/feed:1 sha256:abc" ;;
-           image) record "docker $*" ;;
+           inspect) case "$4" in c-feed) echo "ghcr.io/example/feed:1 sha256:abc" ;; *) echo "ghcr.io/openmapx/api:main sha256:core" ;; esac ;;
+           ps) [[ "$5" != "ancestor=${options.shared ?? "none"}" ]] || echo used ;;
+           image) [[ "$2" == inspect ]] || record "docker $*" ;;
            events) record "$*"; echo "ghcr.io/example/feed:1" ;;
          esac
        }
        plant_registry_credential() { record "plant"; printf '{"auths":{}}' > "$operations_docker_config/config.json"; }
        operations_anonymous_pull openconditions`,
     );
+    return {
+      result,
+      calls: existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [],
+      config: readFileSync(join(dir, "config.json"), "utf8").trim(),
+    };
+  }
+
+  it("skips the anonymous pull for an extension without an image of its own", () => {
+    for (const run of [
+      anonymousPull({ services: "" }),
+      anonymousPull({ services: "shared", shared: "sha256:core" }),
+    ]) {
+      expect(run.result.status, run.result.stderr).toBe(0);
+      expect(run.result.stdout).toContain("Skipping the anonymous pull");
+      expect(run.calls).not.toContain("plant");
+      expect(run.calls.some((call) => call.startsWith("docker image rm"))).toBe(false);
+      expect(run.config).toBe("{}");
+    }
+    const shared = anonymousPull({ services: "shared", shared: "sha256:core" });
+    expect(shared.result.stdout).toContain("Keeping ghcr.io/openmapx/api:main");
+  });
+
+  it("names the measured install and the comparison as their own steps", () => {
+    const run = anonymousPull({ services: "feed" });
+    expect(run.result.stdout).toMatch(
+      /==> Install the extension\n==> Read the images of the extension's services\n/,
+    );
+    expect(run.result.stdout).toMatch(
+      /==> Install the extension\n==> Compare the pulls with the extension's images\n/,
+    );
+  });
+
+  it("learns the images, removes them, plants the credential, reinstalls and restores the empty configuration", () => {
+    const { result, calls, config } = anonymousPull({ services: "feed" });
     expect(result.status, result.stderr).toBe(0);
-    const calls = readFileSync(log, "utf8").trim().split("\n");
     expect(calls[0]).toBe(
       "install --allow-stateless openconditions --set-file instanceId=/tmp/setting-1",
     );
@@ -1787,6 +1823,83 @@ describe("operations case", () => {
       /^events --since \d+ --until \d+ --filter type=image --filter event=pull --format \{\{\.Actor\.ID\}\}$/,
     );
     expect(calls[6]).toBe(calls[1]);
-    expect(readFileSync(join(dir, "config.json"), "utf8").trim()).toBe("{}");
+    expect(config).toBe("{}");
+  });
+
+  it("waits until the API reports the stopped services as not running", () => {
+    const dir = tempDir();
+    const counter = join(dir, "polls");
+    writeFileSync(counter, "0");
+    const run = sourced(
+      `admin_api() {
+         local n; n=$(( $(cat ${JSON.stringify(counter)}) + 1 )); echo "$n" > ${JSON.stringify(counter)}
+         if ((n < 3)); then echo '{"services":[{"id":"web","status":"running"},{"id":"data-manager","status":"exited"}]}';
+         else echo '{"services":[{"id":"web","status":"not-running"},{"id":"data-manager","status":"exited"}]}'; fi
+       }
+       sleep() { :; }
+       wait_services_stopped_in_api 60 data-manager web && echo stopped`,
+    );
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toContain("stopped");
+    expect(readFileSync(counter, "utf8").trim()).toBe("3");
+
+    const never = sourced(
+      `admin_api() { echo '{"services":[{"id":"web","status":"running"}]}'; }
+       sleep() { SECONDS=$((SECONDS + 30)); }
+       wait_services_stopped_in_api 60 web`,
+    );
+    expect(never.status).not.toBe(0);
+    expect(never.stderr).toContain("still running for the API: web");
+    expect(never.stderr).toContain("did not report web as stopped within 60s");
+  });
+
+  it("requires the planted text in the container's log before the report is checked", () => {
+    const run = (log: string) =>
+      sourced(
+        `docker() { printf '%s\\n' "$LOG"; }; assert_log_contains openmapx-web zzsmokeplanted`,
+        {
+          LOG: log,
+        },
+      );
+    expect(run("GET /api/search?q=zzsmokeplanted 200").status).toBe(0);
+    const missing = run("ready");
+    expect(missing.status).not.toBe(0);
+    expect(missing.stderr).toContain("did not reach the log of openmapx-web");
+  });
+
+  it("polls storage until the agent answers", () => {
+    const dir = tempDir();
+    const counter = join(dir, "polls");
+    writeFileSync(counter, "0");
+    const storage = JSON.stringify({
+      measuredAt: "2026-12-11T00:00:00.000Z",
+      filesystems: [
+        {
+          id: "data",
+          totalBytes: 100,
+          freeBytes: 50,
+          totalInodes: null,
+          freeInodes: null,
+          sharedWith: ["backups", "state", "docker"],
+          level: "ok",
+        },
+      ],
+    });
+    const run = sourced(
+      `admin_api() {
+         case "$2" in
+           */stats) echo '{"cpuPercent":1,"memoryBytes":10,"memoryLimitBytes":null,"at":"2026-12-11T00:00:00.000Z"}' ;;
+           */storage)
+             local n; n=$(( $(cat ${JSON.stringify(counter)}) + 1 )); echo "$n" > ${JSON.stringify(counter)}
+             if ((n < 2)); then echo '{"unavailable":"agent"}'; return 22; fi
+             printf '%s\\n' "$STORAGE" ;;
+         esac
+       }
+       sleep() { :; }
+       operations_statistics`,
+      { STORAGE: storage },
+    );
+    expect(run.status, run.stderr).toBe(0);
+    expect(readFileSync(counter, "utf8").trim()).toBe("2");
   });
 });
