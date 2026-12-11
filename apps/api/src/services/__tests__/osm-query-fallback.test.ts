@@ -14,6 +14,7 @@ it("public_hops_logged_and_counted by the API reporter", async () => {
   const log = { warn: vi.fn() };
   installOsmQueryFallbackReporter(log);
   setOsmQueryEngineState({
+    selectionVerified: true,
     engines: [
       { serviceId: "regol-server", url: "http://regol:8080" },
       { serviceId: "overpass", url: "http://overpass:80" },

@@ -10,10 +10,14 @@ it("geocoding cache identity changes when the engine order changes", () => {
     { serviceId: "regol-server", url: "http://regol:8080" },
     { serviceId: "overpass", url: "http://overpass:80" },
   ];
-  setOsmQueryEngineState({ engines, publicFallback: false });
+  setOsmQueryEngineState({ selectionVerified: true, engines, publicFallback: false });
   const first = geocodingCacheIdentity(ctx);
-  setOsmQueryEngineState({ engines: [...engines].reverse(), publicFallback: false });
+  setOsmQueryEngineState({
+    selectionVerified: true,
+    engines: [...engines].reverse(),
+    publicFallback: false,
+  });
   expect(geocodingCacheIdentity(ctx)).not.toBe(first);
-  setOsmQueryEngineState({ engines: [], publicFallback: false });
+  setOsmQueryEngineState({ selectionVerified: true, engines: [], publicFallback: false });
   expect(geocodingCacheIdentity(ctx)).not.toBe(first);
 });

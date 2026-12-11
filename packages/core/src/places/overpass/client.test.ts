@@ -307,6 +307,7 @@ function useEngines(publicFallback = false, ids = ["regol-server", "overpass"]):
     community: "http://openmapx-community:80",
   };
   setOsmQueryEngineState({
+    selectionVerified: true,
     engines: ids.map((serviceId) => ({ serviceId, url: urls[serviceId] ?? "" })),
     publicFallback,
   });
@@ -348,6 +349,7 @@ describe("the engine chain", () => {
       });
       try {
         setOsmQueryEngineState({
+          selectionVerified: true,
           engines: [{ serviceId: "overpass", url: local.url }],
           publicFallback,
         });
@@ -441,6 +443,7 @@ describe("the engine chain", () => {
     const fetchMock = vi.fn(async (url: string) => {
       if (url === stopAt)
         setOsmQueryEngineState({
+          selectionVerified: true,
           engines: [{ serviceId: "regol-server", url: "http://openmapx-regol-server:8080" }],
           publicFallback: false,
         });
@@ -772,7 +775,7 @@ describe("the engine chain", () => {
   it("without engines no chain deadline applies: kumi keeps its full 35 s", async () => {
     vi.useFakeTimers();
     vi.stubEnv("OVERPASS_URL", "");
-    setOsmQueryEngineState({ engines: [], publicFallback: false });
+    setOsmQueryEngineState({ selectionVerified: true, engines: [], publicFallback: false });
     const budgets: Array<[string, number]> = [];
     const fetchMock = vi.fn((url: string, init: RequestInit) => {
       const started = Date.now();
@@ -846,7 +849,7 @@ describe("the engine chain", () => {
     );
     expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
 
-    setOsmQueryEngineState({ engines: [], publicFallback: true });
+    setOsmQueryEngineState({ selectionVerified: true, engines: [], publicFallback: true });
     fetchMock.mockClear();
     await expect(overpassQuery(QUERY, { localOnly: true })).rejects.toBeInstanceOf(
       OverpassUnavailableError,
@@ -856,7 +859,7 @@ describe("the engine chain", () => {
   });
 
   it("no engines keeps the existing resolution, kumi only for source default", async () => {
-    setOsmQueryEngineState({ engines: [], publicFallback: true });
+    setOsmQueryEngineState({ selectionVerified: true, engines: [], publicFallback: true });
     const fetchMock = vi.fn().mockImplementation(async () => new Response(null, { status: 503 }));
     vi.stubGlobal("fetch", fetchMock);
 

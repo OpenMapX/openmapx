@@ -38,6 +38,7 @@ describe("integration platform endpoint bridge", () => {
 
 it("harness and bridge resolve capability endpoints from the holder without requiredService", () => {
   setOsmQueryEngineState({
+    selectionVerified: true,
     engines: [{ serviceId: "regol-server", url: "http://openmapx-regol-server:8080" }],
     publicFallback: false,
   });

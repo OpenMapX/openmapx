@@ -659,6 +659,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
   ])("%s probes the self-hosted Overpass when it is enabled", async (id, statusId) => {
     vi.stubEnv("OVERPASS_URL", "https://overpass.example.org");
     setOsmQueryEngineState({
+      selectionVerified: true,
       engines: [{ serviceId: "overpass", url: "http://overpass:80" }],
       publicFallback: false,
     });
@@ -854,6 +855,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
 
   it("health probe for the overpass endpoint uses the first engine not cooling down", async () => {
     setOsmQueryEngineState({
+      selectionVerified: true,
       engines: [
         { serviceId: "regol-health", url: "http://openmapx-regol-health:8080" },
         { serviceId: "overpass-health", url: "http://openmapx-overpass-health:80" },

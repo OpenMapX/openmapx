@@ -309,7 +309,7 @@ function overpassChain(state: OsmQueryEngineState, localOnly: boolean): Overpass
         skippedEngines = [];
       }
     }
-    if (!localOnly && state.publicFallback) {
+    if (!localOnly && state.selectionVerified && state.publicFallback) {
       for (const hop of PUBLIC_HOPS) {
         if (isOsmQueryEngineCoolingDown(hop.id)) continue;
         hops.push({ ...hop, skippedEngines });
@@ -329,6 +329,7 @@ function overpassChain(state: OsmQueryEngineState, localOnly: boolean): Overpass
 function mayDispatchPublicly(initial: OsmQueryEngineState): boolean {
   const current = getOsmQueryEngineState();
   return (
+    current.selectionVerified &&
     (current.engines.length === 0 || current.publicFallback) &&
     current.engines.length === initial.engines.length &&
     current.engines.every(

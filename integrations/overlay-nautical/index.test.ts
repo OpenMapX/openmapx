@@ -365,6 +365,7 @@ describe("/harbor/:id", () => {
 
   function harborReader() {
     setOsmQueryEngineState({
+      selectionVerified: true,
       engines: [{ serviceId: "overpass", url: "https://overpass.test" }],
       publicFallback: false,
     });
@@ -400,6 +401,7 @@ describe("/harbor/:id", () => {
 
   beforeEach(() => {
     setOsmQueryEngineState({
+      selectionVerified: true,
       engines: [{ serviceId: "overpass", url: "https://overpass.test" }],
       publicFallback: false,
     });
@@ -462,6 +464,7 @@ describe("/harbor/:id", () => {
 
   it("serves each caller its own harbour fields over one shared upstream lookup", async () => {
     setOsmQueryEngineState({
+      selectionVerified: true,
       engines: [{ serviceId: "overpass", url: "https://overpass.test" }],
       publicFallback: false,
     });

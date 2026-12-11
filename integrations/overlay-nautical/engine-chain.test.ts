@@ -28,6 +28,7 @@ async function readHarbor() {
 }
 it("nautical walks local engines only and makes no request without an engine", async () => {
   setOsmQueryEngineState({
+    selectionVerified: true,
     engines: [
       { serviceId: "regol-nautical", url: "http://regol:8080" },
       { serviceId: "overpass-nautical", url: "http://overpass:80" },
@@ -50,7 +51,7 @@ it("nautical walks local engines only and makes no request without an engine", a
     "http://regol:8080/api/interpreter",
     "http://overpass:80/api/interpreter",
   ]);
-  setOsmQueryEngineState({ engines: [], publicFallback: true });
+  setOsmQueryEngineState({ selectionVerified: true, engines: [], publicFallback: true });
   fetchMock.mockClear();
   expect(await readHarbor()).toMatchObject({ facilities: [] });
   expect(fetchMock).not.toHaveBeenCalled();

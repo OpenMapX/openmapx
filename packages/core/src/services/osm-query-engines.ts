@@ -22,7 +22,7 @@ export function isOsmQueryEngineCandidate(service: LoadedService): boolean {
 export function osmQueryEngineStateFor(
   services: readonly LoadedService[],
   appliedIds: ReadonlySet<string>,
-  settings: { primaryEngine: string; publicFallback: boolean },
+  options: { primaryEngine: string; publicFallback: boolean; selectionVerified: boolean },
   envOrSeed:
     | Record<string, string | undefined>
     | ReturnType<typeof parseOsmQueryEngineSeed> = process.env,
@@ -42,10 +42,11 @@ export function osmQueryEngineStateFor(
     if (port !== undefined) ports.set(id, port);
   }
   return {
-    engines: orderOsmQueryEngines([...ports.keys()], settings.primaryEngine).map((serviceId) => ({
+    engines: orderOsmQueryEngines([...ports.keys()], options.primaryEngine).map((serviceId) => ({
       serviceId,
       url: `http://${serviceNetworkAlias(serviceId)}:${ports.get(serviceId)}`,
     })),
-    publicFallback: settings.publicFallback,
+    selectionVerified: options.selectionVerified,
+    publicFallback: options.publicFallback,
   };
 }

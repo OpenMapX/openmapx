@@ -619,6 +619,7 @@ it("saving an osmQuery setting before the service registry exists stores it and 
   );
   // The render-baked seed still stands.
   expect(getOsmQueryEngineState()).toEqual({
+    selectionVerified: false,
     engines: [{ serviceId: "overpass", url: "http://openmapx-overpass:80" }],
     publicFallback: false,
   });

@@ -65,7 +65,11 @@ afterEach(() => {
 });
 beforeEach(async () => {
   vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "overpass:80");
-  setOsmQueryRegistryReader(() => ({ services: [], appliedIds: new Set(["overpass"]) }));
+  setOsmQueryRegistryReader(() => ({
+    selectionVerified: true,
+    services: [],
+    appliedIds: new Set(["overpass"]),
+  }));
   mocks.load
     .mockReset()
     .mockResolvedValue({ "osmQuery.primaryEngine": "auto", "osmQuery.publicFallback": true });

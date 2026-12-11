@@ -124,9 +124,10 @@ export function resolvePlatformEndpoint(
     return suffix && trimmed.endsWith(suffix) ? trimmed.slice(0, -suffix.length) : trimmed;
   };
   if (definition.capability) {
-    const engines = getOsmQueryEngineState(env).engines;
+    const { engines, selectionVerified } = getOsmQueryEngineState(env);
     const engine = engines.find((e) => !isOsmQueryEngineCoolingDown(e.serviceId)) ?? engines[0];
     if (engine) return { url: base(engine.url), source: "service" };
+    if (!selectionVerified) return null;
   }
   // Once the registry owns the engine list, an operator URL equal to a seed
   // engine's internal URL is the render-baked first engine (`selection.ts`),
@@ -155,7 +156,12 @@ export function resolvePlatformEndpoint(
 
 export const OSM_QUERY_ENGINES_ENV = "OPENMAPX_OSM_QUERY_ENGINES";
 export type OsmQueryEngine = { serviceId: string; url: string };
-export type OsmQueryEngineState = { engines: OsmQueryEngine[]; publicFallback: boolean };
+export type OsmQueryEngineState = {
+  engines: OsmQueryEngine[];
+  /** A render-time seed alone cannot establish that no other engine is enabled. */
+  selectionVerified: boolean;
+  publicFallback: boolean;
+};
 let osmQueryEngineState: OsmQueryEngineState | null = null;
 
 /** Client-safe ordering, also used by the registry and Compose renderer. */
@@ -196,6 +202,9 @@ export function getOsmQueryEngineState(
   if (osmQueryEngineState) return osmQueryEngineState;
   const ports = new Map(parseOsmQueryEngineSeed(env).map((e) => [e.serviceId, e.port]));
   return {
+    // Standalone clients have no applied selection. A rendered API always
+    // receives a seed, even when it was empty at render time.
+    selectionVerified: env[OSM_QUERY_ENGINES_ENV] === undefined,
     engines: orderOsmQueryEngines([...ports.keys()], "auto").map((serviceId) => ({
       serviceId,
       url: `http://${serviceNetworkAlias(serviceId)}:${ports.get(serviceId)}`,

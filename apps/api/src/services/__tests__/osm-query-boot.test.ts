@@ -39,6 +39,7 @@ it("an unreadable OSM query setting at boot keeps the defaults and still starts 
   expect(log.info).toHaveBeenCalledWith("Service registry initialized");
   expect(getServiceRegistry().get("overpass")?.enabled).toBe(true);
   expect(getOsmQueryEngineState()).toEqual({
+    selectionVerified: false,
     engines: [
       { serviceId: "regol-server", url: "http://openmapx-regol-server:8080" },
       { serviceId: "overpass", url: "http://openmapx-overpass:80" },
@@ -54,6 +55,7 @@ it("boot reads the settings before the registry's first apply", async () => {
   await initServiceRegistryAtBoot(log);
   expect(log.warn).not.toHaveBeenCalled();
   expect(getOsmQueryEngineState()).toEqual({
+    selectionVerified: false,
     engines: [
       { serviceId: "overpass", url: "http://openmapx-overpass:80" },
       { serviceId: "regol-server", url: "http://openmapx-regol-server:8080" },

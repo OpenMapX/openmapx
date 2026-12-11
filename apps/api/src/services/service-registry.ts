@@ -1,6 +1,10 @@
 import { join } from "node:path";
 import { findRepoRoot, services } from "@openmapx/core/server";
-import { parseOsmQueryEngineSeed } from "@openmapx/core/utils/platform-endpoints";
+import {
+  getOsmQueryEngineState,
+  parseOsmQueryEngineSeed,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/platform-endpoints";
 import { readCommunityServices } from "./community-service-inventory";
 import { createApiOpsClient } from "./ops-client";
 import {
@@ -136,7 +140,11 @@ async function readAgentCommunityServices(strict: boolean): Promise<CommunitySer
 let appliedIds: ReadonlySet<string> = new Set();
 /** A committed snapshot or in-process apply supersedes the container environment. */
 let engineSeed: ReturnType<typeof parseOsmQueryEngineSeed> | undefined;
-let hasAppliedSelection = false;
+let selectionSource: "seed" | "host" | "committed" = "seed";
+
+function hasCommittedSelection(): boolean {
+  return selectionSource === "committed";
+}
 
 /** The protected API container survives selection applies. Its env may be
  * older than the active generation even after a process restart. */
@@ -144,7 +152,7 @@ async function restoreAppliedSelection(): Promise<void> {
   const warning = warnings.indexOf(SELECTION_UNAVAILABLE);
   if (warning !== -1) warnings.splice(warning, 1);
   if (
-    hasAppliedSelection ||
+    hasCommittedSelection() ||
     !process.env.OPS_AGENT_URL?.trim() ||
     !parseServiceIdList(process.env[APPLIED_SERVICES_ENV])
   )
@@ -157,11 +165,12 @@ async function restoreAppliedSelection(): Promise<void> {
     if (result.execution !== "sync" || !result.value.revisionId || !result.value.serviceSelection)
       throw new Error("Missing committed selection");
     // A concurrent apply while we waited is newer than this observation.
-    if (hasAppliedSelection) return;
+    if (hasCommittedSelection()) return;
     appliedIds = new Set(result.value.serviceSelection.enabledServiceIds);
     engineSeed = result.value.serviceSelection.osmQueryEngines;
-    hasAppliedSelection = true;
+    selectionSource = "committed";
   } catch {
+    if (hasCommittedSelection()) return;
     warnings.push(SELECTION_UNAVAILABLE);
     scheduleCommunityRetry();
   }
@@ -170,7 +179,7 @@ async function restoreAppliedSelection(): Promise<void> {
 class ApiServiceRegistry extends ServiceRegistry {
   override applyEnabledIds(enabledIds: Set<string>): void {
     appliedIds = new Set(enabledIds);
-    hasAppliedSelection = true;
+    selectionSource = "committed";
     super.applyEnabledIds(enabledIds);
     recomputeOsmQueryEngineState();
   }
@@ -208,9 +217,13 @@ export async function initServiceRegistry(options: { strict?: boolean } = {}): P
   // the previous registry. The apply recomputes the OSM query engine state,
   // which reads the installed registry.
   const enabledIds =
-    hasAppliedSelection && baked !== null
+    hasCommittedSelection() && baked !== null
       ? new Set(appliedIds)
       : new Set(appliedServiceIds(findRepoRoot(), next.list()));
+  // On the host the selection was read from disk above. In a container
+  // only inspection or a committed apply can supersede the baked seed.
+  if (baked === null) selectionSource = "host";
+  else if (!hasCommittedSelection()) selectionSource = "seed";
   registry = next;
   next.applyInitialEnabledIds(enabledIds);
 }
@@ -225,6 +238,8 @@ export async function initServiceRegistryAtBoot(log: {
   info(message: string): void;
   warn(error: unknown, message: string): void;
 }): Promise<void> {
+  // Even a failure loading the registry itself must leave public queries closed.
+  if (!registry) setOsmQueryEngineState({ ...getOsmQueryEngineState(), selectionVerified: false });
   try {
     await loadOsmQuerySettings();
   } catch (error) {
@@ -335,5 +350,12 @@ export function resolveRequiresForIntegration(
 // Before the registry exists (a settings save at boot, a failed init) there is
 // nothing to read; the engine state keeps the seed or its last value.
 setOsmQueryRegistryReader(() =>
-  registry ? { services: registry.list(), appliedIds, engineSeed } : undefined,
+  registry
+    ? {
+        services: registry.list(),
+        appliedIds,
+        engineSeed,
+        selectionVerified: selectionSource !== "seed",
+      }
+    : undefined,
 );

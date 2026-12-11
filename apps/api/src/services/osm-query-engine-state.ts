@@ -7,6 +7,7 @@ let readRegistry:
       | {
           services: services.LoadedService[];
           appliedIds: ReadonlySet<string>;
+          selectionVerified: boolean;
           engineSeed?: Array<{ serviceId: string; port: number }>;
         }
       | undefined)
@@ -53,6 +54,7 @@ export function recomputeOsmQueryEngineState(): void {
       registry.appliedIds,
       {
         ...settings,
+        selectionVerified: registry.selectionVerified,
         publicFallback: settings.publicFallback && pendingOptOuts === 0,
       },
       registry.engineSeed,

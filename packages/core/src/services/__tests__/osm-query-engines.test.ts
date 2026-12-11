@@ -64,6 +64,7 @@ describe("OSM query engines", () => {
     expect(
       getOsmQueryEngineState({ OPENMAPX_OSM_QUERY_ENGINES: "overpass:80,regol-server:8080" }),
     ).toEqual({
+      selectionVerified: false,
       engines: [
         { serviceId: "regol-server", url: "http://openmapx-regol-server:8080" },
         { serviceId: "overpass", url: "http://openmapx-overpass:80" },
@@ -82,6 +83,7 @@ describe("OSM query engines", () => {
   });
   it("set state overrides the seed and null restores seed mode", () => {
     const state = {
+      selectionVerified: true,
       engines: [{ serviceId: "custom", url: "http://custom" }],
       publicFallback: true,
     };
@@ -95,7 +97,7 @@ describe("OSM query engines", () => {
     const state = osmQueryEngineStateFor(
       [engine("overpass")],
       new Set(["overpass", "unloaded", "missing"]),
-      { primaryEngine: "auto", publicFallback: true },
+      { selectionVerified: true, primaryEngine: "auto", publicFallback: true },
       env,
     );
     expect(state.engines.map((e) => e.serviceId)).toEqual(["overpass", "unloaded"]);
@@ -106,13 +108,14 @@ describe("OSM query engines", () => {
       osmQueryEngineStateFor(
         [untrusted],
         new Set(["unloaded"]),
-        { primaryEngine: "auto", publicFallback: false },
+        { selectionVerified: true, primaryEngine: "auto", publicFallback: false },
         env,
       ).engines,
     ).toEqual([]);
   });
   it("resolvePlatformEndpoint returns the first engine as service and ignores selfHostedUrl", () => {
     setOsmQueryEngineState({
+      selectionVerified: true,
       engines: [{ serviceId: "regol-server", url: "http://openmapx-regol-server:8080" }],
       publicFallback: false,
     });
@@ -120,7 +123,7 @@ describe("OSM query engines", () => {
       url: "http://openmapx-regol-server:8080",
       source: "service",
     });
-    setOsmQueryEngineState({ engines: [], publicFallback: false });
+    setOsmQueryEngineState({ selectionVerified: true, engines: [], publicFallback: false });
     expect(resolvePlatformEndpoint("overpass", { selfHostedUrl: "http://stale" }, {})?.source).toBe(
       "default",
     );
