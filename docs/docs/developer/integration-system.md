@@ -1208,7 +1208,10 @@ host is allowed only from another exempt host. Credential-bearing
 requests refuse redirects unless response methods explicitly allow trusted hosts.
 
 Never use raw `fetch` in server-side integration code or the shared provider
-packages, apart from listed local-service probes. `pnpm check-provider-http`
+packages, apart from listed local-service probes. The `raw-fetch` rule also covers
+direct runtime imports of `http`, `https`, `http2` (including their `node:` forms),
+`undici`, `axios`, `got` and `node-fetch`, including literal loads through
+`process.getBuiltinModule`. Type-only imports are allowed. `pnpm check-provider-http`
 enforces this rule. Its exception lists in `scripts/check-provider-http.ts` name
 each remaining site with its reason. The same check refuses a coordinate that
 falls back to zero (`lat ?? 0`), which would place a record at 0° N 0° E; reject

@@ -56,13 +56,42 @@ const GLOBAL_RECEIVERS = new Set(["globalThis", "window", "self", "global"]);
 const HTTP_MODULES = new Set([
   "node:http",
   "node:https",
+  "node:http2",
   "http",
   "https",
+  "http2",
   "undici",
   "axios",
   "got",
   "node-fetch",
 ]);
+
+function isTypeOnlyDeclaration(node: ts.Node): boolean {
+  if (ts.isImportDeclaration(node)) {
+    const clause = node.importClause;
+    if (!clause) return false;
+    if (clause.isTypeOnly) return true;
+    const bindings = clause.namedBindings;
+    return (
+      !clause.name &&
+      !!bindings &&
+      ts.isNamedImports(bindings) &&
+      bindings.elements.length > 0 &&
+      bindings.elements.every((item) => item.isTypeOnly)
+    );
+  }
+  if (ts.isExportDeclaration(node)) {
+    const bindings = node.exportClause;
+    return (
+      node.isTypeOnly ||
+      (!!bindings &&
+        ts.isNamedExports(bindings) &&
+        bindings.elements.length > 0 &&
+        bindings.elements.every((item) => item.isTypeOnly))
+    );
+  }
+  return ts.isTypeOnlyImportOrExportDeclaration(node);
+}
 
 function importsHttpModule(node: ts.Node): boolean {
   let specifier: ts.Expression | undefined;
@@ -73,7 +102,11 @@ function importsHttpModule(node: ts.Node): boolean {
   } else if (
     ts.isCallExpression(node) &&
     (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-      (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+      (ts.isIdentifier(node.expression) && node.expression.text === "require") ||
+      (ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "getBuiltinModule" &&
+        ts.isIdentifier(node.expression.expression) &&
+        node.expression.expression.text === "process"))
   ) {
     specifier = node.arguments[0];
   }
@@ -171,6 +204,7 @@ function scopeOfDeclaration(declaration: ts.Node): ts.Node | undefined {
 function fetchShadowingScopes(source: ts.SourceFile): Set<ts.Node> {
   const scopes = new Set<ts.Node>();
   const visit = (node: ts.Node): void => {
+    if (isTypeOnlyDeclaration(node)) return;
     if (
       (ts.isParameter(node) ||
         ts.isVariableDeclaration(node) ||
@@ -263,6 +297,7 @@ export function findProviderHttpFindings(
     findings.push({ rule, line: line + 1, text: node.getText(source).replace(/\n.*$/s, "") });
   };
   const visit = (node: ts.Node): void => {
+    if (isTypeOnlyDeclaration(node)) return;
     if (ts.isIdentifier(node) && isGlobalFetchReference(node, shadowingScopes)) {
       record("raw-fetch", node.parent);
     }
