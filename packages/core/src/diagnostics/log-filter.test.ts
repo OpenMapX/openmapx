@@ -379,7 +379,17 @@ describe("personal data scrubbing", () => {
     );
   });
 
+  it("filters disguised credentials, database details and labeled IPv6 addresses", () => {
+    expect(filterText("pass\u0001word=private", {})).not.toContain("private");
+    expect(filterText("DE\u00adTAIL: private", {})).toBe("");
+    expect(filterText("G\u0301ET /private", {})).toBe("");
+    expect(filterText("udp:addr:2001:db8::1", {})).toBe("udp:addr:<ip>");
+  });
+
   it("removes bare and protocol-relative links from titles", () => {
+    expect(removeLinks("evil.museum evil.photography evil.pl/x")).toBe(
+      "[link removed] [link removed] [link removed]",
+    );
     expect(removeLinks("see evil.example/x and //host/x and evil.example now")).toBe(
       "see [link removed] and [link removed] and [link removed] now",
     );

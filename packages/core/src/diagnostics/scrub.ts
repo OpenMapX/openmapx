@@ -46,11 +46,26 @@ export function normalizeDiagnosticLine(line: string): string {
   return (
     line
       // Normalize C1 before interpreting escape sequences to avoid consuming visible text.
-      .replace(/[\x80-\x9f\u200b-\u200f\u2028\u2029\u2060\ufeff]+/g, " ")
+      .replace(/[\x80-\x9f\u2028\u2029\p{Cf}\p{M}]+/gu, "\u0000")
       // biome-ignore lint/suspicious/noControlCharactersInRegex: CSI, OSC and single-character ANSI escapes become separators.
-      .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])/g, " ")
+      .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])/g, "\u0000")
+      // Rejoin a disguised credential key only. Other controls must still separate tokens.
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: detect interrupted keys before spacing controls.
+      .replace(/(?<![\w\x00-\x1f\x7f-])[\w\x00-\x1f\x7f-]+(?=["']? *[:=])/g, (key) => {
+        const joined = key.replace(/[^\w-]/g, "");
+        return joined !== key && isCredentialKey(joined) ? joined : key;
+      })
       // biome-ignore lint/suspicious/noControlCharactersInRegex: controls must separate tokens before privacy matching.
       .replace(/[\x00-\x1f\x7f]+/g, " ")
+  );
+}
+
+function isCredentialKey(key: string): boolean {
+  const segments = key.replace(/([a-z\d])([A-Z])/g, "$1_$2");
+  return (
+    /(?:^|[-_])(?:pass(?:word|wd)?|secret|token|key|auth(?:orization)?|credentials?|cookie)(?:$|[-_])/i.test(
+      segments,
+    ) || /^(?:PGPASSWORD|apikey|accesskey|privatekey|accesstoken|refreshtoken)$/i.test(key)
   );
 }
 
@@ -61,15 +76,7 @@ function scrubCredentials(text: string): string {
   for (const match of text.matchAll(keys)) {
     if (match.index < end) continue;
     const key = /^[\w-]+/.exec(match[0])?.[0] ?? "";
-    const segments = key.replace(/([a-z\d])([A-Z])/g, "$1_$2");
-    if (
-      !/(?:^|[-_])(?:pass(?:word|wd)?|secret|token|key|auth(?:orization)?|credentials?|cookie)(?:$|[-_])/i.test(
-        segments,
-      ) &&
-      !/^(?:PGPASSWORD|apikey|accesskey|privatekey|accesstoken|refreshtoken)$/i.test(key)
-    ) {
-      continue;
-    }
+    if (!isCredentialKey(key)) continue;
     const start = match.index + match[0].length;
     let cursor = start;
     const quote = text[start];
@@ -194,14 +201,15 @@ export function scrubPersonalData(text: string, context: PersonalDataContext): s
     }
     return candidate;
   });
-  // Consume whole tokens before checking a label's suffix; never retry at each colon.
+  // An IPv6 literal is at most 45 characters, even with an IPv4 tail.
   scrubbed = scrubbed.replace(LABELED_IP_CANDIDATE, (candidate) => {
-    const colon = candidate.indexOf(":");
-    if (colon < 1) return candidate;
-    const address = withoutTrailing(candidate.slice(colon + 1), ".");
-    return isIP(address) === 6
-      ? `${candidate.slice(0, colon + 1)}<ip>${candidate.slice(colon + 1 + address.length)}`
-      : candidate;
+    const token = withoutTrailing(candidate, ".");
+    for (let i = Math.max(1, token.length - 46); i < token.length; i++) {
+      if (token[i] === ":" && isIP(token.slice(i + 1)) === 6) {
+        return `${token.slice(0, i + 1)}<ip>${candidate.slice(token.length)}`;
+      }
+    }
+    return candidate;
   });
   scrubbed = scrubbed.replace(IPV4_CANDIDATE, (candidate) =>
     isIP(candidate.split(".").map(Number).join(".")) === 4 ? "<ip>" : candidate,
@@ -227,10 +235,9 @@ export function removeLinks(text: string): string {
         const suffix = host.slice(host.lastIndexOf(".") + 1).toLowerCase();
         if (
           host.includes(".") &&
-          !["js", "ts", "py", "sh", "md", "rs", "cs", "pl"].includes(suffix) &&
-          /^(?:[a-z]{2}|com|net|org|edu|gov|mil|int|info|biz|name|pro|app|dev|cloud|online|site|tech|store|xyz|example)$/i.test(
-            suffix,
-          )
+          host !== "service.restart" &&
+          !["js", "ts", "json", "cs"].includes(suffix) &&
+          /^(?:\p{L}{2,63}|xn--[a-z0-9-]{1,59})$/u.test(suffix)
         ) {
           return "[link removed]";
         }
