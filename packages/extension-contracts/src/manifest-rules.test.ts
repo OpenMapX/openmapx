@@ -290,6 +290,14 @@ describe("code, migration, panel and slot declarations", () => {
 });
 
 describe("community service manifests", () => {
+  it.each(["buildCommand", "buildImages"])("reserves %s for built-in services", (field) => {
+    const raw = { ...communityService, [field]: field === "buildCommand" ? "build" : {} };
+    expect(validateServiceManifest(raw, community).errors).toContain(
+      `community_build_forbidden: ${field} is only available to built-in services`,
+    );
+    expect(validateServiceManifest({ ...raw, quality: "built-in" }, builtIn).errors).toEqual([]);
+  });
+
   it("accept a manifest that states protocol and semantic version", () => {
     expect(validateServiceManifest(communityService, community)).toEqual({
       valid: true,

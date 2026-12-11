@@ -582,15 +582,16 @@ const serviceManifestShape = {
   exposure: exposureSchema.optional(),
   requests: serviceRequestsSchema.optional(),
 
-  buildCommand: z.string().optional(),
-  buildImages: z.record(componentIdSchema, buildImageSchema).optional(),
-
   ui: uiSchema.optional(),
   subjectData: serviceSubjectDataSchema.optional(),
 };
 
 /** A built-in service manifest. Unknown top-level keys are refused. */
-export const serviceManifestSchema = z.strictObject(serviceManifestShape);
+export const serviceManifestSchema = z.strictObject({
+  ...serviceManifestShape,
+  buildCommand: z.string().optional(),
+  buildImages: z.record(componentIdSchema, buildImageSchema).optional(),
+});
 
 /**
  * A third-party service manifest: it states the extension protocol it was
@@ -687,6 +688,14 @@ export function validateServiceManifest(
       (issue) =>
         `${issue.path.join(".")}: ${issue.code === "invalid_key" ? issue.issues.map((inner) => inner.message).join("; ") : issue.message}`,
     );
+    if (!provenance.firstParty && raw && typeof raw === "object") {
+      for (const field of ["buildCommand", "buildImages"]) {
+        if (Object.hasOwn(raw, field))
+          errors.unshift(
+            `community_build_forbidden: ${field} is only available to built-in services`,
+          );
+      }
+    }
     if (hasCommunityBindMountEntries(raw, provenance)) {
       errors.unshift(
         "community_bind_mount_forbidden: bindMounts are not allowed for community services; request host directories with requests.hostPaths",

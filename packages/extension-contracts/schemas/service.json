@@ -664,35 +664,6 @@
       },
       "additionalProperties": false
     },
-    "buildCommand": {
-      "type": "string"
-    },
-    "buildImages": {
-      "type": "object",
-      "propertyNames": {
-        "type": "string",
-        "maxLength": 48,
-        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
-      },
-      "additionalProperties": {
-        "type": "object",
-        "properties": {
-          "image": {
-            "type": "string",
-            "pattern": "^[a-z0-9]([a-z0-9._\\-/])*$"
-          },
-          "tag": {
-            "type": "string",
-            "pattern": "^[a-zA-Z0-9._-]+$"
-          },
-          "digest": {
-            "type": "string",
-            "pattern": "^sha256:[a-f0-9]{64}$"
-          }
-        },
-        "required": ["image", "tag", "digest"]
-      }
-    },
     "ui": {
       "type": "object",
       "properties": {
