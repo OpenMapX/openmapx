@@ -3,7 +3,7 @@ import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints"
 import { resolveSetting } from "./settings";
 
 let readRegistry:
-  | (() => { services: services.LoadedService[]; appliedIds: ReadonlySet<string> })
+  | (() => { services: services.LoadedService[]; appliedIds: ReadonlySet<string> } | undefined)
   | undefined;
 /** The registry installs its live reader without an import cycle. */
 export function setOsmQueryRegistryReader(reader: NonNullable<typeof readRegistry>): void {

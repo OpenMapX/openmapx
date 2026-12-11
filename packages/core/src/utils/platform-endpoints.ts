@@ -6,7 +6,7 @@ export {
 } from "../places/overpass/fallback";
 
 import type { PlatformEndpointId } from "@openmapx/extension-contracts";
-import { serviceNetworkAlias } from "../services/core-service-ids";
+import { SERVICE_NETWORK_ALIAS_PREFIX, serviceNetworkAlias } from "../services/core-service-ids";
 
 export { ENDPOINT_URL_TEMPLATE, isPlatformEndpointId } from "@openmapx/extension-contracts";
 
@@ -92,6 +92,22 @@ export function platformEndpointServiceId(id: PlatformEndpointId): string | null
 }
 
 /**
+ * Whether the platform itself orders every enabled provider of `capability`
+ * (the OSM query engine order in system settings). An integration that
+ * requires such a capability has no binding to choose and no single provider
+ * to resolve.
+ */
+export function isPlatformOrderedCapability(capability: string): boolean {
+  return Object.values(PLATFORM_ENDPOINTS).some(
+    (definition) => definition.capability === capability,
+  );
+}
+
+const INTERNAL_SERVICE_URL = new RegExp(
+  `^http://${SERVICE_NETWORK_ALIAS_PREFIX}[a-z0-9]+(?:-[a-z0-9]+)*:\\d+$`,
+);
+
+/**
  * The instance requests for `id` go to: the self-hosted service when it is
  * enabled, then the integration's own URL setting, then the operator's URL,
  * then the public default. Integration clients and health checks both resolve
@@ -116,10 +132,19 @@ export function resolvePlatformEndpoint(
     const engine = engines.find((e) => !isOsmQueryEngineCoolingDown(e.serviceId)) ?? engines[0];
     if (engine) return { url: base(engine.url), source: "service" };
   }
+  // Once the registry owns the engine list, an operator URL naming an internal
+  // service alias is the render-baked first engine (`selection.ts`), stale
+  // after that engine is disabled in-process; the empty list stands instead.
+  const operatorUrl = env[definition.envVar];
+  const staleInternalUrl =
+    definition.capability !== undefined &&
+    osmQueryEngineState !== null &&
+    typeof operatorUrl === "string" &&
+    INTERNAL_SERVICE_URL.test(base(operatorUrl));
   const candidates: Array<[unknown, ResolvedPlatformEndpoint["source"]]> = [
     [definition.capability ? null : inputs.selfHostedUrl, "service"],
     [inputs.configuredUrl, "setting"],
-    [env[definition.envVar], "operator"],
+    [staleInternalUrl ? null : operatorUrl, "operator"],
     [definition.publicDefault, "default"],
   ];
   for (const [value, source] of candidates) {

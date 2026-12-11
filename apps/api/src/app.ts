@@ -7,7 +7,6 @@ import { handleBackupPruneJob } from "./services/admin-backup-maintenance";
 import { handleComposeRenderJob } from "./services/admin-compose-render";
 import { handleImageStageJob } from "./services/admin-image-staging";
 import { handleReleaseClearJob } from "./services/admin-release-controls";
-import { loadOsmQuerySettings } from "./services/osm-query-engine-state";
 import { installOsmQueryFallbackReporter } from "./services/osm-query-fallback";
 import "@openmapx/core/undici-fetch";
 import { existsSync } from "node:fs";
@@ -156,7 +155,7 @@ import {
 import { jobRunner } from "./services/job-runner";
 import { retentionDays } from "./services/retention-settings";
 import { startPeriodicTasks, stopPeriodicTasks } from "./services/scheduler";
-import { initServiceRegistry } from "./services/service-registry";
+import { initServiceRegistryAtBoot } from "./services/service-registry";
 import { assertSettingsEnvironment, invalidStoredSettings } from "./services/settings";
 import { handleSystemConvergeJob } from "./services/system-converge";
 import { handleSystemDiagnosticsJob, handleSystemUpdateJob } from "./services/system-maintenance";
@@ -436,14 +435,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 
   // Service registry — load service manifests from services/ directory
   // Must run before initIntegrations so requires: blocks can be resolved
-  try {
-    installOsmQueryFallbackReporter(server.log);
-    await loadOsmQuerySettings();
-    await initServiceRegistry();
-    server.log.info("Service registry initialized");
-  } catch (err) {
-    server.log.warn(err, "Service registry initialization failed (non-fatal)");
-  }
+  installOsmQueryFallbackReporter(server.log);
+  await initServiceRegistryAtBoot(server.log);
 
   // Integration framework
   // Built-ins are loaded from the immutable API image. Installed integrations

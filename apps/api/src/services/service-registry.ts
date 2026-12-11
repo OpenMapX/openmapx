@@ -1,7 +1,11 @@
 import { join } from "node:path";
 import { findRepoRoot, services } from "@openmapx/core/server";
 import { readCommunityServices } from "./community-service-inventory";
-import { recomputeOsmQueryEngineState, setOsmQueryRegistryReader } from "./osm-query-engine-state";
+import {
+  loadOsmQuerySettings,
+  recomputeOsmQueryEngineState,
+  setOsmQueryRegistryReader,
+} from "./osm-query-engine-state";
 
 const {
   APPLIED_SERVICES_ENV,
@@ -165,13 +169,38 @@ export async function initServiceRegistry(options: { strict?: boolean } = {}): P
   // so reloading community manifests does not revert it; when no boot-time env
   // is set, keep reading the on-disk selection as before.
   const baked = parseServiceIdList(process.env[APPLIED_SERVICES_ENV]);
+  // Compute the applied set before installing `next`, so a failure here keeps
+  // the previous registry. The apply recomputes the OSM query engine state,
+  // which reads the installed registry.
+  const enabledIds =
+    hasAppliedSelection && baked !== null
+      ? new Set(appliedIds)
+      : new Set(appliedServiceIds(findRepoRoot(), next.list()));
   registry = next;
-  if (hasAppliedSelection && baked !== null) {
-    next.applyInitialEnabledIds(new Set(appliedIds));
-  } else {
-    next.applyInitialEnabledIds(new Set(appliedServiceIds(findRepoRoot(), next.list())));
+  next.applyInitialEnabledIds(enabledIds);
+}
+
+/**
+ * Boot: read the OSM query settings first, so the first apply already orders
+ * the engines, then load the registry. An unreadable setting (a stored value
+ * that no longer validates, a database error) keeps the defaults and never
+ * keeps the registry from starting; a registry failure is logged too.
+ */
+export async function initServiceRegistryAtBoot(log: {
+  info(message: string): void;
+  warn(error: unknown, message: string): void;
+}): Promise<void> {
+  try {
+    await loadOsmQuerySettings();
+  } catch (error) {
+    log.warn(error, "OSM query settings could not be read; using the defaults");
   }
-  registry = next;
+  try {
+    await initServiceRegistry();
+    log.info("Service registry initialized");
+  } catch (error) {
+    log.warn(error, "Service registry initialization failed (non-fatal)");
+  }
 }
 
 /**
@@ -267,4 +296,6 @@ export function resolveRequiresForIntegration(
   return out;
 }
 
-setOsmQueryRegistryReader(() => ({ services: getServiceRegistry().list(), appliedIds }));
+// Before the registry exists (a settings save at boot, a failed init) there is
+// nothing to read; the engine state keeps the seed or its last value.
+setOsmQueryRegistryReader(() => (registry ? { services: registry.list(), appliedIds } : undefined));

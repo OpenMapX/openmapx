@@ -5681,6 +5681,8 @@
     "activeBinding": "Active: {binding}",
     "applySavedBinding": "Apply saved binding",
     "noInstalledServicesProvideThis": "No installed services provide this capability",
+    "platformOrderedCapability": "OpenMapX uses every enabled OSM query engine in the platform's order, set in Settings → Map → OSM queries.",
+    "openOsmQuerySettings": "Open OSM query settings",
     "requiredServices": "Required Services",
     "bindingSavedAndActive": "Binding saved and active.",
     "bindingSavedIntegrationIsDisabled": "Binding saved. Integration is disabled; activation is pending.",
@@ -6688,6 +6690,10 @@
       "smtp": {
         "label": "SMTP (priority 3, fallback)",
         "description": "Used when neither EmailLabs nor Lettermint is configured. Any SMTP provider."
+      },
+      "osmQuery": {
+        "label": "OSM queries",
+        "description": "Where OpenStreetMap queries go: the order of the enabled self-hosted engines, and whether the public Overpass API is a last resort."
       }
     },
     "transfer": {
@@ -6908,6 +6914,16 @@
         "apiKey": {
           "label": "MapTiler API Key",
           "description": "MapTiler Cloud API key for the built-in MapTiler tile and style proxy."
+        }
+      },
+      "osmQuery": {
+        "primaryEngine": {
+          "label": "Primary OSM query engine",
+          "description": "Orders enabled engines only. Auto prefers regol-server, then Overpass. Choosing an engine that is disabled behaves like Auto."
+        },
+        "publicFallback": {
+          "label": "Public Overpass fallback",
+          "description": "If the self-hosted OSM query engines cannot answer, send the query to the public Overpass API (overpass-api.de, then overpass.kumi.systems). This sends map areas and search terms to those services and is listed in the privacy policy. Without any self-hosted engine, OpenMapX always uses the public Overpass API."
         }
       },
       "dataUse": {

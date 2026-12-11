@@ -1,3 +1,4 @@
+import { isPlatformOrderedCapability, orderOsmQueryEngines } from "../utils/platform-endpoints";
 import { resolveConsumesDependencies } from "./consumes-dependencies";
 import {
   getProvidedCapabilityNames,
@@ -51,6 +52,18 @@ export function resolveRequirement(
     const providers = findByCapability(services, req.capability);
     if (providers.length === 0) {
       return { satisfied: false, reason: "no-providers" };
+    }
+
+    // The platform orders every enabled provider itself (the OSM query engine
+    // settings): bindings do not apply, and several providers are the normal
+    // case, not an ambiguity. The match names the provider the default order
+    // puts first; the live order is the platform's engine state.
+    if (isPlatformOrderedCapability(req.capability)) {
+      const [first] = orderOsmQueryEngines(
+        providers.map((provider) => provider.manifest.id),
+        "auto",
+      );
+      if (first) return { satisfied: true, match: { serviceId: first, source: "capability" } };
     }
 
     const bound = ctx.bindings?.get(req.capability);

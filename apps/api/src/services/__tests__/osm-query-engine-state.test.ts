@@ -52,28 +52,31 @@ it("in-place apply of regol-server over an empty seed puts it first synchronousl
   expect(recomputeOsmQueryEngineState() as unknown).toBeUndefined();
   vi.restoreAllMocks();
 });
-it("loads cached settings before the first registry apply at boot", () => {
+it("boots the registry through the helper that loads the settings first", () => {
+  // osm-query-boot.test.ts covers the helper's order and its settings failure.
   const app = readFileSync(new URL("../../app.ts", import.meta.url), "utf8");
-  expect(app.indexOf("await loadOsmQuerySettings()")).toBeGreaterThan(0);
-  expect(app.indexOf("await loadOsmQuerySettings()")).toBeLessThan(
-    app.indexOf("await initServiceRegistry()"),
-  );
+  expect(app).toContain("await initServiceRegistryAtBoot(server.log)");
+  expect(app).not.toContain("loadOsmQuerySettings");
 });
 it("settings cache changes engine order and public fallback without a restart", async () => {
-  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,custom");
-  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "custom:8080");
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
+  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "regol-server:8080");
   await initServiceRegistry();
-  getServiceRegistry().applyEnabledIds(new Set(["overpass", "custom"]));
+  getServiceRegistry().applyEnabledIds(new Set(["overpass", "regol-server"]));
+  // Auto would put regol-server first.
   settings.primary = "overpass";
   await loadOsmQuerySettings();
   recomputeOsmQueryEngineState();
-  expect(getOsmQueryEngineState().engines.map((e) => e.serviceId)).toEqual(["overpass", "custom"]);
-  settings.primary = "custom";
+  expect(getOsmQueryEngineState().engines.map((e) => e.serviceId)).toEqual([
+    "overpass",
+    "regol-server",
+  ]);
+  settings.primary = "auto";
   settings.publicFallback = true;
   await loadOsmQuerySettings();
   recomputeOsmQueryEngineState();
   expect(getOsmQueryEngineState()).toMatchObject({
-    engines: [{ serviceId: "custom" }, { serviceId: "overpass" }],
+    engines: [{ serviceId: "regol-server" }, { serviceId: "overpass" }],
     publicFallback: true,
   });
 });

@@ -3,6 +3,7 @@ import {
   configurationMigrationDocumentSchema,
 } from "../../../../../packages/core/src/api/contracts/integration-admin/configuration-migration";
 import { authPolicyKeys } from "../../account/auth-policy";
+import { processLogger } from "../../process-logger";
 import { JobObservationPending } from "../admin-job-failure";
 import {
   withAdministrativeConfigurationJob,
@@ -150,8 +151,17 @@ export async function runConfigurationMigration(ctx: JobContext, input: Migratio
                   key.startsWith("osmQuery."),
                 )
               ) {
-                await loadOsmQuerySettings();
-                recomputeOsmQueryEngineState();
+                // A failed refresh neither fails a persisted migration nor
+                // masks the error persisting raised; the last order stands.
+                try {
+                  await loadOsmQuerySettings();
+                  recomputeOsmQueryEngineState();
+                } catch (error) {
+                  processLogger.warn(
+                    { err: error },
+                    "OSM query settings could not be reloaded after the configuration migration",
+                  );
+                }
               }
             }
           })();

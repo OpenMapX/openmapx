@@ -603,11 +603,33 @@ describe("map settings review regressions", () => {
   });
 });
 
+it("saving an osmQuery setting before the service registry exists stores it and answers 200", async () => {
+  // Importing the registry module installs its reader; no registry is initialised yet.
+  await import("../../services/service-registry");
+  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "overpass:80");
+  selectResolveWith = [{ key: "osmQuery.publicFallback", value: true }];
+  const response = await app.inject({
+    method: "PATCH",
+    url: "/admin/settings",
+    payload: { "osmQuery.publicFallback": true },
+  });
+  expect(response.statusCode).toBe(200);
+  expect(insertChain.values).toHaveBeenCalledWith(
+    expect.objectContaining({ key: "osmQuery.publicFallback", value: true }),
+  );
+  // The render-baked seed still stands.
+  expect(getOsmQueryEngineState()).toEqual({
+    engines: [{ serviceId: "overpass", url: "http://openmapx-overpass:80" }],
+    publicFallback: false,
+  });
+});
+
 it("saving osmQuery.primaryEngine through the admin route reorders without a restart", async () => {
   const stateModule = await import("../../services/osm-query-engine-state");
   const registryModule = await import("../../services/service-registry");
-  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,custom");
-  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "custom:8080");
+  // Auto would put regol-server first.
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
+  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "regol-server:8080");
   await stateModule.loadOsmQuerySettings();
   await registryModule.initServiceRegistry();
   selectResolveWith = [{ key: "osmQuery.primaryEngine", value: "overpass" }];
@@ -620,6 +642,9 @@ it("saving osmQuery.primaryEngine through the admin route reorders without a res
   expect(insertChain.values).toHaveBeenCalledWith(
     expect.objectContaining({ key: "osmQuery.primaryEngine", value: "overpass" }),
   );
-  expect(getOsmQueryEngineState().engines.map((e) => e.serviceId)).toEqual(["overpass", "custom"]);
+  expect(getOsmQueryEngineState().engines.map((e) => e.serviceId)).toEqual([
+    "overpass",
+    "regol-server",
+  ]);
   setOsmQueryEngineState(null);
 });

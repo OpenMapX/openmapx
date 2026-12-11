@@ -1,0 +1,60 @@
+import {
+  getOsmQueryEngineState,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/platform-endpoints";
+import { afterEach, expect, it, vi } from "vitest";
+
+const settings = vi.hoisted(() => ({ read: async (_key: string): Promise<unknown> => "auto" }));
+vi.mock("../settings", () => ({ resolveSetting: vi.fn((key: string) => settings.read(key)) }));
+
+import { getServiceRegistry, initServiceRegistryAtBoot } from "../service-registry";
+
+afterEach(() => {
+  setOsmQueryEngineState(null);
+  vi.unstubAllEnvs();
+});
+
+function logger() {
+  return { info: vi.fn(), warn: vi.fn() };
+}
+
+// Distinguishable orders: auto puts regol-server first, primary overpass puts overpass first.
+function stubEngines() {
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
+  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "regol-server:8080");
+}
+
+it("an unreadable OSM query setting at boot keeps the defaults and still starts the registry", async () => {
+  stubEngines();
+  settings.read = async (key) => {
+    if (key === "osmQuery.primaryEngine") throw new Error("invalid stored value");
+    return true;
+  };
+  const log = logger();
+  await initServiceRegistryAtBoot(log);
+  expect(log.warn).toHaveBeenCalledOnce();
+  expect(log.info).toHaveBeenCalledWith("Service registry initialized");
+  expect(getServiceRegistry().get("overpass")?.enabled).toBe(true);
+  expect(getOsmQueryEngineState()).toEqual({
+    engines: [
+      { serviceId: "regol-server", url: "http://openmapx-regol-server:8080" },
+      { serviceId: "overpass", url: "http://openmapx-overpass:80" },
+    ],
+    publicFallback: false,
+  });
+});
+
+it("boot reads the settings before the registry's first apply", async () => {
+  stubEngines();
+  settings.read = async (key) => (key === "osmQuery.primaryEngine" ? "overpass" : true);
+  const log = logger();
+  await initServiceRegistryAtBoot(log);
+  expect(log.warn).not.toHaveBeenCalled();
+  expect(getOsmQueryEngineState()).toEqual({
+    engines: [
+      { serviceId: "overpass", url: "http://openmapx-overpass:80" },
+      { serviceId: "regol-server", url: "http://openmapx-regol-server:8080" },
+    ],
+    publicFallback: true,
+  });
+});

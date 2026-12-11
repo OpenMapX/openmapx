@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   isPlatformEndpointId,
+  isPlatformOrderedCapability,
   platformEndpointServiceId,
   resolvePlatformEndpoint,
+  setOsmQueryEngineState,
 } from "./platform-endpoints";
 
 describe("resolvePlatformEndpoint", () => {
@@ -39,6 +41,48 @@ describe("resolvePlatformEndpoint", () => {
         { OVERPASS_URL: " https://overpass.example.org/api/interpreter// " },
       ),
     ).toEqual({ url: "https://overpass.example.org", source: "operator" });
+  });
+
+  it("ignores a render-baked internal engine URL once the registry owns an empty engine list", () => {
+    const baked = { OVERPASS_URL: "http://openmapx-overpass:80" };
+    try {
+      // Before the registry: the seed is empty and the baked URL stands.
+      expect(resolvePlatformEndpoint("overpass", {}, baked)).toEqual({
+        url: "http://openmapx-overpass:80",
+        source: "operator",
+      });
+      // The only engine was disabled in-process.
+      setOsmQueryEngineState({ engines: [], publicFallback: false });
+      expect(resolvePlatformEndpoint("overpass", {}, baked)).toEqual({
+        url: "https://overpass-api.de",
+        source: "default",
+      });
+      expect(
+        resolvePlatformEndpoint(
+          "overpass",
+          {},
+          { OVERPASS_URL: "http://openmapx-regol-server:8080/api/interpreter" },
+        )?.source,
+      ).toBe("default");
+      // An operator's own instance, and other endpoints' internal URLs, still count.
+      expect(
+        resolvePlatformEndpoint("overpass", {}, { OVERPASS_URL: "http://overpass.lan:80" }),
+      ).toEqual({ url: "http://overpass.lan:80", source: "operator" });
+      expect(
+        resolvePlatformEndpoint(
+          "nominatim",
+          {},
+          { NOMINATIM_URL: "http://openmapx-nominatim:8080" },
+        )?.source,
+      ).toBe("operator");
+    } finally {
+      setOsmQueryEngineState(null);
+    }
+  });
+
+  it("names the capabilities whose providers the platform orders itself", () => {
+    expect(isPlatformOrderedCapability("osm-query")).toBe(true);
+    expect(isPlatformOrderedCapability("geocoder")).toBe(false);
   });
 
   it("has no self-hosted MOTIS unless one is configured, and a public Transitous", () => {

@@ -102,6 +102,17 @@ it("every Overpass-using integration declares both public sources", () => {
   expect(undeclared(users, manifestOf)).toEqual([]);
 });
 
+it("every integration that queries Overpass requires osm-query, so the dependency view lists it", () => {
+  const missing = readdirSync(INTEGRATIONS, { withFileTypes: true })
+    .filter(
+      (entry) => entry.isDirectory() && existsSync(join(INTEGRATIONS, entry.name, "manifest.json")),
+    )
+    .filter((entry) => sourceFiles(join(INTEGRATIONS, entry.name)).some(importsOverpassClient))
+    .filter((entry) => !manifestOf(entry.name).requires?.some((r) => r.capability === "osm-query"))
+    .map((entry) => entry.name);
+  expect(missing).toEqual([]);
+});
+
 it("reports an Overpass user without the public sources", () => {
   const users = new Map([["routing", "imports the Overpass client"]]);
   expect(undeclared(users, () => ({ dataSources: [{ sourceId: "overpass" }] }))).toEqual([

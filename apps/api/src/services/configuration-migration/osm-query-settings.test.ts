@@ -1,11 +1,15 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   load: vi.fn(async () => {}),
   recompute: vi.fn(),
   persist: vi.fn(),
+  warn: vi.fn(),
 }));
 vi.mock("../../account/auth-policy", () => ({ authPolicyKeys: [] }));
+vi.mock("../../process-logger", () => ({ processLogger: { warn: mocks.warn } }));
+// A committed save whose host application failed: the job reports "partial".
+vi.mock("../trusted-config-outcome", () => ({ completeTrustedConfigurationApply: () => false }));
 vi.mock("../osm-query-engine-state", () => ({
   loadOsmQuerySettings: mocks.load,
   recomputeOsmQueryEngineState: mocks.recompute,
@@ -48,6 +52,29 @@ vi.mock("./staging", () => ({
 import type { JobContext } from "../job-runner";
 import { runConfigurationMigration } from "./apply";
 
+beforeEach(() => {
+  mocks.load.mockReset().mockResolvedValue(undefined);
+  mocks.recompute.mockReset();
+  mocks.persist.mockReset();
+  mocks.warn.mockReset();
+});
+
+function jobContext(): JobContext {
+  return {
+    checkpoint: vi.fn(async () => {}),
+    checkpointResult: {},
+    jobId: "job",
+    signal: new AbortController().signal,
+  } as unknown as JobContext;
+}
+const input = {
+  actorId: "actor",
+  operationKey: "operation",
+  previewId: "preview",
+  fingerprint: "fingerprint",
+  kind: "migration",
+} as const;
+
 it("refreshes committed OSM settings even when later host application fails", async () => {
   mocks.persist.mockRejectedValue(new Error("host apply failed after SQL commit"));
   const ctx = {
@@ -67,4 +94,23 @@ it("refreshes committed OSM settings even when later host application fails", as
   ).rejects.toThrow("host apply failed");
   expect(mocks.load).toHaveBeenCalledOnce();
   expect(mocks.recompute).toHaveBeenCalledOnce();
+});
+
+it("a failed settings refresh does not fail a migration that persisted", async () => {
+  mocks.persist.mockResolvedValue({
+    saved: "committed",
+    application: { outcome: "failed" },
+  });
+  mocks.load.mockRejectedValue(new Error("settings read failed"));
+  await expect(runConfigurationMigration(jobContext(), input)).resolves.toMatchObject({
+    value: { outcome: "partial" },
+  });
+  expect(mocks.recompute).not.toHaveBeenCalled();
+  expect(mocks.warn).toHaveBeenCalledOnce();
+});
+
+it("a failed settings refresh does not mask the error persisting raised", async () => {
+  mocks.persist.mockRejectedValue(new Error("host apply failed after SQL commit"));
+  mocks.load.mockRejectedValue(new Error("settings read failed"));
+  await expect(runConfigurationMigration(jobContext(), input)).rejects.toThrow("host apply failed");
 });

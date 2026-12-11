@@ -7,7 +7,9 @@ import CardContent from "@mui/material/CardContent";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 import type { AdminServiceSummary } from "@openmapx/core/api-contracts";
+import { isPlatformOrderedCapability } from "@openmapx/core/utils/platform-endpoints";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useRef } from "react";
 import { useServicesList } from "@/hooks/useServices";
@@ -72,6 +74,59 @@ function ServiceRequireRow({
           {t("requiredButNotInstalled")}
         </Alert>
       )}
+    </Stack>
+  );
+}
+
+/** Where the platform's OSM query engine order is set. */
+const OSM_QUERY_SETTINGS_HREF = "/admin/settings/map?field=osmQuery.primaryEngine";
+
+/**
+ * A capability the platform orders across every enabled provider: there is no
+ * binding to choose, and several providers are not an unresolved choice.
+ */
+function PlatformOrderedRequireRow({ req }: { req: RequireEntry & { capability: string } }) {
+  const t = useTranslations("adminIntegrations");
+  return (
+    <Stack
+      direction={{ xs: "column", md: "row" }}
+      spacing={2}
+      sx={{
+        alignItems: { xs: "stretch", md: "center" },
+      }}
+    >
+      <Typography
+        variant="body2"
+        sx={{
+          fontFamily: "monospace",
+          minWidth: 180,
+        }}
+      >
+        {t("anyCapability", { capability: req.capability })}
+        {req.optional && (
+          <Typography
+            component="span"
+            variant="caption"
+            sx={{
+              color: "text.secondary",
+            }}
+          >
+            {" "}
+            {t("optional")}
+          </Typography>
+        )}
+      </Typography>
+      <Alert
+        severity="info"
+        sx={{ flex: 1, py: 0 }}
+        action={
+          <Button component={Link} href={OSM_QUERY_SETTINGS_HREF} size="small">
+            {t("openOsmQuerySettings")}
+          </Button>
+        }
+      >
+        {t("platformOrderedCapability")}
+      </Alert>
     </Stack>
   );
 }
@@ -287,6 +342,14 @@ export function RequiredServicesPanel({
                   key={key}
                   req={r as RequireEntry & { service: string }}
                   services={services}
+                />
+              );
+            }
+            if (r.capability && isPlatformOrderedCapability(r.capability)) {
+              return (
+                <PlatformOrderedRequireRow
+                  key={key}
+                  req={r as RequireEntry & { capability: string }}
                 />
               );
             }

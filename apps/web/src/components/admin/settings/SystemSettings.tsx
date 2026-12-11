@@ -125,8 +125,8 @@ function useDefaultEditorText(): SettingsEditorText {
 }
 
 // Subgroup display metadata. Keys must match the `subgroup` field on the
-// matching SettingDef in apps/api/src/routes/admin-settings.ts.
-const SUBGROUP_IDS = ["common", "emaillabs", "lettermint", "smtp"] as const;
+// matching SettingDef in apps/api/src/services/setting-defs.ts.
+const SUBGROUP_IDS = ["common", "emaillabs", "lettermint", "smtp", "osmQuery"] as const;
 function useDefaultSubgroupMeta(): Record<string, { label: string; description?: string }> {
   const t = useTranslations("adminSettings");
   return useMemo(

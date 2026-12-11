@@ -370,11 +370,6 @@ describe("/harbor/:id", () => {
     });
     const cache = createFencedMemoryCache();
     const ctx = createMockIntegrationContext({ cache });
-    ctx.getRequiredService = () => ({
-      serviceId: "overpass",
-      url: "https://overpass.test",
-      enabled: true,
-    });
     setup(ctx);
     const route = ctx.registered.routes.find((r) => r.path === "/harbor/:id");
     if (!route) throw new Error("route /harbor/:id not registered");
@@ -480,11 +475,6 @@ describe("/harbor/:id", () => {
     });
     const cache = createFencedMemoryCache();
     const ctx = createMockIntegrationContext({ cache });
-    ctx.getRequiredService = () => ({
-      serviceId: "overpass",
-      url: "https://overpass.test",
-      enabled: true,
-    });
     setup(ctx);
     const route = ctx.registered.routes.find((r) => r.path === "/harbor/:id");
     if (!route) throw new Error("route /harbor/:id not registered");
