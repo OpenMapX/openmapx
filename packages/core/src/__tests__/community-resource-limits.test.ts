@@ -138,29 +138,42 @@ describe("community container hardening", () => {
     expect(renderServiceSnippet(listed, {})).not.toHaveProperty("security_opt");
   });
 
-  it("drops the raw-network capability from a community service", () => {
-    expect(
-      renderServiceSnippet(service({ memory: "256m" }, { builtIn: false }), {}).cap_drop,
-    ).toEqual(["NET_RAW"]);
+  it("drops all capabilities from a community service by default", () => {
+    const snippet = renderServiceSnippet(service({ memory: "256m" }, { builtIn: false }), {});
+    expect(snippet.cap_drop).toEqual(["ALL"]);
+    expect(snippet).not.toHaveProperty("cap_add");
   });
 
-  it("keeps the capabilities a community service drops itself", () => {
+  it("never narrows the default drop to a community manifest's list", () => {
     expect(
       renderServiceSnippet(service({ memory: "256m", capDrop: ["MKNOD"] }, { builtIn: false }), {})
         .cap_drop,
-    ).toEqual(["MKNOD", "NET_RAW"]);
+    ).toEqual(["ALL"]);
     expect(
       renderServiceSnippet(service({ memory: "256m", capDrop: ["ALL"] }, { builtIn: false }), {})
         .cap_drop,
     ).toEqual(["ALL"]);
   });
 
-  it("keeps the raw-network capability once its grant is approved", () => {
-    const granted = service({ memory: "256m", capAdd: ["NET_RAW"] }, { builtIn: false });
+  it("adds back only requested capabilities once all are approved", () => {
+    const capAdd = ["NET_RAW", "CHOWN"];
+    const granted = service({ memory: "256m", capAdd }, { builtIn: false });
     granted.extension = { id: "limits-ext", approvedGrants: ["capability:NET_RAW"] };
+    expect(() => renderServiceSnippet(granted, {})).toThrow(/capability:CHOWN/);
+    granted.extension.approvedGrants = [
+      "capability:NET_RAW",
+      "capability:CHOWN",
+      "capability:KILL",
+    ];
     const snippet = renderServiceSnippet(granted, {});
-    expect(snippet.cap_add).toEqual(["NET_RAW"]);
-    expect(snippet).not.toHaveProperty("cap_drop");
+    expect(snippet.cap_add).toEqual(capAdd);
+    expect(snippet.cap_drop).toEqual(["ALL"]);
+  });
+
+  it("refuses a blanket capability grant even at render time", () => {
+    const invalid = service({ memory: "256m", capAdd: ["ALL"] }, { builtIn: false });
+    invalid.extension = { id: "limits-ext", approvedGrants: ["capability:ALL"] };
+    expect(() => renderServiceSnippet(invalid, {})).toThrow(/cap_add_all_forbidden/);
   });
 
   it("leaves a first-party service's capabilities as declared", () => {
@@ -227,11 +240,13 @@ describe.skipIf(!composeAvailable)(
           services: Record<
             string,
             {
+              cap_drop?: string[];
               security_opt?: string[];
               deploy?: { resources?: { limits?: Record<string, unknown> } };
             }
           >;
         };
+        expect(project.services["community-limits"]?.cap_drop).toEqual(["ALL"]);
         expect(project.services["community-limits"]?.security_opt).toEqual([
           "no-new-privileges:true",
         ]);

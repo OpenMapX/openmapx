@@ -262,13 +262,13 @@ An approved grant renders as follows:
 
 | Grant                   | Compose output                                                                                                                                                                                                                     |
 | :---------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| none                    | the community network, a process limit of 512, `no-new-privileges` and `NET_RAW` in `cap_drop`                                                                                                                                     |
+| none                    | the community network, a process limit of 512, `no-new-privileges` and `cap_drop: ["ALL"]`                                                                                                                                         |
 | `host-path:<source>:ro` | a bind mount in the long syntax with `read_only: true`                                                                                                                                                                             |
 | `host-path:<source>:rw` | a bind mount in the long syntax with `read_only: false`                                                                                                                                                                            |
 | `host-network`          | `network_mode: host`, and no network; the container reaches the API from the `openmapx` bridge gateway, which `TRUST_PROXY_RANGES=uniquelocal` trusts, so it counts as a trusted proxy and can set the client address the API sees |
 | `device:<path>`         | `devices`                                                                                                                                                                                                                          |
 | `gpu`                   | a device reservation under `deploy.resources.reservations`                                                                                                                                                                         |
-| `capability:<NAME>`     | `cap_add`; `capability:NET_RAW` also keeps `NET_RAW` out of `cap_drop`                                                                                                                                                             |
+| `capability:<NAME>`     | the approved name in `cap_add`, with `cap_drop: ["ALL"]` still in effect                                                                                                                                                           |
 | `privileged`            | `privileged: true`                                                                                                                                                                                                                 |
 | `logging`               | `logging`                                                                                                                                                                                                                          |
 | `platform-service:<id>` | the network `openmapx-ext-<id>`, while that built-in is enabled                                                                                                                                                                    |
@@ -990,15 +990,13 @@ service:
   refuses a service-level `pids_limit` next to `deploy` limits, so the cap lives
   there. The value is the platform's and has no manifest field.
 - The renderer sets `security_opt: ["no-new-privileges:true"]`, so a process
-  cannot gain privileges through a setuid binary or file capability. An image
-  that starts as root and drops to its own user, for example with `gosu`, still
-  works; an image that relies on `sudo` or a setuid helper does not.
-- The renderer adds `NET_RAW` to `cap_drop`, after any capabilities the
-  manifest drops itself, unless `capAdd` holds `NET_RAW` (the grant
-  `capability:NET_RAW`) or `capDrop` already holds `ALL`. Docker grants raw
-  sockets by default; on a network shared with other extensions they would let
-  one container forge ARP replies and intercept another's database login or the
-  tokens platform services send it.
+  cannot gain privileges through a setuid binary or file capability.
+- Every community service gets `cap_drop: ["ALL"]`. A shorter `capDrop` list
+  cannot weaken this default. Only names requested in `capAdd` and approved
+  individually appear in `cap_add`. Requesting `ALL` fails with
+  `cap_add_all_forbidden`. For example, raw sockets require `capability:NET_RAW`.
+  Set file ownership at build time and use a non-root `USER` where possible.
+  Switching users at startup can require `SETUID` and `SETGID`.
 
 First-party services keep whatever memory and process limits their manifests
 declare; the renderer adds no process limit to them. It does give them the same

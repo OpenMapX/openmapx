@@ -308,6 +308,17 @@ describe("the install review", () => {
     expect(screen.queryByRole("link", { name: "What changed in this version" })).toBeNull();
   });
 
+  it("names each Linux capability requested by a service", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWithGrants(["capability:CHOWN", "capability:NET_RAW"])}
+        {...props}
+      />,
+    );
+    expect(screen.getByText("Hold the Linux capability CHOWN")).toBeInTheDocument();
+    expect(screen.getByText("Hold the Linux capability NET_RAW")).toBeInTheDocument();
+  });
+
   it("lists each grant in words, host-level grants first", () => {
     render(
       <ExtensionInstallReviewDialog
