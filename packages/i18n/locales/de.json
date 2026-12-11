@@ -1,4 +1,10 @@
 {
+  "operationsAttention": {
+    "integrationLoadFailed": "Integration {integrationId} konnte nicht geladen werden",
+    "geocodingEmpty": "Kein ausgewählter Geocoding-Anbieter ist verfügbar",
+    "openIntegrations": "Integrationen öffnen",
+    "openGeocoding": "Geocoding öffnen"
+  },
   "mapContextMenu": {
     "ariaLabel": "Kartenaktionen für {location}",
     "fromHere": "Von hier",

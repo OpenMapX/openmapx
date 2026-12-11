@@ -13,6 +13,8 @@ const host = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../integration-host", () => ({
+  getProviderOrder: () => [],
+  getIntegrationsByDomain: () => [],
   activeIntegrationTasks: host.activeIntegrationTasks,
   getAllIntegrations: host.getAllIntegrations,
 }));
@@ -160,6 +162,23 @@ describe("integrationReadings", () => {
 });
 
 describe("createIntegrationProbe", () => {
+  it("raises load and selection failures and clears both on recovery", async () => {
+    let failed = true;
+    const probe = createIntegrationProbe(async () =>
+      base({
+        integrations: [{ id: "demo", enabled: !failed, loadState: failed ? "failed" : "loaded" }],
+        geocodingEmpty: failed,
+      }),
+    );
+    const harness = createSweepHarness();
+    await harness.run([probe]);
+    const keys = ["integration-load-failed:demo", "geocoding-empty"];
+    expect(harness.raised.map((item) => item.key)).toEqual(keys);
+    failed = false;
+    await harness.run([probe]);
+    expect(harness.resolved.sort()).toEqual(keys.sort());
+  });
+
   it("raises after five down readings and resolves after three up readings", async () => {
     let status = "down";
     const probe = createIntegrationProbe(async () => base({ health: () => ({ status }) }));

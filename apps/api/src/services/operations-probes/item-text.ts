@@ -132,6 +132,18 @@ export const OPERATIONS_ITEM_TEXT = {
       "know whether it took effect.",
     action: openJob(jobId, source),
   }),
+  "integration-load-failed": ({
+    integrationId,
+  }: {
+    integrationId: string;
+  }): OperationsItemText => ({
+    title: `Integration ${integrationId} failed to load`,
+    action: { label: "Open integrations", href: "/admin/integrations" },
+  }),
+  "geocoding-empty": (): OperationsItemText => ({
+    title: "No selected geocoding provider is available",
+    action: { label: "Open geocoding", href: "/admin/integrations/geocoding" },
+  }),
   "integration-unhealthy": ({ integrationId }: { integrationId: string }): OperationsItemText => {
     const id = safeHrefValue(integrationId);
     return {
