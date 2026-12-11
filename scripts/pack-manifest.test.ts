@@ -1,9 +1,8 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, fork } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { setTimeout } from "node:timers/promises";
 import { afterEach, expect, it } from "vitest";
 import { transformPackedManifest } from "./pack-manifest.mjs";
 
@@ -88,7 +87,7 @@ it("stages a publishable manifest without changing source bytes", () => {
   expect(readFileSync(join(dir, ".publish/dist/index.js"), "utf8")).toContain("value = 1");
   expect(readFileSync(join(dir, ".publish/README.md"), "utf8")).toBe("Install the SDK");
 });
-function packFixture(wait = false) {
+function packFixture() {
   const dir = packageDir("{}");
   writeFileSync(join(dir, "LICENSE"), "License");
   const script = resolve(import.meta.dirname, "pack-manifest.mjs");
@@ -100,7 +99,7 @@ function packFixture(wait = false) {
       dependencies: { "@openmapx/core": "workspace:^" },
       publishConfig: { directory: ".publish" },
       scripts: {
-        prepack: `node ${JSON.stringify(script)} stage${wait ? ' && node -e "setInterval(() => {}, 1000)"' : ""}`,
+        prepack: `node ${JSON.stringify(script)} stage`,
       },
     },
     null,
@@ -131,30 +130,29 @@ it("keeps source bytes when pnpm pack fails after staging", () => {
 it.each(["SIGINT", "SIGTERM"] as const)(
   "keeps source bytes when a staged pack receives %s",
   async (signal) => {
-    const { dir, source, env } = packFixture(true);
-    const child = spawn("pnpm", ["pack", "--out", join(dir, "out.tgz")], {
+    const { dir, source, env } = packFixture();
+    // Hold the real staging CLI at completion. Signalling the pnpm process
+    // group during the handoff between shell commands can miss the next child.
+    const hold = join(dir, "hold.cjs");
+    writeFileSync(
+      hold,
+      'process.once("beforeExit", () => { process.channel.ref(); process.send("staged"); });',
+    );
+    const child = fork(resolve(import.meta.dirname, "pack-manifest.mjs"), ["stage"], {
       cwd: dir,
       env,
-      detached: true,
-      stdio: "ignore",
+      execArgv: ["--require", hold],
     });
     const closed = once(child, "exit");
     try {
-      for (
-        let attempt = 0;
-        attempt < 200 && !existsSync(join(dir, ".publish/package.json"));
-        attempt++
-      )
-        await setTimeout(25);
+      expect(await Promise.race([once(child, "message"), closed])).toContain("staged");
       expect(existsSync(join(dir, ".publish/package.json"))).toBe(true);
-      if (!child.pid) throw new Error("pack did not start");
-      process.kill(-child.pid, signal);
-      await closed;
+      child.kill(signal);
+      expect(await closed).toEqual([null, signal]);
       expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(source);
       expect(existsSync(join(dir, "package.json.prepack"))).toBe(false);
     } finally {
-      if (child.exitCode === null && child.signalCode === null && child.pid)
-        process.kill(-child.pid, "SIGKILL");
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
     }
   },
 );
