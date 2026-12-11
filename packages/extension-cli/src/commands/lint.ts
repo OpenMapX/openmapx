@@ -5,7 +5,7 @@ import { backendEsbuildOptions } from "../build/backend.js";
 import {
   findDeprecatedUse,
   formatDeprecationMessage,
-  listSrcTypeScriptFiles,
+  listSdkSources,
 } from "../lint/deprecations.js";
 import { type CacheWriteException, findDirectCacheWrites } from "../policy/cache-writes.js";
 import {
@@ -25,6 +25,7 @@ export interface LintFinding {
 }
 
 export interface LintResult {
+  backendScanned: boolean;
   findings: LintFinding[];
   errorCount: number;
   warningCount: number;
@@ -236,10 +237,10 @@ export async function runLint(options: {
   const findings: LintFinding[] = [];
 
   const absBackendEntry = resolveBackendEntry(absSource, options.backendEntry);
-  const tsFiles = listSrcTypeScriptFiles(absSource);
-  if (absBackendEntry === null && tsFiles.length === 0) {
+  const files = listSdkSources(absSource);
+  if (absBackendEntry === null && files.length === 0) {
     throw new Error(
-      `Nothing to lint in ${options.source}: no backend entry and no TypeScript files under src/.`,
+      `Nothing to lint in ${options.source}: no backend entry and no TypeScript or JSX files under src/.`,
     );
   }
 
@@ -343,7 +344,7 @@ export async function runLint(options: {
 
   const { uses, warnings } = findDeprecatedUse({
     source: absSource,
-    files: tsFiles,
+    files,
     members: true,
   });
   for (const warning of warnings) {
@@ -380,5 +381,5 @@ export async function runLint(options: {
     else warningCount += 1;
   }
 
-  return { findings, errorCount, warningCount };
+  return { backendScanned: absBackendEntry !== null, findings, errorCount, warningCount };
 }

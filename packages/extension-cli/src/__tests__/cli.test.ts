@@ -179,6 +179,14 @@ describe("validate", () => {
 });
 
 describe("CLI binary (integration + validate + package)", () => {
+  it.each(["jsx", "tsx"])("reports the lint scope for web-only %s projects", (ext) => {
+    mkdirSync(join(tmp, "src/web"), { recursive: true });
+    writeFileSync(join(tmp, `src/web/index.${ext}`), "export const View = () => <div />;");
+    const output = execFileSync(process.execPath, [CLI, "lint", tmp], { encoding: "utf8" });
+    expect(output).toContain("No backend entry. Only SDK deprecation checks apply.");
+    expect(output).toContain("0 errors, 0 warnings");
+  });
+
   it.each(["missing", "broken"])("package reports its own diagnostic for a %s manifest", (kind) => {
     if (kind === "broken") writeFileSync(join(tmp, "manifest.json"), "{ broken");
     const result = spawnSync(

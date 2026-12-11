@@ -7,7 +7,7 @@ import { buildWeb } from "../build/web.js";
 import {
   findDeprecatedUse,
   formatDeprecationMessage,
-  listSrcTypeScriptFiles,
+  listSdkSources,
 } from "../lint/deprecations.js";
 
 const DEFAULT_BACKEND_ENTRY = "src/backend/index.ts";
@@ -110,7 +110,7 @@ export async function runBuild(options: BuildOptions): Promise<BuildResult> {
   }
 
   try {
-    const srcFiles = listSrcTypeScriptFiles(absSource);
+    const srcFiles = listSdkSources(absSource);
     if (srcFiles.length > 0) {
       const { uses, warnings } = findDeprecatedUse({
         source: absSource,
