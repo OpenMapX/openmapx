@@ -155,6 +155,38 @@ removed resolve at once. A service under a lease (a backup archiving it, a
 build) and every service that depends on it are not judged while the lease's
 deadline lies ahead.
 
+**Storage, job, integration and certificate items.** The sweep also raises:
+
+- `storage-low:<filesystem>` (self-hosted only) at the filesystem's level,
+  warning or critical, after two readings. The filesystem that holds the
+  backups also warns when less than one and a half times the newest instance
+  backup is free. The item clears after two readings with 10 % more free space
+  and inodes than the warning thresholds, and its title names the paths that
+  share the filesystem.
+- `job-failed:<source>:<type>` (warning) when the newest job of a type that
+  finished in the last seven days failed, with the error as detail and a link
+  to the job. An acknowledged failure stays quiet until a later job of that
+  type fails; a later success resolves it. Updates, converges, reverts, backup
+  jobs, diagnostics, watchdog restarts and jobs closed by a backup restore are
+  left to their own items.
+- `job-recovery-required:<jobId>` (critical) for each application job that
+  waits for recovery and each interrupted data job, naming
+  `openmapx control status` and `openmapx control resolve`.
+- `integration-unhealthy:<id>` (info) after five readings in which an enabled
+  integration's health check reads down, cleared after three readings up. The
+  sweep reads the health cache of the API process it runs in.
+- `integration-task-failing:<id>:<task>` (warning) when the three newest runs
+  of a scheduled task failed, cleared by a successful run.
+- `tls-certificate-expiring` (warning below 14 days, critical below 3 days or
+  once expired) and `tls-certificate-untrusted` (critical, a certificate issued
+  by itself, such as Traefik's default certificate), read once an hour from the
+  bundled Traefik on port 443 with the configured domain. The check is skipped
+  for `localhost`, an IP address or a set `OPENMAPX_PROXY_NETWORK`, which the
+  API container now receives.
+
+The items of a disabled or removed integration, and the certificate items
+where the check does not apply, resolve at once.
+
 `openmapx backup restore-instance` runs the checks in its own process in its
 last step and records the ids of the failed checks in
 `infra/docker/state/restore-instance.json`, or a one-line reason when they

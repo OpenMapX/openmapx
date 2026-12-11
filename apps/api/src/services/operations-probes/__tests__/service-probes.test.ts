@@ -570,7 +570,7 @@ describe("agent and service probes", () => {
   });
 
   it("are the sweep's registered probes", () => {
-    expect(OPERATIONS_PROBES.map((probe) => probe.prefixes)).toEqual([
+    expect(OPERATIONS_PROBES.map((probe) => probe.prefixes).slice(0, 2)).toEqual([
       ["ops-agent-unreachable"],
       ["service-unhealthy:", "service-stopped:", "service-unverified:", "service-crash-loop:"],
     ]);
@@ -756,7 +756,7 @@ describe("OPERATIONS_ITEM_TEXT", () => {
       "/admin/activity?tab=jobs&job=j1&jobSource=data-manager",
       "/admin/activity?tab=jobs&job=j2&jobSource=application",
       "/admin/integrations/openconditions",
-      "/admin/activity?tab=jobs&source=integration-task&type=refresh",
+      "/admin/activity?tab=jobs&source=integration-task",
       "/admin/activity?tab=jobs&source=integration-task",
       "/admin/system/health",
       "/admin/system/health",

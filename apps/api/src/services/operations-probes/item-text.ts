@@ -1,4 +1,8 @@
-import type { AttentionAction } from "@openmapx/core/api-contracts";
+import {
+  ATTENTION_DETAIL_MAX_LENGTH,
+  type AttentionAction,
+  type AttentionInput,
+} from "@openmapx/core/api-contracts";
 
 /**
  * The stored text of an operations item. The title is the only text a
@@ -96,11 +100,17 @@ export const OPERATIONS_ITEM_TEXT = {
     type,
     jobId,
     source,
+    error,
   }: {
     type: string;
     jobId: string;
     source: "application" | "data-manager";
-  }): OperationsItemText => ({ title: `${type} failed`, action: openJob(jobId, source) }),
+    error?: string | null;
+  }): OperationsItemText => ({
+    title: `${type} failed`,
+    ...(error ? { detail: error.slice(0, ATTENTION_DETAIL_MAX_LENGTH) } : {}),
+    action: openJob(jobId, source),
+  }),
   "job-recovery-required": ({
     type,
     jobId,
@@ -111,6 +121,10 @@ export const OPERATIONS_ITEM_TEXT = {
     source: "application" | "data-manager";
   }): OperationsItemText => ({
     title: `A job needs recovery: ${type}`,
+    detail:
+      "Its outcome is unknown. On the host, run `openmapx control status` to see the open " +
+      "operation, then `openmapx control resolve --op <key> --as committed|failed` once you " +
+      "know whether it took effect.",
     action: openJob(jobId, source),
   }),
   "integration-unhealthy": ({ integrationId }: { integrationId: string }): OperationsItemText => {
@@ -123,22 +137,18 @@ export const OPERATIONS_ITEM_TEXT = {
       },
     };
   },
+  // The Activity type of a task run is `<id>:<task>`, and `:` cannot stand in
+  // an action's query, so the link opens the list of every task run.
   "integration-task-failing": ({
     integrationId,
     task,
   }: {
     integrationId: string;
     task: string;
-  }): OperationsItemText => {
-    const type = safeHrefValue(task);
-    return {
-      title: `Task ${task} of ${integrationId} keeps failing`,
-      action: {
-        label: "Open runs",
-        href: `${JOBS_HREF}&source=integration-task${type ? `&type=${type}` : ""}`,
-      },
-    };
-  },
+  }): OperationsItemText => ({
+    title: `Task ${task} of ${integrationId} keeps failing`,
+    action: { label: "Open runs", href: `${JOBS_HREF}&source=integration-task` },
+  }),
   "tls-certificate-expiring": ({ days }: { days: number }): OperationsItemText => ({
     title:
       days < 0
@@ -159,3 +169,21 @@ export const OPERATIONS_ITEM_TEXT = {
     action: openNotificationSettings,
   }),
 } as const;
+
+/** The attention item of an operations key with its stored text. */
+export function operationsItem(
+  key: string,
+  severity: AttentionInput["severity"],
+  text: OperationsItemText,
+  extra: Pick<AttentionInput, "clearance" | "occurrenceRef"> = {},
+): AttentionInput {
+  return {
+    key,
+    severity,
+    source: "operations",
+    title: text.title,
+    ...(text.detail ? { detail: text.detail } : {}),
+    action: text.action,
+    ...extra,
+  };
+}

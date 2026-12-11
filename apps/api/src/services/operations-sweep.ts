@@ -13,7 +13,11 @@ import {
   stepObservation,
 } from "./attention-observations";
 import { isSelfHostedDeployment } from "./deployment-mode";
+import { createCertificateProbe } from "./operations-probes/certificate-probes";
+import { createIntegrationProbe } from "./operations-probes/integration-probes";
+import { createJobProbe } from "./operations-probes/job-probes";
 import { createAgentProbe, createServiceProbe } from "./operations-probes/service-probes";
+import { createStorageProbe } from "./operations-probes/storage-probes";
 import { registerPeriodicTask } from "./scheduler";
 
 export const OPERATIONS_SWEEP_TASK = "operations-sweep";
@@ -73,7 +77,14 @@ export class UnownedReadingError extends Error {
 }
 
 /** The probes of the sweep, run in this order. */
-export const OPERATIONS_PROBES: Probe[] = [createAgentProbe(), createServiceProbe()];
+export const OPERATIONS_PROBES: Probe[] = [
+  createAgentProbe(),
+  createServiceProbe(),
+  createStorageProbe(),
+  createJobProbe(),
+  createIntegrationProbe(),
+  createCertificateProbe(),
+];
 
 function warn(fields: Record<string, unknown>, message: string): void {
   processLogger.warn({ task: OPERATIONS_SWEEP_TASK, ...fields }, message);

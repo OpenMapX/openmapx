@@ -36,6 +36,7 @@
       "TRUST_PROXY_RANGES": "${TRUST_PROXY_RANGES:-uniquelocal}",
       "DOMAIN": "${DOMAIN:-localhost}",
       "OPENMAPX_INSTANCE_DIR": "${OPENMAPX_HOST_DIR:-}",
+      "OPENMAPX_PROXY_NETWORK": "${OPENMAPX_PROXY_NETWORK:-}",
       "OPENMAPX_CUSTOM_INTEGRATIONS_DIR": "${OPENMAPX_CUSTOM_INTEGRATIONS_DIR:-/app/custom_integrations}",
       "OPENMAPX_SAFE_MODE": "${OPENMAPX_SAFE_MODE:-}",
       "OPENMAPX_API_RUNTIME_DIR": "/var/lib/openmapx/runtime",

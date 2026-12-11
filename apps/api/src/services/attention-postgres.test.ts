@@ -8,8 +8,10 @@ import { acknowledgeAttention, listAttention, raiseAttention, resolveAttention }
 import { createDatabaseObservationStore, pruneAttentionState } from "./attention-observations";
 import { evaluateBackupAttention } from "./backup-attention";
 import { applyTargetRetention, readTargetRuns, recordTargetRun } from "./backup-targets/retention";
+import { readIntegrationTaskRuns } from "./operations-probes/integration-probes";
+import { createJobProbe, readJobRows } from "./operations-probes/job-probes";
 import { readLastLifecycleJobs } from "./operations-probes/service-probes";
-import { readMonitoringPause } from "./operations-sweep";
+import { readMonitoringPause, runOperationsSweep } from "./operations-sweep";
 
 const dbDescribe = process.env.OPENMAPX_RUN_DATABASE_TESTS === "1" ? describe : describe.skip;
 
@@ -615,6 +617,122 @@ dbDescribe("stored attention list", () => {
         photon: "service.restart:succeeded",
         otp: "service.apply:succeeded",
       });
+    });
+
+    /** A job that ran and ended `status` the given minutes ago. */
+    async function finishedJob(
+      type: string,
+      status: string,
+      minutesAgo: number,
+      payload: unknown = {},
+    ): Promise<string> {
+      const id = await insertJob({ type, status: "running", payload });
+      await fixture.sql`
+        UPDATE admin_job SET status = ${status}, error = ${status === "failed" ? "agent refused" : null},
+          finished_at = now() - ${`${minutesAgo} minutes`}::interval
+        WHERE id = ${id}`;
+      return id;
+    }
+
+    it("does not raise an acknowledged failure again, and raises the next one", async () => {
+      const key = "job-failed:application:service.restart";
+      const sweepOnce = () =>
+        runOperationsSweep({
+          probes: [createJobProbe((now) => readJobRows(now, fixture.db))],
+          store: createDatabaseObservationStore(fixture.db),
+          attention: {
+            raise: (input) => raiseAttention(input, fixture.db),
+            resolve: (resolved) => resolveAttention(resolved, fixture.db),
+          },
+          pause: { paused: false, since: null },
+          selfHosted: true,
+          now: new Date(),
+          signal: new AbortController().signal,
+        });
+      await finishedJob("service.restart", "failed", 60, { service: "photon" });
+      await sweepOnce();
+      expect(await listAttention(fixture.db)).toEqual([
+        expect.objectContaining({ key, severity: "warning", clearance: "acknowledge" }),
+      ]);
+      expect(await acknowledgeAttention(key, fixture.db)).toBe(true);
+      await sweepOnce();
+      expect(await listAttention(fixture.db)).toEqual([]);
+      const next = await finishedJob("service.restart", "failed", 1, { service: "photon" });
+      await sweepOnce();
+      expect(await listAttention(fixture.db)).toEqual([
+        expect.objectContaining({ key, acknowledgedAt: null }),
+      ]);
+      const [stored] = await fixture.sql<{ occurrence_ref: string }[]>`
+        SELECT occurrence_ref FROM attention_item WHERE key = ${key}`;
+      expect(stored?.occurrence_ref).toBe(next);
+    });
+
+    it("reads the jobs of the last week, running jobs with an observation and interrupted data jobs", async () => {
+      const failed = await finishedJob("service.restart", "failed", 2 * 24 * 60, {
+        service: "photon",
+        initiator: "watchdog",
+      });
+      await finishedJob("service.start", "succeeded", 8 * 24 * 60, { service: "photon" });
+      const parked = await insertJob({
+        type: "service.apply",
+        status: "running",
+        payload: { service: "otp" },
+        result: { observation: { reason: "recovery_required" } },
+      });
+      await insertJob({ type: "service.stop", status: "running", payload: { service: "otp" } });
+      await insertJob({ type: "service.stop", status: "queued", payload: { service: "web" } });
+
+      const rows = await readJobRows(new Date(), fixture.db);
+      expect(rows.sort((a, b) => a.type.localeCompare(b.type))).toEqual([
+        {
+          id: parked,
+          source: "application",
+          type: "service.apply",
+          status: "running",
+          finishedAt: null,
+          error: null,
+          initiator: null,
+          observationReason: "recovery_required",
+        },
+        {
+          id: failed,
+          source: "application",
+          type: "service.restart",
+          status: "failed",
+          finishedAt: expect.any(Date),
+          error: "agent refused",
+          initiator: "watchdog",
+          observationReason: null,
+        },
+      ]);
+      const failedRow = rows.find((row) => row.id === failed);
+      expect(Date.now() - (failedRow?.finishedAt?.getTime() ?? 0)).toBeGreaterThan(47 * 3_600_000);
+    });
+
+    it("reads the three newest finished runs of each scheduled task", async () => {
+      await fixture.sql`DELETE FROM integration_task_run`;
+      try {
+        await fixture.sql`
+          INSERT INTO integration_task_run (integration_id, task_name, status, started_at, finished_at)
+          VALUES
+            ('demo', 'nightly-sync', 'succeeded', now() - interval '4 hours', now() - interval '4 hours'),
+            ('demo', 'nightly-sync', 'failed', now() - interval '3 hours', now() - interval '3 hours'),
+            ('demo', 'nightly-sync', 'failed', now() - interval '2 hours', now() - interval '2 hours'),
+            ('demo', 'nightly-sync', 'failed', now() - interval '1 hour', now() - interval '1 hour'),
+            ('demo', 'nightly-sync', 'running', now(), NULL),
+            ('demo', 'refresh', 'succeeded', now() - interval '1 hour', now() - interval '1 hour')`;
+        const runs = await readIntegrationTaskRuns(fixture.db);
+        expect([...runs].sort((a, b) => a.taskName.localeCompare(b.taskName))).toEqual([
+          {
+            integrationId: "demo",
+            taskName: "nightly-sync",
+            statuses: ["failed", "failed", "failed"],
+          },
+          { integrationId: "demo", taskName: "refresh", statuses: ["succeeded"] },
+        ]);
+      } finally {
+        await fixture.sql`DELETE FROM integration_task_run`;
+      }
     });
   });
 
