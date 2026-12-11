@@ -308,6 +308,22 @@ describe("integration scheduler", () => {
     expect(other).not.toHaveBeenCalled();
   });
 
+  it("lists the running generation's tasks, not staged or retired ones", () => {
+    stage("nightly-sync", { everyMs: 60_000, deadlineMs: 5_000 });
+    stage("refresh", { everyMs: 60_000, deadlineMs: 5_000 });
+    stage("t", { everyMs: 60_000, deadlineMs: 5_000 }, undefined, newScope("other"));
+    expect(scheduler.activeTasks()).toEqual(new Map());
+    scheduler.activate(["demo"]);
+    expect(scheduler.activeTasks()).toEqual(
+      new Map([["demo", new Set(["nightly-sync", "refresh"])]]),
+    );
+    stage("refresh", { everyMs: 60_000, deadlineMs: 5_000 });
+    scheduler.activate(["demo"]);
+    expect(scheduler.activeTasks()).toEqual(new Map([["demo", new Set(["refresh"])]]));
+    scheduler.retire("demo");
+    expect(scheduler.activeTasks()).toEqual(new Map());
+  });
+
   it("records a rejection as failed and keeps the process alive", async () => {
     vi.useFakeTimers();
     const unhandled = vi.fn();

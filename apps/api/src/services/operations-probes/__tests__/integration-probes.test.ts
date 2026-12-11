@@ -89,7 +89,6 @@ describe("integrationReadings", () => {
         "integration-unhealthy:gone",
         "integration-task-failing:gone:refresh",
         "integration-unhealthy:kept",
-        "integration-task-failing:kept:refresh",
       ]),
     });
     expect(out.gone).toEqual([
@@ -99,6 +98,40 @@ describe("integrationReadings", () => {
       "integration-task-failing:gone:refresh",
     ]);
     expect(out.readings.map((r) => r.key)).toEqual(["integration-unhealthy:kept"]);
+  });
+
+  it("forgets a task with no runs left, or one its integration no longer declares", () => {
+    const failing = ["failed", "failed", "failed"];
+    const out = integrationReadings({
+      ...base({
+        taskRuns: [
+          { integrationId: "demo", taskName: "nightly-sync", statuses: failing },
+          { integrationId: "demo", taskName: "renamed", statuses: failing },
+          { integrationId: "demo", taskName: "mixed", statuses: ["failed", "succeeded", "failed"] },
+        ],
+      }),
+      declaredTasks: new Map([["demo", new Set(["nightly-sync", "mixed", "pruned"])]]),
+      storedKeys: new Set([
+        "integration-task-failing:demo:nightly-sync",
+        "integration-task-failing:demo:renamed",
+        "integration-task-failing:demo:mixed",
+        "integration-task-failing:demo:pruned",
+      ]),
+    });
+    expect(out.readings.map((r) => [r.key, r.kind])).toEqual([
+      ["integration-task-failing:demo:nightly-sync", "bad"],
+    ]);
+    expect(out.gone).toEqual([
+      "integration-task-failing:demo:renamed",
+      "integration-task-failing:demo:pruned",
+    ]);
+    const undeclaredKnown = integrationReadings({
+      ...base({
+        taskRuns: [{ integrationId: "demo", taskName: "renamed", statuses: failing }],
+      }),
+      storedKeys: new Set(["integration-task-failing:demo:renamed"]),
+    });
+    expect(undeclaredKnown.gone).toEqual([]);
   });
 
   it("skips an id that cannot form an attention key", () => {

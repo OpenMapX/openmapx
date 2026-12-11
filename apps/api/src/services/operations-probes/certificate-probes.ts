@@ -80,11 +80,13 @@ export function certificateReadings(certificate: PeerCertificate | null, now: Da
 /**
  * The certificate Traefik presents for `domain`, read over the shared
  * network without verifying it; null when the connection fails, times out
- * after ten seconds or is aborted.
+ * after ten seconds or is aborted. `target` replaces Traefik's address and
+ * the timeout, for tests.
  */
 export function readTraefikCertificate(
   domain: string,
   signal: AbortSignal,
+  target: { host?: string; port?: number; timeoutMs?: number } = {},
 ): Promise<PeerCertificate | null> {
   return new Promise((resolve) => {
     if (signal.aborted) {
@@ -92,8 +94,8 @@ export function readTraefikCertificate(
       return;
     }
     const socket = connect({
-      host: coreServices.serviceNetworkAlias("traefik"),
-      port: TLS_PORT,
+      host: target.host ?? coreServices.serviceNetworkAlias("traefik"),
+      port: target.port ?? TLS_PORT,
       servername: domain,
       rejectUnauthorized: false,
     });
@@ -107,7 +109,8 @@ export function readTraefikCertificate(
       resolve(value);
     };
     const abort = () => finish(null);
-    const timer = setTimeout(abort, CONNECT_TIMEOUT_MS);
+    const timer = setTimeout(abort, target.timeoutMs ?? CONNECT_TIMEOUT_MS);
+    timer.unref();
     signal.addEventListener("abort", abort, { once: true });
     socket.once("error", abort);
     socket.once("secureConnect", () => {

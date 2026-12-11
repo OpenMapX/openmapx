@@ -1,5 +1,6 @@
 import type { AttentionInput } from "@openmapx/core/api-contracts";
 import { attentionUpsertStatement } from "@openmapx/core/attention";
+import { RESTORED_JOB_FAILURE_REASON } from "@openmapx/core/jobs";
 import postgres from "postgres";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fakeBackupTarget } from "../__tests__/support/fake-backup-target";
@@ -9,7 +10,7 @@ import { createDatabaseObservationStore, pruneAttentionState } from "./attention
 import { evaluateBackupAttention } from "./backup-attention";
 import { applyTargetRetention, readTargetRuns, recordTargetRun } from "./backup-targets/retention";
 import { readIntegrationTaskRuns } from "./operations-probes/integration-probes";
-import { createJobProbe, readJobRows } from "./operations-probes/job-probes";
+import { createJobProbe, jobReadings, readJobRows } from "./operations-probes/job-probes";
 import { readLastLifecycleJobs } from "./operations-probes/service-probes";
 import { readMonitoringPause, runOperationsSweep } from "./operations-sweep";
 
@@ -360,7 +361,7 @@ dbDescribe("stored attention list", () => {
         INSERT INTO admin_job (type, status, payload, result, started_at)
         VALUES (${job.type}, ${job.status}, ${JSON.stringify(job.payload)}::jsonb,
           ${job.result === undefined ? null : JSON.stringify(job.result)}::jsonb,
-          ${job.status === "queued" ? null : (job.startedAt ?? new Date())})
+          ${job.status === "queued" ? null : (job.startedAt ?? new Date()).toISOString()}::timestamptz)
         RETURNING id`;
       if (!row) throw new Error("no job");
       return row.id;
@@ -682,31 +683,106 @@ dbDescribe("stored attention list", () => {
       await insertJob({ type: "service.stop", status: "running", payload: { service: "otp" } });
       await insertJob({ type: "service.stop", status: "queued", payload: { service: "web" } });
 
-      const rows = await readJobRows(new Date(), fixture.db);
-      expect(rows.sort((a, b) => a.type.localeCompare(b.type))).toEqual([
-        {
-          id: parked,
-          source: "application",
-          type: "service.apply",
-          status: "running",
-          finishedAt: null,
-          error: null,
-          initiator: null,
-          observationReason: "recovery_required",
-        },
-        {
-          id: failed,
-          source: "application",
-          type: "service.restart",
+      await fixture.sql`DELETE FROM data_manager.job`;
+      let dataJobs = 0;
+      /** A data job; an unfinished one carries an execution row, as the table requires. */
+      const insertDataJob = async (job: {
+        kind: string;
+        status: string;
+        minutesAgo: number | null;
+        metadata?: unknown;
+      }): Promise<string> => {
+        dataJobs += 1;
+        const execution = job.minutesAgo === null ? "{}" : null;
+        const [row] = await fixture.sql<{ id: string }[]>`
+          INSERT INTO data_manager.job (kind, status, trigger, metadata, operation_key,
+            operation_fingerprint, execution_fingerprint, admitted_at, deadline_at, finished_at,
+            execution_input, execution_state, execution_ref, execution_admission, execution_progress)
+          VALUES (${job.kind}, ${job.status}, 'cron',
+            ${job.metadata === undefined ? null : JSON.stringify(job.metadata)}::jsonb,
+            ${`opk1_readjobrowscase${String(dataJobs).padStart(4, "0")}`},
+            ${"a".repeat(64)}, ${"b".repeat(64)}, now() - interval '1 day', now() + interval '1 day',
+            now() - ${job.minutesAgo === null ? null : `${job.minutesAgo} minutes`}::interval,
+            '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, ${execution}::jsonb, ${execution}::jsonb)
+          RETURNING id`;
+        if (!row) throw new Error("no data job");
+        return row.id;
+      };
+      try {
+        const restored = await insertDataJob({
+          kind: "transit-sync",
           status: "failed",
-          finishedAt: expect.any(Date),
-          error: "agent refused",
-          initiator: "watchdog",
+          minutesAgo: 30,
+          metadata: { failureReason: RESTORED_JOB_FAILURE_REASON },
+        });
+        const partial = await insertDataJob({
+          kind: "overture-import",
+          status: "partially_succeeded",
+          minutesAgo: 20,
+        });
+        const interrupted = await insertDataJob({
+          kind: "download-osm",
+          status: "interrupted",
+          minutesAgo: null,
+        });
+        await insertDataJob({ kind: "download-osm", status: "running", minutesAgo: null });
+        await insertDataJob({ kind: "transit-sync", status: "succeeded", minutesAgo: 8 * 24 * 60 });
+
+        const rows = await readJobRows(new Date(), fixture.db);
+        const dataRow = (id: string, type: string, status: string, error: string | null) => ({
+          id,
+          source: "data-manager",
+          type,
+          status,
+          finishedAt: status === "interrupted" ? null : expect.any(Date),
+          error,
+          initiator: null,
           observationReason: null,
-        },
-      ]);
-      const failedRow = rows.find((row) => row.id === failed);
-      expect(Date.now() - (failedRow?.finishedAt?.getTime() ?? 0)).toBeGreaterThan(47 * 3_600_000);
+        });
+        expect(rows.sort((a, b) => a.type.localeCompare(b.type))).toEqual([
+          dataRow(interrupted, "download-osm", "interrupted", null),
+          dataRow(partial, "overture-import", "partially_succeeded", null),
+          {
+            id: parked,
+            source: "application",
+            type: "service.apply",
+            status: "running",
+            finishedAt: null,
+            error: null,
+            initiator: null,
+            observationReason: "recovery_required",
+          },
+          {
+            id: failed,
+            source: "application",
+            type: "service.restart",
+            status: "failed",
+            finishedAt: expect.any(Date),
+            error: "agent refused",
+            initiator: "watchdog",
+            observationReason: null,
+          },
+          dataRow(restored, "transit-sync", "failed", RESTORED_JOB_FAILURE_REASON),
+        ]);
+        const failedRow = rows.find((row) => row.id === failed);
+        expect(Date.now() - (failedRow?.finishedAt?.getTime() ?? 0)).toBeGreaterThan(
+          47 * 3_600_000,
+        );
+        // The restored failure and the watchdog's job raise nothing.
+        expect(
+          jobReadings(rows, new Date(), new Set())
+            .readings.map((reading) => [reading.key, reading.kind])
+            .sort(),
+        ).toEqual(
+          [
+            ["job-failed:data-manager:overture-import", "good"],
+            [`job-recovery-required:${interrupted}`, "bad"],
+            [`job-recovery-required:${parked}`, "bad"],
+          ].sort(),
+        );
+      } finally {
+        await fixture.sql`DELETE FROM data_manager.job`;
+      }
     });
 
     it("reads the three newest finished runs of each scheduled task", async () => {

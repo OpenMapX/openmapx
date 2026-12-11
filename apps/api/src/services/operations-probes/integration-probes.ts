@@ -17,6 +17,8 @@ export interface IntegrationProbeInput {
   health: (id: string) => { status: string } | undefined;
   /** The statuses of each task's finished runs, newest first, at most three. */
   taskRuns: ReadonlyArray<{ integrationId: string; taskName: string; statuses: string[] }>;
+  /** The scheduled tasks each running integration declares; when given, other tasks are gone. */
+  declaredTasks?: ReadonlyMap<string, ReadonlySet<string>>;
   storedKeys: ReadonlySet<string>;
 }
 
@@ -56,10 +58,14 @@ export function integrationReadings(input: IntegrationProbeInput): ProbeOutput {
       readings.push({ key, kind: "good", rule: UNHEALTHY_RULE });
     }
   }
+  const declared = (integrationId: string, taskName: string) =>
+    !input.declaredTasks || input.declaredTasks.get(integrationId)?.has(taskName) === true;
+  const judged = new Set<string>();
   for (const run of input.taskRuns) {
-    if (!enabled.has(run.integrationId)) continue;
+    if (!enabled.has(run.integrationId) || !declared(run.integrationId, run.taskName)) continue;
     const key = `${TASK_FAILING}${run.integrationId}:${run.taskName}`;
     if (!ATTENTION_KEY_PATTERN.test(key)) continue;
+    judged.add(key);
     const newest = run.statuses.slice(0, FAILED_RUNS);
     if (newest.length === FAILED_RUNS && newest.every((status) => status === "failed")) {
       const text = OPERATIONS_ITEM_TEXT["integration-task-failing"]({
@@ -76,9 +82,12 @@ export function integrationReadings(input: IntegrationProbeInput): ProbeOutput {
       readings.push({ key, kind: "good", rule: TASK_RULE });
     }
   }
+  // A task with no finished runs left, or one its integration no longer
+  // declares, has no subject to judge any more.
   const gone = [...input.storedKeys].filter((key) => {
     const id = integrationIdOf(key);
-    return id !== null && !enabled.has(id);
+    if (id === null) return false;
+    return !enabled.has(id) || (key.startsWith(TASK_FAILING) && !judged.has(key));
   });
   return { readings, gone };
 }
@@ -116,15 +125,18 @@ export type IntegrationProbeGather = () => Promise<Omit<IntegrationProbeInput, "
  * that process's health cache.
  */
 async function gatherIntegrationInput(): Promise<Omit<IntegrationProbeInput, "storedKeys">> {
-  const [{ getAllIntegrations }, { getCachedHealthStatus }] = await Promise.all([
-    import("../../integration-host"),
-    import("../integration-health"),
-  ]);
+  const [{ activeIntegrationTasks, getAllIntegrations }, { getCachedHealthStatus }] =
+    await Promise.all([import("../../integration-host"), import("../integration-health")]);
   const integrations = getAllIntegrations().map((integration) => ({
     id: integration.id,
     enabled: integration.enabled,
   }));
-  return { integrations, health: getCachedHealthStatus, taskRuns: await readIntegrationTaskRuns() };
+  return {
+    integrations,
+    health: getCachedHealthStatus,
+    taskRuns: await readIntegrationTaskRuns(),
+    declaredTasks: activeIntegrationTasks(),
+  };
 }
 
 /** The probe that raises `integration-unhealthy:<id>` and `integration-task-failing:<id>:<task>`. */

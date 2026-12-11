@@ -1347,6 +1347,11 @@ function integrationScheduler(): IntegrationScheduler {
   return scheduler;
 }
 
+/** The scheduled tasks the running integrations declared, by integration id. */
+export function activeIntegrationTasks(): Map<string, Set<string>> {
+  return scheduler ? scheduler.activeTasks() : new Map();
+}
+
 /**
  * Fails the task runs a previous API process left running. The server calls
  * it once at boot, before the first generation starts its tasks.

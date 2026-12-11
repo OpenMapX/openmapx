@@ -1,4 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { execFileSync } from "node:child_process";
+import { X509Certificate } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  type AddressInfo,
+  createServer as createTcpServer,
+  type Server,
+  type Socket,
+} from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer as createTlsServer } from "node:tls";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createSweepHarness } from "../../__tests__/sweep-harness";
 import {
   CERTIFICATE_PROBE_INTERVAL_MS,
@@ -6,6 +18,7 @@ import {
   certificateReadings,
   createCertificateProbe,
   type PeerCertificate,
+  readTraefikCertificate,
 } from "../certificate-probes";
 
 const NOW = new Date("2026-12-01T12:00:00.000Z");
@@ -169,5 +182,129 @@ describe("createCertificateProbe", () => {
     const notSelfHosted = createSweepHarness({ now: NOW, selfHosted: false });
     await notSelfHosted.run([createCertificateProbe({ read, settings: () => settings })]);
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("readTraefikCertificate", () => {
+  let directory: string;
+  let key: string;
+  let cert: string;
+  const servers: Server[] = [];
+
+  const listen = (server: Server) =>
+    new Promise<number>((resolve) => {
+      servers.push(server);
+      server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port));
+    });
+  const close = (server: Server) => new Promise<void>((resolve) => server.close(() => resolve()));
+
+  beforeAll(() => {
+    // A certificate issued by itself, as Traefik's default certificate is.
+    directory = mkdtempSync(join(tmpdir(), "openmapx-tls-"));
+    execFileSync(
+      "openssl",
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:prime256v1",
+        "-nodes",
+        "-subj",
+        "/CN=TRAEFIK DEFAULT CERT",
+        "-days",
+        "30",
+        "-keyout",
+        join(directory, "key.pem"),
+        "-out",
+        join(directory, "cert.pem"),
+      ],
+      { stdio: "ignore" },
+    );
+    key = readFileSync(join(directory, "key.pem"), "utf8");
+    cert = readFileSync(join(directory, "cert.pem"), "utf8");
+  });
+
+  afterAll(async () => {
+    for (const server of servers) if (server.listening) await close(server);
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it("reads the certificate the server presents, without verifying it", async () => {
+    let servername: string | undefined;
+    const server = createTlsServer(
+      {
+        key,
+        cert,
+        // Called during the handshake, before the client can close the connection.
+        SNICallback: (name, callback) => {
+          servername = name;
+          callback(null, undefined);
+        },
+      },
+      (socket) => socket.end(),
+    );
+    const port = await listen(server);
+    const read = await readTraefikCertificate("maps.example.org", new AbortController().signal, {
+      host: "127.0.0.1",
+      port,
+    });
+    const expected = new X509Certificate(cert);
+    expect(read).toEqual({
+      validTo: expected.validToDate,
+      issuer: "CN=TRAEFIK DEFAULT CERT",
+      subject: "CN=TRAEFIK DEFAULT CERT",
+    });
+    expect(servername).toBe("maps.example.org");
+    expect(certificateReadings(read, new Date())).toContainEqual(
+      expect.objectContaining({ key: "tls-certificate-untrusted", kind: "bad" }),
+    );
+  });
+
+  it("gives null for a closed port", async () => {
+    const server = createTcpServer();
+    const port = await listen(server);
+    await close(server);
+    await expect(
+      readTraefikCertificate("maps.example.org", new AbortController().signal, {
+        host: "127.0.0.1",
+        port,
+      }),
+    ).resolves.toBeNull();
+  });
+
+  it("gives null and closes the connection when the handshake does not finish in time", async () => {
+    let accepted: Socket | undefined;
+    let closedByPeer!: () => void;
+    const closed = new Promise<void>((resolve) => {
+      closedByPeer = resolve;
+    });
+    // Accepts the connection and never answers the handshake.
+    const server = createTcpServer((socket) => {
+      accepted = socket;
+      socket.on("close", () => closedByPeer());
+      // Read and drop the client's hello, so the client's close is seen.
+      socket.resume();
+    });
+    const port = await listen(server);
+    const started = Date.now();
+    const read = await readTraefikCertificate("maps.example.org", new AbortController().signal, {
+      host: "127.0.0.1",
+      port,
+      timeoutMs: 200,
+    });
+    expect(read).toBeNull();
+    expect(Date.now() - started).toBeLessThan(5_000);
+    await closed;
+    expect(accepted?.destroyed).toBe(true);
+  });
+
+  it("gives null at once for an aborted signal", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      readTraefikCertificate("maps.example.org", controller.signal, { host: "127.0.0.1", port: 1 }),
+    ).resolves.toBeNull();
   });
 });
