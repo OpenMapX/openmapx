@@ -553,18 +553,24 @@ async function planAndSend(
     const sender = context.sendWebhook ?? httpWebhookSender;
     if (!url || context.signal?.aborted) return null;
     try {
-      outcome = await sender(url, {
-        batchId: uuidv7(),
-        sentAt: at.toISOString(),
-        items: entries.map((entry) => ({
-          id: entry.row.id,
-          key: entry.row.attentionKey,
-          severity: entry.severity,
-          title: entry.title,
-          raisedAt: entry.raisedAt,
-        })),
-      });
+      outcome = await sender(
+        url,
+        {
+          batchId: uuidv7(),
+          sentAt: at.toISOString(),
+          items: entries.map((entry) => ({
+            id: entry.row.id,
+            key: entry.row.attentionKey,
+            severity: entry.severity,
+            title: entry.title,
+            raisedAt: entry.raisedAt,
+          })),
+        },
+        { signal: context.signal },
+      );
     } catch (error) {
+      // A stopped run leaves its claim to the stale rule rather than counting an attempt.
+      if (context.signal?.aborted) return null;
       outcome = { ok: false, code: errorNameCode(error, "NOTIFICATION_DELIVERY_FAILED") };
     }
   }

@@ -829,14 +829,16 @@ function TestNotificationSection() {
       >
         {t("notifications.sendTest")}
       </Button>
-      {send.isSuccess && (
-        <Stack
-          role="status"
-          aria-label={t("notifications.testResults")}
-          direction="row"
-          sx={{ gap: 1, flexWrap: "wrap" }}
-        >
-          {(["email", "webhook"] as const).map((channel) => (
+      {/* Mounted before any result, so screen readers announce what appears in it. */}
+      <Stack
+        role="status"
+        aria-live="polite"
+        aria-label={t("notifications.testResults")}
+        direction="row"
+        sx={{ gap: 1, flexWrap: "wrap" }}
+      >
+        {send.isSuccess &&
+          (["email", "webhook"] as const).map((channel) => (
             <Chip
               key={channel}
               size="small"
@@ -847,13 +849,12 @@ function TestNotificationSection() {
               })}`}
             />
           ))}
-        </Stack>
-      )}
-      {send.isError && (
-        <Typography variant="caption" color="error">
-          {t("notifications.testFailed")}
-        </Typography>
-      )}
+        {send.isError && (
+          <Typography variant="caption" color="error">
+            {t("notifications.testFailed")}
+          </Typography>
+        )}
+      </Stack>
     </Stack>
   );
 }

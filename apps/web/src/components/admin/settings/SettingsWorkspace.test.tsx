@@ -123,9 +123,10 @@ describe("notifications settings", () => {
   ] as const)("shows each channel's test result in %s", async (state, email, webhook) => {
     const requests = renderNotifications(state);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Send test notification" }));
-    const result = await screen.findByRole("status", { name: "Test notification" });
-    expect(within(result).getByText(`Email: ${email}`)).toBeTruthy();
+    const button = await screen.findByRole("button", { name: "Send test notification" });
+    const result = screen.getByRole("status", { name: "Test notification" });
+    await user.click(button);
+    expect(await within(result).findByText(`Email: ${email}`)).toBeTruthy();
     expect(within(result).getByText(`Webhook: ${webhook}`)).toBeTruthy();
     expect(requests).toContain("POST /api/admin/attention/test-notification");
   });
@@ -133,9 +134,14 @@ describe("notifications settings", () => {
   it("says when the test could not be sent at all", async () => {
     renderNotifications("webhook", 429);
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Send test notification" }));
-    expect(await screen.findByText(/The test notification could not be sent/)).toBeTruthy();
-    expect(screen.queryByRole("status", { name: "Test notification" })).toBeNull();
+    const button = await screen.findByRole("button", { name: "Send test notification" });
+    // One live region is mounted before the request, so its later text is announced.
+    const region = screen.getByRole("status", { name: "Test notification" });
+    expect(region).toHaveAttribute("aria-live", "polite");
+    expect(region).toBeEmptyDOMElement();
+    await user.click(button);
+    expect(await within(region).findByText(/The test notification could not be sent/)).toBeTruthy();
+    expect(within(region).queryByText(/Email:/)).toBeNull();
   });
 
   it("links to the email settings while mail is not configured", async () => {

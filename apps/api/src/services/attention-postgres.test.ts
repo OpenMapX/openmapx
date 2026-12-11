@@ -1105,8 +1105,17 @@ dbDescribe("stored attention list", () => {
     // database's own now() keeps real time, a second ahead of it.
     const advance = (ms: number) => vi.setSystemTime(Date.now() + ms);
 
+    // The administrators a case inserted, deleted before the next case. The
+    // database refuses to remove its last active administrator, so a keeper
+    // without an address stays, and earlier blocks' administrators are banned
+    // once so that they receive nothing here.
+    const inserted: string[] = [];
+    async function insertUsers(rows: (typeof user.$inferInsert)[]) {
+      await fixture.db.insert(user).values(rows);
+      inserted.push(...rows.map((row) => row.id));
+    }
     async function admins(...emails: string[]) {
-      await fixture.db.insert(user).values(
+      await insertUsers(
         emails.map((email, index) => ({
           id: `notify-admin-${index}`,
           name: `Admin ${index}`,
@@ -1115,6 +1124,14 @@ dbDescribe("stored attention list", () => {
         })),
       );
     }
+
+    beforeAll(async () => {
+      await fixture.sql`UPDATE "user" SET email = 'cleared+' || id || '@example.invalid' WHERE email = ''`;
+      await fixture.db
+        .insert(user)
+        .values({ id: "notify-keeper", name: "Keeper", email: "", role: "admin" });
+      await fixture.sql`UPDATE "user" SET banned = true WHERE role = 'admin' AND id <> 'notify-keeper'`;
+    });
 
     async function rows(filter: { channel?: string; key?: string; severity?: string } = {}) {
       const all = await fixture.sql<
@@ -1144,7 +1161,8 @@ dbDescribe("stored attention list", () => {
       vi.setSystemTime(Date.now() - 1_000);
       sendEmail.mockReset().mockResolvedValue(undefined);
       sendWebhook.mockReset().mockResolvedValue({ ok: true });
-      await fixture.sql`DELETE FROM "user" WHERE role = 'admin'`;
+      if (inserted.length > 0)
+        await fixture.sql`DELETE FROM "user" WHERE id IN ${fixture.sql(inserted.splice(0))}`;
     });
     afterEach(() => {
       vi.useRealTimers();
@@ -1253,6 +1271,22 @@ dbDescribe("stored attention list", () => {
       expect(sendEmail).toHaveBeenCalledTimes(2);
     });
 
+    it("passes its signal to the webhook and leaves an aborted call's claim to the stale rule", async () => {
+      const controller = new AbortController();
+      sendWebhook.mockImplementation(async (_url, _batch, options) => {
+        expect(options?.signal).toBe(controller.signal);
+        controller.abort();
+        throw controller.signal.reason;
+      });
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(300_000);
+      await dispatchAttentionNotifications({ ...deps(), signal: controller.signal });
+      expect(sendWebhook).toHaveBeenCalledTimes(1);
+      expect(
+        (await rows({ channel: "webhook" })).map((row) => [row.status, row.last_error_code]),
+      ).toEqual([["sending", null]]);
+    });
+
     it("sends nothing for an item that resolves within five minutes", async () => {
       await raiseAttention(disk("warning"), fixture.db);
       await resolveAttention("storage-low:data", fixture.db);
@@ -1266,13 +1300,15 @@ dbDescribe("stored attention list", () => {
 
     it("batches due items into one mail per recipient and one webhook call", async () => {
       await admins("a@example.net", "b@example.net");
-      await fixture.db.insert(user).values({
-        id: "notify-banned",
-        name: "Banned",
-        email: "banned@example.net",
-        role: "admin",
-        banned: true,
-      });
+      await insertUsers([
+        {
+          id: "notify-banned",
+          name: "Banned",
+          email: "banned@example.net",
+          role: "admin",
+          banned: true,
+        },
+      ]);
       await raiseAttention(disk("warning"), fixture.db);
       await raiseAttention(unhealthy("valhalla"), fixture.db);
       advance(300_000);

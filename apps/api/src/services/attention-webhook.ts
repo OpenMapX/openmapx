@@ -17,19 +17,24 @@ export interface WebhookBatch {
   }>;
 }
 
-/** `code`: `http_<status>` for any non-2xx answer, or `timeout`, `refused`, `dns`. */
+/**
+ * `code`: `http_<status>` for any non-2xx answer, or `timeout`, `refused`,
+ * `dns`. Once `signal` is aborted the sender rethrows its reason instead.
+ */
 export type WebhookSender = (
   url: string,
   batch: WebhookBatch,
+  options?: { signal?: AbortSignal },
 ) => Promise<{ ok: true } | { ok: false; code: string }>;
 
 /**
  * The webhook document, format `openmapx-attention` version 1. Receivers parse
  * it, so its field set and the form of `message` never change within version 1.
+ * Without a domain `url` is null, as the email then carries no link.
  */
 export function webhookBody(
   batch: WebhookBatch,
-  domain: string,
+  domain: string | undefined,
 ): {
   format: "openmapx-attention";
   version: 1;
@@ -41,13 +46,14 @@ export function webhookBody(
     key: string;
     severity: string;
     title: string;
-    url: string;
+    url: string | null;
     raisedAt: string;
   }>;
 } {
   const n = batch.items.length;
   const titles = batch.items.map((item) => item.title);
-  const url = `https://${domain}/admin`;
+  const host = domain?.trim();
+  const url = host ? `https://${host}/admin` : null;
   return {
     format: "openmapx-attention",
     version: 1,
@@ -82,21 +88,25 @@ function failed(code: string): { ok: false; code: string } {
  * and counts as a failure. Neither the URL nor the response body is returned,
  * logged or stored.
  */
-export const sendWebhook: WebhookSender = async (url, batch) => {
+export const sendWebhook: WebhookSender = async (url, batch, options) => {
   let hostname: string;
   try {
     hostname = new URL(url).hostname;
   } catch {
     return failed("refused");
   }
+  const signal = options?.signal;
   try {
-    const { status } = await safePostJson(
-      url,
-      webhookBody(batch, process.env.DOMAIN?.trim() || "localhost"),
-      { allowPrivateHosts: [hostname], maxRedirects: 0, timeoutMs: WEBHOOK_TIMEOUT_MS },
-    );
+    const { status } = await safePostJson(url, webhookBody(batch, process.env.DOMAIN), {
+      allowPrivateHosts: [hostname],
+      maxRedirects: 0,
+      timeoutMs: WEBHOOK_TIMEOUT_MS,
+      ...(signal ? { signal } : {}),
+    });
     return status >= 200 && status < 300 ? { ok: true } : failed(`http_${status}`);
   } catch (error) {
+    // A stopped run is not a delivery failure: its claim is requeued when stale.
+    if (signal?.aborted) throw signal.reason;
     return failed(error instanceof SafePostError ? error.code : "refused");
   }
 };

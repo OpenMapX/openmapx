@@ -106,6 +106,23 @@ describe("POST /api/admin/attention/test-notification", () => {
     expect(resolveAttention).not.toHaveBeenCalled();
   });
 
+  it("sends the test even while notifications are off", async () => {
+    settingValues.set("operations.notifySeverity", "off");
+    expect((await test()).json()).toEqual({ email: "sent", webhook: "sent" });
+    expect(sendMail).toHaveBeenCalledTimes(2);
+    expect(sendWebhook).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips email without an administrator address", async () => {
+    adminRecipients.mockResolvedValue([]);
+    expect((await test()).json()).toEqual({ email: "skipped", webhook: "sent" });
+    expect(sendMail).not.toHaveBeenCalled();
+    expect(resolveAttention).toHaveBeenCalledExactlyOnceWith(
+      "notification-delivery-failing:webhook",
+      expect.anything(),
+    );
+  });
+
   it("skips email when the channel is off", async () => {
     settingValues.set("operations.notifyEmail", false);
     expect((await test()).json()).toEqual({ email: "skipped", webhook: "sent" });

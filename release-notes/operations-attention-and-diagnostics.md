@@ -274,8 +274,8 @@ batch is also posted there as one JSON document with `format`
 `openmapx-attention`, `version` 1, a `batchId`, `sentAt`, a one-line `message`
 (`OpenMapX: 2 problems need attention. <title>. <title>.`) and `items`, each
 with the notification's `id` (stable across retries, so a receiver can drop a
-repeat), `key`, `severity`, `title`, `url` (`https://<DOMAIN>/admin`) and
-`raisedAt`. Receivers can rely on these fields within version 1. The request
+repeat), `key`, `severity`, `title`, `url` (`https://<DOMAIN>/admin`, or
+null while `DOMAIN` is unset) and `raisedAt`. Receivers can rely on these fields within version 1. The request
 times out after 10 seconds and never follows a redirect; any answer outside
 2xx, a 3xx included, counts as a failure and is retried like a mail. The URL may
 name a private address, since an administrator entered it; only that host is

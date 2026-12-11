@@ -91,6 +91,14 @@ describe("webhookBody", () => {
       ]);
   });
 
+  it("leaves the link out without a domain instead of naming localhost", () => {
+    for (const domain of [undefined, "", "  "]) {
+      const body = webhookBody(BATCH, domain);
+      expect(body.items.map((item) => item.url)).toEqual([null, null]);
+      expect(Object.keys(body.items[0] ?? {}).sort()).toContain("url");
+    }
+  });
+
   it("words a single problem in the singular", () => {
     const [first] = BATCH.items;
     if (!first) throw new Error("fixture batch is empty");
@@ -118,6 +126,25 @@ describe("sendWebhook", () => {
       webhookBody(BATCH, "maps.example.org"),
       { allowPrivateHosts: ["chat.example"], maxRedirects: 0, timeoutMs: 10_000 },
     );
+  });
+
+  it("sends a null link while DOMAIN is unset", async () => {
+    vi.stubEnv("DOMAIN", "");
+    mockSafePost(async () => ({ status: 204 }));
+    await sendWebhook(HOOK, BATCH);
+    expect(safePostJson.mock.calls[0]?.[1].items[0].url).toBeNull();
+  });
+
+  it("passes the caller's signal and rethrows its abort instead of reporting a failure", async () => {
+    const controller = new AbortController();
+    const reason = new Error("run stopped");
+    safePostJson.mockImplementation(async (_url, _body, options: { signal?: AbortSignal }) => {
+      expect(options.signal).toBe(controller.signal);
+      controller.abort(reason);
+      throw reason;
+    });
+    await expect(sendWebhook(HOOK, BATCH, { signal: controller.signal })).rejects.toBe(reason);
+    expect(JSON.stringify(appLoggerEntries())).not.toContain("run stopped");
   });
 
   it("records only a code when the receiver fails, and logs no URL", async () => {
