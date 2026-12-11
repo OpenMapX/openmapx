@@ -1,6 +1,18 @@
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { crc32, deflateSync } from "node:zlib";
+import { createAttentionFixture } from "./admin-attention-fixtures.mts";
+import {
+  HEALTH_REPORT_ID,
+  HEALTH_STATES,
+  healthFixture,
+  healthReport,
+} from "./admin-health-fixtures.mts";
+import {
+  createNotificationsFixture,
+  notificationState,
+  notificationsOverview,
+} from "./admin-notifications-fixtures.mts";
 import { installedUiCapabilities, installedUiPayload } from "./installed-ui-payload.mts";
 
 /**
@@ -150,8 +162,19 @@ function fixtureApiStatus(raw: string | undefined): number | undefined {
 }
 const apiStatusOverride = fixtureApiStatus(process.env.FIXTURE_API_STATUS);
 
+/** Select a deterministic Health page with FIXTURE_HEALTH_STATE; the default includes a report. */
+const healthState = process.env.FIXTURE_HEALTH_STATE ?? "report";
+if (!HEALTH_STATES.some((state) => state === healthState))
+  throw new Error(`FIXTURE_HEALTH_STATE must be one of ${HEALTH_STATES.join(", ")}.`);
+
 type Body = string | Uint8Array | object | null;
-type Answer = { status?: number; body: Body; contentType?: string; nosniff?: boolean };
+type Answer = {
+  status?: number;
+  body: Body;
+  contentType?: string;
+  nosniff?: boolean;
+  downloadName?: string;
+};
 type Route = (url: URL) => Answer;
 
 const json = (body: Body, status = 200) => ({ status, body });
@@ -458,6 +481,85 @@ const adminFixtures: Record<string, Body> = [
     overrides ? (mergeFixture(fixtures, overrides) as Record<string, Body>) : fixtures,
   baseAdminFixtures,
 );
+/**
+ * `FIXTURE_NOTIFICATIONS_STATE`, the state the Notifications settings page
+ * renders: `email-only` (the default), `webhook` (a webhook URL is set),
+ * `test-sent` (the test reaches both channels), `test-failed` (the webhook
+ * fails the test), `delivery-failing` (email delivery is failing, with its
+ * attention item) or `mail-not-configured` (the group carries that notice).
+ */
+const notificationsState = notificationState(process.env.FIXTURE_NOTIFICATIONS_STATE);
+const notificationsFixture = createNotificationsFixture(
+  notificationsState,
+  adminFixtures["/api/admin/settings"],
+);
+/** empty, mixed, acknowledged, critical or many; unset preserves the default overview items. */
+const attentionFixture = createAttentionFixture(
+  process.env.FIXTURE_ATTENTION_STATE,
+  notificationsOverview(notificationsState, adminFixtures["/api/admin/overview"]),
+);
+/**
+ * `FIXTURE_SERVICE_STATS=unavailable` answers every service's statistics with
+ * 503, as the API does when the operations agent is busy or refuses the read.
+ * Unset, a service with a statistics fixture answers it, measured 12 seconds
+ * ago, and any other service has no reading (404).
+ */
+const serviceStatsState = process.env.FIXTURE_SERVICE_STATS ?? "";
+if (serviceStatsState && serviceStatsState !== "unavailable")
+  throw new Error(
+    `FIXTURE_SERVICE_STATS must be unset or "unavailable", not ${JSON.stringify(serviceStatsState)}.`,
+  );
+const SERVICE_STATS_PATH = /^\/api\/admin\/services\/[a-z0-9-]+\/stats$/;
+const SERVICE_STATS_AGE_MS = 12_000;
+
+function serviceStats(pathname: string): Answer | undefined {
+  if (!SERVICE_STATS_PATH.test(pathname)) return undefined;
+  if (serviceStatsState === "unavailable")
+    return json({ error: "Service statistics are unavailable" }, 503);
+  const reading = adminFixtures[pathname];
+  if (reading === undefined || typeof reading !== "object" || reading === null)
+    return json({ error: "No statistics for this service" }, 404);
+  return json({ ...reading, at: new Date(Date.now() - SERVICE_STATS_AGE_MS).toISOString() });
+}
+
+/** The stored warnings and errors the Application logs tab lists in its stored mode. */
+const STORED_APP_LOGS = {
+  entries: [
+    {
+      id: 88_412,
+      level: "error",
+      source: "jobs",
+      message: "Transit feed import failed: upstream answered 503",
+      time: 1_795_075_200_000,
+      metadata: { feed: "de-vbb" },
+    },
+    {
+      id: 88_377,
+      level: "warn",
+      source: "mail",
+      message: "SMTP delivery took 12 s",
+      time: 1_794_988_800_000,
+    },
+    {
+      id: 87_903,
+      level: "warn",
+      source: "data-manager",
+      message: "OSM extract is 9 days old",
+      time: 1_794_643_200_000,
+    },
+  ],
+  total: 3,
+  sources: ["data-manager", "jobs", "mail"],
+};
+/** A service's Logs tab reads these lines, as the agent's redacted snapshot or stream. */
+const SERVICE_LOGS_PATH = /^\/api\/admin\/services\/([a-z0-9-]+)\/logs$/;
+const SERVICE_LOG_LINES = [
+  "2026-12-11T10:00:00.000Z INFO  listening on :8080",
+  "2026-12-11T10:00:02.418Z INFO  loaded 3 datasets",
+  "2026-12-11T10:05:41.007Z WARN  slow request took 2.3 s token=[REDACTED]",
+  "",
+].join("\n");
+
 const ADMIN_COOKIE = "openmapx-fixture-admin=1";
 const SESSION_ROUTES = new Set(["/api/me", "/api/auth/get-session"]);
 
@@ -486,8 +588,32 @@ function installedUiFile(root: URL, relativePath: string): Answer | undefined {
 }
 
 function resolve(url: URL, request: IncomingMessage): Answer | undefined {
+  const attention = attentionFixture(url.pathname, request.method ?? "GET");
+  if (attention) return attention;
+  const notifications = notificationsFixture(url.pathname, request.method ?? "GET");
+  if (notifications) return notifications;
+  const health = healthFixture(healthState, url, request.method ?? "GET");
+  if (health) return health;
+  if (url.pathname === `/api/admin/system/diagnostics/${HEALTH_REPORT_ID}/report`)
+    return {
+      body: healthReport(),
+      downloadName: "openmapx-diagnostics-fixture.json",
+    };
+  if (url.pathname === "/api/admin/logs" && url.searchParams.get("store") === "stored")
+    return json(STORED_APP_LOGS);
+  const serviceLogs = SERVICE_LOGS_PATH.exec(url.pathname);
+  if (serviceLogs?.[1])
+    return {
+      body: SERVICE_LOG_LINES,
+      contentType: "text/plain; charset=utf-8",
+      ...(url.searchParams.get("download") === "true"
+        ? { downloadName: `${serviceLogs[1]}-20261211T101530Z.log` }
+        : {}),
+    };
   if (BACKUP_LIST_UNAVAILABLE && url.pathname === "/api/admin/services/backups")
     return json({ error: "The operations agent cannot list the backup store" }, 503);
+  const stats = serviceStats(url.pathname);
+  if (stats) return stats;
   const adminFixture = adminFixtures[url.pathname];
   if (
     adminFixture !== undefined &&
@@ -538,6 +664,7 @@ function send(
   body: Body,
   contentType = "application/json",
   nosniff = false,
+  downloadName?: string,
 ): void {
   const allowedOrigin = request.headers.origin;
   response.writeHead(status, {
@@ -545,6 +672,7 @@ function send(
     // What the admin API sends; contracts such as coverage require it.
     "cache-control": "private, no-store",
     ...(nosniff ? { "x-content-type-options": "nosniff" } : {}),
+    ...(downloadName ? { "content-disposition": `attachment; filename="${downloadName}"` } : {}),
     ...(allowedOrigin
       ? {
           "access-control-allow-origin": allowedOrigin,
@@ -568,7 +696,15 @@ const server = createServer((request, response) => {
   }
   const answer = resolve(url, request);
   if (answer) {
-    send(request, response, answer.status ?? 200, answer.body, answer.contentType, answer.nosniff);
+    send(
+      request,
+      response,
+      answer.status ?? 200,
+      answer.body,
+      answer.contentType,
+      answer.nosniff,
+      answer.downloadName,
+    );
     return;
   }
   // Line breaks in a request target would forge extra log lines.

@@ -306,6 +306,7 @@ beforeAll(async () => {
 afterAll(() => app?.close());
 afterEach(async () => {
   (await import("../../services/backup-status")).invalidateBackupInventory();
+  (await import("../../services/agent-read-cache")).resetAgentReadCacheForTests();
   offHost.target = null;
   offHost.view = null;
   offHost.status = null;
@@ -388,9 +389,9 @@ describe("GET /admin/services", () => {
       drift: null,
     });
 
+    // The detail reads the list's shared inspection instead of asking the agent again.
     mockRegistryList.mockReturnValueOnce([MOCK_SERVICE_RUNNING]);
     mockRegistryGet.mockReturnValueOnce(MOCK_SERVICE_RUNNING);
-    mockExecuteAndWait.mockResolvedValueOnce(inspection);
 
     const detailRes = await app.inject({ method: "GET", url: "/admin/services/motis" });
     expect(detailRes.statusCode).toBe(200);
@@ -400,6 +401,7 @@ describe("GET /admin/services", () => {
       startedAt: "2026-11-25T09:00:00.000Z",
       drift: null,
     });
+    expect(mockExecuteAndWait).toHaveBeenCalledTimes(1);
   });
 
   it("returns unverified status in the service list and detail", async () => {
@@ -433,7 +435,6 @@ describe("GET /admin/services", () => {
 
     mockRegistryList.mockReturnValueOnce([MOCK_SERVICE_STOPPED]);
     mockRegistryGet.mockReturnValueOnce(MOCK_SERVICE_STOPPED);
-    mockExecuteAndWait.mockResolvedValueOnce(inspection);
 
     const detailRes = await app.inject({ method: "GET", url: "/admin/services/valhalla" });
     expect(detailRes.statusCode).toBe(200);
@@ -1917,6 +1918,18 @@ describe("POST /admin/services/check", () => {
     const body = res.json();
     expect(body.statuses).toEqual([{ service: "motis", state: "running" }]);
     expect(body.checkedAt).toBeTruthy();
+    // A second check within the shared reading's lifetime answers that reading's time.
+    const later = vi.spyOn(Date, "now").mockReturnValue(Date.parse(body.checkedAt) + 5_000);
+    try {
+      const again = await app.inject({
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0002" },
+        method: "POST",
+        url: "/admin/services/check",
+      });
+      expect(again.json().checkedAt).toBe(body.checkedAt);
+    } finally {
+      later.mockRestore();
+    }
     expect(mockWriteAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({ action: "service.health.check" }),
     );

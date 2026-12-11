@@ -597,8 +597,9 @@ instance was set up (its first account was created, or, before that, from
 before the API started) is not taken, so a new instance's first scheduled
 backup runs at its first slot after setup.
 
-**While a backup runs**, scheduled or manual, **Collect diagnostics** and the
-update check stay available, because both only read. Other host changes, such
+**While a backup runs**, scheduled or manual, **Run checks** and **Create
+report** on System → Health and the update check stay available, because they
+only read. Other host changes, such
 as an update, are refused with a 409 that names the backup job. A manual
 backup, restore, deletion or prune, and an extension update that takes a
 backup, are refused with a 409 naming the scheduled backup that holds the
@@ -1204,10 +1205,15 @@ the `openmapx control resolve --op <key> --as failed` it prints, then
 `--resume` again.
 
 While the run is open, nothing else starts the stack: `openmapx compose up`,
-`compose render`, `services start` and the operations agent refuse with "A
-restore is in progress; run `openmapx backup restore-instance <name> --resume`,
-or reset." The message names the run's backup in place of `<name>` when the
-progress file gives it. `openmapx backup replay-erasures` refuses too, because
+`compose render`, `services start`, `services restart` and the operations
+agent, for starts and restarts alike, refuse with "A restore is in progress;
+run `openmapx backup restore-instance <name> --resume`, or reset." The message
+names the run's backup in place of `<name>` when the progress file gives it.
+In the admin area a refused restart shows only as a failed job. The watchdog's
+refused restarts count against its three restarts an hour, so it may raise
+**The watchdog gave up restarting** for a service until the run is completed
+and the service has been healthy for ten minutes; the item then clears by
+itself. `openmapx backup replay-erasures` refuses too, because
 the resume
 restores the rest of the backup before it replays. A run stopped after the
 platform database was swapped in leaves the replay marker, so the API refuses

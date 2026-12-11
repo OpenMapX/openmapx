@@ -850,6 +850,22 @@ it("keeps host-owned Compose interpolation equivalent to legacy generations", ()
   expect(after.rendered.composeYaml).toBe(before.rendered.composeYaml);
 });
 
+it("reads the container log driver from the deployment's settings when they are given", () => {
+  const { infraDir } = checkout();
+  const logging = (env: Record<string, string>) =>
+    (
+      parseYaml(
+        renderConfiguration({ infraDir, services: [service("alpha")], input: input(), env })
+          .rendered.composeYaml,
+      ) as { services: { alpha: { logging?: unknown } } }
+    ).services.alpha.logging;
+  expect(logging({})).toEqual({
+    driver: "local",
+    options: { "max-size": "20m", "max-file": "5" },
+  });
+  expect(logging({ OPENMAPX_CONTAINER_LOGGING: "daemon" })).toBeUndefined();
+});
+
 it("refuses a render while .env holds a bad recipient list the host owns, never naming its value", () => {
   const { infraDir } = checkout();
   const recipient = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";

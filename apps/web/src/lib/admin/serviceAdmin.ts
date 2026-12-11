@@ -62,6 +62,17 @@ export function serviceAdminQueries(client: ApiClient, apiUrl: string) {
             await serviceOrThrow(sdk.getAdminService(id, options(signal))),
           ),
       }),
+    /** One point-in-time reading, so it is read afresh whenever it is asked for. */
+    stats: (id: string) =>
+      queryOptions({
+        queryKey: [...key, "stats", id],
+        queryFn: async ({ signal }) =>
+          sdk.adminServiceStatsSchema.parse(
+            await serviceOrThrow(sdk.getAdminServiceStats(id, options(signal))),
+          ),
+        staleTime: 0,
+        retry: false,
+      }),
     config: (id: string) =>
       queryOptions({
         queryKey: [...key, "config", id],

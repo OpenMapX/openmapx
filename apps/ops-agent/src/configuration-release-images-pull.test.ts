@@ -54,7 +54,8 @@ function host(local: Set<string>, registryDown = false) {
       };
     }
     if (args[0] === "image" && args[1] === "pull") {
-      if (registryDown) throw Error("registry unavailable");
+      if (registryDown)
+        throw Object.assign(Error("Docker pull failed"), { stderr: "registry unavailable" });
       expect(args.slice(2, 4)).toEqual(["--platform", "linux/amd64"]);
       const reference = itemAt(args, 4);
       pulled.push(reference);

@@ -142,7 +142,13 @@ describe("Activity generated SDK consumers", () => {
     vi.stubGlobal("fetch", async (input: string) => {
       const { result: _, logs: __, stages: ___, ...row } = job();
       return Response.json({
-        jobs: [{ ...row, actor: null, actorLabel: new URL(input).origin }],
+        jobs: [
+          {
+            ...row,
+            actor: { id: "user", name: new URL(input).origin, email: "admin@example.test" },
+            createdBy: "user",
+          },
+        ],
         total: 1,
       });
     });
@@ -636,6 +642,9 @@ it("clears the previous task return when selecting a different inventory job", a
   mount(<JobList />);
   fireEvent.click(await screen.findByRole("button", { name: "Open job next" }));
   expect(screen.queryByRole("link", { name: "Return to task" })).not.toBeInTheDocument();
+  expect(new URL(adminTestHistory.read(), "http://app.test").searchParams.has("source")).toBe(
+    false,
+  );
 });
 
 describe("integration task runs", () => {

@@ -45,6 +45,7 @@ export * from "./listAdminActivityJobs415";
 export * from "./listAdminActivityJobs429";
 export * from "./listAdminActivityJobs500";
 export * from "./listAdminActivityJobsParams";
+export * from "./listAdminActivityJobsSource";
 export * from "./listAdminActivityJobsStatus";
 export * from "./retryAdminActivityJobRecovery200";
 export * from "./retryAdminActivityJobRecovery400";

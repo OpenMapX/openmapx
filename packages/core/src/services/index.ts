@@ -241,6 +241,15 @@ export {
 } from "./configuration-schema";
 export { inspectListedContainers, isNoSuchContainerError } from "./container-inspection";
 export {
+  CONTAINER_LOGGING_ENV,
+  type ContainerLoggingMode,
+  DEFAULT_CONTAINER_LOGGING,
+  isKnownContainerLoggingValue,
+  KNOWN_CONTAINER_LOGGING_VALUES,
+  readContainerLoggingMode,
+  readContainerLoggingValue,
+} from "./container-logging";
+export {
   type ContainerBindMounts,
   readContainerBindMounts,
 } from "./container-mounts";
@@ -252,6 +261,7 @@ export {
   type CoreRestartServiceId,
   type CoreServiceId,
   DEFAULT_SELECTED_SERVICE_IDS,
+  ON_DEMAND_SERVICE_IDS,
   PROTECTED_CONFIGURATION_SERVICE_IDS,
   RELEASE_PINNED_SERVICE_IDS,
   type ReleasePinnedServiceId,
@@ -408,6 +418,23 @@ export {
   writeExtensionState,
 } from "./extension-state-archive";
 export { readExternalProxyNetwork } from "./external-proxy";
+export {
+  ANONYMOUS_REGISTRY_DIRNAME,
+  anonymousRegistryDirectory,
+  ensureImages,
+  type ImageNeed,
+  ImagePullError,
+  imageNeedForReference,
+  imageNeeds,
+  NO_PULL_FLAG,
+  type PullCredentials,
+  type PullOptions,
+  type PullRunner,
+  prepareAnonymousRegistry,
+  presentImages,
+  pullCredentialsFor,
+  pullImage,
+} from "./image-pull";
 export {
   type ImageStagePlatform,
   imageStagePlatform,
@@ -628,6 +655,7 @@ export {
   RESTORE_IN_PROGRESS_MESSAGE,
   RESTORE_INSTANCE_CONFIGURATION_FILE,
   RESTORE_INSTANCE_PLATFORM_FILE,
+  RESTORE_INSTANCE_PROBLEM_MAX_LENGTH,
   RESTORE_INSTANCE_STATE_FILE,
   RESTORE_INSTANCE_STATE_MAX_BYTES,
   RESTORE_INSTANCE_STEPS,

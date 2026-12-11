@@ -68,10 +68,13 @@ jobs:
 
       # The lifecycle case is skipped while its switch is empty. The
       # store-extension case runs nightly against the default catalogue entry
-      # and on workflow_dispatch when store_extension is set.
+      # and on workflow_dispatch when store_extension is set. The operations
+      # case runs only nightly and on workflow_dispatch; its anonymous-pull
+      # step needs the store extension as well.
       - name: Install, start and check the stack
         env:
           INSTALL_SMOKE_LIFECYCLE_EXTENSION: ""
+          INSTALL_SMOKE_OPERATIONS: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '' }}
           INSTALL_SMOKE_STORE_EXTENSION: ${{ github.event_name == 'schedule' && 'openconditions' || github.event_name == 'workflow_dispatch' && inputs.store_extension || '' }}
           INSTALL_SMOKE_STORE_EXTENSION_SETTINGS: ${{ inputs.store_extension_settings || 'instanceId=smoke.example.org' }}
         run: bash scripts/ci/install-smoke.sh

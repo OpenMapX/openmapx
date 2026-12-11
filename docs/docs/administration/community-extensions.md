@@ -331,6 +331,22 @@ Optional services are registered and shown in review but not started; enable
 them later in Services. Installation finishes only after enabled services pass
 the health/running checks below.
 
+Before any service starts, the operations agent pulls each service's image
+with an empty Docker configuration: the host's registry credentials
+(`OPENMAPX_DOCKER_CONFIG_DIR`) serve only built-in images, and Compose never
+pulls on its own. A community image must therefore be publicly pullable. One
+that needs a login fails the install, update or enable with:
+
+```text
+The image <image>:<tag>@<digest> of <extension-id> could not be pulled without credentials. Community images must be publicly pullable. Docker reported: <reason>
+```
+
+`<reason>` is the first line Docker printed, with credentials removed. When it
+says that access was denied, logging the host in to the registry does not help;
+the extension's publisher has to make the image public. Other reasons, such as
+a name that does not resolve or a registry's rate limit, point at the host or
+the registry instead.
+
 It attempts rollback on failure; a rollback or cleanup failure still requires
 operator investigation. Do not assume a failed job left every component
 unchanged.
@@ -446,7 +462,7 @@ integration's configuration schema only while its `manifest.json` has exactly
 the recorded bytes; `api` serves only the files whose bytes match. File
 owners and modes in the store decide nothing. An integration the
 agent did not install, or whose files changed, is left out and reported (in the
-agent's startup log and in **Run diagnostics**) without affecting the others.
+agent's startup log and in the checks on **System → Health**) without affecting the others.
 Install it again to fix it.
 
 Each record also names its owner: the extension that installed it, or the

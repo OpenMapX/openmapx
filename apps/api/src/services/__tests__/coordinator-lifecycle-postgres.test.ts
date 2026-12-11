@@ -2451,9 +2451,17 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
             .trim()
             .split("\n")
             .map((value) => JSON.parse(value) as string[]);
+          const motis = host.loaded.find((s) => s.manifest.id === "motis");
+          assert.isDefined(motis, "the motis service is not loaded");
+          const motisImage = services.serviceContainerImageReference(motis.manifest.container);
+          // The update pulls the target's image again through the one pull
+          // function, by its rendered reference; Compose itself never pulls.
           expect(
-            native.filter((args) => args.includes("pull") && args.at(-1) === "motis"),
+            native.filter(
+              (args) => args[0] === "image" && args[1] === "pull" && args.at(-1) === motisImage,
+            ),
           ).toHaveLength(1);
+          expect(native.some((args) => args[0] === "compose" && args.includes("pull"))).toBe(false);
           expect(
             native.filter((args) => args.includes("--force-recreate") && args.at(-1) === "motis"),
           ).toHaveLength(1);

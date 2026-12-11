@@ -19,7 +19,7 @@ export async function pullRollbackImages(
     if (await imagePresent(reference)) continue;
     print(`Pulling ${reference}`);
     try {
-      await pullGenerationImage(reference, new AbortController().signal);
+      await pullGenerationImage(reference, new AbortController().signal, infraDir);
     } catch (error) {
       throw new Error(
         `The image ${reference} could not be pulled, so nothing was rolled back: ${error instanceof Error ? error.message : String(error)}`,

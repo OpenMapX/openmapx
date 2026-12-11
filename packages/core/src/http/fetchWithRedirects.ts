@@ -60,6 +60,8 @@ export interface FetchWithRedirectsOptions extends Omit<RequestInit, "redirect">
    * large-file redirects. When enabled, follow that Location manually.
    */
   follow203Redirect?: boolean;
+  /** Return a redirect response to the caller instead of following its Location. */
+  returnRedirects?: boolean;
 }
 
 function isRedirectStatus(status: number, response: Response, follow203Redirect: boolean): boolean {
@@ -156,6 +158,7 @@ function toRequestInit(
     pinnedFetchImplementation: _pinnedFetchImplementation,
     releaseResponse: _releaseResponse,
     resolveConnectionAddresses: _resolveConnectionAddresses,
+    returnRedirects: _returnRedirects,
     timeoutMs: _timeoutMs,
     validateRedirectUrl: _validateRedirectUrl,
     ...fetchInit
@@ -344,7 +347,7 @@ export async function fetchWithRedirects(
     }
 
     const location = response.headers.get("location");
-    if (!location) {
+    if (!location || currentInit.returnRedirects) {
       return response;
     }
 

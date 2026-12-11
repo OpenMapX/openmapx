@@ -16,6 +16,7 @@ import {
   getServiceSelectionSummary,
   validateServiceSelectionForWrite,
 } from "../services/admin-cli";
+import { readCachedServicesStats } from "../services/agent-read-cache";
 import { activeBackupInterruption } from "../services/backup-interruption";
 import type { BackupInventory } from "../services/backup-inventory";
 import {
@@ -68,14 +69,14 @@ import { createApiOpsClient, createDurableOpsKey, executeAndWait } from "../serv
 import { osmExtractFor, readDataManagerDatasets } from "../services/osm-extract";
 import { lookupMaintenanceJob } from "../services/retained-maintenance-job";
 import { isSecretsConfigured, secretsKeyProblem } from "../services/secrets";
-import { readServiceInventory } from "../services/service-inventory";
+import { readServiceInventory, readServiceInventoryReading } from "../services/service-inventory";
 import { getServiceRegistry } from "../services/service-registry";
 import { listServiceSecrets } from "../services/service-secrets";
 import { applyTrustedConfiguration } from "../services/trusted-config-operations";
 import { writeAuditLog } from "../utils/audit-log";
-import { dockerComposeLogs } from "../utils/docker-compose";
+import { dockerComposeLogSnapshot, dockerComposeLogs } from "../utils/docker-compose";
 import { maskSecretConfigValues } from "../utils/mask-config.js";
-import { serviceActionLimit } from "../utils/rate-limit";
+import { serviceActionLimit, serviceLogDownloadLimit } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
 import { declareRouteAuth } from "../utils/route-auth.js";
 import { getSecretFields, validateConfigBody } from "../utils/validate-config-body";
@@ -240,6 +241,18 @@ function backupScopeServiceIds(scope: unknown): string[] | null {
   return ids;
 }
 
+function isServiceLogDownload(query: { download?: boolean | "true" | "false" }): boolean {
+  return query.download === true || query.download === "true";
+}
+
+/** UTC `yyyymmddThhmmssZ`, the time part of a downloaded log's file name. */
+function serviceLogTimestamp(at: Date): string {
+  return at
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d{3}Z$/, "Z");
+}
+
 export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
   declareRouteAuth(app, "admin");
 
@@ -303,6 +316,27 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       drift: observed.drift,
       actions: observed.actions,
       acquisition: inventory.acquisition,
+    };
+  });
+
+  // GET /admin/services/:id/stats — the service's shared statistics sample
+  registerServiceAdminRoute(app, "getAdminServiceStats", async (req, reply) => {
+    let known: boolean;
+    try {
+      known = Boolean(getServiceRegistry().get(req.params.id));
+    } catch {
+      return reply.code(503).send({ error: "Service registry not available" });
+    }
+    if (!known) return reply.code(404).send({ error: "Service not found" });
+    const stats = await readCachedServicesStats();
+    if (!stats) return reply.code(503).send({ error: "Service statistics are not available" });
+    const sample = stats.services.find((entry) => entry.serviceId === req.params.id);
+    if (!sample) return reply.code(404).send({ error: "The service has no statistics" });
+    return {
+      cpuPercent: sample.cpuPercent,
+      memoryBytes: sample.memoryBytes,
+      memoryLimitBytes: sample.memoryLimitBytes,
+      at: new Date(stats.at).toISOString(),
     };
   });
 
@@ -932,6 +966,9 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         reply.status(400);
         return { error: (error as Error).message };
       }
+      const follow = req.query.follow !== false && req.query.follow !== "false";
+      const download = isServiceLogDownload(req.query);
+      if (download && follow) return reply.code(400).send({ error: "Download needs follow=false" });
       const operationKey = createDirectAdminOpsKey(adminSession.user.id, idempotencyValue);
       await writeAuditLog({
         actorId: adminSession.user.id,
@@ -940,8 +977,27 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         request: req,
       });
       const tail = Number(req.query.lines ?? 200);
-      const follow = req.query.follow !== false && req.query.follow !== "false";
       const maxDurationSeconds = Number(req.query.maxDurationSeconds ?? 900);
+      if (download) {
+        let snapshot: Awaited<ReturnType<typeof dockerComposeLogSnapshot>>;
+        try {
+          snapshot = await dockerComposeLogSnapshot(req.params.id, tail);
+        } catch {
+          return reply.code(503).send({ error: "Service log snapshot is not available" });
+        }
+        reply.raw.setHeader("Content-Type", "text/plain; charset=utf-8");
+        reply.raw.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${req.params.id}-${serviceLogTimestamp(new Date())}.log"`,
+        );
+        reply.raw.setHeader("Cache-Control", "no-store");
+        reply.raw.setHeader("X-Content-Type-Options", "nosniff");
+        reply.hijack();
+        for (const line of snapshot.lines) reply.raw.write(`${line}\n`);
+        if (snapshot.truncated) reply.raw.write("Log snapshot truncated.\n");
+        reply.raw.end();
+        return reply;
+      }
       // Hijack bypasses Fastify header flushing; set the actual raw response.
       reply.raw.setHeader("Content-Type", "text/plain; charset=utf-8");
       reply.hijack();
@@ -975,6 +1031,12 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
           return reply.code(400).send({ error: (error as Error).message });
         }
       },
+      // Only downloads count against the download limit; the panel's
+      // reconnects and snapshot reloads stay unlimited as before.
+      preHandler: async (req, reply) => {
+        if (!isServiceLogDownload(req.query as { download?: boolean | "true" | "false" })) return;
+        return serviceLogDownloadLimit.preHandler()(req, reply);
+      },
     },
   );
 
@@ -1002,7 +1064,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
   // POST /admin/services/check — docker compose ps summary
   registerServiceAdminRoute(app, "checkAdminServices", async (request) => {
     const adminSession = getAdminSession(request);
-    const inventory = await readServiceInventory();
+    const { inventory, at } = await readServiceInventoryReading();
     await writeAuditLog({
       actorId: adminSession.user.id,
       action: "service.health.check",
@@ -1011,7 +1073,8 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     return {
       acquisition: inventory.acquisition,
       statuses: inventory.services.map((s) => ({ service: s.id, state: s.status })),
-      checkedAt: new Date().toISOString(),
+      // When the shared inspection was taken, which may be up to 10 seconds ago.
+      checkedAt: new Date(at).toISOString(),
     };
   });
 

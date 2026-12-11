@@ -7,7 +7,6 @@ import {
   BACKUP_MAINTENANCE_JOB_TYPES,
   BACKUP_STORE_JOB_TYPES,
   JOB_TYPES_WITH_OWN_ATTENTION,
-  MAINTENANCE_READER_JOB_TYPES,
   MONITORING_PAUSE_JOB_TYPES,
   type MonitoringPauseCandidate,
   pausesMonitoring,
@@ -141,9 +140,14 @@ describe("administrative job vocabulary", () => {
         "backup.schedule.run",
       ]),
     );
-    for (const type of [...BACKUP_MAINTENANCE_JOB_TYPES, ...MAINTENANCE_READER_JOB_TYPES])
+    for (const type of BACKUP_MAINTENANCE_JOB_TYPES)
       expect(SYSTEM_MAINTENANCE_JOB_TYPES).toContain(type);
-    expect(MAINTENANCE_READER_JOB_TYPES).toEqual(["system.diagnostics.collect"]);
+  });
+
+  it("keeps diagnostics outside host mutation and maintenance admission", () => {
+    expect(ADMIN_JOB_TYPES).toContain("system.diagnostics.collect");
+    expect(HOST_MUTATING_JOB_TYPES).not.toContain("system.diagnostics.collect");
+    expect(SYSTEM_MAINTENANCE_JOB_TYPES).not.toContain("system.diagnostics.collect");
   });
 
   it("keeps the scheduled backup out of the host-mutating list, so route pre-checks never refuse because of it", () => {

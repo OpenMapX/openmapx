@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterEach, assert, describe, expect, it } from "vitest";
 import { db } from "../../db/index.js";
 import {
@@ -11,6 +11,7 @@ import {
 import { releasePreservation } from "../../privacy/preservation.js";
 import { PrivacyRequestService } from "../../privacy/request-service.js";
 import { pruneAppLogs } from "../activity-retention.js";
+import { listStoredAppLogs } from "../app-logger.js";
 
 const DAY = 86_400_000;
 const users: string[] = [];
@@ -94,5 +95,118 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       await pruneAppLogs(30);
       expect(await remaining([subjectLog])).toEqual([]);
     });
+
+    it("lists stored warnings and errors with the viewer's filters", async () => {
+      // Other suites share this database, so every row and filter is scoped
+      // to this test's own sources.
+      const run = randomUUID().slice(0, 8);
+      const mail = `!stored-${run}-mail`;
+      const jobs = `!stored-${run}-jobs`;
+      const old = `!stored-${run}-old`;
+      const mailLog = await insertStoredLog({
+        level: "warn",
+        source: mail,
+        message: "Mail 100% slow",
+      });
+      const jobsLog = await insertStoredLog({
+        level: "error",
+        source: jobs,
+        message: `job_1 failed ${run}`,
+      });
+      await insertStoredLog({ level: "warn", source: old, message: "old", daysAgo: 40 });
+      await insertStoredLog({ level: "info", source: mail, message: "not stored by the logger" });
+
+      const errors = await listStoredAppLogs(
+        { level: "error", source: jobs, limit: 50, offset: 0 },
+        db,
+      );
+      expect(errors).toMatchObject({
+        total: 1,
+        entries: [{ id: jobsLog, level: "error", source: jobs, message: `job_1 failed ${run}` }],
+      });
+      expect(typeof errors.entries[0]?.time).toBe("number");
+      expect(
+        (await listStoredAppLogs({ level: "error", source: mail, limit: 50, offset: 0 }, db)).total,
+      ).toBe(0);
+      // The info row is below the stored levels and never listed.
+      expect(await listStoredAppLogs({ source: mail, limit: 50, offset: 0 }, db)).toMatchObject({
+        total: 1,
+        entries: [{ id: mailLog }],
+      });
+      // `%` and `_` match themselves, never any text.
+      expect(
+        (await listStoredAppLogs({ source: mail, search: "100%", limit: 50, offset: 0 }, db)).total,
+      ).toBe(1);
+      expect(
+        (await listStoredAppLogs({ source: mail, search: "100_", limit: 50, offset: 0 }, db)).total,
+      ).toBe(0);
+      expect(
+        (await listStoredAppLogs({ source: jobs, search: "_1", limit: 50, offset: 0 }, db)).total,
+      ).toBe(1);
+      expect(
+        (await listStoredAppLogs({ source: jobs, search: "JOB_1", limit: 50, offset: 0 }, db))
+          .total,
+      ).toBe(1);
+      expect(
+        (await listStoredAppLogs({ source: jobs, search: "b%1", limit: 50, offset: 0 }, db)).total,
+      ).toBe(0);
+      expect((await listStoredAppLogs({ source: old, limit: 50, offset: 0 }, db)).total).toBe(1);
+      expect(
+        (
+          await listStoredAppLogs(
+            { source: old, since: Date.now() - 30 * DAY, limit: 50, offset: 0 },
+            db,
+          )
+        ).total,
+      ).toBe(0);
+
+      const { sources } = await listStoredAppLogs({ limit: 1, offset: 0 }, db);
+      const ours = sources.filter((source) => source.startsWith(`!stored-${run}-`));
+      expect(ours).toEqual([jobs, mail]);
+    });
+
+    it("pages stored entries newest first", async () => {
+      const source = `!stored-${randomUUID().slice(0, 8)}-paging`;
+      const first = await insertStoredLog({ level: "warn", source, message: "first", daysAgo: 2 });
+      const second = await insertStoredLog({
+        level: "warn",
+        source,
+        message: "second",
+        daysAgo: 1,
+      });
+      const third = await insertStoredLog({ level: "fatal", source, message: "third" });
+
+      const page = await listStoredAppLogs({ source, limit: 2, offset: 0 }, db);
+      expect(page.total).toBe(3);
+      expect(page.entries.map((entry) => entry.id)).toEqual([third, second]);
+      const next = await listStoredAppLogs({ source, limit: 2, offset: 2 }, db);
+      expect(next.entries.map((entry) => entry.id)).toEqual([first]);
+      expect(
+        (await listStoredAppLogs({ source, level: "error", limit: 50, offset: 0 }, db)).entries.map(
+          (entry) => entry.id,
+        ),
+      ).toEqual([third]);
+    });
   },
 );
+
+async function insertStoredLog(row: {
+  level: string;
+  source: string;
+  message: string;
+  daysAgo?: number;
+}): Promise<number> {
+  const createdAt = new Date(Date.now() - (row.daysAgo ?? 0) * DAY).toISOString();
+  const [inserted] = await db
+    .insert(appLog)
+    .values({
+      level: row.level,
+      source: row.source,
+      message: row.message,
+      createdAt: sql`${createdAt}::timestamptz`,
+    })
+    .returning({ id: appLog.id });
+  assert.isDefined(inserted);
+  logs.push(inserted.id);
+  return inserted.id;
+}

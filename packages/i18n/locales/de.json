@@ -4880,6 +4880,10 @@
         "label": "Datennutzung",
         "description": "Richtlinie zur Datennutzung der Anwendung"
       },
+      "notifications": {
+        "label": "Benachrichtigungen",
+        "description": "Hinweise an Administratoren per E-Mail und Webhook sowie eine Testnachricht"
+      },
       "services": {
         "label": "Dienste",
         "description": "Anwendungsdienste prüfen und bedienen"
@@ -4896,9 +4900,9 @@
         "label": "Sicherungen",
         "description": "Sicherungen erstellen, prüfen und wiederherstellen"
       },
-      "diagnostics": {
-        "label": "Diagnose",
-        "description": "Host-Bereitschaft prüfen und tiefgehende Tests ausführen"
+      "health": {
+        "label": "Systemzustand",
+        "description": "Speicher prüfen, Prüfungen ausführen und einen Diagnosebericht herunterladen"
       },
       "cache": {
         "label": "Cache",
@@ -5108,13 +5112,16 @@
       "source": "Quelle",
       "allSources": "Alle Quellen",
       "timeRange": "Zeitraum",
-      "timeRangeOption": "{range, select, last15m {Letzte 15 Minuten} last1h {Letzte Stunde} last6h {Letzte 6 Stunden} last24h {Letzte 24 Stunden} other {Alle}}",
+      "timeRangeOption": "{range, select, last15m {Letzte 15 Minuten} last1h {Letzte Stunde} last6h {Letzte 6 Stunden} last24h {Letzte 24 Stunden} last7d {Letzte 7 Tage} other {Alle}}",
       "search": "Suchen…",
       "entries": "{count, plural, one {# Eintrag} other {# Einträge}}",
       "pauseAutoRefresh": "Automatische Aktualisierung anhalten",
       "resumeAutoRefresh": "Automatische Aktualisierung fortsetzen",
       "refresh": "Aktualisieren",
-      "empty": "Keine Protokolleinträge entsprechen den aktuellen Filtern"
+      "empty": "Keine Protokolleinträge entsprechen den aktuellen Filtern",
+      "store": "Angezeigte Protokolle",
+      "storeMemory": "Seit dem letzten Neustart, alle Stufen",
+      "storeStored": "Gespeicherte Warnungen und Fehler"
     },
     "audit": {
       "action": "Aktion",
@@ -5138,6 +5145,14 @@
     },
     "deletedActor": "{actorId} (Benutzer existiert nicht mehr)",
     "openJobId": "Auftrag {id} öffnen",
+    "actorWatchdog": "Watchdog",
+    "actorSystem": "System",
+    "filterType": "Typ",
+    "filterTypeInvalid": "Verwende 1–128 Kleinbuchstaben, Ziffern, Punkte, Unterstriche, Doppelpunkte oder Bindestriche, beginnend mit einem Buchstaben oder einer Ziffer.",
+    "filterSource": "Quelle",
+    "application": "Anwendung",
+    "startAgainFrom": "Erneut starten über {page}",
+    "originPage": "{page, select, services {Dienste} backups {Sicherungen} extensions {Erweiterungen} other {Updates}}",
     "dataManager": "Datenmanager",
     "integrationTask": "Geplante Aufgabe",
     "integrationTaskLabel": "{integration}: {task}",
@@ -5154,7 +5169,7 @@
     "job": "Auftrag",
     "status": "Status",
     "actor": "Akteur",
-    "actorLabel": "{actor, select, administrator {Administrator} api {API} bootstrap {Ersteinrichtung} host_cli {Befehlszeile des Hosts} operations_agent {Betriebsagent} scheduled {Zeitplan} system {System} other {{actor}}}",
+    "actorLabel": "{actor, select, administrator {Administrator} api {API} bootstrap {Ersteinrichtung} host_cli {Befehlszeile des Hosts} operations_agent {Betriebsagent} scheduled {Zeitplan} system {System} watchdog {Watchdog} other {{actor}}}",
     "when": "Zeitpunkt",
     "failedToLoadJobs": "Aufträge konnten nicht geladen werden",
     "noJobsFound": "Keine Aufträge gefunden",
@@ -5301,7 +5316,7 @@
     "grantRiskElevated": "Zusätzlicher Zugriff",
     "grantHostNetworkScope": "Host-Netzwerk: Der Dienst erreicht die API wie ein vertrauenswürdiger Proxy und kann so die Client-Adresse bestimmen, die Ratenbegrenzung und Prüfprotokoll sehen.",
     "grantGpuScope": "Grafikprozessoren: Die Freigabe gilt für jeden Treiber und alle Optionen, die dieser Dienst verlangt.",
-    "grantLoggingScope": "Logs: Die Freigabe gilt für jeden Logging-Treiber und alle Optionen, die dieser Dienst verlangt.",
+    "grantLoggingScope": "Logs: Die Freigabe gilt für jeden Logging-Treiber und alle Optionen, die dieser Dienst verlangt, und hebt die Log-Rotation von OpenMapX (5 Dateien zu je 20 MB) auf, sodass der Dienst selbst bestimmt, wie viel Speicherplatz seine Logs belegen.",
     "noGrants": "Läuft in einem Standard-Container ohne zusätzlichen Zugriff.",
     "sharedNetworkNotice": "Dienste verschiedener Erweiterungen in einem gemeinsamen Netzwerk können einander erreichen.",
     "capabilityAlreadyProvided": "{count, plural, one {Eine andere installierte Erweiterung stellt} other {Andere installierte Erweiterungen stellen}} {capability} bereits bereit: {names}. Die Plattform liest nur einen Anbieter einer Fähigkeit.",
@@ -5806,9 +5821,16 @@
     "reloading": "Wird neu geladen…",
     "reload": "Neu laden",
     "needsAttention": "Handlungsbedarf",
-    "attention": "{type, select, health_check_failed {Zustandsprüfung von {target} schlägt fehl} service_unhealthy {Docker-Dienst „{target}“ ist gestört} other {{target}}}",
-    "jobAttention": "Auftrag „{jobLabel}“ ist fehlgeschlagen",
-    "view": "Anzeigen",
+    "attentionEmpty": "Kein Handlungsbedarf.",
+    "attentionSeverity": "{severity, select, critical {Kritisch} warning {Warnung} other {Information}}",
+    "attentionSource": "{source, select, operations {Quelle: Betrieb} backups {Quelle: Sicherungen} updates {Quelle: Aktualisierungen} extensions {Quelle: Erweiterungen} other {Quelle: {source}}}",
+    "attentionRaised": "Gemeldet {time}",
+    "attentionAcknowledge": "Bestätigen",
+    "attentionAcknowledgeItem": "Bestätigen: {title}",
+    "attentionAcknowledging": "Wird bestätigt…",
+    "attentionAcknowledgeFailed": "Dieser Eintrag konnte nicht bestätigt werden.",
+    "attentionAcknowledged": "Bestätigt ({count, number})",
+    "attentionAcknowledgedAt": "Bestätigt {time}",
     "failedToLoadCredentialsSummary": "Die Übersicht der Zugangsdaten konnte nicht geladen werden.",
     "credentialsOverview": "Übersicht der Zugangsdaten",
     "credentialsVaultNotConfigured": "Der Tresor für Zugangsdaten ist nicht eingerichtet. Führen Sie <code>{command}</code> aus, damit der Dienst <code>api</code> seine Schlüsseldatei (<code>{variable}</code>) erhält und die sichere Speicherung in der Verwaltung funktioniert. Schlüssel im früheren Hex-Format mit 64 Zeichen werden nicht akzeptiert.",
@@ -5881,6 +5903,32 @@
       "healthy": "Gesund",
       "unhealthy": "Nicht gesund",
       "starting": "Startet"
+    },
+    "runtime": {
+      "drift": "{drift, select, definition {Konfiguration geändert} image {Image geändert} missing {Kein Container} other {Abweichend}}",
+      "driftHint": "{drift, select, definition {Der Container wurde aus einer älteren Konfiguration erstellt. „{actionLabel}“ erstellt ihn mit der aktuellen neu.} image {Der Container läuft mit einem anderen Image, als die aktuelle Konfiguration nennt. „{actionLabel}“ erstellt ihn neu.} missing {Die aktuelle Konfiguration aktiviert diesen Dienst, aber er hat keinen Container. „{actionLabel}“ erstellt ihn.} other {Der Container weicht von der aktuellen Konfiguration ab.}}",
+      "driftListHint": "{drift, select, definition {Der Container wurde aus einer älteren Konfiguration erstellt. Öffnen Sie den Dienst und wenden Sie die Änderungen an.} image {Der Container läuft mit einem anderen Image, als die aktuelle Konfiguration nennt. Öffnen Sie den Dienst und wenden Sie die Änderungen an.} missing {Die aktuelle Konfiguration aktiviert diesen Dienst, aber er hat keinen Container. Öffnen Sie den Dienst und starten Sie ihn.} other {Der Container weicht von der aktuellen Konfiguration ab.}}",
+      "restartCount": "{count, plural, one {# Neustart} other {# Neustarts}}",
+      "listFreshness": "Aktualisiert {age}. Die Liste wird alle 30 Sekunden aktualisiert, solange diese Seite geöffnet ist.",
+      "title": "Laufzeit",
+      "started": "Gestartet",
+      "startedValue": "{time} ({age})",
+      "restarts": "Neustarts",
+      "restartsValue": "{count, number} seit der Erstellung des Containers",
+      "unrecorded": "Nicht erfasst",
+      "cpu": "CPU",
+      "cpuHint": "100 % entsprechen einem vollen Prozessorkern.",
+      "memory": "Arbeitsspeicher",
+      "memoryOfLimit": "{used} von {limit} ({share})",
+      "memoryNoLimit": "{used}, ohne Grenze",
+      "memoryUsage": "Speichernutzung gemessen an der Grenze",
+      "measured": "Gemessen {age}. OpenMapX behält einen Messwert bis zu 30 Sekunden, daher kann „Statistik aktualisieren“ dieselben Werte zeigen.",
+      "refreshStatistics": "Statistik aktualisieren",
+      "loading": "Statistik wird gelesen …",
+      "notRunning": "Keine Statistik, solange der Dienst nicht läuft.",
+      "noReading": "Für diesen Container gibt es gerade keine Statistik.",
+      "unavailable": "Die Statistik ist gerade nicht verfügbar: Der Betriebsagent ist ausgelastet oder hat nicht geantwortet. Versuchen Sie es gleich noch einmal.",
+      "unverified": "OpenMapX kann nicht prüfen, ob dieser Container zu dieser Installation gehört. „{actionLabel}“ erstellt ihn aus der aktuellen Konfiguration neu."
     },
     "failedToLoadCredentials": "Zugangsdaten konnten nicht geladen werden.",
     "thisServiceDeclaresNoCredentials": "Dieser Dienst deklariert keine Zugangsdaten.",
@@ -5998,6 +6046,8 @@
     "pause": "Pausieren",
     "reconnect": "Neu verbinden",
     "reloadSnapshot": "Momentaufnahme neu laden",
+    "downloadLogs": "Herunterladen",
+    "downloadLogsHint": "{count, plural, one {Die letzte Zeile} other {Die letzten # Zeilen}} als Datei herunterladen",
     "earlierOutputWasDiscardedDisplay": "Frühere Ausgabe wurde verworfen. Die Anzeige ist auf 1000 Zeilen und 256 KiB begrenzt, einschließlich einer unvollständigen Zeile.",
     "pausedResumeStartsAFresh": "Pausiert. Beim Fortsetzen wird das Protokoll neu gelesen.",
     "logReaderEndedReconnectFor": "Das Lesen des Protokolls wurde beendet. Verbinden Sie sich für neue Ausgaben neu; das bedeutet keinen Ausfall des Dienstes.",
@@ -6654,6 +6704,16 @@
     "hiddenSetting": "Diese Einstellung ist durch die aktuelle Richtlinie oder Anbieterauswahl ausgeblendet. Ändern Sie diese Auswahl nur, wenn Sie die wirksame Konfiguration ändern möchten.",
     "savedEmailProvider": "Gespeicherter Anbieter: {provider}. Priorität: EmailLabs → Lettermint → SMTP. Weitere konfigurierte Anbieter bleiben als Ausweichmöglichkeit verfügbar; senden Sie eine Testnachricht, um die Zustellung zu prüfen.",
     "providerState": "{state, select, saved {Gespeicherter Anbieter} configured {Konfiguriert} other {Optional}}",
+    "notifications": {
+      "mailNotConfigured": "E-Mail ist nicht konfiguriert, daher kann keine Benachrichtigung per E-Mail gesendet werden.",
+      "openEmailSettings": "E-Mail-Einstellungen",
+      "sendTest": "Testbenachrichtigung senden",
+      "testResults": "Testbenachrichtigung",
+      "testFailed": "Die Testbenachrichtigung konnte nicht gesendet werden. Versuchen Sie es gleich noch einmal.",
+      "channel": "{channel, select, email {E-Mail} webhook {Webhook} other {{channel}}}",
+      "outcome": "{outcome, select, sent {Gesendet} skipped {Übersprungen} failed {Fehlgeschlagen} other {{outcome}}}",
+      "deliveryFailing": "{channel, select, email {Benachrichtigungen per E-Mail schlagen fehl. Prüfen Sie den E-Mail-Anbieter und senden Sie dann eine Testbenachrichtigung.} webhook {Benachrichtigungen per Webhook schlagen fehl. Prüfen Sie die Webhook-URL und ihren Empfänger und senden Sie dann eine Testbenachrichtigung.} other {Benachrichtigungen schlagen auf einem Kanal fehl. Senden Sie eine Testbenachrichtigung, um ihn zu prüfen.}}"
+    },
     "editor": {
       "envOverrides": "durch Umgebung vorgegeben",
       "envOverrideHelp": "Durch die Umgebungsvariable {envVar} vorgegeben. Ändern Sie die Umgebungsvariable, um diesen Wert zu aktualisieren.",
@@ -7040,10 +7100,38 @@
           "label": "Wöchentlicher Wiederherstellungstest",
           "description": "Einmal pro Woche die Datenbank der neuesten Instanzsicherung in einen Wegwerf-Container laden, um zu zeigen, dass sie sich wiederherstellen lässt. Die Instanz selbst bleibt unberührt."
         }
+      },
+      "operations": {
+        "notifySeverity": {
+          "label": "Über Probleme benachrichtigen",
+          "description": "Niedrigster Schweregrad, über den Administratoren benachrichtigt werden; Aus schaltet Benachrichtigungen ab.",
+          "options": {
+            "warning": "Warnungen und kritische Probleme",
+            "critical": "Nur kritische Probleme",
+            "off": "Aus"
+          }
+        },
+        "notifyEmail": {
+          "label": "Benachrichtigungen per E-Mail",
+          "description": "Betriebshinweise über den konfigurierten E-Mail-Anbieter an aktive Administratoren senden."
+        },
+        "notifyWebhookUrl": {
+          "label": "Webhook-URL für Benachrichtigungen",
+          "description": "Optionaler HTTP- oder HTTPS-Endpunkt. Wird als Geheimnis gespeichert; leer schaltet Webhooks ab."
+        },
+        "watchdog": {
+          "label": "Fehlerhafte Dienste neu starten",
+          "description": "Dem Watchdog erlauben, dauerhaft fehlerhafte Dienste innerhalb seiner Grenzen neu zu starten."
+        }
       }
     }
   },
   "adminShared": {
+    "attentionBellCount": "{count, plural, one {Handlungsbedarf: # unbestätigter Eintrag} other {Handlungsbedarf: # unbestätigte Einträge}}",
+    "attentionBellTitle": "Handlungsbedarf",
+    "attentionBellShowAll": "Alle anzeigen",
+    "attentionBellLoading": "Einträge werden geladen",
+    "attentionBellFailed": "Einträge konnten nicht geladen werden.",
     "stagesCount": "Phasen ({count, number})",
     "stage": "Phase",
     "status": "Status",
@@ -7239,6 +7327,7 @@
       "ambient_places_resume": "Erstellung der Orte in der Nähe fortgesetzt",
       "ambient_places_rollback": "Orte in der Nähe zurückgesetzt",
       "attention_acknowledge": "Hinweis bestätigt",
+      "attention_test_notification_send": "Testbenachrichtigung gesendet",
       "auth_policy_apply": "Anmelderichtlinie angewendet",
       "backup_copy": "Sicherung außerhalb des Hosts kopiert",
       "backup_create": "Sicherung erstellt",
@@ -7304,6 +7393,7 @@
       "standalone_remove": "Eigenständige Integration entfernt",
       "system_converge": "Konfigurationsabweichung angewendet",
       "system_diagnostics_collect": "Diagnose erfasst",
+      "diagnostics_report_download": "Diagnosebericht heruntergeladen",
       "system_revert": "Vorherige Version wiederhergestellt",
       "system_update": "Systemaktualisierung angewendet",
       "system_update_check": "Nach Systemaktualisierungen gesucht",
@@ -7342,6 +7432,48 @@
     "paginationPage": "{type, select, first {Zur ersten Seite} last {Zur letzten Seite} next {Zur nächsten Seite} other {Zur vorherigen Seite}}"
   },
   "adminSystem": {
+    "health": {
+      "title": "Systemzustand",
+      "subtitle": "Sehen Sie Speicher und Prüfungen an und erstellen Sie einen Diagnosebericht zur Fehlersuche.",
+      "storage": "Speicher",
+      "storageUsed": "Belegter Speicher auf {name}",
+      "sharedWith": "gemeinsam mit {names}",
+      "freeBytes": "{free} frei von {capacity}",
+      "freeInodes": "Freie Inodes: {count, number}",
+      "inodesUnavailable": "Freie Inodes: nicht verfügbar",
+      "measuredAt": "Gemessen am {when}",
+      "unavailable": "Nicht verfügbar",
+      "data": "Daten",
+      "backups": "Sicherungen",
+      "storageFailed": "Der Speicher konnte nicht geladen werden.",
+      "checks": "Prüfungen",
+      "runChecks": "Prüfungen ausführen",
+      "noChecks": "Noch keine Prüfungen.",
+      "noRecentChecks": "Keiner der letzten Diagnoseläufe war erfolgreich. Führen Sie die Prüfungen erneut aus.",
+      "checksUnavailable": "Die letzten Prüfungen sind nicht verfügbar.",
+      "ran": "Ausgeführt {when}",
+      "checkStatus": "{status, select, pass {Bestanden} warn {Warnung} other {Fehlgeschlagen}}",
+      "report": "Diagnosebericht",
+      "createReport": "Bericht erstellen",
+      "privacy": "Geheimnisse und personenbezogene Daten wurden gefiltert. Lesen Sie den Bericht, bevor Sie ihn teilen.",
+      "reportCreated": "Erstellt am {when} · {size}",
+      "sections": "Abschnitte",
+      "section": "{name, select, instance {Instanz} host {Host} services {Dienste} checks {Prüfungen} storage {Speicher} attention {Hinweise} jobs {Aufträge} extensions {Erweiterungen} update {Aktualisierung} backups {Sicherungen} other {{name}}}: {status, select, available {Verfügbar} other {Nicht verfügbar}}",
+      "omitted": "Ausgelassen",
+      "noneOmitted": "Nichts ausgelassen.",
+      "logServices": "Dienste mit enthaltenen Protokollen",
+      "noLogs": "Keine Dienstprotokolle enthalten.",
+      "download": "Herunterladen",
+      "noReport": "Noch kein Bericht. Erstellen Sie einen, um ihn als Vorschau anzusehen und herunterzuladen.",
+      "loading": "Wird geladen…",
+      "running": "Die Diagnose wird ausgeführt.",
+      "submitFailed": "Die Diagnose konnte nicht gestartet werden.",
+      "loadFailed": "Die letzten Diagnoseergebnisse konnten nicht geladen werden.",
+      "activeFailed": "Laufende Diagnosen konnten nicht geprüft werden. Versuchen Sie es erneut, bevor Sie einen weiteren Auftrag starten.",
+      "observationFailed": "Der laufende Auftrag konnte nicht gelesen werden. Die Abfrage wird wiederholt.",
+      "jobEnded": "Diagnose beendet: {statusLabel}.",
+      "offline": "Wenn die API nicht verfügbar ist, führen Sie auf dem Host <code>openmapx system diagnostics --offline</code> aus."
+    },
     "cache": {
       "title": "Cache",
       "subtitle": "Anwendungscache prüfen und leeren",
@@ -7369,8 +7501,8 @@
     },
     "maintenance": {
       "title": "Systemwartung",
-      "sectionTitle": "{section, select, updates {Aktualisierungen} diagnostics {Diagnose} other {Systemwartung}}",
-      "subtitle": "Die OpenMapX-Anwendung aktualisieren und Diagnosen auf dem Host ausführen",
+      "sectionTitle": "{section, select, updates {Aktualisierungen} other {Systemwartung}}",
+      "subtitle": "Die OpenMapX-Anwendung aktualisieren",
       "viewActivity": "Aktivität anzeigen",
       "loadFailed": "Der Status der Systemwartung konnte nicht geladen werden.",
       "hostUnavailableTitle": "Hostwartung ist nicht verfügbar",
@@ -7396,9 +7528,9 @@
       "releaseSelectionHelp": "Die Prüfung liest das Manifest des eingestellten Releases, ohne Images herunterzuladen oder Dienste neu zu starten. Die Aktualisierung lädt genau dieses geprüfte Release herunter, bevor ein Container ersetzt wird. Ändern Sie den eingestellten Kanal in der Release-Auswahl oben. Das Aufheben der Festlegung behält diesen Kanal und alle laufenden Container bei; die nächste Konfigurationsaktion kann den eingestellten Kanal erneut auflösen.",
       "clearPin": "Release-Festlegung aufheben",
       "hostUpdateRequiredTitle": "Hostaktualisierung erforderlich",
-      "hostUpdateRequired": "{cause, select, true {Der Operations-Agent konnte nicht über das Verwaltungspanel aktualisiert werden. Der bisherige Agent läuft weiter.} other {Der Operations-Agent oder sein Sicherungshelfer konnte für dieses Release nicht überprüft werden. Die Aktualisierung über das Verwaltungspanel ist gesperrt.}} Prüfen Sie die Aktivität und die Hostdiagnose und folgen Sie dann der Anleitung zur Hostwiederherstellung. Beheben Sie die fehlgeschlagene Voraussetzung, bevor Sie diesen Kandidaten erneut anwenden; ein erneuter Versuch über die CLI repariert den Host nicht.",
+      "hostUpdateRequired": "{cause, select, true {Der Operations-Agent konnte nicht über das Verwaltungspanel aktualisiert werden. Der bisherige Agent läuft weiter.} other {Der Operations-Agent oder sein Sicherungshelfer konnte für dieses Release nicht überprüft werden. Die Aktualisierung über das Verwaltungspanel ist gesperrt.}} Prüfen Sie die Aktivität und die Seite „Systemzustand“ und folgen Sie dann der Anleitung zur Hostwiederherstellung. Beheben Sie die fehlgeschlagene Voraussetzung, bevor Sie diesen Kandidaten erneut anwenden; ein erneuter Versuch über die CLI repariert den Host nicht.",
       "inspectActivity": "Aktivität prüfen",
-      "hostDiagnostics": "Hostdiagnose",
+      "hostDiagnostics": "Systemzustand",
       "hostRecoveryGuide": "Anleitung zur Hostwiederherstellung",
       "replacesAgent": "Dieses Release aktualisiert auch den Operations-Agenten. Die Aktualisierung ersetzt ihn zuerst und prüft, ob der neue Agent startet. Andernfalls wird der bisherige Agent wiederhergestellt und die Aktualisierung endet, bevor sich ein anderer Dienst ändert.",
       "applicationTitle": "OpenMapX-Anwendung",
@@ -7415,11 +7547,6 @@
       "status": "Status",
       "imageIdentity": "{id} · {state, select, running {läuft} stopped {gestoppt} created {erstellt} restarting {startet neu} paused {pausiert} unknown {unbekannt} other {{state}}}",
       "imageStatus": "{status, select, update_available {Aktualisierung verfügbar} up_to_date {Aktuell} not_running {Läuft nicht} other {Unbekannt}}",
-      "diagnosticsTitle": "Tiefendiagnose",
-      "diagnosticsDescription": "Führt die Zustandsprüfungen der Container wie in der CLI und HTTP-Proben im internen Netz aus. Die ausführliche Ausgabe bleibt unter „Aktivität“ erhalten.",
-      "runDiagnostics": "Diagnose ausführen",
-      "readiness": "Bereitschaft der Hoststeuerung",
-      "readinessCheck": "{check, select, docker {Docker} compose {Compose erzeugt} other {Host-Checkout eingebunden}}",
       "clearPinTitle": "Release-Auswahl aufheben",
       "clearPinBody": "Ausgewählte Festlegung {release} aufheben. Images, laufende Container, Release-Nachweise und der eingestellte Kanal bleiben unverändert. Das Aufheben wählt keine lokalen Images aus.",
       "clearPinPending": "Schließen Sie eine ausstehende Aktualisierung des Datenmanagers ab, bevor Sie eine Release-Festlegung aufheben. Wenn sich die ausgewählte Festlegung ändert, prüfen Sie sie erneut.",
@@ -7432,7 +7559,7 @@
       "noBackupWarning": "Datenbankmigrationen lassen sich nicht zurücknehmen. Eine Aktualisierung ohne Sicherung schränkt die Wiederherstellung ein.",
       "typeToContinue": "Zum Fortfahren {phrase} eingeben",
       "updateApplication": "Anwendung aktualisieren",
-      "jobLabel": "{path, select, updates_check {Aktualisierungsprüfung} updates_apply {OpenMapX-Aktualisierung} updates_finish {Abschluss der Aktualisierung} updates_revert {Rückkehr zum vorherigen Release} converge {Anwenden der Konfiguration} diagnostics {Tiefendiagnose} other {Aufheben der Release-Festlegung}}",
+      "jobLabel": "{path, select, updates_check {Aktualisierungsprüfung} updates_apply {OpenMapX-Aktualisierung} updates_finish {Abschluss der Aktualisierung} updates_revert {Rückkehr zum vorherigen Release} converge {Anwenden der Konfiguration} other {Aufheben der Release-Festlegung}}",
       "lastCheck": "Letzte Prüfung: {at}, {outcome, select, succeeded {erfolgreich} failed {fehlgeschlagen} checking {läuft gerade} other {Ergebnis unbekannt}}",
       "lastCheckNone": "Letzte Prüfung: noch keine",
       "lastCheckUnreadable": "Letzte Prüfung: ihr Eintrag kann nicht gelesen werden",
@@ -7667,5 +7794,13 @@
   "impersonation": {
     "impersonating": "Angemeldet als <strong>{name}</strong> ({email})",
     "stopImpersonating": "Identitätswechsel beenden"
+  },
+  "operationsNotifications": {
+    "subject": "[OpenMapX] {count, plural, one {# Problem erfordert} other {# Probleme erfordern}} Aufmerksamkeit",
+    "severity": {
+      "warning": "Warnung",
+      "critical": "Kritisch"
+    },
+    "link": "Details: {url}"
   }
 }

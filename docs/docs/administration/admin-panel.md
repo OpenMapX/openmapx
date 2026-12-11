@@ -83,13 +83,13 @@ System groups operational topics without mixing them into application Settings:
 - **Deployment:** persistent service roots and their required dependencies, domain, ACME contact and default region. Compose preview and stack actions are in a disclosure.
 - **Updates:** release selector, checked image updates and update progress.
 - **Backups:** create, inspect, restore and delete snapshots, with backup retention in the same topic.
-- **Diagnostics:** readiness evidence and deep service probes.
+- **Health:** storage, structured checks and a filtered diagnostics report with a preview and download.
 - **Cache:** inspect and clear application caches.
 - **Configuration transfer:** configuration migration export and import, and protected credential transfer.
 
-Services, Deployment, Updates, Backups and Diagnostics require self-hosted control. Cache and Configuration transfer remain available to hosted administrators.
+Services, Deployment, Updates, Backups and Health require self-hosted control. Cache and Configuration transfer remain available to hosted administrators.
 
-Release checks do not download application images. Updates can create a pre-update database backup, replace the operations agent and checkpoint progress before replacing the API. Updates and diagnostics share admission state: the job table admits only one queued or running release check, update or diagnostics job, so two requests sent at the same moment create one job and the other receives a conflict naming it. Inspect the original job before retrying an interrupted or unknown outcome. Check and update throttles remain distinct. See [Upgrading](../install/upgrading.md).
+Release checks do not download application images. Updates can create a pre-update database backup, replace the operations agent and checkpoint progress before replacing the API. Diagnostics runs independently of updates, backups and data jobs. Only one diagnostics job may be active at a time; a conflicting request names that job. Inspect the original job before retrying an interrupted or unknown outcome. On Health, **Run checks** collects structured checks and **Create report** also collects the report. The preview lists section availability, omissions and the services whose logs are included. Reports are filtered for secrets and personal data; read them before sharing. Downloads are audited. Check and update throttles remain distinct. See [Upgrading](../install/upgrading.md).
 
 Platform previews preserve the fresh configuration owned by other topics. Applying an expired or conflicting preview requires a new review. Domain changes retain DNS/TLS, alternate-login, OAuth and passkey recovery checks. See [Services administration](./services-administration.md).
 
@@ -162,7 +162,7 @@ casework. See [Data-subject requests](./data-subject-requests.md).
 | Task                                                       | Admin location                 |
 | ---------------------------------------------------------- | ------------------------------ |
 | Service selection, status, lifecycle, builds and logs      | System → Services / Deployment |
-| Release check/update and deep probes                       | System → Updates / Diagnostics |
+| Release check/update and deep probes                       | System → Updates / Health      |
 | Source downloads, transit sync, indexes, links and cleanup | Data workspaces                |
 | Extension install/update/removal                           | Extensions                     |
 | Account administration                                     | Users                          |
@@ -194,7 +194,7 @@ legal facts and privacy retention belong to Privacy setup. The email readiness
 step links to Settings → Email. Configuration migration export and import and
 protected credential transfer belong to System → Configuration transfer.
 
-System groups Services, Deployment, Updates, Backups, Diagnostics, Cache and
+System groups Services, Deployment, Updates, Backups, Health, Cache and
 Configuration transfer. Explicitly hosted deployments show Cache and
 Configuration transfer; host operations and the unsupported Platform editor are
 hidden. When deployment status is unknown, troubleshooting topics remain visible.

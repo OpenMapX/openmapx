@@ -1,16 +1,22 @@
 import {
   ATTENTION_DETAIL_MAX_LENGTH,
   ATTENTION_TITLE_MAX_LENGTH,
+  type AttentionAction,
   type AttentionInput,
   type AttentionItem,
+  attentionActionSchema,
   attentionInputSchema,
 } from "@openmapx/core/api-contracts";
 import { ATTENTION_SEVERITY_ORDER_SQL, attentionUpsertStatement } from "@openmapx/core/attention";
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { attentionItem, attentionNotification } from "../db/schema";
+import { appLogger } from "./app-logger";
+import { channelsFor, enqueueNotifications } from "./attention-notification-queue";
 
 export type AttentionRaiseOutcome = "inserted" | "escalated" | "changed" | "unchanged";
+
+const notificationWriteWarnings = new Set<string>();
 
 /**
  * Cuts `text` to `max` characters, ending in `…` when it cuts. A surrogate
@@ -42,12 +48,52 @@ export async function raiseAttention(
     ...(detail ? { detail: shorten(detail, ATTENTION_DETAIL_MAX_LENGTH) } : {}),
   });
   const { text, values } = attentionUpsertStatement(parsed);
-  const [row] = await (database ?? db).$client.unsafe<{ outcome: AttentionRaiseOutcome }[]>(
-    text,
-    values,
-  );
-  if (!row) throw new Error("The attention statement returned no outcome");
-  return row.outcome;
+  return (database ?? db).$client.begin(async (sql) => {
+    const [row] = await sql.unsafe<{ outcome: AttentionRaiseOutcome }[]>(text, values);
+    if (!row) throw new Error("The attention statement returned no outcome");
+    const { severity } = parsed;
+    if (
+      (row.outcome === "inserted" || row.outcome === "escalated") &&
+      (severity === "warning" || severity === "critical")
+    ) {
+      try {
+        await sql.savepoint(async (savepoint) => {
+          const [item] = await savepoint.unsafe<{ raised_at: string; updated_at: string }[]>(
+            "SELECT raised_at, updated_at FROM attention_item WHERE key = $1::text",
+            [parsed.key],
+          );
+          if (!item) throw new Error("The raised attention item is missing");
+          await enqueueNotifications(
+            savepoint,
+            {
+              key: parsed.key,
+              severity,
+              raisedAt: new Date(item.raised_at).toISOString(),
+              ...(row.outcome === "escalated"
+                ? { escalatedAt: new Date(item.updated_at).toISOString() }
+                : {}),
+            },
+            channelsFor(parsed.key),
+            new Date(),
+          );
+        });
+        // Warn once per failing spell: a later failure after a success warns again.
+        notificationWriteWarnings.delete(parsed.key);
+      } catch (error) {
+        if (!notificationWriteWarnings.has(parsed.key)) {
+          notificationWriteWarnings.add(parsed.key);
+          const errorClass = error instanceof Error ? error.constructor.name : "UnknownError";
+          appLogger.add({
+            level: "warn",
+            source: "operations",
+            message: `Notification rows for ${parsed.key} could not be written: ${errorClass}`,
+            time: Date.now(),
+          });
+        }
+      }
+    }
+    return row.outcome;
+  });
 }
 
 /** Forgets an item once the condition that raised it is gone. */
@@ -60,10 +106,22 @@ export async function resolveAttention(key: string, database?: typeof db): Promi
  * not, for a source that resolves its own items once their condition is gone.
  */
 export async function listAttentionKeys(prefix: string, database?: typeof db): Promise<string[]> {
+  return listAttentionKeysUnder([prefix], database);
+}
+
+/**
+ * The keys of the stored items that start with any of `prefixes`, in one
+ * query; none for an empty list.
+ */
+export async function listAttentionKeysUnder(
+  prefixes: readonly string[],
+  database?: typeof db,
+): Promise<string[]> {
+  if (prefixes.length === 0) return [];
   const rows = await (database ?? db)
     .select({ key: attentionItem.key })
     .from(attentionItem)
-    .where(sql`starts_with(${attentionItem.key}, ${prefix})`);
+    .where(or(...prefixes.map((prefix) => sql`starts_with(${attentionItem.key}, ${prefix})`)));
   return rows.map((row) => row.key);
 }
 
@@ -93,6 +151,19 @@ export async function acknowledgeAttention(key: string, database?: typeof db): P
 }
 
 /**
+ * The stored action as the contract shows it, or `null`. The column is not
+ * checked, and a later release may have stored more keys or another link:
+ * unknown keys are dropped, and an action that still does not fit loses only
+ * its link, never the list.
+ */
+function storedAction(value: unknown): AttentionAction | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { label, href } = value as Record<string, unknown>;
+  const parsed = attentionActionSchema.safeParse({ label, href });
+  return parsed.success ? parsed.data : null;
+}
+
+/**
  * The items to show: an acknowledged `acknowledge` item is done and left out,
  * an acknowledged `condition` item stays, after the unacknowledged ones of its
  * severity, until its source clears it.
@@ -114,7 +185,7 @@ export async function listAttention(database?: typeof db): Promise<AttentionItem
     source: row.source,
     title: row.title,
     detail: row.detail,
-    action: row.action,
+    action: storedAction(row.action),
     clearance: row.clearance,
     acknowledgedAt: row.acknowledgedAt?.toISOString() ?? null,
     raisedAt: row.raisedAt.toISOString(),

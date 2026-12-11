@@ -1,5 +1,6 @@
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
+import { ensureHostImages } from "./image-acquisition";
 
 /** A release's service files, as its operations-agent image embeds them. */
 export interface SelectedReleaseServiceFiles {
@@ -31,9 +32,23 @@ export async function selectedReleaseServiceFiles(
     new Error(
       `The selected release's service files could not be read from its operations-agent image ${image}: ${reason}. Render uses the release's files, so it stops here.`,
     );
+  try {
+    await ensureHostImages([image]);
+  } catch (error) {
+    throw unreadable((error as Error).message);
+  }
   const run = await execa(
     "docker",
-    ["run", "--rm", "--network", "none", "--read-only", image, ...RELEASE_FILES_COMMAND],
+    [
+      "run",
+      coreServices.NO_PULL_FLAG,
+      "--rm",
+      "--network",
+      "none",
+      "--read-only",
+      image,
+      ...RELEASE_FILES_COMMAND,
+    ],
     { reject: false, timeout: 300_000, maxBuffer: 64 * 1024 * 1024 },
   );
   if (run.exitCode !== 0) {

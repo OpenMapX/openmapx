@@ -3,11 +3,13 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest"
 import { migrateBeforeApiUpdate, stopMigrationArgs } from "../src/lib/api-migrations";
 import { cliControlContext } from "../src/lib/control-context";
 import { dockerCompose, dockerComposeStream } from "../src/lib/docker";
+import { ensureComposeImages } from "../src/lib/image-acquisition";
 
 vi.mock("execa", () => ({ execa: vi.fn() }));
 vi.mock("node:child_process", () => ({ spawn: vi.fn(() => ({ unref: vi.fn() })) }));
 vi.mock("../src/lib/control-context", () => ({ cliControlContext: vi.fn() }));
 vi.mock("../src/lib/docker", () => ({ dockerCompose: vi.fn(), dockerComposeStream: vi.fn() }));
+vi.mock("../src/lib/image-acquisition", () => ({ ensureComposeImages: vi.fn() }));
 vi.mock("../src/lib/paths", () => ({
   repoPaths: () => ({ infraDir: "/srv/openmapx/infra/docker" }),
 }));
@@ -43,6 +45,7 @@ beforeEach(() => {
       exitCode: 0,
     });
   vi.mocked(dockerComposeStream).mockReset().mockResolvedValue(0);
+  vi.mocked(ensureComposeImages).mockReset().mockResolvedValue({ pulled: [] });
   docker(() => ({}));
 });
 afterEach(() => vi.clearAllMocks());
@@ -71,6 +74,32 @@ describe("migrateBeforeApiUpdate", () => {
   it("lets the one-off container start the API's dependencies when the update does", async () => {
     await migrateBeforeApiUpdate({ deps: true });
     expect(composeCalls()[1]).not.toContain("--no-deps");
+    expect(ensureComposeImages).toHaveBeenCalledExactlyOnceWith(["api"], {
+      withDependencies: true,
+    });
+  });
+
+  it("makes the API's image present before it stops anything", async () => {
+    vi.mocked(ensureComposeImages).mockImplementation(async () => {
+      expect(dockerComposeStream).not.toHaveBeenCalled();
+      expect(execa).not.toHaveBeenCalled();
+      return { pulled: [] };
+    });
+    await migrateBeforeApiUpdate({ deps: false });
+    expect(ensureComposeImages).toHaveBeenCalledExactlyOnceWith(["api"], {
+      withDependencies: false,
+    });
+  });
+
+  it("stops and migrates nothing when the API's image cannot be pulled", async () => {
+    vi.mocked(ensureComposeImages).mockRejectedValue(
+      new Error("The image fixture/api:2 could not be pulled"),
+    );
+    await expect(migrateBeforeApiUpdate({ deps: false })).rejects.toThrow(
+      "The image fixture/api:2 could not be pulled",
+    );
+    expect(dockerComposeStream).not.toHaveBeenCalled();
+    expect(execa).not.toHaveBeenCalled();
   });
 
   it("first stops a migration an earlier update left running", async () => {

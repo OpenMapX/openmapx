@@ -34,10 +34,21 @@ interface ResolvedSetting {
   unreadable?: true;
 }
 
+export type SettingsGroupNotice = "mail-not-configured";
+
 interface SettingsGroup {
   id: string;
   label: string;
   settings: ResolvedSetting[];
+  notices?: SettingsGroupNotice[];
+}
+
+export interface SettingsViewOptions {
+  /**
+   * Whether a mail provider is configured. The mail module reads settings, so
+   * its check is passed in; without it, or when it fails, no notice is added.
+   */
+  mailConfigured?: () => Promise<boolean>;
 }
 
 const GROUP_LABELS: Record<string, string> = {
@@ -46,6 +57,7 @@ const GROUP_LABELS: Record<string, string> = {
   map: "Map",
   policy: "Data-Use Policy",
   legal: "Legal",
+  operations: "Operations",
   extensions: "Extensions",
   updates: "Updates",
   backups: "Backups",
@@ -342,7 +354,10 @@ async function unreadableSecretSettings(
  * administration. A secret is shown only as configured (`***`), never with
  * its value.
  */
-export async function settingsView(database: typeof db = db): Promise<SettingsGroup[]> {
+export async function settingsView(
+  database: typeof db = db,
+  options: SettingsViewOptions = {},
+): Promise<SettingsGroup[]> {
   // An invalid stored value is shown as its default and marked, so the
   // editor stays usable to replace it.
   const invalid = await invalidStoredSettings(database);
@@ -396,9 +411,19 @@ export async function settingsView(database: typeof db = db): Promise<SettingsGr
     });
   }
 
+  // Notifications by email need a mail provider; the editor says so beside them.
+  const mailMissing = options.mailConfigured
+    ? await options.mailConfigured().then(
+        (configured) => !configured,
+        () => false,
+      )
+    : false;
   return Object.entries(GROUP_LABELS).map(([id, label]) => ({
     id,
     label,
     settings: grouped[id] ?? [],
+    ...(id === "operations" && mailMissing
+      ? { notices: ["mail-not-configured" as SettingsGroupNotice] }
+      : {}),
   }));
 }

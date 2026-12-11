@@ -41,6 +41,26 @@ vi.mock("../src/lib/api-migrations", async (original) => ({
   ...(await original<typeof import("../src/lib/api-migrations")>()),
   migrateBeforeApiUpdate: vi.fn(),
 }));
+// The registry edge of image acquisition; its Docker calls are image-acquisition.test.ts's.
+const images = vi.hoisted(() => ({
+  pull: vi.fn<(ids: readonly string[] | "all") => Promise<string[]>>(),
+  ensure:
+    vi.fn<(ids: readonly string[], options: { withDependencies: boolean }) => Promise<unknown>>(),
+}));
+vi.mock("../src/lib/image-acquisition", async (original) => ({
+  ...(await original<typeof import("../src/lib/image-acquisition")>()),
+  pullComposeImages: images.pull,
+  ensureComposeImages: images.ensure,
+}));
+const pulls = () => images.pull.mock.calls.map(([ids]) => ids);
+const ensured = () =>
+  images.ensure.mock.calls.map(([ids, options]) => [ids, options.withDependencies]);
+const pullRefused = () =>
+  new services.ImagePullError(
+    "fixture/alpha:1",
+    "host",
+    "The image fixture/alpha:1 could not be pulled: manifest unknown",
+  );
 let root: string;
 let seed: string;
 beforeEach(async () => {
@@ -74,6 +94,8 @@ beforeEach(async () => {
   seed = (await renderComposeForRepo({ rootDir: root, domain: "example.test" })).revisionId;
   vi.mocked(dockerComposeStream).mockReset().mockResolvedValue(0);
   vi.mocked(migrateBeforeApiUpdate).mockReset().mockResolvedValue(0);
+  images.pull.mockReset().mockResolvedValue([]);
+  images.ensure.mockReset().mockResolvedValue({ pulled: [] });
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(process, "exit").mockImplementation((code) => {
@@ -254,11 +276,24 @@ describe("actual CLI service lifecycle preparation", () => {
       order.push(["migrate"]);
       return 0;
     });
+    images.pull.mockImplementation(async (ids) => {
+      expectConfigurationWriterFree();
+      order.push(["pull", ...ids]);
+      return [];
+    });
+    images.ensure.mockImplementation(async (ids) => {
+      expectConfigurationWriterFree();
+      order.push(["ensure", ...ids]);
+      return { pulled: [] };
+    });
     await expect(command("update", [], "api")).rejects.toThrow("exit:0");
     // The migration stopped the old API: only its dependencies start before
     // the new API replaces it, so the old one never runs on the new schema.
+    // Every image is present before the migration stops anything.
     expect(order).toEqual([
       ["pull", "api"],
+      ["ensure", "alpha"],
+      ["ensure", "api"],
       ["migrate"],
       ["up", "-d", "--no-recreate", "alpha"],
       ["up", "-d", "--force-recreate", "--no-deps", "api"],
@@ -267,14 +302,13 @@ describe("actual CLI service lifecycle preparation", () => {
   });
   it("refuses to commit or recreate when another writer moves the generation during pull", async () => {
     let competing: string | undefined;
-    vi.mocked(dockerComposeStream).mockImplementation(async () => {
+    images.pull.mockImplementation(async () => {
       competing = await commitCompetingGeneration();
-      return 0;
+      return [];
     });
     await expect(command("update")).rejects.toThrow("exit:1");
-    expect(vi.mocked(dockerComposeStream).mock.calls.map((call) => call[0])).toEqual([
-      ["pull", "alpha"],
-    ]);
+    expect(pulls()).toEqual([["alpha"]]);
+    expect(dockerComposeStream).not.toHaveBeenCalled();
     expect(services.currentConfigurationGeneration(join(root, "infra/docker"))).toBe(competing);
     expect(await retainedReceipt()).toMatchObject({
       phase: "failed",
@@ -346,25 +380,27 @@ describe("actual CLI service lifecycle preparation", () => {
   });
   it("pulls under ownership before committing a full final generation and recreating only the target", async () => {
     const calls: string[][] = [];
+    images.pull.mockImplementation(async (ids) => {
+      calls.push(["pull", ...ids]);
+      expect(targetLocks()).toContain("alpha");
+      expect(services.currentConfigurationGeneration(join(root, "infra/docker"))).toBe(seed);
+      return [];
+    });
     vi.mocked(dockerComposeStream).mockImplementation(async (args) => {
       calls.push([...args]);
       expect(targetLocks()).toContain("alpha");
-      if (args[0] === "pull")
-        expect(services.currentConfigurationGeneration(join(root, "infra/docker"))).toBe(seed);
-      else {
-        expect(services.currentConfigurationGeneration(join(root, "infra/docker"))).not.toBe(seed);
-        expect(
-          JSON.parse(
-            readFileSync(
-              services.currentConfigurationFile(
-                join(root, "infra/docker"),
-                services.SERVICE_SELECTION_FILE,
-              ),
-              "utf8",
+      expect(services.currentConfigurationGeneration(join(root, "infra/docker"))).not.toBe(seed);
+      expect(
+        JSON.parse(
+          readFileSync(
+            services.currentConfigurationFile(
+              join(root, "infra/docker"),
+              services.SERVICE_SELECTION_FILE,
             ),
-          ).selected,
-        ).toEqual(["alpha", "beta"]);
-      }
+            "utf8",
+          ),
+        ).selected,
+      ).toEqual(["alpha", "beta"]);
       return 0;
     });
     await expect(command("update")).rejects.toThrow("exit:0");
@@ -384,12 +420,15 @@ describe("actual CLI service lifecycle preparation", () => {
     [
       "update",
       [
-        ["pull", "alpha"],
         ["up", "-d", "--no-recreate", "beta"],
         ["up", "-d", "--force-recreate", "--no-deps", "alpha"],
       ],
     ],
   ] as const)("starts only the dependencies before the %s of the target", async (action, argv) => {
+    images.ensure.mockImplementation(async () => {
+      expect(dockerComposeStream).not.toHaveBeenCalled();
+      return { pulled: [] };
+    });
     writeFileSync(
       join(root, "services/alpha/service.json"),
       JSON.stringify({
@@ -406,11 +445,18 @@ describe("actual CLI service lifecycle preparation", () => {
     );
     await expect(command(action)).rejects.toThrow("exit:0");
     expect(vi.mocked(dockerComposeStream).mock.calls.map((call) => call[0])).toEqual(argv);
+    // An update pulls its target again; both make the dependency's and the target's images present first.
+    expect(pulls()).toEqual(action === "update" ? [["alpha"]] : []);
+    expect(ensured()).toEqual([
+      [["beta"], true],
+      [["alpha"], false],
+    ]);
   });
   it("applies no-deps only to recreation while retaining the full selected generation", async () => {
     await expect(command("update", ["--no-deps"])).rejects.toThrow("exit:0");
+    expect(pulls()).toEqual([["alpha"]]);
+    expect(ensured()).toEqual([[["alpha"], false]]);
     expect(vi.mocked(dockerComposeStream).mock.calls.map((call) => call[0])).toEqual([
-      ["pull", "alpha"],
       ["up", "-d", "--force-recreate", "--no-deps", "alpha"],
     ]);
     const receipt = await retainedReceipt();
@@ -433,11 +479,13 @@ describe("actual CLI service lifecycle preparation", () => {
     ).toEqual(["alpha", "beta"]);
   });
   it("retains failed pull evidence without committing a final generation or recreating", async () => {
-    vi.mocked(dockerComposeStream).mockResolvedValue(7);
-    await expect(command("update")).rejects.toThrow("exit:7");
-    expect(vi.mocked(dockerComposeStream).mock.calls.map((call) => call[0])).toEqual([
-      ["pull", "alpha"],
-    ]);
+    images.pull.mockRejectedValue(pullRefused());
+    await expect(command("update")).rejects.toThrow("exit:1");
+    expect(pulls()).toEqual([["alpha"]]);
+    expect(dockerComposeStream).not.toHaveBeenCalled();
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain(
+      "Image pull failed; refusing to recreate services: The image fixture/alpha:1 could not be pulled",
+    );
     expect(services.currentConfigurationGeneration(join(root, "infra/docker"))).toBe(seed);
     expect(await retainedReceipt()).toMatchObject({
       phase: "failed",
@@ -465,16 +513,15 @@ describe("actual CLI service lifecycle preparation", () => {
     );
     const infraDir = join(root, "infra/docker");
     let pinned: string | undefined;
-    vi.mocked(dockerComposeStream).mockImplementation(async () => {
+    images.pull.mockImplementation(async () => {
       pinned = (
         await renderComposeForRepo({ rootDir: root, domain: "example.test", release: manifest })
       ).revisionId;
-      return 0;
+      return [];
     });
     await expect(command("update")).rejects.toThrow("exit:1");
-    expect(vi.mocked(dockerComposeStream).mock.calls.map((call) => call[0])).toEqual([
-      ["pull", "alpha"],
-    ]);
+    expect(pulls()).toEqual([["alpha"]]);
+    expect(dockerComposeStream).not.toHaveBeenCalled();
     expect(services.currentConfigurationGeneration(infraDir)).toBe(pinned);
     expect(services.readAppliedRelease(infraDir)?.manifest.release).toBe("synthetic-next");
     expect(await retainedReceipt()).toMatchObject({
@@ -484,8 +531,8 @@ describe("actual CLI service lifecycle preparation", () => {
     });
   });
   it("records the signed last phase and releases targets when canceled after pull before generation commit", async () => {
-    vi.mocked(dockerComposeStream).mockImplementation(async (args) => {
-      expect(args).toEqual(["pull", "alpha"]);
+    images.pull.mockImplementation(async (ids) => {
+      expect(ids).toEqual(["alpha"]);
       const control = await import("@openmapx/core/build-artifacts"),
         dataRoot = join(root, "infra/docker/data"),
         directory = join(dataRoot, "ops-agent/lifecycle"),
@@ -502,12 +549,11 @@ describe("actual CLI service lifecycle preparation", () => {
       } finally {
         control.closeControlInstallation(installation);
       }
-      return 0;
+      return [];
     });
     await expect(command("update")).rejects.toBeInstanceOf(Error);
-    expect(vi.mocked(dockerComposeStream).mock.calls.map((call) => call[0])).toEqual([
-      ["pull", "alpha"],
-    ]);
+    expect(pulls()).toEqual([["alpha"]]);
+    expect(dockerComposeStream).not.toHaveBeenCalled();
     expect(services.currentConfigurationGeneration(join(root, "infra/docker"))).toBe(seed);
     expect(await retainedReceipt()).toMatchObject({
       phase: "failed",
@@ -522,16 +568,15 @@ describe("actual CLI service lifecycle preparation", () => {
     );
   });
   it("records failure when the execution deadline passes during pull", async () => {
-    vi.mocked(dockerComposeStream).mockImplementation(async () => {
+    images.pull.mockImplementation(async () => {
       const directory = join(root, "infra/docker/state/ops-agent/lifecycle"),
         envelope = JSON.parse(readFileSync(join(directory, firstEnvelopeName(directory)), "utf8"));
       vi.spyOn(Date, "now").mockReturnValue(envelope.seed.execution.deadlineAt + 1);
-      return 0;
+      return [];
     });
     await expect(command("update")).rejects.toThrow("exit:1");
-    expect(vi.mocked(dockerComposeStream).mock.calls.map((call) => call[0])).toEqual([
-      ["pull", "alpha"],
-    ]);
+    expect(pulls()).toEqual([["alpha"]]);
+    expect(dockerComposeStream).not.toHaveBeenCalled();
     expect(await retainedReceipt()).toMatchObject({
       phase: "failed",
       finalRevisionId: null,
@@ -541,13 +586,13 @@ describe("actual CLI service lifecycle preparation", () => {
     });
   });
   it("keeps the original failure and warns when its receipt cannot be recorded", async () => {
-    vi.mocked(dockerComposeStream).mockImplementation(async () => {
+    images.pull.mockImplementation(async () => {
       mkdirSync(join(root, "infra/docker/state/ops-agent/configuration/writer.lock"), {
         mode: 0o700,
       });
-      return 7;
+      throw pullRefused();
     });
-    await expect(command("update")).rejects.toThrow("exit:7");
+    await expect(command("update")).rejects.toThrow("exit:1");
     expect(
       vi.mocked(console.error).mock.calls.some((call) => String(call[0]).includes("not recorded")),
     ).toBe(true);
@@ -558,7 +603,7 @@ describe("actual CLI service lifecycle preparation", () => {
     expect(targetLocks()).toEqual(["alpha", "beta"]);
   });
   it("records its signed final revision and releases targets when recreation fails after commit", async () => {
-    vi.mocked(dockerComposeStream).mockImplementation(async (args) => (args[0] === "pull" ? 0 : 9));
+    vi.mocked(dockerComposeStream).mockResolvedValue(9);
     await expect(command("update")).rejects.toThrow("exit:9");
     const receipt = await retainedReceipt();
     expect(receipt).toMatchObject({
@@ -586,6 +631,17 @@ describe("actual CLI service lifecycle preparation", () => {
     });
     await expect(command("start")).rejects.toThrow("exit:0");
     expect(dockerComposeStream).toHaveBeenCalledTimes(2);
+    expect(targetLocks()).toEqual([]);
+  });
+  it("starts nothing when an image the start needs cannot be pulled", async () => {
+    images.ensure.mockRejectedValue(pullRefused());
+    await expect(command("start")).rejects.toThrow("exit:1");
+    expect(ensured()).toEqual([[["alpha"], false]]);
+    expect(dockerComposeStream).not.toHaveBeenCalled();
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain(
+      "The image fixture/alpha:1 could not be pulled",
+    );
+    expect(await retainedReceipt()).toMatchObject({ phase: "failed" });
     expect(targetLocks()).toEqual([]);
   });
   it("a retry after a partial start converges when some containers are already up", async () => {
@@ -716,9 +772,8 @@ describe("actual CLI service lifecycle preparation", () => {
       return 0;
     });
     await expect(command("update", [], "api")).rejects.toThrow("exit:1");
-    expect(vi.mocked(dockerComposeStream).mock.calls.map((call) => call[0])).toEqual([
-      ["pull", "api"],
-    ]);
+    expect(pulls()).toEqual([["api"]]);
+    expect(dockerComposeStream).not.toHaveBeenCalled();
     expect(await retainedReceipt()).toMatchObject({
       phase: "failed",
       commit: "final_committed",

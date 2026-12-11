@@ -85,6 +85,7 @@ import {
   adminServiceDetailSchema,
   adminServiceLogsQuerySchema,
   adminServicePresetsSchema,
+  adminServiceStatsSchema,
   adminServicesBulkActionSchema,
   adminServicesCheckedSchema,
   adminServicesSchema,
@@ -147,6 +148,18 @@ export const serviceAdminOperations = {
     responses: {
       ...adminCommonResponses,
       200: adminJson(adminServiceDetailSchema),
+      404: adminJson(httpErrorSchema),
+      503: adminJson(httpErrorSchema),
+    },
+  },
+  getAdminServiceStats: {
+    method: "GET",
+    path: "/api/admin/services/:id/stats",
+    auth: "admin",
+    request: { params: adminServiceParamsSchema },
+    responses: {
+      ...adminCommonResponses,
+      200: adminJson(adminServiceStatsSchema),
       404: adminJson(httpErrorSchema),
       503: adminJson(httpErrorSchema),
     },

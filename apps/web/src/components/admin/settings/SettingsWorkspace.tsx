@@ -1,4 +1,5 @@
 "use client";
+import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
 import Stack from "@mui/material/Stack";
 import Link from "next/link";
@@ -6,6 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { SETTINGS_TOPICS } from "@/lib/admin/adminNavigation";
 import { useSettingText } from "@/lib/admin/useSettingText";
+import { useAttentionItems } from "../attention/useAttention";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { SystemSettings } from "./SystemSettings";
 
@@ -14,7 +16,25 @@ const GROUPS = {
   email: "email",
   map: "map",
   "data-use": "policy",
+  notifications: "operations",
 };
+const DELIVERY_FAILING = "notification-delivery-failing:";
+
+/** A channel whose notifications keep failing, from its stored attention item. */
+function DeliveryFailingAlerts() {
+  const tSettings = useTranslations("adminSettings");
+  const { data: items = [] } = useAttentionItems();
+  return items
+    .filter((item) => item.key.startsWith(DELIVERY_FAILING))
+    .map((item) => (
+      <Alert key={item.key} severity="warning">
+        {tSettings("notifications.deliveryFailing", {
+          channel: item.key.slice(DELIVERY_FAILING.length),
+        })}
+      </Alert>
+    ));
+}
+
 export function SettingsWorkspace({ topic }: { topic: (typeof SETTINGS_TOPICS)[number] }) {
   const t = useTranslations("adminNavigation");
   const params = useSearchParams();
@@ -26,6 +46,7 @@ export function SettingsWorkspace({ topic }: { topic: (typeof SETTINGS_TOPICS)[n
         title={t(`destinations.${topic}.label`)}
         subtitle={t(`destinations.${topic}.description`)}
       />
+      {topic === "notifications" && <DeliveryFailingAlerts />}
       <SystemSettings
         flatSections
         key={topic}
@@ -40,6 +61,7 @@ export function SettingsWorkspace({ topic }: { topic: (typeof SETTINGS_TOPICS)[n
             label: t(`destinations.${topic}.label`),
             defaultExpanded: true,
             includeTestEmail: topic === "email",
+            includeTestNotification: topic === "notifications",
           },
         ]}
       />

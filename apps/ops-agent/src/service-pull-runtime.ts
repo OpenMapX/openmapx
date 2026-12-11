@@ -25,8 +25,9 @@ import {
 import { assertConfigurationCoordinatorReady } from "./configuration-hardlinks-runtime";
 import {
   type DockerRuntimeOptions,
+  imagePullEnvironment,
+  imagePullRunner,
   runContainedProcess,
-  runContainedStreamingProcess,
 } from "./docker-runtime";
 import type { OwnedServiceResolver } from "./owned-services";
 import { createBoundedProcessOutput, safeProcessDiagnostic } from "./process-output";
@@ -114,13 +115,6 @@ function errorStderrText(error: unknown): string {
     }
   }
   return "";
-}
-
-function isProcessTimeout(error: unknown, signal: AbortSignal): boolean {
-  if (signal.aborted) return false;
-  if (!error || typeof error !== "object") return false;
-  const record = error as { killed?: unknown; code?: unknown };
-  return record.killed === true || record.code === "ETIMEDOUT";
 }
 
 export function installServicePullRuntime(runtime: OpsRuntime, options: ServicePullSource) {
@@ -229,28 +223,40 @@ export function installServicePullRuntime(runtime: OpsRuntime, options: ServiceP
             }
             await beginControlEffect(authority);
           }
-          const pullArgs = ["image", "pull", imageReference];
-          if (options.execFile) {
-            try {
-              await options.execFile("docker", pullArgs, {
-                signal: context.signal,
-                timeout: Math.min(15 * 60000, remaining()),
-                maxBuffer: 1024 * 1024,
-              });
-            } catch (error) {
-              if (error instanceof OpsExecutionFailure) throw error;
-              throw new OpsExecutionFailure(
-                isProcessTimeout(error, context.signal) ? "timeout" : "runtime",
-                pullDiagnostics(errorStderrText(error), context.emitLog),
-              );
-            }
-          } else {
-            await runContainedStreamingProcess("docker", pullArgs, {
+          const service = registry.services.find(
+            (value) => value.manifest.id === operation.serviceId,
+          );
+          if (!service) throw Error("Registered image source required");
+          try {
+            await services.pullImage(imageReference, services.pullCredentialsFor(service), {
+              infraDir: options.infraDir,
+              env: imagePullEnvironment(),
               signal: context.signal,
-              timeout: Math.min(15 * 60000, remaining()),
-              onLine: context.emitLog,
-              redact: safeProcessDiagnostic,
+              extensionId: service.extension?.id,
+              run: imagePullRunner({
+                execFile: options.execFile,
+                signal: context.signal,
+                timeoutMs: () => Math.min(15 * 60000, remaining()),
+                emitLog: context.emitLog,
+              }),
             });
+          } catch (error) {
+            if (error instanceof OpsExecutionFailure) throw error;
+            if (error instanceof services.ImagePullError) {
+              // The message is already scrubbed and bounded, and is the line the
+              // API hands to the job that asked for the pull.
+              context.emitLog("stderr", error.message);
+              throw new OpsExecutionFailure("runtime", {
+                diagnostics: {
+                  tail: [{ stream: "stderr", message: error.message }],
+                  truncated: false,
+                },
+              });
+            }
+            throw new OpsExecutionFailure(
+              "runtime",
+              pullDiagnostics(errorStderrText(error), context.emitLog),
+            );
           }
           const imageId = (
             await (options.execFile ?? runContainedProcess)(

@@ -145,7 +145,14 @@ export function AdminJobEffectsProvider({
         void callback();
       }
     }
-    if (settledNow) void qc.invalidateQueries({ queryKey: ["admin", "jobs", "list", apiUrl] });
+    if (settledNow) {
+      void qc.invalidateQueries({ queryKey: ["admin", "jobs", "list", apiUrl] });
+      void qc.invalidateQueries({ queryKey: ["admin", "attention", apiUrl] });
+      void qc.invalidateQueries(
+        { queryKey: ["admin", "overview", apiUrl] },
+        { cancelRefetch: false },
+      );
+    }
     if (changes.size)
       setAccepted((previous) =>
         previous.map((job) =>

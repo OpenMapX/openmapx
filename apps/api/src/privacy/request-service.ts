@@ -13,7 +13,7 @@ import {
   type SubjectDataRegistration,
 } from "@openmapx/core/privacy";
 import { defaultLocale, resolveLocale } from "@openmapx/i18n";
-import { and, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db as defaultDb } from "../db/index.js";
 import {
   ACTIVE_REQUEST_KIND_KEY,
@@ -27,9 +27,9 @@ import {
   dataSubjectRequestNotification,
   dataSubjectRequestPreservation,
   dataSubjectRequestTask,
-  user,
 } from "../db/schema.js";
 import { isUniqueViolation } from "../db/unique-violation.js";
+import { adminRecipients } from "../services/admin-recipients.js";
 import { decrypt, encrypt, type SealedSecret, secretAad } from "../services/secrets.js";
 import { actorUserIdOrNull } from "../utils/actor.js";
 import { subjectDataCatalogue } from "./catalogue.js";
@@ -184,16 +184,7 @@ export async function privacyAlertRecipients(
   database: Pick<typeof defaultDb, "select">,
   now: Date,
 ): Promise<string[]> {
-  const rows = await database
-    .select({ id: user.id })
-    .from(user)
-    .where(
-      and(
-        eq(user.role, "admin"),
-        or(isNull(user.banned), eq(user.banned, false), lte(user.banExpires, now)),
-      ),
-    );
-  return rows.map((row) => row.id);
+  return (await adminRecipients(database, now)).map((row) => row.userId);
 }
 
 export class PrivacyRequestService {

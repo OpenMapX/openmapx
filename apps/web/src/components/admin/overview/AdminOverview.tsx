@@ -22,23 +22,23 @@ import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { useIntegrationAdmin, useIntegrationReload } from "@/lib/admin/integrationAdmin";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useActivityJobLabel } from "../activity/activityJobLabel";
+import { AttentionList } from "../attention/AttentionList";
+import { useAttentionPollingSafe } from "../attention/useAttention";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { useAdminToast } from "../shared/AdminToast";
 import { useAuditActionLabel } from "../shared/auditActionLabel";
 import { CompactAlert } from "../shared/CompactAlert";
 import { CompactAlertList } from "../shared/CompactAlertList";
 import { jobStatusColor } from "../shared/jobStatus";
-import { useJobTypeLabel } from "../shared/jobTypeLabel";
-import { attentionHref, type OverviewAttentionEntry } from "./attentionHref";
 
 // Components
 
@@ -107,24 +107,40 @@ function HealthBadge({ status }: { status: "pass" | "degraded" | "down" }) {
   );
 }
 
-const ATTENTION_TYPES = new Set(["health_check_failed", "service_unhealthy"]);
-
 // Main
 
 export function AdminOverview() {
   const t = useTranslations("adminOverview");
   const tShared = useTranslations("adminShared");
   const auditActionLabel = useAuditActionLabel();
-  const jobTypeLabel = useJobTypeLabel();
   const format = useAdminFormat();
   const admin = useIntegrationAdmin();
   const owner = useAdminMutationOwner(admin.client);
   const showToast = useAdminToast();
-  const [attentionExpanded, setAttentionExpanded] = useState(false);
   const [credentialsExpanded, setCredentialsExpanded] = useState(false);
 
-  const { data, isLoading } = useQuery({ ...admin.queries.overview(), refetchInterval: 60_000 });
-  const credentialsOverview = useQuery({ ...admin.queries.credentials(), refetchInterval: 60_000 });
+  const qc = useQueryClient();
+  const safe = useAttentionPollingSafe();
+  const {
+    data,
+    dataUpdatedAt,
+    isPending: isLoading,
+  } = useQuery({
+    ...admin.queries.overview(),
+    refetchInterval: safe ? 60_000 : false,
+    refetchIntervalInBackground: false,
+  });
+  useEffect(() => {
+    if (data)
+      qc.setQueryData(["admin", "attention", admin.apiUrl], data.attention, {
+        updatedAt: dataUpdatedAt,
+      });
+  }, [qc, admin.apiUrl, data, dataUpdatedAt]);
+  const credentialsOverview = useQuery({
+    ...admin.queries.credentials(),
+    refetchInterval: safe ? 60_000 : false,
+    refetchIntervalInBackground: false,
+  });
   const activeJobLabel = useActivityJobLabel(data?.activeJobs);
 
   const healthSweep = useMutation({
@@ -178,18 +194,6 @@ export function AdminOverview() {
     (sum, entry) => sum + entry.missingCredentials,
     0,
   );
-  const generalAttention = data.attention.filter((item) => item.type !== "missing_credentials");
-  const integrationNames = new Map(credentials.map((entry) => [entry.integrationId, entry.name]));
-  /** Known attention codes are worded here; the server's English stays for codes added later. */
-  const attentionMessage = (item: OverviewAttentionEntry) =>
-    item.job
-      ? t("jobAttention", { jobLabel: jobTypeLabel(item.job.type) })
-      : ATTENTION_TYPES.has(item.type)
-        ? t("attention", {
-            type: item.type,
-            target: integrationNames.get(item.target ?? "") ?? item.target ?? "",
-          })
-        : item.message;
 
   return (
     <Stack
@@ -234,30 +238,18 @@ export function AdminOverview() {
       />
 
       {/* Attention list */}
-      {generalAttention.length > 0 && (
-        <Box>
-          <Typography
-            variant="subtitle1"
-            gutterBottom
-            sx={{
-              fontWeight: 600,
-            }}
-          >
-            {t("needsAttention")}
-          </Typography>
-          <CompactAlertList
-            items={generalAttention.map((item) => ({
-              id: `${item.type}-${item.message}`,
-              severity: item.severity,
-              message: attentionMessage(item),
-              href: attentionHref(item),
-              actionLabel: t("view"),
-            }))}
-            expanded={attentionExpanded}
-            onExpandedChange={setAttentionExpanded}
-          />
-        </Box>
-      )}
+      <Box>
+        <Typography
+          variant="subtitle1"
+          gutterBottom
+          sx={{
+            fontWeight: 600,
+          }}
+        >
+          {t("needsAttention")}
+        </Typography>
+        <AttentionList items={data.attention} />
+      </Box>
       {credentialsOverview.isError && (
         <CompactAlert severity="error" variant="outlined">
           {t("failedToLoadCredentialsSummary")}

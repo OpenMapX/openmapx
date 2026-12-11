@@ -649,13 +649,15 @@ describe("crash-point engine migrations, backups and probes", () => {
       restored: string[];
       oneOff: { signals: string[]; end(code: number): void };
     }) => Promise<void>,
+    api: Record<string, string> = { image: "registry.test/api:1" },
   ) {
     const temp = mkdtempSync(join(tmpdir(), "omx-crash-engine-"));
     // `compose config` is the one command the engine leaves to the real CLI.
     const compose = join(temp, "docker");
+    const model = JSON.stringify({ name: "openmapx", services: { api } });
     writeFileSync(
       compose,
-      `#!/bin/sh\ncase "$*" in\n  *--hash*) echo "api 0123abcd" ;;\n  *) echo '{"name":"openmapx","services":{"api":{"image":"registry.test/api:1"}}}' ;;\nesac\n`,
+      `#!/bin/sh\ncase "$*" in\n  *--hash*) echo "api 0123abcd" ;;\n  *) echo '${model}' ;;\nesac\n`,
       { mode: 0o755 },
     );
     const restored: string[] = [];
@@ -977,6 +979,80 @@ describe("crash-point engine migrations, backups and probes", () => {
       expect((await invoke(["image", "pull", "registry.test/api:1"])).code).toBe(0);
       expect((await invoke(["image", "inspect", "registry.test/api:1"])).code).toBe(0);
     });
+  });
+
+  it.each([["--pull=never"], ["--pull", "never"]])(
+    "refuses a missing image on plain create with %j",
+    async (...pullFlags) => {
+      await withEngine(async ({ engine, invoke }) => {
+        expect(await invoke(["create", ...pullFlags, "missing:1", "true"])).toEqual({
+          code: 1,
+          stderr: "Error response from daemon: No such image: missing:1\n",
+        });
+        expect(engine.containers.size).toBe(2);
+      });
+    },
+  );
+
+  it.each([["--pull=never"], ["--pull", "never"]])(
+    "creates a container from a present image with %j",
+    async (...pullFlags) => {
+      await withEngine(async ({ invoke }) => {
+        const answer = await invoke(["create", ...pullFlags, "registry.test/api:1", "true"]);
+        expect(answer.code).toBe(0);
+        expect(
+          (
+            await invoke([
+              "container",
+              "inspect",
+              "--format",
+              "{{.Config.Image}}",
+              answer.stdout?.trim() ?? "",
+            ])
+          ).stdout,
+        ).toBe("registry.test/api:1\n");
+      });
+    },
+  );
+
+  it("keeps present images in a mixed inspect response and supports explicit platform pulls", async () => {
+    await withEngine(async ({ engine, invoke }) => {
+      const local = engine.preload("registry.test/api:1");
+      const answer = await invoke(["image", "inspect", "missing:1", "registry.test/api:1"]);
+      expect(answer.code).toBe(1);
+      expect(JSON.parse(answer.stdout ?? "[]").map((image: { Id: string }) => image.Id)).toEqual([
+        local,
+      ]);
+      expect(answer.stderr).toContain("No such image: missing:1");
+      expect((await invoke(["image", "inspect", local])).code).toBe(0);
+      engine.removeImage("registry.test/api:1");
+      expect((await invoke(["image", "inspect", local])).code).toBe(1);
+      expect(
+        (await invoke(["image", "pull", "--platform", "linux/amd64", "registry.test/api:1"])).code,
+      ).toBe(0);
+      expect((await invoke(["image", "inspect", local])).code).toBe(0);
+    });
+  });
+
+  it("refuses a missing image of a service whose pull_policy is never, as Compose does", async () => {
+    await withEngine(
+      async ({ engine, invoke }) => {
+        engine.removeImage("registry.test/api:1");
+        const up = await invoke([...stack, "up", "-d", "--no-deps", "api"]);
+        expect(up.code).toBe(1);
+        expect(up.stderr).toContain("registry.test/api:1");
+        const create = await invoke([...stack, "create", "api"]);
+        expect(create.code).toBe(1);
+        const run = await invoke([...stack, "run", "--rm", "-T", "api", "true"]);
+        expect(run).toEqual({
+          code: 1,
+          stderr: "Error response from daemon: No such image: registry.test/api:1\n",
+        });
+        // Nothing was localized from the registry.
+        expect((await invoke(["image", "inspect", "registry.test/api:1"])).code).toBe(1);
+      },
+      { image: "registry.test/api:1", pull_policy: "never" },
+    );
   });
 });
 

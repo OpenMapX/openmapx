@@ -9,11 +9,11 @@ import { canonicalJson, opsOperationFingerprint } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import {
   type DockerRuntimeOptions,
+  imagePullEnvironment,
+  imagePullRunner,
   runContainedProcess,
-  runContainedStreamingProcess,
 } from "./docker-runtime";
 import { strictReadFile } from "./durable-files";
-import { safeProcessDiagnostic } from "./process-output";
 import { OpsExecutionFailure, type OpsRuntime } from "./runtime";
 import type { TrustedConfigurationAuthoritySnapshot } from "./trusted-config-runtime";
 
@@ -87,8 +87,10 @@ export function installImageStageRuntime(
               )
                 throw Error("Image-stage configuration changed");
               const registry = await options.loadAuthority();
-              if (!registry.services.some((service) => service.manifest.id === operation.serviceId))
-                throw Error("Registered image source required");
+              const service = registry.services.find(
+                (service) => service.manifest.id === operation.serviceId,
+              );
+              if (!service) throw Error("Registered image source required");
               const selected = services.readServiceReleaseImageSelection(
                   options.infraDir,
                   operation.serviceId,
@@ -135,6 +137,7 @@ export function installImageStageRuntime(
               assertImageStageLeaseCompatibility(authority);
               await assertControlExecutionForward(authority);
               return {
+                service,
                 requestedReference,
                 stagedReference,
                 floating,
@@ -147,20 +150,22 @@ export function installImageStageRuntime(
             }
           })();
           await beginControlEffect(authority);
-          const args = ["image", "pull", source.stagedReference];
-          if (options.execFile)
-            await run("docker", args, {
+          await services.pullImage(
+            source.stagedReference,
+            services.pullCredentialsFor(source.service),
+            {
+              infraDir: options.infraDir,
+              env: imagePullEnvironment(),
               signal: context.signal,
-              timeout: remaining(),
-              maxBuffer: 1024 * 1024,
-            });
-          else
-            await runContainedStreamingProcess("docker", args, {
-              signal: context.signal,
-              timeout: remaining(),
-              onLine: context.emitLog,
-              redact: safeProcessDiagnostic,
-            });
+              extensionId: source.service.extension?.id,
+              run: imagePullRunner({
+                execFile: options.execFile,
+                signal: context.signal,
+                timeoutMs: remaining,
+                emitLog: context.emitLog,
+              }),
+            },
+          );
           const stagedId = await inspect(source.stagedReference);
           if (
             !stagedId ||
@@ -178,6 +183,11 @@ export function installImageStageRuntime(
         context.signal,
       );
     } catch (error) {
+      const failure = error instanceof services.ConfigurationGenerationError ? error.cause : error;
+      if (failure instanceof services.ImagePullError)
+        throw new OpsExecutionFailure("runtime", {
+          diagnostics: { tail: [{ stream: "stderr", message: failure.message }], truncated: false },
+        });
       if (
         error instanceof services.ConfigurationGenerationError &&
         error.cause instanceof OpsExecutionFailure

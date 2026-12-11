@@ -259,6 +259,24 @@ describe("the restore-instance progress file", () => {
     expect(readRestoreInstanceState(infra)?.steps).toEqual(steps);
   });
 
+  it("round-trips step 9's problem and refuses one above its bound", () => {
+    const steps = {
+      "9": {
+        at: "2026-12-02T10:00:00.000Z",
+        failedChecks: [],
+        problem: "docker compose ps failed",
+      },
+    };
+    writeRestoreInstanceState(infra, state({ steps }));
+    expect(readRestoreInstanceState(infra)?.steps).toEqual(steps);
+    expect(() =>
+      writeRestoreInstanceState(
+        infra,
+        state({ steps: { "9": { at: "2026-12-02T10:00:00.000Z", problem: "x".repeat(501) } } }),
+      ),
+    ).toThrow();
+  });
+
   it("ignores unknown fields of a step record", () => {
     writeRaw(
       JSON.stringify({ ...state(), steps: { "2": { at: "2026-12-02T09:00:04.000Z", note: 1 } } }),

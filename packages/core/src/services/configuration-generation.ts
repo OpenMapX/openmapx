@@ -54,6 +54,7 @@ import {
   missingRequiredConfiguration,
   validateTrustedConfigurationValues,
 } from "./configuration-schema";
+import { readContainerLoggingMode } from "./container-logging";
 import type { ContainerBindMounts } from "./container-mounts";
 import { CORE_SERVICE_ID } from "./core-service-ids";
 import {
@@ -1916,6 +1917,9 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
   // Null renders the bundled Traefik; undefined leaves the renderer to read this process's environment.
   const externalProxyNetwork =
     options.env === undefined ? undefined : (readExternalProxyNetwork(options.env) ?? null);
+  // Undefined leaves the renderer to read this process's environment as well.
+  const containerLogging =
+    options.env === undefined ? undefined : readContainerLoggingMode(options.env);
   const resolved = resolveInput(
     options.services,
     options.integrationSchemas,
@@ -1975,6 +1979,7 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
     ...(options.checkoutInfraDir ? { checkoutInfraDir: options.checkoutInfraDir } : {}),
     ...(extensionsSubnet === undefined ? {} : { extensionsSubnet }),
     ...(externalProxyNetwork === undefined ? {} : { externalProxyNetwork }),
+    ...(containerLogging === undefined ? {} : { containerLogging }),
     allServices: resolved.allServices,
     resolvedServiceConfigs: resolved.serviceConfigs,
     serviceConfigEnvKeys: resolved.serviceConfigEnvKeys,

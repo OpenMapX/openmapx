@@ -31,6 +31,8 @@ export async function adminActivityRoute(app: FastifyInstance): Promise<void> {
   registerActivityAdminRoute(app, "listAdminActivityJobs", async (request) =>
     listActivityJobs({
       filter: request.query.status,
+      type: request.query.type,
+      source: request.query.source,
       limit: request.query.limit,
       offset: request.query.offset,
     }),

@@ -214,21 +214,41 @@ export function restoreTestImage(infraDir: string): string {
 }
 
 /**
- * Whether Docker holds `image` locally. The test never pulls: registry access
- * belongs to the operations agent's pull paths, and a pull would not fit the
- * step's deadline either.
+ * Makes `image` present through the one pull function: an image id is only
+ * inspected, and the reference the postgis service file pins is pulled when
+ * missing, as the built-in image it is, within what remains of the command's
+ * deadline. "missing" when it is absent and cannot be pulled; "unknown" when
+ * Docker could not even say whether it is there.
  */
-async function imagePresence(
+async function ensureRestoreTestImage(
   runDocker: DockerRunner,
+  infraDir: string,
   image: string,
   signal: AbortSignal,
 ): Promise<"present" | "missing" | "unknown"> {
-  const inspected = await runDocker(["image", "inspect", "--format", "{{.Id}}", image], {
-    signal,
-    timeoutMs: STEP_TIMEOUT_MS,
-  });
-  if (inspected.exitCode === 0 && inspected.stdout.trim()) return "present";
-  return /no such image/i.test(inspected.stderr) ? "missing" : "unknown";
+  let inspectFailed = false;
+  // The need is a built-in one, so the host's configuration, this process's own, applies.
+  const run: coreServices.PullRunner = async (args, options) => {
+    const result = await runDocker([...args], {
+      signal,
+      ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+    });
+    if (args[1] === "inspect" && result.exitCode !== 0 && !/no such image/i.test(result.stderr))
+      inspectFailed = true;
+    return { exitCode: result.exitCode, stderr: result.stderr };
+  };
+  try {
+    await coreServices.ensureImages([{ image, credentials: "host" }], {
+      run,
+      infraDir,
+      env: process.env,
+      signal,
+    });
+    return "present";
+  } catch (error) {
+    if (signal.aborted || !(error instanceof coreServices.ImagePullError)) throw error;
+    return inspectFailed ? "unknown" : "missing";
+  }
 }
 
 function formatGiB(bytes: number): string {
@@ -312,13 +332,13 @@ async function loadIntoThrowaway(input: {
   const run = await runDocker(
     [
       "run",
+      // The image is never fetched here: its id or pinned reference was made present.
+      coreServices.NO_PULL_FLAG,
       "-d",
       "--name",
       name,
       "--label",
       label,
-      // The image is never fetched here: its id or pinned reference was checked as present.
-      "--pull=never",
       "--network",
       "none",
       // As the instance's service: parallel index builds during the load need more than Docker's 64 MiB.
@@ -489,7 +509,13 @@ export async function runRestoreTest(input: {
         const removed = await removeRestoreTestLeftovers(runDocker);
         if (removed > 0) log(`Removed ${removed} leftovers of an earlier restore test`);
         const image = restoreTestImage(infraDir);
-        const present = await imagePresence(runDocker, image, signal);
+        let present: Awaited<ReturnType<typeof ensureRestoreTestImage>>;
+        try {
+          present = await ensureRestoreTestImage(runDocker, infraDir, image, signal);
+        } catch (error) {
+          if (signal.aborted) return null;
+          throw error;
+        }
         if (signal.aborted) return null;
         if (present !== "present")
           return finish({

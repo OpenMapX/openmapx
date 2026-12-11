@@ -39,8 +39,8 @@
   },
   "/api/admin/overview": {
     "systemHealth": {
-      "status": "degraded",
-      "unhealthyCount": 1
+      "status": "down",
+      "unhealthyCount": 2
     },
     "users": {
       "total": 128,
@@ -61,26 +61,46 @@
     },
     "attention": [
       {
-        "type": "health_check_failed",
-        "severity": "error",
-        "message": "Open-Meteo weather health check failing: timeout",
-        "target": "weather-open-meteo"
+        "key": "service-unhealthy:photon",
+        "severity": "critical",
+        "source": "operations",
+        "title": "Service photon is unhealthy",
+        "detail": null,
+        "action": { "label": "Open service", "href": "/admin/system/services/photon" },
+        "clearance": "condition",
+        "acknowledgedAt": null,
+        "raisedAt": "2026-11-19T07:58:00.000Z",
+        "updatedAt": "2026-11-19T08:10:00.000Z"
       },
       {
-        "type": "service_unhealthy",
-        "severity": "error",
-        "message": "Docker service \"photon\" is unhealthy",
-        "target": "photon"
+        "key": "job-failed:data-manager:search-index-build",
+        "severity": "warning",
+        "source": "operations",
+        "title": "search-index-build failed",
+        "detail": "Feed download returned HTTP 503",
+        "action": {
+          "label": "Open job",
+          "href": "/admin/activity?tab=jobs&job=dm-2b9d&jobSource=data-manager"
+        },
+        "clearance": "acknowledge",
+        "acknowledgedAt": null,
+        "raisedAt": "2026-11-19T06:40:00.000Z",
+        "updatedAt": "2026-11-19T06:40:00.000Z"
       },
       {
-        "type": "job_failed",
-        "severity": "error",
-        "message": "Job \"search-index-build\" failed: Feed download returned HTTP 503",
-        "target": "dm-2b9d",
-        "job": {
-          "type": "search-index-build",
-          "status": "failed"
-        }
+        "key": "integration-unhealthy:weather-open-meteo",
+        "severity": "info",
+        "source": "operations",
+        "title": "Integration weather-open-meteo is unreachable",
+        "detail": null,
+        "action": {
+          "label": "Open integration",
+          "href": "/admin/integrations/weather-open-meteo"
+        },
+        "clearance": "condition",
+        "acknowledgedAt": null,
+        "raisedAt": "2026-11-19T05:30:00.000Z",
+        "updatedAt": "2026-11-19T08:00:00.000Z"
       }
     ],
     "recentActivity": [
@@ -136,6 +156,7 @@
         "finishedAt": null,
         "cancelable": true,
         "source": "application",
+        "initiator": null,
         "status": "running",
         "actor": {
           "id": "admin-ada",
@@ -617,7 +638,7 @@
     ]
   },
   "/api/admin/jobs": {
-    "total": 6,
+    "total": 7,
     "jobs": [
       {
         "id": "job-7f3a",
@@ -634,12 +655,32 @@
         "finishedAt": null,
         "cancelable": true,
         "source": "application",
+        "initiator": null,
         "status": "running",
         "actor": {
           "id": "admin-ada",
           "name": "Ada Admin",
           "email": "ada@example.test"
         }
+      },
+      {
+        "id": "job-7a90",
+        "type": "service.restart",
+        "payload": {
+          "service": "photon"
+        },
+        "error": null,
+        "progress": 1,
+        "createdBy": null,
+        "actorLabel": "Watchdog",
+        "createdAt": "2026-11-19T08:02:00.000Z",
+        "startedAt": "2026-11-19T08:02:00.000Z",
+        "finishedAt": "2026-11-19T08:02:41.000Z",
+        "cancelable": false,
+        "source": "application",
+        "initiator": "watchdog",
+        "status": "succeeded",
+        "actor": null
       },
       {
         "id": "dm-31c0",
@@ -672,6 +713,7 @@
         "finishedAt": "2026-11-18T17:40:45.000Z",
         "cancelable": false,
         "source": "application",
+        "initiator": null,
         "status": "succeeded",
         "actor": {
           "id": "admin-ada",
@@ -716,6 +758,7 @@
         "finishedAt": "2026-11-17T21:05:45.000Z",
         "cancelable": false,
         "source": "application",
+        "initiator": null,
         "status": "succeeded",
         "actor": {
           "id": "admin-ada",
@@ -738,6 +781,7 @@
         "finishedAt": "2026-11-16T14:30:45.000Z",
         "cancelable": false,
         "source": "application",
+        "initiator": null,
         "status": "cancelled",
         "actor": {
           "id": "admin-ada",
@@ -767,7 +811,7 @@
         "health": "healthy",
         "restartCount": 0,
         "startedAt": "2026-11-25T08:00:00.000Z",
-        "drift": null,
+        "drift": "current",
         "actions": {
           "start": {
             "available": false,
@@ -839,7 +883,7 @@
         "health": "healthy",
         "restartCount": 0,
         "startedAt": "2026-11-25T08:00:00.000Z",
-        "drift": null,
+        "drift": "image",
         "actions": {
           "start": {
             "available": false,
@@ -1030,6 +1074,78 @@
         }
       },
       {
+        "id": "osrm",
+        "name": "OSRM",
+        "version": "1.0.0",
+        "description": "Routing engine.",
+        "quality": "built-in",
+        "provides": ["routing-engine"],
+        "consumes": [],
+        "enabled": true,
+        "isBuiltIn": true,
+        "status": "restarting",
+        "health": "unknown",
+        "restartCount": 7,
+        "startedAt": "2026-11-25T09:30:00.000Z",
+        "drift": "current",
+        "actions": {
+          "start": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "build": {
+            "available": false,
+            "execution": "direct",
+            "reason": "not_buildable",
+            "workflow": null
+          },
+          "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "apply": {
+            "available": false,
+            "execution": "direct",
+            "reason": "not_running",
+            "workflow": null
+          }
+        }
+      },
+      {
+        "id": "otp",
+        "name": "OpenTripPlanner",
+        "version": "1.0.0",
+        "description": "Transit routing.",
+        "quality": "built-in",
+        "provides": ["transit-engine"],
+        "consumes": [],
+        "enabled": true,
+        "isBuiltIn": true,
+        "status": "unverified",
+        "health": "unknown",
+        "restartCount": 0,
+        "startedAt": "2026-11-25T08:00:00.000Z",
+        "drift": null,
+        "actions": {
+          "start": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "build": {
+            "available": false,
+            "execution": "direct",
+            "reason": "not_buildable",
+            "workflow": null
+          },
+          "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+          "apply": {
+            "available": false,
+            "execution": "direct",
+            "reason": "not_running",
+            "workflow": null
+          }
+        }
+      },
+      {
         "id": "overpass",
         "name": "Overpass",
         "version": "0.7.62",
@@ -1097,14 +1213,317 @@
       }
     ],
     "capabilityInventory": {
-      "recognized": ["api", "routing", "geocoding", "transit", "overpass"],
+      "recognized": [
+        "api",
+        "routing",
+        "geocoding",
+        "transit",
+        "routing-engine",
+        "transit-engine",
+        "overpass"
+      ],
       "unrecognized": []
     },
     "summary": {
       "running": 4,
-      "stopped": 1,
+      "stopped": 3,
       "unknown": 0,
-      "total": 5
+      "total": 7
+    }
+  },
+  "/api/admin/services/api": {
+    "acquisition": {
+      "state": "available",
+      "reason": null
+    },
+    "manifest": {
+      "id": "api",
+      "name": "Application API",
+      "version": "2026.11.0",
+      "description": "The OpenMapX API.",
+      "license": "AGPL-3.0-only",
+      "quality": "built-in",
+      "container": {
+        "image": "ghcr.io/openmapx/api",
+        "tag": "2026.11.0",
+        "memory": "2g"
+      },
+      "provides": ["api"]
+    },
+    "directory": "/opt/openmapx/services/api",
+    "isBuiltIn": true,
+    "enabled": true,
+    "status": "running",
+    "health": "healthy",
+    "restartCount": 0,
+    "startedAt": "2026-11-25T08:00:00.000Z",
+    "drift": "current",
+    "actions": {
+      "start": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_running",
+        "workflow": null
+      },
+      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "build": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_buildable",
+        "workflow": null
+      },
+      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "apply": { "available": true, "execution": "direct", "reason": null, "workflow": null }
+    }
+  },
+  "/api/admin/services/api/stats": {
+    "cpuPercent": 12.5,
+    "memoryBytes": 536870912,
+    "memoryLimitBytes": 2147483648,
+    "at": "2026-11-25T10:00:00.000Z"
+  },
+  "/api/admin/services/valhalla": {
+    "acquisition": {
+      "state": "available",
+      "reason": null
+    },
+    "manifest": {
+      "id": "valhalla",
+      "name": "Valhalla",
+      "version": "3.5.1",
+      "description": "Routing engine.",
+      "license": "MIT",
+      "quality": "built-in",
+      "container": {
+        "image": "ghcr.io/valhalla/valhalla-scripted",
+        "tag": "3.9.1"
+      },
+      "provides": ["routing"]
+    },
+    "directory": "/opt/openmapx/services/valhalla",
+    "isBuiltIn": true,
+    "enabled": true,
+    "status": "running",
+    "health": "healthy",
+    "restartCount": 0,
+    "startedAt": "2026-11-25T08:00:00.000Z",
+    "drift": "image",
+    "actions": {
+      "start": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_running",
+        "workflow": null
+      },
+      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "build": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_buildable",
+        "workflow": null
+      },
+      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "apply": { "available": true, "execution": "direct", "reason": null, "workflow": null }
+    }
+  },
+  "/api/admin/services/valhalla/stats": {
+    "cpuPercent": 3.2,
+    "memoryBytes": 1288490188,
+    "memoryLimitBytes": null,
+    "at": "2026-11-25T10:00:00.000Z"
+  },
+  "/api/admin/services/pelias": {
+    "acquisition": {
+      "state": "available",
+      "reason": null
+    },
+    "manifest": {
+      "id": "pelias",
+      "name": "Pelias",
+      "version": "1.9.0",
+      "description": "Geocoder.",
+      "license": "MIT",
+      "quality": "built-in",
+      "container": {
+        "image": "pelias/api",
+        "tag": "1.9.0"
+      },
+      "provides": ["geocoding"]
+    },
+    "directory": "/opt/openmapx/services/pelias",
+    "isBuiltIn": true,
+    "enabled": true,
+    "status": "running",
+    "health": "unhealthy",
+    "restartCount": 3,
+    "startedAt": "2026-11-25T09:30:00.000Z",
+    "drift": null,
+    "actions": {
+      "start": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_running",
+        "workflow": null
+      },
+      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "build": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_buildable",
+        "workflow": null
+      },
+      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "apply": { "available": true, "execution": "direct", "reason": null, "workflow": null }
+    }
+  },
+  "/api/admin/services/motis": {
+    "acquisition": {
+      "state": "available",
+      "reason": null
+    },
+    "manifest": {
+      "id": "motis",
+      "name": "MOTIS",
+      "version": "2.4.0",
+      "description": "Transit routing.",
+      "license": "MIT",
+      "quality": "built-in",
+      "container": {
+        "image": "ghcr.io/motis-project/motis",
+        "tag": "2.4.0"
+      },
+      "provides": ["transit"]
+    },
+    "directory": "/opt/openmapx/services/motis",
+    "isBuiltIn": true,
+    "enabled": true,
+    "status": "running",
+    "health": "none",
+    "restartCount": 0,
+    "startedAt": "2026-11-25T08:00:00.000Z",
+    "drift": null,
+    "actions": {
+      "start": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_running",
+        "workflow": null
+      },
+      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "build": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_buildable",
+        "workflow": null
+      },
+      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "apply": { "available": true, "execution": "direct", "reason": null, "workflow": null }
+    }
+  },
+  "/api/admin/services/osrm": {
+    "acquisition": {
+      "state": "available",
+      "reason": null
+    },
+    "manifest": {
+      "id": "osrm",
+      "name": "OSRM",
+      "version": "1.0.0",
+      "description": "Routing engine.",
+      "license": "BSD-2-Clause",
+      "quality": "built-in",
+      "container": {
+        "image": "ghcr.io/project-osrm/osrm-backend",
+        "tag": "latest"
+      },
+      "provides": ["routing-engine"]
+    },
+    "directory": "/opt/openmapx/services/osrm",
+    "isBuiltIn": true,
+    "enabled": true,
+    "status": "restarting",
+    "health": "unknown",
+    "restartCount": 7,
+    "startedAt": "2026-11-25T09:30:00.000Z",
+    "drift": "current",
+    "actions": {
+      "start": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "build": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_buildable",
+        "workflow": null
+      },
+      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "apply": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_running",
+        "workflow": null
+      }
+    }
+  },
+  "/api/admin/services/otp": {
+    "acquisition": {
+      "state": "available",
+      "reason": null
+    },
+    "manifest": {
+      "id": "otp",
+      "name": "OpenTripPlanner",
+      "version": "1.0.0",
+      "description": "Transit routing.",
+      "license": "LGPL-3.0",
+      "quality": "built-in",
+      "container": {
+        "image": "opentripplanner/opentripplanner",
+        "tag": "2.10.0"
+      },
+      "provides": ["transit-engine"]
+    },
+    "directory": "/opt/openmapx/services/otp",
+    "isBuiltIn": true,
+    "enabled": true,
+    "status": "unverified",
+    "health": "unknown",
+    "restartCount": 0,
+    "startedAt": "2026-11-25T08:00:00.000Z",
+    "drift": null,
+    "actions": {
+      "start": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "build": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_buildable",
+        "workflow": null
+      },
+      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "apply": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_running",
+        "workflow": null
+      }
     }
   },
   "/api/admin/services/presets": {

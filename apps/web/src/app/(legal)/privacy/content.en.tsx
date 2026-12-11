@@ -60,7 +60,7 @@ export default function PrivacyContent({
           mb: 4,
         }}
       >
-        Last updated: December 10, 2026
+        Last updated: December 11, 2026
       </Typography>
       <Section title={T.controller}>
         <Typography>
@@ -1032,6 +1032,12 @@ export default function PrivacyContent({
           </li>
           <li>
             <Typography>Two-factor authentication codes</Typography>
+          </li>
+          <li>
+            <Typography>
+              Operational alerts to administrator accounts when this instance needs attention (only
+              the severity and a short title of each problem)
+            </Typography>
           </li>
         </ul>
         {(() => {

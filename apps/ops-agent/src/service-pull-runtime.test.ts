@@ -80,6 +80,58 @@ afterEach(() => {
 });
 
 describe("service pull runtime", () => {
+  it("pulls a registered community service without inheriting host credentials", async () => {
+    vi.stubEnv("DOCKER_CONFIG", "/host/credentials");
+    vi.stubEnv("DOCKER_TLS_VERIFY", "1");
+    vi.stubEnv("OPENMAPX_CONTROL_EXECUTION", "private-control");
+    const host = await pullHost();
+    const revision = services.currentConfigurationGeneration(host.infraDir);
+    if (!revision) throw Error("Missing configuration generation");
+    const calls: Array<{
+      args: readonly string[];
+      config?: string;
+      tls?: string;
+      control?: string;
+    }> = [];
+    const runtime = createUnavailableRuntime();
+    installServicePullRuntime(runtime, {
+      infraDir: host.infraDir,
+      ownedServices: { inspectOwnedServices: async () => [] },
+      loadAuthority: async () => {
+        const authority = await host.loadAuthority();
+        return {
+          ...authority,
+          services: authority.services.map((service) =>
+            service.manifest.id === "motis"
+              ? { ...service, extension: { id: "demo", approvedGrants: [] } }
+              : service,
+          ),
+        };
+      },
+      execFile: async (_file, args, options) => {
+        calls.push({
+          args,
+          config: options.env?.DOCKER_CONFIG,
+          tls: options.env?.DOCKER_TLS_VERIFY,
+          control: options.env?.OPENMAPX_CONTROL_EXECUTION,
+        });
+        return { stdout: `sha256:${"a".repeat(64)}\n`, stderr: "" };
+      },
+    });
+    const operation = {
+      kind: "service.pull",
+      serviceId: "motis",
+      expectedConfigurationRevisionId: revision,
+    } as const;
+    await dispatchOpsOperation(runtime, operation, await host.admittedContext(operation));
+    expect(calls[0]).toEqual({
+      args: ["image", "pull", "example/motis:1"],
+      config: `${host.infraDir}/state/ops-agent/registry-anonymous`,
+      tls: "1",
+      control: undefined,
+    });
+    expect(calls[1]?.args).toEqual(["image", "inspect", "--format", "{{.Id}}", "example/motis:1"]);
+  });
   it("throws conflict with diagnostics when the configuration revision changed before pull", async () => {
     const host = await pullHost();
     const execFile = vi.fn();
@@ -214,9 +266,74 @@ describe("service pull runtime", () => {
     expect(tail.length).toBeGreaterThan(0);
     expect(tail[0]).toEqual({
       stream: "stderr",
-      message: "Error response from daemon: manifest unknown",
+      message:
+        "The image example/motis:1 could not be pulled: Error response from daemon: manifest unknown",
     });
     expect(JSON.stringify(tail)).not.toContain("ghp_superSecretToken1234567890");
+    expect(failure.failureResult.diagnostics).toEqual({
+      tail: [
+        {
+          stream: "stderr",
+          message:
+            "The image example/motis:1 could not be pulled: Error response from daemon: manifest unknown",
+        },
+      ],
+      truncated: false,
+    });
+  });
+
+  it("reports the public-image rule and the registry's reason as the one diagnostic line of a refused anonymous pull", async () => {
+    const host = await pullHost();
+    const revision = services.currentConfigurationGeneration(host.infraDir);
+    if (!revision) throw new Error("Missing current configuration generation");
+    const runtime = createUnavailableRuntime();
+    const pulls: Array<{ args: readonly string[]; dockerConfig: string | undefined }> = [];
+    installServicePullRuntime(runtime, {
+      infraDir: host.infraDir,
+      loadAuthority: async () => {
+        const authority = await host.loadAuthority();
+        return {
+          ...authority,
+          services: authority.services.map((service) =>
+            service.manifest.id === "motis"
+              ? { ...service, extension: { id: "demo", approvedGrants: [] } }
+              : service,
+          ),
+        };
+      },
+      ownedServices: { inspectOwnedServices: async () => [] },
+      execFile: async (_file, args, options) => {
+        pulls.push({ args, dockerConfig: options.env?.DOCKER_CONFIG });
+        throw Object.assign(new Error("Command failed"), {
+          stderr: "Error response from daemon: pull access denied, repository does not exist\n",
+        });
+      },
+    });
+    const operation = {
+      kind: "service.pull" as const,
+      serviceId: "motis",
+      expectedConfigurationRevisionId: revision,
+    };
+    const error = await dispatchOpsOperation(
+      runtime,
+      operation,
+      await host.admittedContext(operation),
+    ).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(OpsExecutionFailure);
+    const failure = error as OpsExecutionFailure;
+    expect(failure.errorClass).toBe("runtime");
+    expect(failure.failureResult.diagnostics).toEqual({
+      tail: [
+        {
+          stream: "stderr",
+          message:
+            "The image example/motis:1 of demo could not be pulled without credentials. Community images must be publicly pullable. Docker reported: Error response from daemon: pull access denied, repository does not exist",
+        },
+      ],
+      truncated: false,
+    });
+    expect(pulls.map((pull) => pull.args)).toEqual([["image", "pull", "example/motis:1"]]);
+    expect(pulls[0]?.dockerConfig).toBe(services.anonymousRegistryDirectory(host.infraDir));
   });
 
   it("classifies execFile timeouts by process exit and cancellations by abort signal, preferring stderr", async () => {

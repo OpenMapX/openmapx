@@ -87,7 +87,7 @@ export function smtpTransportSecurity(security: SmtpSecurity): {
  * > SMTP. A secret counts as configured when its environment variable is set
  * or a value is stored; nothing is decrypted to decide.
  */
-async function activeProvider(): Promise<Provider> {
+export async function activeProvider(): Promise<Provider> {
   const storedSecrets = await storedSecretSettingKeys();
   const configured = (key: string) =>
     storedSecrets.has(key) || settingFromEnvironment(settingDefinition(key)) !== undefined;
@@ -96,6 +96,13 @@ async function activeProvider(): Promise<Provider> {
     return "emaillabs";
   if (configured("lettermint.apiToken")) return "lettermint";
   return "smtp";
+}
+
+export async function mailConfigured(): Promise<boolean> {
+  return (
+    (await activeProvider()) !== "smtp" ||
+    Boolean(((await resolveSetting("smtp.host")) as string).trim())
+  );
 }
 
 /**

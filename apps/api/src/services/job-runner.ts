@@ -290,9 +290,14 @@ async function observeExtensionJob(ctx: JobContext): Promise<Record<string, unkn
 const PUMP_RETRY_BASE_MS = 1_000;
 const PUMP_RETRY_MAX_MS = 30_000;
 
+export const UNMETERED_ADMIN_JOB_TYPES = [
+  "system.diagnostics.collect",
+] as const satisfies readonly AdminJobType[];
+
 class AdminJobRunner {
   private readonly handlers = new Map<AdminJobType, JobHandler>();
   private readonly active = new Map<string, AbortController>();
+  private readonly unmeteredActive = new Map<string, AbortController>();
   private readonly activeRuns = new Map<string, Promise<void>>();
   readonly maxConcurrent = 2;
 
@@ -981,7 +986,7 @@ class AdminJobRunner {
     this.announce(jobId, "cancel_pending");
     const activeRun = this.activeRuns.get(jobId);
     // Stops only this observer/forward handler. Backend containment is independently verified.
-    this.active.get(jobId)?.abort();
+    (this.active.get(jobId) ?? this.unmeteredActive.get(jobId))?.abort();
     let outcome: Awaited<ReturnType<typeof cancelAdminJobOperations>> = "pending";
     const context = cancellationReceiptContext(job);
     try {
@@ -1171,11 +1176,40 @@ class AdminJobRunner {
     try {
       do {
         this.pumpAgain = false;
+        for (const type of UNMETERED_ADMIN_JOB_TYPES) {
+          if (this.pumpStopped || this.unmeteredActive.size > 0) break;
+          const [running] = await db
+            .select()
+            .from(adminJob)
+            .where(
+              and(
+                eq(adminJob.type, type),
+                adminJobStatusIn(adminJob.status, ["running", "cancel_pending"]),
+              ),
+            )
+            .orderBy(asc(adminJob.createdAt))
+            .limit(1);
+          if (running) continue;
+          const [candidate] = await db
+            .select()
+            .from(adminJob)
+            .where(and(eq(adminJob.type, type), adminJobStatusIn(adminJob.status, ["queued"])))
+            .orderBy(asc(adminJob.createdAt))
+            .limit(1);
+          if (!candidate) continue;
+          const job = await claimAdminJob(candidate, { status: "running", startedAt: new Date() });
+          if (job) void this.launchJob(job);
+        }
         while (!this.pumpStopped && this.active.size < this.maxConcurrent) {
           const [candidate] = await db
             .select()
             .from(adminJob)
-            .where(adminJobStatusIn(adminJob.status, ["queued"]))
+            .where(
+              and(
+                adminJobStatusIn(adminJob.status, ["queued"]),
+                not(inArray(adminJob.type, [...UNMETERED_ADMIN_JOB_TYPES])),
+              ),
+            )
             .orderBy(asc(adminJob.createdAt))
             .limit(1);
           if (!candidate) break;
@@ -1183,7 +1217,7 @@ class AdminJobRunner {
           if (!job) continue;
           void this.launchJob(job);
         }
-      } while (this.pumpAgain && this.active.size < this.maxConcurrent);
+      } while (this.pumpAgain && !this.pumpStopped);
       this.pumpFailures = 0;
     } catch (error) {
       this.pumpFailures += 1;
@@ -1215,7 +1249,10 @@ class AdminJobRunner {
           retainedMaintenanceJob(job) ||
           hasRetainedStandalone(job) ||
           hasRetainedExtensionWorkflow(job));
-    this.active.set(job.id, controller);
+    const active = (UNMETERED_ADMIN_JOB_TYPES as readonly string[]).includes(job.type)
+      ? this.unmeteredActive
+      : this.active;
+    active.set(job.id, controller);
 
     let closed = false;
     let heartbeat: ReturnType<typeof setTimeout> | undefined;
@@ -1254,7 +1291,7 @@ class AdminJobRunner {
       .finally(() => {
         closed = true;
         clearTimeout(heartbeat);
-        this.active.delete(job.id);
+        active.delete(job.id);
         this.activeRuns.delete(job.id);
         this.schedulePump();
       })
@@ -1777,7 +1814,7 @@ class AdminJobRunner {
       .limit(limit);
     for (const job of due) {
       if (signal?.aborted) break;
-      if (this.active.has(job.id)) continue;
+      if (this.active.has(job.id) || this.unmeteredActive.has(job.id)) continue;
       const historical = job.status === "failed";
       const claimed = await claimAdminJob(
         job,

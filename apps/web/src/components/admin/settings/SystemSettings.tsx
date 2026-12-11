@@ -2,6 +2,7 @@
 
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import MailOutlineIcon from "@mui/icons-material/MailOutlined";
+import NotificationsOutlinedIcon from "@mui/icons-material/NotificationsOutlined";
 import SaveIcon from "@mui/icons-material/Save";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import Accordion from "@mui/material/Accordion";
@@ -28,11 +29,13 @@ import Typography from "@mui/material/Typography";
 import {
   getAdminSettings,
   sendAdminTestEmail,
+  testAdminAttentionNotification,
   unwrapAdminResponse,
   updateAdminSettings,
 } from "@openmapx/core/api-admin-sdk";
 import type { AdminSetting, AdminSettingsGroup } from "@openmapx/core/api-contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AdminDraftContext } from "@/lib/admin/AdminDraftProvider";
@@ -77,6 +80,7 @@ export interface SettingsEditorSection {
   description?: string;
   defaultExpanded?: boolean;
   includeTestEmail?: boolean;
+  includeTestNotification?: boolean;
 }
 
 export interface SettingsEditorText {
@@ -183,6 +187,12 @@ function SettingField({
   text: SettingsEditorText;
 }) {
   const [showSecret, setShowSecret] = useState(false);
+  const tSettings = useTranslations("adminSettings");
+  // A select option the catalogue does not name shows its stored value.
+  const optionLabel = (option: string) => {
+    const key = `settings.${setting.key}.options.${option}`;
+    return tSettings.has(key) ? tSettings(key) : option;
+  };
   const disabled = setting.envOverride;
   // A stored secret the current key cannot open, or a stored value the setting
   // does not accept, until a replacement is entered.
@@ -221,7 +231,7 @@ function SettingField({
         >
           {setting.options.map((opt) => (
             <MenuItem key={opt} value={opt}>
-              {opt}
+              {optionLabel(opt)}
             </MenuItem>
           ))}
         </Select>
@@ -524,6 +534,19 @@ function SettingsGroupPanel({
 
   const contents = (
     <>
+      {group.notices?.includes("mail-not-configured") && (
+        <Alert
+          severity="info"
+          sx={{ mb: 2 }}
+          action={
+            <Button component={Link} href="/admin/settings/email" color="inherit" size="small">
+              {t("notifications.openEmailSettings")}
+            </Button>
+          }
+        >
+          {t("notifications.mailNotConfigured")}
+        </Alert>
+      )}
       {focusKey &&
         group.settings.some(
           (setting) => setting.key === focusKey && !isVisible(setting, renderedValues),
@@ -789,6 +812,66 @@ function TestEmailSection({
   );
 }
 
+const OUTCOME_COLOR = { sent: "success", skipped: "default", failed: "error" } as const;
+
+/** Sends one test notification on every channel and shows each channel's outcome. */
+function TestNotificationSection() {
+  const t = useTranslations("adminSettings");
+  const { client, apiUrl } = useActivityClient();
+  const queryClient = useQueryClient();
+  const send = useMutation({
+    retry: false,
+    mutationFn: async () =>
+      unwrapAdminResponse(await testAdminAttentionNotification({}, { client })),
+    // A sent channel clears its delivery-failure item on the server.
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "attention", apiUrl] }),
+        queryClient.invalidateQueries({ queryKey: ["admin", "overview", apiUrl] }),
+      ]),
+  });
+  return (
+    <Stack sx={{ gap: 1, flexBasis: "100%" }}>
+      <Button
+        variant="outlined"
+        size="small"
+        sx={{ alignSelf: "flex-start" }}
+        startIcon={send.isPending ? <CircularProgress size={14} /> : <NotificationsOutlinedIcon />}
+        onClick={() => send.mutate()}
+        disabled={send.isPending}
+      >
+        {t("notifications.sendTest")}
+      </Button>
+      {/* Mounted before any result, so screen readers announce what appears in it. */}
+      <Stack
+        role="status"
+        aria-live="polite"
+        aria-label={t("notifications.testResults")}
+        direction="row"
+        sx={{ gap: 1, flexWrap: "wrap" }}
+      >
+        {send.isSuccess &&
+          (["email", "webhook"] as const).map((channel) => (
+            <Chip
+              key={channel}
+              size="small"
+              variant="outlined"
+              color={OUTCOME_COLOR[send.data[channel]]}
+              label={`${t("notifications.channel", { channel })}: ${t("notifications.outcome", {
+                outcome: send.data[channel],
+              })}`}
+            />
+          ))}
+        {send.isError && (
+          <Typography variant="caption" color="error">
+            {t("notifications.testFailed")}
+          </Typography>
+        )}
+      </Stack>
+    </Stack>
+  );
+}
+
 export function SystemSettings({
   sections,
   showHeader = true,
@@ -933,6 +1016,8 @@ export function SystemSettings({
           extra={
             section?.includeTestEmail || (!section && group.id === "email") ? (
               <TestEmailSection onMsg={showToast} text={text} />
+            ) : section?.includeTestNotification || (!section && group.id === "operations") ? (
+              <TestNotificationSection />
             ) : undefined
           }
         />

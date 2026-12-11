@@ -504,8 +504,9 @@ describe("the in-process host attempt", () => {
     expect(d.runMode).toHaveBeenCalledWith("resolve", expect.anything());
     expect(store().get(lease.leaseId)).toBeUndefined();
     expect(generationImages).toHaveBeenCalledWith(infraDir, G1);
-    expect(pullImage.mock.calls.map(([reference]) => reference)).toEqual([
-      "ghcr.io/openmapx/api@sha256:1",
+    // Pulled for the attempt's own instance.
+    expect(pullImage.mock.calls).toEqual([
+      ["ghcr.io/openmapx/api@sha256:1", expect.any(AbortSignal), infraDir],
     ]);
   });
 

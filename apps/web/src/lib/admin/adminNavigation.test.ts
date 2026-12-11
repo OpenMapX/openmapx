@@ -24,8 +24,8 @@ it.each([true, null])("keeps nine primary workspaces for deployment %s", (selfHo
   ]);
   expect(nav.at(-1)?.href).toBe("/admin/system/services");
   expect(
-    adminDestinations({ role: "admin", selfHosted }).some((entry) => entry.id === "diagnostics"),
-  ).toBe(true);
+    adminDestinations({ role: "admin", selfHosted }).find((entry) => entry.id === "health")?.href,
+  ).toBe("/admin/system/health");
 });
 it("keeps hosted System tools and restricts privacy administrators to casework", () => {
   expect(adminPrimaryNavigation({ role: "admin", selfHosted: false }).at(-1)?.href).toBe(

@@ -9,6 +9,9 @@ export const timestamp = "2026-09-06T08:00:00.000Z";
 export function job(overrides: Partial<AdminActivityJobDetail> = {}): AdminActivityJobDetail {
   return adminActivityJobDetailSchema.parse({
     source: "application",
+    ...(overrides.source === undefined || overrides.source === "application"
+      ? { initiator: null }
+      : {}),
     id: "job-1",
     type: "data.operation.run",
     status: "running",

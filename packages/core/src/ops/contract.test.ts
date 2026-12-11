@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type z from "zod/v4";
 import { createCatalogPinSet } from "../catalog-pins/generation";
@@ -17,6 +19,8 @@ import {
   authorizeOpsOperation,
   authorizeOpsResources,
   backupExportManifestSchema,
+  DIAGNOSTIC_CHECK_ID_PATTERN,
+  diagnosticCheckDocumentSchema,
   isTrustedConfigurationApplyOperation,
   MAX_PROTOCOL_NUMBER_LENGTH,
   OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES,
@@ -271,6 +275,7 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
   "docker.status": { kind: "docker.status" },
   "stack.status": { kind: "stack.status" },
   "services.inspect": { kind: "services.inspect" },
+  "services.stats": { kind: "services.stats" },
   "configuration.inspect": { kind: "configuration.inspect" },
   "configuration.sources.inspect": { kind: "configuration.sources.inspect" },
   "configurationMaintenance.prepare": {
@@ -768,6 +773,39 @@ describe("ops contract", () => {
       parseReceivedOpsResult("services.inspect", {
         services: [{ serviceId: "api", state: "drifting", actions }],
       }),
+    ).toThrow();
+  });
+
+  it("refuses an unknown statistics field in the agent and drops it in the API", () => {
+    const host = { cpus: 4, memoryBytes: 8_160_437_862, dockerVersion: "27.3.1" };
+    const entry = {
+      serviceId: "api",
+      cpuPercent: 12.5,
+      memoryBytes: 536_870_912,
+      memoryLimitBytes: null,
+    };
+    const later = {
+      host: { ...host, kernel: "6.8" },
+      services: [{ ...entry, pids: 12 }],
+      sampledAt: "later",
+    };
+    expect(parseOpsResult("services.stats", { host, services: [entry] })).toEqual({
+      host,
+      services: [entry],
+    });
+    expect(() => parseOpsResult("services.stats", later)).toThrow();
+    expect(parseReceivedOpsResult("services.stats", later)).toEqual({ host, services: [entry] });
+    for (const wrong of [
+      { cpuPercent: -1 },
+      { memoryBytes: 1.5 },
+      { memoryLimitBytes: 0 },
+      { serviceId: "Not An Id" },
+    ])
+      expect(() =>
+        parseOpsResult("services.stats", { host, services: [{ ...entry, ...wrong }] }),
+      ).toThrow();
+    expect(() =>
+      parseOpsResult("services.stats", { host: { ...host, cpus: 0 }, services: [] }),
     ).toThrow();
   });
 
@@ -3218,5 +3256,89 @@ describe("backup prune result budgets", () => {
     expect(size).toBeLessThanOrEqual(OPS_KIND_POLICIES["backup.prune.preview"].maxResultBytes);
     expect(OPS_KIND_POLICIES["backup.prune.preview"].maxResultBytes).toBe(256 * 1024);
     expect(parseBoundedOpsResult("backup.prune.preview", preview)).toEqual(preview);
+  });
+});
+
+describe("diagnostic checks", () => {
+  const check = (id: string, message = "ok") => ({ id, status: "pass" as const, message });
+  const ids = ["service.health:pelias-pip", "storage:docker", "env.mode"];
+
+  it("accepts 1,024 checks and refuses more, a capitalized id and a long message", () => {
+    const checks = Array.from({ length: 1024 }, (_, index) =>
+      check(ids[index % ids.length] ?? "env.mode"),
+    );
+    expect(parseOpsResult("system.diagnostics", { ok: true, checks }).checks).toHaveLength(1024);
+    expect(() =>
+      parseOpsResult("system.diagnostics", { ok: true, checks: [...checks, check("env.mode")] }),
+    ).toThrow();
+    expect(() =>
+      parseOpsResult("system.diagnostics", { ok: true, checks: [check("Service:x")] }),
+    ).toThrow();
+    expect(() =>
+      parseOpsResult("system.diagnostics", {
+        ok: true,
+        checks: [check("env.mode", "x".repeat(501))],
+      }),
+    ).toThrow();
+    expect(
+      parseOpsResult("system.diagnostics", {
+        ok: true,
+        checks: [check("env.mode", "x".repeat(500))],
+      }).checks,
+    ).toHaveLength(1);
+  });
+
+  it("names subjects after one colon only", () => {
+    for (const id of ids) expect(DIAGNOSTIC_CHECK_ID_PATTERN.test(id), id).toBe(true);
+    for (const id of ["Service:x", "storage:", "a:b:c", ":x", "service.health:-x", "1env"])
+      expect(DIAGNOSTIC_CHECK_ID_PATTERN.test(id), id).toBe(false);
+  });
+
+  it("holds 1,024 of the longest checks within the result budget", () => {
+    const checks = Array.from({ length: 1024 }, (_, index) => ({
+      id: `service.health:${String(index).padStart(4, "0")}${"a".repeat(109)}`,
+      service: `s${String(index).padStart(4, "0")}`,
+      status: "fail" as const,
+      message: "x".repeat(500),
+    }));
+    expect(checks[0]?.id).toHaveLength(128);
+    const result = { ok: false, checks };
+    expect(OPS_KIND_POLICIES["system.diagnostics"].maxResultBytes).toBe(1024 * 1024);
+    expect(parseBoundedOpsResult("system.diagnostics", result)).toEqual(result);
+  });
+
+  it("refuses an unknown key in the agent and drops it in the API", () => {
+    const result = {
+      ok: true,
+      checks: [{ ...check("storage:docker"), measuredBy: "agent" }, check("backup.copy:offsite")],
+      summary: "later",
+    };
+    expect(() => parseOpsResult("system.diagnostics", result)).toThrow();
+    expect(parseReceivedOpsResult("system.diagnostics", result)).toEqual({
+      ok: true,
+      checks: [check("storage:docker"), check("backup.copy:offsite")],
+    });
+    expect(() =>
+      parseReceivedOpsResult("system.diagnostics", {
+        ok: true,
+        checks: [{ ...check("storage:docker"), status: "unknown" }],
+      }),
+    ).toThrow();
+  });
+
+  // Frozen once released: every later release must read this document, as
+  // `openmapx check --json` printed it and as an agent returned it. Never edit
+  // the fixture.
+  it("reads the first check document", () => {
+    const raw = readFileSync(new URL("./__fixtures__/check-document-v1.json", import.meta.url));
+    expect(createHash("sha256").update(raw).digest("hex")).toBe(
+      "9a93d7f5b78a92ed80bc7df5509103d476686ae604aff4e92f66b5f87833eff8",
+    );
+    const document = JSON.parse(raw.toString("utf8")) as unknown;
+    const { checks } = diagnosticCheckDocumentSchema.parse(document);
+    expect(checks.map((entry) => entry.id)).toContain("service.health:valhalla");
+    expect(parseReceivedOpsResult("system.diagnostics", { ok: false, checks }).checks).toEqual(
+      checks,
+    );
   });
 });

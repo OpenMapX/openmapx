@@ -78,13 +78,21 @@ export function adminSessionRequest(options: AdminSessionOptions): {
   return { origin, headers: { cookie: readAdminSessionFile(options.sessionFile), origin } };
 }
 
-/** The options of every command that acts as the administrator session. */
-export function withAdminSessionOptions(command: Command): Command {
-  return command
-    .requiredOption(
-      "--session-file <path>",
-      "Operator-provided mode-0600 Better Auth session-cookie file",
-    )
+/**
+ * The options of every command that acts as the administrator session. A
+ * command with a form that needs no API passes `sessionRequired: false` and
+ * checks the session file itself.
+ */
+export function withAdminSessionOptions(
+  command: Command,
+  { sessionRequired = true }: { sessionRequired?: boolean } = {},
+): Command {
+  const sessionFile = "Operator-provided mode-0600 Better Auth session-cookie file";
+  return (
+    sessionRequired
+      ? command.requiredOption("--session-file <path>", sessionFile)
+      : command.option("--session-file <path>", sessionFile)
+  )
     .option("--api-origin <origin>", "HTTPS API origin (default: https://DOMAIN)")
     .option("--allow-loopback-http", "Allow HTTP only to a loopback origin for development");
 }

@@ -11,6 +11,7 @@ import { dockerComposeStream, localImageIds, pulledImageIds } from "../lib/docke
 import { assertCliExecutionAvailable } from "../lib/execution-deadline";
 import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
 import { leasedHostEffect } from "../lib/host-effect";
+import { ensureComposeImages, pullComposeImages } from "../lib/image-acquisition";
 import { openUpdateRefusal } from "../lib/open-update-guard";
 import { log } from "../lib/output";
 import { repoPaths } from "../lib/paths";
@@ -419,7 +420,13 @@ export async function renderComposeWithWriter(
   assertCliExecutionAvailable();
   const committed = await writer.commit({
     release,
-    imageIds: opts.pullMissingImages ? pulledImageIds : localImageIds,
+    imageIds: opts.pullMissingImages
+      ? (references) =>
+          pulledImageIds(references, registry.list(), {
+            infraDir: paths.infraDir,
+            warn: log.warn,
+          })
+      : localImageIds,
     ...(mounts ? { containerBindMounts: mounts } : {}),
     ...(selected && selected !== "none" ? { releaseServiceFiles: selected.files } : {}),
     services,
@@ -562,6 +569,12 @@ export function registerComposeCommands(program: Command): void {
         log.dim("No enabled services to start");
         process.exit(0);
       }
+      try {
+        await ensureComposeImages(enabledServiceIds, { withDependencies: true });
+      } catch (err) {
+        log.err(`Start failed: ${(err as Error).message}`);
+        process.exit(1);
+      }
       const code = await dockerComposeStream(["up", "-d", ...enabledServiceIds]);
       process.exit(code);
     });
@@ -639,7 +652,13 @@ export function registerComposeCommands(program: Command): void {
         const release = await releaseForStart();
         if (release.resolved) await renderComposeForRepo({ release: release.manifest });
       }
-      const code = await dockerComposeStream(["pull", ...ids]);
-      process.exit(code);
+      try {
+        for (const image of await pullComposeImages(ids.length === 0 ? "all" : ids, {}))
+          log.ok(`Pulled ${image}`);
+      } catch (err) {
+        log.err(`Pull failed: ${(err as Error).message}`);
+        process.exit(1);
+      }
+      process.exit(0);
     });
 }

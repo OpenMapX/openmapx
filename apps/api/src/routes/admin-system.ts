@@ -5,7 +5,10 @@ import {
   SYSTEM_MAINTENANCE_JOB_TYPES,
 } from "@openmapx/core/jobs";
 import type { ReceivedOpsResultFor } from "@openmapx/core/ops";
+import { eq, sql } from "drizzle-orm";
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from "fastify";
+import { db } from "../db";
+import { adminJob } from "../db/schema";
 import { ActiveMaintenanceConflict } from "../services/active-maintenance-conflict";
 import type { AdminJobProtocol } from "../services/admin-job-state";
 import type { BackupInventory } from "../services/backup-inventory";
@@ -29,9 +32,14 @@ import { scheduledUpdateCheckAt } from "../services/update-check";
 import { updatePreflight } from "../services/update-preflight";
 import { readUpdateCheckState } from "../services/update-summary";
 import { writeAuditLog } from "../utils/audit-log";
-import { systemMaintenanceLimit, systemUpdateCheckLimit } from "../utils/rate-limit";
+import {
+  diagnosticsReportDownloadLimit,
+  systemMaintenanceLimit,
+  systemUpdateCheckLimit,
+} from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
 import { declareRouteAuth } from "../utils/route-auth";
+import { sendAdminByteResponse } from "./admin-byte-response";
 import { registerServiceAdminRoute } from "./admin-service-contract";
 
 async function deploymentState(durableIdentity: string) {
@@ -280,17 +288,14 @@ async function rejectUnavailable(
 const MAINTENANCE_HOLDER_TYPES = [
   ...new Set<AdminJobType>([...HOST_MUTATING_JOB_TYPES, ...SYSTEM_MAINTENANCE_JOB_TYPES]),
 ];
-/** What diagnostics and an update check wait for: no backup job, since both only read. */
+/** What an update check waits for: no backup job, since it only reads. */
 const READER_HOLDER_TYPES = MAINTENANCE_HOLDER_TYPES.filter(
   (type) => !(BACKUP_JOB_TYPES as readonly string[]).includes(type),
 );
 
-/** Whether a maintenance request only reads the host: diagnostics or an update check. */
+/** Whether a maintenance request only reads the host: an update check. */
 function readsOnly(type: (typeof SYSTEM_MAINTENANCE_JOB_TYPES)[number], payload: unknown): boolean {
-  return (
-    type === "system.diagnostics.collect" ||
-    (type === "system.update" && (payload as { operation?: unknown }).operation === "check")
-  );
+  return type === "system.update" && (payload as { operation?: unknown }).operation === "check";
 }
 
 /**
@@ -602,26 +607,96 @@ export async function adminSystemRoute(app: FastifyInstance): Promise<void> {
     app,
     "runAdminSystemDiagnostics",
     async (request, reply) => {
-      const unavailable = await rejectUnavailable(request, reply);
-      if (unavailable) return unavailable;
-      const active = await activeMaintenanceJob({ readsOnly: true });
-      if (active) return maintenanceConflict(reply, active);
+      const conflict = (active: { id: string } | null) => {
+        reply.status(409);
+        return { error: "A diagnostics job is already active", jobId: active?.id };
+      };
+      const active = await jobRunner.findActive("system.diagnostics.collect");
+      if (active) return conflict(active);
       const admin = getAdminSession(request);
-      const admitted = await enqueueMaintenance(
-        reply,
-        "system.diagnostics.collect",
-        {},
-        admin.user.id,
-      );
-      if ("conflict" in admitted) return admitted.conflict;
+      let jobId: string;
+      try {
+        jobId = await jobRunner.enqueue(
+          "system.diagnostics.collect",
+          { report: request.body?.report ?? false },
+          admin.user.id,
+        );
+      } catch (error) {
+        if (!(error instanceof ActiveMaintenanceConflict)) throw error;
+        return conflict(await jobRunner.findActive("system.diagnostics.collect"));
+      }
       await writeAuditLog({
         actorId: admin.user.id,
         targetId: "openmapx",
         action: "system.diagnostics.collect",
         request,
       });
-      return { ok: true, jobId: admitted.jobId };
+      return { ok: true, jobId };
     },
     { preHandler: [systemMaintenanceLimit.preHandler()] },
+  );
+
+  registerServiceAdminRoute(
+    app,
+    "downloadAdminDiagnosticsReport",
+    async (request, reply) => {
+      const [job] = await db
+        .select({
+          type: adminJob.type,
+          status: adminJob.status,
+          // The stored JSON text, never decoded here, so a report written by a
+          // newer release stays downloadable after a rollback.
+          report: sql<string | null>`(${adminJob.result} -> 'report')::text`,
+          finishedAt: adminJob.finishedAt,
+        })
+        .from(adminJob)
+        .where(eq(adminJob.id, request.params.jobId))
+        .limit(1);
+      if (
+        job?.type !== "system.diagnostics.collect" ||
+        job.status !== "succeeded" ||
+        typeof job.report !== "string" ||
+        job.report === "null"
+      )
+        return reply.code(404).send({ error: "Diagnostics report not found" });
+      await writeAuditLog({
+        actorId: getAdminSession(request).user.id,
+        targetId: request.params.jobId,
+        action: "diagnostics.report.download",
+        request,
+      });
+      const bytes = Buffer.from(job.report, "utf8");
+      const timestamp = (job.finishedAt ?? new Date())
+        .toISOString()
+        .replace(/[-:]/g, "")
+        .replace(/\.\d{3}Z$/, "Z");
+      const controller = new AbortController();
+      const aborted = () => {
+        if (!reply.raw.writableFinished) controller.abort();
+      };
+      reply.raw.on("close", aborted);
+      try {
+        await sendAdminByteResponse(reply, {
+          body: new ReadableStream({
+            start(stream) {
+              stream.enqueue(bytes);
+              stream.close();
+            },
+          }),
+          signal: controller.signal,
+          headers: new Headers({
+            "content-type": "application/json",
+            "content-length": String(bytes.length),
+            "content-disposition": `attachment; filename="openmapx-diagnostics-${timestamp}.json"`,
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff",
+          }),
+        });
+        return reply;
+      } finally {
+        reply.raw.off("close", aborted);
+      }
+    },
+    { preHandler: [diagnosticsReportDownloadLimit.preHandler()] },
   );
 }

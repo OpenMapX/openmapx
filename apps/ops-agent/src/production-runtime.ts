@@ -59,6 +59,7 @@ import {
 } from "./service-action-policy";
 import { installServiceLifecycleRuntime } from "./service-lifecycle-runtime";
 import { installServicePullRuntime } from "./service-pull-runtime";
+import { installServicesStatsRuntime } from "./services-stats";
 import { resolveBootstrapEnabledServiceIds } from "./startup-authority";
 import { installTransitCredentialsRuntime } from "./transit-credentials-runtime";
 import { createTransitousLockRuntime } from "./transitous-lock-runtime";
@@ -337,11 +338,16 @@ export async function createProductionOpsRuntime(
     followLogs: options.docker?.followLogs,
     trafficDataRoot: join(options.stack.infraDir, "data"),
     ownedServices: owned,
+    loadServices: async () => (await options.loadAuthority()).services,
     retiredServiceIds: async () => retiredServiceIds(await options.loadAuthority()),
   });
   installHostStorageRuntime(runtime, {
     infraDir: options.stack.infraDir,
     execFile: options.docker?.execFile ?? runContainedProcess,
+  });
+  installServicesStatsRuntime(runtime, {
+    execFile: options.docker?.execFile ?? runContainedProcess,
+    ownedServices: owned,
   });
   installTrustedConfigurationRuntime(runtime, {
     services: initial.services,
@@ -457,6 +463,7 @@ export async function createProductionOpsRuntime(
     rootDir: options.rootDir,
     execFile: options.docker?.execFile ?? runContainedProcess,
     ownedServices: owned,
+    loadServices: async () => (await options.loadAuthority()).services,
   });
   const installation = options.controlInstallation;
   createAdministrativeRuntime(runtime, {

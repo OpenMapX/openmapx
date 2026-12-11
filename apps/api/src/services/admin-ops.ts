@@ -193,6 +193,13 @@ export async function serviceStop(service: string, ctx: JobContext): Promise<voi
 }
 
 export async function serviceRestart(service: string, ctx: JobContext): Promise<void> {
+  if (ctx.payload.initiator === "watchdog") {
+    const { watchdogRestartStillWanted } = await import("./operations-watchdog");
+    if (!(await watchdogRestartStillWanted(service, ctx))) {
+      await ctx.log(`${service} is no longer running; the watchdog does not restart it.`);
+      return;
+    }
+  }
   await ctx.log(`Restarting ${service}...`);
   const r = await serviceComposeAction(service, "restart", ctx);
   if (r.exitCode !== 0) throw new Error(`docker compose restart exited with ${r.exitCode}`);

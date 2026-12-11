@@ -1305,7 +1305,7 @@ it("applies the saved service configuration without posting another save and lin
   fireEvent.click(nth(screen.getAllByRole("button", { name: "Start" }), 1));
   expect(await screen.findByRole("link", { name: "View job" })).toHaveAttribute(
     "href",
-    "/admin/activity?tab=jobs&job=job-1&source=application",
+    "/admin/activity?tab=jobs&job=job-1&jobSource=application",
   );
   expect(
     requests.filter(

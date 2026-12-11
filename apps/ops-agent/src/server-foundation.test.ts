@@ -1244,6 +1244,8 @@ describe("monitoring reads have their own capacity", () => {
         };
       case "host.storage.inspect":
         return { measuredAt: new Date(baseTime).toISOString(), filesystems: [] };
+      case "services.stats":
+        return { host: { cpus: 2, memoryBytes: 1024, dockerVersion: "27.3.1" }, services: [] };
       default:
         throw new Error(`unexpected kind: ${kind}`);
     }
@@ -1339,7 +1341,7 @@ describe("monitoring reads have their own capacity", () => {
     }
   });
 
-  it.each(["system.inspect", "backup.list", "host.storage.inspect"] as const)(
+  it.each(["system.inspect", "backup.list", "host.storage.inspect", "services.stats"] as const)(
     "counts %s as a monitoring read",
     async (kind) => {
       const { release, dispatch } = hanging(["docker.status"]);

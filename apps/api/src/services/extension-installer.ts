@@ -103,6 +103,7 @@ import {
 } from "./extension-workflow";
 import type { JobContext } from "./job-runner";
 import { ApiOpsError, createDurableOpsKey, OpsObservationPending } from "./ops-client";
+import { ServicePullRefusal, servicePullFailure } from "./service-pull-failure";
 import {
   communityServiceRepository,
   getServiceRegistry,
@@ -156,6 +157,8 @@ function lastRecordedBusyHolder(ctx?: JobContext): string | undefined {
 
 /** The most specific message a failure allows: an operation's error class and first diagnostic line ride along. */
 function failureMessage(error: unknown, ctx?: JobContext): string {
+  // Already cleaned as the log line it is.
+  if (error instanceof ServicePullRefusal) return error.message;
   if (error instanceof ApiOpsError) {
     if (error.errorClass === "expired") {
       const holder = lastRecordedBusyHolder(ctx);
@@ -1037,6 +1040,8 @@ async function installExtensionNow(
             `${ctx.jobId}:${manifest.id}:${serviceId}`,
           ),
           signal: ctx.signal,
+        }).catch((error: unknown) => {
+          throw servicePullFailure(error);
         });
         if (pulled.exitCode !== 0) {
           throw new Error(`Failed to pull community service image ${serviceId}`);

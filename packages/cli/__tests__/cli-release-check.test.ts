@@ -52,14 +52,16 @@ async function fixture(onCopy?: (path: string) => void) {
   const candidate = manifest("candidate");
   const docker: release.ReleaseDockerRunner = vi.fn(async (args) => {
     const ok = (stdout = "") => ({ stdout, exitCode: 0, stderr: "" });
-    if (args.join(" ") === "pull ghcr.io/openmapx/release-manifest:main")
+    if (args.join(" ") === "image pull ghcr.io/openmapx/release-manifest:main")
       return ok(`Digest: sha256:${"d".repeat(64)}`);
     if (
       args.join(" ") ===
       `image inspect --format {{.Id}} ghcr.io/openmapx/release-manifest@sha256:${"d".repeat(64)}`
     )
       return ok(`sha256:${"e".repeat(64)}`);
-    if (args.join(" ") === `create sha256:${"e".repeat(64)} true`) return ok("f".repeat(64));
+    if (args.join(" ") === `image inspect sha256:${"e".repeat(64)}`) return ok("[]\n");
+    if (args.join(" ") === `create --pull=never sha256:${"e".repeat(64)} true`)
+      return ok("f".repeat(64));
     if (args[0] === "cp" && args[1] === `${"f".repeat(64)}:/release-manifest.json` && args[2]) {
       writeFileSync(args[2], JSON.stringify(candidate), { mode: 0o600 });
       onCopy?.(args[2]);

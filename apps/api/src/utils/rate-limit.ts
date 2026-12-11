@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import type { FastifyReply, FastifyRequest } from "fastify";
+// The `adminSession` request property, for every program that compiles this file.
+import type {} from "./require-admin";
 
 interface Bucket {
   tokens: number;
@@ -257,9 +259,26 @@ export const systemUpdateCheckLimit = new RateLimiter({ max: 1, windowMs: 30_000
 
 export const systemMaintenanceLimit = new RateLimiter({ max: 1, windowMs: 30_000 });
 
+/** Each report download reads up to 2 MiB and writes an audit row; per administrator. */
+export const diagnosticsReportDownloadLimit = new RateLimiter({
+  max: 12,
+  windowMs: 60_000,
+  keyFn: (req) => req.adminSession?.user.id ?? requestNetworkKey(req),
+});
+
+/** Each service log download asks the agent for up to 1,000 lines and writes an audit row; per administrator. */
+export const serviceLogDownloadLimit = new RateLimiter({
+  max: 12,
+  windowMs: 60_000,
+  keyFn: (req) => req.adminSession?.user.id ?? requestNetworkKey(req),
+});
+
 export const userModerationLimit = new RateLimiter({ max: 5, windowMs: 60_000 });
 
 export const emailTestLimit = new RateLimiter({ max: 1, windowMs: 15_000 });
+
+/** A test notification mails every administrator and calls the webhook once. */
+export const attentionTestNotificationLimit = new RateLimiter({ max: 1, windowMs: 15_000 });
 
 function envInt(name: string, fallback: number): number {
   const raw = process.env[name]?.trim();

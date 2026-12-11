@@ -44,7 +44,54 @@ export const attentionItemSchema = z.strictObject({
   updatedAt: z.string(),
 });
 export type AttentionItem = z.infer<typeof attentionItemSchema>;
+
+/** An item that still asks for something: an acknowledged `acknowledge` item is done. */
+const isOpen = (item: AttentionItem) =>
+  item.clearance !== "acknowledge" || item.acknowledgedAt === null;
+
+/**
+ * The instance's health from its stored items: every open item except an
+ * information one counts, even an acknowledged `condition` item, whose cause
+ * remains. `down` with a critical one, `degraded` with a warning one.
+ */
+export function attentionHealth(items: readonly AttentionItem[]): {
+  status: "pass" | "degraded" | "down";
+  unhealthyCount: number;
+} {
+  const counted = items.filter((item) => item.severity !== "info" && isOpen(item));
+  const status = counted.some((item) => item.severity === "critical")
+    ? "down"
+    : counted.length > 0
+      ? "degraded"
+      : "pass";
+  return { status, unhealthyCount: counted.length };
+}
+
+/** What still waits for an administrator: unacknowledged warning and critical items, coloured by the highest. */
+export function attentionBadge(items: readonly AttentionItem[]): {
+  count: number;
+  color: "error" | "warning" | null;
+} {
+  const waiting = items.filter((item) => item.severity !== "info" && item.acknowledgedAt === null);
+  const color = waiting.some((item) => item.severity === "critical")
+    ? "error"
+    : waiting.length > 0
+      ? "warning"
+      : null;
+  return { count: waiting.length, color };
+}
+
 export const adminAttentionListSchema = z.strictObject({ items: z.array(attentionItemSchema) });
 export const adminAttentionKeyParamsSchema = z.strictObject({
   key: z.string().regex(ATTENTION_KEY_PATTERN),
 });
+/** `skipped`: the channel is off, mail is not configured, or no webhook URL is set. */
+export const ATTENTION_TEST_NOTIFICATION_OUTCOMES = ["sent", "skipped", "failed"] as const;
+export type AttentionTestNotificationOutcome =
+  (typeof ATTENTION_TEST_NOTIFICATION_OUTCOMES)[number];
+export const adminAttentionTestNotificationRequestSchema = z.strictObject({}).optional();
+export const adminAttentionTestNotificationSchema = z.strictObject({
+  email: z.enum(ATTENTION_TEST_NOTIFICATION_OUTCOMES),
+  webhook: z.enum(ATTENTION_TEST_NOTIFICATION_OUTCOMES),
+});
+export type AdminAttentionTestNotification = z.infer<typeof adminAttentionTestNotificationSchema>;

@@ -96,6 +96,7 @@ export function dockerHostPathProbe(
           [
             "container",
             "create",
+            services.NO_PULL_FLAG,
             "--label",
             PROBE_LABEL,
             "--network",

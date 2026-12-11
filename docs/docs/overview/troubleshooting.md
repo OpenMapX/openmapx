@@ -81,8 +81,22 @@ reproducible problem or feature request. Include:
 - Steps to reproduce, the expected result, and the actual result.
 - The affected place, region, travel mode, or layer, using public or synthetic
   examples where possible.
-- Relevant error messages. Operators can add service and integration health
-  information from the [monitoring guide](../administration/monitoring.md).
+- Relevant error messages.
+
+If you operate the instance, attach its diagnostics report. It describes the
+release, services, checks, storage, open attention items and failed jobs, with
+the logs of the services that fail, in one file. Create it on **System →
+Health** with **Create report**, then **Download**, or on the host with
+`openmapx system diagnostics --session-file <file>`, which signs in with an
+administrator's session as the
+[CLI reference](../developer/cli-reference.md#environment) describes. When the
+API does not start, run
+`openmapx system diagnostics --offline` on the host instead; it reads Docker and
+the instance's files without the API or the database.
+
+The report is filtered for secrets and personal data, but a filter can miss
+free text a service logs. Read it before you attach it. See
+[Health page and the report](../administration/monitoring.md#health-page-and-the-report).
 
 Remove passwords, tokens, cookies, private share links, and personal locations
 from logs and screenshots. Report security vulnerabilities through the

@@ -19,6 +19,7 @@ import { execa } from "execa";
 import { BACKUP_HELPER_IMAGE_PATTERN } from "../lib/backup-helper-image";
 import { databaseClientExec } from "../lib/database-session";
 import { assertCliExecutionAvailable, cliProcessOptions } from "../lib/execution-deadline";
+import { ensureHostImages } from "../lib/image-acquisition";
 
 export interface BackupComposeContext {
   readonly composeArgs: readonly string[];
@@ -313,6 +314,8 @@ export async function tarVolumeToFile(
     ? AbortSignal.any([signal, processOptions.cancelSignal])
     : signal;
   effectiveSignal.throwIfAborted();
+  // An image id or the launcher's own image: present, or refused before the file exists.
+  await ensureHostImages([options.helperImage], { signal: effectiveSignal });
   const output = join(backupDir, fileName);
   const descriptor = openSync(
     output,
@@ -340,9 +343,9 @@ export async function tarVolumeToFile(
     "docker",
     [
       "run",
+      coreServices.NO_PULL_FLAG,
       "--rm",
       "--init",
-      "--pull=never",
       "--user",
       "0:0",
       "--network",

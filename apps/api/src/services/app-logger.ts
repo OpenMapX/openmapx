@@ -1,4 +1,5 @@
 import { Writable } from "node:stream";
+import { and, asc, count, desc, eq, gte, ilike, inArray, type SQL, sql } from "drizzle-orm";
 import { db } from "../db/index";
 import { appLog } from "../db/schema";
 import { sanitizeLogMetadata, sanitizeLogString } from "../utils/safe-log-fields.js";
@@ -233,3 +234,88 @@ export class AppLogger {
 }
 
 export const appLogger = new AppLogger();
+
+const STORED_LEVELS = ["warn", "error", "fatal"] as const;
+const STORED_SOURCES_DAYS = 30;
+const STORED_SOURCES_MAX = 100;
+const STORED_PAGE_MAX = 500;
+
+export interface StoredAppLogQuery {
+  level?: string;
+  source?: string;
+  search?: string;
+  /** Epoch milliseconds; older rows are left out. */
+  since?: number;
+  limit: number;
+  offset: number;
+}
+
+/** A `LIKE` pattern matching `text` literally, with the default `\` escape. */
+function literalLikePattern(text: string): string {
+  return `%${text.replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+}
+
+/**
+ * Pages the warnings and errors kept in `app_log`, newest first, with the
+ * memory viewer's filters. `sources` are the distinct sources of the last 30
+ * days, independent of the filters, so the source picker stays complete.
+ */
+export async function listStoredAppLogs(
+  query: StoredAppLogQuery,
+  database: typeof db = db,
+): Promise<{ entries: AppLogEntry[]; total: number; sources: string[] }> {
+  const minimum = STORED_LEVELS.indexOf(
+    query.level?.toLowerCase() as (typeof STORED_LEVELS)[number],
+  );
+  const levels = STORED_LEVELS.slice(Math.max(0, minimum));
+  const conditions: SQL[] = [inArray(appLog.level, [...levels])];
+  if (query.source && query.source !== "all") conditions.push(eq(appLog.source, query.source));
+  if (query.search) conditions.push(ilike(appLog.message, literalLikePattern(query.search)));
+  if (query.since !== undefined && Number.isFinite(query.since))
+    conditions.push(
+      gte(appLog.createdAt, sql`${new Date(query.since).toISOString()}::timestamptz`),
+    );
+  const where = and(...conditions);
+  const limit = Math.max(0, Math.min(Math.trunc(query.limit), STORED_PAGE_MAX));
+  const offset = Math.max(0, Math.trunc(query.offset));
+  const sourcesSince = new Date(Date.now() - STORED_SOURCES_DAYS * 86_400_000).toISOString();
+
+  const [rows, [counted], sourceRows] = await Promise.all([
+    database
+      .select({
+        id: appLog.id,
+        level: appLog.level,
+        source: appLog.source,
+        message: appLog.message,
+        metadata: appLog.metadata,
+        createdAt: appLog.createdAt,
+      })
+      .from(appLog)
+      .where(where)
+      .orderBy(desc(appLog.createdAt), desc(appLog.id))
+      .limit(limit)
+      .offset(offset),
+    database.select({ total: count() }).from(appLog).where(where),
+    database
+      .selectDistinct({ source: appLog.source })
+      .from(appLog)
+      .where(gte(appLog.createdAt, sql`${sourcesSince}::timestamptz`))
+      .orderBy(asc(appLog.source))
+      .limit(STORED_SOURCES_MAX),
+  ]);
+
+  return {
+    entries: rows.map((row) => ({
+      id: Number(row.id),
+      level: row.level,
+      source: row.source,
+      message: row.message,
+      time: new Date(row.createdAt).getTime(),
+      ...(row.metadata !== null && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+        ? { metadata: row.metadata as Record<string, unknown> }
+        : {}),
+    })),
+    total: Number(counted?.total ?? 0),
+    sources: sourceRows.map((row) => row.source),
+  };
+}

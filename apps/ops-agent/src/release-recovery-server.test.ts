@@ -108,9 +108,24 @@ async function serve() {
       composePath: join(current.infraDir, "docker-compose.yml"),
     },
     execFile: execFile as never,
-    loadAuthority: async () => {
-      throw Error("No trusted configuration is read here");
-    },
+    loadAuthority: async () => ({
+      revisionId: "recovery-fixture",
+      services: [
+        {
+          manifest: {
+            id: "martin",
+            name: "Martin",
+            version: "1.0.0",
+            quality: "built-in",
+            container: { image: "martin", tag: "0.15" },
+          },
+          directory: current.root,
+          enabled: true,
+          isBuiltIn: true,
+        },
+      ],
+      integrationSchemas: new Map(),
+    }),
     ownedServices: {} as never,
   });
   const leaseStore = openLeaseStore({

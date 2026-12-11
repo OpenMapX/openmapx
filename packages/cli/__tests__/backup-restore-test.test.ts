@@ -4,6 +4,7 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   truncateSync,
   writeFileSync,
@@ -54,10 +55,15 @@ function recordedDocker(
     duringRestore?: () => void;
     containers?: Map<string, { name: string; labels: string[] }>;
     volumes?: Map<string, string[]>;
-    /** Whether the image the test runs is present; Docker never pulls it. */
+    /** Whether the image the test runs is present; `run` never pulls it, `image pull` does. */
     imagePresent?: boolean;
+    /** Whether `image pull` of it fails, as for an unreachable registry. */
+    pullFails?: boolean;
+    /** Whether Docker fails to answer an image inspection at all. */
+    inspectFails?: boolean;
   } = {},
 ) {
+  let present = options.imagePresent !== false;
   const calls: Call[] = [];
   const containers = options.containers ?? new Map<string, { name: string; labels: string[] }>();
   const volumes = options.volumes ?? new Map<string, string[]>();
@@ -80,14 +86,24 @@ function recordedDocker(
     calls.push(record);
     const [verb, sub] = args;
     if (verb === "info") return ok(`${options.driver ?? "overlay2"}\n`);
-    if (verb === "image" && sub === "inspect")
-      return options.imagePresent === false
-        ? {
+    if (verb === "image" && sub === "inspect") {
+      if (options.inspectFails)
+        return { exitCode: 1, stdout: "", stderr: "Cannot connect to the Docker daemon\n" };
+      return present
+        ? ok(`[{"Id":"sha256:${"e".repeat(64)}"}]\n`)
+        : {
             exitCode: 1,
             stdout: "",
             stderr: `Error response from daemon: No such image: ${args.at(-1)}\n`,
-          }
-        : ok(`sha256:${"e".repeat(64)}\n`);
+          };
+    }
+    if (verb === "image" && sub === "pull") {
+      // Docker refuses to pull an image id, which names no repository.
+      if (options.pullFails || /^sha256:/.test(args.at(-1) as string))
+        return { exitCode: 1, stdout: "", stderr: "Error response from daemon: denied\n" };
+      present = true;
+      return ok();
+    }
     if (verb === "ps") {
       const filter = valueAfter(args, "--filter");
       return ok(
@@ -116,7 +132,7 @@ function recordedDocker(
       return ok();
     }
     if (verb === "run") {
-      if (options.imagePresent === false)
+      if (!present)
         return {
           exitCode: 125,
           stdout: "",
@@ -229,6 +245,24 @@ function writeBackup(name: string, dumpBytes = DUMP_BYTES, sizeBytes?: number): 
   );
 }
 
+/** A current generation that recorded `id` as the image of its postgis container. */
+async function recordPostgisImage(id: string) {
+  const directory = join(root, "services", "postgis");
+  const manifest = JSON.parse(readFileSync(join(directory, "service.json"), "utf8"));
+  await coreServices.commitConfigurationGeneration({
+    infraDir: infra,
+    services: [{ manifest, directory, isBuiltIn: true, enabled: true }],
+    input: {
+      domain: "maps.example.test",
+      selectedRoots: ["postgis"],
+      serviceConfigs: [],
+      integrationConfigs: [],
+      serviceSecrets: [],
+    },
+    imageIds: async () => ({ postgis: id }),
+  });
+}
+
 function test(
   docker: ReturnType<typeof recordedDocker>,
   extra: Partial<Parameters<typeof runRestoreTest>[0]> = {},
@@ -258,10 +292,14 @@ describe("the restore test", () => {
     const result = await test(docker);
     expect(result).toMatchObject({ backup: "b1", ok: true, skipped: null, message: null });
     const run = docker.call("run").args;
+    expect(run.slice(0, 3)).toEqual(["run", "--pull=never", "-d"]);
+    // Its image's presence is read first, and nothing is pulled when it is there.
+    expect(docker.calls.findIndex((call) => call.args[1] === "inspect")).toBeLessThan(
+      docker.calls.findIndex((call) => call.args[0] === "run"),
+    );
+    expect(docker.verbs()).not.toContain("image pull");
     expect(run).toEqual(
       expect.arrayContaining([
-        "-d",
-        "--pull=never",
         "--network",
         "none",
         "--shm-size",
@@ -367,22 +405,61 @@ describe("the restore test", () => {
     expect(docker.verbs().slice(-2)).toEqual(["rm", "volume rm"]);
   });
 
-  it("records a missing image without pulling it or creating anything", async () => {
+  it("pulls the reference the postgis service file pins when it is missing, then runs", async () => {
     const docker = recordedDocker({ imagePresent: false });
+    await expect(test(docker)).resolves.toMatchObject({ ok: true, skipped: null });
+    const reference = restoreTestImage(infra);
+    expect(
+      docker.calls.filter((call) => call.args[0] === "image").map((call) => call.args),
+    ).toEqual([
+      ["image", "inspect", reference],
+      ["image", "pull", reference],
+    ]);
+    expect(docker.verbs().indexOf("image pull")).toBeLessThan(docker.verbs().indexOf("run"));
+  });
+
+  it("records a missing image it cannot pull without creating anything", async () => {
+    const docker = recordedDocker({ imagePresent: false, pullFails: true });
     await expect(test(docker)).resolves.toMatchObject({
       ok: false,
       skipped: null,
       message: "The postgis image is not present on this host",
+      reason: "image_missing",
     });
     expect(docker.verbs()).not.toContain("volume create");
     expect(docker.verbs()).not.toContain("run");
-    expect(docker.calls.some((call) => call.args.includes("pull"))).toBe(false);
     expect(coreServices.readBackupChecks(infra).restoreTests[0]).toMatchObject({
       backup: "b1",
       ok: false,
       message: "The postgis image is not present on this host",
       reason: "image_missing",
     });
+  });
+
+  it("records a missing image id as missing without trying to pull it", async () => {
+    const id = `sha256:${"f".repeat(64)}`;
+    await recordPostgisImage(id);
+    expect(restoreTestImage(infra)).toBe(id);
+    const docker = recordedDocker({ imagePresent: false });
+    await expect(test(docker)).resolves.toMatchObject({
+      ok: false,
+      message: "The postgis image is not present on this host",
+      reason: "image_missing",
+    });
+    expect(
+      docker.calls.filter((call) => call.args[0] === "image").map((call) => call.args),
+    ).toEqual([["image", "inspect", id]]);
+    expect(docker.verbs()).not.toContain("run");
+  });
+
+  it("records an image Docker could not inspect as a Docker failure", async () => {
+    const docker = recordedDocker({ inspectFails: true, pullFails: true });
+    await expect(test(docker)).resolves.toMatchObject({
+      ok: false,
+      message: "Docker could not inspect the postgis image",
+      reason: "docker_error",
+    });
+    expect(docker.verbs()).not.toContain("run");
   });
 
   it("fails a dump whose bytes differ from its manifest even when it loads", async () => {

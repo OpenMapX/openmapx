@@ -87,12 +87,24 @@ describe("buildOsrmGraph", () => {
 
     expect(readFileSync(join(graphDir, OSRM_INPUT_FILENAME), "utf-8")).toBe("PBF");
     expect(result.graphPath).toBe(join(graphDir, OSRM_GRAPH_BASENAME));
-    expect(calls.map((call) => call.args.find((arg) => arg.startsWith("osrm-")))).toEqual([
+    // The image is inspected once before the first run, and no run pulls.
+    expect(calls[0]?.args).toEqual([
+      "image",
+      "inspect",
+      "ghcr.io/project-osrm/osrm-backend:latest",
+    ]);
+    const runs = calls.slice(1);
+    expect(runs.map((call) => call.args.slice(0, 2))).toEqual([
+      ["run", "--pull=never"],
+      ["run", "--pull=never"],
+      ["run", "--pull=never"],
+    ]);
+    expect(runs.map((call) => call.args.find((arg) => arg.startsWith("osrm-")))).toEqual([
       "osrm-extract",
       "osrm-partition",
       "osrm-customize",
     ]);
-    expect(calls[0]?.args).toEqual(
+    expect(runs[0]?.args).toEqual(
       expect.arrayContaining([
         "run",
         "--rm",
@@ -201,6 +213,29 @@ describe("buildOsrmGraph", () => {
     expect((await build("osrm:1")).skipped).toBe(true);
     expect((await build("osrm:2")).skipped).toBe(false);
     expect(buildCount).toBe(2);
+  });
+
+  it("runs no stage when the OSRM image cannot be pulled", async () => {
+    writeFileSync(join(tmp, "infra", "docker", "data", "osm", "europe-germany.osm.pbf"), "PBF");
+    const calls: string[][] = [];
+    await expect(
+      buildOsrmGraph({
+        rootDir: tmp,
+        region: "europe/germany",
+        image: "osrm:missing",
+        runner: async (_command, args) => {
+          calls.push(args);
+          if (args[0] === "image")
+            throw Object.assign(new Error("failed"), {
+              stderr: args[1] === "pull" ? "manifest unknown" : "No such image",
+            });
+        },
+      }),
+    ).rejects.toThrow("The image osrm:missing could not be pulled: manifest unknown");
+    expect(calls).toEqual([
+      ["image", "inspect", "osrm:missing"],
+      ["image", "pull", "osrm:missing"],
+    ]);
   });
 
   it("keeps the previous graph when a stage fails", async () => {

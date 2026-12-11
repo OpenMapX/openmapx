@@ -45,7 +45,7 @@ function fakeDocker(manifest = manifestJson): ReleaseDockerRunner {
       `container ls --all --no-trunc --filter label=com.docker.compose.project=${services.STACK_PROJECT} --filter label=com.docker.compose.service=data-manager --format {{.ID}}`
     )
       return { stdout: "", stderr: "", exitCode: 0 };
-    if (args[0] === "pull" && args.length === 2)
+    if (args[0] === "image" && args[1] === "pull" && args.length === 3)
       return { stdout: `Digest: sha256:${"1".repeat(64)}`, stderr: "", exitCode: 0 };
     if (
       args.length === 5 &&
@@ -53,7 +53,9 @@ function fakeDocker(manifest = manifestJson): ReleaseDockerRunner {
       args[4]?.endsWith(`@sha256:${"1".repeat(64)}`)
     )
       return { stdout: `sha256:${"2".repeat(64)}`, stderr: "", exitCode: 0 };
-    if (args.join(" ") === `create sha256:${"2".repeat(64)} true`)
+    if (args.join(" ") === `image inspect sha256:${"2".repeat(64)}`)
+      return { stdout: "[]\n", stderr: "", exitCode: 0 };
+    if (args.join(" ") === `create --pull=never sha256:${"2".repeat(64)} true`)
       return { stdout: "f".repeat(64), stderr: "", exitCode: 0 };
     if (
       args.length === 3 &&
@@ -166,14 +168,18 @@ it("pulls a fork's manifest image and accepts its image prefix", async () => {
   vi.stubEnv("OPENMAPX_RELEASE_MANIFEST_REPOSITORY", "registry.example.org/fork/release-manifest");
   const { manifest } = await checkRelease({ docker, infraDir: temp });
   expect(manifest.images.api).toMatch(/^registry\.example\.org\/fork\/api@/);
-  expect(docker).toHaveBeenCalledWith(["pull", "registry.example.org/fork/release-manifest:main"]);
+  expect(docker).toHaveBeenCalledWith([
+    "image",
+    "pull",
+    "registry.example.org/fork/release-manifest:main",
+  ]);
 });
 
 it("says no stable release exists when the registry has no stable manifest", async () => {
   temp = mkdtempSync(join(tmpdir(), "omx-release-stable-"));
   vi.stubEnv("OPENMAPX_RELEASE", "stable");
   const docker: ReleaseDockerRunner = vi.fn(async (args: string[]) => {
-    if (args[0] === "pull")
+    if (args[0] === "image" && args[1] === "pull")
       return {
         stdout: "",
         stderr:
@@ -195,11 +201,11 @@ it("leaves release resolution to core, and resolves candidates from the frozen i
   const calls: string[][] = [];
   const docker: ReleaseDockerRunner = async (args) => {
     calls.push(args);
-    if (args[0] === "pull")
+    if (args[0] === "image" && args[1] === "pull")
       return { stdout: `Digest: sha256:${"1".repeat(64)}`, stderr: "", exitCode: 0 };
     if (args[0] === "image") return { stdout: `sha256:${"2".repeat(64)}`, stderr: "", exitCode: 0 };
     if (args[0] === "create") {
-      expect(args[1]).toBe(`sha256:${"2".repeat(64)}`);
+      expect(args.slice(0, 3)).toEqual(["create", "--pull=never", `sha256:${"2".repeat(64)}`]);
       return { stdout: "f".repeat(64), stderr: "", exitCode: 0 };
     }
     if (args[0] === "cp") {
@@ -258,7 +264,11 @@ it("uses the applied UI selector on each invocation without changing process env
       },
     });
     await checkRelease({ docker });
-    expect(docker).toHaveBeenCalledWith(["pull", "ghcr.io/openmapx/release-manifest:main"]);
+    expect(docker).toHaveBeenCalledWith([
+      "image",
+      "pull",
+      "ghcr.io/openmapx/release-manifest:main",
+    ]);
     expect(process.env.OPENMAPX_RELEASE).toBe("local");
   } finally {
     vi.unstubAllEnvs();

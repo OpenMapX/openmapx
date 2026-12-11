@@ -552,7 +552,14 @@ the shared administration registrar after their inherited admin guard; the older
 data-manager family retains its existing validation phase and hooks.
 
 The list query defaults to `limit=50` and `offset=0`; optional pagination accepts
-only bounded safe decimal integers. Detail and cancellation distinguish
+only bounded safe decimal integers. Optional `type` matches an exact type with
+grammar `^[a-z0-9][a-z0-9._:-]{0,127}$`, including
+`<integrationId>:<taskName>` for integration tasks. Optional `source` is
+`application`, `data-manager` or `integration-task` and limits both rows and
+`total` to that source. An unknown source returns 400; an unknown type that
+satisfies the grammar returns an empty result. Application rows include
+`initiator: "watchdog" | null`; actorless watchdog jobs have `actorLabel: "Watchdog"`.
+Detail and cancellation distinguish
 `application` and `data-manager` sources. Complete wire jobs include ISO dates,
 recursive JSON payload/result values, actors in list rows, logs and data-manager
 stages. Invalid output is rejected before Fastify can silently drop fields.
@@ -633,6 +640,13 @@ validation. The caller owns cancellation, consumption and release. The separate
 Activity observer owns accepted-job terminal effects; log closure alone cannot
 prove a service action completed. The generated operation table, transport and
 focused producer tests are the authority for each status and lifetime.
+
+With `download=true`, the caller must send `follow=false`; otherwise the route
+answers 400 `{"error":"Download needs follow=false"}`. A successful snapshot sets
+`Content-Disposition: attachment; filename="<id>-<UTC yyyymmddThhmmssZ>.log"`;
+this header is not part of the declared response or OpenAPI document. A failed
+snapshot answers 503 without an attachment header. Downloads alone are limited
+to 12 requests per minute per administrator; inline reads are unaffected.
 
 Regenerate OpenAPI before the SDK and run both freshness checks after changing
 this family. Host configuration revision ownership is documented in

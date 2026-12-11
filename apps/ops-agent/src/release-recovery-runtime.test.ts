@@ -128,6 +128,32 @@ describe("finishing and reverting an open update", () => {
     expect(RELEASE_RECOVERY_PULL_TIMEOUT_MS).toBe(30 * 60_000);
   });
 
+  it("does not give a community recovery pull the host's Docker configuration", async () => {
+    host = await recoveryHost();
+    let config: string | undefined;
+    const pull = hostImagePuller(async (_file, _args, options) => {
+      config = options.env?.DOCKER_CONFIG;
+      return { stdout: "", stderr: "" };
+    }, host.infraDir);
+    await pull("registry.test/demo:1", "linux/amd64", AbortSignal.timeout(1000), {
+      image: "registry.test/demo:1",
+      credentials: "anonymous",
+      extensionId: "demo",
+    });
+    expect(config).toBe(`${host.infraDir}/state/ops-agent/registry-anonymous`);
+  });
+
+  it("refuses a missing image id without trying a registry pull or starting recovery", async () => {
+    host = await recoveryHost();
+    const image = `sha256:${"a".repeat(64)}`;
+    host.images[fromRevision] = [image];
+    host.docker.missingImages.add(image);
+    await expect(revert()).rejects.toMatchObject({ errorClass: "runtime" });
+    expect(host.docker.pulls()).toEqual([]);
+    expect(logs.join("\n")).toContain("an image id cannot be pulled");
+    expect(effects).toEqual([]);
+  });
+
   it("pulls the committed generation's missing images before a finish", async () => {
     host = await recoveryHost();
     const [, martinG1Image] = host.images[helperRevision] ?? [];

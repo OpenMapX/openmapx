@@ -1,4 +1,10 @@
-export const SETTINGS_TOPICS = ["authentication", "email", "map", "data-use"] as const;
+export const SETTINGS_TOPICS = [
+  "authentication",
+  "email",
+  "map",
+  "data-use",
+  "notifications",
+] as const;
 
 export type AdminWorkspace =
   | "overview"
@@ -48,11 +54,12 @@ export const ADMIN_DESTINATIONS: readonly AdminDestination[] = [
   destination("email", "/admin/settings/email", "settings"),
   destination("map", "/admin/settings/map", "settings"),
   destination("data-use", "/admin/settings/data-use", "settings"),
+  destination("notifications", "/admin/settings/notifications", "settings"),
   destination("services", "/admin/system/services", "system", true),
   destination("deployment", "/admin/system/deployment", "system", true),
   destination("updates", "/admin/system/updates", "system", true),
   destination("backups", "/admin/system/backups", "system", true),
-  destination("diagnostics", "/admin/system/diagnostics", "system", true),
+  destination("health", "/admin/system/health", "system", true),
   destination("cache", "/admin/system/cache", "system"),
   destination("configuration-transfer", "/admin/system/configuration-transfer", "system"),
 ];

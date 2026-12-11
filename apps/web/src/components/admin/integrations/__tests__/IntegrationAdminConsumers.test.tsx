@@ -678,29 +678,38 @@ describe("integration administration browser behavior", () => {
     ).toHaveLength(1);
   });
 
-  it("words a failed job by its type, and a type this build does not know by its code", async () => {
+  it("shows stored items with their server text and links to their action", async () => {
+    const stored = {
+      source: "operations",
+      clearance: "condition",
+      acknowledgedAt: null,
+      raisedAt: "2026-11-25T00:00:00.000Z",
+      updatedAt: "2026-11-25T00:00:00.000Z",
+    };
     transport((url) => {
       switch (url.pathname) {
         case "/api/admin/overview":
           return Response.json({
-            systemHealth: { status: "pass", unhealthyCount: 0 },
+            systemHealth: { status: "down", unhealthyCount: 2 },
             users: { total: 1, active24h: 1, banned: 0 },
             integrations: { total: 1, enabled: 1, unhealthy: 0, unconfigured: 0 },
             services: null,
             attention: [
               {
-                type: "job_failed",
-                severity: "error",
-                message: 'Job "transit-sync" failed: boom',
-                target: "3fa2c1d0-0000-4000-8000-000000000000",
-                job: { type: "transit-sync", status: "failed" },
+                ...stored,
+                key: "service-unhealthy:photon",
+                severity: "critical",
+                title: "Service photon is unhealthy",
+                detail: null,
+                action: { label: "Open service", href: "/admin/system/services/photon" },
               },
               {
-                type: "job_failed",
-                severity: "error",
-                message: 'Job "future.kind" failed',
-                target: "4fa2c1d0-0000-4000-8000-000000000000",
-                job: { type: "future.kind", status: "failed" },
+                ...stored,
+                key: "job-failed:application:transit-sync",
+                severity: "warning",
+                title: "transit-sync failed",
+                detail: "boom",
+                action: null,
               },
             ],
             recentActivity: [],
@@ -713,9 +722,13 @@ describe("integration administration browser behavior", () => {
       }
     });
     mount(<AdminOverview />);
-    expect(await screen.findByText('Job "Sync transit" failed')).toBeInTheDocument();
-    expect(screen.getByText('Job "future › kind" failed')).toBeInTheDocument();
-    expect(screen.queryByText(/3fa2c1d0/)).not.toBeInTheDocument();
+    expect(await screen.findByText("Service photon is unhealthy")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "transit-sync failed" }));
+    expect(screen.getByText("boom")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open service" })).toHaveAttribute(
+      "href",
+      "/admin/system/services/photon",
+    );
   });
 
   it("sends a credential an extension setting manages to the extension's settings, not to the host", async () => {

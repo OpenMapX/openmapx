@@ -77,7 +77,7 @@ The `data` commands authenticate to the data-manager with the host CLI's own
 token, read from `infra/docker/secrets/data-manager-host-cli-token`. Commands
 the operations agent runs for the admin panel use the agent's token instead.
 
-`update check`, `update apply`, `system converge` and the `ext` commands act as the operator's own administrator
+`update check`, `update apply`, `system converge`, `system diagnostics` (without `--offline`), `attention` and the `ext` commands act as the operator's own administrator
 session. Each takes `--session-file <path>`: a private file (owned by you, mode
 `0600`, one link) that contains only a signed-in full administrator's Better
 Auth session cookie (`better-auth.session_token=…` or its `__Secure-` variant).
@@ -242,6 +242,23 @@ agent.
   computes. The agent image pins its Compose version; a release that changes it
   may compute other hashes, so every service can read as drifted once after
   such an update until a converge recreates them. Its release note says so.
+- `system diagnostics [--out <file>] [--offline]`: create the support report.
+  Without `--offline` it starts the admin panel's report job through the API
+  as the administrator session (the options of the [Environment](#environment)
+  section), waits up to 10 minutes, downloads the report through the audited
+  download and writes it. With `--offline` it needs no session, API or
+  database: it reads the containers' state, health, restarts and start time,
+  `docker stats`, storage, the checks of `openmapx check` without deep probes,
+  the log tails of failing services and the last update on the host, and
+  builds the same filtered report. The instance section (release and images),
+  attention, jobs, extensions and backups need the API and read as
+  unavailable; `--offline` refuses the session options. It redacts the
+  `DOMAIN` of `infra/docker/.env`, even one the shell sets differently, and
+  writes nothing when that file exists but cannot be read. Either way the file
+  (default `./openmapx-diagnostics-<UTC time>.json`) is written with mode
+  `0600` and never overwrites an existing one; the online report is written as
+  the API stored it. It is filtered for secrets and personal data; read it
+  before you share it.
 
 ## `control`
 
@@ -494,7 +511,7 @@ overlaps another backup command or a backup operation of the operations agent. A
 command that finds the lock held waits up to a minute, then fails naming the
 holder. `backup list` takes no lock and only reads.
 
-`backup verify <name> --restore-test` is the exception: it takes no backup-store lock, so backups are created while it runs, and holds the restore-test lock (`infra/docker/state/ops-agent/backup-restore-test.lock`) instead. A second restore test, from the host or from the operations agent, is refused at once with exit status 75; `openmapx control status` lists the lock as `restore-test`, and `openmapx control clear --lock restore-test` removes it when its holder has exited. The test is skipped, and recorded as skipped, when three times the dump would leave the Docker filesystem below its warning level. It removes containers and volumes labelled `openmapx.backup-verify` that an interrupted test left, then creates a volume and a container named `openmapx-backup-verify-<random>` from the `postgis` image of the current configuration, with no network, no secrets and a 1 GiB `/dev/shm`, restores the dump with `pg_restore --exit-on-error --no-owner --no-privileges` into an empty database created from `template0`, and removes both again. It never pulls the image: when the image is not present on the host, it records a failed test saying so and creates nothing. Exit status 0 means the dump loaded; 1 means it did not or the test was skipped; 130 means it was interrupted, in which case nothing is recorded. The result is recorded for the backup and in the list of recent restore tests, a failed test with its cause: the dump did not load, the image is missing, Docker could not run the throwaway database, or the dump does not match its manifest.
+`backup verify <name> --restore-test` is the exception: it takes no backup-store lock, so backups are created while it runs, and holds the restore-test lock (`infra/docker/state/ops-agent/backup-restore-test.lock`) instead. A second restore test, from the host or from the operations agent, is refused at once with exit status 75; `openmapx control status` lists the lock as `restore-test`, and `openmapx control clear --lock restore-test` removes it when its holder has exited. The test is skipped, and recorded as skipped, when three times the dump would leave the Docker filesystem below its warning level. It removes containers and volumes labelled `openmapx.backup-verify` that an interrupted test left, then creates a volume and a container named `openmapx-backup-verify-<random>` from the `postgis` image of the current configuration, with no network, no secrets and a 1 GiB `/dev/shm`, restores the dump with `pg_restore --exit-on-error --no-owner --no-privileges` into an empty database created from `template0`, and removes both again. The container itself never pulls: before it starts, a missing image is pulled when it is the reference the `postgis` service file pins, as before the first configuration records one; an image ID cannot be pulled. When the image is still not present on the host, the test records a failed test saying so and creates nothing. Exit status 0 means the dump loaded; 1 means it did not or the test was skipped; 130 means it was interrupted, in which case nothing is recorded. The result is recorded for the backup and in the list of recent restore tests, a failed test with its cause: the dump did not load, the image is missing, Docker could not run the throwaway database, or the dump does not match its manifest.
 
 `backup replay-erasures` finishes a restore whose erasure replay did not
 complete: when the live platform database holds a replay marker, it stops
@@ -512,13 +529,15 @@ directory's owner. Steps 1 to 3 write files only (the progress file
 `infra/docker/state/restore-instance.json`, the recovery kit and the extension
 state); steps 4 to 9 run under one host lease on every service: the first
 render, the database servers, the extension roles, the data (under the
-backup-store lock), the second render and start, and `openmapx check` with
-`openmapx data status`. Flags: `--resume` continues the open run from the step
+backup-store lock), the second render and start, and the checks of
+`openmapx check` with `openmapx data status`. The last step never refuses: it
+records the ids of the failed checks in the progress file, or the reason when
+the checks could not run. Flags: `--resume` continues the open run from the step
 that did not finish, and takes over the host lease of an interrupted run whose
 launcher container is gone; `--yes` answers yes when it asks whether the newest
 backup in the store is the newest anywhere; `--local-release` restores a backup
 made by a locally built release with this CLI. While the progress file has no
-completion time, renders and starts refuse. See
+completion time, renders, starts and restarts refuse. See
 [Rebuild on a new host](../administration/backup-and-restore.md#rebuild-on-a-new-host).
 
 ## `cache`
@@ -551,8 +570,38 @@ Run health checks against the running services. It reads `docker compose ps`,
 then fires in-network HTTP deep probes (from an ephemeral curl container on the
 Compose network) that catch wedged-but-running states a plain healthcheck misses.
 Pass `--no-probe` to skip the deep probes and report engine-level health only.
+It also reports the free space and inodes of the instance's filesystems (data,
+backups, state and Docker's, measured as the operations agent measures them)
+and warns about running containers that log with `json-file` without
+`max-size`; these lines print as warnings, never as errors.
 The command exits non-zero if any service is unhealthy, restarting, or fails its
 probe, and when `docker compose ps` prints something other than Compose's JSON.
+
+`openmapx check --json` prints no table. Its only line on stdout is the
+document `{"checks": [...]}`, each check with an `id` (such as `env.owner`,
+`deployment.state`, `service-files`, `service.health:<service>`,
+`service.probe:<service>`, `storage:<filesystem>` or `logging:<service>`), an
+optional `service`, a `status` (`pass`, `warn` or `fail`) and a `message` of at
+most 500 characters. Warnings and errors still print, on stderr. It exits 0 whatever the
+checks found, so read the result from the document, and 2 when the stack's
+containers cannot be listed. **Run checks** on **System → Health** runs it through the
+operations agent, which redacts every message, and lists each check's id, status and message.
+
+## `attention`
+
+```bash
+openmapx attention --session-file <path> [--json]
+```
+
+List the stored attention items that the admin panel's Overview shows, through
+`GET /api/admin/attention` as the administrator session (the options of the
+[Environment](#environment) section). It prints a table of each item's
+severity, key, title, when it was raised and when it was acknowledged, most
+severe first, or "Nothing needs attention." With `--json` it prints the API's
+response body, `{"items": [...]}`, on one stdout line. An acknowledged item
+that only needed acknowledging is no longer listed; one whose cause remains
+stays until its source clears it. It exits 1 when the session file is refused
+or the API cannot be reached or answers with an error.
 
 ## `launcher`
 

@@ -1348,6 +1348,14 @@ function integrationScheduler(): IntegrationScheduler {
 }
 
 /**
+ * The scheduled tasks the running integrations declared, by integration id;
+ * undefined until the scheduler exists, when nothing is known about them yet.
+ */
+export function activeIntegrationTasks(): Map<string, Set<string>> | undefined {
+  return scheduler?.activeTasks();
+}
+
+/**
  * Fails the task runs a previous API process left running. The server calls
  * it once at boot, before the first generation starts its tasks.
  */

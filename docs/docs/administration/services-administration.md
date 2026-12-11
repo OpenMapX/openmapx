@@ -225,6 +225,55 @@ A restart does not recreate the container. Administrative host operations have
 safety restrictions; use **System → Updates** for the coordinated core-release update
 rather than trying to update the running API as an ordinary service job.
 
+## Health, restarts and drift
+
+The services list refreshes every 30 seconds while its tab is visible and says
+when it was last updated. Container states can lag the operations agent by up
+to 10 seconds, because the list, the service pages and the diagnostics report
+share one reading.
+
+**Health.** A service with a health check reads healthy, starting or
+unhealthy beside its state. OpenMapX checks every service once a minute and
+adds an item to the [attention list](./monitoring.md#the-attention-list) when
+one stays unhealthy (`service-unhealthy:<id>`), does not run although it is
+enabled and no administrator stopped it (`service-stopped:<id>`), keeps
+crashing (`service-crash-loop:<id>`) or runs a container OpenMapX cannot verify
+(`service-unverified:<id>`). Stopping a service with **Stop** is not a
+problem: it raises nothing and clears its unhealthy item. A service that a
+backup or a data build holds is not judged until that hold ends.
+
+**Restarts.** Docker restarts a container that exits. Each row shows the
+restart count once Docker has restarted the container, and the service's
+**Overview** tab shows when the container started and how often it restarted.
+Three restarts within ten minutes raise `service-crash-loop:<id>`; read the
+service's **Logs** tab for the cause.
+
+**Drift.** A chip on the row shows when the container differs from the current
+configuration: **Configuration changed**, **Image changed** or **No
+container**. **Apply** recreates the container from the current configuration.
+Apply does not recreate `postgis`, `redis`, `api`, `ops-agent`, `traefik` or
+`data-manager`; on the host, `openmapx services update <id>` does.
+
+**Statistics.** The **Overview** tab shows the container's CPU and memory use
+against its memory limit, read when the tab opens and on **Refresh
+statistics**, with the reading's age. One reading of all containers is kept
+for up to 30 seconds. `GET /api/admin/services/<id>/stats` answers the same
+figures, 404 for a stopped container and 503 when the agent cannot read them.
+
+**Watchdog.** Docker does not restart a container that keeps running while its
+health check fails. The [watchdog](./monitoring.md#watchdog) does: after three
+unhealthy readings it queues a normal restart, shown as **Watchdog** in
+Activity, at most three times an hour per service, and only for a service that
+was healthy before. It never restarts `ops-agent`, `api`, `traefik`,
+`data-manager`, `postgis` or `redis`. When three restarts did not help, the
+critical item `service-watchdog-exhausted:<id>` asks you to look.
+
+To switch the watchdog off, turn off **Restart unhealthy services** on
+**Settings → Notifications**, or set `OPERATIONS_WATCHDOG=false` in
+`infra/docker/.env` and recreate the API with `openmapx services update api`.
+The environment value wins over the page. Unhealthy services are still listed
+and notified.
+
 ## Compose preview
 
 Open **Compose and host recovery** on `/admin/system/deployment` to inspect the generated Compose YAML for the

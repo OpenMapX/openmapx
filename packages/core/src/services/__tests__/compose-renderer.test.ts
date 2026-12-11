@@ -1,6 +1,65 @@
-import { describe, expect, it } from "vitest";
-import { renderCompose, renderServiceSnippet } from "../compose-renderer";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { load as parseYaml } from "js-yaml";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { type RenderContext, renderCompose, renderServiceSnippet } from "../compose-renderer";
+import { CONTAINER_LOGGING_ENV, DEFAULT_CONTAINER_LOGGING } from "../container-logging";
 import type { LoadedService } from "../types";
+
+const servicesDir = join(__dirname, "..", "..", "..", "..", "..", "services");
+
+function builtIn(id: string): LoadedService {
+  const directory = join(servicesDir, id);
+  return {
+    manifest: JSON.parse(readFileSync(join(directory, "service.json"), "utf8")),
+    directory,
+    isBuiltIn: true,
+    enabled: true,
+  };
+}
+
+function community(id: string, container: Record<string, unknown> = {}): LoadedService {
+  return {
+    manifest: {
+      id,
+      name: id,
+      version: "1.0.0",
+      platform: "1.0",
+      quality: "community",
+      container: {
+        image: `ghcr.io/example/${id}`,
+        tag: "1.0.0",
+        digest: `sha256:${"a".repeat(64)}`,
+        memory: "256m",
+        expose: [8080],
+        ...container,
+      },
+    } as LoadedService["manifest"],
+    directory: `/community/${id}`,
+    isBuiltIn: false,
+    enabled: true,
+    extension: { id: `${id}-ext`, approvedGrants: [] },
+  };
+}
+
+function renderAll(
+  services: LoadedService[],
+  ctx: Partial<RenderContext> = {},
+): { services: Record<string, { logging?: unknown; pull_policy?: unknown }> } {
+  // The data the built-ins consume comes from the data manager.
+  const rendered = [builtIn("data-manager"), ...services];
+  const { composeYaml } = renderCompose(rendered, {
+    allServices: rendered,
+    domain: "example.com",
+    externalProxyNetwork: null,
+    existsSync: () => true,
+    infraDir: "/opt/openmapx/infra/docker",
+    ...ctx,
+  });
+  return parseYaml(composeYaml) as {
+    services: Record<string, { logging?: unknown; pull_policy?: unknown }>;
+  };
+}
 
 function makeService(container: LoadedService["manifest"]["container"]): LoadedService {
   return {
@@ -162,5 +221,81 @@ describe("narrowed render preserves the vault-secret record", () => {
     );
     // The excluded service itself is NOT rendered — only its secret record.
     expect(composeYaml).not.toContain("openconditions-ingest:\n");
+  });
+});
+
+describe("image pulls", () => {
+  it("forbids Compose to pull for every service", () => {
+    const { services } = renderAll([builtIn("valhalla"), community("demo")], {});
+    expect(Object.keys(services)).toEqual(["data-manager", "valhalla", "demo"]);
+    expect(Object.values(services).map((service) => service.pull_policy)).toEqual([
+      "never",
+      "never",
+      "never",
+    ]);
+  });
+
+  it("writes the pull policy right after the logging block", () => {
+    const { services } = renderAll([community("demo")], { containerLogging: "local" });
+    const keys = Object.keys(services.demo ?? {});
+    expect(keys.indexOf("pull_policy")).toBe(keys.indexOf("logging") + 1);
+  });
+});
+
+describe("container logging", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("gives every built-in and community service the rotating default", () => {
+    const { services } = renderAll([builtIn("valhalla"), builtIn("motis"), community("demo")], {
+      containerLogging: "local",
+    });
+    for (const id of ["valhalla", "motis", "demo"])
+      expect(services[id]?.logging).toEqual(DEFAULT_CONTAINER_LOGGING);
+  });
+
+  it("writes no logging block when the operator's daemon decides", () => {
+    const { services } = renderAll([builtIn("valhalla"), community("demo")], {
+      containerLogging: "daemon",
+    });
+    expect(Object.keys(services)).toEqual(expect.arrayContaining(["valhalla", "demo"]));
+    expect(Object.values(services).every((service) => service.logging === undefined)).toBe(true);
+  });
+
+  it("keeps a manifest's own logging block in either mode", () => {
+    const own = { driver: "syslog", options: { tag: "demo" } };
+    const service = community("demo", { logging: own });
+    service.extension = { id: "demo-ext", approvedGrants: ["logging"] };
+    for (const containerLogging of ["local", "daemon"] as const)
+      expect(renderAll([service], { containerLogging }).services.demo?.logging).toEqual(own);
+  });
+
+  it("reads the mode from the environment when the context leaves it out", () => {
+    vi.stubEnv(CONTAINER_LOGGING_ENV, "daemon");
+    expect(renderAll([builtIn("valhalla")]).services.valhalla?.logging).toBeUndefined();
+    vi.stubEnv(CONTAINER_LOGGING_ENV, "");
+    expect(renderAll([builtIn("valhalla")]).services.valhalla?.logging).toEqual(
+      DEFAULT_CONTAINER_LOGGING,
+    );
+  });
+
+  it("renders the default regardless of the environment when the context sets null", () => {
+    vi.stubEnv(CONTAINER_LOGGING_ENV, "daemon");
+    expect(
+      renderAll([builtIn("valhalla")], { containerLogging: null }).services.valhalla?.logging,
+    ).toEqual(DEFAULT_CONTAINER_LOGGING);
+  });
+
+  it("leaves no built-in manifest with a logging block of its own", () => {
+    for (const id of [
+      "brouter",
+      "dawarich-app",
+      "dawarich-sidekiq",
+      "motis",
+      "motis-staging",
+      "overpass",
+    ])
+      expect(builtIn(id).manifest.container.logging).toBeUndefined();
   });
 });

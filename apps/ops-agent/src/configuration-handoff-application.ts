@@ -6,11 +6,17 @@ import { join } from "node:path";
 import type { ControlInstallation } from "@openmapx/core/build-artifacts";
 import { canonicalJson } from "@openmapx/core/ops";
 import { repoPaths, services } from "@openmapx/core/server";
+import { composeImageNeeds } from "./compose-images";
 import {
   awaitAppliedContainerHealth,
   inspectMaintenanceDockerRuntime,
 } from "./configuration-maintenance-docker-inspection";
-import { type DockerRuntimeOptions, runContainedProcess } from "./docker-runtime";
+import {
+  type DockerRuntimeOptions,
+  imagePullEnvironment,
+  imagePullRunner,
+  runContainedProcess,
+} from "./docker-runtime";
 import type { HandoffHelperHost } from "./handoff-helper";
 import { type MaintenanceFile, readMaintenance } from "./maintenance";
 import { createOwnedServiceResolver } from "./owned-services";
@@ -84,9 +90,7 @@ export async function createConfigurationHandoffHost(input: {
           const fresh = await inspectTarget(id, signal);
           if (!fresh || canonicalJson(fresh) !== canonicalJson(target))
             throw Error("Configuration helper target raced");
-          // The progress records the attempt before Compose replaces the container.
-          beforeEffect();
-          return [
+          const args = [
             ...services.stackComposeArgs(stack),
             "up",
             "-d",
@@ -94,6 +98,22 @@ export async function createConfigurationHandoffHost(input: {
             "--no-deps",
             id,
           ];
+          await services.ensureImages(composeImageNeeds(args, (await loadAuthority()).services), {
+            infraDir: stack.infraDir,
+            env: imagePullEnvironment(),
+            signal,
+            run: imagePullRunner({ execFile, signal, timeoutMs: () => deadlineAt - Date.now() }),
+          });
+          current(file);
+          if (
+            (await loadAuthority()).revisionId !== file.plan.sourceAuthorityRevision ||
+            services.currentConfigurationGeneration(stack.infraDir) !==
+              operation.expectedCurrentRevisionId
+          )
+            throw Error("Configuration helper generation changed while ensuring images");
+          // The progress records the attempt before Compose replaces the container.
+          beforeEffect();
+          return args;
         },
         signal,
       );

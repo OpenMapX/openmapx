@@ -70,7 +70,7 @@ describe("configuration helper container", () => {
   it("runs the agent image kept after exit, with no network and no privileges", () => {
     const args = launch(agent);
     // Without --rm the agent reads the exit code before it removes the container.
-    expect(args.slice(0, 3)).toEqual(["run", "--detach", "--name"]);
+    expect(args.slice(0, 4)).toEqual(["run", "--pull=never", "--detach", "--name"]);
     expect(args).toEqual(
       expect.arrayContaining([
         "--network",

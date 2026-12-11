@@ -32,6 +32,7 @@ function activityDetail(source = "application") {
   const date = new Date("2026-10-19T10:00:00.000Z");
   return {
     source,
+    ...(source === "application" ? { initiator: null } : {}),
     id: "0193e4a0-0000-7000-8001-000000000001",
     type: "operation",
     status: source === "application" ? "running" : "partially_succeeded",
@@ -88,6 +89,64 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Activity canonical producer", () => {
+  it("preserves watchdog identity through list and detail serialization and the SDK", async () => {
+    const sdk = await import("@openmapx/core/api-admin-sdk");
+    const app = Fastify();
+    await app.register(adminActivityRoute, { prefix: "/api" });
+    const watchdog = { ...activityDetail(), initiator: "watchdog", createdBy: null };
+    const { result: _, logs: __, stages: ___, ...row } = watchdog;
+    list.mockResolvedValue({ jobs: [{ ...row, actor: null }], total: 1 });
+    detail.mockResolvedValue(watchdog);
+    vi.stubGlobal("fetch", administrationSdkFetch(app));
+    const client = createApiClient({ baseUrl: "http://api.test" });
+    try {
+      expect(
+        await sdk.listAdminActivityJobs(
+          { type: "service.restart", source: "application" },
+          { client },
+        ),
+      ).toMatchObject({ status: 200, data: { jobs: [{ initiator: "watchdog", actor: null }] } });
+      expect(
+        await sdk.getAdminActivityJob(watchdog.id, { source: "application" }, { client }),
+      ).toMatchObject({ status: 200, data: { initiator: "watchdog" } });
+    } finally {
+      await app.close();
+    }
+  });
+  it("accepts exact source and type filters and rejects malformed filters", async () => {
+    const app = await createAdminTestApp(adminActivityRoute);
+    try {
+      for (const [source, type] of [
+        ["application", "service.restart"],
+        ["data-manager", "catalog.validate"],
+        ["integration-task", "demo:refresh"],
+      ]) {
+        expect((await app.inject(`/admin/jobs?source=${source}&type=${type}`)).statusCode).toBe(
+          200,
+        );
+        expect(list).toHaveBeenLastCalledWith({
+          filter: undefined,
+          source,
+          type,
+          limit: 50,
+          offset: 0,
+        });
+      }
+      list.mockClear();
+      for (const query of [
+        "type=Service%20Restart",
+        "source=unknown",
+        "type=",
+        `type=${"a".repeat(129)}`,
+        "type=a&type=b",
+      ]) {
+        expect((await app.inject(`/admin/jobs?${query}`)).statusCode).toBe(400);
+      }
+      expect(list).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
   it("parses bounded defaults and rejects malformed queries before domain work", async () => {
     const app = await createAdminTestApp(adminActivityRoute);
     try {

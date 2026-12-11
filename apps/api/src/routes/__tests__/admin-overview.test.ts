@@ -28,8 +28,6 @@ vi.mock("../../services/deployment-mode.js", () => ({ isSelfHostedDeployment: ()
 vi.mock("../../services/service-inventory.js", () => ({ readServiceInventory: async () => null }));
 vi.mock("../../services/integration-credential-status.js", () => ({
   computeCredentialStatus: async () => [],
-  getIntegrationDisplayName: (integration: { manifest: { name: string } }) =>
-    integration.manifest.name,
 }));
 vi.mock("../../services/integration-health.js", () => ({
   getCachedHealthStatus: (id: string) => (id === "down" ? { status: "down", error: "500" } : null),
@@ -75,6 +73,8 @@ describe("admin overview integration counts", () => {
     expect(response.statusCode).toBe(200);
     const body = response.json();
     expect(body.integrations).toEqual({ total: 8, enabled: 5, unhealthy: 2, unconfigured: 0 });
-    expect(body.systemHealth).toEqual({ status: "degraded", unhealthyCount: 2 });
+    // Health follows the stored items, which the operations sweep raises after
+    // sustained readings; none is stored here.
+    expect(body.systemHealth).toEqual({ status: "pass", unhealthyCount: 0 });
   });
 });

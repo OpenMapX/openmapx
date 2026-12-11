@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { appLogger } from "../services/app-logger";
+import { appLogger, listStoredAppLogs } from "../services/app-logger";
 import { invalidateDataUsePolicy, refreshDataUsePolicy } from "../services/data-use-policy";
 import { assertSecretsConfigured } from "../services/secrets";
 import {
@@ -12,7 +12,13 @@ import {
   settingsView,
 } from "../services/settings";
 import { writeAuditLog } from "../utils/audit-log";
-import { loadEmailConfig, sendViaEmailLabs, sendViaLettermint, sendViaSmtp } from "../utils/email";
+import {
+  loadEmailConfig,
+  mailConfigured,
+  sendViaEmailLabs,
+  sendViaLettermint,
+  sendViaSmtp,
+} from "../utils/email";
 import { invalidateMapSettings } from "../utils/map-settings";
 import { emailTestLimit } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
@@ -27,7 +33,7 @@ export async function adminSettingsRoute(app: FastifyInstance) {
   });
 
   registerServiceAdminRoute(app, "getAdminSettings", async () => {
-    const groups = await settingsView();
+    const groups = await settingsView(undefined, { mailConfigured });
     return { groups };
   });
 
@@ -87,7 +93,7 @@ export async function adminSettingsRoute(app: FastifyInstance) {
     invalidateDataUsePolicy();
     await refreshDataUsePolicy();
 
-    const groups = await settingsView();
+    const groups = await settingsView(undefined, { mailConfigured });
     return {
       ok: true,
       groups,
@@ -185,15 +191,17 @@ export async function adminSettingsRoute(app: FastifyInstance) {
   );
 
   registerServiceAdminRoute(app, "listAdminLogs", async (request) => {
-    const { level, source, search, since, limit = "100", offset = "0" } = request.query;
-    const result = appLogger.getEntries({
+    const { store, level, source, search, since, limit = "100", offset = "0" } = request.query;
+    const filters = {
       level,
       source,
       search,
       since: since ? Number(since) : undefined,
       limit: Math.min(Number(limit), 500),
       offset: Number(offset),
-    });
+    };
+    if (store === "stored") return listStoredAppLogs(filters);
+    const result = appLogger.getEntries(filters);
     return { ...result, sources: appLogger.getSources() };
   });
 }

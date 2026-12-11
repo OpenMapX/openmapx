@@ -1,0 +1,240 @@
+import { isIP } from "node:net";
+import { stripVTControlCharacters } from "node:util";
+import { DIAGNOSTIC_CREDENTIAL_KEY_SOURCE, scrubSecrets } from "../scrub-secrets";
+
+const QUOTED_CREDENTIAL = new RegExp(
+  String.raw`\b((?:authorization|${DIAGNOSTIC_CREDENTIAL_KEY_SOURCE})\s*[:=]\s*)(["']).*$`,
+  "gi",
+);
+
+export function safeProcessDiagnostic(message: string): string {
+  return scrubSecrets(
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: diagnostic sanitization intentionally strips C0/C1 controls.
+    stripVTControlCharacters(message).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, ""),
+  ).replace(QUOTED_CREDENTIAL, "$1[redacted]");
+}
+
+export interface PersonalDataContext {
+  domain?: string | null;
+  instanceDir?: string | null;
+}
+
+export const MAX_DIAGNOSTIC_LINE_LENGTH = 8192;
+const OVERSIZED_LINE = "[redacted: oversized diagnostic line]";
+const URL = /(?<![a-z\d+.-])[a-z][a-z\d+.-]*:\/\/[^\s"'\\]+/gi;
+const JWT = /(?<![\w-])[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(?![\w-])/g;
+const EMAIL_CANDIDATE = /[\p{L}\p{N}.!#$%&'*+^_`{|}~@-]+/gu;
+const UUID = /\b[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}\b/gi;
+const IP_CANDIDATE = /\[[\da-f:.]+\]|(?<![\w.:])[\da-f:.]+(?![\w.:])/gi;
+const IPV4_CANDIDATE = /(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])/g;
+const LABELED_IP_CANDIDATE = /[\w.:-]+/g;
+const COORDINATE_NUMBER = String.raw`-?\d{1,3}\.\d{3,}`;
+const NAMED_COORDINATES = new RegExp(
+  String.raw`\b(?:lat=${COORDINATE_NUMBER}&lon=${COORDINATE_NUMBER}|lon=${COORDINATE_NUMBER}&lat=${COORDINATE_NUMBER})(?![\w.])`,
+  "gi",
+);
+const COORDINATE_CANDIDATE = new RegExp(COORDINATE_NUMBER, "g");
+const LABELED_COORDINATE = new RegExp(
+  String.raw`\b(?:lat|lon|lng|latitude|longitude|x|y)["']?(?:\s*[:=]\s*|\s+)${COORDINATE_NUMBER}(?![\w.])`,
+  "gi",
+);
+const HEX_TOKEN = /[\da-f]{32,}/gi;
+const BASE64_TOKEN = /(?<![A-Za-z\d+/_-])[A-Za-z\d+/_-]{32,}={0,2}(?![A-Za-z\d+/_=-])/g;
+
+export function normalizeDiagnosticLine(line: string): string {
+  if (line.length > MAX_DIAGNOSTIC_LINE_LENGTH) return OVERSIZED_LINE;
+  return (
+    line
+      // Normalize C1 before interpreting escape sequences to avoid consuming visible text.
+      .replace(/[\x80-\x9f\u200b-\u200f\u2028\u2029\u2060\ufeff]+/g, " ")
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: CSI, OSC and single-character ANSI escapes become separators.
+      .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-_])/g, " ")
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: controls must separate tokens before privacy matching.
+      .replace(/[\x00-\x1f\x7f]+/g, " ")
+  );
+}
+
+function scrubCredentials(text: string): string {
+  const keys = /(?<![\w-])[\w-]+["']?\s*[:=]\s*/g;
+  let end = 0;
+  const parts: string[] = [];
+  for (const match of text.matchAll(keys)) {
+    if (match.index < end) continue;
+    const key = /^[\w-]+/.exec(match[0])?.[0] ?? "";
+    const segments = key.replace(/([a-z\d])([A-Z])/g, "$1_$2");
+    if (
+      !/(?:^|[-_])(?:pass(?:word|wd)?|secret|token|key|auth(?:orization)?|credentials?|cookie)(?:$|[-_])/i.test(
+        segments,
+      ) &&
+      !/^(?:PGPASSWORD|apikey|accesskey|privatekey|accesstoken|refreshtoken)$/i.test(key)
+    ) {
+      continue;
+    }
+    const start = match.index + match[0].length;
+    let cursor = start;
+    const quote = text[start];
+    if (/cookie|authorization/i.test(key)) {
+      cursor = text.length;
+    } else if (quote === '"' || quote === "'") {
+      cursor += 1;
+      while (cursor < text.length) {
+        const character = text[cursor++];
+        if (character === "\\") cursor = Math.min(cursor + 1, text.length);
+        else if (character === quote) break;
+      }
+    } else {
+      if (text.startsWith("[redacted]", start)) cursor += "[redacted]".length;
+      while (cursor < text.length && !/[\s'"&,;)\]}]/.test(text[cursor] ?? "")) cursor += 1;
+    }
+    parts.push(text.slice(end, start), "[redacted]");
+    end = cursor;
+  }
+  parts.push(text.slice(end));
+  return parts.join("").replace(/AGE-SECRET-KEY-(?:PQ-)?1[0-9A-Z]+/gi, "<token>");
+}
+
+function withoutTrailing(text: string, characters: string): string {
+  let end = text.length;
+  while (end > 0 && characters.includes(text[end - 1] ?? "")) {
+    if (text.endsWith("[redacted]", end)) break;
+    end -= 1;
+  }
+  return text.slice(0, end);
+}
+
+function scrubUrls(text: string): string {
+  return text.replace(URL, (candidate) => {
+    const url = withoutTrailing(candidate, ")],.");
+    const punctuation = candidate.slice(url.length);
+    const schemeEnd = url.indexOf("://") + 3;
+    const tailOffset = url.slice(schemeEnd).search(/[/?#]/);
+    const authorityEnd = tailOffset < 0 ? url.length : schemeEnd + tailOffset;
+    const authority = url.slice(schemeEnd, authorityEnd);
+    const at = authority.lastIndexOf("@");
+    const host = at < 0 ? authority : `<credentials>@${authority.slice(at + 1)}`;
+    const tail = url.slice(authorityEnd);
+    return `${url.slice(0, schemeEnd)}${host}${tail && tail !== "/" ? "/<path>" : tail}${punctuation}`;
+  });
+}
+
+function scrubDomain(text: string, domain: string): string {
+  const lowerDomain = domain.toLowerCase();
+  return text.replace(/[\p{L}\p{N}.-]+/gu, (candidate) => {
+    const host = withoutTrailing(candidate, ".");
+    const lower = host.toLowerCase();
+    return lower === lowerDomain || lower.endsWith(`.${lowerDomain}`)
+      ? `<domain>${candidate.slice(host.length)}`
+      : candidate;
+  });
+}
+
+function scrubCoordinatePairs(text: string): string {
+  const numbers = [...text.matchAll(COORDINATE_CANDIDATE)];
+  const parts: string[] = [];
+  let end = 0;
+  for (let index = 0; index + 1 < numbers.length; index += 1) {
+    const first = numbers[index];
+    const second = numbers[index + 1];
+    if (!first || !second) continue;
+    const gap = text.slice(first.index + first[0].length, second.index);
+    const separator = gap
+      .trim()
+      .replace(/^[NSEW]\b\s*/i, "")
+      .toLowerCase();
+    if (gap.length === 0 || !["", ",", ";", "%2c", "%3b"].includes(separator)) continue;
+    parts.push(text.slice(end, first.index), "<coordinate>");
+    end = second.index + second[0].length;
+    const hemisphere = /^\s*[NSEW]\b/i.exec(text.slice(end));
+    if (hemisphere) end += hemisphere[0].length;
+    index += 1;
+  }
+  parts.push(text.slice(end));
+  return parts.join("");
+}
+
+function scrubPath(text: string, path: string): string {
+  return text.replaceAll(path, (match, offset: number) => {
+    const before = text[offset - 1];
+    const after = text[offset + match.length];
+    return (!before || !/[\p{L}\p{N}_./~-]/u.test(before)) &&
+      (!after || after === "/" || !/[\p{L}\p{N}_.~-]/u.test(after))
+      ? "<instance>"
+      : match;
+  });
+}
+
+export function scrubPersonalData(text: string, context: PersonalDataContext): string {
+  let scrubbed = scrubUrls(scrubCredentials(normalizeDiagnosticLine(text)));
+  scrubbed = scrubbed.replace(JWT, "<token>").replace(EMAIL_CANDIDATE, (candidate) => {
+    const at = Math.max(candidate.lastIndexOf("@"), candidate.toLowerCase().lastIndexOf("%40"));
+    if (at <= 0) return candidate;
+    const host = candidate.slice(at + (candidate[at] === "@" ? 1 : 3));
+    return host.includes(".") || host.toLowerCase() === "localhost" ? "<email>" : candidate;
+  });
+  if (context.domain) {
+    scrubbed = scrubDomain(scrubbed, context.domain);
+    const labels = context.domain.split(".");
+    if (labels.length >= 3) scrubbed = scrubDomain(scrubbed, labels.slice(1).join("."));
+  }
+  if (context.instanceDir) {
+    const directory = withoutTrailing(context.instanceDir, "/") || "/";
+    scrubbed = scrubPath(scrubbed, directory);
+    const home = /^\/(?:home|Users)\/[^/]+/.exec(directory)?.[0];
+    if (home) scrubbed = scrubPath(scrubbed, home);
+  }
+  scrubbed = scrubbed.replace(/\?\S+/g, "?<query>").replace(UUID, "<uuid>");
+  scrubbed = scrubbed.replace(IP_CANDIDATE, (candidate) => {
+    const bracketed = candidate.startsWith("[");
+    const address = bracketed ? candidate.slice(1, -1) : withoutTrailing(candidate, ".");
+    const normalized = address.includes(":") ? address : address.split(".").map(Number).join(".");
+    if (isIP(normalized)) return `<ip>${bracketed ? "" : candidate.slice(address.length)}`;
+    const withPort = /^(\d{1,3}(?:\.\d{1,3}){3})(:\d{1,5})$/.exec(address);
+    if (withPort?.[1] && isIP(withPort[1].split(".").map(Number).join("."))) {
+      return `<ip>${withPort[2]}${candidate.slice(address.length)}`;
+    }
+    return candidate;
+  });
+  // Consume whole tokens before checking a label's suffix; never retry at each colon.
+  scrubbed = scrubbed.replace(LABELED_IP_CANDIDATE, (candidate) => {
+    const colon = candidate.indexOf(":");
+    if (colon < 1) return candidate;
+    const address = withoutTrailing(candidate.slice(colon + 1), ".");
+    return isIP(address) === 6
+      ? `${candidate.slice(0, colon + 1)}<ip>${candidate.slice(colon + 1 + address.length)}`
+      : candidate;
+  });
+  scrubbed = scrubbed.replace(IPV4_CANDIDATE, (candidate) =>
+    isIP(candidate.split(".").map(Number).join(".")) === 4 ? "<ip>" : candidate,
+  );
+  scrubbed = scrubCoordinatePairs(scrubbed.replace(NAMED_COORDINATES, "<coordinate>")).replace(
+    LABELED_COORDINATE,
+    "<coordinate>",
+  );
+  return scrubbed.replace(HEX_TOKEN, "<token>").replace(BASE64_TOKEN, (candidate) => {
+    return /\d/.test(candidate) && /[A-Z]/.test(candidate) && /[a-z]/.test(candidate)
+      ? "<token>"
+      : candidate;
+  });
+}
+
+export function removeLinks(text: string): string {
+  return normalizeDiagnosticLine(text)
+    .replace(URL, "[link removed]")
+    .replace(/\/\/[^\s]+/g, "[link removed]")
+    .replace(/\S+/g, (candidate) => {
+      for (const match of candidate.matchAll(/[\p{L}\p{N}.-]+/gu)) {
+        const host = withoutTrailing(match[0], ".");
+        const suffix = host.slice(host.lastIndexOf(".") + 1).toLowerCase();
+        if (
+          host.includes(".") &&
+          !["js", "ts", "py", "sh", "md", "rs", "cs", "pl"].includes(suffix) &&
+          /^(?:[a-z]{2}|com|net|org|edu|gov|mil|int|info|biz|name|pro|app|dev|cloud|online|site|tech|store|xyz|example)$/i.test(
+            suffix,
+          )
+        ) {
+          return "[link removed]";
+        }
+      }
+      return candidate;
+    });
+}
