@@ -5805,8 +5805,6 @@
     "reloading": "Wird neu geladen…",
     "reload": "Neu laden",
     "needsAttention": "Handlungsbedarf",
-    "attention": "{type, select, health_check_failed {Zustandsprüfung von {target} schlägt fehl} service_unhealthy {Docker-Dienst „{target}“ ist gestört} other {{target}}}",
-    "jobAttention": "Auftrag „{jobLabel}“ ist fehlgeschlagen",
     "view": "Anzeigen",
     "failedToLoadCredentialsSummary": "Die Übersicht der Zugangsdaten konnte nicht geladen werden.",
     "credentialsOverview": "Übersicht der Zugangsdaten",

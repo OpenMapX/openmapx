@@ -122856,47 +122856,87 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "type": {
+                          "key": {
                             "type": "string"
                           },
                           "severity": {
                             "type": "string",
                             "enum": [
+                              "info",
                               "warning",
-                              "error",
-                              "info"
+                              "critical"
                             ]
                           },
-                          "message": {
+                          "source": {
                             "type": "string"
                           },
-                          "target": {
+                          "title": {
                             "type": "string"
                           },
-                          "job": {
-                            "type": "object",
-                            "properties": {
-                              "type": {
-                                "type": "string"
+                          "detail": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "action": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "label": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 120
+                                  },
+                                  "href": {
+                                    "type": "string",
+                                    "maxLength": 512,
+                                    "pattern": "^\\/admin(?:\\/(?!\\.\\.?(?:[/?]|$))[A-Za-z0-9._~-]+)*(?:\\?[A-Za-z0-9._~=&-]*)?$"
+                                  }
+                                },
+                                "required": [
+                                  "label",
+                                  "href"
+                                ],
+                                "additionalProperties": false
                               },
-                              "status": {
-                                "type": "string",
-                                "enum": [
-                                  "failed"
-                                ]
+                              {
+                                "type": "null"
                               }
-                            },
-                            "required": [
-                              "type",
-                              "status"
-                            ],
-                            "additionalProperties": false
+                            ]
+                          },
+                          "clearance": {
+                            "type": "string",
+                            "enum": [
+                              "condition",
+                              "acknowledge"
+                            ]
+                          },
+                          "acknowledgedAt": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "raisedAt": {
+                            "type": "string"
+                          },
+                          "updatedAt": {
+                            "type": "string"
                           }
                         },
                         "required": [
-                          "type",
+                          "key",
                           "severity",
-                          "message"
+                          "source",
+                          "title",
+                          "detail",
+                          "action",
+                          "clearance",
+                          "acknowledgedAt",
+                          "raisedAt",
+                          "updatedAt"
                         ],
                         "additionalProperties": false
                       }

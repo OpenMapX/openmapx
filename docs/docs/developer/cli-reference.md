@@ -77,7 +77,7 @@ The `data` commands authenticate to the data-manager with the host CLI's own
 token, read from `infra/docker/secrets/data-manager-host-cli-token`. Commands
 the operations agent runs for the admin panel use the agent's token instead.
 
-`update check`, `update apply`, `system converge`, `system diagnostics` (without `--offline`) and the `ext` commands act as the operator's own administrator
+`update check`, `update apply`, `system converge`, `system diagnostics` (without `--offline`), `attention` and the `ext` commands act as the operator's own administrator
 session. Each takes `--session-file <path>`: a private file (owned by you, mode
 `0600`, one link) that contains only a signed-in full administrator's Better
 Auth session cookie (`better-auth.session_token=…` or its `__Secure-` variant).
@@ -586,6 +586,22 @@ most 500 characters. Warnings and errors still print, on stderr. It exits 0 what
 checks found, so read the result from the document, and 2 when the stack's
 containers cannot be listed. **Run checks** on **System → Health** runs it through the
 operations agent, which redacts every message, and lists each check's id, status and message.
+
+## `attention`
+
+```bash
+openmapx attention --session-file <path> [--json]
+```
+
+List the stored attention items that the admin panel's Overview shows, through
+`GET /api/admin/attention` as the administrator session (the options of the
+[Environment](#environment) section). It prints a table of each item's
+severity, key, title, when it was raised and when it was acknowledged, most
+severe first, or "Nothing needs attention." With `--json` it prints the API's
+response body, `{"items": [...]}`, on one stdout line. An acknowledged item
+that only needed acknowledging is no longer listed; one whose cause remains
+stays until its source clears it. It exits 1 when the session file is refused
+or the API cannot be reached or answers with an error.
 
 ## `launcher`
 

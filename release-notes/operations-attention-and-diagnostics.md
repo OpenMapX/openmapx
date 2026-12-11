@@ -187,6 +187,32 @@ deadline lies ahead.
 The items of a disabled or removed integration, and the certificate items
 where the check does not apply, resolve at once.
 
+**One stored attention list.** `GET /api/admin/overview` no longer computes its
+own attention entries per request. Its `attention` array now holds the stored
+items exactly as `GET /api/admin/attention` lists them: each with `key`,
+`severity` (`info`, `warning` or `critical`), `source`, `title`, `detail`,
+`action`, `clearance`, `acknowledgedAt`, `raisedAt` and `updatedAt`, most
+severe first. The items from updates, backups and extensions appear there
+beside the operations items. The entries with `type`, `message`, `target` and
+`job` are gone, and so are the computed `control_plane_unavailable`,
+`missing_credentials`, `health_check_failed`, `job_failed` and
+`service_unhealthy` entries: the operations sweep raises the agent, service,
+job and integration items after sustained readings, and missing credentials
+keep their own credentials summary. A failed job therefore no longer appears
+twice. `systemHealth` keeps its shape and now follows the stored items: `down`
+with a critical item, `degraded` with a warning item, counting every listed
+item except information items, an acknowledged item whose cause remains
+included. `services.unhealthy` counts the open `service-unhealthy:` items. The
+Overview shows each item's title and detail as the server wrote them, with its
+action's link.
+
+**`openmapx attention`.** The new command lists the stored items through the
+administrative API as the administrator session (`--session-file`, as for
+`system diagnostics`): a table of severity, key, title, when the item was
+raised and when it was acknowledged, or with `--json` the API's response body
+`{"items": [...]}` on one line. It exits 1 when the session file is refused,
+the API answers with an error or cannot be reached.
+
 `openmapx backup restore-instance` runs the checks in its own process in its
 last step and records the ids of the failed checks in
 `infra/docker/state/restore-instance.json`, or a one-line reason when they
@@ -195,9 +221,13 @@ could not run. The step still never refuses.
 ## Who is affected
 
 Scripts that read `system.diagnostics` results or parse the output of
-`openmapx check`, and clients that submit diagnostics requests.
+`openmapx check`, clients that submit diagnostics requests, and clients that
+read `attention` or `systemHealth` from `GET /api/admin/overview`.
 
 ## Required action
 
 None. Scripts that parse `openmapx check` output should switch to
 `openmapx check --json` and read the document instead of the exit code.
+Clients of `GET /api/admin/overview` that read `attention[].type`, `message`,
+`target` or `job` should read the stored item fields instead, or use
+`GET /api/admin/attention` or `openmapx attention --json`.

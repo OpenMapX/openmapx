@@ -5805,8 +5805,6 @@
     "reloading": "Reloading…",
     "reload": "Reload",
     "needsAttention": "Needs Attention",
-    "attention": "{type, select, health_check_failed {{target} health check failing} service_unhealthy {Docker service \"{target}\" is unhealthy} other {{target}}}",
-    "jobAttention": "Job \"{jobLabel}\" failed",
     "view": "View",
     "failedToLoadCredentialsSummary": "Failed to load credentials summary.",
     "credentialsOverview": "Credentials Overview",

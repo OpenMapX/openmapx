@@ -39,8 +39,8 @@
   },
   "/api/admin/overview": {
     "systemHealth": {
-      "status": "degraded",
-      "unhealthyCount": 1
+      "status": "down",
+      "unhealthyCount": 2
     },
     "users": {
       "total": 128,
@@ -61,26 +61,46 @@
     },
     "attention": [
       {
-        "type": "health_check_failed",
-        "severity": "error",
-        "message": "Open-Meteo weather health check failing: timeout",
-        "target": "weather-open-meteo"
+        "key": "service-unhealthy:photon",
+        "severity": "critical",
+        "source": "operations",
+        "title": "Service photon is unhealthy",
+        "detail": null,
+        "action": { "label": "Open service", "href": "/admin/system/services/photon" },
+        "clearance": "condition",
+        "acknowledgedAt": null,
+        "raisedAt": "2026-11-19T07:58:00.000Z",
+        "updatedAt": "2026-11-19T08:10:00.000Z"
       },
       {
-        "type": "service_unhealthy",
-        "severity": "error",
-        "message": "Docker service \"photon\" is unhealthy",
-        "target": "photon"
+        "key": "job-failed:data-manager:search-index-build",
+        "severity": "warning",
+        "source": "operations",
+        "title": "search-index-build failed",
+        "detail": "Feed download returned HTTP 503",
+        "action": {
+          "label": "Open job",
+          "href": "/admin/activity?tab=jobs&job=dm-2b9d&jobSource=data-manager"
+        },
+        "clearance": "acknowledge",
+        "acknowledgedAt": null,
+        "raisedAt": "2026-11-19T06:40:00.000Z",
+        "updatedAt": "2026-11-19T06:40:00.000Z"
       },
       {
-        "type": "job_failed",
-        "severity": "error",
-        "message": "Job \"search-index-build\" failed: Feed download returned HTTP 503",
-        "target": "dm-2b9d",
-        "job": {
-          "type": "search-index-build",
-          "status": "failed"
-        }
+        "key": "integration-unhealthy:weather-open-meteo",
+        "severity": "info",
+        "source": "operations",
+        "title": "Integration weather-open-meteo is unreachable",
+        "detail": null,
+        "action": {
+          "label": "Open integration",
+          "href": "/admin/integrations/weather-open-meteo"
+        },
+        "clearance": "condition",
+        "acknowledgedAt": null,
+        "raisedAt": "2026-11-19T05:30:00.000Z",
+        "updatedAt": "2026-11-19T08:00:00.000Z"
       }
     ],
     "recentActivity": [

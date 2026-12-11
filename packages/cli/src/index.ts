@@ -1,6 +1,7 @@
 #!/usr/bin/env -S node --experimental-strip-types --no-warnings
 import { services as coreServices } from "@openmapx/core/server";
 import { Command } from "commander";
+import { registerAttentionCommand } from "./commands/attention";
 import { registerBackupCommands } from "./commands/backup";
 import { registerCacheCommands } from "./commands/cache";
 import { registerCheckCommand } from "./commands/check";
@@ -48,6 +49,7 @@ registerExtCommands(program);
 registerBackupCommands(program);
 registerUsersCommands(program);
 registerCheckCommand(program);
+registerAttentionCommand(program);
 registerCacheCommands(program);
 registerTransitousCommands(program);
 registerReleaseCommands(program);

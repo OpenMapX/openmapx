@@ -1,6 +1,7 @@
 import z from "zod/v4";
 import { adminActivityJobSchema } from "../activity-admin";
 import { adminCountSchema, adminJsonValueSchema, adminTimestampSchema } from "../admin";
+import { attentionItemSchema } from "./attention";
 
 /** Raw audit DB row serialized by the overview producer; no actor enrichment. */
 export const adminIntegrationAuditEntrySchema = z.strictObject({
@@ -38,16 +39,8 @@ export const adminOverviewSchema = z.strictObject({
       unhealthy: adminCountSchema,
     })
     .nullable(),
-  attention: z.array(
-    z.strictObject({
-      type: z.string(),
-      severity: z.enum(["warning", "error", "info"]),
-      message: z.string(),
-      target: z.string().optional(),
-      /** For `job_failed`: the job's type code and how it ended. */
-      job: z.strictObject({ type: z.string(), status: z.literal("failed") }).optional(),
-    }),
-  ),
+  /** The stored attention items, as `GET /api/admin/attention` lists them. */
+  attention: z.array(attentionItemSchema),
   recentActivity: z.array(adminIntegrationAuditEntrySchema),
   activeJobs: z.array(adminActivityJobSchema),
 });

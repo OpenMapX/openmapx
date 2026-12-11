@@ -37,8 +37,6 @@ import { useAuditActionLabel } from "../shared/auditActionLabel";
 import { CompactAlert } from "../shared/CompactAlert";
 import { CompactAlertList } from "../shared/CompactAlertList";
 import { jobStatusColor } from "../shared/jobStatus";
-import { useJobTypeLabel } from "../shared/jobTypeLabel";
-import { attentionHref, type OverviewAttentionEntry } from "./attentionHref";
 
 // Components
 
@@ -107,15 +105,12 @@ function HealthBadge({ status }: { status: "pass" | "degraded" | "down" }) {
   );
 }
 
-const ATTENTION_TYPES = new Set(["health_check_failed", "service_unhealthy"]);
-
 // Main
 
 export function AdminOverview() {
   const t = useTranslations("adminOverview");
   const tShared = useTranslations("adminShared");
   const auditActionLabel = useAuditActionLabel();
-  const jobTypeLabel = useJobTypeLabel();
   const format = useAdminFormat();
   const admin = useIntegrationAdmin();
   const owner = useAdminMutationOwner(admin.client);
@@ -178,18 +173,6 @@ export function AdminOverview() {
     (sum, entry) => sum + entry.missingCredentials,
     0,
   );
-  const generalAttention = data.attention.filter((item) => item.type !== "missing_credentials");
-  const integrationNames = new Map(credentials.map((entry) => [entry.integrationId, entry.name]));
-  /** Known attention codes are worded here; the server's English stays for codes added later. */
-  const attentionMessage = (item: OverviewAttentionEntry) =>
-    item.job
-      ? t("jobAttention", { jobLabel: jobTypeLabel(item.job.type) })
-      : ATTENTION_TYPES.has(item.type)
-        ? t("attention", {
-            type: item.type,
-            target: integrationNames.get(item.target ?? "") ?? item.target ?? "",
-          })
-        : item.message;
 
   return (
     <Stack
@@ -234,7 +217,7 @@ export function AdminOverview() {
       />
 
       {/* Attention list */}
-      {generalAttention.length > 0 && (
+      {data.attention.length > 0 && (
         <Box>
           <Typography
             variant="subtitle1"
@@ -246,12 +229,13 @@ export function AdminOverview() {
             {t("needsAttention")}
           </Typography>
           <CompactAlertList
-            items={generalAttention.map((item) => ({
-              id: `${item.type}-${item.message}`,
-              severity: item.severity,
-              message: attentionMessage(item),
-              href: attentionHref(item),
-              actionLabel: t("view"),
+            items={data.attention.map((item) => ({
+              id: item.key,
+              severity: item.severity === "critical" ? "error" : item.severity,
+              // Stored server text, written by the raising code; shown verbatim.
+              message: item.detail ? `${item.title}: ${item.detail}` : item.title,
+              href: item.action?.href ?? "/admin",
+              actionLabel: item.action?.label ?? t("view"),
             }))}
             expanded={attentionExpanded}
             onExpandedChange={setAttentionExpanded}

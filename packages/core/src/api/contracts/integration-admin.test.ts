@@ -145,7 +145,18 @@ const overview = {
   integrations: { total: 3, enabled: 2, unhealthy: 1, unconfigured: 0 },
   services: { running: 1, stopped: 2, unhealthy: 0, unknown: 0 },
   attention: [
-    { type: "health_check_failed", severity: "error", message: "Probe failed", target: "sample" },
+    {
+      key: "integration-unhealthy:sample",
+      severity: "warning",
+      source: "operations",
+      title: "Integration sample is unreachable",
+      detail: null,
+      action: { label: "Open integration", href: "/admin/integrations/sample" },
+      clearance: "condition",
+      acknowledgedAt: null,
+      raisedAt: at,
+      updatedAt: at,
+    },
   ],
   recentActivity: [audit],
   activeJobs: [{ ...job, initiator: null }],
@@ -487,6 +498,19 @@ describe("integration administration canonical producer contracts", () => {
       contracts.adminOverviewSchema.safeParse({
         ...overview,
         activeJobs: [{ ...job, status: "invented" }],
+      }).success,
+    ).toBe(false);
+  });
+  it("carries the stored attention items, not computed entries", () => {
+    expect(success("getAdminOverview", overview)).toMatchObject({
+      attention: overview.attention,
+    });
+    expect(
+      contracts.adminOverviewSchema.safeParse({
+        ...overview,
+        attention: [
+          { type: "health_check_failed", severity: "error", message: "Probe failed", target: "x" },
+        ],
       }).success,
     ).toBe(false);
   });
