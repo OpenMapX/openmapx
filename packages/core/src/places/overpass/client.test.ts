@@ -410,6 +410,32 @@ describe("the engine chain", () => {
     },
   );
 
+  it("makes local Overpass the terminal attempt after a regol refusal", async () => {
+    useEngines(true, ["regol-server", "overpass", "community"]);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(regolRefusal())
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValue(answered());
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
+  });
+
+  it.each([REGOL, PUBLIC])(
+    "stops before the next public hop if an engine joins during %s",
+    async (stopAt) => {
+      useEngines(true, ["regol-server"]);
+      const fetchMock = vi.fn(async (url: string) => {
+        useEngines(true, url === stopAt ? ["regol-server", "overpass"] : ["regol-server"]);
+        return new Response(null, { status: 503 });
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+      expect(urlsOf(fetchMock)).toEqual(stopAt === REGOL ? [REGOL] : [REGOL, PUBLIC]);
+    },
+  );
+
   it.each([REGOL, PUBLIC])("rechecks the opt-in after an in-flight 503 from %s", async (stopAt) => {
     useEngines(true, ["regol-server"]);
     const fetchMock = vi.fn(async (url: string) => {

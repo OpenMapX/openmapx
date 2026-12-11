@@ -2,7 +2,11 @@ import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import { readBoundedResponseText } from "../../http/fetchJson";
 import { urlCredentialsAsBasicAuth } from "../../http/url-credentials";
 import { USER_AGENT } from "../../http/userAgent";
-import { getOsmQueryEngineState, resolvePlatformEndpoint } from "../../utils/platform-endpoints";
+import {
+  getOsmQueryEngineState,
+  type OsmQueryEngineState,
+  resolvePlatformEndpoint,
+} from "../../utils/platform-endpoints";
 import { overpassContributors } from "./contributors";
 import {
   isOsmQueryEngineCoolingDown,
@@ -282,12 +286,6 @@ const PUBLIC_HOPS: readonly OverpassHop[] = [
   { id: "overpass.kumi.systems", url: "https://overpass.kumi.systems", local: false },
 ];
 
-/** The hops of one query, and whether the chain deadline applies to them. */
-interface OverpassChain {
-  hops: OverpassHop[];
-  chainDeadline: boolean;
-}
-
 /**
  * Where a query goes, in order. With self-hosted engines: those not cooling
  * down, then, only when the operator opted in and the caller allows it, the
@@ -298,8 +296,7 @@ interface OverpassChain {
  * Without engines the resolution is today's: the operator's `OVERPASS_URL`
  * or the public default, and kumi after the default only.
  */
-function overpassChain(localOnly: boolean): OverpassChain {
-  const state = getOsmQueryEngineState();
+function overpassChain(state: OsmQueryEngineState, localOnly: boolean): OverpassHop[] {
   if (state.engines.length > 0) {
     const local = state.engines.map(({ serviceId, url }) => ({ id: serviceId, url, local: true }));
     const hops: OverpassHop[] = [];
@@ -319,16 +316,26 @@ function overpassChain(localOnly: boolean): OverpassChain {
         skippedEngines = [];
       }
     }
-    return { hops: hops.length ? hops : local.slice(0, 1), chainDeadline: true };
+    return hops.length ? hops : local.slice(0, 1);
   }
-  if (localOnly) return { hops: [], chainDeadline: false };
+  if (localOnly) return [];
   const endpoint = resolvePlatformEndpoint("overpass");
-  if (!endpoint) return { hops: [], chainDeadline: false };
+  if (!endpoint) return [];
   const hops = [{ id: new URL(endpoint.url).hostname, url: endpoint.url, local: false }];
-  return {
-    hops: endpoint.source === "default" ? [...hops, ...PUBLIC_HOPS.slice(1)] : hops,
-    chainDeadline: false,
-  };
+  return endpoint.source === "default" ? [...hops, ...PUBLIC_HOPS.slice(1)] : hops;
+}
+
+/** An in-flight query cannot establish that a different set of engines failed. */
+function mayDispatchPublicly(initial: OsmQueryEngineState): boolean {
+  const current = getOsmQueryEngineState();
+  return (
+    (current.engines.length === 0 || current.publicFallback) &&
+    current.engines.length === initial.engines.length &&
+    current.engines.every(
+      ({ serviceId, url }, index) =>
+        serviceId === initial.engines[index]?.serviceId && url === initial.engines[index]?.url,
+    )
+  );
 }
 
 /**
@@ -372,21 +379,16 @@ export async function overpassQuery(
   options: OverpassQueryOptions = {},
 ): Promise<OverpassResponse> {
   options.signal?.throwIfAborted();
-  const { hops, chainDeadline } = overpassChain(options.localOnly === true);
+  const initial = getOsmQueryEngineState();
+  const hops = overpassChain(initial, options.localOnly === true);
   if (hops.length === 0) throw new OverpassUnavailableError();
-  const deadline = chainDeadline ? Date.now() + OVERPASS_CHAIN_DEADLINE_MS : Infinity;
-  // After regol-server refused the query, or a local engine was busy with
-  // it, only another local engine may try it.
+  const deadline = initial.engines.length ? Date.now() + OVERPASS_CHAIN_DEADLINE_MS : Infinity;
+  // A busy local engine or redirect rules out the public leg for the whole query.
   let localOnlyNow = false;
   let previous: { id: string; reason: OverpassFallbackReason; error: unknown } | undefined;
   for (const [index, hop] of hops.entries()) {
-    // A local request or the first public request may have outlived the opt-in.
-    // The no-engine default also stops if an engine was enabled in the meantime.
-    if (!hop.local) {
-      const current = getOsmQueryEngineState();
-      if (chainDeadline ? !current.publicFallback : current.engines.length > 0) {
-        throw previous?.error ?? new OverpassUnavailableError();
-      }
+    if (!hop.local && !mayDispatchPublicly(initial)) {
+      throw previous?.error ?? new OverpassUnavailableError();
     }
     if (previous) reportOverpassFallback(previous.id, hop.id, previous.reason);
     for (const id of hop.skippedEngines ?? []) reportOverpassFallback(id, hop.id, "cooldown");
@@ -399,14 +401,12 @@ export async function overpassQuery(
       if ((hopFailures.has(error as object) && !cutShort) || isOutagePage(error)) {
         markOsmQueryEngineUnavailable(hop.id);
       }
+      // Only local Overpass may retry a query refused by regol, exactly once.
+      if (previous?.reason === "unsupported-query") throw error;
       const next = hops[index + 1];
       const reason = next ? fallbackReason(error, hop, next) : null;
       if (!next || !reason || (localOnlyNow && !next.local) || Date.now() >= deadline) throw error;
-      if (
-        reason === "unsupported-query" ||
-        reason === "redirect" ||
-        (hop.local && isBusyPage(error))
-      ) {
+      if (reason === "redirect" || (hop.local && isBusyPage(error))) {
         localOnlyNow = true;
       }
       previous = { id: hop.id, reason, error };
