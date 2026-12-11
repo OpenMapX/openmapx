@@ -8,7 +8,7 @@ import {
 import { opsFailureResultSchema, processDiagnosticsSchema } from "../../ops/job-evidence";
 
 export { ADMIN_JOB_TYPES } from "../../jobs/vocabulary";
-export { diagnosticCheckDocumentSchema } from "../../ops/diagnostic-checks";
+export { storedDiagnosticChecksSchema } from "../../ops/diagnostic-checks";
 
 export const adminJobObservationSchema = z.strictObject({
   state: z.literal("unknown"),

@@ -21,3 +21,10 @@ export const diagnosticCheckDocumentSchema = z.strictObject({
   checks: z.array(diagnosticCheckSchema).max(DIAGNOSTIC_CHECKS_MAX),
 });
 export type DiagnosticCheck = z.infer<typeof diagnosticCheckSchema>;
+/**
+ * Reads checks stored by any release: a key a later release adds is dropped,
+ * so after a rollback the run still shows instead of reading as unavailable.
+ */
+export const storedDiagnosticChecksSchema = z.object({
+  checks: z.array(z.object(diagnosticCheckSchema.shape)).max(DIAGNOSTIC_CHECKS_MAX),
+});

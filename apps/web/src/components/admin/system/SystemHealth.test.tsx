@@ -25,6 +25,7 @@ const report = job({
   id: reportId,
   type: "system.diagnostics.collect",
   status: "succeeded",
+  payload: { report: true },
   finishedAt: "2026-12-10T09:00:00.000Z",
   result: {
     checks,
@@ -40,6 +41,7 @@ const latestChecks = job({
   id: checksId,
   type: "system.diagnostics.collect",
   status: "succeeded",
+  payload: { report: false },
   createdAt: "2026-12-10T10:00:00.000Z",
   finishedAt: "2026-12-10T10:00:01.000Z",
   result: { checks: [{ id: "env.mode", status: "pass", message: "Ready" }] },
@@ -98,11 +100,15 @@ function installFetch({
     if (url.pathname === "/api/admin/jobs") {
       const entries =
         url.searchParams.get("status") === "active" ? (state.running ? [running] : []) : completed;
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      const limit = Number(url.searchParams.get("limit") ?? 50);
       return Response.json({
-        jobs: entries.map(({ result: _r, logs: _l, stages: _s, ...entry }) => ({
-          ...entry,
-          actor: null,
-        })),
+        jobs: entries
+          .slice(offset, offset + limit)
+          .map(({ result: _r, logs: _l, stages: _s, ...entry }) => ({
+            ...entry,
+            actor: null,
+          })),
         total: entries.length,
       });
     }
@@ -134,7 +140,7 @@ describe("SystemHealth", () => {
     expect(screen.getByText("256 B free of 1.0 KB")).toBeVisible();
     expect(screen.getByText("Free inodes: 25")).toBeVisible();
     expect(await screen.findByText("service.health:valhalla")).toBeVisible();
-    expect(screen.getByLabelText("Fail")).toBeVisible();
+    expect(screen.getByRole("img", { name: "Fail" })).toBeVisible();
     expect(screen.getByText("Unhealthy")).toBeVisible();
     expect(
       screen.getByText("Filtered for secrets and personal data. Read it before you share it."),
@@ -143,10 +149,14 @@ describe("SystemHealth", () => {
     expect(screen.getByText("laterSection: Available")).toBeVisible();
     expect(screen.getByText("host: agent unavailable")).toBeVisible();
     expect(screen.getByText("valhalla")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute(
+    const download = screen.getByRole("link", { name: "Download" });
+    expect(download).toHaveAttribute(
       "href",
       `http://api.test/api/admin/system/diagnostics/${reportId}/report`,
     );
+    // A refused download opens apart from this page instead of replacing it.
+    expect(download).toHaveAttribute("target", "_blank");
+    expect(download).toHaveAttribute("rel", "noopener");
     expect(screen.getByRole("link", { name: "Data" })).toHaveAttribute("href", "/admin/data");
     expect(screen.getByRole("link", { name: "Backups" })).toHaveAttribute(
       "href",
@@ -180,6 +190,49 @@ describe("SystemHealth", () => {
       "href",
       expect.stringContaining(reportId),
     );
+  });
+
+  it("finds the newest report beyond the five newest completed runs", async () => {
+    const runs = Array.from({ length: 60 }, (_, index) =>
+      job({
+        id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+        type: "system.diagnostics.collect",
+        status: "succeeded",
+        payload: { report: false },
+        finishedAt: "2026-12-10T10:00:01.000Z",
+        result: { checks: [{ id: "env.mode", status: "pass", message: "Ready" }] },
+      }),
+    );
+    const { reads } = installFetch({ completed: [...runs, report] });
+    mount();
+    expect(await screen.findByText("env.mode")).toBeVisible();
+    expect(await screen.findByRole("link", { name: "Download" })).toHaveAttribute(
+      "href",
+      expect.stringContaining(reportId),
+    );
+    expect(reads.some((read) => read.includes("offset=50"))).toBe(true);
+    expect(reads.filter((read) => read.startsWith("/api/admin/jobs/")).length).toBeLessThan(5);
+  });
+
+  it("shows stored checks that carry a key this release does not know", async () => {
+    installFetch({
+      completed: [
+        job({
+          id: checksId,
+          type: "system.diagnostics.collect",
+          status: "succeeded",
+          payload: { report: false },
+          finishedAt: "2026-12-10T10:00:01.000Z",
+          result: {
+            checks: [{ id: "env.mode", status: "warn", message: "Later", severity: "minor" }],
+          },
+        }),
+      ],
+    });
+    mount();
+    expect(await screen.findByText("env.mode")).toBeVisible();
+    expect(screen.getByRole("img", { name: "Warning" })).toBeVisible();
+    expect(screen.queryByText("The latest checks are unavailable.")).not.toBeInTheDocument();
   });
 
   it.each([

@@ -15,11 +15,8 @@ import {
   listAdminActivityJobs,
   runAdminSystemDiagnostics,
 } from "@openmapx/core/api-admin-sdk";
-import {
-  adminJobEvidenceSchema,
-  diagnosticCheckDocumentSchema,
-} from "@openmapx/core/api-contracts";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { adminJobEvidenceSchema, storedDiagnosticChecksSchema } from "@openmapx/core/api-contracts";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { AdminJobLink } from "@/components/admin/activity/AdminJobLink";
@@ -39,7 +36,15 @@ import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { StorageCard } from "./StorageCard";
 
 const DIAGNOSTICS_TYPE = "system.diagnostics.collect";
+const REPORT_PAGE_SIZE = 50;
+const REPORT_SEARCH_LIMIT = 200;
 const terminal = new Set(["succeeded", "failed", "cancelled"]);
+
+function resultMember(value: unknown, name: string): unknown {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)[name]
+    : undefined;
+}
 
 export function SystemHealth() {
   const { apiUrl } = useActivityClient();
@@ -74,29 +79,47 @@ function HealthContent() {
   const succeeded = (completed.data?.jobs ?? [])
     .filter((job) => job.status === "succeeded")
     .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  const details = useQueries({
-    queries: succeeded.map((job) => activityJobQueryOptions(client, apiUrl, job.id, "application")),
-  });
-  const latest = details[0]?.data;
-  const result = latest?.result;
-  const parsedChecks = diagnosticCheckDocumentSchema.safeParse({
-    checks:
-      result && typeof result === "object" && !Array.isArray(result) ? result.checks : undefined,
+  const detail = useQuery(activityJobQueryOptions(client, apiUrl, succeeded[0]?.id, "application"));
+  const latest = detail.data;
+  const parsedChecks = storedDiagnosticChecksSchema.safeParse({
+    checks: resultMember(latest?.result, "checks"),
   });
   const checks = parsedChecks.success ? parsedChecks.data.checks : undefined;
-  const latestReport = details
-    .map((detail) => {
-      const result = detail.data?.result;
-      const evidence = adminJobEvidenceSchema.safeParse({
-        reportSummary:
-          result && typeof result === "object" && !Array.isArray(result)
-            ? result.reportSummary
-            : undefined,
-      });
-      const summary = evidence.success ? evidence.data.reportSummary : undefined;
-      return summary && detail.data ? { job: detail.data, summary } : undefined;
-    })
-    .find((report) => report !== undefined);
+  // Run checks leaves no report, so the newest report can lie beyond the
+  // newest completed runs; page back until a succeeded report run is found.
+  const reportSearch = useQuery({
+    queryKey: [...key, "report"],
+    queryFn: async ({ signal }) => {
+      for (let offset = 0; offset < REPORT_SEARCH_LIMIT; offset += REPORT_PAGE_SIZE) {
+        const page = await serviceOrThrow(
+          listAdminActivityJobs(
+            {
+              source: "application",
+              type: DIAGNOSTICS_TYPE,
+              status: "completed",
+              limit: REPORT_PAGE_SIZE,
+              offset,
+            },
+            { client, signal, timeoutMs: SERVICE_READ_TIMEOUT_MS },
+          ),
+        );
+        for (const job of page.jobs) {
+          if (job.status !== "succeeded" || resultMember(job.payload, "report") !== true) continue;
+          const found = await queryClient.fetchQuery(
+            activityJobQueryOptions(client, apiUrl, job.id, "application"),
+          );
+          const evidence = adminJobEvidenceSchema.safeParse({
+            reportSummary: resultMember(found.result, "reportSummary"),
+          });
+          if (evidence.success && evidence.data.reportSummary)
+            return { job: found, summary: evidence.data.reportSummary };
+        }
+        if (page.jobs.length < REPORT_PAGE_SIZE || offset + page.jobs.length >= page.total) break;
+      }
+      return null;
+    },
+  });
+  const latestReport = reportSearch.data ?? undefined;
   const activeId = acceptedId ?? active.data?.jobs[0]?.id;
   const running = useQuery({
     ...activityJobQueryOptions(client, apiUrl, activeId, "application"),
@@ -134,8 +157,9 @@ function HealthContent() {
     },
   });
   const disabled = busy || create.isPending || !active.data || active.isError;
-  const readFailed = completed.isError || details.some((detail) => detail.isError);
-  const loading = completed.isPending || details.some((detail) => detail.isPending);
+  const readFailed = completed.isError || detail.isError || reportSearch.isError;
+  const loading = completed.isPending || (Boolean(succeeded[0]) && detail.isPending);
+  const reportLoading = reportSearch.isPending;
   const downloadHref = latestReport
     ? `${browserAdminApiBase(apiUrl)}${getDownloadAdminDiagnosticsReportUrl(latestReport.job.id)}`
     : undefined;
@@ -171,7 +195,8 @@ function HealthContent() {
           message={t("loadFailed")}
           onRetry={() => {
             void completed.refetch();
-            for (const detail of details) void detail.refetch();
+            void detail.refetch();
+            void reportSearch.refetch();
           }}
         />
       )}
@@ -213,20 +238,17 @@ function HealthContent() {
                   {check.status === "pass" ? (
                     <CheckCircleIcon
                       color="success"
-                      role="img"
-                      aria-label={t("checkStatus", { status: check.status })}
+                      titleAccess={t("checkStatus", { status: check.status })}
                     />
                   ) : check.status === "warn" ? (
                     <WarningIcon
                       color="warning"
-                      role="img"
-                      aria-label={t("checkStatus", { status: check.status })}
+                      titleAccess={t("checkStatus", { status: check.status })}
                     />
                   ) : (
                     <ErrorIcon
                       color="error"
-                      role="img"
-                      aria-label={t("checkStatus", { status: check.status })}
+                      titleAccess={t("checkStatus", { status: check.status })}
                     />
                   )}
                   <Box sx={{ minWidth: 0 }}>
@@ -258,7 +280,7 @@ function HealthContent() {
         <Typography variant="body2" sx={{ mb: 2 }}>
           {t("privacy")}
         </Typography>
-        {loading ? (
+        {reportLoading ? (
           <Typography>{t("loading")}</Typography>
         ) : latestReport ? (
           <Stack sx={{ gap: 1 }}>
@@ -300,9 +322,14 @@ function HealthContent() {
             ) : (
               <Typography variant="body2">{t("noLogs")}</Typography>
             )}
+            {/* A new tab keeps a refused download (429, or 404 after pruning)
+                from replacing this page; a served report saves as an attachment. */}
             <Button
               component="a"
               href={downloadHref}
+              target="_blank"
+              rel="noopener"
+              download
               variant="outlined"
               sx={{ alignSelf: "start" }}
             >

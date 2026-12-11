@@ -7399,7 +7399,7 @@
       "logServices": "Dienste mit enthaltenen Protokollen",
       "noLogs": "Keine Dienstprotokolle enthalten.",
       "download": "Herunterladen",
-      "noReport": "Noch kein Bericht. Erstelle einen Bericht für die Vorschau und zum Herunterladen.",
+      "noReport": "Noch kein Bericht. Einen Bericht erstellen, um ihn als Vorschau anzusehen und herunterzuladen.",
       "loading": "Wird geladen…",
       "running": "Die Diagnose wird ausgeführt.",
       "submitFailed": "Die Diagnose konnte nicht gestartet werden.",
