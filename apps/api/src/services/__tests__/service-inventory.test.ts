@@ -24,7 +24,7 @@ it("keeps known rows unknown and every action unavailable on acquisition failure
   inspect.mockRejectedValue(new Error("unavailable"));
   const result = await readServiceInventory();
   expect(result.acquisition).toEqual({ state: "unavailable", reason: "ops_unavailable" });
-  expect(result.summary).toEqual({ running: 0, stopped: 0, unknown: 2, total: 2 });
+  expect(result.summary).toEqual({ running: 0, stopped: 0, unverified: 0, unknown: 2, total: 2 });
   for (const service of result.services) {
     expect(service.status).toBe("unknown");
     expect(Object.keys(service.actions)).toHaveLength(SERVICE_ACTIONS.length);
@@ -39,6 +39,10 @@ it("distinguishes successful empty inventory from a failure and preserves unknow
     summary: { stopped: 1, unknown: 0 },
     services: [{ status: "not-running" }],
   });
+  inspect.mockResolvedValue({ services: [{ serviceId: "motis", state: "exited" }] });
+  expect((await readServiceInventory()).summary).toMatchObject({ stopped: 1, unverified: 0 });
+  inspect.mockResolvedValue({ services: [{ serviceId: "motis", state: "unverified" }] });
+  expect((await readServiceInventory()).summary).toMatchObject({ stopped: 0, unverified: 1 });
   inspect.mockResolvedValue({ services: [{ serviceId: "motis", state: "unknown" }] });
   expect(await readServiceInventory()).toMatchObject({
     acquisition: { state: "available" },

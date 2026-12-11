@@ -340,7 +340,7 @@ describe("GET /admin/services", () => {
 
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body.summary).toEqual({ running: 1, stopped: 1, unknown: 0, total: 2 });
+    expect(body.summary).toEqual({ running: 1, stopped: 1, unverified: 0, unknown: 0, total: 2 });
     expect(body.services).toHaveLength(2);
     const motis = body.services.find((s: { id: string }) => s.id === "motis");
     expect(motis).toMatchObject({ id: "motis", status: "running", enabled: true });
@@ -424,6 +424,7 @@ describe("GET /admin/services", () => {
 
     const listRes = await app.inject({ method: "GET", url: "/admin/services" });
     expect(listRes.statusCode).toBe(200);
+    expect(listRes.json().summary).toMatchObject({ stopped: 0, unverified: 1 });
     expect(listRes.json().services[0]).toMatchObject({
       id: "valhalla",
       status: "unverified",
@@ -455,7 +456,7 @@ describe("GET /admin/services", () => {
 
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    expect(body.summary).toEqual({ running: 0, stopped: 0, unknown: 0, total: 0 });
+    expect(body.summary).toEqual({ running: 0, stopped: 0, unverified: 0, unknown: 0, total: 0 });
     expect(body.services).toHaveLength(0);
   });
 
