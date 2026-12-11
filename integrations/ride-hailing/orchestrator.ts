@@ -29,8 +29,7 @@ export class RideComparisonError extends Error {
 
 /**
  * Strip query strings out of anything URL-shaped in an error message before it
- * is logged. Fetch helpers embed the failing URL in the message
- * (`Request failed: HTTP 500 for https://…?pickup_lat=…`), and a GOFS dynamic
+ * is logged. Some fetch helpers embed the failing URL in the message. A GOFS dynamic
  * URL carries the rider's coordinates — and, for a feed keyed by query
  * parameter, its API key. Neither belongs in a log line.
  */

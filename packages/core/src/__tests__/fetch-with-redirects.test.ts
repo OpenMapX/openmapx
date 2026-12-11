@@ -44,6 +44,12 @@ async function flushTasks(): Promise<void> {
 }
 
 describe("fetchWithRedirects", () => {
+  it("reports only the host when a nonnumeric redirect limit skips the loop", async () => {
+    await expect(
+      fetchWithRedirects("https://api.test/private?key=fixture", { maxRedirects: Number.NaN }),
+    ).rejects.toThrow(/^Too many redirects while fetching from api\.test$/);
+  });
+
   it.each([true, false])("omits sensitive URLs when redirect validation returns %s", async (ok) => {
     const url = "https://api.test/private?key=fixture";
     await expect(

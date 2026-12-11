@@ -726,6 +726,14 @@ describe("safeFetchJson", () => {
     },
   );
 
+  it("reports only the host for an empty response body", async () => {
+    lookupMock.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
+    stubFetchSequence(new Response(null));
+    await expect(safeFetchJsonResponse("https://ex.test/error?key=fixture")).rejects.toThrow(
+      /^Empty response body from ex\.test$/,
+    );
+  });
+
   it("rejects an unexpected HTML content type before buffering it", async () => {
     lookupMock.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
     stubFetchSequence(
@@ -736,7 +744,7 @@ describe("safeFetchJson", () => {
       safeFetchJsonResponse("https://ex.test/error", {
         acceptedContentTypes: ["application/json"],
       }),
-    ).rejects.toThrow(/content type/i);
+    ).rejects.toThrow(/^Unexpected response content type from ex\.test$/);
     expect(undiciLifecycle.close).toHaveBeenCalledOnce();
   });
 

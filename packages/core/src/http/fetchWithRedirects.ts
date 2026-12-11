@@ -378,5 +378,5 @@ export async function fetchWithRedirects(
     currentInit = nextRequestInit(currentInit, response);
   }
 
-  throw new Error("Too many redirects");
+  throw new Error(`Too many redirects while fetching from ${new URL(currentUrl).hostname}`);
 }
