@@ -21,8 +21,8 @@ let settings = { primaryEngine: "auto", publicFallback: false };
 let refreshVersion = 0;
 let pendingOptOuts = 0;
 
-/** SQL can commit long before a migration's host apply returns. Hold the
- * opt-out across any concurrent refreshes until we can reread committed rows. */
+/** A write can commit before the caller learns its outcome. Hold the opt-out
+ * across concurrent refreshes until we can reread committed rows. */
 export function suspendOsmQueryPublicFallback(): () => void {
   pendingOptOuts++;
   recomputeOsmQueryEngineState();

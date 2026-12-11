@@ -66,6 +66,7 @@ vi.mock("../../utils/rate-limit.js", () => ({
 // .insert().values().onConflictDoUpdate() call shapes
 const mockDbSelect = vi.fn();
 const mockDbInsert = vi.fn();
+const acknowledgeCommit = vi.fn();
 
 let selectResolveWith: unknown[] = [];
 
@@ -96,11 +97,14 @@ vi.mock("../../db/index.js", () => ({
   db: {
     select: (...args: unknown[]) => mockDbSelect(...args),
     insert: (...args: unknown[]) => mockDbInsert(...args),
-    transaction: async (run: (tx: unknown) => Promise<unknown>) =>
-      run({
+    transaction: async (run: (tx: unknown) => Promise<unknown>) => {
+      const result = await run({
         insert: (...args: unknown[]) => mockDbInsert(...args),
         delete: (...args: unknown[]) => mockDbDelete(...args),
-      }),
+      });
+      await acknowledgeCommit();
+      return result;
+    },
   },
 }));
 vi.mock("../../db/schema.js", () => ({
@@ -664,6 +668,42 @@ it("saving osmQuery.primaryEngine through the admin route reorders without a res
   ]);
   setOsmQueryEngineState(null);
 });
+
+it.each([false, true, "unreadable"])(
+  "suspends consent during an uncertain opt-out and rereads the committed value (%s)",
+  async (committed) => {
+    const state = await import("../../services/osm-query-engine-state");
+    const registry = await import("../../services/service-registry");
+    vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass");
+    selectResolveWith = [{ key: "osmQuery.publicFallback", value: true }];
+    await state.loadOsmQuerySettings();
+    await registry.initServiceRegistry();
+    registry.getServiceRegistry().applyEnabledIds(new Set(["overpass"]));
+    expect(getOsmQueryEngineState().publicFallback).toBe(true);
+
+    const duringSave: boolean[] = [];
+    acknowledgeCommit.mockImplementationOnce(async () => {
+      duringSave.push(getOsmQueryEngineState().publicFallback);
+      // Another refresh can still observe the old row before commit.
+      await state.loadOsmQuerySettings();
+      duringSave.push(getOsmQueryEngineState().publicFallback);
+      selectResolveWith = [{ key: "osmQuery.publicFallback", value: committed }];
+      throw new Error("Lost commit acknowledgement");
+    });
+    const response = await app.inject({
+      method: "PATCH",
+      url: "/admin/settings",
+      payload: { "osmQuery.publicFallback": false },
+    });
+    expect(response.statusCode).toBe(500);
+    expect(response.json()).toEqual({ error: "Service administration failed" });
+    expect(duringSave).toEqual([false, false]);
+    expect(getOsmQueryEngineState().publicFallback).toBe(committed === true);
+    registry.getServiceRegistry().applyEnabledIds(new Set(["overpass"]));
+    expect(getOsmQueryEngineState().publicFallback).toBe(committed === true);
+    setOsmQueryEngineState(null);
+  },
+);
 
 it("a failed reload after saving an opt-out revokes the live and cached public fallback", async () => {
   const state = await import("../../services/osm-query-engine-state");
