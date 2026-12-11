@@ -38,12 +38,15 @@ function readBool(key: string): boolean {
   return getStorage().getString(key) === "true";
 }
 
-function readBikePrefs() {
+function readRoutePrefs() {
   const storage = getStorage(),
     profile = storage.getString(BIKE_PROFILE_STORAGE_KEY),
     hills = storage.getString(BIKE_HILL_PREFERENCE_STORAGE_KEY),
     speed = Number(storage.getString(BIKE_SPEED_KMH_STORAGE_KEY));
   return {
+    avoidHighways: readBool(AVOID_HIGHWAYS_STORAGE_KEY),
+    avoidTolls: readBool(AVOID_TOLLS_STORAGE_KEY),
+    avoidFerries: readBool(AVOID_FERRIES_STORAGE_KEY),
     bikeProfile: isBikeProfile(profile) ? profile : ("trekking" as const),
     bikeHillPreference: isBikeHillPreference(hills) ? hills : ("default" as const),
     bikePreferQuietRoads: readBool(BIKE_PREFER_QUIET_ROADS_STORAGE_KEY),
@@ -216,6 +219,10 @@ export interface DirectionsState {
   setAvoidFerries: (v: boolean) => void;
   /** Re-read the persisted route-avoidance defaults (storage may configure late). */
   hydrateRoutePrefs: () => void;
+  /** Saved defaults while a link temporarily overrides the active route. */
+  linkedRouteDefaults: ReturnType<typeof readRoutePrefs> | null;
+  /** A shared route can override defaults until it is closed. */
+  applyLinkedRoutePrefs: (prefs: Partial<ReturnType<typeof readRoutePrefs>>) => void;
   setTransitItineraries: (items: TripItinerary[], requestKey?: string) => void;
   setActiveItineraryIndex: (i: number) => void;
   setTransitDepartureTime: (t: "now" | Date) => void;
@@ -328,6 +335,10 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
     });
   };
 
+  // An explicit edit changes the saved preference as well as this journey.
+  const updatePreference = (patch: Partial<DirectionsState>) =>
+    update(get().linkedRouteDefaults ? { ...patch, linkedRouteDefaults: readRoutePrefs() } : patch);
+
   return {
     isOpen: false,
     waypoints: initWps,
@@ -339,9 +350,6 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
     evSocArrivalMinPct: 10,
     evForceNonExclusive: false,
     activeRouteIndex: 0,
-    avoidHighways: readBool(AVOID_HIGHWAYS_STORAGE_KEY),
-    avoidTolls: readBool(AVOID_TOLLS_STORAGE_KEY),
-    avoidFerries: readBool(AVOID_FERRIES_STORAGE_KEY),
     routingProvider: null,
     setRoutingProvider: (routingProvider) => set({ routingProvider, activeRouteIndex: 0 }),
     transitItineraries: [],
@@ -358,7 +366,8 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
     maxTransfers: null,
     transferBuffer: "standard" as const,
     requireBikeTransport: false,
-    ...readBikePrefs(),
+    ...readRoutePrefs(),
+    linkedRouteDefaults: null,
     deutschlandticketOnly: false,
 
     openTransitSelection: (result) => {
@@ -466,6 +475,8 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
     close: () => {
       const wps = initialWaypoints();
       update({
+        ...get().linkedRouteDefaults,
+        linkedRouteDefaults: null,
         isOpen: false,
         waypoints: wps,
         activeRouteIndex: 0,
@@ -598,23 +609,22 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
     setActiveRouteIndex: (activeRouteIndex) => update({ activeRouteIndex }),
     setAvoidHighways: (avoidHighways) => {
       getStorage().setString(AVOID_HIGHWAYS_STORAGE_KEY, String(avoidHighways));
-      update({ avoidHighways });
+      updatePreference({ avoidHighways });
     },
     setAvoidTolls: (avoidTolls) => {
       getStorage().setString(AVOID_TOLLS_STORAGE_KEY, String(avoidTolls));
-      update({ avoidTolls });
+      updatePreference({ avoidTolls });
     },
     setAvoidFerries: (avoidFerries) => {
       getStorage().setString(AVOID_FERRIES_STORAGE_KEY, String(avoidFerries));
-      update({ avoidFerries });
+      updatePreference({ avoidFerries });
     },
-    hydrateRoutePrefs: () =>
-      update({
-        ...readBikePrefs(),
-        avoidHighways: readBool(AVOID_HIGHWAYS_STORAGE_KEY),
-        avoidTolls: readBool(AVOID_TOLLS_STORAGE_KEY),
-        avoidFerries: readBool(AVOID_FERRIES_STORAGE_KEY),
-      }),
+    hydrateRoutePrefs: () => {
+      const defaults = readRoutePrefs();
+      if (get().linkedRouteDefaults) set({ linkedRouteDefaults: defaults });
+      else update(defaults);
+    },
+    applyLinkedRoutePrefs: (prefs) => update({ linkedRouteDefaults: readRoutePrefs(), ...prefs }),
     setTransitItineraries: (transitItineraries, requestKey) => {
       if (get().pendingTransitSelection && get().pendingTransitSelection?.requestKey !== requestKey)
         return;
@@ -644,28 +654,28 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
       update({ requireBikeTransport, activeItineraryIndex: 0 }),
     setBikeHillPreference: (bikeHillPreference) => {
       getStorage().setString(BIKE_HILL_PREFERENCE_STORAGE_KEY, bikeHillPreference);
-      update({ bikeHillPreference, activeItineraryIndex: 0, activeRouteIndex: 0 });
+      updatePreference({ bikeHillPreference, activeItineraryIndex: 0, activeRouteIndex: 0 });
     },
     setBikeProfile: (bikeProfile) => {
       getStorage().setString(BIKE_PROFILE_STORAGE_KEY, bikeProfile);
-      update({ bikeProfile, activeRouteIndex: 0 });
+      updatePreference({ bikeProfile, activeRouteIndex: 0 });
     },
     setBikePreferQuietRoads: (bikePreferQuietRoads) => {
       getStorage().setString(BIKE_PREFER_QUIET_ROADS_STORAGE_KEY, String(bikePreferQuietRoads));
-      update({ bikePreferQuietRoads, activeRouteIndex: 0 });
+      updatePreference({ bikePreferQuietRoads, activeRouteIndex: 0 });
     },
     setBikePreferSmoothSurfaces: (bikePreferSmoothSurfaces) => {
       getStorage().setString(
         BIKE_PREFER_SMOOTH_SURFACES_STORAGE_KEY,
         String(bikePreferSmoothSurfaces),
       );
-      update({ bikePreferSmoothSurfaces, activeRouteIndex: 0 });
+      updatePreference({ bikePreferSmoothSurfaces, activeRouteIndex: 0 });
     },
     setBikeSpeedKmh: (bikeSpeedKmh) => {
       if (bikeSpeedKmh !== undefined && !isBikeSpeedKmh(bikeSpeedKmh)) return;
       if (bikeSpeedKmh === undefined) getStorage().remove(BIKE_SPEED_KMH_STORAGE_KEY);
       else getStorage().setString(BIKE_SPEED_KMH_STORAGE_KEY, String(bikeSpeedKmh));
-      update({ bikeSpeedKmh, activeRouteIndex: 0 });
+      updatePreference({ bikeSpeedKmh, activeRouteIndex: 0 });
     },
     setDeutschlandticketOnly: (deutschlandticketOnly) =>
       update({ deutschlandticketOnly, activeItineraryIndex: 0 }),

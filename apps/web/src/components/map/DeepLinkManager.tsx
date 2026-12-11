@@ -404,11 +404,6 @@ function clearPanelState(): void {
   const directions = useDirectionsStore.getState();
   directions.close();
   directions.setMode("driving");
-  directions.setAvoidHighways(false);
-  directions.setAvoidTolls(false);
-  directions.setAvoidFerries(false);
-  // Units is a persisted global preference (settings panel), not deep-link
-  // state — never reset it on navigation, or it would clobber the user's choice.
 
   useMeasurementStore.getState().deactivate();
   useTravelTimeStore.getState().deactivate();
@@ -446,16 +441,18 @@ function applyDirections(parsed: ParsedDeepLink["directions"]): void {
   directions.close();
   const mode = oneOf(parsed.mode, DIRECTION_MODES);
   if (mode) directions.setMode(mode);
-  directions.setAvoidHighways(parsed.avoid.includes("highways"));
-  directions.setAvoidTolls(parsed.avoid.includes("tolls"));
-  directions.setAvoidFerries(parsed.avoid.includes("ferries"));
-  if (mode === "cycling") {
-    directions.setBikeProfile(parsed.bikeProfile ?? "trekking");
-    directions.setBikeHillPreference(parsed.bikeHillPreference ?? "default");
-    directions.setBikePreferQuietRoads(parsed.bikePreferQuietRoads ?? false);
-    directions.setBikePreferSmoothSurfaces(parsed.bikePreferSmoothSurfaces ?? false);
-    directions.setBikeSpeedKmh(parsed.bikeSpeedKmh);
-  }
+  directions.applyLinkedRoutePrefs({
+    avoidHighways: parsed.avoid.includes("highways"),
+    avoidTolls: parsed.avoid.includes("tolls"),
+    avoidFerries: parsed.avoid.includes("ferries"),
+    ...(mode === "cycling" && {
+      bikeProfile: parsed.bikeProfile ?? "trekking",
+      bikeHillPreference: parsed.bikeHillPreference ?? "default",
+      bikePreferQuietRoads: parsed.bikePreferQuietRoads ?? false,
+      bikePreferSmoothSurfaces: parsed.bikePreferSmoothSurfaces ?? false,
+      bikeSpeedKmh: parsed.bikeSpeedKmh,
+    }),
+  });
 
   const waypoints = parsed.waypoints.slice(0, 10);
   for (let index = 0; index < Math.max(0, waypoints.length - 2); index += 1) {
