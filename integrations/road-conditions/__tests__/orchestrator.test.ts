@@ -148,6 +148,25 @@ describe("aggregateRoadConditions", () => {
     expect(out.map((e) => e.id).sort()).toEqual(["1", "2"]);
   });
 
+  it("fails when every provider failed, instead of answering a clear road", async () => {
+    const down = async (): Promise<RoadConditionEvent[]> => {
+      throw new Error("upstream down");
+    };
+    await expect(
+      aggregateRoadConditions(ctxWith([provider("a", down), provider("b", down)]), BBOX),
+    ).rejects.toThrow("every road conditions provider failed");
+    await expect(
+      aggregateRoadFlow(
+        ctxWith([
+          flowProvider("a", async () => {
+            throw new Error("upstream down");
+          }),
+        ]),
+        BBOX,
+      ),
+    ).rejects.toThrow("every road flow provider failed");
+  });
+
   it("stamps the producing integration id when the event has no provider", async () => {
     const ctx = ctxWith([
       provider("road-conditions-openconditions", async () => [ev({ id: "1" })]),

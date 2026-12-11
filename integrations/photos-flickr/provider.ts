@@ -71,30 +71,27 @@ export function createFlickrPhotoProvider(options: {
 
       const limit = query.limit ?? 6;
 
-      let data: FlickrResponse;
-      try {
-        data = await options.http.get<FlickrResponse>("https://api.flickr.com/services/rest/", {
-          params: {
-            method: "flickr.photos.search",
-            api_key: apiKey,
-            lat: String(query.lat),
-            lon: String(query.lng),
-            radius: "0.5",
-            radius_units: "km",
-            license: COMMERCIAL_LICENSES,
-            sort: "interestingness-desc",
-            extras: "url_sq,url_m,url_z,url_l,owner_name,license,date_taken",
-            per_page: String(limit),
-            format: "json",
-            nojsoncallback: "1",
-            content_types: "0",
-            media: "photos",
-          },
-          timeoutMs: 5000,
-        });
-      } catch {
-        return [];
-      }
+      // A failed request rejects: it is not "no photos near here", which the
+      // caller would cache.
+      const data = await options.http.get<FlickrResponse>("https://api.flickr.com/services/rest/", {
+        params: {
+          method: "flickr.photos.search",
+          api_key: apiKey,
+          lat: String(query.lat),
+          lon: String(query.lng),
+          radius: "0.5",
+          radius_units: "km",
+          license: COMMERCIAL_LICENSES,
+          sort: "interestingness-desc",
+          extras: "url_sq,url_m,url_z,url_l,owner_name,license,date_taken",
+          per_page: String(limit),
+          format: "json",
+          nojsoncallback: "1",
+          content_types: "0",
+          media: "photos",
+        },
+        timeoutMs: 5000,
+      });
       const photos = data.photos?.photo;
       if (!photos?.length) return [];
 

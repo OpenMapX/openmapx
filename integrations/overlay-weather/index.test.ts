@@ -1,4 +1,5 @@
 import {
+  createFencedMemoryCache,
   createMockIntegrationContext,
   createPassthroughCache,
   createRecordingReply,
@@ -23,8 +24,7 @@ async function callRadarMeta(host: string) {
       },
     },
   });
-  const cacheSet = vi.fn(async () => undefined);
-  const cache = { ...createPassthroughCache(), set: cacheSet };
+  const cache = createFencedMemoryCache();
   const ctx = createMockIntegrationContext({ cache, http });
   setup(ctx);
   const route = ctx.registered.routes.find((candidate) => candidate.path === "/radar/meta");
@@ -42,7 +42,7 @@ async function callRadarMeta(host: string) {
     },
   };
   await route.handler({ query: {}, params: {}, headers: {} } as never, reply as never);
-  return { cacheSet, sent };
+  return { cache, sent };
 }
 
 afterEach(() => {
@@ -74,24 +74,23 @@ describe("RainViewer metadata host", () => {
   });
 
   it("caches only the canonical trusted origin", async () => {
-    const { cacheSet, sent } = await callRadarMeta("https://EU.TILECACHE.RAINVIEWER.COM:443/");
+    const { cache, sent } = await callRadarMeta("https://EU.TILECACHE.RAINVIEWER.COM:443/");
 
     expect(sent).toMatchObject({
       status: 200,
       body: { host: "https://eu.tilecache.rainviewer.com" },
     });
-    expect(cacheSet).toHaveBeenCalledWith(
-      "weather:radar:meta",
-      expect.objectContaining({ host: "https://eu.tilecache.rainviewer.com" }),
-      300,
-    );
+    expect(cache.values.get("weather:radar:meta")).toMatchObject({
+      host: "https://eu.tilecache.rainviewer.com",
+    });
+    expect(cache.ttls.get("weather:radar:meta")).toBe(300);
   });
 
   it("rejects metadata with an untrusted host before caching", async () => {
-    const { cacheSet, sent } = await callRadarMeta("https://rainviewer.com.attacker.example");
+    const { cache, sent } = await callRadarMeta("https://rainviewer.com.attacker.example");
 
     expect(sent).toEqual({ status: 502, body: { error: "RainViewer unavailable" } });
-    expect(cacheSet).not.toHaveBeenCalled();
+    expect(cache.values.has("weather:radar:meta")).toBe(false);
   });
 
   it("answers 502 without caching when RainViewer fails", async () => {
@@ -129,14 +128,15 @@ describe("RainViewer metadata host", () => {
 
   it("keeps a malicious cached frame path inside the trusted origin in the tile route", async () => {
     const framePath = ".attacker.example";
+    const cachedMeta = {
+      host: "https://tilecache.rainviewer.com",
+      past: [{ time: 1, path: framePath }],
+      nowcast: [],
+    };
     const cache = {
       ...createPassthroughCache(),
-      get: async <T>() =>
-        ({
-          host: "https://tilecache.rainviewer.com",
-          past: [{ time: 1, path: framePath }],
-          nowcast: [],
-        }) as T,
+      get: async <T>() => cachedMeta as T,
+      withCache: async <T>() => cachedMeta as T,
     };
     const http = fakeHttpClient(() => ({
       status: 200,
@@ -169,6 +169,98 @@ describe("RainViewer metadata host", () => {
     const requestedUrl = new URL(http.calls[0]?.url ?? "");
     expect(requestedUrl.origin).toBe("https://tilecache.rainviewer.com");
     expect(requestedUrl.pathname).toContain("/.attacker.example/256/8/130/84/");
+  });
+});
+
+describe("radar tiles after the metadata expires", () => {
+  function radarSetup() {
+    const now = Math.floor(Date.now() / 1000);
+    let frames = [{ time: now - 600, path: "/v2/radar/1" }];
+    const http = fakeHttpClient((req) =>
+      req.url.includes("weather-maps.json")
+        ? { host: "https://tilecache.rainviewer.com", radar: { past: frames, nowcast: [] } }
+        : {
+            status: 200,
+            headers: { "content-type": "image/png" },
+            stream: new Blob([new Uint8Array([1])]).stream(),
+          },
+    );
+    const cache = createFencedMemoryCache();
+    const ctx = createMockIntegrationContext({ cache, http });
+    setup(ctx);
+    const route = ctx.registered.routes.find((r) => r.path === "/radar/tile/:z/:x/:y");
+    if (!route) throw new Error("no radar tile route");
+    const tile = async (path: string) => {
+      const { reply, result } = createRecordingReply();
+      await route.handler(
+        {
+          query: { path },
+          params: { z: "8", x: "130", y: "84" },
+          body: undefined,
+          clientKey: "c",
+          headers: {},
+          signal: new AbortController().signal,
+        },
+        reply,
+      );
+      return result.status;
+    };
+    return {
+      tile,
+      cache,
+      http,
+      publish: (next: typeof frames) => {
+        frames = next;
+      },
+    };
+  }
+
+  it("fetches the metadata again instead of failing the tile", async () => {
+    const radar = radarSetup();
+    expect(await radar.tile("/v2/radar/1")).toBe(200);
+    expect(radar.http.calls.some((call) => call.url.includes("weather-maps.json"))).toBe(true);
+  });
+
+  it("refreshes the metadata once for a burst of tiles", async () => {
+    const radar = radarSetup();
+    const pending = new Map<string, Promise<unknown>>();
+    const withCache = radar.cache.withCache.bind(radar.cache);
+    radar.cache.withCache = (key, ttl, fn) => {
+      const running =
+        pending.get(key) ?? withCache(key, ttl, fn).finally(() => pending.delete(key));
+      pending.set(key, running);
+      return running as never;
+    };
+    await Promise.all([
+      radar.tile("/v2/radar/1"),
+      radar.tile("/v2/radar/1"),
+      radar.tile("/v2/radar/1"),
+    ]);
+    expect(radar.http.calls.filter((call) => call.url.includes("weather-maps.json"))).toHaveLength(
+      1,
+    );
+  });
+
+  it("stops serving a frame two hours after RainViewer published it", async () => {
+    const radar = radarSetup();
+    const now = Math.floor(Date.now() / 1000);
+    radar.publish([{ time: now - 7_100, path: "/v2/radar/old" }]);
+    expect(await radar.tile("/v2/radar/old")).toBe(200);
+    radar.publish([{ time: now, path: "/v2/radar/new" }]);
+    await radar.cache.del("weather:radar:meta");
+    vi.spyOn(Date, "now").mockReturnValue((now + 200) * 1000);
+    expect(await radar.tile("/v2/radar/new")).toBe(200);
+    expect(await radar.tile("/v2/radar/old")).toBe(400);
+  });
+
+  it("serves a frame a viewer still shows after RainViewer moved on, and nothing else", async () => {
+    const radar = radarSetup();
+    expect(await radar.tile("/v2/radar/1")).toBe(200);
+    radar.publish([{ time: Math.floor(Date.now() / 1000), path: "/v2/radar/2" }]);
+    await radar.cache.del("weather:radar:meta");
+    expect(await radar.tile("/v2/radar/2")).toBe(200);
+    expect(await radar.tile("/v2/radar/1")).toBe(200);
+    expect(await radar.tile("/v2/radar/999")).toBe(400);
   });
 });
 

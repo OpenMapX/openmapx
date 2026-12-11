@@ -89,12 +89,9 @@ export function createDbRisGeocodingService(risClient: RisClient): GeocodingProv
   return {
     async geocode(query: string, lang?: string): Promise<SearchResult[]> {
       if (!risClient.isConfigured()) return [];
-      try {
-        const stops = await searchStopPlaces(risClient, query, 10);
-        return stops.map((s) => stopPlaceToSearchResult(s, lang));
-      } catch {
-        return [];
-      }
+      // A failed lookup rejects: an empty list would be cached as "no station".
+      const stops = await searchStopPlaces(risClient, query, 10);
+      return stops.map((s) => stopPlaceToSearchResult(s, lang));
     },
 
     async autocomplete(
@@ -105,13 +102,8 @@ export function createDbRisGeocodingService(risClient: RisClient): GeocodingProv
     ): Promise<AutocompleteResult[]> {
       context?.signal.throwIfAborted();
       if (!risClient.isConfigured()) return [];
-      try {
-        const stops = await searchStopPlaces(risClient, query, 6, context?.signal);
-        return stops.map((s) => stopPlaceToAutocompleteResult(s, lang));
-      } catch {
-        context?.signal.throwIfAborted();
-        return [];
-      }
+      const stops = await searchStopPlaces(risClient, query, 6, context?.signal);
+      return stops.map((s) => stopPlaceToAutocompleteResult(s, lang));
     },
 
     async reverseGeocode(
@@ -120,19 +112,15 @@ export function createDbRisGeocodingService(risClient: RisClient): GeocodingProv
       lang?: string,
     ): Promise<ReverseGeocodingResult | null> {
       if (!risClient.isConfigured()) return null;
-      try {
-        const stops = await getStopPlacesByPosition(risClient, lat, lng, 200, 1);
-        if (!stops[0]) return null;
-        const name =
-          stops[0].names[lang?.toUpperCase() ?? "DE"]?.nameLong ??
-          stops[0].names.DE?.nameLong ??
-          `EVA ${stops[0].evaNumber}`;
-        const city =
-          stops[0].metropolis?.[lang?.toUpperCase() ?? "DE"] ?? stops[0].metropolis?.DE ?? "";
-        return { address: name, city };
-      } catch {
-        return null;
-      }
+      const stops = await getStopPlacesByPosition(risClient, lat, lng, 200, 1);
+      if (!stops[0]) return null;
+      const name =
+        stops[0].names[lang?.toUpperCase() ?? "DE"]?.nameLong ??
+        stops[0].names.DE?.nameLong ??
+        `EVA ${stops[0].evaNumber}`;
+      const city =
+        stops[0].metropolis?.[lang?.toUpperCase() ?? "DE"] ?? stops[0].metropolis?.DE ?? "";
+      return { address: name, city };
     },
   };
 }

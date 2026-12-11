@@ -24,10 +24,22 @@ export const wikimediaProvider: PhotoProvider = {
   name: "Wikimedia Commons",
 
   async search(query: PhotoQuery): Promise<PlacePhoto[]> {
-    // Tag-based results first (higher priority), then geo-search
-    const tagPhotos = query.osmTags ? await searchByTags(query.osmTags, query.limit) : [];
-    const geoPhotos = await searchByGeo(query);
-    return [...tagPhotos, ...geoPhotos];
+    // Tag-based results first (higher priority), then geo-search. Either lookup
+    // may fail alone; only when every lookup failed is there no answer.
+    const [tagResult, geoResult] = await Promise.allSettled([
+      query.osmTags
+        ? searchByTags(query.osmTags, query.limit, { strict: true, signal: query.signal })
+        : Promise.resolve([]),
+      searchByGeo(query),
+    ]);
+    if (tagResult.status === "rejected" && geoResult.status === "rejected") {
+      throw geoResult.reason;
+    }
+    if (geoResult.status === "rejected" && !query.osmTags) throw geoResult.reason;
+    return [
+      ...(tagResult.status === "fulfilled" ? tagResult.value : []),
+      ...(geoResult.status === "fulfilled" ? geoResult.value : []),
+    ];
   },
 
   async searchByTags(
@@ -110,7 +122,7 @@ async function searchByGeo(query: PhotoQuery): Promise<PlacePhoto[]> {
 
   const data = await fetchJson<{ query?: { pages?: Record<string, CommonsPage> } }>(
     url.toString(),
-    { timeoutMs: 5000, nullOnError: true, headers: { Accept: "application/json" } },
+    { timeoutMs: 5000, signal: query.signal, headers: { Accept: "application/json" } },
   );
   if (!data) return [];
   const pages = data.query?.pages;

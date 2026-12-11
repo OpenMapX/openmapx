@@ -93,7 +93,7 @@ describe("restaurant order-link discovery", () => {
 });
 
 describe("restaurant website acquisition", () => {
-  it("returns no links when the bounded homepage request fails", async () => {
+  it("reports the website unreachable, with no links, when the homepage request fails", async () => {
     serverMocks.safeFetchText.mockImplementation(async (url: string) => {
       if (url.endsWith("/robots.txt")) return "";
       throw new Error('URL host "restaurant.example" is not allowed');
@@ -103,6 +103,7 @@ describe("restaurant website acquisition", () => {
       menu: null,
       orderUrl: null,
       providerOrderUrls: [],
+      unreachable: true,
     });
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
@@ -150,7 +151,56 @@ describe("restaurant website acquisition", () => {
 
     await expect(
       resolveRestaurantLinks("https://restaurant.example", log, controller.signal),
-    ).resolves.toEqual({ menu: null, orderUrl: null, providerOrderUrls: [] });
+    ).resolves.toEqual({ menu: null, orderUrl: null, providerOrderUrls: [], unreachable: true });
     expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("menu route caching", () => {
+  async function menuRoute() {
+    const { createMockIntegrationContext, createFencedMemoryCache, createRecordingReply } =
+      await import("@openmapx/integration-framework/testing");
+    const { setup } = await import("./index.js");
+    const cache = createFencedMemoryCache();
+    const ctx = createMockIntegrationContext({ cache });
+    setup(ctx);
+    const route = ctx.registered.routes.find((candidate) => candidate.path === "/menu");
+    if (!route) throw new Error("no /menu route");
+    const call = async () => {
+      const { reply, result } = createRecordingReply();
+      await route.handler(
+        {
+          query: { website: "https://restaurant.example" },
+          params: {},
+          body: undefined,
+          clientKey: "c",
+          headers: {},
+        },
+        reply,
+      );
+      return result;
+    };
+    return { cache, call };
+  }
+
+  it("keeps an unreadable website for minutes, not as a day of no menu", async () => {
+    serverMocks.safeFetchText.mockImplementation(async (url: string) => {
+      if (url.endsWith("/robots.txt")) return "";
+      throw new Error("timeout");
+    });
+    const { cache, call } = await menuRoute();
+    const result = await call();
+    expect(result.status).toBe(204);
+    expect(result.headers["cache-control"]).toBe("no-cache");
+    expect(cache.ttls.get("menu:https://restaurant.example/")).toBe(15 * 60);
+  });
+
+  it("keeps a read website without a menu for a day", async () => {
+    serverMocks.safeFetchText.mockImplementation(async (url: string) =>
+      url.endsWith("/robots.txt") ? "" : "<p>No links here</p>",
+    );
+    const { cache, call } = await menuRoute();
+    expect((await call()).status).toBe(204);
+    expect(cache.ttls.get("menu:https://restaurant.example/")).toBe(24 * 60 * 60);
   });
 });

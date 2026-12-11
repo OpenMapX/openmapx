@@ -72,3 +72,34 @@ describe("MOTIS geocoder attribution", () => {
     expect(result?.sourceIds).toEqual(["transitous"]);
   });
 });
+
+describe("MOTIS geocoder failures", () => {
+  it("rejects when every instance fails, instead of answering that nothing matches", async () => {
+    setMotisLocalUrl("http://motis:8080");
+    vi.mocked(motisClient.geocode).mockRejectedValue(new Error("HTTP 503"));
+    vi.mocked(motisClient.reverseGeocode).mockRejectedValue(new Error("HTTP 503"));
+    await expect(motisGeocodingService.geocode("bushof", "de")).rejects.toThrow("HTTP 503");
+    await expect(motisGeocodingService.autocomplete("bushof", "de")).rejects.toThrow("HTTP 503");
+    await expect(motisGeocodingService.reverseGeocode(50.776, 6.09, "de")).rejects.toThrow(
+      "HTTP 503",
+    );
+  });
+
+  it("asks the client to throw on an HTTP error rather than hand back no data", async () => {
+    setMotisLocalUrl(undefined);
+    await motisGeocodingService.geocode("bushof", "de");
+    await motisGeocodingService.autocomplete("bushof", "de");
+    for (const [request] of vi.mocked(motisClient.geocode).mock.calls) {
+      expect(request).toMatchObject({ throwOnError: true });
+    }
+  });
+
+  it("still answers from Transitous when only the local MOTIS fails", async () => {
+    setMotisLocalUrl("http://motis:8080");
+    vi.mocked(motisClient.geocode)
+      .mockRejectedValueOnce(new Error("HTTP 503"))
+      .mockResolvedValueOnce({ data: [MATCH] } as never);
+    const [result] = await motisGeocodingService.geocode("bushof", "de");
+    expect(result?.sourceIds).toEqual(["transitous"]);
+  });
+});

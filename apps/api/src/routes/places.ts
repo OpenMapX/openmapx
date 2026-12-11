@@ -139,115 +139,140 @@ export const placesRoute: FastifyPluginAsync = async (fastify) => {
               }
             : { ...placeRequest.identity, disallowedPhotoIntegrations },
         );
+        // A place some enrichment failed for is cached briefly, so the next
+        // request asks again instead of serving it without photos, rating or
+        // description for a day.
+        let complete = true;
+        const onIncomplete = () => {
+          complete = false;
+        };
         const resolveAndEnrich = (signal: AbortSignal) =>
-          withCache(cacheKey, TTL.places.detail, async () => {
-            const parsedId = parseId(rawId);
-            const latQ = placeRequest.identity.lat ?? Number.NaN;
-            const lngQ = placeRequest.identity.lng ?? Number.NaN;
-            const resolverCtx: PlaceResolverContext = {
-              lang: placeRequest.identity.lang ?? undefined,
-              lat: Number.isFinite(latQ) ? latQ : undefined,
-              lng: Number.isFinite(lngQ) ? lngQ : undefined,
-              hasAddress,
-            };
+          withCache(
+            cacheKey,
+            TTL.places.detail,
+            async () => {
+              const parsedId = parseId(rawId);
+              const latQ = placeRequest.identity.lat ?? Number.NaN;
+              const lngQ = placeRequest.identity.lng ?? Number.NaN;
+              const resolverCtx: PlaceResolverContext = {
+                lang: placeRequest.identity.lang ?? undefined,
+                lat: Number.isFinite(latQ) ? latQ : undefined,
+                lng: Number.isFinite(lngQ) ? lngQ : undefined,
+                hasAddress,
+              };
 
-            // Registered resolver dispatch — each scheme's owner integration
-            // registers a resolver at boot (see `integrations/geocoding`,
-            // `integrations/geocoding-db-ris`, and the per-provider data-source
-            // resolvers registered via `createDataSourceResolver`).
-            if (parsedId) {
-              const resolver = getPlaceResolver<Place>(parsedId.scheme);
-              if (resolver) {
-                const resolved = await resolver(parsedId.value, resolverCtx);
-                if (!resolved) {
+              // Registered resolver dispatch — each scheme's owner integration
+              // registers a resolver at boot (see `integrations/geocoding`,
+              // `integrations/geocoding-db-ris`, and the per-provider data-source
+              // resolvers registered via `createDataSourceResolver`).
+              if (parsedId) {
+                const resolver = getPlaceResolver<Place>(parsedId.scheme);
+                if (resolver) {
+                  const resolved = await resolver(parsedId.value, resolverCtx);
+                  if (!resolved) {
+                    const err: CacheableError = {
+                      statusCode: 404,
+                      message: `No match for ${rawId}`,
+                    };
+                    throw err;
+                  }
+                  return enrichPlace(
+                    resolved,
+                    placeRequest.identity.lang ?? undefined,
+                    signal,
+                    onIncomplete,
+                  );
+                }
+                // The optional search provider may be disabled. An ambient
+                // publication still owns its GERS identity; never snap that record
+                // to a neighboring OSM object through coordinate fallback.
+                if (published) {
+                  return enrichPlace(
+                    categoryPlaceToPlace(
+                      ambientPlaceToCategoryPlace(
+                        published.place,
+                        placeRequest.identity.lang ?? "en",
+                      ),
+                    ),
+                    placeRequest.identity.lang ?? undefined,
+                    signal,
+                    onIncomplete,
+                  );
+                }
+                // No resolver registered for this scheme. The coord-fallback
+                // below would happily snap to the nearest OSM POI — fine for
+                // freeform UI schemes (saved labels, basemap POI clicks,
+                // street-level imagery drops) that aren't backed by any integration,
+                // dangerous for an integration whose `setup()` failed and
+                // never got to register its resolver. The manifest registry
+                // tells us which is which: enabled integration schemes are strict.
+                // OSM references also remain exact when their owning integration
+                // is unavailable; coordinates cannot establish another object's identity.
+                if (parsedId.scheme === "osm" || isEnabledIntegrationScheme(parsedId.scheme)) {
+                  fastify.log.warn(
+                    { scheme: parsedId.scheme },
+                    "places: integration scheme has no resolver; refusing coord-fallback",
+                  );
                   const err: CacheableError = {
                     statusCode: 404,
-                    message: `No match for ${rawId}`,
+                    message: `No resolver for scheme '${parsedId.scheme}'`,
                   };
                   throw err;
                 }
-                return enrichPlace(resolved, placeRequest.identity.lang ?? undefined, signal);
               }
-              // The optional search provider may be disabled. An ambient
-              // publication still owns its GERS identity; never snap that record
-              // to a neighboring OSM object through coordinate fallback.
-              if (published) {
-                return enrichPlace(
-                  categoryPlaceToPlace(
-                    ambientPlaceToCategoryPlace(
-                      published.place,
-                      placeRequest.identity.lang ?? "en",
-                    ),
-                  ),
-                  placeRequest.identity.lang ?? undefined,
-                  signal,
-                );
-              }
-              // No resolver registered for this scheme. The coord-fallback
-              // below would happily snap to the nearest OSM POI — fine for
-              // freeform UI schemes (saved labels, basemap POI clicks,
-              // street-level imagery drops) that aren't backed by any integration,
-              // dangerous for an integration whose `setup()` failed and
-              // never got to register its resolver. The manifest registry
-              // tells us which is which: enabled integration schemes are strict.
-              // OSM references also remain exact when their owning integration
-              // is unavailable; coordinates cannot establish another object's identity.
-              if (parsedId.scheme === "osm" || isEnabledIntegrationScheme(parsedId.scheme)) {
-                fastify.log.warn(
-                  { scheme: parsedId.scheme },
-                  "places: integration scheme has no resolver; refusing coord-fallback",
-                );
+
+              // Coord-fallback path for schemes without a registered resolver
+              // (saved-label handles, coordinate fallbacks, opaque deep-link
+              // ids). Requires lat/lng/name — without them there's nothing to do.
+              const lat = latQ;
+              const lng = lngQ;
+              const name = placeRequest.identity.name ?? "";
+
+              if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
                 const err: CacheableError = {
-                  statusCode: 404,
-                  message: `No resolver for scheme '${parsedId.scheme}'`,
+                  statusCode: 400,
+                  message: "Non-resolvable place ID requires lat and lng query parameters",
                 };
                 throw err;
               }
-            }
 
-            // Coord-fallback path for schemes without a registered resolver
-            // (saved-label handles, coordinate fallbacks, opaque deep-link
-            // ids). Requires lat/lng/name — without them there's nothing to do.
-            const lat = latQ;
-            const lng = lngQ;
-            const name = placeRequest.identity.name ?? "";
+              if (!name) {
+                const err: CacheableError = {
+                  statusCode: 400,
+                  message: "Non-resolvable place ID requires lat, lng, and name query parameters",
+                };
+                throw err;
+              }
 
-            if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-              const err: CacheableError = {
-                statusCode: 400,
-                message: "Non-resolvable place ID requires lat and lng query parameters",
-              };
-              throw err;
-            }
+              const place =
+                (await lookupByNameAndCoords(
+                  name,
+                  lat,
+                  lng,
+                  rawId,
+                  placeRequest.identity.lang ?? undefined,
+                )) ??
+                (await lookupByCoords(lat, lng, rawId, placeRequest.identity.lang ?? undefined));
 
-            if (!name) {
-              const err: CacheableError = {
-                statusCode: 400,
-                message: "Non-resolvable place ID requires lat, lng, and name query parameters",
-              };
-              throw err;
-            }
+              if (!place) {
+                const err: CacheableError = {
+                  statusCode: 404,
+                  message: `No OSM match found near [${lat}, ${lng}]`,
+                };
+                throw err;
+              }
 
-            const place =
-              (await lookupByNameAndCoords(
-                name,
-                lat,
-                lng,
-                rawId,
+              return enrichPlace(
+                place,
                 placeRequest.identity.lang ?? undefined,
-              )) ??
-              (await lookupByCoords(lat, lng, rawId, placeRequest.identity.lang ?? undefined));
-
-            if (!place) {
-              const err: CacheableError = {
-                statusCode: 404,
-                message: `No OSM match found near [${lat}, ${lng}]`,
-              };
-              throw err;
-            }
-
-            return enrichPlace(place, placeRequest.identity.lang ?? undefined, signal);
-          });
+                signal,
+                onIncomplete,
+              );
+            },
+            {
+              ttlFor: () => (complete ? TTL.places.detail : TTL.places.incompleteDetail),
+            },
+          );
         // Cached details never enter the queue. A miss is admitted against the
         // global and per-network budget, and equal requests share one execution.
         const result =

@@ -48,14 +48,15 @@ export const wikipediaSource: KnowledgeProvider = {
       context?.cardPhoto || (context?.signal && context.signal !== context.jsonScope?.signal)
         ? undefined
         : context?.jsonScope;
-    const data = scope
-      ? await scope.getJson<Summary>(url, { headers: HEADERS, timeoutMs: 3000 }).catch(() => null)
-      : await fetchJson<Summary>(url, {
-          headers: HEADERS,
-          timeoutMs: 3000,
-          ...(context?.cardPhoto ? {} : { nullOnError: true as const }),
-          signal: context?.signal,
-        });
+    // An article that does not exist is an answer; any other failure rejects,
+    // so the caller does not cache a place without its description for long.
+    const data = await (scope
+      ? scope.getJson<Summary>(url, { headers: HEADERS, timeoutMs: 3000 })
+      : fetchJson<Summary>(url, { headers: HEADERS, timeoutMs: 3000, signal: context?.signal })
+    ).catch((error: unknown) => {
+      if ((error as { status?: unknown } | null)?.status === 404) return null;
+      throw error;
+    });
     if (!data) return null;
 
     const result: KnowledgeResult = {};

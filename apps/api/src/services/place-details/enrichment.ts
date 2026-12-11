@@ -72,13 +72,19 @@ async function safeAggregate(
   osmId: string | undefined,
   providers: ReviewProvider[],
   signal: AbortSignal,
+  onIncomplete: () => void,
 ): Promise<Pick<ReviewAggregate, "stars" | "count" | "contributors"> | null> {
   if (!name) return null;
+  const timedOut = Symbol("timed out");
   try {
     const result = await Promise.race([
-      fetchAggregate({ lat, lng, name, osmId }, providers, { signal }),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+      fetchAggregate({ lat, lng, name, osmId }, providers, { signal, strict: true }),
+      new Promise<typeof timedOut>((resolve) => setTimeout(() => resolve(timedOut), 1500)),
     ]);
+    if (result === timedOut) {
+      onIncomplete();
+      return null;
+    }
     if (!result || result.count < 3 || result.stars <= 0) return null;
     return {
       stars: result.stars,
@@ -86,6 +92,7 @@ async function safeAggregate(
       contributors: contributorsForRecords([result]),
     };
   } catch {
+    onIncomplete();
     return null;
   }
 }
@@ -100,6 +107,11 @@ export async function enrichPlace(
   place: Place,
   lang: string | undefined,
   signal: AbortSignal,
+  /**
+   * Told when a source failed or ran out of time, so the place lacks what it
+   * would have added; an absent fact (no photos, too few reviews) is not one.
+   */
+  onIncomplete: () => void = () => {},
 ): Promise<Place> {
   const photoProviders = await getPhotoProviders(photoProviderHost);
   const reviewProviders = getReviewProviders({ getProviderOrder, getIntegrationsByDomain });
@@ -112,15 +124,21 @@ export async function enrichPlace(
   // These inputs do not depend on knowledge's auxiliary IDs. Start all four
   // branches together, then fold those IDs into the final response.
   const [knowledgeResult, adminBoundary, heroPhotos, reviewStats] = await Promise.all([
-    getPlaceKnowledge(place, lang, { jsonScope, signal }),
+    getPlaceKnowledge(place, lang, { jsonScope, signal, onError: onIncomplete }),
     // Only administrative areas get a boundary highlight.
     place.osmTags?.boundary === "administrative" && place.ids?.osm
-      ? fetchOsmBoundary(place.ids.osm, lang, signal)
+      ? fetchOsmBoundary(place.ids.osm, lang, signal, onIncomplete)
       : Promise.resolve(null),
     place.osmTags
-      ? searchHeroPhotos(place.osmTags, photoProviders, { getJson: jsonScope.getJson, signal })
+      ? searchHeroPhotos(place.osmTags, photoProviders, {
+          getJson: jsonScope.getJson,
+          signal,
+          // Strict: a failed lookup is reported, not answered as no photos.
+          strict: true,
+          onError: onIncomplete,
+        })
       : Promise.resolve([]),
-    safeAggregate(plat, plng, place.name, place.ids?.osm, reviewProviders, signal),
+    safeAggregate(plat, plng, place.name, place.ids?.osm, reviewProviders, signal, onIncomplete),
   ]);
   // Providers degrade to empty results when cancelled; never cache that as the place.
   signal.throwIfAborted();

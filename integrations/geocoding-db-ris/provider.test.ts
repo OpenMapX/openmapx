@@ -75,9 +75,9 @@ describe("dbRisGeocodingService.geocode", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it("swallows upstream errors and returns an empty array", async () => {
+  it("rejects on an upstream error rather than answering that no station matches", async () => {
     mockFetch.mockRejectedValueOnce(new Error("HTTP 503"));
-    expect(await dbRisGeocodingService.geocode("Köln")).toEqual([]);
+    await expect(dbRisGeocodingService.geocode("Köln")).rejects.toThrow();
   });
 });
 
@@ -264,11 +264,11 @@ it("does not convert an aborted autocomplete into an empty success when transpor
   await assertion;
 });
 
-it("preserves empty fallback for ordinary autocomplete upstream errors", async () => {
+it("rejects autocomplete on an upstream error, so the empty answer is not cached", async () => {
   mockFetch.mockRejectedValueOnce(new Error("HTTP 503"));
   await expect(
     dbRisGeocodingService.autocomplete("Köln", "en", undefined, {
       signal: new AbortController().signal,
     }),
-  ).resolves.toEqual([]);
+  ).rejects.toThrow();
 });

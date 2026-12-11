@@ -93,12 +93,11 @@ describe("geocode", () => {
     expect(results[0]?.confidence).toBeCloseTo(0.42);
   });
 
-  it("returns empty array on error", async () => {
+  it("rejects when the geocoder fails, instead of answering that nothing matches", async () => {
     mockMotisGeocode.mockRejectedValue(new Error("Network error"));
     const { motisGeocodingService } = await loadModule();
 
-    const results = await motisGeocodingService.geocode("Berlin");
-    expect(results).toEqual([]);
+    await expect(motisGeocodingService.geocode("Berlin")).rejects.toThrow("Network error");
   });
 
   it("returns empty array when data is null", async () => {
@@ -162,12 +161,11 @@ describe("autocomplete", () => {
     expect(results[0]?.type).toBe("poi");
   });
 
-  it("returns empty array on error", async () => {
+  it("rejects when the geocoder fails, instead of answering that nothing matches", async () => {
     mockMotisGeocode.mockRejectedValue(new Error("timeout"));
     const { motisGeocodingService } = await loadModule();
 
-    const results = await motisGeocodingService.autocomplete("Berlin");
-    expect(results).toEqual([]);
+    await expect(motisGeocodingService.autocomplete("Berlin")).rejects.toThrow("timeout");
   });
 
   it("sends the location bias as place=lat,lon", async () => {
@@ -261,11 +259,12 @@ describe("reverseGeocode", () => {
     expect(result).toBeNull();
   });
 
-  it("returns null on error", async () => {
+  it("rejects when the geocoder fails, instead of answering that nothing is there", async () => {
     mockMotisReverseGeocode.mockRejectedValue(new Error("server error"));
     const { motisGeocodingService } = await loadModule();
 
-    const result = await motisGeocodingService.reverseGeocode(52.52, 13.37);
-    expect(result).toBeNull();
+    await expect(motisGeocodingService.reverseGeocode(52.52, 13.37)).rejects.toThrow(
+      "server error",
+    );
   });
 });
