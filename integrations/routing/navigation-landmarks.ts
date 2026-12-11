@@ -72,7 +72,7 @@ export function buildLandmarksQuery(points: LandmarkPoint[]): string {
       ),
     )
     .join("");
-  return `[out:json][timeout:25];(${statements})->.l;node.l out tags;way.l out tags geom;rel.l out center tags;`;
+  return `[out:json][timeout:25];(${statements})->.l;node.l->.ln;way.l->.lw;rel.l->.lr;.ln out body;.lw out tags geom;.lr out center tags;`;
 }
 
 export interface OverpassLandmarkElement {
