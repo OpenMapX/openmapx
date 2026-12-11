@@ -1,10 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { appLogger } from "../services/app-logger";
 import { invalidateDataUsePolicy, refreshDataUsePolicy } from "../services/data-use-policy";
-import {
-  loadOsmQuerySettings,
-  recomputeOsmQueryEngineState,
-} from "../services/osm-query-engine-state";
+import { loadOsmQuerySettings } from "../services/osm-query-engine-state";
 import { assertSecretsConfigured } from "../services/secrets";
 import {
   isSecretSetting,
@@ -74,6 +71,15 @@ export async function adminSettingsRoute(app: FastifyInstance) {
 
     await saveSystemSettings(toWrite, adminSession.user.id);
 
+    if (toWrite.some(({ key }) => key.startsWith("osmQuery."))) {
+      // Revoke stale consent before awaiting audit or any other side effect.
+      try {
+        await loadOsmQuerySettings();
+      } catch (error) {
+        request.log.warn({ err: error }, "OSM query settings could not be reloaded after saving");
+      }
+    }
+
     await writeAuditLog({
       actorId: adminSession.user.id,
       targetId: "system",
@@ -88,16 +94,6 @@ export async function adminSettingsRoute(app: FastifyInstance) {
     // a refresh lands, so await one here: by the time this response returns,
     // the new policy is live on every request path.
     invalidateMapSettings();
-    if (toWrite.some(({ key }) => key.startsWith("osmQuery."))) {
-      // The values are saved; a failed reload keeps the last order until the
-      // next save or restart instead of failing the request.
-      try {
-        await loadOsmQuerySettings();
-        recomputeOsmQueryEngineState();
-      } catch (error) {
-        request.log.warn({ err: error }, "OSM query settings could not be reloaded after saving");
-      }
-    }
     invalidateDataUsePolicy();
     await refreshDataUsePolicy();
 

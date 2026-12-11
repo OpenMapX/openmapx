@@ -5,7 +5,10 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 
 const settings = vi.hoisted(() => ({ read: async (_key: string): Promise<unknown> => "auto" }));
-vi.mock("../settings", () => ({ resolveSetting: vi.fn((key: string) => settings.read(key)) }));
+vi.mock("../settings", () => ({
+  resolveSettingValues: async (keys: string[]) =>
+    Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await settings.read(key)]))),
+}));
 
 import { getServiceRegistry, initServiceRegistryAtBoot } from "../service-registry";
 

@@ -1,6 +1,6 @@
 import { services } from "@openmapx/core/server";
 import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
-import { resolveSetting } from "./settings";
+import { resolveSettingValues } from "./settings";
 
 let readRegistry:
   | (() => { services: services.LoadedService[]; appliedIds: ReadonlySet<string> } | undefined)
@@ -11,19 +11,40 @@ export function setOsmQueryRegistryReader(reader: NonNullable<typeof readRegistr
 }
 let settings = { primaryEngine: "auto", publicFallback: false };
 
-/** Resolve outside registry apply: both registry mutation methods stay synchronous. */
+let refreshVersion = 0;
+let pendingOptOuts = 0;
+
+/** SQL can commit long before a migration's host apply returns. Hold the
+ * opt-out across any concurrent refreshes until we can reread committed rows. */
+export function suspendOsmQueryPublicFallback(): () => void {
+  pendingOptOuts++;
+  recomputeOsmQueryEngineState();
+  return () => {
+    pendingOptOuts--;
+  };
+}
+
+/** Close the public leg immediately. Only the newest successful snapshot can reopen it. */
 export async function loadOsmQuerySettings(): Promise<void> {
-  const [primaryEngine, publicFallback] = await Promise.all([
-    resolveSetting("osmQuery.primaryEngine"),
-    resolveSetting("osmQuery.publicFallback"),
-  ]);
-  settings = { primaryEngine: primaryEngine as string, publicFallback: publicFallback as boolean };
+  const version = ++refreshVersion;
+  settings.publicFallback = false;
+  recomputeOsmQueryEngineState();
+  const values = await resolveSettingValues(["osmQuery.primaryEngine", "osmQuery.publicFallback"]);
+  if (version !== refreshVersion) return;
+  settings = {
+    primaryEngine: values["osmQuery.primaryEngine"] as string,
+    publicFallback: values["osmQuery.publicFallback"] === true,
+  };
+  recomputeOsmQueryEngineState();
 }
 
 export function recomputeOsmQueryEngineState(): void {
   const registry = readRegistry?.();
   if (!registry) return;
   setOsmQueryEngineState(
-    services.osmQueryEngineStateFor(registry.services, registry.appliedIds, settings),
+    services.osmQueryEngineStateFor(registry.services, registry.appliedIds, {
+      ...settings,
+      publicFallback: settings.publicFallback && pendingOptOuts === 0,
+    }),
   );
 }

@@ -6,11 +6,23 @@ import {
 } from "@openmapx/core/utils/platform-endpoints";
 import { afterEach, expect, it, vi } from "vitest";
 
-const settings = vi.hoisted(() => ({ primary: "overpass", publicFallback: false }));
+const settings = vi.hoisted(() => ({
+  primary: "overpass",
+  publicFallback: false,
+  wait: Promise.resolve(),
+}));
+const read = vi.hoisted(() =>
+  vi.fn(async () => {
+    const snapshot = {
+      "osmQuery.primaryEngine": settings.primary,
+      "osmQuery.publicFallback": settings.publicFallback,
+    };
+    await settings.wait;
+    return snapshot;
+  }),
+);
 vi.mock("../settings", () => ({
-  resolveSetting: vi.fn(async (key: string) =>
-    key.endsWith("primaryEngine") ? settings.primary : settings.publicFallback,
-  ),
+  resolveSettingValues: read,
 }));
 
 import { loadOsmQuerySettings, recomputeOsmQueryEngineState } from "../osm-query-engine-state";
@@ -95,3 +107,30 @@ it("forwards environment-settable OSM query settings into the API container", ()
 });
 
 // biome-ignore-end lint/suspicious/noTemplateCurlyInString: Compose references
+
+it("an older read completing last cannot restore an opt-in or reorder the engines", async () => {
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
+  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "regol-server:8080");
+  await initServiceRegistry();
+  getServiceRegistry().applyEnabledIds(new Set(["overpass", "regol-server"]));
+  settings.publicFallback = true;
+  settings.primary = "auto";
+  let release!: () => void;
+  settings.wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  read.mockClear();
+  const older = loadOsmQuerySettings();
+  settings.wait = Promise.resolve();
+  settings.publicFallback = false;
+  settings.primary = "overpass";
+  await loadOsmQuerySettings();
+  release();
+  await older;
+  recomputeOsmQueryEngineState();
+  expect(getOsmQueryEngineState()).toMatchObject({
+    engines: [{ serviceId: "overpass" }, { serviceId: "regol-server" }],
+    publicFallback: false,
+  });
+  expect(read).toHaveBeenCalledTimes(2);
+});

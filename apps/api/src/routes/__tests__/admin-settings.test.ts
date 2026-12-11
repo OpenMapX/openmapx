@@ -663,3 +663,27 @@ it("saving osmQuery.primaryEngine through the admin route reorders without a res
   ]);
   setOsmQueryEngineState(null);
 });
+
+it("a failed reload after saving an opt-out revokes the live and cached public fallback", async () => {
+  const state = await import("../../services/osm-query-engine-state");
+  const registry = await import("../../services/service-registry");
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass");
+  selectResolveWith = [{ key: "osmQuery.publicFallback", value: true }];
+  await state.loadOsmQuerySettings();
+  await registry.initServiceRegistry();
+  expect(getOsmQueryEngineState().publicFallback).toBe(true);
+  selectResolveWith = [{ key: "osmQuery.primaryEngine", value: "invalid" }];
+  const response = await app.inject({
+    method: "PATCH",
+    url: "/admin/settings",
+    payload: { "osmQuery.publicFallback": false },
+  });
+  expect(response.statusCode).toBe(200);
+  expect(insertChain.values).toHaveBeenCalledWith(
+    expect.objectContaining({ key: "osmQuery.publicFallback", value: false }),
+  );
+  expect(getOsmQueryEngineState().publicFallback).toBe(false);
+  registry.getServiceRegistry().applyEnabledIds(new Set(["overpass"]));
+  expect(getOsmQueryEngineState().publicFallback).toBe(false);
+  setOsmQueryEngineState(null);
+});

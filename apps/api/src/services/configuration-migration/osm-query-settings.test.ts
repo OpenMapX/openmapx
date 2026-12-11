@@ -1,8 +1,11 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import {
+  getOsmQueryEngineState,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/platform-endpoints";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  load: vi.fn(async () => {}),
-  recompute: vi.fn(),
+  load: vi.fn(),
   persist: vi.fn(),
   warn: vi.fn(),
 }));
@@ -10,9 +13,8 @@ vi.mock("../../account/auth-policy", () => ({ authPolicyKeys: [] }));
 vi.mock("../../process-logger", () => ({ processLogger: { warn: mocks.warn } }));
 // A committed save whose host application failed: the job reports "partial".
 vi.mock("../trusted-config-outcome", () => ({ completeTrustedConfigurationApply: () => false }));
-vi.mock("../osm-query-engine-state", () => ({
-  loadOsmQuerySettings: mocks.load,
-  recomputeOsmQueryEngineState: mocks.recompute,
+vi.mock("../settings", () => ({
+  resolveSettingValues: mocks.load,
 }));
 vi.mock("../administrative-configuration-writer-owner", () => ({
   withAdministrativeConfigurationJob: (_ctx: unknown, run: () => unknown) => run(),
@@ -44,17 +46,35 @@ vi.mock("./staging", () => ({
     value: {
       expectedCurrentRevisionId: null,
       overlay: { changes: [] },
-      settings: { "osmQuery.primaryEngine": "overpass" },
+      settings: { "osmQuery.primaryEngine": "overpass", "osmQuery.publicFallback": false },
     },
   }),
 }));
 
 import type { JobContext } from "../job-runner";
+import {
+  loadOsmQuerySettings,
+  recomputeOsmQueryEngineState,
+  setOsmQueryRegistryReader,
+} from "../osm-query-engine-state";
 import { runConfigurationMigration } from "./apply";
 
-beforeEach(() => {
-  mocks.load.mockReset().mockResolvedValue(undefined);
-  mocks.recompute.mockReset();
+afterEach(() => {
+  setOsmQueryEngineState(null);
+  vi.unstubAllEnvs();
+});
+beforeEach(async () => {
+  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "overpass:80");
+  setOsmQueryRegistryReader(() => ({ services: [], appliedIds: new Set(["overpass"]) }));
+  mocks.load
+    .mockReset()
+    .mockResolvedValue({ "osmQuery.primaryEngine": "auto", "osmQuery.publicFallback": true });
+  await loadOsmQuerySettings();
+  recomputeOsmQueryEngineState();
+  expect(getOsmQueryEngineState().publicFallback).toBe(true);
+  mocks.load
+    .mockClear()
+    .mockResolvedValue({ "osmQuery.primaryEngine": "overpass", "osmQuery.publicFallback": false });
   mocks.persist.mockReset();
   mocks.warn.mockReset();
 });
@@ -92,8 +112,7 @@ it("refreshes committed OSM settings even when later host application fails", as
       kind: "migration",
     }),
   ).rejects.toThrow("host apply failed");
-  expect(mocks.load).toHaveBeenCalledOnce();
-  expect(mocks.recompute).toHaveBeenCalledOnce();
+  expect(getOsmQueryEngineState().publicFallback).toBe(false);
 });
 
 it("a failed settings refresh does not fail a migration that persisted", async () => {
@@ -105,7 +124,7 @@ it("a failed settings refresh does not fail a migration that persisted", async (
   await expect(runConfigurationMigration(jobContext(), input)).resolves.toMatchObject({
     value: { outcome: "partial" },
   });
-  expect(mocks.recompute).not.toHaveBeenCalled();
+  expect(getOsmQueryEngineState().publicFallback).toBe(false);
   expect(mocks.warn).toHaveBeenCalledOnce();
 });
 
@@ -113,4 +132,13 @@ it("a failed settings refresh does not mask the error persisting raised", async 
   mocks.persist.mockRejectedValue(new Error("host apply failed after SQL commit"));
   mocks.load.mockRejectedValue(new Error("settings read failed"));
   await expect(runConfigurationMigration(jobContext(), input)).rejects.toThrow("host apply failed");
+});
+
+it("an imported opt-out blocks public fallback while host apply is still pending", async () => {
+  mocks.persist.mockImplementation(async () => {
+    recomputeOsmQueryEngineState();
+    expect(getOsmQueryEngineState().publicFallback).toBe(false);
+    return { saved: "committed", application: { outcome: "failed" } };
+  });
+  await runConfigurationMigration(jobContext(), input);
 });

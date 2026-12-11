@@ -11,7 +11,7 @@ import {
 } from "../administrative-configuration-writer-owner";
 import { withConfigurationCommitParticipant } from "../configuration-commit-participant";
 import type { JobContext } from "../job-runner";
-import { loadOsmQuerySettings, recomputeOsmQueryEngineState } from "../osm-query-engine-state";
+import { loadOsmQuerySettings, suspendOsmQueryPublicFallback } from "../osm-query-engine-state";
 import {
   discardStagedMigrationPreview,
   persistAndApplyProspectiveConfiguration,
@@ -136,7 +136,12 @@ export async function runConfigurationMigration(ctx: JobContext, input: Migratio
             overlay: scope.overlay,
             signal: ctx.signal,
           });
+          const osmSettings = stage.kind === "migration" ? (plan as MigrationPlan).settings : {};
           const receipt = await (async () => {
+            const resume =
+              osmSettings["osmQuery.publicFallback"] === false
+                ? suspendOsmQueryPublicFallback()
+                : undefined;
             try {
               return await persistAndApplyProspectiveConfiguration(candidate, {
                 coordinatorMode: scope.overlay.coordinatorMode,
@@ -145,17 +150,12 @@ export async function runConfigurationMigration(ctx: JobContext, input: Migratio
             } finally {
               // SQL may have committed even if the later host apply fails. Read only
               // committed values here, never from inside the participant transaction.
-              if (
-                stage.kind === "migration" &&
-                Object.keys((plan as MigrationPlan).settings).some((key) =>
-                  key.startsWith("osmQuery."),
-                )
-              ) {
+              resume?.();
+              if (Object.keys(osmSettings).some((key) => key.startsWith("osmQuery."))) {
                 // A failed refresh neither fails a persisted migration nor
                 // masks the error persisting raised; the last order stands.
                 try {
                   await loadOsmQuerySettings();
-                  recomputeOsmQueryEngineState();
                 } catch (error) {
                   processLogger.warn(
                     { err: error },
