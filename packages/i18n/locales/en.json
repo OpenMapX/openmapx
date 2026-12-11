@@ -2,7 +2,7 @@
   "operationsAttention": {
     "integrationLoadFailed": "Integration {integrationId} failed to load",
     "geocodingEmpty": "No selected geocoding provider is available",
-    "openIntegrations": "Open integrations",
+    "openIntegration": "Open integration",
     "openGeocoding": "Open geocoding"
   },
   "mapContextMenu": {

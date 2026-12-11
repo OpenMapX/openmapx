@@ -49,7 +49,8 @@ export function integrationReadings(input: IntegrationProbeInput): ProbeOutput {
   const failures = new Set<string>();
   for (const { id, loadState } of input.integrations) {
     const key = LOAD_FAILED + id;
-    if (loadState !== "failed" || !ATTENTION_KEY_PATTERN.test(key)) continue;
+    if (loadState !== "failed" && loadState !== "incompatible") continue;
+    if (!ATTENTION_KEY_PATTERN.test(key)) continue;
     failures.add(key);
     const text = OPERATIONS_ITEM_TEXT["integration-load-failed"]({ integrationId: id });
     readings.push({
