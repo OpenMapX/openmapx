@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { findRepoRoot, services } from "@openmapx/core/server";
 import { readCommunityServices } from "./community-service-inventory";
+import { recomputeOsmQueryEngineState, setOsmQueryRegistryReader } from "./osm-query-engine-state";
 
 const {
   APPLIED_SERVICES_ENV,
@@ -129,11 +130,13 @@ class ApiServiceRegistry extends ServiceRegistry {
     appliedIds = new Set(enabledIds);
     hasAppliedSelection = true;
     super.applyEnabledIds(enabledIds);
+    recomputeOsmQueryEngineState();
   }
 
   applyInitialEnabledIds(enabledIds: Set<string>): void {
     appliedIds = new Set(enabledIds);
     super.applyEnabledIds(enabledIds);
+    recomputeOsmQueryEngineState();
   }
 }
 
@@ -162,6 +165,7 @@ export async function initServiceRegistry(options: { strict?: boolean } = {}): P
   // so reloading community manifests does not revert it; when no boot-time env
   // is set, keep reading the on-disk selection as before.
   const baked = parseServiceIdList(process.env[APPLIED_SERVICES_ENV]);
+  registry = next;
   if (hasAppliedSelection && baked !== null) {
     next.applyInitialEnabledIds(new Set(appliedIds));
   } else {
@@ -178,8 +182,8 @@ export async function initServiceRegistry(options: { strict?: boolean } = {}): P
 async function refreshCommunityServices(): Promise<void> {
   const next = await loadRegistry(await readAgentCommunityServices(false));
   if (!registry) return;
-  next.applyInitialEnabledIds(new Set(appliedIds));
   registry = next;
+  next.applyInitialEnabledIds(new Set(appliedIds));
 }
 
 /** The repository a community service was installed from, as the operations agent reports it. */
@@ -262,3 +266,5 @@ export function resolveRequiresForIntegration(
 
   return out;
 }
+
+setOsmQueryRegistryReader(() => ({ services: getServiceRegistry().list(), appliedIds }));

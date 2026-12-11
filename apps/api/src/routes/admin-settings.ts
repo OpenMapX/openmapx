@@ -1,6 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import { appLogger } from "../services/app-logger";
 import { invalidateDataUsePolicy, refreshDataUsePolicy } from "../services/data-use-policy";
+import {
+  loadOsmQuerySettings,
+  recomputeOsmQueryEngineState,
+} from "../services/osm-query-engine-state";
 import { assertSecretsConfigured } from "../services/secrets";
 import {
   isSecretSetting,
@@ -84,6 +88,10 @@ export async function adminSettingsRoute(app: FastifyInstance) {
     // a refresh lands, so await one here: by the time this response returns,
     // the new policy is live on every request path.
     invalidateMapSettings();
+    if (toWrite.some(({ key }) => key.startsWith("osmQuery."))) {
+      await loadOsmQuerySettings();
+      recomputeOsmQueryEngineState();
+    }
     invalidateDataUsePolicy();
     await refreshDataUsePolicy();
 

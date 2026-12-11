@@ -1,3 +1,7 @@
+import {
+  getOsmQueryEngineState,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/platform-endpoints";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -597,4 +601,25 @@ describe("map settings review regressions", () => {
       expect.objectContaining({ key: "basemap.provider", value: "openfreemap" }),
     );
   });
+});
+
+it("saving osmQuery.primaryEngine through the admin route reorders without a restart", async () => {
+  const stateModule = await import("../../services/osm-query-engine-state");
+  const registryModule = await import("../../services/service-registry");
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,custom");
+  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "custom:8080");
+  await stateModule.loadOsmQuerySettings();
+  await registryModule.initServiceRegistry();
+  selectResolveWith = [{ key: "osmQuery.primaryEngine", value: "overpass" }];
+  const response = await app.inject({
+    method: "PATCH",
+    url: "/admin/settings",
+    payload: { "osmQuery.primaryEngine": "overpass" },
+  });
+  expect(response.statusCode).toBe(200);
+  expect(insertChain.values).toHaveBeenCalledWith(
+    expect.objectContaining({ key: "osmQuery.primaryEngine", value: "overpass" }),
+  );
+  expect(getOsmQueryEngineState().engines.map((e) => e.serviceId)).toEqual(["overpass", "custom"]);
+  setOsmQueryEngineState(null);
 });

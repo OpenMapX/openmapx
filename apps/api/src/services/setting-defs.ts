@@ -263,6 +263,29 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     env: true,
     default: "",
   },
+  {
+    group: "map",
+    subgroup: "osmQuery",
+    key: "osmQuery.primaryEngine",
+    label: "Primary OSM query engine",
+    description:
+      "Orders enabled engines only. Auto prefers regol-server, then Overpass. Choosing an engine that is disabled behaves like Auto.",
+    type: "select",
+    options: ["auto", "overpass", "regol-server"],
+    env: true,
+    default: "auto",
+  },
+  {
+    group: "map",
+    subgroup: "osmQuery",
+    key: "osmQuery.publicFallback",
+    label: "Public Overpass fallback",
+    description:
+      "If the self-hosted OSM query engines cannot answer, send the query to the public Overpass API (overpass-api.de, then overpass.kumi.systems). This sends map areas and search terms to those services and is listed in the privacy policy. Without any self-hosted engine, OpenMapX always uses the public Overpass API.",
+    type: "boolean",
+    env: true,
+    default: false,
+  },
   // Data-use policy
   {
     group: "policy",

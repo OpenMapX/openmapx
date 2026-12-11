@@ -449,6 +449,11 @@ export {
   validateServiceManifest,
 } from "./manifest-schema";
 export {
+  isOsmQueryEngineCandidate,
+  orderOsmQueryEngines,
+  osmQueryEngineStateFor,
+} from "./osm-query-engines";
+export {
   type PlatformConfiguration,
   type PlatformField,
   type PlatformValues,

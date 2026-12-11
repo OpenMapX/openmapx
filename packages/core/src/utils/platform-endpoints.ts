@@ -1,3 +1,10 @@
+import { isOsmQueryEngineCoolingDown } from "../places/overpass/fallback";
+
+export {
+  isOsmQueryEngineCoolingDown,
+  markOsmQueryEngineUnavailable,
+} from "../places/overpass/fallback";
+
 import type { PlatformEndpointId } from "@openmapx/extension-contracts";
 import { serviceNetworkAlias } from "../services/core-service-ids";
 
@@ -105,7 +112,8 @@ export function resolvePlatformEndpoint(
     return suffix && trimmed.endsWith(suffix) ? trimmed.slice(0, -suffix.length) : trimmed;
   };
   if (definition.capability) {
-    const engine = getOsmQueryEngineState(env).engines[0];
+    const engines = getOsmQueryEngineState(env).engines;
+    const engine = engines.find((e) => !isOsmQueryEngineCoolingDown(e.serviceId)) ?? engines[0];
     if (engine) return { url: base(engine.url), source: "service" };
   }
   const candidates: Array<[unknown, ResolvedPlatformEndpoint["source"]]> = [

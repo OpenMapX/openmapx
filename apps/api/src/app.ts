@@ -7,6 +7,7 @@ import { handleBackupPruneJob } from "./services/admin-backup-maintenance";
 import { handleComposeRenderJob } from "./services/admin-compose-render";
 import { handleImageStageJob } from "./services/admin-image-staging";
 import { handleReleaseClearJob } from "./services/admin-release-controls";
+import { loadOsmQuerySettings } from "./services/osm-query-engine-state";
 import "@openmapx/core/undici-fetch";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -435,6 +436,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   // Service registry — load service manifests from services/ directory
   // Must run before initIntegrations so requires: blocks can be resolved
   try {
+    await loadOsmQuerySettings();
     await initServiceRegistry();
     server.log.info("Service registry initialized");
   } catch (err) {

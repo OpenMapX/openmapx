@@ -2,6 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { SafeFetchStatusOptions } from "@openmapx/core/server";
+import {
+  markOsmQueryEngineUnavailable,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/platform-endpoints";
 import type { LoadedIntegration } from "@openmapx/integration-framework";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callArg } from "../../test/mock-calls";
@@ -43,6 +47,8 @@ import {
 } from "../integration-health";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../");
+
+afterEach(() => setOsmQueryEngineState(null));
 
 beforeEach(() => {
   coreServerMocks.safeFetchStatus
@@ -108,6 +114,7 @@ describe("integration-health SSRF guard", () => {
   });
 
   afterEach(() => {
+    setOsmQueryEngineState(null);
     vi.restoreAllMocks();
   });
 
@@ -651,6 +658,10 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     ["overlay-hiking", "overlay-hiking:OpenStreetMap Overpass"],
   ])("%s probes the self-hosted Overpass when it is enabled", async (id, statusId) => {
     vi.stubEnv("OVERPASS_URL", "https://overpass.example.org");
+    setOsmQueryEngineState({
+      engines: [{ serviceId: "overpass", url: "http://overpass:80" }],
+      publicFallback: false,
+    });
 
     const statuses = await executeIntegrationHealthCheck(
       manifestIntegration(id, { overpass: "http://overpass:80" }),
@@ -839,6 +850,22 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       url: "geoserver endpoint not configured",
     });
     expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
+  });
+
+  it("health probe for the overpass endpoint uses the first engine not cooling down", async () => {
+    setOsmQueryEngineState({
+      engines: [
+        { serviceId: "regol-health", url: "http://openmapx-regol-health:8080" },
+        { serviceId: "overpass-health", url: "http://openmapx-overpass-health:80" },
+      ],
+      publicFallback: false,
+    });
+    markOsmQueryEngineUnavailable("regol-health");
+    const [status] = await executeIntegrationHealthCheck(manifestIntegration("poi-overpass"));
+    expect(status?.url).toBe("http://openmapx-overpass-health:80/api/status");
+    markOsmQueryEngineUnavailable("overpass-health");
+    const [allDown] = await executeIntegrationHealthCheck(manifestIntegration("poi-overpass"));
+    expect(allDown?.url).toBe("http://openmapx-regol-health:8080/api/status");
   });
 });
 

@@ -929,3 +929,16 @@ revision, commits the current desired settings and prepares hardlinks without
 starting services. Use the guarded service Apply/Update or protected **System → Deployment** or **System → Updates**
 workflow when container replacement is required. Host environment overrides retain
 their ownership and cannot be overwritten through this generation action.
+
+### OSM query engines
+
+`OSM_QUERY_PRIMARY_ENGINE` selects the primary enabled engine: `auto` (default,
+regol-server before Overpass), `overpass` or `regol-server`. Choosing a disabled
+engine behaves like `auto`. The setting is also available as
+`osmQuery.primaryEngine` in the map settings.
+
+`OSM_QUERY_PUBLIC_FALLBACK` (`false` by default), also `osmQuery.publicFallback`,
+allows queries that no self-hosted engine could answer to reach overpass-api.de,
+then overpass.kumi.systems. This sends map areas and search terms to those
+services and is disclosed in the privacy policy. Without a self-hosted engine,
+the existing `OVERPASS_URL` or public default applies regardless of this setting.

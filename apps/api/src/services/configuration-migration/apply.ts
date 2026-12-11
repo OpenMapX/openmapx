@@ -10,6 +10,7 @@ import {
 } from "../administrative-configuration-writer-owner";
 import { withConfigurationCommitParticipant } from "../configuration-commit-participant";
 import type { JobContext } from "../job-runner";
+import { loadOsmQuerySettings, recomputeOsmQueryEngineState } from "../osm-query-engine-state";
 import {
   discardStagedMigrationPreview,
   persistAndApplyProspectiveConfiguration,
@@ -134,10 +135,26 @@ export async function runConfigurationMigration(ctx: JobContext, input: Migratio
             overlay: scope.overlay,
             signal: ctx.signal,
           });
-          const receipt = await persistAndApplyProspectiveConfiguration(candidate, {
-            coordinatorMode: scope.overlay.coordinatorMode,
-            signal: ctx.signal,
-          });
+          const receipt = await (async () => {
+            try {
+              return await persistAndApplyProspectiveConfiguration(candidate, {
+                coordinatorMode: scope.overlay.coordinatorMode,
+                signal: ctx.signal,
+              });
+            } finally {
+              // SQL may have committed even if the later host apply fails. Read only
+              // committed values here, never from inside the participant transaction.
+              if (
+                stage.kind === "migration" &&
+                Object.keys((plan as MigrationPlan).settings).some((key) =>
+                  key.startsWith("osmQuery."),
+                )
+              ) {
+                await loadOsmQuerySettings();
+                recomputeOsmQueryEngineState();
+              }
+            }
+          })();
           let outcome: MigrationResult["outcome"];
           if (completeTrustedConfigurationApply(receipt.application)) {
             await ctx.checkpoint({
