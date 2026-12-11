@@ -116,16 +116,13 @@ function PlatformOrderedRequireRow({ req }: { req: RequireEntry & { capability: 
           </Typography>
         )}
       </Typography>
-      <Alert
-        severity="info"
-        sx={{ flex: 1, py: 0 }}
-        action={
+      <Alert severity="info" sx={{ flex: 1, py: 0 }}>
+        <Stack sx={{ alignItems: "flex-start" }}>
+          <span>{t("platformOrderedCapability")}</span>
           <Button component={Link} href={OSM_QUERY_SETTINGS_HREF} size="small">
             {t("openOsmQuerySettings")}
           </Button>
-        }
-      >
-        {t("platformOrderedCapability")}
+        </Stack>
       </Alert>
     </Stack>
   );
