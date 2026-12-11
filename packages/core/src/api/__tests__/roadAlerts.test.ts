@@ -42,6 +42,17 @@ describe("fetchRoadAlerts", () => {
     ]);
   });
 
+  it("preserves the answering instance on each alert, including an explicit empty receipt", async () => {
+    const alerts = [{ id: "stop:1" }, { id: "stop:2" }];
+    for (const contributors of [[{ sourceId: "overpass-kumi", name: "Overpass Kumi" }], []]) {
+      respond({ alerts, contributors });
+      expect((await fetchRoadAlerts(BBOX)).map((alert) => alert.contributors)).toEqual([
+        contributors,
+        contributors,
+      ]);
+    }
+  });
+
   it("gives an alert without road information no roads", async () => {
     // An answer cached before the server described each alert's roads.
     respond({ alerts: [{ id: "stop:1", type: "stop", lat: 51.2, lng: 6.61 }] });
