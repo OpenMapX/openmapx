@@ -273,7 +273,26 @@ export async function runEvPlan(
     const baseDirections = await routingProvider.getRoute(args.waypoints, "driving", routingOpts);
     const baseRoute =
       baseDirections.routes[baseDirections.activeRouteIndex] ?? baseDirections.routes[0];
-    if (!baseRoute) throw Object.assign(new Error("no base route"), { status: 502 });
+    if (!baseRoute) {
+      // The engine connected no route between the ends. That is an answer, as
+      // it is for plain directions: the caller may still ask another engine,
+      // and a client shows "no route" rather than an outage.
+      return {
+        routes: [],
+        activeRouteIndex: 0,
+        waypoints: args.waypoints,
+        provider: resolved.integrationId,
+        roadConditionImpact: await verifyRouteTraffic(
+          ctx,
+          [],
+          responseRoadConditionImpact,
+          resolved.integrationId,
+        ),
+        stops: [],
+        totals: { contributors: [], driveSeconds: 0, chargeSeconds: 0, energyKwh: 0 },
+        warnings: [],
+      };
+    }
 
     const sites = chargingSites(ctx);
     let partialChargerData = false;

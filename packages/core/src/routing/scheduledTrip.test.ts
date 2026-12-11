@@ -84,11 +84,11 @@ describe("planScheduledTrip forward", () => {
     });
   });
 
-  it("stops at a failing leg and reports it as unreachable", async () => {
+  it("stops at a leg without a route and reports it as unreachable", async () => {
     const result = await planScheduledTrip({
       resolved: resolved([stop(0), stop(1), stop(2)]),
       forward: async (legIndex) => {
-        if (legIndex === 1) throw new Error("no route");
+        if (legIndex === 1) return null;
         return { seconds: HOUR, payload: legIndex };
       },
     });
@@ -100,6 +100,19 @@ describe("planScheduledTrip forward", () => {
     expect(result.legPayloads).toEqual([0]);
     expect(result.schedule.legs).toHaveLength(1);
     expect(result.schedule.arrival).toBe("2026-09-01T10:00:00+02:00");
+  });
+
+  it("fails rather than call a leg that could not be answered unreachable", async () => {
+    const outage = new Error("routing engine unavailable");
+    await expect(
+      planScheduledTrip({
+        resolved: resolved([stop(0), stop(1), stop(2)]),
+        forward: async (legIndex) => {
+          if (legIndex === 1) throw outage;
+          return { seconds: HOUR };
+        },
+      }),
+    ).rejects.toBe(outage);
   });
 
   it("rejects a forward solve with no forward oracle", async () => {
@@ -145,7 +158,7 @@ describe("planScheduledTrip backward", () => {
         },
       ),
       backward: async (legIndex) => {
-        if (legIndex === 0) throw new Error("no route");
+        if (legIndex === 0) return null;
         return { seconds: HOUR };
       },
     });

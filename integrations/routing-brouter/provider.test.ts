@@ -9,12 +9,22 @@ const points: [number, number][] = [
   [6.09, 50.777],
   [6.1, 50.78],
 ];
+const ok = (body: unknown) => ({
+  status: 200,
+  headers: { "content-type": "application/vnd.geo+json" },
+  body: JSON.stringify(body),
+});
+const refused = (status: number, reason: string) => ({
+  status,
+  headers: { "content-type": "text/plain" },
+  body: `${reason}\n`,
+});
 function context() {
   return {
     config: {},
     getRequiredService: vi.fn(() => null),
     registerRoutingProvider: vi.fn(),
-    http: { get: vi.fn().mockResolvedValue(fixture) },
+    http: { getText: vi.fn().mockResolvedValue(ok(fixture)) },
   } as unknown as IntegrationContext;
 }
 describe("optional BRouter provider", () => {
@@ -46,7 +56,7 @@ describe("optional BRouter provider", () => {
       bikeProfile,
       alternatives: false,
     });
-    expect(ctx.http.get).toHaveBeenCalledWith(
+    expect(ctx.http.getText).toHaveBeenCalledWith(
       "http://brouter:17777/brouter",
       expect.objectContaining({
         params: expect.objectContaining({ profile, timode: 2 }),
@@ -72,7 +82,7 @@ describe("optional BRouter provider", () => {
       ],
       alternatives: false,
     });
-    expect(ctx.http.get).toHaveBeenCalledWith(
+    expect(ctx.http.getText).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({
         params: expect.objectContaining({
@@ -95,23 +105,52 @@ describe("optional BRouter provider", () => {
   });
   it("keeps the main route when an alternative fails", async () => {
     const ctx = context();
-    vi.mocked(ctx.http.get)
-      .mockResolvedValueOnce(fixture)
+    vi.mocked(ctx.http.getText)
+      .mockResolvedValueOnce(ok(fixture))
       .mockRejectedValueOnce(new Error("timeout"));
     const result = await createBrouterProvider(ctx, "http://brouter:17777").getRoute(
       points,
       "cycling",
     );
     expect(result.routes).toHaveLength(1);
-    expect(ctx.http.get).toHaveBeenCalledTimes(2);
+    expect(ctx.http.getText).toHaveBeenCalledTimes(2);
   });
-  it("propagates primary timeout and no-route errors", async () => {
+  it("propagates a primary timeout and an unreadable answer", async () => {
     const ctx = context();
-    vi.mocked(ctx.http.get).mockRejectedValueOnce(new Error("timeout"));
+    vi.mocked(ctx.http.getText).mockRejectedValueOnce(new Error("timeout"));
     const p = createBrouterProvider(ctx, "http://brouter:17777");
     await expect(p.getRoute(points, "cycling")).rejects.toThrow("timeout");
-    vi.mocked(ctx.http.get).mockResolvedValue({ features: [] });
+    vi.mocked(ctx.http.getText).mockResolvedValue(ok({ features: [] }));
     await expect(p.getRoute(points, "cycling")).rejects.toThrow(/route/);
+  });
+  it.each([
+    "target island detected for section 0",
+    "start island detected for section 2",
+    "from-position not mapped in existing datafile",
+    "via1-position not mapped in existing datafile",
+    "no track found",
+    "no track found at pass=1",
+  ])("answers no routes when BRouter says %j", async (reason) => {
+    const ctx = context();
+    vi.mocked(ctx.http.getText).mockResolvedValue(refused(400, reason));
+    const result = await createBrouterProvider(ctx, "http://brouter:17777").getRoute(
+      points,
+      "cycling",
+    );
+    expect(result).toEqual({ waypoints: points, routes: [], activeRouteIndex: 0 });
+    expect(ctx.http.getText).toHaveBeenCalledOnce();
+  });
+  it.each([
+    [400, "datafile E5_N45.rd5 not found"],
+    [400, "operation killed by thread-priority-watchdog after 31 seconds"],
+    [500, "no track found"],
+    [503, "Service Unavailable"],
+  ])("fails for a %i answer saying %j", async (status, reason) => {
+    const ctx = context();
+    vi.mocked(ctx.http.getText).mockResolvedValue(refused(status, reason));
+    await expect(
+      createBrouterProvider(ctx, "http://brouter:17777").getRoute(points, "cycling"),
+    ).rejects.toThrow(`BRouter error ${status}`);
   });
 });
 
@@ -123,7 +162,7 @@ it("falls through for unsupported strong gravel hill avoidance before any HTTP r
       bikeHillPreference: "strongly-avoid",
     }),
   ).rejects.toThrow(/hill/);
-  expect(ctx.http.get).not.toHaveBeenCalled();
+  expect(ctx.http.getText).not.toHaveBeenCalled();
 });
 
 it.each([{ bikePreferSmoothSurfaces: true }, { bikeSpeedKmh: 19.5 }])(
@@ -133,6 +172,6 @@ it.each([{ bikePreferSmoothSurfaces: true }, { bikeSpeedKmh: 19.5 }])(
     await expect(
       createBrouterProvider(ctx, "http://brouter:17777").getRoute(points, "cycling", options),
     ).rejects.toThrow(/preference/);
-    expect(ctx.http.get).not.toHaveBeenCalled();
+    expect(ctx.http.getText).not.toHaveBeenCalled();
   },
 );

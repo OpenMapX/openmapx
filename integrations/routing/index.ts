@@ -1189,13 +1189,21 @@ export function setup(ctx: HostIntegrationContext): void {
           requireTimeAware: Boolean(planArgs.departAt),
         });
         let result: Awaited<ReturnType<typeof runEvPlan>> | undefined;
+        // An engine that finds no route says so; the next one may still route
+        // the trip, so its answer is kept until none does.
+        let noRoute: Awaited<ReturnType<typeof runEvPlan>> | undefined;
         let lastError: unknown;
         for (const resolved of chain) {
           try {
             // Re-run the entire plan for the next provider. This makes the base
             // route, charger matrix, and final route use one provider and one
             // freshly evaluated road-condition request contract.
-            result = await runEvPlan(ctx, () => [resolved], planArgs);
+            const planned = await runEvPlan(ctx, () => [resolved], planArgs);
+            if (planned.routes.length === 0) {
+              noRoute ??= planned;
+              continue;
+            }
+            result = planned;
             break;
           } catch (error) {
             if ((error as { status?: number }).status === 400) throw error;
@@ -1206,6 +1214,7 @@ export function setup(ctx: HostIntegrationContext): void {
             );
           }
         }
+        result ??= noRoute;
         if (!result) {
           throw lastError ?? Object.assign(new Error("no routing provider"), { status: 503 });
         }
