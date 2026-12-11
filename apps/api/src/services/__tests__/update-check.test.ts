@@ -449,6 +449,22 @@ describe("a run of the update check", () => {
     expect(store.row?.lastError).not.toContain("Operations request failed");
   });
 
+  it("keeps the public error and class when the filter drops the diagnostic", async () => {
+    due();
+    agent.jobStatus = {
+      state: "failed",
+      errorClass: "runtime",
+      failureResult: {
+        diagnostics: {
+          tail: [{ stream: "stderr", message: "DETAIL: private" }],
+          truncated: false,
+        },
+      },
+    };
+    await runUpdateCheck({ signal });
+    expect(store.row?.lastError).toBe(`${OPS_PUBLIC_ERROR_MESSAGES.runtime} (runtime)`);
+  });
+
   it("writes last_error and keeps last_success_at on failure", async () => {
     due();
     agent.resolveError = new Error("registry unreachable");

@@ -146,7 +146,11 @@ function describeFailure(error: unknown): string {
             : OPS_PUBLIC_ERROR_MESSAGES[error.errorClass];
     text = `${said} (${error.errorClass})`;
   } else text = error instanceof Error ? error.message : "The update check failed";
-  return sanitizeLogString(filterText(text, {})).slice(0, LAST_ERROR_LENGTH);
+  const filtered = sanitizeLogString(filterText(text, {})).trim();
+  if (filtered) return filtered.slice(0, LAST_ERROR_LENGTH);
+  return error instanceof ApiOpsError
+    ? `${OPS_PUBLIC_ERROR_MESSAGES[error.errorClass]} (${error.errorClass})`
+    : "The update check failed";
 }
 
 function interrupted(error: unknown): boolean {
