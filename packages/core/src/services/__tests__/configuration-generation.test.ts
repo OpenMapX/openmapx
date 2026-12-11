@@ -933,7 +933,9 @@ it("checks the previous host retention from the commit environment before adopti
   };
   vi.stubEnv("RETENTION_BACKUP_DAYS", "0");
   try {
-    await expect(commitConfigurationGeneration(options)).rejects.toThrow();
+    await expect(commitConfigurationGeneration(options)).rejects.toThrow(
+      "Too small: expected number to be >=1",
+    );
     expect(currentConfigurationGeneration(infraDir)).toBeNull();
     await commitConfigurationGeneration({ ...options, env: { RETENTION_BACKUP_DAYS: "14" } });
     expect(currentConfigurationGeneration(infraDir)).not.toBeNull();
