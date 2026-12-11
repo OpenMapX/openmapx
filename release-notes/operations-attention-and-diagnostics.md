@@ -173,9 +173,13 @@ busy does not count and resolves its item, and every other failure counts.
 Three unhealthy readings after the last allowed attempt, the critical item
 `service-watchdog-exhausted:<id>` is raised, and the watchdog leaves the
 service alone until it has been healthy for ten readings, the setting is
-turned off, or the service is disabled or removed. The operations agent now
-also refuses `service.restart` while a `backup restore-instance` run is open,
-as it already refused starting services.
+turned off, or the service is disabled or removed. A watchdog restart that
+waited in the queue does nothing when the service is no longer running by the
+time it runs. The operations agent and `openmapx services restart` now also
+refuse restarts while a `backup restore-instance` run is open, as they already
+refused starting services. Such a refused restart shows as a failed job, and
+the watchdog counts its refused restarts, so it may give up on a service until
+the run is completed; the item then clears after ten healthy readings.
 
 **Storage, job, integration and certificate items.** The sweep also raises:
 

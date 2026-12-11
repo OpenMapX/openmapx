@@ -1185,10 +1185,15 @@ the `openmapx control resolve --op <key> --as failed` it prints, then
 `--resume` again.
 
 While the run is open, nothing else starts the stack: `openmapx compose up`,
-`compose render`, `services start` and the operations agent refuse with "A
-restore is in progress; run `openmapx backup restore-instance <name> --resume`,
-or reset." The message names the run's backup in place of `<name>` when the
-progress file gives it. `openmapx backup replay-erasures` refuses too, because
+`compose render`, `services start`, `services restart` and the operations
+agent, for starts and restarts alike, refuse with "A restore is in progress;
+run `openmapx backup restore-instance <name> --resume`, or reset." The message
+names the run's backup in place of `<name>` when the progress file gives it.
+In the admin area a refused restart shows only as a failed job. The watchdog's
+refused restarts count against its three restarts an hour, so it may raise
+**The watchdog gave up restarting** for a service until the run is completed
+and the service has been healthy for ten minutes; the item then clears by
+itself. `openmapx backup replay-erasures` refuses too, because
 the resume
 restores the rest of the backup before it replays. A run stopped after the
 platform database was swapped in leaves the replay marker, so the API refuses

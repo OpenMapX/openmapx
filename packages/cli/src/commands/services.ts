@@ -417,6 +417,13 @@ export function registerServicesCommands(program: Command): void {
         log.err("No services selected. Pass <ids...> or --preset.");
         completeCliCommand(1);
       }
+      // A restart starts containers again, so it waits for an open restore-instance run as start does.
+      try {
+        coreServices.assertNoRestoreInProgress(repoPaths().infraDir);
+      } catch (error) {
+        log.err((error as Error).message);
+        completeCliCommand(1);
+      }
       completeCliCommand(
         await leasedHostEffect("services.restart", allIds, () =>
           dockerComposeStream(["restart", ...allIds]),

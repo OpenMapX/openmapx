@@ -1388,8 +1388,15 @@ dbDescribe("stored attention list", () => {
     // The administrators a case inserted, deleted before the next case. The
     // database refuses to remove its last active administrator, so a keeper
     // without an address stays, and earlier blocks' administrators are banned
-    // once so that they receive nothing here.
+    // once, without an expiry, so that they receive nothing here. The cases
+    // still count only the mail sent to their own `@example.net` recipients.
     const inserted: string[] = [];
+    const ownMail = () =>
+      sendEmail.mock.calls.map(([mail]) => mail).filter((mail) => mail.to.endsWith("@example.net"));
+    const ownRecipients = () =>
+      ownMail()
+        .map((mail) => mail.to)
+        .sort();
     async function insertUsers(rows: (typeof user.$inferInsert)[]) {
       await fixture.db.insert(user).values(rows);
       inserted.push(...rows.map((row) => row.id));
@@ -1410,7 +1417,9 @@ dbDescribe("stored attention list", () => {
       await fixture.db
         .insert(user)
         .values({ id: "notify-keeper", name: "Keeper", email: "", role: "admin" });
-      await fixture.sql`UPDATE "user" SET banned = true WHERE role = 'admin' AND id <> 'notify-keeper'`;
+      await fixture.sql`
+        UPDATE "user" SET banned = true, ban_expires = NULL
+        WHERE role = 'admin' AND id <> 'notify-keeper'`;
     });
 
     async function rows(filter: { channel?: string; key?: string; severity?: string } = {}) {
@@ -1473,8 +1482,12 @@ dbDescribe("stored attention list", () => {
           title: "Disk space low (data)",
         }),
       ]);
-      expect(sendEmail).toHaveBeenCalledTimes(1);
-      expect(sendEmail.mock.calls[0]?.[0].text).toContain("Critical: Disk space low (data)");
+      expect(ownMail()).toEqual([
+        expect.objectContaining({
+          to: "a@example.net",
+          text: expect.stringContaining("Critical: Disk space low (data)"),
+        }),
+      ]);
     });
 
     it("sends one warning when an escalation drops back inside the delay", async () => {
@@ -1492,7 +1505,12 @@ dbDescribe("stored attention list", () => {
       expect(sendWebhook.mock.calls[0]?.[1].items).toEqual([
         expect.objectContaining({ severity: "warning" }),
       ]);
-      expect(sendEmail.mock.calls[0]?.[0].text).toContain("Warning: Disk space low (data)");
+      expect(ownMail()).toEqual([
+        expect.objectContaining({
+          to: "a@example.net",
+          text: expect.stringContaining("Warning: Disk space low (data)"),
+        }),
+      ]);
       advance(180_000);
       expect(await dispatchAttentionNotifications(deps())).toMatchObject({
         sent: 0,
@@ -1503,7 +1521,7 @@ dbDescribe("stored attention list", () => {
         "downgraded",
       ]);
       expect(sendWebhook).toHaveBeenCalledTimes(1);
-      expect(sendEmail).toHaveBeenCalledTimes(1);
+      expect(ownMail()).toHaveLength(1);
     });
 
     it("keeps the webhook delivering when the mail channel throws, and retries the mail to failure", async () => {
@@ -1548,7 +1566,7 @@ dbDescribe("stored attention list", () => {
       sendEmail.mockReset().mockResolvedValue(undefined);
       advance(301_000);
       expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 2 });
-      expect(sendEmail).toHaveBeenCalledTimes(2);
+      expect(ownRecipients()).toEqual(["a@example.net", "b@example.net"]);
     });
 
     it("passes its signal to the webhook and leaves an aborted call's claim to the stale rule", async () => {
@@ -1598,12 +1616,8 @@ dbDescribe("stored attention list", () => {
         failed: 0,
         canceled: 0,
       });
-      expect(sendEmail).toHaveBeenCalledTimes(2);
-      expect(sendEmail.mock.calls.map(([mail]) => mail.to).sort()).toEqual([
-        "a@example.net",
-        "b@example.net",
-      ]);
-      expect(sendEmail.mock.calls[0]?.[0]).toMatchObject({
+      expect(ownRecipients()).toEqual(["a@example.net", "b@example.net"]);
+      expect(ownMail()[0]).toMatchObject({
         subject: "[OpenMapX] 2 problems need attention",
         disclosure: { operationCode: "admin-operations-alert" },
       });
@@ -1640,7 +1654,7 @@ dbDescribe("stored attention list", () => {
         advance(wait);
         await dispatchAttentionNotifications(deps());
       }
-      expect(sendEmail).toHaveBeenCalledTimes(10);
+      expect(ownMail()).toHaveLength(10);
       expect((await rows({ channel: "email" }))[0]).toMatchObject({
         status: "failed",
         attempts: 5,
@@ -1719,7 +1733,11 @@ dbDescribe("stored attention list", () => {
       await raiseAttention(disk("warning"), fixture.db);
       advance(300_000);
       expect(
-        await dispatchAttentionNotifications({ ...deps(), sendWebhook: undefined }),
+        await dispatchAttentionNotifications({
+          ...deps(),
+          sendWebhook: undefined,
+          recipients: async () => [],
+        }),
       ).toMatchObject({ sent: 1, canceled: 1 });
       expect(defaultWebhookSender).toHaveBeenCalledTimes(1);
       expect(defaultWebhookSender.mock.calls[0]?.[0]).toBe("https://ntfy.example/t");

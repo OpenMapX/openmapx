@@ -6,7 +6,11 @@ import { db } from "../db";
 import { adminJob, attentionItem } from "../db/schema";
 import { processLogger } from "../process-logger";
 import { readProjection } from "./admin-job-projection";
-import { type InspectRead, readCachedServicesInspect } from "./agent-read-cache";
+import {
+  type InspectRead,
+  readCachedServicesInspect,
+  readServicesInspect,
+} from "./agent-read-cache";
 import { raiseAttention, resolveAttention } from "./attention";
 import {
   createDatabaseObservationStore,
@@ -254,15 +258,53 @@ export function databaseWatchdogDeps(
   };
 }
 
-async function defaultHostBusy(): Promise<boolean> {
-  if (await hasActiveMaintenance()) return true;
-  const { readReleaseStatus } = await import("./release-status");
+/**
+ * Whether the host is busy for the watchdog: a job of the maintenance slot is
+ * active, an update is open, or the agent cannot tell. The open-update guard
+ * lets jobs without an actor through, so this is the watchdog's own check;
+ * the release status is asked afresh every time, since an earlier "not open"
+ * answer goes stale once an update's helper settles.
+ */
+export async function defaultHostBusy(
+  sources: {
+    maintenance?: () => Promise<boolean>;
+    releaseStatus?: () => Promise<{ open: boolean } | { unavailable: true }>;
+  } = {},
+): Promise<boolean> {
+  if (await (sources.maintenance ?? (() => hasActiveMaintenance()))()) return true;
   try {
-    const status = await readReleaseStatus({ maxAgeMs: 60_000 });
+    const status = await (
+      sources.releaseStatus ?? (async () => (await import("./release-status")).readReleaseStatus())
+    )();
     return "unavailable" in status || status.open;
   } catch {
     return true;
   }
+}
+
+/**
+ * Whether a queued watchdog restart is still wanted when it runs: the service
+ * may have been stopped meanwhile outside the job queue (the host CLI). Only
+ * a first run is checked; a job resumed with an agent operation already
+ * recorded goes on, and so does one whose inspection the agent cannot answer,
+ * since the agent then refuses or fails the restart itself.
+ */
+export async function watchdogRestartStillWanted(
+  serviceId: string,
+  job: { observationOnly?: boolean; protocol?: { operations?: unknown } },
+  inspect: () => Promise<InspectRead> = readServicesInspect,
+): Promise<boolean> {
+  if (job.observationOnly) return true;
+  try {
+    if (Object.keys(readProjection(job.protocol).operations).length > 0) return true;
+  } catch {
+    return true;
+  }
+  const read = await inspect();
+  if (!read.ok) return true;
+  return read.result.services.some(
+    (entry) => entry.serviceId === serviceId && entry.state === "running",
+  );
 }
 
 function defaultDeps(): WatchdogDeps {
@@ -289,7 +331,7 @@ function defaultDeps(): WatchdogDeps {
           ),
         }));
     },
-    hostBusy: defaultHostBusy,
+    hostBusy: () => defaultHostBusy(),
   };
 }
 
@@ -406,14 +448,16 @@ export async function runWatchdog(
         if ((refusal === null || refusal === "budget-spent") && (await isHostBusy()))
           refusal = "paused";
         if (refusal === null && unhealthy) {
+          // The reset comes first: a crash or a failed enqueue after it only
+          // delays the next attempt by three readings, never brings it early.
+          const reset: StoredObservation = { ...unhealthy, badCount: 0, goodCount: 0 };
+          await deps.store.write(reset);
+          observations.set(unhealthyKey, reset);
           const jobId = await deps.enqueue(
             "service.restart",
             { service: serviceId, initiator: "watchdog" },
             null,
           );
-          const reset: StoredObservation = { ...unhealthy, badCount: 0, goodCount: 0 };
-          await deps.store.write(reset);
-          observations.set(unhealthyKey, reset);
           const text = OPERATIONS_ITEM_TEXT["service-watchdog-restarted"]({ serviceId, jobId });
           await deps.raise({
             key: restartedKey,

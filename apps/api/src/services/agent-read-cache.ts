@@ -120,21 +120,28 @@ function cachedRead<T>(ttlMs: number, keep: (value: T) => boolean) {
 const inspectCache = cachedRead<InspectRead>(SERVICES_INSPECT_CACHE_MS, () => true);
 const statsCache = cachedRead<StatsRead | null>(SERVICES_STATS_CACHE_MS, (value) => !!value);
 
+async function fetchServicesInspect(at: () => number): Promise<InspectRead> {
+  try {
+    const result = await executeAndWait(
+      createApiOpsClient(),
+      { kind: "services.inspect" },
+      createDurableOpsKey("admin.services.inspect", "current"),
+      { signal: AbortSignal.timeout(SERVICES_INSPECT_TIMEOUT_MS) },
+    );
+    return { ok: true, result, at: at() };
+  } catch (error) {
+    return { ok: false, ...classifyAgentReadFailure(error), at: at() };
+  }
+}
+
 /** The services' inspection, at most 10 seconds old; a failure is kept as long. */
 export function readCachedServicesInspect(now: () => number = Date.now): Promise<InspectRead> {
-  return inspectCache.read(async (at) => {
-    try {
-      const result = await executeAndWait(
-        createApiOpsClient(),
-        { kind: "services.inspect" },
-        createDurableOpsKey("admin.services.inspect", "current"),
-        { signal: AbortSignal.timeout(SERVICES_INSPECT_TIMEOUT_MS) },
-      );
-      return { ok: true, result, at: at() };
-    } catch (error) {
-      return { ok: false, ...classifyAgentReadFailure(error), at: at() };
-    }
-  }, now);
+  return inspectCache.read(fetchServicesInspect, now);
+}
+
+/** The services' inspection asked of the agent now, for a decision that must not act on an older one. */
+export function readServicesInspect(): Promise<InspectRead> {
+  return fetchServicesInspect(Date.now);
 }
 
 /**

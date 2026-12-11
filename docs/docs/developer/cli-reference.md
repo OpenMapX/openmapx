@@ -537,7 +537,7 @@ that did not finish, and takes over the host lease of an interrupted run whose
 launcher container is gone; `--yes` answers yes when it asks whether the newest
 backup in the store is the newest anywhere; `--local-release` restores a backup
 made by a locally built release with this CLI. While the progress file has no
-completion time, renders and starts refuse. See
+completion time, renders, starts and restarts refuse. See
 [Rebuild on a new host](../administration/backup-and-restore.md#rebuild-on-a-new-host).
 
 ## `cache`

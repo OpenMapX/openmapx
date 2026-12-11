@@ -30,6 +30,11 @@ vi.mock("../service-preparation", () => ({
 vi.mock("../service-registry.js", () => ({
   getServiceRegistry: () => ({ get: registryGet }),
 }));
+const readServicesInspect = vi.fn();
+vi.mock("../agent-read-cache.js", async (importActual) => ({
+  ...(await importActual<typeof import("../agent-read-cache.js")>()),
+  readServicesInspect: (...args: unknown[]) => readServicesInspect(...args),
+}));
 
 let serviceApply: typeof import("../admin-ops.js").serviceApply;
 let serviceRestart: typeof import("../admin-ops.js").serviceRestart;
@@ -108,6 +113,36 @@ describe("admin service authority split", () => {
     await expect(serviceRestart("community-weather", context())).rejects.toThrow("is disabled");
     expect(dockerComposeAction).not.toHaveBeenCalled();
     expect(executeAdminJobOperation).not.toHaveBeenCalled();
+  });
+
+  it("skips a queued watchdog restart of a service stopped meanwhile, and asks only for the watchdog's", async () => {
+    registryGet.mockReturnValue({ manifest: { id: "photon" }, enabled: true, isBuiltIn: true });
+    const inspectWith = (state: string) => ({
+      ok: true,
+      result: { services: [{ serviceId: "photon", state, actions: {} }] },
+      at: 1,
+    });
+    const watchdogJob = () => ({
+      ...context(),
+      payload: { service: "photon", initiator: "watchdog" },
+    });
+
+    readServicesInspect.mockResolvedValue(inspectWith("stopped"));
+    const stopped = watchdogJob();
+    await serviceRestart("photon", stopped);
+    expect(executeAdminJobOperation).not.toHaveBeenCalled();
+    expect(stopped.log).toHaveBeenCalledWith(
+      "photon is no longer running; the watchdog does not restart it.",
+    );
+
+    readServicesInspect.mockResolvedValue(inspectWith("running"));
+    await serviceRestart("photon", watchdogJob());
+    expect(executeAdminJobOperation).toHaveBeenCalledTimes(1);
+
+    readServicesInspect.mockClear();
+    await serviceRestart("photon", context());
+    expect(readServicesInspect).not.toHaveBeenCalled();
+    expect(executeAdminJobOperation).toHaveBeenCalledTimes(2);
   });
 
   it("denies unknown services before any operation is submitted", async () => {

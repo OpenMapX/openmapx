@@ -7,6 +7,7 @@ import { runOperationsSweep } from "../operations-sweep";
 import {
   countWatchdogRestarts,
   createWatchdogHooks,
+  defaultHostBusy,
   refusedAsBusy,
   WATCHDOG_BUDGET,
   WATCHDOG_EXCLUDED_SERVICE_IDS,
@@ -15,6 +16,7 @@ import {
   type WatchdogCandidate,
   type WatchdogDeps,
   watchdogRefusal,
+  watchdogRestartStillWanted,
 } from "../operations-watchdog";
 import { memoryStore, projectionWith } from "./sweep-harness";
 
@@ -141,6 +143,95 @@ describe("refusedAsBusy", () => {
   });
 });
 
+describe("defaultHostBusy", () => {
+  const quiet = async () => false;
+
+  it("is busy while an update is open, the agent cannot tell, or a maintenance job is active", async () => {
+    expect(
+      await defaultHostBusy({ maintenance: quiet, releaseStatus: async () => ({ open: true }) }),
+    ).toBe(true);
+    expect(
+      await defaultHostBusy({
+        maintenance: quiet,
+        releaseStatus: async () => ({ unavailable: true }),
+      }),
+    ).toBe(true);
+    expect(
+      await defaultHostBusy({
+        maintenance: quiet,
+        releaseStatus: async () => {
+          throw new Error("agent unreachable");
+        },
+      }),
+    ).toBe(true);
+    const releaseStatus = vi.fn(async () => ({ open: false }));
+    expect(await defaultHostBusy({ maintenance: async () => true, releaseStatus })).toBe(true);
+    expect(releaseStatus).not.toHaveBeenCalled();
+    expect(await defaultHostBusy({ maintenance: quiet, releaseStatus })).toBe(false);
+  });
+
+  it("asks the release status afresh on every check", async () => {
+    let open = false;
+    const releaseStatus = vi.fn(async () => ({ open }));
+    expect(await defaultHostBusy({ maintenance: quiet, releaseStatus })).toBe(false);
+    open = true;
+    expect(await defaultHostBusy({ maintenance: quiet, releaseStatus })).toBe(true);
+    expect(releaseStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["an open update", async () => ({ open: true })],
+    ["an unavailable status", async () => ({ unavailable: true as const })],
+    [
+      "a failing status read",
+      async (): Promise<{ open: boolean }> => {
+        throw new Error("agent unreachable");
+      },
+    ],
+  ])("stops the restart for %s", async (_label, releaseStatus) => {
+    const s = scenario({
+      hostBusy: () => defaultHostBusy({ maintenance: quiet, releaseStatus }),
+    });
+    await s.sweep(1, healthy("photon", "c1"));
+    await s.sweep(5, unhealthy("photon", "c1"));
+    expect(s.enqueue).not.toHaveBeenCalled();
+  });
+});
+
+describe("watchdogRestartStillWanted", () => {
+  const inspectOf =
+    (state: string): (() => Promise<InspectRead>) =>
+    async () =>
+      ({
+        ok: true,
+        result: { services: [{ serviceId: "photon", state, actions: ACTIONS }] },
+        at: 1,
+      }) as InspectRead;
+
+  it("runs only while the service still runs", async () => {
+    expect(await watchdogRestartStillWanted("photon", {}, inspectOf("running"))).toBe(true);
+    expect(await watchdogRestartStillWanted("photon", {}, inspectOf("stopped"))).toBe(false);
+    expect(await watchdogRestartStillWanted("otp", {}, inspectOf("running"))).toBe(false);
+  });
+
+  it("lets a resumed job and an unanswered inspection go on", async () => {
+    const stopped = inspectOf("stopped");
+    expect(await watchdogRestartStillWanted("photon", { observationOnly: true }, stopped)).toBe(
+      true,
+    );
+    const protocol = { operations: projectionWith({ phase: "terminal", errorClass: "runtime" }) };
+    expect(await watchdogRestartStillWanted("photon", { protocol }, stopped)).toBe(true);
+    expect(
+      await watchdogRestartStillWanted(
+        "photon",
+        {},
+        async () =>
+          ({ ok: false, failure: "unreachable", errorClass: "network", at: 1 }) as InspectRead,
+      ),
+    ).toBe(true);
+  });
+});
+
 type InspectEntry = Extract<InspectRead, { ok: true }>["result"]["services"][number];
 const decision = (available: boolean, execution: "direct" | "workflow" | "host") => ({
   available,
@@ -214,6 +305,7 @@ function scenario(
   options: {
     services?: Array<{ id: string; enabled: boolean; dependsOn: string[] }>;
     settingOn?: boolean;
+    hostBusy?: () => Promise<boolean>;
   } = {},
 ) {
   const store = memoryStore();
@@ -226,8 +318,14 @@ function scenario(
     { id: "dawarich-sidekiq", enabled: true, dependsOn: ["dawarich-app"] },
     { id: "api", enabled: true, dependsOn: [] },
   ];
-  const state = { settingOn: options.settingOn ?? true, hostBusy: false, minute: 0 };
+  const state = {
+    settingOn: options.settingOn ?? true,
+    hostBusy: false,
+    minute: 0,
+    failEnqueue: false,
+  };
   const enqueue = vi.fn(async (_type: string, payload: { service: string }) => {
+    if (state.failEnqueue) throw new Error("job store unavailable");
     const id = `job-${jobs.length}`;
     jobs.push({
       id,
@@ -259,7 +357,7 @@ function scenario(
       settingOn: async () => state.settingOn,
       inspect: async () => inspect,
       services: async () => services,
-      hostBusy: async () => state.hostBusy,
+      hostBusy: options.hostBusy ?? (async () => state.hostBusy),
       activeRestart: async (serviceId) =>
         jobs.some(
           (job) =>
@@ -421,6 +519,21 @@ describe("the watchdog in the sweep", () => {
     // Exhaustion stops it until the item clears, whatever the window says.
     expect(s.enqueue).toHaveBeenCalledTimes(3);
     expect(s.items.has("service-watchdog-exhausted:photon")).toBe(true);
+  });
+
+  it("resets the readings before it queues, so a failed enqueue never brings the next attempt early", async () => {
+    const s = scenario();
+    await s.sweep(1, healthy("photon", "c1"));
+    s.state.failEnqueue = true;
+    await s.sweep(3, unhealthy("photon", "c1"));
+    expect(s.jobs).toEqual([]);
+    expect(s.store.observations.get("service-unhealthy:photon")).toMatchObject({ badCount: 0 });
+    expect(s.items.has("service-watchdog-restarted:photon")).toBe(false);
+    s.state.failEnqueue = false;
+    await s.sweep(2, unhealthy("photon", "c1"));
+    expect(s.jobs).toEqual([]);
+    await s.sweep(1, unhealthy("photon", "c1"));
+    expect(s.jobs).toHaveLength(1);
   });
 
   it("does not count a restart still queued behind long jobs, and queues no second one", async () => {
