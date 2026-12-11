@@ -479,6 +479,7 @@ it("preserves incomplete files while an archive writer remains unresolved", asyn
 });
 
 it("preserves the published manifest when its directory fsync reports failure", async () => {
+  dumpAndTwoTarServices();
   const manifest = join(root, "infra/docker/backups/ambiguous/manifest.json");
   const realFsync = filesystem.fsyncSync;
   let injected = false;
@@ -490,9 +491,10 @@ it("preserves the published manifest when its directory fsync reports failure", 
     realFsync(fd);
   });
   syncBuiltinESMExports();
-  await expect(
-    createBackup({ rootDir: root, name: "ambiguous", serviceIds: ["postgis"] }),
-  ).rejects.toThrow("Post-rename");
+  await expect(createBackup({ rootDir: root, name: "ambiguous" })).rejects.toThrow("Post-rename");
+  expect(existsSync(join(root, "infra/docker/backups/ambiguous/extension-state.tar.gz"))).toBe(
+    true,
+  );
   expect(injected).toBe(true);
   expect(existsSync(manifest)).toBe(true);
 });

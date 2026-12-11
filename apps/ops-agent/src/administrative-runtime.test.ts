@@ -42,6 +42,7 @@ import { createUnavailableRuntime, dispatchOpsOperation, OpsExecutionFailure } f
 // the same readers run. The hashing reader is observed: listing must not
 // read file contents.
 const descriptorAnchors = vi.hoisted((): string[] => []);
+const beforeList = vi.hoisted(() => vi.fn<(components: readonly string[]) => void>());
 vi.mock("./descriptor-file", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./descriptor-file")>();
   const { mkdtempSync: makeAnchor, symlinkSync } = await import("node:fs");
@@ -77,12 +78,14 @@ vi.mock("./descriptor-file", async (importOriginal) => {
   };
   return {
     ...actual,
-    listDescriptorAnchoredDirectory: ((root, components, options) =>
-      actual.listDescriptorAnchoredDirectory(
+    listDescriptorAnchoredDirectory: ((root, components, options) => {
+      beforeList(components);
+      return actual.listDescriptorAnchoredDirectory(
         root,
         components,
         anchored(root, components, options),
-      )) as typeof actual.listDescriptorAnchoredDirectory,
+      );
+    }) as typeof actual.listDescriptorAnchoredDirectory,
     readDescriptorAnchoredUtf8: ((root, components, options) =>
       actual.readDescriptorAnchoredUtf8(
         root,
@@ -1533,6 +1536,20 @@ describe("administrative backup runtime", () => {
       for (const name of ["notes.txt", "b1-link", "dangling"]) {
         await expect(inspectBackupAuthority(rootDir, "backup.create", name)).resolves.toBe(false);
         await expect(inspectBackupAuthority(rootDir, "backup.delete", name)).resolves.toBe(false);
+      }
+    });
+
+    it("omits a backup deleted between listing names and reading its manifest", async () => {
+      const { backupsRoot, list } = await store();
+      beforeList.mockImplementation(([name]) => {
+        if (name === "b1") rmSync(join(backupsRoot, name), { recursive: true });
+      });
+      try {
+        const page = await list({});
+        expect(page.backups.map((entry) => entry.backupId)).toEqual(["b2"]);
+        expect(page.nextCursor).toBeNull();
+      } finally {
+        beforeList.mockReset();
       }
     });
 
