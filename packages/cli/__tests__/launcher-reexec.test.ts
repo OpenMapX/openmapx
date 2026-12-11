@@ -1,13 +1,18 @@
 import type { services } from "@openmapx/core/server";
-import { describe, expect, it, vi } from "vitest";
+import { execa } from "execa";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   LAUNCHER_INTERFACE_VERSIONS,
   type LauncherContext,
   launcherContext,
   launcherRunArgs,
+  pullReleaseImage,
+  reexecInImage,
   reexecInRelease,
   runningRelease,
 } from "../src/lib/launcher-reexec";
+
+vi.mock("execa", () => ({ execa: vi.fn() }));
 
 const hex = (c: string) => c.repeat(64);
 const IMG = `ghcr.io/openmapx/ops-agent@sha256:${hex("d")}`;
@@ -208,6 +213,67 @@ describe("the launcher's arguments", () => {
     expect(() => launcherRunArgs(ctx(), { image: IMG, release: "v1.2.0", argv: [] })).toThrow(
       /release/,
     );
+  });
+});
+
+describe("the re-executed image", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.mocked(execa).mockReset();
+  });
+  function docker(present: boolean, pulls: boolean) {
+    const calls: Array<{ args: string[]; config: string | undefined }> = [];
+    vi.mocked(execa).mockImplementation((async (
+      _file: string,
+      args: string[],
+      options: { env?: NodeJS.ProcessEnv },
+    ) => {
+      calls.push({ args: [...args], config: options.env?.DOCKER_CONFIG });
+      if (args[1] === "inspect")
+        return present
+          ? { exitCode: 0, stdout: "[]", stderr: "" }
+          : { exitCode: 1, stdout: "", stderr: "No such image" };
+      if (args[1] === "pull")
+        return pulls
+          ? { exitCode: 0, stdout: "", stderr: "" }
+          : { exitCode: 1, stdout: "", stderr: "manifest unknown" };
+      return { exitCode: 0, stdout: "", stderr: "" };
+    }) as never);
+    return calls;
+  }
+  function underLauncher() {
+    vi.stubEnv("OPENMAPX_LAUNCHER_VERSION", "1");
+    vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", `ghcr.io/openmapx/ops-agent@sha256:${hex("a")}`);
+    vi.stubEnv("OPENMAPX_ROOT_DIR", "/srv/openmapx");
+    vi.stubEnv("INIT_CWD", "/srv/openmapx");
+  }
+
+  it("is made present before the run, which never pulls", async () => {
+    underLauncher();
+    const calls = docker(false, true);
+    await expect(reexecInImage({ image: IMG, argv: ["check"], host })).resolves.toBe(0);
+    expect(calls.map(({ args }) => args.slice(0, 2))).toEqual([
+      ["image", "inspect"],
+      ["image", "pull"],
+      ["run", "--pull=never"],
+    ]);
+    expect(calls[1]?.args.at(-1)).toBe(IMG);
+  });
+
+  it("runs nothing when it cannot be pulled", async () => {
+    underLauncher();
+    const calls = docker(false, false);
+    await expect(reexecInImage({ image: IMG, argv: ["check"], host })).rejects.toThrow(
+      `The image ${IMG} could not be pulled: manifest unknown`,
+    );
+    expect(calls.some(({ args }) => args[0] === "run")).toBe(false);
+  });
+
+  it("is pulled by its digest with the host's configuration", async () => {
+    vi.stubEnv("DOCKER_CONFIG", "/operator/docker");
+    const calls = docker(false, true);
+    await pullReleaseImage(IMG);
+    expect(calls).toEqual([{ args: ["image", "pull", IMG], config: "/operator/docker" }]);
   });
 });
 

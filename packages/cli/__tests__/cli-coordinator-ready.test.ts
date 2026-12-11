@@ -7,8 +7,21 @@ import { services } from "@openmapx/core/server";
 import { expect, it, vi } from "vitest";
 import { ownedServiceHost } from "../../../apps/ops-agent/src/__fixtures__/owned-service-host";
 
-const io = vi.hoisted(() => ({ start: vi.fn(async () => 0) }));
-vi.mock("../src/lib/docker", () => ({ dockerComposeStream: io.start }));
+const io = vi.hoisted(() => ({
+  start: vi.fn(async (_args: string[]) => 0),
+  ensure: vi.fn(async (_ids: readonly string[], _options: { withDependencies: boolean }) => {
+    io.order.push("ensure");
+    return { pulled: [] };
+  }),
+  order: [] as string[],
+}));
+vi.mock("../src/lib/docker", () => ({
+  dockerComposeStream: async (args: string[]) => {
+    io.order.push("up");
+    return io.start(args);
+  },
+}));
+vi.mock("../src/lib/image-acquisition", () => ({ ensureComposeImages: io.ensure }));
 it("starts an unavailable coordinator without recreation under actual existing ownership", async () => {
   const { ensureCliCoordinatorReady } = await import("../src/lib/coordinator-ready");
   const host = await ownedServiceHost({ withCoordinator: true }),
@@ -87,6 +100,11 @@ it("starts an unavailable coordinator without recreation under actual existing o
       ),
     );
     expect(io.start).toHaveBeenCalledExactlyOnceWith(["up", "-d", "--no-recreate", "data-manager"]);
+    // Its image, and its dependencies', is present before Compose starts it.
+    expect(io.ensure).toHaveBeenCalledExactlyOnceWith(["data-manager"], {
+      withDependencies: true,
+    });
+    expect(io.order).toEqual(["ensure", "up"]);
     expect(reads).toBe(2);
     expect(services.currentConfigurationGeneration(host.infraDir)).toBe(host.initial.revisionId);
   } finally {

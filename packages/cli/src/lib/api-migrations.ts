@@ -3,6 +3,7 @@ import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { cliControlContext } from "./control-context";
 import { dockerCompose, dockerComposeStream } from "./docker";
+import { ensureComposeImages } from "./image-acquisition";
 import { log } from "./output";
 import { repoPaths } from "./paths";
 
@@ -76,6 +77,9 @@ export function stopMigrationArgs(labels: [string, string], composeArgs: string[
  * fails the step like a failed migration.
  */
 export async function migrateBeforeApiUpdate(options: { deps: boolean }): Promise<number> {
+  // The new image, and its dependencies' when the one-off container starts them,
+  // are present before anything stops: a failed pull leaves the API running.
+  await ensureComposeImages([API_SERVICE_ID], { withDependencies: options.deps });
   const labels = await migrationLabels();
   const leftovers = await migrationContainers(labels);
   if (leftovers.length > 0) {

@@ -55,9 +55,17 @@ function userArgs(): string[] {
   return ["--user", `${process.getuid()}:${process.getgid()}`];
 }
 
-/** Writes each run's archive (named by `--output=/output/…`) into whatever `/output` is mounted from. */
-function writingRunner(calls: string[][]): CommandRunner {
+/**
+ * Writes each run's archive (named by `--output=/output/…`) into whatever
+ * `/output` is mounted from. `calls` holds the runs; the image commands
+ * before them go to `images`.
+ */
+function writingRunner(calls: string[][], images: string[][] = []): CommandRunner {
   return async (_command, args) => {
+    if (args[0] === "image") {
+      images.push(args);
+      return;
+    }
     calls.push(args);
     const output = args.find((arg) => arg.endsWith(":/output"))?.replace(/:\/output$/, "");
     const name = args.find((arg) => arg.startsWith("--output=/output/"))?.slice(17);
@@ -68,6 +76,7 @@ function writingRunner(calls: string[][]): CommandRunner {
 function streetDetailArgs(outputDir: string, workDir: string, pbf: string, planet = false) {
   return [
     "run",
+    "--pull=never",
     "--rm",
     "--name",
     "openmapx-build-street-detail",
@@ -101,18 +110,22 @@ describe("buildTileMbtiles", () => {
     writeFileSync(join(outputDir, TILE_MBTILES_FILENAME), "OLD");
 
     const calls: string[][] = [];
+    const images: string[][] = [];
     const result = await buildTileMbtiles({
       rootDir: tmp,
       region: "europe/germany",
       image: IMAGE,
-      runner: writingRunner(calls),
+      runner: writingRunner(calls, images),
     });
 
     const workDir = join(dataDir, PLANETILER_WORK_DIR);
+    // The image is made present once, before the runs, which never pull.
+    expect(images).toEqual([["image", "inspect", IMAGE]]);
     expect(calls).toHaveLength(2);
     expect(calls.slice(0, 1)).toEqual([
       [
         "run",
+        "--pull=never",
         "--rm",
         "--name",
         "openmapx-build-tileserver",
@@ -198,11 +211,38 @@ describe("buildTileMbtiles", () => {
       buildTileMbtiles({
         rootDir: tmp,
         image: IMAGE,
-        runner: async () => {
-          throw new Error("planetiler exited 137");
+        runner: async (_command, args) => {
+          if (args[0] === "run") throw new Error("planetiler exited 137");
         },
       }),
     ).rejects.toThrow(/exited 137/);
+    expect(readFileSync(join(outputDir, TILE_MBTILES_FILENAME), "utf-8")).toBe("OLD");
+    expect(existsSync(`${outputDir}.next`)).toBe(false);
+  });
+
+  it("runs nothing and keeps the previous archive when the Planetiler image cannot be pulled", async () => {
+    writeFileSync(join(dataDir, "osm", "europe-germany.osm.pbf"), "PBF");
+    const outputDir = join(dataDir, TILE_MBTILES_DIR);
+    mkdirSync(outputDir, { recursive: true });
+    writeFileSync(join(outputDir, TILE_MBTILES_FILENAME), "OLD");
+    const calls: string[][] = [];
+    await expect(
+      buildTileMbtiles({
+        rootDir: tmp,
+        image: IMAGE,
+        runner: async (_command, args) => {
+          calls.push(args);
+          if (args[0] === "image")
+            throw Object.assign(new Error("failed"), {
+              stderr: args[1] === "pull" ? "pull access denied" : "No such image",
+            });
+        },
+      }),
+    ).rejects.toThrow(`The image ${IMAGE} could not be pulled: pull access denied`);
+    expect(calls).toEqual([
+      ["image", "inspect", IMAGE],
+      ["image", "pull", IMAGE],
+    ]);
     expect(readFileSync(join(outputDir, TILE_MBTILES_FILENAME), "utf-8")).toBe("OLD");
     expect(existsSync(`${outputDir}.next`)).toBe(false);
   });
@@ -257,7 +297,7 @@ describe("buildTileMbtiles", () => {
     process.env[TILESERVER_BASEMAP_ENV] = "build";
     const calls: string[][] = [];
     await buildTileMbtiles({ rootDir: tmp, image: IMAGE, runner: writingRunner(calls) });
-    expect(calls.map((args) => args[3])).toEqual([
+    expect(calls.map((args) => args[4])).toEqual([
       "openmapx-build-tileserver",
       "openmapx-build-street-detail",
     ]);

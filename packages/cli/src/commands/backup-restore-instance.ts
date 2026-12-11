@@ -76,6 +76,7 @@ import {
   takeOverDeadHostAttempt,
 } from "../lib/host-attempt-takeover";
 import { currentHostLease, HostTargetsBusyError, withHostTargets } from "../lib/host-effect";
+import { ensureComposeImages } from "../lib/image-acquisition";
 import { loadInfraEnv } from "../lib/infra-env";
 import { type reexecInImage, reexecInRelease } from "../lib/launcher-reexec";
 import { log } from "../lib/output";
@@ -140,6 +141,16 @@ export interface RestoreInstanceDeps {
   render(options: RenderRepoOptions): Promise<{ enabledServiceIds: string[] }>;
   /** `docker compose <args>` on the stack; resolves to its exit code. */
   compose(args: readonly string[]): Promise<number>;
+  /**
+   * Makes the images of the applied generation's `serviceIds` present, and
+   * with dependencies those of the services they depend on: each missing one
+   * is pulled with its service's credentials, a community service's
+   * anonymously. Throws, naming the image, when one cannot be.
+   */
+  ensureImages(
+    serviceIds: readonly string[],
+    options: { withDependencies: boolean },
+  ): Promise<void>;
   /** The services the applied generation's Compose file holds. */
   renderedServices(): Promise<string[]>;
   /** Waits until the platform database answers. */
@@ -232,6 +243,9 @@ function defaultDeps(rootDir: string): RestoreInstanceDeps {
       if (args[0] === "up" && !args.includes("--no-deps"))
         await applyGeneratedHardlinksBeforeStart();
       return dockerComposeStream([...args]);
+    },
+    ensureImages: async (serviceIds, options) => {
+      await ensureComposeImages(serviceIds, { ...options, paths: repoPaths(rootDir) });
     },
     renderedServices: async () =>
       (await dockerCompose(ctxFromRepo(rootDir), ["config", "--services"]))
@@ -1119,6 +1133,7 @@ async function startDatabases(run: LeasedRun): Promise<void> {
   const services = [platform, ...new Set(databases)].filter(
     (id, index) => index === 0 || rendered.has(id),
   );
+  await run.deps.ensureImages(services, { withDependencies: false });
   await composeOrThrow(run, [
     "up",
     "-d",
@@ -1232,7 +1247,9 @@ async function renderAndStart(run: LeasedRun): Promise<void> {
     restoreInstanceRunId: run.state.runId,
     pullMissingImages: true,
   });
-  if (enabledServiceIds.length > 0) await composeOrThrow(run, ["up", "-d", ...enabledServiceIds]);
+  if (enabledServiceIds.length === 0) return;
+  await run.deps.ensureImages(enabledServiceIds, { withDependencies: true });
+  await composeOrThrow(run, ["up", "-d", ...enabledServiceIds]);
 }
 
 /** What step 9 records beside `at`. */

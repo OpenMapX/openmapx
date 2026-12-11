@@ -279,11 +279,12 @@ describe("assembled production service authority", () => {
         .map((line) => JSON.parse(line) as string[]);
       // The CLI the agent runs replaces only the target, which has no
       // dependencies to start first; it can never replace the agent itself.
+      // The update pulls the target's image again, by its rendered reference.
       const effects = calls
         .filter((args) => args.includes("pull") || args.includes("up"))
         .map((args) => args.slice(args.includes("pull") ? -2 : args.indexOf("up")));
       expect(effects).toEqual([
-        ["pull", "motis"],
+        ["pull", "example/motis:1"],
         ["up", "-d", "--force-recreate", "--no-deps", "motis"],
       ]);
       expect(calls.some((args) => args.includes("config"))).toBe(true);

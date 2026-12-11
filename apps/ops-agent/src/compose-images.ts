@@ -2,32 +2,8 @@ import { readFileSync } from "node:fs";
 import { services } from "@openmapx/core/server";
 import { parse } from "yaml";
 
-/** Old and candidate generations may pin different tags of the registered image repository. */
-export function imageNeedForReference(
-  image: string,
-  loaded: readonly services.LoadedService[],
-): services.ImageNeed {
-  if (/^sha256:[a-f0-9]{64}$/i.test(image)) return { image, credentials: "host" };
-  const repository = (reference: string) =>
-    (services.coordinatorPullReferenceIdentity(reference).split("@")[0] ?? "").replace(
-      /:[^/:]+$/,
-      "",
-    );
-  const matches = loaded.filter(
-    (service) =>
-      repository(`${service.manifest.container.image}:${service.manifest.container.tag}`) ===
-      repository(image),
-  );
-  const service = matches.find((entry) => entry.extension) ?? matches[0];
-  // An old generation can name a source this release no longer loads. It never inherits host credentials.
-  if (!service) return { image, credentials: "anonymous" };
-  return {
-    image,
-    credentials: services.pullCredentialsFor(service),
-    serviceId: service.manifest.id,
-    ...(service.extension ? { extensionId: service.extension.id } : {}),
-  };
-}
+/** Shared with the CLI, whose rollback and host attempts pull the same retained references. */
+export const imageNeedForReference = services.imageNeedForReference;
 
 /** Reads the exact Compose files named by the command, including an override when present. */
 export function composeImageNeeds(

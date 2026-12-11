@@ -110,6 +110,8 @@ let calls: string[];
 let renderCalls: RenderRepoOptions[];
 let restoreCalls: RestoreBackupInput[];
 let composeCalls: string[][];
+/** Each image presence request, with how many compose calls preceded it. */
+let imageCalls: Array<{ ids: string[]; withDependencies: boolean; afterCompose: number }>;
 let exitCodes: number[];
 let resolvedSelectors: string[];
 let resolvedDigest: string;
@@ -184,6 +186,7 @@ beforeEach(() => {
   renderCalls = [];
   restoreCalls = [];
   composeCalls = [];
+  imageCalls = [];
   exitCodes = [];
   resolvedSelectors = [];
   resolvedDigest = `sha256:${MANIFEST_DIGEST}`;
@@ -329,6 +332,14 @@ function deps(overrides: Partial<RestoreInstanceDeps> = {}): Partial<RestoreInst
       renderCalls.push(options);
       failOnce("render");
       return { enabledServiceIds: ["api", "postgis"] };
+    },
+    ensureImages: async (ids, options) => {
+      imageCalls.push({
+        ids: [...ids],
+        withDependencies: options.withDependencies,
+        afterCompose: composeCalls.length,
+      });
+      failOnce(`images ${ids.join(" ")}`);
     },
     compose: async (args) => {
       composeCalls.push([...args]);
@@ -1327,6 +1338,11 @@ describe("steps 4 to 9", () => {
       ["up", "-d", "--wait", "--wait-timeout", "600", "--no-deps", "postgis"],
       ["up", "-d", "api", "postgis"],
     ]);
+    // Each start's images, by the same services and dependency rule, are present before it.
+    expect(imageCalls).toEqual([
+      { ids: ["postgis"], withDependencies: false, afterCompose: 0 },
+      { ids: ["api", "postgis"], withDependencies: true, afterCompose: 1 },
+    ]);
     expect(restoreCalls).toEqual([
       expect.objectContaining({
         backupId: "b1",
@@ -1373,6 +1389,18 @@ describe("steps 4 to 9", () => {
       "docker compose up -d --wait --wait-timeout 600 --no-deps postgis failed (exit 1)",
     );
     expect(stepsDone()).toEqual(["1", "2", "3", "4"]);
+  });
+
+  it.each([
+    ["postgis", ["1", "2", "3", "4"], 0],
+    ["api postgis", ["1", "2", "3", "4", "5", "6", "7"], 1],
+  ])("starts nothing when an image of %s cannot be pulled", async (ids, done, composed) => {
+    await addBackup("b1");
+    failing.add(`images ${ids}`);
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain(`images ${ids} failed`);
+    expect(composeCalls).toHaveLength(composed);
+    expect(stepsDone()).toEqual(done);
   });
 
   it("records the failing checks of step 9 and still completes", async () => {

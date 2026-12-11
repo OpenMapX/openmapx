@@ -424,6 +424,7 @@ export {
   ensureImages,
   type ImageNeed,
   ImagePullError,
+  imageNeedForReference,
   imageNeeds,
   NO_PULL_FLAG,
   type PullCredentials,

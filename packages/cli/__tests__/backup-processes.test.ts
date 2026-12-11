@@ -101,6 +101,12 @@ if (args[0] === 'compose' && args.some(arg => arg.includes('drizzle.__drizzle_mi
   process.exit(0);
 }
 if (args[0] === 'compose' && (args.includes('start') || args.includes('stop'))) process.exit(0);
+if (args[0] === 'image' && args[1] === 'inspect' && args.length === 3) {
+  if (mode === 'helper-missing') { console.error('Error: No such image: ' + args[2]); process.exit(1); }
+  process.stdout.write('[{}]');
+  process.exit(0);
+}
+if (args[0] === 'image' && args[1] === 'pull') { console.error('manifest unknown'); process.exit(1); }
 if (args[0] === 'rm') {
   if (!args[2].startsWith('openmapx-backup-tar-') || args.includes('-v')) process.exit(73);
   if (fs.existsSync(file('container'))) {
@@ -419,11 +425,13 @@ it("archives to standard output with the pinned helper as root without network o
     helperImage: REF,
   });
   const args = runArgs();
+  // Its presence is checked first; the run itself never pulls.
+  expect(dockerCommands().slice(0, 1)).toEqual([["image", "inspect", REF]]);
   expect(args).toEqual([
     "run",
+    "--pull=never",
     "--rm",
     "--init",
-    "--pull=never",
     "--user",
     "0:0",
     "--network",
@@ -445,6 +453,18 @@ it("archives to standard output with the pinned helper as root without network o
   ]);
   expect(args.join(" ")).not.toContain("/backup");
   expect(args).not.toContain("alpine");
+});
+
+it("archives nothing and creates no file when the helper image is missing and cannot be pulled", async () => {
+  fixtureMode("helper-missing");
+  await expect(
+    tarVolumeToFile("v", root, "s__v.tar.gz", signal, { helperImage: REF }),
+  ).rejects.toThrow(`The image ${REF} could not be pulled: manifest unknown`);
+  expect(existsSync(join(root, "s__v.tar.gz"))).toBe(false);
+  expect(dockerCommands()).toEqual([
+    ["image", "inspect", REF],
+    ["image", "pull", REF],
+  ]);
 });
 
 it("refuses a helper image that is not pinned before creating the file", async () => {
@@ -482,7 +502,8 @@ it("never writes through an existing file or link at the archive's name", async 
     tarVolumeToFile("v", root, "s__v.tar.gz", signal, { helperImage: REF }),
   ).rejects.toMatchObject({ code: "EEXIST" });
   expect(readFileSync(join(root, "elsewhere"), "utf8")).toBe("kept");
-  expect(existsSync(join(root, "commands"))).toBe(false);
+  // Only the helper image's presence was read; no helper ran.
+  expect(dockerCommands()).toEqual([["image", "inspect", REF]]);
 });
 
 it("fails an archive whose gzip stream is corrupt and removes it", async () => {

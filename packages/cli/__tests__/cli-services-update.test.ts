@@ -39,6 +39,20 @@ vi.mock("../src/lib/api-migrations", () => ({
   API_SERVICE_ID: "api",
   migrateBeforeApiUpdate: vi.fn(async () => 0),
 }));
+// The registry edge: the explicit pull and the presence of every started image.
+const images = vi.hoisted(() => ({
+  pull: vi.fn<(ids: readonly string[] | "all") => Promise<string[]>>(),
+  ensure:
+    vi.fn<(ids: readonly string[], options: { withDependencies: boolean }) => Promise<unknown>>(),
+}));
+vi.mock("../src/lib/image-acquisition", async (original) => ({
+  ...(await original<typeof import("../src/lib/image-acquisition")>()),
+  pullComposeImages: images.pull,
+  ensureComposeImages: images.ensure,
+}));
+const pulls = () => images.pull.mock.calls.map(([ids]) => ids);
+const pullRefused = (image: string) =>
+  new services.ImagePullError(image, "host", `The image ${image} could not be pulled`);
 
 let root: string, seed: string;
 beforeEach(async () => {
@@ -74,6 +88,8 @@ beforeEach(async () => {
   seed = (await renderComposeForRepo({ rootDir: root, domain: "example.test" })).revisionId;
   vi.mocked(dockerComposeStream).mockReset().mockResolvedValue(0);
   vi.mocked(migrateBeforeApiUpdate).mockReset().mockResolvedValue(0);
+  images.pull.mockReset().mockResolvedValue([]);
+  images.ensure.mockReset().mockResolvedValue({ pulled: [] });
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -95,19 +111,35 @@ function update(...ids: string[]) {
 
 describe("services update pull failures", () => {
   it("stops before recreation when a release cannot be pulled", async () => {
-    vi.mocked(dockerComposeStream).mockResolvedValueOnce(7);
-    await expect(update("ops-agent", "transitous-runner")).rejects.toThrow("exit:7");
-    expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([
-      [["pull", "ops-agent", "transitous-runner"]],
-    ]);
+    images.pull.mockRejectedValueOnce(pullRefused("fixture/ops-agent:1"));
+    await expect(update("ops-agent", "transitous-runner")).rejects.toThrow("exit:1");
+    expect(pulls()).toEqual([["ops-agent", "transitous-runner"]]);
+    expect(images.ensure).not.toHaveBeenCalled();
+    expect(dockerComposeStream).not.toHaveBeenCalled();
   });
 
   it("recreates a pinned release after a successful pull", async () => {
     await expect(update("ops-agent")).rejects.toThrow("exit:0");
+    expect(pulls()).toEqual([["ops-agent"]]);
+    expect(images.ensure.mock.calls.map(([ids, options]) => [ids, options])).toEqual([
+      [["ops-agent"], expect.objectContaining({ withDependencies: false })],
+    ]);
     expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([
-      [["pull", "ops-agent"]],
       [["up", "-d", "--force-recreate", "--no-deps", "ops-agent"]],
     ]);
+  });
+
+  it("recreates nothing when an image the recreation needs cannot be pulled", async () => {
+    webDependsOnRunner();
+    images.ensure.mockRejectedValueOnce(pullRefused("fixture/transitous-runner:1"));
+    await expect(update("web")).rejects.toThrow("exit:1");
+    expect(
+      images.ensure.mock.calls.map(([ids, options]) => [ids, options.withDependencies]),
+    ).toEqual([[["transitous-runner"], true]]);
+    expect(dockerComposeStream).not.toHaveBeenCalled();
+    expect(vi.mocked(console.error).mock.calls.flat().join("\n")).toContain(
+      "The image fixture/transitous-runner:1 could not be pulled",
+    );
   });
 
   /** Makes `web` depend on `transitous-runner` started and, if asked, `api` healthy. */
@@ -135,8 +167,8 @@ describe("services update pull failures", () => {
     webDependsOnRunner();
     await expect(update("web")).rejects.toThrow("exit:0");
     // A dependency needed only started is not waited for, as Compose would not.
+    expect(pulls()).toEqual([["web"]]);
     expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([
-      [["pull", "web"]],
       [["up", "-d", "--no-recreate", "transitous-runner"]],
       [["up", "-d", "--force-recreate", "--no-deps", "web"]],
     ]);
@@ -146,8 +178,8 @@ describe("services update pull failures", () => {
     webDependsOnRunner(true);
     await expect(update("web")).rejects.toThrow("exit:0");
     const calls = vi.mocked(dockerComposeStream).mock.calls.map((call) => call[0]);
+    expect(pulls()).toEqual([["web"]]);
     expect(calls).toEqual([
-      ["pull", "web"],
       [
         "up",
         "-d",
@@ -161,16 +193,16 @@ describe("services update pull failures", () => {
       ["up", "-d", "--force-recreate", "--no-deps", "web"],
     ]);
     // Half of what remains of the update's fifteen-minute budget.
-    const seconds = Number(calls[1]?.[4]);
+    const seconds = Number(calls[0]?.[4]);
     expect(seconds).toBeGreaterThan(400);
     expect(seconds).toBeLessThanOrEqual(450);
   });
 
   it("replaces nothing when the dependencies needed healthy fail to become healthy", async () => {
     webDependsOnRunner(true);
-    vi.mocked(dockerComposeStream).mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    vi.mocked(dockerComposeStream).mockResolvedValueOnce(1);
     await expect(update("web")).rejects.toThrow("exit:1");
-    expect(vi.mocked(dockerComposeStream).mock.calls).toHaveLength(2);
+    expect(vi.mocked(dockerComposeStream).mock.calls).toHaveLength(1);
     expect(vi.mocked(console.error).mock.calls.flat().join("\n")).toMatch(
       /The dependencies api did not start or become healthy within \d+ seconds; nothing was replaced/,
     );
@@ -178,63 +210,66 @@ describe("services update pull failures", () => {
 
   it("replaces nothing when starting the dependencies fails", async () => {
     webDependsOnRunner();
-    vi.mocked(dockerComposeStream).mockResolvedValueOnce(0).mockResolvedValueOnce(5);
+    vi.mocked(dockerComposeStream).mockResolvedValueOnce(5);
     await expect(update("web")).rejects.toThrow("exit:5");
+    expect(pulls()).toEqual([["web"]]);
     expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([
-      [["pull", "web"]],
       [["up", "-d", "--no-recreate", "transitous-runner"]],
     ]);
   });
 
   it("passes --no-deps only to ordinary target recreation", async () => {
     await expect(update("--no-deps", "web", "transitous-runner", "api")).rejects.toThrow("exit:0");
+    expect(pulls()).toEqual([["api", "transitous-runner", "web"]]);
     expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([
-      [["pull", "api", "transitous-runner", "web"]],
       [["up", "-d", "--force-recreate", "--no-deps", "api", "transitous-runner", "web"]],
     ]);
   });
 
   it("refuses an explicitly unpinned local image after a failed pull", async () => {
-    vi.mocked(dockerComposeStream).mockResolvedValueOnce(7);
-    await expect(update("ops-agent")).rejects.toThrow("exit:7");
-    expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([[["pull", "ops-agent"]]]);
+    images.pull.mockRejectedValueOnce(pullRefused("fixture/ops-agent:1"));
+    await expect(update("ops-agent")).rejects.toThrow("exit:1");
+    expect(pulls()).toEqual([["ops-agent"]]);
+    expect(dockerComposeStream).not.toHaveBeenCalled();
   });
 
   it("does not pull or recreate release images the applied configuration does not pin", async () => {
     vi.stubEnv("OPENMAPX_RELEASE", "main");
     await expect(update("ops-agent")).rejects.toThrow("exit:1");
+    expect(images.pull).not.toHaveBeenCalled();
     expect(dockerComposeStream).not.toHaveBeenCalled();
   });
 
   it("refuses recreation of a locally built service after a failed pull", async () => {
-    vi.mocked(dockerComposeStream).mockResolvedValueOnce(7);
-    await expect(update("valhalla")).rejects.toThrow("exit:7");
-    expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([[["pull", "valhalla"]]]);
+    images.pull.mockRejectedValueOnce(pullRefused("fixture/valhalla:1"));
+    await expect(update("valhalla")).rejects.toThrow("exit:1");
+    expect(pulls()).toEqual([["valhalla"]]);
+    expect(dockerComposeStream).not.toHaveBeenCalled();
   });
   it("pulls before full generation preparation, hardlinks and recreation", async () => {
     const events: string[] = [];
-    vi.mocked(dockerComposeStream).mockImplementation(async (args) => {
+    images.pull.mockImplementation(async () => {
+      expect(services.currentConfigurationGeneration(join(root, "infra/docker"))).toBe(seed);
+      events.push("pull");
+      return [];
+    });
+    vi.mocked(dockerComposeStream).mockImplementation(async () => {
       const current = services.currentConfigurationGeneration(join(root, "infra/docker"));
-      if (args[0] === "pull") {
-        expect(current).toBe(seed);
-        events.push("pull");
-      } else {
-        expect(current).not.toBe(seed);
-        const directory = join(root, "infra/docker/state/ops-agent/lifecycle");
-        const [envelopeName] = readdirSync(directory);
-        assert.isDefined(envelopeName);
-        const raw = JSON.parse(readFileSync(join(directory, envelopeName), "utf8"));
-        const receipt = await services.readServiceLifecycleReceipt({
-          dataRoot: join(root, "infra/docker/data"),
-          execution: raw.current.receipt.execution,
-        });
-        expect(receipt).toMatchObject({
-          phase: "hardlinks_applied",
-          finalRevisionId: current,
-          hardlinks: { applied: true, entries: 0 },
-        });
-        events.push("recreate");
-      }
+      expect(current).not.toBe(seed);
+      const directory = join(root, "infra/docker/state/ops-agent/lifecycle");
+      const [envelopeName] = readdirSync(directory);
+      assert.isDefined(envelopeName);
+      const raw = JSON.parse(readFileSync(join(directory, envelopeName), "utf8"));
+      const receipt = await services.readServiceLifecycleReceipt({
+        dataRoot: join(root, "infra/docker/data"),
+        execution: raw.current.receipt.execution,
+      });
+      expect(receipt).toMatchObject({
+        phase: "hardlinks_applied",
+        finalRevisionId: current,
+        hardlinks: { applied: true, entries: 0 },
+      });
+      events.push("recreate");
       return 0;
     });
     await expect(update("ops-agent")).rejects.toThrow("exit:0");
@@ -250,7 +285,8 @@ describe("services update and the operations agent", () => {
       ),
     );
     await expect(update("ops-agent")).rejects.toThrow("exit:1");
-    expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([[["pull", "ops-agent"]]]);
+    expect(pulls()).toEqual([["ops-agent"]]);
+    expect(dockerComposeStream).not.toHaveBeenCalled();
     expect(renderComposeWithWriter).toHaveBeenCalled();
   });
 });
@@ -268,8 +304,16 @@ describe("services update and the API's database migrations", () => {
       order.push("migrate");
       return 0;
     });
+    images.pull.mockImplementation(async () => {
+      order.push("pull");
+      return [];
+    });
+    images.ensure.mockImplementation(async () => {
+      order.push("ensure");
+      return { pulled: [] };
+    });
     await expect(update("--no-deps", "web", "api")).rejects.toThrow("exit:0");
-    expect(order).toEqual(["pull", "migrate", "up"]);
+    expect(order).toEqual(["pull", "ensure", "migrate", "up"]);
     expect(migrateBeforeApiUpdate).toHaveBeenCalledWith({ deps: false });
 
     await expect(update("api")).rejects.toThrow("exit:0");
@@ -279,7 +323,8 @@ describe("services update and the API's database migrations", () => {
   it("recreates nothing when the migration step fails", async () => {
     vi.mocked(migrateBeforeApiUpdate).mockResolvedValue(1);
     await expect(update("--no-deps", "web", "api")).rejects.toThrow("exit:1");
-    expect(vi.mocked(dockerComposeStream).mock.calls).toEqual([[["pull", "api", "web"]]]);
+    expect(pulls()).toEqual([["api", "web"]]);
+    expect(dockerComposeStream).not.toHaveBeenCalled();
   });
 
   it("does not migrate when the API is not among the services", async () => {

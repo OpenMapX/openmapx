@@ -13,6 +13,7 @@ import type { ReleaseUpdateRecord } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { execa } from "execa";
 import { cliProcessOptions } from "./execution-deadline";
+import { ensureHostImages, imagePullEnvironment, imagePullRunner } from "./image-acquisition";
 import { readInfraEnv } from "./infra-env";
 import { releaseResolutionDocker } from "./release";
 
@@ -212,19 +213,26 @@ export function launcherRunArgs(
   ];
 }
 
-/** Runs this CLI again in `image`, in the foreground, and returns its exit code. */
+/**
+ * Runs this CLI again in `image`, in the foreground, and returns its exit
+ * code. The run never pulls: the image is made present first, a release's
+ * ops-agent image pulled by its digest with the host's configuration.
+ */
 export async function reexecInImage(input: {
   image: string;
   release?: string | null;
   argv: readonly string[];
+  /** How this process runs in the launcher's container; read from it by default. */
+  host?: LauncherHost;
 }): Promise<number> {
-  const context = launcherContext();
+  const context = launcherContext(process.env, input.host);
   if (!context) throw new Error("Re-execution needs the openmapx launcher.");
   const args = launcherRunArgs(context, {
     image: input.image,
     release: input.release ?? null,
     argv: input.argv,
   });
+  await ensureHostImages([input.image]);
   const result = await execa("docker", args, {
     ...cliProcessOptions(),
     stdio: "inherit",
@@ -235,16 +243,17 @@ export async function reexecInImage(input: {
   return result.exitCode ?? 1;
 }
 
-/** Pulls a release image by its digest; Docker verifies the content against it. */
+/**
+ * Pulls a release image by its digest, with the host's configuration (under
+ * the launcher, none: release images are public); Docker verifies the content
+ * against the digest.
+ */
 export async function pullReleaseImage(reference: string): Promise<void> {
-  const result = await execa("docker", ["pull", reference], {
-    ...cliProcessOptions(),
-    reject: false,
+  await services.pullImage(reference, "host", {
+    run: imagePullRunner,
+    infraDir: "",
+    env: imagePullEnvironment(),
   });
-  if (result.exitCode !== 0)
-    throw new Error(
-      `docker pull ${reference} failed (exit ${result.exitCode}): ${String(result.stderr ?? "").trim()}`,
-    );
 }
 
 /** The release `selector` names in the configured manifest repository, read from `.env`. */

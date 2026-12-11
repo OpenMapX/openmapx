@@ -11,9 +11,10 @@ import { runsInAgent } from "./agent-integrations";
 import type { CheckFacts } from "./check-results";
 import { assertCliDeploymentSecrets } from "./deployment-secret-policy";
 import { dockerCompose, dockerRun } from "./docker";
+import { ensureHostImages } from "./image-acquisition";
 import { serviceFileReport } from "./service-file-report";
 
-interface PsLine {
+export interface PsLine {
   Service?: string;
   Name?: string;
   State?: string;
@@ -166,6 +167,43 @@ async function runDeepProbe(serviceId: string, network: string): Promise<ProbeRe
     return { status: "fail", detail: `response missing "${probe.expect}"` };
   }
   return { status: "ok", detail: "" };
+}
+
+/**
+ * The deep probes of the running, settled services. The probe image is made
+ * present once, before the first probe runs; when it cannot be, every
+ * service that would be probed fails with the reason and none runs.
+ */
+export async function probeRunningServices(
+  rows: readonly PsLine[],
+  network: string,
+  ensureProbeImage: () => Promise<unknown>,
+): Promise<Map<string, { status: "ok" | "fail"; detail: string }>> {
+  const probes = new Map<string, { status: "ok" | "fail"; detail: string }>();
+  let image: { ready: true } | { ready: false; detail: string } | undefined;
+  for (const row of rows) {
+    const service = row.Service ?? "(unknown)";
+    const state = (row.State ?? "unknown").toLowerCase();
+    const health = (row.Health ?? "").toLowerCase();
+    if (state !== "running" || health === "starting") continue;
+    if (DEEP_PROBES[service]) {
+      image ??= await ensureProbeImage().then(
+        () => ({ ready: true }) as const,
+        (error: unknown) => ({
+          ready: false as const,
+          detail: `probe image unavailable: ${error instanceof Error ? error.message : String(error)}`,
+        }),
+      );
+      if (!image.ready) {
+        probes.set(service, { status: "fail", detail: image.detail });
+        continue;
+      }
+    }
+    const probed = await runDeepProbe(service, network);
+    if (probed.status !== "skipped")
+      probes.set(service, { status: probed.status, detail: probed.detail });
+  }
+  return probes;
 }
 
 async function detectComposeNetwork(): Promise<string> {
@@ -466,19 +504,12 @@ export async function gatherCheckFacts(input: {
     runningUsers,
   });
 
-  const probes = new Map<string, { status: "ok" | "fail"; detail: string }>();
-  if (input.probe && rows.length > 0) {
-    const network = await detectComposeNetwork();
-    for (const row of rows) {
-      const service = row.Service ?? "(unknown)";
-      const state = (row.State ?? "unknown").toLowerCase();
-      const health = (row.Health ?? "").toLowerCase();
-      if (state !== "running" || health === "starting") continue;
-      const probed = await runDeepProbe(service, network);
-      if (probed.status !== "skipped")
-        probes.set(service, { status: probed.status, detail: probed.detail });
-    }
-  }
+  const probes =
+    input.probe && rows.length > 0
+      ? await probeRunningServices(rows, await detectComposeNetwork(), () =>
+          ensureHostImages([PROBE_IMAGE], { infraDir }),
+        )
+      : new Map<string, { status: "ok" | "fail"; detail: string }>();
 
   return {
     ...before,

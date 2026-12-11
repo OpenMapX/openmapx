@@ -46,6 +46,7 @@ import {
   registeredServiceIds,
   withHostTargets,
 } from "./host-effect";
+import { ensureComposeImages, ensureReferencedImages, imagePullRunner } from "./image-acquisition";
 import {
   type LauncherContext,
   launcherContext,
@@ -188,6 +189,10 @@ export async function startAgentContainer(infraDir: string): Promise<number> {
   if (current === null) throw new Error("No configuration generation is current");
   const composePath = services.configurationGenerationComposeFile(infraDir, current);
   return leasedHostEffect("release.agent-start", ["ops-agent"], async () => {
+    await ensureComposeImages(["ops-agent"], {
+      withDependencies: false,
+      paths: { infraDir, composePath },
+    });
     const result = await execa(
       "docker",
       [
@@ -220,18 +225,19 @@ async function hostPlatform(): Promise<string> {
   return observed;
 }
 
-/** `docker image pull --platform` of one reference of a generation, bounded by the pull bound. */
+/**
+ * Makes one image a generation lists present, pulling it for the host's
+ * platform when missing, bounded by the pull bound. The registered service of
+ * its repository decides the credentials: a community image, or one no
+ * registered service names, is pulled without the host's.
+ */
 export async function pullGenerationImage(reference: string, signal: AbortSignal): Promise<void> {
   const platform = await hostPlatform();
-  const options = cliProcessOptions(PULL_TIMEOUT_MS);
-  await execa("docker", ["image", "pull", "--platform", platform, reference], {
-    ...options,
-    env: services.composeEnvironment(),
-    extendEnv: false,
-    cancelSignal:
-      "cancelSignal" in options && options.cancelSignal
-        ? AbortSignal.any([options.cancelSignal, signal])
-        : signal,
+  await ensureReferencedImages([reference], {
+    platform,
+    signal,
+    run: (args, options) =>
+      imagePullRunner(args, { ...options, timeoutMs: options.timeoutMs ?? PULL_TIMEOUT_MS }),
   });
 }
 

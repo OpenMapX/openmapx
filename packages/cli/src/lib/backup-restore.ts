@@ -40,6 +40,7 @@ import { resolveBackupHelperImage } from "./backup-helper-image";
 import { readAppliedRelease, runningMigrationHead } from "./backup-release";
 import { databaseClientExec } from "./database-session";
 import { cliProcessOptions } from "./execution-deadline";
+import { ensureHostImages } from "./image-acquisition";
 import { log } from "./output";
 import { repoPaths } from "./paths";
 import {
@@ -969,13 +970,15 @@ async function tarRestoreFromFile(
   fileName: string,
   helperImage: string,
 ): Promise<void> {
+  // An image id or the launcher's own image: present, or refused before the volume is wiped.
+  await ensureHostImages([helperImage]);
   const result = await execa(
     "docker",
     [
       "run",
+      coreServices.NO_PULL_FLAG,
       "--rm",
       "--init",
-      "--pull=never",
       "--user",
       "0:0",
       "--network",

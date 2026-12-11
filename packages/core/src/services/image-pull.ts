@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { safeProcessDiagnostic } from "../diagnostics/scrub";
 import { atomicWrite } from "../release-files";
 import { agentStatePaths } from "./agent-state";
+import { coordinatorPullReferenceIdentity } from "./coordinator-pull-reference";
 import { readOwnedStateFile } from "./deployment";
 import type { LoadedService } from "./types";
 
@@ -101,6 +102,32 @@ export interface ImageNeed {
 
 export function pullCredentialsFor(service: Pick<LoadedService, "extension">): PullCredentials {
   return service.extension ? "anonymous" : "host";
+}
+
+/**
+ * The need for an image named only by its reference, such as one a retained
+ * generation lists: the registered service whose repository it names decides
+ * the credentials. Old and candidate generations may pin different tags of
+ * that repository, and an old one can name a source no longer loaded, which
+ * never inherits host credentials.
+ */
+export function imageNeedForReference(image: string, loaded: readonly LoadedService[]): ImageNeed {
+  if (/^sha256:[a-f0-9]{64}$/i.test(image)) return { image, credentials: "host" };
+  const repository = (reference: string) =>
+    (coordinatorPullReferenceIdentity(reference).split("@")[0] ?? "").replace(/:[^/:]+$/, "");
+  const matches = loaded.filter(
+    (service) =>
+      repository(`${service.manifest.container.image}:${service.manifest.container.tag}`) ===
+      repository(image),
+  );
+  const service = matches.find((entry) => entry.extension) ?? matches[0];
+  if (!service) return { image, credentials: "anonymous" };
+  return {
+    image,
+    credentials: pullCredentialsFor(service),
+    serviceId: service.manifest.id,
+    ...(service.extension ? { extensionId: service.extension.id } : {}),
+  };
 }
 
 export function imageNeeds(

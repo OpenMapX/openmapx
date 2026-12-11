@@ -2,6 +2,7 @@ import { constants } from "node:os";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { cliProcessOptions } from "./execution-deadline";
+import { imagePullEnvironment, imagePullRunner } from "./image-acquisition";
 import { repoPaths } from "./paths";
 
 export async function dockerCompose(
@@ -27,12 +28,15 @@ export async function dockerCompose(
  * Run a one-off `docker run` (not `docker compose run`). Used for ephemeral
  * helper containers — e.g. the deep-probe curl container — that attach to an
  * existing compose network via `--network`, a flag `docker compose run` does
- * not accept.
+ * not accept. It never pulls: the caller makes the image present first.
  */
 export async function dockerRun(
   args: string[],
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
-  const result = await execa("docker", ["run", ...args], { ...cliProcessOptions(), reject: false });
+  const result = await execa("docker", ["run", coreServices.NO_PULL_FLAG, ...args], {
+    ...cliProcessOptions(),
+    reject: false,
+  });
   return {
     stdout: result.stdout ?? "",
     stderr: result.stderr ?? "",
@@ -70,21 +74,46 @@ export function localImageIds(
 /**
  * The local image id each reference names, after pulling the references this
  * host lacks: a generation that is about to start its services records every
- * image they run, also on a fresh installation. A reference that cannot be
- * pulled (a local tag not built yet) stays unrecorded; starting it fails anyway.
+ * image they run, also on a fresh installation. Each is pulled with its
+ * service's credentials, a community service's without the host's. A
+ * reference that cannot be pulled (a local tag not built yet) stays
+ * unrecorded; starting it fails anyway.
  */
 export async function pulledImageIds(
   references: Readonly<Record<string, string>>,
+  loaded: readonly coreServices.LoadedService[],
+  options: { run?: coreServices.PullRunner; infraDir?: string } = {},
 ): Promise<Record<string, string>> {
   const present = await localImageIds(references);
-  const missing = new Set(
-    Object.entries(references)
-      .filter(([serviceId]) => !Object.hasOwn(present, serviceId))
-      .map(([, reference]) => reference),
+  const missing = Object.keys(references).filter((id) => !Object.hasOwn(present, id));
+  if (missing.length === 0) return present;
+  const needs = coreServices.imageNeeds(
+    {
+      services: Object.fromEntries(
+        Object.entries(references).map(([id, image]) => [id, { image }]),
+      ),
+    },
+    missing,
+    loaded,
+    { withDependencies: false },
   );
-  if (missing.size === 0) return present;
-  for (const reference of missing)
-    await execa("docker", ["pull", reference], { ...cliProcessOptions(), reject: false });
+  const pull = {
+    run: options.run ?? imagePullRunner,
+    infraDir: options.infraDir ?? repoPaths().infraDir,
+    env: imagePullEnvironment(),
+  };
+  for (const need of needs) {
+    // An image id names no registry; the generation simply cannot record it.
+    if (/^sha256:[a-f0-9]{64}$/i.test(need.image)) continue;
+    try {
+      await coreServices.pullImage(need.image, need.credentials, {
+        ...pull,
+        ...(need.extensionId ? { extensionId: need.extensionId } : {}),
+      });
+    } catch (error) {
+      if (!(error instanceof coreServices.ImagePullError)) throw error;
+    }
+  }
   return localImageIds(references);
 }
 

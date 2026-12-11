@@ -373,7 +373,16 @@ starting containers. Community image pulls use an empty private Docker
 configuration and never use the host's registry credentials. Community images
 must be publicly pullable. Agent and core helper containers disable Docker's
 implicit pulls, and a missing local image ID refuses the operation instead of
-being treated as a registry reference.
+being treated as a registry reference. The `openmapx` CLI follows the same
+path: `compose up`, `compose pull`, `services start` and `services update`,
+database migrations, data builds, the deep probes of `check`, backup
+archives, the backup restore test and `backup restore-instance` make their
+images present first, and pull a community image without the shell's Docker
+credentials, even when `DOCKER_CONFIG` or `DOCKER_AUTH_CONFIG` names them. A
+missing image that cannot be pulled now stops the command before any
+container is created or stopped. The restore test pulls the PostgreSQL image
+its service file pins when that image is missing, and still reports
+`image_missing` for a missing image ID.
 
 Scripts that read `system.diagnostics` results or parse the output of
 `openmapx check`, clients that submit diagnostics requests, and clients that
