@@ -242,12 +242,20 @@ export function installServicePullRuntime(runtime: OpsRuntime, options: ServiceP
             });
           } catch (error) {
             if (error instanceof OpsExecutionFailure) throw error;
+            if (error instanceof services.ImagePullError) {
+              // The message is already scrubbed and bounded, and is the line the
+              // API hands to the job that asked for the pull.
+              context.emitLog("stderr", error.message);
+              throw new OpsExecutionFailure("runtime", {
+                diagnostics: {
+                  tail: [{ stream: "stderr", message: error.message }],
+                  truncated: false,
+                },
+              });
+            }
             throw new OpsExecutionFailure(
               "runtime",
-              pullDiagnostics(
-                error instanceof services.ImagePullError ? error.message : errorStderrText(error),
-                context.emitLog,
-              ),
+              pullDiagnostics(errorStderrText(error), context.emitLog),
             );
           }
           const imageId = (

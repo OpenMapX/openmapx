@@ -2944,6 +2944,48 @@ describe("installExtension", () => {
     );
   });
 
+  it("fails the install with the public-image rule when the agent cannot pull anonymously", async () => {
+    const refusal =
+      "The image registry.example/private@sha256:0123 of demo could not be pulled without credentials. Community images must be publicly pullable.";
+    composeMock.mockRejectedValueOnce(
+      new ApiOpsError("runtime", {
+        diagnostics: {
+          truncated: false,
+          tail: [
+            { stream: "stdout", message: "Pulling from registry.example/private" },
+            { stream: "stderr", message: refusal },
+          ],
+        },
+      }),
+    );
+
+    const failure = installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
+    await expect(failure).rejects.toThrow(`Install failed at step "pull": ${refusal}`);
+    await expect(failure).rejects.toThrow(
+      /could not be pulled without credentials\. Community images must be publicly pullable\.$/,
+    );
+    expect(serviceStartMock).not.toHaveBeenCalled();
+    expect(bookkeepingWrites()).toBe(0);
+  });
+
+  it("keeps the operation's own message when its last diagnostic line names no image", async () => {
+    composeMock.mockRejectedValueOnce(
+      new ApiOpsError("runtime", {
+        diagnostics: {
+          truncated: false,
+          tail: [
+            { stream: "stderr", message: "The image example/x:1 of demo could not be pulled" },
+            { stream: "stderr", message: "agent stopped" },
+          ],
+        },
+      }),
+    );
+
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow('Install failed at step "pull": Operations request failed (runtime): ');
+  });
+
   it("fails closed on a service image pull failure and records no requested version", async () => {
     composeMock.mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "" });
 

@@ -165,6 +165,12 @@ uninstalled with its data kept.
 The image and its runtime knobs. Most fields map one-to-one onto docker-compose
 service keys; the renderer copies them through.
 
+The renderer writes `pull_policy: never` for every service, so Compose never
+pulls an image itself. The CLI and the operations agent make each image present
+before they start a container, through one pull path: built-in images with the
+host's registry credentials, community images without any. An installed
+community service's image must therefore be publicly pullable.
+
 | Field             | Type                   | Notes                                                                                                                                                                                                                                                                                                                                                                                       |
 | :---------------- | :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `image`           | string                 | **Required.** Lowercase, no tag suffix: matches `^[a-z0-9]([a-z0-9._\-/])*$`. Put the version in `tag`.                                                                                                                                                                                                                                                                                     |

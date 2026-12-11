@@ -45,7 +45,7 @@ function community(id: string, container: Record<string, unknown> = {}): LoadedS
 function renderAll(
   services: LoadedService[],
   ctx: Partial<RenderContext> = {},
-): { services: Record<string, { logging?: unknown }> } {
+): { services: Record<string, { logging?: unknown; pull_policy?: unknown }> } {
   // The data the built-ins consume comes from the data manager.
   const rendered = [builtIn("data-manager"), ...services];
   const { composeYaml } = renderCompose(rendered, {
@@ -56,7 +56,9 @@ function renderAll(
     infraDir: "/opt/openmapx/infra/docker",
     ...ctx,
   });
-  return parseYaml(composeYaml) as { services: Record<string, { logging?: unknown }> };
+  return parseYaml(composeYaml) as {
+    services: Record<string, { logging?: unknown; pull_policy?: unknown }>;
+  };
 }
 
 function makeService(container: LoadedService["manifest"]["container"]): LoadedService {
@@ -219,6 +221,24 @@ describe("narrowed render preserves the vault-secret record", () => {
     );
     // The excluded service itself is NOT rendered — only its secret record.
     expect(composeYaml).not.toContain("openconditions-ingest:\n");
+  });
+});
+
+describe("image pulls", () => {
+  it("forbids Compose to pull for every service", () => {
+    const { services } = renderAll([builtIn("valhalla"), community("demo")], {});
+    expect(Object.keys(services)).toEqual(["data-manager", "valhalla", "demo"]);
+    expect(Object.values(services).map((service) => service.pull_policy)).toEqual([
+      "never",
+      "never",
+      "never",
+    ]);
+  });
+
+  it("writes the pull policy right after the logging block", () => {
+    const { services } = renderAll([community("demo")], { containerLogging: "local" });
+    const keys = Object.keys(services.demo ?? {});
+    expect(keys.indexOf("pull_policy")).toBe(keys.indexOf("logging") + 1);
   });
 });
 

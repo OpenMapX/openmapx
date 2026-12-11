@@ -598,6 +598,7 @@ export interface ComposeServiceSnippet {
   healthcheck?: Record<string, unknown>;
   depends_on?: Record<string, { condition: string }>;
   logging?: { driver: string; options?: Record<string, string> };
+  pull_policy?: "never";
   deploy?: {
     resources?: {
       limits?: { memory?: string; cpus?: string; pids?: number };
@@ -1118,6 +1119,9 @@ export function renderServiceSnippet(
       driver: DEFAULT_CONTAINER_LOGGING.driver,
       options: { ...DEFAULT_CONTAINER_LOGGING.options },
     };
+  // Images enter only through the one pull function, before any Compose
+  // command that starts a container; Compose itself never pulls.
+  snippet.pull_policy = "never";
   const limits = resolveServiceRuntimeResources(m, resolved ?? {});
   if (limits.memory || limits.cpus || c.gpu) {
     const resources: NonNullable<NonNullable<typeof snippet.deploy>["resources"]> = {};

@@ -331,6 +331,19 @@ Optional services are registered and shown in review but not started; enable
 them later in Services. Installation finishes only after enabled services pass
 the health/running checks below.
 
+Before any service starts, the operations agent pulls each service's image
+with an empty Docker configuration: the host's registry credentials
+(`OPENMAPX_DOCKER_CONFIG_DIR`) serve only built-in images, and Compose never
+pulls on its own. A community image must therefore be publicly pullable. One
+that needs a login fails the install, update or enable with:
+
+```text
+The image <image>@<digest> of <extension-id> could not be pulled without credentials. Community images must be publicly pullable.
+```
+
+Logging the host in to the registry does not help; the extension's publisher
+has to make the image public.
+
 It attempts rollback on failure; a rollback or cleanup failure still requires
 operator investigation. Do not assume a failed job left every component
 unchanged.

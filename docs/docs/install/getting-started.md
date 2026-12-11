@@ -111,7 +111,9 @@ them only to run the stack as another account, and run renders as that
 account; a render refuses to run as any other uid, and refuses a directory root
 owns. A
 root-only Docker credentials directory will not be readable by that user;
-configure `OPENMAPX_DOCKER_CONFIG_DIR` accordingly if needed.
+configure `OPENMAPX_DOCKER_CONFIG_DIR` accordingly if needed. Those credentials
+reach only the pulls of built-in images: community extensions' images are
+pulled without credentials and must be publicly pullable.
 
 The default regional transit policy requires countries or an explicit feed
 allow-list at data-manager startup, even without MOTIS. Setting countries does

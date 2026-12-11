@@ -366,6 +366,16 @@ links to the email settings; `GET /api/admin/settings` marks the Operations
 group with `notices: ["mail-not-configured"]` then. English and German are
 available.
 
+**Compose never pulls.** Every rendered service now carries
+`pull_policy: never`, so neither the CLI, the operations agent nor its helpers
+let Compose pull an image while it creates or starts a container; each start
+makes its images present through the one pull path first. A community image
+that cannot be pulled without credentials fails the install, update or enable
+of its extension before any of its containers starts, and the job's error is
+the agent's own sentence: `The image <reference> of <extension> could not be
+pulled without credentials. Community images must be publicly pullable.`
+`OPENMAPX_DOCKER_CONFIG_DIR` serves only built-in images.
+
 ## Who is affected
 
 The operations agent now acquires images through one explicit pull path before
@@ -410,4 +420,6 @@ exit code. Clients of `GET /api/admin/overview` that read `attention[].type`,
 `message`, `target` or `job` must read the stored item fields instead, or use
 `GET /api/admin/attention` or `openmapx attention --json`. Monitors that took
 `systemHealth` as a sign of failing integrations should read
-`integrations.unhealthy` instead.
+`integrations.unhealthy` instead. Publishers of community extensions whose
+service images need a registry login make those images public; logging the
+host in to the registry no longer lets OpenMapX pull them.

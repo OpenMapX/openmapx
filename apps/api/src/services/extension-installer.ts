@@ -103,6 +103,7 @@ import {
 } from "./extension-workflow";
 import type { JobContext } from "./job-runner";
 import { ApiOpsError, createDurableOpsKey, OpsObservationPending } from "./ops-client";
+import { servicePullFailure } from "./service-pull-failure";
 import {
   communityServiceRepository,
   getServiceRegistry,
@@ -1037,6 +1038,8 @@ async function installExtensionNow(
             `${ctx.jobId}:${manifest.id}:${serviceId}`,
           ),
           signal: ctx.signal,
+        }).catch((error: unknown) => {
+          throw servicePullFailure(error);
         });
         if (pulled.exitCode !== 0) {
           throw new Error(`Failed to pull community service image ${serviceId}`);

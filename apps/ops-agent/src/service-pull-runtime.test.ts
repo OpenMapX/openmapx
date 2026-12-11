@@ -270,6 +270,70 @@ describe("service pull runtime", () => {
         "The image example/motis:1 could not be pulled: Error response from daemon: manifest unknown",
     });
     expect(JSON.stringify(tail)).not.toContain("ghp_superSecretToken1234567890");
+    expect(failure.failureResult.diagnostics).toEqual({
+      tail: [
+        {
+          stream: "stderr",
+          message:
+            "The image example/motis:1 could not be pulled: Error response from daemon: manifest unknown",
+        },
+      ],
+      truncated: false,
+    });
+  });
+
+  it("reports the public-image rule as the only diagnostic line of a refused anonymous pull", async () => {
+    const host = await pullHost();
+    const revision = services.currentConfigurationGeneration(host.infraDir);
+    if (!revision) throw new Error("Missing current configuration generation");
+    const runtime = createUnavailableRuntime();
+    const pulls: Array<{ args: readonly string[]; dockerConfig: string | undefined }> = [];
+    installServicePullRuntime(runtime, {
+      infraDir: host.infraDir,
+      loadAuthority: async () => {
+        const authority = await host.loadAuthority();
+        return {
+          ...authority,
+          services: authority.services.map((service) =>
+            service.manifest.id === "motis"
+              ? { ...service, extension: { id: "demo", approvedGrants: [] } }
+              : service,
+          ),
+        };
+      },
+      ownedServices: { inspectOwnedServices: async () => [] },
+      execFile: async (_file, args, options) => {
+        pulls.push({ args, dockerConfig: options.env?.DOCKER_CONFIG });
+        throw Object.assign(new Error("Command failed"), {
+          stderr: "Error response from daemon: pull access denied, repository does not exist\n",
+        });
+      },
+    });
+    const operation = {
+      kind: "service.pull" as const,
+      serviceId: "motis",
+      expectedConfigurationRevisionId: revision,
+    };
+    const error = await dispatchOpsOperation(
+      runtime,
+      operation,
+      await host.admittedContext(operation),
+    ).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(OpsExecutionFailure);
+    const failure = error as OpsExecutionFailure;
+    expect(failure.errorClass).toBe("runtime");
+    expect(failure.failureResult.diagnostics).toEqual({
+      tail: [
+        {
+          stream: "stderr",
+          message:
+            "The image example/motis:1 of demo could not be pulled without credentials. Community images must be publicly pullable.",
+        },
+      ],
+      truncated: false,
+    });
+    expect(pulls.map((pull) => pull.args)).toEqual([["image", "pull", "example/motis:1"]]);
+    expect(pulls[0]?.dockerConfig).toBe(services.anonymousRegistryDirectory(host.infraDir));
   });
 
   it("classifies execFile timeouts by process exit and cancellations by abort signal, preferring stderr", async () => {

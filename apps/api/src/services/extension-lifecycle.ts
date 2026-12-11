@@ -54,6 +54,7 @@ import {
 } from "./extension-workflow";
 import type { JobContext } from "./job-runner";
 import { ApiOpsError, createDurableOpsKey, OpsObservationPending } from "./ops-client";
+import { servicePullFailure } from "./service-pull-failure";
 import { getServiceRegistry, initServiceRegistry } from "./service-registry";
 
 export interface ExtensionDisablePayload {
@@ -447,6 +448,8 @@ async function enableExtensionNow(
           ctx,
           operationKey: createDurableOpsKey("extension.service.pull", `${ctx.jobId}:${id}:${svc}`),
           signal: ctx.signal,
+        }).catch((error: unknown) => {
+          throw servicePullFailure(error);
         });
         if (pulled.exitCode !== 0) throw new Error(`Failed to pull community service image ${svc}`);
       }
