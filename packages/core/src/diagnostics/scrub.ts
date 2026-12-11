@@ -266,7 +266,9 @@ export function removeLinks(text: string): string {
     .replace(/\/\/[^\s"'\\]+/g, "[link removed]");
   const parts: string[] = [];
   let end = 0;
-  for (const match of line.matchAll(/\(?[\p{L}\p{N}\p{M}.-]+/gu)) {
+  // `@`, `+`, `_` and `%` keep a mail address's local part in the same token,
+  // so the whole address goes, not only its domain.
+  for (const match of line.matchAll(/\(?[\p{L}\p{N}\p{M}._%+@-]+/gu)) {
     if (match.index < end) continue;
     const host = withoutTrailing(match[0].replace(/^\(/, ""), ".");
     const dot = host.lastIndexOf(".");
