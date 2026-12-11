@@ -1707,7 +1707,10 @@ describe("settleRemainingAdminJobOperations", () => {
 });
 
 describe("resumed single-effect backup jobs", () => {
-  function resumed(jobType: JobContext["jobType"], result: Record<string, unknown>): JobContext {
+  function resumed(
+    jobType: JobContext["jobType"],
+    result: Record<string, unknown> | null,
+  ): JobContext {
     const key = "opk1_scheduledBackup00001";
     const ctx = context();
     ctx.jobType = jobType;
@@ -1734,13 +1737,24 @@ describe("resumed single-effect backup jobs", () => {
             bytes: 0,
             truncated: false,
             terminal: true,
-            result,
+            ...(result ? { result } : { errorClass: "runtime", failureResult: { detail: "late" } }),
           },
         },
       },
     } as unknown as AdminJobProtocol;
     return ctx;
   }
+
+  it("keeps the handler outcome when the closer recorded a late failure", async () => {
+    vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
+    try {
+      const ctx = resumed("backup.schedule.run", null);
+      ctx.checkpointResult = { _settled: { status: "succeeded", result: { detail: "original" } } };
+      await expect(resumeAdminJobObservation(ctx)).resolves.toMatchObject({ detail: "original" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it("returns the retained result of a resumed backup.schedule.run with one backup.create entry", async () => {
     vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
