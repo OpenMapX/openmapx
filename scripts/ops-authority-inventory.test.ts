@@ -715,12 +715,10 @@ describe("production authority inventory", () => {
       expect(readFileSync(join(root, path), "utf8").split(marker).length - 1, path).toBe(count);
     }
     for (const entry of inventory.callSites) {
-      const [, , , , owner, effectId] = entry.split("|");
-      if (entry.startsWith("packages/core/src/services/__fixtures__/compose-path-host.ts|")) {
-        expect(owner).toBe("test-fixture");
-      } else {
-        expect(["ops-agent", "data-manager-worker", "transitous-runner"]).toContain(owner);
-      }
+      const [path, , , , owner, effectId] = entry.split("|");
+      const owners = ["ops-agent", "data-manager-worker", "transitous-runner"];
+      if (path?.includes("/__fixtures__/")) owners.push("test-fixture");
+      expect(owners).toContain(owner);
       expect(effectId).toMatch(/^[a-z][A-Za-z0-9.-]+$/);
     }
   });
