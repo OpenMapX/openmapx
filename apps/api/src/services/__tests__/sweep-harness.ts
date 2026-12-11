@@ -53,6 +53,9 @@ export interface SweepHarnessOptions {
   pause?: MonitoringPause;
   selfHosted?: boolean;
   now?: Date;
+  signal?: AbortSignal;
+  /** Keys whose raise or resolve throws, recorded neither as raised nor as resolved. */
+  failingKeys?: readonly string[];
 }
 
 /** The prefix a fixed probe owns for a key: up to its first colon, or the whole key. */
@@ -103,12 +106,15 @@ export function createSweepHarness(options: SweepHarnessOptions = {}) {
   const raised: AttentionInput[] = [];
   const resolved: string[] = [];
   let tick = 0;
+  const failing = new Set(options.failingKeys ?? []);
   const attention = {
     async raise(input: AttentionInput) {
+      if (failing.has(input.key)) throw new Error(`raise of ${input.key} failed`);
       raised.push(input);
       store.items.add(input.key);
     },
     async resolve(key: string) {
+      if (failing.has(key)) throw new Error(`resolve of ${key} failed`);
       resolved.push(key);
       store.items.delete(key);
     },
@@ -124,7 +130,7 @@ export function createSweepHarness(options: SweepHarnessOptions = {}) {
       pause: options.pause ?? { paused: false, since: null },
       selfHosted: options.selfHosted ?? true,
       now,
-      signal: new AbortController().signal,
+      signal: options.signal ?? new AbortController().signal,
       ...(hooks ? { hooks } : {}),
     });
   }

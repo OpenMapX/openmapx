@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { BACKUP_ATTENTION_KEYS } from "../backup-attention";
 import {
   DuplicateReadingError,
   monitoringPauseOf,
@@ -8,6 +9,7 @@ import {
   type SweepState,
   UnownedReadingError,
 } from "../operations-sweep";
+import { UPDATE_ATTENTION_KEYS } from "../update-attention";
 import { createSweepHarness, fixedProbe, memoryStore, throwingProbe } from "./sweep-harness";
 
 const registerPeriodicTask = vi.hoisted(() => vi.fn());
@@ -212,6 +214,140 @@ describe("runOperationsSweep", () => {
         itemKeys: ["service-unhealthy:a"],
       },
     ]);
+  });
+});
+
+describe("runOperationsSweep failures and deadlines", () => {
+  const Y = { ...X, key: "y:1", title: "Y" } as const;
+  const once = { raiseAfter: 1, clearAfter: 1 };
+
+  it("goes on with the next key when a raise fails, and keeps the failed key's count", async () => {
+    const harness = createSweepHarness({ failingKeys: ["x:1"] });
+    await harness.run([
+      fixedProbe([
+        { key: "x:1", kind: "bad", rule: once, item: X },
+        { key: "x:2", kind: "bad", rule: once, item: { ...X, key: "x:2" } },
+      ]),
+      fixedProbe([{ key: "y:1", kind: "bad", rule: once, item: Y }]),
+    ]);
+    expect(harness.raised.map((input) => input.key)).toEqual(["x:2", "y:1"]);
+    expect(harness.observation("x:1")).toMatchObject({ badCount: 1 });
+  });
+
+  it("resolves before forgetting, so a failed resolve keeps the clear count", async () => {
+    const store = memoryStore();
+    const failing = createSweepHarness({
+      store,
+      failingKeys: [item.key],
+      items: [item.key],
+      observations: [{ key: item.key, badCount: 0, goodCount: 2 }],
+    });
+    await failing.run([fixedProbe([good])]);
+    expect(store.items.has(item.key)).toBe(true);
+    // The row is left as it was, so the next good reading clears again.
+    expect(store.observations.get(item.key)).toMatchObject({ goodCount: 2 });
+    const healthy = createSweepHarness({ store });
+    await healthy.run([fixedProbe([good])]);
+    expect(healthy.resolved).toEqual([item.key]);
+    expect(store.observations.has(item.key)).toBe(false);
+  });
+
+  it("finishes the run when the hook throws", async () => {
+    const harness = createSweepHarness({});
+    await expect(
+      harness.run([fixedProbe([{ key: "x:1", kind: "bad", rule: once, item: X }])], {
+        prefixes: [],
+        afterProbes: async () => {
+          throw new Error("hook failed");
+        },
+      }),
+    ).resolves.toBeUndefined();
+    expect(harness.raised).toEqual([X]);
+  });
+
+  it("runs no probe and no hook once the signal is aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const run = vi.fn(async () => ({ readings: [], gone: [] }));
+    const afterProbes = vi.fn(async () => {});
+    await createSweepHarness({ signal: controller.signal }).run(
+      [{ name: "probe", prefixes: ["x:"], run }],
+      { prefixes: [], afterProbes },
+    );
+    expect(run).not.toHaveBeenCalled();
+    expect(afterProbes).not.toHaveBeenCalled();
+  });
+
+  it("drops the readings of a probe that returns after the deadline", async () => {
+    const controller = new AbortController();
+    const later = vi.fn(async () => ({ readings: [], gone: [] }));
+    const afterProbes = vi.fn(async () => {});
+    const harness = createSweepHarness({
+      signal: controller.signal,
+      items: ["x:gone"],
+      observations: [{ key: "x:gone", badCount: 1, goodCount: 0 }],
+    });
+    await harness.run(
+      [
+        {
+          name: "slow",
+          prefixes: ["x:"],
+          run: async () => {
+            controller.abort();
+            return {
+              readings: [{ key: "x:1", kind: "bad", rule: once, item: X }],
+              gone: ["x:gone"],
+            };
+          },
+        },
+        { name: "later", prefixes: ["y:"], run: later },
+      ],
+      { prefixes: [], afterProbes },
+    );
+    expect(harness.raised).toEqual([]);
+    expect(harness.resolved).toEqual([]);
+    expect(harness.observation("x:1")).toBeUndefined();
+    expect(harness.observation("x:gone")).toMatchObject({ badCount: 1 });
+    expect(later).not.toHaveBeenCalled();
+    expect(afterProbes).not.toHaveBeenCalled();
+  });
+
+  it("gives an empty prefix no keys", async () => {
+    const harness = createSweepHarness({
+      items: ["backup-stale"],
+      observations: [{ key: "backup-stale", badCount: 1, goodCount: 0 }],
+    });
+    const contexts: unknown[] = [];
+    const everything = {
+      name: "everything",
+      prefixes: [""],
+      run: async (context: { itemKeys: ReadonlySet<string> }) => {
+        contexts.push([...context.itemKeys]);
+        return { readings: [], gone: ["backup-stale"] };
+      },
+    };
+    await expect(harness.run([everything])).rejects.toThrow(UnownedReadingError);
+    expect(contexts).toEqual([[]]);
+    expect(harness.resolved).toEqual([]);
+  });
+});
+
+describe("operations probe prefixes", () => {
+  // Keys other sources raise and resolve themselves; the sweep must never own them.
+  const siblingKeys = [
+    ...Object.values(UPDATE_ATTENTION_KEYS),
+    ...Object.values(BACKUP_ATTENTION_KEYS),
+    "backup-restored",
+  ];
+
+  it("own no key or key prefix of another source, in either direction", () => {
+    for (const prefix of OPERATIONS_PROBES.flatMap((probe) => probe.prefixes)) {
+      expect(prefix).not.toBe("");
+      for (const sibling of siblingKeys) {
+        expect(sibling.startsWith(prefix), `${prefix} covers ${sibling}`).toBe(false);
+        expect(prefix.startsWith(sibling), `${sibling} covers ${prefix}`).toBe(false);
+      }
+    }
   });
 });
 

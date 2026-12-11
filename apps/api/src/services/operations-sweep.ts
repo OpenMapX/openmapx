@@ -119,8 +119,11 @@ export async function readMonitoringPause(database: typeof db = db): Promise<Mon
   return monitoringPauseOf(rows);
 }
 
+/** An empty prefix owns nothing: it would cover every other source's keys. */
+const ownedPrefixes = (prefixes: readonly string[]) => prefixes.filter((prefix) => prefix !== "");
+
 const underAny = (key: string, prefixes: readonly string[]) =>
-  prefixes.some((prefix) => key.startsWith(prefix));
+  ownedPrefixes(prefixes).some((prefix) => key.startsWith(prefix));
 
 /**
  * Refuses a probe's output that breaks the sweep's rules: in tests it throws,
@@ -157,9 +160,9 @@ export async function runOperationsSweep(input: {
   hooks?: SweepHooks;
 }): Promise<void> {
   const { probes, store, attention, now, signal, hooks } = input;
-  const prefixes = [
+  const prefixes = ownedPrefixes([
     ...new Set([...probes.flatMap((probe) => probe.prefixes), ...(hooks?.prefixes ?? [])]),
-  ];
+  ]);
   const storedObservations = await store.read(prefixes);
   const storedItemKeys = await store.itemKeys(prefixes);
   const context: SweepContext = {
@@ -184,6 +187,8 @@ export async function runOperationsSweep(input: {
       warn({ probe: probe.name, err }, "An operations probe failed; its keys keep their state");
       continue;
     }
+    // The scheduler gave up on this run and may already have started the next.
+    if (signal.aborted) return;
     const refuse = refusal(probe.name);
     const accept = (key: string): boolean => {
       if (!underAny(key, probe.prefixes)) {
@@ -230,7 +235,14 @@ export async function runOperationsSweep(input: {
         itemKeys.has(reading.key),
         now,
       );
+      // A resolve runs before the row goes, so a failed resolve keeps the
+      // clear count; a raise runs after the row is written, so a failed raise
+      // keeps the bad count.
       try {
+        if (step.attention && "resolve" in step.attention) {
+          await attention.resolve(step.attention.resolve);
+          itemKeys.delete(reading.key);
+        }
         if (step.write === "delete") {
           await store.remove(reading.key);
           observations.delete(reading.key);
@@ -241,9 +253,6 @@ export async function runOperationsSweep(input: {
         if (step.attention && "raise" in step.attention) {
           await attention.raise(step.attention.raise);
           itemKeys.add(reading.key);
-        } else if (step.attention) {
-          await attention.resolve(step.attention.resolve);
-          itemKeys.delete(reading.key);
         }
       } catch (err) {
         warn({ probe: probe.name, key: reading.key, err }, "An operations reading was lost");
