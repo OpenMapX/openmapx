@@ -787,6 +787,8 @@ choice.
 | **Keep data**   | Keeps its named volumes, its settings and generated secrets, its stored configuration and credentials, its database roles with their schemas, its integrations' database schemas, and the names it claimed. Installing an extension with the same id again finds them; no other extension can take those names.      |
 | **Remove data** | Deletes all of that: the volumes, the database roles and every schema they were given, the integrations' schemas and bookkeeping, the settings and generated secrets, the stored configuration and credentials, and the name claims. Erasure requests still owed over that data are settled by deleting it. No undo. |
 
+**Keep data** also preserves anonymous volumes created by the container image. **Remove data** and purge delete those the operations agent recorded when removing the extension's containers. Review already detached, unrecorded volumes manually.
+
 Neither choice touches backups made earlier, the audit trail or the jobs in
 **Activity**. A backup made before the removal still contains the data.
 Acknowledgements of security advisories end with the uninstall in both cases.
