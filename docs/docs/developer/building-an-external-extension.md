@@ -46,10 +46,10 @@ records who reviewed the bytes, and is not a security audit. See the operator's
 
 Choose an id for each extension, integration and service. OpenMapX reserves
 all built-in integration and service ids, `core`, `openmapx`, every id starting
-with `openmapx-`, and the fixed admin route names `catalog`, `install`,
-`install-preview`, `installed`, `refresh-catalog`, `retained` and `sources`.
-Use a publisher prefix to avoid collisions. Scaffolding, validation and
-installation reject reserved ids.
+with `openmapx-`, and the fixed path segments under `/api/admin/extensions/`.
+New built-in ids use the `openmapx-` prefix so unreserved bare ids stay free
+for authors. Use a publisher prefix to avoid collisions with other authors.
+Scaffolding, bundling, validation and installation reject reserved ids.
 
 Use Node.js 24 or newer. After confirming the desired packages are published,
 install the author CLI and scaffold one of these shapes:

@@ -123,7 +123,10 @@ describe("extension name claims", () => {
       expect(paths.length).toBeGreaterThan(0);
       for (const path of paths) {
         const { id } = JSON.parse(readFileSync(new URL(path, root), "utf8"));
-        expect(() => assertExtensionIdRoutable(id), path).toThrow(ExtensionPreflightError);
+        expect(
+          () => assertExtensionIdRoutable(id),
+          `${path}: New built-in ids use openmapx- so bare ids stay free for authors.`,
+        ).toThrow(ExtensionPreflightError);
       }
     }
     expect(() => assertExtensionIdRoutable("openconditions")).not.toThrow();

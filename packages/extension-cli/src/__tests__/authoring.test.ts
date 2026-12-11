@@ -41,6 +41,13 @@ describe("complete authoring input", () => {
     expect((await validateAuthoringInput(source, "service")).errors).toEqual([error]);
     writeFileSync(source, JSON.stringify({ ...doc, id }));
     expect((await validateAuthoringInput(source, "extension")).errors).toEqual([error]);
+    const out = join(dir, "extension.json");
+    expect(() => runBundle({ input: source, out })).toThrow(error);
+    const flags = { name: doc.name, version: doc.version, out };
+    const repo = "https://github.com/example/demo";
+    expect(() => runBundle({ ...flags, id, service: [`${repo},,demo-service`] })).toThrow(error);
+    expect(() => runBundle({ ...flags, id: doc.id, service: [`${repo},,core`] })).toThrow(error);
+    expect(existsSync(out)).toBe(false);
   });
   it("validates and emits config from a complete input document", () => {
     const input = join(dir, "source.json");

@@ -684,17 +684,23 @@ export function validateServiceManifest(
   ).safeParse(raw);
   if (!result.success) {
     // A refused record key reports only "Invalid key in record"; name the rule it broke.
-    const errors = result.error.issues.map(
-      (issue) =>
-        `${issue.path.join(".")}: ${issue.code === "invalid_key" ? issue.issues.map((inner) => inner.message).join("; ") : issue.message}`,
-    );
-    if (!provenance.firstParty && raw && typeof raw === "object") {
-      for (const field of ["buildCommand", "buildImages"]) {
-        if (Object.hasOwn(raw, field))
-          errors.unshift(
-            `community_build_forbidden: ${field} is only available to built-in services`,
-          );
+    const errors: string[] = [];
+    for (const issue of result.error.issues) {
+      if (!provenance.firstParty && issue.code === "unrecognized_keys" && !issue.path.length) {
+        const fields = ["buildCommand", "buildImages"].filter((key) => issue.keys.includes(key));
+        if (fields.length) {
+          for (const field of fields)
+            errors.push(
+              `community_build_forbidden: ${field} is only available to built-in services`,
+            );
+          for (const key of issue.keys)
+            if (!fields.includes(key)) errors.push(`: Unrecognized key: ${JSON.stringify(key)}`);
+          continue;
+        }
       }
+      errors.push(
+        `${issue.path.join(".")}: ${issue.code === "invalid_key" ? issue.issues.map((inner) => inner.message).join("; ") : issue.message}`,
+      );
     }
     if (hasCommunityBindMountEntries(raw, provenance)) {
       errors.unshift(

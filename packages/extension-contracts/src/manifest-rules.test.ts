@@ -305,11 +305,20 @@ describe("code, migration, panel and slot declarations", () => {
 });
 
 describe("community service manifests", () => {
+  it("reports each build field once and preserves other unknown keys", () => {
+    const raw = { ...communityService, buildCommand: "build", buildImages: {}, typo: true };
+    expect(validateServiceManifest(raw, community).errors).toEqual([
+      "community_build_forbidden: buildCommand is only available to built-in services",
+      "community_build_forbidden: buildImages is only available to built-in services",
+      expect.stringMatching(/^.*Unrecognized key.*typo/),
+    ]);
+  });
+
   it.each(["buildCommand", "buildImages"])("reserves %s for built-in services", (field) => {
     const raw = { ...communityService, [field]: field === "buildCommand" ? "build" : {} };
-    expect(validateServiceManifest(raw, community).errors).toContain(
+    expect(validateServiceManifest(raw, community).errors).toEqual([
       `community_build_forbidden: ${field} is only available to built-in services`,
-    );
+    ]);
     expect(validateServiceManifest({ ...raw, quality: "built-in" }, builtIn).errors).toEqual([]);
   });
 
