@@ -1745,6 +1745,33 @@ describe("resumed single-effect backup jobs", () => {
     return ctx;
   }
 
+  it("logs a newly observed failure without replacing the settled outcome", async () => {
+    const ops = await import("../ops-client");
+    const ctx = context();
+    const operationKey = "opk1_abcdefghijklmnop";
+    const operationId = "job1_abcdefghijklmnop";
+    seedProjection(ctx, operationKey, "backup.delete", operationId);
+    ctx.observationOnly = true;
+    ctx.checkpointResult = { _settled: { status: "succeeded", result: { detail: "original" } } };
+    const client = vi.spyOn(ops, "createApiOpsClient").mockReturnValue({
+      status: vi.fn().mockResolvedValue({
+        ...identity,
+        operationKey,
+        operationId,
+        kind: "backup.delete",
+        state: "failed",
+        errorClass: "runtime",
+      }),
+      events: vi.fn().mockResolvedValue({ events: [], nextCursor: 0, terminal: true }),
+    } as never);
+    try {
+      await expect(resumeAdminJobObservation(ctx)).resolves.toMatchObject({ detail: "original" });
+      expect(ctx.log).toHaveBeenCalledWith("backup.delete failed after job settlement (runtime).");
+    } finally {
+      client.mockRestore();
+    }
+  });
+
   it("keeps the handler outcome when the closer recorded a late failure", async () => {
     vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
     try {

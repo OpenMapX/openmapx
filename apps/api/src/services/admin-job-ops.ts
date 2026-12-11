@@ -858,6 +858,10 @@ export async function resumeAdminJobObservation(
     } catch (error) {
       if (!(error instanceof ApiOpsError)) throw error;
       if (!hasSettledOutcome) failure ??= error;
+      else
+        await ctx
+          .log(`${operation.kind} failed after job settlement (${error.errorClass}).`)
+          .catch(() => {});
     }
   }
   const evidence = { ...ctx.checkpointResult };
