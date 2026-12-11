@@ -223,5 +223,17 @@
     "connectorsCount": "{count, plural, =1 {1 Anschluss} other {# Anschlüsse}}",
     "connectorsCountPower": "{count, plural, =1 {1 Anschluss} other {# Anschlüsse}} · {power} kW",
     "powerKw": "{power} kW"
+  },
+  "dataSources": {
+    "overpass": {
+      "purpose": "Abgleich von Ladestationen für Elektrofahrzeuge mit nahegelegenen OpenStreetMap-Objekten. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
+      "dataSent": "Overpass-QL-Abfragen zu Ladestationen für Elektrofahrzeuge mit einem Begrenzungsrahmen um den gewählten Ort (±0,002° Breite und Länge) und OSM-Filtern für amenity (charging_station). Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
+      "dataReceived": "OSM-Knoten und -Wege in der Nähe mit Tags und Koordinaten oder Mittelpunkten."
+    },
+    "overpass-kumi": {
+      "purpose": "Abgleich von Ladestationen für Elektrofahrzeuge mit nahegelegenen OpenStreetMap-Objekten. Kumi Systems wird nur angefragt, wenn overpass-api.de die Anfragen begrenzt oder nicht verfügbar ist. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
+      "dataSent": "Overpass-QL-Abfragen zu Ladestationen für Elektrofahrzeuge mit einem Begrenzungsrahmen um den gewählten Ort (±0,002° Breite und Länge) und OSM-Filtern für amenity (charging_station). Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
+      "dataReceived": "OSM-Knoten und -Wege in der Nähe mit Tags und Koordinaten oder Mittelpunkten."
+    }
   }
 }

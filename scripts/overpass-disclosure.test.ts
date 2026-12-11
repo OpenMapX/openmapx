@@ -199,7 +199,7 @@ function fileUsesOverpassClient(path: string): boolean {
 }
 
 interface Manifest {
-  requires?: Array<{ capability?: string }>;
+  requires?: Array<{ capability?: string; optional?: boolean }>;
   dataSources?: Array<{ sourceId: string }>;
 }
 
@@ -215,9 +215,92 @@ function integrationIds(): string[] {
     .map((entry) => entry.name);
 }
 
-function queriesOverpass(integration: string): boolean {
-  return sourceFiles(join(INTEGRATIONS, integration)).some(fileUsesOverpassClient);
+/**
+ * Follow named helpers across integration packages. A module-level dependency
+ * alone is too coarse: photos imports Nominatim helpers from the same file
+ * as lookupByOsmFilters. Scope names to their integration so, for example,
+ * one integration's setup does not implicate every other setup.
+ */
+function integrationCallers(): Set<string> {
+  const ids = integrationIds();
+  const users = new Set<string>();
+  const reaching = new Set<string>();
+  const refs = new Map<string, Set<string>>();
+  const link = (name: string, target: string) => {
+    const edges = refs.get(name) ?? new Set<string>();
+    edges.add(target);
+    refs.set(name, edges);
+  };
+  for (const id of ids) {
+    for (const path of sourceFiles(join(INTEGRATIONS, id))) {
+      const source = parseFile(path);
+      if (usesOverpassClient(source, CORE_REACHING)) users.add(id);
+      for (const [name, body] of topLevelDeclarations(source)) {
+        for (const ref of identifiersIn(body)) link(`${id}:${name}`, `${id}:${ref}`);
+      }
+      for (const statement of source.statements) {
+        if (!ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement)) continue;
+        const spec = statement.moduleSpecifier;
+        if (!spec || !ts.isStringLiteral(spec)) continue;
+        const bindings = ts.isImportDeclaration(statement)
+          ? statement.importClause?.namedBindings
+          : statement.exportClause;
+        const target = spec.text.startsWith(".")
+          ? relative(INTEGRATIONS, resolve(path, "..", spec.text)).split("/")[0]
+          : /^@openmapx\/integration-([^/]+)/.exec(spec.text)?.[1];
+        const fromCore = CORE_MODULE.test(spec.text);
+        if (!fromCore && (!target || !ids.includes(target))) continue;
+        if (!bindings || ts.isNamespaceImport(bindings) || ts.isNamespaceExport(bindings)) {
+          if (fromCore && coreModuleExposesClient(spec.text))
+            reaching.add(`${id}:${bindings?.name.text ?? "*"}`);
+          else if (target && target !== id)
+            link(`${id}:${bindings?.name.text ?? "*"}`, `${target}:*`);
+          continue;
+        }
+        for (const item of bindings.elements) {
+          if (item.isType) continue;
+          const name = (item.propertyName ?? item.name).text;
+          const local = `${id}:${item.name.text}`;
+          if (fromCore) {
+            if (CORE_REACHING.has(name)) reaching.add(local);
+          } else link(local, `${target}:${name}`);
+        }
+      }
+    }
+  }
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const name of reaching) reaching.add(`${name.split(":")[0]}:*`);
+    for (const [name, targets] of refs) {
+      if (!reaching.has(name) && [...targets].some((target) => reaching.has(target))) {
+        reaching.add(name);
+        changed = true;
+      }
+    }
+  }
+  for (const id of ids) if (reaching.has(`${id}:*`)) users.add(id);
+  return users;
 }
+const INTEGRATION_CALLERS = integrationCallers();
+
+function queriesOverpass(integration: string): boolean {
+  return INTEGRATION_CALLERS.has(integration);
+}
+
+const PLACE_LOOKUPS = [
+  "data-source",
+  "fuel",
+  "parking",
+  "ev-charging",
+  "bike-sharing",
+  "car-sharing",
+];
+it("traces the OSM place resolver through data-source and geocoding without counting unrelated lookups", () => {
+  expect([...INTEGRATION_CALLERS]).toEqual(expect.arrayContaining(PLACE_LOOKUPS));
+  expect(queriesOverpass("photos")).toBe(false);
+  expect(queriesOverpass("webcam")).toBe(false);
+});
 
 /** Integrations that must declare the public sources, with why. */
 function publicOverpassUsers(): Map<string, string> {
@@ -353,6 +436,24 @@ it("every Overpass-using integration declares both public sources", () => {
     ]),
   );
   expect(undeclared(users, manifestOf)).toEqual([]);
+  for (const id of users.keys()) {
+    for (const locale of ["en", "de"]) {
+      const strings = JSON.parse(
+        readFileSync(join(INTEGRATIONS, id, "strings", `${locale}.json`), "utf8"),
+      );
+      for (const source of PUBLIC_SOURCES) {
+        expect(strings.dataSources?.[source], `${id}/${locale}/${source}`).toMatchObject({
+          purpose: expect.stringContaining(
+            locale === "en"
+              ? "Used only when no self-hosted OSM query engine is enabled"
+              : "Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist",
+          ),
+          dataSent: expect.stringMatching(/\S/),
+          dataReceived: expect.stringMatching(/\S/),
+        });
+      }
+    }
+  }
 });
 
 it("every integration that queries Overpass, or owns a core route that does, requires osm-query", () => {
@@ -360,9 +461,14 @@ it("every integration that queries Overpass, or owns a core route that does, req
   const users = integrationIds().filter(
     (integration) => owners.has(integration) || queriesOverpass(integration),
   );
-  expect(users).toEqual(expect.arrayContaining([...owners, "poi-overpass", "routing"]));
+  expect(users).toEqual(
+    expect.arrayContaining([...owners, "poi-overpass", "routing", ...PLACE_LOOKUPS]),
+  );
   const missing = users.filter(
-    (integration) => !manifestOf(integration).requires?.some((r) => r.capability === "osm-query"),
+    (integration) =>
+      !manifestOf(integration).requires?.some(
+        (r) => r.capability === "osm-query" && r.optional === true,
+      ),
   );
   expect(missing).toEqual([]);
 });

@@ -111,6 +111,16 @@
     "stationArea": "Station area"
   },
   "dataSources": {
+    "overpass": {
+      "purpose": "Matching car-sharing stations to nearby OpenStreetMap features. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "dataSent": "Overpass QL queries for car-sharing stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (car_sharing). Sent from the OpenMapX server without any user identifier.",
+      "dataReceived": "Nearby OSM nodes and ways with tags and coordinates or centre points."
+    },
+    "overpass-kumi": {
+      "purpose": "Matching car-sharing stations to nearby OpenStreetMap features. Kumi Systems is asked only when overpass-api.de is rate-limited or unavailable. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "dataSent": "Overpass QL queries for car-sharing stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (car_sharing). Sent from the OpenMapX server without any user identifier.",
+      "dataReceived": "Nearby OSM nodes and ways with tags and coordinates or centre points."
+    },
     "de-cambio": {
       "purpose": "Station-based car sharing in Germany",
       "dataSent": "Region code in URL path (matched by proximity to the map view, up to 12 regions). No user location data sent directly",

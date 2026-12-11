@@ -3,24 +3,24 @@
   "description": "Sailor-oriented overlay: OpenSeaMap seamarks (buoys, beacons, lights), depth contours, optional NOAA charts in US waters, and harbours/marinas with facility details. Click a harbour to open its place panel.",
   "dataSources": {
     "openseamap": {
-      "purpose": "Render OpenSeaMap seamark tiles as a transparent overlay.",
-      "dataSent": "Tile coordinates (z/x/y).",
-      "dataReceived": "PNG raster tiles showing buoys, beacons, lights, fairways, anchorages, and other IHO S-57 features."
+      "purpose": "Show OpenSeaMap seamarks, depth contours and harbours in the visible map area.",
+      "dataSent": "Tile coordinates, depth tile bounds, and the viewport bounds and zoom level for harbour lists.",
+      "dataReceived": "Seamark and depth contour tiles, plus harbour names, IDs, coordinates and categories."
     },
     "openstreetmap": {
-      "purpose": "Render OpenSeaMap depth-contour and GEBCO bathymetry as raster tiles via WMS proxy.",
-      "dataSent": "Tile bbox in EPSG:3857.",
-      "dataReceived": "PNG raster tiles showing isobaths and shaded relief of the seafloor."
+      "purpose": "Find facilities within 500 m of a harbour using local OpenStreetMap data. Without a self-hosted OSM query engine this lookup is skipped.",
+      "dataSent": "Harbour coordinates, search radius and facility filters go only to a self-hosted engine, even when public fallback is enabled.",
+      "dataReceived": "Nearby berths, moorings, fuel stations and other facilities for small craft."
     },
     "gebco": {
-      "purpose": "Render NOAA Maritime Chart Service tiles in US waters via WMS proxy.",
-      "dataSent": "Tile bbox in EPSG:3857.",
-      "dataReceived": "PNG raster tiles of the official NOAA paper-chart equivalents."
+      "purpose": "Show shaded seafloor relief from the GEBCO grid.",
+      "dataSent": "Tile bounds in EPSG:3857.",
+      "dataReceived": "JPEG relief tiles."
     },
     "noaa-ncds": {
-      "purpose": "List OpenSeaMap harbours and marinas in the viewport, enrich the clicked harbour with seamark facilities via Overpass.",
-      "dataSent": "Viewport bounding box, optionally harbour ID + coordinates for enrichment.",
-      "dataReceived": "Harbour list (id, name, coordinates, category) and nearby seamark facilities (berths, fuel, moorings, …)."
+      "purpose": "Show NOAA nautical charts in US waters.",
+      "dataSent": "Tile bounds in EPSG:3857.",
+      "dataReceived": "PNG chart tiles."
     },
     "noaa-co-ops": {
       "purpose": "Provide tide predictions and observed water levels at US coastal tide-gauge stations.",

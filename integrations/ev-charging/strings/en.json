@@ -223,5 +223,17 @@
     "connectorsCount": "{count, plural, =1 {1 connector} other {# connectors}}",
     "connectorsCountPower": "{count, plural, =1 {1 connector} other {# connectors}} · {power} kW",
     "powerKw": "{power} kW"
+  },
+  "dataSources": {
+    "overpass": {
+      "purpose": "Matching EV charging stations to nearby OpenStreetMap features. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "dataSent": "Overpass QL queries for EV charging stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (charging_station). Sent from the OpenMapX server without any user identifier.",
+      "dataReceived": "Nearby OSM nodes and ways with tags and coordinates or centre points."
+    },
+    "overpass-kumi": {
+      "purpose": "Matching EV charging stations to nearby OpenStreetMap features. Kumi Systems is asked only when overpass-api.de is rate-limited or unavailable. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "dataSent": "Overpass QL queries for EV charging stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (charging_station). Sent from the OpenMapX server without any user identifier.",
+      "dataReceived": "Nearby OSM nodes and ways with tags and coordinates or centre points."
+    }
   }
 }
