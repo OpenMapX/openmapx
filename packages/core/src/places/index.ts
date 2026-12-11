@@ -33,8 +33,7 @@ export {
   OverpassUnavailableError,
   overpassQuery,
   overpassQuerySafe,
-  setOverpassContributorResolver,
-  setOverpassUrl,
+  setOverpassFallbackReporter,
 } from "./overpass";
 export type {
   LineStringGeometry,

@@ -165,5 +165,5 @@ it("preserves the actual Overpass response supplier on converted transit stops",
   );
   const { getStops } = await loadModule();
   const stops = await getStops([7, 49, 9, 51]);
-  expect(nth(stops, 0).contributors?.map((receipt) => receipt.sourceId)).toContain("openstreetmap");
+  expect(nth(stops, 0).contributors?.map((receipt) => receipt.sourceId)).toEqual(["overpass"]);
 });

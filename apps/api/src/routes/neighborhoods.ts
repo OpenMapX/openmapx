@@ -1,5 +1,6 @@
 import { OverpassRateLimitError, OverpassTimeoutError } from "@openmapx/core";
 import type { FastifyPluginAsync } from "fastify";
+import { getIntegration } from "../integration-host";
 import { fetchNeighborhoods } from "../services/neighborhoods/index.js";
 import { round, TTL, withCacheStatus } from "../utils/cache.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
@@ -30,6 +31,11 @@ export const neighborhoodsRoute: FastifyPluginAsync = async (fastify) => {
       },
     },
     handler: async (req, reply) => {
+      // Geocoding owns this feature and discloses its Overpass sources; without
+      // it the route is absent, as a disabled integration's own routes are.
+      if (!getIntegration("geocoding")?.enabled) {
+        return reply.status(404).send({ error: "Not found" });
+      }
       const south = Number(req.query.south);
       const west = Number(req.query.west);
       const north = Number(req.query.north);

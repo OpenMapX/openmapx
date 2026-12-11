@@ -5,8 +5,7 @@ export {
   OverpassUnavailableError,
   overpassQuery,
   overpassQuerySafe,
-  setOverpassContributorResolver,
-  setOverpassUrl,
+  setOverpassFallbackReporter,
 } from "./client";
 export type {
   LineStringGeometry,

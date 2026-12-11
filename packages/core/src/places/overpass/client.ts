@@ -1,36 +1,25 @@
-import { type Attribution, OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import { readBoundedResponseText } from "../../http/fetchJson";
 import { urlCredentialsAsBasicAuth } from "../../http/url-credentials";
 import { USER_AGENT } from "../../http/userAgent";
+import { getOsmQueryEngineState, resolvePlatformEndpoint } from "../../utils/platform-endpoints";
+import { overpassContributors } from "./contributors";
 import {
-  type ResolvedPlatformEndpoint,
-  resolvePlatformEndpoint,
-} from "../../utils/platform-endpoints";
+  isOsmQueryEngineCoolingDown,
+  markOsmQueryEngineUnavailable,
+  type OverpassFallbackReason,
+  reportOverpassFallback,
+} from "./fallback";
 import type { OverpassResponse } from "./types";
 
-const OVERPASS_FALLBACK_URL = "https://overpass.kumi.systems/api/interpreter";
-/** The enabled self-hosted service's URL, which the integrations set when they activate. */
-let selfHostedOverpassUrl: string | null = null;
+export { setOverpassFallbackReporter } from "./fallback";
 
-let captureSupplier: (url: string) => readonly Attribution[] = () => [OPENSTREETMAP_ATTRIBUTION];
-
-/** Trusted built-in adapter: resolve the actual endpoint, including a fallback response. */
-export function setOverpassContributorResolver(
-  resolve?: (url: string) => readonly Attribution[],
-): void {
-  captureSupplier = resolve ?? (() => [OPENSTREETMAP_ATTRIBUTION]);
-}
-
-/** The instance queries go to, resolved as `${endpoint:overpass}` health checks resolve it. */
-function currentOverpassEndpoint(): ResolvedPlatformEndpoint {
-  const endpoint = resolvePlatformEndpoint("overpass", { selfHostedUrl: selfHostedOverpassUrl });
-  if (!endpoint) throw new Error("Overpass has a public default endpoint");
-  return endpoint;
-}
-
-export function setOverpassUrl(url: string | undefined): void {
-  selfHostedOverpassUrl = url?.trim() || null;
+/** A 400: the query was refused. `regol` when regol-server said so (`X-OSM-Query-Engine`). */
+class OverpassRefusedError extends Error {
+  constructor(readonly regol: boolean) {
+    super("Overpass API error: 400");
+    this.name = "OverpassRefusedError";
+  }
 }
 
 export class OverpassRateLimitError extends Error {
@@ -137,19 +126,40 @@ const OVERPASS_MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 interface OverpassQueryOptions {
   /** Caller cancellation, combined with the request deadline. */
   signal?: AbortSignal;
+  /** Self-hosted queries only (nautical). */
+  localOnly?: boolean;
+}
+
+/**
+ * Unavailability of the hop itself (connection error, 502, 503, 504, 408 or
+ * the hop's timeout), as opposed to an error page Overpass answered with
+ * (`duplicate_query`, a dispatcher error). Only these cool the hop down.
+ */
+const hopFailures = new WeakSet<object>();
+function hopUnavailable(): OverpassUnavailableError {
+  const error = new OverpassUnavailableError();
+  hopFailures.add(error);
+  return error;
 }
 
 async function fetchOverpass(
   url: string,
   query: string,
   options: OverpassQueryOptions,
+  timeoutMs: number,
 ): Promise<OverpassResponse> {
   // An operator's `https://user:pass@host` goes as Basic auth: fetch refuses
   // a URL carrying credentials and names the whole URL in its error.
   const target = urlCredentialsAsBasicAuth(url);
-  const contributors = snapshotContributors(captureSupplier(target.url));
-  const deadline = AbortSignal.timeout(OVERPASS_REQUEST_TIMEOUT_MS);
-  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
+  const contributors = snapshotContributors(overpassContributors(target.url));
+  const deadline = new AbortController();
+  const timer = setTimeout(
+    () => deadline.abort(new DOMException("Hop timed out", "TimeoutError")),
+    timeoutMs,
+  );
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, deadline.signal])
+    : deadline.signal;
   try {
     const res = await fetch(target.url, {
       method: "POST",
@@ -160,10 +170,17 @@ async function fetchOverpass(
       },
       body: `data=${encodeURIComponent(query)}`,
       signal,
+    }).catch((error: unknown) => {
+      if (options.signal?.aborted) throw options.signal.reason;
+      if ((error as { name?: string })?.name === "AbortError" && !deadline.signal.aborted)
+        throw error;
+      throw hopUnavailable();
     });
 
     if (res.status === 429) throw new OverpassRateLimitError();
-    if ([502, 503, 504, 408].includes(res.status)) throw new OverpassUnavailableError();
+    if ([502, 503, 504, 408].includes(res.status)) throw hopUnavailable();
+    if (res.status === 400)
+      throw new OverpassRefusedError(res.headers.get("X-OSM-Query-Engine") === "regol-server");
     if (!res.ok) throw new Error(`Overpass API error: ${res.status}`);
 
     // A 200 that isn't JSON is Overpass's error page, never a SyntaxError.
@@ -184,10 +201,19 @@ async function fetchOverpass(
   } catch (err) {
     // A server that does not answer in time is as unavailable as one that
     // says it is too busy.
-    if ((err as { name?: unknown } | null)?.name === "TimeoutError") {
-      throw new OverpassUnavailableError();
+    if (options.signal?.aborted) throw options.signal.reason;
+    if (hopFailures.has(err as object)) throw err;
+    if (
+      deadline.signal.aborted ||
+      (err as { name?: unknown } | null)?.name === "TimeoutError" ||
+      // The connection dropped while the body was read.
+      err instanceof TypeError
+    ) {
+      throw hopUnavailable();
     }
     throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -199,31 +225,103 @@ export function isOverpassRuntimeLimit(remark: string | undefined): boolean {
   return /runtime error/i.test(remark ?? "") && /timed out|out of memory/i.test(remark ?? "");
 }
 
+/** One deadline for the whole chain; each hop also keeps its own 35 s cap. */
+const OVERPASS_CHAIN_DEADLINE_MS = 45_000;
+
+/** A place a query can go: a self-hosted engine (by service ID) or a public instance (by host). */
+interface OverpassHop {
+  id: string;
+  url: string;
+  local: boolean;
+}
+
+const PUBLIC_HOPS: readonly OverpassHop[] = [
+  { id: "overpass-api.de", url: "https://overpass-api.de", local: false },
+  { id: "overpass.kumi.systems", url: "https://overpass.kumi.systems", local: false },
+];
+
 /**
- * Execute an Overpass QL query and return the parsed response.
- *
- * Tries the configured primary endpoint first. On rate-limit or server error,
- * retries once against the public fallback (overpass.kumi.systems).
- * When a custom OVERPASS_URL is set (e.g. local instance), the fallback is skipped.
+ * Where a query goes, in order. With self-hosted engines: those not cooling
+ * down (all of them when every one is), then, only when the operator opted
+ * in and the caller allows it, the two public instances. Without engines the
+ * resolution is today's: the operator's `OVERPASS_URL` or the public default,
+ * and kumi after the default only.
+ */
+function overpassHops(localOnly: boolean): OverpassHop[] {
+  const state = getOsmQueryEngineState();
+  if (state.engines.length > 0) {
+    const ready = state.engines.filter((engine) => !isOsmQueryEngineCoolingDown(engine.serviceId));
+    const hops = (ready.length > 0 ? ready : state.engines).map((engine) => ({
+      id: engine.serviceId,
+      url: engine.url,
+      local: true,
+    }));
+    if (localOnly || !state.publicFallback) return hops;
+    return [...hops, ...PUBLIC_HOPS.filter((hop) => !isOsmQueryEngineCoolingDown(hop.id))];
+  }
+  if (localOnly) return [];
+  const endpoint = resolvePlatformEndpoint("overpass");
+  if (!endpoint) return [];
+  const hops = [{ id: new URL(endpoint.url).hostname, url: endpoint.url, local: false }];
+  return endpoint.source === "default" ? [...hops, ...PUBLIC_HOPS.slice(1)] : hops;
+}
+
+/**
+ * Why `error` from one hop lets the query move to `next`, or null when it
+ * must not: unavailable and rate-limited move on; a 400 only when
+ * regol-server refused the query and `next` is another local engine, never
+ * into the public leg. A 200 with a remark is an answer, and a timeout page
+ * or the caller's abort is no reason to ask elsewhere.
+ */
+function fallbackReason(error: unknown, next: OverpassHop): OverpassFallbackReason | null {
+  if (error instanceof OverpassUnavailableError) return "unavailable";
+  if (error instanceof OverpassRateLimitError) return "rate-limited";
+  if (
+    error instanceof OverpassRefusedError &&
+    error.regol &&
+    next.local &&
+    next.id !== "regol-server"
+  ) {
+    return "unsupported-query";
+  }
+  return null;
+}
+
+/**
+ * Execute an Overpass QL query along the engine chain (`overpassHops`) and
+ * return the first answer. A hop that is unavailable cools down for 60 s;
+ * each move to the next hop is reported. When no hop answers, the last error
+ * is thrown, and `localOnly` without engines throws without a request.
  */
 export async function overpassQuery(
   query: string,
   options: OverpassQueryOptions = {},
 ): Promise<OverpassResponse> {
-  const endpoint = currentOverpassEndpoint();
-  try {
-    return await fetchOverpass(`${endpoint.url}/api/interpreter`, query, options);
-  } catch (err) {
-    // Only fall back to the public mirror when using the default public endpoint.
-    // A self-hosted or operator instance is the deployment's choice — no point
-    // falling back to a different public server.
-    const isFallbackable =
-      err instanceof OverpassRateLimitError || err instanceof OverpassUnavailableError;
-    if (endpoint.source === "default" && isFallbackable) {
-      return fetchOverpass(OVERPASS_FALLBACK_URL, query, options);
+  options.signal?.throwIfAborted();
+  const hops = overpassHops(options.localOnly === true);
+  if (hops.length === 0) throw new OverpassUnavailableError();
+  const deadline = Date.now() + OVERPASS_CHAIN_DEADLINE_MS;
+  // After regol-server refused the query, only another local engine may try it.
+  let refused = false;
+  for (const [index, hop] of hops.entries()) {
+    try {
+      return await fetchOverpass(
+        `${hop.url}/api/interpreter`,
+        query,
+        options,
+        Math.min(OVERPASS_REQUEST_TIMEOUT_MS, deadline - Date.now()),
+      );
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      if (hopFailures.has(error as object)) markOsmQueryEngineUnavailable(hop.id);
+      const next = hops[index + 1];
+      const reason = next ? fallbackReason(error, next) : null;
+      if (!next || !reason || (refused && !next.local) || Date.now() >= deadline) throw error;
+      if (reason === "unsupported-query") refused = true;
+      reportOverpassFallback(hop.id, next.id, reason);
     }
-    throw err;
   }
+  throw new OverpassUnavailableError();
 }
 
 /**
@@ -233,9 +331,10 @@ export async function overpassQuery(
 export async function overpassQuerySafe<T>(
   query: string,
   fallback: T,
+  options: OverpassQueryOptions = {},
 ): Promise<OverpassResponse | T> {
   try {
-    return await overpassQuery(query);
+    return await overpassQuery(query, options);
   } catch {
     return fallback;
   }

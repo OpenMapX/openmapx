@@ -6,6 +6,16 @@
       "purpose": "Ski piste overlay tiles and interactive piste/lift vector data",
       "dataSent": "Tile coordinates (z/x/y)",
       "dataReceived": "PNG piste overlay tiles; OSM piste/lift features with difficulty, grooming, snowmaking, capacity"
+    },
+    "overpass": {
+      "purpose": "Ski pistes, lifts and ski areas in the visible map area. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "dataSent": "The Overpass QL query with the bounding box of the visible map area. Sent from the OpenMapX server without any user identifier",
+      "dataReceived": "OSM piste and lift ways and relations with tags (difficulty, grooming, lift type) and geometry"
+    },
+    "overpass-kumi": {
+      "purpose": "Rate-limit fallback Overpass mirror (Kumi Systems e.U., Austria) for the piste and lift data, asked only when overpass-api.de is rate-limited or unavailable. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "dataSent": "The Overpass QL query with the bounding box of the visible map area. Sent from the OpenMapX server without any user identifier",
+      "dataReceived": "OSM piste and lift ways and relations with tags (difficulty, grooming, lift type) and geometry"
     }
   }
 }

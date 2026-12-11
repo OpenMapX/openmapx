@@ -1,5 +1,6 @@
 import { OverpassRateLimitError } from "@openmapx/core";
 import type { FastifyPluginAsync } from "fastify";
+import { getIntegration } from "../integration-host";
 import { fetchWinterSportsFeatures } from "../services/winter-sports/overpass";
 import { round, TTL, withCacheStatus } from "../utils/cache.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
@@ -25,6 +26,11 @@ export const winterSportsRoute: FastifyPluginAsync = async (fastify) => {
       },
     },
     handler: async (req, reply) => {
+      // overlay-winter-sports owns this feature and discloses its Overpass
+      // sources; without it the route is absent, as its own routes are.
+      if (!getIntegration("overlay-winter-sports")?.enabled) {
+        return reply.status(404).send({ error: "Not found" });
+      }
       const south = Number(req.query.south);
       const west = Number(req.query.west);
       const north = Number(req.query.north);

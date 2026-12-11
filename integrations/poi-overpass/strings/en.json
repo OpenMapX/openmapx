@@ -3,13 +3,13 @@
   "description": "Category-based point of interest search",
   "dataSources": {
     "overpass": {
-      "purpose": "Category-based POI search (46 categories, e.g. restaurants, pharmacies, ATMs) using OpenStreetMap data",
-      "dataSent": "Bounding box coordinates, POI category (OSM tag filters)",
+      "purpose": "Category-based POI search (46 categories, e.g. restaurants, pharmacies, ATMs) using OpenStreetMap data. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "dataSent": "The Overpass QL query containing the map-viewport bounding box and the POI category (OSM tag filters) or search text, sent server-side",
       "dataReceived": "OSM elements with name, coordinates, tags (address, phone, website, opening_hours, category)"
     },
     "overpass-kumi": {
-      "purpose": "Rate-limit fallback Overpass mirror (Kumi Systems e.U., Austria), used only when the primary Overpass endpoint is rate-limited or unavailable",
-      "dataSent": "The Overpass QL query containing the map-viewport bounding box and POI category (OSM tag filters), sent server-side only when the primary endpoint is unavailable",
+      "purpose": "Rate-limit fallback Overpass mirror (Kumi Systems e.U., Austria) for the POI search, asked only when overpass-api.de is rate-limited or unavailable. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "dataSent": "The Overpass QL query containing the map-viewport bounding box and the POI category (OSM tag filters) or search text, sent server-side",
       "dataReceived": "OSM elements with name, coordinates, tags (address, phone, website, opening_hours, category)"
     }
   }
