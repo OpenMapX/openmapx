@@ -58,18 +58,27 @@ export async function raiseAttention(
     ) {
       try {
         await sql.savepoint(async (savepoint) => {
-          const [item] = await savepoint.unsafe<{ raised_at: string }[]>(
-            "SELECT raised_at FROM attention_item WHERE key = $1::text",
+          const [item] = await savepoint.unsafe<{ raised_at: string; updated_at: string }[]>(
+            "SELECT raised_at, updated_at FROM attention_item WHERE key = $1::text",
             [parsed.key],
           );
           if (!item) throw new Error("The raised attention item is missing");
           await enqueueNotifications(
             savepoint,
-            { key: parsed.key, severity, raisedAt: new Date(item.raised_at).toISOString() },
+            {
+              key: parsed.key,
+              severity,
+              raisedAt: new Date(item.raised_at).toISOString(),
+              ...(row.outcome === "escalated"
+                ? { escalatedAt: new Date(item.updated_at).toISOString() }
+                : {}),
+            },
             channelsFor(parsed.key),
             new Date(),
           );
         });
+        // Warn once per failing spell: a later failure after a success warns again.
+        notificationWriteWarnings.delete(parsed.key);
       } catch (error) {
         if (!notificationWriteWarnings.has(parsed.key)) {
           notificationWriteWarnings.add(parsed.key);

@@ -2,7 +2,11 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { installAdminRouteMocks } from "./admin-test-helpers";
 
-const { session: fakeSession, requireAdmin: mockRequireAdmin } = installAdminRouteMocks();
+const {
+  session: fakeSession,
+  requireAdmin: mockRequireAdmin,
+  writeAuditLog,
+} = installAdminRouteMocks();
 
 const { settingValues, mailConfigured, sendMail, adminRecipients, sendWebhook, resolveAttention } =
   vi.hoisted(() => ({
@@ -135,6 +139,12 @@ describe("POST /api/admin/attention/test-notification", () => {
     expect(response.json()).toEqual({ email: "sent", webhook: "failed" });
     expect(response.body).not.toContain("T0K3N");
     expect(response.body).not.toContain("http_500");
+    expect(writeAuditLog).toHaveBeenCalledExactlyOnceWith({
+      action: "attention.test_notification.send",
+      actorId: fakeSession.user.id,
+      details: { email: "sent", webhook: "failed" },
+      request: expect.anything(),
+    });
     expect(resolveAttention).toHaveBeenCalledExactlyOnceWith(
       "notification-delivery-failing:email",
       expect.anything(),
@@ -166,5 +176,6 @@ describe("POST /api/admin/attention/test-notification", () => {
     expect((await test()).statusCode).toBe(403);
     expect(sendMail).not.toHaveBeenCalled();
     expect(sendWebhook).not.toHaveBeenCalled();
+    expect(writeAuditLog).not.toHaveBeenCalled();
   });
 });

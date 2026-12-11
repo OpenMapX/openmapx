@@ -24,11 +24,20 @@ export async function adminAttentionRoute(app: FastifyInstance): Promise<void> {
     return reply.code(204).send();
   });
 
-  // Only per-channel outcomes are answered: no URL, receiver status or body.
+  // Only per-channel outcomes are answered and audited: no URL, receiver status or body.
   registerIntegrationAdminRoute(
     app,
     "testAdminAttentionNotification",
-    async () => sendTestNotification(),
+    async (request) => {
+      const outcomes = await sendTestNotification();
+      await writeAuditLog({
+        action: "attention.test_notification.send",
+        actorId: getAdminSession(request).user.id,
+        details: { email: outcomes.email, webhook: outcomes.webhook },
+        request,
+      });
+      return outcomes;
+    },
     { preHandler: [attentionTestNotificationLimit.preHandler()] },
   );
 }

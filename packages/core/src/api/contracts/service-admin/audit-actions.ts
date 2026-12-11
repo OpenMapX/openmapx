@@ -41,6 +41,7 @@ export const AUDIT_ACTIONS = {
   "ambient_places.resume": target("ambient_places"),
   "ambient_places.rollback": target("ambient_places"),
   "attention.acknowledge": target("system"),
+  "attention.test_notification.send": target(null),
   "auth.policy.apply": target("auth_policy"),
   "backup.copy": target("backup"),
   "backup.create": target("backup"),

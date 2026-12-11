@@ -1,21 +1,25 @@
 import type postgres from "postgres";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const { resolveSetting, mailConfigured, sendMail, registerPeriodicTask } = vi.hoisted(() => ({
-  resolveSetting: vi.fn(),
-  mailConfigured: vi.fn(),
-  sendMail: vi.fn(),
-  registerPeriodicTask: vi.fn(),
-}));
+const { resolveSetting, mailConfigured, sendMail, registerPeriodicTask, resolveAttention } =
+  vi.hoisted(() => ({
+    resolveSetting: vi.fn(),
+    mailConfigured: vi.fn(),
+    sendMail: vi.fn(),
+    registerPeriodicTask: vi.fn(),
+    resolveAttention: vi.fn(),
+  }));
 vi.mock("../settings", () => ({ resolveSetting }));
 vi.mock("../../utils/email", () => ({ mailConfigured, sendMail }));
 vi.mock("../scheduler", () => ({ registerPeriodicTask }));
+vi.mock("../attention", () => ({ raiseAttention: vi.fn(), resolveAttention }));
 
 import {
   type CancelReason,
   type ClaimedNotification,
   cancelReason,
   channelsFor,
+  channelsOff,
   dispatchAttentionNotifications,
   enqueueNotifications,
   failedDelivery,
@@ -255,6 +259,20 @@ describe("planNotificationBatch", () => {
   });
 });
 
+describe("channelsOff", () => {
+  it.each<[Partial<NotificationSettings>, string[]]>([
+    [{}, []],
+    [{ email: false }, ["email"]],
+    [{ mailConfigured: false }, ["email"]],
+    [{ webhookUrl: null }, ["webhook"]],
+    [{ email: false, webhookUrl: null }, ["email", "webhook"]],
+    [{ severity: "off" }, ["email", "webhook"]],
+    [{ severity: "critical" }, []],
+  ])("turns off %o: %o", (over, off) => {
+    expect(channelsOff({ ...settings, ...over })).toEqual(off);
+  });
+});
+
 describe("failedDelivery", () => {
   it("retries after 1, 2, 4 and 8 minutes, then fails", () => {
     expect(NOTIFICATION_RETRY_DELAYS_MS).toEqual([60_000, 120_000, 240_000, 480_000]);
@@ -343,6 +361,30 @@ describe("dispatchAttentionNotifications", () => {
     expect(readSettings).not.toHaveBeenCalled();
   });
 
+  it.each<[Partial<NotificationSettings>, string[]]>([
+    [{ email: false }, ["notification-delivery-failing:email"]],
+    [{ mailConfigured: false }, ["notification-delivery-failing:email"]],
+    [{ webhookUrl: null }, ["notification-delivery-failing:webhook"]],
+    [
+      { severity: "off" },
+      ["notification-delivery-failing:email", "notification-delivery-failing:webhook"],
+    ],
+    [{}, []],
+  ])("resolves the delivery failure of each channel %o turns off", async (over, resolved) => {
+    resolveAttention.mockResolvedValue(undefined);
+    // Every query of the run finds nothing to deliver.
+    const query: object = new Proxy(() => query, {
+      get: (_target, property) =>
+        property === "then" ? (resolve: (rows: unknown[]) => void) => resolve([]) : () => query,
+    });
+    await dispatchAttentionNotifications({
+      database: query as never,
+      readSettings: async () => ({ ...settings, ...over }),
+      now: () => NOW,
+    });
+    expect(resolveAttention.mock.calls.map(([key]) => key)).toEqual(resolved);
+  });
+
   it("registers the dispatcher every 30 seconds and passes the run's signal", async () => {
     registerAttentionNotifications();
     expect(registerPeriodicTask).toHaveBeenCalledExactlyOnceWith({
@@ -367,10 +409,17 @@ describe("attention notifications", () => {
     expect(resolveSetting).not.toHaveBeenCalled();
   });
 
-  it("identifies occurrences by the stored raise time and severity", () => {
+  it("identifies occurrences by the stored raise time and severity, and escalations by their time", () => {
     expect(
       notificationOccurrence({ raisedAt: "2026-11-25T10:00:00.123Z", severity: "warning" }),
     ).toBe("2026-11-25T10:00:00.123Z|warning");
+    expect(
+      notificationOccurrence({
+        raisedAt: "2026-11-25T10:00:00.123Z",
+        severity: "critical",
+        escalatedAt: "2026-11-27T08:30:00.000Z",
+      }),
+    ).toBe("2026-11-25T10:00:00.123Z|critical|2026-11-27T08:30:00.000Z");
     expect(NOTIFICATION_DELAY_MS).toBe(300_000);
     expect(NOTIFICATION_RATE_WINDOW_MS).toBe(86_400_000);
   });

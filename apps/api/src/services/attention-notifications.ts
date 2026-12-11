@@ -130,6 +130,16 @@ export function cancelReason(input: {
   return null;
 }
 
+/** The channels the settings turn off, which deliver nothing until turned on again. */
+export function channelsOff(settings: NotificationSettings): NotificationChannel[] {
+  return (["email", "webhook"] as const).filter((channel) => {
+    if (settings.severity === "off") return true;
+    return channel === "email"
+      ? !settings.email || !settings.mailConfigured
+      : settings.webhookUrl === null;
+  });
+}
+
 /** A row this run moved to `sending`. */
 export interface ClaimedNotification {
   id: string;
@@ -292,9 +302,19 @@ export async function dispatchAttentionNotifications(
   const clock = options.now ?? (() => new Date());
   const at = clock();
 
+  // Only a delivery clears a channel's failure item, so turning the channel
+  // off would otherwise leave it open for good.
+  for (const channel of channelsOff(settings)) {
+    const failingKey = `${DELIVERY_FAILING}:${channel}`;
+    await resolveAttention(failingKey, database).catch((error) =>
+      warn(`The ${failingKey} item could not be resolved`, error),
+    );
+  }
+
+  // A requeued claim keeps its due time, so the too-old rule still applies.
   await database
     .update(attentionNotification)
-    .set({ status: "retryable", dueAt: at, updatedAt: at })
+    .set({ status: "retryable", updatedAt: at })
     .where(
       and(
         eq(attentionNotification.status, "sending"),

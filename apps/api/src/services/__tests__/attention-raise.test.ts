@@ -24,8 +24,11 @@ const input: AttentionInput = {
 
 function client(outcome: AttentionRaiseOutcome) {
   const raisedAt = "2026-11-25 10:00:00.123456+00";
+  const updatedAt = "2026-11-27 08:30:00.456789+00";
   const unsafe = vi.fn().mockResolvedValueOnce([{ outcome }]);
-  const savepointSql = { unsafe: vi.fn().mockResolvedValue([{ raised_at: raisedAt }]) };
+  const savepointSql = {
+    unsafe: vi.fn().mockResolvedValue([{ raised_at: raisedAt, updated_at: updatedAt }]),
+  };
   const savepoint = vi.fn(async (run: (sql: typeof savepointSql) => Promise<void>) =>
     run(savepointSql),
   );
@@ -45,16 +48,24 @@ function client(outcome: AttentionRaiseOutcome) {
 beforeEach(() => vi.resetAllMocks());
 
 describe("raising attention with notification enqueueing", () => {
-  it.each(["inserted", "escalated"] as const)(
+  it.each([
+    ["inserted", {}],
+    ["escalated", { escalatedAt: "2026-11-27T08:30:00.456Z" }],
+  ] as const)(
     "enqueues %s inside a savepoint in the raising transaction",
-    async (outcome) => {
+    async (outcome, escalation) => {
       const sql = client(outcome);
       expect(await raiseAttention(input, sql.database)).toBe(outcome);
       expect(sql.begin).toHaveBeenCalledOnce();
       expect(sql.savepoint).toHaveBeenCalledOnce();
       expect(enqueueNotifications).toHaveBeenCalledWith(
         sql.savepointSql,
-        { key: input.key, severity: "warning", raisedAt: "2026-11-25T10:00:00.123Z" },
+        {
+          key: input.key,
+          severity: "warning",
+          raisedAt: "2026-11-25T10:00:00.123Z",
+          ...escalation,
+        },
         ["email", "webhook"],
         expect.any(Date),
       );
@@ -90,6 +101,17 @@ describe("raising attention with notification enqueueing", () => {
       message: "Notification rows for storage-low:enqueue-failure could not be written: Error",
       time: expect.any(Number),
     });
+  });
+
+  it("warns again for a key whose enqueueing failed after it had succeeded", async () => {
+    const key = "storage-low:enqueue-recovery";
+    enqueueNotifications.mockRejectedValueOnce(new Error("first"));
+    await raiseAttention({ ...input, key }, client("inserted").database);
+    enqueueNotifications.mockResolvedValueOnce(undefined);
+    await raiseAttention({ ...input, key }, client("inserted").database);
+    enqueueNotifications.mockRejectedValueOnce(new Error("again"));
+    await raiseAttention({ ...input, key }, client("inserted").database);
+    expect(warn).toHaveBeenCalledTimes(2);
   });
 
   it("still shortens and parses inputs before opening a transaction", async () => {

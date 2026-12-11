@@ -137,7 +137,9 @@ dbDescribe("stored attention list", () => {
           status: "pending",
           attempts: 0,
           delay: 300,
-          occurrence: expect.stringMatching(new RegExp(`\\|${severity}$`)),
+          occurrence: expect.stringMatching(
+            severity === "warning" ? /\|warning$/ : /\|critical\|\d{4}-\d\d-\d\dT[\d:.]+Z$/,
+          ),
         })),
       ),
     ]);
@@ -1490,6 +1492,41 @@ dbDescribe("stored attention list", () => {
       ]);
     });
 
+    it("notifies an escalation again after a day when the item stayed open in between", async () => {
+      await admins("a@example.net");
+      await raiseAttention(disk("warning"), fixture.db);
+      await raiseAttention(disk("critical"), fixture.db);
+      advance(300_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 2 });
+      expect(await raiseAttention(disk("warning"), fixture.db)).toBe("changed");
+      advance(25 * 3_600_000);
+      expect(await raiseAttention(disk("critical"), fixture.db)).toBe("escalated");
+      expect(await rows({ severity: "critical", channel: "webhook" })).toEqual([
+        expect.objectContaining({ status: "sent" }),
+        expect.objectContaining({ status: "pending" }),
+      ]);
+      advance(300_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 2 });
+      expect(sendWebhook).toHaveBeenCalledTimes(2);
+      expect(ownMail()).toHaveLength(2);
+      for (const mail of ownMail()) expect(mail.text).toContain("Critical: Disk space low (data)");
+    });
+
+    it("rate-limits a repeated escalation within a day", async () => {
+      await admins("a@example.net");
+      await raiseAttention(disk("critical"), fixture.db);
+      advance(300_000);
+      await dispatchAttentionNotifications(deps());
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(3_600_000);
+      await raiseAttention(disk("critical"), fixture.db);
+      advance(300_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 0, canceled: 2 });
+      expect(
+        (await rows({ severity: "critical" })).map((row) => row.last_error_code ?? row.status),
+      ).toEqual(["sent", "sent", "rate-limited", "rate-limited"]);
+    });
+
     it("sends one warning when an escalation drops back inside the delay", async () => {
       await admins("a@example.net");
       await raiseAttention(disk("warning"), fixture.db);
@@ -1681,6 +1718,41 @@ dbDescribe("stored attention list", () => {
       advance(300_000);
       await dispatchAttentionNotifications(deps());
       expect(await keys()).toEqual(["storage-low:data"]);
+    });
+
+    it("resolves the delivery failure of a channel the settings turn off", async () => {
+      for (const channel of ["email", "webhook"])
+        await raiseAttention(
+          {
+            key: `notification-delivery-failing:${channel}`,
+            severity: "warning",
+            source: "operations",
+            title: `Notifications by ${channel} are failing`,
+          },
+          fixture.db,
+        );
+      await dispatchAttentionNotifications({
+        ...deps(),
+        readSettings: async () => ({ ...deliverable, webhookUrl: null }),
+      });
+      expect(await keys()).toEqual(["notification-delivery-failing:email"]);
+      await dispatchAttentionNotifications({
+        ...deps(),
+        readSettings: async () => ({ ...deliverable, email: false }),
+      });
+      expect(await keys()).toEqual([]);
+    });
+
+    it("requeues a stale claim due more than a day ago as too old", async () => {
+      await raiseAttention(disk("warning"), fixture.db);
+      await fixture.sql`UPDATE attention_notification SET status = 'sending',
+        updated_at = now() - interval '6 minutes', due_at = now() - interval '25 hours'`;
+      advance(1_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({
+        sent: 0,
+        canceled: 2,
+      });
+      expect((await rows()).map((row) => row.last_error_code)).toEqual(["too-old", "too-old"]);
     });
 
     it("requeues a stale claim, so a mail may be sent twice but never lost", async () => {

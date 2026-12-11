@@ -13,14 +13,30 @@ export function channelsFor(key: string): Array<NotificationChannel> {
   );
 }
 
-export function notificationOccurrence(item: { raisedAt: string; severity: string }): string {
-  return `${item.raisedAt}|${item.severity}`;
+/**
+ * A raise is identified by the item's raise time and severity, so a replayed
+ * raise writes no second row. An escalation keeps the raise time, so it adds
+ * the time it was written: each escalation of a still-open item is an
+ * occurrence of its own, and the dispatcher's daily rate rule de-duplicates.
+ */
+export function notificationOccurrence(item: {
+  raisedAt: string;
+  severity: string;
+  escalatedAt?: string;
+}): string {
+  const base = `${item.raisedAt}|${item.severity}`;
+  return item.escalatedAt ? `${base}|${item.escalatedAt}` : base;
 }
 
 /** Uses the raising transaction's savepoint; a canceled occurrence can be raised again. */
 export async function enqueueNotifications(
   sql: Pick<postgres.Sql, "unsafe">,
-  item: { key: string; severity: "warning" | "critical"; raisedAt: string },
+  item: {
+    key: string;
+    severity: "warning" | "critical";
+    raisedAt: string;
+    escalatedAt?: string;
+  },
   channels: ReadonlyArray<NotificationChannel>,
   now: Date,
 ): Promise<void> {
