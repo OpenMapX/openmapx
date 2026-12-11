@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { cleanup, fireEvent, render, screen, userEvent, waitFor } from "@/test";
 import { adminTestHistory as history } from "@/test/adminNavigation";
 import { JobDetail } from "../JobDetail";
@@ -91,6 +92,82 @@ it("keeps list filters while opening and closing a selected job", async () => {
   expect(history.read()).toContain("jobSource=application");
   fireEvent.click(screen.getByRole("button", { name: "Close job details" }));
   expect(history.read()).toBe("/admin/activity?tab=jobs&source=application&type=service.restart");
+});
+
+it.each([
+  ["new", (): string => adminJobHref({ id: "job-1", source: "data-manager" })],
+  ["legacy", (): string => "/admin/activity?tab=jobs&job=job-1&source=data-manager"],
+] as const)("opens and closes a %s job link without filtering the list", async (_, href) => {
+  history.reset(href());
+  const urls: URL[] = [];
+  vi.stubGlobal("fetch", async (input: string) => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/jobs")) {
+      urls.push(url);
+      return Response.json({ jobs: [], total: 0 });
+    }
+    return Response.json(job({ source: "data-manager", status: "succeeded", cancelable: false }));
+  });
+  mount(<JobList />);
+  await waitFor(() => expect(urls.length).toBeGreaterThan(0));
+  expect(urls.every((url) => !url.searchParams.has("source"))).toBe(true);
+  expect(screen.getByLabelText("Source")).not.toHaveTextContent("Data manager");
+  fireEvent.click(screen.getByRole("button", { name: "Close job details" }));
+  expect(history.read()).toBe("/admin/activity?tab=jobs");
+});
+
+it("applies typed types on blur without Enter", async () => {
+  history.reset("/admin/activity?tab=jobs&source=integration-task&page=3");
+  const urls: URL[] = [];
+  vi.stubGlobal("fetch", async (input: string) => {
+    urls.push(new URL(input));
+    return Response.json({ jobs: [], total: 0 });
+  });
+  mount(<JobList />);
+  await userEvent.type(screen.getByRole("combobox", { name: "Type" }), "demo:refresh");
+  await userEvent.tab();
+  await waitFor(() =>
+    expect(urls.some((url) => url.searchParams.get("type") === "demo:refresh")).toBe(true),
+  );
+  expect(history.read()).not.toContain("page=");
+});
+
+it("shows invalid typed types and keeps the error visible after blur", async () => {
+  vi.stubGlobal("fetch", async () => Response.json({ jobs: [], total: 0 }));
+  mount(<JobList />);
+  const input = screen.getByRole("combobox", { name: "Type" });
+  await userEvent.type(input, "Demo:Refresh");
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByText(/Use 1–128 lowercase/)).toBeInTheDocument();
+  await userEvent.tab();
+  expect(input).toHaveValue("Demo:Refresh");
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  expect(history.read()).not.toContain("type=");
+});
+
+it("clears an applied free-text type when the text is deleted and blurred", async () => {
+  history.reset("/admin/activity?tab=jobs&source=integration-task&type=demo%3Arefresh&page=3");
+  vi.stubGlobal("fetch", async () => Response.json({ jobs: [], total: 0 }));
+  mount(<JobList />);
+  await userEvent.clear(screen.getByRole("combobox", { name: "Type" }));
+  await userEvent.tab();
+  expect(history.read()).not.toContain("type=");
+  expect(history.read()).not.toContain("page=");
+});
+
+it.each([
+  ["integration-task", "demo:refresh", "Application"],
+  ["application", "service.restart", "Scheduled task"],
+  ["data-manager", "transit.import", "Application"],
+] as const)("clears a type from %s (%s) when selecting %s", async (source, type, nextSource) => {
+  history.reset(`/admin/activity?tab=jobs&source=${source}&type=${type}&page=3`);
+  vi.stubGlobal("fetch", async () => Response.json({ jobs: [], total: 0 }));
+  mount(<JobList />);
+  fireEvent.mouseDown(screen.getByLabelText("Source"));
+  fireEvent.click(await screen.findByRole("option", { name: nextSource }));
+  expect(history.read()).not.toContain("type=");
+  expect(history.read()).not.toContain("page=");
+  expect(screen.getByRole("combobox", { name: "Type" })).toHaveValue("");
 });
 
 it("names actorless application jobs as Watchdog or System and keeps named actors", async () => {

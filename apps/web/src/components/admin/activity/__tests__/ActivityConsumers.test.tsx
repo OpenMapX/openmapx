@@ -642,6 +642,9 @@ it("clears the previous task return when selecting a different inventory job", a
   mount(<JobList />);
   fireEvent.click(await screen.findByRole("button", { name: "Open job next" }));
   expect(screen.queryByRole("link", { name: "Return to task" })).not.toBeInTheDocument();
+  expect(new URL(adminTestHistory.read(), "http://app.test").searchParams.has("source")).toBe(
+    false,
+  );
 });
 
 describe("integration task runs", () => {

@@ -204,10 +204,16 @@ function dataManagerSelect(filter?: ActivityJobFilter, type?: string) {
 }
 
 function integrationTaskWhere(filter?: ActivityJobFilter, type?: string) {
+  const separator = type?.indexOf(":") ?? -1;
   return and(
     filter ? inArray(integrationTaskRun.status, INTEGRATION_TASK_STATUSES[filter]) : undefined,
     type
-      ? sql`${integrationTaskRun.integrationId} || ':' || ${integrationTaskRun.taskName} = ${type}`
+      ? separator < 0
+        ? sql`false`
+        : and(
+            eq(integrationTaskRun.integrationId, type.slice(0, separator)),
+            eq(integrationTaskRun.taskName, type.slice(separator + 1)),
+          )
       : undefined,
   );
 }
@@ -235,6 +241,13 @@ function integrationTaskSelect(filter?: ActivityJobFilter, type?: string) {
     })
     .from(integrationTaskRun)
     .where(integrationTaskWhere(filter, type));
+}
+
+function applicationActor(userId: string | null, initiator: "watchdog" | null) {
+  if (userId) return { userId, label: "Administrator" };
+  return initiator === "watchdog"
+    ? { userId: null, label: "Watchdog" }
+    : { userId: null, label: "System" };
 }
 
 export async function listActivityJobs(options: {
@@ -291,7 +304,7 @@ export async function listActivityJobs(options: {
       ? INTEGRATION_TASK_ACTOR
       : row.source === "data-manager" && row.trigger
         ? dataManagerActor(row.trigger, row.triggeredByUserId)
-        : { userId: row.createdBy, label: "System" };
+        : applicationActor(row.createdBy, row.initiator);
   const actors = await resolveActors(typedRows.map((row) => actorOf(row).userId));
 
   return {
@@ -375,20 +388,21 @@ export async function getActivityJob(id: string, source: ActivityJobSource) {
       .from(adminJobLog)
       .where(eq(adminJobLog.jobId, id))
       .orderBy(adminJobLog.seq);
+    const initiator =
+      job.payload &&
+      typeof job.payload === "object" &&
+      "initiator" in job.payload &&
+      job.payload.initiator === "watchdog"
+        ? ("watchdog" as const)
+        : null;
     return {
       ...job,
       createdBy,
-      initiator:
-        job.payload &&
-        typeof job.payload === "object" &&
-        "initiator" in job.payload &&
-        job.payload.initiator === "watchdog"
-          ? ("watchdog" as const)
-          : null,
+      initiator,
       result: activityAdminJobResult(job.result),
       payload: publicAdminJobPayload(job.type, job.payload),
       source,
-      actorLabel: createdBy ? "Administrator" : "System",
+      actorLabel: applicationActor(createdBy, initiator).label,
       // A job finishing its rollback is recovered, never cancelled.
       cancelable:
         (job.status === "queued" || job.status === "running") && !isPendingRecoveryRow(job),

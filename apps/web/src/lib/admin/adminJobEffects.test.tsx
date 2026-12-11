@@ -339,6 +339,6 @@ it("keeps an older active job visible before newer completed jobs", async () => 
   fireEvent.click(screen.getByRole("button", { name: "Administration jobs, 1 active" }));
   expect(screen.getByRole("link", { name: "Still running" })).toHaveAttribute(
     "href",
-    "/admin/activity?tab=jobs&job=old-active&source=application",
+    "/admin/activity?tab=jobs&job=old-active&jobSource=application",
   );
 });

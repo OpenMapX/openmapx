@@ -22,14 +22,17 @@ import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { listAdminActivityJobs, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
 import {
+  ADMIN_ACTIVITY_JOB_TYPE_PATTERN,
   ADMIN_JOB_TYPES,
   type AdminActivityJob,
+  type AdminActivityJobSource,
   type AdminActivityJobsResponse,
   adminActivityJobSourceSchema,
 } from "@openmapx/core/api-contracts";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { useState } from "react";
 import { useDateTimeFormat } from "@/integration-api/runtime/useDateTimeFormat";
 import { parseAdminJobSelection } from "@/lib/admin/adminJobNavigation";
 import { useAdminQueryState } from "@/lib/admin/useAdminQueryState";
@@ -44,6 +47,49 @@ import { ACTIVITY_READ_TIMEOUT_MS, useActivityClient } from "./activityQueries";
 import { JobDetail } from "./JobDetail";
 
 type StatusFilter = "all" | "active" | "completed" | "failed";
+
+function JobTypeFilter({
+  source,
+  type,
+  onChange,
+}: {
+  source: AdminActivityJobSource | undefined;
+  type: string;
+  onChange: (type: string | null) => void;
+}) {
+  const t = useTranslations("adminActivity");
+  const typeLabel = useJobTypeLabel();
+  const [input, setInput] = useState(source === "application" && type ? typeLabel(type) : type);
+  const invalid =
+    source !== "application" && input !== "" && !ADMIN_ACTIVITY_JOB_TYPE_PATTERN.test(input);
+  return (
+    <Autocomplete
+      autoSelect
+      clearOnBlur={false}
+      freeSolo={source !== "application"}
+      size="small"
+      value={type || null}
+      inputValue={input}
+      options={source === "application" ? [...ADMIN_JOB_TYPES] : []}
+      getOptionLabel={(value) => (source === "application" ? typeLabel(value) : value)}
+      onInputChange={(_, value, reason) => {
+        if (reason !== "blur" && reason !== "reset") setInput(value);
+      }}
+      onChange={(_, value) => {
+        if (!value || ADMIN_ACTIVITY_JOB_TYPE_PATTERN.test(value)) onChange(value || null);
+      }}
+      renderInput={(props) => (
+        <TextField
+          {...props}
+          label={t("filterType")}
+          error={invalid}
+          helperText={invalid ? t("filterTypeInvalid") : undefined}
+        />
+      )}
+      sx={{ minWidth: 240 }}
+    />
+  );
+}
 
 function formatPayload(payload: unknown): string | null {
   if (payload == null) return null;
@@ -150,11 +196,11 @@ export function JobList() {
   const queryClient = useQueryClient();
   const { params, update } = useAdminQueryState();
   const selection = parseAdminJobSelection(params);
+  const legacySelection = selection !== null && params.get("jobSource") === null;
   const parsedSource = adminActivityJobSourceSchema.safeParse(params.get("source"));
-  const sourceFilter = parsedSource.success ? parsedSource.data : undefined;
+  const sourceFilter = !legacySelection && parsedSource.success ? parsedSource.data : undefined;
   const rawType = params.get("type") ?? "";
-  const typeFilter = /^[a-z0-9][a-z0-9._:-]{0,127}$/.test(rawType) ? rawType : "";
-  const typeLabel = useJobTypeLabel();
+  const typeFilter = ADMIN_ACTIVITY_JOB_TYPE_PATTERN.test(rawType) ? rawType : "";
   const rawStatus = params.get("status");
   const statusFilter: StatusFilter =
     rawStatus === "active" || rawStatus === "completed" || rawStatus === "failed"
@@ -222,7 +268,14 @@ export function JobList() {
             )}
             <Button
               size="small"
-              onClick={() => update({ job: null, jobSource: null, returnTo: null })}
+              onClick={() =>
+                update({
+                  job: null,
+                  jobSource: null,
+                  returnTo: null,
+                  ...(legacySelection ? { source: null } : {}),
+                })
+              }
             >
               {t("closeJobDetails")}
             </Button>
@@ -269,6 +322,7 @@ export function JobList() {
                 update(
                   {
                     source: event.target.value || null,
+                    type: null,
                     page: null,
                     job: null,
                     jobSource: null,
@@ -284,18 +338,11 @@ export function JobList() {
               <MenuItem value="data-manager">{t("dataManager")}</MenuItem>
               <MenuItem value="integration-task">{t("integrationTask")}</MenuItem>
             </TextField>
-            <Autocomplete
-              freeSolo={sourceFilter !== "application"}
-              size="small"
-              value={typeFilter || null}
-              options={sourceFilter === "application" ? [...ADMIN_JOB_TYPES] : []}
-              getOptionLabel={(type) => (sourceFilter === "application" ? typeLabel(type) : type)}
-              onChange={(_, type) => {
-                if (!type || /^[a-z0-9][a-z0-9._:-]{0,127}$/.test(type))
-                  update({ type: type || null, page: null }, "replace");
-              }}
-              renderInput={(props) => <TextField {...props} label={t("filterType")} />}
-              sx={{ minWidth: 240 }}
+            <JobTypeFilter
+              key={`${sourceFilter}:${rawType}`}
+              source={sourceFilter}
+              type={rawType}
+              onChange={(type) => update({ type, page: null }, "replace")}
             />
 
             <Box sx={{ flexGrow: 1 }} />
@@ -366,7 +413,13 @@ export function JobList() {
                     job={job}
                     label={jobLabel(job)}
                     onSelect={() =>
-                      update({ tab: "jobs", job: job.id, jobSource: job.source, returnTo: null })
+                      update({
+                        tab: "jobs",
+                        job: job.id,
+                        jobSource: job.source,
+                        returnTo: null,
+                        ...(legacySelection ? { source: null } : {}),
+                      })
                     }
                   />
                 ))}

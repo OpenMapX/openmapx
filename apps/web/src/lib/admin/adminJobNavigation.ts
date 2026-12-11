@@ -38,7 +38,7 @@ export function adminJobHref({
   returnTo?: string;
 }): string {
   if (!boundedId(id) || !isJobSource(source)) return "/admin/activity?tab=jobs";
-  const params = new URLSearchParams({ tab: "jobs", job: id, source });
+  const params = new URLSearchParams({ tab: "jobs", job: id, jobSource: source });
   const safeReturn = safeAdminJobReturn(returnTo);
   if (safeReturn) params.set("returnTo", safeReturn);
   return `/admin/activity?${params.toString()}`;

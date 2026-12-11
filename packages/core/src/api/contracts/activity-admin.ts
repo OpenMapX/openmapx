@@ -213,12 +213,10 @@ const integerQuery = (min: number, max: number) =>
     (value) => (typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value),
     z.number().int().safe().min(min).max(max),
   );
+export const ADMIN_ACTIVITY_JOB_TYPE_PATTERN = /^[a-z0-9][a-z0-9._:-]{0,127}$/;
 export const adminActivityJobsQuerySchema = z.strictObject({
   status: z.enum(["active", "completed", "failed"]).optional(),
-  type: z
-    .string()
-    .regex(/^[a-z0-9][a-z0-9._:-]{0,127}$/)
-    .optional(),
+  type: z.string().regex(ADMIN_ACTIVITY_JOB_TYPE_PATTERN).optional(),
   source: adminActivityJobSourceSchema.optional(),
   limit: integerQuery(1, 200).default(50),
   offset: integerQuery(0, Number.MAX_SAFE_INTEGER).default(0),
