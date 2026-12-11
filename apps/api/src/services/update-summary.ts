@@ -118,7 +118,7 @@ function checkState(row: UpdateCheckRow | null | "unreadable"): UpdateCheckState
             at: lastAttemptAt.toISOString(),
             outcome: checkOutcome(row, lastAttemptAt),
             lastSuccessAt: row.lastSuccessAt?.toISOString() ?? null,
-            error: row.lastError,
+            error: row.resolveOperationKey ? null : row.lastError,
           }
         : null,
     lastAttemptAt,

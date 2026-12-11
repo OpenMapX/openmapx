@@ -15,6 +15,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { HOST_MUTATING_JOB_TYPES } from "@openmapx/core/api-contracts";
+import { filterText } from "@openmapx/core/diagnostics";
 import { BACKUP_JOB_TYPES } from "@openmapx/core/jobs";
 import {
   createControlRootOperationKey,
@@ -124,7 +125,7 @@ async function observeReleaseStatus(): Promise<ReleaseStatus | ReleaseStatusUnav
 /**
  * The recorded error: the agent's public message for the error class, or,
  * when the class has none, the agent's own diagnostic line, which it already
- * stripped of secrets. URLs, bearer tokens and addresses are blanked again.
+ * stripped of secrets. Apply the API's own filters before persisting either.
  */
 function describeFailure(error: unknown): string {
   let text: string;
@@ -145,7 +146,7 @@ function describeFailure(error: unknown): string {
             : OPS_PUBLIC_ERROR_MESSAGES[error.errorClass];
     text = `${said} (${error.errorClass})`;
   } else text = error instanceof Error ? error.message : "The update check failed";
-  return sanitizeLogString(text).slice(0, LAST_ERROR_LENGTH);
+  return sanitizeLogString(filterText(text, {})).slice(0, LAST_ERROR_LENGTH);
 }
 
 function interrupted(error: unknown): boolean {

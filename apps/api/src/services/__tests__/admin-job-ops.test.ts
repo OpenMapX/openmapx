@@ -1443,6 +1443,8 @@ describe("a cancel that aborts the job while it reserves an operation", () => {
     expect(
       readProjection(ctx.protocol, ctx.checkpointResult).operations[reserved.operationKey],
     ).toMatchObject({ phase: "refused", terminal: true, errorClass: "expired" });
+    // A restart between the projection checkpoint and the final job write.
+    await expect(cancel(deadlineAt + NEVER_ADMITTED_GRACE_MS)).resolves.toBe("canceled");
     expect(client.cancel).not.toHaveBeenCalled();
   });
 

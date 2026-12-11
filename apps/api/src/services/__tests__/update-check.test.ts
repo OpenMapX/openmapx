@@ -437,14 +437,15 @@ describe("a run of the update check", () => {
         diagnostics: {
           tail: [
             { stream: "stdout", message: "Pulling the release manifest" },
-            { stream: "stderr", message: "manifest unknown: release-manifest:stable" },
+            { stream: "stderr", message: "manifest unknown: release-manifest:stable password=abc" },
           ],
           truncated: false,
         },
       },
     };
     await runUpdateCheck({ signal });
-    expect(store.row?.lastError).toBe("manifest unknown: release-manifest:stable (runtime)");
+    expect(store.row?.lastError).toContain("manifest unknown: release-manifest:stable");
+    expect(store.row?.lastError).not.toContain("abc");
     expect(store.row?.lastError).not.toContain("Operations request failed");
   });
 

@@ -26,9 +26,8 @@ const SERVICES_ACTION: AttentionAction = {
 const CHECK_FAILING_AFTER_MS = 7 * 86_400_000;
 /**
  * How old the latest attempt may be and still speak for the check. A running
- * check attempts at most a day and an hour after the last attempt; an older
- * one predates a pause of the automatic check, so the check is given its next
- * run before its failure counts.
+ * check normally attempts at most a day and an hour after the last attempt.
+ * A longer gap can mean a pause or a maintenance job blocking a new attempt.
  */
 const CHECK_ATTEMPT_CURRENT_MS = 26 * 3_600_000;
 /**
@@ -229,13 +228,15 @@ function checkItems(input: UpdateAttentionInput, plan: UpdateAttentionPlan): voi
     automaticCheck &&
     lastAttemptAt !== null &&
     lastError !== null &&
-    now - lastAttemptAt.getTime() <= CHECK_ATTEMPT_CURRENT_MS &&
     since !== null &&
     now - since.getTime() > CHECK_FAILING_AFTER_MS;
   if (!failing) {
     plan.resolve.push(K.checkFailing);
     return;
   }
+  // A skipped check is no new evidence. Keep an existing warning without
+  // raising an old failure when automatic checks are switched back on.
+  if (now - lastAttemptAt.getTime() > CHECK_ATTEMPT_CURRENT_MS) return;
   plan.raise.push(
     item(
       K.checkFailing,

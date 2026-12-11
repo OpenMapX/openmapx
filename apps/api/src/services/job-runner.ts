@@ -321,6 +321,19 @@ class AdminJobRunner {
     protocol?: AdminJobProtocol,
   ): Promise<string> {
     if (!transaction) await refuseWhileUpdateOpen(type, payload, createdBy ?? null);
+    const request = protocol?.updateRequest;
+    if (!transaction && type === "system.update" && request) {
+      const { findSystemUpdateRequest } = await import("./system-update-request");
+      const id = await db.transaction(async (tx) => {
+        const key = JSON.stringify(["system.update", request.actorId, request.key]);
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+        // The route replays the winner after a conflict, without a second audit entry.
+        if (await findSystemUpdateRequest(request, tx)) throw new ActiveMaintenanceConflict();
+        return this.enqueue(type, payload, createdBy, tx, protocol);
+      });
+      this.schedulePump();
+      return id;
+    }
     const durablePayload =
       type === "extension.install" ? normalizeExtensionInstallPayload(payload) : payload;
     let created: { id: string } | undefined;

@@ -384,7 +384,10 @@ async function enqueueMaintenance(
   } catch (error) {
     if (error instanceof UpdateOpenConflict || error instanceof UpdateOpenUnknown)
       return { conflict: updateOpenConflict(reply, error) };
-    if (!(error instanceof ActiveMaintenanceConflict)) throw error;
+    if (
+      !(error instanceof ActiveMaintenanceConflict || error instanceof SystemUpdateRequestConflict)
+    )
+      throw error;
     return {
       conflict: maintenanceConflict(
         reply,
