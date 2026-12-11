@@ -55,6 +55,9 @@ function activeDockerContext(env: NodeJS.ProcessEnv): string | null {
   }
 }
 
+/** The context's docker endpoint; `with` renders nothing when it is missing. */
+const DOCKER_ENDPOINT_TEMPLATE = '{{with index .Endpoints "docker"}}{{.Host}}{{end}}';
+
 /**
  * The environment for pulls of `needs`. An anonymous pull replaces
  * `DOCKER_CONFIG`, and with it the Docker context the configuration selects,
@@ -63,9 +66,6 @@ function activeDockerContext(env: NodeJS.ProcessEnv): string | null {
  * reaches the daemon the inspection and the start use. A context that cannot
  * be resolved refuses the pull.
  */
-/** The context's docker endpoint; `with` renders nothing when it is missing. */
-const DOCKER_ENDPOINT_TEMPLATE = '{{with index .Endpoints "docker"}}{{.Host}}{{end}}';
-
 export async function imagePullEnvironmentFor(
   needs: readonly services.ImageNeed[],
   env: NodeJS.ProcessEnv = process.env,
