@@ -1,4 +1,4 @@
-import { createPlace, fetchJson, USER_AGENT } from "@openmapx/core";
+import { createPlace, getOsmQueryEngineState, overpassQuery, USER_AGENT } from "@openmapx/core";
 import {
   captureCacheWriter,
   dataSourceToAttribution,
@@ -249,7 +249,7 @@ async function fetchHarborSurroundings(
   // Facilities + nearest-tide-station lookups run in parallel — the
   // station catalog is Redis-cached for a week so the second leg is cheap.
   const [facilities, tide] = await Promise.all([
-    fetchHarborFacilities(ctx, lat, lng),
+    fetchHarborFacilities(lat, lng),
     (async (): Promise<{ station: HarborSurroundings["nearestTideStation"]; ok: boolean }> => {
       try {
         const credits = stationContributors("noaa");
@@ -280,25 +280,17 @@ async function fetchHarborSurroundings(
 
 /** Seamark facilities around a position, or `null` when the Overpass lookup failed. */
 async function fetchHarborFacilities(
-  ctx: IntegrationContext,
   lat: number,
   lng: number,
 ): Promise<HarborDetail["facilities"] | null> {
-  const overpass = ctx.getRequiredService("overpass");
-  if (!overpass) return [];
-
+  if (getOsmQueryEngineState().engines.length === 0) return [];
   const query = buildHarborFacilitiesQuery(lat, lng);
-
-  const upstream = overpass.url.endsWith("/interpreter")
-    ? overpass.url
-    : `${overpass.url.replace(/\/$/, "")}/api/interpreter`;
-
-  const data = await fetchJson<OverpassResponse>(upstream, {
-    timeoutMs: FETCH_TIMEOUT_MS,
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    nullOnError: true,
-    init: { method: "POST", body: `data=${encodeURIComponent(query)}` },
-  });
+  let data: OverpassResponse;
+  try {
+    data = await overpassQuery(query, { localOnly: true });
+  } catch {
+    return null;
+  }
   // Overpass reports a timeout or memory limit with a 200 and a `remark`, over
   // elements that may be cut short: no answer.
   if (!data || data.remark) return null;

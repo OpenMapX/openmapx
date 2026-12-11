@@ -40,7 +40,7 @@
       "optional": true
     },
     {
-      "service": "overpass",
+      "capability": "osm-query",
       "optional": true
     }
   ]

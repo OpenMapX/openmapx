@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { getOsmQueryEngineState } from "@openmapx/core";
 import type { HostIntegrationContext } from "@openmapx/integration-framework";
 
 function canonical(value: unknown): unknown {
@@ -31,10 +32,7 @@ export function geocodingCacheIdentity(ctx: HostIntegrationContext): string {
       sources: integration.manifest?.dataSources,
     }))
     .sort((a, b) => a.id.localeCompare(b.id));
-  const services = ["geocoder", "nominatim", "overpass"].map((key) => [
-    key,
-    ctx.getRequiredService(key),
-  ]);
+  const services = ["geocoder", "nominatim"].map((key) => [key, ctx.getRequiredService(key)]);
   return createHash("sha256")
     .update(
       JSON.stringify(
@@ -43,6 +41,10 @@ export function geocodingCacheIdentity(ctx: HostIntegrationContext): string {
           config: ctx.config,
           providers,
           services,
+          osmQueryEngines:
+            getOsmQueryEngineState()
+              .engines.map((engine) => engine.serviceId)
+              .join(",") || "none",
         }),
       ),
     )

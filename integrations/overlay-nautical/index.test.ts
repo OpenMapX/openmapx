@@ -1,14 +1,16 @@
+import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { fetchJson, loadStations, findNearestStation } = vi.hoisted(() => ({
+const { fetchJson, overpassQuery, loadStations, findNearestStation } = vi.hoisted(() => ({
   fetchJson: vi.fn(),
+  overpassQuery: vi.fn(),
   loadStations: vi.fn(),
   findNearestStation: vi.fn(),
 }));
 
 vi.mock("@openmapx/core", async (importActual) => {
   const actual = await importActual<typeof import("@openmapx/core")>();
-  return { ...actual, fetchJson };
+  return { ...actual, fetchJson, overpassQuery };
 });
 
 vi.mock("@openmapx/noaa-coops-data", () => ({
@@ -353,12 +355,19 @@ describe("nautical routes", () => {
 });
 
 describe("/harbor/:id", () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    setOsmQueryEngineState(null);
+  });
 
   const farStation = { id: "far", name: "Far", lat: 0, lng: 0, types: ["tide-predictions"] };
   const surroundingsKey = "harbor:surroundings-v1:53.55,9.95";
 
   function harborReader() {
+    setOsmQueryEngineState({
+      engines: [{ serviceId: "overpass", url: "https://overpass.test" }],
+      publicFallback: false,
+    });
     const cache = createFencedMemoryCache();
     const ctx = createMockIntegrationContext({ cache });
     ctx.getRequiredService = () => ({
@@ -395,14 +404,18 @@ describe("/harbor/:id", () => {
   }
 
   beforeEach(() => {
-    fetchJson.mockReset();
+    setOsmQueryEngineState({
+      engines: [{ serviceId: "overpass", url: "https://overpass.test" }],
+      publicFallback: false,
+    });
+    overpassQuery.mockReset();
     loadStations.mockReset().mockResolvedValue([farStation]);
     findNearestStation.mockReset().mockReturnValue(null);
   });
 
   it("does not cache surroundings after an Overpass failure, and serves recovered facilities next", async () => {
-    fetchJson.mockResolvedValueOnce(null);
-    fetchJson.mockResolvedValueOnce({
+    overpassQuery.mockResolvedValueOnce(null);
+    overpassQuery.mockResolvedValueOnce({
       elements: [
         { type: "node", id: 7, lat: 53.5501, lon: 9.9501, tags: { "seamark:type": "berth" } },
       ],
@@ -417,12 +430,12 @@ describe("/harbor/:id", () => {
     const second = await read();
 
     expect(second.facilities).toHaveLength(1);
-    expect(fetchJson).toHaveBeenCalledTimes(2);
+    expect(overpassQuery).toHaveBeenCalledTimes(2);
     expect(cache.ttls.get(surroundingsKey)).toBe(24 * 60 * 60);
   });
 
   it("treats an Overpass remark as a failed lookup", async () => {
-    fetchJson.mockResolvedValue({
+    overpassQuery.mockResolvedValue({
       elements: [],
       remark: 'runtime error: Query timed out in "query" at line 3 after 16 seconds.',
     });
@@ -435,7 +448,7 @@ describe("/harbor/:id", () => {
 
   it("does not cache surroundings while the NOAA catalog is unavailable", async () => {
     loadStations.mockResolvedValue([]);
-    fetchJson.mockResolvedValue({ elements: [] });
+    overpassQuery.mockResolvedValue({ elements: [] });
     const { cache, read } = harborReader();
 
     await read();
@@ -444,7 +457,7 @@ describe("/harbor/:id", () => {
   });
 
   it("caches a genuine empty facilities answer", async () => {
-    fetchJson.mockResolvedValue({ elements: [] });
+    overpassQuery.mockResolvedValue({ elements: [] });
     const { cache, read } = harborReader();
 
     await read();
@@ -453,10 +466,14 @@ describe("/harbor/:id", () => {
   });
 
   it("serves each caller its own harbour fields over one shared upstream lookup", async () => {
-    fetchJson.mockReset();
+    setOsmQueryEngineState({
+      engines: [{ serviceId: "overpass", url: "https://overpass.test" }],
+      publicFallback: false,
+    });
+    overpassQuery.mockReset();
     loadStations.mockReset().mockResolvedValue([farStation]);
     findNearestStation.mockReset().mockReturnValue(null);
-    fetchJson.mockResolvedValue({
+    overpassQuery.mockResolvedValue({
       elements: [
         { type: "node", id: 7, lat: 53.5501, lon: 9.9501, tags: { "seamark:type": "berth" } },
       ],
@@ -496,7 +513,7 @@ describe("/harbor/:id", () => {
     expect(second.harbor).toMatchObject({ id: 101, name: "Spoofed", category: 4, type: "marina" });
     expect(third.harbor).toMatchObject({ id: 202, name: "Neighbour", lat: 53.55001, lng: 9.95 });
     expect(third.facilities).toHaveLength(1);
-    expect(fetchJson).toHaveBeenCalledTimes(1);
+    expect(overpassQuery).toHaveBeenCalledTimes(1);
     expect([...cache.values.keys()]).toEqual(["harbor:surroundings-v1:53.55,9.95"]);
     expect(JSON.stringify([...cache.values.values()])).not.toMatch(/Hamburg|Spoofed|Neighbour/);
   });
