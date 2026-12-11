@@ -130,6 +130,52 @@ describe("preferObservedByTrip", () => {
     const interpolated = vehicle({ id: "ms:6", tripId: "trip-6", positionKind: "interpolated" });
     expect(preferObservedByTrip([observed, interpolated])).toHaveLength(2);
   });
+
+  // Frankfurt Hbf, and points about 10 km and 60 km east of it.
+  const FRANKFURT = { lat: 50.107, lng: 8.663 };
+  const NEAR = { lat: 50.107, lng: 8.803 };
+  const FAR = { lat: 50.107, lng: 9.503 };
+  const dbTrain = (partial: Partial<LiveTransitVehicle> = {}) =>
+    vehicle({
+      id: "db-ris-maps:j-1",
+      tripId: "ris:j-1",
+      mode: "rail",
+      positionKind: "observed",
+      trainNumber: "204",
+      ...FRANKFURT,
+      ...partial,
+    });
+  const motisEstimate = (partial: Partial<LiveTransitVehicle> = {}) =>
+    vehicle({
+      id: "tr:20261211_05:16_de-DELFI_3509110349",
+      tripId: "tr:20261211_05:16_de-DELFI_3509110349",
+      mode: "rail",
+      positionKind: "interpolated",
+      trainNumber: "204",
+      ...NEAR,
+      ...partial,
+    });
+
+  it("drops an estimate of a train a source observes nearby under the same number", () => {
+    const observed = dbTrain();
+    expect(preferObservedByTrip([motisEstimate(), observed])).toEqual([observed]);
+  });
+
+  it("keeps an estimate whose train number is observed far away", () => {
+    expect(preferObservedByTrip([motisEstimate({ ...FAR }), dbTrain()])).toHaveLength(2);
+  });
+
+  it("keeps an estimate of another train number, or one that is not rail", () => {
+    expect(preferObservedByTrip([motisEstimate({ trainNumber: "205" }), dbTrain()])).toHaveLength(
+      2,
+    );
+    expect(preferObservedByTrip([motisEstimate({ mode: "bus" }), dbTrain()])).toHaveLength(2);
+  });
+
+  it("does not let one estimate hide another under the same number", () => {
+    const emulated = dbTrain({ positionKind: "interpolated" });
+    expect(preferObservedByTrip([motisEstimate(), emulated])).toHaveLength(2);
+  });
 });
 
 it("captures serving vehicle receipts before observed replacements discard estimates", async () => {

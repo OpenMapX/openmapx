@@ -4,7 +4,11 @@ import {
   captureTransitContributors,
   collectOrderedProviders,
 } from "@openmapx/integration-framework";
-import { observedJourneys, sameScheduledJourney } from "@openmapx/mobility-core/scheduled-journey";
+import {
+  observedJourneys,
+  sameScheduledJourney,
+  sameTrain,
+} from "@openmapx/mobility-core/scheduled-journey";
 import type { LiveTransitVehicle, ServiceAlert } from "@openmapx/mobility-core/transit";
 import type { LiveTransitSnapshot } from "./types.js";
 
@@ -37,10 +41,22 @@ export function preferObservedByTrip(vehicles: LiveTransitVehicle[]): LiveTransi
     }
   }
   const journeys = observedJourneys(vehicles);
+  // Sources that share no journey id (DB RIS and MOTIS) still name a train by
+  // its operating number; one number close together is one train.
+  const trains = new Map<string, LiveTransitVehicle[]>();
+  for (const vehicle of vehicles) {
+    if (vehicle.positionKind !== "observed" || vehicle.trainNumber === undefined) continue;
+    trains.set(vehicle.trainNumber, [...(trains.get(vehicle.trainNumber) ?? []), vehicle]);
+  }
   const observed = (vehicle: LiveTransitVehicle): boolean => {
     if (vehicle.tripId && observedTripIds.has(vehicle.tripId)) return true;
     const ref = vehicle.scheduledJourney;
-    return !!ref && (journeys.get(ref.id) ?? []).some((other) => sameScheduledJourney(ref, other));
+    if (ref && (journeys.get(ref.id) ?? []).some((other) => sameScheduledJourney(ref, other)))
+      return true;
+    return (
+      vehicle.trainNumber !== undefined &&
+      (trains.get(vehicle.trainNumber) ?? []).some((other) => sameTrain(vehicle, other))
+    );
   };
   return vehicles.filter(
     (vehicle) => !(vehicle.positionKind === "interpolated" && observed(vehicle)),

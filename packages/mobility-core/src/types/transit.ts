@@ -600,6 +600,13 @@ export interface LiveTransitVehicle extends VehiclePosition {
   positionKind: LiveTransitPositionKind;
   /** The scheduled journey this vehicle runs, when the source can name it source-independently. */
   scheduledJourney?: ScheduledJourneyRef;
+  /**
+   * The operating number of a rail run (a German "Zugnummer", such as `204` for
+   * ICE 204), when the source states one. A railway numbers each run uniquely
+   * within its network for the operating day, so the same number reported by
+   * two sources close together is one train.
+   */
+  trainNumber?: string;
 }
 
 export interface RouteLive extends ContributingRecord {

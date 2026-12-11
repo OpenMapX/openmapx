@@ -8,6 +8,7 @@ import {
 import { freshnessNow } from "@openmapx/mobility-core/freshness";
 import { withAttribution } from "@openmapx/mobility-core/result";
 import { createRisClient, type RisClient } from "@openmapx/mobility-core/ris-client";
+import { trainNumberOf } from "@openmapx/mobility-core/scheduled-journey";
 import type { LiveTransitVehicle } from "@openmapx/mobility-core/transit";
 
 const attribution = createManifestAttribution();
@@ -78,6 +79,13 @@ function toLiveVehicle(
     transport?.category ?? (isEmulated ? (entry as RisEmulatedEntry).category : undefined);
   const fallbackJourneyName = [category, transport?.journeyNumber].filter(Boolean).join(" ");
   const journeyName = transport?.journeyName || fallbackJourneyName || entry.journeyID;
+  // RIS states the run's operating number; an older answer only names it.
+  const trainNumber =
+    typeof transport?.journeyNumber === "number" &&
+    Number.isSafeInteger(transport.journeyNumber) &&
+    transport.journeyNumber > 0
+      ? String(transport.journeyNumber)
+      : trainNumberOf(transport?.journeyName);
   const origin = entry.info?.origin?.name;
   const destination = entry.info?.destination?.name;
   const secondaryLabel = origin && destination ? `${origin} -> ${destination}` : undefined;
@@ -89,8 +97,10 @@ function toLiveVehicle(
     mode: "rail",
     displayLabel: journeyName,
     secondaryLabel,
-    positionKind: "observed",
+    // An emulated position is DB's own estimate from the timetable, not a fix.
+    positionKind: isEmulated ? "interpolated" : "observed",
     tripId: `ris:${entry.journeyID}`,
+    ...(trainNumber ? { trainNumber } : {}),
     lat: entry.latitude,
     lng: entry.longitude,
     bearing: entry.direction ?? undefined,

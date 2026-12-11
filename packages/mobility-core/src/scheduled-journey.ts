@@ -1,3 +1,4 @@
+import { haversineMeters } from "./geo";
 import type { LiveTransitVehicle, ScheduledJourneyRef } from "./types/transit";
 
 /**
@@ -57,4 +58,44 @@ export function observedJourneys(
     byId.set(ref.id, [...(byId.get(ref.id) ?? []), ref]);
   }
   return byId;
+}
+
+/**
+ * Categories of long-distance and international trains, whose public name is
+ * the category and the train's operating number (`ICE 204`, `EC 151`).
+ * Regional and suburban names (`RE5`, `S1`) name a line instead, so they are
+ * not read as train numbers.
+ */
+const LONG_DISTANCE_NAME = /^(?:ICE|IC|EC|ECE|EN|NJ|RJ|RJX|TGV|FLX|ES|EST|D)\s?0*(\d{1,6})$/u;
+/** A line name followed by the run's operating number, as DELFI names regional trains: `RB10 (25055)`. */
+const LINE_WITH_NUMBER = /^\S.*\(0*(\d{1,6})\)$/u;
+
+/**
+ * The operating number a rail run's public name carries: the number of a
+ * long-distance name, or the parenthesized number after a line. Undefined for
+ * a name that carries none, such as a bare line name.
+ */
+export function trainNumberOf(name: string | null | undefined): string | undefined {
+  const text = name?.trim();
+  if (!text) return undefined;
+  return (LONG_DISTANCE_NAME.exec(text) ?? LINE_WITH_NUMBER.exec(text))?.[1];
+}
+
+/**
+ * How far apart two reports of one train may be. A schedule estimate trails
+ * or leads a delayed train, so the radius is generous; operating numbers are
+ * unique within a network for the day, so two trains with one number are
+ * never this close.
+ */
+export const SAME_TRAIN_RADIUS_M = 30_000;
+
+/** Whether two rail vehicles report the same run: one operating number, close together. */
+export function sameTrain(a: LiveTransitVehicle, b: LiveTransitVehicle): boolean {
+  return (
+    a.mode === "rail" &&
+    b.mode === "rail" &&
+    a.trainNumber !== undefined &&
+    a.trainNumber === b.trainNumber &&
+    haversineMeters(a.lat, a.lng, b.lat, b.lng) <= SAME_TRAIN_RADIUS_M
+  );
 }
