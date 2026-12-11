@@ -534,6 +534,23 @@ describe("Activity generated SDK consumers", () => {
   });
 });
 
+it("names the holder while waiting for a busy lease", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json(
+      job({
+        status: "running",
+        result: {
+          observation: { state: "unknown", reason: "busy", heldBy: "demo", nextCheckAt: timestamp },
+        },
+        logs: [],
+      }),
+    ),
+  );
+  mount(<JobDetail jobId="job-1" source="application" />);
+  expect(await screen.findByText("Waiting for the lease holder. demo")).toBeInTheDocument();
+  expect(screen.queryByText(/Outcome unknown/)).toBeNull();
+});
+
 it("shows unknown observation and independent retained diagnostics while cancellation is pending", async () => {
   vi.stubGlobal("fetch", async () =>
     Response.json(

@@ -630,6 +630,7 @@ export function SystemMaintenance({
           update={update}
           heldRoots={status?.heldRoots?.length ?? 0}
           revertEnvironmentChanged={status?.revertEnvironmentChanged ?? null}
+          revertVariableNames={status?.revertVariableNames}
           disabled={active || !status?.deployment.maintenanceReady}
           onFinish={() =>
             queueJob.mutate({

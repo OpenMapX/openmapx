@@ -293,7 +293,11 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
       ) : (
         observation.success && (
           <Typography role="status" variant="body2" sx={{ color: "warning.main" }}>
-            {t("outcomeUnknownCheckingRetainedOperation")}
+            {observation.data.reason === "busy"
+              ? t("waitingForHolder", {
+                  holder: observation.data.heldBy ?? observation.data.detail ?? "",
+                }).trim()
+              : t("outcomeUnknownCheckingRetainedOperation")}
           </Typography>
         )
       )}

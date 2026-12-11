@@ -42,11 +42,30 @@ function ratingColor(score: number): "success" | "warning" | "error" {
   return "error";
 }
 
+function ratingLabels(rating: AdminExtensionSecurityRating, t: Translate) {
+  return rating.factors.map((fallback, index) => {
+    const factor = rating.factorDetails?.[index];
+    if (!factor) return fallback;
+    const key = `ratingLabels.${factor.code}` as const;
+    if (!t.has(key)) return fallback;
+    const delta = factor.delta > 0 ? `+${factor.delta}` : `−${Math.abs(factor.delta)}`;
+    return `${t(key, factor.params)} (${delta})`;
+  });
+}
+
+function warningLabels(preview: Preview, t: Translate) {
+  return preview.warnings.map((fallback, index) => {
+    const warning = preview.warningDetails?.[index];
+    const key = `reviewWarnings.${warning?.code}` as const;
+    return warning && t.has(key) ? t(key, warning.params) : fallback;
+  });
+}
+
 /** The rating; its factors also open from the keyboard and by a long press. */
 export function SecurityChip({ rating }: { rating: AdminExtensionSecurityRating }) {
   const t = useTranslations("adminExtensions");
   return (
-    <Tooltip title={rating.factors.join(" · ") || t("noSpecialPrivileges")} describeChild>
+    <Tooltip title={ratingLabels(rating, t).join(" · ") || t("noSpecialPrivileges")} describeChild>
       <Chip
         size="small"
         icon={<SecurityIcon />}
@@ -386,7 +405,7 @@ function ServiceCard({
           aria-label={t("ratingFactors")}
           sx={{ my: 0.25, pl: 2.5, color: "text.secondary" }}
         >
-          {service.securityRating.factors.map((factor) => (
+          {ratingLabels(service.securityRating, t).map((factor) => (
             <Typography component="li" variant="caption" key={factor}>
               {factor}
             </Typography>
@@ -437,7 +456,7 @@ export interface ExtensionInstallJobView {
    * say). Null when the job reports no rollback.
    */
   rollback?:
-    | { outcome: "completed" }
+    | { outcome: "completed"; leftStopped?: readonly string[] }
     | { outcome: "incomplete"; leftBehind: readonly string[] }
     | null;
 }
@@ -568,7 +587,9 @@ function RollbackOutcome({ rollback }: { rollback: ExtensionInstallJobView["roll
   if (rollback.outcome === "completed")
     return (
       <Typography variant="body2" sx={{ mt: 0.5 }}>
-        {t("jobRolledBack")}
+        {rollback.leftStopped?.length
+          ? t("jobLeftStopped", { services: rollback.leftStopped.join(", ") })
+          : t("jobRolledBack")}
       </Typography>
     );
   if (rollback.leftBehind.length === 0)
@@ -838,7 +859,7 @@ function ReviewContent({
             // the reader's words, the notes as its detail.
             <Alert severity="info">
               <AlertTitle>{t("reviewWarningsTitle", { action })}</AlertTitle>
-              {plainList(preview.warnings)}
+              {plainList(warningLabels(preview, t))}
             </Alert>
           )}
           {shared && <Alert severity="info">{t("sharedNetworkNotice")}</Alert>}

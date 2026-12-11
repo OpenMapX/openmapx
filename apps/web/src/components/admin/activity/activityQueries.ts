@@ -49,11 +49,11 @@ export function activityJobQueryOptions(
   });
 }
 
+export function jobObservation(result: unknown) {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return undefined;
+  return adminJobObservationSchema.safeParse((result as Record<string, unknown>).observation).data;
+}
+
 export function hasUnresolvedJobObservation(result: unknown): boolean {
-  return (
-    !!result &&
-    typeof result === "object" &&
-    !Array.isArray(result) &&
-    adminJobObservationSchema.safeParse((result as Record<string, unknown>).observation).success
-  );
+  return !!jobObservation(result);
 }

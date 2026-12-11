@@ -438,6 +438,9 @@ describe("the install review", () => {
       <ExtensionInstallReviewDialog
         preview={previewWith({
           services: [service({ grants: [grant("host-path:/srv/media:rw")] })],
+          warningDetails: [
+            { code: "hostPath", params: { service: "demo", path: "/srv/media", mode: "rw" } },
+          ],
           warnings: [
             'Service "demo" mounts the host directory /srv/media (writable), which must exist on the host before the install',
           ],
@@ -450,12 +453,9 @@ describe("the install review", () => {
       />,
     );
     expect(screen.getByText("Read and write the host directory /srv/media")).toBeInTheDocument();
-    // The platform's notes in English, under a title in the reader's words.
     const notes = screen.getByText("Before you install").closest("[role=alert]");
     if (!(notes instanceof HTMLElement)) throw new Error("no notes");
-    expect(
-      within(notes).getByText(/which must exist on the host before the install/),
-    ).toBeInTheDocument();
+    expect(within(notes).getByText(/Create this directory before installing/)).toBeInTheDocument();
     expect(
       screen.getByText(
         "Host path /srv/media does not exist on the host; create it before installing",
@@ -806,12 +806,12 @@ describe("following the job", () => {
           status: "failed",
           failedStep: "start:demo",
           message: "boom",
-          rollback: { outcome: "completed" },
+          rollback: { outcome: "completed", leftStopped: ["demo"] },
         }}
       />,
     );
     expect(screen.getByText("It stopped while starting the services.")).toBeInTheDocument();
-    expect(screen.getByText("Everything it had changed was undone.")).toBeInTheDocument();
+    expect(screen.getByText(/Services left stopped: demo/)).toBeInTheDocument();
   });
 
   it("never says it was undone when the rollback did not finish and names nothing left", () => {
@@ -955,7 +955,12 @@ describe("what the review shows beside the grants", () => {
           services: [
             service({
               grants: [grant("capability:NET_ADMIN")],
-              securityRating: { ...rating, score: 4, factors: ["Adds NET_ADMIN"] },
+              securityRating: {
+                ...rating,
+                score: 4,
+                factors: ["Adds NET_ADMIN"],
+                factorDetails: [{ delta: -2, code: "hostGrants", params: { grants: "NET_ADMIN" } }],
+              },
             }),
           ],
         })}
@@ -963,7 +968,7 @@ describe("what the review shows beside the grants", () => {
       />,
     );
     expect(screen.getByRole("list", { name: "Rating factors" })).toHaveTextContent(
-      "Adds NET_ADMIN",
+      "Host-level grants: NET_ADMIN (−2)",
     );
     const line = screen.getByText("Hold the Linux capability NET_ADMIN");
     expect(line).toHaveAttribute("tabindex", "0");

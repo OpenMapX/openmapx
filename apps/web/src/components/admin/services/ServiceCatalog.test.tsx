@@ -103,6 +103,7 @@ describe("ServiceCatalog runtime facts", () => {
     ]);
     mount();
     await screen.findByRole("link", { name: "Service image" });
+    expect(screen.getByPlaceholderText("Name, ID or capability")).toBeVisible();
 
     expect(row("Service image").getByText("Image changed")).toBeVisible();
     expect(row("Service image").getByText("3 restarts")).toBeVisible();

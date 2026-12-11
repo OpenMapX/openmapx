@@ -42,6 +42,15 @@ function mount(items: AttentionItem[]) {
   return client;
 }
 
+it("translates coded titles and falls back for future codes", () => {
+  mount([
+    item({ code: "service-unhealthy", params: { serviceId: "api" } }),
+    item({ key: "future", code: "future", title: "Future title" }),
+  ]);
+  expect(screen.getByText("Service api is unhealthy")).toBeVisible();
+  expect(screen.getByText("Future title")).toBeVisible();
+});
+
 it("shows stored text, source, severity, relative age and an expandable detail", async () => {
   mount([item()]);
   expect(screen.getByText("API is unhealthy")).toBeInTheDocument();

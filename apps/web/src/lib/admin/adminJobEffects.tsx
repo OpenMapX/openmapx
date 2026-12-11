@@ -14,6 +14,7 @@ import {
 import {
   activityJobQueryOptions,
   hasUnresolvedJobObservation,
+  jobObservation,
   useActivityClient,
 } from "@/components/admin/activity/activityQueries";
 import { useAdminDraftAuthority } from "./AdminDraftProvider";
@@ -37,6 +38,7 @@ export interface ObservedAdminJob {
   kind?: string;
   status: string;
   unresolved: boolean;
+  heldBy?: string;
   settled: boolean;
 }
 const Registration = createContext<RegisterAdminJob | null>(null);
@@ -48,6 +50,7 @@ type Entry = AcceptedAdminJob & {
   called: Set<AcceptedAdminJob["onSettled"]>;
   status: string;
   unresolved: boolean;
+  heldBy?: string;
   settled: boolean;
 };
 /** Navigation disposes views, never accepted work. Retain executing clients and owner fences.
@@ -123,18 +126,31 @@ export function AdminJobEffectsProvider({
   });
   useEffect(() => {
     if (!owner.active) return;
-    const changes = new Map<string, Pick<Entry, "status" | "unresolved" | "settled">>();
+    const changes = new Map<string, Pick<Entry, "status" | "unresolved" | "settled" | "heldBy">>();
     let settledNow = false;
     for (const [index, job] of jobs.entries()) {
       const observation = observations[index],
         data = observation?.data;
       if (!data && observation?.isError && !job.unresolved)
-        changes.set(job.jobId, { status: job.status, unresolved: true, settled: false });
+        changes.set(job.jobId, {
+          status: job.status,
+          unresolved: true,
+          settled: false,
+          heldBy: undefined,
+        });
       if (!observation || data?.id !== job.jobId || data.source !== "application") continue;
-      const unresolved = observation.isError || hasUnresolvedJobObservation(data.result);
+      const pending = jobObservation(data.result);
+      const unresolved = observation.isError || !!pending;
+      const heldBy =
+        pending?.reason === "busy" ? (pending.heldBy ?? pending.detail ?? "") : undefined;
       const settled = terminal.has(data.status) && !unresolved;
-      if (job.status !== data.status || job.unresolved !== unresolved || job.settled !== settled)
-        changes.set(job.jobId, { status: data.status, unresolved, settled });
+      if (
+        job.heldBy !== heldBy ||
+        job.status !== data.status ||
+        job.unresolved !== unresolved ||
+        job.settled !== settled
+      )
+        changes.set(job.jobId, { status: data.status, unresolved, settled, heldBy });
       if (settled) settledNow = true;
     }
     for (const job of current) {
@@ -170,6 +186,7 @@ export function AdminJobEffectsProvider({
     kind: job.kind,
     status: job.status,
     unresolved: job.unresolved,
+    heldBy: job.heldBy,
     settled: job.settled,
   }));
   return (

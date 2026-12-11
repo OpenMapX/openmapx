@@ -1464,6 +1464,28 @@ describe("extension state, data choices and notices", () => {
     expect(screen.getByRole("switch", { name: "Show pre-releases" })).toBeChecked();
   });
 
+  it("asks again after closing the same advisory", async () => {
+    intercept = (u) =>
+      u.pathname.endsWith("/maps/enable")
+        ? Response.json(
+            {
+              code: "EXTENSION_ADVISORY_UNACKNOWLEDGED",
+              error: "Extension is under a security advisory",
+              advisory: { key: KEY, reason: "credential theft", maxVersion: "1.2.0" },
+            },
+            { status: 409 },
+          )
+        : undefined;
+    await openInstalled([ADVISED]);
+    fireEvent.click(await rowButton("Maps", "Enable"));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("checkbox"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.click(await rowButton("Maps", "Enable"));
+    expect(within(await screen.findByRole("dialog")).getByRole("checkbox")).not.toBeChecked();
+  });
+
   it("asks for the acknowledgement when enabling under an advisory", async () => {
     let enables = 0;
     intercept = (u) => {

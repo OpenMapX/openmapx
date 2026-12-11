@@ -30,6 +30,8 @@ function AttentionRow({
   onAcknowledgeFailed?: (key: string) => void;
 }) {
   const t = useTranslations("adminOverview");
+  const titleKey = `attentionTitles.${item.code}` as const;
+  const title = item.code && t.has(titleKey) ? t(titleKey, item.params) : item.title;
   const format = useAdminFormat();
   const [expanded, setExpanded] = useState(false);
   const detailId = useId();
@@ -81,11 +83,11 @@ function AttentionRow({
                 overflowWrap: "anywhere",
               }}
             >
-              {item.title}
+              {title}
             </Button>
           ) : (
             <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: "anywhere" }}>
-              {item.title}
+              {title}
             </Typography>
           )}
           <Typography
@@ -130,7 +132,7 @@ function AttentionRow({
             ) : (
               <Button
                 size="small"
-                aria-label={t("attentionAcknowledgeItem", { title: item.title })}
+                aria-label={t("attentionAcknowledgeItem", { title })}
                 onClick={() => {
                   onAcknowledge?.(item.key);
                   acknowledge.mutate(item.key, {

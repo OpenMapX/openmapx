@@ -67,8 +67,13 @@ export function AdminJobTray() {
                 {job.label}
               </Button>
               {job.unresolved ? (
-                <Typography variant="caption" sx={{ color: "warning.main" }}>
-                  {t("outcomeUnknown")}
+                <Typography
+                  variant="caption"
+                  sx={{ color: "warning.main", overflowWrap: "anywhere", flex: 1 }}
+                >
+                  {job.heldBy !== undefined
+                    ? t("waitingForHolder", { holder: job.heldBy }).trim()
+                    : t("outcomeUnknown")}
                 </Typography>
               ) : (
                 <JobStatusChip status={job.status} />
