@@ -8,7 +8,9 @@ import { user } from "../db/schema";
 import { privacyAlertRecipients } from "../privacy/request-service";
 import { createMigratedPostgresContainer } from "../test/postgres-fixture";
 import type { sendMail } from "../utils/email";
+import { projectionWith } from "./__tests__/sweep-harness";
 import { adminRecipients } from "./admin-recipients";
+import type { InspectRead } from "./agent-read-cache";
 import { appLogger } from "./app-logger";
 import { acknowledgeAttention, listAttention, raiseAttention, resolveAttention } from "./attention";
 import {
@@ -23,8 +25,19 @@ import { evaluateBackupAttention } from "./backup-attention";
 import { applyTargetRetention, readTargetRuns, recordTargetRun } from "./backup-targets/retention";
 import { readIntegrationTaskRuns } from "./operations-probes/integration-probes";
 import { createJobProbe, jobReadings, readJobRows } from "./operations-probes/job-probes";
-import { readLastLifecycleJobs } from "./operations-probes/service-probes";
-import { readMonitoringPause, runOperationsSweep } from "./operations-sweep";
+import {
+  createServiceProbe,
+  readLastLifecycleJobs,
+  type ServiceProbeInput,
+} from "./operations-probes/service-probes";
+import { readMonitoringPause, runOperationsSweep, type SweepHooks } from "./operations-sweep";
+import {
+  createWatchdogHooks,
+  databaseWatchdogDeps,
+  hasActiveMaintenance,
+  hasActiveRestart,
+  watchdogRestarts,
+} from "./operations-watchdog";
 
 const { defaultWebhookSender } = vi.hoisted(() => ({ defaultWebhookSender: vi.fn() }));
 vi.mock("./attention-webhook", async (original) => ({
@@ -1021,6 +1034,273 @@ dbDescribe("stored attention list", () => {
       } finally {
         await fixture.sql`DELETE FROM integration_task_run`;
       }
+    });
+  });
+
+  describe("the watchdog", () => {
+    type InspectEntry = Extract<InspectRead, { ok: true }>["result"]["services"][number];
+    const restartDecision = {
+      available: true,
+      execution: "direct",
+      reason: null,
+      workflow: null,
+    } as const;
+    const actions: InspectEntry["actions"] = {
+      start: restartDecision,
+      stop: restartDecision,
+      restart: restartDecision,
+      update: restartDecision,
+      build: restartDecision,
+      logs: restartDecision,
+      pull: restartDecision,
+      apply: restartDecision,
+    };
+    const services = [
+      { id: "photon", enabled: true, dependsOn: [] },
+      { id: "otp", enabled: true, dependsOn: [] },
+      { id: "dawarich-app", enabled: true, dependsOn: [] },
+      { id: "dawarich-sidekiq", enabled: true, dependsOn: ["dawarich-app"] },
+    ];
+    let start = new Date();
+    let minute = 0;
+    let jobIds: string[] = [];
+    let inspect: InspectRead = { ok: true, result: { services: [] }, at: 0 };
+    let hooks: SweepHooks;
+    const enqueue = vi.fn(
+      async (type: string, payload: Record<string, unknown>, createdBy: null): Promise<string> => {
+        const [row] = await fixture.sql<{ id: string }[]>`
+          INSERT INTO admin_job (type, status, payload, created_by_user_id)
+          VALUES (${type}, 'queued', ${JSON.stringify(payload)}::jsonb, ${createdBy})
+          RETURNING id`;
+        if (!row) throw new Error("no job");
+        jobIds.push(row.id);
+        return row.id;
+      },
+    );
+    const clock = () => new Date(start.getTime() + minute * 60_000);
+    const enqueued = (index: number) => {
+      const id = jobIds[index];
+      if (!id) throw new Error(`no job ${index}`);
+      return id;
+    };
+    /** The watchdog of a freshly started API process. */
+    const resetModuleState = () => {
+      hooks = createWatchdogHooks({
+        ...databaseWatchdogDeps(fixture.db),
+        enqueue,
+        settingOn: async () => true,
+        inspect: async () => inspect,
+        services: async () => services,
+        hostBusy: () => hasActiveMaintenance(fixture.db),
+      });
+    };
+
+    interface EntryOptions {
+      leasedUntil?: string;
+      dependencyLeasedUntil?: Record<string, string>;
+    }
+    const reading =
+      (health: "healthy" | "unhealthy") =>
+      (serviceId: string, containerId: string, options: EntryOptions = {}): InspectEntry[] => [
+        {
+          serviceId,
+          state: "running",
+          actions,
+          health,
+          containerId,
+          ...(options.leasedUntil ? { leasedUntil: options.leasedUntil } : {}),
+        },
+        ...Object.entries(options.dependencyLeasedUntil ?? {}).map(
+          ([id, leasedUntil]): InspectEntry => ({
+            serviceId: id,
+            state: "running",
+            actions,
+            health: "healthy",
+            containerId: `${id}-container`,
+            leasedUntil,
+          }),
+        ),
+      ];
+    const healthy = reading("healthy");
+    const unhealthy = reading("unhealthy");
+
+    async function sweeps(times: number, entries: InspectEntry[]): Promise<void> {
+      for (let i = 0; i < times; i++) {
+        const now = clock();
+        minute += 1;
+        inspect = { ok: true, result: { services: entries }, at: 0 };
+        await runOperationsSweep({
+          probes: [
+            createServiceProbe(
+              async (context): Promise<ServiceProbeInput> => ({
+                now: context.now,
+                selfHosted: true,
+                pause: context.pause,
+                inspect,
+                services,
+                lastLifecycleJob: new Map(),
+                observations: context.observations,
+                storedKeys: context.itemKeys,
+              }),
+            ),
+          ],
+          store: createDatabaseObservationStore(fixture.db),
+          attention: {
+            raise: (input) => raiseAttention(input, fixture.db),
+            resolve: (key) => resolveAttention(key, fixture.db),
+          },
+          pause: { paused: false, since: null },
+          selfHosted: true,
+          now,
+          signal: new AbortController().signal,
+          hooks,
+        });
+      }
+    }
+    async function item(key: string) {
+      const [row] = await fixture.sql<
+        { severity: string; clearance: string; occurrenceRef: string | null }[]
+      >`
+        SELECT severity, clearance, occurrence_ref AS "occurrenceRef"
+        FROM attention_item WHERE key = ${key}`;
+      return row;
+    }
+    async function settleWithProtocol(id: string, status: string, protocol: unknown) {
+      await fixture.sql`
+        UPDATE admin_job SET status = ${status}, started_at = now(), finished_at = now(),
+          protocol = ${JSON.stringify(protocol)}::jsonb
+        WHERE id = ${id}`;
+    }
+    const settle = (id: string, status: string) => settleWithProtocol(id, status, {});
+
+    beforeEach(async () => {
+      await fixture.sql`DELETE FROM attention_observation`;
+      await fixture.sql`DELETE FROM admin_job`;
+      start = new Date();
+      minute = 0;
+      jobIds = [];
+      enqueue.mockClear();
+      resetModuleState();
+    });
+
+    it("restarts after three unhealthy readings, records the job and needs three new readings for the next attempt", async () => {
+      await sweeps(1, healthy("photon", "c1"));
+      await sweeps(3, unhealthy("photon", "c1"));
+      expect(enqueue).toHaveBeenCalledWith(
+        "service.restart",
+        { service: "photon", initiator: "watchdog" },
+        null,
+      );
+      expect(await item("service-watchdog-restarted:photon")).toMatchObject({
+        severity: "info",
+        clearance: "acknowledge",
+        occurrenceRef: enqueued(0),
+      });
+      const stored = await createDatabaseObservationStore(fixture.db).read(["service-unhealthy:"]);
+      expect(stored.get("service-unhealthy:photon")).toMatchObject({
+        badCount: 0,
+        goodCount: 0,
+        data: { containerId: "c1", everHealthy: true },
+      });
+      await settle(enqueued(0), "succeeded");
+      await sweeps(2, unhealthy("photon", "c1"));
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      await sweeps(1, unhealthy("photon", "c1"));
+      expect(enqueue).toHaveBeenCalledTimes(2);
+      expect(await item("service-watchdog-restarted:photon")).toMatchObject({
+        occurrenceRef: enqueued(1),
+      });
+    });
+
+    it("uses no budget and raises nothing when the agent refuses as busy", async () => {
+      await sweeps(1, healthy("photon", "c1"));
+      await sweeps(3, unhealthy("photon", "c1"));
+      await settleWithProtocol(enqueued(0), "failed", {
+        operations: projectionWith({ phase: "refused", errorClass: "busy" }),
+      });
+      await sweeps(1, unhealthy("photon", "c1"));
+      expect(await watchdogRestarts("photon", clock(), fixture.db)).toEqual({
+        counted: 0,
+        busyJobIds: [enqueued(0)],
+      });
+      expect(await item("service-watchdog-restarted:photon")).toBeUndefined();
+    });
+
+    it("counts other failures, survives an API restart, and gives up three readings after the last attempt", async () => {
+      await sweeps(1, healthy("photon", "c1"));
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await sweeps(3, unhealthy("photon", "c1"));
+        await settle(enqueued(attempt), "failed");
+        resetModuleState();
+      }
+      expect(await watchdogRestarts("photon", clock(), fixture.db)).toEqual({
+        counted: 3,
+        busyJobIds: [],
+      });
+      await sweeps(2, unhealthy("photon", "c1"));
+      expect(await item("service-watchdog-exhausted:photon")).toBeUndefined();
+      await sweeps(1, unhealthy("photon", "c1"));
+      expect(enqueue).toHaveBeenCalledTimes(3);
+      expect(await item("service-watchdog-exhausted:photon")).toMatchObject({
+        severity: "critical",
+        clearance: "condition",
+      });
+      // The service probe rewrites its data on every sweep; the exhaustion stays.
+      await sweeps(5, unhealthy("photon", "c1"));
+      expect(await item("service-watchdog-exhausted:photon")).toMatchObject({
+        severity: "critical",
+      });
+      await sweeps(9, healthy("photon", "c1"));
+      expect(await item("service-unhealthy:photon")).toBeUndefined();
+      expect(await item("service-watchdog-exhausted:photon")).toBeDefined();
+      await sweeps(1, healthy("photon", "c1"));
+      expect(await item("service-watchdog-exhausted:photon")).toBeUndefined();
+    });
+
+    it("does not count a restart still queued behind long jobs, and queues no second one", async () => {
+      await sweeps(1, healthy("photon", "c1"));
+      await sweeps(3, unhealthy("photon", "c1"));
+      await sweeps(6, unhealthy("photon", "c1"));
+      expect(enqueue).toHaveBeenCalledTimes(1);
+      expect(await watchdogRestarts("photon", clock(), fixture.db)).toEqual({
+        counted: 0,
+        busyJobIds: [],
+      });
+      expect(await hasActiveRestart("photon", fixture.db)).toBe(true);
+      expect(await hasActiveRestart("otp", fixture.db)).toBe(false);
+    });
+
+    it("never restarts a service whose current container was never healthy, one under any lease, or one whose dependency is leased", async () => {
+      await sweeps(10, unhealthy("otp", "c9"));
+      await sweeps(1, healthy("photon", "c1"));
+      await sweeps(5, unhealthy("photon", "c1", { leasedUntil: "2000-01-01T00:00:00Z" }));
+      await sweeps(1, healthy("dawarich-sidekiq", "c3"));
+      await sweeps(
+        5,
+        unhealthy("dawarich-sidekiq", "c3", {
+          dependencyLeasedUntil: { "dawarich-app": "2999-01-01T00:00:00Z" },
+        }),
+      );
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
+    it("waits while a job of the maintenance slot is active, but not for an update check", async () => {
+      await fixture.sql`
+        INSERT INTO admin_job (type, status, payload, started_at)
+        VALUES ('system.update', 'running', ${JSON.stringify({ operation: "check" })}::jsonb, now())`;
+      expect(await hasActiveMaintenance(fixture.db)).toBe(false);
+      await fixture.sql`
+        INSERT INTO admin_job (type, status, payload)
+        VALUES ('backup.schedule.run', 'queued', '{}'::jsonb)`;
+      expect(await hasActiveMaintenance(fixture.db)).toBe(true);
+      await sweeps(1, healthy("photon", "c1"));
+      await sweeps(4, unhealthy("photon", "c1"));
+      expect(enqueue).not.toHaveBeenCalled();
+      await fixture.sql`
+        UPDATE admin_job SET status = 'succeeded', started_at = now(), finished_at = now()
+        WHERE type = 'backup.schedule.run'`;
+      await sweeps(1, unhealthy("photon", "c1"));
+      expect(enqueue).toHaveBeenCalledTimes(1);
     });
   });
 

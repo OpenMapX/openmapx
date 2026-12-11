@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { SAFE_MODE_ATTENTION_KEY } from "../../../safe-mode";
 import { BACKUP_ATTENTION_KEYS } from "../../backup-attention";
 import { OPERATIONS_PROBES, OPERATIONS_SWEEP_TASK } from "../../operations-sweep";
+import { WATCHDOG_HOOK_PREFIXES } from "../../operations-watchdog";
 import { UPDATE_ATTENTION_KEYS } from "../../update-attention";
 import { OPERATIONS_ITEM_TEXT, type OperationsItemText } from "../item-text";
 
@@ -150,6 +151,7 @@ describe("operations attention keys", () => {
   it("owns no key or key prefix of another source", () => {
     const prefixes = [
       ...OPERATIONS_PROBES.flatMap((probe) => probe.prefixes),
+      ...WATCHDOG_HOOK_PREFIXES,
       ...SAMPLES.map(({ form, key }) => (key === form ? form : `${form}:`)),
     ];
     for (const prefix of prefixes) {

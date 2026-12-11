@@ -155,6 +155,28 @@ removed resolve at once. A service under a lease (a backup archiving it, a
 build) and every service that depends on it are not judged while the lease's
 deadline lies ahead.
 
+**Watchdog.** Docker restarts a container that exits, but not one that keeps
+running while its health check fails. With `operations.watchdog` on (the
+default), the sweep now queues the ordinary `service.restart` job, shown as
+"Watchdog" in Activity, for a service whose `service-unhealthy:<id>` item is
+open after three unhealthy readings, and raises the information item
+`service-watchdog-restarted:<id>` with a link to the job. It restarts only a
+service whose current container was healthy at least once, whose restart the
+agent runs directly, and that is enabled. It never restarts the operations
+agent, the API, Traefik, the Data Manager, PostGIS or Redis, a service with any
+lease (expired or not) or a dependency under a lease, a service with a restart
+already queued or running, and nothing at all while monitoring is paused, an
+update is open, or an update, converge, revert or scheduled backup is queued
+or running. Each attempt needs three fresh unhealthy readings. A service is
+restarted at most three times in 60 minutes; a restart the agent refused as
+busy does not count and resolves its item, and every other failure counts.
+Three unhealthy readings after the last allowed attempt, the critical item
+`service-watchdog-exhausted:<id>` is raised, and the watchdog leaves the
+service alone until it has been healthy for ten readings, the setting is
+turned off, or the service is disabled or removed. The operations agent now
+also refuses `service.restart` while a `backup restore-instance` run is open,
+as it already refused starting services.
+
 **Storage, job, integration and certificate items.** The sweep also raises:
 
 - `storage-low:<filesystem>` (self-hosted only) at the filesystem's level,

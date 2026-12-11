@@ -19,6 +19,7 @@ import { createJobProbe } from "./operations-probes/job-probes";
 import { createNotificationProbe } from "./operations-probes/notification-probes";
 import { createAgentProbe, createServiceProbe } from "./operations-probes/service-probes";
 import { createStorageProbe } from "./operations-probes/storage-probes";
+import { createWatchdogHooks } from "./operations-watchdog";
 import { registerPeriodicTask } from "./scheduler";
 
 export const OPERATIONS_SWEEP_TASK = "operations-sweep";
@@ -283,6 +284,7 @@ export async function runOperationsSweep(input: {
 }
 
 export function registerOperationsSweep(): void {
+  const hooks = createWatchdogHooks();
   registerPeriodicTask({
     name: OPERATIONS_SWEEP_TASK,
     intervalMs: OPERATIONS_SWEEP_INTERVAL_MS,
@@ -295,6 +297,7 @@ export function registerOperationsSweep(): void {
         selfHosted: isSelfHostedDeployment(),
         now: new Date(),
         signal,
+        hooks,
       }),
   });
 }

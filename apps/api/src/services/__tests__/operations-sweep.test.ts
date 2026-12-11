@@ -14,6 +14,10 @@ import { createSweepHarness, fixedProbe, memoryStore, throwingProbe } from "./sw
 
 const registerPeriodicTask = vi.hoisted(() => vi.fn());
 vi.mock("../scheduler", () => ({ registerPeriodicTask }));
+const createWatchdogHooks = vi.hoisted(() =>
+  vi.fn(() => ({ prefixes: [], afterProbes: async () => {} })),
+);
+vi.mock("../operations-watchdog", () => ({ createWatchdogHooks }));
 
 const rule = { raiseAfter: 3, clearAfter: 3 };
 const item = {
@@ -395,11 +399,13 @@ describe("monitoringPauseOf", () => {
 });
 
 describe("registerOperationsSweep", () => {
-  it("registers the sweep every minute with every operations probe", () => {
+  it("registers the sweep every minute with every operations probe and the watchdog", () => {
     registerOperationsSweep();
     expect(registerPeriodicTask).toHaveBeenCalledWith(
       expect.objectContaining({ name: "operations-sweep", intervalMs: 60_000 }),
     );
+    expect(createWatchdogHooks).toHaveBeenCalledTimes(1);
+    expect(createWatchdogHooks).toHaveBeenCalledWith();
     expect(OPERATIONS_SWEEP_TASK).toBe("operations-sweep");
     expect(OPERATIONS_PROBES.map((probe) => probe.name)).toEqual([
       "agent",

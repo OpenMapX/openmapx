@@ -79,6 +79,34 @@ export function fixedProbe(readings: Reading[], gone: string[] = [], name?: stri
   };
 }
 
+/**
+ * A job protocol's `operations` projection holding one finished
+ * `service.restart` operation, refused at admission or ended with `errorClass`.
+ */
+export function projectionWith(operation: { phase: "refused" | "terminal"; errorClass: string }) {
+  const operationKey = "opk1_watchdog-restart-0001";
+  return {
+    version: 1,
+    steps: {},
+    eventTotal: 0,
+    byteTotal: 0,
+    truncated: false,
+    operations: {
+      [operationKey]: {
+        kind: "service.restart",
+        operationKey,
+        phase: operation.phase,
+        errorClass: operation.errorClass,
+        terminal: true,
+        cursor: 0,
+        events: 0,
+        bytes: 0,
+        truncated: false,
+      },
+    },
+  };
+}
+
 /** A probe that owns `prefixes` and throws on every run. */
 export function throwingProbe(prefixes: readonly string[], name?: string): Probe {
   probeCount += 1;

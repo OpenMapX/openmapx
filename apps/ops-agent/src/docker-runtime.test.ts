@@ -350,6 +350,10 @@ describe("fixed Docker runtime adapters", () => {
         ),
       ).rejects.toThrow(services.restoreInProgressMessage("b1"));
     }
+    const restart = { kind: "service.restart", serviceId: "motis" } as const;
+    await expect(dispatchOpsOperation(runtime, restart, context("motis"))).rejects.toThrow(
+      services.restoreInProgressMessage("b1"),
+    );
     expect(calls).toEqual([]);
     services.writeRestoreInstanceState(prepared.stack.infraDir, {
       ...open,
@@ -357,6 +361,8 @@ describe("fixed Docker runtime adapters", () => {
     });
     await dispatchOpsOperation(runtime, start, context());
     expect(calls.some((args) => args.includes("up"))).toBe(true);
+    await dispatchOpsOperation(runtime, restart, context("motis"));
+    expect(calls.some((args) => args.includes("restart"))).toBe(true);
   });
 
   it("names only the frozen generated closure", async () => {

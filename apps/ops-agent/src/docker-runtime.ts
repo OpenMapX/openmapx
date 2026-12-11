@@ -1004,8 +1004,15 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
     const target = await ownedTarget(operation.serviceId, context, "stop");
     return changed(["stop", target.containerId], context, LIFECYCLE_TIMEOUT_MS);
   };
-  runtime["service.restart"] = (operation, context) =>
-    changed([...composePrefix(), "restart", operation.serviceId], context, LIFECYCLE_TIMEOUT_MS);
+  runtime["service.restart"] = (operation, context) => {
+    // A restart starts the container again, so it waits for an open restore-instance run too.
+    services.assertNoRestoreInProgress(options.stack.infraDir);
+    return changed(
+      [...composePrefix(), "restart", operation.serviceId],
+      context,
+      LIFECYCLE_TIMEOUT_MS,
+    );
+  };
   runtime["service.recreate"] = (operation, context) =>
     preparedCreation(operation, context, async (configuration) => [
       ...(await startDependencies(operation.serviceId, configuration, context)),
