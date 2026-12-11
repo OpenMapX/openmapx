@@ -478,6 +478,24 @@ it("preserves incomplete files while an archive writer remains unresolved", asyn
   expect(existsSync(join(directory, "manifest.json"))).toBe(false);
 });
 
+it("discards the instance backup when the extension state cannot be synced", async () => {
+  dumpAndTwoTarServices();
+  const directory = join(infraDir(), "backups", "state-failure");
+  const realFsync = filesystem.fsyncSync;
+  vi.spyOn(filesystem, "fsyncSync").mockImplementation((fd) => {
+    if (existsSync(join(directory, coreServices.EXTENSION_STATE_FILE))) {
+      throw Error("Extension state sync failed");
+    }
+    realFsync(fd);
+  });
+  syncBuiltinESMExports();
+  await expect(createBackup({ rootDir: root, name: "state-failure" })).rejects.toThrow(
+    "Extension state sync failed",
+  );
+  expect(existsSync(directory)).toBe(false);
+  expect(held()).toEqual([]);
+});
+
 it("preserves the published manifest when its directory fsync reports failure", async () => {
   dumpAndTwoTarServices();
   const manifest = join(root, "infra/docker/backups/ambiguous/manifest.json");
