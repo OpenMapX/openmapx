@@ -11,8 +11,12 @@ import { ATTENTION_SEVERITY_ORDER_SQL, attentionUpsertStatement } from "@openmap
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "../db";
 import { attentionItem, attentionNotification } from "../db/schema";
+import { appLogger } from "./app-logger";
+import { channelsFor, enqueueNotifications } from "./attention-notifications";
 
 export type AttentionRaiseOutcome = "inserted" | "escalated" | "changed" | "unchanged";
+
+const notificationWriteWarnings = new Set<string>();
 
 /**
  * Cuts `text` to `max` characters, ending in `…` when it cuts. A surrogate
@@ -44,12 +48,43 @@ export async function raiseAttention(
     ...(detail ? { detail: shorten(detail, ATTENTION_DETAIL_MAX_LENGTH) } : {}),
   });
   const { text, values } = attentionUpsertStatement(parsed);
-  const [row] = await (database ?? db).$client.unsafe<{ outcome: AttentionRaiseOutcome }[]>(
-    text,
-    values,
-  );
-  if (!row) throw new Error("The attention statement returned no outcome");
-  return row.outcome;
+  return (database ?? db).$client.begin(async (sql) => {
+    const [row] = await sql.unsafe<{ outcome: AttentionRaiseOutcome }[]>(text, values);
+    if (!row) throw new Error("The attention statement returned no outcome");
+    const { severity } = parsed;
+    if (
+      (row.outcome === "inserted" || row.outcome === "escalated") &&
+      (severity === "warning" || severity === "critical")
+    ) {
+      try {
+        await sql.savepoint(async (savepoint) => {
+          const [item] = await savepoint.unsafe<{ raised_at: Date }[]>(
+            "SELECT raised_at FROM attention_item WHERE key = $1::text",
+            [parsed.key],
+          );
+          if (!item) throw new Error("The raised attention item is missing");
+          await enqueueNotifications(
+            savepoint,
+            { key: parsed.key, severity, raisedAt: item.raised_at.toISOString() },
+            channelsFor(parsed.key),
+            new Date(),
+          );
+        });
+      } catch (error) {
+        if (!notificationWriteWarnings.has(parsed.key)) {
+          notificationWriteWarnings.add(parsed.key);
+          const errorClass = error instanceof Error ? error.constructor.name : "UnknownError";
+          appLogger.add({
+            level: "warn",
+            source: "operations",
+            message: `Notification rows for ${parsed.key} could not be written: ${errorClass}`,
+            time: Date.now(),
+          });
+        }
+      }
+    }
+    return row.outcome;
+  });
 }
 
 /** Forgets an item once the condition that raised it is gone. */

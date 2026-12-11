@@ -231,6 +231,21 @@ last step and records the ids of the failed checks in
 `infra/docker/state/restore-instance.json`, or a one-line reason when they
 could not run. The step still never refuses.
 
+**Operational notification queue and settings.** Warning and critical attention
+items, including Updates, Backups and extension items, now enqueue email and
+webhook notifications in the transaction that raises or escalates them, due five
+minutes later. This includes items raised at the first install. Enqueue failures
+leave the attention item stored. Repeated unchanged or text-only updates do not
+queue more messages, and a delivery-failure item excludes its own channel.
+The Operations settings group adds `operations.notifySeverity` (`warning`,
+`critical`, `off`, default `warning`), `operations.notifyEmail` (default `true`),
+`operations.notifyWebhookUrl` (secret, empty by default), and
+`operations.watchdog` (default `true`), with matching `OPERATIONS_*` environment
+variables. The baseline includes these setting keys. Delivery will apply the
+settings at send time and limit each key to one notification per channel in
+24 hours, with an exception for escalation; the dispatcher and watchdog runner
+are separate additions. No mail or webhook is sent by enqueueing alone.
+
 ## Who is affected
 
 Scripts that read `system.diagnostics` results or parse the output of

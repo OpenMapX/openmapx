@@ -107,10 +107,63 @@ describe("setting keys", () => {
     const sources = sourceFiles(API_SOURCE)
       .filter((path) => !settingsModules.has(path))
       .map((path) => ({ path: relative(REPO_ROOT, path), text: readFileSync(path, "utf8") }));
-    const unread = SETTING_DEFS.map((def) => def.key).filter(
-      (key) => !sources.some(({ text }) => text.includes(`"${key}"`)),
-    );
+    // The restart watchdog's reader is installed with its runner.
+    const unread = SETTING_DEFS.filter((def) => def.key !== "operations.watchdog")
+      .map((def) => def.key)
+      .filter((key) => !sources.some(({ text }) => text.includes(`"${key}"`)));
     expect(unread).toEqual([]);
+  });
+
+  it("defines stable operations defaults, environment names and secret storage", () => {
+    expect(SETTING_DEFS.filter((def) => def.group === "operations")).toMatchObject([
+      {
+        key: "operations.notifySeverity",
+        type: "select",
+        default: "warning",
+        env: true,
+        options: ["warning", "critical", "off"],
+      },
+      { key: "operations.notifyEmail", type: "boolean", default: true, env: true },
+      { key: "operations.notifyWebhookUrl", type: "string", default: "", env: true, secret: true },
+      { key: "operations.watchdog", type: "boolean", default: true, env: true },
+    ]);
+    expect(
+      SETTING_DEFS.filter((def) => def.group === "operations").map((def) =>
+        settingEnvName(def.key),
+      ),
+    ).toEqual([
+      "OPERATIONS_NOTIFY_SEVERITY",
+      "OPERATIONS_NOTIFY_EMAIL",
+      "OPERATIONS_NOTIFY_WEBHOOK_URL",
+      "OPERATIONS_WATCHDOG",
+    ]);
+    expect(SECRET_SETTING_KEYS).toContain("operations.notifyWebhookUrl");
+    expect(STORED_SETTING_KEYS).not.toContain("operations.notifyWebhookUrl");
+    expect(STORED_SETTING_KEYS).toEqual(
+      expect.arrayContaining([
+        "operations.notifySeverity",
+        "operations.notifyEmail",
+        "operations.watchdog",
+      ]),
+    );
+    const validate = SETTING_DEFS.find(
+      (def) => def.key === "operations.notifyWebhookUrl",
+    )?.validate;
+    for (const value of [
+      "",
+      "https://ntfy.example/topic?auth=secret",
+      "http://localhost:8080/topic",
+    ])
+      expect(validate?.(value)).toBe(true);
+    for (const value of [
+      "/relative",
+      "ftp://ntfy.example/topic",
+      "javascript:alert(1)",
+      `https://a.example/${"x".repeat(2048)}`,
+      null,
+      42,
+    ])
+      expect(validate?.(value)).toBe(false);
   });
 });
 

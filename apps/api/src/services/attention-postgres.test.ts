@@ -2,10 +2,15 @@ import type { AttentionInput } from "@openmapx/core/api-contracts";
 import { attentionUpsertStatement } from "@openmapx/core/attention";
 import { RESTORED_JOB_FAILURE_REASON } from "@openmapx/core/jobs";
 import postgres from "postgres";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeBackupTarget } from "../__tests__/support/fake-backup-target";
+import { user } from "../db/schema";
+import { privacyAlertRecipients } from "../privacy/request-service";
 import { createMigratedPostgresContainer } from "../test/postgres-fixture";
+import { adminRecipients } from "./admin-recipients";
+import { appLogger } from "./app-logger";
 import { acknowledgeAttention, listAttention, raiseAttention, resolveAttention } from "./attention";
+import { enqueueNotifications, notificationOccurrence } from "./attention-notifications";
 import { createDatabaseObservationStore, pruneAttentionState } from "./attention-observations";
 import { evaluateBackupAttention } from "./backup-attention";
 import { applyTargetRetention, readTargetRuns, recordTargetRun } from "./backup-targets/retention";
@@ -80,6 +85,201 @@ dbDescribe("stored attention list", () => {
   beforeEach(async () => {
     await fixture.sql`DELETE FROM attention_notification`;
     await fixture.sql`DELETE FROM attention_item`;
+  });
+
+  it("queues inserts and escalations only, due five minutes after creation", async () => {
+    const disk = {
+      key: "storage-low:data",
+      severity: "warning",
+      source: "operations",
+      title: "Disk low",
+    } as const;
+    await raiseAttention(disk, fixture.db);
+    await raiseAttention(disk, fixture.db);
+    await raiseAttention({ ...disk, detail: "Changed" }, fixture.db);
+    await raiseAttention({ ...disk, severity: "critical" }, fixture.db);
+    await raiseAttention({ ...disk, key: "information", severity: "info" }, fixture.db);
+    const rows = await fixture.sql`
+      SELECT channel, severity, status, attempts, occurrence,
+        extract(epoch FROM due_at - created_at)::integer AS delay
+      FROM attention_notification ORDER BY severity DESC, channel`;
+    expect(rows).toEqual([
+      ...["warning", "critical"].flatMap((severity) =>
+        ["email", "webhook"].map((channel) => ({
+          channel,
+          severity,
+          status: "pending",
+          attempts: 0,
+          delay: 300,
+          occurrence: expect.stringMatching(new RegExp(`\\|${severity}$`)),
+        })),
+      ),
+    ]);
+  });
+
+  it("queues a new occurrence and remains idempotent under concurrent raises", async () => {
+    const input = {
+      key: "job-failed:demo",
+      severity: "warning",
+      source: "operations",
+      title: "Failed",
+      occurrenceRef: "first",
+    } as const;
+    await Promise.all([raiseAttention(input, fixture.db), raiseAttention(input, fixture.db)]);
+    expect(await fixture.sql`SELECT id FROM attention_notification`).toHaveLength(2);
+    await fixture.sql`UPDATE attention_item SET raised_at = '2026-01-01T00:00:00Z' WHERE key = ${input.key}`;
+    await fixture.sql`UPDATE attention_notification SET occurrence = '2026-01-01T00:00:00.000Z|warning'`;
+    await raiseAttention({ ...input, occurrenceRef: "second" }, fixture.db);
+    expect(await fixture.sql`SELECT id FROM attention_notification`).toHaveLength(4);
+  });
+
+  it("reads no notification setting while raising an item", async () => {
+    await fixture.sql`
+      INSERT INTO system_secret (key, ciphertext, iv, tag, key_version)
+      VALUES ('operations.notifyWebhookUrl', 'unreadable', 'unreadable', 'unreadable', 1)`;
+    try {
+      await expect(
+        raiseAttention(
+          { key: "storage-low:secret", severity: "warning", source: "operations", title: "Low" },
+          fixture.db,
+        ),
+      ).resolves.toBe("inserted");
+      expect(await fixture.sql`SELECT id FROM attention_notification`).toHaveLength(2);
+    } finally {
+      await fixture.sql`DELETE FROM system_secret WHERE key = 'operations.notifyWebhookUrl'`;
+    }
+  });
+
+  it("rolls back both channel rows to the savepoint when one insert fails and keeps the item", async () => {
+    const warn = vi.spyOn(appLogger, "add").mockImplementation(() => {});
+    await fixture.sql`ALTER TABLE attention_notification ADD CONSTRAINT attention_notification_test_refuse_check CHECK (channel <> 'webhook') NOT VALID`;
+    try {
+      const input = {
+        key: "storage-low:refused",
+        severity: "warning",
+        source: "operations",
+        title: "Low",
+      } as const;
+      await expect(raiseAttention(input, fixture.db)).resolves.toBe("inserted");
+      expect(await fixture.sql`SELECT id FROM attention_notification`).toEqual([]);
+      expect(await fixture.sql`SELECT key FROM attention_item`).toEqual([{ key: input.key }]);
+      await expect(raiseAttention({ ...input, severity: "critical" }, fixture.db)).resolves.toBe(
+        "escalated",
+      );
+      expect(warn).toHaveBeenCalledExactlyOnceWith({
+        level: "warn",
+        source: "operations",
+        message: "Notification rows for storage-low:refused could not be written: PostgresError",
+        time: expect.any(Number),
+      });
+    } finally {
+      await fixture.sql`ALTER TABLE attention_notification DROP CONSTRAINT attention_notification_test_refuse_check`;
+      warn.mockRestore();
+    }
+  });
+
+  it("requeues canceled occurrences only, retaining sent and failed rows", async () => {
+    const now = new Date("2026-11-25T10:00:00Z");
+    const item = {
+      key: "storage-low:data",
+      severity: "warning",
+      raisedAt: now.toISOString(),
+    } as const;
+    await enqueueNotifications(fixture.sql, item, ["email", "webhook"], now);
+    await fixture.sql`UPDATE attention_notification SET status = 'canceled', attempts = 3, last_error_code = 'acknowledged' WHERE channel = 'email'`;
+    await fixture.sql`UPDATE attention_notification SET status = 'sent', attempts = 1, sent_at = now() WHERE channel = 'webhook'`;
+    const later = new Date(now.getTime() + 60_000);
+    await enqueueNotifications(fixture.sql, item, ["email", "webhook"], later);
+    expect(
+      await fixture.sql`SELECT channel, status, attempts, last_error_code FROM attention_notification ORDER BY channel`,
+    ).toEqual([
+      { channel: "email", status: "pending", attempts: 0, last_error_code: null },
+      { channel: "webhook", status: "sent", attempts: 1, last_error_code: null },
+    ]);
+    const [email] =
+      await fixture.sql`SELECT occurrence, due_at, created_at FROM attention_notification WHERE channel = 'email'`;
+    expect(email?.occurrence).toBe(notificationOccurrence(item));
+    expect(email?.due_at.toISOString()).toBe("2026-11-25T10:06:00.000Z");
+    expect(email?.created_at.toISOString()).toBe(now.toISOString());
+    await fixture.sql`UPDATE attention_notification SET status = 'failed'`;
+    await enqueueNotifications(fixture.sql, item, ["email", "webhook"], later);
+    expect(
+      (await fixture.sql`SELECT status FROM attention_notification`).every(
+        (row) => row.status === "failed",
+      ),
+    ).toBe(true);
+  });
+
+  it("does not queue a host CLI write or a delivery alert on its failing channel", async () => {
+    const input = {
+      key: "storage-low:cli",
+      severity: "warning",
+      source: "operations",
+      title: "Low",
+    } as const;
+    await raiseWithPlainClient(input);
+    expect(await fixture.sql`SELECT id FROM attention_notification`).toEqual([]);
+    await raiseAttention({ ...input, key: "notification-delivery-failing:email" }, fixture.db);
+    expect(await fixture.sql`SELECT channel FROM attention_notification`).toEqual([
+      { channel: "webhook" },
+    ]);
+  });
+
+  it("shares active administrators with addresses between privacy and operational alerts", async () => {
+    const now = new Date("2026-11-25T10:00:00Z");
+    await fixture.db.insert(user).values([
+      {
+        id: "recipient-active",
+        name: "Active",
+        email: "active@example.test",
+        role: "admin",
+        banned: false,
+      },
+      {
+        id: "recipient-unset-ban",
+        name: "Unset",
+        email: "unset@example.test",
+        role: "admin",
+        banned: null,
+      },
+      {
+        id: "recipient-expired",
+        name: "Expired",
+        email: "expired@example.test",
+        role: "admin",
+        banned: true,
+        banExpires: now,
+      },
+      {
+        id: "recipient-banned",
+        name: "Banned",
+        email: "banned@example.test",
+        role: "admin",
+        banned: true,
+      },
+      {
+        id: "recipient-future-ban",
+        name: "Future",
+        email: "future@example.test",
+        role: "admin",
+        banned: true,
+        banExpires: new Date(now.getTime() + 1),
+      },
+      { id: "recipient-user", name: "User", email: "user@example.test", role: "user" },
+      { id: "recipient-no-address", name: "No address", email: "", role: "admin" },
+    ]);
+    expect(
+      (await adminRecipients(fixture.db, now)).sort((a, b) => a.userId.localeCompare(b.userId)),
+    ).toEqual([
+      { userId: "recipient-active", email: "active@example.test" },
+      { userId: "recipient-expired", email: "expired@example.test" },
+      { userId: "recipient-unset-ban", email: "unset@example.test" },
+    ]);
+    expect((await privacyAlertRecipients(fixture.db, now)).sort()).toEqual([
+      "recipient-active",
+      "recipient-expired",
+      "recipient-unset-ban",
+    ]);
   });
 
   it("keeps one row per key, replaces its text and keeps when it was first raised", async () => {
@@ -167,8 +367,6 @@ dbDescribe("stored attention list", () => {
       },
       fixture.db,
     );
-    await fixture.sql`INSERT INTO attention_notification (attention_key, occurrence, channel, severity, due_at)
-      VALUES (${disk.key}, 'o1', 'email', 'warning', now()), (${disk.key}, 'o1', 'webhook', 'warning', now())`;
     await fixture.sql`UPDATE attention_notification SET status = 'sent', sent_at = now() WHERE channel = 'webhook'`;
     expect(await acknowledgeAttention(disk.key, fixture.db)).toBe(true);
     expect(await acknowledgeAttention("never.raised", fixture.db)).toBe(false);
@@ -491,6 +689,7 @@ dbDescribe("stored attention list", () => {
         UPDATE attention_item SET acknowledged_at = now() - interval '8 days'
         WHERE key IN ('job-failed:application:x', 'storage-low:docker')`;
 
+      await fixture.sql`DELETE FROM attention_notification`;
       const notification = async (key: string, status: string, age: string) =>
         fixture.sql`
           INSERT INTO attention_notification

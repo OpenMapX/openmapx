@@ -140,6 +140,7 @@ describe("GET /admin/settings", () => {
       "map",
       "policy",
       "legal",
+      "operations",
       "extensions",
       "updates",
       "backups",
@@ -151,6 +152,21 @@ describe("GET /admin/settings", () => {
       envVar: "SMTP_SECURITY",
       options: ["starttls", "tls", "none"],
     });
+    const operations = body.groups.find((g: { id: string }) => g.id === "operations");
+    expect(operations.label).toBe("Operations");
+    expect(operations.settings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: "operations.notifySeverity",
+          value: "warning",
+          options: ["warning", "critical", "off"],
+          envVar: "OPERATIONS_NOTIFY_SEVERITY",
+        }),
+        expect.objectContaining({ key: "operations.notifyEmail", value: true }),
+        expect.objectContaining({ key: "operations.notifyWebhookUrl", secret: true }),
+        expect.objectContaining({ key: "operations.watchdog", value: true }),
+      ]),
+    );
   });
 
   it("reflects database overrides when rows are returned", async () => {
@@ -167,6 +183,7 @@ describe("GET /admin/settings", () => {
   it("redacts env-sourced secrets but exposes non-secret env values", async () => {
     vi.stubEnv("MAPTILER_API_KEY", "super-secret-key");
     vi.stubEnv("SMTP_HOST", "mail.env.test");
+    vi.stubEnv("OPERATIONS_NOTIFY_WEBHOOK_URL", "https://ntfy.example/private-topic");
 
     const res = await app.inject({ method: "GET", url: "/admin/settings" });
     const body = res.json();
@@ -177,6 +194,12 @@ describe("GET /admin/settings", () => {
     const apiKey = map.settings.find((s: { key: string }) => s.key === "maptiler.apiKey");
     expect(apiKey).toMatchObject({ source: "env", envOverride: true, secret: true });
     expect(apiKey.value).not.toBe("super-secret-key");
+    expect(res.body).not.toContain("private-topic");
+    expect(
+      body.groups
+        .find((g: { id: string }) => g.id === "operations")
+        .settings.find((s: { key: string }) => s.key === "operations.notifyWebhookUrl"),
+    ).toMatchObject({ secret: true, envOverride: true, value: "***" });
 
     // A non-secret env override exposes its real value so the UI can show it.
     const email = body.groups.find((g: { id: string }) => g.id === "email");
