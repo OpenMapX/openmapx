@@ -496,8 +496,8 @@ it("discards the instance backup when the extension state cannot be synced", asy
   expect(held()).toEqual([]);
 });
 
-it("preserves the published manifest when its directory fsync reports failure", async () => {
-  dumpAndTwoTarServices();
+it.each(["services", "instance"])("keeps the %s manifest on fsync failure", async (scope) => {
+  if (scope === "instance") dumpAndTwoTarServices();
   const manifest = join(root, "infra/docker/backups/ambiguous/manifest.json");
   const realFsync = filesystem.fsyncSync;
   let injected = false;
@@ -509,9 +509,15 @@ it("preserves the published manifest when its directory fsync reports failure", 
     realFsync(fd);
   });
   syncBuiltinESMExports();
-  await expect(createBackup({ rootDir: root, name: "ambiguous" })).rejects.toThrow("Post-rename");
+  await expect(
+    createBackup({
+      rootDir: root,
+      name: "ambiguous",
+      ...(scope === "services" ? { serviceIds: ["postgis"] } : {}),
+    }),
+  ).rejects.toThrow("Post-rename");
   expect(existsSync(join(root, "infra/docker/backups/ambiguous/extension-state.tar.gz"))).toBe(
-    true,
+    scope === "instance",
   );
   expect(injected).toBe(true);
   expect(existsSync(manifest)).toBe(true);
