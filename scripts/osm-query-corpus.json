@@ -10,9 +10,14 @@
     "ql": "[out:json][timeout:15];\n(\n  node[\"amenity\"=\"fuel\"][\"brand\"](51.16,6.6,51.24,6.8);\n  way[\"amenity\"=\"fuel\"][\"brand\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
   },
   {
+    "id": "poi-preset-empty",
+    "caller": "packages/core/src/places/overpass.service.ts",
+    "ql": "[out:json][timeout:15];\n(\n);\nout center 1001;"
+  },
+  {
     "id": "poi-text",
     "caller": "packages/core/src/places/overpass.service.ts",
-    "ql": "[out:json][timeout:25];\n(\n  node[\"name\"~\"Aral\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"amenity\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"shop\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"tourism\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"leisure\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"office\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"office\"](51.16,6.6,51.24,6.8);\n  node[\"name\"~\"Aral\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n  way[\"name\"~\"Aral\",i][\"healthcare\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+    "ql": "[out:json][timeout:25];\n(\n  node[\"name\"~\"Aral\",i][\"amenity\"](51.199,6.761,51.203,6.765);\n  way[\"name\"~\"Aral\",i][\"amenity\"](51.199,6.761,51.203,6.765);\n  node[\"name\"~\"Aral\",i][\"shop\"](51.199,6.761,51.203,6.765);\n  way[\"name\"~\"Aral\",i][\"shop\"](51.199,6.761,51.203,6.765);\n  node[\"name\"~\"Aral\",i][\"tourism\"](51.199,6.761,51.203,6.765);\n  way[\"name\"~\"Aral\",i][\"tourism\"](51.199,6.761,51.203,6.765);\n  node[\"name\"~\"Aral\",i][\"leisure\"](51.199,6.761,51.203,6.765);\n  way[\"name\"~\"Aral\",i][\"leisure\"](51.199,6.761,51.203,6.765);\n  node[\"name\"~\"Aral\",i][\"office\"](51.199,6.761,51.203,6.765);\n  way[\"name\"~\"Aral\",i][\"office\"](51.199,6.761,51.203,6.765);\n  node[\"name\"~\"Aral\",i][\"healthcare\"](51.199,6.761,51.203,6.765);\n  way[\"name\"~\"Aral\",i][\"healthcare\"](51.199,6.761,51.203,6.765);\n);\nout center 1001;"
   },
   {
     "id": "poi-attributes",
@@ -22,7 +27,7 @@
   {
     "id": "poi-filter",
     "caller": "packages/core/src/places/overpassFilter.ts",
-    "ql": "[out:json][timeout:15];\n(\n  node[\"amenity\"=\"fuel\"](51.16,6.6,51.24,6.8);\n  way[\"amenity\"=\"fuel\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
+    "ql": "[out:json][timeout:15];\n(\n  node[\"amenity\"=\"fuel\"][\"brand\"][\"name\"~\"Aral|Shell\"][\"disused\"!~\".\"][\"access\"!~\"private|no\"][\"wheelchair\"!=\"no\"](51.16,6.6,51.24,6.8);\n  way[\"amenity\"=\"fuel\"][\"brand\"][\"name\"~\"Aral|Shell\"][\"disused\"!~\".\"][\"access\"!~\"private|no\"][\"wheelchair\"!=\"no\"](51.16,6.6,51.24,6.8);\n  relation[\"amenity\"=\"fuel\"][\"brand\"][\"name\"~\"Aral|Shell\"][\"disused\"!~\".\"][\"access\"!~\"private|no\"][\"wheelchair\"!=\"no\"](51.16,6.6,51.24,6.8);\n);\nout center 1001;"
   },
   {
     "id": "transit-overpass",
@@ -32,17 +37,17 @@
   {
     "id": "alerts",
     "caller": "integrations/routing/navigation-alerts.ts",
-    "ql": "[out:json][timeout:25];(node[\"highway\"=\"speed_camera\"](51.226,6.612,51.233,6.626);node[\"railway\"=\"level_crossing\"](51.226,6.612,51.233,6.626);node[\"highway\"=\"stop\"](51.226,6.612,51.233,6.626);node[\"highway\"=\"give_way\"](51.226,6.612,51.233,6.626);node[\"highway\"=\"crossing\"][\"crossing\"~\"^(zebra|marked|uncontrolled)$\"](51.226,6.612,51.233,6.626);node[\"highway\"=\"crossing\"][\"crossing:markings\"][\"crossing:markings\"!=\"no\"][\"crossing\"!=\"traffic_signals\"](51.226,6.612,51.233,6.626);node[\"traffic_calming\"](51.226,6.612,51.233,6.626);)->.alerts;.alerts out body;way(bn.alerts)[\"highway\"]->.roads;.roads out body geom;node.alerts[\"railway\"=\"level_crossing\"]->.crossings;way(bn.crossings)[\"railway\"];out body;node.alerts[\"highway\"~\"^(stop|give_way)$\"][\"stop\"!=\"all\"][\"direction\"!~\"^(forward|backward|both)$\"][\"stop:direction\"!~\"^(forward|backward|both)$\"]->.undirected;(way(around.undirected:40)[\"highway\"]; - .roads;);out body;node.alerts(w.roads)->.onRoad;(.alerts; - .onRoad;)->.offRoad;way(around.offRoad:15)[\"highway\"];out body geom;"
+    "ql": "[out:json][timeout:25];(node[\"highway\"=\"speed_camera\"](51.168,6.743,51.1695,6.745);node[\"railway\"=\"level_crossing\"](51.168,6.743,51.1695,6.745);node[\"highway\"=\"stop\"](51.168,6.743,51.1695,6.745);node[\"highway\"=\"give_way\"](51.168,6.743,51.1695,6.745);node[\"highway\"=\"crossing\"][\"crossing\"~\"^(zebra|marked|uncontrolled)$\"](51.168,6.743,51.1695,6.745);node[\"highway\"=\"crossing\"][\"crossing:markings\"][\"crossing:markings\"!=\"no\"][\"crossing\"!=\"traffic_signals\"](51.168,6.743,51.1695,6.745);node[\"traffic_calming\"](51.168,6.743,51.1695,6.745);)->.alerts;.alerts out body;way(bn.alerts)[\"highway\"]->.roads;.roads out body geom;node.alerts[\"railway\"=\"level_crossing\"]->.crossings;way(bn.crossings)[\"railway\"];out body;node.alerts[\"highway\"~\"^(stop|give_way)$\"][\"stop\"!=\"all\"][\"direction\"!~\"^(forward|backward|both)$\"][\"stop:direction\"!~\"^(forward|backward|both)$\"]->.undirected;(way(around.undirected:40)[\"highway\"]; - .roads;);out body;node.alerts(w.roads)->.onRoad;(.alerts; - .onRoad;)->.offRoad;way(around.offRoad:15)[\"highway\"];out body geom;"
   },
   {
     "id": "junctions",
     "caller": "integrations/routing/junctions.ts",
-    "ql": "[out:json][timeout:25];(way(around:20,51.2,6.7,51.201,6.7)[\"highway\"~\"^(motorway|trunk|motorway_link|trunk_link)$\"];);out body geom;"
+    "ql": "[out:json][timeout:25];(way(around:20,51.1824885,6.7108419,51.1823627,6.7106545,51.1822608,6.710537)[\"highway\"~\"^(motorway|trunk|motorway_link|trunk_link)$\"];);out body geom;"
   },
   {
     "id": "landmarks",
     "caller": "integrations/routing/navigation-landmarks.ts",
-    "ql": "[out:json][timeout:25];(nwr(around:150,51.2,6.7)[\"amenity\"~\"^(fuel|place_of_worship|pharmacy|fast_food)$\"];nwr(around:150,51.2,6.7)[\"shop\"=\"supermarket\"];)->.l;node.l->.ln;way.l->.lw;rel.l->.lr;.ln out body;.lw out tags geom;.lr out center tags;"
+    "ql": "[out:json][timeout:25];(nwr(around:150,51.1985,6.6925)[\"amenity\"~\"^(fuel|place_of_worship|pharmacy|fast_food)$\"];nwr(around:150,51.1985,6.6925)[\"shop\"=\"supermarket\"];)->.l;node.l->.ln;way.l->.lw;rel.l->.lr;.ln out body;.lw out tags geom;.lr out center tags;"
   },
   {
     "id": "stop-area",
@@ -52,7 +57,7 @@
   {
     "id": "place-lookup",
     "caller": "integrations/geocoding/place-lookup.ts",
-    "ql": "[out:json][timeout:10];\n(\n  node[\"amenity\"=\"fuel\"](51.198,6.698,51.202000000000005,6.702);\n  way[\"amenity\"=\"fuel\"](51.198,6.698,51.202000000000005,6.702);\n);\nout center 10;"
+    "ql": "[out:json][timeout:10];\n(\n  node[\"amenity\"=\"fuel\"](51.198986399999995,6.7611954,51.2029864,6.7651954);\n  way[\"amenity\"=\"fuel\"](51.198986399999995,6.7611954,51.2029864,6.7651954);\n);\nout center 10;"
   },
   {
     "id": "hiking",

@@ -146,3 +146,45 @@ it("keeps independently acquired piste and area credits on their own records", a
   expect(result.pistes[0]?.contributors?.[0]?.name).toBe("Main archive");
   expect(result.areas[0]?.contributors?.[0]?.name).toBe("Area archive");
 });
+
+it("skips clipped lines and rings without losing the rest of the response", async () => {
+  const result = await features(
+    [
+      { type: "way", id: 1, tags: { "piste:type": "downhill" }, geometry: [...line, null] },
+      { type: "way", id: 2, tags: { aerialway: "chair_lift" }, geometry: [null, ...line] },
+      { type: "way", id: 3, tags: { "piste:type": "downhill" }, geometry: line },
+      { type: "way", id: 4, tags: { aerialway: "chair_lift" }, geometry: line },
+      {
+        type: "relation",
+        id: 5,
+        tags: { "piste:type": "nordic" },
+        members: [
+          { type: "way", ref: 1, role: "", geometry: [...line, null] },
+          { type: "way", ref: 3, role: "", geometry: line },
+        ],
+      },
+    ],
+    [
+      { type: "way", id: 6, tags: { landuse: "winter_sports" }, geometry: [...ring, null] },
+      { type: "way", id: 7, tags: { landuse: "winter_sports" }, geometry: ring },
+      {
+        type: "relation",
+        id: 8,
+        tags: { site: "piste" },
+        members: [
+          { type: "way", ref: 6, role: "outer", geometry: [...ring, null] },
+          { type: "way", ref: 7, role: "outer", geometry: ring },
+        ],
+      },
+    ],
+  );
+  expect(result.pistes.map(({ id, geometry }) => ({ id, geometry }))).toEqual([
+    { id: "osm:way/3", geometry: { type: "LineString", coordinates: lineCoordinates } },
+    { id: "osm:relation/5", geometry: { type: "MultiLineString", coordinates: [lineCoordinates] } },
+  ]);
+  expect(result.lifts.map(({ id }) => id)).toEqual(["osm:way/4"]);
+  expect(result.areas.map(({ id, geometry }) => ({ id, geometry }))).toEqual([
+    { id: "osm:way/7", geometry: { type: "Polygon", coordinates: [ringCoordinates] } },
+    { id: "osm:relation/8", geometry: { type: "MultiPolygon", coordinates: [[ringCoordinates]] } },
+  ]);
+});

@@ -97,7 +97,7 @@ export interface OverpassWayElement {
   id: number;
   tags?: Record<string, string>;
   nodes?: number[];
-  geometry?: { lat: number; lon: number }[];
+  geometry?: Array<{ lat: number; lon: number } | null>;
 }
 
 /** Tags the route reads off an approach or ramp way. */
@@ -154,7 +154,12 @@ function distanceToPolyline(node: LngLat, polyline: LngLat[]): number {
 
 /** Map one Overpass way to a `JunctionWay`, or null when it has no usable geometry. */
 function mapWay(element: OverpassWayElement, point: JunctionLookupPoint): JunctionWay | null {
-  if (!element.geometry || element.geometry.length < 2) return null;
+  if (
+    !element.geometry ||
+    element.geometry.length < 2 ||
+    !element.geometry.every((node) => node !== null)
+  )
+    return null;
   const tags = element.tags ?? {};
   // Everything below runs in travel order; oneway=-1 ways are drawn against it.
   const nodes = element.geometry.map((node) => [node.lon, node.lat] as LngLat);
@@ -226,7 +231,12 @@ export function mapJunctionWays(
 ): Omit<JunctionLookupResult, "index"> {
   const centre: LngLat = [point.lng, point.lat];
   const matched = elements.flatMap((element) => {
-    if (element.type !== "way" || !element.geometry) return [];
+    if (
+      element.type !== "way" ||
+      !element.geometry ||
+      !element.geometry.every((node) => node !== null)
+    )
+      return [];
     const nearTrace = element.geometry.some(
       (node) => distanceToPolyline([node.lon, node.lat], point.trace) <= TRACE_MATCH_METERS,
     );

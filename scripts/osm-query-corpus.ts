@@ -39,9 +39,14 @@ export function buildOsmQueryCorpus(): Array<{ id: string; caller: string; ql: s
       ql: buildPresetQuery({ amenity: "fuel", brand: "*" }, bbox),
     },
     {
+      id: "poi-preset-empty",
+      caller: "packages/core/src/places/overpass.service.ts",
+      ql: buildPresetQuery({}, bbox),
+    },
+    {
       id: "poi-text",
       caller: "packages/core/src/places/overpass.service.ts",
-      ql: buildTextQuery("Aral", bbox),
+      ql: buildTextQuery("Aral", { south: 51.199, west: 6.761, north: 51.203, east: 6.765 }),
     },
     {
       id: "poi-attributes",
@@ -51,7 +56,22 @@ export function buildOsmQueryCorpus(): Array<{ id: string; caller: string; ql: s
     {
       id: "poi-filter",
       caller: "packages/core/src/places/overpassFilter.ts",
-      ql: buildFilterQuery({ selectors: [{ tags: [{ key: "amenity", value: "fuel" }] }] }, bbox),
+      ql: buildFilterQuery(
+        {
+          selectors: [{ tags: [{ key: "amenity", value: "fuel" }] }],
+          require: [
+            { key: "brand", op: "exists" },
+            { key: "name", op: "~", value: "Aral|Shell" },
+          ],
+          exclude: [
+            { key: "disused", op: "exists" },
+            { key: "access", op: "~", value: "private|no" },
+            { key: "wheelchair", value: "no" },
+          ],
+          elementTypes: ["node", "way", "relation"],
+        },
+        bbox,
+      ),
     },
     {
       id: "transit-overpass",
@@ -61,19 +81,21 @@ export function buildOsmQueryCorpus(): Array<{ id: string; caller: string; ql: s
     {
       id: "alerts",
       caller: "integrations/routing/navigation-alerts.ts",
-      ql: buildNavigationAlertsQuery({ south: 51.226, west: 6.612, north: 51.233, east: 6.626 }),
+      ql: buildNavigationAlertsQuery({ south: 51.168, west: 6.743, north: 51.1695, east: 6.745 }),
     },
     {
       id: "junctions",
       caller: "integrations/routing/junctions.ts",
       ql: buildJunctionsQuery([
         {
-          lat: 51.2,
-          lng: 6.7,
-          bearing: 0,
+          // A57 ramp, OSM way 4644399 (destination Köln).
+          lat: 51.1824885,
+          lng: 6.7108419,
+          bearing: 225,
           trace: [
-            [6.7, 51.2],
-            [6.7, 51.201],
+            [6.7108419, 51.1824885],
+            [6.7106545, 51.1823627],
+            [6.710537, 51.1822608],
           ],
         },
       ]),
@@ -81,7 +103,7 @@ export function buildOsmQueryCorpus(): Array<{ id: string; caller: string; ql: s
     {
       id: "landmarks",
       caller: "integrations/routing/navigation-landmarks.ts",
-      ql: buildLandmarksQuery([{ lat: 51.2, lon: 6.7 }]),
+      ql: buildLandmarksQuery([{ lat: 51.1985, lon: 6.6925 }]),
     },
     {
       id: "stop-area",
@@ -97,7 +119,7 @@ export function buildOsmQueryCorpus(): Array<{ id: string; caller: string; ql: s
     {
       id: "place-lookup",
       caller: "integrations/geocoding/place-lookup.ts",
-      ql: buildOsmFilterLookupQuery(51.2, 6.7, filters),
+      ql: buildOsmFilterLookupQuery(51.2009864, 6.7631954, filters),
     },
     // osmium getid area.osm.pbf r899188: route=hiking, Neusserfurth Rundweg A3.
     {
@@ -120,6 +142,7 @@ export function buildOsmQueryCorpus(): Array<{ id: string; caller: string; ql: s
       caller: "apps/api/src/services/winter-sports/overpass.ts",
       ql: buildWinterSportsQuery(...bounds),
     },
+    // The fixture extract has no winter-sports areas: this entry proves parsing only.
     {
       id: "winter-sports-areas",
       caller: "apps/api/src/services/winter-sports/overpass.ts",

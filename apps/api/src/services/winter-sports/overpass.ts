@@ -16,9 +16,15 @@ import type {
 } from "./types";
 
 function coordinates(
-  geometry: Array<{ lat: number; lon: number }> | undefined,
+  geometry: Array<{ lat: number; lon: number } | null> | undefined,
 ): [number, number][] {
-  return (geometry ?? []).map(({ lat, lon }) => [lon, lat]);
+  const result: [number, number][] = [];
+  for (const point of geometry ?? []) {
+    // Bbox-clipped geometry can contain nulls. Never bridge the missing segment.
+    if (!point) return [];
+    result.push([point.lon, point.lat]);
+  }
+  return result;
 }
 
 function parseBool(tags: Record<string, string>, key: string): boolean {

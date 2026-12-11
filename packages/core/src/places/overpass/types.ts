@@ -10,7 +10,7 @@ export interface OverpassNode {
 }
 
 export interface OverpassWay {
-  geometry?: Array<{ lat: number; lon: number }>;
+  geometry?: Array<{ lat: number; lon: number } | null>;
   type: "way";
   id: number;
   center?: { lat: number; lon: number };
@@ -29,7 +29,7 @@ export interface OverpassMember {
   type: string;
   ref: number;
   role: string;
-  geometry?: Array<{ lat: number; lon: number }>;
+  geometry?: Array<{ lat: number; lon: number } | null>;
 }
 
 export type OverpassElement = OverpassNode | OverpassWay | OverpassRelation;

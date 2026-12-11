@@ -54,7 +54,7 @@ export class OverpassTimeoutError extends Error {
 
 /**
  * The server would not run the query now, or did not answer: Overpass sends
- * 504 when it is too busy to take a query of any size, and its dispatcher
+ * 502, 503 or 504 when it is unavailable or too busy, and its dispatcher
  * refuses some queries with an error page instead (`duplicate_query`, while
  * the same query string runs or ran moments ago). A smaller area does not
  * help; trying again later may. `detail` is Overpass's own error text.

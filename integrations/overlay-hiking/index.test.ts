@@ -103,6 +103,12 @@ describe("classifyShelterType", () => {
 });
 
 describe("fetchRouteGeometry", () => {
+  it("builds an id-filtered, world-bounded query", () => {
+    expect(buildRouteGeometryQuery(68443)).toBe(
+      '[out:json][timeout:25][bbox:-90,-180,90,180];relation(id:68443)["route"];out body geom;way(r);out body;',
+    );
+  });
+
   beforeEach(() => {
     overpassQuery.mockReset();
   });
@@ -342,10 +348,4 @@ describe("hiking tile route", () => {
     const { call } = tileRoute(() => httpStatus(429));
     expect((await call({ z: "1", x: "0", y: "0" })).status).toBe(502);
   });
-});
-
-it("builds an id-filtered, world-bounded query", () => {
-  expect(buildRouteGeometryQuery(68443)).toBe(
-    '[out:json][timeout:25][bbox:-90,-180,90,180];relation(id:68443)["route"];out body geom;way(r);out body;',
-  );
 });

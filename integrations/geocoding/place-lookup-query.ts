@@ -1,6 +1,6 @@
 import type { OsmFilter } from "@openmapx/core";
 
-const OVERPASS_BBOX_DEG = 0.002; // ~220 m half-width.
+const OVERPASS_BBOX_DEG = 0.002; // ~220 m half-width — tight enough to avoid neighbouring stations
 
 export function buildOsmFilterLookupQuery(lat: number, lng: number, filters: OsmFilter[]): string {
   const bboxStr = `${lat - OVERPASS_BBOX_DEG},${lng - OVERPASS_BBOX_DEG},${lat + OVERPASS_BBOX_DEG},${lng + OVERPASS_BBOX_DEG}`;

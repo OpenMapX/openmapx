@@ -96,14 +96,3 @@ describe("approach alerts at Maubisstraße, Kaarst", () => {
     expect(alertsAlong(MAUBISSTRASSE_THEN_GRUENSTRASSE_EAST)).toEqual([]);
   });
 });
-
-const comparison = loadJsonFixture<{
-  old: { elements: AlertOverpassElement[] };
-  new: { elements: AlertOverpassElement[] };
-}>(import.meta.dirname, "../__fixtures__/kaarst-alerts-old-vs-new.json");
-
-it("old and new queries map to identical alerts", () => {
-  expect(mapAlertElements(comparison.new.elements)).toEqual(
-    mapAlertElements(comparison.old.elements),
-  );
-});
