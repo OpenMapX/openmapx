@@ -3,8 +3,9 @@
  *
  * The feed is deny-only: it may disable extensions but can never add one,
  * change a manifest, raise trust, or select an upgrade. Its format is
- * additive-only: new fields may appear and are ignored, the known fields keep
- * their meaning, and an incompatible successor gets a new address rather than
+ * additive-only. Both removed and critical must be present, even when empty.
+ * Readers ignore new fields. Known fields keep their meaning, and an
+ * incompatible successor gets a new address rather than
  * another `schemaVersion`. An answer this host cannot read never replaces or
  * shrinks the stored copy, and the stored copy never expires; a readable
  * answer replaces it whole, so a revocation withdrawn upstream is lifted.
@@ -56,7 +57,7 @@ export function parseRevocationFeed(data: unknown): RevocationParse {
   const removed: RevocationDocument["removed"] = [];
   const critical: RevocationDocument["critical"] = [];
   for (const key of ["removed", "critical"] as const) {
-    if (!Object.hasOwn(data, key)) continue;
+    if (!Object.hasOwn(data, key)) return { ok: false, reason: "invalid_list" };
     const list = data[key];
     if (!Array.isArray(list)) return { ok: false, reason: "invalid_list" };
     for (const entry of list) {
