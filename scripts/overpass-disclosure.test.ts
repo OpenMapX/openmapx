@@ -258,7 +258,7 @@ function integrationCallers(): Set<string> {
           continue;
         }
         for (const item of bindings.elements) {
-          if (item.isType) continue;
+          if (item.isTypeOnly) continue;
           const name = (item.propertyName ?? item.name).text;
           const local = `${id}:${item.name.text}`;
           if (fromCore) {
