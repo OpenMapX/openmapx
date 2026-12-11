@@ -576,6 +576,46 @@ dbDescribe("stored attention list", () => {
       ).toEqual({ photon: "service.stop:succeeded", otp: "service.restart:succeeded" });
       expect(withoutAll.get("photon")?.finishedAt).toMatch(/Z$/);
     });
+
+    it("counts the services a failed batch completed, and batch restarts and updates", async () => {
+      const finished = async (payload: unknown, status: string, result: unknown, ago: number) => {
+        const id = await insertJob({
+          type: "service.batch.run",
+          status: "running",
+          payload,
+          result,
+        });
+        await fixture.sql`
+          UPDATE admin_job SET status = ${status},
+            finished_at = now() - ${`${ago} minutes`}::interval
+          WHERE id = ${id}`;
+      };
+      await finished(
+        { action: "stop", serviceIds: ["web", "redis"], all: false },
+        "failed",
+        { action: "stop", completedServiceIds: ["web"], failedServiceIds: [] },
+        30,
+      );
+      await finished(
+        { action: "restart", serviceIds: ["photon"], all: false },
+        "succeeded",
+        {},
+        20,
+      );
+      await finished({ action: "update", serviceIds: ["otp"], all: false }, "succeeded", {}, 10);
+
+      const jobs = await readLastLifecycleJobs(["web", "redis", "photon", "otp"], fixture.db);
+      expect(
+        Object.fromEntries(
+          [...jobs].map(([service, job]) => [service, `${job.type}:${job.status}`]),
+        ),
+      ).toEqual({
+        web: "service.stop:succeeded",
+        redis: "service.stop:failed",
+        photon: "service.restart:succeeded",
+        otp: "service.apply:succeeded",
+      });
+    });
   });
 
   it("stores a failed target retention run so the next tick in another process raises the item", async () => {

@@ -84,6 +84,8 @@ export interface UnhealthyData {
 }
 export interface StoppedData {
   stoppedByAdminAt: string | null;
+  /** When the service was last seen running; only a stop finished later counts. */
+  runningAt: string | null;
 }
 export interface CrashLoopData {
   containerId: string | null;
@@ -182,13 +184,20 @@ export function agentProbeReadings(input: ServiceProbeInput): ProbeOutput {
       now.getTime() - pausedSince >= AGENT_PAUSE_BOUND_MS &&
       unreachableSince !== null &&
       now.getTime() - unreachableSince >= AGENT_UNREACHABLE_BOUND_MS;
-    if (!outlasted) {
-      if (!previous && data.unreachableSince === null) return EMPTY;
+    // An answer can never raise, so it still clears an item or a bad streak.
+    const clearing =
+      inspect.ok && (input.storedKeys.has(AGENT_KEY) || (previous?.badCount ?? 0) > 0);
+    if (!outlasted && !clearing) {
+      if (data.unreachableSince === null && stored.unreachableSince === null) return EMPTY;
       return { readings: [{ key: AGENT_KEY, kind: "data", data }], gone: [] };
     }
   }
+  // An answering agent needs no data, so its row goes once the clear count is reached.
   if (inspect.ok)
-    return { readings: [{ key: AGENT_KEY, kind: "good", rule: AGENT_RULE, data }], gone: [] };
+    return {
+      readings: [{ key: AGENT_KEY, kind: "good", rule: AGENT_RULE, data: null }],
+      gone: [],
+    };
   if (inspect.failure === "refused") return EMPTY;
   const text = OPERATIONS_ITEM_TEXT[AGENT_KEY]({ errorClass: inspect.errorClass });
   return {
@@ -208,11 +217,12 @@ export function agentProbeReadings(input: ServiceProbeInput): ProbeOutput {
 function unhealthyReading(
   entry: InspectEntry,
   previous: StoredObservation | undefined,
+  stoppedByAdmin: boolean,
 ): Reading | null {
   const key = `${UNHEALTHY}${entry.serviceId}`;
   const restarting = entry.state === "restarting";
   const running = entry.state === "running";
-  if (!restarting && !running) return null;
+  if (!restarting && !running && !stoppedByAdmin) return null;
   if (running && entry.health === "starting") return null;
   const stored = record(previous?.data);
   const containerId = entry.containerId ?? null;
@@ -221,6 +231,8 @@ function unhealthyReading(
     containerId,
     everHealthy: (sameContainer && stored?.everHealthy === true) || entry.health === "healthy",
   };
+  // Health no longer applies to a service an administrator stopped.
+  if (!restarting && !running) return { key, kind: "good", rule: UNHEALTHY_RULE, data };
   if (restarting || entry.health === "unhealthy") {
     const severity = isCritical(entry.serviceId) ? "critical" : "warning";
     const text = OPERATIONS_ITEM_TEXT["service-unhealthy"]({ serviceId: entry.serviceId });
@@ -235,27 +247,49 @@ function unhealthyReading(
   return { key, kind: "good", rule: UNHEALTHY_RULE, data };
 }
 
+const isStopped = (entry: InspectEntry) => entry.state === "stopped" || entry.state === "created";
+
+/**
+ * When an administrator stopped the service, if the stop still stands. The
+ * newest lifecycle job decides; once finished jobs are pruned, the stop
+ * remembered from an earlier reading stands. A stop counts only when it
+ * finished after the service was last seen running, so a start by any path
+ * (a batch restart, an update, the host CLI) ends it.
+ */
+function adminStopOf(
+  previous: StoredObservation | undefined,
+  lastJob: LifecycleJob | undefined,
+): string | null {
+  const stored = record(previous?.data);
+  const stop = lastJob
+    ? lastJob.type === "service.stop" && lastJob.status === "succeeded"
+      ? lastJob.finishedAt
+      : null
+    : stringOrNull(stored?.stoppedByAdminAt);
+  const stopTime = timeOf(stop);
+  if (stopTime === null) return null;
+  const runningAt = timeOf(stringOrNull(stored?.runningAt));
+  return runningAt === null || stopTime > runningAt ? stop : null;
+}
+
 function stoppedReading(
   entry: InspectEntry,
   previous: StoredObservation | undefined,
-  lastJob: LifecycleJob | undefined,
+  stoppedByAdminAt: string | null,
+  seenAt: Date,
 ): Reading | null {
   const key = `${STOPPED}${entry.serviceId}`;
   const critical = isCritical(entry.serviceId);
   const rule = critical ? CORE_STOPPED_RULE : OTHER_STOPPED_RULE;
   if (entry.state === "running" || entry.state === "restarting") {
-    const data: StoppedData = { stoppedByAdminAt: null };
+    const data: StoppedData = { stoppedByAdminAt: null, runningAt: seenAt.toISOString() };
     return { key, kind: "good", rule, data };
   }
-  if (entry.state !== "stopped" && entry.state !== "created") return null;
-  // The newest lifecycle job decides; once finished jobs are pruned, the stop
-  // remembered from an earlier reading stands.
-  const stoppedByAdminAt = lastJob
-    ? lastJob.type === "service.stop" && lastJob.status === "succeeded"
-      ? lastJob.finishedAt
-      : null
-    : stringOrNull(record(previous?.data)?.stoppedByAdminAt);
-  const data: StoppedData = { stoppedByAdminAt };
+  if (!isStopped(entry)) return null;
+  const data: StoppedData = {
+    stoppedByAdminAt,
+    runningAt: stringOrNull(record(previous?.data)?.runningAt),
+  };
   if (stoppedByAdminAt !== null) return { key, kind: "good", rule, data };
   const text = OPERATIONS_ITEM_TEXT["service-stopped"]({ serviceId: entry.serviceId });
   return {
@@ -355,20 +389,22 @@ export function serviceProbeReadings(input: ServiceProbeInput): ProbeOutput {
     gone.push(key);
   }
 
+  // The time of the inspection itself, so a stop that finished after it is
+  // not taken for one that a later running reading ended.
+  const seenAt = input.inspect.at > 0 ? new Date(input.inspect.at) : now;
   const suppressed = suppressedServiceIds(input.services, entries, now);
   const readings: Reading[] = [];
   for (const entry of entries) {
     if (!enabled.has(entry.serviceId) || suppressed.has(entry.serviceId)) continue;
     const id = entry.serviceId;
-    const candidates = [
-      unhealthyReading(entry, observations.get(`${UNHEALTHY}${id}`)),
-      isOnDemand(id)
+    const stoppedPrevious = observations.get(`${STOPPED}${id}`);
+    const stoppedByAdminAt =
+      isOnDemand(id) || !isStopped(entry)
         ? null
-        : stoppedReading(
-            entry,
-            observations.get(`${STOPPED}${id}`),
-            input.lastLifecycleJob.get(id),
-          ),
+        : adminStopOf(stoppedPrevious, input.lastLifecycleJob.get(id));
+    const candidates = [
+      unhealthyReading(entry, observations.get(`${UNHEALTHY}${id}`), stoppedByAdminAt !== null),
+      isOnDemand(id) ? null : stoppedReading(entry, stoppedPrevious, stoppedByAdminAt, seenAt),
       unverifiedReading(entry),
       crashLoopReading(entry, observations.get(`${CRASH_LOOP}${id}`), now),
     ];
@@ -414,8 +450,10 @@ export function newestLifecycleJobs(
 
 /**
  * Reads the newest finished lifecycle job of every service: single service
- * actions by `payload.service`, start and stop batches by
+ * actions by `payload.service`, start, stop, restart and update batches by
  * `payload.serviceIds`, and the newest start or stop batch over all services.
+ * A batch that failed part-way counts as succeeded for the services its
+ * result lists as completed.
  */
 export async function readLastLifecycleJobs(
   serviceIds: readonly string[],
@@ -432,14 +470,21 @@ export async function readLastLifecycleJobs(
         AND finished_at IS NOT NULL AND payload ->> 'service' IS NOT NULL
       UNION ALL
       SELECT ids.service,
-        CASE payload ->> 'action' WHEN 'stop' THEN 'service.stop' ELSE 'service.start' END,
-        status, finished_at
+        CASE payload ->> 'action'
+          WHEN 'stop' THEN 'service.stop'
+          WHEN 'start' THEN 'service.start'
+          WHEN 'restart' THEN 'service.restart'
+          ELSE 'service.apply' END,
+        CASE WHEN jsonb_typeof(result -> 'completedServiceIds') = 'array'
+            AND (result -> 'completedServiceIds') @> jsonb_build_array(ids.service)
+          THEN 'succeeded' ELSE status END,
+        finished_at
       FROM admin_job
       CROSS JOIN LATERAL jsonb_array_elements_text(
         CASE WHEN jsonb_typeof(payload -> 'serviceIds') = 'array'
           THEN payload -> 'serviceIds' ELSE '[]'::jsonb END) AS ids(service)
       WHERE type = 'service.batch.run' AND finished_at IS NOT NULL
-        AND payload ->> 'action' IN ('start', 'stop')
+        AND payload ->> 'action' IN ('start', 'stop', 'restart', 'update')
     ) AS jobs
     ORDER BY service, jobs.finished_at DESC`);
   const allRows = await database.execute<AllServicesJobRow>(sql`

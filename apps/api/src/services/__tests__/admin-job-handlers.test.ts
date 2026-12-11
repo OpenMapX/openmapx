@@ -1041,6 +1041,28 @@ describe("admin job handlers", () => {
       expect(runCliMock).not.toHaveBeenCalled();
     });
 
+    it("records the services a stop batch stopped before it failed", async () => {
+      runAdminOperationMock.mockClear();
+      runAdminOperationMock
+        .mockResolvedValueOnce({ completed: true })
+        .mockRejectedValueOnce(new Error("stop failed"));
+      const checkpoints: Record<string, unknown>[] = [];
+      const ctx = {
+        jobId: "job",
+        payload: { action: "stop", serviceIds: ["valhalla", "osrm"] },
+        signal: new AbortController().signal,
+        log: vi.fn(),
+        setProgress: vi.fn(),
+        checkpoint: vi.fn(async (value: Record<string, unknown>) => {
+          checkpoints.push(structuredClone(value));
+        }),
+      };
+      await expect(handleServiceBulkJob(ctx)).rejects.toThrow("stop failed");
+      expect(checkpoints).toEqual([
+        { action: "stop", completedServiceIds: ["valhalla"], failedServiceIds: [] },
+      ]);
+    });
+
     it("uses the bounded build-all variant and typed region options", async () => {
       runAdminOperationMock.mockClear();
       runAdminOperationMock.mockResolvedValueOnce({

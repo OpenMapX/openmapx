@@ -615,7 +615,9 @@ export async function handleServiceBulkJob(ctx: JobContext): Promise<Record<stri
           durableIdentity: serviceId,
         });
       completedServiceIds.push(serviceId);
-      if (action === "update")
+      // A stop that fails part-way still records which services it stopped,
+      // so monitoring counts those as stopped by an administrator.
+      if (action === "update" || action === "stop")
         await ctx.checkpoint({
           ...ctx.checkpointResult,
           action,

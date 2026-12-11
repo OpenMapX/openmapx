@@ -133,14 +133,17 @@ services:
   token or release. A busy agent or a pending configuration handoff is not
   counted. During an update, converge, revert or restore the agent is judged
   again once the job has run for an hour and the agent has not answered for
-  thirty minutes.
+  thirty minutes, and an answer clears the item even while the job still runs.
 - `service-unhealthy:<id>` after three unhealthy readings, or two while the
   container is restarting; a container that is still starting is not judged.
 - `service-stopped:<id>` after two readings for `api`, `web`, `postgis`,
   `redis`, `traefik` and `data-manager`, and after 30 minutes for other
-  services (info). A service an administrator stopped, alone or in a batch, and
-  the staging MOTIS between transit builds are not reported; the administrator's
-  stop is remembered after its job is pruned.
+  services (info). A service an administrator stopped, alone or in a batch
+  (including the services a failed batch stop did stop), and the staging MOTIS
+  between transit builds are not reported; the administrator's stop is
+  remembered after its job is pruned and ends once the service is seen running
+  again, however it was started. Stopping a service also clears its
+  `service-unhealthy` item.
 - `service-unverified:<id>` after two readings of a container that fails the
   provenance check.
 - `service-crash-loop:<id>` when the same container's restart count rises by

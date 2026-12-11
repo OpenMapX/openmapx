@@ -258,7 +258,104 @@ describe("agent and service probes", () => {
       lastLifecycleJob: startedAfter,
     }));
     expect(h.raisedKeys()).toEqual(["service-stopped:photon"]);
-    expect(h.observation("service-stopped:photon")?.data).toEqual({ stoppedByAdminAt: null });
+    expect(h.observation("service-stopped:photon")?.data).toEqual({
+      stoppedByAdminAt: null,
+      runningAt: null,
+    });
+  });
+
+  it("reports a crash after a stop that a batch restart ended, with or without the stop's job row", async () => {
+    const stop = new Map([
+      ["photon", { type: "service.stop", status: "succeeded", finishedAt: START_ISO }],
+    ]);
+    for (const afterRestart of [stop, new Map<string, LifecycleJob>()]) {
+      const h = harness();
+      await h.sweep({
+        inspect: inspectWith({ serviceId: "photon", state: "stopped" }),
+        lastLifecycleJob: stop,
+      });
+      // A batch restart brings photon back; its row is not the newest one read here.
+      await h.sweeps(3, () => ({
+        inspect: inspectWith({ serviceId: "photon", state: "running" }),
+        lastLifecycleJob: stop,
+      }));
+      await h.sweeps(31, () => ({
+        inspect: inspectWith({ serviceId: "photon", state: "stopped" }),
+        lastLifecycleJob: afterRestart,
+      }));
+      expect(h.raisedKeys()).toEqual(["service-stopped:photon"]);
+    }
+  });
+
+  it("keeps a stop that finished after the service was last seen running", async () => {
+    const h = harness();
+    await h.sweep({ inspect: inspectWith({ serviceId: "photon", state: "running" }) });
+    const stop = new Map([
+      [
+        "photon",
+        {
+          type: "service.stop",
+          status: "succeeded",
+          finishedAt: minutesFromStart(0.5).toISOString(),
+        },
+      ],
+    ]);
+    await h.sweeps(40, () => ({
+      inspect: inspectWith({ serviceId: "photon", state: "stopped" }),
+      lastLifecycleJob: stop,
+    }));
+    await h.sweeps(5, () => ({
+      inspect: inspectWith({ serviceId: "photon", state: "stopped" }),
+      lastLifecycleJob: new Map(),
+    }));
+    expect(h.raised).toEqual([]);
+  });
+
+  it("resolves an unhealthy item once an administrator stops the service", async () => {
+    const h = harness();
+    await h.sweeps(3, () => ({
+      inspect: inspectWith({ serviceId: "valhalla", state: "running", health: "unhealthy" }),
+    }));
+    expect(h.raisedKeys()).toEqual(["service-unhealthy:valhalla"]);
+    const stop = new Map([
+      [
+        "valhalla",
+        {
+          type: "service.stop",
+          status: "succeeded",
+          finishedAt: minutesFromStart(3.5).toISOString(),
+        },
+      ],
+    ]);
+    await h.sweeps(3, () => ({
+      inspect: inspectWith({ serviceId: "valhalla", state: "stopped" }),
+      lastLifecycleJob: stop,
+    }));
+    expect(h.resolved).toEqual(["service-unhealthy:valhalla"]);
+    const crashed = harness({ items: ["service-unhealthy:valhalla"] });
+    await crashed.sweeps(5, () => ({
+      inspect: inspectWith({ serviceId: "valhalla", state: "stopped" }),
+    }));
+    expect(crashed.resolved).toEqual([]);
+  });
+
+  it("clears ops-agent-unreachable when the agent answers again during the pause that raised it", async () => {
+    const h = harness();
+    await h.sweeps(62, () => ({ pause: PAUSED, inspect: unreachable("network") }));
+    expect(h.raisedKeys()).toEqual(["ops-agent-unreachable"]);
+    await h.sweeps(2, () => ({ pause: PAUSED, inspect: INSPECT_OK }));
+    expect(h.resolved).toEqual(["ops-agent-unreachable"]);
+    expect(h.observation("ops-agent-unreachable")).toBeUndefined();
+  });
+
+  it("keeps no agent row once an answering agent's item is cleared", async () => {
+    const h = harness();
+    await h.sweeps(2, () => ({ inspect: unreachable("network") }));
+    await h.sweeps(2, () => ({ inspect: INSPECT_OK }));
+    expect(h.resolved).toEqual(["ops-agent-unreachable"]);
+    expect(h.observation("ops-agent-unreachable")).toBeUndefined();
+    await h.sweeps(3, () => ({ inspect: INSPECT_OK }));
+    expect(h.observation("ops-agent-unreachable")).toBeUndefined();
   });
 
   it("never judges a leased service, and judges it again once the lease is past its deadline", async () => {
@@ -528,7 +625,7 @@ describe("agentProbeReadings", () => {
     expect(
       agentProbeReadings(input({ inspect: INSPECT_OK, observations: stored(START_ISO) }))
         .readings[0],
-    ).toMatchObject({ kind: "good", data: { unreachableSince: null } });
+    ).toMatchObject({ kind: "good", data: null });
   });
 
   it("writes nothing during a pause while the agent answers and nothing is stored", () => {
