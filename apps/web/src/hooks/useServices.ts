@@ -14,9 +14,24 @@ import {
 import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
 import { useAdminMutationKey } from "@/lib/admin/useAdminMutationOwner";
 
-export function useServicesList() {
+/** How often a page that watches the services re-reads the list while it is visible. */
+export const SERVICES_LIST_POLL_MS = 30_000;
+
+/**
+ * The service list. With `poll`, it is read again every 30 seconds; the query
+ * pauses while the browser tab is hidden and catches up when it is shown.
+ */
+export function useServicesList({ poll = false }: { poll?: boolean } = {}) {
   const { client, apiUrl } = useActivityClient();
-  return useQuery(serviceAdminQueries(client, apiUrl).list());
+  return useQuery({
+    ...serviceAdminQueries(client, apiUrl).list(),
+    refetchInterval: poll ? SERVICES_LIST_POLL_MS : false,
+  });
+}
+/** A statistics reading of one service's container, asked for only while `enabled`. */
+export function useServiceStats(id: string, enabled: boolean) {
+  const { client, apiUrl } = useActivityClient();
+  return useQuery({ ...serviceAdminQueries(client, apiUrl).stats(id), enabled: enabled && !!id });
 }
 export function useServiceDetail(id: string) {
   const { client, apiUrl } = useActivityClient();

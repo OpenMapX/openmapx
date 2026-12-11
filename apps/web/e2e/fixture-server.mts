@@ -458,6 +458,30 @@ const adminFixtures: Record<string, Body> = [
     overrides ? (mergeFixture(fixtures, overrides) as Record<string, Body>) : fixtures,
   baseAdminFixtures,
 );
+/**
+ * `FIXTURE_SERVICE_STATS=unavailable` answers every service's statistics with
+ * 503, as the API does when the operations agent is busy or refuses the read.
+ * Unset, a service with a statistics fixture answers it, measured 12 seconds
+ * ago, and any other service has no reading (404).
+ */
+const serviceStatsState = process.env.FIXTURE_SERVICE_STATS ?? "";
+if (serviceStatsState && serviceStatsState !== "unavailable")
+  throw new Error(
+    `FIXTURE_SERVICE_STATS must be unset or "unavailable", not ${JSON.stringify(serviceStatsState)}.`,
+  );
+const SERVICE_STATS_PATH = /^\/api\/admin\/services\/[a-z0-9-]+\/stats$/;
+const SERVICE_STATS_AGE_MS = 12_000;
+
+function serviceStats(pathname: string): Answer | undefined {
+  if (!SERVICE_STATS_PATH.test(pathname)) return undefined;
+  if (serviceStatsState === "unavailable")
+    return json({ error: "Service statistics are unavailable" }, 503);
+  const reading = adminFixtures[pathname];
+  if (reading === undefined || typeof reading !== "object" || reading === null)
+    return json({ error: "No statistics for this service" }, 404);
+  return json({ ...reading, at: new Date(Date.now() - SERVICE_STATS_AGE_MS).toISOString() });
+}
+
 const ADMIN_COOKIE = "openmapx-fixture-admin=1";
 const SESSION_ROUTES = new Set(["/api/me", "/api/auth/get-session"]);
 
@@ -488,6 +512,8 @@ function installedUiFile(root: URL, relativePath: string): Answer | undefined {
 function resolve(url: URL, request: IncomingMessage): Answer | undefined {
   if (BACKUP_LIST_UNAVAILABLE && url.pathname === "/api/admin/services/backups")
     return json({ error: "The operations agent cannot list the backup store" }, 503);
+  const stats = serviceStats(url.pathname);
+  if (stats) return stats;
   const adminFixture = adminFixtures[url.pathname];
   if (
     adminFixture !== undefined &&

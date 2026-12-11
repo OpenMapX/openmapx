@@ -217,6 +217,34 @@ describe("admin journey fixtures", () => {
       ).toBe(true);
   });
 
+  it("offers every runtime state the services pages are shown in", () => {
+    const all = fixtures as Record<string, unknown>;
+    const list = fixtures["/api/admin/services"].services;
+    const byId = new Map(list.map((service) => [service.id, service]));
+    expect(byId.get("api")).toMatchObject({
+      status: "running",
+      health: "healthy",
+      drift: "current",
+    });
+    expect(byId.get("valhalla")).toMatchObject({ status: "running", drift: "image" });
+    expect(byId.get("pelias")).toMatchObject({ status: "restarting" });
+    expect(byId.get("pelias")?.restartCount).toBeGreaterThan(0);
+    expect(byId.get("motis")).toMatchObject({ status: "unverified" });
+    expect(all["/api/admin/services/api/stats"]).toMatchObject({ memoryLimitBytes: 2147483648 });
+    expect(all["/api/admin/services/valhalla/stats"]).toMatchObject({ memoryLimitBytes: null });
+    // A restarting or unverified container has no reading: the stats route answers 404.
+    expect(all["/api/admin/services/pelias/stats"]).toBeUndefined();
+    expect(all["/api/admin/services/motis/stats"]).toBeUndefined();
+    // Each service's page agrees with its row in the list.
+    const runtimeKeys = ["enabled", "status", "health", "restartCount", "startedAt", "drift"];
+    for (const id of ["api", "valhalla", "pelias", "motis"]) {
+      const detail = all[`/api/admin/services/${id}`] as Record<string, unknown>;
+      const row = byId.get(id) as Record<string, unknown>;
+      expect(detail.manifest).toMatchObject({ id });
+      for (const key of [...runtimeKeys, "actions"]) expect(detail[key]).toEqual(row[key]);
+    }
+  });
+
   it("offers every state the Updates page is shown in", () => {
     expect(Object.keys(updateStates).sort()).toEqual(
       ["available", "checking", "none", "open", "unreadable", "updating"].sort(),

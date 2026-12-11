@@ -33,9 +33,11 @@ import {
   useServicesBulkAction,
   useServicesList,
 } from "@/hooks/useServices";
+import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
+import { useNow } from "@/lib/useNow";
 import { useActivityClient } from "../activity/activityQueries";
 import { StatusBadge } from "../integrations/StatusBadge";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
@@ -49,6 +51,10 @@ import { TableEmptyState } from "../shared/TableEmptyState";
 import { useClientPagination } from "../shared/tableHooks";
 import { ServiceBuildAllDialog, ServiceBulkActions } from "./ServiceBulkActions";
 import { ServiceHealthLabel } from "./ServiceHealthLabel";
+import { ServiceDriftChip, ServiceRestartCount } from "./ServiceRuntime";
+
+/** How often the list's "Updated …" age is worded again. */
+const AGE_TICK_MS = 15_000;
 
 type QualityFilter = "all" | AdminServiceSummary["quality"];
 
@@ -171,7 +177,9 @@ function ServiceCatalogView() {
   const owner = useAdminMutationOwner(client);
   const showToast = useAdminToast();
   const [lastAcceptedJobId, setLastAcceptedJobId] = useState<string | null>(null);
-  const { data, isLoading, isError, refetch } = useServicesList();
+  const { data, dataUpdatedAt, isLoading, isError, refetch } = useServicesList({ poll: true });
+  const format = useAdminFormat();
+  useNow(AGE_TICK_MS);
 
   const [search, setSearch] = useState("");
   const [quality, setQuality] = useState<QualityFilter>("all");
@@ -594,8 +602,15 @@ function ServiceCatalogView() {
                       <ProvidesCell provides={svc.provides} />
                     </TableCell>
                     <TableCell>
-                      <ServiceStatusChip status={svc.status} />
-                      <ServiceHealthLabel health={svc.health} />
+                      <Stack
+                        direction="row"
+                        sx={{ gap: 0.5, flexWrap: "wrap", alignItems: "center" }}
+                      >
+                        <ServiceStatusChip status={svc.status} />
+                        <ServiceDriftChip drift={svc.drift} />
+                        <ServiceHealthLabel health={svc.health} />
+                      </Stack>
+                      <ServiceRestartCount count={svc.restartCount} />
                       <Typography variant="caption" sx={{ display: "block" }}>
                         {svc.enabled ? t("enabled") : t("disabled")}
                       </Typography>
@@ -618,6 +633,11 @@ function ServiceCatalogView() {
             shown: filtered.length,
             total: services.length,
           })}
+        </Typography>
+      )}
+      {data && dataUpdatedAt > 0 && (
+        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+          {t("runtime.listFreshness", { age: format.relative(dataUpdatedAt) })}
         </Typography>
       )}
     </Stack>

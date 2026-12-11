@@ -55,6 +55,15 @@ the services list, service detail and diagnostics report share one
 `services.inspect` reading for up to 10 seconds, so a service's state can lag
 the agent by that long.
 
+**Services pages.** The services list refreshes every 30 seconds while its
+browser tab is visible and says when it was last updated. Each row shows a
+drift chip when the container differs from the current configuration (changed
+configuration, changed image or no container) and the restart count when
+Docker has restarted the container. A service's Overview tab shows when the
+container started, its restarts, and its CPU and memory use against the limit,
+read when the tab opens and on **Refresh statistics**, with the reading's age.
+An unverified container is explained there, with the action that recreates it.
+
 **Shared diagnostic filtering.** Core now provides one filter for service logs
 and free text used by diagnostics and notifications. It keeps only the useful
 pino fields for API and data-manager logs, drops request and database-detail

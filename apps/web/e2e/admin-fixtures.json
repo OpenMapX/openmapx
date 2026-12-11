@@ -767,7 +767,7 @@
         "health": "healthy",
         "restartCount": 0,
         "startedAt": "2026-11-25T08:00:00.000Z",
-        "drift": null,
+        "drift": "current",
         "actions": {
           "start": {
             "available": false,
@@ -839,7 +839,7 @@
         "health": "healthy",
         "restartCount": 0,
         "startedAt": "2026-11-25T08:00:00.000Z",
-        "drift": null,
+        "drift": "image",
         "actions": {
           "start": {
             "available": false,
@@ -901,16 +901,16 @@
         "consumes": [],
         "enabled": true,
         "isBuiltIn": true,
-        "status": "running",
-        "health": "unhealthy",
-        "restartCount": 3,
+        "status": "restarting",
+        "health": "unknown",
+        "restartCount": 7,
         "startedAt": "2026-11-25T09:30:00.000Z",
-        "drift": null,
+        "drift": "current",
         "actions": {
           "start": {
-            "available": false,
+            "available": true,
             "execution": "direct",
-            "reason": "not_running",
+            "reason": null,
             "workflow": null
           },
           "stop": {
@@ -950,9 +950,9 @@
             "workflow": null
           },
           "apply": {
-            "available": true,
+            "available": false,
             "execution": "direct",
-            "reason": null,
+            "reason": "not_running",
             "workflow": null
           }
         }
@@ -973,16 +973,16 @@
         ],
         "enabled": true,
         "isBuiltIn": true,
-        "status": "running",
-        "health": "none",
+        "status": "unverified",
+        "health": "unknown",
         "restartCount": 0,
         "startedAt": "2026-11-25T08:00:00.000Z",
         "drift": null,
         "actions": {
           "start": {
-            "available": false,
+            "available": true,
             "execution": "direct",
-            "reason": "not_running",
+            "reason": null,
             "workflow": null
           },
           "stop": {
@@ -1022,9 +1022,9 @@
             "workflow": null
           },
           "apply": {
-            "available": true,
+            "available": false,
             "execution": "direct",
-            "reason": null,
+            "reason": "not_running",
             "workflow": null
           }
         }
@@ -1101,10 +1101,211 @@
       "unrecognized": []
     },
     "summary": {
-      "running": 4,
-      "stopped": 1,
+      "running": 2,
+      "stopped": 3,
       "unknown": 0,
       "total": 5
+    }
+  },
+  "/api/admin/services/api": {
+    "acquisition": {
+      "state": "available",
+      "reason": null
+    },
+    "manifest": {
+      "id": "api",
+      "name": "Application API",
+      "version": "2026.11.0",
+      "description": "The OpenMapX API.",
+      "license": "AGPL-3.0-only",
+      "quality": "built-in",
+      "container": {
+        "image": "ghcr.io/openmapx/api",
+        "tag": "2026.11.0",
+        "memory": "2g"
+      },
+      "provides": ["api"]
+    },
+    "directory": "/opt/openmapx/services/api",
+    "isBuiltIn": true,
+    "enabled": true,
+    "status": "running",
+    "health": "healthy",
+    "restartCount": 0,
+    "startedAt": "2026-11-25T08:00:00.000Z",
+    "drift": "current",
+    "actions": {
+      "start": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_running",
+        "workflow": null
+      },
+      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "build": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_buildable",
+        "workflow": null
+      },
+      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "apply": { "available": true, "execution": "direct", "reason": null, "workflow": null }
+    }
+  },
+  "/api/admin/services/api/stats": {
+    "cpuPercent": 12.5,
+    "memoryBytes": 536870912,
+    "memoryLimitBytes": 2147483648,
+    "at": "2026-11-25T10:00:00.000Z"
+  },
+  "/api/admin/services/valhalla": {
+    "acquisition": {
+      "state": "available",
+      "reason": null
+    },
+    "manifest": {
+      "id": "valhalla",
+      "name": "Valhalla",
+      "version": "3.5.1",
+      "description": "Routing engine.",
+      "license": "MIT",
+      "quality": "built-in",
+      "container": {
+        "image": "ghcr.io/valhalla/valhalla-scripted",
+        "tag": "3.9.1"
+      },
+      "provides": ["routing"]
+    },
+    "directory": "/opt/openmapx/services/valhalla",
+    "isBuiltIn": true,
+    "enabled": true,
+    "status": "running",
+    "health": "healthy",
+    "restartCount": 0,
+    "startedAt": "2026-11-25T08:00:00.000Z",
+    "drift": "image",
+    "actions": {
+      "start": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_running",
+        "workflow": null
+      },
+      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "build": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_buildable",
+        "workflow": null
+      },
+      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "apply": { "available": true, "execution": "direct", "reason": null, "workflow": null }
+    }
+  },
+  "/api/admin/services/valhalla/stats": {
+    "cpuPercent": 3.2,
+    "memoryBytes": 1288490188,
+    "memoryLimitBytes": null,
+    "at": "2026-11-25T10:00:00.000Z"
+  },
+  "/api/admin/services/pelias": {
+    "acquisition": {
+      "state": "available",
+      "reason": null
+    },
+    "manifest": {
+      "id": "pelias",
+      "name": "Pelias",
+      "version": "1.9.0",
+      "description": "Geocoder.",
+      "license": "MIT",
+      "quality": "built-in",
+      "container": {
+        "image": "pelias/api",
+        "tag": "1.9.0"
+      },
+      "provides": ["geocoding"]
+    },
+    "directory": "/opt/openmapx/services/pelias",
+    "isBuiltIn": true,
+    "enabled": true,
+    "status": "restarting",
+    "health": "unknown",
+    "restartCount": 7,
+    "startedAt": "2026-11-25T09:30:00.000Z",
+    "drift": "current",
+    "actions": {
+      "start": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "build": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_buildable",
+        "workflow": null
+      },
+      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "apply": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_running",
+        "workflow": null
+      }
+    }
+  },
+  "/api/admin/services/motis": {
+    "acquisition": {
+      "state": "available",
+      "reason": null
+    },
+    "manifest": {
+      "id": "motis",
+      "name": "MOTIS",
+      "version": "2.4.0",
+      "description": "Transit routing.",
+      "license": "MIT",
+      "quality": "built-in",
+      "container": {
+        "image": "ghcr.io/motis-project/motis",
+        "tag": "2.4.0"
+      },
+      "provides": ["transit"]
+    },
+    "directory": "/opt/openmapx/services/motis",
+    "isBuiltIn": true,
+    "enabled": true,
+    "status": "unverified",
+    "health": "unknown",
+    "restartCount": 0,
+    "startedAt": "2026-11-25T08:00:00.000Z",
+    "drift": null,
+    "actions": {
+      "start": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "stop": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "restart": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "update": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "build": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_buildable",
+        "workflow": null
+      },
+      "logs": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "pull": { "available": true, "execution": "direct", "reason": null, "workflow": null },
+      "apply": {
+        "available": false,
+        "execution": "direct",
+        "reason": "not_running",
+        "workflow": null
+      }
     }
   },
   "/api/admin/services/presets": {
