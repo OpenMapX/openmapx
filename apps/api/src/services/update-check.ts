@@ -129,7 +129,11 @@ async function observeReleaseStatus(): Promise<ReleaseStatus | ReleaseStatusUnav
  */
 function describeFailure(error: unknown): string {
   let text: string;
+  let fallback = "The update check failed";
   if (error instanceof ApiOpsError) {
+    const publicMessage =
+      error.errorClass === "expired" ? error.message : OPS_PUBLIC_ERROR_MESSAGES[error.errorClass];
+    fallback = `${publicMessage} (${error.errorClass})`;
     // What `ApiOpsError` says for an error class whose agent message it does not pass on.
     const genericMessage = new ApiOpsError("runtime").message;
     const tail = error.failureResult?.diagnostics?.tail ?? [];
@@ -139,18 +143,11 @@ function describeFailure(error: unknown): string {
     const said =
       error.message !== genericMessage
         ? error.message
-        : diagnostic
-          ? diagnostic.message.trim()
-          : error.errorClass === "expired"
-            ? error.message
-            : OPS_PUBLIC_ERROR_MESSAGES[error.errorClass];
+        : (diagnostic?.message.trim() ?? publicMessage);
     text = `${said} (${error.errorClass})`;
-  } else text = error instanceof Error ? error.message : "The update check failed";
+  } else text = error instanceof Error ? error.message : fallback;
   const filtered = sanitizeLogString(filterText(text, {})).trim();
-  if (filtered) return filtered.slice(0, LAST_ERROR_LENGTH);
-  return error instanceof ApiOpsError
-    ? `${OPS_PUBLIC_ERROR_MESSAGES[error.errorClass]} (${error.errorClass})`
-    : "The update check failed";
+  return (filtered || fallback).slice(0, LAST_ERROR_LENGTH);
 }
 
 function interrupted(error: unknown): boolean {

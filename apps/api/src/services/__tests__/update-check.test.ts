@@ -465,6 +465,16 @@ describe("a run of the update check", () => {
     expect(store.row?.lastError).toBe(`${OPS_PUBLIC_ERROR_MESSAGES.runtime} (runtime)`);
   });
 
+  it("uses the API message for expired requests with a dropped diagnostic", async () => {
+    const { ApiOpsError } = await import("../ops-client");
+    due();
+    agent.resolveError = new ApiOpsError("expired", {
+      diagnostics: { tail: [{ stream: "stderr", message: "DETAIL: private" }], truncated: false },
+    });
+    await runUpdateCheck({ signal });
+    expect(store.row?.lastError).toBe("Operations request failed (expired)");
+  });
+
   it("writes last_error and keeps last_success_at on failure", async () => {
     due();
     agent.resolveError = new Error("registry unreachable");
