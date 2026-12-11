@@ -1294,7 +1294,8 @@ export class FakeDockerEngine {
     if (!spec) return { code: 1, stderr: `no such service: ${service}\n` };
     let imageId = this.references.get(spec.image);
     if (!imageId) {
-      const entry = !pullNever && !this.registryDown ? this.registry.get(spec.image) : undefined;
+      const refusesPull = pullNever || spec.pull_policy === "never";
+      const entry = !refusesPull && !this.registryDown ? this.registry.get(spec.image) : undefined;
       if (!entry)
         return { code: 1, stderr: `Error response from daemon: No such image: ${spec.image}\n` };
       this.localize(spec.image, entry);
@@ -1681,7 +1682,9 @@ export class FakeDockerEngine {
       if (!spec) return { code: 1, stderr: `no such service: ${name}\n` };
       let imageId = this.references.get(spec.image);
       if (!imageId) {
-        const entry = !pullNever && !this.registryDown ? this.registry.get(spec.image) : undefined;
+        const refusesPull = pullNever || spec.pull_policy === "never";
+        const entry =
+          !refusesPull && !this.registryDown ? this.registry.get(spec.image) : undefined;
         if (!entry)
           return {
             code: 1,
@@ -1919,6 +1922,8 @@ interface ComposeModel {
 
 interface ComposeService {
   image: string;
+  /** `never` on every service OpenMapX renders: Compose then refuses a missing image. */
+  pull_policy?: string;
   secrets?: Array<{ source: string; target?: string }>;
   configs?: Array<{ source: string; target?: string }>;
   container_name?: string;

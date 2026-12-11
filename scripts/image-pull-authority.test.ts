@@ -8,20 +8,27 @@ import { describe, expect, it } from "vitest";
  * production sources of every service that talks to Docker and refuses:
  *
  * 1. a pull argument list (`["pull", …]`, `["image", "pull", …]`) anywhere but
- *    the pull function's own module, which holds exactly one;
+ *    the pull function's own module, which holds exactly one. The verb is
+ *    read after leading spreads, a leading `"compose"` and Compose's global
+ *    options, so `[...composePrefix(), "pull", id]` and
+ *    `["compose", "-f", file, "pull"]` are pull lists too;
  * 2. a `run` or `create` list (also `container run`, `container create`) that
  *    does not forbid Docker to pull: it holds `"--pull=never"`, the exported
  *    `NO_PULL_FLAG`, or the adjacent pair `"--pull", "never"`. A list passed
  *    straight to a Compose call (Compose `run` obeys the rendered
- *    `pull_policy`), a list passed to a call whose first argument names another
- *    program than `docker`, and a closed vocabulary (string literals only, none
- *    a flag; every Docker list names an image or a flag) are not Docker lists;
- * 3. any other `--pull` value, and a `pull_policy` other than `"never"`;
+ *    `pull_policy`) and a list passed to a call whose first argument names
+ *    another program than `docker` are not Docker lists. Nor is a closed
+ *    vocabulary (string literals only, none a flag), unless it is passed to
+ *    `docker` or to one of the Docker runners, where a literal image counts;
+ * 3. any other `--pull` value, also one built in a template literal, and a
+ *    `pull_policy` other than the literal `"never"`, also a shorthand one;
  * 4. a Compose file built in code whose service has an image but no
  *    `pull_policy` of its own.
  *
  * A site this finds is switched to the pull function or given the flag; the
- * exemptions above are not widened for it.
+ * exemptions above are not widened for it. The gate reads array literals
+ * only: a list assembled with `push`, or one whose verb is held in a
+ * variable, is not seen.
  */
 
 const REPO_ROOT = join(__dirname, "..");
@@ -92,9 +99,42 @@ function receivingCall(array: ts.ArrayLiteralExpression): ts.CallExpression | un
   return undefined;
 }
 
+/** The injected Docker runners, which take Docker's arguments without a program name. */
+const DOCKER_RUNNERS = new Set(["run", "runDocker", "docker", "helperDocker"]);
+
+/** Compose's global options that take a value, as Compose calls are built. */
+const COMPOSE_GLOBAL_OPTIONS = new Set([
+  "-f",
+  "--file",
+  "-p",
+  "--project-name",
+  "--project-directory",
+  "--env-file",
+  "--profile",
+]);
+
+/**
+ * Where a list's verb stands: after leading spreads (a Compose or stack
+ * prefix), a leading `"compose"` and Compose's global options with their
+ * values, written as a pair or as `--option=value`.
+ */
+function verbIndex(elements: readonly ts.Expression[]): number {
+  let index = 0;
+  while (elements[index] && ts.isSpreadElement(elements[index] as ts.Expression)) index++;
+  if (stringValue(elements[index]) === "compose") index++;
+  for (;;) {
+    const value = stringValue(elements[index]);
+    if (value !== undefined && COMPOSE_GLOBAL_OPTIONS.has(value)) index += 2;
+    else if (value !== undefined && COMPOSE_GLOBAL_OPTIONS.has(value.split("=", 1)[0] ?? ""))
+      index++;
+    else return index;
+  }
+}
+
 function isPullList(elements: readonly ts.Expression[]): boolean {
-  const first = stringValue(elements[0]);
-  return first === "pull" || (first === "image" && stringValue(elements[1]) === "pull");
+  const at = verbIndex(elements);
+  const verb = stringValue(elements[at]);
+  return verb === "pull" || (verb === "image" && stringValue(elements[at + 1]) === "pull");
 }
 
 function isRunOrCreateList(elements: readonly ts.Expression[]): boolean {
@@ -167,12 +207,16 @@ function isExemptRunList(
   array: ts.ArrayLiteralExpression,
   arrays: ReadonlyMap<string, ts.ArrayLiteralExpression>,
 ): boolean {
-  if (isClosedVocabulary(array.elements, arrays)) return true;
   const call = receivingCall(array);
-  if (!call) return false;
-  if (/compose/i.test(calleeName(call))) return true;
-  const program = stringValue(call.arguments[0]);
-  return program !== undefined && program !== "docker";
+  if (call) {
+    const callee = calleeName(call);
+    if (/compose/i.test(callee)) return true;
+    const program = stringValue(call.arguments[0]);
+    if (program !== undefined && program !== "docker") return true;
+    // Handed to Docker, a list of literals names its image literally.
+    if (program === "docker" || DOCKER_RUNNERS.has(callee)) return false;
+  }
+  return isClosedVocabulary(array.elements, arrays);
 }
 
 interface PullScan {
@@ -213,6 +257,11 @@ function scan(file: string, sourceText: string): PullScan {
         if (stringValue(next) !== "never") report(node, "pull flag --pull without never");
       }
     }
+    // A value built at run time is never the literal no-pull flag.
+    if (ts.isTemplateExpression(node) && node.head.text.startsWith("--pull"))
+      report(node, `pull flag built from a template; only ${NO_PULL}`);
+    if (ts.isShorthandPropertyAssignment(node) && node.name.text === "pull_policy")
+      report(node, 'pull_policy other than "never"');
     if (
       ts.isPropertyAssignment(node) &&
       propertyName(node.name) === "pull_policy" &&
@@ -307,6 +356,15 @@ describe("image pull authority", () => {
     ['execa("docker", ["container", "run", "--rm", image] as const)'],
     ['const base = [image, "true"];\nrun(["create", ...base]);'],
     ['run(["create", ...probeArguments(image)])'],
+    ['execa("docker", [...composePrefix(), "pull", id])'],
+    ['["compose", "-f", f, "pull", id]'],
+    ['run([...coreServices.stackComposeArgs(paths), "--profile", "all", "pull"])'],
+    ['["compose", "--project-name=openmapx", "image", "pull", ref]'],
+    ['execa("docker", ["run", "alpine", "true"])'],
+    ['runDocker(["create", "busybox", "true"])'],
+    // A template literal with a substitution, spelled in two parts.
+    ["const args = [...prefix, `--pull=$" + "{policy}`, id];"],
+    ["const service = { image, pull_policy };"],
   ])("recognises %s", (source) => expect(pullViolationsIn("x.ts", source)).toHaveLength(1));
 
   it.each([
@@ -325,6 +383,9 @@ describe("image pull authority", () => {
       'const MAIL = ["email_verification"] as const;\nconst ACTIONS = ["create", "invitation", ...MAIL] as const;',
     ],
     ['execa("pnpm", ["run", "--filter", "x", "build"])'],
+    ['execa("docker", [...composePrefix(), "up", "-d", "--no-deps", id])'],
+    ['dockerComposeStream([...prefix, "run", "--rm", "api", "true"])'],
+    ['const SERVICE_ACTIONS = ["start", "stop", "restart", "pull"] as const;'],
   ])("accepts %s", (source) => expect(pullViolationsIn("x.ts", source)).toEqual([]));
 
   it("names the file and line of a violation", () => {

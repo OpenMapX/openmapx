@@ -548,10 +548,11 @@ socket, secrets directory or agent state. Use named volumes or
 Publish each service image so that anyone can pull it without logging in. The
 host pulls community images with an empty Docker configuration, never with its
 own registry credentials, and Compose never pulls on its own. An image that
-needs a login fails the install or enable before any container starts, with:
+needs a login fails the install, update or enable before any container starts,
+with:
 
 ```text
-The image <image>@<digest> of <extension-id> could not be pulled without credentials. Community images must be publicly pullable.
+The image <image>:<tag>@<digest> of <extension-id> could not be pulled without credentials. Community images must be publicly pullable.
 ```
 
 `reachable-by-platform` joins `openmapx-extensions`, shared with API,

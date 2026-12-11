@@ -219,7 +219,13 @@ it.each([
     // Resolved once, with the host's configuration, through an indexed template.
     expect(contextCalls()).toEqual([
       {
-        args: ["context", "inspect", "--format", '{{(index .Endpoints "docker").Host}}', context],
+        args: [
+          "context",
+          "inspect",
+          "--format",
+          '{{with index .Endpoints "docker"}}{{.Host}}{{end}}',
+          context,
+        ],
         env: expect.objectContaining({ DOCKER_CONFIG: hostConfig }),
       },
     ]);
@@ -242,6 +248,18 @@ it("refuses an anonymous pull when the active context cannot be resolved", async
   ).rejects.toThrow(
     "The Docker endpoint of the active context gone could not be resolved, so community images cannot be pulled without credentials on it.",
   );
+  expect(calls).toEqual([]);
+});
+
+it("refuses an anonymous pull when the active context has no docker endpoint", async () => {
+  const { paths, loaded } = fixture();
+  vi.stubEnv("DOCKER_CONTEXT", "bare");
+  // `with` renders nothing for a missing endpoint, and Docker exits 0.
+  contextDocker("");
+  const { calls, run } = recorder();
+  await expect(
+    ensureComposeImages(["demo"], { withDependencies: false, paths, loaded, run }),
+  ).rejects.toThrow("The Docker endpoint of the active context bare could not be resolved");
   expect(calls).toEqual([]);
 });
 

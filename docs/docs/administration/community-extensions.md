@@ -338,7 +338,7 @@ pulls on its own. A community image must therefore be publicly pullable. One
 that needs a login fails the install, update or enable with:
 
 ```text
-The image <image>@<digest> of <extension-id> could not be pulled without credentials. Community images must be publicly pullable.
+The image <image>:<tag>@<digest> of <extension-id> could not be pulled without credentials. Community images must be publicly pullable.
 ```
 
 Logging the host in to the registry does not help; the extension's publisher

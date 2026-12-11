@@ -2968,6 +2968,36 @@ describe("installExtension", () => {
     expect(bookkeepingWrites()).toBe(0);
   });
 
+  it("keeps the refusal readable for an image whose repository is named git", async () => {
+    const refusal = `The image docker.io/alpine/git:2.45.2@sha256:${"a".repeat(64)} of demo could not be pulled without credentials. Community images must be publicly pullable.`;
+    composeMock.mockRejectedValueOnce(
+      new ApiOpsError("runtime", {
+        diagnostics: { truncated: false, tail: [{ stream: "stderr", message: refusal }] },
+      }),
+    );
+
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow(`Install failed at step "pull": ${refusal}`);
+  });
+
+  it("keeps the error class of a pull that did not fail at runtime", async () => {
+    composeMock.mockRejectedValueOnce(
+      new ApiOpsError("timeout", {
+        diagnostics: {
+          truncated: false,
+          tail: [
+            { stream: "stderr", message: "The image example/x:1 of demo could not be pulled" },
+          ],
+        },
+      }),
+    );
+
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow('Install failed at step "pull": Operations request failed (timeout): ');
+  });
+
   it("keeps the operation's own message when its last diagnostic line names no image", async () => {
     composeMock.mockRejectedValueOnce(
       new ApiOpsError("runtime", {

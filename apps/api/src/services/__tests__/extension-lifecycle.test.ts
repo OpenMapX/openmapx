@@ -828,7 +828,7 @@ describe("enableExtension", () => {
     await expect(failure).rejects.toThrow(
       /could not be pulled without credentials\. Community images must be publicly pullable\./,
     );
-    await expect(failure).rejects.toThrow(new Error(refusal));
+    await expect(failure).rejects.toMatchObject({ message: refusal });
     expect(serviceStart).not.toHaveBeenCalled();
     expect(state.enabled.get("maps")).toBe(false);
   });

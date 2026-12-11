@@ -63,6 +63,9 @@ function activeDockerContext(env: NodeJS.ProcessEnv): string | null {
  * reaches the daemon the inspection and the start use. A context that cannot
  * be resolved refuses the pull.
  */
+/** The context's docker endpoint; `with` renders nothing when it is missing. */
+const DOCKER_ENDPOINT_TEMPLATE = '{{with index .Endpoints "docker"}}{{.Host}}{{end}}';
+
 export async function imagePullEnvironmentFor(
   needs: readonly services.ImageNeed[],
   env: NodeJS.ProcessEnv = process.env,
@@ -73,11 +76,12 @@ export async function imagePullEnvironmentFor(
   if (!context || context === "default") return result;
   const inspected = await execa(
     "docker",
-    ["context", "inspect", "--format", '{{(index .Endpoints "docker").Host}}', context],
+    ["context", "inspect", "--format", DOCKER_ENDPOINT_TEMPLATE, context],
     { ...cliProcessOptions(15_000), env: result, extendEnv: false, reject: false },
   );
+  // A context without a docker endpoint renders nothing.
   const host = String(inspected.stdout ?? "").trim();
-  if (inspected.exitCode !== 0 || !host || host === "<no value>")
+  if (inspected.exitCode !== 0 || !host)
     throw new Error(
       `The Docker endpoint of the active context ${context} could not be resolved, so community images cannot be pulled without credentials on it. Set DOCKER_HOST to the context's endpoint, or use the default context.`,
     );
