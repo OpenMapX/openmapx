@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import {
@@ -20,6 +20,7 @@ import {
   monitorPosixProcessGroup,
   services,
 } from "@openmapx/core/server";
+import { composeImageNeeds } from "./compose-images";
 import {
   createFeedProxyValidationInvocation,
   parseFeedProxyValidationCompletion,
@@ -102,6 +103,7 @@ export interface DockerRuntimeOptions {
   fileExists: (path: string) => boolean;
   execFile?: ExecFile;
   ownedServices?: OwnedServiceResolver;
+  loadServices?(): Promise<readonly services.LoadedService[]>;
   followLogs?: FollowLogs;
   /**
    * Owner of the shared `/data` mount. Artifacts a container writes as root
@@ -149,6 +151,78 @@ export interface StreamingProcessOptions {
    * the process fails with `runtime`.
    */
   captureStdout?: { maxBytes: number };
+}
+
+/** Adapts contained Docker processes without losing cancellation or timeout classification. */
+export function imagePullRunner(input: {
+  execFile?: DockerRuntimeOptions["execFile"];
+  signal: AbortSignal;
+  timeoutMs(): number;
+  emitLog?(stream: "stdout" | "stderr", message: string): void;
+}): services.PullRunner {
+  return async (args, options) => {
+    const signal = options.signal ?? input.signal;
+    signal.throwIfAborted();
+    const timeout = Math.min(input.timeoutMs(), options.timeoutMs ?? Number.POSITIVE_INFINITY);
+    if (timeout <= 0) throw new OpsExecutionFailure("timeout", {});
+    try {
+      if (!input.execFile && input.emitLog && args[1] === "pull") {
+        await runContainedStreamingProcess("docker", args, {
+          signal,
+          timeout,
+          env: options.env,
+          onLine: input.emitLog,
+          redact: safeProcessDiagnostic,
+        });
+        return { exitCode: 0, stderr: "" };
+      }
+      const result = await (input.execFile ?? runContainedProcess)("docker", args, {
+        signal,
+        timeout,
+        env: options.env,
+        maxBuffer: 1024 * 1024,
+      });
+      return { exitCode: 0, stderr: result.stderr };
+    } catch (error) {
+      if (signal.aborted) {
+        const stderr = (error as { stderr?: unknown })?.stderr;
+        const output = createBoundedProcessOutput({
+          onLine: () => {},
+          redact: safeProcessDiagnostic,
+        });
+        if (typeof stderr === "string") output.write("stderr", Buffer.from(stderr));
+        throw new OpsExecutionFailure("runtime", {
+          diagnostics: output.end(),
+        });
+      }
+      if (error instanceof OpsExecutionFailure) {
+        if (error.errorClass !== "runtime") throw error;
+        return {
+          exitCode: 1,
+          stderr: (error.failureResult.diagnostics?.tail ?? [])
+            .filter((line) => line.stream === "stderr")
+            .map((line) => line.message)
+            .join("\n"),
+        };
+      }
+      const failure = error as { killed?: unknown; code?: unknown; stderr?: unknown };
+      if (failure?.killed === true || failure?.code === "ETIMEDOUT")
+        throw new OpsExecutionFailure("timeout", { diagnostics: { tail: [], truncated: false } });
+      return {
+        exitCode: 1,
+        stderr:
+          typeof failure?.stderr === "string"
+            ? failure.stderr
+            : Buffer.isBuffer(failure?.stderr)
+              ? failure.stderr.toString("utf8")
+              : "",
+      };
+    }
+  };
+}
+
+export function imagePullEnvironment(): NodeJS.ProcessEnv {
+  return childEnvironment();
 }
 
 function childEnvironment(): NodeJS.ProcessEnv {
@@ -719,11 +793,43 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
       maxBuffer: MAX_OUTPUT_BYTES,
       ...(args[0] === "compose" ? { env: services.composeEnvironment() } : {}),
     });
+  const ensureComposeCommands = async (
+    commands: readonly (readonly string[])[],
+    context: OpsExecutionContext,
+    timeout: number,
+  ) => {
+    if (!options.loadServices) throw new Error("Registered image sources are unavailable");
+    const loaded = await options.loadServices();
+    try {
+      await services.ensureImages(
+        commands.flatMap((args) => composeImageNeeds(args, loaded)),
+        {
+          infraDir: options.stack.infraDir,
+          env: imagePullEnvironment(),
+          signal: context.signal,
+          run: imagePullRunner({
+            execFile: options.execFile,
+            signal: context.signal,
+            timeoutMs: () => Math.min(timeout, context.execution.deadlineAt - Date.now()),
+            emitLog: context.emitLog,
+          }),
+        },
+      );
+    } catch (error) {
+      if (!(error instanceof services.ImagePullError)) throw error;
+      throw new OpsExecutionFailure("runtime", {
+        diagnostics: { tail: [{ stream: "stderr", message: error.message }], truncated: false },
+      });
+    }
+  };
   const changed = async (
     args: readonly string[],
     context: OpsExecutionContext,
     timeout = DEFAULT_TIMEOUT_MS,
+    imagesEnsured = false,
   ) => {
+    if (!imagesEnsured && args[0] === "compose" && args.includes("up"))
+      await ensureComposeCommands([args], context, timeout);
     const remaining = context.execution.deadlineAt - Date.now();
     if (remaining <= 0 || context.signal.aborted) throw new OpsExecutionFailure("timeout", {});
     if (options.execFile) await run(args, context.signal, Math.min(timeout, remaining));
@@ -883,6 +989,10 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
             )
               throw Error("Coordinator maintenance required before service creation");
           }
+          await ensureComposeCommands(list, context, LIFECYCLE_TIMEOUT_MS);
+          if (context.artifactLease) await assertArtifactTargetLeaseForward(context.artifactLease);
+          if (context.controlAuthority)
+            await assertControlExecutionForward(context.controlAuthority);
           for (const [index, command] of list.entries()) {
             if (index > 0) {
               if (context.artifactLease)
@@ -891,7 +1001,7 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
                 await assertControlExecutionForward(context.controlAuthority);
             }
             try {
-              await changed(command, context, LIFECYCLE_TIMEOUT_MS);
+              await changed(command, context, LIFECYCLE_TIMEOUT_MS, true);
             } catch (error) {
               const wait = command.indexOf("--wait-timeout");
               if (wait >= 0 && operation.serviceId)
@@ -1396,6 +1506,16 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
       if (!/^sha256:[0-9a-f]{64}$/.test(image)) {
         throw new Error("Could not resolve immutable Valhalla image identity");
       }
+      await services.ensureImages([{ image, credentials: "host" }], {
+        infraDir: options.stack.infraDir,
+        env: imagePullEnvironment(),
+        signal: context.signal,
+        run: imagePullRunner({
+          execFile,
+          signal: context.signal,
+          timeoutMs: () => Math.min(30 * 60_000, context.execution.deadlineAt - Date.now()),
+        }),
+      });
       const maintenanceContainer = `openmapx-valhalla-maint-${operationId.slice(0, 16)}`;
 
       const owner = options.dataMountOwner ?? defaultDataMountOwner;
@@ -1423,6 +1543,7 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
       const maintained = await run(
         [
           "run",
+          services.NO_PULL_FLAG,
           "--rm",
           "--name",
           maintenanceContainer,

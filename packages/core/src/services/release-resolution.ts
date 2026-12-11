@@ -9,6 +9,7 @@ import { closeSync, constants, fstatSync, mkdtempSync, openSync, readSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { ensureImages, NO_PULL_FLAG, type PullRunner, pullImage } from "./image-pull";
 import {
   isMissingReleaseManifestOutput,
   normalizeReleaseSelection,
@@ -128,15 +129,32 @@ export async function resolveReleaseManifest(
   const selection = normalizeReleaseSelection(selector, options.repository);
   if (selection.kind === "local") throw new ReleaseChannelDisabledError();
   const docker = options.docker ?? defaultDocker(options.signal);
-  let pulled: { stdout: string; stderr?: string };
+  let pulled = { stdout: "", stderr: "" };
+  let pullFailure: unknown;
+  const run: PullRunner = async (args) => {
+    try {
+      const result = await docker(args);
+      if (args[1] === "pull") pulled = { stdout: result.stdout, stderr: result.stderr ?? "" };
+      return { exitCode: 0, stderr: result.stderr ?? "" };
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      pullFailure = error;
+      const stderr = (error as { stderr?: unknown })?.stderr;
+      return { exitCode: 1, stderr: typeof stderr === "string" ? stderr : errorText(error) };
+    }
+  };
+  const pullOptions = { run, infraDir: "", env: process.env, signal: options.signal };
   try {
-    pulled = await docker(["pull", selection.manifestImage]);
+    await pullImage(selection.manifestImage, "host", pullOptions);
   } catch (error) {
-    if (selection.kind === "stable" && isMissingReleaseManifestOutput(errorText(error)))
+    if (
+      selection.kind === "stable" &&
+      isMissingReleaseManifestOutput(errorText(pullFailure ?? error))
+    )
       throw new StableReleaseUnpublishedError({ cause: error });
     throw error;
   }
-  const ociDigest = releaseDigestFromPull(`${pulled.stdout}\n${pulled.stderr ?? ""}`);
+  const ociDigest = releaseDigestFromPull(`${pulled.stdout}\n${pulled.stderr}`);
   const imageId = (
     await docker([
       "image",
@@ -148,7 +166,8 @@ export async function resolveReleaseManifest(
   ).stdout.trim();
   if (!/^sha256:[a-f0-9]{64}$/.test(imageId))
     throw new Error("Docker returned an invalid release-manifest image id");
-  const containerId = (await docker(["create", imageId, "true"])).stdout.trim();
+  await ensureImages([{ image: imageId, credentials: "host" }], pullOptions);
+  const containerId = (await docker(["create", NO_PULL_FLAG, imageId, "true"])).stdout.trim();
   if (!/^[a-f0-9]{64}$/.test(containerId))
     throw new Error("Docker returned an invalid release-manifest container id");
   const temporaryDirectory = mkdtempSync(join(tmpdir(), "openmapx-release-"));

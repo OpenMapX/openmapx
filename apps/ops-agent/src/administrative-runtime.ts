@@ -882,7 +882,7 @@ export function createDefaultReleaseEffects(
         maxBuffer: MAX_CLI_OUTPUT_BYTES,
         ...(args[0] === "compose" ? { env: coreServices.composeEnvironment() } : {}),
       };
-      if (args[0] === "pull") {
+      if (args[0] === "image" && args[1] === "pull") {
         // A failed pull's stderr says whether the tag exists at all, which
         // decides what the operator is told.
         const result = await runContainedProcessWithExit("docker", args, processOptions);

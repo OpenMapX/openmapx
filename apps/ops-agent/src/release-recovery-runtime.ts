@@ -24,7 +24,7 @@ import {
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { executionSettled } from "../../../packages/core/src/build-artifacts/execution-record";
-import type { DockerRuntimeOptions } from "./docker-runtime";
+import { type DockerRuntimeOptions, imagePullEnvironment, imagePullRunner } from "./docker-runtime";
 import type { DockerCommandContext } from "./release-images";
 import {
   type AgentReleaseObserverDeps,
@@ -47,17 +47,29 @@ export interface ReleaseRecoveryDeps extends ReleaseLauncherDeps {
   runningHelperAttempts(signal: AbortSignal): Promise<string[]>;
   /** The image reference of every service a retained generation enables. */
   generationImages(revisionId: string, signal: AbortSignal): Promise<string[]>;
+  imageNeed?(reference: string): Promise<services.ImageNeed>;
   /** `docker image pull --platform` of one reference, bounded only by `signal` and the pull bound. */
-  pullImage(reference: string, platform: string, signal: AbortSignal): Promise<void>;
+  pullImage(
+    reference: string,
+    platform: string,
+    signal: AbortSignal,
+    need?: services.ImageNeed,
+  ): Promise<void>;
 }
 
 /** {@link ReleaseRecoveryDeps.pullImage} over `execFile`: a slow registry gets the whole pull bound. */
-export function hostImagePuller(execFile: ExecFile): ReleaseRecoveryDeps["pullImage"] {
-  return async (reference, platform, signal) => {
-    await execFile("docker", ["image", "pull", "--platform", platform, reference], {
+export function hostImagePuller(
+  execFile: ExecFile,
+  infraDir = "",
+): ReleaseRecoveryDeps["pullImage"] {
+  return async (reference, platform, signal, need) => {
+    await services.pullImage(reference, need?.credentials ?? "host", {
+      infraDir,
+      extensionId: need?.extensionId,
+      env: imagePullEnvironment(),
+      platform,
       signal,
-      timeout: RELEASE_RECOVERY_PULL_TIMEOUT_MS,
-      maxBuffer: 1024 * 1024,
+      run: imagePullRunner({ execFile, signal, timeoutMs: () => RELEASE_RECOVERY_PULL_TIMEOUT_MS }),
     });
   };
 }
@@ -195,7 +207,23 @@ async function pullMissingImages(
   for (const reference of missing) {
     context.emitLog("stdout", `Pulling ${reference}`);
     try {
-      await deps.pullImage(reference, platform, pulls);
+      const need = (await deps.imageNeed?.(reference)) ?? {
+        image: reference,
+        credentials: "host" as const,
+      };
+      await services.ensureImages([need], {
+        infraDir: deps.infraDir,
+        env: imagePullEnvironment(),
+        platform,
+        signal: pulls,
+        run: async (args) => {
+          if (args[1] === "pull") {
+            await deps.pullImage(reference, platform, pulls, need);
+            return { exitCode: 0, stderr: "" };
+          }
+          return { exitCode: (await present(reference)) ? 0 : 1, stderr: "" };
+        },
+      });
     } catch (error) {
       context.signal.throwIfAborted();
       refuse(

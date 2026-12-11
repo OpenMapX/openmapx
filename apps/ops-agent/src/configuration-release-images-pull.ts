@@ -14,9 +14,10 @@ import {
   type ReleasePlanRecord,
 } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
+import { imageNeedForReference } from "./compose-images";
 import { inspectConfigurationReleaseImages } from "./configuration-release-images";
 import { preflightConfigurationRelease } from "./configuration-release-preflight";
-import type { DockerRuntimeOptions } from "./docker-runtime";
+import { type DockerRuntimeOptions, imagePullEnvironment, imagePullRunner } from "./docker-runtime";
 import type { OwnedServiceResolver } from "./owned-services";
 import { planCandidateRelease } from "./release-helper-plan";
 import type { DockerCommandRunner } from "./release-images";
@@ -28,6 +29,7 @@ type ExecFile = NonNullable<DockerRuntimeOptions["execFile"]>;
  * An image already present with its pinned digest and platform is not pulled
  * again. After a pull, a missing or different image is a failure. */
 export async function pullConfigurationReleaseImages(input: {
+  infraDir?: string;
   downloads: ConfigurationReleaseDownloads;
   execFile: ExecFile;
   signal: AbortSignal;
@@ -53,15 +55,17 @@ export async function pullConfigurationReleaseImages(input: {
     input.signal.throwIfAborted();
     if (!observed) {
       input.emitLog?.("stdout", `Pulling the ${entry.image} image`);
-      await input.execFile(
-        "docker",
-        ["image", "pull", "--platform", input.downloads.platform, entry.reference],
-        {
+      await services.pullImage(entry.reference, "host", {
+        infraDir: input.infraDir ?? "",
+        env: imagePullEnvironment(),
+        platform: input.downloads.platform,
+        signal: input.signal,
+        run: imagePullRunner({
+          execFile: input.execFile,
           signal: input.signal,
-          timeout: OPS_KIND_POLICIES["release.images.pull"].timeoutMs,
-          maxBuffer: 1024 * 1024,
-        },
-      );
+          timeoutMs: () => OPS_KIND_POLICIES["release.images.pull"].timeoutMs,
+        }),
+      });
       observed = (await inspect())[0];
       if (!observed) throw Error("Pulled release image is unavailable");
     }
@@ -100,6 +104,7 @@ export async function planPulledRelease(input: {
   signal: AbortSignal;
   emitLog?(stream: "stdout" | "stderr", message: string): void;
   timeoutMs?: number;
+  loadServices?(): Promise<readonly services.LoadedService[]>;
 }): Promise<ReleasePlanRecord> {
   const { release, execFile, signal } = input;
   const helperImageId = input.images.find((entry) => entry.image === "ops-agent")?.imageId;
@@ -172,15 +177,19 @@ export async function planPulledRelease(input: {
       );
     if (await present()) continue;
     input.emitLog?.("stdout", `Pulling ${reference}`);
-    await execFile(
-      "docker",
-      ["image", "pull", "--platform", release.downloads.platform, reference],
-      {
+    const need = imageNeedForReference(reference, (await input.loadServices?.()) ?? []);
+    await services.pullImage(reference, need.credentials, {
+      extensionId: need.extensionId,
+      infraDir: input.infraDir,
+      env: imagePullEnvironment(),
+      platform: release.downloads.platform,
+      signal,
+      run: imagePullRunner({
+        execFile,
         signal,
-        timeout: OPS_KIND_POLICIES["release.images.pull"].timeoutMs,
-        maxBuffer: 1024 * 1024,
-      },
-    );
+        timeoutMs: () => OPS_KIND_POLICIES["release.images.pull"].timeoutMs,
+      }),
+    });
     if (!(await present())) throw Error("A pulled image the plan names is unavailable");
   }
   return plan;
@@ -193,6 +202,7 @@ export function installConfigurationReleaseImagesRuntime(
     rootDir: string;
     execFile: ExecFile;
     ownedServices: OwnedServiceResolver;
+    loadServices?(): Promise<readonly services.LoadedService[]>;
   },
 ): void {
   runtime["release.images.pull"] = async (operation, context) => {
@@ -204,12 +214,14 @@ export function installConfigurationReleaseImagesRuntime(
       signal: context.signal,
     });
     const { images } = await pullConfigurationReleaseImages({
+      infraDir: options.infraDir,
       downloads: release.downloads,
       execFile: options.execFile,
       signal: context.signal,
       emitLog: context.emitLog,
     });
     const plan = await planPulledRelease({
+      loadServices: options.loadServices,
       infraDir: options.infraDir,
       rootDir: options.rootDir,
       release,

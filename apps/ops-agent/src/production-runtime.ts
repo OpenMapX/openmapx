@@ -338,6 +338,7 @@ export async function createProductionOpsRuntime(
     followLogs: options.docker?.followLogs,
     trafficDataRoot: join(options.stack.infraDir, "data"),
     ownedServices: owned,
+    loadServices: async () => (await options.loadAuthority()).services,
     retiredServiceIds: async () => retiredServiceIds(await options.loadAuthority()),
   });
   installHostStorageRuntime(runtime, {
@@ -462,6 +463,7 @@ export async function createProductionOpsRuntime(
     rootDir: options.rootDir,
     execFile: options.docker?.execFile ?? runContainedProcess,
     ownedServices: owned,
+    loadServices: async () => (await options.loadAuthority()).services,
   });
   const installation = options.controlInstallation;
   createAdministrativeRuntime(runtime, {

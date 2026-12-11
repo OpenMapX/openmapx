@@ -16,6 +16,7 @@ import {
   renderConfiguration,
 } from "./configuration-generation";
 import { RELEASE_PINNED_SERVICE_IDS } from "./core-service-ids";
+import { ensureImages, NO_PULL_FLAG } from "./image-pull";
 import type { LoadedService, ServiceManifest } from "./types";
 
 export type { EngineHold };
@@ -156,11 +157,23 @@ export async function readVolumePostgresMajors(input: {
   }
   let output: string;
   try {
+    await ensureImages([{ image: input.inspectImage, credentials: "host" }], {
+      infraDir: "",
+      env: process.env,
+      run: async (args) => {
+        try {
+          await input.run([...args]);
+          return { exitCode: 0, stderr: "" };
+        } catch (error) {
+          const stderr = (error as { stderr?: unknown }).stderr;
+          return { exitCode: 1, stderr: typeof stderr === "string" ? stderr : "" };
+        }
+      },
+    });
     output = await input.run([
       "run",
+      NO_PULL_FLAG,
       "--rm",
-      "--pull",
-      "never",
       "--label",
       `${PROBE_LABEL}=${input.serviceId}`,
       "--network",

@@ -709,14 +709,13 @@ export class FakeDockerEngine {
     const format = flagValue(args, "--format") ?? flagValue(args, "-f");
     const references = positional(args, ["--format", "-f", "--type"]);
     const found: unknown[] = [];
+    const errors: string[] = [];
     for (const reference of references) {
       const image = this.resolveImage(reference);
-      if (!image)
-        return {
-          code: 1,
-          stdout: format ? "" : "[]\n",
-          stderr: `Error: No such image: ${reference}\n`,
-        };
+      if (!image) {
+        errors.push(`Error: No such image: ${reference}\n`);
+        continue;
+      }
       found.push({
         Id: image.Id,
         RepoTags: image.RepoTags,
@@ -726,7 +725,11 @@ export class FakeDockerEngine {
         Config: { Labels: image.Labels },
       });
     }
-    return this.renderObjects(found, format);
+    return {
+      ...this.renderObjects(found, format),
+      code: errors.length ? 1 : 0,
+      ...(errors.length ? { stderr: errors.join("") } : {}),
+    };
   }
 
   private manifestInspect(args: string[]): Answer {

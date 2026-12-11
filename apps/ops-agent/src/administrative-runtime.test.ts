@@ -2369,10 +2369,10 @@ describe("administrative release runtime", () => {
     });
     let manifestText = JSON.stringify(makeManifest("4"));
     const docker = async (args: readonly string[]) => {
-      if (args[0] === "pull") return `Digest: sha256:${"1".repeat(64)}`;
+      if (args[0] === "image" && args[1] === "pull") return `Digest: sha256:${"1".repeat(64)}`;
       if (args[0] === "image") return `sha256:${"2".repeat(64)}`;
       if (args[0] === "create") {
-        expect(args[1]).toBe(`sha256:${"2".repeat(64)}`);
+        expect(args.slice(0, 3)).toEqual(["create", "--pull=never", `sha256:${"2".repeat(64)}`]);
         return "a".repeat(64);
       }
       if (args[0] === "cp")
@@ -2433,7 +2433,7 @@ describe("administrative release runtime", () => {
     const rootDir = temporaryRoot();
     const effects = createDefaultReleaseEffects(rootDir, {
       runDocker: async (args) => {
-        if (args[0] === "pull") {
+        if (args[0] === "image" && args[1] === "pull") {
           // As the contained runner fails: the daemon's answer is only in its stderr.
           throw Object.assign(new Error("Contained process failed"), {
             stderr:
@@ -2525,7 +2525,7 @@ describe("administrative release runtime", () => {
     const ociDigest = `sha256:${"e".repeat(64)}`;
     const effects = createDefaultReleaseEffects(rootDir, {
       runDocker: async (args) => {
-        if (args[0] === "pull") return `Digest: ${ociDigest}`;
+        if (args[0] === "image" && args[1] === "pull") return `Digest: ${ociDigest}`;
         if (args[0] === "image") return `sha256:${"2".repeat(64)}`;
         if (args[0] === "create") return "a".repeat(64);
         if (args[0] === "cp") {
@@ -3201,7 +3201,9 @@ describe("administrative release runtime", () => {
         expect.objectContaining({ serviceId: "transitous-runner", state: "update_available" }),
       ]);
       for (const service of result.services) expect(service.localImageId).toBeUndefined();
-      expect(calls.some((args) => args[0] === "pull")).toBe(false);
+      expect(
+        calls.some((args) => args[0] === "pull" || (args[0] === "image" && args[1] === "pull")),
+      ).toBe(false);
       // The agent is current from its own image pin alone; no helper image is
       // read from its container environment.
       expect(calls.some((args) => args.some((arg) => arg.includes(".Config.Env")))).toBe(false);

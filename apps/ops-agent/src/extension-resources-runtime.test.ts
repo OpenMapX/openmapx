@@ -327,6 +327,7 @@ describe("the host directory probe", () => {
     await expect(exists("/srv/present", signal())).resolves.toBe(true);
     await expect(exists("/srv/missing", signal())).resolves.toBe(false);
     const creates = seen.filter((args) => args[1] === "create");
+    expect(creates.every((args) => args[2] === "--pull=never")).toBe(true);
     expect(creates.every((args) => args.includes("none") && args.includes("true"))).toBe(true);
     expect(creates.map((args) => args[args.indexOf("--mount") + 1])).toContain(
       "type=bind,source=/srv/present,target=/openmapx-probe,readonly",

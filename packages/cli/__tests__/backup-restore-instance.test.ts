@@ -1797,7 +1797,8 @@ describe("reexecuteInBackupRelease", () => {
     const calls: string[][] = [];
     const docker: coreServices.ReleaseResolutionDocker = async (args) => {
       calls.push([...args]);
-      if (args[0] === "pull") return { stdout: `Digest: ${sha("1")}\n`, stderr: "" };
+      if (args[0] === "image" && args[1] === "pull")
+        return { stdout: `Digest: ${sha("1")}\n`, stderr: "" };
       if (args[0] === "image") return { stdout: `${sha("2")}\n`, stderr: "" };
       if (args[0] === "create") return { stdout: `${"f".repeat(64)}\n`, stderr: "" };
       if (args[0] === "cp") {
@@ -1818,7 +1819,11 @@ describe("reexecuteInBackupRelease", () => {
     const injected = { docker, pull, run: runImage };
     const options = { manifestDigest: canonical(manifest) };
     await expect(reexecuteInBackupRelease(sha("1"), ARGV, options, injected)).resolves.toBe(7);
-    expect(calls[0]).toEqual(["pull", `registry.example.org/fork/release-manifest@${sha("1")}`]);
+    expect(calls[0]).toEqual([
+      "image",
+      "pull",
+      `registry.example.org/fork/release-manifest@${sha("1")}`,
+    ]);
     expect(pull).toHaveBeenCalledWith(`registry.example.org/fork/ops-agent@${sha("d")}`);
     expect(runImage).toHaveBeenCalledWith({
       image: `registry.example.org/fork/ops-agent@${sha("d")}`,
@@ -1834,7 +1839,7 @@ describe("reexecuteInBackupRelease", () => {
     const { docker, calls } = registry(manifest);
     const injected = { docker, pull: async () => undefined, run: async () => 0 };
     await reexecuteInBackupRelease(sha("1"), ARGV, { manifestDigest }, injected);
-    expect(calls[0]).toEqual(["pull", `ghcr.io/openmapx/release-manifest@${sha("1")}`]);
+    expect(calls[0]).toEqual(["image", "pull", `ghcr.io/openmapx/release-manifest@${sha("1")}`]);
   });
 
   it("refuses a manifest of another canonical digest before pulling its image", async () => {

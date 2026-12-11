@@ -2,6 +2,7 @@
  * child the agent recorded for it before the launch. */
 import { join } from "node:path";
 import type { OpsJobState, OpsOperation } from "@openmapx/core/ops";
+import { services } from "@openmapx/core/server";
 import { z } from "zod";
 import type { DockerCommandRunner } from "./release-images";
 import { OpsHostUpdateRequiredError } from "./runtime";
@@ -145,6 +146,7 @@ export function configurationHandoffRunArgs(
     throw Error("Configuration helper launch rejected");
   return [
     "run",
+    services.NO_PULL_FLAG,
     "--detach",
     "--name",
     `openmapx-configuration-handoff-${handoffId}`,

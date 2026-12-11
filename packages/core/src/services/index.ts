@@ -419,6 +419,22 @@ export {
 } from "./extension-state-archive";
 export { readExternalProxyNetwork } from "./external-proxy";
 export {
+  ANONYMOUS_REGISTRY_DIRNAME,
+  anonymousRegistryDirectory,
+  ensureImages,
+  type ImageNeed,
+  ImagePullError,
+  imageNeeds,
+  NO_PULL_FLAG,
+  type PullCredentials,
+  type PullOptions,
+  type PullRunner,
+  prepareAnonymousRegistry,
+  presentImages,
+  pullCredentialsFor,
+  pullImage,
+} from "./image-pull";
+export {
   type ImageStagePlatform,
   imageStagePlatform,
   immutableImageStageReference,

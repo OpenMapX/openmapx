@@ -978,6 +978,25 @@ describe("crash-point engine migrations, backups and probes", () => {
       expect((await invoke(["image", "inspect", "registry.test/api:1"])).code).toBe(0);
     });
   });
+
+  it("keeps present images in a mixed inspect response and supports explicit platform pulls", async () => {
+    await withEngine(async ({ engine, invoke }) => {
+      const local = engine.preload("registry.test/api:1");
+      const answer = await invoke(["image", "inspect", "missing:1", "registry.test/api:1"]);
+      expect(answer.code).toBe(1);
+      expect(JSON.parse(answer.stdout ?? "[]").map((image: { Id: string }) => image.Id)).toEqual([
+        local,
+      ]);
+      expect(answer.stderr).toContain("No such image: missing:1");
+      expect((await invoke(["image", "inspect", local])).code).toBe(0);
+      engine.removeImage("registry.test/api:1");
+      expect((await invoke(["image", "inspect", local])).code).toBe(1);
+      expect(
+        (await invoke(["image", "pull", "--platform", "linux/amd64", "registry.test/api:1"])).code,
+      ).toBe(0);
+      expect((await invoke(["image", "inspect", local])).code).toBe(0);
+    });
+  });
 });
 
 describe("crash-point engine containers started with docker run", () => {

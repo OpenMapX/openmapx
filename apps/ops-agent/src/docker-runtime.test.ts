@@ -21,7 +21,7 @@ import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { testExecution } from "./__fixtures__/execution";
 import {
-  createDockerRuntime,
+  createDockerRuntime as createRuntime,
   recoverInterruptedTrafficMaintenance,
   runContainedLogProcess,
   runContainedProcess,
@@ -30,9 +30,18 @@ import {
 import { dispatchOpsOperation, OpsExecutionFailure } from "./runtime";
 
 const preparedRoots: string[] = [];
+const preparedServices = new Map<string, services.LoadedService[]>();
+function createDockerRuntime(options: Parameters<typeof createRuntime>[0]) {
+  return createRuntime({
+    ...options,
+    loadServices:
+      options.loadServices ?? (async () => preparedServices.get(options.stack.infraDir) ?? []),
+  });
+}
 afterEach(() => {
   vi.unstubAllEnvs();
   for (const root of preparedRoots.splice(0)) rmSync(root, { recursive: true, force: true });
+  preparedServices.clear();
 });
 async function preparedStack(
   ids = ["motis", "postgis", "redis"],
@@ -80,8 +89,10 @@ async function preparedStack(
       serviceSecrets: [],
     },
   });
+  preparedServices.set(infraDir, loaded);
   return {
     revisionId: generation.revisionId,
+    loaded,
     stack: {
       infraDir,
       composePath: services.currentConfigurationFile(infraDir, services.GENERATED_COMPOSE_FILE),
@@ -266,6 +277,103 @@ describe("removing a service this release cannot run", () => {
 });
 
 describe("fixed Docker runtime adapters", () => {
+  it.each([false, true])(
+    "ensures a community target and its dependencies before the first start (registry fails: %s)",
+    async (fails) => {
+      const prepared = await preparedStack(["motis", "postgis"], { motis: ["postgis:healthy"] });
+      const calls: Array<{ args: readonly string[]; config?: string }> = [];
+      const loaded = prepared.loaded.map((service) =>
+        service.manifest.id === "motis"
+          ? { ...service, extension: { id: "demo", approvedGrants: [] } }
+          : service,
+      );
+      const runtime = createDockerRuntime({
+        stack: prepared.stack,
+        fileExists: existsSync,
+        loadServices: async () => loaded,
+        execFile: async (file, args, options) => {
+          calls.push({ args, config: options.env?.DOCKER_CONFIG });
+          if (args.includes("config")) return readPreparedDockerConfig(prepared.stack, file, args);
+          if (args[1] === "inspect" && args.at(-1) === "example/motis:1")
+            throw Error("No such image");
+          if (args[1] === "pull" && fails)
+            throw Object.assign(Error("Docker failed"), {
+              stderr: "denied password=hidden-secret",
+            });
+          return { stdout: "[]\n", stderr: "" };
+        },
+      });
+      const action = dispatchOpsOperation(
+        runtime,
+        {
+          kind: "service.start",
+          serviceId: "motis",
+          expectedConfigurationRevisionId: prepared.revisionId,
+        },
+        context(),
+      );
+      if (fails)
+        await expect(action).rejects.toMatchObject({
+          errorClass: "runtime",
+          failureResult: {
+            diagnostics: {
+              tail: [
+                {
+                  stream: "stderr",
+                  message:
+                    "The image example/motis:1 of demo could not be pulled without credentials. Community images must be publicly pullable.",
+                },
+              ],
+            },
+          },
+        });
+      else await expect(action).resolves.toEqual({ changed: true });
+      const images = calls.filter((call) => call.args[0] === "image");
+      expect(images.map((call) => call.args)).toEqual([
+        ["image", "inspect", "example/postgis:1"],
+        ["image", "inspect", "example/motis:1"],
+        ["image", "pull", "example/motis:1"],
+      ]);
+      expect(images.at(-1)?.config).toBe(
+        `${prepared.stack.infraDir}/state/ops-agent/registry-anonymous`,
+      );
+      if (fails) expect(calls.some((call) => call.args.includes("up"))).toBe(false);
+      else
+        expect(calls.findIndex((call) => call.args.includes("up"))).toBeGreaterThan(
+          calls.findIndex((call) => call.args[1] === "pull"),
+        );
+    },
+  );
+  it("refuses a service start before any Compose effect when its image cannot be pulled", async () => {
+    const prepared = await preparedStack(["motis"]);
+    const calls: string[][] = [];
+    const runtime = createDockerRuntime({
+      stack: prepared.stack,
+      fileExists: existsSync,
+      loadServices: async () => prepared.loaded,
+      execFile: async (file, args) => {
+        calls.push([...args]);
+        if (args.includes("config")) return readPreparedDockerConfig(prepared.stack, file, args);
+        throw Object.assign(new Error("Docker failed"), { stderr: "registry unavailable" });
+      },
+    });
+    await expect(
+      dispatchOpsOperation(
+        runtime,
+        {
+          kind: "service.start",
+          serviceId: "motis",
+          expectedConfigurationRevisionId: prepared.revisionId,
+        },
+        context(),
+      ),
+    ).rejects.toThrow();
+    expect(calls.filter((args) => args.includes("up"))).toEqual([]);
+    expect(calls.filter((args) => args[0] === "image")).toEqual([
+      ["image", "inspect", "example/motis:1"],
+      ["image", "pull", "example/motis:1"],
+    ]);
+  });
   it("starts a coordinator stack explicitly while preserving Data Manager and the executing agent", async () => {
     const prepared = await preparedStack(["motis", "postgis", "data-manager", "ops-agent"]),
       calls: string[][] = [];
@@ -617,6 +725,7 @@ describe("fixed Docker runtime adapters", () => {
       ownedServices,
       execFile: async (file, args) => {
         if (args.includes("config")) return readPreparedDockerConfig(prepared.stack, file, args);
+        if (args[0] === "image") return { stdout: "[]\n", stderr: "" };
         const up = args.slice(args.indexOf("up"));
         ups.push(up);
         const named = namedServices(up);
@@ -883,13 +992,11 @@ describe("fixed Docker runtime adapters", () => {
   });
 
   it("uses fixed container identities for MOTIS effects", async () => {
+    const prepared = await preparedStack(["motis", "motis-staging"]);
     const calls: string[][] = [];
     let listings = 0;
     const runtime = createDockerRuntime({
-      stack: {
-        infraDir: "/trusted",
-        composePath: "/trusted/compose.yml",
-      },
+      stack: prepared.stack,
       fileExists: () => false,
       ownedServices,
       execFile: async (_file, args) => {
@@ -907,15 +1014,15 @@ describe("fixed Docker runtime adapters", () => {
     await dispatchOpsOperation(runtime, { kind: "motis.primary.stop" }, context());
     await dispatchOpsOperation(runtime, { kind: "motis.primary.restart" }, context());
     expect(calls.at(-1)?.slice(-5)).toEqual(["up", "-d", "--force-recreate", "--no-deps", "motis"]);
-    expect(calls[0]).toContain("compose");
-    expect(calls[0]?.slice(-5)).toEqual([
+    expect(calls[0]).toEqual(["image", "inspect", "example/motis-staging:1"]);
+    expect(calls[1]?.slice(-5)).toEqual([
       "up",
       "-d",
       "--force-recreate",
       "--no-deps",
       "motis-staging",
     ]);
-    expect(calls.slice(1, -1)).toEqual([
+    expect(calls.slice(2, -2)).toEqual([
       [
         "container",
         "ls",
@@ -1201,22 +1308,25 @@ describe("fixed Docker runtime adapters", () => {
           "stop",
           "inspect",
           "inspect",
+          "image",
           "run",
           "start",
           "inspect",
         ]);
-        expect(calls[3]).toEqual(
+        expect(calls[3]).toEqual(["image", "inspect", `sha256:${"c".repeat(64)}`]);
+        expect(calls[4]?.slice(0, 2)).toEqual(["run", "--pull=never"]);
+        expect(calls[4]).toEqual(
           expect.arrayContaining([
             "--volumes-from",
             "openmapx-valhalla",
             `sha256:${"c".repeat(64)}`,
           ]),
         );
-        expect(calls[3]?.join(" ")).toContain(
+        expect(calls[4]?.join(" ")).toContain(
           "valhalla_add_predicted_traffic -c /custom_files/valhalla.json /custom_files/predicted-csv/11111111-1111-4111-8111-111111111111",
         );
-        expect(calls[3]?.join(" ")).toContain("valhalla_build_extract");
-        expect(calls[3]?.join(" ")).toContain("valhalla_ways_to_edges");
+        expect(calls[4]?.join(" ")).toContain("valhalla_build_extract");
+        expect(calls[4]?.join(" ")).toContain("valhalla_ways_to_edges");
         expect(existsSync(join(dataRoot, "valhalla", "osm-pbf", ".traffic-maintenance.json"))).toBe(
           false,
         );

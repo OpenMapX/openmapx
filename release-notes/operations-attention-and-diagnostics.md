@@ -368,6 +368,13 @@ available.
 
 ## Who is affected
 
+The operations agent now acquires images through one explicit pull path before
+starting containers. Community image pulls use an empty private Docker
+configuration and never use the host's registry credentials. Community images
+must be publicly pullable. Agent and core helper containers disable Docker's
+implicit pulls, and a missing local image ID refuses the operation instead of
+being treated as a registry reference.
+
 Scripts that read `system.diagnostics` results or parse the output of
 `openmapx check`, clients that submit diagnostics requests, and clients that
 read `attention` or `systemHealth` from `GET /api/admin/overview`. Hosts that

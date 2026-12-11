@@ -506,6 +506,7 @@ describe("ops-agent lifecycle deadlines", () => {
       stack: host.stack,
       fileExists: existsSync,
       ownedServices: host.owned,
+      loadServices: async () => (await host.loadAuthority()).services,
       execFile: async (file, args, options) => {
         if (args[0] !== "stop" && !args.includes("restart") && !args.includes("up"))
           return host.execFile(file, args, options);
