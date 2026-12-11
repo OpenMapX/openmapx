@@ -1036,7 +1036,7 @@ export function mapItinerary(
   supplemented = false,
 ): TripItinerary | null {
   // An itinerary with a leg end MOTIS did not place cannot be drawn or followed.
-  if (!it.legs.every(legIsPlaceable)) return null;
+  if (!it.legs.length || !it.legs.every(legIsPlaceable)) return null;
   const legs = it.legs.map((leg) => mapLeg(instance, leg, datasetEpoch));
   if (context) {
     for (const [index, raw] of it.legs.entries()) {
@@ -1280,6 +1280,9 @@ export async function planTrip(
         epoch: opts?.datasetEpoch ?? "",
       },
     );
+    // A non-2xx response can resolve as an error envelope. Only a usable
+    // primary timetable may stop the planner waterfall with an empty answer.
+    if (!diversified && opts?.throwOnError) throw new Error("MOTIS plan unavailable");
     const data = diversified?.data;
     if (!data?.itineraries?.length && !data?.direct?.length) return null;
 
@@ -1326,6 +1329,13 @@ export async function planTrip(
     const transitItins = (data?.itineraries ?? []).flatMap(normalizeItinerary);
     const directItins = directModes ? (data?.direct ?? []).flatMap(normalizeItinerary) : [];
     const itineraries = [...transitItins, ...directItins];
+    if (
+      opts?.throwOnError &&
+      !itineraries.length &&
+      (data.itineraries.length || (directModes && data.direct?.length))
+    ) {
+      throw new Error("MOTIS returned no usable itineraries");
+    }
 
     const from = data.from;
     const to = data.to;
