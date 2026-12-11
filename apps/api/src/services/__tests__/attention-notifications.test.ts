@@ -207,6 +207,17 @@ describe("planNotificationBatch", () => {
     ).toEqual([claimed()]);
   });
 
+  it("sends at the item's current severity after an escalation dropped back inside the delay", () => {
+    const warning = claimed();
+    const result = plan({
+      claimed: [warning],
+      items: new Map([["storage-low:data", storedItem({ severity: "warning" })]]),
+      openRows: [{ id: "p", attentionKey: "storage-low:data", severity: "critical" }],
+    });
+    expect(result.send).toEqual([warning]);
+    expect(result.cancel).toEqual([]);
+  });
+
   it("sends a key once per batch and applies the stored rate limit per key", () => {
     const first = claimed({ id: "a", occurrence: "1|warning" });
     const second = claimed({ id: "b", occurrence: "2|warning", dueAt: minutesAgo(1) });
@@ -312,13 +323,38 @@ describe("dispatchAttentionNotifications", () => {
     expect(sendMail).not.toHaveBeenCalled();
   });
 
-  it("registers the dispatcher every 30 seconds", () => {
+  it("does nothing once its signal is aborted", async () => {
+    const database = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("the database was used");
+        },
+      },
+    );
+    const readSettings = vi.fn(async () => settings);
+    await expect(
+      dispatchAttentionNotifications({
+        database: database as never,
+        readSettings,
+        signal: AbortSignal.abort(),
+      }),
+    ).resolves.toEqual({ sent: 0, retried: 0, failed: 0, canceled: 0 });
+    expect(readSettings).not.toHaveBeenCalled();
+  });
+
+  it("registers the dispatcher every 30 seconds and passes the run's signal", async () => {
     registerAttentionNotifications();
     expect(registerPeriodicTask).toHaveBeenCalledExactlyOnceWith({
       name: "attention-notifications",
       intervalMs: 30_000,
       run: expect.any(Function),
     });
+    resolveSetting.mockResolvedValue("off");
+    mailConfigured.mockResolvedValue(false);
+    const [task] = registerPeriodicTask.mock.calls[0] ?? [];
+    await task.run({ signal: AbortSignal.abort() });
+    expect(resolveSetting).not.toHaveBeenCalled();
   });
 });
 

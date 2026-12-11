@@ -1173,6 +1173,80 @@ dbDescribe("stored attention list", () => {
       expect(sendEmail.mock.calls[0]?.[0].text).toContain("Critical: Disk space low (data)");
     });
 
+    it("sends one warning when an escalation drops back inside the delay", async () => {
+      await admins("a@example.net");
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(180_000);
+      await raiseAttention(disk("critical"), fixture.db);
+      advance(60_000);
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(60_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({
+        sent: 2,
+        canceled: 0,
+      });
+      expect(sendWebhook.mock.calls[0]?.[1].items).toEqual([
+        expect.objectContaining({ severity: "warning" }),
+      ]);
+      expect(sendEmail.mock.calls[0]?.[0].text).toContain("Warning: Disk space low (data)");
+      advance(180_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({
+        sent: 0,
+        canceled: 2,
+      });
+      expect((await rows({ severity: "critical" })).map((row) => row.last_error_code)).toEqual([
+        "downgraded",
+        "downgraded",
+      ]);
+      expect(sendWebhook).toHaveBeenCalledTimes(1);
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the webhook delivering when the mail channel throws, and retries the mail to failure", async () => {
+      const recipients = vi.fn(async () => {
+        throw new Error("recipients unavailable");
+      });
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(300_000);
+      expect(await dispatchAttentionNotifications({ ...deps(), recipients })).toMatchObject({
+        sent: 1,
+        retried: 1,
+      });
+      expect(await rows({ channel: "email" })).toEqual([
+        expect.objectContaining({ status: "retryable", attempts: 1, last_error_code: "ERROR" }),
+      ]);
+      expect(await rows({ channel: "webhook" })).toEqual([
+        expect.objectContaining({ status: "sent" }),
+      ]);
+      for (const wait of [60_000, 120_000, 240_000, 480_000]) {
+        advance(wait);
+        await dispatchAttentionNotifications({ ...deps(), recipients });
+      }
+      expect(await rows({ channel: "email", key: "storage-low:data" })).toEqual([
+        expect.objectContaining({ status: "failed", attempts: 5 }),
+      ]);
+      expect(await keys()).toContain("notification-delivery-failing:email");
+    });
+
+    it("stops before the next recipient and channel once aborted, and requeues the claim when stale", async () => {
+      await admins("a@example.net", "b@example.net");
+      const controller = new AbortController();
+      sendEmail.mockImplementation(async () => controller.abort());
+      await raiseAttention(disk("warning"), fixture.db);
+      advance(300_000);
+      await dispatchAttentionNotifications({ ...deps(), signal: controller.signal });
+      expect(sendEmail).toHaveBeenCalledTimes(1);
+      expect(sendWebhook).not.toHaveBeenCalled();
+      expect((await rows()).map((row) => [row.channel, row.status])).toEqual([
+        ["email", "sending"],
+        ["webhook", "pending"],
+      ]);
+      sendEmail.mockReset().mockResolvedValue(undefined);
+      advance(301_000);
+      expect(await dispatchAttentionNotifications(deps())).toMatchObject({ sent: 2 });
+      expect(sendEmail).toHaveBeenCalledTimes(2);
+    });
+
     it("sends nothing for an item that resolves within five minutes", async () => {
       await raiseAttention(disk("warning"), fixture.db);
       await resolveAttention("storage-low:data", fixture.db);

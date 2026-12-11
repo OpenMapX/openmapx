@@ -258,8 +258,10 @@ who has an address and is not banned, in the instance's default language, with
 one line per problem (severity and title, links and personal data removed,
 never the detail) and a link to `https://<DOMAIN>/admin`. Mail is recorded in
 the disclosure ledger as `admin-operations-alert`. A failed or partial send is
-retried after 1, 2, 4 and 8 minutes, so an administrator may receive a
-message twice. After the last retry the dispatcher raises
+retried after 1, 2, 4 and 8 minutes. A batch counts as sent only when every
+mail of it was accepted, so when one administrator's address is refused, the
+other administrators receive the same message again on each retry, up to five
+times. After the last retry the dispatcher raises
 `notification-delivery-failing:<channel>`, notified only on the other channel,
 and the next successful batch on that channel clears it. Without a recipient
 the mail notifications are cancelled. While the notification settings cannot

@@ -151,7 +151,8 @@ export interface NotifiedItem {
 /**
  * Splits one channel's claimed rows into those to send and those to cancel.
  * Higher severities are decided first, so a lower row is superseded only by a
- * higher row that is itself sent or still waits; a key is sent once per batch.
+ * higher row that is itself sent, or still waits and does not exceed the
+ * item's current severity; a key is sent once per batch.
  */
 export function planNotificationBatch(input: {
   claimed: readonly ClaimedNotification[];
@@ -174,11 +175,17 @@ export function planNotificationBatch(input: {
   for (const row of ordered) {
     const sameKey = (other: { id: string; attentionKey: string }) =>
       other.attentionKey === row.attentionKey && other.id !== row.id;
+    const item = input.items.get(row.attentionKey);
+    // A higher row above the item's current severity will be canceled as
+    // downgraded, so it cannot stand in for this one.
+    const itemRank = item ? rank(item.severity) : -1;
     const higherOpenRow = [...input.openRows, ...send].some(
-      (other) => sameKey(other) && rank(other.severity) > rank(row.severity),
+      (other) =>
+        sameKey(other) &&
+        rank(other.severity) > rank(row.severity) &&
+        rank(other.severity) <= itemRank,
     );
     const sentInBatch = send.find(sameKey);
-    const item = input.items.get(row.attentionKey);
     const reason = cancelReason({
       row,
       item: item
@@ -245,6 +252,9 @@ export interface DispatchOptions {
   /** Webhook rows are claimed only when a sender is given. */
   sendWebhook?: WebhookSender;
   readSettings?: () => Promise<NotificationSettings>;
+  recipients?: typeof adminRecipients;
+  /** Once aborted, no further recipient or channel is sent; claimed rows are requeued when stale. */
+  signal?: AbortSignal;
 }
 
 export interface DispatchCounts {
@@ -281,6 +291,7 @@ export async function dispatchAttentionNotifications(
   options: DispatchOptions = {},
 ): Promise<DispatchCounts> {
   const counts: DispatchCounts = { sent: 0, retried: 0, failed: 0, canceled: 0 };
+  if (options.signal?.aborted) return counts;
   let settings: NotificationSettings;
   try {
     settings = await (options.readSettings ?? readNotificationSettings)();
@@ -293,7 +304,8 @@ export async function dispatchAttentionNotifications(
     return counts;
   }
   const database = options.database ?? defaultDb;
-  const at = (options.now ?? (() => new Date()))();
+  const clock = options.now ?? (() => new Date());
+  const at = clock();
 
   await database
     .update(attentionNotification)
@@ -313,22 +325,61 @@ export async function dispatchAttentionNotifications(
 
   const channels: NotificationChannel[] = options.sendWebhook ? ["email", "webhook"] : ["email"];
   for (const channel of channels) {
-    await dispatchChannel(channel, { ...options, database, settings, at, newestRestoreAt }, counts);
+    if (options.signal?.aborted) break;
+    // One channel's failure must not keep the other from delivering.
+    try {
+      await dispatchChannel(
+        channel,
+        { ...options, database, settings, at, clock, newestRestoreAt },
+        counts,
+      );
+    } catch (error) {
+      warn(`Notifications by ${channel} could not be dispatched`, error);
+    }
   }
   return counts;
 }
 
+type DeliveryOutcome = { ok: true } | { ok: false; code: string };
+
+interface ChannelContext extends DispatchOptions {
+  database: typeof defaultDb;
+  settings: NotificationSettings;
+  at: Date;
+  clock: () => Date;
+  newestRestoreAt: Date | null;
+}
+
+/**
+ * Claims one channel's due rows and delivers them. A throw after the claim
+ * counts as a failed send of every row not yet settled, so retries, `failed`
+ * and `too-old` apply instead of a stale claim requeued forever.
+ */
 async function dispatchChannel(
   channel: NotificationChannel,
-  context: DispatchOptions & {
-    database: typeof defaultDb;
-    settings: NotificationSettings;
-    at: Date;
-    newestRestoreAt: Date | null;
-  },
+  context: ChannelContext,
   counts: DispatchCounts,
 ): Promise<void> {
-  const { database, settings, at } = context;
+  const claimed = await claimDue(channel, context);
+  if (claimed.length === 0) return;
+  let pending: readonly ClaimedNotification[] = claimed;
+  let outcome: DeliveryOutcome | null;
+  try {
+    outcome = await planAndSend(channel, claimed, context, counts, (send) => {
+      pending = send;
+    });
+  } catch (error) {
+    outcome = { ok: false, code: errorNameCode(error, "NOTIFICATION_DELIVERY_FAILED") };
+  }
+  if (outcome === null) return;
+  await settle(channel, pending, outcome, context, counts);
+}
+
+async function claimDue(
+  channel: NotificationChannel,
+  context: ChannelContext,
+): Promise<ClaimedNotification[]> {
+  const { database, at } = context;
   const due = await database
     .select({ id: attentionNotification.id })
     .from(attentionNotification)
@@ -341,14 +392,15 @@ async function dispatchChannel(
     )
     .orderBy(asc(attentionNotification.dueAt), asc(attentionNotification.createdAt))
     .limit(NOTIFICATION_BATCH_SIZE);
-  if (due.length === 0) return;
+  if (due.length === 0) return [];
   // The status guard makes the claim a compare-and-set against other runs.
+  // The claim time, not the run's start, dates the claim for the stale rule.
   const claimedRows = await database
     .update(attentionNotification)
     .set({
       status: "sending",
       attempts: sql`${attentionNotification.attempts} + 1`,
-      updatedAt: at,
+      updatedAt: context.clock(),
     })
     .where(
       and(
@@ -360,8 +412,7 @@ async function dispatchChannel(
       ),
     )
     .returning();
-  if (claimedRows.length === 0) return;
-  const claimed: ClaimedNotification[] = claimedRows.map((row) => ({
+  return claimedRows.map((row) => ({
     id: row.id,
     attentionKey: row.attentionKey,
     occurrence: row.occurrence,
@@ -371,6 +422,21 @@ async function dispatchChannel(
     dueAt: toDate(row.dueAt),
     createdAt: toDate(row.createdAt),
   }));
+}
+
+/**
+ * Cancels the rows a rule stops and sends the rest. Null when nothing is left
+ * to settle: every row was canceled, or the run was aborted mid-batch and the
+ * stale rule requeues its claims.
+ */
+async function planAndSend(
+  channel: NotificationChannel,
+  claimed: readonly ClaimedNotification[],
+  context: ChannelContext,
+  counts: DispatchCounts,
+  onPlanned: (send: readonly ClaimedNotification[]) => void,
+): Promise<DeliveryOutcome | null> {
+  const { database, settings, at } = context;
   const keys = [...new Set(claimed.map((row) => row.attentionKey))];
   const claimedIds = new Set(claimed.map((row) => row.id));
 
@@ -454,7 +520,8 @@ async function dispatchChannel(
     byReason.set(reason, [...(byReason.get(reason) ?? []), row.id]);
   for (const [reason, ids] of byReason)
     counts.canceled += await cancelRows(database, ids, reason, at);
-  if (send.length === 0) return;
+  onPlanned(send);
+  if (send.length === 0) return null;
 
   const scrubContext = {
     domain: process.env.DOMAIN,
@@ -470,9 +537,9 @@ async function dispatchChannel(
     };
   });
 
-  let outcome: { ok: true } | { ok: false; code: string };
+  let outcome: DeliveryOutcome;
   if (channel === "email") {
-    const recipients = await adminRecipients(database, at);
+    const recipients = await (context.recipients ?? adminRecipients)(database, at);
     if (recipients.length === 0) {
       counts.canceled += await cancelRows(
         database,
@@ -480,11 +547,12 @@ async function dispatchChannel(
         "no_recipients",
         at,
       );
-      return;
+      return null;
     }
     const mail = notificationEmail(entries, process.env.DOMAIN);
     outcome = { ok: true };
     for (const recipient of recipients) {
+      if (context.signal?.aborted) return null;
       try {
         await (context.sendEmail ?? sendMail)({
           to: recipient.email,
@@ -498,7 +566,7 @@ async function dispatchChannel(
   } else {
     const url = settings.webhookUrl;
     const sender = context.sendWebhook;
-    if (!url || !sender) return;
+    if (!url || !sender || context.signal?.aborted) return null;
     try {
       outcome = await sender(url, {
         batchId: uuidv7(),
@@ -515,7 +583,19 @@ async function dispatchChannel(
       outcome = { ok: false, code: errorNameCode(error, "NOTIFICATION_DELIVERY_FAILED") };
     }
   }
+  return outcome;
+}
 
+/** Marks a batch sent, or retryable or failed, and raises or resolves the channel's failure item. */
+async function settle(
+  channel: NotificationChannel,
+  send: readonly ClaimedNotification[],
+  outcome: DeliveryOutcome,
+  context: ChannelContext,
+  counts: DispatchCounts,
+): Promise<void> {
+  const { database, at } = context;
+  if (send.length === 0) return;
   const failingKey = `${DELIVERY_FAILING}:${channel}`;
   if (outcome.ok) {
     const sent = await database
@@ -585,8 +665,8 @@ export function registerAttentionNotifications(): void {
   registerPeriodicTask({
     name: NOTIFICATIONS_TASK,
     intervalMs: NOTIFICATIONS_INTERVAL_MS,
-    run: async () => {
-      await dispatchAttentionNotifications();
+    run: async ({ signal }) => {
+      await dispatchAttentionNotifications({ signal });
     },
   });
 }
