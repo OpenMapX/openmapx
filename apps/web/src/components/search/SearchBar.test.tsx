@@ -416,6 +416,101 @@ describe("SearchBar", () => {
     expect(screen.queryByText(/search\.fromMapCenter/)).toBeNull();
   });
 
+  it.each(["settle", "edit", "replace", "blur"])(
+    "only submits a stop for its settled query and original search session (%s)",
+    async (action) => {
+      vi.useFakeTimers();
+      const onPick = vi.fn();
+      const request = {
+        initialQuery: "Berlin",
+        placeholder: "directions.chooseDestination",
+        onPick,
+      };
+      useAutocompleteMock.mockImplementation((q: string) => ({
+        data: [
+          {
+            id: q,
+            label: q,
+            type: "region",
+            coordinates: q === "Berlin" ? [13.405, 52.52] : [9.99, 53.55],
+          },
+        ],
+        isFetching: false,
+      }));
+      try {
+        useDirectionsStore.getState().open();
+        useStopSearchStore.getState().open(request);
+        renderBar();
+        const input = screen.getByLabelText("search.ariaLabel");
+        await act(async () => vi.advanceTimersByTime(200));
+        expect(screen.getByRole("option", { name: /Berlin/ })).toBeTruthy();
+        fireEvent.change(input, { target: { value: "Hamburg" } });
+        expect(screen.queryByRole("option", { name: /Berlin/ })).toBeNull();
+        fireEvent.submit(input.closest("form") as HTMLFormElement);
+        expect(onPick).not.toHaveBeenCalled();
+        if (action === "edit") fireEvent.change(input, { target: { value: "Bonn" } });
+        if (action === "replace")
+          act(() => useStopSearchStore.getState().open({ ...request, initialQuery: "Hamburg" }));
+        if (action === "blur") fireEvent.blur(input);
+        await act(async () => vi.advanceTimersByTime(3000));
+        if (action === "settle") {
+          expect(onPick).toHaveBeenCalledExactlyOnceWith({
+            coordinates: [9.99, 53.55],
+            label: "Hamburg",
+          });
+        } else expect(onPick).not.toHaveBeenCalled();
+        expect(launchTextSearch).not.toHaveBeenCalled();
+      } finally {
+        act(() => {
+          useStopSearchStore.getState().close();
+          useDirectionsStore.getState().close();
+        });
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("resolves a short Plus Code against the edited city before choosing the stop", async () => {
+    vi.useFakeTimers();
+    const onPick = vi.fn();
+    useGeocodingMock.mockImplementation((q: string) => ({
+      data:
+        q === "Berlin"
+          ? [{ coordinates: [13.405, 52.52] }]
+          : q === "Hamburg"
+            ? [{ coordinates: [9.99, 53.55] }]
+            : [],
+    }));
+    try {
+      useDirectionsStore.getState().open();
+      useStopSearchStore.getState().open({
+        initialQuery: "9C3W+5V Berlin",
+        placeholder: "directions.chooseDestination",
+        onPick,
+      });
+      renderBar();
+      const input = screen.getByLabelText("search.ariaLabel");
+      await act(async () => vi.advanceTimersByTime(600));
+      expect(screen.getByRole("option", { name: /Berlin/ })).toBeTruthy();
+      fireEvent.change(input, { target: { value: "9C3W+5V Hamburg" } });
+      fireEvent.submit(input.closest("form") as HTMLFormElement);
+      expect(onPick).not.toHaveBeenCalled();
+      await act(async () => vi.advanceTimersByTime(250));
+      expect(onPick).not.toHaveBeenCalled();
+      await act(async () => vi.advanceTimersByTime(500));
+      expect(onPick).toHaveBeenCalledExactlyOnceWith({
+        label: "9C3W+5V Hamburg",
+        coordinates: [expect.closeTo(10, 0), expect.closeTo(53.55, 0)],
+      });
+    } finally {
+      act(() => {
+        useStopSearchStore.getState().close();
+        useDirectionsStore.getState().close();
+      });
+      vi.useRealTimers();
+    }
+  });
+
   it("chooses a trip stop for directions instead of opening the place", async () => {
     useSearchSuggestionsMock.mockReturnValue({
       data: aggregateResponse([
