@@ -52,6 +52,7 @@ beforeEach(() => {
     ["community/demo:1", id("c")],
   ]);
   vi.stubEnv("DOCKER_CONFIG", "/operator/docker");
+  vi.stubEnv("DOCKER_CONTEXT", undefined);
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -98,6 +99,20 @@ it("pulls a community service's image without the host's Docker configuration", 
     services.anonymousRegistryDirectory(infraDir),
   );
   expect(pullConfigs[pulls.indexOf("example/data-manager:1")]).toBe("/operator/docker");
+});
+
+it("names each image it could not pull in a warning, a community one by the rule", async () => {
+  pullable.delete("community/demo:1");
+  const warnings: string[] = [];
+  await pulledImageIds(
+    { ...references, demo: "community/demo:1" },
+    [...loaded, { manifest: { id: "demo" }, extension: { id: "demo" } } as services.LoadedService],
+    { infraDir, warn: (message) => warnings.push(message) },
+  );
+  expect(warnings).toEqual([
+    "The image example/local-ai:dev could not be pulled: manifest unknown",
+    "The image community/demo:1 of demo could not be pulled without credentials. Community images must be publicly pullable.",
+  ]);
 });
 
 it("pulls nothing when every image is present", async () => {

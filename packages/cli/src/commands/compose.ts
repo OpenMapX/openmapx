@@ -414,7 +414,11 @@ export async function renderComposeWithWriter(
   const committed = await writer.commit({
     release,
     imageIds: opts.pullMissingImages
-      ? (references) => pulledImageIds(references, registry.list())
+      ? (references) =>
+          pulledImageIds(references, registry.list(), {
+            infraDir: paths.infraDir,
+            warn: log.warn,
+          })
       : localImageIds,
     ...(mounts ? { containerBindMounts: mounts } : {}),
     ...(selected && selected !== "none" ? { releaseServiceFiles: selected.files } : {}),

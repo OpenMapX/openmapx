@@ -205,7 +205,7 @@ function operatorFiles(): string[] {
   );
 }
 
-function defaultDeps(rootDir: string): RestoreInstanceDeps {
+export function defaultDeps(rootDir: string): RestoreInstanceDeps {
   return {
     docker: async (args) => {
       const result = await execa("docker", [...args], {

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { services } from "@openmapx/core/server";
 import { execa } from "execa";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   ensureBuildImages,
   ensureComposeImages,
@@ -16,6 +16,14 @@ import {
 vi.mock("execa", () => ({ execa: vi.fn() }));
 
 const roots: string[] = [];
+beforeEach(() => {
+  // A Docker configuration without a current context, whatever this machine's is.
+  const config = mkdtempSync(join(tmpdir(), "openmapx-cli-docker-config-"));
+  roots.push(config);
+  vi.stubEnv("DOCKER_CONFIG", config);
+  vi.stubEnv("DOCKER_HOST", undefined);
+  vi.stubEnv("DOCKER_CONTEXT", undefined);
+});
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.mocked(execa).mockReset();
@@ -178,4 +186,78 @@ it("passes exactly the environment it is given to Docker", async () => {
   expect([file, args]).toEqual(["docker", ["image", "pull", "community/demo:1"]]);
   expect(options.env).toEqual({ PATH: "/usr/bin", DOCKER_CONFIG: "/anonymous" });
   expect(options.extendEnv).toBe(false);
+});
+
+/** Docker answering `context inspect` with `endpoint`, or failing it when null. */
+function contextDocker(endpoint: string | null) {
+  vi.mocked(execa).mockImplementation((async (_file: string, args: string[]) =>
+    args[0] === "context"
+      ? endpoint === null
+        ? { exitCode: 1, stdout: "", stderr: "context not found" }
+        : { exitCode: 0, stdout: `${endpoint}\n`, stderr: "" }
+      : { exitCode: 0, stdout: "", stderr: "" }) as never);
+}
+const contextCalls = () =>
+  (vi.mocked(execa).mock.calls as unknown as Array<[string, string[], { env: NodeJS.ProcessEnv }]>)
+    .map(([, args, options]) => ({ args, env: options.env }))
+    .filter(({ args }) => args[0] === "context");
+
+it.each([
+  ["DOCKER_CONTEXT", "colima"],
+  ["the configuration's current context", "colima"],
+])(
+  "pulls a community image anonymously on the endpoint of the context %s selects",
+  async (source, context) => {
+    const { paths, infraDir, loaded } = fixture();
+    const hostConfig = process.env.DOCKER_CONFIG as string;
+    if (source === "DOCKER_CONTEXT") vi.stubEnv("DOCKER_CONTEXT", context);
+    else
+      writeFileSync(join(hostConfig, "config.json"), JSON.stringify({ currentContext: context }));
+    contextDocker("unix:///Users/operator/.colima/default/docker.sock");
+    const { calls, run } = recorder();
+    await ensureComposeImages(["demo"], { withDependencies: false, paths, loaded, run });
+    // Resolved once, with the host's configuration, through an indexed template.
+    expect(contextCalls()).toEqual([
+      {
+        args: ["context", "inspect", "--format", '{{(index .Endpoints "docker").Host}}', context],
+        env: expect.objectContaining({ DOCKER_CONFIG: hostConfig }),
+      },
+    ]);
+    const pull = calls.find(({ args }) => args[1] === "pull");
+    expect(pull?.env.DOCKER_CONFIG).toBe(services.anonymousRegistryDirectory(infraDir));
+    expect(pull?.env.DOCKER_HOST).toBe("unix:///Users/operator/.colima/default/docker.sock");
+    expect(pull?.env.DOCKER_CONTEXT).toBeUndefined();
+    // The inspection before it reaches the same daemon.
+    expect(calls[0]?.env.DOCKER_HOST).toBe("unix:///Users/operator/.colima/default/docker.sock");
+  },
+);
+
+it("refuses an anonymous pull when the active context cannot be resolved", async () => {
+  const { paths, loaded } = fixture();
+  vi.stubEnv("DOCKER_CONTEXT", "gone");
+  contextDocker(null);
+  const { calls, run } = recorder();
+  await expect(
+    ensureComposeImages(["demo"], { withDependencies: false, paths, loaded, run }),
+  ).rejects.toThrow(
+    "The Docker endpoint of the active context gone could not be resolved, so community images cannot be pulled without credentials on it.",
+  );
+  expect(calls).toEqual([]);
+});
+
+it.each([
+  [
+    "DOCKER_HOST is set",
+    { DOCKER_HOST: "tcp://127.0.0.1:2375", DOCKER_CONTEXT: "colima" },
+    ["demo"],
+  ],
+  ["the context is the default", { DOCKER_CONTEXT: "default" }, ["demo"]],
+  ["every image is built-in", { DOCKER_CONTEXT: "colima" }, ["postgis"]],
+])("resolves no context when %s", async (_case, env, ids) => {
+  const { paths, loaded } = fixture();
+  for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+  contextDocker(null);
+  const { run } = recorder(() => true);
+  await ensureComposeImages(ids, { withDependencies: false, paths, loaded, run });
+  expect(contextCalls()).toEqual([]);
 });

@@ -5,6 +5,7 @@
  * image never sees the credentials of the operator's shell.
  */
 import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { services } from "@openmapx/core/server";
 import { execa } from "execa";
 import { parse } from "yaml";
@@ -40,6 +41,51 @@ export const imagePullRunner: services.PullRunner = async (args, options) => {
   return { exitCode: result.exitCode ?? 1, stderr: String(result.stderr ?? "") };
 };
 
+/** The Docker context the CLI's commands use: `DOCKER_CONTEXT`, else the configuration's `currentContext`. */
+function activeDockerContext(env: NodeJS.ProcessEnv): string | null {
+  if (env.DOCKER_CONTEXT) return env.DOCKER_CONTEXT;
+  const directory = env.DOCKER_CONFIG || (env.HOME ? join(env.HOME, ".docker") : null);
+  if (!directory) return null;
+  try {
+    const config = JSON.parse(readFileSync(join(directory, "config.json"), "utf8")) as unknown;
+    const current = (config as { currentContext?: unknown } | null)?.currentContext;
+    return typeof current === "string" && current ? current : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The environment for pulls of `needs`. An anonymous pull replaces
+ * `DOCKER_CONFIG`, and with it the Docker context the configuration selects,
+ * so under a context other than `default` the context's endpoint is resolved
+ * once, with the host's configuration, and named in `DOCKER_HOST`: the pull
+ * reaches the daemon the inspection and the start use. A context that cannot
+ * be resolved refuses the pull.
+ */
+export async function imagePullEnvironmentFor(
+  needs: readonly services.ImageNeed[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<NodeJS.ProcessEnv> {
+  const result = imagePullEnvironment(env);
+  if (result.DOCKER_HOST || !needs.some((need) => need.credentials === "anonymous")) return result;
+  const context = activeDockerContext(result);
+  if (!context || context === "default") return result;
+  const inspected = await execa(
+    "docker",
+    ["context", "inspect", "--format", '{{(index .Endpoints "docker").Host}}', context],
+    { ...cliProcessOptions(15_000), env: result, extendEnv: false, reject: false },
+  );
+  const host = String(inspected.stdout ?? "").trim();
+  if (inspected.exitCode !== 0 || !host || host === "<no value>")
+    throw new Error(
+      `The Docker endpoint of the active context ${context} could not be resolved, so community images cannot be pulled without credentials on it. Set DOCKER_HOST to the context's endpoint, or use the default context.`,
+    );
+  const pinned: NodeJS.ProcessEnv = { ...result, DOCKER_HOST: host };
+  delete pinned.DOCKER_CONTEXT;
+  return pinned;
+}
+
 export interface ImageAcquisitionOptions {
   infraDir?: string;
   run?: services.PullRunner;
@@ -47,10 +93,13 @@ export interface ImageAcquisitionOptions {
   signal?: AbortSignal;
 }
 
-function pullOptions(options: ImageAcquisitionOptions): services.PullOptions {
+async function pullOptions(
+  options: ImageAcquisitionOptions,
+  needs: readonly services.ImageNeed[],
+): Promise<services.PullOptions> {
   return {
     infraDir: options.infraDir ?? repoPaths().infraDir,
-    env: imagePullEnvironment(),
+    env: await imagePullEnvironmentFor(needs),
     run: options.run ?? imagePullRunner,
     ...(options.platform ? { platform: options.platform } : {}),
     ...(options.signal ? { signal: options.signal } : {}),
@@ -61,14 +110,12 @@ function pullOptions(options: ImageAcquisitionOptions): services.PullOptions {
  * Makes built-in images present, pulling the missing ones with the host's
  * configuration. A host pull reads no instance state, so none is located.
  */
-export function ensureHostImages(
+export async function ensureHostImages(
   images: readonly string[],
   options: ImageAcquisitionOptions = {},
 ): Promise<{ pulled: string[] }> {
-  return services.ensureImages(
-    images.map((image) => ({ image, credentials: "host" as const })),
-    pullOptions({ infraDir: "", ...options }),
-  );
+  const needs = images.map((image) => ({ image, credentials: "host" as const }));
+  return services.ensureImages(needs, await pullOptions({ infraDir: "", ...options }, needs));
 }
 
 /** The registered services, whose `extension` decides each image's credentials. */
@@ -124,7 +171,7 @@ export async function ensureComposeImages(
   options: ComposeImageOptions,
 ): Promise<{ pulled: string[] }> {
   const { needs, infraDir } = await composeNeeds(serviceIds, options);
-  return services.ensureImages(needs, pullOptions({ infraDir, ...options }));
+  return services.ensureImages(needs, await pullOptions({ infraDir, ...options }, needs));
 }
 
 /**
@@ -140,7 +187,7 @@ export async function pullComposeImages(
     ...options,
     withDependencies: false,
   });
-  const pull = pullOptions({ infraDir, ...options });
+  const pull = await pullOptions({ infraDir, ...options }, needs);
   const pulled: string[] = [];
   for (const need of needs) {
     if (/^sha256:[a-f0-9]{64}$/i.test(need.image)) {
@@ -163,13 +210,16 @@ export async function pullComposeImages(
  */
 export async function ensureReferencedImages(
   references: readonly string[],
-  options: ImageAcquisitionOptions & { loaded?: readonly services.LoadedService[] } = {},
+  options: ImageAcquisitionOptions & {
+    infraDir: string;
+    loaded?: readonly services.LoadedService[];
+  },
 ): Promise<{ pulled: string[] }> {
-  const loaded = options.loaded ?? (await registeredImageSources());
-  return services.ensureImages(
-    references.map((reference) => services.imageNeedForReference(reference, loaded)),
-    pullOptions(options),
-  );
+  // The instance whose generation lists them: its registry, its anonymous configuration.
+  const loaded =
+    options.loaded ?? (await registeredImageSources(resolve(options.infraDir, "..", "..")));
+  const needs = references.map((reference) => services.imageNeedForReference(reference, loaded));
+  return services.ensureImages(needs, await pullOptions(options, needs));
 }
 
 type BuildRunner = (

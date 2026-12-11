@@ -6,7 +6,7 @@
  * container, so a later command can tell that a killed attempt is gone.
  */
 import { randomUUID } from "node:crypto";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
   leaseStoreDirectory,
@@ -93,7 +93,8 @@ export interface HostReleaseAttemptDeps {
   serviceIds(): Promise<string[]>;
   generationImages(infraDir: string, revisionId: string): Promise<string[]>;
   imagePresent(reference: string): Promise<boolean>;
-  pullImage(reference: string, signal: AbortSignal): Promise<void>;
+  /** Makes `reference` of the instance at `infraDir` present. */
+  pullImage(reference: string, signal: AbortSignal, infraDir: string): Promise<void>;
   storage(infraDir: string): Promise<StorageStatus | Unavailable>;
   revertRefusal: typeof revertRefusal;
   /** Whether the launcher container of a killed attempt still runs; Docker's answer by default. */
@@ -191,7 +192,7 @@ export async function startAgentContainer(infraDir: string): Promise<number> {
   return leasedHostEffect("release.agent-start", ["ops-agent"], async () => {
     await ensureComposeImages(["ops-agent"], {
       withDependencies: false,
-      paths: { infraDir, composePath },
+      paths: { root: resolve(infraDir, "..", ".."), infraDir, composePath },
     });
     const result = await execa(
       "docker",
@@ -229,11 +230,18 @@ async function hostPlatform(): Promise<string> {
  * Makes one image a generation lists present, pulling it for the host's
  * platform when missing, bounded by the pull bound. The registered service of
  * its repository decides the credentials: a community image, or one no
- * registered service names, is pulled without the host's.
+ * registered service names, is pulled without the host's. `infraDir` is the
+ * instance whose generation lists it: its registry decides, and its
+ * anonymous configuration is used.
  */
-export async function pullGenerationImage(reference: string, signal: AbortSignal): Promise<void> {
+export async function pullGenerationImage(
+  reference: string,
+  signal: AbortSignal,
+  infraDir: string,
+): Promise<void> {
   const platform = await hostPlatform();
   await ensureReferencedImages([reference], {
+    infraDir,
     platform,
     signal,
     run: (args, options) =>
@@ -416,7 +424,7 @@ async function pullTargetImages(
     signal.throwIfAborted();
     deps.print(`Pulling ${reference}`);
     try {
-      await deps.pullImage(reference, signal);
+      await deps.pullImage(reference, signal, infraDir);
     } catch (error) {
       throw new Error(
         `The image ${reference} could not be pulled, so the update was left as it is: ${error instanceof Error ? error.message : String(error)}`,

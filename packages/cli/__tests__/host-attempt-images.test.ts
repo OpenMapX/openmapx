@@ -17,6 +17,7 @@ vi.mock("../src/lib/host-effect", async (original) => ({
 
 const DIGEST = `sha256:${"b".repeat(64)}`;
 let root: string;
+let other: string;
 let infraDir: string;
 let present: Set<string>;
 const docker: Array<{ args: string[]; config: string | undefined }> = [];
@@ -37,8 +38,13 @@ beforeEach(() => {
     mkdirSync(join(root, "services", id), { recursive: true });
     writeFileSync(join(root, "services", id, "service.json"), JSON.stringify(manifest(id, image)));
   }
-  vi.stubEnv("OPENMAPX_ROOT_DIR", root);
+  // Another instance is this process's default; the caller's instance must decide.
+  other = mkdtempSync(join(tmpdir(), "openmapx-host-attempt-other-"));
+  writeFileSync(join(other, "pnpm-workspace.yaml"), "packages: []\n");
+  mkdirSync(join(other, "infra", "docker"), { recursive: true });
+  vi.stubEnv("OPENMAPX_ROOT_DIR", other);
   vi.stubEnv("DOCKER_CONFIG", "/operator/docker");
+  vi.stubEnv("DOCKER_CONTEXT", undefined);
   present = new Set();
   docker.length = 0;
   vi.mocked(execa)
@@ -64,13 +70,14 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
+  rmSync(other, { recursive: true, force: true });
 });
 
 it("pulls a missing generation image for the host's platform with the credentials of its service", async () => {
   const builtIn = `ghcr.io/openmapx/api@${DIGEST}`;
   const retired = `retired.example/engine@${DIGEST}`;
-  await pullGenerationImage(builtIn, new AbortController().signal);
-  await pullGenerationImage(retired, new AbortController().signal);
+  await pullGenerationImage(builtIn, new AbortController().signal, infraDir);
+  await pullGenerationImage(retired, new AbortController().signal, infraDir);
   const pulls = docker.filter(({ args }) => args[1] === "pull");
   expect(pulls.map(({ args }) => args)).toEqual([
     ["image", "pull", "--platform", "linux/amd64", builtIn],
@@ -85,7 +92,11 @@ it("pulls a missing generation image for the host's platform with the credential
 
 it("pulls nothing for a generation image already present", async () => {
   present.add(`ghcr.io/openmapx/api@${DIGEST}`);
-  await pullGenerationImage(`ghcr.io/openmapx/api@${DIGEST}`, new AbortController().signal);
+  await pullGenerationImage(
+    `ghcr.io/openmapx/api@${DIGEST}`,
+    new AbortController().signal,
+    infraDir,
+  );
   expect(docker.some(({ args }) => args[1] === "pull")).toBe(false);
 });
 

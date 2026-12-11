@@ -2,7 +2,7 @@ import { constants } from "node:os";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { cliProcessOptions } from "./execution-deadline";
-import { imagePullEnvironment, imagePullRunner } from "./image-acquisition";
+import { imagePullEnvironmentFor, imagePullRunner } from "./image-acquisition";
 import { repoPaths } from "./paths";
 
 export async function dockerCompose(
@@ -77,12 +77,16 @@ export function localImageIds(
  * image they run, also on a fresh installation. Each is pulled with its
  * service's credentials, a community service's without the host's. A
  * reference that cannot be pulled (a local tag not built yet) stays
- * unrecorded; starting it fails anyway.
+ * unrecorded, with a warning that names it; starting it fails anyway.
  */
 export async function pulledImageIds(
   references: Readonly<Record<string, string>>,
   loaded: readonly coreServices.LoadedService[],
-  options: { run?: coreServices.PullRunner; infraDir?: string } = {},
+  options: {
+    run?: coreServices.PullRunner;
+    infraDir?: string;
+    warn?: (message: string) => void;
+  } = {},
 ): Promise<Record<string, string>> {
   const present = await localImageIds(references);
   const missing = Object.keys(references).filter((id) => !Object.hasOwn(present, id));
@@ -100,7 +104,7 @@ export async function pulledImageIds(
   const pull = {
     run: options.run ?? imagePullRunner,
     infraDir: options.infraDir ?? repoPaths().infraDir,
-    env: imagePullEnvironment(),
+    env: await imagePullEnvironmentFor(needs),
   };
   for (const need of needs) {
     // An image id names no registry; the generation simply cannot record it.
@@ -112,6 +116,7 @@ export async function pulledImageIds(
       });
     } catch (error) {
       if (!(error instanceof coreServices.ImagePullError)) throw error;
+      options.warn?.(error.message);
     }
   }
   return localImageIds(references);
