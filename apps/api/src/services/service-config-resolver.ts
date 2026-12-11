@@ -28,6 +28,7 @@ import { serviceConfig } from "../db/schema";
 import {
   type AdministrativeConfigurationReadContext,
   assertAdministrativeConfigurationRead,
+  warnIgnoredConfiguration,
 } from "./administrative-configuration-context";
 import { managedComponentValues } from "./extension-settings";
 
@@ -200,12 +201,7 @@ export async function resolveServiceConfigWithSourcesStrict(
   if (rows.length > 1) throw new Error("Configuration acquisition unavailable");
   const known = new Set(configSchemaKeys(manifest.configSchema).map((field) => field.key));
   const config = rows[0]?.config ?? {};
-  if (
-    !config ||
-    typeof config !== "object" ||
-    Array.isArray(config) ||
-    Object.keys(config).some((key) => !known.has(key))
-  )
+  if (!config || typeof config !== "object" || Array.isArray(config))
     throw new Error("Configuration acquisition unavailable");
   const envLayer = resolveServiceConfigFromEnv(
     {
@@ -219,7 +215,13 @@ export async function resolveServiceConfigWithSourcesStrict(
   const result: Record<string, ConfigValueWithSource> = {};
   for (const [key, entry] of Object.entries(envLayer))
     if (entry.source === "default") result[key] = entry;
-  for (const [key, value] of Object.entries(config)) result[key] = { value, source: "database" };
+  for (const [key, value] of Object.entries(config)) {
+    if (!known.has(key)) {
+      warnIgnoredConfiguration(context, "service", manifest.id, key);
+      continue;
+    }
+    result[key] = { value, source: "database" };
+  }
   // A key an extension setting manages: above what is saved for the service,
   // below the host environment.
   for (const [key, value] of Object.entries(
@@ -243,9 +245,10 @@ export async function resolveAllServiceConfigsStrict(
   assertAdministrativeConfigurationRead(context);
   const ids = new Set(manifests.map((manifest) => manifest.id));
   // A row an extension owns may outlive its service: an uninstall that kept
-  // the extension's data leaves it on purpose. A row nobody owns is refused.
-  if (context.serviceRows.some((row) => !ids.has(row.serviceId) && !row.ownerExtensionId))
-    throw new Error("Configuration acquisition unavailable");
+  // the extension's data leaves it on purpose. Only warn for unowned rows.
+  for (const row of context.serviceRows)
+    if (!ids.has(row.serviceId) && !row.ownerExtensionId)
+      warnIgnoredConfiguration(context, "service", row.serviceId);
   const values = new Map<string, Record<string, unknown>>();
   const envKeys = new Map<string, string[]>();
   for (const manifest of manifests) {

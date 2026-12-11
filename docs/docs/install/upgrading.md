@@ -725,6 +725,13 @@ releases and six months after the release that deprecates it, whichever is
 longer. This matches the promise for the extension SDK's exports
 ([Extension compatibility](../developer/extension-compatibility.md#deprecation-promise)).
 
+After the deprecation period, a release may stop declaring a configuration key.
+Older and newer releases ignore stored service and integration keys they do
+not declare, including keys saved before a rollback. Applying configuration
+leaves those stored values in place. A service configuration row with no
+current service or extension owner is also ignored. Check the configuration
+warnings for the affected keys and services.
+
 A release that removes a deprecated name raises its upgrade floor to at least
 the release that introduced the replacement, so an instance can never skip the
 releases that warned it: the update check refuses the candidate and names the

@@ -130,6 +130,51 @@ describe("extension settings reaching an integration", () => {
     expect(resolved).toEqual(expected);
   });
 
+  it("can prepare an apply after rolling back past new keys and a service", async () => {
+    const { appLogger } = await import("../services/app-logger");
+    const { resolveAllServiceConfigsStrict } = await import("../services/service-config-resolver");
+    const warn = vi.spyOn(appLogger, "add").mockImplementation(() => {});
+    const read = openAdministrativeConfigurationRead({
+      services: [],
+      integrations: [],
+      env: {},
+      serviceRows: [
+        { serviceId: "router", config: { PORT: 80, FUTURE: "private" } },
+        { serviceId: "future", config: { VALUE: "private" } },
+        { serviceId: "retained", ownerExtensionId: "demo", config: { VALUE: "private" } },
+      ] as never,
+      integrationRows: [
+        { integrationId: "oc", config: { region: "eu", newer: "private" } },
+      ] as never,
+      serviceSecretRows: [],
+      integrationSecretRows: [],
+    });
+    try {
+      await withAdministrativeConfigurationReadScope(read, async () => {
+        const configSchema = { type: "object", properties: { PORT: { type: "integer" } } };
+        const services = await resolveAllServiceConfigsStrict(
+          [{ id: "router", configSchema }],
+          read,
+        );
+        expect([...services.values]).toEqual([["router", { PORT: 80 }]]);
+        const integration = await resolveIntegrationConfigWithSourcesStrict(
+          manifest,
+          directory,
+          read,
+        );
+        await resolveIntegrationConfigWithSourcesStrict(manifest, directory, read);
+        expect(integration).not.toHaveProperty("newer");
+        expect(integration.region).toEqual({ value: "eu", source: "database" });
+      });
+      expect(warn).toHaveBeenCalledTimes(3);
+      const logs = JSON.stringify(warn.mock.calls);
+      for (const name of ["future", "FUTURE", "newer"]) expect(logs).toContain(name);
+      expect(logs).not.toContain("private");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("keeps an integration that is off by default off for an administrative read", async () => {
     const offByDefault = {
       ...manifest,
@@ -156,6 +201,7 @@ describe("extension settings reaching an integration", () => {
         resolveIntegrationConfigWithSourcesStrict(offByDefault, directory, read),
       );
     };
+    await expect(readWith({ enabled: "yes" })).rejects.toThrow();
     expect((await readWith({ region: "eu" })).enabled).toEqual({
       value: false,
       source: "default",

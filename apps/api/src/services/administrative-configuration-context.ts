@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type * as schema from "../db/schema";
 import type { getAllIntegrations } from "../integration-host";
+import { appLogger } from "./app-logger.js";
 import type { getServiceRegistry } from "./service-registry";
 
 const readBrand: unique symbol = Symbol("administrative configuration read");
@@ -32,6 +33,32 @@ export interface AdministrativeConfigurationReadContext {
     Record<string, Readonly<Record<string, import("../integration-config").ConfigValueWithSource>>>
   >;
 }
+const ignored = new WeakMap<AdministrativeConfigurationReadContext, Set<string>>();
+
+/** Several consumers can resolve the same component during one administrative read. */
+export function warnIgnoredConfiguration(
+  context: AdministrativeConfigurationReadContext,
+  kind: "service" | "integration",
+  id: string,
+  key?: string,
+): void {
+  const seen = ignored.get(context) ?? new Set<string>();
+  const identity = JSON.stringify([kind, id, key]);
+  if (seen.has(identity)) return;
+  seen.add(identity);
+  ignored.set(context, seen);
+  appLogger.add({
+    level: "warn",
+    source: "configuration",
+    time: Date.now(),
+    message:
+      key === undefined
+        ? "Ignoring unowned service configuration"
+        : "Ignoring undeclared configuration key",
+    metadata: { kind, id, key },
+  });
+}
+
 const readers = new WeakSet<AdministrativeConfigurationReadContext>();
 const scopes = new AsyncLocalStorage<AdministrativeConfigurationReadContext>();
 const files = new WeakMap<AdministrativeConfigurationReadContext, Map<string, unknown>>();
