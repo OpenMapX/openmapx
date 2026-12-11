@@ -961,15 +961,39 @@ describe("getRoute near a road closed to all but local access", () => {
     expect(last[1]).toEqual({ lon: 13.486, lat: 52.4373, type: "break" });
   });
 
-  it("passes on any other engine error at once", async () => {
+  it("does not retry another answer, and reads an end far from any road as no route", async () => {
     const answer = vi.fn(
       async () => new Response('{"error_code":171,"error":"No suitable edges"}', { status: 400 }),
     );
     valhalla.answer = answer;
-    await expect(
-      valhalla.service.getRoute(WPS, "driving", { useLiveTraffic: true, localAccess }),
-    ).rejects.toThrow("No suitable edges");
+    const result = await valhalla.service.getRoute(WPS, "driving", {
+      useLiveTraffic: true,
+      localAccess,
+    });
+    expect(result.routes).toEqual([]);
     expect(answer).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads disconnected regions as no route but passes on other engine errors", async () => {
+    valhalla.answer = vi.fn(
+      async () => new Response('{"error_code":170,"error":"disconnected"}', { status: 400 }),
+    );
+    expect((await valhalla.service.getRoute(WPS, "driving", {})).routes).toEqual([]);
+    valhalla.answer = vi.fn(
+      async () =>
+        new Response('{"error_code":154,"error":"Path distance exceeds"}', { status: 400 }),
+    );
+    await expect(valhalla.service.getRoute(WPS, "driving", {})).rejects.toThrow();
+  });
+
+  it("answers no routes when no attempt finds a path, instead of failing", async () => {
+    const { result } = await run([noPath], { useLiveTraffic: true, localAccess });
+    expect(result.routes).toEqual([]);
+  });
+
+  it("answers no routes for a trip with no path and no closed road", async () => {
+    const { result } = await run([noPath], {});
+    expect(result).toEqual({ waypoints: WPS, routes: [], activeRouteIndex: 0 });
   });
 });
 

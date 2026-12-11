@@ -108,6 +108,20 @@ describe("/directions — a planned car trip and the closures in force then", ()
     expect(body.roadConditionImpact.reasons).toContain("planned_closures_avoided");
   });
 
+  it("keeps the first route, reporting the closure, when no route avoids it", async () => {
+    const { env, getRoute } = environment("active");
+    getRoute.mockImplementation(async (_w: LngLat[], _m: string, options: RoutingOptions) =>
+      createDirectionsResult(options.directedExclusions?.length ? [] : [THROUGH]),
+    );
+    const reply = createRoutingTestReply();
+    await env.getHandler("/directions")({ query }, reply);
+
+    expect(getRoute).toHaveBeenCalledTimes(2);
+    const body = reply.body as { routes: Route[]; roadConditionImpact: { reasons: string[] } };
+    expect(body.routes[0]?.geometry).toEqual(THROUGH.geometry);
+    expect(body.roadConditionImpact.reasons).not.toContain("planned_closures_avoided");
+  });
+
   it("only evaluates closures in shadow mode", async () => {
     const { env, getRoute } = environment("shadow");
     const reply = createRoutingTestReply();

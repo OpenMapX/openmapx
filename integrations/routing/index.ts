@@ -417,6 +417,9 @@ export function setup(ctx: HostIntegrationContext): void {
 
       const planWith = async (chain: typeof resolvedChain, options: RoutingOptions) => {
         let lastErr: unknown;
+        // An engine whose graph cannot connect the ends says so; the next one
+        // may still route the trip, so its answer is kept until none does.
+        let noRoute: DirectionsResult | undefined;
         for (const resolved of chain) {
           const providerStartedAt = performance.now();
           try {
@@ -429,6 +432,10 @@ export function setup(ctx: HostIntegrationContext): void {
               },
               performance.now() - providerStartedAt,
             );
+            if (r.routes.length === 0) {
+              noRoute ??= captureRoutingResult(r, resolved);
+              continue;
+            }
             return captureRoutingResult(r, resolved);
           } catch (err) {
             ctx.metricsRecorder?.recordProviderCall(
@@ -442,6 +449,7 @@ export function setup(ctx: HostIntegrationContext): void {
             );
           }
         }
+        if (noRoute) return noRoute;
         throw lastErr ?? new Error("All routing providers failed");
       };
 
