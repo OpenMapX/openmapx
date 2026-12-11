@@ -104,10 +104,15 @@ const reviewed = { confirmation: extensionPreviewFixture.confirmation ?? "" };
 const sensitive =
   "https://sentinel-user:sentinel-password@example.test/sentinel-path?token=sentinel-query /sentinel-local/file";
 let app: FastifyInstance;
-let advisory: {
-  removed?: { id: string; reason: string }[];
-  critical?: { id: string; reason: string; maxVersion?: string }[];
-};
+function advisoryFeed(
+  overrides: {
+    removed?: { id: string; reason: string }[];
+    critical?: { id: string; reason: string; maxVersion?: string }[];
+  } = {},
+) {
+  return { schemaVersion: 1, removed: [], critical: [], ...overrides };
+}
+let advisory: ReturnType<typeof advisoryFeed>;
 /** The key of the default sources, the only ones these tests read. */
 const defaultSourcesKey = sourcesKey(
   { mode: "latest", url: LATEST_CATALOG_URL, fallbackUrl: PINNED_CATALOG_URL },
@@ -141,11 +146,11 @@ beforeEach(async () => {
   ports.cache.clear();
   revocationStore.reset();
   resetCatalogSources();
-  advisory = {};
+  advisory = advisoryFeed();
   vi.mocked(lookup).mockResolvedValue([{ address: "93.184.216.34", family: 4 }] as never);
   ports.provider.mockImplementation(
     async (input: string) =>
-      new Response(JSON.stringify(input === url ? manifest : { schemaVersion: 1, ...advisory }), {
+      new Response(JSON.stringify(input === url ? manifest : advisory), {
         headers: { "content-type": "application/json" },
       }),
   );
@@ -242,7 +247,9 @@ describe("real resolver through extension routes and final SDK", () => {
     },
   );
   it("admits a version newer than a critical entry's maxVersion", async () => {
-    advisory = { critical: [{ id: manifest.id, reason: "Fixed in 2.0.0", maxVersion: "1.9.9" }] };
+    advisory = advisoryFeed({
+      critical: [{ id: manifest.id, reason: "Fixed in 2.0.0", maxVersion: "1.9.9" }],
+    });
     const opts = options();
     for (const selector of [{ id: manifest.id }, { manifestUrl: url }]) {
       await resetLimits();
@@ -252,9 +259,9 @@ describe("real resolver through extension routes and final SDK", () => {
   it.each([undefined, "2.0.0", "2.0.1-rc.1", "3.0.0", "10.0.0"])(
     "blocks a critical entry whose maxVersion %s covers the offered version",
     async (maxVersion) => {
-      advisory = {
+      advisory = advisoryFeed({
         critical: [{ id: manifest.id, reason: sensitive, ...(maxVersion ? { maxVersion } : {}) }],
-      };
+      });
       const opts = options();
       for (const selector of [{ id: manifest.id }, { manifestUrl: url }]) {
         await resetLimits();
@@ -276,7 +283,7 @@ describe("real resolver through extension routes and final SDK", () => {
       expect((await sdk.removeAdminExtension(manifest.id, { data: "remove" }, opts)).status).toBe(
         202,
       );
-      advisory = {};
+      advisory = advisoryFeed();
       await resetLimits();
       expect((await sdk.updateAdminExtension(manifest.id, undefined, opts)).status).toBe(202);
     },
@@ -422,13 +429,13 @@ describe("real resolver through extension routes and final SDK", () => {
       status: 400,
       data: { error: "Extension is not in any catalog source" },
     });
-    advisory = { removed: [{ id: manifest.id, reason: sensitive }] };
+    advisory = advisoryFeed({ removed: [{ id: manifest.id, reason: sensitive }] });
     await resetLimits();
     expect(await sdk.installAdminExtension({ manifestUrl: url, ...reviewed }, opts)).toMatchObject({
       status: 400,
       data: { error: "Extension delisted" },
     });
-    advisory = {};
+    advisory = advisoryFeed();
     catalog({ minPlatform: "9999.0" });
     await resetLimits();
     expect(await sdk.updateAdminExtension(manifest.id, undefined, opts)).toMatchObject({
