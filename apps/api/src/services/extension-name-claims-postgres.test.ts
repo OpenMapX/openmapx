@@ -206,7 +206,7 @@ dbDescribe("extension name claims on migrated PostgreSQL", () => {
       names.assertNamesClaimable("catalog", [
         { kind: "service", name: "catalog-svc", source: "verified" },
       ]),
-    ).rejects.toThrow('Extension id "catalog" is reserved');
+    ).rejects.toThrow('Id "catalog" is reserved by OpenMapX');
   });
 
   it("refuses components whose retained rows carry another owner", async () => {
