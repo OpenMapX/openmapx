@@ -180,6 +180,27 @@ describe("fetchRouteGeometry", () => {
     ]);
     expect(nth(fc.features, 0).properties).toEqual({ sac_scale: "", surface: "", highway: "" });
   });
+
+  it("credits each line to the Overpass instance that answered", async () => {
+    const credit = [{ sourceId: "overpass-kumi", name: "Overpass API (Kumi Systems mirror)" }];
+    overpassQuery.mockResolvedValueOnce({
+      elements: [
+        {
+          type: "way",
+          id: 7,
+          geometry: [
+            { lat: 10, lon: 20 },
+            { lat: 11, lon: 21 },
+          ],
+        },
+      ],
+      contributors: credit,
+    });
+
+    const fc = await fetchRouteGeometry(7);
+    const credited = JSON.parse(nth(fc.features, 0).properties._mapAttributions ?? "[]");
+    expect(credited.map((row: { sourceId: string }) => row.sourceId)).toEqual(["overpass-kumi"]);
+  });
 });
 
 describe("/hiking/shelters route", () => {

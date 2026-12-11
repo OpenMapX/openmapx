@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getOsmQueryEngineState, setOsmQueryEngineState } from "../../utils/platform-endpoints";
+import { setOsmQueryEngineState } from "../../utils/platform-endpoints";
 import { overpassPoiSearch } from "../overpass.service";
 import {
   isOverpassRuntimeLimit,
@@ -463,13 +463,176 @@ describe("the engine chain", () => {
     ]);
   });
 
-  it("skips cooling-down public hops, and tries every engine when all cool down", async () => {
+  it("skips cooling-down public hops, and tries only the first engine when everything cools down", async () => {
     useEngines(true);
     const fetchMock = vi.fn().mockImplementation(async () => new Response(null, { status: 503 }));
     vi.stubGlobal("fetch", fetchMock);
     await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
     fetchMock.mockClear();
     await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    expect(urlsOf(fetchMock)).toEqual([REGOL]);
+  });
+
+  it("a hop cut short by the chain deadline starts no cooldown, so the next query gives it its full time", async () => {
+    vi.useFakeTimers();
+    useEngines(false);
+    const budgets: Array<[string, number]> = [];
+    // regol-server hangs; overpass is healthy but needs 15 s.
+    const fetchMock = vi.fn((url: string, init: RequestInit) => {
+      const started = Date.now();
+      return new Promise<Response>((resolve, reject) => {
+        init.signal?.addEventListener(
+          "abort",
+          () => {
+            budgets.push([url, Date.now() - started]);
+            reject(init.signal?.reason);
+          },
+          { once: true },
+        );
+        if (url === OVERPASS) setTimeout(() => resolve(answered()), 15_000);
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    await vi.advanceTimersByTimeAsync(45_000);
+    await first;
+    expect(budgets).toEqual([
+      [REGOL, 35_000],
+      [OVERPASS, 10_000],
+    ]);
+    expect(isOsmQueryEngineCoolingDown("regol-server")).toBe(true);
+    expect(isOsmQueryEngineCoolingDown("overpass")).toBe(false);
+
+    for (const _query of [2, 3]) {
+      fetchMock.mockClear();
+      const next = overpassQuery(QUERY);
+      await vi.advanceTimersByTimeAsync(15_000);
+      await expect(next).resolves.toMatchObject({ elements: [] });
+      expect(urlsOf(fetchMock)).toEqual([OVERPASS]);
+    }
+  });
+
+  it("with every engine cooling down and the public leg on, goes straight to the public leg", async () => {
+    vi.useFakeTimers();
+    useEngines(true, ["regol-server"]);
+    const fetchMock = vi.fn((url: string, init: RequestInit) =>
+      url === REGOL
+        ? new Promise<Response>((_resolve, reject) =>
+            init.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+              once: true,
+            }),
+          )
+        : Promise.resolve(answered()),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = overpassQuery(QUERY);
+    await vi.advanceTimersByTimeAsync(35_000);
+    await expect(first).resolves.toMatchObject({ elements: [] });
+    expect(urlsOf(fetchMock)).toEqual([REGOL, PUBLIC]);
+
+    fetchMock.mockClear();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(overpassQuery(QUERY)).resolves.toMatchObject({ elements: [] });
+    expect(urlsOf(fetchMock)).toEqual([PUBLIC]);
+  });
+
+  it("with every engine cooling down and no public leg, tries only the first engine", async () => {
+    vi.useFakeTimers();
+    useEngines(false, ["overpass", "regol-server"]);
+    const fetchMock = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) =>
+          init.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+            once: true,
+          }),
+        ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    // Both engines down: overpass refuses at once, regol-server hangs.
+    fetchMock.mockImplementationOnce(async () => {
+      throw new TypeError("fetch failed");
+    });
+    const first = expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    await vi.advanceTimersByTimeAsync(35_000);
+    await first;
+    expect(urlsOf(fetchMock)).toEqual([OVERPASS, REGOL]);
+    expect(isOsmQueryEngineCoolingDown("overpass")).toBe(true);
+    expect(isOsmQueryEngineCoolingDown("regol-server")).toBe(true);
+
+    fetchMock.mockClear();
+    const second = expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    await vi.advanceTimersByTimeAsync(35_000);
+    await second;
+    expect(urlsOf(fetchMock)).toEqual([OVERPASS]);
+  });
+
+  it("a busy local engine moves on only to another local engine, never to the public leg", async () => {
+    useEngines(true, ["overpass"]);
+    const reporter = vi.fn();
+    setOverpassFallbackReporter(reporter);
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async () => new Response(errorPage(DUPLICATE_QUERY)));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(overpassQuery(QUERY)).rejects.toThrow(
+      `Overpass API unavailable: ${DUPLICATE_QUERY}`,
+    );
+    await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    expect(urlsOf(fetchMock)).toEqual([OVERPASS, OVERPASS]);
+    expect(reporter).not.toHaveBeenCalled();
+    expect(isOsmQueryEngineCoolingDown("overpass")).toBe(false);
+
+    // Busy regol-server, then an unavailable overpass: still no public leg.
+    useEngines(true);
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(new Response(errorPage(DUPLICATE_QUERY)))
+      .mockResolvedValue(new Response(null, { status: 503 }));
+    await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
+  });
+
+  it("without engines no chain deadline applies: kumi keeps its full 35 s", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("OVERPASS_URL", "");
+    setOsmQueryEngineState({ engines: [], publicFallback: false });
+    const budgets: Array<[string, number]> = [];
+    const fetchMock = vi.fn((url: string, init: RequestInit) => {
+      const started = Date.now();
+      return new Promise<Response>((_resolve, reject) =>
+        init.signal?.addEventListener(
+          "abort",
+          () => {
+            budgets.push([url, Date.now() - started]);
+            reject(init.signal?.reason);
+          },
+          { once: true },
+        ),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const result = expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    await vi.advanceTimersByTimeAsync(70_000);
+    await result;
+    expect(budgets).toEqual([
+      [PUBLIC, 35_000],
+      [KUMI, 35_000],
+    ]);
+  });
+
+  it("a reporter that throws does not stop the chain", async () => {
+    useEngines();
+    setOverpassFallbackReporter(() => {
+      throw new Error("metrics down");
+    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(answered());
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(overpassQuery(QUERY)).resolves.toMatchObject({ elements: [] });
     expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
   });
 
@@ -558,6 +721,25 @@ describe("the engine chain", () => {
     expect(local.contributors?.map((receipt) => receipt.sourceId)).toEqual(["openstreetmap"]);
   });
 
+  it("POI results name the answering source in their provenance", async () => {
+    useEngines(true);
+    const element = { type: "node", id: 1, lat: 50, lon: 6, tags: { name: "Station" } };
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async () => Response.json({ elements: [element] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const local = await overpassPoiSearch(QUERY);
+    expect(local.results[0]?.provenance?.map((row) => row.sourceId)).toEqual(["openstreetmap"]);
+
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ elements: [element] }));
+    const viaPublic = await overpassPoiSearch(QUERY);
+    expect(viaPublic.results[0]?.provenance?.map((row) => row.sourceId)).toEqual(["overpass"]);
+  });
+
   it("safe queries pass caller cancellation through", async () => {
     useEngines(true);
     const fetchMock = vi.fn();
@@ -566,6 +748,5 @@ describe("the engine chain", () => {
     controller.abort();
     await expect(overpassQuerySafe(QUERY, null, { signal: controller.signal })).resolves.toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(getOsmQueryEngineState().publicFallback).toBe(true);
   });
 });

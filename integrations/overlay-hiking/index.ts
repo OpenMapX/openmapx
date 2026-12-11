@@ -134,7 +134,7 @@ export function setup(ctx: IntegrationContext): void {
       reply.status(400).send({ error: "Invalid trail ID" });
       return;
     }
-    const cacheKey = `geom:${id}`;
+    const cacheKey = `geom:contributors-v1:${id}`;
     try {
       const cached = await ctx.cache.get(cacheKey);
       if (cached) {

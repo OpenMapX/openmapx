@@ -4,12 +4,12 @@
   "dataSources": {
     "overpass": {
       "purpose": "Kategoriebasierte POI-Suche (46 Kategorien, z.B. Restaurants, Apotheken, Geldautomaten) mit OpenStreetMap-Daten. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
-      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des Kartenausschnitts und der POI-Kategorie (OSM-Tag-Filter) oder dem Suchtext, serverseitig gesendet",
+      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des Kartenausschnitts und der POI-Kategorie (OSM-Tag-Filter) oder dem Suchtext. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Elemente mit Name, Koordinaten, Tags (Adresse, Telefon, Website, Öffnungszeiten, Kategorie)"
     },
     "overpass-kumi": {
       "purpose": "Overpass-Mirror als Fallback bei Ratenbegrenzung (Kumi Systems e.U., Österreich) für die POI-Suche; wird nur gefragt, wenn overpass-api.de ratenbegrenzt oder nicht verfügbar ist. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
-      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des Kartenausschnitts und der POI-Kategorie (OSM-Tag-Filter) oder dem Suchtext, serverseitig gesendet",
+      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des Kartenausschnitts und der POI-Kategorie (OSM-Tag-Filter) oder dem Suchtext. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Elemente mit Name, Koordinaten, Tags (Adresse, Telefon, Website, Öffnungszeiten, Kategorie)"
     }
   }

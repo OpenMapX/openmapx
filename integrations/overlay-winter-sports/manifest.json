@@ -166,5 +166,11 @@
         ]
       }
     }
+  ],
+  "requires": [
+    {
+      "capability": "osm-query",
+      "optional": true
+    }
   ]
 }

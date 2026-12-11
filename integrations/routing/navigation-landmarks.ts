@@ -1,5 +1,5 @@
 import { haversineDistance, type LandmarkCandidate } from "@openmapx/core";
-import { parseWgs84Point } from "@openmapx/integration-framework";
+import { type ContributingRecord, parseWgs84Point } from "@openmapx/integration-framework";
 import { hashKey, round } from "./closure-exclusions.js";
 import type { LandmarkPoint } from "./landmarks-query.js";
 
@@ -12,7 +12,12 @@ import type { LandmarkPoint } from "./landmarks-query.js";
 
 export type { LandmarkPoint } from "./landmarks-query.js";
 
-export interface LandmarkPointResult {
+/**
+ * One point's landmarks as cached and sent. `contributors` credits the
+ * Overpass instance that answered; an answer cached before it was recorded
+ * has none (unknown).
+ */
+export interface LandmarkPointResult extends ContributingRecord {
   candidates: LandmarkCandidate[];
   unavailable?: true;
 }

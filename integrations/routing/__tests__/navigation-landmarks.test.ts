@@ -241,6 +241,26 @@ describe("POST /navigation/landmarks", () => {
     expect(nth(cache.set.mock.calls, 0)[2]).toBe(7 * 86_400);
   });
 
+  it("credits each point's answer to the Overpass instance that answered, also from cache", async () => {
+    const credit = [{ sourceId: "overpass", name: "OpenStreetMap (Overpass)" }];
+    overpassQuerySafe.mockResolvedValue({
+      elements: [node(1, { amenity: "fuel", brand: "Aral" })],
+      contributors: credit,
+    });
+    const { env } = environment();
+    const handler = env.getHandler("/navigation/landmarks");
+    const reply = createRoutingTestReply();
+    await handler({ body: { points: [POINT] }, query: {} }, reply);
+    const cachedReply = createRoutingTestReply();
+    await handler({ body: { points: [POINT] }, query: {} }, cachedReply);
+    for (const answer of [reply, cachedReply]) {
+      expect((answer.body as { results: { contributors?: unknown }[] }).results[0]).toMatchObject({
+        contributors: credit,
+      });
+    }
+    expect(overpassQuerySafe).toHaveBeenCalledTimes(1);
+  });
+
   it("a remark answer is unavailable and not cached", async () => {
     overpassQuerySafe.mockResolvedValue({ elements: [], remark: "runtime error: timeout" });
     const { env, cache } = environment();

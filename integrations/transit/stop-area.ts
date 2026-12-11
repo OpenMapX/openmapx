@@ -508,15 +508,19 @@ export async function resolveStopArea(
 ): Promise<ResolvedStopArea> {
   let complete = true;
   let osm: TransitStopArea | null = null;
+  // The instance that answered: a public one under its own source, a
+  // self-hosted engine as OpenStreetMap.
+  let osmAttributions: Attribution[] = [OSM_ATTRIBUTION];
   try {
     const answer = await sources.overpass(stopAreaOverpassQuery(query));
     if (isOverpassRuntimeLimit(answer.remark)) complete = false;
     osm = deriveStopAreaFromOsm(query, answer);
+    if (answer.contributors) osmAttributions = [...answer.contributors];
   } catch {
     complete = false;
   }
   if (osm && osm.station.length > 0) {
-    return { area: osm, attributions: [OSM_ATTRIBUTION], complete };
+    return { area: osm, attributions: osmAttributions, complete };
   }
 
   let feed: TransitStopArea | null = null;
@@ -532,10 +536,10 @@ export async function resolveStopArea(
   if (osm && feed) {
     return {
       area: { ...osm, station: feed.station },
-      attributions: [OSM_ATTRIBUTION, ...feedAttributions],
+      attributions: [...osmAttributions, ...feedAttributions],
       complete,
     };
   }
-  if (osm) return { area: osm, attributions: [OSM_ATTRIBUTION], complete };
+  if (osm) return { area: osm, attributions: osmAttributions, complete };
   return { area: feed, attributions: feed ? feedAttributions : [], complete };
 }

@@ -4,12 +4,12 @@
   "dataSources": {
     "overpass": {
       "purpose": "Die Bahnsteige, Haltepositionen und der Haltestellenbereich einer Haltestelle, angezeigt in der Haltestellenansicht. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
-      "dataSent": "Die Overpass-QL-Abfrage mit den Koordinaten der Haltestelle und einem Suchradius (150 m, 300 m bei Bahnverkehr). Vom OpenMapX-Server ohne Nutzerkennung gesendet",
+      "dataSent": "Die Overpass-QL-Abfrage mit den Koordinaten der Haltestelle und einem Suchradius (150 m, 300 m bei Bahnverkehr). Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Bahnsteige, -Haltepositionen, -Stationen und Haltestellenbereichs-Relationen mit Tags und Geometrie"
     },
     "overpass-kumi": {
       "purpose": "Overpass-Mirror als Fallback bei Ratenbegrenzung (Kumi Systems e.U., Österreich) für die Abfrage der Haltestellenbereiche; wird nur gefragt, wenn overpass-api.de ratenbegrenzt oder nicht verfügbar ist. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
-      "dataSent": "Die Overpass-QL-Abfrage mit den Koordinaten der Haltestelle und einem Suchradius (150 m, 300 m bei Bahnverkehr). Vom OpenMapX-Server ohne Nutzerkennung gesendet",
+      "dataSent": "Die Overpass-QL-Abfrage mit den Koordinaten der Haltestelle und einem Suchradius (150 m, 300 m bei Bahnverkehr). Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Bahnsteige, -Haltepositionen, -Stationen und Haltestellenbereichs-Relationen mit Tags und Geometrie"
     }
   }

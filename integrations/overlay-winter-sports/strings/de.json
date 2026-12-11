@@ -9,12 +9,12 @@
     },
     "overpass": {
       "purpose": "Skipisten, Lifte und Skigebiete im sichtbaren Kartenausschnitt. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
-      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des sichtbaren Kartenausschnitts. Vom OpenMapX-Server ohne Nutzerkennung gesendet",
+      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des sichtbaren Kartenausschnitts. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Pisten- und Liftwege und -Relationen mit Tags (Schwierigkeit, Präparierung, Lifttyp) und Geometrie"
     },
     "overpass-kumi": {
       "purpose": "Overpass-Mirror als Fallback bei Ratenbegrenzung (Kumi Systems e.U., Österreich) für die Pisten- und Liftdaten; wird nur gefragt, wenn overpass-api.de ratenbegrenzt oder nicht verfügbar ist. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
-      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des sichtbaren Kartenausschnitts. Vom OpenMapX-Server ohne Nutzerkennung gesendet",
+      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des sichtbaren Kartenausschnitts. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Pisten- und Liftwege und -Relationen mit Tags (Schwierigkeit, Präparierung, Lifttyp) und Geometrie"
     }
   }

@@ -133,13 +133,27 @@ interface OverpassQueryOptions {
 /**
  * Unavailability of the hop itself (connection error, 502, 503, 504, 408 or
  * the hop's timeout), as opposed to an error page Overpass answered with
- * (`duplicate_query`, a dispatcher error). Only these cool the hop down.
+ * (`duplicate_query`, a dispatcher error). Only these cool the hop down, and
+ * a timeout only when the hop had its full time (`hopTimeouts`).
  */
 const hopFailures = new WeakSet<object>();
-function hopUnavailable(): OverpassUnavailableError {
+/** The hop failures that were the hop running out of its time. */
+const hopTimeouts = new WeakSet<object>();
+function hopUnavailable(timedOut: boolean): OverpassUnavailableError {
   const error = new OverpassUnavailableError();
   hopFailures.add(error);
+  if (timedOut) hopTimeouts.add(error);
   return error;
+}
+
+/** An error page that says the server would not run the query now: it is up, but busy. */
+function isBusyPage(error: unknown): boolean {
+  return error instanceof OverpassUnavailableError && !hopFailures.has(error);
+}
+
+/** A timeout error, from the hop's own deadline or a lower layer's. */
+function isTimeout(error: unknown): boolean {
+  return (error as { name?: unknown } | null)?.name === "TimeoutError";
 }
 
 async function fetchOverpass(
@@ -174,11 +188,11 @@ async function fetchOverpass(
       if (options.signal?.aborted) throw options.signal.reason;
       if ((error as { name?: string })?.name === "AbortError" && !deadline.signal.aborted)
         throw error;
-      throw hopUnavailable();
+      throw hopUnavailable(deadline.signal.aborted || isTimeout(error));
     });
 
     if (res.status === 429) throw new OverpassRateLimitError();
-    if ([502, 503, 504, 408].includes(res.status)) throw hopUnavailable();
+    if ([502, 503, 504, 408].includes(res.status)) throw hopUnavailable(false);
     if (res.status === 400)
       throw new OverpassRefusedError(res.headers.get("X-OSM-Query-Engine") === "regol-server");
     if (!res.ok) throw new Error(`Overpass API error: ${res.status}`);
@@ -205,11 +219,11 @@ async function fetchOverpass(
     if (hopFailures.has(err as object)) throw err;
     if (
       deadline.signal.aborted ||
-      (err as { name?: unknown } | null)?.name === "TimeoutError" ||
+      isTimeout(err) ||
       // The connection dropped while the body was read.
       err instanceof TypeError
     ) {
-      throw hopUnavailable();
+      throw hopUnavailable(deadline.signal.aborted || isTimeout(err));
     }
     throw err;
   } finally {
@@ -225,7 +239,11 @@ export function isOverpassRuntimeLimit(remark: string | undefined): boolean {
   return /runtime error/i.test(remark ?? "") && /timed out|out of memory/i.test(remark ?? "");
 }
 
-/** One deadline for the whole chain; each hop also keeps its own 35 s cap. */
+/**
+ * One deadline for a chain through self-hosted engines; each hop also keeps
+ * its own 35 s cap. Without engines no chain deadline applies: the public
+ * default and kumi each keep their 35 s, as before the engines existed.
+ */
 const OVERPASS_CHAIN_DEADLINE_MS = 45_000;
 
 /** A place a query can go: a self-hosted engine (by service ID) or a public instance (by host). */
@@ -240,41 +258,67 @@ const PUBLIC_HOPS: readonly OverpassHop[] = [
   { id: "overpass.kumi.systems", url: "https://overpass.kumi.systems", local: false },
 ];
 
-/**
- * Where a query goes, in order. With self-hosted engines: those not cooling
- * down (all of them when every one is), then, only when the operator opted
- * in and the caller allows it, the two public instances. Without engines the
- * resolution is today's: the operator's `OVERPASS_URL` or the public default,
- * and kumi after the default only.
- */
-function overpassHops(localOnly: boolean): OverpassHop[] {
-  const state = getOsmQueryEngineState();
-  if (state.engines.length > 0) {
-    const ready = state.engines.filter((engine) => !isOsmQueryEngineCoolingDown(engine.serviceId));
-    const hops = (ready.length > 0 ? ready : state.engines).map((engine) => ({
-      id: engine.serviceId,
-      url: engine.url,
-      local: true,
-    }));
-    if (localOnly || !state.publicFallback) return hops;
-    return [...hops, ...PUBLIC_HOPS.filter((hop) => !isOsmQueryEngineCoolingDown(hop.id))];
-  }
-  if (localOnly) return [];
-  const endpoint = resolvePlatformEndpoint("overpass");
-  if (!endpoint) return [];
-  const hops = [{ id: new URL(endpoint.url).hostname, url: endpoint.url, local: false }];
-  return endpoint.source === "default" ? [...hops, ...PUBLIC_HOPS.slice(1)] : hops;
+/** The hops of one query, and whether the chain deadline applies to them. */
+interface OverpassChain {
+  hops: OverpassHop[];
+  chainDeadline: boolean;
 }
 
 /**
- * Why `error` from one hop lets the query move to `next`, or null when it
- * must not: unavailable and rate-limited move on; a 400 only when
- * regol-server refused the query and `next` is another local engine, never
- * into the public leg. A 200 with a remark is an answer, and a timeout page
- * or the caller's abort is no reason to ask elsewhere.
+ * Where a query goes, in order. With self-hosted engines: those not cooling
+ * down, then, only when the operator opted in and the caller allows it, the
+ * public instances not cooling down. When every engine cools down, the query
+ * goes straight to the public leg if it may, and otherwise to the first
+ * engine only, so a hung engine costs its full wait once a minute, not on
+ * every query; with nothing else left, the first engine is tried too.
+ * Without engines the resolution is today's: the operator's `OVERPASS_URL`
+ * or the public default, and kumi after the default only.
  */
-function fallbackReason(error: unknown, next: OverpassHop): OverpassFallbackReason | null {
-  if (error instanceof OverpassUnavailableError) return "unavailable";
+function overpassChain(localOnly: boolean): OverpassChain {
+  const state = getOsmQueryEngineState();
+  if (state.engines.length > 0) {
+    const local = (engines: typeof state.engines): OverpassHop[] =>
+      engines.map((engine) => ({ id: engine.serviceId, url: engine.url, local: true }));
+    const ready = local(
+      state.engines.filter((engine) => !isOsmQueryEngineCoolingDown(engine.serviceId)),
+    );
+    const publicLeg =
+      localOnly || !state.publicFallback
+        ? []
+        : PUBLIC_HOPS.filter((hop) => !isOsmQueryEngineCoolingDown(hop.id));
+    const hops = [...ready, ...publicLeg];
+    return {
+      hops: hops.length > 0 ? hops : local(state.engines.slice(0, 1)),
+      chainDeadline: true,
+    };
+  }
+  if (localOnly) return { hops: [], chainDeadline: false };
+  const endpoint = resolvePlatformEndpoint("overpass");
+  if (!endpoint) return { hops: [], chainDeadline: false };
+  const hops = [{ id: new URL(endpoint.url).hostname, url: endpoint.url, local: false }];
+  return {
+    hops: endpoint.source === "default" ? [...hops, ...PUBLIC_HOPS.slice(1)] : hops,
+    chainDeadline: false,
+  };
+}
+
+/**
+ * Why `error` from `hop` lets the query move to `next`, or null when it
+ * must not: unavailable and rate-limited move on; a busy local engine (an
+ * error page that says unavailable, `duplicate_query` among them) only to
+ * another local engine; a 400 only when regol-server refused the query and
+ * `next` is another local engine. Neither of the last two ever starts the
+ * public leg. A 200 with a remark is an answer, and a timeout page or the
+ * caller's abort is no reason to ask elsewhere.
+ */
+function fallbackReason(
+  error: unknown,
+  hop: OverpassHop,
+  next: OverpassHop,
+): OverpassFallbackReason | null {
+  if (error instanceof OverpassUnavailableError) {
+    return hop.local && isBusyPage(error) && !next.local ? null : "unavailable";
+  }
   if (error instanceof OverpassRateLimitError) return "rate-limited";
   if (
     error instanceof OverpassRefusedError &&
@@ -288,36 +332,37 @@ function fallbackReason(error: unknown, next: OverpassHop): OverpassFallbackReas
 }
 
 /**
- * Execute an Overpass QL query along the engine chain (`overpassHops`) and
- * return the first answer. A hop that is unavailable cools down for 60 s;
- * each move to the next hop is reported. When no hop answers, the last error
- * is thrown, and `localOnly` without engines throws without a request.
+ * Execute an Overpass QL query along the engine chain (`overpassChain`) and
+ * return the first answer. A hop that is unavailable cools down for 60 s,
+ * unless it timed out on a budget the chain deadline had cut short; each
+ * move to the next hop is reported. When no hop answers, the last error is
+ * thrown, and `localOnly` without engines throws without a request.
  */
 export async function overpassQuery(
   query: string,
   options: OverpassQueryOptions = {},
 ): Promise<OverpassResponse> {
   options.signal?.throwIfAborted();
-  const hops = overpassHops(options.localOnly === true);
+  const { hops, chainDeadline } = overpassChain(options.localOnly === true);
   if (hops.length === 0) throw new OverpassUnavailableError();
-  const deadline = Date.now() + OVERPASS_CHAIN_DEADLINE_MS;
-  // After regol-server refused the query, only another local engine may try it.
-  let refused = false;
+  const deadline = chainDeadline ? Date.now() + OVERPASS_CHAIN_DEADLINE_MS : Infinity;
+  // After regol-server refused the query, or a local engine was busy with
+  // it, only another local engine may try it.
+  let localOnlyNow = false;
   for (const [index, hop] of hops.entries()) {
+    const budget = Math.min(OVERPASS_REQUEST_TIMEOUT_MS, deadline - Date.now());
     try {
-      return await fetchOverpass(
-        `${hop.url}/api/interpreter`,
-        query,
-        options,
-        Math.min(OVERPASS_REQUEST_TIMEOUT_MS, deadline - Date.now()),
-      );
+      return await fetchOverpass(`${hop.url}/api/interpreter`, query, options, budget);
     } catch (error) {
       options.signal?.throwIfAborted();
-      if (hopFailures.has(error as object)) markOsmQueryEngineUnavailable(hop.id);
+      const cutShort = budget < OVERPASS_REQUEST_TIMEOUT_MS && hopTimeouts.has(error as object);
+      if (hopFailures.has(error as object) && !cutShort) markOsmQueryEngineUnavailable(hop.id);
       const next = hops[index + 1];
-      const reason = next ? fallbackReason(error, next) : null;
-      if (!next || !reason || (refused && !next.local) || Date.now() >= deadline) throw error;
-      if (reason === "unsupported-query") refused = true;
+      const reason = next ? fallbackReason(error, hop, next) : null;
+      if (!next || !reason || (localOnlyNow && !next.local) || Date.now() >= deadline) throw error;
+      if (reason === "unsupported-query" || (hop.local && isBusyPage(error))) {
+        localOnlyNow = true;
+      }
       reportOverpassFallback(hop.id, next.id, reason);
     }
   }

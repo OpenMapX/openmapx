@@ -31,5 +31,9 @@ export function reportOverpassFallback(
   to: string,
   reason: OverpassFallbackReason,
 ): void {
-  reporter?.(from, to, reason);
+  try {
+    reporter?.(from, to, reason);
+  } catch {
+    // Reporting is a side channel: a failing reporter must not stop the query.
+  }
 }

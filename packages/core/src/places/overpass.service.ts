@@ -73,7 +73,7 @@ export async function overpassPoiSearch(query: string): Promise<PoiSearchOutcome
   const truncated = data.elements.length > OVERPASS_FETCH_LIMIT;
   const elements = truncated ? data.elements.slice(0, OVERPASS_FETCH_LIMIT) : data.elements;
   return {
-    results: mapOverpassElements(elements).map((result) => ({
+    results: mapOverpassElements(elements, data.contributors).map((result) => ({
       ...result,
       contributors: snapshotContributors(data.contributors ?? []),
     })),
@@ -203,7 +203,19 @@ function stationName(tags: Record<string, string>): string | undefined {
   return undefined;
 }
 
-export function mapOverpassElements(elements: readonly OverpassElement[]): CategoryPlaceResult[] {
+/**
+ * `contributors` is the Overpass answer's credit: each result's provenance
+ * names the source that answered (`overpass`, `overpass-kumi` or, for a
+ * self-hosted engine, `openstreetmap`). Without it, `overpass` as before.
+ */
+export function mapOverpassElements(
+  elements: readonly OverpassElement[],
+  contributors?: ContributingRecord["contributors"],
+): CategoryPlaceResult[] {
+  const provenance = (): PlaceProvenance[] =>
+    contributors && contributors.length > 0
+      ? contributors.map((receipt) => ({ sourceId: receipt.sourceId, dataset: "OpenStreetMap" }))
+      : [{ sourceId: "overpass", dataset: "OpenStreetMap" }];
   const results: CategoryPlaceResult[] = [];
   for (const el of elements) {
     const tags = el.tags ?? {};
@@ -248,7 +260,7 @@ export function mapOverpassElements(elements: readonly OverpassElement[]): Categ
         : undefined,
       countryCode: tags["addr:country"] ?? undefined,
       osmTags: pickFilterableTags(tags),
-      provenance: [{ sourceId: "overpass", dataset: "OpenStreetMap" }],
+      provenance: provenance(),
     });
   }
   return results;
