@@ -253,6 +253,8 @@ export const adminServiceLogsQuerySchema = z.strictObject({
   maxDurationSeconds: z
     .union([z.number().int().min(1).max(900), z.string().regex(/^(?:[1-9]\d?|[1-8]\d{2}|900)$/)])
     .optional(),
+  /** Answers the snapshot as an attachment; needs `follow=false`. */
+  download: z.union([z.boolean(), z.enum(["true", "false"])]).default(false),
 });
 
 export type AdminServiceManifest = z.infer<typeof adminServiceManifestSchema>;

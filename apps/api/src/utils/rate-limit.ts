@@ -266,6 +266,13 @@ export const diagnosticsReportDownloadLimit = new RateLimiter({
   keyFn: (req) => req.adminSession?.user.id ?? requestNetworkKey(req),
 });
 
+/** Each service log download asks the agent for up to 1,000 lines and writes an audit row; per administrator. */
+export const serviceLogDownloadLimit = new RateLimiter({
+  max: 12,
+  windowMs: 60_000,
+  keyFn: (req) => req.adminSession?.user.id ?? requestNetworkKey(req),
+});
+
 export const userModerationLimit = new RateLimiter({ max: 5, windowMs: 60_000 });
 
 export const emailTestLimit = new RateLimiter({ max: 1, windowMs: 15_000 });

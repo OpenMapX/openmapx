@@ -25,7 +25,9 @@ vi.mock("../../services/data-use-policy.js", () => ({
 // App logger (used by GET /admin/logs)
 const mockGetEntries = vi.fn().mockReturnValue({ entries: [], total: 0 });
 const mockGetSources = vi.fn().mockReturnValue([]);
+const mockListStoredAppLogs = vi.fn().mockResolvedValue({ entries: [], total: 0, sources: [] });
 vi.mock("../../services/app-logger.js", () => ({
+  listStoredAppLogs: (...args: unknown[]) => mockListStoredAppLogs(...args),
   appLogger: {
     add: vi.fn(),
     getEntries: (...args: unknown[]) => mockGetEntries(...args),
@@ -524,6 +526,42 @@ describe("GET /admin/logs", () => {
     ]);
     expect(body.sources).toEqual(["api", "admin"]);
     expect(body.total).toBe(1);
+    expect(mockListStoredAppLogs).not.toHaveBeenCalled();
+  });
+
+  it("reads the stored warnings and errors with the same filters and paging", async () => {
+    mockListStoredAppLogs.mockResolvedValueOnce({
+      entries: [{ id: 42, level: "error", source: "jobs", message: "job failed", time: 7 }],
+      total: 1,
+      sources: ["jobs", "mail"],
+    });
+
+    const res = await app.inject({
+      method: "GET",
+      url: "/admin/logs?store=stored&level=error&source=jobs&search=failed&since=5&limit=900&offset=10",
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      entries: [{ id: 42, level: "error", source: "jobs", message: "job failed", time: 7 }],
+      total: 1,
+      sources: ["jobs", "mail"],
+    });
+    expect(mockListStoredAppLogs).toHaveBeenCalledWith({
+      level: "error",
+      source: "jobs",
+      search: "failed",
+      since: 5,
+      limit: 500,
+      offset: 10,
+    });
+    expect(mockGetEntries).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unknown store", async () => {
+    const res = await app.inject({ method: "GET", url: "/admin/logs?store=disk" });
+    expect(res.statusCode).toBe(400);
+    expect(mockListStoredAppLogs).not.toHaveBeenCalled();
   });
 });
 

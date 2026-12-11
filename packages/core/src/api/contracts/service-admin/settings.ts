@@ -52,6 +52,11 @@ export const adminTestEmailSentSchema = z.strictObject({
 const decimal = z.string().regex(/^\d{1,16}$/);
 const filterText = z.string().max(256);
 export const adminLogsQuerySchema = z.object({
+  /**
+   * `memory`: every level since the API last started. `stored`: the warnings
+   * and errors kept in the database for the log retention period.
+   */
+  store: z.enum(["memory", "stored"]).default("memory"),
   level: filterText.optional(),
   source: filterText.optional(),
   search: filterText.optional(),

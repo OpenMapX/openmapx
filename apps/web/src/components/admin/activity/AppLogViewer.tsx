@@ -14,6 +14,8 @@ import Select from "@mui/material/Select";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import ToggleButton from "@mui/material/ToggleButton";
+import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { listAdminLogs, unwrapAdminResponse } from "@openmapx/core/api-admin-sdk";
@@ -38,14 +40,27 @@ const LEVEL_COLORS: Record<string, string> = {
   fatal: "#9c27b0",
 };
 
-const LEVEL_OPTIONS = ["all", "debug", "info", "warn", "error"];
+type LogStore = "memory" | "stored";
+
+/** The memory ring holds every level; the database keeps warnings and above. */
+const LEVEL_OPTIONS: Record<LogStore, string[]> = {
+  memory: ["all", "debug", "info", "warn", "error"],
+  stored: ["all", "warn", "error"],
+};
 
 const TIME_RANGES: Record<string, number | undefined> = {
   last15m: 15 * 60 * 1000,
   last1h: 60 * 60 * 1000,
   last6h: 6 * 60 * 60 * 1000,
   last24h: 24 * 60 * 60 * 1000,
+  last7d: 7 * 24 * 60 * 60 * 1000,
   all: undefined,
+};
+
+/** Each store opens on the filters that show its useful range. */
+const STORE_DEFAULTS: Record<LogStore, { level: string; timeRange: string }> = {
+  memory: { level: "info", timeRange: "last1h" },
+  stored: { level: "all", timeRange: "all" },
 };
 
 function LogLine({ entry }: { entry: AppLogEntry }) {
@@ -113,9 +128,10 @@ export function AppLogViewer() {
   const t = useTranslations("adminActivity.logs");
   const { client } = useActivityClient();
   const qc = useQueryClient();
-  const [levelFilter, setLevelFilter] = useState("info");
+  const [store, setStore] = useState<LogStore>("memory");
+  const [levelFilter, setLevelFilter] = useState(STORE_DEFAULTS.memory.level);
   const [sourceFilter, setSourceFilter] = useState("all");
-  const [timeRange, setTimeRange] = useState("last1h");
+  const [timeRange, setTimeRange] = useState(STORE_DEFAULTS.memory.timeRange);
   const [search, setSearch] = useState("");
   const [autoRefresh, setAutoRefresh] = useState(true);
   const { page, rowsPerPage, offset, setPage, paginationProps } = useServerPagination(100);
@@ -125,11 +141,22 @@ export function AppLogViewer() {
   const since = sinceMs ? Date.now() - sinceMs : undefined;
 
   const { data, isLoading, isFetching } = useQuery({
-    queryKey: ["admin", "logs", levelFilter, sourceFilter, timeRange, search, page, rowsPerPage],
+    queryKey: [
+      "admin",
+      "logs",
+      store,
+      levelFilter,
+      sourceFilter,
+      timeRange,
+      search,
+      page,
+      rowsPerPage,
+    ],
     queryFn: async ({ signal }) =>
       unwrapAdminResponse(
         await listAdminLogs(
           {
+            store,
             limit: String(rowsPerPage),
             offset: String(offset),
             ...(levelFilter && levelFilter !== "all" ? { level: levelFilter } : {}),
@@ -140,8 +167,19 @@ export function AppLogViewer() {
           { client, signal },
         ),
       ),
-    refetchInterval: autoRefresh ? 5000 : false,
+    // Stored rows are written in the background and kept for days; the
+    // refresh button reloads them on demand instead of a poll.
+    refetchInterval: store === "memory" && autoRefresh ? 5000 : false,
   });
+
+  const handleStoreChange = (next: LogStore | null) => {
+    if (!next || next === store) return;
+    setStore(next);
+    setLevelFilter(STORE_DEFAULTS[next].level);
+    setTimeRange(STORE_DEFAULTS[next].timeRange);
+    setSourceFilter("all");
+    setPage(0);
+  };
 
   const handleAutoRefreshToggle = () => {
     const next = !autoRefresh;
@@ -162,6 +200,17 @@ export function AppLogViewer() {
             flexWrap: "wrap",
           }}
         >
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            value={store}
+            onChange={(_event, next: LogStore | null) => handleStoreChange(next)}
+            aria-label={t("store")}
+          >
+            <ToggleButton value="memory">{t("storeMemory")}</ToggleButton>
+            <ToggleButton value="stored">{t("storeStored")}</ToggleButton>
+          </ToggleButtonGroup>
+
           <FormControl size="small" sx={{ minWidth: 100 }}>
             <InputLabel>{t("level")}</InputLabel>
             <Select
@@ -172,7 +221,7 @@ export function AppLogViewer() {
                 setPage(0);
               }}
             >
-              {LEVEL_OPTIONS.map((l) => (
+              {LEVEL_OPTIONS[store].map((l) => (
                 <MenuItem key={l} value={l}>
                   {t("levelOption", { level: l })}
                 </MenuItem>
@@ -232,11 +281,17 @@ export function AppLogViewer() {
 
           <Chip label={t("entries", { count: data?.total ?? 0 })} size="small" variant="outlined" />
 
-          <Tooltip title={autoRefresh ? t("pauseAutoRefresh") : t("resumeAutoRefresh")}>
-            <IconButton size="small" onClick={handleAutoRefreshToggle}>
-              {autoRefresh ? <PauseIcon fontSize="small" /> : <PlayArrowIcon fontSize="small" />}
-            </IconButton>
-          </Tooltip>
+          {store === "memory" && (
+            <Tooltip title={autoRefresh ? t("pauseAutoRefresh") : t("resumeAutoRefresh")}>
+              <IconButton
+                size="small"
+                aria-label={autoRefresh ? t("pauseAutoRefresh") : t("resumeAutoRefresh")}
+                onClick={handleAutoRefreshToggle}
+              >
+                {autoRefresh ? <PauseIcon fontSize="small" /> : <PlayArrowIcon fontSize="small" />}
+              </IconButton>
+            </Tooltip>
+          )}
 
           <Tooltip title={t("refresh")}>
             <span>

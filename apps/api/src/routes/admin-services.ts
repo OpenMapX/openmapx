@@ -72,7 +72,7 @@ import { applyTrustedConfiguration } from "../services/trusted-config-operations
 import { writeAuditLog } from "../utils/audit-log";
 import { dockerComposeLogs } from "../utils/docker-compose";
 import { maskSecretConfigValues } from "../utils/mask-config.js";
-import { serviceActionLimit } from "../utils/rate-limit";
+import { serviceActionLimit, serviceLogDownloadLimit } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
 import { declareRouteAuth } from "../utils/route-auth.js";
 import { getSecretFields, validateConfigBody } from "../utils/validate-config-body";
@@ -235,6 +235,18 @@ function backupScopeServiceIds(scope: unknown): string[] | null {
     if (!ids.includes(id.trim())) ids.push(id.trim());
   }
   return ids;
+}
+
+function isServiceLogDownload(query: { download?: boolean | "true" | "false" }): boolean {
+  return query.download === true || query.download === "true";
+}
+
+/** UTC `yyyymmddThhmmssZ`, the time part of a downloaded log's file name. */
+function serviceLogTimestamp(at: Date): string {
+  return at
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d{3}Z$/, "Z");
 }
 
 export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
@@ -950,6 +962,9 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         reply.status(400);
         return { error: (error as Error).message };
       }
+      const follow = req.query.follow !== false && req.query.follow !== "false";
+      const download = isServiceLogDownload(req.query);
+      if (download && follow) return reply.code(400).send({ error: "Download needs follow=false" });
       const operationKey = createDirectAdminOpsKey(adminSession.user.id, idempotencyValue);
       await writeAuditLog({
         actorId: adminSession.user.id,
@@ -958,10 +973,17 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         request: req,
       });
       const tail = Number(req.query.lines ?? 200);
-      const follow = req.query.follow !== false && req.query.follow !== "false";
       const maxDurationSeconds = Number(req.query.maxDurationSeconds ?? 900);
       // Hijack bypasses Fastify header flushing; set the actual raw response.
       reply.raw.setHeader("Content-Type", "text/plain; charset=utf-8");
+      if (download) {
+        reply.raw.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${req.params.id}-${serviceLogTimestamp(new Date())}.log"`,
+        );
+        reply.raw.setHeader("Cache-Control", "no-store");
+        reply.raw.setHeader("X-Content-Type-Options", "nosniff");
+      }
       reply.hijack();
       // Community and built-in services stream through the same typed
       // agent operation; the API no longer spawns a Docker log process.
@@ -992,6 +1014,12 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         } catch (error) {
           return reply.code(400).send({ error: (error as Error).message });
         }
+      },
+      // Only downloads count against the download limit; the panel's
+      // reconnects and snapshot reloads stay unlimited as before.
+      preHandler: async (req, reply) => {
+        if (!isServiceLogDownload(req.query as { download?: boolean | "true" | "false" })) return;
+        return serviceLogDownloadLimit.preHandler()(req, reply);
       },
     },
   );

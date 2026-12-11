@@ -522,6 +522,44 @@ function serviceStats(pathname: string): Answer | undefined {
   return json({ ...reading, at: new Date(Date.now() - SERVICE_STATS_AGE_MS).toISOString() });
 }
 
+/** The stored warnings and errors the Application logs tab lists in its stored mode. */
+const STORED_APP_LOGS = {
+  entries: [
+    {
+      id: 88_412,
+      level: "error",
+      source: "jobs",
+      message: "Transit feed import failed: upstream answered 503",
+      time: 1_795_075_200_000,
+      metadata: { feed: "de-vbb" },
+    },
+    {
+      id: 88_377,
+      level: "warn",
+      source: "mail",
+      message: "SMTP delivery took 12 s",
+      time: 1_794_988_800_000,
+    },
+    {
+      id: 87_903,
+      level: "warn",
+      source: "data-manager",
+      message: "OSM extract is 9 days old",
+      time: 1_794_643_200_000,
+    },
+  ],
+  total: 3,
+  sources: ["data-manager", "jobs", "mail"],
+};
+/** A service's Logs tab reads these lines, as the agent's redacted snapshot or stream. */
+const SERVICE_LOGS_PATH = /^\/api\/admin\/services\/([a-z0-9-]+)\/logs$/;
+const SERVICE_LOG_LINES = [
+  "2026-12-11T10:00:00.000Z INFO  listening on :8080",
+  "2026-12-11T10:00:02.418Z INFO  loaded 3 datasets",
+  "2026-12-11T10:05:41.007Z WARN  slow request took 2.3 s token=[REDACTED]",
+  "",
+].join("\n");
+
 const ADMIN_COOKIE = "openmapx-fixture-admin=1";
 const SESSION_ROUTES = new Set(["/api/me", "/api/auth/get-session"]);
 
@@ -560,6 +598,17 @@ function resolve(url: URL, request: IncomingMessage): Answer | undefined {
     return {
       body: healthReport(),
       downloadName: "openmapx-diagnostics-fixture.json",
+    };
+  if (url.pathname === "/api/admin/logs" && url.searchParams.get("store") === "stored")
+    return json(STORED_APP_LOGS);
+  const serviceLogs = SERVICE_LOGS_PATH.exec(url.pathname);
+  if (serviceLogs?.[1])
+    return {
+      body: SERVICE_LOG_LINES,
+      contentType: "text/plain; charset=utf-8",
+      ...(url.searchParams.get("download") === "true"
+        ? { downloadName: `${serviceLogs[1]}-20261211T101530Z.log` }
+        : {}),
     };
   if (BACKUP_LIST_UNAVAILABLE && url.pathname === "/api/admin/services/backups")
     return json({ error: "The operations agent cannot list the backup store" }, 503);

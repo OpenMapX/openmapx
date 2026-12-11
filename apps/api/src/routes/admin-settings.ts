@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { appLogger } from "../services/app-logger";
+import { appLogger, listStoredAppLogs } from "../services/app-logger";
 import { invalidateDataUsePolicy, refreshDataUsePolicy } from "../services/data-use-policy";
 import { assertSecretsConfigured } from "../services/secrets";
 import {
@@ -191,15 +191,17 @@ export async function adminSettingsRoute(app: FastifyInstance) {
   );
 
   registerServiceAdminRoute(app, "listAdminLogs", async (request) => {
-    const { level, source, search, since, limit = "100", offset = "0" } = request.query;
-    const result = appLogger.getEntries({
+    const { store, level, source, search, since, limit = "100", offset = "0" } = request.query;
+    const filters = {
       level,
       source,
       search,
       since: since ? Number(since) : undefined,
       limit: Math.min(Number(limit), 500),
       offset: Number(offset),
-    });
+    };
+    if (store === "stored") return listStoredAppLogs(filters);
+    const result = appLogger.getEntries(filters);
     return { ...result, sources: appLogger.getSources() };
   });
 }

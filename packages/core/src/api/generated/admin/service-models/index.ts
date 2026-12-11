@@ -925,6 +925,7 @@ export * from "./listAdminLogs415";
 export * from "./listAdminLogs429";
 export * from "./listAdminLogs500";
 export * from "./listAdminLogsParams";
+export * from "./listAdminLogsStore";
 export * from "./listAdminOperations200";
 export * from "./listAdminOperations200OperationsItem";
 export * from "./listAdminOperations200OperationsItemConfirmation";

@@ -5103,13 +5103,16 @@
       "source": "Source",
       "allSources": "All sources",
       "timeRange": "Time range",
-      "timeRangeOption": "{range, select, last15m {Last 15 minutes} last1h {Last hour} last6h {Last 6 hours} last24h {Last 24 hours} other {All}}",
+      "timeRangeOption": "{range, select, last15m {Last 15 minutes} last1h {Last hour} last6h {Last 6 hours} last24h {Last 24 hours} last7d {Last 7 days} other {All}}",
       "search": "Search…",
       "entries": "{count, plural, one {# entry} other {# entries}}",
       "pauseAutoRefresh": "Pause auto-refresh",
       "resumeAutoRefresh": "Resume auto-refresh",
       "refresh": "Refresh",
-      "empty": "No log entries match the current filters"
+      "empty": "No log entries match the current filters",
+      "store": "Logs to show",
+      "storeMemory": "Since last restart, all levels",
+      "storeStored": "Stored warnings and errors"
     },
     "audit": {
       "action": "Action",
@@ -6034,6 +6037,8 @@
     "pause": "Pause",
     "reconnect": "Reconnect",
     "reloadSnapshot": "Reload snapshot",
+    "downloadLogs": "Download",
+    "downloadLogsHint": "Download the last {count, plural, one {# line} other {# lines}} as a file",
     "earlierOutputWasDiscardedDisplay": "Earlier output was discarded. Display is limited to 1000 lines and 256 KiB, including an incomplete line.",
     "pausedResumeStartsAFresh": "Paused. Resume starts a fresh log read.",
     "logReaderEndedReconnectFor": "Log reader ended. Reconnect for new output; this does not indicate service failure.",

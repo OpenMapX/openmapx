@@ -5103,13 +5103,16 @@
       "source": "Quelle",
       "allSources": "Alle Quellen",
       "timeRange": "Zeitraum",
-      "timeRangeOption": "{range, select, last15m {Letzte 15 Minuten} last1h {Letzte Stunde} last6h {Letzte 6 Stunden} last24h {Letzte 24 Stunden} other {Alle}}",
+      "timeRangeOption": "{range, select, last15m {Letzte 15 Minuten} last1h {Letzte Stunde} last6h {Letzte 6 Stunden} last24h {Letzte 24 Stunden} last7d {Letzte 7 Tage} other {Alle}}",
       "search": "Suchen…",
       "entries": "{count, plural, one {# Eintrag} other {# Einträge}}",
       "pauseAutoRefresh": "Automatische Aktualisierung anhalten",
       "resumeAutoRefresh": "Automatische Aktualisierung fortsetzen",
       "refresh": "Aktualisieren",
-      "empty": "Keine Protokolleinträge entsprechen den aktuellen Filtern"
+      "empty": "Keine Protokolleinträge entsprechen den aktuellen Filtern",
+      "store": "Angezeigte Protokolle",
+      "storeMemory": "Seit dem letzten Neustart, alle Stufen",
+      "storeStored": "Gespeicherte Warnungen und Fehler"
     },
     "audit": {
       "action": "Aktion",
@@ -6034,6 +6037,8 @@
     "pause": "Pausieren",
     "reconnect": "Neu verbinden",
     "reloadSnapshot": "Momentaufnahme neu laden",
+    "downloadLogs": "Herunterladen",
+    "downloadLogsHint": "{count, plural, one {Die letzte Zeile} other {Die letzten # Zeilen}} als Datei herunterladen",
     "earlierOutputWasDiscardedDisplay": "Frühere Ausgabe wurde verworfen. Die Anzeige ist auf 1000 Zeilen und 256 KiB begrenzt, einschließlich einer unvollständigen Zeile.",
     "pausedResumeStartsAFresh": "Pausiert. Beim Fortsetzen wird das Protokoll neu gelesen.",
     "logReaderEndedReconnectFor": "Das Lesen des Protokolls wurde beendet. Verbinden Sie sich für neue Ausgaben neu; das bedeutet keinen Ausfall des Dienstes.",

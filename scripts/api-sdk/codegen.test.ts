@@ -1071,7 +1071,9 @@ describe("service administration custom-client generation", () => {
         ["header", request?.headers],
       ] as const) {
         if (!shape) continue;
-        const emitted = routeJsonSchema(shape, { identity: `${id}${location}`, io: "output" });
+        // Request parameters are what a caller sends, as the route producer
+        // emits them: a field with a default stays optional.
+        const emitted = routeJsonSchema(shape, { identity: `${id}${location}`, io: "input" });
         const required = emitted.required as string[] | undefined;
         for (const [name, field] of Object.entries(emitted.properties as Record<string, unknown>))
           parameters.push({

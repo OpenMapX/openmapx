@@ -120136,6 +120136,19 @@
         "parameters": [
           {
             "schema": {
+              "default": "memory",
+              "type": "string",
+              "enum": [
+                "memory",
+                "stored"
+              ]
+            },
+            "in": "query",
+            "name": "store",
+            "required": false
+          },
+          {
+            "schema": {
               "type": "string",
               "maxLength": 256
             },
@@ -163556,6 +163569,26 @@
             },
             "in": "query",
             "name": "maxDurationSeconds",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": false,
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "true",
+                    "false"
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "download",
             "required": false
           },
           {

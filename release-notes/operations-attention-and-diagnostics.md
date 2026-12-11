@@ -98,6 +98,23 @@ container started, its restarts, and its CPU and memory use against the limit,
 read when the tab opens and on **Refresh statistics**, with the reading's age.
 An unverified container is explained there, with the action that recreates it.
 
+**Stored application logs.** `GET /api/admin/logs` accepts `store`: `memory`
+(the default, every level since the API last started, as before) or `stored`,
+the warnings and errors kept in the database for `retention.serverLogDays`
+(30 days by default). Stored mode applies the same level, source, time and
+search filters and paging, newest first; its search matches the message only,
+and `sources` lists the sources of the last 30 days. The Application logs tab
+switches between "Since last restart, all levels" and "Stored warnings and
+errors"; stored mode does not poll, and **Refresh** reloads it.
+
+**Service log download.** `GET /api/admin/services/:id/logs` accepts
+`download=true` together with `follow=false` (anything else answers 400
+`Download needs follow=false`) and answers the same snapshot, redacted by the
+operations agent as in the panel, as an attachment named
+`<id>-<UTC yyyymmddThhmmssZ>.log`. Each download is recorded as
+`service.log.read` like any other read and is limited to 12 a minute per
+administrator. The Logs tab has a **Download** button for the selected number of lines.
+
 **Shared diagnostic filtering.** Core now provides one filter for service logs
 and free text used by diagnostics and notifications. It keeps only the useful
 pino fields for API and data-manager logs, drops request and database-detail

@@ -258,6 +258,12 @@ through `docker logs`, which reads the `local` driver. With a daemon driver that
 keeps no local copy (dual logging turned off in `daemon.json`), these show no
 lines; read the logs where the daemon ships them.
 
+**Download** on the **Logs** tab saves the selected number of lines as
+`<service>-<UTC time>.log`. The file holds the same snapshot the tab shows,
+with the secrets the operations agent recognises redacted, but it is not passed
+through the diagnostics report's personal-data filter: read it before sharing.
+Each download is recorded in the audit log as a service log read.
+
 ### Application logs
 
 Open **Activity → Application Logs** for the API and integration log stream. It renders the API's structured (pino) log stream with a console-style view:
@@ -272,6 +278,12 @@ it to scroll back. Two things worth knowing about retention:
 - `warn`, `error` and `fatal` entries are also submitted to `app_log` on a
   best-effort basis. Database unavailability can lose persisted entries; logs
   are not a guaranteed audit or delivery channel.
+
+The switch above the filters chooses between the two: **Since last restart, all
+levels** reads the ring buffer, and **Stored warnings and errors** reads
+`app_log` for the whole retention period, newest first, with the same filters
+(its search matches the message only). Stored mode does not auto-refresh; use
+**Refresh** to reload it.
 
 Persisted application logs are pruned daily using the server-log retention,
 `RETENTION_SERVER_LOG_DAYS` or the value set in the administration (30 days by
