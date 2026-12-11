@@ -56,6 +56,38 @@ it("shows an empty state without a badge", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Attention: 0 unacknowledged items" }));
   expect(await screen.findByText("Nothing needs attention.")).toBeInTheDocument();
 });
+it("fills the bell with waiting items before acknowledged items", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        items: items.map((item, index) => ({
+          ...item,
+          acknowledgedAt: index === 0 ? "2026-11-25T11:00:00Z" : null,
+        })),
+      }),
+    ),
+  );
+  render(
+    <QueryClientProvider client={client}>
+      <AdminAttentionBell />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Attention: 1 unacknowledged item" }),
+  );
+  expect(screen.getAllByText(/Stored item/).map((node) => node.textContent)).toEqual([
+    "Stored item 1",
+    "Stored item 2",
+    "Stored item 3",
+    "Stored item 4",
+    "Stored item 5",
+    "Stored item 6",
+    "Stored item 7",
+    "Stored item 8",
+  ]);
+  expect(screen.queryByRole("button", { name: /Acknowledged/ })).not.toBeInTheDocument();
+});
 it("refetches after acknowledgement and updates the badge and collapsed rows", async () => {
   let acknowledged = false;
   const fetch = vi.fn(async (_input: string, init?: RequestInit) => {
@@ -79,8 +111,36 @@ it("refetches after acknowledgement and updates the badge and collapsed rows", a
   await userEvent.click(
     await screen.findByRole("button", { name: "Attention: 1 unacknowledged item" }),
   );
-  await userEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
+  await userEvent.click(screen.getByRole("button", { name: "Acknowledge: Stored item 0" }));
   expect(await screen.findByRole("button", { name: "Acknowledged (1)" })).toBeInTheDocument();
   expect(screen.queryByText("Stored item 0")).not.toBeInTheDocument();
   expect(fetch.mock.calls.filter(([, init]) => init?.method === "GET")).toHaveLength(2);
+});
+it("removes a resolved item when acknowledgement returns not found", async () => {
+  let resolved = false;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_input: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        resolved = true;
+        return Response.json({ error: "Not found" }, { status: 404 });
+      }
+      return Response.json({ items: resolved ? [] : items.slice(0, 1) });
+    }),
+  );
+  client.setQueryDefaults(["admin", "overview"], { gcTime: Infinity });
+  client.setQueryData(["admin", "overview", "http://admin.test"], {});
+  render(
+    <QueryClientProvider client={client}>
+      <AdminAttentionBell />
+    </QueryClientProvider>,
+  );
+  const bell = await screen.findByRole("button", { name: "Attention: 1 unacknowledged item" });
+  await userEvent.click(bell);
+  await userEvent.click(screen.getByRole("button", { name: "Acknowledge: Stored item 0" }));
+  expect(await screen.findByText("Nothing needs attention.")).toBeInTheDocument();
+  expect(bell).toHaveAttribute("aria-label", "Attention: 0 unacknowledged items");
+  expect(client.getQueryState(["admin", "overview", "http://admin.test"])?.isInvalidated).toBe(
+    true,
+  );
 });

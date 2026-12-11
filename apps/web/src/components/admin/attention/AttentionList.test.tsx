@@ -49,7 +49,7 @@ it("shows stored text, source, severity, relative age and an expandable detail",
   expect(screen.getByText(/Raised/)).toBeInTheDocument();
   expect(screen.getByRole("img", { name: "Critical" })).toBeInTheDocument();
   expect(screen.queryByText("The health check failed three times.")).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: /API is unhealthy/ }));
+  await userEvent.click(screen.getByRole("button", { name: "API is unhealthy" }));
   expect(screen.getByText("The health check failed three times.")).toBeVisible();
   expect(screen.getByRole("link", { name: "Open service" })).toHaveAttribute(
     "href",
@@ -71,7 +71,15 @@ it("collapses acknowledged condition items separately and hides cleared notices"
   expect(screen.queryByText("Cleared notice")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Acknowledged (1)" }));
   expect(screen.getByText("API is unhealthy")).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Acknowledge" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Acknowledge: API is unhealthy" }),
+  ).not.toBeInTheDocument();
+});
+
+it("names each acknowledgement with its item's title", () => {
+  mount([item(), item({ key: "service-unhealthy:web", title: "Web is unhealthy" })]);
+  expect(screen.getByRole("button", { name: "Acknowledge: API is unhealthy" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Acknowledge: Web is unhealthy" })).toBeEnabled();
 });
 
 it("acknowledges by key and invalidates the list and overview", async () => {
@@ -82,7 +90,7 @@ it("acknowledges by key and invalidates the list and overview", async () => {
   const overviewKey = ["admin", "overview", "http://admin.test"];
   client.setQueryData(listKey, [item()]);
   client.setQueryData(overviewKey, {});
-  await userEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
+  await userEvent.click(screen.getByRole("button", { name: "Acknowledge: API is unhealthy" }));
   await waitFor(() => expect(client.getQueryState(listKey)?.isInvalidated).toBe(true));
   expect(client.getQueryState(overviewKey)?.isInvalidated).toBe(true);
   expect(fetch).toHaveBeenCalledWith(
@@ -97,9 +105,9 @@ it("keeps a failed acknowledgement actionable and reports the failure", async ()
     vi.fn(async () => Response.json({ error: "Unavailable" }, { status: 500 })),
   );
   mount([item()]);
-  await userEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
+  await userEvent.click(screen.getByRole("button", { name: "Acknowledge: API is unhealthy" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not acknowledge this item.");
-  expect(screen.getByRole("button", { name: "Acknowledge" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Acknowledge: API is unhealthy" })).toBeEnabled();
 });
 
 it("refuses unsafe action links and renders a useful empty state", () => {

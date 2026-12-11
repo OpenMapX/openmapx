@@ -118,6 +118,7 @@ function AttentionRow({ item, onNavigate }: { item: AttentionItem; onNavigate?: 
             ) : (
               <Button
                 size="small"
+                aria-label={t("attentionAcknowledgeItem", { title: item.title })}
                 onClick={() => acknowledge.mutate(item.key)}
                 disabled={acknowledge.isPending}
               >

@@ -11,7 +11,6 @@ import {
   ACTIVITY_READ_TIMEOUT_MS,
   useActivityClient,
 } from "@/components/admin/activity/activityQueries";
-import { useAdminDraftCount } from "@/lib/admin/AdminDraftProvider";
 
 const OPEN_FORM =
   '[role="dialog"] form, [role="dialog"] input, [role="dialog"] textarea, [role="dialog"] select';
@@ -21,41 +20,57 @@ function canRefresh() {
     ![...document.querySelectorAll(OPEN_FORM)].some((form) => !form.closest('[aria-hidden="true"]'))
   );
 }
-function subscribeReadSafety(notify: () => void) {
-  document.addEventListener("visibilitychange", notify);
-  const observer = new MutationObserver(notify);
-  observer.observe(document.body, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ["role", "aria-hidden"],
-  });
+const pollingListeners = new Set<() => void>();
+let pollingSafe = false;
+let pollingObserver: MutationObserver | null = null;
+function updatePollingSafety() {
+  const next = canRefresh();
+  if (next === pollingSafe) return;
+  pollingSafe = next;
+  for (const notify of pollingListeners) notify();
+}
+function subscribePollingSafety(notify: () => void) {
+  if (pollingListeners.size === 0) {
+    pollingSafe = canRefresh();
+    document.addEventListener("visibilitychange", updatePollingSafety);
+    pollingObserver = new MutationObserver(updatePollingSafety);
+    pollingObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["role", "aria-hidden"],
+    });
+  }
+  pollingListeners.add(notify);
   return () => {
-    document.removeEventListener("visibilitychange", notify);
-    observer.disconnect();
+    pollingListeners.delete(notify);
+    if (pollingListeners.size === 0) {
+      document.removeEventListener("visibilitychange", updatePollingSafety);
+      pollingObserver?.disconnect();
+      pollingObserver = null;
+    }
   };
 }
+const getPollingSafety = () => (pollingListeners.size === 0 ? canRefresh() : pollingSafe);
 const serverCanRefresh = () => false;
 
-export function useAttentionReadEnabled() {
-  const safe = useSyncExternalStore(subscribeReadSafety, canRefresh, serverCanRefresh);
-  const drafts = useAdminDraftCount();
-  return safe && drafts === 0;
+export function useAttentionPollingSafe() {
+  return useSyncExternalStore(subscribePollingSafety, getPollingSafety, serverCanRefresh);
 }
 
-/** One cache per API origin for the header and navigation. Never refresh beneath an open form. */
+/** One cache per API origin for the header and navigation. Pause polling beneath an open form. */
 export function useAttentionItems({ enabled = true }: { enabled?: boolean } = {}) {
   const { client, apiUrl } = useActivityClient();
-  const safe = useAttentionReadEnabled();
+  const safe = useAttentionPollingSafe();
   return useQuery({
     queryKey: ["admin", "attention", apiUrl],
     queryFn: async ({ signal }) =>
       unwrapAdminResponse(
         await listAdminAttention({ client, signal, timeoutMs: ACTIVITY_READ_TIMEOUT_MS }),
       ).items,
-    enabled: enabled && safe,
+    enabled,
     staleTime: 60_000,
-    refetchInterval: 60_000,
+    refetchInterval: safe ? 60_000 : false,
     refetchIntervalInBackground: false,
   });
 }
@@ -67,13 +82,16 @@ export function useAcknowledgeAttention() {
     mutationKey: ["admin", "attention", apiUrl, "acknowledge"],
     retry: false,
     mutationFn: async (key: string): Promise<void> => {
-      unwrapAdminResponse(
-        await acknowledgeAdminAttention(key, { client, timeoutMs: ACTIVITY_READ_TIMEOUT_MS }),
-      );
-      await Promise.all([
-        qc.invalidateQueries({ queryKey: ["admin", "attention", apiUrl] }),
-        qc.invalidateQueries({ queryKey: ["admin", "overview", apiUrl] }),
-      ]);
+      try {
+        unwrapAdminResponse(
+          await acknowledgeAdminAttention(key, { client, timeoutMs: ACTIVITY_READ_TIMEOUT_MS }),
+        );
+      } finally {
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ["admin", "attention", apiUrl] }),
+          qc.invalidateQueries({ queryKey: ["admin", "overview", apiUrl] }),
+        ]);
+      }
     },
   });
   const { reset } = mutation;

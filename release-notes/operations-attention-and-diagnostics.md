@@ -210,12 +210,13 @@ information item `integration-unhealthy:<id>` after five readings, and
 Overview shows each item's title and detail as the server wrote them, with its
 action's link. The header bell and Overview sidebar entry share a count of
 unacknowledged warning and critical items, coloured by the highest severity.
-The bell opens the first eight items and links to the full overview list.
+The bell opens up to eight items, showing waiting items first, and links to the full overview list.
 Each row shows its source, age, expandable detail and action. **Acknowledge**
 mutes a condition item and moves it into the collapsed acknowledged section;
-notices that only need acknowledgement disappear. The header list refreshes
-every minute while visible and after an observed job settles, pausing while
-a form dialog is open or an administrator has unsaved drafts. English and
+notices that only need acknowledgement disappear. The header list polls
+every minute while visible, pausing while a form dialog is open. Initial
+reads and refreshes after acknowledgement or an observed job settles remain
+available, including when an administrator has unsaved drafts. English and
 German are available.
 
 **`openmapx attention`.** The new command lists the stored items through the

@@ -20,6 +20,8 @@ export function AdminAttentionBell() {
   const t = useTranslations("adminShared");
   const query = useAttentionItems();
   const badge = attentionBadge(query.data ?? []);
+  const waiting = query.data?.filter((item) => item.acknowledgedAt === null) ?? [];
+  const acknowledged = query.data?.filter((item) => item.acknowledgedAt !== null) ?? [];
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const id = useId();
   return (
@@ -62,7 +64,10 @@ export function AdminAttentionBell() {
             <CompactAlert severity="error">{t("attentionBellFailed")}</CompactAlert>
           )}
           {query.data && (
-            <AttentionList items={query.data.slice(0, 8)} onNavigate={() => setAnchor(null)} />
+            <AttentionList
+              items={[...waiting, ...acknowledged].slice(0, 8)}
+              onNavigate={() => setAnchor(null)}
+            />
           )}
           <Button component={Link} href="/admin" size="small" onClick={() => setAnchor(null)}>
             {t("attentionBellShowAll")}

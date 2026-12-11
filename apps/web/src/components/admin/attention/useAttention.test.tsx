@@ -43,7 +43,7 @@ it("shares a finite credentialed SDK read across consumers", async () => {
     expect.objectContaining({ credentials: "include", signal: expect.any(AbortSignal) }),
   );
 });
-it("defers reads and invalidation until an unsaved draft is cleared", async () => {
+it("keeps reads and invalidations active with an unsaved draft", async () => {
   const drafts = new AdminDraftStore();
   drafts.bind({ apiUrl, actorId: "admin", role: "admin" });
   drafts.reconcile("settings", { label: "before" }, ["label"]);
@@ -51,13 +51,13 @@ it("defers reads and invalidation until an unsaved draft is cleared", async () =
   const fetch = vi.fn(async () => Response.json({ items: [] }));
   vi.stubGlobal("fetch", fetch);
   const { client, result } = mount(useAttentionItems, drafts);
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(fetch).toHaveBeenCalledTimes(1);
   await act(async () => {
     await client.invalidateQueries({ queryKey: ["admin", "attention"] });
   });
-  expect(fetch).not.toHaveBeenCalled();
-  act(() => drafts.clear());
-  await waitFor(() => expect(result.current.isSuccess).toBe(true));
-  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(drafts.dirtyCount()).toBe(1);
 });
 it("polls every minute, pauses while hidden or a form is open, and catches up", async () => {
   vi.useFakeTimers();
@@ -94,12 +94,37 @@ it("polls every minute, pauses while hidden or a form is open, and catches up", 
     document.dispatchEvent(new Event("visibilitychange"));
     await vi.advanceTimersByTimeAsync(60_000);
   });
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(3);
   await act(async () => {
     dialog.remove();
-    await vi.advanceTimersByTimeAsync(1);
   });
-  expect(fetch).toHaveBeenCalledTimes(3);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60_000);
+  });
+  expect(fetch).toHaveBeenCalledTimes(4);
+});
+it("shares a page observer until the last consumer unmounts", () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ items: [] })),
+  );
+  const observe = vi.spyOn(MutationObserver.prototype, "observe");
+  const first = mount(useAttentionItems);
+  const second = mount(useAttentionItems);
+  const bodyCalls = observe.mock.calls.flatMap(([target], index) =>
+    target === document.body ? [index] : [],
+  );
+  expect(bodyCalls).toHaveLength(1);
+  const observer = observe.mock.contexts[bodyCalls[0] ?? 0];
+  if (!(observer instanceof MutationObserver)) throw new Error("Missing page observer");
+  const disconnect = vi.spyOn(observer, "disconnect");
+  first.unmount();
+  expect(disconnect).not.toHaveBeenCalled();
+  second.unmount();
+  expect(disconnect).toHaveBeenCalledTimes(1);
+  const third = mount(useAttentionItems);
+  expect(observe.mock.calls.filter(([target]) => target === document.body)).toHaveLength(2);
+  third.unmount();
 });
 it("does not retry a refused acknowledgement under retrying host defaults", async () => {
   const fetch = vi.fn(async () => Response.json({ error: "Unavailable" }, { status: 500 }));

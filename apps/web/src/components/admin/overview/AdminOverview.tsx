@@ -22,17 +22,17 @@ import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { useIntegrationAdmin, useIntegrationReload } from "@/lib/admin/integrationAdmin";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useActivityJobLabel } from "../activity/activityJobLabel";
 import { AttentionList } from "../attention/AttentionList";
-import { useAttentionReadEnabled } from "../attention/useAttention";
+import { useAttentionPollingSafe } from "../attention/useAttention";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { useAdminToast } from "../shared/AdminToast";
 import { useAuditActionLabel } from "../shared/auditActionLabel";
@@ -119,16 +119,27 @@ export function AdminOverview() {
   const showToast = useAdminToast();
   const [credentialsExpanded, setCredentialsExpanded] = useState(false);
 
-  const canRefresh = useAttentionReadEnabled();
-  const { data, isPending: isLoading } = useQuery({
+  const qc = useQueryClient();
+  const safe = useAttentionPollingSafe();
+  const {
+    data,
+    dataUpdatedAt,
+    isPending: isLoading,
+  } = useQuery({
     ...admin.queries.overview(),
-    refetchInterval: 60_000,
-    enabled: canRefresh,
+    refetchInterval: safe ? 60_000 : false,
+    refetchIntervalInBackground: false,
   });
+  useEffect(() => {
+    if (data)
+      qc.setQueryData(["admin", "attention", admin.apiUrl], data.attention, {
+        updatedAt: dataUpdatedAt,
+      });
+  }, [qc, admin.apiUrl, data, dataUpdatedAt]);
   const credentialsOverview = useQuery({
     ...admin.queries.credentials(),
-    refetchInterval: 60_000,
-    enabled: canRefresh,
+    refetchInterval: safe ? 60_000 : false,
+    refetchIntervalInBackground: false,
   });
   const activeJobLabel = useActivityJobLabel(data?.activeJobs);
 
