@@ -144,7 +144,6 @@ describe("admin job cancellation", () => {
     "reports success when cancelling a running diagnostics job (agent outcome=%s)",
     async (agentOutcome) => {
       jobRunner.stopPumping();
-      cancelOperations.mockResolvedValue(agentOutcome);
       const jobId = "1d2b29cd-23de-4b19-8c32-86c196833b79";
       const execution = { owner: "4c0c9623-252c-41b6-8f99-41915ad38b12", version: 1 };
       database.row = {
@@ -195,6 +194,11 @@ describe("admin job cancellation", () => {
       ).launchJob(database.row);
       await started.promise;
 
+      // The interrupted handler wins the row before the agent replies.
+      cancelOperations.mockImplementationOnce(async () => {
+        await running;
+        return agentOutcome;
+      });
       await expect(jobRunner.cancel(jobId)).resolves.toBe(true);
       await running;
 
