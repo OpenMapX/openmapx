@@ -101,6 +101,7 @@ export const STORAGE_KEYS = {
   garageVehicles: local("openmapx:garage:vehicles"),
   garageParked: local("openmapx:garage:parked"),
   garageImportedFor: local("openmapx:garage:imported-for"),
+  garageOwner: local("openmapx:garage:owner"),
 
   roadConditions: preference("openmapx:road-conditions:choices"),
 

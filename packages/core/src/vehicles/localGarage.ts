@@ -10,6 +10,7 @@ import {
 export const LOCAL_VEHICLES_KEY = STORAGE_KEYS.garageVehicles.key;
 export const LOCAL_PARKED_KEY = STORAGE_KEYS.garageParked.key;
 export const GARAGE_IMPORTED_KEY = STORAGE_KEYS.garageImportedFor.key;
+export const GARAGE_OWNER_KEY = STORAGE_KEYS.garageOwner.key;
 
 function safeParse(raw: string | null): unknown {
   if (!raw) return null;
@@ -124,4 +125,21 @@ export function markGarageImported(userId: string): void {
   const ids = Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : [];
   if (ids.includes(userId)) return;
   getStorage().setString(GARAGE_IMPORTED_KEY, JSON.stringify([...ids, userId]));
+}
+
+/**
+ * Whose garage this browser last knew it was showing: an account id, or
+ * `"local"` for the signed-out garage. While the session cannot be read (at
+ * startup, or offline) the garage keeps to that store, so a signed-in user's
+ * parking is never written into the browser-local garage, which nothing syncs.
+ */
+export function readGarageOwner(): string | null {
+  const owner = getStorage().getString(GARAGE_OWNER_KEY);
+  return owner ? owner : null;
+}
+
+export function writeGarageOwner(owner: string): void {
+  if (getStorage().getString(GARAGE_OWNER_KEY) !== owner) {
+    getStorage().setString(GARAGE_OWNER_KEY, owner);
+  }
 }

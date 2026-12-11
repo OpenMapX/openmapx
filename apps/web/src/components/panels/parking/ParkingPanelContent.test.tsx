@@ -336,3 +336,21 @@ describe("ParkingPanelContent", () => {
     });
   });
 });
+
+describe("expiry date range", () => {
+  const zone = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = zone;
+  });
+  it("offers only days whose every minute is within the limit, across a clock change", async () => {
+    process.env.TZ = "Europe/Berlin";
+    const { expiryDateRange } = await import("./ParkingPanelContent");
+    // 26 September 00:30 CEST; thirty days later is 25 October 23:30 CET.
+    expect(expiryDateRange(Date.parse("2026-09-25T22:30:00Z"))).toEqual({
+      minDate: "2026-09-26",
+      maxDate: "2026-10-24",
+    });
+    // Just before midnight the thirtieth day ends within the limit.
+    expect(expiryDateRange(Date.parse("2026-11-10T22:59:30Z")).maxDate).toBe("2026-12-10");
+  });
+});
