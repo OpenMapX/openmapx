@@ -202,7 +202,11 @@ keep their own credentials summary. A failed job therefore no longer appears
 twice. `systemHealth` keeps its shape and now follows the stored items: `down`
 with a critical item, `degraded` with a warning item, counting every listed
 item except information items, an acknowledged item whose cause remains
-included. `services.unhealthy` counts the open `service-unhealthy:` items. The
+included. `services.unhealthy` counts the open `service-unhealthy:` items.
+A failing integration health check, or an integration that failed to load, no
+longer changes `systemHealth`: a failing health check appears only as the
+information item `integration-unhealthy:<id>` after five readings, and
+`integrations.unhealthy` still gives the live count. The
 Overview shows each item's title and detail as the server wrote them, with its
 action's link.
 
@@ -226,8 +230,10 @@ read `attention` or `systemHealth` from `GET /api/admin/overview`.
 
 ## Required action
 
-None. Scripts that parse `openmapx check` output should switch to
-`openmapx check --json` and read the document instead of the exit code.
-Clients of `GET /api/admin/overview` that read `attention[].type`, `message`,
-`target` or `job` should read the stored item fields instead, or use
-`GET /api/admin/attention` or `openmapx attention --json`.
+Only for scripts and API clients. Scripts that parse `openmapx check` output
+should switch to `openmapx check --json` and read the document instead of the
+exit code. Clients of `GET /api/admin/overview` that read `attention[].type`,
+`message`, `target` or `job` must read the stored item fields instead, or use
+`GET /api/admin/attention` or `openmapx attention --json`. Monitors that took
+`systemHealth` as a sign of failing integrations should read
+`integrations.unhealthy` instead.

@@ -424,15 +424,18 @@ type LifecycleJobRow = AllServicesJobRow & { service: string };
 /**
  * The newest lifecycle job per service: `rows` names one service each, and
  * `allRows` (batch jobs over every service) apply to every service in
- * `serviceIds`. Of two jobs the later finished one wins.
+ * `serviceIds`. Of two jobs the later finished one wins. Only the services in
+ * `serviceIds` come back, although a batch's rows name others too.
  */
 export function newestLifecycleJobs(
   rows: readonly LifecycleJobRow[],
   allRows: readonly AllServicesJobRow[],
   serviceIds: readonly string[],
 ): Map<string, LifecycleJob> {
+  const requested = new Set(serviceIds);
   const newest = new Map<string, LifecycleJob>();
   const offer = (service: string, row: AllServicesJobRow) => {
+    if (!requested.has(service)) return;
     const finishedMs = Number(row.finished_ms);
     if (!Number.isFinite(finishedMs)) return;
     const current = newest.get(service);

@@ -247,6 +247,7 @@ afterAll(() => app?.close());
 afterEach(() => {
   vi.clearAllMocks();
   mockDbSelect.mockReset().mockImplementation(() => makeSelectChain());
+  mockGetCachedHealthStatus.mockReset().mockReturnValue(null);
   mockInventoryAcquisition = { state: "available", reason: null };
   mockInventoryServices = [];
   vi.unstubAllEnvs();
@@ -403,7 +404,57 @@ describe("GET /admin/overview", () => {
     expect(res.json().attention).toEqual([]);
     expect(res.json().systemHealth).toEqual({ status: "pass", unhealthyCount: 0 });
     expect(res.json().integrations).toMatchObject({ unhealthy: 1 });
-    mockGetCachedHealthStatus.mockReturnValue(null);
+  });
+
+  it("keeps the overview alive when a stored action does not match the contract", async () => {
+    const stored = (key: string, action: unknown) => ({
+      key,
+      severity: "warning",
+      source: "operations",
+      title: `Synthetic ${key}`,
+      detail: null,
+      action,
+      clearance: "condition",
+      acknowledgedAt: null,
+      raisedAt: new Date("2026-11-25T00:00:00.000Z"),
+      updatedAt: new Date("2026-11-25T00:00:00.000Z"),
+      occurrenceRef: null,
+    });
+    const rows = [
+      stored("later-release", {
+        label: "Open services",
+        href: "/admin/system/services",
+        icon: "server",
+      }),
+      stored("outbound", { label: "Open", href: "https://example.test/" }),
+      stored("no-label", { href: "/admin" }),
+      stored("not-an-object", "/admin"),
+      stored("none", null),
+    ];
+    const database = {
+      select: () => ({ from: () => ({ where: () => ({ orderBy: async () => rows }) }) }),
+    };
+    const actual = await vi.importActual<typeof import("../../services/attention")>(
+      "../../services/attention",
+    );
+    vi.mocked(listAttention).mockImplementationOnce(() =>
+      actual.listAttention(database as unknown as Parameters<typeof actual.listAttention>[0]),
+    );
+
+    const res = await app.inject({ method: "GET", url: "/admin/overview" });
+
+    expect(res.statusCode).toBe(200);
+    expect(
+      Object.fromEntries(
+        res.json().attention.map((item: AttentionItem) => [item.key, item.action]),
+      ),
+    ).toEqual({
+      "later-release": { label: "Open services", href: "/admin/system/services" },
+      outbound: null,
+      "no-label": null,
+      "not-an-object": null,
+      none: null,
+    });
   });
 
   it("rejects unauthenticated requests with 401", async () => {

@@ -1,8 +1,10 @@
 import {
   ATTENTION_DETAIL_MAX_LENGTH,
   ATTENTION_TITLE_MAX_LENGTH,
+  type AttentionAction,
   type AttentionInput,
   type AttentionItem,
+  attentionActionSchema,
   attentionInputSchema,
 } from "@openmapx/core/api-contracts";
 import { ATTENTION_SEVERITY_ORDER_SQL, attentionUpsertStatement } from "@openmapx/core/attention";
@@ -105,6 +107,19 @@ export async function acknowledgeAttention(key: string, database?: typeof db): P
 }
 
 /**
+ * The stored action as the contract shows it, or `null`. The column is not
+ * checked, and a later release may have stored more keys or another link:
+ * unknown keys are dropped, and an action that still does not fit loses only
+ * its link, never the list.
+ */
+function storedAction(value: unknown): AttentionAction | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { label, href } = value as Record<string, unknown>;
+  const parsed = attentionActionSchema.safeParse({ label, href });
+  return parsed.success ? parsed.data : null;
+}
+
+/**
  * The items to show: an acknowledged `acknowledge` item is done and left out,
  * an acknowledged `condition` item stays, after the unacknowledged ones of its
  * severity, until its source clears it.
@@ -126,7 +141,7 @@ export async function listAttention(database?: typeof db): Promise<AttentionItem
     source: row.source,
     title: row.title,
     detail: row.detail,
-    action: row.action,
+    action: storedAction(row.action),
     clearance: row.clearance,
     acknowledgedAt: row.acknowledgedAt?.toISOString() ?? null,
     raisedAt: row.raisedAt.toISOString(),

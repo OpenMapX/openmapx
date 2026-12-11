@@ -119,6 +119,46 @@ describe("openmapx attention", () => {
     expect(JSON.parse(stdout())).toEqual({ items: ITEMS });
   });
 
+  it("reads a later release's list: extra fields and an unknown severity", async () => {
+    const later = {
+      items: [
+        {
+          ...ITEMS[0],
+          severity: "urgent",
+          runbook: "restart-api",
+          action: { label: "Open services", href: "/admin/system/services", icon: "server" },
+        },
+      ],
+      cursor: null,
+    };
+    fetchMock.mockImplementation(async () => Response.json(later));
+    await run();
+    expect(process.exitCode).toBe(0);
+    expect(stdout()).toContain("urgent");
+    expect(stdout()).toContain("The api service is unhealthy");
+
+    vi.mocked(console.log).mockClear();
+    await run("--json");
+    expect(process.exitCode).toBe(0);
+    expect(JSON.parse(stdout())).toEqual(later);
+  });
+
+  it("replaces control characters in the table but not in --json", async () => {
+    const title = "Ext\u001b[31m forged\nrow\u009b";
+    fetchMock.mockImplementation(async () => Response.json({ items: [{ ...ITEMS[0], title }] }));
+    await run();
+    expect(process.exitCode).toBe(0);
+    const out = stdout();
+    expect(out).toContain("Ext [31m forged row");
+    expect(out).not.toContain("\u001b");
+    expect(out).not.toContain("\u009b");
+    expect(out).not.toContain("forged\nrow");
+
+    vi.mocked(console.log).mockClear();
+    await run("--json");
+    expect(JSON.parse(stdout()).items[0].title).toBe(title);
+  });
+
   it("explains a 401 and exits 1", async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ error: "Unauthorized" }, { status: 401 }));
     await run();
@@ -140,6 +180,13 @@ describe("openmapx attention", () => {
     await run();
     expect(process.exitCode).toBe(1);
     expect(stderr()).toContain("cannot read");
+  });
+
+  it("explains an API that does not answer in time and exits 1", async () => {
+    fetchMock.mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"));
+    await run();
+    expect(process.exitCode).toBe(1);
+    expect(stderr()).toContain("did not answer within 30 seconds");
   });
 
   it("explains an unreachable API and exits 1", async () => {

@@ -704,6 +704,23 @@ describe("newestLifecycleJobs", () => {
       valhalla: { type: "service.stop", status: "succeeded", finishedAt: at(5).toISOString() },
     });
   });
+
+  it("leaves out services nobody asked for, whether a batch or their own job names them", () => {
+    const at = (minutes: number) => minutesFromStart(minutes);
+    const ms = (minutes: number) => at(minutes).getTime();
+    const jobs = newestLifecycleJobs(
+      [
+        { service: "photon", type: "service.restart", status: "succeeded", finished_ms: ms(2) },
+        { service: "valhalla", type: "service.restart", status: "succeeded", finished_ms: ms(3) },
+        { service: "otp", type: "service.stop", status: "failed", finished_ms: ms(4) },
+      ],
+      [],
+      ["photon"],
+    );
+    expect(Object.fromEntries(jobs)).toEqual({
+      photon: { type: "service.restart", status: "succeeded", finishedAt: at(2).toISOString() },
+    });
+  });
 });
 
 describe("OPERATIONS_ITEM_TEXT", () => {
