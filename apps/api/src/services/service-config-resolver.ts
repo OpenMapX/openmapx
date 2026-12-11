@@ -246,9 +246,20 @@ export async function resolveAllServiceConfigsStrict(
   const ids = new Set(manifests.map((manifest) => manifest.id));
   // A row an extension owns may outlive its service: an uninstall that kept
   // the extension's data leaves it on purpose. Only warn for unowned rows.
-  for (const row of context.serviceRows)
-    if (!ids.has(row.serviceId) && !row.ownerExtensionId)
-      warnIgnoredConfiguration(context, "service", row.serviceId);
+  const orphans = new Set<string>();
+  for (const row of context.serviceRows) {
+    if (ids.has(row.serviceId) || row.ownerExtensionId) continue;
+    if (
+      !row.serviceId ||
+      orphans.has(row.serviceId) ||
+      !row.config ||
+      typeof row.config !== "object" ||
+      Array.isArray(row.config)
+    )
+      throw new Error("Configuration acquisition unavailable");
+    orphans.add(row.serviceId);
+    warnIgnoredConfiguration(context, "service", row.serviceId);
+  }
   const values = new Map<string, Record<string, unknown>>();
   const envKeys = new Map<string, string[]>();
   for (const manifest of manifests) {

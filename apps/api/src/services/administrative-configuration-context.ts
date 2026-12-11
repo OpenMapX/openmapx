@@ -53,7 +53,7 @@ export function warnIgnoredConfiguration(
     time: Date.now(),
     message:
       key === undefined
-        ? "Ignoring unowned service configuration"
+        ? `Ignoring unowned ${kind} configuration`
         : "Ignoring undeclared configuration key",
     metadata: { kind, id, key },
   });

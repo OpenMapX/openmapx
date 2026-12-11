@@ -132,46 +132,131 @@ describe("extension settings reaching an integration", () => {
 
   it("can prepare an apply after rolling back past new keys and a service", async () => {
     const { appLogger } = await import("../services/app-logger");
-    const { resolveAllServiceConfigsStrict } = await import("../services/service-config-resolver");
+    const { buildConfigurationInput } = await import("../services/configuration-input");
+    const { trustedConfigurationPayloadSchema } = await import("@openmapx/core/ops");
+    const { services } = await import("@openmapx/core/server");
+    const configSchema = {
+      type: "object",
+      properties: { PORT: { type: "integer" }, TOKEN: secretField },
+    };
+    const secret = (serviceId: string, key: string) => ({
+      serviceId,
+      key,
+      ...encrypt("private", secretAad.serviceSecret(serviceId, key)),
+    });
     const warn = vi.spyOn(appLogger, "add").mockImplementation(() => {});
     const read = openAdministrativeConfigurationRead({
-      services: [],
-      integrations: [],
+      services: [
+        {
+          manifest: { id: "data-manager", container: {}, configSchema },
+          isBuiltIn: true,
+          directory,
+          enabled: false,
+        },
+        {
+          manifest: {
+            id: "demo",
+            container: {},
+            requests: { database: { roles: [{ name: "demo_writer" }] } },
+          },
+          extension: { id: "demo", approvedGrants: ["database-role:demo_writer"] },
+          isBuiltIn: false,
+          directory,
+          enabled: false,
+        },
+      ] as never,
+      integrations: [{ id: "oc", manifest, directory }] as never,
       env: {},
       serviceRows: [
-        { serviceId: "router", config: { PORT: 80, FUTURE: "private" } },
+        { serviceId: "data-manager", config: { PORT: 80, FUTURE: "private" } },
         { serviceId: "future", config: { VALUE: "private" } },
         { serviceId: "retained", ownerExtensionId: "demo", config: { VALUE: "private" } },
       ] as never,
       integrationRows: [
         { integrationId: "oc", config: { region: "eu", newer: "private" } },
+        { integrationId: "missing", config: { region: "private" } },
       ] as never,
-      serviceSecretRows: [],
-      integrationSecretRows: [],
+      serviceSecretRows: [
+        secret("data-manager", "TOKEN"),
+        secret("data-manager", "capability-demo"),
+        secret("data-manager", "RETIRED"),
+        secret("data-manager", "TRANSITOUS_API_KEYS"),
+        secret("demo", "DATABASE_URL"),
+        secret("absent", "TOKEN"),
+      ] as never,
+      integrationSecretRows: [
+        {
+          integrationId: "gone",
+          key: "apiKey",
+          ...encrypt("private", secretAad.integrationSecret("gone", "apiKey")),
+        },
+      ] as never,
     });
     try {
       await withAdministrativeConfigurationReadScope(read, async () => {
-        const configSchema = { type: "object", properties: { PORT: { type: "integer" } } };
-        const services = await resolveAllServiceConfigsStrict(
-          [{ id: "router", configSchema }],
-          read,
+        const payload = trustedConfigurationPayloadSchema.parse(
+          await buildConfigurationInput(read),
         );
-        expect([...services.values]).toEqual([["router", { PORT: 80 }]]);
-        const integration = await resolveIntegrationConfigWithSourcesStrict(
-          manifest,
-          directory,
-          read,
-        );
-        await resolveIntegrationConfigWithSourcesStrict(manifest, directory, read);
-        expect(integration).not.toHaveProperty("newer");
-        expect(integration.region).toEqual({ value: "eu", source: "database" });
+        expect(payload.transitCredentialsRevision).toBeUndefined();
+        expect(payload.serviceSecrets).toContainEqual({
+          serviceId: "demo",
+          values: { DATABASE_URL: "private" },
+        });
+        const { resolved } = services.renderConfiguration({
+          infraDir: directory,
+          services: read.services,
+          input: { ...payload, selectedRoots: [] },
+          env: {},
+        });
+        expect(resolved.serviceConfigs.get("data-manager")).toEqual({ PORT: 80 });
+        expect(resolved.serviceSecrets.get("data-manager")).toEqual({
+          TOKEN: "private",
+          "capability-demo": "private",
+        });
+        expect(payload.integrationConfigs).toEqual([
+          { integrationId: "oc", values: { region: "eu" } },
+        ]);
+        await buildConfigurationInput(read);
       });
-      expect(warn).toHaveBeenCalledTimes(3);
+      expect(warn).toHaveBeenCalledTimes(8);
       const logs = JSON.stringify(warn.mock.calls);
-      for (const name of ["future", "FUTURE", "newer"]) expect(logs).toContain(name);
+      expect(logs).toContain("TRANSITOUS_API_KEYS");
+      for (const name of ["future", "FUTURE", "newer", "RETIRED", "missing", "absent", "gone"])
+        expect(logs).toContain(name);
       expect(logs).not.toContain("private");
     } finally {
       warn.mockRestore();
+    }
+  });
+
+  it("refuses duplicate or malformed rows even for missing components", async () => {
+    const { buildConfigurationInput } = await import("../services/configuration-input");
+    const row = { integrationId: "gone", config: {} };
+    const secret = {
+      serviceId: "gone",
+      key: "TOKEN",
+      ...encrypt("private", secretAad.serviceSecret("gone", "TOKEN")),
+    };
+    for (const invalid of [
+      { integrationRows: [row, row] },
+      { integrationRows: [{ ...row, config: [] }] },
+      { serviceRows: [{ serviceId: "gone", config: [] }] },
+      { serviceSecretRows: [secret, secret] },
+      { serviceSecretRows: [{ ...secret, tag: "" }] },
+    ]) {
+      const read = openAdministrativeConfigurationRead({
+        services: [],
+        integrations: [],
+        env: {},
+        serviceRows: [],
+        integrationRows: [],
+        serviceSecretRows: [],
+        integrationSecretRows: [],
+        ...invalid,
+      } as never);
+      await expect(
+        withAdministrativeConfigurationReadScope(read, () => buildConfigurationInput(read)),
+      ).rejects.toThrow("Configuration acquisition unavailable");
     }
   });
 

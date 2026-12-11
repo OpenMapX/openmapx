@@ -6,7 +6,9 @@ impacts: [breaking, security, operator-action]
 
 Community services cannot declare `buildCommand` or `buildImages`. Extensions and their components cannot use built-in ids, fixed extension admin route names, `core`, `openmapx` or the `openmapx-` prefix.
 
-Configuration applies ignore undeclared stored keys and unowned service rows with a warning. Stored values remain available after rollback. An incomplete revocation feed leaves the last readable denials in force.
+On upgrade or rollback, configuration applies warn and skip undeclared service and integration settings and vault keys, plus configuration and secret rows for missing components with no extension owner. Service vault keys must still be marked as secret unless they are provisioned connection strings or platform consumers’ capability tokens. Skipped values remain stored. Duplicate or malformed rows still fail validation.
+
+An incomplete revocation feed leaves the last readable denials in force.
 
 ## Who is affected
 
