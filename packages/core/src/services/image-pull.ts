@@ -23,7 +23,13 @@ export function prepareAnonymousRegistry(infraDir: string): string {
     throw new Error("The anonymous registry configuration is not an owned directory");
   chmodSync(directory, 0o700);
   const config = join(directory, "config.json");
-  const bytes = readOwnedStateFile(config, 1024 * 1024);
+  const configStats = lstatSync(config, { throwIfNoEntry: false });
+  const repairWritableFile =
+    configStats?.isFile() &&
+    configStats.uid === process.geteuid?.() &&
+    configStats.nlink === 1 &&
+    (configStats.mode & 0o022) !== 0;
+  const bytes = repairWritableFile ? null : readOwnedStateFile(config, 1024 * 1024);
   if (bytes?.toString("utf8") !== "{}") atomicWrite(config, "{}", 0o600);
   else chmodSync(config, 0o600);
   return directory;
@@ -60,10 +66,11 @@ export async function pullImage(
   options: PullOptions & { extensionId?: string },
 ): Promise<void> {
   options.signal?.throwIfAborted();
-  const env =
+  const env: NodeJS.ProcessEnv =
     credentials === "anonymous"
       ? { ...options.env, DOCKER_CONFIG: prepareAnonymousRegistry(options.infraDir) }
       : options.env;
+  if (credentials === "anonymous") delete env.DOCKER_AUTH_CONFIG;
   const result = await options.run(
     ["image", "pull", ...(options.platform ? ["--platform", options.platform] : []), reference],
     { env, ...(options.signal ? { signal: options.signal } : {}) },

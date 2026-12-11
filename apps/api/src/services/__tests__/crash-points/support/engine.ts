@@ -898,9 +898,10 @@ export class FakeDockerEngine {
   }
 
   private createPlain(args: string[]): Answer {
-    const image = positional(args, ["--name", "--label", "--entrypoint"])[0] ?? "";
+    const image = positional(args, ["--name", "--label", "--entrypoint", "--pull"])[0] ?? "";
     const record = this.resolveImage(image);
-    if (!record) return { code: 1, stderr: `Unable to find image '${image}' locally\n` };
+    if (!record)
+      return { code: 1, stderr: `Error response from daemon: No such image: ${image}\n` };
     const container = this.newContainer({
       name: flagValue(args, "--name") ?? `crash_${randomBytes(4).toString("hex")}`,
       imageId: record.Id,

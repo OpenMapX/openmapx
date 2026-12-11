@@ -149,20 +149,16 @@ describe("postgresMajorHold", () => {
 });
 
 describe("reading the majors", () => {
-  it("pulls a missing probe image explicitly before running its container", async () => {
+  it("refuses a missing probe image without pulling it or running a container", async () => {
     noLeftovers(run);
     run.respondWhen(
       (args) => args[0] === "image" && args[1] === "inspect" && args.length === 3,
       Error("No such image"),
     );
-    run.respondWhen((args) => args[0] === "image" && args[1] === "pull", "");
-    run.respondWhen((args) => args[0] === "run", "18\n");
-    await expect(probeVolume()).resolves.toEqual([18]);
+    await expect(probeVolume()).rejects.toThrow("could not inspect the database volume of postgis");
     expect(run.calls().map((args) => args.slice(0, 3))).toEqual([
       ["ps", "--all", "--quiet"],
       ["image", "inspect", "example/postgis:18"],
-      ["image", "pull", "example/postgis:18"],
-      ["run", "--pull=never", "--rm"],
     ]);
   });
   it("finds PG_VERSION in the PostgreSQL 18 layout from a labelled, hardened container without network", async () => {

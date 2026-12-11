@@ -979,6 +979,40 @@ describe("crash-point engine migrations, backups and probes", () => {
     });
   });
 
+  it.each([["--pull=never"], ["--pull", "never"]])(
+    "refuses a missing image on plain create with %j",
+    async (...pullFlags) => {
+      await withEngine(async ({ engine, invoke }) => {
+        expect(await invoke(["create", ...pullFlags, "missing:1", "true"])).toEqual({
+          code: 1,
+          stderr: "Error response from daemon: No such image: missing:1\n",
+        });
+        expect(engine.containers.size).toBe(2);
+      });
+    },
+  );
+
+  it.each([["--pull=never"], ["--pull", "never"]])(
+    "creates a container from a present image with %j",
+    async (...pullFlags) => {
+      await withEngine(async ({ invoke }) => {
+        const answer = await invoke(["create", ...pullFlags, "registry.test/api:1", "true"]);
+        expect(answer.code).toBe(0);
+        expect(
+          (
+            await invoke([
+              "container",
+              "inspect",
+              "--format",
+              "{{.Config.Image}}",
+              answer.stdout?.trim() ?? "",
+            ])
+          ).stdout,
+        ).toBe("registry.test/api:1\n");
+      });
+    },
+  );
+
   it("keeps present images in a mixed inspect response and supports explicit platform pulls", async () => {
     await withEngine(async ({ engine, invoke }) => {
       const local = engine.preload("registry.test/api:1");

@@ -36,7 +36,11 @@ afterEach(() => {
 describe("image acquisition", () => {
   it("isolates community credentials while preserving the host environment and platform", async () => {
     const infraDir = directory();
-    const env = { DOCKER_CONFIG: "/host/docker", DOCKER_HOST: "unix:///socket" };
+    const env = {
+      DOCKER_CONFIG: "/host/docker",
+      DOCKER_AUTH_CONFIG: '{"auths":{"registry.example":{"auth":"host-credential"}}}',
+      DOCKER_HOST: "unix:///socket",
+    };
     const calls: Array<{ args: readonly string[]; env: NodeJS.ProcessEnv }> = [];
     const run: PullRunner = async (args, options) => {
       calls.push({ args, env: options.env });
@@ -57,11 +61,18 @@ describe("image acquisition", () => {
     expect(calls).toEqual([
       {
         args: ["image", "pull", "registry.example/demo@sha256:abc"],
-        env: { ...env, DOCKER_CONFIG: join(infraDir, "state/ops-agent/registry-anonymous") },
+        env: {
+          DOCKER_CONFIG: join(infraDir, "state/ops-agent/registry-anonymous"),
+          DOCKER_HOST: "unix:///socket",
+        },
       },
       { args: ["image", "pull", "--platform", "linux/amd64", "registry.example/api:1"], env },
     ]);
     expect(calls[1]?.env).toBe(env);
+    expect(calls[0]?.env).not.toHaveProperty("DOCKER_AUTH_CONFIG");
+    expect(calls[1]?.env.DOCKER_AUTH_CONFIG).toBe(
+      '{"auths":{"registry.example":{"auth":"host-credential"}}}',
+    );
     expect(env.DOCKER_CONFIG).toBe("/host/docker");
     expect(readFileSync(join(anonymousRegistryDirectory(infraDir), "config.json"), "utf8")).toBe(
       "{}",
@@ -91,6 +102,35 @@ describe("image acquisition", () => {
     const target = directory();
     symlinkSync(target, path);
     expect(() => prepareAnonymousRegistry(infraDir)).toThrow();
+  });
+
+  it.each(["{}", '{"credsStore":"desktop"}'])(
+    "replaces a group-writable anonymous config containing %s with a private empty file",
+    (contents) => {
+      const infraDir = directory();
+      const path = prepareAnonymousRegistry(infraDir);
+      const config = join(path, "config.json");
+      writeFileSync(config, contents);
+      chmodSync(config, 0o664);
+      const inode = lstatSync(config).ino;
+      expect(prepareAnonymousRegistry(infraDir)).toBe(path);
+      expect(readFileSync(config, "utf8")).toBe("{}");
+      expect(lstatSync(config).mode & 0o777).toBe(0o600);
+      expect(lstatSync(config).ino).not.toBe(inode);
+    },
+  );
+
+  it("refuses a linked config instead of rewriting its group-writable target", () => {
+    const infraDir = directory();
+    const config = join(prepareAnonymousRegistry(infraDir), "config.json");
+    const target = join(directory(), "config.json");
+    writeFileSync(target, '{"credsStore":"desktop"}');
+    chmodSync(target, 0o664);
+    rmSync(config);
+    symlinkSync(target, config);
+    expect(() => prepareAnonymousRegistry(infraDir)).toThrow();
+    expect(readFileSync(target, "utf8")).toBe('{"credsStore":"desktop"}');
+    expect(lstatSync(target).mode & 0o777).toBe(0o664);
   });
 
   it("reports anonymous refusals without registry diagnostics or credentials", async () => {
