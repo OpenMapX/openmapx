@@ -568,6 +568,8 @@ export const useDirectionsStore = create<DirectionsState>((set, get) => {
       const trimmed =
         wps.length > 2 && origin && destination ? deriveTypes([origin, destination]) : wps;
       update({
+        // The EV planner only supports departure times.
+        ...(get().timeMode === "arrive" ? { timeMode: "now" as const, tripTime: null } : {}),
         waypoints: trimmed,
         isEvMode,
         mode: "driving",

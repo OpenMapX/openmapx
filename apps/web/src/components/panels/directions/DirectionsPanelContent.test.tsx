@@ -177,6 +177,7 @@ import {
 } from "@openmapx/core";
 import { useQuery } from "@tanstack/react-query";
 import { MobileSheetContext } from "@/components/panels/sheet/sheetState";
+import { useDrawnDirectionsRoutes } from "@/integration-api/map/useDrawnDirectionsRoutes";
 import { useStopSearchStore } from "@/stores/stopSearchStore";
 import { DirectionsPanelContent } from "./DirectionsPanelContent";
 
@@ -1197,6 +1198,67 @@ describe("scheduled trips", () => {
     const optimize = screen.getByRole("button", { name: /directions.optimizeStopOrder/ });
     expect(optimize.hasAttribute("disabled")).toBe(false);
   });
+});
+
+describe("the panel and the map plan the same journey", () => {
+  function DrawnRoute() {
+    useDrawnDirectionsRoutes();
+    return null;
+  }
+
+  it("uses the chosen departure for both the EV plan and its charge pins", () => {
+    seedOriginDestination();
+    const store = useDirectionsStore.getState();
+    useSettingsStore.getState().setEvVehicleId("test-vehicle");
+    store.setEvMode(true);
+    store.setTimeMode("depart");
+    store.setTripTime(new Date(2026, 8, 1, 9, 30));
+    renderPanel();
+    const request = lastArg(useEvDirectionsMock);
+    expect(request).toMatchObject({ departAt: "2026-09-01T09:30" });
+    useEvDirectionsMock.mockClear();
+    render(<DrawnRoute />, { wrapper: createQueryWrapper() });
+    expect(lastArg(useEvDirectionsMock)).toEqual(request);
+  });
+
+  it("does not offer an unsupported arrival deadline when entering EV mode", () => {
+    seedOriginDestination();
+    const store = useDirectionsStore.getState();
+    store.setTimeMode("arrive");
+    store.setTripTime(new Date(2026, 8, 1, 9, 30));
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "directions.evMode" }));
+    fireEvent.click(screen.getByText("directions.departNow"));
+    expect(screen.getByText("directions.departAt")).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: "directions.arriveBy" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+  });
+
+  it.each(["cycling", "walking"] as const)(
+    "drops the previous driving clock on %s requests, including scheduled via stops",
+    (mode) => {
+      seedOriginDestination();
+      const store = useDirectionsStore.getState();
+      store.setTimeMode("arrive");
+      store.setTripTime(new Date(2026, 8, 1, 9, 30));
+      store.setMode(mode);
+      renderPanel();
+      const request = lastArg<DirectionsCallArgs>(useDirectionsMock);
+      expect(request.arriveBy).toBeUndefined();
+      useDirectionsMock.mockClear();
+      render(<DrawnRoute />, { wrapper: createQueryWrapper() });
+      expect(lastArg<DirectionsCallArgs>(useDirectionsMock).arriveBy).toBeUndefined();
+      act(() => {
+        store.addWaypoint(0);
+        store.setWaypoint(1, [12, 51], "Via");
+        store.setWaypointSchedule(1, { dwellSeconds: 300 });
+      });
+      const scheduled = useScheduledDirectionsMock.mock.calls.map(([r]) => r).filter(Boolean);
+      expect(scheduled.length).toBeGreaterThanOrEqual(2);
+      for (const plan of scheduled) expect(plan.arriveBy).toBeUndefined();
+    },
+  );
 });
 
 describe("EV and chained transit recovery", () => {
