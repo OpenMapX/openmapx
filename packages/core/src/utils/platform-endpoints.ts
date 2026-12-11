@@ -6,7 +6,7 @@ export {
 } from "../places/overpass/fallback";
 
 import type { PlatformEndpointId } from "@openmapx/extension-contracts";
-import { SERVICE_NETWORK_ALIAS_PREFIX, serviceNetworkAlias } from "../services/core-service-ids";
+import { serviceNetworkAlias } from "../services/core-service-ids";
 
 export { ENDPOINT_URL_TEMPLATE, isPlatformEndpointId } from "@openmapx/extension-contracts";
 
@@ -103,10 +103,6 @@ export function isPlatformOrderedCapability(capability: string): boolean {
   );
 }
 
-const INTERNAL_SERVICE_URL = new RegExp(
-  `^http://${SERVICE_NETWORK_ALIAS_PREFIX}[a-z0-9]+(?:-[a-z0-9]+)*:\\d+$`,
-);
-
 /**
  * The instance requests for `id` go to: the self-hosted service when it is
  * enabled, then the integration's own URL setting, then the operator's URL,
@@ -132,15 +128,19 @@ export function resolvePlatformEndpoint(
     const engine = engines.find((e) => !isOsmQueryEngineCoolingDown(e.serviceId)) ?? engines[0];
     if (engine) return { url: base(engine.url), source: "service" };
   }
-  // Once the registry owns the engine list, an operator URL naming an internal
-  // service alias is the render-baked first engine (`selection.ts`), stale
-  // after that engine is disabled in-process; the empty list stands instead.
+  // Once the registry owns the engine list, an operator URL equal to a seed
+  // engine's internal URL is the render-baked first engine (`selection.ts`),
+  // stale after that engine is disabled in-process; the empty list stands
+  // instead. Any other URL, an operator's own container included, is kept.
   const operatorUrl = env[definition.envVar];
   const staleInternalUrl =
     definition.capability !== undefined &&
     osmQueryEngineState !== null &&
     typeof operatorUrl === "string" &&
-    INTERNAL_SERVICE_URL.test(base(operatorUrl));
+    parseOsmQueryEngineSeed(env).some(
+      ({ serviceId, port }) =>
+        base(operatorUrl) === `http://${serviceNetworkAlias(serviceId)}:${port}`,
+    );
   const candidates: Array<[unknown, ResolvedPlatformEndpoint["source"]]> = [
     [definition.capability ? null : inputs.selfHostedUrl, "service"],
     [inputs.configuredUrl, "setting"],

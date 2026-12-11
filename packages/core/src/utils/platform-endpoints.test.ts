@@ -44,12 +44,15 @@ describe("resolvePlatformEndpoint", () => {
   });
 
   it("ignores a render-baked internal engine URL once the registry owns an empty engine list", () => {
-    const baked = { OVERPASS_URL: "http://openmapx-overpass:80" };
+    const baked = {
+      OVERPASS_URL: "http://openmapx-overpass:80",
+      OPENMAPX_OSM_QUERY_ENGINES: "overpass:80",
+    };
     try {
-      // Before the registry: the seed is empty and the baked URL stands.
+      // Before the registry: the seed's engine answers.
       expect(resolvePlatformEndpoint("overpass", {}, baked)).toEqual({
         url: "http://openmapx-overpass:80",
-        source: "operator",
+        source: "service",
       });
       // The only engine was disabled in-process.
       setOsmQueryEngineState({ engines: [], publicFallback: false });
@@ -61,13 +64,24 @@ describe("resolvePlatformEndpoint", () => {
         resolvePlatformEndpoint(
           "overpass",
           {},
-          { OVERPASS_URL: "http://openmapx-regol-server:8080/api/interpreter" },
+          {
+            OVERPASS_URL: "http://openmapx-regol-server:8080/api/interpreter",
+            OPENMAPX_OSM_QUERY_ENGINES: "regol-server:8080",
+          },
         )?.source,
       ).toBe("default");
-      // An operator's own instance, and other endpoints' internal URLs, still count.
+      // An operator's own instance, even on the stack network under an
+      // internal-looking alias, and other endpoints' internal URLs still count.
       expect(
         resolvePlatformEndpoint("overpass", {}, { OVERPASS_URL: "http://overpass.lan:80" }),
       ).toEqual({ url: "http://overpass.lan:80", source: "operator" });
+      expect(
+        resolvePlatformEndpoint(
+          "overpass",
+          {},
+          { OVERPASS_URL: "http://openmapx-overpass-ext:12345", OPENMAPX_OSM_QUERY_ENGINES: "" },
+        ),
+      ).toEqual({ url: "http://openmapx-overpass-ext:12345", source: "operator" });
       expect(
         resolvePlatformEndpoint(
           "nominatim",

@@ -624,6 +624,21 @@ it("saving an osmQuery setting before the service registry exists stores it and 
   });
 });
 
+it("a failed OSM query settings reload after a save still answers 200", async () => {
+  await import("../../services/service-registry");
+  // The stored row reads back as a value the setting rejects, so the reload throws.
+  selectResolveWith = [{ key: "osmQuery.primaryEngine", value: "no-such-engine" }];
+  const response = await app.inject({
+    method: "PATCH",
+    url: "/admin/settings",
+    payload: { "osmQuery.primaryEngine": "overpass" },
+  });
+  expect(response.statusCode).toBe(200);
+  expect(insertChain.values).toHaveBeenCalledWith(
+    expect.objectContaining({ key: "osmQuery.primaryEngine", value: "overpass" }),
+  );
+});
+
 it("saving osmQuery.primaryEngine through the admin route reorders without a restart", async () => {
   const stateModule = await import("../../services/osm-query-engine-state");
   const registryModule = await import("../../services/service-registry");

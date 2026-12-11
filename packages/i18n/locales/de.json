@@ -5681,7 +5681,7 @@
     "activeBinding": "Aktiv: {binding}",
     "applySavedBinding": "Gespeicherte Zuordnung anwenden",
     "noInstalledServicesProvideThis": "Kein installierter Dienst bietet diese Fähigkeit",
-    "platformOrderedCapability": "OpenMapX verwendet jede aktivierte OSM-Abfrage-Engine in der Reihenfolge der Plattform, festgelegt unter Einstellungen → Karte → OSM-Abfragen.",
+    "platformOrderedCapability": "OpenMapX verwendet jede aktivierte OSM-Abfrage-Engine in der Reihenfolge der Plattform, festgelegt unter Einstellungen → Karte → OSM-Abfragen. Ohne eine solche Engine nutzt es die öffentliche Overpass API.",
     "openOsmQuerySettings": "OSM-Abfrage-Einstellungen öffnen",
     "requiredServices": "Erforderliche Dienste",
     "bindingSavedAndActive": "Zuordnung gespeichert und aktiv.",

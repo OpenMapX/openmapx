@@ -594,6 +594,44 @@ describe("the engine chain", () => {
     expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
   });
 
+  it("a dead dispatcher's error page is an outage: it cools down and may reach the public leg", async () => {
+    useEngines(true, ["overpass"]);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          errorPage(
+            "runtime error: open64: 2 No such file or directory /osm3s_osm_base Dispatcher_Client::1",
+          ),
+        ),
+      )
+      .mockResolvedValue(answered());
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(overpassQuery(QUERY)).resolves.toMatchObject({ elements: [] });
+    expect(urlsOf(fetchMock)).toEqual([OVERPASS, PUBLIC]);
+    expect(isOsmQueryEngineCoolingDown("overpass")).toBe(true);
+  });
+
+  it("a hop cut short by the chain deadline still cools down when it fails for another reason", async () => {
+    vi.useFakeTimers();
+    useEngines(false);
+    const fetchMock = vi.fn((url: string, init: RequestInit) =>
+      url === REGOL
+        ? new Promise<Response>((_resolve, reject) =>
+            init.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
+              once: true,
+            }),
+          )
+        : Promise.resolve(new Response(null, { status: 503 })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const result = expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    await vi.advanceTimersByTimeAsync(35_000);
+    await result;
+    expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
+    expect(isOsmQueryEngineCoolingDown("overpass")).toBe(true);
+  });
+
   it("without engines no chain deadline applies: kumi keeps its full 35 s", async () => {
     vi.useFakeTimers();
     vi.stubEnv("OVERPASS_URL", "");

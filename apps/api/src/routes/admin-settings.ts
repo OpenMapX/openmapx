@@ -89,8 +89,14 @@ export async function adminSettingsRoute(app: FastifyInstance) {
     // the new policy is live on every request path.
     invalidateMapSettings();
     if (toWrite.some(({ key }) => key.startsWith("osmQuery."))) {
-      await loadOsmQuerySettings();
-      recomputeOsmQueryEngineState();
+      // The values are saved; a failed reload keeps the last order until the
+      // next save or restart instead of failing the request.
+      try {
+        await loadOsmQuerySettings();
+        recomputeOsmQueryEngineState();
+      } catch (error) {
+        request.log.warn({ err: error }, "OSM query settings could not be reloaded after saving");
+      }
     }
     invalidateDataUsePolicy();
     await refreshDataUsePolicy();

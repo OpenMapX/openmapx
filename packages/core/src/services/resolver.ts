@@ -1,5 +1,6 @@
 import { isPlatformOrderedCapability, orderOsmQueryEngines } from "../utils/platform-endpoints";
 import { resolveConsumesDependencies } from "./consumes-dependencies";
+import { isOsmQueryEngineCandidate } from "./osm-query-engines";
 import {
   getProvidedCapabilityNames,
   type IntegrationRequirement,
@@ -58,12 +59,16 @@ export function resolveRequirement(
     // settings): bindings do not apply, and several providers are the normal
     // case, not an ambiguity. The match names the provider the default order
     // puts first; the live order is the platform's engine state.
+    // Only providers the engine state can use count: a community engine
+    // without the platform grant, on host networking or without a port is
+    // never queried.
     if (isPlatformOrderedCapability(req.capability)) {
       const [first] = orderOsmQueryEngines(
-        providers.map((provider) => provider.manifest.id),
+        providers.filter(isOsmQueryEngineCandidate).map((provider) => provider.manifest.id),
         "auto",
       );
-      if (first) return { satisfied: true, match: { serviceId: first, source: "capability" } };
+      if (!first) return { satisfied: false, reason: "no-providers" };
+      return { satisfied: true, match: { serviceId: first, source: "capability" } };
     }
 
     const bound = ctx.bindings?.get(req.capability);

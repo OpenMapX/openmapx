@@ -132,9 +132,9 @@ interface OverpassQueryOptions {
 
 /**
  * Unavailability of the hop itself (connection error, 502, 503, 504, 408 or
- * the hop's timeout), as opposed to an error page Overpass answered with
- * (`duplicate_query`, a dispatcher error). Only these cool the hop down, and
- * a timeout only when the hop had its full time (`hopTimeouts`).
+ * the hop's timeout), as opposed to an error page Overpass answered with.
+ * These cool the hop down, a timeout only when the hop had its full time
+ * (`hopTimeouts`); of the error pages only an outage page does (`isOutagePage`).
  */
 const hopFailures = new WeakSet<object>();
 /** The hop failures that were the hop running out of its time. */
@@ -146,9 +146,22 @@ function hopUnavailable(timedOut: boolean): OverpassUnavailableError {
   return error;
 }
 
-/** An error page that says the server would not run the query now: it is up, but busy. */
+/**
+ * The dispatcher's `duplicate_query` page: the server is up and already
+ * running this very query. Other dispatcher or runtime-error pages (a dead
+ * dispatcher, say) mean the engine can't answer, and count as an outage.
+ */
 function isBusyPage(error: unknown): boolean {
-  return error instanceof OverpassUnavailableError && !hopFailures.has(error);
+  return (
+    error instanceof OverpassUnavailableError &&
+    !hopFailures.has(error) &&
+    /duplicate_query/i.test(error.message)
+  );
+}
+
+/** An error page other than `duplicate_query` that says the engine can't run queries. */
+function isOutagePage(error: unknown): boolean {
+  return error instanceof OverpassUnavailableError && !hopFailures.has(error) && !isBusyPage(error);
 }
 
 /** A timeout error, from the hop's own deadline or a lower layer's. */
@@ -304,9 +317,8 @@ function overpassChain(localOnly: boolean): OverpassChain {
 
 /**
  * Why `error` from `hop` lets the query move to `next`, or null when it
- * must not: unavailable and rate-limited move on; a busy local engine (an
- * error page that says unavailable, `duplicate_query` among them) only to
- * another local engine; a 400 only when regol-server refused the query and
+ * must not: unavailable and rate-limited move on; a busy local engine (the
+ * `duplicate_query` page) only to another local engine; a 400 only when regol-server refused the query and
  * `next` is another local engine. Neither of the last two ever starts the
  * public leg. A 200 with a remark is an answer, and a timeout page or the
  * caller's abort is no reason to ask elsewhere.
@@ -356,7 +368,9 @@ export async function overpassQuery(
     } catch (error) {
       options.signal?.throwIfAborted();
       const cutShort = budget < OVERPASS_REQUEST_TIMEOUT_MS && hopTimeouts.has(error as object);
-      if (hopFailures.has(error as object) && !cutShort) markOsmQueryEngineUnavailable(hop.id);
+      if ((hopFailures.has(error as object) && !cutShort) || isOutagePage(error)) {
+        markOsmQueryEngineUnavailable(hop.id);
+      }
       const next = hops[index + 1];
       const reason = next ? fallbackReason(error, hop, next) : null;
       if (!next || !reason || (localOnlyNow && !next.local) || Date.now() >= deadline) throw error;
