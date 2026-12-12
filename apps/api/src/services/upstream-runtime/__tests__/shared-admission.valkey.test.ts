@@ -112,7 +112,6 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         {
           get: (key) => redis.get(key),
           set: async () => null,
-          del: (key) => redis.del(key),
           async eval(script, numberOfKeys, ...args) {
             const transaction = await redis
               .multi()

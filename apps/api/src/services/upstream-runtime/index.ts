@@ -6,13 +6,12 @@ import type {
   UpstreamCacheTtl,
   UpstreamRuntime,
 } from "@openmapx/integration-framework";
-import { CONSUME_QUOTA_SCRIPT, RELEASE_LEASE_SCRIPT } from "./scripts";
+import { COMPARE_AND_DELETE_SCRIPT, CONSUME_QUOTA_SCRIPT } from "./scripts";
 import { createSharedAdmission } from "./shared-admission";
 
 export interface UpstreamRedisClient {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ...args: Array<string | number>): Promise<"OK" | null>;
-  del(key: string): Promise<number>;
   eval(script: string, numberOfKeys: number, ...args: string[]): Promise<unknown>;
 }
 
@@ -93,7 +92,7 @@ export function createRedisUpstreamRuntime(
       }
       if (!isCacheRecord(parsed)) {
         // The lease script atomically deletes only the value we observed.
-        await redis.eval(RELEASE_LEASE_SCRIPT, 1, redisKey, raw).catch(() => 0);
+        await redis.eval(COMPARE_AND_DELETE_SCRIPT, 1, redisKey, raw).catch(() => 0);
         return { state: "miss", diagnostic: "invalid_record" };
       }
       const record = parsed as CacheRecord<T>;
@@ -148,7 +147,7 @@ export function createRedisUpstreamRuntime(
 
     async releaseLease(key: string, token: string): Promise<void> {
       if (!token) return;
-      await redis.eval(RELEASE_LEASE_SCRIPT, 1, keyFor("lease", key), token).catch(() => 0);
+      await redis.eval(COMPARE_AND_DELETE_SCRIPT, 1, keyFor("lease", key), token).catch(() => 0);
     },
 
     async consumeQuota(input: {
