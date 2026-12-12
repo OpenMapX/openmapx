@@ -2222,6 +2222,27 @@ describe("restore data-protection preflight", () => {
     ).not.toThrow();
   });
 
+  it("still requires erasure coverage when resuming an expired revert backup", () => {
+    const opts = {
+      rootDir: tmp,
+      retentionDays: 30,
+      now: new Date("2026-08-31T00:00:00.000Z"),
+      requiredRevertBackup: "protected",
+    };
+    expect(() =>
+      validateRestoreDataProtection(protectedManifest("2026-07-01T00:00:00.000Z"), opts),
+    ).not.toThrow();
+    expect(() =>
+      validateRestoreDataProtection(protectedManifest("1999-07-01T00:00:00.000Z"), opts),
+    ).toThrow(/coverage/i);
+    expect(() =>
+      validateRestoreDataProtection(protectedManifest("2026-07-01T00:00:00.000Z"), {
+        ...opts,
+        requiredRevertBackup: "another",
+      }),
+    ).toThrow(/retention/i);
+  });
+
   it("rejects expired backups and backups predating journal coverage", () => {
     const journalPath = join(tmp, "infra", "docker", "data", "erasure", "journal.jsonl");
     mkdirSync(join(journalPath, ".."), { recursive: true });

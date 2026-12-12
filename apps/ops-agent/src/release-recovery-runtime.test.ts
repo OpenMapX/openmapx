@@ -64,6 +64,19 @@ describe("finishing and reverting an open update", () => {
     expect(services.listReleaseAttempts(host.infraDir, host.updateId())).toHaveLength(1);
   });
 
+  it.each(["revert-engines", "revert-restore", "revert-restored", "soaking"])(
+    "refuses finish before any effect after a revert reached %s",
+    async (phase) => {
+      host = await recoveryHost();
+      host.writeAttempt({ mode: "revert" });
+      if (phase === "soaking") host.writeAttempt({ mode: "resolve" });
+      host.helperExits({ outcome: "unknown", phase });
+      await expect(finish()).rejects.toMatchObject({ errorClass: "conflict" });
+      expect(effects).toEqual([]);
+      expect(services.readReleaseProgress(host.infraDir, host.updateId())?.phase).toBe(phase);
+    },
+  );
+
   it("refuses while a helper of the update runs", async () => {
     host = await recoveryHost();
     // The host CLI's attempt, whose helper still runs.
@@ -202,16 +215,24 @@ describe("finishing and reverting an open update", () => {
     expect(agentReleaseRootHeld({ list: () => host.leases.listSync() })).toBe(true);
   });
 
-  it("ends an attempt whose helper never started contained and returns its id", async () => {
-    host = await recoveryHost();
-    host.docker.failRun = true;
-    const { attemptId } = await revert();
-    expect(services.readReleaseProgress(host.infraDir, host.updateId())).toMatchObject({
-      attemptId,
-      outcome: "contained",
-      phase: "launcher",
-    });
-  });
+  it.each(["release.finish", "release.revert"] as const)(
+    "keeps both generations protected when %s cannot start",
+    async (kind) => {
+      host = await recoveryHost();
+      host.docker.failRun = true;
+      const { attemptId } = await start(kind);
+      expect(services.openReleaseUpdate(host.infraDir)?.reason).toBe("unknown");
+      expect(services.releaseUpdateGenerations(host.infraDir)).toEqual([
+        fromRevision,
+        helperRevision,
+      ]);
+      expect(services.readReleaseProgress(host.infraDir, host.updateId())).toMatchObject({
+        attemptId,
+        outcome: "unknown",
+        phase: "launcher",
+      });
+    },
+  );
 
   it("counts only finish and revert roots as an agent-launched attempt", async () => {
     host = await recoveryHost();

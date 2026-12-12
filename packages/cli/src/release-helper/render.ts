@@ -4,7 +4,7 @@
  * desired selection less the services this release cannot run, the
  * candidate's release pins and the images the PostgreSQL guard holds.
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ReleaseUpdateRecord } from "@openmapx/core/ops";
@@ -77,8 +77,8 @@ export async function candidateEngineHolds(input: {
   try {
     return await coreServices.engineHolds({
       infraDir: repoPaths(input.rootDir).infraDir,
-      candidateImages: Object.fromEntries(
-        render.enabledServiceIds.map((id, index) => [id, render.imageReferences[index] ?? ""]),
+      candidateServices: coreServices.composeServiceVolumes(
+        readFileSync(render.composeFile, "utf8"),
       ),
       run: helperDocker,
       unreadableCandidate: input.unreadableCandidate ?? "refuse",

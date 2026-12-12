@@ -308,7 +308,79 @@ function truncateUtf8(text: string, bytes: number): string {
   return encoded.subarray(0, end).toString("utf8");
 }
 
-/** The launcher's outcome for an attempt whose helper never wrote one: a docker run that failed (contained) or a second missing outcome (unknown). Writes progress.json with phase "launcher". */
+export type RevertStep = 1 | 2 | 3 | 4 | 5 | 6;
+
+/** A revert's phases, each mapped to the first step not yet done when it is the last one recorded. */
+const REVERT_STEPS: Readonly<Record<string, RevertStep>> = {
+  reverting: 1,
+  "revert-engines": 2,
+  "revert-restore": 3,
+  "revert-restored": 4,
+  "revert-release-services": 4,
+  "revert-start": 5,
+  soaking: 6,
+};
+
+/** The first revert step not yet done after a revert recorded `phase`; null for any other phase. */
+function revertStepAfter(phase: string | null): RevertStep | null {
+  return phase !== null && Object.hasOwn(REVERT_STEPS, phase)
+    ? (REVERT_STEPS[phase] ?? null)
+    : null;
+}
+
+/**
+ * The phase the update's revert reached, from the progress an earlier
+ * attempt left: a phase only a revert records counts as it is; `soaking`,
+ * which an apply or finish records too, counts when the attempt that
+ * recorded it was a revert, or a `resolve` of one; null otherwise. Throws
+ * when the attempt files cannot be read.
+ */
+export function revertPhaseOf(
+  infraDir: string,
+  updateId: string,
+  progress: Readonly<ReleaseProgress> | null,
+): string | null {
+  if (progress === null || revertStepAfter(progress.phase) === null) return null;
+  if (progress.phase !== "soaking") return progress.phase;
+  const attempts = listReleaseAttempts(infraDir, updateId);
+  const owner = attempts.findIndex((attempt) => attempt.attemptId === progress.attemptId);
+  if (owner < 0) throw Error("The soaking attempt is missing");
+  const source = attempts
+    .slice(0, owner + 1)
+    .reverse()
+    .find((attempt) => attempt.mode !== "resolve");
+  if (!source) throw Error("The soaking attempt has no original attempt");
+  return source.mode === "revert" ? progress.phase : null;
+}
+
+/**
+ * The first step the update's revert has not done, from the progress an
+ * earlier attempt left (see `revertPhaseOf`); step 1 when no revert recorded
+ * it. Throws when the attempt files cannot be read.
+ */
+export function earlierRevertStep(
+  infraDir: string,
+  updateId: string,
+  progress: Readonly<ReleaseProgress> | null,
+): RevertStep {
+  return revertStepAfter(revertPhaseOf(infraDir, updateId, progress)) ?? 1;
+}
+
+/** Once a revert advanced beyond its initial phase, only revert may resume it. */
+export function releaseRevertRequired(
+  infraDir: string,
+  updateId: string,
+  progress: ReleaseProgress | null,
+): boolean {
+  const phase = revertPhaseOf(infraDir, updateId, progress);
+  return phase !== null && phase !== "reverting";
+}
+
+/**
+ * Write progress.json for an attempt that left no outcome. Keep a recorded
+ * revert phase for an unknown outcome and use launcher otherwise. Only an
+ * apply known to have changed nothing is contained.
+ */
 export function writeLauncherOutcome(
   infraDir: string,
   input: {
@@ -337,13 +409,15 @@ export function writeLauncherOutcome(
   } catch {
     // What an unreadable progress file recorded is lost either way.
   }
+  // The new attempt owns this record. Disambiguate a soak before changing its owner.
+  const phase = input.outcome === "unknown" ? revertPhaseOf(infraDir, updateId, previous) : null;
   const progress: ReleaseProgress = {
     version: (attemptVersion ??
       Math.max(...RELEASE_HELPER_INTERFACE_VERSIONS)) as ReleaseProgress["version"],
     updateId,
     attemptId,
     outcome: input.outcome,
-    phase: "launcher",
+    phase: phase ?? "launcher",
     fingerprintBefore: previous?.fingerprintBefore ?? null,
     committedRevisionId: previous?.committedRevisionId ?? null,
     failedService: previous?.failedService ?? null,
@@ -401,6 +475,15 @@ export function openReleaseUpdate(
   if (!update) return null;
   const open = openReason(infraDir, update, options.helperRunning);
   return open ? { update, ...open } : null;
+}
+
+/** The one backup still needed after finish is fenced and before restore completes. */
+export function requiredRevertBackup(infraDir: string): string | null {
+  const open = openReleaseUpdate(infraDir);
+  const phase = open?.progress?.phase;
+  return open && (phase === "revert-engines" || phase === "revert-restore")
+    ? open.update.backupId
+    : null;
 }
 
 /**

@@ -122,9 +122,8 @@ describe("assembled production service authority", () => {
     },
   );
 
-  it("clears only the exact pinned release by rendering a generation without it, without Docker mutation", async () => {
-    const host = await fixture();
-    const manifest: services.ReleaseManifest = {
+  function checkedPin(): services.ReleaseManifest {
+    return {
       schemaVersion: 1,
       release: "checked-pin",
       images: Object.fromEntries(
@@ -135,6 +134,63 @@ describe("assembled production service authority", () => {
       ) as services.ReleaseManifest["images"],
       ...releaseProvenance(),
     };
+  }
+
+  it("keeps a held engine when clearing a release pin", async () => {
+    const host = await fixture();
+    const db = host.loaded.find((s) => s.manifest.id === "postgis");
+    assert.isDefined(db);
+    db.manifest.volumes = [{ name: "pgdata", mountAt: "/var/lib/postgresql" }];
+    db.manifest.container.tag = "19";
+    const hold = {
+      serviceId: "postgis",
+      imageMajor: 19,
+      foundMajors: [18],
+      heldImage: "example/postgis:18",
+    };
+    await services.commitConfigurationGeneration({
+      infraDir: host.infraDir,
+      services: services.holdServices(host.loaded, [hold]),
+      engineHolds: [hold],
+      input: {
+        ...services.readAppliedConfiguration(host.infraDir),
+        domain: "example.test",
+        selectedRoots: ["postgis"],
+      },
+      release: checkedPin(),
+    });
+    const runtime = await createProductionOpsRuntime({
+      rootDir: host.root,
+      stack: host.stack,
+      loadAuthority: async () => ({ ...(await host.loadAuthority()), services: host.loaded }),
+      communityRepositories: host.repositories,
+      docker: {
+        fileExists: existsSync,
+        execFile: async (file, args, opts) => {
+          if (args.includes("{{json .Config.Env}}"))
+            return {
+              stdout: JSON.stringify(["PG_MAJOR=" + args.at(-1)?.split(":")[1]]),
+              stderr: "",
+            };
+          if (args[0] === "volume") return { stdout: "openmapx_pgdata", stderr: "" };
+          if (args[0] === "ps") return { stdout: "", stderr: "" };
+          if (args[0] === "run") return { stdout: "18", stderr: "" };
+          return host.execFile(file, args, opts);
+        },
+      },
+    });
+    const operation = { kind: "release.clear", releaseId: "checked-pin" } as const;
+    await dispatchOpsOperation(runtime, operation, await host.context(operation));
+    expect(services.readEngineHolds(host.infraDir)).toEqual([hold]);
+    expect(
+      services.readGenerationServiceVolumes(host.infraDir, currentRevision(host.infraDir)).postgis
+        ?.image,
+    ).toBe(hold.heldImage);
+  });
+
+  it("clears only the exact pinned release by rendering a generation without it, without Docker mutation", async () => {
+    const host = await fixture();
+    const manifest = checkedPin();
     await services.commitConfigurationGeneration({
       infraDir: host.infraDir,
       services: host.loaded,

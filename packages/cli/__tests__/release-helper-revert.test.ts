@@ -11,7 +11,6 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { readBackupManifest } from "../src/lib/backup-common";
-import type { RevertStep } from "../src/release-helper/attempt";
 import { ProgressWriter } from "../src/release-helper/progress";
 import { runResolveMode } from "../src/release-helper/resolve";
 import {
@@ -178,7 +177,7 @@ function setup(fixture: Fixture) {
   };
 }
 
-const revert = (signal = new AbortController().signal, fromStep?: RevertStep) =>
+const revert = (signal = new AbortController().signal, fromStep?: coreServices.RevertStep) =>
   runRevertMode({
     rootDir: open.rootDir,
     attempt: nextAttempt(open, "revert"),
@@ -508,6 +507,46 @@ function interruptedRevert(phase: string): void {
   leaveProgress(open, nextAttempt(open, "revert"), { phase, services: VERIFIED });
 }
 
+it.each(["revert-engines", "revert-restore"])("resumes %s after backup expiry", async (phase) => {
+  await pointerAtG0();
+  interruptedRevert(phase);
+  expireBackup();
+  await expect(revert()).resolves.toBe("reverted");
+  expect(restoreCalls()).toHaveLength(1);
+});
+
+it("keeps the required backup out of expiry pruning only until restore completes", async () => {
+  expireBackup();
+  const candidates = () =>
+    coreServices
+      .backupPruneInventory(open.infraDir, 30, new Date(T0))
+      .candidates.map((entry) => entry.backupId);
+  expect(candidates()).toContain(BACKUP_ID);
+  interruptedRevert("revert-engines");
+  expect(candidates()).not.toContain(BACKUP_ID);
+  interruptedRevert("revert-restored");
+  expect(candidates()).toContain(BACKUP_ID);
+});
+
+it.each(["revert-restored", "revert-start", "soaking"])(
+  "resumes after %s without a backup when the resolve helper could not start",
+  async (phase) => {
+    await pointerAtG0();
+    interruptedRevert(phase);
+    const attempt = nextAttempt(open, "resolve");
+    coreServices.writeLauncherOutcome(open.infraDir, {
+      updateId: open.update.updateId,
+      attemptId: attempt.attemptId,
+      outcome: "unknown",
+      message: "Resolve could not start",
+    });
+    expect(readProgress().phase).toBe(phase);
+    expireBackup();
+    await expect(revert()).resolves.toBe("reverted");
+    expect(restoreCalls()).toEqual([]);
+  },
+);
+
 it("keeps the step a revert reached when a later one is refused, and never restores twice", async () => {
   await failAfterRestore();
   docker.missing.add(imageOf(open.G0, "martin"));
@@ -567,6 +606,7 @@ it("resolves an interrupted revert from its restore step, restoring once", async
       stopRunning: true,
       leaveStopped: true,
       storeLocked: true,
+      resumingRevert: true,
     },
   ]);
   expect(makeGenerationCurrentCalls()).toBe(0);

@@ -6,14 +6,15 @@
  * the image the current generation pins while its volumes hold a cluster and
  * none of the image's major.
  */
-import { JSON_SCHEMA, load as loadYaml } from "js-yaml";
 import type { EngineHold } from "../ops/contract";
 import {
+  composeServiceVolumes,
   currentConfigurationGeneration,
   type RenderConfigurationOptions,
   readGenerationEngineHolds,
   readGenerationServiceVolumes,
   renderConfiguration,
+  retainedRevisionIds,
 } from "./configuration-generation";
 import { RELEASE_PINNED_SERVICE_IDS } from "./core-service-ids";
 import { NO_PULL_FLAG } from "./image-pull";
@@ -40,6 +41,8 @@ const PROBE_LABEL = "openmapx.engine-probe";
 const PG_MAJOR = /^PG_MAJOR=(\d{1,4})$/;
 const PG_VERSION = /^(\d{1,4})(?:\.\d{1,4})?$/;
 const MAX_FOUND_MAJORS = 16;
+
+export class EngineMajorMismatchError extends Error {}
 
 /** An image whose configuration cannot be read: absent, a Docker error, or output that is not one. */
 export class EngineImageUnreadableError extends Error {
@@ -224,10 +227,9 @@ async function volumeExists(volumeName: string, run: DockerRunner): Promise<bool
 }
 
 /**
- * The services the guard holds for a render whose enabled services run
- * `candidateImages`, by service id. Only a service whose candidate image sets
- * another `PG_MAJOR` than the image the current generation pins can be held,
- * so only then are its volumes read. A held service keeps that image.
+ * Check changed engines and newly enabled services against their candidate
+ * volumes. Without a compatible image to hold, an incompatible cluster blocks
+ * re-enablement until a compatible image is available or the cluster is migrated.
  *
  * A candidate image that cannot be inspected refuses the render (it throws
  * `EngineImageUnreadableError`) unless the current image is readable and sets
@@ -237,8 +239,9 @@ async function volumeExists(volumeName: string, run: DockerRunner): Promise<bool
  */
 export async function engineHolds(input: {
   infraDir: string;
-  candidateImages: Readonly<Record<string, string>>;
+  candidateServices: ReturnType<typeof composeServiceVolumes>;
   run: DockerRunner;
+  prepareImage?: (serviceId: string, image: string) => Promise<void>;
   unreadableCandidate?: "refuse" | "undecided";
 }): Promise<EngineHold[]> {
   const revisionId = currentConfigurationGeneration(input.infraDir);
@@ -246,17 +249,20 @@ export async function engineHolds(input: {
   const current = readGenerationServiceVolumes(input.infraDir, revisionId);
   const pinned = new Set<string>(RELEASE_PINNED_SERVICE_IDS);
   const holds: EngineHold[] = [];
-  for (const serviceId of Object.keys(input.candidateImages).sort()) {
-    const candidate = input.candidateImages[serviceId];
-    const before = current[serviceId];
-    if (
-      !candidate ||
-      pinned.has(serviceId) ||
-      !before?.image ||
-      before.image === candidate ||
-      before.volumes.length === 0
-    )
+  for (const serviceId of Object.keys(input.candidateServices).sort()) {
+    const service = input.candidateServices[serviceId];
+    const candidate = service?.image;
+    const before = current[serviceId]?.image;
+    if (!candidate || pinned.has(serviceId) || before === candidate || !service.volumes.length)
       continue;
+    // A disabled service may still have data. Check for it before requiring its image.
+    const retained: string[] = [];
+    if (!before) {
+      for (const volume of service.volumes)
+        if (await volumeExists(volume, input.run)) retained.push(volume);
+      if (!retained.length) continue;
+    }
+    await input.prepareImage?.(serviceId, candidate);
     let imageMajor: number | null;
     try {
       imageMajor = await readImagePostgresMajor(candidate, input.run);
@@ -264,7 +270,7 @@ export async function engineHolds(input: {
       if (!(error instanceof EngineImageUnreadableError)) throw error;
       if (input.unreadableCandidate === "undecided") continue;
       // A service that does not run PostgreSQL today has no cluster to lose.
-      if ((await readOptionalPostgresMajor(before.image, input.run)) === null) continue;
+      if (before && (await readOptionalPostgresMajor(before, input.run)) === null) continue;
       throw new EngineImageUnreadableError(
         candidate,
         `The image ${candidate} of ${serviceId} cannot be read to check its PostgreSQL major. Pull it and apply again.`,
@@ -273,10 +279,10 @@ export async function engineHolds(input: {
     }
     if (imageMajor === null) continue;
     // A current image that cannot be read is taken as another major: its volumes are read.
-    if ((await readOptionalPostgresMajor(before.image, input.run)) === imageMajor) continue;
+    if (before && (await readOptionalPostgresMajor(before, input.run)) === imageMajor) continue;
     const found = new Set<number>();
-    for (const volumeName of before.volumes) {
-      if (!(await volumeExists(volumeName, input.run))) continue;
+    for (const volumeName of before ? service.volumes : retained) {
+      if (before && !(await volumeExists(volumeName, input.run))) continue;
       // The candidate image is present: its configuration was just read.
       for (const major of await readVolumePostgresMajors({
         serviceId,
@@ -287,13 +293,40 @@ export async function engineHolds(input: {
         found.add(major);
     }
     const foundMajors = [...found].sort((a, b) => a - b);
-    if (postgresMajorHold(serviceId, imageMajor, foundMajors).held)
+    if (postgresMajorHold(serviceId, imageMajor, foundMajors).held) {
+      let heldImage = before;
+      let unreadableImage: string | undefined;
+      if (!heldImage) {
+        // A subset render or a disable can omit a previously held service.
+        const checked = new Set([candidate]);
+        for (const id of retainedRevisionIds(input.infraDir)) {
+          if (id === revisionId) continue;
+          const image = readGenerationServiceVolumes(input.infraDir, id)[serviceId]?.image;
+          if (!image || checked.has(image)) continue;
+          checked.add(image);
+          const major = await readOptionalPostgresMajor(image, input.run);
+          if (major === undefined) unreadableImage ??= image;
+          if (typeof major === "number" && found.has(major)) {
+            heldImage = image;
+            break;
+          }
+        }
+      }
+      if (!heldImage) {
+        const advice = unreadableImage
+          ? `Pull ${unreadableImage} and apply again, or back up and migrate the cluster.`
+          : "Back up and migrate the cluster before enabling it.";
+        throw new EngineMajorMismatchError(
+          `Cannot enable ${serviceId}. Its volumes hold PostgreSQL ${foundMajors.join(", ")} and its image requires PostgreSQL ${imageMajor}. ${advice}`,
+        );
+      }
       holds.push({
         serviceId,
         imageMajor,
         foundMajors: foundMajors.slice(0, MAX_FOUND_MAJORS),
-        heldImage: before.image,
+        heldImage,
       });
+    }
   }
   return holds;
 }
@@ -343,25 +376,19 @@ export function holdServices(
 
 /**
  * The guard for a commit of `options`: its services with each held one at
- * the image the current generation pins, and the holds to record.
+ * a compatible retained image, and the holds to record.
  */
 export async function holdEngineServices(
   options: RenderConfigurationOptions,
   run: DockerRunner,
+  prepareImage?: (serviceId: string, image: string) => Promise<void>,
 ): Promise<{ services: LoadedService[]; holds: EngineHold[] }> {
   const render = renderConfiguration(options);
-  const composed =
-    (
-      loadYaml(render.rendered.composeYaml, { schema: JSON_SCHEMA }) as {
-        services?: Record<string, { image?: unknown }>;
-      }
-    )?.services ?? {};
-  const candidateImages = Object.fromEntries(
-    render.resolved.enabled.flatMap((service) => {
-      const image = composed[service.manifest.id]?.image;
-      return typeof image === "string" ? [[service.manifest.id, image]] : [];
-    }),
-  );
-  const holds = await engineHolds({ infraDir: options.infraDir, candidateImages, run });
+  const holds = await engineHolds({
+    infraDir: options.infraDir,
+    candidateServices: composeServiceVolumes(render.rendered.composeYaml),
+    run,
+    ...(prepareImage ? { prepareImage } : {}),
+  });
   return { services: holdServices(options.services, holds), holds };
 }

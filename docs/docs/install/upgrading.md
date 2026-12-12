@@ -307,12 +307,22 @@ remove it.
 
 ### Bootstrap and recovery selection
 
-Bare `openmapx compose release` is for a clean installation without an
-existing Data Manager, or restoring the exact immutable pin its container already
-uses. It renders a new configuration generation that pins the resolved release.
-It refuses a different Data Manager pin and ambiguous or unavailable Docker
-observations; the container's recorded image reference and actual image identity
-must both match. It never recreates containers.
+Bare `openmapx compose release` renders a configuration generation without
+recreating containers. When the applied configuration already pins a release,
+you can reselect only the same canonical manifest digest. This applies even
+when Data Manager is absent or two releases share its image. To change
+releases, use `openmapx update apply` or `openmapx control rollback`.
+
+After clearing pins, bare selection and automatic startup require the exact
+manifest that was current when you cleared them. After a revert, failed update
+restore or control rollback, reselect the restored release even if a newer
+generation remains on disk. Further renders preserve this requirement.
+Older configurations without this record fall back to the newest retained pin.
+A clean installation can select its first release.
+For recovery with an existing Data Manager, select the exact release it ran.
+The container's recorded image reference and actual image identity must both
+match the selected Data Manager image. An ambiguous or unavailable Docker
+observation stops selection.
 
 Do not select a new pin and then run `services update data-manager`. Host service
 lifecycle commands keep the applied pins; a Data Manager update needs
@@ -570,6 +580,17 @@ goes on. **Admin → System → Updates** then says "&lt;service&gt; stays on
 &lt;image&gt;: its volume holds PostgreSQL &lt;found&gt;, and the new image
 needs PostgreSQL &lt;major&gt;." A fresh, empty volume is never held.
 
+Host renders and admin actions, including clearing a release pin, check the
+engine version and keep the same holds. If the check cannot determine whether a change is safe,
+the host refuses to commit the new generation. When you re-enable a database,
+OpenMapX checks its retained volumes too. The host and agent pull a missing candidate
+image before checking it. The agent logs the pull while other configuration
+writes wait for it to finish. After a subset render or a disable, OpenMapX can
+reuse the newest retained image it can verify locally against the cluster.
+If the refusal names an unreadable retained image, pull it and apply again
+to check its major. If the volumes contain only another major and no compatible image can be
+verified, back up and migrate the cluster before enabling the service. Missing and empty volumes remain eligible.
+
 A held service is released at the first update or **Apply** after its volume
 holds a cluster of the new major. OpenMapX does not move a cluster between
 majors itself: take a full backup, then upgrade the cluster by hand (a dump of
@@ -593,7 +614,9 @@ curl --fail --silent --show-error https://maps.example.com/api/status
 
 Replace `maps.example.com` with the actual domain. The CLI loads `.env` only into
 its own process, so `${DOMAIN}` is not automatically available in your shell.
-`compose release --status` reports the applied configuration's pins, while `services status` reports
+When pins exist, `compose release --status` shows them alongside the selection
+used by `--check`, including a selector saved in the applied platform settings.
+`services status` reports
 container/health state; neither alone proves matching running digests. Inspect
 the running image identity when verifying an exact release.
 
@@ -618,6 +641,18 @@ update** and **Return to** the previous release. When the API does not answer,
 the web app shows a maintenance page instead: "Updating to … ; back shortly"
 while the update runs, and "The update to … did not complete. An administrator
 must run `openmapx update status` on the host." once it has stopped.
+
+If the recovery helper cannot start, the update stays open and both
+configuration generations remain protected. Retry recovery after correcting
+the launch failure. A retry of a revert that recorded a completed database
+restore resumes without restoring the database again. Once the revert has
+advanced past `reverting`, both the host and the admin panel refuse to finish
+the update. Continue the revert in **Admin → System → Updates** or run
+`openmapx update revert` on the host.
+During `revert-engines` and `revert-restore`, expiry pruning keeps the
+pre-update backup. A retry can use it after expiry if it is still readable,
+matches the original release and generation, and the erasure journal still
+covers it. After the restore is recorded, normal expiry pruning resumes.
 
 On the host, these commands need no API:
 

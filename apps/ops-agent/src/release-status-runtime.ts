@@ -48,6 +48,7 @@ export async function releaseStatus(
   let update: ReleaseUpdateRecord | null;
   let progress: ReleaseProgress | null;
   let open: boolean;
+  let revertRequired: boolean;
   try {
     const running = await deps.runningHelperAttempts(signal);
     const openUpdate = services.openReleaseUpdate(deps.infraDir, {
@@ -73,6 +74,8 @@ export async function releaseStatus(
       };
     progress = services.readReleaseProgress(deps.infraDir, update.updateId);
     open = openUpdate?.update.updateId === update.updateId;
+    revertRequired =
+      open && services.releaseRevertRequired(deps.infraDir, update.updateId, progress);
   } catch {
     signal.throwIfAborted();
     throw new OpsExecutionFailure("recovery_required", {});
@@ -84,6 +87,7 @@ export async function releaseStatus(
     update: reportedReleaseUpdate(update),
     progress: progress === null ? null : reportedReleaseProgress(progress),
     open,
+    ...(revertRequired ? { revertRequired } : {}),
     ...(hardlinks === undefined ? {} : { hardlinks }),
     ...(heldRoots.length ? { heldRoots } : {}),
     ...currentEngineHolds(deps.infraDir),

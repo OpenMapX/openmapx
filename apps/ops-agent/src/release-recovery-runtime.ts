@@ -257,7 +257,7 @@ async function releasePlatform(deps: ReleaseRecoveryDeps, signal: AbortSignal): 
  * `busy` while a helper of that update runs, with `conflict` when it is not
  * the open update, and as needing recovery when the update records cannot be
  * read. A launch that wrote its attempt and started no helper ends that
- * attempt `contained`; the observer then releases the root.
+ * attempt `unknown` so the update stays open; the observer then releases the root.
  */
 export async function startReleaseRecovery(
   deps: ReleaseRecoveryDeps,
@@ -275,12 +275,17 @@ export async function startReleaseRecovery(
   let running: string[];
   let open: ReturnType<typeof services.openReleaseUpdate>;
   let helperRunning: boolean;
+  let revertRequired: boolean;
   try {
     running = await deps.runningHelperAttempts(signal);
     helperRunning = services.releaseHelperRunning(deps.infraDir, operation.updateId, running);
     open = services.openReleaseUpdate(deps.infraDir, {
       helperRunning: (updateId) => services.releaseHelperRunning(deps.infraDir, updateId, running),
     });
+    revertRequired =
+      operation.kind === "release.finish" &&
+      open?.update.updateId === operation.updateId &&
+      services.releaseRevertRequired(deps.infraDir, operation.updateId, open.progress);
   } catch {
     signal.throwIfAborted();
     throw new OpsExecutionFailure("recovery_required", {});
@@ -288,7 +293,7 @@ export async function startReleaseRecovery(
   if (helperRunning) throw new OpsExecutionFailure("busy", {});
   // The admin's route refuses an update that is not open with a readable
   // reason; this is the agent's own fence.
-  if (!open || open.update.updateId !== operation.updateId)
+  if (!open || open.update.updateId !== operation.updateId || revertRequired)
     throw new OpsExecutionFailure("conflict", {});
   const { update } = open;
   const mode = operation.kind === "release.finish" ? "finish" : "revert";
@@ -316,8 +321,8 @@ export async function startReleaseRecovery(
     services.writeLauncherOutcome(deps.infraDir, {
       updateId: update.updateId,
       attemptId: error.attempt.attemptId,
-      outcome: "contained",
-      message: "The release helper could not be started; nothing was changed",
+      outcome: "unknown",
+      message: "The recovery helper could not start. The update remains open.",
     });
     return { attemptId: error.attempt.attemptId };
   }

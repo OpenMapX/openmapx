@@ -1060,6 +1060,15 @@ describe("admin system routes", () => {
       app.inject({ method: "POST", url: `/admin/system/updates/${url}`, payload });
     const revertBody = { updateId, confirmation: "REVERT OPENMAPX" };
 
+    it("directs an interrupted revert back to revert without queuing a finish", async () => {
+      readReleaseStatus.mockResolvedValue({ ...openRelease, revertRequired: true });
+      const response = await post("finish", { updateId });
+      expect(response.statusCode).toBe(409);
+      expect(response.json().error).toContain("Admin → System → Updates");
+      expect(response.json().error).toContain("openmapx update revert");
+      expect(enqueue).not.toHaveBeenCalled();
+    });
+
     it("queues and audits the finish of the open update", async () => {
       readReleaseStatus.mockResolvedValue(openRelease);
       const response = await post("finish", { updateId });

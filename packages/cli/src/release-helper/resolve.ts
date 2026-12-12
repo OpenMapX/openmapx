@@ -28,13 +28,7 @@ import {
   pendingServices,
   unrecordedCommit,
 } from "./apply";
-import {
-  earlierRevertStep,
-  type HelperClock,
-  interruptedAttempt,
-  type RevertStep,
-  systemClock,
-} from "./attempt";
+import { type HelperClock, interruptedAttempt, systemClock } from "./attempt";
 import { continueFinish } from "./finish";
 import { leftoverMigrations, stoppedApiContainer } from "./migrate";
 import { continueRevert, keptRevertPhase, revertPreflight, UNREADABLE_ATTEMPTS } from "./revert";
@@ -52,7 +46,7 @@ export type ResumePoint =
   /** The interrupted attempt was restoring after a failure. */
   | { from: "restore" }
   /** The first step of an interrupted revert not yet done. */
-  | { from: "revert-step"; step: RevertStep };
+  | { from: "revert-step"; step: coreServices.RevertStep };
 
 const ANOTHER_GENERATION = "another configuration generation is current";
 
@@ -76,7 +70,10 @@ export async function observeResumePoint(input: {
   const { infraDir, update, progress } = input;
   const phase = progress?.phase ?? null;
   if (input.interrupted.mode === "revert")
-    return { from: "revert-step", step: earlierRevertStep(infraDir, update.updateId, progress) };
+    return {
+      from: "revert-step",
+      step: coreServices.earlierRevertStep(infraDir, update.updateId, progress),
+    };
   if (phase === "restoring" || phase === "rolling_back") return { from: "restore" };
   const current = coreServices.currentConfigurationGeneration(infraDir);
   if (current === null) throw Error("No configuration generation is current");
