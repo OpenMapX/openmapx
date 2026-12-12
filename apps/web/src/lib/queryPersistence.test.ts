@@ -165,7 +165,7 @@ describe("recent map query persistence", () => {
     expect(f.persistClient).not.toHaveBeenCalled();
   });
 
-  it("excludes timeline secrets and retains/removes other paused mutations", async () => {
+  it("never persists paused private input alongside map data", async () => {
     const f = fixture();
     await f.subscribe();
     const state = {
@@ -184,20 +184,12 @@ describe("recent map query persistence", () => {
       .build(f.queryClient, { mutationKey: ["personalTimeline", "connect"] }, state);
     await vi.advanceTimersByTimeAsync(1000);
     expect(f.persistClient).not.toHaveBeenCalled();
-    const safeMutation = f.queryClient
+    f.queryClient
       .getMutationCache()
-      .build(
-        f.queryClient,
-        { mutationKey: ["unrelated", "write"] },
-        { ...state, variables: { safe: true } },
-      );
+      .build(f.queryClient, {}, { ...state, variables: { address: "Private address" } });
+    f.queryClient.setQueryData(["place", 1], "public");
     await vi.advanceTimersByTimeAsync(1000);
     expect(f.persistClient).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(f.snapshots[0])).not.toContain("secret");
-    expect(f.snapshots[0]?.clientState.mutations).toHaveLength(1);
-    f.persistClient.mockClear();
-    f.queryClient.getMutationCache().remove(safeMutation);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(f.snapshots.at(-1)?.clientState.mutations).toEqual([]);
+    expect(f.snapshots[0]?.clientState.mutations).toEqual([]);
   });
 });

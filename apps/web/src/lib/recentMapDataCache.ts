@@ -2,6 +2,7 @@
 
 import { CACHE_STORAGE_NAMES, configureOfflineQueryRetention, STORAGE_KEYS } from "@openmapx/core";
 import { idbDelete, idbGet } from "./idbStore";
+import { canRememberDirections } from "./swCaches";
 
 export const RECENT_MAP_DATA_CACHE_ENABLED_KEY = STORAGE_KEYS.recentMapDataCacheEnabled.key;
 export const QUERY_CACHE_KEY = STORAGE_KEYS.queryCache.key;
@@ -9,7 +10,7 @@ export const QUERY_CACHE_KEY = STORAGE_KEYS.queryCache.key;
  * Version of the persisted query cache as a whole, passed as its buster.
  * Raise it when a change makes restored entries unsafe or unreadable.
  */
-export const QUERY_CACHE_SCHEMA_VERSION = 1;
+export const QUERY_CACHE_SCHEMA_VERSION = 2;
 export const QUERY_CACHE_BUSTER = String(QUERY_CACHE_SCHEMA_VERSION);
 
 export const RECENT_MAP_DATA_CACHE_NAMES = [
@@ -27,8 +28,6 @@ const RECENT_MAP_DATA_QUERY_KEY_ROOTS = new Set([
   "weather",
   "isochrone",
   "sun-times",
-  "directions",
-  "route",
   "geocode",
 ]);
 
@@ -98,6 +97,8 @@ export function syncRecentMapDataCachePreference(): void {
 
 export function isRecentMapDataQueryKey(queryKey: readonly unknown[]): boolean {
   const root = queryKey[0];
+  // directionsQueryKey includes the travel mode and closure flag at these positions.
+  if (root === "directions") return canRememberDirections(queryKey[2], queryKey[6]);
   return typeof root === "string" && RECENT_MAP_DATA_QUERY_KEY_ROOTS.has(root);
 }
 

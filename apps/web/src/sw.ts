@@ -27,6 +27,7 @@ import {
 import { createNavigationRuntimeRoute } from "./lib/serviceWorkerNavigation";
 import {
   APP_SHELL_CACHE_PREFIX,
+  canRememberDirections,
   INTEGRATION_FILES_CACHE,
   isBundledScriptFontPath,
   isDirectionsApiPath,
@@ -245,7 +246,13 @@ const serwist = new Serwist({
       {
         matcher: ({ request, url }: { request: Request; url: URL }) =>
           url.pathname.startsWith("/api/") &&
-          (request.method !== "GET" || isNetworkOnlyApiPath(url.pathname)),
+          (request.method !== "GET" ||
+            isNetworkOnlyApiPath(url.pathname) ||
+            (isDirectionsApiPath(url.pathname) &&
+              !canRememberDirections(
+                url.searchParams.get("mode"),
+                url.searchParams.has("avoidClosures"),
+              ))),
         handler: ({ request }: { request: Request }) => fetch(request),
       },
 

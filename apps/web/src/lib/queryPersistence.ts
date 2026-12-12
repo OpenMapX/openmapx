@@ -4,7 +4,6 @@ import {
   type PersistedQueryClientSaveOptions,
   persistQueryClientSave,
 } from "@tanstack/react-query-persist-client";
-import { isPersonalTimelineMutationKey } from "./personalTimelineCachePolicy";
 import {
   isRecentMapDataCacheEnabled,
   isRecentMapDataQueryKey,
@@ -35,14 +34,6 @@ export function subscribeRecentMapDataPersistence(
     // Include failed/removed eligible queries so older successful data is erased.
     if (isCacheChange(event.type) && isRecentMapDataQueryKey(event.query.queryKey)) schedule();
   });
-  const unsubscribeMutations = options.queryClient.getMutationCache().subscribe((event) => {
-    if (
-      isCacheChange(event.type) &&
-      event.mutation &&
-      !isPersonalTimelineMutationKey(event.mutation.options.mutationKey)
-    )
-      schedule();
-  });
   const unsubscribePreference = subscribeRecentMapDataCacheChanges((reason) => {
     cancel();
     if (reason === "preference") schedule();
@@ -52,7 +43,6 @@ export function subscribeRecentMapDataPersistence(
   return () => {
     cancel();
     unsubscribeQueries();
-    unsubscribeMutations();
     unsubscribePreference();
   };
 }

@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 describe("personal timeline cache policy", () => {
-  it("never dehydrates a paused timeline API key while retaining unrelated paused mutations", () => {
+  it("never dehydrates a paused timeline API key or any other paused input", () => {
     const client = new QueryClient();
     onlineManager.setOnline(false);
     const timelineRequest = vi.fn();
@@ -47,8 +47,7 @@ describe("personal timeline cache policy", () => {
     const serialized = JSON.stringify({ buster: QUERY_CACHE_BUSTER, dehydrated });
 
     expect(serialized).not.toContain("must-never-persist");
-    expect(dehydrated.mutations).toHaveLength(1);
-    expect(dehydrated.mutations[0]?.mutationKey).toEqual(["unrelated", "write"]);
+    expect(dehydrated.mutations).toEqual([]);
   });
 
   it("never dehydrates an extension install, update or settings request", () => {
