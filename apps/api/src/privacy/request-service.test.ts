@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { dataSubjectRequestEvent } from "../db/schema.js";
 import { encrypt, secretAad } from "../services/secrets.js";
+import { createDbMock } from "../test/db.js";
 import { idempotencyFingerprint, PrivacyIdempotencyError } from "./idempotency.js";
 import { PrivacyRequestService } from "./request-service.js";
 
@@ -80,4 +81,20 @@ it("blocks a conflicting assisted locator without blocking matching or email lin
   expect(() =>
     service.subjectUserId({ ...row, userId: null, legacyLinkDigest: "mismatch" }),
   ).toThrow("SUBJECT_LOCATOR_UNREADABLE");
+});
+
+it("keeps the case active when a task appears before the completion lock", async () => {
+  const outside = createDbMock();
+  const locked = createDbMock();
+  const request = { id: "case", status: "in_progress", version: 1 };
+  outside.queueSelect([request]);
+  outside.db.transaction.mockImplementation(locked.db.transaction);
+  locked.queueSelect([{ ...request, version: 2 }]);
+  locked.queueSelect([{ id: "late-task" }]);
+  locked.queueUpdate([{ ...request, status: "completed" }]);
+  const service = new PrivacyRequestService({ database: outside.db as never });
+  await expect(service.finishExport(request.id, { kind: "subject" })).resolves.toMatchObject({
+    status: "in_progress",
+    version: 2,
+  });
 });

@@ -475,8 +475,8 @@ export class PrivacyRequestService {
     return rows[0];
   }
 
-  async openTaskCount(requestId: string): Promise<number> {
-    const rows = await this.database
+  private async hasOpenTask(tx: Transaction, requestId: string): Promise<boolean> {
+    const rows = await tx
       .select({ id: dataSubjectRequestTask.id })
       .from(dataSubjectRequestTask)
       .where(
@@ -484,8 +484,9 @@ export class PrivacyRequestService {
           eq(dataSubjectRequestTask.requestId, requestId),
           eq(dataSubjectRequestTask.status, "open"),
         ),
-      );
-    return rows.length;
+      )
+      .limit(1);
+    return rows.length > 0;
   }
 
   /**
@@ -701,19 +702,8 @@ export class PrivacyRequestService {
         // Work on a case starts only once the requester's identity is known.
         if (input.decision === "in_progress" && !current.identityMethod)
           throw new PrivacyRequestError("IDENTITY_REQUIRED", 409);
-        if (input.decision === "completed") {
-          const [openTask] = await tx
-            .select({ id: dataSubjectRequestTask.id })
-            .from(dataSubjectRequestTask)
-            .where(
-              and(
-                eq(dataSubjectRequestTask.requestId, current.id),
-                eq(dataSubjectRequestTask.status, "open"),
-              ),
-            )
-            .limit(1);
-          if (openTask) throw new PrivacyRequestError("TASKS_UNRESOLVED", 409);
-        }
+        if (input.decision === "completed" && (await this.hasOpenTask(tx, current.id)))
+          throw new PrivacyRequestError("TASKS_UNRESOLVED", 409);
         return this.applyTransition(tx, current, {
           to: input.decision,
           actor: { kind: "admin", id: input.actorId },
@@ -946,12 +936,7 @@ export class PrivacyRequestService {
       "export_delivered",
       actor,
     );
-    if (
-      actor.kind !== "subject" ||
-      request.status !== "in_progress" ||
-      (await this.openTaskCount(requestId)) > 0
-    )
-      return request;
+    if (actor.kind !== "subject" || request.status !== "in_progress") return request;
     return this.database.transaction(async (tx) => {
       const [current] = await tx
         .select()
@@ -959,7 +944,8 @@ export class PrivacyRequestService {
         .where(eq(dataSubjectRequest.id, requestId))
         .for("update")
         .limit(1);
-      if (!current || current.status !== "in_progress") return current ?? request;
+      if (current?.status !== "in_progress") return current ?? request;
+      if (await this.hasOpenTask(tx, requestId)) return current;
       return this.applyTransition(tx, current, {
         to: "completed",
         actor,
