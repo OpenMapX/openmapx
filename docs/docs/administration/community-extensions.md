@@ -795,6 +795,9 @@ choice.
 
 **Keep data** also preserves anonymous volumes created by the container image. **Remove data** and purge delete those the operations agent recorded when removing the extension's containers. Review already detached, unrecorded volumes manually.
 
+A volume with the exact project-qualified name or Compose volume label of
+a built-in service is protected. A shared suffix alone does not block removal.
+
 Neither choice touches backups made earlier, the audit trail or the jobs in
 **Activity**. A backup made before the removal still contains the data.
 Acknowledgements of security advisories end with the uninstall in both cases.
