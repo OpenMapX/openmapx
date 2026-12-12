@@ -1,25 +1,16 @@
 import type { BBox } from "@openmapx/core";
-import { type HostIntegrationContext, scalarQueries } from "@openmapx/integration-framework";
+import {
+  type HostIntegrationContext,
+  parseViewportBounds,
+  scalarQueries,
+} from "@openmapx/integration-framework";
 import { createLiveTransitOrchestrator } from "./orchestrator.js";
 
 function parseBbox(query: Record<string, string>): BBox | null {
-  const south = Number(query.south);
-  const west = Number(query.west);
-  const north = Number(query.north);
-  const east = Number(query.east);
-
-  if (
-    !Number.isFinite(south) ||
-    !Number.isFinite(west) ||
-    !Number.isFinite(north) ||
-    !Number.isFinite(east) ||
-    south >= north ||
-    west >= east
-  ) {
-    return null;
-  }
-
-  return [west, south, east, north];
+  const bounds = parseViewportBounds(query);
+  if (!bounds) return null;
+  const [west, south, east, north] = bounds;
+  return south < north && west < east ? bounds : null;
 }
 
 function roundCoord(n: number): string {
