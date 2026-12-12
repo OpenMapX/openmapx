@@ -26,15 +26,16 @@ vi.mock("../../services/admin-job-ops", () => ({
 
 afterEach(() => vi.unstubAllGlobals());
 
-it("keeps the real runner's durable pending outcome observable through Fastify and the generated SDK", async () => {
+it("refuses running reload cancellation and exposes pending data operations through Fastify and the SDK", async () => {
   const at = "2026-10-19 10:00:00+00"; // PostgreSQL timestamptz driver value in a UTC session.
   const row = {
     id: "0193e4a0-0000-7000-8001-000000000005",
-    type: "data.operation.run",
+    type: "integration.reload",
     status: "running",
     payload: { operation: "link" },
     result: {},
     protocol: {
+      handler: { _dataExecutions: [] as { state: string }[] },
       operations: {
         version: 1,
         steps: {},
@@ -57,12 +58,19 @@ it("keeps the real runner's durable pending outcome observable through Fastify a
     if (sql.startsWith('update "admin_job"')) {
       if (params[0] === "cancelled") return { rows: [] }; // The row is running, not queued.
       if (params[0] !== "cancel_pending") throw new Error(`Unexpected update: ${sql}`);
+      if (row.type === "integration.reload" && params.includes(row.type)) return { rows: [] };
       row.status = "cancel_pending";
       return {
         rows: [Object.keys(getTableColumns(adminJob)).map((key) => row[key as keyof typeof row])],
       };
     }
-    if (sql.startsWith('select "id" from "admin_job"')) return { rows: [] };
+    if (sql.startsWith('select "id" from "admin_job"'))
+      return {
+        rows:
+          params.includes("integration.reload") && row.type === "integration.reload"
+            ? [[row.id]]
+            : [],
+      };
     if (sql.startsWith('select "status", "result"')) return { rows: [[row.status, row.result]] };
     if (sql.includes("union all")) {
       const included = !sql.includes('"admin_job"."status" in') || params.includes(row.status);
@@ -115,10 +123,24 @@ it("keeps the real runner's durable pending outcome observable through Fastify a
   const unsubscribe = jobEventBus.subscribe(row.id, (stored) => events.push(stored.event));
   try {
     cancelOperations.mockResolvedValue("pending");
-    const response = await app.inject({
-      method: "POST",
-      url: `/api/admin/jobs/${row.id}/cancel?source=application`,
+    const cancel = () =>
+      app.inject({
+        method: "POST",
+        url: `/api/admin/jobs/${row.id}/cancel?source=application`,
+      });
+    const refused = await cancel();
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toEqual({ error: "A running integration reload cannot be canceled" });
+    expect(row.status).toBe("running");
+    expect(events).toEqual([]);
+    expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+    expect(await getAdminActivityJob(row.id, { source: "application" }, { client })).toMatchObject({
+      data: { cancelable: false },
     });
+
+    row.type = "data.operation.run";
+    row.protocol.handler._dataExecutions.push({ state: "running" });
+    const response = await cancel();
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ ok: true });
     expect(mocks.writeAuditLog).toHaveBeenCalledWith(

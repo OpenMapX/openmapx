@@ -197,6 +197,18 @@ describe.skipIf(
     expect((await row(uncertain.id)).status).toBe("cancel_pending");
   });
 
+  it("only allows queued integration reloads to be canceled", async () => {
+    const queued = await seed("integration.reload", {}, "queued");
+    expect(await jobRunner.requestCancellation(queued.id)).toBe(true);
+    const running = await seed("integration.reload");
+    expect(await jobRunner.requestCancellation(running.id)).toBe("running-reload");
+    expect((await row(running.id)).status).toBe("running");
+    const { listActivityJobs, getActivityJob } = await import("../activity-jobs");
+    const list = await listActivityJobs({ source: "application", limit: 10, offset: 0 });
+    expect(list.jobs.find((job) => job.id === running.id)?.cancelable).toBe(false);
+    expect((await getActivityJob(running.id, "application"))?.cancelable).toBe(false);
+  });
+
   it("releases diagnostics only after the abandoned claim expires", async () => {
     const job = await seed("system.diagnostics.collect");
     const claimed = required(await claimAdminJob(job));

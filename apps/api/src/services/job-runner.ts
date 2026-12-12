@@ -214,6 +214,7 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
 
 /** Administrative job types that are redone rather than parked for observation after an interruption. */
 export const RESTART_FAILS_ADMIN_JOB_TYPES = [
+  "integration.reload",
   "system.diagnostics.collect",
   "backup.copy.run",
   "backup.verify.run",
@@ -1004,7 +1005,7 @@ class AdminJobRunner {
     return (await this.requestCancellation(jobId)) === true;
   }
 
-  async requestCancellation(jobId: string): Promise<boolean | "pending"> {
+  async requestCancellation(jobId: string): Promise<boolean | "pending" | "running-reload"> {
     const canceledAt = new Date();
     const queued = await db
       .update(adminJob)
@@ -1028,12 +1029,26 @@ class AdminJobRunner {
         and(
           eq(adminJob.id, jobId),
           inArray(adminJob.status, ["running", "cancel_pending"]),
+          not(eq(adminJob.type, "integration.reload")),
           // Its unfinished rollback holds changes only it can settle.
           not(extensionJobPendingRecovery()),
         ),
       )
       .returning();
-    if (!job) return false;
+    if (!job) {
+      const [reload] = await db
+        .select({ id: adminJob.id })
+        .from(adminJob)
+        .where(
+          and(
+            eq(adminJob.id, jobId),
+            eq(adminJob.type, "integration.reload"),
+            inArray(adminJob.status, ["running", "cancel_pending"]),
+          ),
+        )
+        .limit(1);
+      return reload ? "running-reload" : false;
+    }
     this.announce(jobId, "cancel_pending");
     const activeRun = this.activeRuns.get(jobId);
     // Stops only this observer/forward handler. Backend containment is independently verified.

@@ -171,7 +171,7 @@ function applicationSelect(filter?: ActivityJobFilter, type?: string) {
       startedAt: adminJob.startedAt,
       finishedAt: adminJob.finishedAt,
       cancelable:
-        sql<boolean>`${adminJobStatusIn(adminJob.status, CANCELABLE_APPLICATION_STATUSES)} AND NOT ${extensionJobPendingRecovery()}`.as(
+        sql<boolean>`${adminJobStatusIn(adminJob.status, CANCELABLE_APPLICATION_STATUSES)} AND NOT (${adminJob.type} = 'integration.reload' AND ${adminJob.status} = 'running') AND NOT ${extensionJobPendingRecovery()}`.as(
           "cancelable",
         ),
     })
@@ -410,6 +410,7 @@ export async function getActivityJob(id: string, source: ActivityJobSource) {
       // A job finishing its rollback is recovered, never cancelled.
       cancelable:
         CANCELABLE_APPLICATION_STATUSES.some((status) => status === job.status) &&
+        !(job.type === "integration.reload" && job.status === "running") &&
         !isPendingRecoveryRow(job),
       logs,
       stages: [],

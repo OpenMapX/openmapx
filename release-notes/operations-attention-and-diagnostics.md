@@ -208,6 +208,13 @@ service that is disabled or removed resolve at once. A service under a lease (a 
 build) and every service that depends on it are not judged while the lease's
 deadline lies ahead.
 
+**Activity.** Cancellation before admission now closes direct stops, restarts
+(including core services) and data operations. A running integration reload
+refuses cancellation with HTTP 409. Abandoned reloads end as interrupted
+without replay. Recovered bulk stops and restarts require a successful receipt
+for each requested service. Check the listed remaining services before
+submitting another batch.
+
 **Watchdog.** Docker restarts a container that exits, but not one that keeps
 running while its health check fails. With `operations.watchdog` on (the
 default), the sweep now queues the ordinary `service.restart` job, shown as
