@@ -379,6 +379,7 @@ export async function createProductionOpsRuntime(
     execFile: options.docker?.execFile ?? runContainedProcess,
   });
   installExtensionResourcesRuntime(runtime, {
+    infraDir: options.stack.infraDir,
     execFile: options.docker?.execFile ?? runContainedProcess,
     loadAuthority: options.loadAuthority,
   });
@@ -570,10 +571,8 @@ export async function createProductionOpsRuntime(
       context: OpsExecutionContext,
     ) => {
       context.signal.throwIfAborted();
-      const authority = serviceActionAuthority(
-        await options.loadAuthority(),
-        options.stack.infraDir,
-      );
+      const registry = await options.loadAuthority();
+      const authority = serviceActionAuthority(registry, options.stack.infraDir);
       const snapshot = (await owned.inspectOwnedServices(context.signal)).find(
         (s) => s.serviceId === operation.serviceId,
       );
@@ -587,12 +586,32 @@ export async function createProductionOpsRuntime(
         )
           throw new Error("Owned service claim changed");
       }
+      if (operation.kind === "service.remove") {
+        const id = operation.serviceId;
+        const loaded = registry.services.find((service) => service.manifest.id === id);
+        const owner = loaded
+          ? loaded.extension?.id
+          : registry.retiredServices?.find((service) => service.serviceId === id)?.extensionId;
+        const { infraDir } = options.stack;
+        const revision = !loaded?.isBuiltIn && services.currentConfigurationGeneration(infraDir);
+        const applied =
+          !!loaded?.isBuiltIn ||
+          (!!revision && services.readAppliedComposeServiceIds(infraDir, revision).includes(id));
+        context = { ...context, serviceRemoval: { owner: owner ?? null, applied } };
+      }
       if (authority.retiredServiceIds?.has(operation.serviceId)) {
         if (!decideRetiredServiceOperation(authority, operation.serviceId, operation.kind))
           throw new Error("Service action denied");
         return handler(operation, context);
       }
       const service = authority.services.find((s) => s.serviceId === operation.serviceId);
+      if (
+        operation.kind === "service.remove" &&
+        service &&
+        !service.isBuiltIn &&
+        !authority.enabledServiceIds.has(operation.serviceId)
+      )
+        return handler(operation, context);
       const decision = decideServiceAction(
         { ...authority, services: service ? [service] : [] },
         snapshot,

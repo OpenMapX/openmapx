@@ -743,7 +743,7 @@ export async function settleRemainingAdminJobOperations(
         };
 
     // Poll entries without an operationId with bounded concurrency so multiple
-    // expired never-admitted entries share one window without bursting lookups.
+    // expired never-admitted entries share one window per batch of eight.
     const probes: LookupProbe[] = await mapWithConcurrency(
       withoutOperationId,
       MAX_SETTLE_LOOKUP_CONCURRENCY,
@@ -852,12 +852,16 @@ export async function resumeAdminJobObservation(
     settledBefore?.status === "succeeded" || settledBefore?.status === "failed";
   let failure: ApiOpsError | undefined;
   for (const operation of entries) {
-    if (hasSettledOutcome && operation.phase === "refused" && operation.terminal) continue;
+    if (hasSettledOutcome && operation.terminal) continue;
     try {
-      await observeOperation(ctx, projection, operation, client, {});
+      await observeOperation(ctx, projection, operation, client, {}, false, hasSettledOutcome);
     } catch (error) {
       if (!(error instanceof ApiOpsError)) throw error;
-      failure ??= error;
+      if (!hasSettledOutcome) failure ??= error;
+      else
+        await ctx
+          .log(`${operation.kind} failed after job settlement (${error.errorClass}).`)
+          .catch(() => {});
     }
   }
   const evidence = { ...ctx.checkpointResult };

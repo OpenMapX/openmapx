@@ -1738,7 +1738,10 @@ describe("settleRemainingAdminJobOperations", () => {
 });
 
 describe("resumed single-effect backup jobs", () => {
-  function resumed(jobType: JobContext["jobType"], result: Record<string, unknown>): JobContext {
+  function resumed(
+    jobType: JobContext["jobType"],
+    result: Record<string, unknown> | null,
+  ): JobContext {
     const key = "opk1_scheduledBackup00001";
     const ctx = context();
     ctx.jobType = jobType;
@@ -1765,13 +1768,51 @@ describe("resumed single-effect backup jobs", () => {
             bytes: 0,
             truncated: false,
             terminal: true,
-            result,
+            ...(result ? { result } : { errorClass: "runtime", failureResult: { detail: "late" } }),
           },
         },
       },
     } as unknown as AdminJobProtocol;
     return ctx;
   }
+
+  it("logs a newly observed failure without replacing the settled outcome", async () => {
+    const ops = await import("../ops-client");
+    const ctx = context();
+    const operationKey = "opk1_abcdefghijklmnop";
+    const operationId = "job1_abcdefghijklmnop";
+    seedProjection(ctx, operationKey, "backup.delete", operationId);
+    ctx.observationOnly = true;
+    ctx.checkpointResult = { _settled: { status: "succeeded", result: { detail: "original" } } };
+    const client = vi.spyOn(ops, "createApiOpsClient").mockReturnValue({
+      status: vi.fn().mockResolvedValue({
+        ...identity,
+        operationKey,
+        operationId,
+        kind: "backup.delete",
+        state: "failed",
+        errorClass: "runtime",
+      }),
+      events: vi.fn().mockResolvedValue({ events: [], nextCursor: 0, terminal: true }),
+    } as never);
+    try {
+      await expect(resumeAdminJobObservation(ctx)).resolves.toMatchObject({ detail: "original" });
+      expect(ctx.log).toHaveBeenCalledWith("backup.delete failed after job settlement (runtime).");
+    } finally {
+      client.mockRestore();
+    }
+  });
+
+  it("keeps the handler outcome when the closer recorded a late failure", async () => {
+    vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
+    try {
+      const ctx = resumed("backup.schedule.run", null);
+      ctx.checkpointResult = { _settled: { status: "succeeded", result: { detail: "original" } } };
+      await expect(resumeAdminJobObservation(ctx)).resolves.toMatchObject({ detail: "original" });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 
   it("returns the retained result of a resumed backup.schedule.run with one backup.create entry", async () => {
     vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");

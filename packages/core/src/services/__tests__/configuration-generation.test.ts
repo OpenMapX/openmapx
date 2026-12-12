@@ -1182,17 +1182,33 @@ describe("provisioned database credentials", () => {
     writeRoleState(infraDir);
     const file = join(agentStatePaths(infraDir).extensionDatabase, "demo_writer.json");
     chmodSync(file, 0o644);
+    const dependent: LoadedService = {
+      ...demo,
+      manifest: {
+        ...demo.manifest,
+        id: "dependent",
+        requests: {},
+        container: { ...demo.manifest.container, dependsOn: [{ service: "demo" }] },
+      },
+    };
+    const installed = [...services, demo, dependent];
     const committed = await commitConfigurationGeneration({
       infraDir,
-      services: [...services, demo],
-      input: input({ selectedRoots: ["demo"] }),
+      services: installed,
+      input: input({ selectedRoots: ["alpha", "demo", "dependent"] }),
     });
     const generation = join(infraDir, CONFIGURATION_GENERATIONS, committed.revisionId);
+    const yaml = readFileSync(join(generation, GENERATED_COMPOSE_FILE), "utf8");
+    const document = parseYaml(yaml) as { services: Record<string, unknown> };
+    expect(Object.keys(document.services)).toEqual(["alpha"]);
+    expect(readAppliedServiceIds(infraDir, installed)).toEqual(new Set(["alpha"]));
+    expect(yaml).not.toContain("DATABASE_URL");
+    expect(committed.enabledServiceIds).not.toContain("demo");
     expect(existsSync(join(generation, GENERATED_SECRETS_DIRNAME, "demo", "DATABASE_URL"))).toBe(
       false,
     );
     expect(committed.warnings).toContainEqual(
-      `The database role state of extension "demo-ext" cannot be read (role demo_writer, ${file}), so service demo is written without its database connection and cannot start; give the file back to the operations agent's user with mode 0600, or provision the extension's roles again`,
+      `The database role state of extension "demo-ext" cannot be read (role demo_writer, ${file}), so service demo is omitted from Compose; give the file back to the operations agent's user with mode 0600, or provision the extension's roles again`,
     );
   });
 

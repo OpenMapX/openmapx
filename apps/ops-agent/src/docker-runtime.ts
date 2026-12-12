@@ -21,6 +21,7 @@ import {
   services,
 } from "@openmapx/core/server";
 import { composeImageNeeds } from "./compose-images";
+import { rememberExtensionMounts } from "./extension-resources-runtime";
 import {
   createFeedProxyValidationInvocation,
   parseFeedProxyValidationCompletion,
@@ -1133,12 +1134,17 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
       [...composePrefix(), "up", "-d", "--force-recreate", "--no-deps", operation.serviceId],
     ]);
   runtime["service.remove"] = async (operation, context) => {
-    if (!(await options.retiredServiceIds?.())?.has(operation.serviceId))
-      return changed(
+    const owner = context.serviceRemoval?.owner;
+    const applied =
+      context.serviceRemoval?.applied ??
+      !(await options.retiredServiceIds?.())?.has(operation.serviceId);
+    const composeRemove = () =>
+      changed(
         [...composePrefix(), "rm", "-sf", operation.serviceId],
         context,
         LIFECYCLE_TIMEOUT_MS,
       );
+    if (applied && !owner) return composeRemove();
     // Only the container admission saw is removed; one that appeared or was
     // replaced since is refused, and its removal is asked for again.
     const encoded = context.claim.capability.values.ownedService;
@@ -1152,16 +1158,16 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
           unverifiedServiceIds: [] as string[],
         };
     const current = inventory.services.find((s) => s.serviceId === operation.serviceId);
-    // Without a verified container nothing would be removed, so reporting
-    // success would leave the container running unnoticed.
+    // Compose can still remove a service in its project. Orphans need a verified id.
     if (!current && inventory.unverifiedServiceIds.includes(operation.serviceId)) {
+      if (applied && !claimed) return composeRemove();
       const name = services.serviceContainerName(operation.serviceId);
       throw new OpsExecutionFailure("runtime", {
         diagnostics: {
           tail: [
             {
               stream: "stderr",
-              message: `The container "${name}" of the retired service "${operation.serviceId}" cannot be verified as one this installation created. Remove it on the host (docker rm -f ${name}), then retry.`,
+              message: `The container "${name}" of the ${owner ? "community" : "retired"} service "${operation.serviceId}" cannot be verified as one this installation created. Remove it on the host (docker rm -f ${name}), then retry.`,
             },
           ],
           truncated: false,
@@ -1178,7 +1184,35 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
     )
       throw new Error("Owned service claim changed");
     context.signal.throwIfAborted();
-    return changed(["rm", "-f", current.containerId], context, LIFECYCLE_TIMEOUT_MS);
+    const retainedVolumes = owner
+      ? await rememberExtensionMounts(options.stack.infraDir, owner, current.containerId, (args) =>
+          run(args, context.signal),
+        )
+      : [];
+    if (!applied) {
+      // Compose persisted stop_grace_period on the container, even if its manifest is gone.
+      const timeout = await run(
+        [
+          "container",
+          "inspect",
+          "--format",
+          '{{json (index .Config "StopTimeout")}}',
+          current.containerId,
+        ],
+        context.signal,
+      );
+      const seconds = JSON.parse(timeout.stdout) ?? 10;
+      if (!Number.isSafeInteger(seconds) || seconds < 0) throw new Error("Invalid stop timeout");
+      await changed(
+        ["container", "stop", "--time", String(seconds), current.containerId],
+        context,
+        LIFECYCLE_TIMEOUT_MS,
+      );
+    }
+    const result = applied
+      ? await composeRemove()
+      : await changed(["rm", "-f", current.containerId], context, LIFECYCLE_TIMEOUT_MS);
+    return retainedVolumes.length ? { ...result, retainedVolumes } : result;
   };
   runtime["service.logs"] = async (operation, context) => {
     const target = await ownedTarget(operation.serviceId, context, "logs");

@@ -338,7 +338,13 @@ export function createRegistryResourceClaimer(options: {
             ).workflow === "coordinator-update";
           if (
             !registeredServiceIds.has(operation.serviceId) ||
-            (!decision.available && !checkedCoordinatorUpdate) ||
+            (!decision.available &&
+              !checkedCoordinatorUpdate &&
+              !(
+                operation.kind === "service.remove" &&
+                !service.isBuiltIn &&
+                decision.reason === "disabled"
+              )) ||
             (decision.execution !== "direct" &&
               !checkedCoordinatorUpdate &&
               !(operation.kind === "service.image.stage" && decision.workflow === "image-stage") &&

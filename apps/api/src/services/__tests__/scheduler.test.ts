@@ -41,6 +41,25 @@ describe("periodic task runner", () => {
     expect(() => runner.register({ name: "demo", intervalMs: 10_000, run })).not.toThrow();
   });
 
+  it("arms only the new revocation timer when a previous run settles after restart", async () => {
+    vi.useFakeTimers();
+    const runner = createPeriodicTaskRunner({ connect: async () => lock(), log, firstTickMs: 0 });
+    const task = { name: "extensions-revocation-check", intervalMs: 300_000 };
+    const pending = Promise.withResolvers<void>();
+    runner.register({ ...task, run: () => pending.promise });
+    runner.start();
+    await vi.advanceTimersByTimeAsync(1);
+    runner.stop();
+    const run = vi.fn(async () => {});
+    runner.register({ ...task, run });
+    runner.start();
+    pending.resolve();
+    await vi.advanceTimersByTimeAsync(300_001);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(1);
+    runner.stop();
+  });
+
   it("accepts every periodic task name used across operations", () => {
     for (const name of [
       "operations-sweep",

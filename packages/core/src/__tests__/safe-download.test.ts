@@ -1432,7 +1432,7 @@ describe("safeDownload", () => {
           allowedContentTypes: [],
           credentialPolicy: "none",
         }),
-      ).rejects.toThrow(/private|internal/i);
+      ).rejects.toMatchObject({ reason: "policy", code: "HTTP_DESTINATION_REFUSED" });
       expect(undiciFetchMock).not.toHaveBeenCalled();
       await expect(readdir(directory)).resolves.toEqual([]);
     } finally {

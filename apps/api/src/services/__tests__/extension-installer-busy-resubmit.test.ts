@@ -861,24 +861,64 @@ describe("extension install busy start resubmission", () => {
 
     let svcOneEnabledAfterStrictInit: boolean | undefined;
     installApplyTrustedStub(getServiceRegistry, "d", (kind) => {
-      if (kind === "stack.render") {
+      if (kind === "stack.render" && svcOneEnabledAfterStrictInit === undefined) {
         svcOneEnabledAfterStrictInit = getServiceRegistry().get("svc-one")?.enabled;
       }
     });
-    const fakeOps = createFakeStartOpsClient({ opIdPad: "d" });
+    const fakeOps = createFakeStartOpsClient({
+      opIdPad: "d",
+      onServiceStart: (id, attempt) => (id === "svc-one" && attempt === 1 ? "busy" : "admit"),
+    });
     opsClientRef.current = fakeOps.client;
 
     const ctx = makeCtx();
     ctx.jobType = "extension.enable";
-    await expect(
-      enableExtension(ctx, { id: "bundle-x", actorId: "admin-1" }),
-    ).resolves.toMatchObject({
+    const payload = { id: "bundle-x", actorId: "admin-1" };
+    const { OpsObservationPending } = await import("../ops-client");
+    await expect(enableExtension(ctx, payload)).rejects.toBeInstanceOf(OpsObservationPending);
+    expect(svcOneEnabledAfterStrictInit).toBe(true);
+
+    // The configuration stub still targets the old process. Only the job's
+    // recorded outcome can enable these services in the restarted registry.
+    vi.resetModules();
+    currentAdminJobTable = (await import("../../db/schema")).adminJob;
+    const restarted = await import("../service-registry");
+    const lifecycle = await import("../extension-lifecycle");
+    await restarted.initServiceRegistry({ strict: true });
+    expect(restarted.getServiceRegistry().get("svc-one")?.enabled).toBe(false);
+    const resumed = makeCtx(ctx.checkpointResult, ctx.protocol);
+    resumed.jobType = "extension.enable";
+    await expect(lifecycle.enableExtension(resumed, payload)).resolves.toMatchObject({
       id: "bundle-x",
       services: 2,
     });
     expect(installedExtensionState.enabled).toBe(true);
-    expect(svcOneEnabledAfterStrictInit).toBe(true);
+    expect(fakeOps.attemptsFor("svc-one")).toBe(2);
     expect(fakeOps.startedServices).toEqual(["svc-one", "svc-two"]);
+  });
+
+  it("preserves applied IDs that are loaded only after restoring a job", async () => {
+    vi.resetModules();
+    currentAdminJobTable = (await import("../../db/schema")).adminJob;
+    const service = (id: string) => ({
+      repository: REPO_HASH,
+      directory: `/srv/openmapx/infra/docker/state/ops-agent/community/${REPO_HASH}/${id}`,
+      manifest: communityManifest(id),
+      extensionId: "bundle-x",
+      approvedGrants: [],
+    });
+    communityServicesRef.services = [service("svc-one")];
+    const { initServiceRegistry, getServiceRegistry } = await import("../service-registry");
+    const { restoreAppliedSelectionFromJob } = await import("../extension-installer");
+    await initServiceRegistry({ strict: true });
+    getServiceRegistry().applyEnabledIds(new Set(["api", "postgis", "svc-two"]));
+    const ctx = makeCtx({
+      configuration: { outcome: "committed", enabledServiceIds: ["svc-one"] },
+    });
+    restoreAppliedSelectionFromJob(ctx, [], ["svc-one"]);
+    communityServicesRef.services.push(service("svc-two"));
+    await initServiceRegistry({ strict: true });
+    expect(getServiceRegistry().get("svc-two")?.enabled).toBe(true);
   });
 
   it("restores only missing started IDs from the job's newest committed outcome without replacing the registry set", async () => {
