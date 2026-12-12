@@ -841,7 +841,7 @@ describe("ops contract", () => {
     for (const [kind, timeoutMs] of [
       ["docker.status", 5_000],
       ["stack.status", 15_000],
-      ["stack.render", 120_000],
+      ["stack.render", 1_020_000],
       ["service.logs", 30_000],
       ["service.logs.follow", 900_000],
       ["service.pull", 900_000],

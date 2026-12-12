@@ -491,6 +491,7 @@ export {
   type DockerRunner,
   type EngineHold,
   EngineImageUnreadableError,
+  EngineMajorMismatchError,
   engineHolds,
   heldServiceContainer,
   holdEngineServices,

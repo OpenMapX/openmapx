@@ -5,7 +5,7 @@ impacts: [breaking, operator-action]
 ## What changes
 
 Bare `compose release` can only reselect the applied manifest when pins exist.
-Host renders keep PostgreSQL image holds and check retained volumes when a database is re-enabled.
+Host and admin renders preserve PostgreSQL image holds when clearing pins and recover compatible retained images after subset renders or re-enabling a database.
 Failed recovery launches leave the update open and preserve recorded restore progress.
 
 ## Who is affected

@@ -316,6 +316,8 @@ const asyncEffect = (
   emitsEvents = true,
 ): OpsKindPolicy => ({ role, execution: "async", timeoutMs, maxResultBytes, emitsEvents });
 
+// A render may need a full image pull before inspecting retained volumes.
+const RENDER_TIMEOUT_MS = 15 * 60_000 + 120_000;
 // Leave settlement time after the whole lifecycle command deadline.
 const LIFECYCLE_TIMEOUT_MS = 10 * 60_000 + 30_000;
 
@@ -360,7 +362,7 @@ export const OPS_KIND_POLICIES = {
   "configuration.candidate.retain": sync("api", 15_000),
   "configuration.candidate.read": sync("api", 15_000, OPS_MAX_RESULT_BYTES),
   "configuration.candidate.discard": sync("api", 15_000),
-  "stack.render": asyncEffect("api", 120_000),
+  "stack.render": asyncEffect("api", RENDER_TIMEOUT_MS),
   "stack.start": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
   "stack.stop": asyncEffect("api", 5 * 60_000),
   "service.start": asyncEffect("api", LIFECYCLE_TIMEOUT_MS),
@@ -383,7 +385,7 @@ export const OPS_KIND_POLICIES = {
   // plan and stopping its helper, and the rest for the images the plan names.
   "release.images.pull": asyncEffect("api", 60 * 60_000),
   "release.inspect": sync("api", 30_000, 256 * 1024),
-  "release.clear": asyncEffect("api", 30_000),
+  "release.clear": asyncEffect("api", RENDER_TIMEOUT_MS),
   "release.status": sync("api", 15_000, 256 * 1024),
   // The operation launches a helper attempt and ends; its root stays held
   // until the attempt's outcome is known, for up to 26 hours. Never lowered:
@@ -422,11 +424,11 @@ export const OPS_KIND_POLICIES = {
   "catalogIntegration.settle": asyncEffect("api", 5 * 60_000),
   "catalogIntegration.remove": asyncEffect("api", 5 * 60_000),
   "installedIntegrations.inspect": sync("api", 15_000, 1024 * 1024),
-  "serviceSelection.apply": asyncEffect("api", 2 * 60_000),
+  "serviceSelection.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
   "serviceSelection.inspect": sync("api", 15_000),
-  "serviceConfig.apply": asyncEffect("api", 2 * 60_000),
-  "integrationConfig.apply": asyncEffect("api", 2 * 60_000),
-  "vault.apply": asyncEffect("api", 2 * 60_000),
+  "serviceConfig.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
+  "integrationConfig.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
+  "vault.apply": asyncEffect("api", RENDER_TIMEOUT_MS),
   "data.inspect": sync("api", 30_000, OPS_MAX_RESULT_BYTES),
   "data.downloadOsm": asyncEffect("api", 24 * 3600_000),
   "data.downloadFonts": asyncEffect("api", 24 * 3600_000),

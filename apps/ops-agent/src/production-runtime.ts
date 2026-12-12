@@ -64,6 +64,7 @@ import { resolveBootstrapEnabledServiceIds } from "./startup-authority";
 import { installTransitCredentialsRuntime } from "./transit-credentials-runtime";
 import { createTransitousLockRuntime } from "./transitous-lock-runtime";
 import {
+  guardedGenerationServices,
   installTrustedConfigurationRuntime,
   readTrustedEnabledServiceIds,
   retiredServiceIds,
@@ -167,13 +168,20 @@ function installReleaseCapabilityBoundary(
         current,
       );
       const authority = await loadAuthority();
-      await writer.commit({
+      const configuration = {
+        infraDir,
         services: authority.services,
         integrationSchemas: authority.integrationSchemas,
         input,
         allowMissingSelected: true,
-        expectedCurrentRevisionId: current,
         release: null,
+      };
+      const engines = await guardedGenerationServices(configuration, execFile, context.signal);
+      await writer.commit({
+        ...configuration,
+        services: engines.services,
+        engineHolds: engines.holds,
+        expectedCurrentRevisionId: current,
         imageIds: (references) =>
           services.inspectLocalImageIds(
             references,

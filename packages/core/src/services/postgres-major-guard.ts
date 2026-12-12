@@ -14,6 +14,7 @@ import {
   readGenerationEngineHolds,
   readGenerationServiceVolumes,
   renderConfiguration,
+  retainedRevisionIds,
 } from "./configuration-generation";
 import { RELEASE_PINNED_SERVICE_IDS } from "./core-service-ids";
 import { NO_PULL_FLAG } from "./image-pull";
@@ -40,6 +41,8 @@ const PROBE_LABEL = "openmapx.engine-probe";
 const PG_MAJOR = /^PG_MAJOR=(\d{1,4})$/;
 const PG_VERSION = /^(\d{1,4})(?:\.\d{1,4})?$/;
 const MAX_FOUND_MAJORS = 16;
+
+export class EngineMajorMismatchError extends Error {}
 
 /** An image whose configuration cannot be read: absent, a Docker error, or output that is not one. */
 export class EngineImageUnreadableError extends Error {
@@ -225,7 +228,7 @@ async function volumeExists(volumeName: string, run: DockerRunner): Promise<bool
 
 /**
  * Check changed engines and newly enabled services against their candidate
- * volumes. Without a current image to hold, an incompatible cluster blocks
+ * volumes. Without a compatible image to hold, an incompatible cluster blocks
  * re-enablement until the operator migrates it.
  *
  * A candidate image that cannot be inspected refuses the render (it throws
@@ -291,15 +294,31 @@ export async function engineHolds(input: {
     }
     const foundMajors = [...found].sort((a, b) => a - b);
     if (postgresMajorHold(serviceId, imageMajor, foundMajors).held) {
-      if (!before)
-        throw new Error(
+      let heldImage = before;
+      if (!heldImage) {
+        // A subset render or a disable can omit a previously held service.
+        const checked = new Set([candidate]);
+        for (const id of retainedRevisionIds(input.infraDir)) {
+          if (id === revisionId) continue;
+          const image = readGenerationServiceVolumes(input.infraDir, id)[serviceId]?.image;
+          if (!image || checked.has(image)) continue;
+          checked.add(image);
+          const major = await readOptionalPostgresMajor(image, input.run);
+          if (typeof major === "number" && found.has(major)) {
+            heldImage = image;
+            break;
+          }
+        }
+      }
+      if (!heldImage)
+        throw new EngineMajorMismatchError(
           `Cannot enable ${serviceId}. Its volumes hold PostgreSQL ${foundMajors.join(", ")} and its image requires PostgreSQL ${imageMajor}. Back up and migrate the cluster before enabling it.`,
         );
       holds.push({
         serviceId,
         imageMajor,
         foundMajors: foundMajors.slice(0, MAX_FOUND_MAJORS),
-        heldImage: before,
+        heldImage,
       });
     }
   }
@@ -351,7 +370,7 @@ export function holdServices(
 
 /**
  * The guard for a commit of `options`: its services with each held one at
- * the image the current generation pins, and the holds to record.
+ * a compatible retained image, and the holds to record.
  */
 export async function holdEngineServices(
   options: RenderConfigurationOptions,

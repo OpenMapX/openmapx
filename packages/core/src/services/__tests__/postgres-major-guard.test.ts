@@ -502,6 +502,36 @@ describe("enabling a database with retained volumes", () => {
     await commitConfigurationGeneration(disabled);
   });
 
+  it("recovers a compatible hold after a subset render omits the database", async () => {
+    engines("18");
+    await commitConfigurationGeneration(commitOptions([database("18")]));
+    const full = commitOptions([database("19")]);
+    const held = await holdEngineServices(full, run);
+    await commitConfigurationGeneration({
+      ...full,
+      services: held.services,
+      engineHolds: held.holds,
+    });
+    const subset = commitOptions([database("19")]);
+    subset.input.selectedRoots = [];
+    await commitConfigurationGeneration(subset);
+    expect(readEngineHolds(infraDir)).toEqual([]);
+    const restored = await holdEngineServices(full, run);
+    expect(restored.holds).toEqual(held.holds);
+    expect(restored.services[0]?.manifest.container.tag).toBe("18");
+  });
+
+  it("refuses a retained image whose major does not match the cluster", async () => {
+    engines("17");
+    await commitConfigurationGeneration(commitOptions([database("18")]));
+    const subset = commitOptions([database("19")]);
+    subset.input.selectedRoots = [];
+    await commitConfigurationGeneration(subset);
+    await expect(holdEngineServices(commitOptions([database("19")]), run)).rejects.toThrow(
+      /migrate/,
+    );
+  });
+
   it("refuses a different major on the candidate volume when no current image can be held", async () => {
     engines("18");
     await expect(holdEngineServices(commitOptions([database("19")]), run)).rejects.toThrow(

@@ -1371,6 +1371,19 @@ export function environmentDifference(infraDir: string, revisionId: string): Env
   };
 }
 
+/** Complete generation directories, newest rendered configuration first. */
+export function retainedRevisionIds(infraDir: string): string[] {
+  const generations = join(infraDir, CONFIGURATION_GENERATIONS);
+  return readdirSync(generations)
+    .filter((name) => REVISION.test(name))
+    .map((name) => ({
+      name,
+      writtenAt: lstatSync(join(generations, name, RESOLVED_CONFIG_FILE)).mtimeMs,
+    }))
+    .sort((a, b) => b.writtenAt - a.writtenAt || a.name.localeCompare(b.name))
+    .map(({ name }) => name);
+}
+
 /**
  * The newest retained generation, other than `revisionId`, that pins a
  * release older than the one it pins (`releaseRelation` is `older`), or null
@@ -1383,15 +1396,8 @@ export function environmentDifference(infraDir: string, revisionId: string): Env
 export function readPreviousReleaseGeneration(infraDir: string, revisionId: string): string | null {
   const current = readGenerationRelease(infraDir, revisionId);
   if (!current) return null;
-  const generations = join(infraDir, CONFIGURATION_GENERATIONS);
-  const candidates = readdirSync(generations)
-    .filter((name) => REVISION.test(name) && name !== revisionId)
-    .map((name) => ({
-      name,
-      writtenAt: lstatSync(join(generations, name, RESOLVED_CONFIG_FILE)).mtimeMs,
-    }))
-    .sort((a, b) => b.writtenAt - a.writtenAt || a.name.localeCompare(b.name));
-  for (const { name } of candidates) {
+  for (const name of retainedRevisionIds(infraDir)) {
+    if (name === revisionId) continue;
     const other = readGenerationRelease(infraDir, name);
     if (other && releaseRelation(current, other) === "older") return name;
   }
