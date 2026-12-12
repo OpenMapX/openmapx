@@ -69,6 +69,8 @@ export interface BackupPruneRecord {
 
 /** One restore test of a backup's platform database dump. */
 export interface RestoreTestResult {
+  /** Recorded with the test so later deletions and name reuse cannot reclassify it. */
+  excludeFromHealth?: boolean;
   at: string;
   backup: string;
   ok: boolean;
@@ -120,6 +122,7 @@ const pruneSchema = z.object({
 });
 const pruneHeadSchema = z.object({ at: timestamp, ok: z.boolean() });
 const restoreTestResultSchema = z.object({
+  excludeFromHealth: z.boolean().optional(),
   at: timestamp,
   backup: z.string().regex(BACKUP_NAME),
   ok: z.boolean(),
@@ -209,7 +212,16 @@ function restoreTestOf(value: unknown): RestoreTestResult | null {
   const parsed = restoreTestResultSchema.safeParse(value);
   if (!parsed.success) return null;
   const { at, backup, ok, durationMs, skipped, message, reason } = parsed.data;
-  return { at, backup, ok, durationMs, skipped, message, ...(reason ? { reason } : {}) };
+  return {
+    at,
+    backup,
+    ok,
+    durationMs,
+    skipped,
+    message,
+    ...(reason ? { reason } : {}),
+    ...(parsed.data.excludeFromHealth ? { excludeFromHealth: true } : {}),
+  };
 }
 
 /** The read restore tests, in their order; one this release cannot hold is dropped alone. */

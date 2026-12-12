@@ -330,6 +330,9 @@ describe("readRestoreVerifyRunsSince", () => {
     const where = rendered(query.where);
     expect(where.sql).toContain(`"admin_job"."type" = $1`);
     expect(where.sql).toContain(`"admin_job"."payload"->>'level' = 'restore'`);
+    expect(where.sql).toContain(
+      `"admin_job"."payload"->>'excludeFromHealth' IS DISTINCT FROM 'true'`,
+    );
     expect(where.sql).toContain(`"admin_job"."status" in ($2, $3)`);
     expect(where.sql).toContain(`"admin_job"."finished_at" >= $4`);
     expect(where.params.slice(0, 3)).toEqual(["backup.verify.run", "succeeded", "failed"]);

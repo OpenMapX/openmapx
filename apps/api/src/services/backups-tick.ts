@@ -506,12 +506,7 @@ export async function runBackupsTick(deps: BackupsTickDeps, signal: AbortSignal)
   let verifyRuns: VerifyRun[] | null = null;
   let monitoredSince: string | null = null;
   try {
-    const foreign = new Set(
-      inventory.backups.filter((entry) => entry.foreign).map((entry) => entry.backupId),
-    );
-    verifyRuns = (await deps.restoreVerifyRunsSince(isoWeekStart(now))).filter(
-      (run) => !run.name || !foreign.has(run.name),
-    );
+    verifyRuns = await deps.restoreVerifyRunsSince(isoWeekStart(now));
     monitoredSince = await restoreTestsMonitoredSince(deps, inventory.backups);
     if (settings.verifyWeekly === true && !signal.aborted)
       await enqueueWeeklyRestoreTest(deps, inventory, releaseOpen, verifyRuns, now);

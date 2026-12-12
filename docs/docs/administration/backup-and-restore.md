@@ -740,7 +740,8 @@ openmapx backup verify weekly --restore-test
 The restore test loads the instance backup's platform database dump into a throwaway PostGIS container without network access, secrets or other mounts, then removes the container and its volume.
 The instance is not touched.
 It takes about as long as a restore, and is skipped when the Docker filesystem would be left short of free space by three times the dump.
-With `backups.verifyWeekly` on, the default, the API runs it once per ISO week on the newest instance backup.
+With `backups.verifyWeekly` on, the default, the API runs it once per ISO week on the newest eligible local instance backup.
+Manual tests of foreign backups or backups with incompatible keys retain their individual results but do not count toward local backup health or the weekly test, even after deletion or name reuse.
 **System → Backups** shows the last restore test with its result and, for a failed test, its cause, each backup's own result in the **Checks** column, and a **Test restore now** action for an instance backup.
 One copy or restore test runs at a time, and none starts while an update is active.
 A restore test started on the host holds the restore-test lock, and the page then says so and starts none.

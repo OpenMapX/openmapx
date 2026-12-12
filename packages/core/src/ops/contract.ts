@@ -1218,6 +1218,7 @@ const backupRestoreTestCheck = z.strictObject({
 });
 /** One recorded restore test, of whichever backup it tested. */
 const backupRestoreTestResult = z.strictObject({
+  excludeFromHealth: z.boolean().optional(),
   at: backupTimestampSchema,
   backup: backupIdSchema,
   ok: z.boolean(),

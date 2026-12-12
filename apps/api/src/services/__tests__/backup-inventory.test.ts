@@ -56,14 +56,16 @@ describe("reading the backup inventory page by page", () => {
     expect(inventory).not.toHaveProperty("nextCursor");
   });
 
-  it("excludes tests of foreign imports across pages but keeps history of removed backups", async () => {
-    const imported = { ...entry("a", "2026-12-01T00:00:00.000Z"), foreign: true };
+  it("keeps local test history after name reuse and ignores a deleted foreign import", async () => {
+    const imported = { ...entry("reused", "2026-12-01T00:00:00.000Z"), foreign: true };
     pages(
-      page([imported], "a"),
-      page([], null, { restoreTests: [{ backup: "a" }, { backup: "removed" }] }),
+      page([imported], "reused"),
+      page([], null, {
+        restoreTests: [{ backup: "removed", excludeFromHealth: true }, { backup: "reused" }],
+      }),
     );
     const inventory = await readBackupInventoryPages("admin.backup.list", "id");
-    expect(inventory.restoreTests).toEqual([{ backup: "removed" }]);
+    expect(inventory.restoreTests).toEqual([{ backup: "reused" }]);
   });
 
   it("reads a single page as the whole store", async () => {

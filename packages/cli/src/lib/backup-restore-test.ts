@@ -447,6 +447,17 @@ export async function runRestoreTest(input: {
           component.postgresDb === coreServices.PLATFORM_DATABASE_NAME,
       );
       if (!dump) throw Error(`Backup ${backupId} holds no platform database dump`);
+      let excludeFromHealth = true;
+      try {
+        const { foreign, incompatibleKeys } = coreServices.backupOwnership(
+          manifest,
+          coreServices.readInstanceId(infraDir),
+          coreServices.readBackupKeyFingerprints(infraDir),
+        );
+        excludeFromHealth = foreign || incompatibleKeys;
+      } catch {
+        // A manual test can still run when host identity is unavailable.
+      }
       // Opened now, so a backup deleted while it is tested is still read whole.
       const descriptor = openSync(
         join(directory, dump.file),
@@ -466,7 +477,7 @@ export async function runRestoreTest(input: {
             ...rest,
             ...(reason && !outcome.ok ? { reason } : {}),
           };
-          await recordRestoreTest(infraDir, manifest, result);
+          await recordRestoreTest(infraDir, manifest, { ...result, excludeFromHealth });
           return result;
         };
         const stats = fstatSync(descriptor);

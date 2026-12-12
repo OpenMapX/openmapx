@@ -1267,6 +1267,22 @@ describe("runBackupsTick, verify step", () => {
     expect(await tickAt(THURSDAY_W49)).toEqual([]);
   });
 
+  it("keeps local failures when a foreign import reuses the tested name", async () => {
+    state.inventory = {
+      ...inventoryOf([
+        backupEntry("s2", "scheduled", 2),
+        backupEntry("s3", "scheduled", 3, { foreign: true }),
+      ]),
+      restoreTests: [],
+    };
+    jobs([
+      failedVerify("2026-12-01T05:00:00.000Z", "failed"),
+      failedVerify("2026-12-02T05:00:00.000Z", "failed"),
+    ]);
+    expect(await tickAt(THURSDAY_W49)).toEqual([]);
+    expect(raisedKeys()).toContain("backup-verify-failed");
+  });
+
   it("stops after two failed verify jobs in a week and ignores interrupted ones", async () => {
     inventory(["s2", "s3"]);
     jobs([

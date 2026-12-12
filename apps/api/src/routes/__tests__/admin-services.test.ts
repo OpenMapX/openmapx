@@ -1375,6 +1375,7 @@ describe("backup administration", () => {
           { name: "nightly", level },
           fakeSession.user.id,
           "route-retained-mutation-fixture-0201",
+          { name: "nightly", level },
         );
         expect(mockWriteAuditLog).toHaveBeenCalledTimes(1);
         expect(callArg(mockWriteAuditLog, 0, 0)).toMatchObject({
@@ -1385,6 +1386,18 @@ describe("backup administration", () => {
         });
       },
     );
+
+    it("retains a foreign test outside the local failure count with the original request intent", async () => {
+      mockExecuteAndWait.mockResolvedValueOnce(listing([backup("nightly", { foreign: true })]));
+      expect((await app.inject(verifyRequest())).statusCode).toBe(200);
+      expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
+        "backup.verify.run",
+        { name: "nightly", level: "restore", excludeFromHealth: true },
+        fakeSession.user.id,
+        "route-retained-mutation-fixture-0201",
+        { name: "nightly", level: "restore" },
+      );
+    });
 
     it("answers a retried request with its job, even while a test runs", async () => {
       mockLookupMaintenanceJob.mockResolvedValueOnce("job-retained");

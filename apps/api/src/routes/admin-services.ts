@@ -1471,11 +1471,13 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
 
     let jobId: string;
     try {
+      const excludeFromHealth = level === "restore" && (backup.foreign || backup.incompatibleKeys);
       jobId = await jobRunner.enqueueMaintenance(
         "backup.verify.run",
-        payload,
+        excludeFromHealth ? { ...payload, excludeFromHealth: true } : payload,
         adminSession.user.id,
         key,
+        payload,
       );
     } catch (error) {
       // Queued by another request since the check above: one long job at a time.

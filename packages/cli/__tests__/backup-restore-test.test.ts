@@ -329,7 +329,11 @@ describe("the restore test", () => {
     expect(docker.containers.size).toBe(0);
     expect(docker.volumes.size).toBe(0);
     const record = coreServices.readBackupChecks(infra);
-    expect(record.restoreTests[0]).toMatchObject({ backup: "b1", ok: true });
+    expect(record.restoreTests[0]).toMatchObject({
+      backup: "b1",
+      ok: true,
+      excludeFromHealth: true,
+    });
     expect(record.restoreTests[0]).not.toHaveProperty("reason");
     expect(record.backups.b1?.restoreTest).toMatchObject({ ok: true, skipped: null });
   });

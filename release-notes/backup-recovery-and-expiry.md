@@ -23,4 +23,5 @@ With 30-day retention, allow 31 days from upload plus one noncurrent day
 for deletion eligibility. Physical removal depends on the provider.
 Before raising retention again, check which remote copies remain. Their
 original expiry still applies if the shorter policy has not yet removed them.
+Manual tests of foreign imports do not count toward the weekly restore test.
 Older sidecars without the additional digest still require an exact manifest match.
