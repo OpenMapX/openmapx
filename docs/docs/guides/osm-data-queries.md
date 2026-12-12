@@ -83,7 +83,13 @@ GeoDesk GOL from one PBF. It has **no authentication**. Keep the Docker
 network and host trusted. Only trusted clients should reach port 8080.
 The host publishes it on `127.0.0.1:8084`. Do not proxy it publicly.
 
-Run these commands from the instance directory as the deployment user.
+For a live instance, prefer the [admin panel](../administration/services-administration.md#service-selection).
+With the extract in place, add `regol-server` alongside your existing roots in
+**System → Deployment** and choose **Save Selection**. The committed apply
+updates the running API's engine list. In **System → Services**, choose
+**Start** or **Apply changes** for regol-server to link the data and start it.
+
+For the CLI path, run these commands from the instance directory as the deployment user.
 OpenMapX creates the private index directory with mode `0700` and runs
 regol-server with the deployment's `UID` and `GID` from `infra/docker/.env`.
 
@@ -93,7 +99,14 @@ openmapx services enable regol-server
 openmapx data link
 openmapx services start regol-server
 curl -sS http://127.0.0.1:8084/api/status
+# After the readiness checks below, apply the new selection to the API.
+openmapx services start api
 ```
+
+Starting just regol-server leaves the running API on its previous selection.
+`openmapx services start api` renders the configuration and lets Compose
+recreate the API with the changed engine list. Plan for a brief interruption
+on a single API instance. An in-place restart does not apply the new environment.
 
 Skip the download if you already have the desired extract. Wait for the
 download to finish before linking. `data/osm` must contain exactly one regular
@@ -151,19 +164,56 @@ scheduled downloads run for regol.
   matching GOL together. Inspect leftover generations and staging directories
   offline before removing anything. File names alone do not establish freshness.
 
-## Moving from Overpass without downtime
+## Moving from Overpass
 
-1. Keep Overpass running and choose `overpass` as primary. Decide whether
-   public requests are acceptable. Enable and start regol-server as above.
-2. Wait for a healthy status and check the data timestamp and representative
-   queries on port 8084. Switch to `auto` or `regol-server` and check API
-   fallback logs. Overpass stays available as the local fallback.
-3. Keep both engines if you use **OpenConditions**. Its Overpass feeds still
-   use a separate endpoint. Until the Part E follow-up, disabling Overpass
-   leaves those feeds without their self-hosted engine.
-4. Otherwise, when ready to retire Overpass, run `openmapx services stop overpass`,
-   then `openmapx services disable overpass` and `openmapx compose render`.
-   Confirm the selection with `openmapx services selected`.
+1. Keep Overpass running and select `overpass` as primary. Decide whether
+   public requests are acceptable. [Enable regol-server](#enabling-regol-server)
+   using the admin apply path for a live migration. If you use the CLI, include
+   the API step even if port 8084 already answers.
+2. Check the data timestamp and representative queries on port 8084. Switch
+   the primary to `auto` or `regol-server` and leave Overpass available as a
+   fallback. Check for an environment override if your choice has no effect.
+3. [Verify an uncached application query](#verify-an-uncached-application-query)
+   before retiring Overpass. If verification fails, switch back to `overpass`
+   while you investigate.
+4. Keep both engines if you use **OpenConditions**. Its Overpass feeds still
+   use a separate endpoint. Otherwise, stop Overpass before removing its root
+   and saving the selection in the admin panel. With the CLI, run
+   `openmapx services stop overpass`, `openmapx services disable overpass`,
+   then `openmapx services start api` again. Confirm with
+   `openmapx services selected` that no dependency still selects Overpass.
+
+### Verify an uncached application query
+
+With the routing integration enabled, choose a point inside your extract that
+you have not queried in the last week. Landmarks are cached per point rounded
+to four decimal places. Use the same coordinates in both commands below,
+without trailing zeros.
+
+On the Linux Docker host with packet capture permission, use TShark to
+confirm that the API sends this query to regol. This prints only the method,
+path and host. Stop it after the check.
+
+```bash
+tshark -n -l -i any -f 'tcp dst port 8080' -d tcp.port==8080,http \
+  -Y 'http.host == "openmapx-regol-server:8080" && urlencoded-form.value contains "around:150,52.5203,13.4051"' \
+  -T fields -e http.request.method -e http.request.uri -e http.host
+```
+
+Run the application query in another terminal with your instance URL.
+
+```bash
+curl -fsS https://maps.example.org/api/integrations/routing/navigation/landmarks \
+  -H 'Content-Type: application/json' --data '{"points":[{"lat":52.5203,"lon":13.4051}]}' |
+  jq -e '.results[0] | (.unavailable != true) and (.candidates | type == "array")'
+openmapx services logs api --tail 100
+```
+
+Require all three signals together. TShark shows `POST /api/interpreter` on
+`openmapx-regol-server:8080`, jq prints `true`, and the API logs show no
+`osm query fell back` for the request. A cached answer can pass the jq check
+without reaching either engine. If there is no matching POST, retry with a
+different point and check the API selection.
 
 ## Enabling Overpass
 
