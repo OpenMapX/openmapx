@@ -26,6 +26,7 @@ import {
   capabilityEndpointSnapshot,
 } from "./capability-consumers";
 import { readCommunityServices } from "./community-repositories";
+import { assertExtensionActivated } from "./extension-activation";
 import { extensionRequirements } from "./extension-compatibility";
 import { removeExtensionData } from "./extension-data-removal";
 import { ExtensionPreflightError, REVOCATION_STORE_UNREADABLE_MESSAGE } from "./extension-errors";
@@ -62,14 +63,14 @@ export interface ExtensionDisablePayload {
   actorId: string | null;
   reason: ExtensionDisabledReason;
   advisoryKey?: string;
+  resumeOnly?: boolean;
 }
 
 /**
  * What an operation failure says an operator must do: the agent's own words
  * when it gave some (a container it cannot verify, say), otherwise the error.
  */
-function operationFailure(service: string, error: unknown): Error {
-  if (!(error instanceof ApiOpsError)) return error as Error;
+function operationFailure(service: string, error: ApiOpsError): Error {
   const said = (error.failureResult?.diagnostics?.tail ?? [])
     .map((entry) => sanitizeExtensionOutputString(entry.message))
     .filter((message) => message.length > 0);
@@ -87,15 +88,18 @@ function operationFailure(service: string, error: unknown): Error {
 export function disableExtension(
   ctx: JobContext,
   payload: ExtensionDisablePayload,
-): Promise<{ id: string; services: number; integrations: number }> {
+): Promise<{ id: string; services: number; integrations: number; skipped?: true }> {
   return withExtensionChangeLock(() => disableExtensionNow(ctx, payload));
 }
 
 async function disableExtensionNow(
   ctx: JobContext,
   payload: ExtensionDisablePayload,
-): Promise<{ id: string; services: number; integrations: number }> {
+): Promise<{ id: string; services: number; integrations: number; skipped?: true }> {
   const { id } = payload;
+  // A queued retry must not reverse an enable that won the change lock.
+  if (payload.resumeOnly && (await installedExtensionRecord(id))?.enabled !== false)
+    return { id, services: 0, integrations: 0, skipped: true };
   const workflow = await openExtensionWorkflow(ctx, payload);
   const { dockerComposeAction, renderAndPersistCompose } = extensionEffects(workflow, ctx);
   // Kept with the job, so a resumed run compares with what the consumers had
@@ -149,41 +153,43 @@ async function disableExtensionNow(
   await recoverBeforeExtensionChange(ctx, { proceedPastOtherExtension: id });
 
   if (serviceIds.length > 0) {
-    const inventory = await extensionStep(workflow, "disable.services.before", {}, async () => {
+    const known = await extensionStep(workflow, "disable.services.before", {}, async () => {
       const community = await readCommunityServices({ signal: ctx.signal });
-      const selection = await getServiceSelectionSummary(getServiceRegistry());
-      return {
-        loaded: community.services.map((service) => service.manifest.id),
-        incompatible: community.incompatible.map((service) => service.serviceId),
-        selectedRoots: [...selection.selectedRoots],
-        effectiveIds: [...selection.effectiveIds],
-      };
+      return [
+        ...community.services.map((service) => service.manifest.id),
+        ...community.incompatible.map((service) => service.serviceId),
+      ];
     });
-    const loaded = new Set(inventory.loaded);
-    const effective = new Set(inventory.effectiveIds);
-    const incompatible = new Set(inventory.incompatible);
-    // A deselected service has no container, and the agent refuses to remove
-    // one it does not run. A service this release cannot run has no
-    // selection; the agent removes its container by id. The container is
-    // removed, not stopped: once the service leaves the compose file, a
-    // stopped container would be an orphan that blocks removing its repository.
+    // The agent verifies ownership. One refused orphan must not block its siblings.
+    let refusal: Error | undefined;
     for (const svc of serviceIds) {
-      if (!((loaded.has(svc) && effective.has(svc)) || incompatible.has(svc))) continue;
+      if (!known.includes(svc)) continue;
       await ctx.log(`Removing service container ${svc}...`);
-      let removed: { exitCode: number };
       try {
-        removed = await dockerComposeAction(svc, "remove", {
+        const removed = await dockerComposeAction(svc, "remove", {
           ctx,
           operationKey: createDurableOpsKey("extension.service.disable", `${ctx.jobId}:${svc}`),
           signal: ctx.signal,
         });
+        if (removed.exitCode !== 0)
+          refusal ??= new Error(`Failed to remove the container of ${svc}`);
       } catch (error) {
-        throw operationFailure(svc, error);
+        if (
+          !(error instanceof ApiOpsError) ||
+          ctx.signal.aborted ||
+          error.errorClass === "recovery_required"
+        )
+          throw error;
+        refusal ??= operationFailure(svc, error);
       }
-      if (removed.exitCode !== 0) throw new Error(`Failed to remove the container of ${svc}`);
     }
-    const remaining = inventory.selectedRoots.filter((root) => !serviceIds.includes(root));
-    if (remaining.length !== inventory.selectedRoots.length) {
+    if (refusal) throw refusal;
+    const roots = await extensionStep(workflow, "disable.selection.before", {}, async () => {
+      const selection = await getServiceSelectionSummary(getServiceRegistry());
+      return selection.source === "env" ? [] : selection.selectedRoots;
+    });
+    const remaining = roots.filter((root) => !serviceIds.includes(root));
+    if (remaining.length !== roots.length) {
       await extensionStep(workflow, "disable.selection", remaining, () =>
         applySelectionRoots(
           ctx,
@@ -226,6 +232,7 @@ function disablePayload(value: unknown): ExtensionDisablePayload {
     id: payload.id,
     actorId: typeof payload.actorId === "string" ? payload.actorId : null,
     reason: payload.reason as ExtensionDisabledReason,
+    ...(payload.resumeOnly === true ? { resumeOnly: true } : {}),
     ...(typeof payload.advisoryKey === "string" ? { advisoryKey: payload.advisoryKey } : {}),
   };
 }
@@ -235,7 +242,7 @@ export async function handleExtensionDisableJob(ctx: JobContext): Promise<Record
   const result = await disableExtension(ctx, payload);
   // An administrator's disable is recorded by the route that queued it; one
   // the reconciliation or the revocation check started is recorded here.
-  if (payload.actorId === null)
+  if (!result.skipped && payload.actorId === null)
     await writeAuditLog({
       actorId: null,
       action: "extension.disable",
@@ -474,7 +481,10 @@ async function enableExtensionNow(
     await ctx.setProgress(80);
     // Erasures requested while the extension was disabled run when its
     // integrations load.
-    if (integrationIds.length > 0) await reloadIntegrations();
+    if (integrationIds.length > 0) {
+      await reloadIntegrations();
+      await assertExtensionActivated(ctx, integrationIds);
+    }
   } catch (error) {
     // An operation whose outcome the agent has not settled yet is resumed with
     // the job, not undone.

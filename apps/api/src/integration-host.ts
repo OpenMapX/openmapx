@@ -2252,15 +2252,22 @@ let pendingReload: Promise<ReloadResult> | null = null;
 export async function reloadIntegrations(
   context?: AdministrativeConfigurationReadContext,
   activatingExtensionId?: string,
+  commitActivation?: (result: ReloadResult) => Promise<void>,
 ): Promise<ReloadResult> {
-  if (context || activatingExtensionId) {
+  if (context || activatingExtensionId || commitActivation) {
     if (context) assertAdministrativeConfigurationRead(context);
     // Give each candidate its own pass so coalescing cannot replace its
     // configuration snapshot or its temporarily enabled extension owner.
     while (activeReload) await activeReload.catch(() => undefined);
-    activeReload = doReloadIntegrations(context, activatingExtensionId).finally(() => {
-      activeReload = null;
-    });
+    // Keep competing passes out until the validated owner is enabled in storage.
+    activeReload = doReloadIntegrations(context, activatingExtensionId)
+      .then(async (result) => {
+        await commitActivation?.(result);
+        return result;
+      })
+      .finally(() => {
+        activeReload = null;
+      });
     return activeReload;
   }
   if (!activeReload) {

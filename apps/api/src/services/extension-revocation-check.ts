@@ -4,6 +4,7 @@
  * denial block, the default catalogue's included, refuses installs and updates
  * but never disables what is installed. Nothing is uninstalled or deleted.
  */
+import { getIntegration } from "../integration-host";
 import { safeErrorClass } from "../utils/safe-log-fields";
 import { appLogger } from "./app-logger.js";
 import { raiseAttention, resolveAttention } from "./attention";
@@ -132,6 +133,13 @@ export async function enforceRevocations(
         flagged = true;
         const key = advisoryKey("critical", id, advisory);
         const detail = `${advisoryText(advisory.reason)}${boundText(advisory.maxVersion)}`;
+        const pending =
+          !extension.enabled &&
+          extension.components.some(
+            ({ kind, componentId }) =>
+              kind === "integration" && getIntegration(componentId)?.loadState === "loaded",
+          );
+        const pendingText = " Disable is pending. Integration code is still loaded.";
         // Only the advisory the administrator saw is acknowledged: a widened
         // or edited one has another key and is acted on again. The last
         // sentence says what the extension does now, whoever brought that
@@ -146,13 +154,15 @@ export async function enforceRevocations(
             title: `Security advisory for ${name}`,
             detail: extension.enabled
               ? `${detail} Re-enabled by an administrator.`
-              : `${detail} An administrator acknowledged this advisory; the extension is disabled.`,
+              : pending
+                ? `${detail} An administrator acknowledged this advisory.${pendingText}`
+                : `${detail} An administrator acknowledged this advisory; the extension is disabled.`,
             action: EXTENSIONS_ACTION,
             occurrenceRef: `reenabled:${key}`,
           });
         } else {
           let state = "";
-          if (!extension.enabled) state = " The extension is disabled.";
+          if (!extension.enabled) state = pending ? pendingText : " The extension is disabled.";
           else if (!remoteDisable)
             state =
               " Automatic disabling is turned off (extensions.remoteDisable), so it keeps running until an administrator disables, updates or uninstalls it.";
@@ -205,6 +215,10 @@ export async function runRevocationCheck(): Promise<void> {
   } catch (err) {
     logFailure("The revocation feed could not be read", err);
   }
+  await enforceAndReconcile();
+}
+
+async function enforceAndReconcile(): Promise<void> {
   await applyStoredRevocations();
   try {
     await reconcileExtensionState();
@@ -261,7 +275,7 @@ export function registerExtensionRevocationCheck(
       }
       if (now < revocationCheckDueAtMs({ startedAtMs, lastAttemptAtMs: lastAttempt, random })) {
         // Browsing can postpone the network request, never enforcement or retries.
-        await applyStoredRevocations();
+        await enforceAndReconcile();
         return;
       }
       lastRunAtMs = now;

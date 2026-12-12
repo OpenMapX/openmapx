@@ -181,6 +181,7 @@ vi.mock("../../services/extension-settings.js", async (original) => ({
 }));
 
 const ENTRY = {
+  catalogUrl: "https://example.test/catalog.json",
   id: "openconditions",
   name: "OpenConditions",
   version: "1.0.0",
@@ -512,6 +513,17 @@ describe("GET /admin/extensions/catalog", () => {
       }
     });
 
+    it("keeps installed inventory available for a null catalog version", async () => {
+      mockGetCatalog.mockResolvedValueOnce([{ ...ENTRY, version: null }]);
+      mockListInstalled.mockResolvedValueOnce([installedRow]);
+      const installed = await app.inject({ method: "GET", url: "/admin/extensions/installed" });
+      expect(installed.statusCode).toBe(200);
+      expect(installed.json().extensions[0]).toMatchObject({
+        hasUpdate: null,
+        latestVersion: null,
+      });
+    });
+
     it("answers an unknown comparison on the installed list when a version is not semantic", async () => {
       mockGetCatalog.mockResolvedValueOnce([{ ...ENTRY, version: "latest" }]);
       mockListInstalled.mockResolvedValueOnce([installedRow]);
@@ -566,6 +578,7 @@ describe("POST /admin/extensions/install", () => {
     expect(mockPreviewExtensionInstall).toHaveBeenCalledWith({
       manifest: MANIFEST,
       sourceUrl: ENTRY.manifest,
+      catalogUrl: ENTRY.catalogUrl,
       sourceTrust: "verified",
     });
     expect(mockEnqueue).not.toHaveBeenCalled();

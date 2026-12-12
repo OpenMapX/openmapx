@@ -9,11 +9,7 @@ import {
   installedIntegration,
   serviceRepository,
 } from "../db/schema";
-import {
-  failedIntegrationLoads,
-  heldBackIntegrationLoads,
-  reloadIntegrations,
-} from "../integration-host";
+import { reloadIntegrations } from "../integration-host";
 import { processLogger } from "../process-logger";
 import { actorUserIdOrNull } from "../utils/actor";
 import { dockerComposeAction } from "../utils/docker-compose";
@@ -41,6 +37,7 @@ import {
   removeServiceRepository,
   settleServiceRepository,
 } from "./community-repositories";
+import { assertExtensionActivated } from "./extension-activation";
 import { assertComponentOwnership } from "./extension-component-ownership";
 import {
   ExtensionDatabaseRefusedError,
@@ -583,16 +580,15 @@ async function installExtensionNow(
 
   // Everything that can be decided without touching the deployment is decided
   // here, before the first mutation.
-  const { installedBefore, disabledBefore, installedSettingKeys } = await extensionStep(
+  const { installedBefore, installedSettingKeys } = await extensionStep(
     workflow,
     "preflight",
     opts,
     async () => {
-      const { disabledBefore } = await preflightExtensionInstall(opts);
+      await preflightExtensionInstall(opts);
       const state = await readReviewState(manifest);
       return {
         installedBefore: state.installed,
-        disabledBefore,
         installedSettingKeys: (state.installedManifest?.config ?? []).map((entry) => entry.key),
       };
     },
@@ -1094,104 +1090,79 @@ async function installExtensionNow(
         transactionId: published.transactionId,
       });
     }
-    if (integrationComponents.length > 0) {
-      step = "integration.reload";
-      await ctx.log("Reloading integrations...");
-      const r = installedBefore
-        ? await reloadIntegrations(undefined, manifest.id)
-        : await reloadIntegrations();
-      await ctx.log(`Reload complete: ${r.reloaded} reloaded, ${r.enabled} enabled`);
-      // The reload leaves out an installed integration whose code fails, or
-      // that this release cannot run, instead of failing; this change
-      // installed it, so the change fails. One the operator holds back is
-      // installed as asked; the job says so instead of claiming it runs.
-      const ids = integrationComponents.map(({ id }) => id);
-      const [failed] = failedIntegrationLoads(ids);
-      if (failed) throw new Error(`Integration ${failed.id} failed to load: ${failed.message}`);
-      for (const held of heldBackIntegrationLoads(ids)) {
-        if (held.loadState === "disabled") throw new Error(held.message);
-        await ctx.log(held.message);
-      }
-    }
-    await ctx.setProgress(90);
-
-    // 4. Record all bookkeeping in one transaction: the deferred per-integration
-    // rows, the parent record with what was approved, the component links, the
-    // owner tags and the settings in the form this version declares. A crash
-    // at any point then leaves either the whole consistent record set (update
-    // case) or none of this run's rows (fresh install), never a parent with
-    // zero components — which removeExtension reads to decide what to tear down.
-    step = "bookkeeping";
-    const now = new Date();
     const components = coreServices.extensionComponentSummary(manifest);
-    // Only what the agent was given in the publish step, in its stored form.
-    const approved = approvedGrantsSchema.parse(approvedGrants);
-    // Last gate before the install becomes authoritative.
-    if (!bookkeepingCommitted) {
-      await assertNotRevoked(manifest.id, manifest.version);
-      await assertComponentOwnership(manifest.id, components);
-    }
-    await extensionDatabaseStep(
-      workflow,
-      "bookkeeping",
-      { manifest, pendingServiceRepoRows, pendingIntegrationRows, approved },
-      async (tx) => {
-        for (const row of pendingServiceRepoRows) {
-          await tx
-            .insert(serviceRepository)
-            .values(row)
-            .onConflictDoUpdate({
-              target: serviceRepository.hash,
-              set: {
-                lastSha: row.lastSha,
-                pinnedRef: row.pinnedRef,
-                lastTransactionId: row.lastTransactionId,
-              },
-            });
-        }
-        for (const row of pendingIntegrationRows) {
-          await tx
-            .insert(installedIntegration)
-            .values({
-              id: row.id,
-              repository: row.repository,
-              installedVersion: manifest.version,
-              sourceType: "registry",
-              installedAt: now,
-              updatedAt: now,
-              installedByUserId,
-              lastTransactionId: row.transactionId,
-            })
-            .onConflictDoUpdate({
-              target: installedIntegration.id,
-              set: {
+    const commit = async (r?: Awaited<ReturnType<typeof reloadIntegrations>>) => {
+      if (r) {
+        await ctx.log(`Reload complete: ${r.reloaded} reloaded, ${r.enabled} enabled`);
+        await assertExtensionActivated(
+          ctx,
+          integrationComponents.map(({ id }) => id),
+        );
+      }
+      await ctx.setProgress(90);
+
+      // 4. Record all bookkeeping in one transaction: the deferred per-integration
+      // rows, the parent record with what was approved, the component links, the
+      // owner tags and the settings in the form this version declares. A crash
+      // at any point then leaves either the whole consistent record set (update
+      // case) or none of this run's rows (fresh install), never a parent with
+      // zero components — which removeExtension reads to decide what to tear down.
+      step = "bookkeeping";
+      const now = new Date();
+      // Only what the agent was given in the publish step, in its stored form.
+      const approved = approvedGrantsSchema.parse(approvedGrants);
+      // Last gate before the install becomes authoritative.
+      if (!bookkeepingCommitted) {
+        await assertNotRevoked(manifest.id, manifest.version);
+        await assertComponentOwnership(manifest.id, components);
+      }
+      await extensionDatabaseStep(
+        workflow,
+        "bookkeeping",
+        { manifest, pendingServiceRepoRows, pendingIntegrationRows, approved },
+        async (tx) => {
+          for (const row of pendingServiceRepoRows) {
+            await tx
+              .insert(serviceRepository)
+              .values(row)
+              .onConflictDoUpdate({
+                target: serviceRepository.hash,
+                set: {
+                  lastSha: row.lastSha,
+                  pinnedRef: row.pinnedRef,
+                  lastTransactionId: row.lastTransactionId,
+                },
+              });
+          }
+          for (const row of pendingIntegrationRows) {
+            await tx
+              .insert(installedIntegration)
+              .values({
+                id: row.id,
                 repository: row.repository,
                 installedVersion: manifest.version,
                 sourceType: "registry",
+                installedAt: now,
                 updatedAt: now,
+                installedByUserId,
                 lastTransactionId: row.transactionId,
-              },
-            });
-        }
+              })
+              .onConflictDoUpdate({
+                target: installedIntegration.id,
+                set: {
+                  repository: row.repository,
+                  installedVersion: manifest.version,
+                  sourceType: "registry",
+                  updatedAt: now,
+                  lastTransactionId: row.transactionId,
+                },
+              });
+          }
 
-        await tx
-          .insert(installedExtension)
-          .values({
-            id: manifest.id,
-            name: manifest.name,
-            sourceUrl: opts.sourceUrl ?? null,
-            sourceTrust: opts.sourceTrust,
-            installedVersion: manifest.version,
-            manifest: manifest as unknown as Record<string, unknown>,
-            enabled: true,
-            approvedGrants: approved,
-            installedAt: now,
-            updatedAt: now,
-            installedByUserId,
-          })
-          .onConflictDoUpdate({
-            target: installedExtension.id,
-            set: {
+          await tx
+            .insert(installedExtension)
+            .values({
+              id: manifest.id,
               name: manifest.name,
               sourceUrl: opts.sourceUrl ?? null,
               sourceTrust: opts.sourceTrust,
@@ -1199,43 +1170,55 @@ async function installExtensionNow(
               manifest: manifest as unknown as Record<string, unknown>,
               enabled: true,
               approvedGrants: approved,
+              installedAt: now,
               updatedAt: now,
-            },
-          });
+              installedByUserId,
+            })
+            .onConflictDoUpdate({
+              target: installedExtension.id,
+              set: {
+                name: manifest.name,
+                sourceUrl: opts.sourceUrl ?? null,
+                sourceTrust: opts.sourceTrust,
+                installedVersion: manifest.version,
+                manifest: manifest as unknown as Record<string, unknown>,
+                enabled: true,
+                approvedGrants: approved,
+                updatedAt: now,
+              },
+            });
 
-        await tx
-          .delete(installedExtensionComponent)
-          .where(eq(installedExtensionComponent.extensionId, manifest.id));
-        if (components.length > 0) {
-          await tx.insert(installedExtensionComponent).values(
-            components.map((c) => {
-              const service = c.kind === "service" ? services.get(c.id) : undefined;
-              return {
-                extensionId: manifest.id,
-                kind: c.kind,
-                componentId: c.id,
-                resolvedCommit: service?.commit ?? null,
-                imageDigest: service?.manifest.container.digest ?? null,
-              };
-            }),
-          );
-        }
-        await tagOwnedConfigurationRows(tx, manifest.id, components);
-        // The settings now take this version's form, with the values this
-        // run supplied: dropped entries go, except generated values, which
-        // stay until the data is removed.
-        await stageExtensionSettings(tx, manifest, opts.settings ?? []);
-      },
-    );
-    bookkeepingCommitted = true;
-    // A concurrent reload may have seen the disabled parent after validation.
-    if (installedBefore && disabledBefore && integrationComponents.length > 0) {
-      await reloadIntegrations().catch((error) =>
-        ctx
-          .log(`The integrations could not be reloaded: ${safeDiagnostic(error)}`, "stderr")
-          .catch(() => {}),
+          await tx
+            .delete(installedExtensionComponent)
+            .where(eq(installedExtensionComponent.extensionId, manifest.id));
+          if (components.length > 0) {
+            await tx.insert(installedExtensionComponent).values(
+              components.map((c) => {
+                const service = c.kind === "service" ? services.get(c.id) : undefined;
+                return {
+                  extensionId: manifest.id,
+                  kind: c.kind,
+                  componentId: c.id,
+                  resolvedCommit: service?.commit ?? null,
+                  imageDigest: service?.manifest.container.digest ?? null,
+                };
+              }),
+            );
+          }
+          await tagOwnedConfigurationRows(tx, manifest.id, components);
+          // The settings now take this version's form, with the values this
+          // run supplied: dropped entries go, except generated values, which
+          // stay until the data is removed.
+          await stageExtensionSettings(tx, manifest, opts.settings ?? []);
+        },
       );
-    }
+      bookkeepingCommitted = true;
+    };
+    if (integrationComponents.length > 0) {
+      step = "integration.reload";
+      await ctx.log("Reloading integrations...");
+      await reloadIntegrations(undefined, installedBefore ? manifest.id : undefined, commit);
+    } else await commit();
 
     // Once the bookkeeping transaction commits, the install is authoritative.
     // Job-reporting failures must not roll back external state while leaving
@@ -2163,7 +2146,7 @@ export async function handleExtensionInstallJob(ctx: JobContext): Promise<Record
     return await installExtension(ctx, {
       manifest: payload.manifest,
       sourceUrl: payload.sourceUrl,
-      inlineCatalog: payload.inlineCatalog,
+      catalogUrl: payload.catalogUrl,
       sourceTrust: payload.sourceTrust,
       actorId: payload.actorId,
       confirmation: payload.confirmation,

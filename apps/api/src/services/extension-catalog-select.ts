@@ -48,13 +48,15 @@ function prereleaseOutranks(
   stable: ExtensionCatalogEntry | undefined,
 ): boolean {
   if (!stable) return true;
-  if (pre.version === undefined || stable.version === undefined) return false;
-  return (compareSemver(pre.version, stable.version) ?? 0) > 0;
+  return hasNewerVersion(pre.version, stable.version) === true;
 }
 
 /** true: offered is newer. false: same or older. null: unknown, or either is not a semantic version. */
-export function hasNewerVersion(offered: string | undefined, installed: string): boolean | null {
-  if (offered === undefined) return null;
+export function hasNewerVersion(
+  offered: string | undefined,
+  installed: string | undefined,
+): boolean | null {
+  if (typeof offered !== "string" || typeof installed !== "string") return null;
   const order = compareSemver(offered, installed);
   return order === null ? null : order > 0;
 }

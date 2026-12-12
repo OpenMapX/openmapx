@@ -26,6 +26,7 @@ const loadedIntegrations = vi.hoisted(() => new Map<string, Record<string, unkno
 const selection = vi.hoisted(() => ({
   source: "file" as "env" | "file" | "default",
   roots: [] as string[],
+  dependencies: [] as string[],
 }));
 const activeJobList = vi.hoisted(() => [] as Array<{ type: string; status: string }>);
 const feedCritical = vi.hoisted(() => [] as [string, { reason: string; maxVersion?: string }][]);
@@ -53,19 +54,32 @@ vi.mock("../community-service-inventory", () => ({ readCommunityServices }));
 vi.mock("../../integration-host", () => ({
   getIntegration: (id: string) => {
     const manifest = loadedIntegrations.get(id);
-    return manifest ? { manifest } : undefined;
+    return manifest ? { manifest, loadState: "loaded" } : undefined;
   },
 }));
 vi.mock("../attention", () => ({ raiseAttention, resolveAttention }));
 vi.mock("../job-runner", () => ({ jobRunner: { enqueue, findActive } }));
+const inspect = vi.hoisted(() => vi.fn());
+vi.mock("../agent-read-cache", () => ({ readServicesInspect: inspect }));
 vi.mock("../admin-cli", () => ({
-  getServiceSelectionSummary: async () => ({
+  getServiceSelectionSummary: vi.fn(async () => ({
     source: selection.source,
     selectedRoots: [...selection.roots],
-    effectiveIds: [...selection.roots],
+    effectiveIds: [...selection.roots, ...selection.dependencies],
+  })),
+}));
+vi.mock("../service-registry", () => ({
+  getServiceRegistry: () => ({
+    list: () =>
+      [...selection.roots, ...selection.dependencies].map((id) => ({
+        manifest: {
+          id,
+          container: {},
+          selectionDependencies: id === "consumer" ? selection.dependencies : [],
+        },
+      })),
   }),
 }));
-vi.mock("../service-registry", () => ({ getServiceRegistry: () => ({}) }));
 vi.mock("../extension-revocations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../extension-revocations")>()),
   readRevocations: vi.fn(async () => ({
@@ -100,8 +114,10 @@ function resetState(): void {
   community.services = [];
   community.incompatible = [];
   loadedIntegrations.clear();
+  inspect.mockResolvedValue({ ok: true, result: { services: [] } });
   selection.source = "file";
   selection.roots = [];
+  selection.dependencies = [];
   activeJobList.splice(0, activeJobList.length);
   feedCritical.splice(0, feedCritical.length);
   feedState.unverified = false;
@@ -637,9 +653,83 @@ describe("reconcileExtensionState", () => {
     });
     expect(enqueue).toHaveBeenCalledWith(
       "extension.disable",
-      { id: "maps", actorId: null, reason: "admin" },
+      { id: "maps", actorId: null, resumeOnly: true, reason: "admin" },
       null,
     );
+  });
+
+  it("skips a retry when enable is admitted during assessment", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
+    selectionRoots(["maps-tiles"]);
+    resolveAttention.mockImplementation(async (key: string) => {
+      if (key === "extension-incompatible:maps")
+        activeExtensionJobIds.mockResolvedValue(new Set(["maps"]));
+    });
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [] });
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("resumes a deselected service only while its owned container remains", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
+    inspect.mockResolvedValueOnce({
+      ok: true,
+      result: {
+        services: [{ serviceId: "maps-tiles", state: "running", containerId: "a".repeat(64) }],
+      },
+    });
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [] });
+    expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the blocking root but retries only when an indirect service has a container", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
+    selectionRoots(["api", "consumer"]);
+    selection.dependencies = ["maps-tiles"];
+    const running = {
+      ok: true,
+      result: { services: [{ serviceId: "maps-tiles", containerId: "a".repeat(64) }] },
+    };
+    inspect.mockResolvedValueOnce(running);
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
+    for (const activeType of ["extension.disable", "extension.enable"]) {
+      activeExtensionJobIds.mockImplementation(async (options?: { types?: string[] }) =>
+        options?.types?.includes(activeType) ? new Set(["maps"]) : new Set(),
+      );
+      inspect.mockResolvedValueOnce(running);
+      await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [] });
+      expect(resolveAttention).not.toHaveBeenCalledWith("extension-selection-dependency");
+    }
+    activeExtensionJobIds.mockResolvedValue(new Set());
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [] });
+    expect(resolveAttention).not.toHaveBeenCalledWith("extension-selection-dependency");
+    expect(raiseAttention).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: "extension-selection-dependency",
+        detail: expect.stringMatching(/consumer.*maps-tiles/),
+      }),
+    );
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    inspect.mockResolvedValueOnce(running);
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
+    selectionRoots(["api", "consumer", "maps-tiles"], "env");
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [] });
+    expect(resolveAttention).not.toHaveBeenCalledWith("extension-selection-dependency");
+    selection.dependencies = [];
+    await reconcileExtensionState();
+    expect(resolveAttention).toHaveBeenCalledWith("extension-selection-dependency");
+  });
+
+  it("resumes a disabled extension whose previous integration generation is still live", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: false }]);
+    requirements("maps", [{ kind: "integration", id: "layer", platform: "1.0" }]);
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
+    activeExtensionJobIds.mockResolvedValue(new Set(["maps"]));
+    await reconcileExtensionState();
+    activeExtensionJobIds.mockResolvedValue(new Set());
+    loadedIntegrations.clear();
+    await reconcileExtensionState();
+    expect(enqueue).toHaveBeenCalledTimes(1);
   });
 
   it("resumes an advisory-covered disabled extension with reason advisory and its advisoryKey", async () => {
@@ -657,7 +747,7 @@ describe("reconcileExtensionState", () => {
     });
     expect(enqueue).toHaveBeenCalledWith(
       "extension.disable",
-      { id: "maps", actorId: null, reason: "advisory", advisoryKey: key },
+      { id: "maps", actorId: null, resumeOnly: true, reason: "advisory", advisoryKey: key },
       null,
     );
   });
@@ -677,7 +767,7 @@ describe("reconcileExtensionState", () => {
     });
     expect(enqueue).toHaveBeenCalledWith(
       "extension.disable",
-      { id: "maps", actorId: null, reason: "admin" },
+      { id: "maps", actorId: null, resumeOnly: true, reason: "admin" },
       null,
     );
   });
@@ -689,14 +779,35 @@ describe("reconcileExtensionState", () => {
     await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
     expect(enqueue).toHaveBeenCalledWith(
       "extension.disable",
-      { id: "maps", actorId: null, reason: "incompatible" },
+      { id: "maps", actorId: null, resumeOnly: true, reason: "incompatible" },
       null,
     );
   });
 
+  it.each(["inventory", "selection"])(
+    "resumes live integrations while %s is unavailable",
+    async (failure) => {
+      installed([{ id: "maps", name: "Maps", enabled: false }]);
+      requirements("maps", [{ kind: "integration", id: "layer", platform: "1.0" }]);
+      if (failure === "inventory")
+        readCommunityServices.mockRejectedValueOnce(new Error("offline"));
+      else
+        vi.mocked((await import("../admin-cli")).getServiceSelectionSummary).mockRejectedValueOnce(
+          new Error("offline"),
+        );
+      await expect(reconcileExtensionState()).resolves.toMatchObject({
+        resumed: ["maps"],
+        retry: true,
+      });
+      loadedIntegrations.clear();
+      await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [], retry: false });
+      expect(enqueue).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("asks to be run again when the agent cannot be asked", async () => {
     installed([{ id: "maps", name: "Maps", enabled: true }]);
-    requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
+    requirements("maps", [{ kind: "service", id: "maps-tiles", platform: "9.0" }]);
     readCommunityServices.mockRejectedValue(new Error("unreachable"));
     await expect(reconcileExtensionState()).resolves.toEqual({
       disabled: [],
@@ -745,12 +856,52 @@ describe("reconcileExtensionState", () => {
       params: { variable: "OPENMAPX_ENABLED_SERVICES" },
       severity: "critical",
       source: "extensions",
-      title: "OPENMAPX_ENABLED_SERVICES names services this release cannot run",
+      title: "OPENMAPX_ENABLED_SERVICES names disabled or incompatible services",
       detail:
-        'Remove maps-tiles, wx-radar from OPENMAPX_ENABLED_SERVICES in infra/docker/.env (or remove the variable, so the selection saved on the Services page applies), then run "openmapx compose up" on the host. It recreates the operations agent with the edited value; a restart keeps the old one. Until then every configuration change is refused, an extension\'s disable included.',
+        'Remove maps-tiles, wx-radar from OPENMAPX_ENABLED_SERVICES in infra/docker/.env (or remove the variable, so the selection saved on the Services page applies), then run "openmapx compose up" on the host. It recreates the operations agent with the edited value; a restart keeps the old one. Retired services block configuration changes. Disabled services still selected can start again.',
       action: { label: "Open Services", href: "/admin/system/services" },
     });
   });
+
+  it.each(["compatible", "retired"])(
+    "flags %s environment roots and retries only for remaining containers",
+    async (kind) => {
+      installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
+      selectionRoots(["api", "maps-tiles"], "env");
+      if (kind === "retired")
+        incompatibleServices([
+          { serviceId: "maps-tiles", extensionId: "maps", hasContainer: false },
+        ]);
+      else community.services.push({ manifest: { id: "maps-tiles", platform: "1.0" } });
+      for (const offline of [false, true, true, false]) {
+        if (offline) readCommunityServices.mockRejectedValueOnce(new Error("offline"));
+        await expect(reconcileExtensionState()).resolves.toMatchObject({
+          resumed: [],
+          retry: true,
+        });
+        expect(raiseAttention).toHaveBeenCalledWith(
+          expect.objectContaining({
+            detail: expect.stringMatching(/Remove maps-tiles from OPENMAPX_ENABLED_SERVICES/),
+          }),
+        );
+        raiseAttention.mockClear();
+      }
+      expect(enqueue).not.toHaveBeenCalled();
+      if (kind === "retired") {
+        community.incompatible = [];
+        incompatibleServices([
+          { serviceId: "maps-tiles", extensionId: "maps", hasContainer: true },
+        ]);
+        inspect.mockResolvedValueOnce({ ok: false });
+      } else
+        inspect.mockResolvedValueOnce({
+          ok: true,
+          result: { services: [{ serviceId: "maps-tiles", containerId: "a".repeat(64) }] },
+        });
+      await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
+      expect(enqueue).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("checks the environment selection again while it names a retired service, without queuing disables that cannot finish", async () => {
     installed([

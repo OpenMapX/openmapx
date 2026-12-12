@@ -41,7 +41,15 @@ const enforceRevocations = vi.hoisted(() =>
 vi.mock("./extension-revocation-check", () => ({ enforceRevocations }));
 vi.mock("../integration-host", () => ({
   getAllIntegrations: () => [],
-  reloadIntegrations: async () => ({ message: "ok", reloaded: 0, enabled: 0 }),
+  reloadIntegrations: async (
+    _context: unknown,
+    _id: unknown,
+    commit?: Parameters<typeof import("../integration-host").reloadIntegrations>[2],
+  ) => {
+    const result = { message: "ok", reloaded: 0, enabled: 0 };
+    await commit?.(result);
+    return result;
+  },
   failedIntegrationLoads: () => [],
   heldBackIntegrationLoads: () => [],
 }));
