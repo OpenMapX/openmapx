@@ -4,7 +4,6 @@ import { appLogger, listStoredAppLogs } from "../services/app-logger";
 import { invalidateDataUsePolicy, refreshDataUsePolicy } from "../services/data-use-policy";
 import {
   didOsmQuerySettingsReadFail,
-  isPublicOverpassSuspended,
   withOsmQuerySettingsWrite,
 } from "../services/osm-query-engine-state";
 import { assertSecretsConfigured } from "../services/secrets";
@@ -31,18 +30,13 @@ import { getAdminSession, requireAdmin } from "../utils/require-admin";
 import { declareRouteAuth } from "../utils/route-auth";
 import { registerServiceAdminRoute } from "./admin-service-contract";
 
-// Include the live restriction on both reads and save responses. Reading a
-// previously saved ON value must never clear a pending opt-out.
+// Show when the saved permission differs from the live client setting.
 async function adminSettingsView() {
   const groups = await settingsView(undefined, { mailConfigured });
   const permission = groups
     .flatMap((group) => group.settings)
     .find((setting) => setting.key === "osmQuery.allowPublicOverpass");
-  if (
-    permission &&
-    (isPublicOverpassSuspended() ||
-      (permission.value === true && !getOsmQueryEngineState().allowPublicOverpass))
-  ) {
+  if (permission?.value === true && !getOsmQueryEngineState().allowPublicOverpass) {
     permission.dispatchSuspended = true;
     if (didOsmQuerySettingsReadFail()) permission.dispatchReadFailed = true;
   }
@@ -99,9 +93,8 @@ export async function adminSettingsRoute(app: FastifyInstance) {
     }
 
     await withOsmQuerySettingsWrite(
-      Object.fromEntries(toWrite.map(({ key, value }) => [key, value])),
+      toWrite.map(({ key }) => key),
       () => saveSystemSettings(toWrite, adminSession.user.id),
-      () => "committed",
       (error) =>
         request.log.warn({ err: error }, "OSM query settings could not be reloaded after saving"),
     );

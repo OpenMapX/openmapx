@@ -25,11 +25,7 @@ vi.mock("../settings", () => ({
   resolveSettingValues: read,
 }));
 
-import {
-  loadOsmQuerySettings,
-  recomputeOsmQueryEngineState,
-  withOsmQuerySettingsWrite,
-} from "../osm-query-engine-state";
+import { loadOsmQuerySettings, recomputeOsmQueryEngineState } from "../osm-query-engine-state";
 import { getServiceRegistry, initServiceRegistry } from "../service-registry";
 
 afterEach(() => {
@@ -111,28 +107,4 @@ it("an older read completing last cannot restore an opt-in or reorder the engine
     allowPublicOverpass: false,
   });
   expect(read).toHaveBeenCalledTimes(2);
-});
-
-it("an older save finishing after an ambiguous opt-out cannot lift its hold", async () => {
-  settings.allowPublicOverpass = true;
-  await loadOsmQuerySettings();
-  const older = Promise.withResolvers<void>();
-  const save = (allow: boolean, write: () => Promise<void>) =>
-    withOsmQuerySettingsWrite(
-      { "osmQuery.allowPublicOverpass": allow },
-      write,
-      () => "committed",
-      vi.fn(),
-    );
-  const pending = save(true, () => older.promise);
-  await expect(
-    save(false, async () => {
-      throw new Error("Lost acknowledgement");
-    }),
-  ).rejects.toThrow("Lost acknowledgement");
-  older.resolve();
-  await pending;
-  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
-  await save(true, async () => {});
-  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(true);
 });

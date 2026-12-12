@@ -70,7 +70,6 @@ vi.mock("../../utils/rate-limit.js", () => ({
 // .insert().values().onConflictDoUpdate() call shapes
 const mockDbSelect = vi.fn();
 const mockDbInsert = vi.fn();
-const acknowledgeCommit = vi.fn();
 
 let selectResolveWith: unknown[] = [];
 
@@ -102,12 +101,10 @@ vi.mock("../../db/index.js", () => ({
     select: (...args: unknown[]) => mockDbSelect(...args),
     insert: (...args: unknown[]) => mockDbInsert(...args),
     transaction: async (run: (tx: unknown) => Promise<unknown>) => {
-      const result = await run({
+      return run({
         insert: (...args: unknown[]) => mockDbInsert(...args),
         delete: (...args: unknown[]) => mockDbDelete(...args),
       });
-      await acknowledgeCommit();
-      return result;
     },
   },
 }));
@@ -768,58 +765,6 @@ it("saving osmQuery.primaryEngine through the admin route reorders without a res
   setOsmQueryEngineState(null);
 });
 
-it("keeps an opt-out suspended when COMMIT finishes after the PATCH error and stale reads", async () => {
-  const state = await import("../../services/osm-query-engine-state");
-  const registry = await import("../../services/service-registry");
-  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api");
-  vi.stubEnv("OVERPASS_URL", "https://overpass-api.de");
-  const key = "osmQuery.allowPublicOverpass";
-  selectResolveWith = [{ key, value: true }];
-  await state.loadOsmQuerySettings();
-  await registry.initServiceRegistry();
-  registry.getServiceRegistry().applyEnabledIds(new Set(["api"]));
-  const allowed = () => getOsmQueryEngineState().allowPublicOverpass;
-  expect(allowed()).toBe(true);
-  const duringSave: boolean[] = [];
-  let finishCommit!: () => void;
-  const delayedCommit = new Promise<void>((resolve) => {
-    finishCommit = resolve;
-  }).then(() => {
-    selectResolveWith = [{ key, value: false }];
-  });
-  acknowledgeCommit.mockImplementationOnce(async () => {
-    duringSave.push(allowed());
-    await state.loadOsmQuerySettings();
-    duringSave.push(allowed());
-    throw new Error("Lost commit acknowledgement");
-  });
-  const patch = (value: boolean) =>
-    app.inject({ method: "PATCH", url: "/admin/settings", payload: { [key]: value } });
-  const response = await patch(false);
-  expect(response.statusCode).toBe(500);
-  expect(response.json()).toEqual({ error: "Service administration failed" });
-  expect(duringSave).toEqual([false, false]);
-  const permissionRow = (groups: Array<{ settings: Array<{ key: string }> }>) =>
-    groups.flatMap((group) => group.settings).find((row) => row.key === key);
-  const stale = await app.inject("/admin/settings");
-  expect
-    .soft(permissionRow(stale.json().groups))
-    .toMatchObject({ value: true, dispatchSuspended: true });
-  expect(allowed()).toBe(false);
-  await state.loadOsmQuerySettings();
-  registry.getServiceRegistry().applyEnabledIds(new Set(["api"]));
-  expect(allowed()).toBe(false);
-  finishCommit();
-  await delayedCommit;
-  expect(allowed()).toBe(false);
-  selectResolveWith = [{ key, value: true }];
-  const restored = await patch(true);
-  expect(restored.statusCode).toBe(200);
-  expect(permissionRow(restored.json().groups)).not.toHaveProperty("dispatchSuspended");
-  expect(allowed()).toBe(true);
-  setOsmQueryEngineState(null);
-});
-
 it("a failed reload after saving an opt-out revokes the live and cached public fallback", async () => {
   const state = await import("../../services/osm-query-engine-state");
   const registry = await import("../../services/service-registry");
@@ -844,7 +789,7 @@ it("a failed reload after saving an opt-out revokes the live and cached public f
   setOsmQueryEngineState(null);
 });
 
-it("reports a failed live settings read separately from a pending opt-out", async () => {
+it("reports a failed live settings read until the next successful reload", async () => {
   const state = await import("../../services/osm-query-engine-state");
   const key = "osmQuery.allowPublicOverpass";
   selectResolveWith = [{ key: "osmQuery.primaryEngine", value: "invalid" }];

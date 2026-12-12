@@ -138,32 +138,17 @@ export async function runConfigurationMigration(ctx: JobContext, input: Migratio
           });
           const osmSettings = stage.kind === "migration" ? (plan as MigrationPlan).settings : {};
           const receipt = await withOsmQuerySettingsWrite(
-            osmSettings,
+            Object.keys(osmSettings),
             () =>
               persistAndApplyProspectiveConfiguration(candidate, {
                 coordinatorMode: scope.overlay.coordinatorMode,
                 signal: ctx.signal,
               }),
-            // Settings-only migrations can have no versioned overlay rows.
-            ({ saved, application }) =>
-              application.outcome === "unknown"
-                ? "unknown"
-                : saved === "unchanged"
-                  ? "committed"
-                  : saved,
             (error) =>
               processLogger.warn(
                 { err: error },
                 "OSM query settings could not be reloaded after the configuration migration",
               ),
-            // A witness rejection or confirmed rollback cannot have changed
-            // settings, even if abandoning the candidate also failed.
-            () => {
-              const saved = candidate.state.saveOutcome;
-              return saved === "notStarted" || saved === "rolledBack"
-                ? "conflict"
-                : (saved ?? "unknown");
-            },
           );
           let outcome: MigrationResult["outcome"];
           if (completeTrustedConfigurationApply(receipt.application)) {

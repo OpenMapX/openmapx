@@ -287,8 +287,6 @@ export interface CandidateState {
     AdministrativeConfigurationReadContext["integrationReloadSnapshot"]
   > | null;
   phase: CandidatePhase;
-  /** SQL outcome for the current attempt, independent of cleanup and host apply. */
-  saveOutcome?: "notStarted" | "rolledBack" | "unknown" | "committed";
   /** A rerun found the sources changed since the candidate was prepared. */
   stale?: boolean;
   /** The maintenance record the agent prepared for this candidate. */
@@ -554,7 +552,6 @@ export async function persistAndApplyProspectiveConfiguration(
   )
     throw Error("Configuration candidate persistence refused");
   if (state.phase === "candidate_prepared") {
-    state.saveOutcome = "notStarted";
     if (cancelRequestedAt(job.protocol) !== undefined) return abandonCandidate(candidate, "failed");
     if (state.stale) return abandonCandidate(candidate, "conflict");
     if (PARTICIPANT_PURPOSES.includes(state.overlay.purpose) && !owner.participant)
@@ -697,7 +694,6 @@ async function savePhase(candidate: ValidatedConfigurationCandidate): Promise<bo
     record = state.record;
   if (!state.rows || !state.sourceRows) await loadCandidateRows(candidate);
   let saved: Awaited<ReturnType<typeof writeAdminJobCandidate>> | undefined;
-  state.saveOutcome = "unknown";
   try {
     await withConfigurationWriteTransaction(state.writer, async (tx, context) => {
       const [row] = await tx
@@ -740,15 +736,11 @@ async function savePhase(candidate: ValidatedConfigurationCandidate): Promise<bo
       );
     });
   } catch (error) {
-    if (error instanceof ConfigurationWriteRolledBack) {
-      state.saveOutcome = "rolledBack";
-      return false;
-    }
+    if (error instanceof ConfigurationWriteRolledBack) return false;
     if (error instanceof ConfigurationWriteCommitUnknown)
       throw new JobObservationPending("recovery_required");
     throw error;
   }
-  state.saveOutcome = "committed";
   if (!saved) throw new JobObservationPending("recovery_required");
   job.protocol = saved;
   state.phase = "rows_saved";

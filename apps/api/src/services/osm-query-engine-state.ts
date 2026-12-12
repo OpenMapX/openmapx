@@ -28,58 +28,16 @@ export function didOsmQuerySettingsReadFail(): boolean {
   return readFailed;
 }
 
-let pendingOptOuts = 0;
-let uncertainOptOut: symbol | undefined;
-
-export function isPublicOverpassSuspended(): boolean {
-  return pendingOptOuts > 0 || uncertainOptOut !== undefined;
-}
-
-/**
- * An ordinary SELECT can still see the previous row after a lost COMMIT
- * acknowledgement. Only a later successful upsert of the same key serializes
- * with that transaction. Never let an overlapping save clear a newer hold.
- */
+/** A migration can commit settings even if applying them on the host fails. */
 export async function withOsmQuerySettingsWrite<T>(
-  changes: Readonly<Record<string, unknown>>,
+  keys: string[],
   save: () => Promise<T>,
-  outcome: (result: T) => "committed" | "conflict" | "unknown",
   warn: (error: unknown) => void,
-  failureOutcome?: () => "committed" | "conflict" | "unknown",
 ): Promise<T> {
-  if (!Object.keys(changes).some((key) => key.startsWith("osmQuery."))) return save();
-  const permission = changes["osmQuery.allowPublicOverpass"];
-  const previousHold = uncertainOptOut;
-  if (permission === false) {
-    pendingOptOuts++;
-    recomputeOsmQueryEngineState();
-  }
-  let saved: ReturnType<typeof outcome> = "unknown";
   try {
-    const result = await save();
-    saved = outcome(result);
-    return result;
-  } catch (error) {
-    saved = failureOutcome?.() ?? "unknown";
-    throw error;
+    return await save();
   } finally {
-    if (permission === false) {
-      pendingOptOuts--;
-      if (saved === "unknown") uncertainOptOut = Symbol();
-    }
-    if (
-      typeof permission === "boolean" &&
-      saved === "committed" &&
-      previousHold === uncertainOptOut
-    )
-      uncertainOptOut = undefined;
-    // Reload even on a host failure after SQL commit. A failed read closes
-    // public access without masking the original write outcome.
-    try {
-      await loadOsmQuerySettings();
-    } catch (error) {
-      warn(error);
-    }
+    if (keys.some((key) => key.startsWith("osmQuery."))) await loadOsmQuerySettings().catch(warn);
   }
 }
 
@@ -114,7 +72,6 @@ export function recomputeOsmQueryEngineState(): void {
       {
         ...settings,
         selectionVerified: registry?.selectionVerified ?? false,
-        allowPublicOverpass: settings.allowPublicOverpass && !isPublicOverpassSuspended(),
       },
       seed,
     ),
