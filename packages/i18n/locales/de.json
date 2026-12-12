@@ -3675,6 +3675,12 @@
     "errorGeneric": "Etwas ist schiefgelaufen. Deine Eingaben bleiben erhalten."
   },
   "mobileShell": {
+    "reviewDiagnostics": "Diagnosebericht ansehen",
+    "diagnosticsExplanation": "Der Bericht enthält die aktuelle Ansicht, die App-Version, die Plattform und die Anzahl der Navigationsereignisse. Er enthält keine Standorte oder Routen. Du entscheidest, mit wem du ihn teilst.",
+    "shareDiagnostics": "Bericht teilen",
+    "closeDiagnostics": "Bericht schließen",
+    "diagnosticsReadError": "Die Diagnosedaten konnten nicht gelesen werden. Versuche es erneut.",
+    "diagnosticsShareError": "Teilen konnte nicht geöffnet werden. Versuche es erneut.",
     "loading": "OpenMapX wird geladen…",
     "loadErrorTitle": "OpenMapX konnte nicht geladen werden",
     "loadErrorBody": "Prüfe deine Internetverbindung und versuche es erneut.",

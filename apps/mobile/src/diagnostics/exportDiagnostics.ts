@@ -1,136 +1,69 @@
+import { SHELL_ACTIONS, type ShellState } from "../shell/ShellState";
 import type { DiagnosticRow } from "../storage/SessionRepository";
-import { DIAGNOSTIC_FIELDS, type DiagnosticType } from "./DiagnosticRepository";
+import { validateDiagnostic } from "./DiagnosticRepository";
 
-/**
- * The user-initiated diagnostic export.
- *
- * Three rules, in order of how easily they are broken:
- *
- *  - **Only on a direct user action.** Nothing here runs on a schedule, on an
- *    error, or on app start. There is no upload path at all; the file goes to
- *    the platform share sheet and nowhere else.
- *  - **Allowlisted twice.** Rows were filtered when written, and are filtered
- *    again here against the same declaration — because a schema change or an old
- *    row from a previous version must not slip through on the way out.
- *  - **No stable identity.** The export carries a random identifier generated
- *    for that one file, not a device id, an install id, or a session id. Two
- *    exports from one device cannot be linked to each other.
- *
- * The temporary file is deleted after sharing completes *or* is cancelled, so a
- * declined share does not leave a log sitting in the cache directory.
- */
-
-export const DIAGNOSTIC_EXPORT_SCHEMA_VERSION = 1;
-
-export interface ExportEnvironment {
-  appVersion: string;
-  buildNumber: string;
-  shellProtocolMin: number;
-  shellProtocolMax: number;
-  platform: "ios" | "android";
-  osVersion: string;
-  deviceModelBucket: string;
-}
-
-export interface DiagnosticExport {
-  schemaVersion: number;
-  exportId: string;
-  createdAtMs: number;
-  environment: ExportEnvironment;
-  events: Array<{ atMs: number; type: string; fields: Record<string, unknown> }>;
-  /** How many stored rows were refused on the way out, and why it matters. */
-  droppedRowCount: number;
-}
-
-export interface ExportPorts {
-  read(): Promise<DiagnosticRow[]>;
-  environment(): ExportEnvironment;
-  now(): number;
-  randomId(): string;
-  /** Writes to the cache directory and returns the file URI. */
-  writeTempFile(name: string, contents: string): Promise<string>;
-  deleteTempFile(uri: string): Promise<void>;
-  /** Resolves when the share sheet closes, whether or not anything was shared. */
-  share(uri: string): Promise<void>;
-  isSharingAvailable(): Promise<boolean>;
+interface ExportEnvironment {
+  appVersion: string | null;
+  platform: string;
+  screen: ShellState["kind"];
 }
 
 /**
- * Filters stored rows against the current declaration.
- *
- * A row whose type is no longer declared is dropped whole rather than partially
- * exported: an unknown type means unknown field semantics.
+ * Version 2 is a small summary suitable for review and text sharing on both
+ * platforms. Count events rather than copying stored numbers, time, order or
+ * identifiers. No stored object (including legacy dropped-field metadata)
+ * enters the report.
  */
 export function buildDiagnosticExport(
   rows: readonly DiagnosticRow[],
-  environment: ExportEnvironment,
-  exportId: string,
-  nowMs: number,
-): DiagnosticExport {
-  const events: DiagnosticExport["events"] = [];
-  let droppedRowCount = 0;
+  { appVersion, platform, screen }: ExportEnvironment,
+) {
+  const locationBatches = { received: 0, withRejectedFixes: 0, failed: 0 };
+  const audio = { spoken: 0, skipped: 0, failed: 0 };
+  const errorsByScope: Record<string, number> = {};
+  let offlineTransitions = 0;
 
-  for (const row of rows) {
-    const allowed = DIAGNOSTIC_FIELDS[row.type as DiagnosticType];
-    if (!allowed) {
-      droppedRowCount += 1;
-      continue;
+  for (const { type, fields } of rows) {
+    const kept = validateDiagnostic(type, fields)?.kept;
+    if (!kept) continue;
+    switch (type) {
+      case "location.batch":
+        if (typeof kept.accepted !== "number" || typeof kept.rejected !== "number") break;
+        locationBatches.received++;
+        if (kept.rejected > 0) locationBatches.withRejectedFixes++;
+        if (kept.failed === true) locationBatches.failed++;
+        break;
+      case "network.transition":
+        if (kept.confirmed === true && kept.to === "offline") offlineTransitions++;
+        break;
+      case "audio.result":
+        if (kept.result === "spoken" || kept.result === "skipped" || kept.result === "failed")
+          audio[kept.result]++;
+        break;
+      case "typed.error":
+        if (typeof kept.scope === "string")
+          errorsByScope[kept.scope] = (errorsByScope[kept.scope] ?? 0) + 1;
+        break;
     }
-    const fields: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(row.fields ?? {})) {
-      if (key === "droppedFieldCount" || allowed.includes(key)) fields[key] = value;
-    }
-    events.push({ atMs: row.createdAtMs, type: row.type, fields });
   }
 
   return {
-    schemaVersion: DIAGNOSTIC_EXPORT_SCHEMA_VERSION,
-    exportId,
-    createdAtMs: nowMs,
-    environment,
-    events,
-    droppedRowCount,
+    schemaVersion: 2,
+    appVersion:
+      typeof appVersion === "string" && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(appVersion)
+        ? appVersion
+        : "unknown",
+    platform: platform === "ios" || platform === "android" ? platform : "unknown",
+    screen:
+      typeof screen === "string" &&
+      Object.hasOwn(SHELL_ACTIONS, screen) &&
+      SHELL_ACTIONS[screen].includes("review-diagnostics")
+        ? screen
+        : "unknown",
+    locationBatches,
+    audio,
+    offlineTransitions,
+    // JSON retains insertion order. Sort keys to avoid revealing which error came first.
+    errorsByScope: Object.fromEntries(Object.entries(errorsByScope).sort()),
   };
-}
-
-export type ExportResult =
-  | { ok: true; eventCount: number }
-  | { ok: false; reason: "sharing-unavailable" | "write-failed" | "share-failed" };
-
-/**
- * Writes the export and hands it to the share sheet.
- *
- * Called only from a control the user pressed. The temporary file is removed in
- * a `finally`, so it is gone whether the share succeeded, failed, or was
- * dismissed.
- */
-export async function exportDiagnostics(ports: ExportPorts): Promise<ExportResult> {
-  if (!(await ports.isSharingAvailable())) return { ok: false, reason: "sharing-unavailable" };
-
-  const exportId = ports.randomId();
-  const document = buildDiagnosticExport(
-    await ports.read(),
-    ports.environment(),
-    exportId,
-    ports.now(),
-  );
-
-  let uri: string;
-  try {
-    uri = await ports.writeTempFile(
-      `openmapx-diagnostics-${exportId}.json`,
-      JSON.stringify(document, null, 2),
-    );
-  } catch {
-    return { ok: false, reason: "write-failed" };
-  }
-
-  try {
-    await ports.share(uri);
-    return { ok: true, eventCount: document.events.length };
-  } catch {
-    return { ok: false, reason: "share-failed" };
-  } finally {
-    await ports.deleteTempFile(uri).catch(() => undefined);
-  }
 }

@@ -1,4 +1,6 @@
 import type { GroundMobileSession } from "@openmapx/core/navigation";
+import { buildDiagnosticExport } from "../diagnostics/exportDiagnostics";
+import { SessionRepository } from "../storage/SessionRepository";
 import { nth } from "../testing/nth";
 import {
   createFakePhone,
@@ -69,6 +71,26 @@ async function groundSession(harness: { session(): Promise<unknown> }) {
 }
 
 describe("a process the system started for a location batch", () => {
+  it("keeps a location failure count without retaining the platform error text", async () => {
+    foreground = await startForegroundHarness();
+    await foreground.start(groundStartPackage());
+    headless = await foreground.relaunchHeadless();
+    await headless.coordinator.handleLocationBatch({
+      locations: [],
+      errorCode: "location 50.11,8.68 with private token",
+    });
+    await headless.settle();
+
+    const rows = await new SessionRepository(headless.phone.storage.file).listDiagnostics();
+    expect(JSON.stringify(rows)).not.toMatch(/50\.11|8\.68|private token/);
+    const report = buildDiagnosticExport(rows, {
+      appVersion: "1.0.0",
+      platform: "ios",
+      screen: "load-error",
+    });
+    expect(report.locationBatches.failed).toBe(1);
+  });
+
   it.each(["ios", "android"] as const)("reroutes an off-route driver (%s)", async (os) => {
     foreground = await startForegroundHarness({ phone: createFakePhone({ os }) });
     await foreground.start(groundStartPackage());

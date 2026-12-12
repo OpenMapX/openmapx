@@ -1,6 +1,7 @@
 import {
   INTAKE_CHUNK_BYTES,
   INTAKE_ERROR_CODES,
+  INTAKE_TTL_MS,
   type IntakeChunk,
   type IntakeErrorCode,
   type IntakeItem,
@@ -8,9 +9,83 @@ import {
   intakeIdSchema,
   intakeItemSchema,
   MAX_INTAKE_FILE_BYTES,
+  MAX_INTAKE_INBOX_BYTES,
+  MAX_INTAKE_ITEMS,
 } from "@openmapx/core/navigation";
 import { requireOptionalNativeModule } from "expo";
 import { z } from "zod";
+
+const MAX_ERRORS = 2;
+// Both native stores generate lowercase UUIDv4 IDs. Refuse aliases before
+// opening or removing a path on a case-insensitive filesystem.
+const ownedId = intakeIdSchema.refine((id) => id[14] === "4" && id === id.toLowerCase());
+
+/** Check the same display labels the two native inboxes write. Never repair
+ * unexpected paths, provider metadata or mismatched extensions for the page. */
+function validLabel(item: IntakeItem): boolean {
+  if (item.kind === "text") return item.name === "Shared location";
+  if (item.kind === "error") return item.name === "OpenMapX";
+  const { name, format } = item;
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0 || name.slice(dot + 1).toLowerCase() !== format || name.trim() !== name)
+    return false;
+  for (const char of name) {
+    const code = char.codePointAt(0) ?? 0;
+    if (
+      char === "/" ||
+      char === "\\" ||
+      code < 32 ||
+      (code >= 0x7f && code <= 0x9f) ||
+      (code >= 0x2028 && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069) ||
+      (code >= 0xd800 && code <= 0xdfff)
+    )
+      return false;
+  }
+  return true;
+}
+
+const listing = z
+  .strictObject({
+    items: z.array(intakeItemSchema).max(MAX_INTAKE_ITEMS + MAX_ERRORS),
+  })
+  .refine(({ items }) => {
+    const now = Date.now();
+    const ids = new Set<string>();
+    let errors = 0;
+    let bytes = 0;
+    for (const item of items) {
+      if (
+        !ownedId.safeParse(item.id).success ||
+        ids.has(item.id) ||
+        !validLabel(item) ||
+        now - item.createdAtMs >= INTAKE_TTL_MS
+      )
+        return false;
+      ids.add(item.id);
+      if (item.kind === "error") errors++;
+      bytes += item.byteLength;
+    }
+    return (
+      errors <= MAX_ERRORS &&
+      items.length - errors <= MAX_INTAKE_ITEMS &&
+      bytes <= MAX_INTAKE_INBOX_BYTES
+    );
+  });
+
+function validChunk(chunk: IntakeChunk): boolean {
+  // The wire schema already checks base64 syntax and padding. Native read
+  // returns a full block except for the final, non-empty block.
+  const padding = chunk.data.endsWith("==") ? 2 : chunk.data.endsWith("=") ? 1 : 0;
+  const decoded = (chunk.data.length / 4) * 3 - padding;
+  const end = chunk.offset + chunk.byteLength;
+  return (
+    decoded === chunk.byteLength &&
+    decoded > 0 &&
+    end <= MAX_INTAKE_FILE_BYTES &&
+    (chunk.eof || (decoded === INTAKE_CHUNK_BYTES && end < MAX_INTAKE_FILE_BYTES))
+  );
+}
 
 interface NativeIntake {
   isAvailableAsync(): Promise<boolean>;
@@ -57,21 +132,18 @@ export function createNativeIntakePort(): NativeIntakePort {
     return result;
   }
   function validId(id: string): void {
-    if (!intakeIdSchema.safeParse(id).success) throw new NativeIntakeError("invalid-data");
+    if (!ownedId.safeParse(id).success) throw new NativeIntakeError("invalid-data");
   }
   return {
     async available() {
       try {
-        return Boolean(await native?.isAvailableAsync());
+        return (await native?.isAvailableAsync()) === true;
       } catch {
         return false;
       }
     },
     async list() {
-      const parsed = z
-        .object({ items: z.array(intakeItemSchema).max(10) })
-        .strict()
-        .safeParse(await invoke((m) => m.listAsync()));
+      const parsed = listing.safeParse(await invoke((m) => m.listAsync()));
       if (!parsed.success) throw new NativeIntakeError("invalid-data");
       return parsed.data.items;
     },
@@ -85,7 +157,12 @@ export function createNativeIntakePort(): NativeIntakePort {
       )
         throw new NativeIntakeError("invalid-data");
       const parsed = intakeChunkSchema.safeParse(await invoke((m) => m.readChunkAsync(id, offset)));
-      if (!parsed.success || parsed.data.id !== id || parsed.data.offset !== offset)
+      if (
+        !parsed.success ||
+        parsed.data.id !== id ||
+        parsed.data.offset !== offset ||
+        !validChunk(parsed.data)
+      )
         throw new NativeIntakeError("invalid-data");
       return parsed.data;
     },

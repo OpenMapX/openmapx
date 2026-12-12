@@ -1,0 +1,227 @@
+{
+  "now": 1700000000000,
+  "id": "12345678-1234-4234-8234-123456789abc",
+  "cases": [
+    {
+      "valid": true,
+      "item": {
+        "kind": "file",
+        "name": "Köln.GPX",
+        "format": "gpx",
+        "byteLength": 1
+      }
+    },
+    {
+      "valid": true,
+      "item": {
+        "kind": "file",
+        "name": "地図🚲.geojson",
+        "format": "geojson",
+        "byteLength": 1
+      }
+    },
+    {
+      "valid": true,
+      "item": {
+        "kind": "file",
+        "name": "tour.v2.kml",
+        "format": "kml",
+        "byteLength": 1
+      }
+    },
+    {
+      "valid": true,
+      "item": {
+        "kind": "text",
+        "name": "Shared location",
+        "byteLength": 1,
+        "createdAtMs": 1699913600001
+      }
+    },
+    {
+      "valid": true,
+      "item": {
+        "kind": "error",
+        "name": "OpenMapX",
+        "byteLength": 0,
+        "errorCode": "inbox-full"
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "error",
+        "name": "OpenMapX",
+        "byteLength": 0,
+        "errorCode": "provider details"
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "error",
+        "name": "sender details",
+        "byteLength": 0,
+        "errorCode": "expired"
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "text",
+        "name": "sender details",
+        "byteLength": 1
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "text",
+        "name": "Shared location",
+        "byteLength": 1,
+        "createdAtMs": 1699913600000
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "text",
+        "name": "Shared location",
+        "byteLength": "1"
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "text",
+        "name": "Shared location",
+        "byteLength": 1.1
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "text",
+        "name": "Shared location",
+        "byteLength": 4294967297
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "text",
+        "name": "Shared location",
+        "byteLength": 1,
+        "createdAtMs": "1700000000000"
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "text",
+        "name": "Shared location",
+        "byteLength": 1,
+        "createdAtMs": 9007199254740992
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "file",
+        "name": ".gpx",
+        "format": "gpx",
+        "byteLength": 1
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "file",
+        "name": "a.gpx",
+        "format": "kml",
+        "byteLength": 1
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "file",
+        "name": "dir/a.gpx",
+        "format": "gpx",
+        "byteLength": 1
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "file",
+        "name": "dir\\a.gpx",
+        "format": "gpx",
+        "byteLength": 1
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "file",
+        "name": "a‮gpx.gpx",
+        "format": "gpx",
+        "byteLength": 1
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "file",
+        "name": "a.gpx",
+        "format": "gpx",
+        "byteLength": 1
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "file",
+        "name": " a.gpx",
+        "format": "gpx",
+        "byteLength": 1
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "file",
+        "name": "a.gpx",
+        "format": "gpx",
+        "byteLength": 1,
+        "path": "/private/file"
+      }
+    },
+    {
+      "valid": true,
+      "item": {
+        "kind": "file",
+        "name": "🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲🚲.gpx",
+        "format": "gpx",
+        "byteLength": 1
+      }
+    },
+    {
+      "valid": false,
+      "item": {
+        "kind": "file",
+        "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.gpx.exe",
+        "format": "gpx",
+        "byteLength": 1
+      }
+    }
+  ],
+  "invalidIds": [
+    "12345678-1234-4234-8234-123456789ABC",
+    "12345678-1234-4234-1234-123456789abc",
+    "12345678-1234-1234-8234-123456789abc",
+    "00000000-0000-0000-0000-000000000000",
+    "../private"
+  ],
+  "spoofedName": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.gpx.exe"
+}

@@ -409,12 +409,25 @@ export class SessionRepository {
       type: string;
       fields_json: string;
     }>(SELECT_DIAGNOSTICS);
-    return rows.map((row) => ({
-      id: row.id,
-      createdAtMs: row.created_at_ms,
-      type: row.type,
-      fields: JSON.parse(row.fields_json) as Record<string, unknown>,
-    }));
+    const diagnostics: DiagnosticRow[] = [];
+    for (const row of rows) {
+      // A damaged record must neither block the whole report nor cause a
+      // fallback that returns the original JSON. The exporter checks values.
+      let fields: unknown;
+      try {
+        fields = JSON.parse(row.fields_json);
+      } catch {
+        continue;
+      }
+      if (!fields || typeof fields !== "object" || Array.isArray(fields)) continue;
+      diagnostics.push({
+        id: row.id,
+        createdAtMs: row.created_at_ms,
+        type: row.type,
+        fields: fields as Record<string, unknown>,
+      });
+    }
+    return diagnostics;
   }
 
   async clearDiagnostics(): Promise<void> {

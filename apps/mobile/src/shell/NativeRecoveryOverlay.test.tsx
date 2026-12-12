@@ -63,6 +63,7 @@ describe("NativeRecoveryOverlay", () => {
 
   const TEST_ID: Record<ShellAction, string> = {
     retry: "shell-action-retry",
+    "review-diagnostics": "shell-action-review-diagnostics",
     "open-network-settings": "shell-action-network-settings",
     resume: "shell-action-resume",
     end: "shell-action-end",

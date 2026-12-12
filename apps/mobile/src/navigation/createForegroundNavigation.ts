@@ -238,8 +238,8 @@ export async function createForegroundNavigation(
   let coordinatorRef: NavigationCoordinator | null = null;
   let repositoryRef: Awaited<ReturnType<typeof createCoordinator>>["repository"] | null = null;
   let diagnosticsRef: DiagnosticRepository | null = null;
-  const record = (type: string, fields: Record<string, unknown>) => {
-    diagnosticsRef?.recordAsync(type as DiagnosticType, fields);
+  const record = (type: DiagnosticType, fields: Record<string, unknown>) => {
+    diagnosticsRef?.recordAsync(type, fields);
   };
 
   /**

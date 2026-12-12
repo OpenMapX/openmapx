@@ -24,24 +24,36 @@ class IntakeInbox(directory: File, private val now: () -> Long = { System.curren
     if (!IntakePolicy.ids.matches(id)) throw IntakeFailure("unreadable")
     return File(root, id)
   }
+  // JSONObject.getInt/getLong coerce strings, truncate fractions and can wrap
+  // a large size into the length of an unrelated file. Metadata is untrusted.
+  private fun JSONObject.integer(key: String): Long = when (val value = get(key)) {
+    is Int -> value.toLong()
+    is Long -> value
+    else -> throw IntakeFailure("invalid-data")
+  }
   private fun entries(): List<IntakeEntry> {
     val result = mutableListOf<IntakeEntry>()
     for (dir in root.listFiles().orEmpty()) {
       if (!IntakePolicy.ids.matches(dir.name) || !dir.isDirectory || dir.canonicalFile != dir.absoluteFile) continue
       try {
         val meta = File(dir, "metadata.json")
-        if (meta.length() > 4096 || meta.canonicalFile != meta.absoluteFile) throw IntakeFailure("invalid-data")
+        if (!meta.isFile || meta.length() > 4096 || meta.canonicalFile != meta.absoluteFile) throw IntakeFailure("invalid-data")
         val obj = JSONObject(meta.readText())
         val kind = obj.getString("kind")
         val keys = setOf("id", "createdAtMs", "kind", "name", "byteLength") + when (kind) { "file" -> setOf("format"); "error" -> setOf("errorCode"); "text" -> emptySet(); else -> throw IntakeFailure("invalid-data") }
         if (obj.keys().asSequence().toSet() != keys || obj.getString("id") != dir.name) throw IntakeFailure("invalid-data")
-        val created = obj.getLong("createdAtMs"); val size = obj.getInt("byteLength"); val name = obj.getString("name")
-        if (created < 0 || now() - created >= IntakePolicy.TTL_MS || name != IntakePolicy.name(name)) throw IntakeFailure("expired")
+        val created = obj.integer("createdAtMs")
+        val length = obj.integer("byteLength")
+        if (length !in 0L..IntakePolicy.FILE_BYTES.toLong()) throw IntakeFailure("invalid-data")
+        val size = length.toInt()
+        val name = obj.get("name") as? String ?: throw IntakeFailure("invalid-data")
+        if (created !in 0L..9_007_199_254_740_991L || now() - created >= IntakePolicy.TTL_MS || name != IntakePolicy.name(name)) throw IntakeFailure("expired")
         val format = if (kind == "file") obj.getString("format") else null
         val code = if (kind == "error") obj.getString("errorCode") else null
         if (kind == "error") {
-          if (size != 0 || code !in IntakePolicy.errors) throw IntakeFailure("invalid-data")
+          if (name != "OpenMapX" || size != 0 || code !in IntakePolicy.errors) throw IntakeFailure("invalid-data")
         } else {
+          if (kind == "text" && name != "Shared location") throw IntakeFailure("invalid-data")
           val data = File(dir, "data")
           val limit = if (kind == "text") IntakePolicy.TEXT_BYTES else IntakePolicy.FILE_BYTES
           if (size !in 1..limit || !data.isFile || data.length() != size.toLong() || data.canonicalFile != data.absoluteFile) throw IntakeFailure("invalid-data")
@@ -58,11 +70,11 @@ class IntakeInbox(directory: File, private val now: () -> Long = { System.curren
     return result.sortedWith(compareBy<IntakeEntry> { it.createdAtMs }.thenBy { it.id })
   }
   fun list(): List<IntakeEntry> = synchronized(lock) { entries() }
-  fun putText(text: String, name: String = "Shared location"): IntakeEntry {
+  fun putText(text: String): IntakeEntry {
     val bytes = text.toByteArray(Charsets.UTF_8)
     if (text.length > IntakePolicy.TEXT_LENGTH || bytes.size > IntakePolicy.TEXT_BYTES) throw IntakeFailure("too-large")
     if (text.isBlank()) throw IntakeFailure("unsupported")
-    return copy("text", IntakePolicy.name(name), null, bytes.inputStream(), IntakePolicy.TEXT_BYTES) { false }
+    return copy("text", "Shared location", null, bytes.inputStream(), IntakePolicy.TEXT_BYTES) { false }
   }
   fun putFile(name: String, source: InputStream, cancelled: () -> Boolean = { false }): IntakeEntry {
     val display = IntakePolicy.name(name)

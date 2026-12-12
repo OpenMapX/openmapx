@@ -7,7 +7,6 @@ import {
   DiagnosticRepository,
   type DiagnosticType,
   durationBucketMs,
-  MAX_DIAGNOSTIC_VALUE_LENGTH,
 } from "./DiagnosticRepository";
 
 const NOW = 1_700_000_100_000;
@@ -92,13 +91,55 @@ describe("DiagnosticRepository", () => {
     });
   });
 
-  it("truncates a long string rather than storing it whole", async () => {
-    const { diagnostics, close } = await harness();
+  it.each([
+    ["location.batch", { accepted: 50.11, rejected: -1, errorCode: "E_LOCATION_tok_secret" }],
+    ["location.batch", { accepted: 1e9, rejected: "3", failed: "true" }],
+    ["engine.timing", { stage: "8.68,50.11", durationBucketMs: 456, iterations: false }],
+    [
+      "typed.error",
+      { scope: "https://example.test", kind: "token", type: "private", code: "c".repeat(500) },
+    ],
+    ["audio.result", { result: "Turn left onto Hauptstraße" }],
+    ["network.transition", { from: "ssid", to: null, confirmed: 1 }],
+  ] as const)("rejects unsafe values under valid %s keys before SQLite", async (type, fields) => {
+    const { diagnostics, repository, close } = await harness();
+    const outcome = await diagnostics.record(type, fields);
+    expect(outcome.rejected).toEqual(Object.keys(fields));
+    expect((await repository.listDiagnostics())[0]?.fields).toEqual({
+      droppedFieldCount: Object.keys(fields).length,
+    });
+    await close();
+  });
 
-    await diagnostics.record("typed.error", { code: "c".repeat(500) });
+  it("recognises only own event and field names, even on a malformed call", async () => {
+    const { diagnostics, repository, close } = await harness();
+    for (const type of ["constructor", "toString", "__proto__"]) {
+      await expect(
+        diagnostics.record(type as DiagnosticType, { accepted: 1 }),
+      ).resolves.toMatchObject({ written: false });
+    }
+    await diagnostics.record(
+      "typed.error",
+      JSON.parse('{"scope":"effect","kind":"speak","__proto__":"secret","constructor":"secret"}'),
+    );
+    const rows = await repository.listDiagnostics();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.fields).toEqual({ scope: "effect", kind: "speak", droppedFieldCount: 2 });
+    await close();
+  });
 
-    const stored = nth(await diagnostics.list(), 0).fields as { code: string };
-    expect(stored.code).toHaveLength(MAX_DIAGNOSTIC_VALUE_LENGTH);
+  it("preserves the finite codes used by foreground and headless navigation", async () => {
+    const { diagnostics, repository, close } = await harness();
+    for (const [type, fields] of [
+      ["typed.error", { scope: "bridge-send", type: "native.error" }],
+      ["typed.error", { scope: "command", type: "settings.open" }],
+      ["location.batch", { failed: true }],
+      ["network.transition", { from: "unknown", to: "online", confirmed: true }],
+      ["audio.result", { result: "skipped" }],
+    ] as const) {
+      expect(await diagnostics.record(type, fields)).toEqual({ written: true, rejected: [] });
+      expect((await repository.listDiagnostics()).at(-1)?.fields).toEqual(fields);
+    }
     await close();
   });
 
@@ -140,7 +181,7 @@ describe("DiagnosticRepository", () => {
     ];
 
     for (const fields of Object.values(DIAGNOSTIC_FIELDS)) {
-      for (const field of fields) {
+      for (const field of Object.keys(fields)) {
         expect(forbidden).not.toContain(field.toLowerCase());
       }
     }

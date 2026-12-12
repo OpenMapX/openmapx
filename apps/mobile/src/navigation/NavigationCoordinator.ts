@@ -899,7 +899,7 @@ export class NavigationCoordinator {
     diagnostics.record("location.batch", {
       accepted: accepted.length,
       rejected: rejectedCount,
-      ...(batch.errorCode ? { errorCode: batch.errorCode.slice(0, 64) } : {}),
+      ...(batch.errorCode ? { failed: true } : {}),
     });
     // A wake-up that carried no usable position is not always nothing to do. A
     // transit rider underground produces no fix for twenty minutes, and the

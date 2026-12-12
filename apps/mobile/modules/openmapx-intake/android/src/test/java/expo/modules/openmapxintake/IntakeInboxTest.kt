@@ -3,6 +3,7 @@ package expo.modules.openmapxintake
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.concurrent.Executors
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -78,5 +79,37 @@ class IntakeInboxTest {
     val store = inbox()
     failure("unreadable") { store.putFile("route.kml", ByteArrayInputStream(ByteArray(20))) { true } }
     assertTrue(store.list().isEmpty())
+  }
+
+  @Test fun sharedMetadataContract() {
+    val source = requireNotNull(javaClass.getResourceAsStream("/intake-metadata.json"))
+    val fixture = JSONObject(source.bufferedReader().use { it.readText() })
+    val cases = fixture.getJSONArray("cases")
+    val invalidIds = fixture.getJSONArray("invalidIds")
+    for (index in 0 until invalidIds.length()) {
+      assertFalse(IntakePolicy.ids.matches(invalidIds.getString(index)))
+    }
+    failure("unsupported") {
+      inbox().putFile(fixture.getString("spoofedName"), ByteArrayInputStream(byteArrayOf(65)))
+    }
+    val id = fixture.getString("id")
+    clock = fixture.getLong("now")
+    for (index in 0 until cases.length()) {
+      val example = cases.getJSONObject(index)
+      val item = example.getJSONObject("item").put("id", id)
+      if (!item.has("createdAtMs")) item.put("createdAtMs", clock)
+      val root = temp.newFolder()
+      val dir = File(root, id).also { it.mkdir() }
+      File(dir, "metadata.json").writeText(item.toString())
+      if (item.getString("kind") != "error") File(dir, "data").writeText("A")
+      val listed = IntakeInbox(root) { clock }.list()
+      val valid = example.getBoolean("valid")
+      assertEquals("case $index", if (valid) 1 else 0, listed.size)
+      if (valid) {
+        val mapped = listed.single().map()
+        assertEquals(item.keys().asSequence().toSet(), mapped.keys)
+        for ((key, value) in mapped) assertEquals(item.get(key), value)
+      }
+    }
   }
 }

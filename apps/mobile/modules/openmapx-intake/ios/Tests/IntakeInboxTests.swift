@@ -96,3 +96,43 @@ extension IntakeInboxTests {
     XCTAssertThrowsError(try store.read(item.id, offset: 1))
   }
 }
+
+extension IntakeInboxTests {
+  func testSharedMetadataContract() throws {
+    // The Android, iOS and TypeScript tests all consume the same untrusted descriptors.
+    let module = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent()
+    let data = try Data(contentsOf: module.appendingPathComponent("android/src/test/resources/intake-metadata.json"))
+    let fixture = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    let now = try XCTUnwrap(fixture["now"] as? Int64)
+    let id = try XCTUnwrap(fixture["id"] as? String)
+    for invalid in try XCTUnwrap(fixture["invalidIds"] as? [String]) {
+      XCTAssertFalse(IntakePolicy.validID(invalid))
+    }
+    let longName = try XCTUnwrap(fixture["spoofedName"] as? String)
+    let file = root.appendingPathComponent("source")
+    try Data([65]).write(to: file)
+    let store = try IntakeInbox(root: root.appendingPathComponent("long-name"), writer: "host")
+    XCTAssertThrowsError(try store.putFile(file, name: longName)) { error in
+      XCTAssertEqual(error as? IntakeFailure, .unsupported)
+    }
+    let cases = try XCTUnwrap(fixture["cases"] as? [[String: Any]])
+    for (index, example) in cases.enumerated() {
+      let storeRoot = root.appendingPathComponent(String(index))
+      let store = try IntakeInbox(root: storeRoot, writer: "host", now: { now })
+      let dir = storeRoot.appendingPathComponent(id)
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+      var item = try XCTUnwrap(example["item"] as? [String: Any])
+      item["id"] = id
+      if item["createdAtMs"] == nil { item["createdAtMs"] = now }
+      try JSONSerialization.data(withJSONObject: item).write(to: dir.appendingPathComponent("metadata.json"))
+      if item["kind"] as? String != "error" {
+        try Data([65]).write(to: dir.appendingPathComponent("data"))
+      }
+      let listed = try store.list()
+      let valid = try XCTUnwrap(example["valid"] as? Bool)
+      XCTAssertEqual(listed.count, valid ? 1 : 0, "case \(index)")
+      if valid { XCTAssertTrue(NSDictionary(dictionary: try XCTUnwrap(listed.first).dictionary).isEqual(to: item)) }
+    }
+  }
+}
