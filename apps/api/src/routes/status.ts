@@ -1,4 +1,5 @@
 import { createConnection } from "node:net";
+import { publicOverpassHost } from "@openmapx/core/utils/platform-endpoints";
 import type { FastifyPluginAsync, FastifyReply } from "fastify";
 import { sql } from "../db/index.js";
 import { redis } from "../redis.js";
@@ -8,6 +9,7 @@ import {
   type StatusSnapshotRead,
   type StatusSnapshotStore,
 } from "../services/status-snapshot.js";
+import { connectPublicOverpassTcp } from "../utils/public-overpass-tcp.js";
 import { requireAdmin } from "../utils/require-admin.js";
 import { declareRouteAuth } from "../utils/route-auth.js";
 
@@ -183,6 +185,16 @@ async function checkSmtp(): Promise<ServiceStatus> {
     };
   const url = `${host}:${port}`;
   const start = Date.now();
+  if (publicOverpassHost(`http://${host}`)) {
+    const service = { id: "smtp", name: "SMTP", category: "External", url };
+    try {
+      const socket = await connectPublicOverpassTcp(host, port, TIMEOUT);
+      socket.destroy();
+      return { ...service, status: "up", responseTime: Date.now() - start };
+    } catch (error) {
+      return { ...service, status: "down", responseTime: Date.now() - start, error: errMsg(error) };
+    }
+  }
   return new Promise<ServiceStatus>((resolve) => {
     const socket = createConnection({ host, port, timeout: TIMEOUT });
     socket.on("connect", () => {

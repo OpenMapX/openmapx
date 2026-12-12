@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import Fastify from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -11,8 +12,15 @@ const mocks = vi.hoisted(() => ({
   getAllIntegrations: vi.fn(),
   getCachedIntegrationHealthSnapshot: vi.fn(),
   sql: vi.fn(),
+  connect: vi.fn(),
+  lookup: vi.fn(),
 }));
 
+vi.mock("node:dns/promises", () => ({ lookup: mocks.lookup }));
+vi.mock("node:net", async (original) => ({
+  ...(await original<typeof import("node:net")>()),
+  createConnection: mocks.connect,
+}));
 vi.mock("../../db/index.js", () => ({ sql: mocks.sql }));
 vi.mock("../../redis.js", () => ({ redis: null }));
 vi.mock("../../integration-host.js", () => ({
@@ -244,6 +252,43 @@ describe("status dependency probe", () => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
     vi.unstubAllEnvs();
+  });
+
+  it("refuses a public Overpass destination for the SMTP probe before opening a socket", async () => {
+    vi.stubEnv("SMTP_HOST", "OVERPASS-API.DE.");
+    vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", "false");
+    mocks.connect.mockImplementation(() => {
+      throw new Error("unexpected TCP connection");
+    });
+    const { services } = await probeStatusDependencies();
+    expect(services.find(({ id }) => id === "smtp")).toMatchObject({
+      status: "down",
+      error: "Public Overpass is disabled",
+    });
+    expect(mocks.connect).not.toHaveBeenCalled();
+  });
+
+  it("stops SMTP probe address retries if public permission changes on failure", async () => {
+    vi.stubEnv("SMTP_HOST", "overpass-api.de");
+    vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", "true");
+    mocks.lookup.mockResolvedValue([
+      { address: "1.1.1.1", family: 4 },
+      { address: "1.0.0.1", family: 4 },
+    ]);
+    mocks.connect.mockImplementation(() => {
+      const socket = Object.assign(new EventEmitter(), { destroy: vi.fn() });
+      queueMicrotask(() => {
+        vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", "false");
+        socket.emit("error", new Error("failed"));
+      });
+      return socket;
+    });
+    const { services } = await probeStatusDependencies();
+    expect(services.find(({ id }) => id === "smtp")).toMatchObject({
+      status: "down",
+      error: "Public Overpass is disabled",
+    });
+    expect(mocks.connect).toHaveBeenCalledOnce();
   });
 
   it("fans out to platform dependencies and combines cached integration health", async () => {
