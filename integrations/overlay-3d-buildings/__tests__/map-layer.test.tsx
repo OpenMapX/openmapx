@@ -11,9 +11,12 @@ import { layerRegistrations } from "@/integration-api/map/layerStack";
 import { useNavigationSceneStore } from "@/integration-api/map/navigationScene";
 import { act, createFakeMap, type FakeMap, render } from "@/test";
 import {
+  CLOSE_OPACITY,
   CONTACT_LAYER_ID,
+  CRUISE_OPACITY,
   findBuildingRoofColor,
   findBuildingSourceReference,
+  SKYLINE_OPACITY,
 } from "../building-style";
 import manifest from "../manifest.json";
 import { useBuildingsStore } from "../store";
@@ -37,6 +40,7 @@ vi.mock("@/integration-api/map/MapContext", () => ({
 
 import { BuildingExtrusionLayer } from "../map-layer";
 
+const CRUISE = "openmapx-3d-cruise";
 const SKYLINE = "openmapx-3d-skyline";
 const LAYER_ID = "openmapx-3d-buildings";
 const BUILDING_LAYER_ID = "base-buildings";
@@ -317,10 +321,19 @@ describe("BuildingExtrusionLayer", () => {
       act(() => useNavigationSceneStore.getState().setActive(true));
       expect(fake.state.layers.get(LAYER_ID)?.minzoom).toBe(16.5);
       expect(fake.state.layers.get(CONTACT_LAYER_ID)?.minzoom).toBe(16.5);
-      expect(fake.state.paint.get(LAYER_ID)?.["fill-extrusion-opacity"]).toBe(1);
+      expect(fake.state.paint.get(LAYER_ID)?.["fill-extrusion-opacity"]).toEqual(CLOSE_OPACITY);
+      expect(fake.state.paint.get(CRUISE)?.["fill-extrusion-opacity"]).toEqual(CRUISE_OPACITY);
+      expect(fake.map.getLayoutProperty(CRUISE, "visibility")).toBe("visible");
+      expect(fake.state.layers.get(CRUISE)?.filter).toEqual(
+        fake.state.layers.get(LAYER_ID)?.filter,
+      );
+      expect(fake.state.layers.get(CRUISE)?.minzoom).toBe(16.5);
+      expect(fake.state.layers.get(CRUISE)?.maxzoom).toBeUndefined();
       expect(fake.map.getLayoutProperty(SKYLINE, "visibility")).toBe("none");
       act(() => useNavigationSceneStore.getState().setActive(false));
       expect(fake.map.getLayoutProperty(SKYLINE, "visibility")).toBe("visible");
+      expect(fake.map.getLayoutProperty(CRUISE, "visibility")).toBe("none");
+      expect(fake.state.paint.get(LAYER_ID)?.["fill-extrusion-opacity"]).toBe(1);
     });
   });
 
@@ -386,11 +399,13 @@ describe("BuildingExtrusionLayer", () => {
     expect(useBuildingsStore.getState().layerVisible).toBe(true);
     expect(fake.state.layers.get(SKYLINE)).toMatchObject({
       minzoom: manifest.frontend.overlay.minZoom,
-      maxzoom: layer?.minzoom,
+
       source: "city",
       "source-layer": "building",
       type: "fill-extrusion",
     });
+    expect(fake.state.layers.get(SKYLINE)?.maxzoom).toBeUndefined();
+    expect(fake.state.paint.get(SKYLINE)?.["fill-extrusion-opacity"]).toEqual(SKYLINE_OPACITY);
     expect(manifest.frontend.overlay.minZoom).toBe(15.5);
     expect(layer?.source).toBe("city");
     expect(layer?.["source-layer"]).toBe("building");

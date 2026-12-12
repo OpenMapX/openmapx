@@ -22,7 +22,11 @@ import { useReducedSceneDetail } from "@/integration-api/map/sceneQuality";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import {
   buildingExtrusionColor,
+  CLOSE_OPACITY,
   CONTACT_LAYER_ID,
+  CRUISE_BASE,
+  CRUISE_HEIGHT,
+  CRUISE_OPACITY,
   contactShadowPaint,
   EXTRUSION_BASE,
   EXTRUSION_COLOR,
@@ -30,7 +34,8 @@ import {
   findBuildingRoofColor,
   findBuildingSourceReference,
   SKYLINE_FILTER,
-  STREET_HEIGHT,
+  SKYLINE_OPACITY,
+  STREET_ZOOM,
 } from "./building-style";
 import manifest from "./manifest.json";
 import {
@@ -47,7 +52,8 @@ import { BUILDING_TILT_THRESHOLD as TILT_THRESHOLD, useBuildingsStore } from "./
 const LAYER_ID = "openmapx-3d-buildings";
 const SKYLINE_ID = "openmapx-3d-skyline";
 const SKYLINE_ZOOM = manifest.frontend.overlay.minZoom;
-const STREET_ZOOM = 16.5;
+const CRUISE_ID = "openmapx-3d-cruise";
+const EXTRUSIONS = [LAYER_ID, SKYLINE_ID, CRUISE_ID];
 const AUTO_PITCH = 45;
 
 function prefersReducedMotion(): boolean {
@@ -67,32 +73,44 @@ type BuildingSourceReference = NonNullable<ReturnType<typeof findBuildingSourceR
 const EXTRUSION_ORDER = 5;
 const CONTACT_ORDER = 4.5;
 
-/** Only one of the two zoom ranges can draw. Both follow the same building mask. */
+/**
+ * Only one opaque range can draw. The two street variants have matching
+ * layout, filter and zoom bounds so MapLibre can share their geometry.
+ * Avoid maxzoom here: workers can omit a foreground tile at high pitch.
+ */
 function addExtrusions(
   map: maplibregl.Map,
   basemap: BuildingSourceReference,
   showSkyline: boolean,
 ): void {
-  if (map.getLayer(LAYER_ID) && map.getLayer(SKYLINE_ID)) return;
+  const driving = currentSceneSlot() === "scene-3d";
   const source = map.getSource(MASKED_SOURCE_ID) ? MASKED_SOURCE_ID : basemap.source;
   const color = buildingExtrusionColor(findBuildingRoofColor(map, basemap) ?? EXTRUSION_COLOR);
-  for (const id of [LAYER_ID, SKYLINE_ID]) {
+  for (const id of EXTRUSIONS) {
     if (map.getLayer(id)) continue;
     const skyline = id === SKYLINE_ID;
+    const cruise = id === CRUISE_ID;
+    const hidden = (skyline && !showSkyline) || (cruise && !driving);
     const layer: maplibregl.FillExtrusionLayerSpecification = {
       id,
       type: "fill-extrusion",
       source,
       "source-layer": basemap.sourceLayer,
       minzoom: skyline ? SKYLINE_ZOOM : STREET_ZOOM,
-      ...(skyline && { maxzoom: STREET_ZOOM }),
       filter: skyline ? SKYLINE_FILTER : ["!=", ["get", "hide_3d"], true],
-      layout: { visibility: skyline && !showSkyline ? "none" : extrusionVisibility(map) },
+      layout: { visibility: hidden ? "none" : extrusionVisibility(map) },
       paint: {
         "fill-extrusion-color": color,
-        "fill-extrusion-height": skyline ? EXTRUSION_HEIGHT : STREET_HEIGHT,
-        "fill-extrusion-base": EXTRUSION_BASE,
-        "fill-extrusion-opacity": 1,
+        "fill-extrusion-height": cruise ? CRUISE_HEIGHT : EXTRUSION_HEIGHT,
+        "fill-extrusion-base": cruise ? CRUISE_BASE : EXTRUSION_BASE,
+        "fill-extrusion-opacity": skyline
+          ? SKYLINE_OPACITY
+          : cruise
+            ? CRUISE_OPACITY
+            : driving
+              ? CLOSE_OPACITY
+              : 1,
+        "fill-extrusion-opacity-transition": { duration: 0, delay: 0 },
         "fill-extrusion-vertical-gradient": true,
       },
     };
@@ -155,6 +173,14 @@ export function BuildingExtrusionLayer() {
     if (!map || !mapReady) return;
     moveLayerToSlot(map, CONTACT_LAYER_ID, slot, CONTACT_ORDER);
     moveLayerToSlot(map, LAYER_ID, slot, EXTRUSION_ORDER);
+    moveLayerToSlot(map, CRUISE_ID, slot, EXTRUSION_ORDER);
+    if (map.getLayer(LAYER_ID)) {
+      map.setPaintProperty(
+        LAYER_ID,
+        "fill-extrusion-opacity",
+        slot === "scene-3d" ? CLOSE_OPACITY : 1,
+      );
+    }
   }, [slot, mapReady, styleVersion, mapRef]);
 
   useEffect(() => {
@@ -193,8 +219,10 @@ export function BuildingExtrusionLayer() {
     // selection itself remains authoritative when a user turns 3D off.
     const syncVisibility = () => {
       const active = extrusionVisibility(map);
-      for (const id of [LAYER_ID, CONTACT_LAYER_ID, SKYLINE_ID]) {
-        const visibility = id === SKYLINE_ID && !showSkyline ? "none" : active;
+      for (const id of [LAYER_ID, CONTACT_LAYER_ID, SKYLINE_ID, CRUISE_ID]) {
+        const hidden =
+          (id === SKYLINE_ID && !showSkyline) || (id === CRUISE_ID && slot !== "scene-3d");
+        const visibility = hidden ? "none" : active;
         if (map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== visibility) {
           map.setLayoutProperty(id, "visibility", visibility);
         }
@@ -204,7 +232,7 @@ export function BuildingExtrusionLayer() {
     const syncLayer = () => {
       // styledata also fires for unrelated paint changes. Avoid serializing
       // the entire basemap unless an owned layer needs installing.
-      if (map.getLayer(CONTACT_LAYER_ID) && map.getLayer(LAYER_ID) && map.getLayer(SKYLINE_ID)) {
+      if (map.getLayer(CONTACT_LAYER_ID) && EXTRUSIONS.every((id) => map.getLayer(id))) {
         syncVisibility();
         return;
       }
@@ -226,7 +254,7 @@ export function BuildingExtrusionLayer() {
       map.off("pitch", syncVisibility);
       map.off("pitchend", syncVisibility);
     };
-  }, [layerVisible, mapReady, styleVersion, mapRef, showSkyline]);
+  }, [layerVisible, mapReady, styleVersion, mapRef, showSkyline, slot]);
 
   // Buildings that drawn models replace (published to the core store) are cut
   // out of a masked copy of the basemap's building tiles. The masked source is
@@ -260,8 +288,9 @@ export function BuildingExtrusionLayer() {
       }));
       addMaskedSource(map, maskedFrom);
       const visible = map.getLayoutProperty(SKYLINE_ID, "visibility") === "visible";
-      if (map.getLayer(SKYLINE_ID)) map.removeLayer(SKYLINE_ID);
-      map.removeLayer(LAYER_ID);
+      for (const id of EXTRUSIONS) {
+        if (map.getLayer(id)) map.removeLayer(id);
+      }
       addExtrusions(map, basemap, visible);
     };
 

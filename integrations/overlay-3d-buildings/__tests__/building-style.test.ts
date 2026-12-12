@@ -3,6 +3,10 @@ import type * as maplibregl from "maplibre-gl";
 import { assert, describe, expect, it } from "vitest";
 import {
   buildingExtrusionColor,
+  CLOSE_OPACITY,
+  CRUISE_BASE,
+  CRUISE_HEIGHT,
+  CRUISE_OPACITY,
   contactShadowPaint,
   EXTRUSION_BASE,
   EXTRUSION_COLOR,
@@ -10,7 +14,7 @@ import {
   findBuildingRoofColor,
   findBuildingSourceReference,
   SKYLINE_FILTER,
-  STREET_HEIGHT,
+  SKYLINE_OPACITY,
 } from "../building-style";
 
 const requireFromMapLibre = createRequire(import.meta.resolve("maplibre-gl/package.json"));
@@ -325,12 +329,25 @@ describe("street and skyline handoff", () => {
     expect(evaluateNumber(["case", SKYLINE_FILTER, 1, 0], properties)).toBe(Number(visible));
   });
 
-  it("keeps towers at full height and raises smaller buildings from their own base", () => {
-    const part = { render_min_height: 8, render_height: 32 };
-    expect(evaluateNumber(STREET_HEIGHT, { height: 80 }, 16.5)).toBe(80);
-    expect(evaluateNumber(STREET_HEIGHT, part, 16.5)).toBeGreaterThan(8);
-    expect(evaluateNumber(STREET_HEIGHT, part, 16.612)).toBeLessThan(16);
-    expect(evaluateNumber(STREET_HEIGHT, part, 17)).toBe(32);
-    expect(evaluateNumber(STREET_HEIGHT, part, 20)).toBe(32);
+  it("keeps the driving foreground low on overscaled z17 and z18 tiles at camera zoom 16.612", () => {
+    for (const tileZoom of [16, 17, 18]) {
+      const part = { render_min_height: 8, render_height: 32 };
+      const height = evaluateNumber(CRUISE_HEIGHT, part, tileZoom);
+      const base = evaluateNumber(CRUISE_BASE, part, tileZoom);
+      expect(height).toBeGreaterThan(base);
+      expect(base / height).toBeCloseTo(8 / 32);
+      expect(height).toBeLessThanOrEqual(6);
+      expect(evaluateNumber(CRUISE_HEIGHT, { height: 190 }, tileZoom)).toBeLessThanOrEqual(6);
+      expect(evaluateNumber(CRUISE_HEIGHT, { height: 3 }, tileZoom)).toBeLessThan(3);
+    }
+  });
+
+  it("switches the single opaque driving pass by camera zoom alone", () => {
+    for (const zoom of [16.5, 16.612, 16.99, 17, 18]) {
+      expect(evaluateNumber(CRUISE_OPACITY, {}, zoom)).toBe(zoom < 17 ? 1 : 0);
+      expect(evaluateNumber(CLOSE_OPACITY, {}, zoom)).toBe(zoom < 17 ? 0 : 1);
+      expect(evaluateNumber(SKYLINE_OPACITY, {}, zoom)).toBe(0);
+    }
+    expect(evaluateNumber(SKYLINE_OPACITY, {}, 16.49)).toBe(1);
   });
 });

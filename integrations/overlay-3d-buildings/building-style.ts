@@ -93,20 +93,32 @@ export const SKYLINE_FILTER: maplibregl.ExpressionSpecification = [
 ];
 
 /**
- * An opaque roof needs a single pass. Keep the existing towers continuous
- * and raise shorter walls from their own base instead of fading the city.
- * GL JS binds feature-dependent attributes at integer tile zooms. With
- * base 32 the walls reach ~15% at the z16.5 handoff and 100% at z17.
+ * At high pitch, GL JS can bind feature-dependent paint attributes at
+ * tile zoom 18 even with the camera at 16.6. Scale each building part as
+ * a unit, then select the opaque pass with a camera-only opacity step.
+ * This keeps the navigation foreground low even on overzoomed tiles.
  */
-export const STREET_HEIGHT: maplibregl.ExpressionSpecification = [
-  "interpolate",
-  ["exponential", 32],
-  ["zoom"],
-  16,
-  ["case", TALL, EXTRUSION_HEIGHT, EXTRUSION_BASE],
-  17,
-  EXTRUSION_HEIGHT,
+const CRUISE_SCALE: maplibregl.ExpressionSpecification = [
+  "min",
+  0.25,
+  ["/", 6, ["max", 1, EXTRUSION_HEIGHT]],
 ];
+export const CRUISE_HEIGHT: maplibregl.ExpressionSpecification = [
+  "*",
+  EXTRUSION_HEIGHT,
+  CRUISE_SCALE,
+];
+export const CRUISE_BASE: maplibregl.ExpressionSpecification = ["*", EXTRUSION_BASE, CRUISE_SCALE];
+export const STREET_ZOOM = 16.5;
+export const SKYLINE_OPACITY: maplibregl.ExpressionSpecification = [
+  "step",
+  ["zoom"],
+  1,
+  STREET_ZOOM,
+  0,
+];
+export const CRUISE_OPACITY: maplibregl.ExpressionSpecification = ["step", ["zoom"], 1, 17, 0];
+export const CLOSE_OPACITY: maplibregl.ExpressionSpecification = ["step", ["zoom"], 0, 17, 1];
 
 const RGBA_CHANNELS = [0, 1, 2] as const;
 

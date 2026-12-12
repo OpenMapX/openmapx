@@ -115,6 +115,7 @@ describe("BuildingExtrusionLayer masking", () => {
     expect(fake.state.sources.has(MASKED_SOURCE_ID)).toBe(true);
     expect(fake.state.layers.get(LAYER_ID)?.source).toBe(MASKED_SOURCE_ID);
     expect(fake.state.layers.get(LAYER_ID)?.["source-layer"]).toBe("building");
+    expect(fake.state.layers.get("openmapx-3d-cruise")?.source).toBe(MASKED_SOURCE_ID);
     expect(fake.state.layers.get("openmapx-3d-skyline")?.source).toBe(MASKED_SOURCE_ID);
     fake.state.layers.delete("openmapx-3d-skyline");
     act(() => fake.emit("styledata"));
