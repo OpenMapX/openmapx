@@ -30,18 +30,20 @@ function makeApp() {
 
 describe("requireAdmin admits only an administrator session", () => {
   it.each([
-    ["federated", true, 403],
-    ["federated", false, 200],
-    ["passkey", true, 200],
-    ["password_totp", true, 200],
+    [null, true, 403, "admin1"],
+    ["passkey", true, 403, "other"],
+    ["federated", true, 403, "admin1"],
+    ["federated", false, 200, "admin1"],
+    ["passkey", true, 200, "admin1"],
+    ["password_totp", true, 200, "admin1"],
   ] as const)(
-    "checks %s sign-in with second factor enabled=%s",
-    async (method, twoFactorEnabled, status) => {
+    "checks %s sign-in with second factor enabled=%s expecting %i for assurance owner %s",
+    async (method, twoFactorEnabled, status, userId) => {
       mockGetSession.mockResolvedValue({
         user: { id: "admin1", role: "admin", twoFactorEnabled },
-        session: { id: "s1" },
+        session: { id: "s1", userId: "admin1" },
       });
-      mockAssurance.mockResolvedValue({ method, userId: "admin1" });
+      mockAssurance.mockResolvedValue(method ? { method, userId } : null);
       const app = makeApp();
       const res = await app.inject("/protected");
       await app.close();

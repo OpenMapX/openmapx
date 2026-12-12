@@ -10,7 +10,7 @@ Session and OIDC metadata reads use the public rate limit. Token exchange stays 
 
 ## Who is affected
 
-Administrators with two-factor authentication enabled cannot use OpenStreetMap or Mapillary sign-in for administration. Ordinary account access is unchanged.
+Administrators with two-factor authentication enabled cannot use OpenStreetMap, Mapillary or sessions without a recorded sign-in method for administration. Ordinary account access is unchanged.
 
 ## Required action
 

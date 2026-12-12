@@ -402,3 +402,32 @@ describe("POST /mobile-auth/exchange", () => {
     expect(handoff.exchanged).toEqual([]);
   });
 });
+
+it("redeems the issuing session so the WebView retains its sign-in assurance", async () => {
+  const { betterAuth } = await import("better-auth");
+  const { memoryAdapter } = await import("better-auth/adapters/memory");
+  const { oneTimeToken } = await import("better-auth/plugins");
+  const auth = betterAuth({
+    baseURL: WEB_ORIGIN,
+    secret: "mobile-handoff-test-only-fixture-secret",
+    database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
+    emailAndPassword: { enabled: true },
+    plugins: [oneTimeToken({ expiresIn: 2, storeToken: "hashed", disableClientRequest: true })],
+  });
+  const response = await auth.api.signUpEmail({
+    body: { name: "Mobile", email: "mobile@example.test", password: "test-password" },
+    asResponse: true,
+  });
+  const headers = new Headers({
+    cookie: response.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; "),
+  });
+  const issuing = await auth.api.getSession({ headers });
+  expect(issuing).toBeTruthy();
+  const { token } = await auth.api.generateOneTimeToken({ headers });
+  const redeemed = await auth.api.verifyOneTimeToken({ body: { token } });
+  expect(redeemed.session.id).toBe(issuing?.session.id);
+  expect(redeemed.session.userId).toBe(issuing?.session.userId);
+});

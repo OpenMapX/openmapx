@@ -41,7 +41,9 @@ that the address was changed.
 
 If you administer an instance and have two-factor authentication enabled,
 signing in through OpenStreetMap or Mapillary gives you ordinary account
-access only. For administration, sign in with your password and second factor
+access only. This also applies when the session has no recorded sign-in method.
+The mobile app keeps the browser session and its sign-in method.
+For administration, sign in with your password and second factor
 or use a passkey. Actions that require a fresh password and second factor
 still require both.
 
