@@ -3,6 +3,7 @@ import {
   configurationMigrationDocumentSchema,
 } from "../../../../../packages/core/src/api/contracts/integration-admin/configuration-migration";
 import { authPolicyKeys } from "../../account/auth-policy";
+import { processLogger } from "../../process-logger";
 import { JobObservationPending } from "../admin-job-failure";
 import {
   withAdministrativeConfigurationJob,
@@ -10,6 +11,7 @@ import {
 } from "../administrative-configuration-writer-owner";
 import { withConfigurationCommitParticipant } from "../configuration-commit-participant";
 import type { JobContext } from "../job-runner";
+import { withOsmQuerySettingsWrite } from "../osm-query-engine-state";
 import {
   discardStagedMigrationPreview,
   persistAndApplyProspectiveConfiguration,
@@ -134,10 +136,20 @@ export async function runConfigurationMigration(ctx: JobContext, input: Migratio
             overlay: scope.overlay,
             signal: ctx.signal,
           });
-          const receipt = await persistAndApplyProspectiveConfiguration(candidate, {
-            coordinatorMode: scope.overlay.coordinatorMode,
-            signal: ctx.signal,
-          });
+          const osmSettings = stage.kind === "migration" ? (plan as MigrationPlan).settings : {};
+          const receipt = await withOsmQuerySettingsWrite(
+            Object.keys(osmSettings),
+            () =>
+              persistAndApplyProspectiveConfiguration(candidate, {
+                coordinatorMode: scope.overlay.coordinatorMode,
+                signal: ctx.signal,
+              }),
+            (error) =>
+              processLogger.warn(
+                { err: error },
+                "OSM query settings could not be reloaded after the configuration migration",
+              ),
+          );
           let outcome: MigrationResult["outcome"];
           if (completeTrustedConfigurationApply(receipt.application)) {
             await ctx.checkpoint({

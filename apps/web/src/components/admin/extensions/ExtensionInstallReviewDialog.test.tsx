@@ -354,6 +354,7 @@ describe("the install review", () => {
         preview={previewWithGrants([
           "database-role:demo_writer",
           "platform-service:postgis",
+          "platform-service:overpass",
           "reachable-by-platform",
         ])}
         {...props}
@@ -364,6 +365,7 @@ describe("the install review", () => {
       screen.getByText("Get a database login named demo_writer in the platform database"),
     ).toBeInTheDocument();
     expect(screen.getByText("Connect to the platform service postgis")).toBeInTheDocument();
+    expect(screen.getByText(/regol-server or Overpass/)).toBeInTheDocument();
     expect(
       screen.getByText(
         "Services of different extensions on a shared network can reach each other.",

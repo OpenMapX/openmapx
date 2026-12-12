@@ -1,4 +1,4 @@
-import { createDataSourceResolver } from "@openmapx/integration-data-source/resolver";
+import { createAddressOnlyResolver } from "@openmapx/integration-data-source/resolver";
 import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { registerPlaceResolver } from "@openmapx/place-ids";
 import { createBorderCrossingDataSource } from "./data-source.js";
@@ -11,5 +11,5 @@ import { createBorderCrossingDataSource } from "./data-source.js";
 export function setup(ctx: HostIntegrationContext): void {
   const source = createBorderCrossingDataSource(ctx);
   ctx.registerMobilityDataSource(source);
-  registerPlaceResolver(source.id, createDataSourceResolver(source));
+  registerPlaceResolver(source.id, createAddressOnlyResolver(source));
 }

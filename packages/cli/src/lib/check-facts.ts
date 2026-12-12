@@ -66,6 +66,7 @@ export const DEEP_PROBES: Record<string, { port: number; path: string; expect?: 
     path: "/api/interpreter?data=%5Bout%3Ajson%5D%5Btimeout%3A25%5D%3Bnode(1)%3Bout%3B",
     expect: "elements",
   },
+  "regol-server": { port: 8080, path: "/api/status", expect: "slots available" },
   tileserver: { port: 8080, path: "/health" },
   pelias: { port: 4000, path: "/v1/place?ids=whosonfirst:locality:101748479" },
   [CORE_SERVICE_ID.api]: { port: 3001, path: "/health" },

@@ -184,8 +184,10 @@ profile/traffic build. Other build targets do not all share that cache behavior.
 MOTIS has no build target: the managed transit sync acquires its feeds, imports
 and probes a candidate and promotes it, including the first dataset on a fresh
 installation (see [Self-hosting transit engines](../guides/transit-engines.md)).
-Valhalla, Nominatim, and Overpass import within their service containers; they
-have no CLI build hook.
+Valhalla, Nominatim, Overpass and regol-server prepare data inside their
+containers. They have no CLI build hook. [regol-server](../guides/osm-data-queries.md#enabling-regol-server)
+reads one PBF directly and rebuilds after a relink. It needs no XML conversion
+and does not consume replication diffs.
 
 Nominatim and Overpass can then keep themselves current from a diff feed
 instead of a new extract. Both default to the planet feed, which suits only a
@@ -262,7 +264,7 @@ remain unknown until rebuilt or imported with current evidence. MOTIS also
 requires its candidate manifest and imported outputs.
 
 These checks describe prepared artifacts, rather than live routing or database
-health. Services such as Valhalla, Pelias, Nominatim, Photon and Overpass remain
+health. Services such as Valhalla, Pelias, Nominatim, Photon, Overpass and regol-server remain
 unknown when authoritative runtime evidence is unavailable. An inspection or
 permission failure is shown as unavailable; it is never presented as an empty
 successful inventory.
@@ -338,7 +340,7 @@ Import materializes private configuration offline from destination secrets,
 preserves slot aliases and does not inherit the source's successful health
 check. Stop both MOTIS slots on each host.
 
-Valhalla, Nominatim, and Overpass have no supported artifact-bundle workflow.
+Valhalla, Nominatim, Overpass and regol-server have no supported artifact-bundle workflow.
 Import applies the already-current generation's hardlink plan without rendering,
 pulling images or starting consumers. A nonempty plan needs Data Manager running.
 If publication commits but linking fails or remains unknown, keep consumers

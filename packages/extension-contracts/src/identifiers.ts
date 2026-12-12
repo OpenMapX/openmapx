@@ -111,6 +111,7 @@ const reservedIds = new Set([
   "poi-search",
   "postgis",
   "redis",
+  "regol-server",
   "restaurants",
   "reviews",
   "reviews-mangrove",

@@ -156,6 +156,20 @@ describe("junctionCacheKey", () => {
 });
 
 describe("mapJunctionWays", () => {
+  it("skips a clipped way and still maps the complete ways", () => {
+    const result = mapJunctionWays(
+      [
+        { ...APPROACH_WAY, id: 1, geometry: [...(APPROACH_WAY.geometry ?? []), null] },
+        APPROACH_WAY,
+        RAMP_WAY,
+      ],
+      point(),
+    );
+    expect(result.approach.map(({ wayId }) => wayId)).toEqual([APPROACH_WAY.id]);
+    expect(result.ramps.map(({ wayId }) => wayId)).toEqual([RAMP_WAY.id]);
+    expect(result.onMotorway).toBe(true);
+  });
+
   it("preserves travel-direction geometry for matching the incoming lane layout", () => {
     const result = mapJunctionWays([APPROACH_WAY], point());
     expect(nth(result.approach, 0).geometry).toEqual([
@@ -267,7 +281,7 @@ describe("mapJunctionWays", () => {
     const shifted = (element: OverpassWayElement, dLat: number): OverpassWayElement => ({
       ...element,
       id: element.id + 1000,
-      geometry: element.geometry?.map((node) => ({ lat: node.lat + dLat, lon: node.lon })),
+      geometry: element.geometry?.map((node) => node && { lat: node.lat + dLat, lon: node.lon }),
     });
     // ~25 m north: close enough to be matched to this point's trace, not the road.
     expect(mapJunctionWays([shifted(DOWNSTREAM_WAY, 0.000225)], mapped()).onMotorway).toBe(false);

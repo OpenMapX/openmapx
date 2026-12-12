@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { type AutocompleteResult, setOverpassUrl } from "@openmapx/core";
+import type { AutocompleteResult } from "@openmapx/core";
 import { type HostIntegrationContext, scalarQueries } from "@openmapx/integration-framework";
 import { registerPlaceResolver } from "@openmapx/place-ids";
 import {
@@ -58,12 +58,10 @@ export function setup(ctx: HostIntegrationContext): void {
     memCache.clear();
     unsubscribe?.();
   });
-  const overpass = ctx.getRequiredService("overpass");
   ctx.onActivate(() => {
     active = true;
     clearPlaceLookupCaches(cacheAvailable);
     setPlaceLookupNominatimUrl(ctx.resolvePlatformEndpoint("nominatim")?.url);
-    if (overpass?.url) setOverpassUrl(overpass.url);
   });
 
   // OSM primary-id dispatch: when a Place.id arrives as `osm:node/123`,

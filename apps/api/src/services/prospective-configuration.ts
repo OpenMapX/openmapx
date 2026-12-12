@@ -93,6 +93,7 @@ import {
   retainedStagedMigration,
   retainedStagedMigrationSource,
   stagedMigrationHasPlatform,
+  stagedMigrationOsmSettings,
   stagedMigrationPatch,
 } from "./configuration-migration/participant";
 import {
@@ -1285,6 +1286,7 @@ async function sourceFingerprint(context: AdministrativeConfigurationReadContext
     services: context.services.map((service) => service.manifest),
     integrations,
     env: context.env,
+    ...coreServices.savedOsmQuerySettings(context),
     files: administrativeConfigurationFileObservations(context),
     serviceRows: context.serviceRows,
     bindingRows: context.bindingRows,
@@ -1409,6 +1411,7 @@ async function mergeOverlay(
     services: context.services,
     integrations: context.integrations,
     env: context.env,
+    ...coreServices.savedOsmQuerySettings(context),
     bindingRows: context.bindingRows,
     bindingRevisionRows: context.bindingRevisionRows,
     integrationBindingSnapshot: Object.fromEntries(
@@ -1646,6 +1649,7 @@ export async function prepareProspectiveConfiguration(input: {
           ...(await withAdministrativeConfigurationReadScope(read, () =>
             buildConfigurationInput(read, platformIntent?.configuration ?? source.platform),
           )),
+          ...(overlay.purpose === "migration" ? stagedMigrationOsmSettings(writer) : {}),
           ...(selection?.kind === "selection"
             ? {
                 selectedRoots: selection.selectedRoots,

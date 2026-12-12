@@ -50,6 +50,7 @@ const BROWSER = [
   "./sharing-sdk",
   "./storage-keys",
   "./theme",
+  "./utils/platform-endpoints",
 ] as const;
 
 /** Exports only server processes, tooling and server components import. */
@@ -132,7 +133,6 @@ const SERVER = [
   "./utils/errors",
   "./utils/format",
   "./utils/geo-server",
-  "./utils/platform-endpoints",
   "./utils/tideExtrema",
   "./utils/timezone",
 ] as const;

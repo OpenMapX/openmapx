@@ -7,6 +7,7 @@ import {
 import { uuidv7 } from "@openmapx/core/ids/uuidv7";
 import { canonicalJson, protectedConfigurationServiceIdSchema } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
+import { isPlatformOrderedCapability } from "@openmapx/core/utils/platform-endpoints";
 import { sql } from "drizzle-orm";
 import {
   type ConfigurationMigrationDocument,
@@ -204,6 +205,12 @@ export async function prepareMigrationPlan(
     });
     for (const binding of document.bindings) {
       unique(`binding:${binding.integrationId}:${binding.capability}`);
+      if (isPlatformOrderedCapability(binding.capability)) {
+        denials.push(
+          `integration:${binding.integrationId}:${binding.capability}:BINDING_PLATFORM_ORDERED`,
+        );
+        continue;
+      }
       const integration = read.integrations.find((i) => i.id === binding.integrationId),
         service = read.services.find((s) => s.manifest.id === binding.serviceId);
       if (

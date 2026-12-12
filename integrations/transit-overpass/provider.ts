@@ -2,6 +2,7 @@ import type { BBox, OverpassNode } from "@openmapx/core";
 import { overpassQuerySafe } from "@openmapx/core";
 import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import type { TransitStop, TransportMode } from "@openmapx/mobility-core/transit";
+import { buildStopPositionQuery } from "./query.js";
 
 function tagsToModes(tags: Record<string, string>): TransportMode[] {
   const modes: TransportMode[] = [];
@@ -24,8 +25,7 @@ function tagsToModes(tags: Record<string, string>): TransportMode[] {
 }
 
 export async function getStops(bbox: BBox): Promise<TransitStop[]> {
-  const [w, s, e, n] = bbox;
-  const query = `[out:json][timeout:25];node["public_transport"="stop_position"](${s},${w},${n},${e});out body;`;
+  const query = buildStopPositionQuery(bbox);
 
   const data = await overpassQuerySafe(query, null);
   if (!data) return [];

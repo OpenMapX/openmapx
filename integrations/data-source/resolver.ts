@@ -13,7 +13,7 @@
  * stations use `s:`.
  */
 
-import { createPlace } from "@openmapx/core";
+import { createPlace, type Place } from "@openmapx/core";
 import type { MobilityDataSourceProvider, OsmIdentity } from "@openmapx/integration-framework";
 import { VEHICLE_ID_PREFIX } from "@openmapx/integration-framework/shared-mobility";
 import {
@@ -35,9 +35,24 @@ async function fetchIdentity(
 }
 
 export function createDataSourceResolver(provider: MobilityDataSourceProvider): PlaceResolver {
-  const scheme = provider.id;
-  const osmFilters = provider.meta.osmFilters;
+  const filters = provider.meta.osmFilters;
+  if (!filters) return createAddressOnlyResolver(provider);
+  return placeResolver(provider.id, async (value, lat, lng) => {
+    // Match identity locally, after fetching nearby OSM candidates.
+    const identity = await fetchIdentity(provider, value);
+    return lookupByOsmFilters(lat, lng, filters, `${provider.id}:${value}`, identity);
+  });
+}
 
+/** Providers without OSM matching never send an Overpass query. */
+export function createAddressOnlyResolver(provider: MobilityDataSourceProvider): PlaceResolver {
+  return placeResolver(provider.id);
+}
+
+function placeResolver(
+  scheme: string,
+  match?: (value: string, lat: number, lng: number) => Promise<Place | null>,
+): PlaceResolver {
   return async (value, ctx) => {
     // Resolver needs coordinates to run — the client always has them on
     // hand (the marker it clicked came with lat/lng in its feature props).
@@ -46,20 +61,7 @@ export function createDataSourceResolver(provider: MobilityDataSourceProvider): 
 
     const isVehicle = value.startsWith(VEHICLE_ID_PREFIX);
 
-    // When the provider supplies an identity for the item (operator / ref /
-    // network / brand), constrain the OSM snap to candidates that match it.
-    // Providers without an identity hint use an unconstrained nearest match;
-    // the gate inside `lookupByOsmFilters` ignores identity when none is passed.
-    const identity = osmFilters && !isVehicle ? await fetchIdentity(provider, value) : undefined;
-
-    // Providers without an OSM equivalent (webcams, scooters, …) skip the
-    // Overpass lookup and return an address-only Place so the panel can
-    // still show something sensible. Free-floating vehicles take the same
-    // path even when the provider's stations would normally snap to OSM.
-    let place =
-      osmFilters && !isVehicle
-        ? await lookupByOsmFilters(lat, lng, osmFilters, `${scheme}:${value}`, identity)
-        : null;
+    let place = match && !isVehicle ? await match(value, lat, lng) : null;
 
     // Skip the reverse-geocode fallback when the caller already has an
     // address — data-source items supply their own, and the client merge
