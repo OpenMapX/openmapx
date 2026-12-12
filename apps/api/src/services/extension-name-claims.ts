@@ -39,6 +39,7 @@ export interface NameClaim {
 }
 
 const CLAIM_LABELS: Record<ClaimKind, string> = {
+  extension: "Extension id",
   service: "Service id",
   integration: "Integration id",
   "database-role": "Database role",
@@ -106,7 +107,13 @@ export function extensionNameClaims(
         : VERIFIED_SOURCE,
     ]),
   );
-  const claims: NameClaim[] = [];
+  const claims: NameClaim[] = [
+    {
+      kind: "extension",
+      name: opts.manifest.id,
+      source: JSON.stringify([opts.sourceTrust, publisher]),
+    },
+  ];
   for (const [serviceId, source] of repositoryOf)
     claims.push({ kind: "service", name: serviceId, source });
   for (const integration of opts.manifest.integrations ?? [])
@@ -161,6 +168,10 @@ function claimRefusals(
     const label = `${CLAIM_LABELS[claim.kind]} "${claim.name}"`;
     if (row.extensionId !== extensionId)
       refusals.push(`${label} belongs to extension "${row.extensionId}"`);
+    else if (claim.kind === "extension" && row.source !== claim.source)
+      refusals.push(
+        `${label} has data from a different or unknown publisher. Install from the same source or purge the kept data first.`,
+      );
     else if (row.source !== claim.source)
       refusals.push(
         `${label} was installed by extension "${row.extensionId}" from ${row.source}; this manifest comes from ${claim.source}`,

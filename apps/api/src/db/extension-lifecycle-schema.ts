@@ -59,6 +59,7 @@ export const extensionSetting = pgTable(
 );
 
 export const EXTENSION_NAME_CLAIM_KINDS = [
+  "extension",
   "service",
   "integration",
   "database-role",

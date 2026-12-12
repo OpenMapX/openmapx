@@ -3,11 +3,11 @@ import { extensionAdminOperations } from "@openmapx/core/api-contracts";
 import type { services as coreServices } from "@openmapx/core/server";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../../db", () => ({ db: {} }));
+const where = vi.hoisted(() => vi.fn());
+vi.mock("../../db", () => ({ db: { select: () => ({ from: () => ({ where }) }) } }));
 
-const { assertExtensionIdRoutable, extensionNameClaims, publisherKey } = await import(
-  "../extension-name-claims"
-);
+const { assertNamesClaimable, assertExtensionIdRoutable, extensionNameClaims, publisherKey } =
+  await import("../extension-name-claims");
 const { ExtensionPreflightError } = await import("../extension-errors");
 
 type ExtensionManifest = coreServices.ExtensionManifest;
@@ -67,6 +67,7 @@ describe("extension name claims", () => {
       { kind: "database-role", name: "openconditions_contributions", source: "verified" },
       { kind: "database-role", name: "openconditions_ingest", source: "verified" },
       { kind: "database-schema", name: "conditions", source: "verified" },
+      { kind: "extension", name: "openconditions", source: '["verified","verified"]' },
       { kind: "integration", name: "crowd-reports", source: "verified" },
       { kind: "integration", name: "openconditions", source: "verified" },
       { kind: "service", name: "openconditions-contributions-api", source: "verified" },
@@ -80,11 +81,41 @@ describe("extension name claims", () => {
       serviceManifests,
     );
     expect(
-      claims.filter((claim) => claim.kind !== "integration").every((c) => c.source === repo),
+      claims
+        .filter((claim) => claim.kind !== "integration" && claim.kind !== "extension")
+        .every((c) => c.source === repo),
     ).toBe(true);
     expect(claims.find((claim) => claim.kind === "integration")?.source).toBe(
       "https://raw.githubusercontent.com/someone/thing",
     );
+  });
+
+  it("protects kept settings when a different publisher replaces every component", async () => {
+    const original = {
+      manifest: extension,
+      sourceTrust: "community" as const,
+      sourceUrl: manifestUrl,
+    };
+    where.mockResolvedValue(
+      extensionNameClaims(original, serviceManifests).map((claim) => ({
+        ...claim,
+        extensionId: extension.id,
+      })),
+    );
+    const manifest = {
+      ...extension,
+      services: [{ service: "replacement", repo: "https://github.com/other/new" }],
+      integrations: [],
+    };
+    const reinstall = (sourceUrl: string) =>
+      assertNamesClaimable(
+        extension.id,
+        extensionNameClaims({ ...original, manifest, sourceUrl }, new Map()),
+      );
+    await expect(reinstall(manifestUrl)).resolves.toBeUndefined();
+    await expect(
+      reinstall("https://raw.githubusercontent.com/other/new/main/extension.json"),
+    ).rejects.toThrow(/same source.*purge/i);
   });
 
   it("distinguishes inline publishers sharing a directory", () => {
@@ -104,7 +135,7 @@ describe("extension name claims", () => {
   it("claims no role or schema for a service whose manifest it was not given", () => {
     expect(
       extensionNameClaims(openConditionsVerified, new Map()).map((claim) => claim.kind),
-    ).toEqual(["integration", "integration", "service", "service"]);
+    ).toEqual(["extension", "integration", "integration", "service", "service"]);
   });
 
   it.each([

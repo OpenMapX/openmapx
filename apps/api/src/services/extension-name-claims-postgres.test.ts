@@ -174,6 +174,30 @@ dbDescribe("extension name claims on migrated PostgreSQL", () => {
     expect(await names.claimedExtensionIds()).toEqual(["openconditions"]);
   });
 
+  it("keeps the extension publisher until purge even with disjoint component names", async () => {
+    const id = "openconditions";
+    const publisher = { kind: "extension" as const, name: id, source: "original" };
+    await installedExtension(id);
+    await fixture.db.transaction((tx) => names.claimNames(tx, id, [...claims, publisher]));
+    await insertSetting(id, "relayToken");
+    await fixture.db.delete(schema.installedExtension).where(eq(schema.installedExtension.id, id));
+    const replacement = [
+      { ...publisher, source: "replacement" },
+      { kind: "service" as const, name: "fresh-service", source: otherRepo },
+    ];
+    await expect(names.assertNamesClaimable(id, replacement)).rejects.toThrow(
+      /same source.*purge/i,
+    );
+    await expect(
+      fixture.db.transaction((tx) => names.claimNames(tx, id, replacement)),
+    ).rejects.toThrow(/same source.*purge/i);
+    await fixture.db
+      .delete(schema.extensionSetting)
+      .where(eq(schema.extensionSetting.extensionId, id));
+    await fixture.db.transaction((tx) => names.releaseNameClaims(tx, id));
+    await expect(names.assertNamesClaimable(id, replacement)).resolves.toBeUndefined();
+  });
+
   it("frees the names when the claims are released", async () => {
     await fixture.db.transaction((tx) => names.claimNames(tx, "openconditions", claims));
     await fixture.db.transaction((tx) =>

@@ -1,10 +1,10 @@
 ---
-impacts: [security]
+impacts: [security, migration]
 ---
 
 ## What changes
 
-The API retries unfinished extension disables every five minutes, even when browsing the catalog postpones the next feed request. Updates that restore a retained secret declaration require confirmation.
+The API retries unfinished extension disables every five minutes, even when browsing the catalog postpones the next feed request. Updates that restore a retained secret declaration require confirmation. A database migration extends name claims to bind kept data to the extension publisher and trust level.
 
 ## Who is affected
 
@@ -12,4 +12,4 @@ Operators of installations with community extensions.
 
 ## Required action
 
-No manual retry is required. Check Activity for persistent failures and restore access to the operations agent if necessary.
+Reinstall from the original source or purge kept data before switching publishers. Purge permanently deletes that data. No manual retry is required. Check Activity for persistent failures and restore access to the operations agent if necessary.
