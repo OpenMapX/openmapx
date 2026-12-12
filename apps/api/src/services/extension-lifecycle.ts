@@ -26,6 +26,7 @@ import {
   capabilityEndpointSnapshot,
 } from "./capability-consumers";
 import { readCommunityServices } from "./community-repositories";
+import { assertExtensionActivated } from "./extension-activation";
 import { extensionRequirements } from "./extension-compatibility";
 import { removeExtensionData } from "./extension-data-removal";
 import { ExtensionPreflightError, REVOCATION_STORE_UNREADABLE_MESSAGE } from "./extension-errors";
@@ -474,7 +475,10 @@ async function enableExtensionNow(
     await ctx.setProgress(80);
     // Erasures requested while the extension was disabled run when its
     // integrations load.
-    if (integrationIds.length > 0) await reloadIntegrations();
+    if (integrationIds.length > 0) {
+      await reloadIntegrations();
+      await assertExtensionActivated(ctx, integrationIds);
+    }
   } catch (error) {
     // An operation whose outcome the agent has not settled yet is resumed with
     // the job, not undone.

@@ -9,11 +9,7 @@ import {
   installedIntegration,
   serviceRepository,
 } from "../db/schema";
-import {
-  failedIntegrationLoads,
-  heldBackIntegrationLoads,
-  reloadIntegrations,
-} from "../integration-host";
+import { reloadIntegrations } from "../integration-host";
 import { processLogger } from "../process-logger";
 import { actorUserIdOrNull } from "../utils/actor";
 import { dockerComposeAction } from "../utils/docker-compose";
@@ -41,6 +37,7 @@ import {
   removeServiceRepository,
   settleServiceRepository,
 } from "./community-repositories";
+import { assertExtensionActivated } from "./extension-activation";
 import { assertComponentOwnership } from "./extension-component-ownership";
 import {
   ExtensionDatabaseRefusedError,
@@ -1097,17 +1094,10 @@ async function installExtensionNow(
     const commit = async (r?: Awaited<ReturnType<typeof reloadIntegrations>>) => {
       if (r) {
         await ctx.log(`Reload complete: ${r.reloaded} reloaded, ${r.enabled} enabled`);
-        // The reload leaves out an installed integration whose code fails, or
-        // that this release cannot run, instead of failing; this change
-        // installed it, so the change fails. One the operator holds back is
-        // installed as asked; the job says so instead of claiming it runs.
-        const ids = integrationComponents.map(({ id }) => id);
-        const [failed] = failedIntegrationLoads(ids);
-        if (failed) throw new Error(`Integration ${failed.id} failed to load: ${failed.message}`);
-        for (const held of heldBackIntegrationLoads(ids)) {
-          if (held.loadState === "disabled") throw new Error(held.message);
-          await ctx.log(held.message);
-        }
+        await assertExtensionActivated(
+          ctx,
+          integrationComponents.map(({ id }) => id),
+        );
       }
       await ctx.setProgress(90);
 

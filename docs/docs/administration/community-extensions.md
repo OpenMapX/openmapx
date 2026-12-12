@@ -775,8 +775,8 @@ and remaining incompatible containers and retries unfinished disables.
 
 **Enable** starts it again as a job: it selects and starts the extension's
 required services, waits until they are healthy and loads its integrations.
-Enabling grants nothing new. When a service does not start or become healthy,
-the job removes what it started and leaves the extension disabled. Erasure
+Enabling grants nothing new. If a service fails to start or become healthy, or an integration is missing or fails setup,
+the job removes what it started and leaves the extension disabled. Safe mode deliberately defers integration loading. Erasure
 requests that arrived while it was disabled run once its integrations load.
 Enable is refused for an extension this OpenMapX version cannot run (update or
 uninstall it instead), and needs an acknowledgement for one a security advisory

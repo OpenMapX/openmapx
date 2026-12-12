@@ -202,6 +202,8 @@ vi.mock("../service-registry", () => ({
   initServiceRegistry: vi.fn(async () => undefined),
 }));
 vi.mock("../../integration-host", () => ({
+  failedIntegrationLoads: vi.fn(() => []),
+  heldBackIntegrationLoads: vi.fn(() => []),
   reloadIntegrations: vi.fn(async () => {
     state.order.push("reloadIntegrations");
     return { message: "ok", reloaded: 1, enabled: 1 };
@@ -220,7 +222,11 @@ vi.mock("../capability-consumers", () => ({
   }),
 }));
 
-import { reloadIntegrations } from "../../integration-host";
+import {
+  failedIntegrationLoads,
+  heldBackIntegrationLoads,
+  reloadIntegrations,
+} from "../../integration-host";
 import { writeAuditLog } from "../../utils/audit-log";
 import { dockerComposeAction } from "../../utils/docker-compose";
 import { JobObservationPending } from "../admin-job-failure";
@@ -1007,6 +1013,38 @@ describe("enableExtension", () => {
       ],
       expect.anything(),
     );
+  });
+
+  it.each(["setup", "import"] as const)(
+    "undoes enable after a resolved reload with failure during %s",
+    async (phase) => {
+      vi.mocked(failedIntegrationLoads).mockReturnValueOnce([
+        { id: "maps-overlay", phase, message: "unavailable" },
+      ]);
+      await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+        "maps-overlay",
+      );
+      expect(failedIntegrationLoads).toHaveBeenCalledWith(["maps-overlay"]);
+      expect(state.enabled.get("maps")).toBe(false);
+      expect(dockerComposeAction).toHaveBeenCalledWith("maps-tiles", "remove", expect.anything());
+      expect(resolveAttention).not.toHaveBeenCalled();
+    },
+  );
+
+  it("rejects disabled holds but honors safe mode on enable", async () => {
+    vi.mocked(heldBackIntegrationLoads).mockReturnValueOnce([
+      { id: "wx-forecast", loadState: "disabled", message: "still disabled" },
+    ]);
+    await expect(enableExtension(ctx, { id: "wx", actorId: "u1" })).rejects.toThrow(
+      "still disabled",
+    );
+    expect(state.enabled.get("wx")).toBe(false);
+    vi.mocked(heldBackIntegrationLoads).mockReturnValueOnce([
+      { id: "wx-forecast", loadState: "safe-mode", message: "safe mode" },
+    ]);
+    await enableExtension(ctx, { id: "wx", actorId: "u1" });
+    expect(state.enabled.get("wx")).toBe(true);
+    expect(ctx.log).toHaveBeenCalledWith("safe mode");
   });
 
   it("goes back to disabled when the integrations cannot be reloaded", async () => {
