@@ -3,78 +3,30 @@ import { describe, expect, it } from "vitest";
 import { buildOsmQueryCorpus } from "./osm-query-corpus.ts";
 
 const corpusPath = new URL("./osm-query-corpus.json", import.meta.url);
-// A blocklist of known unsupported constructs, not a proof of grammar coverage.
-// regol-server executes every corpus entry in the Part B5 / D6 runtime gates.
-const blockedConstructs = [
-  ["way-node recursion", /node\s*\(w[.)]/, "node(w.roads);"],
-  ["downward recursion", />\s*;/, ">;"],
-  ["upward recursion", /<\s*;/, "<;"],
-  ["direct element IDs", /\b(?:rel|relation|node|way|nwr|area)\s*\(\s*\d+\s*\)/, "nwr(123);"],
-  ["area tag selectors", /\barea\s*\[/, 'area["name"="Neuss"];'],
-  ["is_in", /\bis_in\b/, "is_in(51.2,6.7);"],
-  ["map_to_area", /\bmap_to_area\b/, "map_to_area;"],
-  ["foreach", /\bforeach\b/, "foreach(out;);"],
-  ["convert", /\bconvert\b/, "convert item ::=::;"],
-  ["make", /\bmake\b/, "make item count=count(nodes);"],
-  ["polygon filters", /\(\s*poly\s*:/, 'node(poly:"51.2 6.7 51.3 6.7 51.2 6.8");'],
-  ["newer filters", /\(\s*newer\b/, 'node(newer:"2026-01-01T00:00:00Z");'],
-  ["changed filters", /\(\s*changed\b/, 'node(changed:"2026-01-01T00:00:00Z");'],
-  ["user filters", /\(\s*user\b/, 'node(user:"example");'],
-  ["metadata output", /\bout\b[^;]*\bmeta\b/, "out meta;"],
-  ["skeleton output", /\bout\b[^;]*\bskel\b/, "out skel;"],
-  ["quadtile output", /\bout\b[^;]*\bqt\b/, "out body qt;"],
-  [
-    "id evaluator in if",
-    /\(\s*if\s*:[^;]*\bid\s*\(\s*\)/,
-    "node(if: count_tags() > 0 && id() > 1);",
-  ],
-] as const;
-
-// Quoted keys and values can contain any of the words above, so blank them before matching.
+// Navigation and winter sports cannot expand ways to untagged vertices
+// without feature records. Hiking uses (id:...) instead of a bare numeric ID.
+// The pinned regol-server runs the complete corpus in CI.
+const incompatible = /\bnode\s*\(\s*w[.)]|>\s*;|\b(?:rel|relation|node|way|nwr)\s*\(\s*\d+\s*\)/;
 const withoutQuotedStrings = (ql: string) => ql.replace(/"(?:[^"\\]|\\.)*"/g, '""');
-
-const isBlocked = (ql: string) =>
-  blockedConstructs.some(([, pattern]) => pattern.test(withoutQuotedStrings(ql)));
 
 describe("OSM query corpus", () => {
   it("corpus file is current", () => {
     expect(JSON.parse(readFileSync(corpusPath, "utf8"))).toEqual(buildOsmQueryCorpus());
   });
 
-  it("contains none of the known unsupported constructs", () => {
-    for (const entry of buildOsmQueryCorpus()) {
-      for (const [label, pattern] of blockedConstructs) {
-        expect(withoutQuotedStrings(entry.ql), `${entry.id}: ${label}`).not.toMatch(pattern);
-      }
+  it("avoids standalone way-node expansion and bare ID selectors", () => {
+    for (const { id, ql } of buildOsmQueryCorpus()) {
+      expect(withoutQuotedStrings(ql), id).not.toMatch(incompatible);
     }
   });
 
-  it.each(blockedConstructs)("blocklist rejects %s", (_label, pattern, sample) => {
-    expect(withoutQuotedStrings(sample)).toMatch(pattern);
+  it.each(["node(w.roads);", ">;", "relation(123);"])("rejects %s", (ql) => {
+    expect(withoutQuotedStrings(ql)).toMatch(incompatible);
   });
 
-  it.each([
-    "node(50,6,52,7);",
-    'node["is_in"="Neuss"];',
-    'node["brand"="make"];',
-    'node["name"~"foreach|convert"];',
-    'node["name"="A (user) note"];',
-    'node["name"="Way out meta"];',
-    'way["area"="yes"];',
-  ])("blocklist accepts %s", (ql) => {
-    expect(isBlocked(ql)).toBe(false);
-  });
-
-  it.each(["rel", "relation", "node", "way", "nwr", "area"])(
-    "blocks direct %s ID selectors",
-    (type) => {
-      expect(isBlocked(`${type}(123);`)).toBe(true);
-    },
-  );
-
-  it("blocks a direct id evaluator as well as one after another function call", () => {
-    expect(isBlocked("node(if: id() > 1);")).toBe(true);
-    expect(isBlocked("node(if: count_tags() > 0 && id() > 1);")).toBe(true);
+  it("ignores quoted text and allows set intersections, ID filters and output modifiers", () => {
+    const ql = String.raw`node.alerts(w.roads);relation(id:123)["name"="A \"node(w.roads);\" >; relation(123)"];out skel qt;`;
+    expect(withoutQuotedStrings(ql)).not.toMatch(incompatible);
   });
 
   it("hiking entry uses a route relation inside the fixture area", () => {
