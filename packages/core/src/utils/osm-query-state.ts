@@ -1,5 +1,5 @@
 // HTTP clients need the live permission without importing unrelated provider URLs.
-import { PublicOverpassDisabledError } from "../http/safe-fetch-error";
+import { PublicOverpassDisabledError, PublicOverpassRedirectError } from "../http/safe-fetch-error";
 import { publicOverpassHost } from "../places/overpass/fallback";
 import { serviceNetworkAlias } from "../services/core-service-ids";
 
@@ -30,7 +30,7 @@ export function assertPublicOverpassAllowed(url: string): void {
 export function assertOverpassRedirectAllowed(from: string, to: string): void {
   if (publicOverpassHost(from) || publicOverpassHost(to)) {
     assertPublicOverpassAllowed(to);
-    throw new Error("Public Overpass redirect refused");
+    throw new PublicOverpassRedirectError();
   }
 }
 

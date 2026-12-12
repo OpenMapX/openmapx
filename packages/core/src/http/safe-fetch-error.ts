@@ -20,6 +20,14 @@ export class PublicOverpassDisabledError extends HttpDestinationError {
   }
 }
 
+/** A redirect to or from a public Overpass host, refused whatever the switch says. */
+export class PublicOverpassRedirectError extends HttpDestinationError {
+  constructor() {
+    super();
+    this.message = "Public Overpass redirect refused";
+  }
+}
+
 /** Safe metadata for non-success HTTP responses; deliberately excludes their body and request headers. */
 export class SafeFetchHttpError extends Error {
   readonly status: number;
