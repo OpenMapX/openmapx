@@ -25,6 +25,7 @@ import {
 } from "react";
 import { paramsWithoutDeepLink } from "@/lib/deepLink";
 import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
+import { scopeRecentHistory } from "@/stores/recentSearchStore";
 import { useStopSearchStore } from "@/stores/stopSearchStore";
 
 type SettledSessionAuthority = {
@@ -63,7 +64,9 @@ export function SessionAuthorityBoundary({ children }: { children: ReactNode }) 
   const signedIn = Boolean(session?.user);
   const authorityKey = signedIn ? sessionAuthorityKey(session) : null;
 
-  const authority = sessionOwner(state) === undefined ? undefined : authorityKey;
+  const owner = sessionOwner(state);
+  useLayoutEffect(() => scopeRecentHistory(owner), [owner]);
+  const authority = owner === undefined ? undefined : authorityKey;
   const [previousAuthority, setPreviousAuthority] = useState<
     typeof authority | typeof initialLookup
   >(isPending && !signedIn ? initialLookup : authority);

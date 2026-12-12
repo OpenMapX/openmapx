@@ -174,7 +174,10 @@ Saved labels behave like other places. A link can include the name, coordinates
 and map view, including when shared. Before a new session takes over, the app
 clears the selection, search, place details, directions and remembered view,
 and replaces the current map URL. This also applies when the server confirms
-sign-out after an offline session. Earlier browser history entries remain.
+sign-out after an offline session. Recent search text and coordinate destinations
+share one account marker. The app clears both lists on an account change or
+sign-out and waits for a confirmed owner before reading or saving them in
+browser storage. Earlier browser history entries remain.
 
 Account deletion revokes pending saved-place writes across tabs. It asks the
 active worker to disable recent map storage and drain pending writes. Without
