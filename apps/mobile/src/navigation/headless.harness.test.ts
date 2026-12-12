@@ -1,4 +1,5 @@
 import type { GroundMobileSession } from "@openmapx/core/navigation";
+import { nth } from "../testing/nth";
 import {
   createFakePhone,
   driveStraightRoute,
@@ -10,6 +11,7 @@ import {
   straightRoutePoint,
 } from "./testing/foregroundHarness";
 import {
+  FIXTURE_FINGERPRINT,
   transitItineraryFixture,
   transitStartPackageFixture,
 } from "./transit/testing/transitFixture";
@@ -102,7 +104,7 @@ describe("a process the system started for a location batch", () => {
     headless = await foreground.relaunchHeadless();
     await headless.deliver([rawFix(headless.phone.clock, straightRoutePoint(1))]);
 
-    const reopened = await startForegroundHarness({ phone: headless.phone });
+    const reopened = await headless.openApp();
     headless.phone.clock.advance(1_000);
     // The background task's own choice: the visible app's composition, now that it exists.
     await headless.deliver([rawFix(headless.phone.clock, straightRoutePoint(2))]);
@@ -113,50 +115,107 @@ describe("a process the system started for a location batch", () => {
 });
 
 describe("a refresh in flight when the visible app takes over", () => {
-  it("is left to finish, so the rotated token is kept and no attempt is spent", async () => {
-    foreground = await startForegroundHarness();
-    foreground.phone.network.respond = async (url) =>
-      url.includes(REFRESH_PATH)
-        ? Response.json({ data: { itinerary: transitItineraryFixture() } })
-        : Response.json({ data: { stops: [] } });
-    await foreground.start(transitStartPackageFixture());
-    await foreground.elapse(5_000);
+  it.each(["guiding", "grant-revoked", "suspended", "disposed"] as const)(
+    "commits the rotated token and uses only current ports after takeover (%s)",
+    async (state) => {
+      const device = createFakePhone();
+      device.clock.advance(Date.parse("2026-08-09T08:20:00Z") - device.clock.now());
+      foreground = await startForegroundHarness({ phone: device });
+      foreground.phone.network.respond = async (url) =>
+        url.includes(REFRESH_PATH)
+          ? Response.json({ data: { itinerary: transitItineraryFixture() } })
+          : Response.json({ data: { stops: [] } });
+      const { sessionId } = await foreground.start(transitStartPackageFixture());
+      await foreground.command(
+        "transit.action",
+        {
+          type: "board",
+          legIndex: 1,
+          expectedPhase: "walking",
+          actionId: "board",
+          itineraryFingerprint: FIXTURE_FINGERPRINT,
+        },
+        { sessionId },
+      );
+      await foreground.elapse(5_000);
+      const first = nth([...device.notifications.scheduled.values()], 0);
+      expect(first.triggerAtMs).toBe(Date.parse("2026-08-09T08:37:00Z"));
 
-    headless = await foreground.relaunchHeadless();
-    const { phone } = headless;
-    let answer: (response: Response) => void = () => {};
-    phone.network.respond = (url) =>
-      url.includes(REFRESH_PATH)
-        ? new Promise<Response>((resolve) => {
-            answer = resolve;
-          })
-        : Promise.resolve(Response.json({ data: { stops: [] } }));
-    const before = phone.network.requests.filter((url) => url.includes(REFRESH_PATH)).length;
-    for (let tick = 0; tick < 8; tick += 1) {
-      phone.clock.advance(5_000);
-      await headless.coordinator.handleLocationBatch({ locations: [] });
-      await headless.coordinator.settle();
-    }
-    expect(phone.network.requests.filter((url) => url.includes(REFRESH_PATH)).length).toBe(
-      before + 1,
-    );
+      headless = await foreground.relaunchHeadless();
+      const { phone } = headless;
+      let answer: (response: Response) => void = () => {};
+      phone.network.respond = (url) =>
+        url.includes(REFRESH_PATH)
+          ? new Promise<Response>((resolve) => {
+              answer = resolve;
+            })
+          : Promise.resolve(Response.json({ data: { stops: [] } }));
+      const before = phone.network.requests.filter((url) => url.includes(REFRESH_PATH)).length;
+      for (let tick = 0; tick < 8; tick += 1) {
+        phone.clock.advance(5_000);
+        await headless.coordinator.handleLocationBatch({ locations: [] });
+        await headless.coordinator.settle();
+      }
+      expect(phone.network.requests.filter((url) => url.includes(REFRESH_PATH)).length).toBe(
+        before + 1,
+      );
 
-    // The user opens the app: its composition registers and the headless one goes.
-    const reopened = await startForegroundHarness({ phone });
-    answer(
-      Response.json({
-        data: { itinerary: { ...transitItineraryFixture(), refreshToken: "tok_after_takeover" } },
-      }),
-    );
-    await headless.settle();
+      if (state === "grant-revoked") phone.notifications.granted = false;
+      if (state === "suspended") phone.location.running = false;
+      // Register the visible app on this process's executor, disposing the old owner.
+      const reopened = await headless.openApp();
+      try {
+        await reopened.navigation.recovery.reconcile("active");
+        if (state === "disposed") reopened.navigation.dispose();
+        const itinerary = transitItineraryFixture();
+        nth(itinerary.legs, 1).endTime = "2026-08-09T08:42:00Z";
+        const beforeAnswer = reopened.sent.length;
+        answer(
+          Response.json({
+            data: { itinerary: { ...itinerary, refreshToken: "tok_after_takeover" } },
+          }),
+        );
+        await headless.settle();
 
-    const session = await reopened.session();
-    expect(session?.kind === "transit" && session.payload.refreshToken).toBe("tok_after_takeover");
-    expect(session?.kind === "transit" && session.payload.refresh).toMatchObject({
-      status: "ready",
-      attempts: 0,
-    });
-    expect(session?.kind === "transit" && session.payload.refresh.ambiguousAttempts).toBeFalsy();
-    reopened.navigation.dispose();
-  });
+        const session = await reopened.session();
+        expect(session?.kind === "transit" && session.payload.refreshToken).toBe(
+          "tok_after_takeover",
+        );
+        expect(session?.kind === "transit" && session.payload.refresh).toMatchObject({
+          status: "ready",
+          attempts: 0,
+        });
+        expect(
+          session?.kind === "transit" && session.payload.refresh.ambiguousAttempts,
+        ).toBeFalsy();
+        const updates = reopened.sent.slice(beforeAnswer);
+        if (state === "disposed") {
+          expect(updates).toEqual([]);
+          expect(phone.notifications.scheduled.get(first.id)).toEqual(first);
+          return;
+        }
+        if (state === "guiding") {
+          expect(phone.notifications.scheduled.size).toBe(1);
+          expect(phone.notifications.scheduled.get(first.id)?.triggerAtMs).toBe(
+            Date.parse("2026-08-09T08:39:00Z"),
+          );
+        } else {
+          expect(phone.notifications.scheduled.size).toBe(0);
+        }
+        expect(updates).toHaveLength(1);
+        expect(updates[0]).toMatchObject({
+          type: "snapshot.update",
+          payload: {
+            snapshot: {
+              revision: session?.revision,
+              alightAlertAvailability: state === "guiding" ? "scheduled" : "unavailable",
+            },
+          },
+        });
+        expect(JSON.stringify(updates)).not.toContain("tok_after_takeover");
+      } finally {
+        reopened.navigation.dispose();
+      }
+    },
+  );
 });

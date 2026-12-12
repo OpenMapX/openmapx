@@ -540,9 +540,14 @@ let messageCounter = 0;
 export async function startForegroundHarness(
   options: HarnessOptions = {},
 ): Promise<ForegroundHarness> {
-  const phone = options.phone ?? createFakePhone();
   // A new process: nothing composed before survives except the phone itself.
   resetCoordinatorCache();
+  return openForegroundHarness(options);
+}
+
+/** Opening an already running headless process retains its repository and executor. */
+async function openForegroundHarness(options: HarnessOptions): Promise<ForegroundHarness> {
+  const phone = options.phone ?? createFakePhone();
   Object.defineProperty(globalThis, "fetch", {
     configurable: true,
     writable: true,
@@ -673,6 +678,7 @@ export async function startForegroundHarness(
 /** A process the operating system started for location batches, with no app. */
 export interface HeadlessHarness {
   phone: FakePhone;
+  openApp(): Promise<ForegroundHarness>;
   coordinator: NavigationCoordinator;
   /**
    * Delivers a batch as the background task does: to the visible app's
@@ -708,6 +714,10 @@ export async function startHeadlessHarness(options: HarnessOptions = {}): Promis
   return {
     phone,
     coordinator,
+    openApp() {
+      phone.app.setVisible(true);
+      return openForegroundHarness({ ...options, phone });
+    },
     async deliver(locations) {
       if (!phone.location.running) return false;
       const owner = foregroundCoordinator() ?? coordinator;

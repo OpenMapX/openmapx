@@ -32,7 +32,7 @@ import { currentPlatform } from "../platform/currentPlatform";
 import { type Database, getDatabase } from "../storage/database";
 import { createCoordinator } from "./createCoordinator";
 import { createRemoteWork } from "./createRemoteWork";
-import { registerForegroundCoordinator } from "./foregroundCoordinator";
+import { foregroundCoordinator, registerForegroundCoordinator } from "./foregroundCoordinator";
 import { GroundCoastingScheduler } from "./ground/GroundCoastingScheduler";
 import { GroundReferenceService } from "./ground/GroundReferenceService";
 import { GroundRerouteService } from "./ground/GroundRerouteService";
@@ -327,7 +327,7 @@ export async function createForegroundNavigation(
   let navigating = false;
   let heldByRecovery = false;
   const reportNavigating = (value: boolean) => {
-    if (value === navigating || (value && heldByRecovery)) return;
+    if (disposed || value === navigating || (value && heldByRecovery)) return;
     navigating = value;
     options.onNavigatingChanged(value);
   };
@@ -411,6 +411,7 @@ export async function createForegroundNavigation(
       },
       publish: {
         snapshot: async (immediate) => {
+          if (disposed) return;
           await publish?.port.snapshot(immediate);
           const active = repositoryRef ? await repositoryRef.loadActive(now()) : null;
           // With no row the session ended, which `onSessionEnded` reports.
@@ -448,6 +449,7 @@ export async function createForegroundNavigation(
     repository,
     reconcileSurface: () => reconcileNavigationSurface(repository),
     send: (type, payload) => {
+      if (disposed) return false;
       const outcome = options.send(type, payload);
       return outcome === "sent" || outcome === "queued";
     },
@@ -457,9 +459,10 @@ export async function createForegroundNavigation(
     repository,
     reroute: rerouteService,
     transitRefresh: new TransitRefreshService({ apiOrigin: options.apiOrigin, now }),
-    applyTransitRefresh: async (outcome) => {
-      if (!disposed) await coordinator.applyTransitRefresh(outcome);
-    },
+    // Only the answer carries the replacement token. Hand it to the current
+    // owner on the shared queue, or still commit it if no live ports remain.
+    applyTransitRefresh: (outcome) =>
+      (foregroundCoordinator() ?? coordinator).applyTransitRefresh(outcome),
     applyReroute: (outcome) => coordinatorRef?.applyReroute(outcome) ?? Promise.resolve(),
     references: referenceService,
     applyReferences: (outcome) => coordinatorRef?.applyReferences(outcome) ?? Promise.resolve(),
