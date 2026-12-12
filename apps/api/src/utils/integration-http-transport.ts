@@ -4,6 +4,7 @@ import {
   resolveFetchConnectionAddresses,
 } from "@openmapx/core/http/safe-download";
 import { HttpDestinationError } from "@openmapx/core/http/safe-fetch-error";
+import { assertPublicOverpassAllowed } from "@openmapx/core/utils/platform-endpoints";
 import type { ResponseOptions } from "@openmapx/integration-framework";
 
 const DEFAULT_MAX_REDIRECTS = 8;
@@ -26,6 +27,7 @@ export async function assertIntegrationHttpDestination(
   signal?: AbortSignal,
 ) {
   try {
+    assertPublicOverpassAllowed(url);
     const parsed = new URL(url);
     if (parsed.username || parsed.password) throw new HttpDestinationError();
     return await resolveFetchConnectionAddresses(

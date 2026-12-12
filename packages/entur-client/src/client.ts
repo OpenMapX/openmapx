@@ -1,4 +1,5 @@
 import type { DocumentTypeDecoration } from "@graphql-typed-document-node/core";
+import { PublicOverpassDisabledError } from "@openmapx/core/http/safe-fetch-error";
 import { parseHttpDateMs, parseRetryAfterMs } from "@openmapx/core/retry-after";
 import type {
   HttpClient,
@@ -310,6 +311,8 @@ export function createEnturClient(options: EnturClientOptions): EnturClient {
       if (callerSignal.aborted)
         throw new EnturRequestError("abort", undefined, { cause: callerSignal.reason });
       if (timeout.signal.aborted) throw new EnturRequestError("timeout");
+      if (error instanceof PublicOverpassDisabledError)
+        throw new EnturRequestError("overpass-disabled");
       if (isEnturRequestError(error)) throw error;
       throw new EnturRequestError("unavailable");
     } finally {

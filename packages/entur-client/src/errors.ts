@@ -4,6 +4,7 @@ export type EnturRequestErrorKind =
   | "policy"
   | "quota"
   | "cooldown"
+  | "overpass-disabled"
   | "unavailable"
   | "http"
   | "graphql"
