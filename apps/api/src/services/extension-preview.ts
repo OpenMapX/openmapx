@@ -441,7 +441,8 @@ export async function readReviewState(manifest: ExtensionManifest): Promise<Revi
       .filter((setting) => {
         if (!setting.secret) return false;
         const previous = installedManifest?.config?.find((entry) => entry.key === setting.key);
-        if (!previous?.secret) return false;
+        if (!previous?.secret)
+          return stored.some((row) => row.key === setting.key && row.ciphertext != null);
         const recipients = new Set(previous.targets.map(fingerprintJson));
         return setting.targets.some((target) => !recipients.has(fingerprintJson(target)));
       })

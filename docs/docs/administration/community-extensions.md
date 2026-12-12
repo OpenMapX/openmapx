@@ -273,7 +273,7 @@ Without `--confirmation`, an update is queued directly. Before making any change
 the job refuses an update that adds a grant, a host port, a required setting,
 a new recipient of an existing secret or an integration. It also refuses an
 update that adds API or browser code to an integration that had none. The failure names what was added, including the
-keys of secrets with new recipients. A change of trust level is a publisher change
+keys of secrets with new recipients. Restoring a retained secret after a version that omitted it or declared it as plain also requires confirmation. A change of trust level is a publisher change
 and is refused even with confirmation. With `--confirmation`, the update is checked
 against that review before it is queued. A recipient is a component and field
 or a capability. Check all targets before confirming. By default an update first takes a

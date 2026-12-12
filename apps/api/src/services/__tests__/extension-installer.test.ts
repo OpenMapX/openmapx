@@ -1029,7 +1029,7 @@ describe("installExtension", () => {
       component: `service:${service}`,
       key: "SVC_TOKEN",
     }));
-    const setting = { key: "token", secret: true, targets };
+    const setting = { key: "token", secret: true, generated: true, targets };
     installedState.manifest = {
       ...TWO_REPO_MANIFEST,
       services: TWO_REPO_MANIFEST.services.slice(0, 1),
@@ -1063,6 +1063,11 @@ describe("installExtension", () => {
         confirmation: undefined,
       }),
     ).rejects.toThrow(/integrations: intg-one.*secret recipients: token/);
+    await expect(installExtension(makeCtx(), { ...opts, confirmation: undefined })).rejects.toThrow(
+      "secret recipients: token",
+    );
+    // An intervening version dropped the declaration but kept the generated value.
+    installedState.manifest = { ...installedState.manifest, config: [] };
     await expect(installExtension(makeCtx(), { ...opts, confirmation: undefined })).rejects.toThrow(
       "secret recipients: token",
     );
