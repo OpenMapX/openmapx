@@ -673,7 +673,9 @@ cleared:
 - **A backup create, restore, delete or prune failed**: the most recent run of
   that operation failed.
 - **No backup for N days**: no restorable instance backup is newer than 48
-  hours while the schedule is on; critical after seven days.
+  hours while the schedule is on; critical after seven days. A failed
+  integrity check excludes that backup from the latest restorable timestamp
+  and from stale and expiry warnings.
 - **The newest backup expires on … and nothing newer exists**: the newest
   restorable instance backup is more than 36 hours old and expires within three
   days, or within half the retention period when that is shorter.

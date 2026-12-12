@@ -6,7 +6,8 @@ impacts: [security, operator-action]
 
 Recovery stops if a backup directory name disagrees with its manifest.
 Foreign backups remain available for manual recovery and no longer count
-as local protection or qualify for managed off-host copies. Copy retries
+as local protection or qualify for managed off-host copies. A backup with a
+failed integrity check no longer clears a stale-backup warning. Copy retries
 can shorten sidecar expiry for an identical payload. Versioned S3 targets
 must expire noncurrent versions within one day.
 
