@@ -22,9 +22,11 @@ The `openmapx` launcher runs the command-line tools from an OpenMapX image. It g
 ```bash
 mkdir -m 700 "$HOME/openmapx"
 cd "$HOME/openmapx"
-docker pull ghcr.io/openmapx/ops-agent:main
-image=$(docker image inspect --format '{{index .RepoDigests 0}}' ghcr.io/openmapx/ops-agent:main)
-docker run --rm --entrypoint /sbin/tini "$image" -- node /app/apps/ops-agent/dist/cli.mjs \
+tag=ghcr.io/openmapx/ops-agent:main
+docker pull "$tag"
+image=$(docker image inspect --format '{{index .RepoDigests 0}}' "$tag")
+docker run --rm --entrypoint /sbin/tini "$image" -- \
+  node /app/apps/ops-agent/dist/cli.mjs \
   launcher print --image "$image" > openmapx.new &&
   grep -Fx "BOOTSTRAP_IMAGE='$image'" openmapx.new &&
   sudo install -m 0755 openmapx.new /usr/local/bin/openmapx

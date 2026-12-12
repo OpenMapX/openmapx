@@ -140,8 +140,43 @@ const config: Config = {
       copyright: `Copyright © ${new Date().getFullYear()} OpenMapX`,
     },
     prism: {
-      theme: prismThemes.github,
-      darkTheme: prismThemes.dracula,
+      // Maintain at least 4.5:1 contrast for commands, flags and comments.
+      theme: {
+        plain: prismThemes.github.plain,
+        styles: [
+          {
+            types: ['comment', 'prolog', 'doctype', 'cdata'],
+            style: {color: '#5c646d', fontStyle: 'italic'},
+          },
+          {types: ['string', 'attr-value'], style: {color: '#a41556'}},
+          {
+            types: [
+              'entity',
+              'url',
+              'symbol',
+              'number',
+              'boolean',
+              'variable',
+              'constant',
+              'property',
+              'regex',
+              'inserted',
+            ],
+            style: {color: '#086961'},
+          },
+          {types: ['atrule', 'keyword', 'attr-name', 'selector'], style: {color: '#075ba0'}},
+          {types: ['function', 'deleted', 'tag'], style: {color: '#b3293b'}},
+          {types: ['function-variable'], style: {color: '#6f42c1'}},
+        ],
+      },
+      darkTheme: {
+        ...prismThemes.dracula,
+        styles: [
+          ...prismThemes.dracula.styles,
+          {types: ['comment'], style: {color: '#a4b2d8'}},
+          {types: ['deleted'], style: {color: '#ff8585'}},
+        ],
+      },
       additionalLanguages: ['bash', 'json', 'yaml', 'sql', 'diff', 'nginx', 'docker'],
     },
   } satisfies Preset.ThemeConfig,
