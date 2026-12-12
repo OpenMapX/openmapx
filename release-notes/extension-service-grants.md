@@ -181,7 +181,7 @@ installed extension already provides warns about it.
 
 Install OpenConditions `0.9.0` from the extension store. This is the first
 version that requests the required grants. Follow the
-[OpenConditions installation instructions](openconditions-extension.md)
+[OpenConditions installation instructions](../docs/docs/administration/community-extensions.md#installing-openconditions)
 for a fresh setup and the settings to keep or remove.
 
 ### Other changes

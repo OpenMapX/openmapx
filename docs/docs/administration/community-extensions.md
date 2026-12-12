@@ -269,10 +269,10 @@ openmapx extensions preview <id> --session-file "$SESSION"
 openmapx extensions update <id> --confirmation <fingerprint> --session-file "$SESSION"
 ```
 
-Without `--confirmation`, an update is queued directly, and its job refuses it,
-before anything changes, when it adds a grant, a host port, a required
-setting, a new recipient of an existing secret or an integration, adds code that runs in the API or in the browser to
-an integration that had none. The failure names what was added, including the
+Without `--confirmation`, an update is queued directly. Before making any changes,
+the job refuses an update that adds a grant, a host port, a required setting,
+a new recipient of an existing secret or an integration. It also refuses an
+update that adds API or browser code to an integration that had none. The failure names what was added, including the
 keys of secrets with new recipients. A change of trust level is a publisher change
 and is refused even with confirmation. With `--confirmation`, the update is checked
 against that review before it is queued. A recipient is a component and field
@@ -750,8 +750,8 @@ A storage or refresh error is not evidence that the catalog is empty.
   extension first, then install the new version. Updates must keep the original
   publisher. For an inline community entry, the full catalog URL identifies
   that publisher. The default catalog keeps the same publisher across latest,
-  pinned and fallback reads. An override uses its own URL. If another source takes over the same ID, restore the original
-  source before updating. Confirmation cannot override a publisher change.
+  pinned and fallback reads. An override uses its own URL. If another source
+  takes over the same ID, restore the original source before updating. Confirmation cannot override a publisher change.
 - **Settings** of an extension are entered in its install or update review.
   Afterwards, **Settings** on its row under **Installed** opens them; the API
   route is `PUT /api/admin/extensions/<id>/settings` (with an `Idempotency-Key`
