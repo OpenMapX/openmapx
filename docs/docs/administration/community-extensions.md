@@ -141,7 +141,7 @@ verified under the same rules as above.
 
 ## Browsing and installing
 
-Open **Extensions** in the admin panel. It has three tabs:
+Open **Extensions** in the admin panel. It has four tabs.
 
 - **Browse**: cards for every extension in the merged catalog, with search and
   filters by trust tier and component type. Each card shows the trust badge, the
@@ -163,6 +163,8 @@ Open **Extensions** in the admin panel. It has three tabs:
   direct manifest URLs and every artifact or service repository declared by an
   extension. The sources you add are stored in the database and are part of
   database backups.
+- **Local integrations** lists standalone and CLI-installed integrations, even
+  when the catalog is unavailable. Check ownership before removing an integration.
 
 Select an entry, inspect the preview and confirm the installation. For an
 extension outside a catalog, use **Install from URL** with its `extension.json`
