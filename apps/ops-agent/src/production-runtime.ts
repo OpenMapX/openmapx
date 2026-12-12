@@ -126,7 +126,6 @@ export function productionBackupReads(runtime: OpsRuntime): {
 
 /** Release resolution runs under the configuration generation writer. */
 function installReleaseCapabilityBoundary(
-  runtime: OpsRuntime,
   rootDir: string,
   infraDir: string,
   base: AdministrativeReleaseEffects,
@@ -148,12 +147,6 @@ function installReleaseCapabilityBoundary(
         throw error.cause;
       throw error;
     }
-  };
-  // The agent cannot establish that a checkout CLI will remain available.
-  runtime["release.clear"] = async () => {
-    throw Error(
-      "Only a source checkout can clear release pins. Run pnpm openmapx compose release --clear from the checkout.",
-    );
   };
   return {
     ...base,
@@ -396,7 +389,6 @@ export async function createProductionOpsRuntime(
     claims: backupClaims,
   });
   const releaseEffects = installReleaseCapabilityBoundary(
-    runtime,
     options.rootDir,
     options.stack.infraDir,
     createDefaultReleaseEffects(options.rootDir, options.releaseRuntimeOptions),
