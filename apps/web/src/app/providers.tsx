@@ -14,6 +14,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AdminDraftRoot } from "@/lib/admin/AdminDraftProvider";
 import { ImpersonationBanner } from "../components/admin/ImpersonationBanner";
+import { AccountCleanupNotice } from "../components/auth/AccountCleanupNotice";
 import { AuthPromptHost } from "../components/auth/AuthPromptHost";
 import { MutationErrorNotice } from "../components/MutationErrorNotice";
 import { SavedPlacesMirror } from "../components/pwa/SavedPlacesMirror";
@@ -106,6 +107,7 @@ function PhoneProviders({ children }: { children: React.ReactNode }) {
       {/* Outside the session boundary: a refused session refreshes the session,
           which remounts the private tree, and the notice must outlive that. */}
       <MutationErrorNotice />
+      <AccountCleanupNotice />
       <AdminDraftRoot>
         <SessionAuthorityBoundary>
           <KeypairSessionGuard />
