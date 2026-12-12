@@ -1,6 +1,6 @@
 "use client";
 
-import { useDebouncedCallback, useNavigationStore, useOverlayExclusion } from "@openmapx/core";
+import { useNavigationStore, useOverlayExclusion } from "@openmapx/core";
 import {
   contributorKey,
   contributorsForField,
@@ -27,6 +27,7 @@ import { useGeoJsonSourceDataBridge } from "@/integration-api/map/useGeoJsonSour
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
 import { useMapOverlayInteraction } from "@/integration-api/map/useMapOverlayInteraction";
 import { useOverlayMinZoom } from "@/integration-api/overlay/overlayZoomGate";
+import { useOverlayInForeground } from "@/integration-api/overlay/useOverlayInForeground";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { isFreshVehicleObservation } from "./freshness";
@@ -109,6 +110,7 @@ function interpolateBearing(
 /** Prepare receipt ownership once per snapshot update, never inside the animation loop. */
 export function prepareVehicleTransition(previous: ParsedVehicle, target: ParsedVehicle) {
   const fields = ["lat", "lng", "bearing", "speed"] as const;
+  if (fields.every((field) => previous[field] === target[field])) return () => target;
   const same = (
     a: ReturnType<typeof snapshotContributors>,
     b: ReturnType<typeof snapshotContributors>,
@@ -274,8 +276,20 @@ function buildGeoJson(features: Map<string, VehicleFeature>) {
   };
 }
 
-function buildFeatureMap(vehicles: ParsedVehicle[]): Map<string, VehicleFeature> {
-  return new Map(vehicles.map((vehicle) => [vehicle.id, toFeature(vehicle)]));
+function buildFeatureMap(
+  vehicles: ParsedVehicle[],
+  features: WeakMap<ParsedVehicle, VehicleFeature>,
+): Map<string, VehicleFeature> {
+  const next = new Map<string, VehicleFeature>();
+  for (const vehicle of vehicles) {
+    let feature = features.get(vehicle);
+    if (!feature) {
+      feature = toFeature(vehicle);
+      features.set(vehicle, feature);
+    }
+    next.set(vehicle.id, feature);
+  }
+  return next;
 }
 
 function buildSourceDiff(
@@ -292,18 +306,32 @@ function buildSourceDiff(
 
   for (const [id, feature] of next) {
     const previousFeature = previous.get(id);
-    if (previousFeature) {
-      update.push({
-        id,
-        newGeometry: feature.geometry,
-        addOrUpdateProperties: Object.entries(feature.properties).map(([key, value]) => ({
-          key,
-          value,
-        })),
-      });
-    } else {
+    if (!previousFeature) {
       add.push(feature);
+      continue;
     }
+    if (previousFeature === feature) continue;
+    const [lng, lat] = feature.geometry.coordinates;
+    const [oldLng, oldLat] = previousFeature.geometry.coordinates;
+    const moved = lng !== oldLng || lat !== oldLat;
+    const changed = [];
+    for (const key of Object.keys(feature.properties) as Array<
+      keyof VehicleFeature["properties"]
+    >) {
+      const value = feature.properties[key];
+      if (value !== previousFeature.properties[key]) changed.push({ key, value });
+    }
+    // A snapshot can switch back from field-specific credit to one receipt.
+    const removed =
+      previousFeature.properties._mapFieldAttributions !== undefined &&
+      feature.properties._mapFieldAttributions === undefined;
+    if (!moved && !changed.length && !removed) continue;
+    update.push({
+      id,
+      ...(moved ? { newGeometry: feature.geometry } : {}),
+      ...(changed.length ? { addOrUpdateProperties: changed } : {}),
+      ...(removed ? { removeProperties: ["_mapFieldAttributions"] } : {}),
+    });
   }
 
   if (remove.length === 0 && add.length === 0 && update.length === 0) return null;
@@ -467,6 +495,9 @@ export function LiveTransitLayer() {
   const popupVehicleIdRef = useRef<string | null>(null);
   const animationFrameRef = useRef<number | null>(null);
   const renderVehiclesRef = useRef<ParsedVehicle[]>([]);
+  // Stationary vehicles retain identity throughout an animation. Reuse
+  // their serialized credits without retaining completed frames.
+  const features = useRef(new WeakMap<ParsedVehicle, VehicleFeature>());
   const sourceFeaturesRef = useRef<Map<string, VehicleFeature>>(new Map());
   const { publish: publishGeoJson, beginRequest } = useGeoJsonSourceDataBridge({
     mapRef,
@@ -500,70 +531,19 @@ export function LiveTransitLayer() {
       const map = mapRef.current;
       if (!map) return;
 
-      const nextFeatures = buildFeatureMap(vehicles);
       const previousFeatures = sourceFeaturesRef.current;
-      const data = buildGeoJson(nextFeatures);
-
-      if (previousFeatures.size === 0) {
-        publishGeoJson([{ sourceId: SOURCE_ID, data }]);
-        sourceFeaturesRef.current = nextFeatures;
-        return;
-      }
-
-      const diff = buildSourceDiff(previousFeatures, nextFeatures);
-      if (!diff) return;
-
-      publishGeoJson([{ sourceId: SOURCE_ID, data, update: diff }]);
+      // The layer descriptor already installs an empty collection.
+      if (!vehicles.length && !previousFeatures.size) return;
+      const nextFeatures = buildFeatureMap(vehicles, features.current);
+      const diff = previousFeatures.size
+        ? buildSourceDiff(previousFeatures, nextFeatures)
+        : undefined;
       sourceFeaturesRef.current = nextFeatures;
+      if (diff === null) return;
+      publishGeoJson([{ sourceId: SOURCE_ID, data: buildGeoJson(nextFeatures), update: diff }]);
     },
     [mapRef, publishGeoJson],
   );
-
-  const fetchSnapshot = useCallback(async () => {
-    const map = mapRef.current;
-    if (!map || !layerVisible) return;
-    const request = beginRequest();
-
-    if (map.getZoom() < minFetchZoom) {
-      cancelAnimation();
-      setLoading(false);
-      setSnapshot({ vehicles: [], alerts: [] });
-      commitRenderVehicles([]);
-      return;
-    }
-
-    const bounds = map.getBounds();
-    const url =
-      `${env.apiUrl}/api/integrations/overlay-live-transit/snapshot` +
-      `?south=${bounds.getSouth()}&west=${bounds.getWest()}` +
-      `&north=${bounds.getNorth()}&east=${bounds.getEast()}`;
-
-    setLoading(true);
-    try {
-      const res = await fetch(url, { signal: request.signal });
-      if (!request.isCurrent() || !res.ok) return;
-      const data = (await res.json()) as LiveTransitSnapshot;
-      if (!request.isCurrent()) return;
-      setSnapshot(data);
-      setLastUpdated(Date.now());
-    } catch {
-      // silent
-    } finally {
-      if (request.isLatest()) setLoading(false);
-    }
-  }, [
-    beginRequest,
-    cancelAnimation,
-    commitRenderVehicles,
-    env.apiUrl,
-    layerVisible,
-    mapRef,
-    minFetchZoom,
-    setLastUpdated,
-    setLoading,
-  ]);
-
-  const debouncedFetchSnapshot = useDebouncedCallback(fetchSnapshot, 250);
 
   const handleClick = useCallback(
     ({ features }: MapOverlayInteractionEvent) => {
@@ -721,21 +701,81 @@ export function LiveTransitLayer() {
     setVehicleCounts(parsedVehicles.length, filteredVehicles.length);
   }, [filteredVehicles.length, parsedVehicles, setAvailableFilters, setVehicleCounts]);
 
+  const poll = useOverlayInForeground(layerVisible && mapReady);
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !layerVisible) return;
+    if (!map || !poll) return;
 
-    void fetchSnapshot();
-    map.on("moveend", debouncedFetchSnapshot);
-    const timer = window.setInterval(() => {
-      void fetchSnapshot();
-    }, POLL_MS);
+    // Recheck retained observations before awaiting a possibly offline
+    // refresh. A long pause must not animate from expired positions.
+    setSnapshot((previous) => {
+      if (!previous) return previous;
+      const vehicles = previous.vehicles.filter((v) => isFreshVehicleObservation(v.updatedAt));
+      return vehicles.length === previous.vehicles.length ? previous : { ...previous, vehicles };
+    });
+    let cancelRequest: (() => void) | undefined;
+    const fetchSnapshot = async () => {
+      const request = beginRequest();
+      cancelRequest = request.cancel;
 
-    return () => {
-      map.off("moveend", debouncedFetchSnapshot);
-      window.clearInterval(timer);
+      if (map.getZoom() < minFetchZoom) {
+        cancelAnimation();
+        setLoading(false);
+        setSnapshot({ vehicles: [], alerts: [] });
+        commitRenderVehicles([]);
+        return;
+      }
+
+      const bounds = map.getBounds();
+      const url =
+        `${env.apiUrl}/api/integrations/overlay-live-transit/snapshot` +
+        `?south=${bounds.getSouth()}&west=${bounds.getWest()}` +
+        `&north=${bounds.getNorth()}&east=${bounds.getEast()}`;
+
+      setLoading(true);
+      try {
+        const res = await fetch(url, { signal: request.signal });
+        if (!request.isCurrent() || !res.ok) return;
+        const data = (await res.json()) as LiveTransitSnapshot;
+        if (!request.isCurrent()) return;
+        setSnapshot(data);
+        setLastUpdated(Date.now());
+      } catch {
+        // silent
+      } finally {
+        if (request.isLatest()) setLoading(false);
+      }
     };
-  }, [debouncedFetchSnapshot, fetchSnapshot, layerVisible, mapReady, mapRef]);
+
+    let moving: number | undefined;
+    const refresh = () => {
+      window.clearTimeout(moving);
+      void fetchSnapshot();
+    };
+    const onMoveEnd = () => {
+      window.clearTimeout(moving);
+      moving = window.setTimeout(refresh, 250);
+    };
+    refresh();
+    map.on("moveend", onMoveEnd);
+    const timer = window.setInterval(refresh, POLL_MS);
+    return () => {
+      map.off("moveend", onMoveEnd);
+      window.clearInterval(timer);
+      window.clearTimeout(moving);
+      cancelRequest?.();
+    };
+  }, [
+    beginRequest,
+    cancelAnimation,
+    commitRenderVehicles,
+    env.apiUrl,
+    poll,
+    mapRef,
+    minFetchZoom,
+    setLastUpdated,
+    setLoading,
+  ]);
 
   useEffect(() => {
     return () => {

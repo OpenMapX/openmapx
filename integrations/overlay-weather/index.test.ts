@@ -215,6 +215,16 @@ describe("radar tiles after the metadata expires", () => {
     };
   }
 
+  it("checks recent frames only when the current metadata cannot authorize the tile", async () => {
+    const radar = radarSetup();
+    expect(await radar.tile("/v2/radar/1")).toBe(200);
+    const reads = vi.spyOn(radar.cache, "get");
+    expect(await radar.tile("/v2/radar/1")).toBe(200);
+    expect(reads).not.toHaveBeenCalledWith("weather:radar:recent-frames");
+    expect(await radar.tile("/v2/radar/unknown")).toBe(400);
+    expect(reads).toHaveBeenCalledWith("weather:radar:recent-frames");
+  });
+
   it("fetches the metadata again instead of failing the tile", async () => {
     const radar = radarSetup();
     expect(await radar.tile("/v2/radar/1")).toBe(200);

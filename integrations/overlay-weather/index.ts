@@ -78,10 +78,6 @@ const RADAR_FRAME_RETENTION_S = 2 * 60 * 60;
 /** Two hours of ten-minute frames plus nowcasts, with room to spare. */
 const MAX_RECENT_RADAR_FRAMES = 64;
 
-function framePaths(meta: RadarMeta): string[] {
-  return [...meta.past, ...meta.nowcast].map((frame) => frame.path);
-}
-
 const ALLOWED_OWM_LAYERS = [
   "temp_new",
   "clouds_new",
@@ -206,13 +202,16 @@ export function setup(ctx: HostIntegrationContext): void {
         return;
       }
 
-      const recent = await ctx.cache.get<RecentRadarFrames>(RADAR_RECENT_FRAMES_KEY);
-      const oldest = Date.now() / 1000 - RADAR_FRAME_RETENTION_S;
-      const allowed =
-        framePaths(meta).includes(framePath) ||
-        (recent?.host === meta.host &&
+      const current = (frame: RadarFrame) => frame.path === framePath;
+      let allowed = meta.past.some(current) || meta.nowcast.some(current);
+      if (!allowed) {
+        const recent = await ctx.cache.get<RecentRadarFrames>(RADAR_RECENT_FRAMES_KEY);
+        const oldest = Date.now() / 1000 - RADAR_FRAME_RETENTION_S;
+        allowed =
+          recent?.host === meta.host &&
           Array.isArray(recent.frames) &&
-          recent.frames.some((frame) => frame.path === framePath && frame.time >= oldest));
+          recent.frames.some((frame) => current(frame) && frame.time >= oldest);
+      }
       if (!allowed) {
         reply.status(400).send({ error: "Invalid radar frame path" });
         return;
