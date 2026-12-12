@@ -764,6 +764,8 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     // is ambiguous, so never delete the directory after attempting publication;
     // a serializer error comes before that decision and removes the directory.
     assertForward();
+    const problem = coreServices.finishedInstanceProblem(manifest);
+    if (problem) throw new Error(problem);
     const serializedManifest = serializeBackupManifest(manifest);
     publicationAttempted = true;
     publishSerializedManifest(join(backupDir, "manifest.json"), serializedManifest);

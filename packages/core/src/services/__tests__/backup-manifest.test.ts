@@ -41,6 +41,36 @@ const withComponent = (index: number, change: Record<string, unknown>) => {
 };
 
 describe("backup manifest format 1", () => {
+  it("refuses incomplete instance backups and duplicate restore targets", () => {
+    const manifest = parseBackupManifest(read("backup-manifest-format-1.json"), "fixture");
+    for (const kind of ["database", "recovery-kit", "extension-state"]) {
+      expect(
+        fullRestoreRefusal({
+          ...manifest,
+          components: manifest.components.filter((c) => c.kind !== kind),
+        }),
+      ).toContain(kind);
+    }
+    expect(fullRestoreRefusal({ ...manifest, databaseMigration: null })).toContain("migration");
+    for (const c of manifest.components) {
+      expect(
+        fullRestoreRefusal({
+          ...manifest,
+          components: [...manifest.components, { ...c, file: "other.dump" }],
+        }),
+      ).not.toBeNull();
+      if (c.kind === "database")
+        expect(
+          fullRestoreRefusal({
+            ...manifest,
+            components: manifest.components.map((x) =>
+              x === c ? { ...c, postgresDb: "other" } : x,
+            ),
+          }),
+        ).toContain("database");
+    }
+  });
+
   it("keeps the committed fixtures byte for byte", () => {
     for (const [name, digest] of Object.entries(PINNED_FIXTURE_DIGESTS)) {
       const bytes = rawFixture(name as keyof typeof PINNED_FIXTURE_DIGESTS);

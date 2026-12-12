@@ -414,6 +414,8 @@ async function extractIntoStore(
       (options.sidecar.sha256 !== fileSha256 || options.sidecar.manifestSha256 !== manifestSha256)
     )
       throw new Error(SIDECAR_MISMATCH_MESSAGE);
+    const problem = coreServices.finishedInstanceProblem(manifest);
+    if (problem) throw new Error(problem);
     assertValidBackupName(manifest.name);
     const expiresAt = coreServices.backupRetentionExpiry(
       manifest.createdAt,

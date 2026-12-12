@@ -571,7 +571,7 @@ async function addBackup(name: string, options: BackupOptions = {}) {
       options.release === undefined
         ? { release: "v1.0.0", manifestDigest: MANIFEST_DIGEST, ociDigest: OCI_DIGEST }
         : options.release,
-    databaseMigration: null,
+    databaseMigration: { tag: null, when: 2000 },
     keys: {
       secretsKey: sha256(keys.secretsKey),
       erasureJournalKey: sha256(keys.erasureJournalKey),

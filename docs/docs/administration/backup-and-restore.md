@@ -127,6 +127,12 @@ or Compose project, verify that these targets match the deployment you intend to
 restore. A recorded volume name is not an automatic migration to a newly named
 volume.
 
+An instance backup must contain exactly one dump of the `openmapx` database
+on `postgis`, its migration metadata, one recovery kit and one extension-state
+archive. Creation, import and full restore refuse incomplete instances and
+duplicate restore targets. Unknown component kinds remain available for
+inspection and prevent full restore.
+
 ### Rebuildable data the database dump leaves out
 
 The `postgis` dump keeps every data set data-manager has published: the search
@@ -897,8 +903,10 @@ host: without them, you cannot fetch a copy after losing the host.
 
 ### Download, export and import
 
-Protect backup storage against writes by others. Use Object Lock or write-once
-storage where available. Recovery restores archive contents as supplied,
+Protect backup storage against writes by others. Restrict write access on
+the active target. For independently retained copies, use Object Lock or
+write-once storage where available within your retention period. The managed
+S3 target requires deletion for expiry and refuses locked buckets. Recovery restores archive contents as supplied,
 including secrets and settings. Encryption protects confidentiality and the
 digests detect damage. Neither authenticates who created a replacement archive
 and sidecar. Supplying `--identity` requires encrypted input.

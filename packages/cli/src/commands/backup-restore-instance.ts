@@ -1539,6 +1539,8 @@ export async function restoreInstance(
         input.releaseRepository ?? coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
     };
     const backup = readStoredBackup(infraDir, input.name);
+    const problem = coreServices.finishedInstanceProblem(backup.manifest);
+    if (problem) throw new Error(problem);
     const switched = await switchToBackupRelease(input, deps, backup);
     if (switched !== null) return switched;
     let launcherContainerId: string | null = null;
