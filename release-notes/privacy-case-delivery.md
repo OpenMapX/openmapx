@@ -4,7 +4,7 @@ impacts: [migration, security, operator-action]
 
 ## What changes
 
-Assisted requests reject conflicting account IDs. Downloads stop if a case is refused during collection. Open extension tasks keep the case active and its retention holds in place. Extension export failures log fixed causes including a separate timeout code, and managed timeline exports limit family invitations to the sender and recipient.
+Assisted requests reject conflicting account IDs. If a conflict blocks a download, the user sees a message asking them to contact the operator. Downloads stop if a case is refused during collection. Open extension tasks keep the case active and its retention holds in place. Extension export failures log fixed causes including a separate timeout code, and managed timeline exports limit family invitations to the sender and recipient.
 
 ## Who is affected
 

@@ -210,8 +210,9 @@ You can still supply an email address alongside an account link. For older
 cases with an encrypted account ID and a link still present at upgrade time,
 the migration stores a digest of the case ID and linked account ID. If the
 IDs conflict, downloads return HTTP 409 (`SUBJECT_LOCATOR_CONFLICT`), even
-if the account is later deleted. Verify the subject independently and
-respond manually.
+if the account is later deleted. The self-service message asks the person
+to contact the operator without revealing account details. Verify the subject
+independently and respond manually.
 
 If the linked account was deleted before the upgrade, OpenMapX cannot check
 for a conflict. Manually verify the subject and exact account ID before
