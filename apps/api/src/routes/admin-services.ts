@@ -200,6 +200,10 @@ function presentBackupInventory(inventory: BackupInventory, target: TargetView |
           }
         : {}),
       ...(backup.checks !== undefined ? { checks: backup.checks } : {}),
+      ...(backup.foreign !== undefined ? { foreign: backup.foreign } : {}),
+      ...(backup.incompatibleKeys !== undefined
+        ? { incompatibleKeys: backup.incompatibleKeys }
+        : {}),
       ...(backup.restorable !== undefined ? { restorable: backup.restorable } : {}),
       ...(backup.extensions !== undefined ? { extensions: backup.extensions } : {}),
       serviceCount: backup.serviceCount,
@@ -1380,6 +1384,15 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       reply.status(409);
       return {
         error: `Backup '${name}' is corrupt and cannot be copied: ${backup.corruptReason ?? "unknown reason"}`,
+      };
+    }
+
+    if (backup.foreign || backup.incompatibleKeys) {
+      reply.status(409);
+      return {
+        error: backup.foreign
+          ? `Backup ${name} belongs to another instance`
+          : `Backup ${name} requires another key set`,
       };
     }
 

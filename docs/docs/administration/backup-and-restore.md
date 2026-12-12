@@ -349,7 +349,8 @@ Imported backups remain available for manual recovery. The inventory treats
 a missing or different instance UUID as foreign. New manifests record the
 host UUID, and import checks it against the recovery kit for instance backups.
 Backups with incompatible or unreadable live keys are also excluded from
-automatic use. These backups use disk space and still expire,
+automatic use. The admin inventory exposes both flags and the copy action
+refuses these backups before queuing a job. These backups use disk space and still expire,
 but do not count toward local replacements, automatic copies, weekly restore
 tests or backup health.
 
@@ -888,7 +889,7 @@ on every other manifest field, including creation time, components and
 their digests. A second SHA-256 digest binds the parsed manifest without
 `expiresAt` to the original manifest checksum and all other sidecar fields.
 This lets retries detect damaged metadata even for encrypted copies.
-Older sidecars require an exact manifest digest match. Neither object is
+Every version 1 sidecar requires this digest. Neither object is
 rewritten. An incomplete pair or a conflicting manifest stops the copy before
 pruning. Check both versions and secure a good copy before removing the
 damaged pair or choosing a new backup name. The sidecar holds the instance id, the backup's name, times, scope,

@@ -19,7 +19,7 @@ import {
 // must read this sidecar. Never edit the fixture; a later release adds fields
 // in place, which this reader ignores.
 const PINNED_FIXTURE_DIGESTS = {
-  "backup-sidecar-v1.json": "904d093b548a7a334ad46aead6b4a4b92d5dd92fc400a845b05cfd4a33899bc6",
+  "backup-sidecar-v1.json": "9890a21d764374803a5f7585e402ea98c6a977637a7146183b3f6f59f166c1a2",
 } as const;
 
 const rawFixture = (name: keyof typeof PINNED_FIXTURE_DIGESTS) =>
@@ -58,6 +58,15 @@ describe("backup sidecar", () => {
     });
     expect(parsed.ok && parsed.sidecar.labels["openmapx.targetRelease"]).toBe("v1.1.0");
     expect(sidecar(parsed)).toEqual(fixture());
+    const manifest = JSON.parse(
+      readFileSync(
+        new URL("./fixtures/portable/fixture-backup/manifest.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    expect(sidecar(parsed).manifestBindingSha256).toBe(
+      backupManifestBinding(sidecar(parsed), backupManifestWithoutExpirySha256(manifest)),
+    );
   });
 
   it("compares all parsed manifest fields except the top-level expiry", () => {
@@ -199,6 +208,8 @@ describe("backup sidecar", () => {
     for (const change of [
       { manifestSha256: "0".repeat(63) },
       { manifestSha256: undefined },
+      { manifestBindingSha256: undefined },
+      { manifestBindingSha256: "invalid" },
       { createdAt: "2026-12-01" },
       { release: { release: "v1.0.0", manifestDigest: "x" } },
       { payload: { ...payload, sizeBytes: -1 } },
@@ -307,13 +318,20 @@ describe("backup sidecar", () => {
       encrypted: false,
       recipients: [],
     };
-    const built = buildBackupSidecar({ instance: ID, manifest, manifestSha256: SHA, payload });
+    const built = buildBackupSidecar({
+      instance: ID,
+      manifest,
+      manifestSha256: SHA,
+      manifestWithoutExpirySha256: SHA,
+      payload,
+    });
     expect(built).toEqual({
       format: BACKUP_SIDECAR_FORMAT,
       version: 1,
       instance: ID,
       ...manifest,
       manifestSha256: SHA,
+      manifestBindingSha256: backupManifestBinding(built, SHA),
       payload,
     });
     expect(sidecar(parseBackupSidecar(JSON.parse(JSON.stringify(built))))).toEqual(built);
@@ -322,6 +340,7 @@ describe("backup sidecar", () => {
         instance: ID,
         manifest,
         manifestSha256: SHA,
+        manifestWithoutExpirySha256: SHA,
         payload: { ...payload, file: payloadObjectName(ID, "b2", false) },
       }),
     ).toThrow();

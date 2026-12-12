@@ -21,6 +21,8 @@ export type ListAdminServiceBackups200BackupsItem = {
   labels?: ListAdminServiceBackups200BackupsItemLabels;
   components?: ListAdminServiceBackups200BackupsItemComponentsItem[];
   checks?: ListAdminServiceBackups200BackupsItemChecks;
+  foreign?: boolean;
+  incompatibleKeys?: boolean;
   restorable?: boolean;
   extensions?: ListAdminServiceBackups200BackupsItemExtensionsItem[];
   /**

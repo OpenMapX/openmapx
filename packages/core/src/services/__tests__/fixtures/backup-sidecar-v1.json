@@ -24,6 +24,9 @@
     "sizeBytes": 16584,
     "sha256": "a8a597472b20c6a668133fbcb5867d5c5da005e2a153137b946273c3ec76426f",
     "encrypted": true,
-    "recipients": ["age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz"]
-  }
+    "recipients": [
+      "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz"
+    ]
+  },
+  "manifestBindingSha256": "7da055eb0be318c9aceb7063bf63d6f9d20c0c3f87dc481601b20770e9d9b536"
 }

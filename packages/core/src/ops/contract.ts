@@ -1319,6 +1319,7 @@ const backupInventoryEntry = z
       entry.formatVersion !== BACKUP_FORMAT_VERSION ||
       entry.release === undefined ||
       entry.manifestDigest === undefined ||
+      entry.manifestWithoutExpirySha256 === undefined ||
       entry.scope === undefined ||
       entry.labels === undefined ||
       entry.components === undefined ||

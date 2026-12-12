@@ -495,7 +495,9 @@ describe("handleBackupCopyJob", () => {
       ),
       lastModified: previous.createdAt,
     });
-    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/different manifest/);
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(
+      /Cannot verify the sidecar/,
+    );
     expect(state.runs).toHaveLength(2);
   });
 

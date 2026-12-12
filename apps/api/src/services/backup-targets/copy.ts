@@ -189,7 +189,7 @@ async function upload(
     opened = await openBackupStream(name, signal);
     if (opened.manifest.name !== name)
       throw new Error(`The agent opened ${opened.manifest.name} for ${name}`);
-    if (opened.manifestSha256 !== manifestDigest)
+    if (!manifestWithoutExpirySha256 || opened.manifestSha256 !== manifestDigest)
       throw new Error(`Backup ${name} changed before copying`);
     const expected = opened.contentLength;
     const file = services.payloadObjectName(instanceId, name, opened.encrypted);

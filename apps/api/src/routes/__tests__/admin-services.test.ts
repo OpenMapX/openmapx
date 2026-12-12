@@ -1063,6 +1063,7 @@ describe("backup administration", () => {
           release: null,
         },
         manifestSha256: "a".repeat(64),
+        manifestWithoutExpirySha256: "d".repeat(64),
         payload: {
           file: coreServices.payloadObjectName(INSTANCE, name, true),
           sizeBytes: 99,
@@ -1214,6 +1215,20 @@ describe("backup administration", () => {
       });
       expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
     });
+
+    it.each(["foreign", "incompatibleKeys"])(
+      "shows %s in inventory and refuses the copy before enqueueing",
+      async (marker) => {
+        enableTarget();
+        const inventory = listing(local("nightly", { [marker]: true }));
+        mockExecuteAndWait.mockResolvedValueOnce(inventory).mockResolvedValueOnce(inventory);
+        const body = (await app.inject({ method: "GET", url: "/admin/services/backups" })).json();
+        expect.soft(body.backups[0][marker]).toBe(true);
+        const response = await app.inject(copyRequest());
+        expect.soft(response.statusCode).toBe(409);
+        expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+      },
+    );
 
     it("refuses a copy body with fields", async () => {
       enableTarget();

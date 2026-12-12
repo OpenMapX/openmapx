@@ -1011,6 +1011,7 @@ describe("ops contract", () => {
       { ...usable, formatVersion: undefined },
       { ...usable, release: undefined },
       { ...usable, manifestDigest: undefined },
+      { ...usable, manifestWithoutExpirySha256: undefined },
       { ...usable, manifestWithoutExpirySha256: "invalid" },
       { ...usable, scope: undefined },
       { ...usable, labels: undefined },

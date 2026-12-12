@@ -54,7 +54,7 @@ export interface BackupSidecar {
   release: { release: string; manifestDigest: string; ociDigest: string | null } | null;
   /** SHA-256 of the manifest bytes the payload starts with. */
   manifestSha256: string;
-  manifestBindingSha256?: string;
+  manifestBindingSha256: string;
   payload: {
     file: string;
     sizeBytes: number;
@@ -107,7 +107,7 @@ const sidecarSchema = z.object({
     })
     .nullable(),
   manifestSha256: sha256Schema,
-  manifestBindingSha256: sha256Schema.optional(),
+  manifestBindingSha256: sha256Schema,
   payload: z.object({
     file: z.string().regex(TARGET_OBJECT_NAME_PATTERN),
     sizeBytes: z.number().int().min(0).safe(),
@@ -250,11 +250,11 @@ export function buildBackupSidecar(input: {
   instance: string;
   manifest: BackupExportManifest;
   manifestSha256: string;
-  manifestWithoutExpirySha256?: string;
+  manifestWithoutExpirySha256: string;
   payload: BackupSidecar["payload"];
 }): BackupSidecar {
   const { manifest } = input;
-  const sidecar: BackupSidecar = {
+  const metadata: Omit<BackupSidecar, "manifestBindingSha256"> = {
     format: BACKUP_SIDECAR_FORMAT,
     version: BACKUP_SIDECAR_VERSION,
     instance: input.instance,
@@ -274,11 +274,13 @@ export function buildBackupSidecar(input: {
     manifestSha256: input.manifestSha256,
     payload: { ...input.payload, recipients: [...input.payload.recipients] },
   };
-  if (input.manifestWithoutExpirySha256)
-    sidecar.manifestBindingSha256 = backupManifestBinding(
-      sidecar,
-      input.manifestWithoutExpirySha256,
-    );
+  const sidecar = {
+    ...metadata,
+    manifestBindingSha256: backupManifestBinding(
+      metadata,
+      sha256Schema.parse(input.manifestWithoutExpirySha256),
+    ),
+  };
   sidecarObjectName(sidecar.instance, sidecar.name);
   const parsed = parseBackupSidecar(sidecar);
   if (!parsed.ok) throw new Error(`Cannot write the backup sidecar: ${parsed.reason}`);

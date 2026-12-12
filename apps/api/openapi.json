@@ -137898,6 +137898,12 @@
                             ],
                             "additionalProperties": false
                           },
+                          "foreign": {
+                            "type": "boolean"
+                          },
+                          "incompatibleKeys": {
+                            "type": "boolean"
+                          },
                           "restorable": {
                             "type": "boolean"
                           },

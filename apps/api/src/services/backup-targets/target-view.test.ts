@@ -56,6 +56,7 @@ function sidecar(
       release: null,
     },
     manifestSha256: "a".repeat(64),
+    manifestWithoutExpirySha256: "d".repeat(64),
     payload: {
       file: services.payloadObjectName(ME, name, encrypted),
       sizeBytes: 2048,

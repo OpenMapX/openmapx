@@ -46,6 +46,7 @@ function sidecar(instance: string, name: string, createdAt: string): services.Ba
       release: null,
     },
     manifestSha256: "a".repeat(64),
+    manifestWithoutExpirySha256: "d".repeat(64),
     payload: {
       file: services.payloadObjectName(instance, name, false),
       sizeBytes: 1,
