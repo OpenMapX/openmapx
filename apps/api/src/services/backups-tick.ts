@@ -45,7 +45,7 @@ import {
 import { planLocalCountRetention, retentionCandidate } from "./backup-retention-plan";
 import { isoWeekStart, mostRecentSlot, tickWaitsFor, updateActive } from "./backup-schedule";
 import { readBackupInventory, readBackupSettings } from "./backup-status";
-import { type CopyManifest, matchesCopy, readTargetListing } from "./backup-targets/listing";
+import { matchesCopy, readTargetListing } from "./backup-targets/listing";
 import { activeBackupTarget, targetNotSetUp } from "./backup-targets/registry";
 import { readTargetRuns, type StoredTargetRun } from "./backup-targets/retention";
 import { jobRunner } from "./job-runner";
@@ -123,7 +123,7 @@ export interface BackupsTickDeps {
   /** Whether the enabled target still waits for settings or credentials. */
   activeTargetNotSetUp(): boolean;
   /** Complete pairs by sidecar object name, or null when the listing is unavailable. */
-  targetSidecarObjects(): Promise<ReadonlyMap<string, CopyManifest> | null>;
+  targetSidecarObjects(): Promise<ReadonlyMap<string, services.BackupSidecar> | null>;
   /** How many copies of `name` failed, not counting those a restart or an update cut short. */
   failedCopies(name: string): Promise<number>;
   /** Finished `backup.copy.run` jobs, newest first, at most `limit`. */

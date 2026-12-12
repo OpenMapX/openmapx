@@ -1,12 +1,12 @@
 import type { AttentionInput } from "@openmapx/core/api-contracts";
 import type { JobStatus as AdminJobStatus, AdminJobType } from "@openmapx/core/jobs";
+import { services } from "@openmapx/core/server";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ActiveMaintenanceConflict } from "../active-maintenance-conflict";
 import type { BackupInventory } from "../backup-inventory";
 import { BACKUP_TICK_WAIT_JOB_TYPES } from "../backup-schedule";
-import type { CopyManifest } from "../backup-targets/listing";
 import {
   BACKUPS_TICK_TASK,
   type BackupsTickDeps,
@@ -83,7 +83,7 @@ let state: {
   nextId: number;
   targetId: string | null;
   targetNotSetUp: boolean;
-  sidecarObjects: Map<string, CopyManifest> | null;
+  sidecarObjects: Map<string, services.BackupSidecar> | null;
   targetRuns: Array<{
     targetId: string;
     finishedAt: string;
@@ -929,14 +929,27 @@ describe("runBackupsTick", () => {
 describe("runBackupsTick, copy step", () => {
   const ME = "11111111-1111-4111-8111-111111111111";
   const TARGET = "backup-target-s3";
-  const copied = (manifestSha256: string): CopyManifest => ({
-    manifestSha256,
-    createdAt: "2026-12-10T04:00:00.000Z",
-    expiresAt: "2027-01-30T04:00:00.000Z",
-    labels: { "openmapx.purpose": "scheduled" },
-    scope: "instance",
-    release: null,
-  });
+  const copied = (manifestSha256: string, expiresAt = "2027-01-30T04:00:00.000Z") =>
+    services.buildBackupSidecar({
+      instance: ME,
+      manifestSha256,
+      manifestWithoutExpirySha256: "d".repeat(64),
+      manifest: {
+        name: "scheduled-10",
+        createdAt: "2026-12-10T04:00:00.000Z",
+        expiresAt,
+        labels: { "openmapx.purpose": "scheduled" },
+        scope: "instance",
+        release: null,
+      },
+      payload: {
+        file: services.payloadObjectName(ME, "scheduled-10", false),
+        sizeBytes: 1,
+        sha256: "c".repeat(64),
+        encrypted: false,
+        recipients: [],
+      },
+    });
   const sidecarOf = (name: string) => `${ME}.${name}.omxbackup.json`;
   const failedCopy = (name: string, error: string) => ({
     type: "backup.copy.run",
@@ -1030,14 +1043,7 @@ describe("runBackupsTick, copy step", () => {
 
   it("does not keep scheduling a copy after local expiry was shortened", async () => {
     state.sidecarObjects = new Map([
-      [
-        sidecarOf("scheduled-10"),
-        {
-          ...copied("b".repeat(64)),
-          manifestWithoutExpirySha256: "d".repeat(64),
-          expiresAt: "2027-02-01T04:00:00.000Z",
-        },
-      ],
+      [sidecarOf("scheduled-10"), copied("b".repeat(64), "2027-02-01T04:00:00.000Z")],
     ]);
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.copy.run")).toEqual([]);

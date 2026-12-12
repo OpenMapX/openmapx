@@ -104,6 +104,7 @@ export {
 export {
   BACKUP_SIDECAR_FORMAT,
   type BackupSidecar,
+  backupManifestBinding,
   backupManifestWithoutExpirySha256,
   buildBackupSidecar,
   objectInstance,

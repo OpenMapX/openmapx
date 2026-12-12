@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   BACKUP_SIDECAR_FORMAT,
   type BackupSidecar,
+  backupManifestBinding,
   backupManifestWithoutExpirySha256,
   buildBackupSidecar,
   objectInstance,
@@ -80,10 +81,10 @@ describe("backup sidecar", () => {
     ]) {
       expect(backupManifestWithoutExpirySha256({ ...raw, ...change })).not.toBe(digest);
     }
-    expect(
-      sidecar(parseBackupSidecar({ ...fixture(), manifestWithoutExpirySha256: digest }))
-        .manifestWithoutExpirySha256,
-    ).toBe(digest);
+    const copy = sidecar(parseBackupSidecar(fixture()));
+    expect(backupManifestBinding(copy, digest)).not.toBe(
+      backupManifestBinding({ ...copy, manifestSha256: SHA }, digest),
+    );
   });
 
   it("ignores unknown fields", () => {

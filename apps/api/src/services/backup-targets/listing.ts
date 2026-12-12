@@ -35,27 +35,20 @@ export interface TargetListing {
   listedAt: string;
 }
 
-export type CopyManifest = Pick<
-  services.BackupSidecar,
-  | "manifestSha256"
-  | "manifestWithoutExpirySha256"
-  | "createdAt"
-  | "expiresAt"
-  | "scope"
-  | "labels"
-  | "release"
->;
-
 /** A shorter local ceiling does not invalidate an otherwise identical off-host copy. */
 export function matchesCopy(
   local: BackupInventory["backups"][number],
-  remote: CopyManifest,
+  remote: services.BackupSidecar,
 ): boolean {
+  if (
+    !local.manifestWithoutExpirySha256 ||
+    remote.manifestBindingSha256 !==
+      services.backupManifestBinding(remote, local.manifestWithoutExpirySha256)
+  )
+    return false;
   if (local.manifestDigest === remote.manifestSha256)
     return !local.expiresAt || Date.parse(local.expiresAt) === Date.parse(remote.expiresAt);
   return (
-    local.manifestWithoutExpirySha256 !== undefined &&
-    local.manifestWithoutExpirySha256 === remote.manifestWithoutExpirySha256 &&
     local.expiresAt !== undefined &&
     Date.parse(local.expiresAt) < Date.parse(remote.expiresAt) &&
     Date.parse(local.createdAt) === Date.parse(remote.createdAt) &&

@@ -885,8 +885,9 @@ recorded size counts toward retention. The listing reports incomplete pairs.
 A retry skips the upload and continues pruning when the manifest matches.
 If retention shortened the local expiry, the retry also accepts a match
 on every other manifest field, including creation time, components and
-their digests. New sidecars record a second SHA-256 digest of the parsed
-manifest without `expiresAt` so this check works for encrypted copies.
+their digests. A second SHA-256 digest binds the parsed manifest without
+`expiresAt` to the original manifest checksum and all other sidecar fields.
+This lets retries detect damaged metadata even for encrypted copies.
 Older sidecars require an exact manifest digest match. Neither object is
 rewritten. An incomplete pair or a conflicting manifest stops the copy before
 pruning. Check both versions and secure a good copy before removing the

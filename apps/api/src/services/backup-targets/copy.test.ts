@@ -477,9 +477,21 @@ describe("handleBackupCopyJob", () => {
     }
     state.inventory.backups = [local];
     const file = services.sidecarObjectName(ID, "b1");
+    for (const change of [
+      { manifestSha256: "b".repeat(64) },
+      { release: { ...previous.release, manifestDigest: "c".repeat(64) } },
+    ]) {
+      target().objects.set(file, {
+        bytes: new TextEncoder().encode(JSON.stringify({ ...previous, ...change })),
+        lastModified: previous.createdAt,
+      });
+      await expect
+        .soft(handleBackupCopyJob(ctx({ name: "b1" })))
+        .rejects.toThrow(/different manifest/);
+    }
     target().objects.set(file, {
       bytes: new TextEncoder().encode(
-        JSON.stringify({ ...previous, manifestWithoutExpirySha256: undefined }),
+        JSON.stringify({ ...previous, manifestBindingSha256: undefined }),
       ),
       lastModified: previous.createdAt,
     });

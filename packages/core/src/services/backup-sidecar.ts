@@ -54,7 +54,7 @@ export interface BackupSidecar {
   release: { release: string; manifestDigest: string; ociDigest: string | null } | null;
   /** SHA-256 of the manifest bytes the payload starts with. */
   manifestSha256: string;
-  manifestWithoutExpirySha256?: string;
+  manifestBindingSha256?: string;
   payload: {
     file: string;
     sizeBytes: number;
@@ -107,7 +107,7 @@ const sidecarSchema = z.object({
     })
     .nullable(),
   manifestSha256: sha256Schema,
-  manifestWithoutExpirySha256: sha256Schema.optional(),
+  manifestBindingSha256: sha256Schema.optional(),
   payload: z.object({
     file: z.string().regex(TARGET_OBJECT_NAME_PATTERN),
     sizeBytes: z.number().int().min(0).safe(),
@@ -233,6 +233,18 @@ export function parseBackupSidecarObject(objectName: string, raw: unknown): Side
   return parsed;
 }
 
+/** Bind the expiry-independent comparison to the exact copy, including its original byte checksum. */
+export function backupManifestBinding(
+  sidecar: Omit<BackupSidecar, "manifestBindingSha256">,
+  manifestWithoutExpirySha256: string,
+): string {
+  return createHash("sha256")
+    .update(
+      canonicalJson({ ...sidecar, manifestBindingSha256: undefined, manifestWithoutExpirySha256 }),
+    )
+    .digest("hex");
+}
+
 /** The sidecar of one copy, checked by the reader before it is returned. */
 export function buildBackupSidecar(input: {
   instance: string;
@@ -260,11 +272,13 @@ export function buildBackupSidecar(input: {
             ociDigest: manifest.release.ociDigest,
           },
     manifestSha256: input.manifestSha256,
-    ...(input.manifestWithoutExpirySha256
-      ? { manifestWithoutExpirySha256: input.manifestWithoutExpirySha256 }
-      : {}),
     payload: { ...input.payload, recipients: [...input.payload.recipients] },
   };
+  if (input.manifestWithoutExpirySha256)
+    sidecar.manifestBindingSha256 = backupManifestBinding(
+      sidecar,
+      input.manifestWithoutExpirySha256,
+    );
   sidecarObjectName(sidecar.instance, sidecar.name);
   const parsed = parseBackupSidecar(sidecar);
   if (!parsed.ok) throw new Error(`Cannot write the backup sidecar: ${parsed.reason}`);
