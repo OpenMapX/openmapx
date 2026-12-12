@@ -30,7 +30,7 @@ vi.mock("../configuration-commit-participant", () => ({
   ) => run(),
 }));
 vi.mock("../prospective-configuration", () => ({
-  prepareProspectiveConfiguration: async () => ({}),
+  prepareProspectiveConfiguration: async () => ({ state: {} }),
   persistAndApplyProspectiveConfiguration: mocks.persist,
   discardStagedMigrationPreview: vi.fn(),
   reloadProspectiveIntegrations: vi.fn(),
@@ -60,8 +60,10 @@ import {
   loadOsmQuerySettings,
   recomputeOsmQueryEngineState,
   setOsmQueryRegistryReader,
+  withOsmQuerySettingsWrite,
 } from "../osm-query-engine-state";
 import { runConfigurationMigration } from "./apply";
+import { MigrationConflict } from "./staging";
 
 afterEach(() => {
   setOsmQueryEngineState(null);
@@ -154,6 +156,42 @@ it("an imported opt-out blocks public fallback while host apply is still pending
   });
   await runConfigurationMigration(jobContext(), input);
 });
+
+it.each(["notStarted", "rolledBack"])(
+  "a PATCH invalidating the migration witness leaves no hold when the import is %s",
+  async (outcome) => {
+    const verifying = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    mocks.persist.mockImplementation(async (candidate) => {
+      verifying.resolve();
+      await resume.promise;
+      // The participant rejects a stale xmin witness before saving or
+      // under the transaction lock. Even abandonment can itself fail.
+      candidate.state.saveOutcome = outcome;
+      if (outcome === "notStarted") throw new MigrationConflict();
+      throw new Error("abandon failed after rollback");
+    });
+    const migration = runConfigurationMigration(jobContext(), input);
+    await verifying.promise;
+    await withOsmQuerySettingsWrite(
+      { "osmQuery.allowPublicOverpass": true },
+      async () => {
+        mocks.load.mockResolvedValue({
+          "osmQuery.primaryEngine": "auto",
+          "osmQuery.allowPublicOverpass": true,
+        });
+      },
+      () => "committed",
+      mocks.warn,
+    );
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
+    resume.resolve();
+    await expect(migration).rejects.toThrow(
+      outcome === "notStarted" ? MigrationConflict : /abandon failed/,
+    );
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(true);
+  },
+);
 
 it.each(["throw", "unknown", "unchanged"])(
   "an ambiguous import (%s) cannot reopen public access from the old row",

@@ -156,6 +156,14 @@ export async function runConfigurationMigration(ctx: JobContext, input: Migratio
                 { err: error },
                 "OSM query settings could not be reloaded after the configuration migration",
               ),
+            // A witness rejection or confirmed rollback cannot have changed
+            // settings, even if abandoning the candidate also failed.
+            () => {
+              const saved = candidate.state.saveOutcome;
+              return saved === "notStarted" || saved === "rolledBack"
+                ? "conflict"
+                : (saved ?? "unknown");
+            },
           );
           let outcome: MigrationResult["outcome"];
           if (completeTrustedConfigurationApply(receipt.application)) {

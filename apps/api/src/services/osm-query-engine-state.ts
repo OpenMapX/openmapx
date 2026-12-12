@@ -35,6 +35,7 @@ export async function withOsmQuerySettingsWrite<T>(
   save: () => Promise<T>,
   outcome: (result: T) => "committed" | "conflict" | "unknown",
   warn: (error: unknown) => void,
+  failureOutcome?: () => "committed" | "conflict" | "unknown",
 ): Promise<T> {
   if (!Object.keys(changes).some((key) => key.startsWith("osmQuery."))) return save();
   const permission = changes["osmQuery.allowPublicOverpass"];
@@ -48,6 +49,9 @@ export async function withOsmQuerySettingsWrite<T>(
     const result = await save();
     saved = outcome(result);
     return result;
+  } catch (error) {
+    saved = failureOutcome?.() ?? "unknown";
+    throw error;
   } finally {
     if (permission === false) {
       pendingOptOuts--;
