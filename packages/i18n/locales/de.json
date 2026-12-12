@@ -6804,8 +6804,10 @@
     "reload": "Neu laden",
     "accessChanged": "Der Administratorzugang hat sich geändert. Laden Sie neu, um das aktuelle Konto und die Berechtigungen zu bestätigen.",
     "hiddenSetting": "Diese Einstellung ist durch die aktuelle Richtlinie oder Anbieterauswahl ausgeblendet. Ändern Sie diese Auswahl nur, wenn Sie die wirksame Konfiguration ändern möchten.",
-    "savedEmailProvider": "Gespeicherter Anbieter: {provider}. Priorität: EmailLabs → Lettermint → SMTP. Weitere konfigurierte Anbieter bleiben als Ausweichmöglichkeit verfügbar; senden Sie eine Testnachricht, um die Zustellung zu prüfen.",
-    "providerState": "{state, select, saved {Gespeicherter Anbieter} configured {Konfiguriert} other {Optional}}",
+    "providers": "E-Mail-Anbieter",
+    "noEmailProvider": "Richten Sie einen Anbieter ein und speichern Sie die Einstellungen. OpenMapX verwendet den ersten eingerichteten Anbieter in dieser Liste.",
+    "savedEmailProvider": "Gespeicherter Anbieter: {provider}. OpenMapX verwendet den ersten eingerichteten Anbieter in dieser Liste.",
+    "providerState": "{state, select, saved {Ausgewählt} incomplete {Einrichtung nötig} configured {Eingerichtet} other {Optional}}",
     "notifications": {
       "mailNotConfigured": "E-Mail ist nicht konfiguriert, daher kann keine Benachrichtigung per E-Mail gesendet werden.",
       "openEmailSettings": "E-Mail-Einstellungen",
@@ -6814,42 +6816,50 @@
       "testFailed": "Die Testbenachrichtigung konnte nicht gesendet werden. Versuchen Sie es gleich noch einmal.",
       "channel": "{channel, select, email {E-Mail} webhook {Webhook} other {{channel}}}",
       "outcome": "{outcome, select, sent {Gesendet} skipped {Übersprungen} failed {Fehlgeschlagen} other {{outcome}}}",
-      "deliveryFailing": "{channel, select, email {Benachrichtigungen per E-Mail schlagen fehl. Prüfen Sie den E-Mail-Anbieter und senden Sie dann eine Testbenachrichtigung.} webhook {Benachrichtigungen per Webhook schlagen fehl. Prüfen Sie die Webhook-URL und ihren Empfänger und senden Sie dann eine Testbenachrichtigung.} other {Benachrichtigungen schlagen auf einem Kanal fehl. Senden Sie eine Testbenachrichtigung, um ihn zu prüfen.}}"
+      "deliveryFailing": "{channel, select, email {Benachrichtigungen per E-Mail schlagen fehl. Prüfen Sie den E-Mail-Anbieter und senden Sie dann eine Testbenachrichtigung.} webhook {Benachrichtigungen per Webhook schlagen fehl. Prüfen Sie die Webhook-URL und ihren Empfänger und senden Sie dann eine Testbenachrichtigung.} other {Benachrichtigungen schlagen auf einem Kanal fehl. Senden Sie eine Testbenachrichtigung, um ihn zu prüfen.}}",
+      "delivery": "Benachrichtigungen",
+      "recovery": "Automatische Wiederherstellung",
+      "testHelp": "Der Test nutzt die gespeicherten Kanäle unabhängig vom Schweregrad. Er erreicht aktive Administratoren bei aktiviertem E-Mail-Versand und den eingerichteten Webhook."
     },
     "editor": {
       "envOverrides": "durch Umgebung vorgegeben",
-      "envOverrideHelp": "Durch die Umgebungsvariable {envVar} vorgegeben. Ändern Sie die Umgebungsvariable, um diesen Wert zu aktualisieren.",
+      "envOverrideHelp": "Über die Umgebungsvariable {envVar} festgelegt.",
       "envSecretValue": "(durch Umgebungsvariable gesetzt)",
       "unreadableSecret": "Gespeichert, aber der aktuelle Schlüssel kann den Wert nicht entschlüsseln. Stellen Sie die Schlüsseldatei wieder her, mit der er gespeichert wurde (infra/docker/secrets/secrets-key), oder geben Sie den Wert erneut ein.",
       "invalidStoredValue": "Der gespeicherte Wert ist für diese Einstellung nicht gültig, daher werden die Funktionen, die ihn lesen, verweigert. Angezeigt wird der Standardwert; speichern Sie einen gültigen Wert.",
       "showSecret": "Anzeigen",
       "hideSecret": "Ausblenden",
-      "databaseSource": "Quelle: Datenbank",
+      "databaseSource": "Auf dieser Instanz gespeichert",
       "save": "{label} speichern",
       "saved": "Einstellungen für {label} gespeichert",
       "saveFailed": "Speichern fehlgeschlagen",
       "invalidJson": "Geben Sie gültiges JSON ein.",
       "sendTestEmail": "Test-E-Mail senden",
       "testEmailSent": "Test-E-Mail gesendet",
-      "testEmailFailed": "Test-E-Mail konnte nicht gesendet werden",
-      "loadFailed": "Einstellungen konnten nicht geladen werden"
+      "testEmailFailed": "Die Test-E-Mail konnte nicht gesendet werden. Prüfen Sie die gespeicherten Absender- und Anbietereinstellungen.",
+      "loadFailed": "Einstellungen konnten nicht geladen werden",
+      "loading": "Einstellungen werden geladen",
+      "empty": "Für diesen Bereich sind keine Einstellungen verfügbar.",
+      "unsaved": "Ungespeicherte Änderung",
+      "saveChanges": "Änderungen speichern",
+      "testEmailHelp": "Sendet eine Nachricht an Ihr Konto mit den gespeicherten E-Mail-Einstellungen."
     },
     "subgroups": {
       "common": {
-        "label": "Allgemein",
-        "description": "Gilt für alle E-Mail-Anbieter unten."
+        "label": "Absender",
+        "description": "Alle Anbieter verwenden diese Adresse."
       },
       "emaillabs": {
         "label": "EmailLabs (Priorität 1)",
-        "description": "Wird verwendet, wenn alle drei Felder gesetzt sind. Polnischer EU-Anbieter, 9.000 E-Mails/Monat kostenlos."
+        "description": "Geben Sie beide Schlüssel und das SMTP-Konto ein, um EmailLabs zu verwenden."
       },
       "lettermint": {
         "label": "Lettermint (Priorität 2)",
-        "description": "Wird verwendet, wenn EmailLabs nicht eingerichtet und dieses Token gesetzt ist. Niederländischer EU-Anbieter, 300 E-Mails/Monat kostenlos."
+        "description": "Geben Sie ein API-Token ein, um Lettermint zu verwenden, wenn EmailLabs nicht eingerichtet ist."
       },
       "smtp": {
         "label": "SMTP (Priorität 3, Fallback)",
-        "description": "Wird verwendet, wenn weder EmailLabs noch Lettermint eingerichtet ist. Beliebiger SMTP-Anbieter."
+        "description": "Wird verwendet, wenn weder EmailLabs noch Lettermint eingerichtet ist."
       }
     },
     "transfer": {
@@ -7023,7 +7033,7 @@
       "email": {
         "fromAddress": {
           "label": "Absenderadresse",
-          "description": "Wird von jedem Anbieter als From-Header verwendet, z. B. noreply@example.com"
+          "description": "Zum Beispiel noreply@example.com"
         }
       },
       "emaillabs": {
@@ -7206,7 +7216,7 @@
       "operations": {
         "notifySeverity": {
           "label": "Über Probleme benachrichtigen",
-          "description": "Niedrigster Schweregrad, über den Administratoren benachrichtigt werden; Aus schaltet Benachrichtigungen ab.",
+          "description": "Wählen Sie den niedrigsten Schweregrad. Aus deaktiviert automatische Benachrichtigungen.",
           "options": {
             "warning": "Warnungen und kritische Probleme",
             "critical": "Nur kritische Probleme",
@@ -7219,11 +7229,11 @@
         },
         "notifyWebhookUrl": {
           "label": "Webhook-URL für Benachrichtigungen",
-          "description": "Optionaler HTTP- oder HTTPS-Endpunkt. Wird als Geheimnis gespeichert; leer schaltet Webhooks ab."
+          "description": "Optionale HTTP- oder HTTPS-Adresse. Sie wird als Geheimnis gespeichert. Leeren Sie das Feld, um Webhooks zu deaktivieren."
         },
         "watchdog": {
           "label": "Fehlerhafte Dienste neu starten",
-          "description": "Dem Watchdog erlauben, dauerhaft fehlerhafte Dienste innerhalb seiner Grenzen neu zu starten."
+          "description": "Automatische Neustarts im festgelegten Rahmen erlauben, wenn ein Dienst dauerhaft fehlerhaft bleibt."
         }
       }
     }
