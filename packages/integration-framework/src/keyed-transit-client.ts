@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { FetchJsonHttpError } from "@openmapx/core/http/fetch-json-error";
 import { parseRetryAfterMs } from "@openmapx/core/retry-after";
 import type { IntegrationContext } from "./context";
@@ -21,7 +21,11 @@ export function createKeyedTransitClient(
   let cooldownUntil = 0;
   const identity = {
     scope: options.origin,
-    key: createHash("sha256").update(apiKey).digest("hex"),
+    // Quota ownership is stable across workers and restarts. A token reused
+    // on another origin must not expose a common identifier in the store.
+    key: createHmac("sha256", apiKey)
+      .update(`OpenMapX:transit-admission:v1:${options.origin}`)
+      .digest("hex"),
     policy: options.policy,
   };
   ctx.onShutdown(async () => {
