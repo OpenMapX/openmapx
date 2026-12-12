@@ -1,5 +1,5 @@
 ---
-impacts: [security]
+impacts: [security, operator-action]
 ---
 
 ## What changes
