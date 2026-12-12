@@ -495,8 +495,8 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       action === "build"
         ? new Set(["action", "serviceIds", "all", "region", "continueOnError", "presetIds"])
         : action === "update"
-          ? new Set(["action", "serviceIds", "continueOnError", "noDeps", "presetIds"])
-          : new Set(["action", "serviceIds", "continueOnError", "presetIds"]);
+          ? new Set(["action", "serviceIds", "noDeps", "presetIds"])
+          : new Set(["action", "serviceIds", "presetIds"]);
     if (!hasOnlyBodyKeys(req.body, allowedKeys)) {
       reply.status(400);
       return { error: "Request contains unsupported fields" };
@@ -542,7 +542,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         serviceIds,
         all: ("all" in req.body ? req.body.all : undefined) === true,
         region,
-        continueOnError: req.body?.continueOnError,
+        ...("continueOnError" in req.body ? { continueOnError: req.body.continueOnError } : {}),
         ...("noDeps" in req.body ? { noDeps: req.body.noDeps } : {}),
       },
       adminSession.user.id,

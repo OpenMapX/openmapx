@@ -348,10 +348,18 @@ nothing while monitoring is paused, an update is open, or an update, converge,
 revert or scheduled backup is queued or running. Each restart needs three
 fresh unhealthy readings. Before dispatch, the job checks the setting, pauses
 and leases again and requires a fresh inspection showing the same running,
-unhealthy container. If it cannot confirm eligibility, it skips the restart.
+unhealthy container. If it cannot confirm eligibility, Activity records
+`skipped: true` in the job result. The notice reports that a restart was queued.
+
+After an interruption the API only looks up an existing watchdog request.
+It follows a restart the agent admitted. If inspection ended before reservation,
+or the agent confirms the key was never admitted after the deadline and grace
+period, the job ends as interrupted. A later sweep decides whether to try again.
 
 The watchdog allows three restart attempts per service in 60 minutes. An
-attempt refused as busy by the agent does not count. Other failures count,
+attempt the agent explicitly refuses as busy ends immediately and does not
+count. A sweep clears the matching notice while the job is within 60 minutes
+of creation. Other failures count,
 including a queued restart that starts but skips the restart because it cannot
 confirm eligibility. The job log explains why it skipped. When
 the service is still unhealthy after the last allowed restart, the critical item
@@ -982,10 +990,15 @@ The server writes the trail independently of the client. Its operational limits 
 
 The **Jobs** tab lists running and recently finished background operations with their logs.
 Only queued and running application jobs can offer cancellation. An extension
-install with an unfinished rollback requires recovery instead.
+install with an unfinished rollback requires recovery instead. An integration
+reload can be cancelled only while queued. When it starts, live Activity
+receives a new snapshot with `cancelable: false`. Cancellation returns HTTP 409. At startup or after an abandoned claim expires, the API
+marks the reload interrupted without replaying it.
 A successful cancellation request records intent. A running job can remain
 `cancel_pending` until the API confirms its operations have stopped. A direct
-stop or restart cancelled before admission ends without dispatch. If the
+stop, restart (including a core service) or data operation cancelled before
+admission ends without dispatch. This also applies to a bulk stop or restart
+cancelled before its first service reservation. If the
 database was unavailable when diagnostics, backup copy or verification ended,
 the runner marks the abandoned job interrupted after its lease expires.
 

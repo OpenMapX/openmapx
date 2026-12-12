@@ -183,6 +183,8 @@ describe.skipIf(
 
   it("reconciles a direct cancellation before admission but keeps unknown children pending", async () => {
     const direct = await seed("service.stop", {}, "cancel_pending");
+    const core = await seed("service.core.restart", {}, "cancel_pending");
+    const data = await seed("data.operation.run", {}, "cancel_pending");
     const uncertain = await seed(
       "service.restart",
       { _dataExecutions: [{ state: "running" }] },
@@ -190,7 +192,21 @@ describe.skipIf(
     );
     await jobRunner.reconcile();
     expect((await row(direct.id)).status).toBe("cancelled");
+    expect((await row(core.id)).status).toBe("cancelled");
+    expect((await row(data.id)).status).toBe("cancelled");
     expect((await row(uncertain.id)).status).toBe("cancel_pending");
+  });
+
+  it("only allows queued integration reloads to be canceled", async () => {
+    const queued = await seed("integration.reload", {}, "queued");
+    expect(await jobRunner.requestCancellation(queued.id)).toBe(true);
+    const running = await seed("integration.reload");
+    expect(await jobRunner.requestCancellation(running.id)).toBe("running-reload");
+    expect((await row(running.id)).status).toBe("running");
+    const { listActivityJobs, getActivityJob } = await import("../activity-jobs");
+    const list = await listActivityJobs({ source: "application", limit: 10, offset: 0 });
+    expect(list.jobs.find((job) => job.id === running.id)?.cancelable).toBe(false);
+    expect((await getActivityJob(running.id, "application"))?.cancelable).toBe(false);
   });
 
   it("releases diagnostics only after the abandoned claim expires", async () => {

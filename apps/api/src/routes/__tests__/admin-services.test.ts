@@ -2645,6 +2645,20 @@ describe("service presets and option boundaries", () => {
     expect(result.statusCode).toBe(400);
     expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
   });
+  it.each(["start", "stop", "restart", "update"])(
+    "rejects continueOnError before queuing %s",
+    async (action) => {
+      mockRegistryGet.mockReturnValue(MOCK_SERVICE_STOPPED);
+      const response = await app.inject({
+        headers: { "idempotency-key": "route-retained-mutation-fixture-0001" },
+        method: "POST",
+        url: "/admin/services/bulk-action",
+        payload: { action, serviceIds: ["osrm"], continueOnError: true },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+    },
+  );
   it("rejects the retired MOTIS import option before enqueue", async () => {
     mockRegistryGet.mockReturnValue(MOCK_SERVICE_STOPPED);
     const result = await app.inject({

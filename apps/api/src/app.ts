@@ -591,11 +591,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
     return { service, action: "stop" };
   });
 
-  jobRunner.register("service.restart", async (ctx) => {
-    const service = ctx.payload.service as string;
-    await serviceRestart(service, ctx);
-    return { service, action: "restart" };
-  });
+  jobRunner.register("service.restart", (ctx) =>
+    serviceRestart(ctx.payload.service as string, ctx),
+  );
   jobRunner.register("service.core.restart", async (ctx) => {
     const { runCoreServiceMaintenance } = await import("./services/core-service-maintenance");
     return runCoreServiceMaintenance(ctx);

@@ -184,14 +184,14 @@ it("publishes unknown observation without a terminal event and retains the origi
     operationKey: "opk1_abcdefghijklmnop",
     operationId: "job1_abcdefghijklmnop",
   };
-  jobRunner.register("integration.reload", async () => {
+  jobRunner.register("service.batch.run", async () => {
     throw new OpsObservationPending(identity, "transport");
   });
   const events: Array<{ status?: string }> = [];
   const stop = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events.push(event);
   });
-  await run("integration.reload", { receipt: identity });
+  await run("service.batch.run", { receipt: identity });
   stop();
   const patch = new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL);
   expect(firstJsonParam(patch)).toMatchObject({
@@ -205,12 +205,12 @@ it("publishes unknown observation without a terminal event and retains the origi
 
 it("does not announce an old owner's completion when PostgreSQL rejects its CAS", async () => {
   store.accept = false;
-  jobRunner.register("integration.reload", async () => ({ completed: true }));
+  jobRunner.register("service.batch.run", async () => ({ completed: true }));
   const events: Array<{ status?: string }> = [];
   const stop = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events.push(event);
   });
-  await run("integration.reload");
+  await run("service.batch.run");
   stop();
   expect(events.some((event) => event.status === "succeeded")).toBe(false);
   const patches = store.writes.map((write) =>
@@ -1250,12 +1250,13 @@ it("fails a cancel_pending diagnostics job on the observe path when cancellation
   expect(events.some((event) => event.status === "cancelled")).toBe(false);
 });
 
-/** Recovers a `backup.operation.run` job as startup does, with no recorded agent operation. */
-async function recoverBackupOperation(payload: Record<string, unknown>) {
+async function recoverWithoutOperation(
+  payload: Record<string, unknown>,
+  type = "backup.operation.run",
+  status = "running",
+) {
   const protocol = { execution };
-  store.rows = [
-    { id: jobId, type: "backup.operation.run", status: "running", result: {}, protocol },
-  ];
+  store.rows = [{ id: jobId, type, payload, status, result: {}, protocol }];
   const events: Array<{ status?: string; error?: string | null }> = [];
   const stop = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events.push(event);
@@ -1263,7 +1264,7 @@ async function recoverBackupOperation(payload: Record<string, unknown>) {
   try {
     await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
       jobId,
-      "backup.operation.run",
+      type,
       payload,
       { observation: { state: "unknown", reason: "transport" } },
       protocol,
@@ -1286,7 +1287,7 @@ it.each([
   ["a retention delete", { operation: "delete", name: "b1", reason: "retention" }],
 ])("ends %s cut before any agent operation as interrupted by restart", async (_label, payload) => {
   vi.spyOn(processLogger, "info").mockImplementation(() => undefined);
-  const events = await recoverBackupOperation(payload);
+  const events = await recoverWithoutOperation(payload);
   const write = store.writes.at(-1)?.values;
   expect(write).toMatchObject({
     status: "failed",
@@ -1300,10 +1301,36 @@ it.each([
 });
 
 it("keeps parking a backup create cut before any agent operation for recovery", async () => {
-  await recoverBackupOperation({ operation: "create", name: "b1" });
+  await recoverWithoutOperation({ operation: "create", name: "b1" });
   expect(store.writes.some((write) => write.values.status === "failed")).toBe(false);
   const observationPatch = new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL);
   expect(firstJsonParam(observationPatch)).toMatchObject({
     observation: { state: "unknown", reason: "recovery_required" },
   });
 });
+
+it("interrupts a reclaimed watchdog inspection before reservation", async () => {
+  vi.spyOn(processLogger, "info").mockImplementation(() => undefined);
+  const events = await recoverWithoutOperation(
+    { initiator: "watchdog", service: "osrm" },
+    "service.restart",
+  );
+  expect(events).toContainEqual(
+    expect.objectContaining({ status: "failed", error: "interrupted by restart" }),
+  );
+});
+
+it.each(["stop", "restart"])(
+  "closes a reclaimed bulk %s cancellation before reservation",
+  async (action) => {
+    const execute = vi.fn();
+    store.opsClient = { execute };
+    const events = await recoverWithoutOperation(
+      { action, serviceIds: ["osrm"] },
+      "service.batch.run",
+      "cancel_pending",
+    );
+    expect(events).toContainEqual(expect.objectContaining({ status: "cancelled" }));
+    expect(execute).not.toHaveBeenCalled();
+  },
+);

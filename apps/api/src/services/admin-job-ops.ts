@@ -41,6 +41,7 @@ import {
   JobStepAllocationConflict,
 } from "./admin-job-state";
 import { readArtifactPurposeObservation } from "./artifact-purpose-observation";
+import { INTERRUPTED_BY_RESTART_ERROR } from "./job-interruption";
 import type { JobContext } from "./job-runner";
 import {
   type ApiOpsClient,
@@ -409,26 +410,52 @@ async function observeOperation(
       };
     } else {
       if (!projected.operation) throw new OpsObservationPending(identity, "invalid_identity");
-      admission = await submitOpsOperationWithRecovery(
-        client,
-        projected.operation,
-        projected.operationKey,
-        {
-          signal: sendDespiteAbort ? observer.signal : signal,
-          admissionAlreadyAttempted: !fresh,
-          recoveryTimeoutMs: 2_000,
-          ...(projected.attempt
-            ? { execution: { requestedDeadlineAt: projected.attempt.requestedDeadlineAt } }
-            : {}),
-          ...(projected.attempt
-            ? { parentAssertion: issueApiJobChildAssertion(projected.attempt) }
-            : {}),
-          ...(options.payload ? { payload: options.payload } : {}),
-        },
-      ).catch((error: unknown) => {
-        if (error instanceof OpsSettledByOtherRelease) settledByOtherRelease(error);
-        throw error;
-      });
+      const watchdogRestart =
+        projected.kind === "service.restart" && context.payload.initiator === "watchdog";
+      if (!fresh && watchdogRestart) {
+        // Only the live eligibility check may initiate an automatic restart.
+        const deadline = entryRequestedDeadlineAt(projected);
+        const expired = deadline !== undefined && Date.now() >= deadline + NEVER_ADMITTED_GRACE_MS;
+        const lookup = await lookupOpsOperationWithRecovery(
+          client,
+          projected.operation,
+          projected.operationKey,
+          {
+            signal,
+            recoveryTimeoutMs: 2000,
+            maxAttempts: expired ? undefined : 1,
+            execution: projected.attempt
+              ? { requestedDeadlineAt: projected.attempt.requestedDeadlineAt }
+              : undefined,
+          },
+        );
+        if (lookup.outcome !== "found") {
+          if (expired && lookup.outcome === "not_found") throw new ApiOpsError("expired");
+          throw new JobObservationPending("transport");
+        }
+        admission = lookup.admission;
+      } else
+        admission = await submitOpsOperationWithRecovery(
+          client,
+          projected.operation,
+          projected.operationKey,
+          {
+            signal: sendDespiteAbort ? observer.signal : signal,
+            admissionAlreadyAttempted: !fresh,
+            settleBusyRefusal: watchdogRestart,
+            recoveryTimeoutMs: 2_000,
+            ...(projected.attempt
+              ? { execution: { requestedDeadlineAt: projected.attempt.requestedDeadlineAt } }
+              : {}),
+            ...(projected.attempt
+              ? { parentAssertion: issueApiJobChildAssertion(projected.attempt) }
+              : {}),
+            ...(options.payload ? { payload: options.payload } : {}),
+          },
+        ).catch((error: unknown) => {
+          if (error instanceof OpsSettledByOtherRelease) settledByOtherRelease(error);
+          throw error;
+        });
       if (admission.execution === "sync") {
         projected.result = admission.value;
         projected.terminal = true;
@@ -831,6 +858,62 @@ export async function settleRemainingAdminJobOperations(
   }
 }
 
+function recoveredServiceBatch(ctx: JobContext, projection: OpsProjection, failure?: ApiOpsError) {
+  const { action, serviceIds } = ctx.payload;
+  if (ctx.jobType !== "service.batch.run" || (action !== "stop" && action !== "restart")) return;
+  if (
+    !Array.isArray(serviceIds) ||
+    !serviceIds.length ||
+    !serviceIds.every((id) => typeof id === "string" && id)
+  )
+    throw new JobObservationPending("invalid_identity");
+  const completedServiceIds: string[] = [],
+    failedServiceIds: string[] = [],
+    remainingServiceIds: string[] = [];
+  for (const id of serviceIds) {
+    const address = createDurableOpsKey(`admin-job.service.${action}`, `${ctx.jobId}:${id}`);
+    const step = projection.steps[address];
+    const entry = step && projection.operations[step.operationKey];
+    if (!entry) {
+      remainingServiceIds.push(id);
+      continue;
+    }
+    const operation = entry.operation;
+    if (
+      !operation ||
+      (operation.kind !== "service.stop" && operation.kind !== "service.restart") ||
+      operation.kind !== `service.${action}` ||
+      operation.serviceId !== id ||
+      !entry.terminal
+    )
+      throw new JobObservationPending("invalid_identity");
+    if (entry.receiptDelivery?.terminalReceipt.state === "succeeded") completedServiceIds.push(id);
+    else failedServiceIds.push(id);
+  }
+  const settled = ctx.checkpointResult?._settled as
+    | { status?: string; error?: string; result?: Record<string, unknown> }
+    | undefined;
+  const error =
+    settled?.status === "failed" ? (settled.error ?? "Operation failed") : failure?.message;
+  const result = {
+    ...ctx.checkpointResult,
+    ...settled?.result,
+    ...failure?.failureResult,
+    action,
+    completedServiceIds,
+    failedServiceIds,
+    remainingServiceIds,
+  };
+  if (remainingServiceIds.length)
+    throw new AdminJobFailure(
+      `Batch interrupted before dispatch to ${remainingServiceIds.join(", ")}${error ? `. ${error}` : ""}`,
+      result,
+    );
+  if (error !== undefined || failedServiceIds.length)
+    throw new AdminJobFailure(error ?? "Service operation failed", result);
+  return result;
+}
+
 /** Reconciliation observes retained attempts only. It never invokes the original handler. */
 export async function resumeAdminJobObservation(
   ctx: JobContext,
@@ -838,7 +921,10 @@ export async function resumeAdminJobObservation(
   const projection = readProjection(ctx.protocol, ctx.checkpointResult);
   const entries = Object.values(projection.operations);
   const firstEntry = entries[0];
-  if (!firstEntry) throw new JobObservationPending("recovery_required");
+  if (!firstEntry) {
+    recoveredServiceBatch(ctx, projection);
+    throw new JobObservationPending("recovery_required");
+  }
   let client: ApiOpsClient;
   try {
     client = createApiOpsClient();
@@ -865,6 +951,15 @@ export async function resumeAdminJobObservation(
     }
   }
   const evidence = { ...ctx.checkpointResult };
+  const batch = recoveredServiceBatch(ctx, projection, failure);
+  if (batch) return batch;
+  if (
+    failure?.errorClass === "expired" &&
+    ctx.jobType === "service.restart" &&
+    ctx.payload.initiator === "watchdog" &&
+    firstEntry.phase === "refused"
+  )
+    throw new AdminJobFailure(INTERRUPTED_BY_RESTART_ERROR, evidence);
   if (failure)
     throw new AdminJobFailure(failure.message, { ...evidence, ...failure.failureResult });
   const settled = evidence._settled as

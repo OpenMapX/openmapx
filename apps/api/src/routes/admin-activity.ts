@@ -64,6 +64,8 @@ export async function adminActivityRoute(app: FastifyInstance): Promise<void> {
         request.query.source === "data-manager"
           ? await cancelDataManagerActivityJob(request.params.id)
           : await jobRunner.requestCancellation(request.params.id);
+      if (accepted === "running-reload")
+        return reply.status(409).send({ error: "A running integration reload cannot be canceled" });
       if (!accepted)
         return reply.status(400).send({ error: "Job cannot be canceled (not running or queued)" });
       await writeAuditLog({

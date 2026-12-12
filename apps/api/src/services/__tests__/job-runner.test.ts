@@ -222,22 +222,25 @@ describe("unmetered diagnostics scheduling", () => {
     expect(controller?.signal.aborted).toBe(true);
   });
 
-  it("fails an abandoned diagnostics claim without replaying it", async () => {
-    const stale = queued("abandoned", "system.diagnostics.collect");
-    stale.status = "running";
-    stale.protocol = {
-      observationLeaseUntil: "2020-01-01T00:00:00.000Z",
-      execution: { owner: crypto.randomUUID(), version: 1 },
-    };
-    state.rows.push(stale);
-    state.updateResults.push([stale]);
-    await jobRunner.reconcile();
-    expect(state.writes[0]?.value).toMatchObject({ status: "failed", error: expect.any(String) });
-    const query = new PgDialect().sqlToQuery(state.writes[0]?.where as SQL);
-    expect(query.params).toContain(JSON.stringify(stale.protocol.execution));
-    expect(query.sql).toContain("observationLeaseUntil");
-    expect(state.claims).toEqual([]);
-  });
+  it.each(["system.diagnostics.collect", "integration.reload"] as const)(
+    "fails an abandoned %s claim without replaying it",
+    async (type) => {
+      const stale = queued("abandoned", type);
+      stale.status = "running";
+      stale.protocol = {
+        observationLeaseUntil: "2020-01-01T00:00:00.000Z",
+        execution: { owner: crypto.randomUUID(), version: 1 },
+      };
+      state.rows.push(stale);
+      state.updateResults.push([stale]);
+      await jobRunner.reconcile();
+      expect(state.writes[0]?.value).toMatchObject({ status: "failed", error: expect.any(String) });
+      const query = new PgDialect().sqlToQuery(state.writes[0]?.where as SQL);
+      expect(query.params).toContain(JSON.stringify(stale.protocol.execution));
+      expect(query.sql).toContain("observationLeaseUntil");
+      expect(state.claims).toEqual([]);
+    },
+  );
 
   it("does not reconcile diagnostics that are already running locally", async () => {
     start();
