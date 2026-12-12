@@ -44,7 +44,6 @@ const mockSendViaLettermint = vi.fn().mockResolvedValue(undefined);
 const mockSendViaSmtp = vi.fn().mockResolvedValue(undefined);
 const mockMailConfigured = vi.fn().mockResolvedValue(true);
 vi.mock("../../utils/email.js", () => ({
-  activeProvider: async () => "smtp",
   mailConfigured: (...args: unknown[]) => mockMailConfigured(...args),
   loadEmailConfig: (...args: unknown[]) => mockLoadEmailConfig(...args),
   sendViaEmailLabs: (...args: unknown[]) => mockSendViaEmailLabs(...args),
@@ -99,6 +98,7 @@ vi.mock("../../db/index.js", () => ({
     insert: (...args: unknown[]) => mockDbInsert(...args),
     transaction: async (run: (tx: unknown) => Promise<unknown>) =>
       run({
+        select: (...args: unknown[]) => mockDbSelect(...args),
         insert: (...args: unknown[]) => mockDbInsert(...args),
         delete: (...args: unknown[]) => mockDbDelete(...args),
       }),

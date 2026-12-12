@@ -13,7 +13,6 @@ import {
 } from "../services/settings";
 import { writeAuditLog } from "../utils/audit-log";
 import {
-  activeProvider,
   loadEmailConfig,
   mailConfigured,
   sendViaEmailLabs,
@@ -112,7 +111,7 @@ export async function adminSettingsRoute(app: FastifyInstance) {
 
       let config: Awaited<ReturnType<typeof loadEmailConfig>>;
       try {
-        config = await loadEmailConfig(await activeProvider());
+        config = await loadEmailConfig();
       } catch (error) {
         // A stored credential the current secrets key cannot open: say so.
         if (error instanceof SecretSettingUnreadableError) {

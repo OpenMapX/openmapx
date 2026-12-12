@@ -18,6 +18,9 @@ const mocks = vi.hoisted(() => {
 });
 vi.mock("../../db", () => ({
   db: {
+    transaction(run: (tx: unknown) => Promise<unknown>) {
+      return run(this);
+    },
     select: () => ({
       from: () => ({
         where: async () => [],

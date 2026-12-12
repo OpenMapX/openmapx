@@ -623,6 +623,8 @@ Used for email verification, password reset, and email-change flows. The provide
 auto-detected by priority: **EmailLabs > Lettermint > SMTP**. These are also
 settable in `/admin/settings/email`; env always wins. Passwords, keys and tokens
 saved there are stored encrypted with the API's secrets key, never in clear.
+Each send, including a test email, selects the provider and reads its settings
+from one database snapshot. Save related changes together in one request.
 
 Authentication mail that anyone can trigger for any address (sign-up
 verification, verification resends, password reset and email-change codes) is
