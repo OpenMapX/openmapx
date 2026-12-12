@@ -112,6 +112,28 @@ async function seedUnreferenced(
   return record(1);
 }
 
+it("locks owner rows while completing an offline package", async () => {
+  const item = record(1);
+  const statements: string[] = [];
+  const tx = Object.assign(
+    async (parts: TemplateStringsArray) => {
+      const query = parts.join("?").replace(/\s+/g, " ").trim();
+      statements.push(query);
+      if (query.includes("FROM data_manager.offline_package_job j"))
+        return [{ status: "preparing", lease_owner: "worker" }];
+      return [];
+    },
+    { unsafe: (text: string) => text },
+  );
+  const store = new PostgresOfflinePackageAccountingStore({
+    begin: (run: (transaction: typeof tx) => Promise<unknown>) => run(tx),
+  } as never);
+  await store.complete(item.jobId, "worker", packageManifest(item));
+  expect(statements.find((query) => query.includes("offline_package_job_owner"))).toMatch(
+    /FOR UPDATE$/,
+  );
+});
+
 integration("PostgreSQL offline-package accounting", () => {
   beforeAll(async () => {
     container = await new PostgreSqlContainer("postgres:18-alpine").start();
@@ -285,6 +307,35 @@ integration("PostgreSQL offline-package accounting", () => {
       release();
       await admission;
     }
+  });
+
+  it.each(["completion", "erasure"])("leaves no reference when %s commits first", async (first) => {
+    const store = new PostgresOfflinePackageAccountingStore(sql);
+    const item = record(1);
+    await store.admit(principal, item, artifactOptions);
+    await store.claim(item.jobId, "worker", 1, 60_000);
+    const erase = () =>
+      sql.begin(async (tx) => {
+        await tx`DELETE FROM data_manager.offline_package_job_owner WHERE principal = ${principal}`;
+        await tx`DELETE FROM data_manager.offline_package_artifact_reference WHERE principal = ${principal}`;
+      });
+    if (first === "erasure") await erase();
+    else {
+      // The next accounting step after owner selection runs on the same connection.
+      const locks = store as unknown as {
+        lockPrincipal(tx: postgres.TransactionSql, principal: string): Promise<void>;
+      };
+      const lock = locks.lockPrincipal.bind(store);
+      vi.spyOn(locks, "lockPrincipal").mockImplementationOnce(async (tx, id) => {
+        await expect(
+          sql`SELECT 1 FROM data_manager.offline_package_job_owner WHERE principal = ${principal} FOR UPDATE NOWAIT`,
+        ).rejects.toMatchObject({ code: "55P03" });
+        await lock(tx, id);
+      });
+    }
+    await publish(store, item.jobId, "worker", packageManifest(item));
+    if (first === "completion") await erase();
+    expect(await store.retainedUsage(principal)).toEqual({ references: 0, logicalBytes: 0 });
   });
 
   it("keeps shared physical bytes referenced while charging each opaque principal", async () => {
