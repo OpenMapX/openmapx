@@ -1230,7 +1230,11 @@ async function installExtensionNow(
     bookkeepingCommitted = true;
     // A concurrent reload may have seen the disabled parent after validation.
     if (installedBefore && disabledBefore && integrationComponents.length > 0) {
-      await reloadIntegrations();
+      await reloadIntegrations().catch((error) =>
+        ctx
+          .log(`The integrations could not be reloaded: ${safeDiagnostic(error)}`, "stderr")
+          .catch(() => {}),
+      );
     }
 
     // Once the bookkeeping transaction commits, the install is authoritative.
