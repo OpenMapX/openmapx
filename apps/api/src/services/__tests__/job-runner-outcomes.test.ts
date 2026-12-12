@@ -184,14 +184,14 @@ it("publishes unknown observation without a terminal event and retains the origi
     operationKey: "opk1_abcdefghijklmnop",
     operationId: "job1_abcdefghijklmnop",
   };
-  jobRunner.register("integration.reload", async () => {
+  jobRunner.register("service.batch.run", async () => {
     throw new OpsObservationPending(identity, "transport");
   });
   const events: Array<{ status?: string }> = [];
   const stop = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events.push(event);
   });
-  await run("integration.reload", { receipt: identity });
+  await run("service.batch.run", { receipt: identity });
   stop();
   const patch = new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL);
   expect(firstJsonParam(patch)).toMatchObject({
@@ -205,12 +205,12 @@ it("publishes unknown observation without a terminal event and retains the origi
 
 it("does not announce an old owner's completion when PostgreSQL rejects its CAS", async () => {
   store.accept = false;
-  jobRunner.register("integration.reload", async () => ({ completed: true }));
+  jobRunner.register("service.batch.run", async () => ({ completed: true }));
   const events: Array<{ status?: string }> = [];
   const stop = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events.push(event);
   });
-  await run("integration.reload");
+  await run("service.batch.run");
   stop();
   expect(events.some((event) => event.status === "succeeded")).toBe(false);
   const patches = store.writes.map((write) =>
