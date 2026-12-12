@@ -260,6 +260,16 @@ export async function preflightExtensionInstall(
     }
     refs.set(component.repo, component.ref);
   }
+  const installed = await installedExtensionManifest(manifest.id);
+  if (installed) {
+    for (const { kind, id } of coreServices.extensionComponentSummary(installed)) {
+      if (!seen.has(`${kind}:${id}`)) {
+        throw new ExtensionPreflightError(
+          `This update removes ${kind} "${id}". Uninstall "${manifest.id}" first, then install the new version.`,
+        );
+      }
+    }
+  }
   await assertComponentOwnership(manifest.id, components);
   return { manifest, components };
 }

@@ -738,7 +738,8 @@ A storage or refresh error is not evidence that the catalog is empty.
   one by semantic-version order. An entry that is pinned anew at the same
   version offers no update, and a version that is not a semantic version on
   either side leaves the comparison unknown. Updating a disabled extension
-  enables it.
+  enables it. If a version removes a service or integration, uninstall the
+  extension first, then install the new version.
 - **Settings** of an extension are entered in its install or update review.
   Afterwards, **Settings** on its row under **Installed** opens them; the API
   route is `PUT /api/admin/extensions/<id>/settings` (with an `Idempotency-Key`

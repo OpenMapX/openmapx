@@ -272,6 +272,19 @@ describe("previewExtensionInstall", () => {
       sha256: "a".repeat(64),
     };
 
+    it.each(["service", "integration"])(
+      "refuses an update dropping an installed %s",
+      async (kind) => {
+        state.installed =
+          kind === "service"
+            ? manifest({ services: [{ repo: REPO, service: "old" }] })
+            : manifest({ integrations: [integration] });
+        await expect(previewExtensionInstall(options())).rejects.toThrow(
+          /uninstall .*then install/i,
+        );
+      },
+    );
+
     it("needs a review when it adds an integration with code", async () => {
       registered("demo", allGrants);
       state.archives.set("demo-int", { id: "demo-int", backend: { entry: "dist/index.js" } });

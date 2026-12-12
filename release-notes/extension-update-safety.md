@@ -1,0 +1,15 @@
+---
+impacts: [breaking, security, operator-action]
+---
+
+## What changes
+
+Extension updates must keep every installed service and integration.
+
+## Who is affected
+
+Administrators and clients installing community extensions.
+
+## Required action
+
+If a version removes a component, uninstall the extension first, then install the new version.
