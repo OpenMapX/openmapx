@@ -114,8 +114,6 @@ export async function adminJobEventsRoute(app: FastifyInstance): Promise<void> {
       }
     };
     const reload = initial.data.job.type === "integration.reload" ? initial.data.job : undefined;
-    const startsReload = ({ event }: StoredJobEvent) =>
-      reload !== undefined && event.type === "status" && event.status === "running";
     const deliver = (stored: StoredJobEvent) => {
       if (closed) return;
       try {
@@ -129,7 +127,7 @@ export async function adminJobEventsRoute(app: FastifyInstance): Promise<void> {
         jobEventBus.recordDelivery(stored);
         // The status frame cannot express that a reload loses cancellation
         // eligibility at start. This is its first event, before any handler log.
-        if (reload && startsReload(stored)) {
+        if (reload && stored.event.type === "status" && stored.event.status === "running") {
           const { type: _, ...update } = adminJobStreamEventSchemas.status.parse(
             wire(stored.event),
           );
@@ -168,8 +166,7 @@ export async function adminJobEventsRoute(app: FastifyInstance): Promise<void> {
         return reply;
       }
       const replay = cursor !== undefined && cursor > 0 ? jobEventBus.history(jobId, cursor) : null;
-      // A reconnect across the transition needs the current logs and eligibility.
-      if (replay && !replay.some(startsReload)) {
+      if (replay) {
         metrics.reconnects += 1;
         metrics.backfilledEvents += replay.length;
         primed = true;
