@@ -209,6 +209,10 @@ Notices are the items whose `clearance` is `acknowledge`. The core services are
 | `extension-withdrawn:<id>`                   | warning                                                 | An installed extension was withdrawn from the catalogue                                                                                          | The catalogue lists it again, or it is removed                    |
 | `extension-advisory:<id>`                    | warning or critical                                     | A security advisory names an installed extension                                                                                                 | The advisory no longer applies                                    |
 
+If the backup inventory is unavailable, the filesystem that holds backups
+can still raise a low-space warning. It needs a successful inventory read
+before free space can count toward clearing the warning.
+
 ## Notifications
 
 Warning and critical items can be sent by email and to a webhook. Information
@@ -233,7 +237,8 @@ records each test as `attention.test_notification.send`. When no mail
 provider is configured, the page says so and links to the email settings.
 
 When an item is raised or becomes more severe, a notification is due five
-minutes later. It is not sent when, by then:
+minutes later. If an item clears and returns, the new occurrence gets its own
+five-minute delay. It is not sent when, by then:
 
 - the item is gone, acknowledged or less severe, or rose further (one message
   at the higher severity goes out instead);
@@ -248,7 +253,9 @@ when an item clears; the badge shows open items. A notification carries the
 item's severity and title, with personal data and links removed, never its
 detail.
 
-Notifications that are due together go out as one message per channel. A failed
+Notifications that are due together go out as one message per channel.
+Email and webhook delivery run concurrently. Each batch has four minutes to
+send. A timeout counts as a failed attempt. A failed
 send is retried after 1, 2, 4 and 8 minutes; delivery is at least once, so a
 receiver can get a repeat. After the last retry the item
 `notification-delivery-failing:<channel>` is raised and sent on the other
@@ -371,7 +378,8 @@ builds the report on the host from Docker and the files alone: container
 state, statistics, storage, the checks and the failing services' logs. The
 parts that need the API read as unavailable.
 
-The report is one JSON document of at most 2 MiB: release and images, host,
+The report is one JSON document of at most 2 MiB, measured in the downloaded
+encoding. It contains release and images, host,
 services, checks, storage, attention items, failed jobs of the last 30 days,
 extensions, the update and backup summaries, up to 200 log lines of each
 failing service and up to 500 API warnings and errors of the last 24 hours.
@@ -968,7 +976,10 @@ The server writes the trail independently of the client. Its operational limits 
   removes it from the entries that name it, with the IP address and browser of
   its own actions.
 
-The **Jobs** tab lists running and recently finished background operations with their logs. A successful cancellation request records intent. A running job can remain
+The **Jobs** tab lists running and recently finished background operations with their logs.
+Only queued and running application jobs can offer cancellation. An extension
+install with an unfinished rollback requires recovery instead.
+A successful cancellation request records intent. A running job can remain
 `cancel_pending` until the API confirms its operations have stopped. A direct
 stop or restart cancelled before admission ends without dispatch. If the
 database was unavailable when diagnostics, backup copy or verification ended,
