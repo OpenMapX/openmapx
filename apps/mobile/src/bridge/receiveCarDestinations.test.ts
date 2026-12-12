@@ -5,7 +5,8 @@ import { openTestDatabase } from "../storage/testing/nodeSqliteDatabase";
 import { readCarDestinations, receiveCarDestinations } from "./receiveCarDestinations";
 
 jest.mock("../storage/database", () => ({ getDatabase: jest.fn() }));
-jest.mock("../car/nativeCar", () => ({ nativeCar: () => null }));
+const mockDestinations = jest.fn();
+jest.mock("../car/nativeCar", () => ({ nativeCar: () => ({ destinations: mockDestinations }) }));
 it("persists minimal scoped places, replaces accounts, clears on logout and instance changes", async () => {
   const database = openTestDatabase();
   await migrateSessionSchema(database, 1_000);
@@ -26,24 +27,30 @@ it("persists minimal scoped places, replaces accounts, clears on logout and inst
   });
   try {
     await receiveCarDestinations("https://one.example", payload);
-    expect(await readCarDestinations("https://one.example")).toEqual(payload);
+    expect(readCarDestinations("https://one.example")).toEqual(payload);
     const write = jest.spyOn(database, "runAsync").mockRejectedValueOnce(new Error("storage full"));
     await expect(
       receiveCarDestinations("https://one.example", { ...payload, account: "b", saved: [] }),
     ).rejects.toThrow("storage full");
     write.mockRestore();
-    expect(await readCarDestinations("https://one.example")).toEqual(payload);
+    expect(JSON.parse(mockDestinations.mock.calls.at(-1)?.[0])).toMatchObject({
+      account: "b",
+      saved: [],
+      recent: [],
+    });
+    // A reconnect before retry must not replay the still-readable row.
+    expect(readCarDestinations("https://one.example")).toBeNull();
     await receiveCarDestinations("https://one.example", { ...payload, saved: [] }, true);
-    expect(await readCarDestinations("https://one.example")).toEqual(payload);
+    expect(readCarDestinations("https://one.example")).toEqual(payload);
     await receiveCarDestinations(
       "https://one.example",
       { ...payload, account: "b", saved: [] },
       true,
     );
-    expect((await readCarDestinations("https://one.example"))?.saved).toEqual([]);
+    expect(readCarDestinations("https://one.example")?.saved).toEqual([]);
     await receiveCarDestinations("https://one.example", { ...payload, account: null });
-    expect((await readCarDestinations("https://one.example"))?.saved).toEqual([]);
-    expect(await readCarDestinations("https://two.example")).toBeNull();
+    expect(readCarDestinations("https://one.example")?.saved).toEqual([]);
+    expect(readCarDestinations("https://two.example")).toBeNull();
   } finally {
     await database.closeAsync();
   }
