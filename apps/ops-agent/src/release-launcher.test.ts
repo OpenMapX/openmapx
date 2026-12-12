@@ -482,6 +482,62 @@ describe("observing the attempts a finish or revert launched", () => {
     expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
   });
 
+  it.each(["finish", "revert"] as const)(
+    "repairs a terminal host %s after restart without settling its lease",
+    async (mode) => {
+      recovery = await recoveryHost();
+      const owner: ExecutionRef = {
+        ...recovery.file.plan.prepare,
+        executor: "host-cli",
+        principal: "host-cli",
+        executionId: crypto.randomUUID(),
+      };
+      const lease = await recovery.leases.acquire({
+        owner,
+        ownerKind: `release.${mode}`,
+        targets: recovery.file.plan.serviceIds,
+      });
+      recovery.writeAttempt({ mode, launchedBy: "host-cli", leaseId: lease.leaseId });
+      const outcome = mode === "finish" ? "committed" : "reverted";
+      recovery.helperExits({ outcome });
+      const path = services.updateStatusPath(recovery.infraDir);
+      writeFileSync(path, JSON.stringify({ state: "updating" }));
+      recovery.restart();
+      recovery.docker.calls.length = 0;
+      await observe();
+      expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
+        state: "none",
+        outcome,
+        updatedAt: progress()?.updatedAt,
+      });
+      expect(recovery.leases.readSync(lease.leaseId)).toEqual(lease);
+      expect(recovery.docker.calls).toEqual([]);
+    },
+  );
+
+  it("defers host repair while a new attempt has admission but no record", async () => {
+    recovery = await recoveryHost();
+    recovery.writeAttempt({ mode: "finish" });
+    recovery.helperExits({ outcome: "unknown" });
+    const path = services.updateStatusPath(recovery.infraDir);
+    writeFileSync(path, JSON.stringify({ state: "updating" }));
+    const root = await recovery.admitRoot("release.finish");
+    recovery.activeOperations.add(root.execution.operationKey);
+    await observe();
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ state: "updating" });
+  });
+
+  it("leaves the newer host attempt's updating status intact", async () => {
+    recovery = await recoveryHost();
+    recovery.writeAttempt({ mode: "finish" });
+    recovery.helperExits({ outcome: "unknown" });
+    recovery.writeAttempt({ mode: "finish" });
+    const path = services.updateStatusPath(recovery.infraDir);
+    writeFileSync(path, JSON.stringify({ state: "updating" }));
+    await observe();
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ state: "updating" });
+  });
+
   it("leaves host-CLI attempts alone", async () => {
     recovery = await recoveryHost();
     recovery.writeAttempt({ mode: "revert", launchedBy: "host-cli" });

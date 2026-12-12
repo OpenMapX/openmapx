@@ -466,7 +466,30 @@ export function writeUpdateStatus(
     outcome,
     updatedAt,
   });
+  // An observer may revisit the same terminal record on every tick.
+  if (outcome !== null && statusMatches(path, contents)) return;
   atomicWrite(path, contents, 0o644);
+}
+
+function statusMatches(path: string, contents: string): boolean {
+  try {
+    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const file = fstatSync(fd);
+      if (
+        !file.isFile() ||
+        (file.mode & 0o777) !== 0o644 ||
+        file.size !== Buffer.byteLength(contents)
+      )
+        return false;
+      const bytes = Buffer.alloc(file.size);
+      return readSync(fd, bytes) === file.size && bytes.toString("utf8") === contents;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
 }
 
 export interface OpenReleaseUpdate {

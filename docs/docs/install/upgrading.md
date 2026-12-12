@@ -643,14 +643,17 @@ the web app shows a maintenance page instead: "Updating to … ; back shortly"
 while the update runs, and "The update to … did not complete. An administrator
 must run `openmapx update status` on the host." once it has stopped.
 If publication stops between the attempt record and the public status file,
-the agent republishes the latest outcome when it observes the stopped helper.
+the agent republishes the latest outcome, including a host finish or revert.
+It leaves the host lease for the host CLI to settle.
 
-If Docker stops responding during verification or the engine volume check,
+If the helper stops during launch, verification or the engine volume check,
 the update can end as contained before the committing render. Once Docker
 is available, run `openmapx update status`. For an open attempt,
 `openmapx update finish` checks the original pointer, service and generation
 history, and any recorded database fingerprint before confirming that no
-changes took effect. If the database cannot be read, restore access and retry
+changes took effect. A saved candidate directory alone does not mean the
+pointer switched. Finish checks its release manifest against the update.
+If the database cannot be read, restore access and retry
 finish. After containment, fix the cause and start a fresh update. If the
 update changes while a host command waits for confirmation or pulls images,
 check status again before retrying.
@@ -689,7 +692,8 @@ the services; it asks first, naming the backup's time and any change to
 `.env` since that configuration, unless you pass `--yes`. Everything written to
 the database after the backup is lost, and every user is signed out, because
 backups hold no sessions. An update applied without a backup
-cannot be reverted. See the [CLI reference](../developer/cli-reference.md#update)
+cannot be reverted. The admin API refuses the revert before queuing it.
+Run `openmapx update finish` to recover that update. See the [CLI reference](../developer/cli-reference.md#update)
 for how both commands wait for other work on the update and take over one that
 was killed. When the operations agent is not running, for example after a
 reboot, both start it first, so that it releases what it holds for the update.

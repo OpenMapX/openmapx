@@ -13,7 +13,9 @@ import {
   type ControlChildReservation,
   controlDigest,
   type LocalLeaseBackend,
+  leaseStoreDirectory,
   negotiateHelperInterface,
+  openLeaseStore,
   parseHelperInterfaceVersions,
   type ReleaseHelperLaunchFacts,
   type ReleaseRootKind,
@@ -33,6 +35,7 @@ import {
   RELEASE_HELPER_CONTAINER_LABEL,
   RELEASE_HELPER_IMAGE_LABEL,
   RELEASE_HELPER_STOP_GRACE_MS,
+  RELEASE_ROOT_KINDS,
   type ReleaseAttemptRecord,
   type ReleaseMaintenance,
   type ReleaseOutcome,
@@ -994,7 +997,7 @@ async function applyOwedFinishLinks(
 async function settleOrphanRoots(deps: AgentReleaseObserverDeps, signal: AbortSignal) {
   forgetReleasedRoots(deps);
   for (const lease of deps.leases.listSync()) {
-    if (!AGENT_ROOT_KINDS.has(lease.ownerKind)) continue;
+    if (lease.owner.executor !== "ops-agent" || !AGENT_ROOT_KINDS.has(lease.ownerKind)) continue;
     signal.throwIfAborted();
     try {
       const owner = executionRefSchema.parse(lease.owner);
@@ -1103,6 +1106,7 @@ async function concludeAgentAttempt(
  * agent runs, including one the attempt recreated. It looks at the newest
  * attempt of the newest update only, and only when the agent launched it
  * under a root that is not a release maintenance's (those observe their own).
+ * For a host attempt it only repairs the public status from a terminal record.
  * It watches the helper and stops it once overdue; an attempt that ended
  * without an outcome is continued by one `resolve` under the same root, and
  * is otherwise `unknown`. Once the outcome is known, the attempt's children,
@@ -1130,7 +1134,33 @@ export async function observeAgentReleaseAttempts(
     return;
   }
   const attempt = attempts.at(-1);
-  if (attempt?.launchedBy !== "ops-agent" || attempt.mode === "apply") return;
+  if (!attempt) return;
+  if (attempt.launchedBy === "host-cli") {
+    const { infraDir } = deps;
+    const { updateId, attemptId } = attempt;
+    const progress = services.readReleaseProgress(infraDir, updateId);
+    if (progress?.attemptId !== attemptId || !progress.outcome) return;
+    // The host may already have released its root. Serialize with admission
+    // and defer to a newer holder even before it publishes its attempt file.
+    const store = openLeaseStore({
+      directory: leaseStoreDirectory(infraDir),
+      purpose: "release-status",
+    });
+    await store.update((leases) => {
+      if (
+        leases.some(
+          (lease) =>
+            lease.leaseId !== attempt.leaseId &&
+            (RELEASE_ROOT_KINDS as readonly string[]).includes(lease.ownerKind),
+        )
+      )
+        return;
+      const { update } = services.assertCurrentReleaseAttempt(infraDir, updateId, attemptId);
+      services.writeUpdateStatus(infraDir, update, progress.outcome, progress.updatedAt);
+    });
+    return;
+  }
+  if (attempt.mode === "apply") return;
   let maintenanceLeases: ReadonlySet<string>;
   try {
     maintenanceLeases = deps.maintenanceLeaseIds();
