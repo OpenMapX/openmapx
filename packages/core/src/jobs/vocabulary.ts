@@ -93,7 +93,6 @@ export const ADMIN_JOB_TYPES = [
   "integration.binding.apply",
   "integration.reload",
   "platform.apply",
-  "release.clear",
   "service.apply",
   "service.batch.run",
   "service.core.restart",

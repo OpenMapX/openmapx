@@ -3,14 +3,25 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { publicAdminJobPayload } from "../admin-job-failure";
 import type { JobContext } from "../job-runner";
 
-const effect = vi.hoisted(() => vi.fn(async () => ({ cleared: true, releaseId: "checked" })));
+const effect = vi.hoisted(() =>
+  vi.fn(async () => ({ deleted: [], retainedCount: 0, inventoryDigest: "a".repeat(64) })),
+);
 vi.mock("../admin-job-ops", () => ({ executeAdminJobOperation: effect }));
 vi.mock("../administrative-configuration-writer", () => ({
   withAdministrativeConfigurationJob: (_ctx: unknown, run: () => unknown) => run(),
   withAdministrativeConfigurationWriter: (_ctx: unknown, run: () => unknown) => run(),
 }));
-const { handleReleaseClearJob } = await import("../admin-release-controls");
-const body = { expectedReleaseId: "checked", confirmation: "CLEAR RELEASE PIN" };
+const { handleBackupPruneJob } = await import("../admin-backup-maintenance");
+const body = {
+  confirmation: "PRUNE EXPIRED BACKUPS",
+  proof: {
+    inventoryDigest: "a".repeat(64),
+    policyRevision: "b".repeat(64),
+    previewedAt: "2026-10-01T04:00:00.000Z",
+    expiresAt: "2026-10-01T04:05:00.000Z",
+    authenticator: "c".repeat(64),
+  },
+};
 beforeEach(() => {
   effect.mockClear();
 });
@@ -23,13 +34,13 @@ function context(
 ) {
   return {
     jobId: randomUUID(),
-    jobType: "release.clear",
+    jobType: "backup.prune",
     payload: { ...body, _maintenanceRequest: request },
     signal: new AbortController().signal,
   } as unknown as JobContext;
 }
 it("runs a queued maintenance request through its typed operation", async () => {
-  await handleReleaseClearJob(context());
+  await handleBackupPruneJob(context());
   expect(effect).toHaveBeenCalledTimes(1);
 });
 it.each([
@@ -40,9 +51,9 @@ it.each([
     { actorId: "admin-a", key: "retained-maintenance-source-key-001", digest: "x" },
   ],
 ])("refuses a job with %s before any operation", async (_name, request) => {
-  await expect(handleReleaseClearJob(context(request))).rejects.toThrow();
+  await expect(handleBackupPruneJob(context(request))).rejects.toThrow();
   expect(effect).not.toHaveBeenCalled();
 });
 it("omits the maintenance request record from public Activity payloads", () => {
-  expect(publicAdminJobPayload("release.clear", context().payload)).toEqual(body);
+  expect(publicAdminJobPayload("backup.prune", context().payload)).toEqual(body);
 });

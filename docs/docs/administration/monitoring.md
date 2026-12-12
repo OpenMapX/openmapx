@@ -1069,7 +1069,7 @@ key. Pending observation means the original outcome is still being checked; it
 does not authorize a replacement operation. A generated revision can be committed
 while hardlink application fails, and generation alone does not restart containers.
 
-Clearing a release pin never queues an Activity job. The admin API refuses
-this request on every installation. On a source installation, follow the
+Clearing a release pin is a checkout operation. It never queues an Activity
+job. On a source installation, follow the
 [checkout procedure](./platform-configuration.md#clear-the-release-pin)
 and run `pnpm openmapx compose release --clear` from the checkout.
