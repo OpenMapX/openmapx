@@ -188,15 +188,10 @@ function syncSubtleRelief(
 
 const SHADE_STRENGTH = 0.35;
 const LIGHT_ALTITUDES = [30, 30, 30, 30];
-const CONTOUR_OPACITY: ExpressionSpecification = [
-  "interpolate",
-  ["linear"],
-  ["zoom"],
-  9,
-  0.2,
-  13,
-  0.4,
-];
+function contourOpacity(mountainous: boolean): ExpressionSpecification {
+  const lower = mountainous ? 0.14 : 0.2;
+  return ["interpolate", ["linear"], ["zoom"], 9, lower, 13, lower * 2];
+}
 
 /** Keep the four cartographic light directions, strengthening the two
  * northern lights without turning a flat surface into a highlight. */
@@ -208,11 +203,7 @@ export function syncTerrainContrast(map: TerrainStyleMap, mountainous: boolean):
       "hillshade-illumination-altitude",
       mountainous ? [28, 32, 32, 28] : LIGHT_ALTITUDES,
     ],
-    [
-      CONTOUR_LINES,
-      "line-opacity",
-      mountainous ? ["interpolate", ["linear"], ["zoom"], 9, 0.14, 13, 0.28] : CONTOUR_OPACITY,
-    ],
+    [CONTOUR_LINES, "line-opacity", contourOpacity(mountainous)],
   ] as const) {
     if (
       map.getLayer(id) &&
@@ -353,7 +344,7 @@ export function syncTerrainStyle(
         minzoom: 9,
         paint: {
           "line-color": dark ? "#b4a998" : "#786b60",
-          "line-opacity": CONTOUR_OPACITY,
+          "line-opacity": contourOpacity(false),
           "line-width": generatedContourUrl
             ? ["case", [">", ["get", "level"], 0], 1.1, 0.5]
             : ["case", [">=", ["get", "nth_line"], 5], 1.1, 0.5],
