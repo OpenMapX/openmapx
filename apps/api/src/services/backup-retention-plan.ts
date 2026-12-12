@@ -1,4 +1,20 @@
-import type { services } from "@openmapx/core/server";
+import { services } from "@openmapx/core/server";
+
+import type { BackupInventory } from "./backup-inventory";
+
+export function retentionCandidate(entry: BackupInventory["backups"][number]): RetentionCandidate {
+  const labels = entry.labels ?? {};
+  const extension = Object.hasOwn(labels, services.BACKUP_RESERVED_LABELS.extension)
+    ? labels[services.BACKUP_RESERVED_LABELS.extension]
+    : undefined;
+  return {
+    name: entry.backupId,
+    createdAt: entry.createdAt,
+    purpose: services.backupPurposeOf(labels),
+    extensionId: extension ?? null,
+    corrupt: entry.corrupt === true || entry.checks?.integrity?.ok === false,
+  };
+}
 
 export interface RetentionCandidate {
   name: string;

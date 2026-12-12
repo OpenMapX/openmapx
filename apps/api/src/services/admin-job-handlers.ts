@@ -12,7 +12,12 @@ import { JobOwnershipLost } from "./admin-job-state";
 import { getAdminOperation, parseAdminOperationInput } from "./admin-operation-catalog";
 import { assertKnownServiceIds, assertRegion } from "./admin-operation-input";
 import { activeBackupInterruption } from "./backup-interruption";
-import { invalidateBackupInventory, readBackupInventory } from "./backup-status";
+import { planLocalCountRetention, retentionCandidate } from "./backup-retention-plan";
+import {
+  invalidateBackupInventory,
+  readBackupInventory,
+  readBackupSettings,
+} from "./backup-status";
 import { deleteTargetCopy } from "./backup-targets/delete-copy";
 import { invalidateTargetListing } from "./backup-targets/listing";
 import {
@@ -24,6 +29,7 @@ import { UNKNOWN_INSTANCE_ID_MESSAGE } from "./backup-targets/retention";
 import { INTERRUPTED_BY_UPDATE } from "./job-interruption";
 import { type JobContext, jobRunner } from "./job-runner";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
+import { readReleaseStatus } from "./release-status";
 import { checkpointServiceBatch, finishServiceBatch } from "./service-batch-result";
 import {
   applyCoordinatorService,
@@ -277,6 +283,24 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
       if (payload.reason !== undefined && payload.reason !== "retention")
         throw new Error(`Unsupported backup delete reason: ${String(payload.reason)}`);
       const locations = deleteLocations(payload.locations, payload.reason === "retention");
+      if (payload.reason === "retention") {
+        const [inventory, settings, status] = await Promise.all([
+          readBackupInventory({ maxAgeMs: 0 }),
+          readBackupSettings(),
+          readReleaseStatus(),
+        ]);
+        if (
+          "unavailable" in status ||
+          !planLocalCountRetention({
+            backups: inventory.backups.map(retentionCandidate),
+            keepLocal: settings.keepLocal,
+            openUpdateBackupId: status.open ? (status.update?.backupId ?? null) : null,
+          }).includes(backupId)
+        ) {
+          await ctx.log("Skipped deletion because current retention no longer confirms it");
+          return { operation: op, backupId, skipped: true };
+        }
+      }
       // The target's copy goes first: when the target was named, a failure
       // there leaves the local backup, so the delete can be asked for again.
       const onTarget = locations.includes("target")

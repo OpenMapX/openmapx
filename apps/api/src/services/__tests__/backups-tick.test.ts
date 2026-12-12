@@ -959,6 +959,22 @@ describe("runBackupsTick, copy step", () => {
     ]);
   });
 
+  it("excludes failed integrity checks from count retention and copying", async () => {
+    settings({ keepLocal: 1 });
+    state.inventory = {
+      ...inventoryOf([
+        backupEntry("good", "scheduled", 9),
+        backupEntry("broken", "scheduled", 10, {
+          checks: { integrity: { ok: false, at: "2026-12-10T05:00:00.000Z" }, restoreTest: null },
+        }),
+      ]),
+      instanceId: ME,
+    };
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.operation.run")).toEqual([]);
+    expect(enqueueCalls("backup.copy.run")).toEqual([["backup.copy.run", { name: "good" }, null]]);
+  });
+
   it("enqueues one copy of the newest instance backup and none after two failures", async () => {
     await runBackupsTick(deps, signal);
     await runBackupsTick(deps, signal);

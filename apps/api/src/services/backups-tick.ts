@@ -42,7 +42,7 @@ import {
   SCHEDULED_RUNS_READ,
   type TickJob,
 } from "./backup-job-reads";
-import { planLocalCountRetention, type RetentionCandidate } from "./backup-retention-plan";
+import { planLocalCountRetention, retentionCandidate } from "./backup-retention-plan";
 import { isoWeekStart, mostRecentSlot, tickWaitsFor, updateActive } from "./backup-schedule";
 import { readBackupInventory, readBackupSettings } from "./backup-status";
 import { readTargetListing } from "./backup-targets/listing";
@@ -231,20 +231,6 @@ function holdsRetentionBack(job: TickJob): boolean {
   );
 }
 
-function retentionCandidate(entry: BackupInventory["backups"][number]): RetentionCandidate {
-  const labels = entry.labels ?? {};
-  const extension = Object.hasOwn(labels, services.BACKUP_RESERVED_LABELS.extension)
-    ? labels[services.BACKUP_RESERVED_LABELS.extension]
-    : undefined;
-  return {
-    name: entry.backupId,
-    createdAt: entry.createdAt,
-    purpose: services.backupPurposeOf(labels),
-    extensionId: extension ?? null,
-    corrupt: entry.corrupt === true,
-  };
-}
-
 /**
  * Whether the slot is earlier than the instance's setup. The catch-up covers
  * downtime, so a fresh install's first scheduled backup runs at its first slot
@@ -272,7 +258,12 @@ function newestCopyable(
 ): BackupInventory["backups"][number] | null {
   let newest: BackupInventory["backups"][number] | null = null;
   for (const entry of backups) {
-    if (entry.scope !== "instance" || entry.corrupt === true) continue;
+    if (
+      entry.scope !== "instance" ||
+      entry.corrupt === true ||
+      entry.checks?.integrity?.ok === false
+    )
+      continue;
     const at = Date.parse(entry.createdAt);
     if (Number.isNaN(at)) continue;
     if (newest === null || at > Date.parse(newest.createdAt)) newest = entry;
@@ -328,7 +319,12 @@ async function enqueueCopy(
 function oldestInstanceBackupAt(backups: BackupInventory["backups"]): string | null {
   let oldest: number | null = null;
   for (const entry of backups) {
-    if (entry.scope !== "instance" || entry.corrupt === true) continue;
+    if (
+      entry.scope !== "instance" ||
+      entry.corrupt === true ||
+      entry.checks?.integrity?.ok === false
+    )
+      continue;
     const at = Date.parse(entry.createdAt);
     if (!Number.isNaN(at) && (oldest === null || at < oldest)) oldest = at;
   }

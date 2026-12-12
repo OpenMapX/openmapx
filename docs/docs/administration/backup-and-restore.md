@@ -616,6 +616,10 @@ purpose:
 - backups before an extension update: the newest 2 of each extension;
 - manual backups: never by count, only when they expire.
 
+A failed integrity check excludes a backup from local count retention
+and scheduled copying. The API checks the count again before executing
+a queued deletion. Expiry still applies.
+
 Count retention never deletes a corrupt entry, an entry whose creation time
 cannot be read, or the backup an open update would revert to. It pauses while a
 backup, a restore, an update or an extension install runs. A deletion that
