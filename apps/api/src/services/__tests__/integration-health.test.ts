@@ -466,10 +466,9 @@ describe("configured health-header redirect boundaries", () => {
       });
       integration.config = { base: "https://OVERPASS-API.DE." };
       const [status] = await executeIntegrationHealthCheck(integration);
-      expect(transport.mock.calls.map(([url]) => new URL(url).href)).toEqual([
-        ...(kind === "intermediate" ? [start] : []),
-        new URL(statusUrl).href,
-      ]);
+      expect(transport.mock.calls.map(([url]) => new URL(url).href)).toEqual(
+        kind === "intermediate" ? [start] : [new URL(statusUrl).href],
+      );
       expect(status?.status).toBe("down");
     },
   );

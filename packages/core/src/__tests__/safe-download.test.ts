@@ -55,6 +55,7 @@ import {
   safeFetchText,
 } from "../http/safe-download";
 import { mobilityHttpTransport } from "../mobility-http-transport";
+import { enablePublicOverpassPolicy, setOsmQueryEngineState } from "../utils/osm-query-state";
 
 // dnsLookup has overloads that confuse vi.mocked; cast to a simple mock.
 const lookupMock = dnsLookup as unknown as ReturnType<typeof vi.fn>;
@@ -744,6 +745,25 @@ describe("safeFetchJson", () => {
     }
     expect(caught).toMatchObject({ reason: "policy" });
     expect(caught?.message).not.toMatch(/\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/);
+  });
+
+  it.each([
+    ["https://ex.test/x.json", "https://overpass.kumi.systems/status"],
+    ["https://overpass-api.de/api/status", "https://ex.test/x.json"],
+  ])("blocks redirects from %s to %s even with public permission", async (start, location) => {
+    enablePublicOverpassPolicy();
+    setOsmQueryEngineState({ engines: [], selectionVerified: true, allowPublicOverpass: true });
+    try {
+      lookupMock.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
+      const transport = stubFetchSequence(
+        makeResponse({ status: 302, headers: { location } }),
+        makeResponse({ bodyText: "{}" }),
+      );
+      await expect(safeFetchJson(start)).rejects.toThrow("Public Overpass redirect refused");
+      expect(transport).toHaveBeenCalledTimes(1);
+    } finally {
+      setOsmQueryEngineState(null);
+    }
   });
 
   it("rejects a redirect to a private target", async () => {
