@@ -19,6 +19,7 @@ export function openLabeledPlace(
       address: label.address ?? "",
       coordinates: [label.lng, label.lat],
     }),
+    "saved-label",
   );
   useSidebarStore.getState().openDetail(PANEL.PLACE_CARD);
   flyTo([label.lng, label.lat], 15);

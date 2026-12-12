@@ -24,10 +24,13 @@ import {
   useDirectionsStore,
   useNavigationStore,
   usePlaceStore,
+  useSearchStore,
   useSidebarStore,
 } from "@openmapx/core";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openLabeledPlace } from "@/components/panels/saved/openLabeledPlace";
+import { SessionAuthorityBoundary } from "@/providers/SessionAuthorityBoundary";
 import { nth } from "@/test";
 
 vi.mock("@/integration-api/map/MapContext", () => ({
@@ -37,8 +40,9 @@ vi.mock("@/integration-api/map/MapContext", () => ({
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
+const session = vi.hoisted(() => ({ data: null as unknown }));
 vi.mock("../../../../../packages/core/src/auth/useSession", () => ({
-  useSession: () => ({ data: null, isPending: false, error: null }),
+  useSession: () => ({ data: session.data, isPending: false, error: null }),
 }));
 
 import { DirectionsPanelContent } from "@/components/panels/directions/DirectionsPanelContent";
@@ -667,4 +671,40 @@ describe("DeepLinkManager integration panels", () => {
     expect(useSidebarStore.getState().activeSidebarId).toBe("integration:acme");
     expect(new URLSearchParams(window.location.search).has("panel")).toBe(false);
   });
+});
+
+it.each([null, "b"])("drops saved label details before switching to %s", (next) => {
+  const authority = (id: string) => ({ user: { id }, session: { id } });
+  session.data = authority("a");
+  const tree = () => (
+    <SessionAuthorityBoundary>
+      <DeepLinkManager />
+    </SessionAuthorityBoundary>
+  );
+  const view = render(tree());
+  act(() => {
+    openLabeledPlace(
+      {
+        id: "private",
+        label: "Home",
+        name: "Private house",
+        address: null,
+        icon: null,
+        placeId: null,
+        lat: 50,
+        lng: 6,
+      },
+      vi.fn(),
+    );
+    useSearchStore.getState().setQuery("Private house");
+    window.dispatchEvent(new Event(DEEPLINK_UPDATE_EVENT));
+  });
+  expect.soft(window.location.search).toBe("");
+  session.data = next ? authority(next) : null;
+  view.rerender(tree());
+  expect.soft(usePlaceStore.getState().selectedPlace).toBeNull();
+  expect.soft(useSearchStore.getState().query).toBe("");
+  expect(useSidebarStore.getState().activeDetailId).toBeNull();
+  expect(useSidebarStore.getState().activeSidebarId).toBeNull();
+  session.data = null;
 });

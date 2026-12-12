@@ -4,7 +4,10 @@ import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
 import { act, render, screen } from "@/test";
 
 const sessionState = { current: { data: null as unknown, isPending: false } };
-vi.mock("@openmapx/core", () => ({ useSession: () => sessionState.current }));
+vi.mock("@openmapx/core", async (original) => ({
+  ...(await original<typeof import("@openmapx/core")>()),
+  useSession: () => sessionState.current,
+}));
 
 const { SessionAuthorityBoundary, useSettledSessionAuthority } = await import(
   "./SessionAuthorityBoundary"

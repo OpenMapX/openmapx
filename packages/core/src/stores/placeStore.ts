@@ -9,6 +9,7 @@ export interface TransitMapFocus {
 }
 
 interface PlaceState {
+  fromSavedLabel: boolean;
   selectedPlace: Place | null;
   /** Advances on explicit selection/clear, including reselecting the same place. */
   selectionRevision: number;
@@ -18,7 +19,7 @@ interface PlaceState {
   activeTripDep: MergedDeparture | null;
   /** Selection-bound transit map detail shown for the current place. */
   transitMapFocus: TransitMapFocus | null;
-  setSelectedPlace: (place: Place | null) => void;
+  setSelectedPlace: (place: Place | null, source?: "saved-label") => void;
   /** Enrichment belongs to the existing selection and preserves its detail state. */
   enrichSelectedPlace: (revision: number, place: Place) => boolean;
   setActiveRouteId: (routeId: string | null) => void;
@@ -31,14 +32,16 @@ interface PlaceState {
 }
 
 export const usePlaceStore = create<PlaceState>((set, get) => ({
+  fromSavedLabel: false,
   selectedPlace: null,
   selectionRevision: 0,
   activeRouteId: null,
   activeTripDep: null,
   transitMapFocus: null,
-  setSelectedPlace: (selectedPlace) =>
+  setSelectedPlace: (selectedPlace, source) =>
     set((state) => ({
       selectedPlace,
+      fromSavedLabel: source === "saved-label",
       selectionRevision: state.selectionRevision + 1,
       activeRouteId: null,
       activeTripDep: null,

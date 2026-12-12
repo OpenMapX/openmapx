@@ -1,7 +1,14 @@
 "use client";
 
-import { type Session, useSession } from "@openmapx/core";
-import { createContext, type ReactNode, useContext, useLayoutEffect, useRef } from "react";
+import {
+  PANEL,
+  type Session,
+  usePlaceStore,
+  useSearchStore,
+  useSession,
+  useSidebarStore,
+} from "@openmapx/core";
+import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
 import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
 
 type SettledSessionAuthority = {
@@ -28,21 +35,31 @@ function sessionAuthorityKey(session: Session | null | undefined): string | null
 export function SessionAuthorityBoundary({ children }: { children: ReactNode }) {
   const { data: session, isPending } = useSession();
   const closeSettings = useAccountSettingsStore((state) => state.close);
-  const previousAuthority = useRef<string | null | undefined>(undefined);
+
   const signedIn = Boolean(session?.user);
   const authorityKey = signedIn ? sessionAuthorityKey(session) : null;
 
+  const [previousAuthority, setPreviousAuthority] = useState(authorityKey);
+  const changing = previousAuthority !== authorityKey;
   useLayoutEffect(() => {
     if (isPending) return;
-    if (previousAuthority.current !== undefined && previousAuthority.current !== authorityKey) {
+    if (changing) {
+      const selection = usePlaceStore.getState();
+      if (selection.fromSavedLabel) {
+        selection.setSelectedPlace(null);
+        useSearchStore.getState().reset();
+        const sidebar = useSidebarStore.getState();
+        if (sidebar.activeSidebarId === PANEL.PLACE) sidebar.closeSidebar();
+        else if (sidebar.activeDetailId === PANEL.PLACE_CARD) sidebar.closeDetail();
+      }
       closeSettings();
     }
-    previousAuthority.current = authorityKey;
-  }, [authorityKey, closeSettings, isPending]);
+    setPreviousAuthority(authorityKey);
+  }, [authorityKey, changing, closeSettings, isPending]);
 
   // A signed-in response without both exact identifiers is not a safe
   // authority, and a pending refresh must not expose a half-resolved session.
-  if (signedIn && (isPending || authorityKey === null)) return null;
+  if (changing || (signedIn && (isPending || authorityKey === null))) return null;
 
   const value: SettledSessionAuthority = signedIn
     ? { authorityKey, data: session ?? null, isPending: false }
