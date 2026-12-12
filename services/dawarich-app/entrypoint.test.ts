@@ -86,6 +86,25 @@ describe("Dawarich app secret-file entrypoint", () => {
 describe.skipIf(spawnSync("ruby", ["--version"]).status !== 0)(
   "Dawarich subject export limits",
   () => {
+    it("accepts a verified address digest without accepting a raw address", () => {
+      const script = join(__dirname, "scripts", "openmapx-subject-export.rb");
+      const parse = (verifiedEmailDigest: string | undefined) =>
+        spawnSync("ruby", ["-r", script, "-e", "OpenMapxSubjectExport.parse_request"], {
+          input: JSON.stringify({
+            version: 1,
+            requestId: "00000000-0000-4000-8000-000000000001",
+            openmapxSubjectId: "a",
+            expectedDawarichUserId: 1,
+            cutoff: "2026-03-01T00:00:00Z",
+            rights: ["access"],
+            verifiedEmailDigest,
+          }),
+        }).status;
+      expect(parse(undefined)).toBe(0);
+      expect(parse("a".repeat(64))).toBe(0);
+      expect(parse("a@example.test")).not.toBe(0);
+    });
+
     it("exports every vertex of a track longer than 10,000 points", () => {
       const script = join(__dirname, "scripts", "openmapx-subject-export.rb");
       const result = spawnSync(

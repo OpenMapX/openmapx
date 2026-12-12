@@ -112,12 +112,8 @@ it.each([false, true])(
           "0.1.0-alpha.2",
           withFragment ? ["release-notes/migration.md"] : [],
         );
-      if (withFragment) {
-        expect(prepare).toThrow("Notes already exist");
-        expect(readFileSync(configPath, "utf8")).toBe(original);
-      } else {
-        expect(prepare().version).toBe("0.1.0-alpha.2");
-      }
+      expect(prepare).toThrow("Notes already exist");
+      expect(readFileSync(configPath, "utf8")).toBe(original);
       expect(collided).toBe(true);
       expect(readFileSync(notesPath, "utf8")).toBe(authored);
     } finally {
@@ -159,6 +155,12 @@ it("writes the sorted union of the fragments' impacts and refuses unknown values
       "release-notes/second.md",
     ]);
     expect(next.impacts).toEqual(["migration", "security"]);
+    const authored = "Curated release instructions.\n";
+    writeFileSync(join(root, next.notesPath), authored);
+    expect(prepareReleaseRecord(root, next.version).impacts).toEqual(["migration", "security"]);
+    expect(readFileSync(join(root, next.notesPath), "utf8")).toBe(authored);
+    writeFileSync(join(root, "docs/docs/releases/0.1.0-alpha.3.md"), authored);
+    expect(() => prepareReleaseRecord(root, "0.1.0-alpha.3")).toThrow("Notes already exist");
     expect(
       JSON.parse(readFileSync(join(root, "scripts/product-release.json"), "utf8")).impacts,
     ).toEqual(["migration", "security"]);

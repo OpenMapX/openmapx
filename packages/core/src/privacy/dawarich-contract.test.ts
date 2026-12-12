@@ -23,6 +23,16 @@ describe("managed Dawarich contract", () => {
       rights: ["access", "portability"],
     });
     expect(value.version).toBe(1);
+    expect(
+      dawarichSubjectRequestV1Schema.safeParse({ ...value, verifiedEmailDigest: "a".repeat(64) })
+        .success,
+    ).toBe(true);
+    expect(
+      dawarichSubjectRequestV1Schema.safeParse({
+        ...value,
+        verifiedEmailDigest: "person@example.test",
+      }).success,
+    ).toBe(false);
     expect(() => dawarichSubjectRequestV1Schema.parse({ ...value, extra: true })).toThrow();
     expect(() =>
       dawarichSubjectRequestV1Schema.parse({ ...value, rights: ["access", "access"] }),

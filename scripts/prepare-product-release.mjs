@@ -40,7 +40,10 @@ export function prepareReleaseRecord(root, version, fragments = []) {
     );
     return { impacts, body: body.trim() };
   });
-  const impacts = [...new Set(parsed.flatMap((entry) => entry.impacts))].sort();
+  const impacts =
+    version === current.version && parsed.length === 0
+      ? current.impacts
+      : [...new Set(parsed.flatMap((entry) => entry.impacts))].sort();
   const entries = parsed.map((entry) => entry.body);
   const next = { ...current, version, notesPath: `docs/docs/releases/${version}.md`, impacts };
   const notesPath = resolve(root, next.notesPath);
@@ -54,8 +57,8 @@ export function prepareReleaseRecord(root, version, fragments = []) {
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
     assert(
-      entries.length === 0,
-      "Notes already exist; incorporate selected fragments deliberately without duplicating them",
+      entries.length === 0 && version === current.version,
+      "Notes already exist; edit the page and its version, notesPath and impacts in scripts/product-release.json deliberately",
     );
   }
   // The release ships every committed API migration; from now on the drift

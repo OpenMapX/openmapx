@@ -64,6 +64,16 @@ export const createSubjectRequestSchema = z
       });
     if (value.channel !== "self_service" && !value.userId && !value.subject)
       ctx.addIssue({ code: "custom", path: ["subject"], message: "subject locator is required" });
+    if (
+      value.userId &&
+      value.subject?.locatorType === "user_id" &&
+      value.subject.locator !== value.userId
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["subject", "locator"],
+        message: "account IDs must match",
+      });
     if (value.subject?.accountState === "deleted" && value.userId)
       ctx.addIssue({
         code: "custom",

@@ -21,6 +21,5 @@
       "startPeriod": "10s"
     }
   },
-  "provides": [],
-  "ownsSchema": "__OWNS_SCHEMA__"
+  "provides": []
 }
