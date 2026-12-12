@@ -28,6 +28,11 @@ Browser and CLI show unavailable comparisons explicitly; a failed browser refetc
 retains the last inventory with a warning and removal controls, without allowing
 updates based on stale metadata.
 
+After a rollback, Local integrations still shows the digest of a structurally
+valid standalone integration that needs a newer protocol. Administrators can
+remove it with the usual ownership and digest checks. It stays disabled, and
+new installations still require compatible protocols.
+
 ## Who is affected
 
 Deployment administrators and custom clients of the extension administration API,

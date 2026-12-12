@@ -74,7 +74,10 @@ if (command === "gh") {
           {
             type: "required_reviewers",
             prevent_self_review: false,
-            reviewers: [{ type: "User", reviewer: { id: 37375186 } }],
+            reviewers: [
+              { type: "User", reviewer: { id: 37375186 } },
+              ...(state.extraReviewer ? [{ type: "Team", reviewer: { id: 42 } }] : []),
+            ],
           },
         ],
         deployment_branch_policy: { custom_branch_policies: true, protected_branches: false },

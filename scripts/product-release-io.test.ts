@@ -40,6 +40,7 @@ type SyntheticState = {
   calls: ExternalCall[];
   published: number;
   authError?: number;
+  extraReviewer?: boolean;
   tag?: string;
   tags?: Record<string, string>;
   parityMismatch?: boolean;
@@ -174,6 +175,14 @@ function setup() {
     invoke("publish", { ...approved, expectedCandidateHash: candidateHash(candidate) });
   return { read, update, invoke, prepare, inspect, stage, publish, candidate };
 }
+it("rejects a second eligible approver alongside the owner", () => {
+  const t = setup();
+  t.update((state) => {
+    state.extraReviewer = true;
+  });
+  expect(t.inspect).toThrow("named-release environment protection");
+});
+
 it("creates, uploads, discovers and retries a tagless draft by exact release ID", () => {
   const t = setup();
   const result = t.prepare();

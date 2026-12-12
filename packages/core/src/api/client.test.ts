@@ -369,6 +369,55 @@ describe("requests", () => {
 });
 
 describe("SDK response-consumer cancellation", () => {
+  it.each(["init", "options"] as const)(
+    "never dispatches a POST canceled through %s",
+    async (source) => {
+      mockFetch(() => jsonResponse({}));
+      const init = new AbortController();
+      const options = new AbortController();
+      ({ init, options })[source].abort();
+      await expect(
+        apiClient.request("/write", { method: "POST", signal: init.signal }, async () => true, {
+          signal: options.signal,
+        }),
+      ).rejects.toMatchObject({ code: "aborted" });
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  it.each(["init", "options"] as const)(
+    "discards a result canceled through %s during consumption",
+    async (source) => {
+      mockFetch(() => jsonResponse({}));
+      const init = new AbortController();
+      const options = new AbortController();
+      await expect(
+        apiClient.request(
+          "/read",
+          { signal: init.signal },
+          async () => {
+            ({ init, options })[source].abort();
+            return "late";
+          },
+          { signal: options.signal },
+        ),
+      ).rejects.toMatchObject({ code: "aborted" });
+      expect(calls[0]?.init.signal?.aborted).toBe(true);
+    },
+  );
+
+  it("detaches both caller signals after completion", async () => {
+    mockFetch(() => jsonResponse({}));
+    const init = new AbortController();
+    const options = new AbortController();
+    await apiClient.request("/read", { signal: init.signal }, async () => true, {
+      signal: options.signal,
+    });
+    init.abort();
+    options.abort();
+    expect(calls[0]?.init.signal?.aborted).toBe(false);
+  });
+
   it.each(["timeout", "aborted"] as const)(
     "passes its effective signal to bounded consumers for %s",
     async (mode) => {

@@ -12,6 +12,7 @@ import {
   productImageNames,
   sha256,
   validateReadiness,
+  validInstant,
 } from "./product-release-plan.mjs";
 
 const fixedAssets = [
@@ -396,51 +397,81 @@ export async function promoteProductRelease({ from, version }, ports) {
       `Unapproved ${name} image`,
     );
   }
-  const sourceRevision =
-    sourceManifest.product.sourceRevision ?? sourceManifest.producer?.sourceRevision;
+  const sourceRevision = sourceManifest.product.sourceRevision;
   assert(
     typeof sourceRevision === "string" &&
       /^[a-f0-9]{40}$/.test(sourceRevision) &&
       sourceRelease.target === sourceRevision,
     "Source release target mismatch",
   );
-  if (sourceRelease.assets["release-manifest.json"] !== undefined) {
-    assert(
-      canonicalCandidate(JSON.parse(sourceRelease.assets["release-manifest.json"])) ===
-        canonicalCandidate(sourceManifest),
-      "Source release manifest asset mismatch",
-    );
-  }
-  const notes = sourceRelease.assets["notes.md"] ?? sourceRelease.body;
-  assert(typeof notes === "string" && notes.length > 0, "Missing source release notes");
-  if (sourceManifest.product.notesSha256 !== undefined) {
-    assert(sha256(notes) === sourceManifest.product.notesSha256, "Source release notes mismatch");
-  }
+  const assets = sourceRelease.assets;
+  const envelope = JSON.parse(assets["candidate.json"] ?? "null");
+  const candidate = envelope?.candidate;
+  assert(
+    candidate?.schemaVersion === 1 &&
+      candidate.repository === ports.repository &&
+      candidate.version === fromTag &&
+      candidate.sourceRevision === sourceRevision &&
+      sourceManifest.producer?.sourceRevision === sourceRevision &&
+      candidateHash(candidate) === envelope.candidateHash &&
+      envelope.candidateManifestDigest === sourceManifestDigest &&
+      canonicalCandidate(candidate.manifest) === canonicalCandidate(sourceManifest) &&
+      assets["release-manifest.json"] === `${canonicalCandidate(sourceManifest)}\n`,
+    "Source release candidate or manifest mismatch",
+  );
+  const notes = assets["notes.md"];
+  assert(
+    typeof notes === "string" &&
+      notes.length > 0 &&
+      notes === sourceRelease.body &&
+      sha256(notes) === candidate.notesSha256 &&
+      candidate.notesSha256 === sourceManifest.product.notesSha256,
+    "Source release notes mismatch",
+  );
+  validateReadiness(
+    JSON.parse(assets["readiness.json"] ?? "null"),
+    candidate,
+    sourceManifestDigest,
+  );
 
   const existingTarget = await ports.draft(targetTag);
-  let promotedManifest;
+  const published = existingTarget && !existingTarget.draft;
+  const stagedManifest = existingTarget?.assets["release-manifest.json"];
   if (existingTarget) {
     assert(
-      existingTarget.target === sourceRevision && existingTarget.prerelease === false,
+      existingTarget.target === sourceRevision &&
+        existingTarget.prerelease === false &&
+        existingTarget.name === targetTag &&
+        existingTarget.body === notes &&
+        (stagedManifest !== undefined ||
+          (!published && Object.keys(existingTarget.assets).length === 0)),
       "Existing target release conflicts with promotion source",
     );
-    const existingManifest = JSON.parse(existingTarget.assets["release-manifest.json"] ?? "null");
+  }
+  let manifestDigest = await ports.resolveManifestDigest(targetTag);
+  assert(!published || manifestDigest, "Published promotion manifest alias missing");
+  let promotedManifest;
+  if (manifestDigest || stagedManifest !== undefined) {
+    if (manifestDigest) assert(digestPattern.test(manifestDigest), "Invalid promotion digest");
+    const frozen = manifestDigest
+      ? await ports.extractManifest(manifestDigest)
+      : JSON.parse(stagedManifest);
     assert(
-      existingManifest &&
-        typeof existingManifest.createdAt === "string" &&
-        existingManifest.createdAt !== sourceManifest.createdAt &&
-        canonicalCandidate(existingManifest) ===
-          canonicalCandidate(
-            buildPromotedManifest(
-              sourceManifest,
-              targetTag,
-              targetVersion,
-              existingManifest.createdAt,
-            ),
-          ),
+      validInstant(frozen?.createdAt) && frozen.createdAt !== sourceManifest.createdAt,
+      "Invalid promotion timestamp",
+    );
+    promotedManifest = buildPromotedManifest(
+      sourceManifest,
+      targetTag,
+      targetVersion,
+      frozen.createdAt,
+    );
+    assert(
+      canonicalCandidate(frozen) === canonicalCandidate(promotedManifest) &&
+        (stagedManifest === undefined ||
+          stagedManifest === `${canonicalCandidate(promotedManifest)}\n`),
       "Existing target release manifest conflicts with promotion source",
     );
-    promotedManifest = existingManifest;
   } else {
     let createdAt = ports.now ? ports.now() : new Date().toISOString();
     if (createdAt === sourceManifest.createdAt) {
@@ -454,16 +485,25 @@ export async function promoteProductRelease({ from, version }, ports) {
     notes,
     await launcherFor(promotedManifest, ports),
   );
-  let manifestDigest;
-  if (existingTarget && !existingTarget.draft) {
-    manifestDigest = await ports.resolveManifestDigest(targetTag);
-    assert(digestPattern.test(manifestDigest ?? ""), "Published promotion manifest alias missing");
+  let releaseRecord = existingTarget;
+  if (!releaseRecord || releaseRecord.draft) {
+    const staged = await ports.writeDraft({
+      ...(releaseRecord ? { id: releaseRecord.id } : {}),
+      version: targetTag,
+      target: sourceRevision,
+      draft: true,
+      prerelease: false,
+      assets: expectedAssets,
+    });
+    if (staged.status === "owner-action-required") return staged;
     assert(
-      canonicalCandidate(await ports.extractManifest(manifestDigest)) ===
-        canonicalCandidate(promotedManifest),
-      "Published promotion manifest differs from expected",
+      staged.prerelease === false &&
+        canonicalCandidate(staged.assets) === canonicalCandidate(expectedAssets),
+      "Promotion draft assets or prerelease flag differ from expected",
     );
-  } else {
+    releaseRecord = staged;
+  }
+  if (!manifestDigest) {
     manifestDigest = await ports.packageManifest(
       promotedManifest,
       sha256(canonicalCandidate(promotedManifest)),
@@ -482,21 +522,12 @@ export async function promoteProductRelease({ from, version }, ports) {
   });
   aliases.push([`${namespace}/release-manifest:${targetTag}`, manifestDigest]);
   for (const [reference, imageDigest] of aliases) {
-    if (existingTarget && !existingTarget.draft) await ports.requireAlias(reference, imageDigest);
+    if (published) await ports.requireAlias(reference, imageDigest);
     else await ports.tag(reference, imageDigest);
   }
 
-  let releaseRecord = existingTarget;
-  if (!releaseRecord || releaseRecord.draft) {
-    const staged = await ports.writeDraft({
-      ...(releaseRecord ? { id: releaseRecord.id } : {}),
-      version: targetTag,
-      target: sourceRevision,
-      draft: true,
-      prerelease: false,
-      assets: expectedAssets,
-    });
-    if (staged.status === "owner-action-required") return staged;
+  if (!published) {
+    const staged = releaseRecord;
     const authority = await ports.mutationAuthority(sourceRevision);
     if (authority.automated) await ports.verifyTagTarget(targetTag, sourceRevision, "create");
     const final = await ports.draft(targetTag, staged.id);
