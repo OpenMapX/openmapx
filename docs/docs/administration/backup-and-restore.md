@@ -802,7 +802,9 @@ expires objects one day after the backup retention (31 days with the
 default of 30) and aborts incomplete multipart uploads after one day. The target section
 shows the exact rule. On a versioned bucket, and Backblaze B2 reports every
 bucket as versioned, the same rule must also expire noncurrent versions within
-that time, or deleted copies would linger as old versions.
+that time, or deleted copies would linger as old versions. A noncurrent
+expiration with `NewerNoncurrentVersions` keeps a number of old versions.
+Remove that restriction or add a separate covering expiry without it.
 
 A copy must finish within 24 hours: after that, the bucket rule and the
 target's own cleanup abort the unfinished upload. As a rough guide, an uplink
@@ -971,7 +973,12 @@ newer than the newest one the database recorded, so an older API would start
 against a newer schema without complaint. A restore is refused when the
 snapshot's recorded migration is newer than the running release's
 `databaseMigrationHead` (the rule rollback applies), and the message names the
-snapshot's release: apply that release first, then restore. When the
+snapshot's release. Apply a release that supports the recorded migration
+before restoring. After a rollback the database can be ahead of the pinned
+release. Backups continue with a warning. In that case `restore-instance`
+refuses before writing recovery state or settings. Apply a compatible release
+on the source host and take a new backup, or recover the dump manually
+using a compatible release. When the
 configuration pins no release, the API migration journal of the code it runs
 stands in for the release: a development checkout's, or for a backup or restore the
 operations agent runs, the one its CLI was built with. If a targeted tar-volume service is running, or if a client of the

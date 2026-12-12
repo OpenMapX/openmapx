@@ -332,6 +332,7 @@ const s3 = {
       tag?: boolean;
       legacy?: boolean;
       noncurrentDays?: number;
+      newerNoncurrentVersions?: number;
     }[],
   ): Script {
     const ruleXml = rules
@@ -349,7 +350,7 @@ const s3 = {
         const noncurrent =
           rule.noncurrentDays === undefined
             ? ""
-            : `<NoncurrentVersionExpiration><NoncurrentDays>${rule.noncurrentDays}</NoncurrentDays></NoncurrentVersionExpiration>`;
+            : `<NoncurrentVersionExpiration><NoncurrentDays>${rule.noncurrentDays}</NoncurrentDays>${rule.newerNoncurrentVersions === undefined ? "" : `<NewerNoncurrentVersions>${rule.newerNoncurrentVersions}</NewerNoncurrentVersions>`}</NoncurrentVersionExpiration>`;
         return `<Rule><ID>r</ID>${filter}<Status>${rule.status ?? "Enabled"}</Status>${expiration}${noncurrent}</Rule>`;
       })
       .join("");
@@ -945,6 +946,13 @@ describe("check", () => {
       VERSIONED,
     ],
     [
+      "versioning with a retained noncurrent version",
+      versionedBucket().and(
+        s3.lifecycle([{ prefix: "omx/", days: 31, noncurrentDays: 1, newerNoncurrentVersions: 1 }]),
+      ),
+      VERSIONED,
+    ],
+    [
       "versioning and old versions kept longer than retention + 1",
       versionedBucket().and(s3.lifecycle([{ prefix: "omx/", days: 31, noncurrentDays: 32 }])),
       VERSIONED,
@@ -1060,7 +1068,7 @@ describe("check", () => {
     record(
       versionedBucket("Suspended").and(
         s3.lifecycle([
-          { prefix: "", days: 31 },
+          { prefix: "", days: 31, noncurrentDays: 1, newerNoncurrentVersions: 1 },
           { prefix: "omx/", noncurrentDays: 31 },
         ]),
       ),

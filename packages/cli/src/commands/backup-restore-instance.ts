@@ -49,6 +49,7 @@ import {
   readBackupManifest,
   sha256File,
 } from "../lib/backup-common";
+import { runningMigrationHead } from "../lib/backup-release";
 import {
   dropLeftoverPreviousDatabases,
   type RestoreBackupInput,
@@ -100,7 +101,7 @@ type RestoreInstanceStepRecord = coreServices.RestoreInstanceStepRecord;
 export type RestoreInstanceReexecute = (
   selector: string,
   argv: readonly string[],
-  options?: { manifestDigest?: string; repository?: string },
+  options?: { manifestDigest?: string; repository?: string; migrationWhen?: number },
 ) => Promise<number>;
 
 export interface RestoreInstanceInput {
@@ -482,6 +483,7 @@ async function switchToBackupRelease(
       : argv;
   return input.reexecute(selector, forwarded, {
     repository: input.releaseRepository,
+    migrationWhen: backup.manifest.databaseMigration?.when,
     manifestDigest: canonical,
   });
 }
@@ -504,6 +506,7 @@ interface KitChecks {
 
 /** One restore-instance run in this process. */
 interface RestoreRun extends KitContext {
+  release: coreServices.ReleaseManifest | null;
   /** The launcher container this run is in; null outside the launcher. */
   launcherContainerId: string | null;
   state: RestoreInstanceState;
@@ -612,6 +615,7 @@ async function startOrResume(
       launcherContainerId,
       state,
       checked: null,
+      release: await backupRelease(input, deps, backup, rootDir),
     };
   }
 
@@ -631,6 +635,7 @@ async function startOrResume(
   }
   const checked = await checkKit({ input, deps, infraDir, rootDir, backup, kit });
   if (checked === null) return "stopped";
+  const release = await backupRelease(input, deps, backup, rootDir);
   const now = new Date().toISOString();
   const state: RestoreInstanceState = {
     version: 1,
@@ -645,7 +650,18 @@ async function startOrResume(
     completedAt: null,
   };
   coreServices.writeRestoreInstanceState(infraDir, state, { exclusive: true });
-  return { input, deps, infraDir, rootDir, backup, kit, launcherContainerId, state, checked };
+  return {
+    input,
+    deps,
+    infraDir,
+    rootDir,
+    backup,
+    kit,
+    launcherContainerId,
+    state,
+    checked,
+    release,
+  };
 }
 
 /**
@@ -1063,28 +1079,32 @@ function databaseRoleServices(
     );
 }
 
-/** The state of this process's leased steps. */
-interface LeasedRun extends RestoreRun {
-  /** The backup's release, resolved once in this process; null for a local release. */
-  release?: coreServices.ReleaseManifest | null;
+function assertCompatibleSchema(
+  when: number | undefined,
+  head: coreServices.ReleaseDatabaseMigrationHead,
+): void {
+  if (when !== undefined && when > head.when)
+    throw new Error(
+      `The backup database migration ${when} is newer than the selected release's ${head.tag} (${head.when}). On the source host apply a compatible release and take a new backup, or restore the database manually with a compatible release.`,
+    );
 }
 
-/**
- * The backup's release, resolved once in this process: its manifest must
- * have the canonical digest the backup recorded. Null for a backup a local
- * release made.
- */
-async function backupRelease(run: LeasedRun): Promise<coreServices.ReleaseManifest | null> {
-  if (run.release !== undefined) return run.release;
-  const recorded = run.backup.manifest.release;
+async function backupRelease(
+  input: RestoreInstanceInput,
+  deps: RestoreInstanceDeps,
+  backup: StoredBackup,
+  rootDir: string,
+): Promise<coreServices.ReleaseManifest | null> {
+  const recorded = backup.manifest.release;
+  const when = backup.manifest.databaseMigration?.when;
   if (recorded === null) {
-    run.release = null;
+    assertCompatibleSchema(when, runningMigrationHead(null, rootDir));
     return null;
   }
   const selector = backupReleaseSelector(recorded);
-  const resolved = await run.deps.resolveRelease(
+  const resolved = await deps.resolveRelease(
     selector,
-    run.input.releaseRepository ?? coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
+    input.releaseRepository ?? coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
   );
   const expected = `sha256:${recorded.manifestDigest}`;
   if (resolved.manifestDigest !== expected) {
@@ -1092,7 +1112,7 @@ async function backupRelease(run: LeasedRun): Promise<coreServices.ReleaseManife
       `The release ${selector} resolves to the canonical digest ${resolved.manifestDigest}, not the backup's ${expected}`,
     );
   }
-  run.release = resolved.manifest;
+  assertCompatibleSchema(when, resolved.manifest.databaseMigrationHead);
   return resolved.manifest;
 }
 
@@ -1148,8 +1168,8 @@ function removeRestoredConfiguration(infraDir: string): void {
 }
 
 /** Step 4: the first render, without the extension services whose roles do not exist yet. */
-async function firstRender(run: LeasedRun): Promise<void> {
-  const release = await backupRelease(run);
+async function firstRender(run: RestoreRun): Promise<void> {
+  const { release } = run;
   const registry = await run.deps.registry();
   const excluded = dependentClosure(
     registry,
@@ -1168,7 +1188,7 @@ async function firstRender(run: LeasedRun): Promise<void> {
   });
 }
 
-async function composeOrThrow(run: LeasedRun, args: readonly string[]): Promise<void> {
+async function composeOrThrow(run: RestoreRun, args: readonly string[]): Promise<void> {
   const code = await run.deps.compose(args);
   if (code !== 0) throw new Error(`docker compose ${args.join(" ")} failed (exit ${code})`);
 }
@@ -1183,7 +1203,7 @@ const DATABASE_HEALTH_WAIT_SECONDS = 600;
  * PostGIS reports healthy only once its image created the platform roles from
  * the rendered files, which `pg_isready` alone would not show.
  */
-async function startDatabases(run: LeasedRun): Promise<void> {
+async function startDatabases(run: RestoreRun): Promise<void> {
   const rendered = new Set(await run.deps.renderedServices());
   const platform =
     platformDatabaseService(run.backup.manifest) ?? coreServices.CORE_SERVICE_ID.postgis;
@@ -1208,7 +1228,7 @@ async function startDatabases(run: LeasedRun): Promise<void> {
 }
 
 /** Step 6: the restored extensions' database roles, with new passwords. */
-async function provisionRoles(run: LeasedRun): Promise<void> {
+async function provisionRoles(run: RestoreRun): Promise<void> {
   const extensions = [
     ...new Set(databaseRoleServices(await run.deps.registry()).map((entry) => entry.extensionId)),
   ].sort();
@@ -1251,7 +1271,7 @@ function platformDatabaseService(manifest: BackupManifest): string | null {
  * again and only the replay remains; a recorded restore and no marker means
  * the step finished.
  */
-async function restoreData(run: LeasedRun): Promise<void> {
+async function restoreData(run: RestoreRun): Promise<void> {
   const { deps, infraDir, input, backup } = run;
   const { manifest, name } = backup;
   const services = dataServices(manifest);
@@ -1304,8 +1324,8 @@ async function restoreData(run: LeasedRun): Promise<void> {
  * first render left out the extension services, and their settings with
  * them, so this one reads the kit's again; its generation then holds them.
  */
-async function renderAndStart(run: LeasedRun): Promise<void> {
-  const release = await backupRelease(run);
+async function renderAndStart(run: RestoreRun): Promise<void> {
+  const { release } = run;
   const { enabledServiceIds } = await run.deps.render({
     ...restoredConfiguration(run.infraDir),
     release,
@@ -1327,7 +1347,7 @@ type CheckRecord = Required<Pick<RestoreInstanceStepRecord, "failedChecks">> &
  * and never refuse. Records the ids of the failed checks, and a one-line
  * problem when the checks could not be read.
  */
-async function checkInstance(run: LeasedRun): Promise<CheckRecord> {
+async function checkInstance(run: RestoreRun): Promise<CheckRecord> {
   const { deps } = run;
   let recorded: CheckRecord;
   try {
@@ -1373,7 +1393,7 @@ function oneLineProblem(message: string): string {
 const LEASED_STEPS: ReadonlyArray<{
   step: RestoreInstanceStep;
   title: string;
-  run: (run: LeasedRun) => Promise<void | CheckRecord>;
+  run: (run: RestoreRun) => Promise<void | CheckRecord>;
 }> = [
   { step: "4", title: "first render", run: firstRender },
   { step: "5", title: "database servers", run: startDatabases },
@@ -1441,7 +1461,7 @@ async function takeOverInterruptedRun(
  * be taken.
  */
 async function runLeasedSteps(
-  run: LeasedRun,
+  run: RestoreRun,
   pendingContainer: string | null | undefined,
 ): Promise<boolean> {
   const { deps } = run;
@@ -1474,7 +1494,7 @@ async function runLeasedSteps(
 }
 
 /** One attempt at the lease and, under it, the steps still to run. */
-async function leasedSteps(run: LeasedRun): Promise<void> {
+async function leasedSteps(run: RestoreRun): Promise<void> {
   const { deps } = run;
   await deps.withHostTargets(
     {
@@ -1593,7 +1613,7 @@ async function askOnTerminal(question: string): Promise<boolean> {
 export function reexecuteInBackupRelease(
   selector: string,
   argv: readonly string[],
-  options: { manifestDigest?: string; repository?: string } = {},
+  options: { manifestDigest?: string; repository?: string; migrationWhen?: number } = {},
   injected: {
     docker?: coreServices.ReleaseResolutionDocker;
     pull?: (reference: string) => Promise<void>;
@@ -1602,11 +1622,14 @@ export function reexecuteInBackupRelease(
 ): Promise<number> {
   return reexecInRelease(selector, argv, {
     ...options,
-    resolve: (named) =>
-      coreServices.resolveReleaseManifest(named, {
+    resolve: async (named) => {
+      const resolved = await coreServices.resolveReleaseManifest(named, {
         repository: options.repository ?? coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
         docker: injected.docker ?? releaseResolutionDocker(),
-      }),
+      });
+      assertCompatibleSchema(options.migrationWhen, resolved.manifest.databaseMigrationHead);
+      return resolved;
+    },
     ...(injected.pull ? { pull: injected.pull } : {}),
     ...(injected.run ? { run: injected.run } : {}),
   });

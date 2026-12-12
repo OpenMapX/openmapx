@@ -99,7 +99,10 @@ function healthyFacts(overrides: Partial<CheckFacts> = {}): CheckFacts {
   };
 }
 /** The release the backup's selector resolves to. */
-const RELEASE_MANIFEST = { release: "v1.0.0" } as unknown as coreServices.ReleaseManifest;
+const RELEASE_MANIFEST = {
+  release: "v1.0.0",
+  databaseMigrationHead: { tag: "0000_baseline", when: 2000 },
+} as unknown as coreServices.ReleaseManifest;
 
 /** A trapped `process.exit`: the process is gone, so nothing after it runs. */
 class ProcessExit extends Error {
@@ -228,6 +231,8 @@ beforeEach(() => {
     mkdirSync(join(infra, name), { recursive: true });
     chmodSync(join(infra, name), mode);
   }
+  writeFileSync(join(root, "instance", "pnpm-workspace.yaml"), "packages: []\n");
+  mkdirSync(join(root, "instance", "services"));
   saved = Object.fromEntries(LAUNCHER_VARIABLES.map((name) => [name, process.env[name]]));
   for (const name of LAUNCHER_VARIABLES) delete process.env[name];
   // By default the run is already in the backup's release.
@@ -675,6 +680,7 @@ describe("the release switch", () => {
       [...ARGV, "--release-repository", releaseRepository],
       {
         repository: releaseRepository,
+        migrationWhen: 2000,
         manifestDigest: `sha256:${MANIFEST_DIGEST}`,
       },
     );
@@ -700,6 +706,7 @@ describe("the release switch", () => {
     await run({ reexecute });
     expect(reexecute).toHaveBeenCalledWith("v1.0.0", ARGV, {
       repository: coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
+      migrationWhen: 2000,
       manifestDigest: `sha256:${MANIFEST_DIGEST}`,
     });
     expect(() => backupReleaseSelector({ release: "main-0123abc", ociDigest: null })).toThrow(
@@ -1542,6 +1549,19 @@ describe("steps 4 to 9", () => {
     expect(renderCalls[0]).not.toHaveProperty("configuration");
   });
 
+  it("refuses a schema newer than the pinned release before any write", async () => {
+    const { directory } = await addBackup("b1");
+    const path = join(directory, "manifest.json");
+    const manifest = JSON.parse(readFileSync(path, "utf8"));
+    manifest.databaseMigration = { tag: null, when: 2001 };
+    writeFileSync(path, JSON.stringify(manifest));
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain("newer than");
+    expect(printed()).toContain("compatible release");
+    expectUnfenced();
+    expect(renderCalls).toEqual([]);
+  });
+
   it("refuses a release whose canonical digest differs from the backup's before rendering", async () => {
     await addBackup("b1");
     resolvedDigest = `sha256:${"9".repeat(64)}`;
@@ -1550,7 +1570,7 @@ describe("steps 4 to 9", () => {
       `The release sha256:${OCI_DIGEST} resolves to the canonical digest sha256:${"9".repeat(64)}, not the backup's sha256:${MANIFEST_DIGEST}`,
     );
     expect(renderCalls).toEqual([]);
-    expect(stepsDone()).toEqual(["1", "2", "3"]);
+    expectUnfenced();
     expect(leases.held.size).toBe(0);
   });
 

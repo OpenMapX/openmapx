@@ -469,6 +469,10 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     if (newest === null)
       throw new Error("The API database has applied no migrations; start the API before a backup.");
     databaseMigration = nameAppliedMigration(newest, appliedRelease, opts.rootDir);
+    if (appliedRelease && newest > appliedRelease.manifest.databaseMigrationHead.when)
+      log.warn(
+        "The database is newer than the pinned release. Backup continues, but restore-instance requires a new backup after applying a compatible release.",
+      );
   }
   // Postgis-only backups, such as the one before an update, archive no volume.
   const helperImage = targets.some((service) =>
