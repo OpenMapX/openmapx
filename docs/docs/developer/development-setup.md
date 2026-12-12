@@ -367,7 +367,7 @@ for full local verification and checks that run separately.
 
 ## API migrations
 
-The API's migrations in `apps/api/src/db/migrations` are two files:
+The migration history in `apps/api/src/db/migrations` starts with two files.
 
 - `0000_baseline.sql`, which `drizzle-kit generate` writes from the schema code
   (`apps/api/src/db/schema.ts` and the files it re-exports). It is never edited
@@ -391,31 +391,11 @@ one. The migrator applies a journal entry only when its `when` is greater than
 the newest applied one, so an installed database would skip such an entry, or
 fail on a regenerated baseline at its first statement.
 
-While the lock lists no migration, nothing has been released and no
-installation predates the baseline. The journal must then hold exactly the two
-baseline files, and a schema change regenerates both from an empty folder
-instead of adding a migration. Once the lock lists migrations, every installed
-database must stay upgradeable: a schema change adds an incremental migration
-with `pnpm db:generate` from `apps/api`, which writes the next numbered file,
-and listed migrations are never edited or regenerated again.
+For a schema change run `pnpm db:generate` from `apps/api` to append the
+next numbered migration. Use `pnpm db:generate --custom --name <name>` for
+a data migration. Keep the journal timestamps strictly increasing.
 
-To regenerate the baseline while the lock is empty, from `apps/api`:
-
-1. Copy the body of `0001_database_objects.sql` aside.
-2. `git rm -r src/db/migrations/*.sql src/db/migrations/meta`, which keeps
-   `released-migrations.json`.
-3. `pnpm exec drizzle-kit generate --name baseline`.
-4. `pnpm exec drizzle-kit generate --custom --name database_objects`.
-5. Write the saved body, plus any new custom objects, into the new custom file.
-6. `pnpm exec drizzle-kit generate` must print "No schema changes, nothing to
-   migrate", and `pnpm exec drizzle-kit check` must pass.
-
-drizzle-kit gives every snapshot a random `id` and every journal entry a new
-timestamp; an unchanged regeneration has byte-identical SQL files and snapshots
-that differ only in `id` and `prevId`. A database created before a
-regeneration cannot be migrated and fails with
-`schema "data_manager" already exists`, the baseline's first statement;
-recreate it. `pnpm check-drizzle-drift`, part of `pnpm check:policy`, runs
+`pnpm check-drizzle-drift`, part of `pnpm check:policy`, runs
 `drizzle-kit check` and `drizzle-kit generate` and fails when generation writes
 anything or the folder holds uncommitted changes. drizzle-kit exits 0 without
 writing anything when it would ask a question, such as whether a column was
