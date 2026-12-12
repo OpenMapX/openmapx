@@ -4,7 +4,7 @@ impacts: [security]
 
 ## What changes
 
-Saved places follow the active account when sessions change. Offline account edits fail immediately, and switching sessions stops outstanding import retries. Recent map storage excludes personal writes and directions that can use live traffic or closures.
+Saved places follow the active account when sessions change. Saved places, sharing and garage requests check for account changes across tabs. Offline account edits fail immediately, and switching sessions stops outstanding import retries. Recent map storage excludes personal writes and directions that can use live traffic or closures.
 
 ## Who is affected
 

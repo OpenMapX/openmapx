@@ -3,6 +3,7 @@ export {
   isErrorShownByCaller,
   type MutationHookOptions,
 } from "./mutationErrorDisplay";
+export { expectedOwner } from "./personalWrite";
 export {
   resolvePrimaryTransitStopId,
   transitPlanningCapabilitiesQueryOptions,

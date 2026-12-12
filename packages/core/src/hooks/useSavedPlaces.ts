@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import * as sdk from "../api/saved-sdk";
 import { sessionOwner } from "../auth/sessionOwner";
 import { useSession } from "../auth/useSession";
-import { personalWrite } from "./personalWrite";
+import { expectedOwner, personalWrite } from "./personalWrite";
 
 export type { ImportPlacesInput, ImportPlacesResult } from "../api/contracts/saved";
 
@@ -27,7 +27,7 @@ export function useSavedLists() {
     queryKey: ["savedLists", owner],
     queryFn: ({ signal }) =>
       sdk
-        .listSavedLists({ signal })
+        .listSavedLists({ ...expectedOwner(owner), signal })
         .then(sdk.unwrapSavedResponse)
         .then((r) => r.lists),
     enabled: typeof owner === "string",
@@ -41,7 +41,7 @@ export function useSavedListPlaces(listId: string | null) {
     queryKey: ["savedListPlaces", owner, listId],
     queryFn: ({ signal }) =>
       sdk
-        .listSavedListPlaces(listId ?? "", { signal })
+        .listSavedListPlaces(listId ?? "", { ...expectedOwner(owner), signal })
         .then(sdk.unwrapSavedResponse)
         .then((r) => r.places),
     enabled: typeof owner === "string" && listId !== null,
@@ -55,7 +55,7 @@ export function useLabeledPlaces() {
     queryKey: ["labeledPlaces", owner],
     queryFn: ({ signal }) =>
       sdk
-        .listSavedLabels({ signal })
+        .listSavedLabels({ ...expectedOwner(owner), signal })
         .then(sdk.unwrapSavedResponse)
         .then((r) => r.labels),
     enabled: typeof owner === "string",
@@ -69,7 +69,7 @@ export function useIsSaved(placeId: string | null) {
     queryKey: ["savedCheck", owner, placeId],
     queryFn: ({ signal }) =>
       sdk
-        .checkSavedPlace({ placeId: placeId ?? "" }, { signal })
+        .checkSavedPlace({ placeId: placeId ?? "" }, { ...expectedOwner(owner), signal })
         .then(sdk.unwrapSavedResponse)
         .then((r) => r.listIds),
     enabled: typeof owner === "string" && placeId !== null,
@@ -84,7 +84,7 @@ export function useCreateList(options: MutationHookOptions = {}) {
     ...options,
     ...personalWrite,
     mutationFn: (data: sdk.CreateSavedListInput) =>
-      sdk.createSavedList(data).then(sdk.unwrapSavedResponse),
+      sdk.createSavedList(data, expectedOwner(owner)).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
     },
@@ -98,7 +98,9 @@ export function useImportPlaces(options: MutationHookOptions = {}) {
     ...options,
     ...personalWrite,
     mutationFn: ({ signal, ...data }: ImportPlacesInput & { signal?: AbortSignal }) =>
-      sdk.importSavedPlaces(data, { signal }).then(sdk.unwrapSavedResponse),
+      sdk
+        .importSavedPlaces(data, { ...expectedOwner(owner), signal })
+        .then(sdk.unwrapSavedResponse),
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
       void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner, result.listId] });
@@ -114,7 +116,7 @@ export function useUpdateList(options: MutationHookOptions = {}) {
     ...options,
     ...personalWrite,
     mutationFn: ({ id, ...data }: sdk.UpdateSavedListInput & { id: string }) =>
-      sdk.updateSavedList(id, data).then(sdk.unwrapSavedResponse),
+      sdk.updateSavedList(id, data, expectedOwner(owner)).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
     },
@@ -127,7 +129,8 @@ export function useDeleteList(options: MutationHookOptions = {}) {
   return useMutation({
     ...options,
     ...personalWrite,
-    mutationFn: (id: string) => sdk.deleteSavedList(id).then(sdk.unwrapSavedResponse),
+    mutationFn: (id: string) =>
+      sdk.deleteSavedList(id, expectedOwner(owner)).then(sdk.unwrapSavedResponse),
     onSuccess: async (_data, id) => {
       void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
       queryClient.removeQueries({ queryKey: ["savedListPlaces", owner, id], exact: true });
@@ -146,7 +149,7 @@ export function useSavePlace(options: MutationHookOptions = {}) {
     ...options,
     ...personalWrite,
     mutationFn: ({ listId, ...data }: sdk.CreateSavedPlaceInput & { listId: string }) =>
-      sdk.createSavedPlace(listId, data).then(sdk.unwrapSavedResponse),
+      sdk.createSavedPlace(listId, data, expectedOwner(owner)).then(sdk.unwrapSavedResponse),
     onSuccess: (_data, vars) => {
       void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
       void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner, vars.listId] });
@@ -161,7 +164,8 @@ export function useRemovePlace(options: MutationHookOptions = {}) {
   return useMutation({
     ...options,
     ...personalWrite,
-    mutationFn: (id: string) => sdk.deleteSavedPlace(id).then(sdk.unwrapSavedResponse),
+    mutationFn: (id: string) =>
+      sdk.deleteSavedPlace(id, expectedOwner(owner)).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
       void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner] });
@@ -177,7 +181,7 @@ export function useUpdatePlace(options: MutationHookOptions = {}) {
     ...options,
     ...personalWrite,
     mutationFn: ({ id, ...data }: sdk.UpdateSavedPlaceInput & { id: string }) =>
-      sdk.updateSavedPlace(id, data).then(sdk.unwrapSavedResponse),
+      sdk.updateSavedPlace(id, data, expectedOwner(owner)).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner] });
     },
@@ -191,7 +195,7 @@ export function useUpdateLabel(options: MutationHookOptions = {}) {
     ...options,
     ...personalWrite,
     mutationFn: ({ label, ...data }: sdk.WriteSavedLabelInput & { label: string }) =>
-      sdk.writeSavedLabel(label, data).then(sdk.unwrapSavedResponse),
+      sdk.writeSavedLabel(label, data, expectedOwner(owner)).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["labeledPlaces", owner] });
     },
@@ -204,7 +208,8 @@ export function useDeleteLabel(options: MutationHookOptions = {}) {
   return useMutation({
     ...options,
     ...personalWrite,
-    mutationFn: (label: string) => sdk.deleteSavedLabel(label).then(sdk.unwrapSavedResponse),
+    mutationFn: (label: string) =>
+      sdk.deleteSavedLabel(label, expectedOwner(owner)).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["labeledPlaces", owner] });
     },
@@ -238,12 +243,14 @@ export function useCarSavedPlaces(enabled = false) {
     queryKey: ["carSavedPlaces", account],
     enabled: enabled && account !== null,
     queryFn: async ({ signal }) => {
-      const lists = sdk.unwrapSavedResponse(await sdk.listSavedLists({ signal })).lists;
+      const lists = sdk.unwrapSavedResponse(
+        await sdk.listSavedLists({ ...expectedOwner(account), signal }),
+      ).lists;
       const places: Array<{ id: string; name: string; lng: number; lat: number }> = [];
       for (const list of lists.slice(0, 50)) {
         if (places.length >= 50) break;
         const response = sdk.unwrapSavedResponse(
-          await sdk.listSavedListPlaces(list.id, { signal }),
+          await sdk.listSavedListPlaces(list.id, { ...expectedOwner(account), signal }),
         );
         places.push(...response.places.slice(0, 50 - places.length));
       }

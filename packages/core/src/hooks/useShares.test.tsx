@@ -84,6 +84,9 @@ it("returns the creation receipt and encodes opaque IDs for rotate/revoke", asyn
     await result.current.rotate.mutateAsync("a / café");
     await result.current.revoke.mutateAsync("a / café");
   });
+  for (const [, init] of fetcher.mock.calls) {
+    expect(new Headers(init?.headers).get("x-openmapx-expected-user")).toBe("user-a");
+  }
   expect(fetcher.mock.calls[1]?.[0]).toBe(
     "https://sharing.example/api/shares/a%20%2F%20caf%C3%A9/rotate",
   );

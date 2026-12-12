@@ -257,6 +257,9 @@ describe("an unknown session", () => {
     );
     const { result } = renderHook(() => useSaveParkedLocation(), { wrapper: wrapper(client()) });
     await result.current.mutateAsync(DRAFT);
+    expect(new Headers(put.mock.calls[0]?.[1]?.headers).get("x-openmapx-expected-user")).toBe(
+      "user-1",
+    );
     expect(put).toHaveBeenCalledWith(
       "http://garage.test/api/parking",
       expect.objectContaining({ method: "PUT" }),

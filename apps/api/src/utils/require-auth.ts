@@ -18,6 +18,9 @@ declare module "fastify" {
 export async function requireAuth(request: FastifyRequest): Promise<string> {
   const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
   if (!session) throw httpError(401, "Authentication required");
+  const expected = request.headers["x-openmapx-expected-user"];
+  if (expected !== undefined && expected !== session.user.id)
+    throw httpError(401, "Session changed");
   return session.user.id;
 }
 
