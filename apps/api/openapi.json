@@ -147951,9 +147951,6 @@
                           "minLength": 1,
                           "maxLength": 64
                         }
-                      },
-                      "continueOnError": {
-                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -147987,9 +147984,6 @@
                         }
                       },
                       "noDeps": {
-                        "type": "boolean"
-                      },
-                      "continueOnError": {
                         "type": "boolean"
                       }
                     },

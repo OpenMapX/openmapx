@@ -982,6 +982,8 @@ Single-service actions, bulk actions and backup create/restore/delete/copy/verif
 An exact retry by the same administrator returns the original job, even when
 capabilities or backup inventory have changed since admission. Reusing the key
 for another payload or action returns409. Bulk presets resolve once at admission;
-replay keeps the original expanded service set. A deliberately new operation
+replay keeps the original expanded service set. Only bulk builds accept
+`continueOnError`. Sending it with start, stop, restart or update returns HTTP
+400 even when the value is false. A deliberately new operation
 needs a new key. The panel retains the pending key after transport failure and
 rotates it after acceptance; this does not change backend cancellation ownership.

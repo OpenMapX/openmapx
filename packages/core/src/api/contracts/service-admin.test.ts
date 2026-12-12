@@ -671,6 +671,13 @@ describe("canonical complete service administration contracts", () => {
     ])
       expect(ops.runAdminServicesBulkAction.request.body.safeParse(body).success).toBe(true);
     for (const body of [
+      ...["start", "stop", "restart", "update"].flatMap((action) =>
+        [true, false].map((continueOnError) => ({
+          action,
+          serviceIds: ["sample"],
+          continueOnError,
+        })),
+      ),
       { action: "build" },
       { action: "stop", serviceIds: [] },
       { action: "start", serviceIds: ["sample"], all: true },
