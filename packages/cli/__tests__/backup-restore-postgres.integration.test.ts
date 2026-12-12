@@ -1434,7 +1434,7 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
     expect(
       JSON.parse(
         await psql(
-          "SELECT json_agg(json_build_object('key', key, 'severity', severity, 'source', source, 'clearance', clearance, 'occurrence_ref', occurrence_ref, 'title', title, 'action', action))::text FROM attention_item WHERE key = 'backup-restored';",
+          "SELECT json_agg(json_build_object('key', key, 'severity', severity, 'source', source, 'clearance', clearance, 'occurrence_ref', occurrence_ref, 'code', code, 'params', params, 'title', title, 'action', action))::text FROM attention_item WHERE key = 'backup-restored';",
         ),
       ),
     ).toEqual([
@@ -1444,6 +1444,8 @@ FOR EACH ROW WHEN (OLD.id = '${DELETED_USER_ID}') EXECUTE FUNCTION reject_fixtur
         source: "backups",
         clearance: "acknowledge",
         occurrence_ref: audit?.details.restoredAt,
+        code: "backup-restored",
+        params: { backup: "replay-marker" },
         title: "Restored from backup replay-marker",
         action: { label: "Open Backups", href: "/admin/system/backups" },
       },

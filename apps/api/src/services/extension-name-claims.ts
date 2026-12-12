@@ -7,8 +7,8 @@
  * publisher) it came from, so a manifest of the same id from elsewhere is
  * refused as well.
  */
-import { extensionAdminOperations } from "@openmapx/core/api-contracts";
 import { assertAllowedGitUrl, type services as coreServices } from "@openmapx/core/server";
+import { reservedIdError } from "@openmapx/extension-contracts/identifiers";
 import { planDatabaseRoles } from "@openmapx/extension-contracts/service";
 import { and, asc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { db } from "../db";
@@ -46,28 +46,17 @@ const CLAIM_LABELS: Record<ClaimKind, string> = {
 };
 
 const VERIFIED_SOURCE = "verified";
-const ADMIN_EXTENSIONS_PATH = "/api/admin/extensions/";
-
-/**
- * Extension ids an extension cannot have: the fixed first segments of the
- * admin routes under `/api/admin/extensions/`. A route with a fixed segment
- * wins over `/:id`, so an extension with such an id could not reach its own
- * routes.
- */
-export const RESERVED_EXTENSION_IDS: ReadonlySet<string> = new Set(
-  Object.values(extensionAdminOperations)
-    .map((operation) => operation.path)
-    .filter((path) => path.startsWith(ADMIN_EXTENSIONS_PATH))
-    .map((path) => path.slice(ADMIN_EXTENSIONS_PATH.length).split("/")[0] ?? "")
-    .filter((segment) => segment !== "" && !segment.startsWith(":")),
-);
 
 export function assertExtensionIdRoutable(extensionId: string): void {
-  if (RESERVED_EXTENSION_IDS.has(extensionId))
-    throw new ExtensionPreflightError(
-      `Extension id "${extensionId}" is reserved: ${ADMIN_EXTENSIONS_PATH}${extensionId} is a fixed path of the admin API`,
-      "EXTENSION_ID_RESERVED",
-    );
+  const error = reservedIdError(extensionId);
+  if (error) throw new ExtensionPreflightError(error, "EXTENSION_ID_RESERVED");
+}
+
+function assertClaimIds(extensionId: string, claims: readonly NameClaim[]): void {
+  assertExtensionIdRoutable(extensionId);
+  for (const claim of claims)
+    if (claim.kind === "service" || claim.kind === "integration")
+      assertExtensionIdRoutable(claim.name);
 }
 
 /**
@@ -170,7 +159,7 @@ export async function assertNamesClaimable(
   extensionId: string,
   claims: readonly NameClaim[],
 ): Promise<void> {
-  assertExtensionIdRoutable(extensionId);
+  assertClaimIds(extensionId, claims);
   const refusals = claimRefusals(extensionId, claims, await claimRows(claims));
   if (refusals.length > 0)
     throw new ExtensionPreflightError(refusals.join("; "), "EXTENSION_NAME_OWNED");
@@ -186,7 +175,7 @@ export async function claimNames(
   extensionId: string,
   claims: readonly NameClaim[],
 ): Promise<NameClaim[]> {
-  assertExtensionIdRoutable(extensionId);
+  assertClaimIds(extensionId, claims);
   if (claims.length === 0) return [];
   const inserted = await tx
     .insert(extensionNameClaim)

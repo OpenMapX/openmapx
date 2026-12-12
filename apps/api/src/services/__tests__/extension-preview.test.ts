@@ -497,6 +497,10 @@ describe("previewExtensionInstall", () => {
       manifest: manifest({ config: [] }),
       sourceTrust: "community",
     });
+    expect(preview.warningDetails).toContainEqual({
+      code: "disabledService",
+      params: { service: "demo", target: "overpass" },
+    });
     expect(preview.warnings).toContain(
       'Service "demo" asks to reach "overpass", which is not enabled on this instance',
     );

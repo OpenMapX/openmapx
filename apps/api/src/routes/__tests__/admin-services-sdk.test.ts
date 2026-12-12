@@ -1083,6 +1083,8 @@ it("retains structured domain failures and retained credential jobs through SDK 
     expect(failed).toMatchObject({ status: 500, data: { error: "Service administration failed" } });
     expect(() => sdk.unwrapAdminResponse(failed)).toThrow("API request failed with status 500");
     expect(JSON.stringify(failed)).not.toContain("synthetic-secret");
+    // The list above left a shared inspection; this read must ask the agent.
+    (await import("../../services/agent-read-cache")).resetAgentReadCacheForTests();
     execute.mockImplementationOnce(async () => {
       throw Error("agent unavailable");
     });

@@ -121,7 +121,7 @@ describe("readUpdateSummary", () => {
     expect((await readUpdateSummary()).lastCheck).toMatchObject({
       outcome: "checking",
       lastSuccessAt: before.toISOString(),
-      error: "an older failure",
+      error: null,
     });
   });
 

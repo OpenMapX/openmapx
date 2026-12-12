@@ -11,6 +11,7 @@ import { AdminLayout } from "./AdminLayout";
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({ apiUrl: "http://admin.test" }),
 }));
+vi.mock("./attention/useAttention", () => ({ useAttentionItems: () => ({ data: [] }) }));
 vi.mock(
   "next/navigation",
   async () => (await import("@/test/adminNavigation")).adminNavigationMock,

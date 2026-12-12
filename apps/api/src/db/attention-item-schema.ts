@@ -32,6 +32,8 @@ export const attentionItem = pgTable(
     severity: text("severity").$type<AttentionSeverity>().notNull(),
     source: text("source").notNull(),
     title: text("title").notNull(),
+    code: text("code"),
+    params: jsonb("params").$type<Record<string, string | number>>(),
     detail: text("detail"),
     action: jsonb("action").$type<AttentionAction>(),
     raisedAt: timestamp("raised_at", { withTimezone: true }).defaultNow().notNull(),

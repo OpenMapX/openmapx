@@ -1033,6 +1033,12 @@ export default function PrivacyContent({
           <li>
             <Typography>Two-factor authentication codes</Typography>
           </li>
+          <li>
+            <Typography>
+              Operational alerts to administrator accounts when this instance needs attention (only
+              the severity and a short title of each problem)
+            </Typography>
+          </li>
         </ul>
         {(() => {
           const email = disclosures.find((d) => d.type === "email");

@@ -164,6 +164,45 @@ describe("declared imports in public package sources", () => {
   it("accepts a public package's own devDependency", () => {
     expect(check({ "packages/lib/src/a.ts": 'import { defineConfig } from "tsup";' })).toEqual([]);
   });
+  it.each([true, false])(
+    "tracks bundled SDK workspace devDependencies (installed: %s)",
+    (installed) => {
+      const violations = check({
+        "scripts/public-packages.json": JSON.stringify({
+          schemaVersion: 1,
+          packages: [
+            { name: "@fixture/lib", directory: "packages/lib", bundleWorkspaceDependencies: true },
+            {
+              name: "@fixture/tool",
+              directory: "packages/tool",
+              bundleWorkspaceDependencies: true,
+            },
+          ],
+        }),
+        "packages/tool/package.json": manifest("tool", {
+          devDependencies: { "@fixture/lib": "workspace:*" },
+        }),
+        "packages/lib/package.json": manifest("lib", {
+          devDependencies: { "@fixture/helper": "workspace:*" },
+        }),
+        "pnpm-lock.yaml": lockfile(({ importers }) => {
+          importers["packages/tool"] = { devDependencies: { "@fixture/lib": link("../lib") } };
+          importers["packages/lib"] = { devDependencies: { "@fixture/helper": link("../helper") } };
+          if (!installed) Reflect.deleteProperty(importers, "packages/helper");
+        }),
+        "packages/lib/src/index.ts": 'export { value } from "@fixture/helper";',
+      });
+      expect(violations).toEqual(
+        installed
+          ? []
+          : [
+              "@fixture/lib: dependency tree cannot be resolved (missing importer packages/helper)",
+              "@fixture/tool: dependency tree cannot be resolved (missing importer packages/helper)",
+            ],
+      );
+    },
+  );
+
   it("applies the stricter bundled rule to a public package the CLI also bundles", () => {
     expect(
       check({

@@ -119,8 +119,8 @@ WORKDIR /app
 # Docker Compose is pinned to one upstream version (any Alpine revision of it),
 # checked after the install: service drift compares each container's
 # `com.docker.compose.config-hash` label with the hash this Compose computes,
-# and another Compose version may compute it differently, so that every
-# service reads as drifted. Bump it on purpose, with a release note.
+# and treats hashes from other versions as unreadable. Bump it on purpose,
+# with a release note.
 RUN apk add --no-cache ca-certificates curl docker-cli docker-cli-compose~5.7.2 git tini && \
     apk upgrade --no-cache libcrypto3 libssl3 libexpat curl libcurl docker-cli git git-init-template \
       busybox busybox-binsh ssl_client && \

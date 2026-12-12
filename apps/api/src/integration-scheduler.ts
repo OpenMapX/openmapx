@@ -34,6 +34,8 @@ export interface IntegrationScheduler {
   activate(integrationIds: readonly string[]): void;
   /** Stops the running generation's ticks and aborts its runs, which keep their deadline. */
   retire(integrationId: string): void;
+  /** The names of the running generation's tasks, by integration. */
+  activeTasks(): Map<string, Set<string>>;
   /** Fails the runs a previous process left `running`; call it once, before any activation. */
   recoverInterrupted(): Promise<number>;
   /** Aborts every run and clears every timer without waiting for a handler. */
@@ -400,6 +402,14 @@ export function createIntegrationScheduler(deps: {
       }
     },
     retire,
+    activeTasks() {
+      return new Map(
+        [...active].map(([integrationId, tasks]) => [
+          integrationId,
+          new Set(tasks.map((task) => task.name)),
+        ]),
+      );
+    },
     recoverInterrupted() {
       return runs.failInterrupted();
     },

@@ -107,6 +107,8 @@ export async function recoveryHost(
         if (!listed) throw Error("The generation is not retained");
         return listed;
       },
+      // The fixture's images are the release's own, pulled with the host's login.
+      imageNeed: async (reference) => ({ image: reference, credentials: "host" }),
       async pullImage(reference, platform) {
         await host.docker.run(["image", "pull", "--platform", platform, reference]);
       },

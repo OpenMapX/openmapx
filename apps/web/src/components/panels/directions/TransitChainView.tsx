@@ -3,7 +3,7 @@
 import Box from "@mui/material/Box";
 import Divider from "@mui/material/Divider";
 import Typography from "@mui/material/Typography";
-import type { ChainedTripPlan, ChainPlanWarning } from "@openmapx/core";
+import type { ChainedTripPlan, ChainPlanWarning, TransitReplanOptions } from "@openmapx/core";
 import { formatDuration } from "@openmapx/core";
 import {
   contributorsForField,
@@ -37,12 +37,14 @@ function warningSegment(warning: ChainPlanWarning): number | null {
 
 export interface TransitChainViewProps {
   plan: ChainedTripPlan;
+  replanOptions?: TransitReplanOptions;
   waypointLabels: string[];
   onSegmentDetails?: (segmentIndex: number) => void;
 }
 
 export function TransitChainView({
   plan,
+  replanOptions,
   waypointLabels,
   onSegmentDetails,
 }: TransitChainViewProps) {
@@ -106,6 +108,7 @@ export function TransitChainView({
           </Box>
           <TransitItineraryCard
             itinerary={segment.itinerary}
+            replanOptions={replanOptions}
             active
             onSelect={() => undefined}
             onDetails={() => onSegmentDetails?.(index)}

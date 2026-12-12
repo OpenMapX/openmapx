@@ -136,6 +136,7 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
     Labels: {
       "com.docker.compose.project": services.STACK_PROJECT,
       "com.docker.compose.service": "motis",
+      "com.docker.compose.version": "5.7.2",
       "com.docker.compose.project.working_dir": dirname(firstCompose),
       "com.docker.compose.project.config_files": firstCompose,
     },
@@ -303,6 +304,16 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       const ids = args.slice(4);
       if (ids.some((id) => !rows.some((row) => row.Id === id))) throw Error("Contained process failed");
       stdout = ids.flatMap((id) => rows.filter((row) => row.Id === id)).map((r) => JSON.stringify(r)).join("\n");
+    } else if (args[0] === "container" && args[1] === "inspect" && args[3] === "{{json .Mounts}}" && rows.some((row) => row.Id === args[4])) {
+      stdout = "[]";
+    } else if (args[0] === "container" && args[1] === "inspect" && args[3] === '{{json (index .Config "StopTimeout")}}') {
+      if (!rows.some((row) => row.Id === args[4])) throw Error("Contained process failed");
+      stdout = "null\n";
+    } else if (args[0] === "container" && args[1] === "stop") {
+      const target = rows.find((row) => row.Id === args.at(-1));
+      if (!target) throw Error("Contained process failed");
+      target.State = "exited";
+      stdout = target.Id;
     } else if (args[0] === "container" && args[1] === "inspect")
       stdout = malformedInspect ? "{" : args[3] === "{{json .}}"
         ? args.slice(4).map(id => JSON.stringify(runtimeInspections[id] ?? null)).join("\n") : rows.map((r) => JSON.stringify(r)).join("\n");
@@ -313,6 +324,7 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
       stdout = runtimeSecretBytes[`${args[2]}:${args[4]}`] ?? readFileSync(source).toString("base64");
     } else if (args[0] === "compose" && args.includes("ps"))
       stdout = JSON.stringify(rows.map(row => ({ Service: row.Labels["com.docker.compose.service"], State: row.State, Health: "" })));
+    else if (args.join(" ") === "compose version --short") stdout = "5.7.2\n";
     else if (args[0] === "compose" && args.includes("config"))
       stdout = composeConfigIO ? (await composeConfigIO("docker", args, options)).stdout : actualComposeConfig ? (await runContainedProcess("docker", args, options)).stdout : JSON.stringify({
         services: Object.fromEntries(

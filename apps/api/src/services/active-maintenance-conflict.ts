@@ -1,6 +1,7 @@
 import {
   ACTIVE_BACKUP_LONG_JOB_INDEX,
   ACTIVE_BACKUP_MAINTENANCE_INDEX,
+  ACTIVE_DIAGNOSTICS_INDEX,
   ACTIVE_SYSTEM_MAINTENANCE_INDEX,
 } from "../db/admin-job-schema";
 
@@ -8,6 +9,7 @@ const MAINTENANCE_INDEXES: readonly unknown[] = [
   ACTIVE_SYSTEM_MAINTENANCE_INDEX,
   ACTIVE_BACKUP_MAINTENANCE_INDEX,
   ACTIVE_BACKUP_LONG_JOB_INDEX,
+  ACTIVE_DIAGNOSTICS_INDEX,
 ];
 
 /** The 409 message while a long backup job, a copy or a restore test, is queued or running. */

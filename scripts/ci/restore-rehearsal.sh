@@ -38,8 +38,8 @@
 #   8. The restored instance is checked: sign-ins and sessions, saved places,
 #      the erased user, the secrets, the adopted configuration, the rewritten
 #      user and groups, the extension's role and data, the volume's marker
-#      file, the images pulled back,
-#      the stack's health and the attention item.
+#      file, the images pulled back, the checks restore-instance recorded
+#      (no failing service check), the stack's health and the attention item.
 #
 # The script reuses scripts/ci/install-smoke.sh and scripts/ci/update-smoke.sh
 # (sourced) and is as destructive: it removes the compose project "openmapx",
@@ -939,6 +939,31 @@ rehearsal_assert_restored() {
     done
     ((found == 1)) || fail "no pull of the image $id ($line) was logged"
   done <"$removed_images"
+
+  step "Check the checks restore-instance recorded"
+  # shellcheck disable=SC2016 # JavaScript template literals, not shell expansions.
+  sudo -n cat "$new_dir/infra/docker/state/restore-instance.json" | node -e '
+    const step = JSON.parse(require("node:fs").readFileSync(0, "utf8")).steps?.["9"];
+    if (!Array.isArray(step?.failedChecks)) {
+      console.error("step 9 recorded no failedChecks");
+      process.exit(1);
+    }
+    if (step.problem !== undefined) {
+      console.error(`step 9 could not run the checks: ${step.problem}`);
+      process.exit(1);
+    }
+    // Step 9 runs right after `compose up -d`: a container still restarting
+    // while a dependency comes up fails service.state, which the stack check
+    // below covers once it settles. Health and probe failures count here.
+    const failed = step.failedChecks.filter(
+      (id) => id.startsWith("service.health:") || id.startsWith("service.probe:"),
+    );
+    if (failed.length > 0) {
+      console.error(`step 9 recorded failing service checks: ${failed.join(", ")}`);
+      process.exit(1);
+    }
+    console.log(`step 9 recorded failing checks: ${step.failedChecks.join(", ") || "none"}`);
+  ' || fail "restore-instance's step 9 recorded a failing service check or could not run the checks"
 
   step "Check the stack"
   assert_stack_healthy

@@ -158,7 +158,24 @@ describe("buildPeliasData", () => {
     expect(existsSync(result.placeholderStorePath)).toBe(true);
     expect(existsSync(composeFile)).toBe(false);
 
+    // The build project never pulls; its images are made present before it starts.
+    expect(
+      Object.entries(compose.services).filter(
+        ([, service]) => (service as { pull_policy?: string }).pull_policy !== "never",
+      ),
+    ).toEqual([]);
+    expect(Object.keys(compose.services)).toHaveLength(6);
+    const inspect = (image: string) => ({
+      command: "docker",
+      args: ["image", "inspect", image],
+      cwd: join(tmp, "infra", "docker"),
+    });
     expect(calls).toEqual([
+      inspect(images.elasticsearchImage),
+      inspect(images.schemaImage),
+      inspect(images.whosonfirstImage),
+      inspect(images.openstreetmapImage),
+      inspect(images.placeholderImage),
       composeCall(composeFile, "down", "--remove-orphans"),
       composeCall(composeFile, "up", "-d", "elasticsearch"),
       composeCall(
@@ -213,6 +230,30 @@ describe("buildPeliasData", () => {
     expect(existsSync(`${peliasDir}.next`)).toBe(false);
     expect(calls.at(-1)?.args.slice(-2)).toEqual(["down", "--remove-orphans"]);
     expect(existsSync(dirname(composeFileOf(calls.at(-1))))).toBe(false);
+  });
+
+  it("starts no build project when one of its images cannot be pulled", async () => {
+    writeFileSync(join(tmp, "infra", "docker", "data", "osm", "europe-germany.osm.pbf"), "PBF");
+    const peliasDir = join(tmp, "infra", "docker", "data", PELIAS_DATA_DIR);
+    const calls: string[][] = [];
+    await expect(
+      buildPeliasData({
+        rootDir: tmp,
+        region: "europe/germany",
+        ...images,
+        runner: async (_command, args) => {
+          calls.push(args);
+          if (args[0] === "image" && args.at(-1) === images.placeholderImage)
+            throw Object.assign(new Error("failed"), {
+              stderr: args[1] === "pull" ? "manifest unknown" : "No such image",
+            });
+        },
+        elasticsearchReadyDelayMs: 0,
+      }),
+    ).rejects.toThrow(`The image ${images.placeholderImage} could not be pulled: manifest unknown`);
+    expect(calls.every((args) => args[0] === "image")).toBe(true);
+    expect(calls.at(-1)).toEqual(["image", "pull", images.placeholderImage]);
+    expect(existsSync(`${peliasDir}.next`)).toBe(false);
   });
 
   it("requires a region when multiple OSM PBFs exist", async () => {

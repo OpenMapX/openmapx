@@ -16,7 +16,7 @@ import {
   useSidebarStore,
 } from "@openmapx/core";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { SEARCH_INPUT_ID } from "@/components/command-palette/constants";
 import { NlpConsentDialog } from "@/components/ui/NlpConsentDialog";
 import { usePlaceEnrichment } from "@/hooks/usePlaceEnrichment";
@@ -25,6 +25,7 @@ import { launchTextSearch } from "@/lib/launchExplore";
 import { SEARCH_BAR_HEIGHT } from "@/lib/layout";
 import { useBackDismiss } from "@/lib/useBackDismiss";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
+import { useStopSearchStore } from "@/stores/stopSearchStore";
 import { suggestionListboxId, suggestionOptionId } from "./AutocompleteDropdown";
 import { exploreFromNearbyRow, applySearchAction as runSearchAction } from "./applySearchAction";
 import { SearchBarLeading, SearchBarTrailing } from "./SearchBarControls";
@@ -96,8 +97,16 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     blurInput: () => inputRef.current?.blur(),
     searchText: (text) => launchTextSearch(mapRef.current, text),
   });
-  const { cancelSubmission, nlp } = submission;
-  const { cancelBlur, handleBlur } = useDelayedBlur(submission.cancelPending);
+  const { nlp } = submission;
+  const pendingStop = useRef<{ request: typeof stopSearch; query: string } | null>(null);
+  const cancelSubmission = () => {
+    pendingStop.current = null;
+    submission.cancelSubmission();
+  };
+  const { cancelBlur, handleBlur } = useDelayedBlur(() => {
+    pendingStop.current = null;
+    submission.cancelPending();
+  });
 
   const { mapCenter, mapZoom } = useViewportSnapshot(mapRef);
   const suggestions = useSuggestionRows({
@@ -227,9 +236,7 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     query,
     inputRef,
     mapRef,
-    stopSearch: stopSearch !== null,
     anchor,
-    rows,
     rankedSuggestions: suggestions.rankedSuggestions,
     syntheticResult: suggestions.syntheticResult,
     settled,
@@ -249,13 +256,41 @@ export function SearchBar({ surface = "map" }: SearchBarProps) {
     },
   };
 
+  // Stop picking runs while directions are open, outside the ordinary search
+  // submission lifetime. A timeout must never pick a placeholder destination.
+  const pickFirstStop = useEffectEvent(() => {
+    const first = rows[0];
+    if (first) handleSelect(first);
+  });
+  useEffect(() => {
+    const pending = pendingStop.current;
+    if (!pending) return;
+    if (!isFocused || pending.request !== stopSearch || pending.query !== query) {
+      pendingStop.current = null;
+      return;
+    }
+    if (!settled) return;
+    pendingStop.current = null;
+    if (
+      useStopSearchStore.getState().request === stopSearch &&
+      useSearchStore.getState().query === query
+    )
+      pickFirstStop();
+  }, [stopSearch, query, isFocused, settled]);
+
   const handleSubmit = (e: React.FormEvent) => {
     // AuthDialog is portaled from the mobile account avatar inside this form.
     // React portal events follow the component tree, so its inner form's submit
     // reaches this handler unless we limit search handling to this form itself.
     if (e.target !== e.currentTarget) return;
     e.preventDefault();
-    if (!isComposingRef.current) submitSearch(enter);
+    if (isComposingRef.current || !q) return;
+    if (!stopSearch) return submitSearch(enter);
+    if (!settled && !suggestions.syntheticResult) {
+      pendingStop.current = { request: stopSearch, query };
+      return;
+    }
+    if (rows[0]) handleSelect(rows[0]);
   };
 
   function executeResolvedSubmit(nlpContext: NlpSubmissionContext) {

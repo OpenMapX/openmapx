@@ -165,6 +165,7 @@ const DATABASE_SERVICE = "postgis";
 
 export const ROLE_SERVICES = new Set(["api", "data-manager", "ops-agent"]);
 const PROJECT = "openmapx";
+const COMPOSE_VERSION = "2.40.3";
 
 function hex(seed: string, length = 64): string {
   let out = "";
@@ -709,14 +710,13 @@ export class FakeDockerEngine {
     const format = flagValue(args, "--format") ?? flagValue(args, "-f");
     const references = positional(args, ["--format", "-f", "--type"]);
     const found: unknown[] = [];
+    const errors: string[] = [];
     for (const reference of references) {
       const image = this.resolveImage(reference);
-      if (!image)
-        return {
-          code: 1,
-          stdout: format ? "" : "[]\n",
-          stderr: `Error: No such image: ${reference}\n`,
-        };
+      if (!image) {
+        errors.push(`Error: No such image: ${reference}\n`);
+        continue;
+      }
       found.push({
         Id: image.Id,
         RepoTags: image.RepoTags,
@@ -726,7 +726,11 @@ export class FakeDockerEngine {
         Config: { Labels: image.Labels },
       });
     }
-    return this.renderObjects(found, format);
+    return {
+      ...this.renderObjects(found, format),
+      code: errors.length ? 1 : 0,
+      ...(errors.length ? { stderr: errors.join("") } : {}),
+    };
   }
 
   private manifestInspect(args: string[]): Answer {
@@ -895,9 +899,10 @@ export class FakeDockerEngine {
   }
 
   private createPlain(args: string[]): Answer {
-    const image = positional(args, ["--name", "--label", "--entrypoint"])[0] ?? "";
+    const image = positional(args, ["--name", "--label", "--entrypoint", "--pull"])[0] ?? "";
     const record = this.resolveImage(image);
-    if (!record) return { code: 1, stderr: `Unable to find image '${image}' locally\n` };
+    if (!record)
+      return { code: 1, stderr: `Error response from daemon: No such image: ${image}\n` };
     const container = this.newContainer({
       name: flagValue(args, "--name") ?? `crash_${randomBytes(4).toString("hex")}`,
       imageId: record.Id,
@@ -1217,7 +1222,10 @@ export class FakeDockerEngine {
     const sub = args[index];
     const rest = args.slice(index + 1);
     if (sub === "config") return this.realCompose([...global, "config", ...rest], request);
-    if (sub === "version") return { code: 0, stdout: "Docker Compose version v2.40.3\n" };
+    if (sub === "version") {
+      const prefix = rest.includes("--short") ? "" : "Docker Compose version v";
+      return { code: 0, stdout: `${prefix}${COMPOSE_VERSION}\n` };
+    }
     if (sub === "exec") return this.composeExec(global, rest, request);
     // A one-off container runs for as long as its command does; it holds up
     // no other caller's Compose command meanwhile.
@@ -1290,7 +1298,8 @@ export class FakeDockerEngine {
     if (!spec) return { code: 1, stderr: `no such service: ${service}\n` };
     let imageId = this.references.get(spec.image);
     if (!imageId) {
-      const entry = !pullNever && !this.registryDown ? this.registry.get(spec.image) : undefined;
+      const refusesPull = pullNever || spec.pull_policy === "never";
+      const entry = !refusesPull && !this.registryDown ? this.registry.get(spec.image) : undefined;
       if (!entry)
         return { code: 1, stderr: `Error response from daemon: No such image: ${spec.image}\n` };
       this.localize(spec.image, entry);
@@ -1310,7 +1319,7 @@ export class FakeDockerEngine {
         "com.docker.compose.project.working_dir": directory,
         "com.docker.compose.project.config_files": files.join(","),
         "com.docker.compose.image": imageId,
-        "com.docker.compose.version": "2.40.3",
+        "com.docker.compose.version": COMPOSE_VERSION,
         ...labels,
       },
       env: Object.entries(spec.environment ?? {}).map(([key, value]) =>
@@ -1677,7 +1686,9 @@ export class FakeDockerEngine {
       if (!spec) return { code: 1, stderr: `no such service: ${name}\n` };
       let imageId = this.references.get(spec.image);
       if (!imageId) {
-        const entry = !pullNever && !this.registryDown ? this.registry.get(spec.image) : undefined;
+        const refusesPull = pullNever || spec.pull_policy === "never";
+        const entry =
+          !refusesPull && !this.registryDown ? this.registry.get(spec.image) : undefined;
         if (!entry)
           return {
             code: 1,
@@ -1729,7 +1740,7 @@ export class FakeDockerEngine {
           "com.docker.compose.project.config_files": files.join(","),
           "com.docker.compose.config-hash": configHash,
           "com.docker.compose.image": imageId,
-          "com.docker.compose.version": "2.40.3",
+          "com.docker.compose.version": COMPOSE_VERSION,
         },
         env: Object.entries(spec.environment ?? {}).map(([key, value]) =>
           value === null ? key : `${key}=${value}`,
@@ -1915,6 +1926,8 @@ interface ComposeModel {
 
 interface ComposeService {
   image: string;
+  /** `never` on every service OpenMapX renders: Compose then refuses a missing image. */
+  pull_policy?: string;
   secrets?: Array<{ source: string; target?: string }>;
   configs?: Array<{ source: string; target?: string }>;
   container_name?: string;

@@ -8,10 +8,10 @@
  * only when its time or outcome is. A restore test's `skipped` or `reason`
  * that a later release added reads as `other`.
  */
-import { lstatSync, mkdirSync, readdirSync } from "node:fs";
+import { mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { readBoundedRegularFile } from "../bounded-regular-file";
+import { BoundedRegularFileSizeError, readBoundedRegularFile } from "../bounded-regular-file";
 import {
   BACKUP_PRUNE_MAX_PROBLEMS,
   BACKUP_RESTORE_TEST_MESSAGE_MAX_LENGTH,
@@ -235,27 +235,23 @@ function parse(raw: unknown): BackupCheckRecord {
   return record;
 }
 
-/** The refusal for a record above the read bound, or null when it is within it or absent. */
-function oversizeRefusal(infraDir: string): string | null {
-  let size: number;
-  try {
-    size = lstatSync(join(infraDir, BACKUP_CHECKS_FILE)).size;
-  } catch {
-    return null;
-  }
-  return size > BACKUP_CHECKS_MAX_BYTES
-    ? `The backup check record holds ${size} bytes, more than the ${BACKUP_CHECKS_MAX_BYTES} it may; every backup's integrity is unknown until it is removed`
-    : null;
-}
+let warnedDirectory: string | undefined;
 
-function readRecord(infraDir: string): BackupCheckRecord {
+function readRecord(infraDir: string, writing = false): BackupCheckRecord {
   try {
     const { bytes } = readBoundedRegularFile(join(infraDir, BACKUP_CHECKS_FILE), {
       maxBytes: BACKUP_CHECKS_MAX_BYTES,
       label: "The backup check record",
     });
+    if (warnedDirectory === infraDir) warnedDirectory = undefined;
     return parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
-  } catch {
+  } catch (error) {
+    if (error instanceof BoundedRegularFileSizeError) {
+      const message = `The backup check record holds ${error.size} bytes, more than the ${BACKUP_CHECKS_MAX_BYTES} it may; every backup's integrity is unknown until it is removed`;
+      if (writing) throw Error(message);
+      if (warnedDirectory !== infraDir) console.warn(message);
+      warnedDirectory = infraDir;
+    }
     return empty();
   }
 }
@@ -268,11 +264,6 @@ function readRecord(infraDir: string): BackupCheckRecord {
  * refuses to replace it. This never throws.
  */
 export function readBackupChecks(infraDir: string): BackupCheckRecord {
-  const oversize = oversizeRefusal(infraDir);
-  if (oversize) {
-    console.warn(oversize);
-    return empty();
-  }
   return readRecord(infraDir);
 }
 
@@ -365,9 +356,7 @@ export async function updateBackupChecks(
   const path = join(infraDir, BACKUP_CHECKS_FILE);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   await withRecoverableLock(`${path}.lock`, { purpose: "backup-checks" }, () => {
-    const oversize = oversizeRefusal(infraDir);
-    if (oversize) throw Error(oversize);
-    const record = readRecord(infraDir);
+    const record = readRecord(infraDir, true);
     change(record);
     atomicWrite(path, serialize(record, existingBackups(infraDir)), 0o600);
   });

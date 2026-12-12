@@ -16,6 +16,7 @@ import {
   renderConfiguration,
 } from "./configuration-generation";
 import { RELEASE_PINNED_SERVICE_IDS } from "./core-service-ids";
+import { NO_PULL_FLAG } from "./image-pull";
 import type { LoadedService, ServiceManifest } from "./types";
 
 export type { EngineHold };
@@ -156,11 +157,11 @@ export async function readVolumePostgresMajors(input: {
   }
   let output: string;
   try {
+    await input.run(["image", "inspect", input.inspectImage]);
     output = await input.run([
       "run",
+      NO_PULL_FLAG,
       "--rm",
-      "--pull",
-      "never",
       "--label",
       `${PROBE_LABEL}=${input.serviceId}`,
       "--network",

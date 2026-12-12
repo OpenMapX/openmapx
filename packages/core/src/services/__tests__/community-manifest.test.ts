@@ -191,15 +191,11 @@ describe("communityServiceManifestProblems", () => {
       /^host_authority_path: \/var\/run\/docker\.sock: /,
     ],
     ["an id outside the plain service-id form", { id: "Maps_Tiles" }, /^id: /],
-    [
-      "the id of a built-in service",
-      { id: "traefik" },
-      /^Service id "traefik" belongs to a built-in service$/,
-    ],
+    ["the id of a built-in service", { id: "traefik" }, /^Id "traefik" is reserved by OpenMapX$/],
     [
       "the id of the built-in API",
       { id: CORE_SERVICE_ID.api },
-      /^Service id "[a-z-]+" belongs to a built-in service$/,
+      /^Id "[a-z-]+" is reserved by OpenMapX$/,
     ],
     [
       "an id with the reserved network-name prefix",

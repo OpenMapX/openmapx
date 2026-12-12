@@ -64,6 +64,7 @@ import {
 import { installationState } from "../../../packages/core/src/build-artifacts/private-records";
 import { readBackupLabels } from "./administrative-runtime";
 import type { BackupClaims } from "./backup-claims";
+import { imageNeedForReference } from "./compose-images";
 import { readConfigurationCandidate } from "./configuration-candidate-source";
 import {
   CONFIGURATION_HANDOFF_LABEL,
@@ -76,7 +77,7 @@ import {
   configurationDataManagerTransport,
 } from "./configuration-hardlinks-runtime";
 import { inspectConfigurationReleaseImages } from "./configuration-release-images";
-import { isReportedProcessFailure } from "./docker-runtime";
+import { imagePullEnvironment, isReportedProcessFailure } from "./docker-runtime";
 import type { OpsJobJournal } from "./journal";
 import {
   ConfigurationMaintenance,
@@ -352,7 +353,9 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
       generationImages: (revisionId, signal) =>
         hostGenerationImages(runCompose, source.infraDir, revisionId, signal),
       maintenanceLeaseIds: () => releaseMaintenanceLeaseIds(installation),
-      pullImage: hostImagePuller(source.execFile),
+      imageNeed: async (reference) =>
+        imageNeedForReference(reference, (await source.loadAuthority()).services),
+      pullImage: hostImagePuller(source.execFile, source.infraDir),
       // Without the job table, every root's operation counts as still running.
       rootOperationActive: deps.rootOperationActive ?? (() => true),
       ...controlReleaseRoots(installation),
@@ -695,6 +698,20 @@ export function createMaintenanceRuntime(deps: MaintenanceRuntimeDeps) {
         readMaintenance(installation, file.record.maintenanceId).record.cancelRequestedAt
       )
         throw Error("Configuration handoff cancelled before launch");
+      await services.ensureImages([{ image: facts.imageId, credentials: "host" }], {
+        infraDir: source.infraDir,
+        env: imagePullEnvironment(),
+        signal,
+        run: async (args) => {
+          try {
+            await source.execFile("docker", args, { signal, timeout: 15000, maxBuffer: 65536 });
+            return { exitCode: 0, stderr: "" };
+          } catch {
+            signal.throwIfAborted();
+            return { exitCode: 1, stderr: "" };
+          }
+        },
+      });
       const started = await source.execFile(
         "docker",
         configurationHandoffRunArgs(facts, source.rootDir, {

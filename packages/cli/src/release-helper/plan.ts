@@ -20,7 +20,6 @@ import {
 } from "./render";
 
 const PINNED_REFERENCE = releasePlanRecordSchema.shape.images.element;
-const CONFIG_HASH = /^[a-f0-9]{64}$/;
 const REVISION = /^cfg1_[A-Za-z0-9_-]{43}$/;
 const CONTAINER_FORMAT =
   '{"id":{{json .Id}},"image":{{json .Image}},"labels":{{json .Config.Labels}}}';
@@ -44,6 +43,7 @@ export async function stackContainers(): Promise<coreServices.DriftContainer[]> 
   if (ids.length > 512 || ids.some((id) => !/^[a-f0-9]{64}$/.test(id)))
     throw new Error("Unreadable container list");
   const containers: coreServices.DriftContainer[] = [];
+  const readLabelHash = coreServices.composeLabelHashReader(helperDocker);
   for (const line of await inspectListedContainers(ids, CONTAINER_FORMAT)) {
     const value = JSON.parse(line) as {
       id?: unknown;
@@ -54,7 +54,6 @@ export async function stackContainers(): Promise<coreServices.DriftContainer[]> 
     const serviceId = labels["com.docker.compose.service"];
     // A one-off `compose run` container is not the service's container.
     if (typeof serviceId !== "string" || labels["com.docker.compose.oneoff"] === "True") continue;
-    const configHash = labels["com.docker.compose.config-hash"];
     const files = labels["com.docker.compose.project.config_files"];
     const [file, ...others] = typeof files === "string" ? files.split(",") : [];
     const revisionId = file && others.length === 0 ? dirname(file).split("/").at(-1) : undefined;
@@ -62,8 +61,7 @@ export async function stackContainers(): Promise<coreServices.DriftContainer[]> 
       serviceId,
       containerId: typeof value.id === "string" ? value.id : null,
       imageId: typeof value.image === "string" ? value.image : null,
-      configHash:
-        typeof configHash === "string" && CONFIG_HASH.test(configHash) ? configHash : null,
+      configHash: await readLabelHash(labels),
       revisionId:
         revisionId &&
         REVISION.test(revisionId) &&

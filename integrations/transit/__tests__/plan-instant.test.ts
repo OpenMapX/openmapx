@@ -77,6 +77,8 @@ describe("GET /plan", () => {
     await plan({ time: "2026-07-01T08:30:00+02:00", arrive_by: "true" });
     expect(orchestrator.planTrip).toHaveBeenCalledWith(
       expect.objectContaining({ arrivalTime: "2026-07-01T06:30:00Z", modes: ["TRANSIT"] }),
+      2, // Point-to-point search.
+      undefined, // Only a page token can pin the planner.
     );
   });
 });

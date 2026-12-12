@@ -1,8 +1,10 @@
 import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { withStagedBuildDir } from "./build-staging";
 import { cliProcessOptions } from "./execution-deadline";
+import { ensureBuildImages } from "./image-acquisition";
 import { resolveOsmPbf } from "./osm-pbf";
 import { repoPaths, resolveInvocationPath } from "./paths";
 import { STREET_DETAIL_SCHEMA } from "./street-detail-schema";
@@ -24,7 +26,7 @@ const GIB = 1024 ** 3;
 export type CommandRunner = (
   command: string,
   args: string[],
-  opts: { cwd?: string; stdio?: "inherit" },
+  opts: { cwd?: string; stdio?: "inherit" | "pipe" },
 ) => Promise<void>;
 
 export interface BuildTileMbtilesOptions {
@@ -50,7 +52,7 @@ export interface BuildTileMbtilesResult {
 async function defaultRunner(
   command: string,
   args: string[],
-  opts: { cwd?: string; stdio?: "inherit" },
+  opts: { cwd?: string; stdio?: "inherit" | "pipe" },
 ): Promise<void> {
   await execa(command, args, {
     ...cliProcessOptions(),
@@ -100,6 +102,7 @@ function dockerPlanetilerArgs(opts: {
 }): string[] {
   return [
     "run",
+    coreServices.NO_PULL_FLAG,
     "--rm",
     "--name",
     "openmapx-build-tileserver",
@@ -137,6 +140,7 @@ export function streetDetailDockerArgs(opts: {
 }): string[] {
   return [
     "run",
+    coreServices.NO_PULL_FLAG,
     "--rm",
     "--name",
     "openmapx-build-street-detail",
@@ -189,6 +193,8 @@ export async function buildTileMbtiles(
     ...(basemap === "build" ? [TILE_MBTILES_FILENAME] : []),
     STREET_DETAIL_MBTILES_FILENAME,
   ];
+  // Present before the first run; the runs never pull.
+  await ensureBuildImages([opts.image], runner, { cwd: paths.infraDir, infraDir: paths.infraDir });
   // Both archives are staged together: a failed run keeps the previous pair,
   // and hosted mode drops an earlier basemap file on promotion.
   await withStagedBuildDir(outputDir, async (nextDir) => {

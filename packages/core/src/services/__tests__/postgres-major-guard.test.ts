@@ -42,6 +42,7 @@ function fakeDocker(): FakeDocker {
   const run = async (args: string[]) => {
     calls.push([...args]);
     const answer = answers.find((entry) => entry.matches(args));
+    if (!answer && args[0] === "image" && args[1] === "inspect" && args.length === 3) return "[]\n";
     if (!answer) throw Error(`Unexpected docker ${args.join(" ")}`);
     if (answer.stdout instanceof Error) throw answer.stdout;
     return answer.stdout;
@@ -148,6 +149,18 @@ describe("postgresMajorHold", () => {
 });
 
 describe("reading the majors", () => {
+  it("refuses a missing probe image without pulling it or running a container", async () => {
+    noLeftovers(run);
+    run.respondWhen(
+      (args) => args[0] === "image" && args[1] === "inspect" && args.length === 3,
+      Error("No such image"),
+    );
+    await expect(probeVolume()).rejects.toThrow("could not inspect the database volume of postgis");
+    expect(run.calls().map((args) => args.slice(0, 3))).toEqual([
+      ["ps", "--all", "--quiet"],
+      ["image", "inspect", "example/postgis:18"],
+    ]);
+  });
   it("finds PG_VERSION in the PostgreSQL 18 layout from a labelled, hardened container without network", async () => {
     noLeftovers(run);
     run.respondWhen((argv) => argv.join(" ").includes("-mindepth 2 -maxdepth 3"), "18\n");
@@ -162,9 +175,8 @@ describe("reading the majors", () => {
     const probe = run.calls().find((argv) => argv[0] === "run") ?? [];
     expect(probe.slice(0, probe.indexOf(current))).toEqual([
       "run",
+      "--pull=never",
       "--rm",
-      "--pull",
-      "never",
       "--label",
       "openmapx.engine-probe=postgis",
       "--network",
@@ -228,6 +240,7 @@ describe("reading the majors", () => {
     expect(run.calls().map((argv) => argv.join(" "))).toEqual([
       "ps --all --quiet --filter label=openmapx.engine-probe=postgis --filter status=exited --filter status=created --filter status=dead",
       "rm --force aaaaaaaaaaaa bbbbbbbbbbbb",
+      "image inspect example/postgis:18",
       expect.stringMatching(/^run /),
     ]);
   });

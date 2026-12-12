@@ -140,6 +140,7 @@ vi.mock("../admin-job-ops", async (actual) => ({
 
 const applyEnabledIds = vi.fn();
 vi.mock("../service-registry", () => ({
+  restoreEnabledServiceIds: vi.fn(),
   getServiceRegistry: vi.fn(() => ({
     list: () => [SVC_DEF, SVC_TWO_DEF],
     get: (id: string) => (id === "svc-one" ? SVC_DEF : id === "svc-two" ? SVC_TWO_DEF : undefined),
@@ -668,10 +669,18 @@ describe("installExtension", () => {
   );
   it("refuses an extension id its admin routes could not reach, before anything else", async () => {
     const opts = { manifest: { ...MANIFEST, id: "catalog" }, sourceTrust: "community" as const };
-    await expect(previewExtensionInstall(opts)).rejects.toThrow(
-      'Extension id "catalog" is reserved: /api/admin/extensions/catalog is a fixed path of the admin API',
+    const message = 'Id "catalog" is reserved by OpenMapX';
+    await expect(previewExtensionInstall(opts)).rejects.toThrow(message);
+    await expect(installExtension(makeCtx(), opts)).rejects.toThrow(message);
+    expect(inspectMock).not.toHaveBeenCalled();
+    expect(writeSelectionMock).not.toHaveBeenCalled();
+  });
+  it("refuses a reserved component before inspecting its repository", async () => {
+    const services = [{ repo: "https://github.com/acme/demo", service: "openmapx-future" }];
+    const opts = { manifest: { ...MANIFEST, services }, sourceTrust: "community" as const };
+    await expect(installExtension(makeCtx(), opts)).rejects.toThrow(
+      'Id "openmapx-future" is reserved by OpenMapX',
     );
-    await expect(installExtension(makeCtx(), opts)).rejects.toThrow('Extension id "catalog"');
     expect(inspectMock).not.toHaveBeenCalled();
     expect(writeSelectionMock).not.toHaveBeenCalled();
   });
@@ -1454,6 +1463,8 @@ describe("installExtension", () => {
       expect(raiseAttention).toHaveBeenCalledWith(
         expect.objectContaining({
           key: `extension-rollback:${JOB_ID}`,
+          code: "extension-rollback",
+          params: { operation: "install", extensionId: expect.any(String) },
           severity: "critical",
           source: "extensions",
           action: {
@@ -1958,6 +1969,12 @@ describe("installExtension", () => {
 
   it("leaves a service deselected since a failed update stopped, and still finishes its rollback", async () => {
     installedState.manifest = MANIFEST;
+    composeMock.mockImplementation(async (_id, action) => ({
+      exitCode: 0,
+      stdout: "",
+      stderr: "",
+      ...(action === "remove" ? { retainedVolumes: ["demo-data"] } : {}),
+    }));
     let selected = true;
     const svcOne = () => ({ ...(SVC_DEF as object), enabled: selected }) as never;
     vi.mocked(getServiceRegistry).mockReturnValue({
@@ -1986,8 +2003,18 @@ describe("installExtension", () => {
       confirmation: await confirmationFor(opts),
     }).catch((caught: unknown) => caught);
     expect((error as { result?: unknown }).result).toMatchObject({
-      rollback: { outcome: "completed", leftStopped: ["svc-one"] },
+      rollback: {
+        outcome: "completed",
+        leftStopped: ["svc-one"],
+        retainedVolumes: ["demo-data"],
+      },
     });
+    expect(ctx.log).toHaveBeenCalledWith("Retained volumes: demo-data.");
+    expect(composeMock).toHaveBeenCalledWith("svc-one", "remove", expect.anything());
+    expect(removeExtensionVolumes).toHaveBeenCalledWith(
+      "bundle-x",
+      expect.objectContaining({ keep: ["demo-data"] }),
+    );
     expect(
       serviceStartMock.mock.calls.filter(([, , reason]) => reason === "extension-restore"),
     ).toEqual([]);
@@ -2944,6 +2971,78 @@ describe("installExtension", () => {
     );
   });
 
+  it("fails the install with the public-image rule when the agent cannot pull anonymously", async () => {
+    const refusal =
+      "The image registry.example/private@sha256:0123 of demo could not be pulled without credentials. Community images must be publicly pullable.";
+    composeMock.mockRejectedValueOnce(
+      new ApiOpsError("runtime", {
+        diagnostics: {
+          truncated: false,
+          tail: [
+            { stream: "stdout", message: "Pulling from registry.example/private" },
+            { stream: "stderr", message: refusal },
+          ],
+        },
+      }),
+    );
+
+    const failure = installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
+    await expect(failure).rejects.toThrow(`Install failed at step "pull": ${refusal}`);
+    await expect(failure).rejects.toThrow(
+      /could not be pulled without credentials\. Community images must be publicly pullable\.$/,
+    );
+    expect(serviceStartMock).not.toHaveBeenCalled();
+    expect(bookkeepingWrites()).toBe(0);
+  });
+
+  it("keeps the refusal readable for an image whose repository is named git", async () => {
+    const refusal = `The image docker.io/alpine/git:2.45.2@sha256:${"a".repeat(64)} of demo could not be pulled without credentials. Community images must be publicly pullable.`;
+    composeMock.mockRejectedValueOnce(
+      new ApiOpsError("runtime", {
+        diagnostics: { truncated: false, tail: [{ stream: "stderr", message: refusal }] },
+      }),
+    );
+
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow(`Install failed at step "pull": ${refusal}`);
+  });
+
+  it("keeps the error class of a pull that did not fail at runtime", async () => {
+    composeMock.mockRejectedValueOnce(
+      new ApiOpsError("timeout", {
+        diagnostics: {
+          truncated: false,
+          tail: [
+            { stream: "stderr", message: "The image example/x:1 of demo could not be pulled" },
+          ],
+        },
+      }),
+    );
+
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow('Install failed at step "pull": Operations request failed (timeout): ');
+  });
+
+  it("keeps the operation's own message when its last diagnostic line names no image", async () => {
+    composeMock.mockRejectedValueOnce(
+      new ApiOpsError("runtime", {
+        diagnostics: {
+          truncated: false,
+          tail: [
+            { stream: "stderr", message: "The image example/x:1 of demo could not be pulled" },
+            { stream: "stderr", message: "agent stopped" },
+          ],
+        },
+      }),
+    );
+
+    await expect(
+      installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" }),
+    ).rejects.toThrow('Install failed at step "pull": Operations request failed (runtime): ');
+  });
+
   it("fails closed on a service image pull failure and records no requested version", async () => {
     composeMock.mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "" });
 
@@ -3202,6 +3301,20 @@ describe("removeExtension", () => {
       .sort((left, right) => left.at - right.at)
       .map((entry) => entry.name)
       .filter((name, index, all) => name !== "resolveAttention" || all[index - 1] !== name);
+
+  it("refreshes advisory notices when an uninstall fails before deleting the row", async () => {
+    dbMock.queueSelect([{ id: "bundle-x", manifest: MANIFEST }]);
+    dbMock.queueSelect([{ extensionId: "bundle-x", kind: "service", componentId: "svc-one" }]);
+    composeMock.mockRejectedValueOnce(new Error("remove failed"));
+    const ctx = makeCtx("extension.remove");
+    await expect(
+      handleExtensionRemoveJob({ ...ctx, payload: { id: "bundle-x", data: "keep" } }),
+    ).rejects.toThrow("remove failed");
+    expect(enforceRevocationsMock).toHaveBeenCalledWith({
+      only: "bundle-x",
+      exceptJobId: ctx.jobId,
+    });
+  });
 
   it("requires the data choice in the job payload", async () => {
     await expect(

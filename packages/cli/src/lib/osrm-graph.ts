@@ -10,9 +10,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { withStagedBuildDir } from "./build-staging";
 import { cliProcessOptions } from "./execution-deadline";
+import { ensureBuildImages } from "./image-acquisition";
 import { resolveOsmPbf } from "./osm-pbf";
 import { repoPaths } from "./paths";
 
@@ -32,7 +34,7 @@ const PBF_HASH_FILE = ".osrm-pbf-hash";
 export type CommandRunner = (
   command: string,
   args: string[],
-  opts: { cwd?: string; stdio?: "inherit" },
+  opts: { cwd?: string; stdio?: "inherit" | "pipe" },
 ) => Promise<void>;
 
 export interface BuildOsrmGraphOptions {
@@ -80,7 +82,7 @@ function ensureTrafficCsv(csvPath: string): void {
 async function defaultRunner(
   command: string,
   args: string[],
-  opts: { cwd?: string; stdio?: "inherit" },
+  opts: { cwd?: string; stdio?: "inherit" | "pipe" },
 ): Promise<void> {
   await execa(command, args, {
     ...cliProcessOptions(),
@@ -95,6 +97,7 @@ function dockerOsrmArgs(graphDir: string, image: string, command: string[]): str
   const stage = command[0]?.replace(/^osrm-/, "") ?? "build";
   return [
     "run",
+    coreServices.NO_PULL_FLAG,
     "--rm",
     "--name",
     `openmapx-build-osrm-${stage}`,
@@ -165,6 +168,8 @@ export async function buildOsrmGraph(opts: BuildOsrmGraphOptions): Promise<Build
   }
 
   const cwd = paths.infraDir;
+  // Present before the first run, which never pulls.
+  await ensureBuildImages([opts.image], runner, { cwd, infraDir: paths.infraDir });
   await withStagedBuildDir(graphDir, async (nextDir) => {
     // The traffic CSV is the edge-weight handoff and part of the cache key, so
     // it carries over into every rebuild.

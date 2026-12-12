@@ -61,6 +61,7 @@ describe("activity administration wire contracts", () => {
       ...base,
       source: "application",
       cancelable: true,
+      initiator: null,
       result: [1, { untouched: [false, null] }],
       logs: [{ jobId: base.id, seq: 1, stream: "stderr", line: "line", createdAt: at }],
       stages: [],
@@ -97,7 +98,7 @@ describe("activity administration wire contracts", () => {
   it("rejects reserved JSON own keys instead of silently dropping root or nested data", () => {
     for (const raw of ['{"__proto__":{"secret":"value"}}', '{"nested":[{"__proto__":null}]}']) {
       const result = JSON.parse(raw);
-      const app = { ...base, source: "application", result, logs: [], stages: [] };
+      const app = { ...base, source: "application", initiator: null, result, logs: [], stages: [] };
       const parsed = adminActivityJobDetailSchema.safeParse(app);
       expect(parsed.success).toBe(false);
       if (!parsed.success) expect(JSON.stringify(parsed.error.issues)).not.toContain("secret");
@@ -128,6 +129,28 @@ describe("activity administration wire contracts", () => {
     }
     for (const limit of [0, 201])
       expect(adminActivityJobsQuerySchema.safeParse({ limit }).success).toBe(false);
+  });
+  it("reads a diagnostics report summary written by a later release", () => {
+    const result = {
+      operation: "diagnostics",
+      ok: true,
+      checks: [],
+      reportSummary: {
+        bytes: 1024,
+        sections: { instance: "available", storage: "partial" },
+        omitted: [],
+        logServices: ["valhalla"],
+        future: 1,
+      },
+    };
+    const app = { ...base, source: "application", initiator: null, result, logs: [], stages: [] };
+    expect(adminActivityJobDetailSchema.parse(app)).toEqual(app);
+    const status = { type: "status", status: "succeeded", result, finishedAt: at };
+    expect(adminJobStreamEventSchemas.status.parse(status)).toEqual(status);
+    const broken = { ...result, reportSummary: { ...result.reportSummary, bytes: "large" } };
+    expect(adminJobStreamEventSchemas.status.safeParse({ ...status, result: broken }).success).toBe(
+      false,
+    );
   });
   it("validates each named SSE payload independently without accepting cross-event shapes", () => {
     expect(

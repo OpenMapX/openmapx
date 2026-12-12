@@ -9,7 +9,11 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { extensionSchemaName, isComponentId } from "@openmapx/extension-contracts/identifiers";
+import {
+  extensionSchemaName,
+  isComponentId,
+  reservedIdError,
+} from "@openmapx/extension-contracts/identifiers";
 import { PLATFORM_VERSION, WEB_PLATFORM_VERSION } from "@openmapx/extension-contracts/platform";
 import packageInfo from "../../package.json";
 
@@ -19,8 +23,11 @@ const ID_RULE =
   "Use at most 48 lowercase letters, digits and single hyphens, starting with a letter and ending with a letter or digit.";
 
 /** A component id that also starts with a letter, so the derived schema name is a valid identifier. */
-function isScaffoldId(id: string): boolean {
-  return isComponentId(id) && /^[a-z]/.test(id);
+function assertScaffoldId(id: string, kind: "integration" | "service"): void {
+  if (!isComponentId(id) || !/^[a-z]/.test(id))
+    throw new Error(`Invalid ${kind} id "${id}". ${ID_RULE}`);
+  const reserved = reservedIdError(id);
+  if (reserved) throw new Error(reserved);
 }
 
 /**
@@ -97,13 +104,15 @@ export function scaffoldExtension(options: {
 }): string {
   const { shape, id } = options;
 
-  if (!isScaffoldId(id)) throw new Error(`Invalid integration id "${id}". ${ID_RULE}`);
+  assertScaffoldId(id, "integration");
 
   if (shape === "engine" && !isComponentId(`${id}-engine`)) {
     throw new Error(
       "Engine integration ids must be at most 41 characters to leave room for -engine.",
     );
   }
+
+  if (shape === "engine") assertScaffoldId(`${id}-engine`, "service");
 
   let domain: string;
   if (shape === "provider") {
@@ -155,7 +164,7 @@ export function scaffoldIntegration(
 ): string {
   const { id, domain } = opts;
 
-  if (!isScaffoldId(id)) throw new Error(`Invalid integration id "${id}". ${ID_RULE}`);
+  assertScaffoldId(id, "integration");
 
   const destDir = scaffoldDirectory(id, opts);
   if (existsSync(destDir)) {
@@ -189,7 +198,7 @@ export function scaffoldIntegration(
 export function scaffoldService(opts: { id: string; outDir: string }): string {
   const { id, outDir } = opts;
 
-  if (!isScaffoldId(id)) throw new Error(`Invalid service id "${id}". ${ID_RULE}`);
+  assertScaffoldId(id, "service");
 
   const serviceTemplatePath = join(SERVICE_TEMPLATE_DIR, "service.json");
   if (!existsSync(serviceTemplatePath)) {

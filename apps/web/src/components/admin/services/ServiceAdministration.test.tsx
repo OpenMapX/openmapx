@@ -1181,7 +1181,7 @@ it("sends update dependency options and build options only on their correspondin
   await screen.findByRole("link", { name: "OSRM" });
   fireEvent.click(screen.getByRole("checkbox", { name: "Select osrm" }));
   await chooseAction("Update selected");
-  fireEvent.click(screen.getByRole("checkbox", { name: "Update without dependency recreation" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Update without starting dependencies" }));
   fireEvent.click(screen.getByRole("button", { name: "Update selected" }));
   await waitFor(() =>
     expect(
@@ -1305,7 +1305,7 @@ it("applies the saved service configuration without posting another save and lin
   fireEvent.click(nth(screen.getAllByRole("button", { name: "Start" }), 1));
   expect(await screen.findByRole("link", { name: "View job" })).toHaveAttribute(
     "href",
-    "/admin/activity?tab=jobs&job=job-1&source=application",
+    "/admin/activity?tab=jobs&job=job-1&jobSource=application",
   );
   expect(
     requests.filter(

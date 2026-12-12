@@ -17,6 +17,37 @@ const requireFromCore = createRequire(new URL("../../packages/core/package.json"
 const { build }: typeof import("esbuild") = requireFromCore("esbuild");
 const ts: typeof import("typescript") = requireFromCore("typescript");
 
+// Only the unmodified OpenAPI document is shared. Each fixture still generates
+// its own families, and the determinism check makes a second independent build.
+let pinned: ReturnType<typeof generateArtifacts> | undefined;
+function pinnedArtifacts() {
+  pinned ??= generateArtifacts();
+  return pinned;
+}
+
+it("binds native JSON attachment downloads, and no other binary JSON, to the byte transport", () => {
+  const binaryJson = {
+    200: { content: { "application/json": { schema: { type: "string", format: "binary" } } } },
+  };
+  const bindings = adminOperationBindings({
+    paths: {
+      "/api/admin/report": {
+        get: {
+          operationId: "downloadReport",
+          tags: ["service-admin"],
+          "x-openmapx-native-download": true,
+          responses: binaryJson,
+        },
+      },
+      "/api/admin/export": {
+        get: { operationId: "exportRows", tags: ["service-admin"], responses: binaryJson },
+      },
+    },
+  });
+  expect(bindings).toContain('bindAdminByteOperation("downloadReport")');
+  expect(bindings).toContain('bindAdminOperation("exportRows")');
+});
+
 function generatedConsumerDiagnostics(files: { filename: string; content: string }[]) {
   const base = new URL("../../packages/core", import.meta.url).pathname;
   const configuration = ts.readConfigFile(resolve(base, "tsconfig.json"), ts.sys.readFile);
@@ -101,6 +132,11 @@ function generatedConsumerDiagnostics(files: { filename: string; content: string
       filename,
       `${virtual.get(filename)}
       import { uploadAdminArtifactTransferContent,downloadAdminArtifactTransferContent,getDownloadAdminArtifactTransferContentTarget, streamAdminServiceLogs, getAdminService, getAdminComposePreview, stopAdminCompose, setAdminServiceSelection, runAdminServicesBulkAction, restoreAdminServiceBackup } from "./service-admin.generated";
+      import { downloadAdminDiagnosticsReport, getDownloadAdminDiagnosticsReportTarget } from "./service-admin.generated";
+      downloadAdminDiagnosticsReport("00000000-0000-4000-8000-000000000001", {onByteChunk: () => {}}).then(response => { if (response.status === 200) { const data: undefined = response.data; } });
+      getDownloadAdminDiagnosticsReportTarget("00000000-0000-4000-8000-000000000001");
+      // @ts-expect-error Downloads require a byte consumer.
+      downloadAdminDiagnosticsReport("00000000-0000-4000-8000-000000000001");
       getAdminService("sample").then(response => {
         if (response.status === 200) {
           const image: string = response.data.manifest.container.image;
@@ -539,9 +575,10 @@ describe("SDK artifact gate", () => {
     );
   });
 
-  it("generates deterministic adopted families while preserving runtime metadata", async () => {
-    const first = await generateArtifacts();
-    expect(await generateArtifacts()).toEqual(first);
+  // Each full generation includes a bounded 90s Biome batch. Allow the same
+  // headroom for paired builds as for integration and service clients.
+  it("generates adopted families while preserving runtime metadata", async () => {
+    const first = await pinnedArtifacts();
     const sdk = first.find(
       (file: { filename: string }) => file.filename === "runtime-metadata.generated.ts",
     )?.content;
@@ -645,10 +682,16 @@ describe("SDK artifact gate", () => {
     const content = first.map((file: { content: string }) => file.content).join("\n");
     expect(content).toContain("zod.lazy");
     expect(content).not.toContain("zod.unknown()");
-  }, 90_000);
+  }, 180_000);
+
+  it("reproduces the pinned SDK byte for byte in fresh scratch", async () => {
+    const first = await pinnedArtifacts();
+    expect(await generateArtifacts()).toEqual(first);
+  }, 180_000);
 });
 
 describe("activity generation", () => {
+  // Both full generations run a real Biome batch with its own 90s limit.
   it("generates all six operations and an honest EventSource target using the generated URL", async () => {
     const input = JSON.parse(
       await readFile(new URL("../../apps/api/openapi.json", import.meta.url), "utf8"),
@@ -821,7 +864,7 @@ describe("activity generation", () => {
     } finally {
       vi.unstubAllGlobals();
     }
-  }, 90_000);
+  }, 180_000);
 });
 
 describe("integration administration generation", () => {
@@ -1011,10 +1054,9 @@ describe("service administration custom-client generation", () => {
       "../../packages/core/src/api/contracts/service-admin"
     );
     const { routeJsonSchema } = await import("../../packages/core/src/api/schema");
-    const previousInput = JSON.parse(
+    const input = JSON.parse(
       await readFile(new URL("../../apps/api/openapi.json", import.meta.url), "utf8"),
     );
-    const input = structuredClone(previousInput);
     const definitions = input.components.schemas;
     const schemaIds = new Map<Parameters<typeof routeJsonSchema>[0], string>();
     function schema(value: Parameters<typeof routeJsonSchema>[0], identity: string) {
@@ -1043,8 +1085,13 @@ describe("service administration custom-client generation", () => {
         ["header", request?.headers],
       ] as const) {
         if (!shape) continue;
+        // Match the route producer's output schemas with separate input optionality.
         const emitted = routeJsonSchema(shape, { identity: `${id}${location}`, io: "output" });
-        const required = emitted.required as string[] | undefined;
+        let required = emitted.required as string[] | undefined;
+        if (location !== "path" && "shape" in shape) {
+          const fields = shape.shape as Record<string, import("zod").ZodType>;
+          required = required?.filter((key) => !fields[key]?.isOptional());
+        }
         for (const [name, field] of Object.entries(emitted.properties as Record<string, unknown>))
           parameters.push({
             in: location,
@@ -1131,7 +1178,7 @@ describe("service administration custom-client generation", () => {
         ),
       ).toBe(true);
       expect(generatedConsumerDiagnostics(files)).toEqual([]);
-      const previous = await generateArtifacts({ document: previousInput });
+      const previous = await pinnedArtifacts();
       for (const file of previous.filter(
         (file: { filename: string }) =>
           file.filename !== "admin/operation-bindings.generated.ts" &&

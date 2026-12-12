@@ -107,7 +107,7 @@ export async function dockerComposeAction(
   serviceId: string,
   action: DockerComposeAction,
   options: AsyncOpsDependencies = {},
-): Promise<{ exitCode: number; stdout: string; stderr: string }> {
+): Promise<{ exitCode: number; stdout: string; stderr: string; retainedVolumes?: string[] }> {
   if (!serviceId && action === "stop") {
     return { exitCode: 1, stdout: "", stderr: STACK_STOP_GUIDANCE };
   }
@@ -120,9 +120,11 @@ export async function dockerComposeAction(
     };
   }
   if (options.ctx) {
-    await executeAdminJobOperation(options.ctx, operation, "extension.lifecycle", {
+    const result = await executeAdminJobOperation(options.ctx, operation, "extension.lifecycle", {
       operationKey: options.operationKey,
     });
+    if (action === "remove" && result && "retainedVolumes" in result && result.retainedVolumes)
+      return { exitCode: 0, stdout: "", stderr: "", retainedVolumes: result.retainedVolumes };
     return { exitCode: 0, stdout: "", stderr: "" };
   }
   try {

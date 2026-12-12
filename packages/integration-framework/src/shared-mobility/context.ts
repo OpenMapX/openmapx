@@ -44,6 +44,7 @@ function buildMotisFeatures(
   resolveContributors?: (sourceIds: readonly string[]) => Attribution[],
 ): DataSourceMapContext["geojson"]["features"] {
   const selectedProviders = new Set(options.providerIds ?? []);
+  const selectedSystems = new Set(options.systemIds ?? []);
   const selectedGroups = new Set(options.providerGroupIds ?? []);
   const selectedTypes = new Set(options.vehicleTypeIds ?? []);
   const selectedForms = new Set(options.formFactors ?? []);
@@ -55,14 +56,24 @@ function buildMotisFeatures(
     const provider = providerById.get(zone.providerId);
     if (!provider) continue;
     if (!selected(zone.providerId, selectedProviders)) continue;
+    if (!selectedProviders.size && !selected(provider.nativeId, selectedSystems)) continue;
     if (!selected(zone.providerGroupId, selectedGroups)) continue;
-    if (
-      selectedForms.size > 0 &&
-      !provider.formFactors.some((formFactor) => selectedForms.has(formFactor))
-    ) {
-      continue;
-    }
-    const rules = applicableMobilityRules(zone.rules, selectedTypes);
+    // Provider rules can span fleets. A matching type must belong both
+    // to this category and to the selection, unless the rule is universal.
+    const formFactors = provider.formFactors.filter((form) => selected(form, selectedForms));
+    if (!formFactors.length) continue;
+    const typeForms = new Map(provider.vehicleTypes.map((type) => [type.id, type.formFactor]));
+    const rules = applicableMobilityRules(
+      zone.rules.map((rule) => {
+        if (!rule.vehicleTypeIds.length) return rule;
+        const vehicleTypeIds = rule.vehicleTypeIds.filter((id) => {
+          const form = typeForms.get(id);
+          return !form || formFactors.includes(form);
+        });
+        return vehicleTypeIds.length ? { ...rule, vehicleTypeIds } : null;
+      }),
+      selectedTypes,
+    );
     const classification = classifyMobilityRules(rules);
     if (!classification) continue;
     const geometry = normalizeAndClipMobilityGeometry(zone.area, bbox);
@@ -82,7 +93,7 @@ function buildMotisFeatures(
             zoneName: zone.name ?? null,
             zoneClass: classification.zoneClass,
             z: zone.z,
-            formFactors: provider.formFactors,
+            formFactors,
             vehicleTypeIds: [...new Set(rules.flatMap((rule) => rule.vehicleTypeIds))].sort(),
             ...ruleProperties(rules),
           },
@@ -99,8 +110,14 @@ function buildMotisFeatures(
 
   for (const station of snapshot.stations) {
     if (!station.stationArea) continue;
-    if (station.providerId && !selected(station.providerId, selectedProviders)) continue;
-    if (station.providerGroupId && !selected(station.providerGroupId, selectedGroups)) continue;
+    const provider = station.providerId ? providerById.get(station.providerId) : undefined;
+    if (!selected(station.providerId ?? "", selectedProviders)) continue;
+    if (
+      !selectedProviders.size &&
+      !selected(station.systemId ?? provider?.nativeId ?? "", selectedSystems)
+    )
+      continue;
+    if (!selected(station.providerGroupId ?? "", selectedGroups)) continue;
     if (
       selectedForms.size > 0 &&
       !station.vehicleTypes.some((formFactor) => selectedForms.has(formFactor))
@@ -109,13 +126,13 @@ function buildMotisFeatures(
     }
     if (
       selectedTypes.size > 0 &&
-      !(station.vehicleTypeIds ?? []).some((typeId) => selectedTypes.has(typeId))
+      station.vehicleTypeIds?.length &&
+      !station.vehicleTypeIds.some((typeId) => selectedTypes.has(typeId))
     ) {
       continue;
     }
     const geometry = normalizeAndClipMobilityGeometry(station.stationArea, bbox);
     if (!geometry) continue;
-    const provider = station.providerId ? providerById.get(station.providerId) : undefined;
     features.push(
       captureFeature(
         {
@@ -161,9 +178,10 @@ export async function buildSharedMobilityMapContext(
   options: DataSourceMapContextSelection = {},
   resolveContributors?: (sourceIds: readonly string[]) => Attribution[],
 ): Promise<DataSourceMapContext | null> {
-  const formFactors = (options.formFactors ?? [...categoryFormFactors]).filter((factor) =>
-    categoryFormFactors.has(factor as VehicleFormFactor),
-  ) as VehicleFormFactor[];
+  const formFactors = (
+    options.formFactors?.length ? options.formFactors : [...categoryFormFactors]
+  ).filter((factor) => categoryFormFactors.has(factor as VehicleFormFactor)) as VehicleFormFactor[];
+  if (formFactors.length === 0) return null;
   const snapshot = await runtime.fetchMotisRentals(
     [bbox.west, bbox.south, bbox.east, bbox.north],
     formFactors,
@@ -186,9 +204,13 @@ export async function buildSharedMobilityMapContext(
   const uncoveredSystemIds = (options.systemIds ?? []).filter(
     (id) => !motisRestrictionSystemIds.has(id),
   );
-  const needsEntur =
-    !snapshot.completeness.zones ||
-    (options.systemIds?.length ? uncoveredSystemIds.length > 0 : motisFeatures.length === 0);
+  // An empty ID list triggers discovery across the entire Entur catalogue.
+  // Never do that for a scoped request, even on a partial MOTIS response.
+  const needsEntur = options.systemIds?.length
+    ? uncoveredSystemIds.length > 0
+    : !options.providerIds?.length &&
+      !options.providerGroupIds?.length &&
+      (!snapshot.completeness.zones || motisFeatures.length === 0);
   const entur = needsEntur
     ? await runtime.buildEnturGeofencingMapContext(bbox, {
         systemIds: options.systemIds?.length ? uncoveredSystemIds : undefined,

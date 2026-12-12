@@ -550,6 +550,7 @@ describe("validateServiceManifest", () => {
     it("accepts community service with NET_BIND_SERVICE in capAdd", () => {
       const result = validateExternal({
         ...validMinimal,
+        id: "example-routing",
         quality: "community",
         container: { ...validMinimal.container, capAdd: ["NET_BIND_SERVICE"] },
       });
@@ -664,6 +665,7 @@ describe("validateServiceManifest", () => {
         }
         const community = {
           ...validMinimal,
+          id: "example-routing",
           quality: "community",
           container: { ...validMinimal.container, ...field.container },
         };
@@ -700,7 +702,7 @@ describe("validateServiceManifest", () => {
     });
 
     it("still accepts an honest community manifest without elevated privileges", () => {
-      const manifest = { ...validMinimal, quality: "community" };
+      const manifest = { ...validMinimal, id: "example-routing", quality: "community" };
       const result = validateExternal(manifest);
       expect(result.valid).toBe(true);
       expect(result.errors).toEqual([]);

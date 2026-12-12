@@ -424,6 +424,8 @@ describe("backup check record version 1", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     try {
       expect(checksFor(readBackupChecks(infra), m)).toBeNull();
+      expect(checksFor(readBackupChecks(infra), m)).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining("The backup check record holds 67108865 bytes"),
       );

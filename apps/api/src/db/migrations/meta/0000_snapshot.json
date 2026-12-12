@@ -1,5 +1,5 @@
 {
-  "id": "fd4d563e-3a6c-4b3d-bd74-a32c7e61a2f0",
+  "id": "2d621375-2678-4ff5-8dfd-20cb1ffc5bb4",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -914,7 +914,7 @@
       "checkConstraints": {
         "admin_audit_log_action_check": {
           "name": "admin_audit_log_action_check",
-          "value": "\"admin_audit_log\".\"action\" in ('ambient_places.build', 'ambient_places.discard', 'ambient_places.enabled.set', 'ambient_places.resume', 'ambient_places.rollback', 'attention.acknowledge', 'auth.policy.apply', 'backup.copy', 'backup.create', 'backup.delete', 'backup.download', 'backup.prune', 'backup.restore', 'backup.restored', 'backup.verify', 'cache.clear', 'compose.render', 'configuration.migration.apply', 'credential.export', 'credential.import', 'credential.import.preview', 'data.operation.run', 'data_manager.job.cancel', 'dawarich.oidc_secret.rotate', 'dawarich.provision', 'extension.catalog.refresh', 'extension.disable', 'extension.enable', 'extension.install', 'extension.prereleases.set', 'extension.purge', 'extension.remove', 'extension.settings.update', 'extension.source.add', 'extension.source.remove', 'extension.update', 'integration.binding.remove', 'integration.binding.set', 'integration.config.update', 'integration.credential.delete', 'integration.credential.set', 'integration.disable', 'integration.enable', 'integration.reload', 'integration.reload_all', 'job.cancel', 'job.recovery.retry', 'platform.configuration.save', 'provider.reset', 'release.clear', 'safe_mode.leave', 'service.apply', 'service.build', 'service.config.update', 'service.credential.delete', 'service.credential.set', 'service.health.check', 'service.image.pull', 'service.log.read', 'service.restart', 'service.selection.update', 'service.start', 'service.stop', 'service.update', 'setting.test_email.send', 'setting.update', 'standalone.install', 'standalone.preview', 'standalone.remove', 'system.converge', 'system.diagnostics.collect', 'system.revert', 'system.update', 'system.update.check', 'system.update.finish', 'timeline.connect', 'timeline.disconnect', 'timeline.switch', 'timeline.test', 'transit.catalog.activate', 'transit.catalog.cancel', 'transit.catalog.propose', 'transit.catalog.validate', 'transit.credential.update', 'transit.lock.bump', 'transit.source.add', 'transit.source.disable', 'transit.source.enable', 'transit.source.remove', 'user.ban', 'user.create', 'user.delete', 'user.email.verify', 'user.email_verification.send', 'user.impersonate', 'user.invitation.send', 'user.password.reset', 'user.password.set', 'user.password_reset.send', 'user.role.change', 'user.session.revoke', 'user.session.revoke_all', 'user.unban')"
+          "value": "\"admin_audit_log\".\"action\" in ('ambient_places.build', 'ambient_places.discard', 'ambient_places.enabled.set', 'ambient_places.resume', 'ambient_places.rollback', 'attention.acknowledge', 'attention.test_notification.send', 'auth.policy.apply', 'backup.copy', 'backup.create', 'backup.delete', 'backup.download', 'backup.prune', 'backup.restore', 'backup.restored', 'backup.verify', 'cache.clear', 'compose.render', 'configuration.migration.apply', 'credential.export', 'credential.import', 'credential.import.preview', 'data.operation.run', 'data_manager.job.cancel', 'dawarich.oidc_secret.rotate', 'dawarich.provision', 'diagnostics.report.download', 'extension.catalog.refresh', 'extension.disable', 'extension.enable', 'extension.install', 'extension.prereleases.set', 'extension.purge', 'extension.remove', 'extension.settings.update', 'extension.source.add', 'extension.source.remove', 'extension.update', 'integration.binding.remove', 'integration.binding.set', 'integration.config.update', 'integration.credential.delete', 'integration.credential.set', 'integration.disable', 'integration.enable', 'integration.reload', 'integration.reload_all', 'job.cancel', 'job.recovery.retry', 'platform.configuration.save', 'provider.reset', 'release.clear', 'safe_mode.leave', 'service.apply', 'service.build', 'service.config.update', 'service.credential.delete', 'service.credential.set', 'service.health.check', 'service.image.pull', 'service.log.read', 'service.restart', 'service.selection.update', 'service.start', 'service.stop', 'service.update', 'setting.test_email.send', 'setting.update', 'standalone.install', 'standalone.preview', 'standalone.remove', 'system.converge', 'system.diagnostics.collect', 'system.revert', 'system.update', 'system.update.check', 'system.update.finish', 'timeline.connect', 'timeline.disconnect', 'timeline.switch', 'timeline.test', 'transit.catalog.activate', 'transit.catalog.cancel', 'transit.catalog.propose', 'transit.catalog.validate', 'transit.credential.update', 'transit.lock.bump', 'transit.source.add', 'transit.source.disable', 'transit.source.enable', 'transit.source.remove', 'user.ban', 'user.create', 'user.delete', 'user.email.verify', 'user.email_verification.send', 'user.impersonate', 'user.invitation.send', 'user.password.reset', 'user.password.set', 'user.password_reset.send', 'user.role.change', 'user.session.revoke', 'user.session.revoke_all', 'user.unban')"
         },
         "admin_audit_log_target_type_check": {
           "name": "admin_audit_log_target_type_check",
@@ -1076,7 +1076,7 @@
             }
           ],
           "isUnique": true,
-          "where": "\"admin_job\".\"type\" IN ('system.update', 'system.converge', 'system.revert', 'system.diagnostics.collect') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
+          "where": "\"admin_job\".\"type\" IN ('system.update', 'system.converge', 'system.revert') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1109,6 +1109,22 @@
           ],
           "isUnique": true,
           "where": "\"admin_job\".\"type\" IN ('backup.copy.run', 'backup.verify.run') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "admin_job_active_diagnostics_key": {
+          "name": "admin_job_active_diagnostics_key",
+          "columns": [
+            {
+              "expression": "(true)",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"admin_job\".\"type\" IN ('system.diagnostics.collect') AND \"admin_job\".\"status\" IN ('queued', 'running', 'cancel_pending')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -1349,6 +1365,18 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "params": {
+          "name": "params",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "detail": {
           "name": "detail",
@@ -8882,7 +8910,7 @@
       "checkConstraints": {
         "system_secret_key_check": {
           "name": "system_secret_key_check",
-          "value": "\"system_secret\".\"key\" in ('emaillabs.appKey','emaillabs.secretKey','lettermint.apiToken','smtp.password','maptiler.apiKey')"
+          "value": "\"system_secret\".\"key\" in ('emaillabs.appKey','emaillabs.secretKey','lettermint.apiToken','smtp.password','maptiler.apiKey','operations.notifyWebhookUrl')"
         }
       },
       "isRLSEnabled": false
@@ -8955,7 +8983,7 @@
       "checkConstraints": {
         "system_setting_key_check": {
           "name": "system_setting_key_check",
-          "value": "\"system_setting\".\"key\" in ('auth.emailVerificationRequired','auth.sessionDurationHours','auth.twoFaEnabled','auth.passwordMinLength','email.fromAddress','emaillabs.smtpAccount','smtp.host','smtp.port','smtp.user','smtp.security','basemap.provider','osmQuery.primaryEngine','osmQuery.allowPublicOverpass','dataUse.allowNonCommercial','dataUse.allowGreyArea','extensions.catalogSource','extensions.revocationCheck','extensions.remoteDisable','extensions.prereleaseOptIn','updates.automaticCheck','legal.controller.name','legal.controller.street','legal.controller.postalCode','legal.controller.city','legal.controller.country','legal.controller.email','legal.controller.phone','legal.dataRequestEmail','legal.hosting.provider','legal.hosting.locations','legal.supervisoryAuthority.name','legal.supervisoryAuthority.url','legal.deploymentJurisdiction','legal.privacySources','retention.serverLogDays','retention.privacyCaseDays','retention.auditLogDays','retention.adminJobDays','backups.scheduleEnabled','backups.scheduleTime','backups.keepLocal','backups.keepOffHost','backups.verifyWeekly','platform.configuration')"
+          "value": "\"system_setting\".\"key\" in ('auth.emailVerificationRequired','auth.sessionDurationHours','auth.twoFaEnabled','auth.passwordMinLength','email.fromAddress','emaillabs.smtpAccount','smtp.host','smtp.port','smtp.user','smtp.security','basemap.provider','osmQuery.primaryEngine','osmQuery.allowPublicOverpass','dataUse.allowNonCommercial','dataUse.allowGreyArea','extensions.catalogSource','extensions.revocationCheck','extensions.remoteDisable','extensions.prereleaseOptIn','updates.automaticCheck','legal.controller.name','legal.controller.street','legal.controller.postalCode','legal.controller.city','legal.controller.country','legal.controller.email','legal.controller.phone','legal.dataRequestEmail','legal.hosting.provider','legal.hosting.locations','legal.supervisoryAuthority.name','legal.supervisoryAuthority.url','legal.deploymentJurisdiction','legal.privacySources','retention.serverLogDays','retention.privacyCaseDays','retention.auditLogDays','retention.adminJobDays','operations.notifySeverity','operations.notifyEmail','operations.watchdog','backups.scheduleEnabled','backups.scheduleTime','backups.keepLocal','backups.keepOffHost','backups.verifyWeekly','platform.configuration')"
         }
       },
       "isRLSEnabled": false

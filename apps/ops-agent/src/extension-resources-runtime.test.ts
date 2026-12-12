@@ -1,7 +1,11 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { type OpsOperation, opsOperationFingerprint } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { beforeEach, describe, expect, it } from "vitest";
 import { testExecution } from "./__fixtures__/execution";
+import { createDockerRuntime } from "./docker-runtime";
 import {
   dockerHostPathProbe,
   installExtensionResourcesRuntime,
@@ -22,6 +26,7 @@ let docker: {
   containersUsing: Record<string, string[]>;
   /** A daemon that lists more than the filters ask for. */
   ignoreFilters?: boolean;
+  vanishOnInspect?: string;
 };
 
 const labelled = (extensionId: string) => ({
@@ -33,8 +38,11 @@ function matches(object: DockerObject, args: readonly string[]): boolean {
   return args
     .filter((_, index) => args[index - 1] === "--filter")
     .every((filter) => {
+      if (filter.startsWith("name=")) return object.name.includes(filter.slice(5));
       const [key, value] = filter.replace(/^label=/, "").split("=");
-      return object.labels[key ?? ""] === value;
+      return value === undefined
+        ? Object.hasOwn(object.labels, key ?? "")
+        : object.labels[key ?? ""] === value;
     });
 }
 
@@ -53,6 +61,10 @@ async function fakeDocker(file: string, args: readonly string[]) {
     return { stdout: names.map((name) => `${name}\n`).join(""), stderr: "" };
   }
   if (verb === "inspect") {
+    if (group === "volume" && docker.vanishOnInspect === args.at(-1)) {
+      docker.volumes = docker.volumes.filter((entry) => entry.name !== args.at(-1));
+      throw new Error("Contained process failed");
+    }
     const object = objects.find((entry) => entry.name === args.at(-1));
     if (!object) throw new Error("No such object");
     const containers = "containers" in object ? (object.containers as number) : 0;
@@ -68,9 +80,10 @@ async function fakeDocker(file: string, args: readonly string[]) {
   throw new Error(`Unexpected docker ${args.join(" ")}`);
 }
 
-function runtime() {
+function runtime(infraDir?: string) {
   const instance = createUnavailableRuntime();
   installExtensionResourcesRuntime(instance, {
+    infraDir,
     execFile: fakeDocker,
     loadAuthority: async () => ({
       revisionId: "authority-v1",
@@ -204,6 +217,105 @@ describe("extension resources runtime", () => {
     expect(calls.some((call) => call.args[1] === "rm")).toBe(false);
   });
 
+  it.each([true, false])("records mounts across a kept uninstall (applied=%s)", async (applied) => {
+    const infraDir = mkdtempSync(join(tmpdir(), "extension-mounts-"));
+    const containerId = "c".repeat(64);
+    const snapshot = {
+      serviceId: "worker",
+      containerId,
+      state: "running" as const,
+      configHash: null,
+      provenance: {
+        project: STACK_PROJECT,
+        composeWorkingDirectory: infraDir,
+        composeConfigFiles: [],
+        imageId: `sha256:${"f".repeat(64)}`,
+      },
+    };
+    const context = {
+      execution: testExecution(),
+      signal: new AbortController().signal,
+      emitLog() {},
+      claim: {
+        operation: { kind: "service.remove", serviceId: "worker" } as const,
+        fingerprint: "a".repeat(64),
+        source: "registry" as const,
+        capability: { revisionId: "v1", values: { ownedService: JSON.stringify(snapshot) } },
+      },
+    };
+    const labels = { "com.docker.volume.anonymous": "" };
+    docker.volumes = [
+      { name: "attached", labels },
+      { name: "unrelated", labels },
+      { name: "named", labels: {} },
+    ];
+    try {
+      const instance = createDockerRuntime({
+        stack: { infraDir, composePath: join(infraDir, "compose.yml") },
+        fileExists: () => false,
+        ownedServices: { inspectOwnedServices: async () => [snapshot] },
+        execFile: async (file, args) => {
+          if (args[0] === "compose" && args.slice(-3).join(" ") === "rm -sf worker") {
+            calls.push({ file, args });
+            return { stdout: "", stderr: "" };
+          }
+          if (args.join(" ") === `container stop --time 90 ${containerId}`) {
+            calls.push({ file, args });
+            return { stdout: containerId, stderr: "" };
+          }
+          if (args[0] === "container" && args[1] === "inspect" && args.at(-1) === containerId) {
+            if (args[3] === '{{json (index .Config "StopTimeout")}}')
+              return { stdout: "90\n", stderr: "" };
+            expect(args[3]).toBe("{{json .Mounts}}");
+            return {
+              stdout: JSON.stringify([
+                { Type: "volume", Name: "attached" },
+                { Type: "volume", Name: "named" },
+                { Type: "bind" },
+              ]),
+              stderr: "",
+            };
+          }
+          if (args.join(" ") === `rm -f ${containerId}`) {
+            calls.push({ file, args });
+            return { stdout: containerId, stderr: "" };
+          }
+          return fakeDocker(file, args);
+        },
+      });
+      await expect(
+        dispatchOpsOperation(instance, context.claim.operation, {
+          ...context,
+          serviceRemoval: { owner: "demo-ext", applied },
+        }),
+      ).resolves.toEqual({
+        changed: true,
+        retainedVolumes: ["attached", "named"],
+      });
+      if (applied) expect(calls.at(-1)?.args.slice(-3)).toEqual(["rm", "-sf", "worker"]);
+      else
+        expect(calls.slice(-2).map((call) => call.args)).toEqual([
+          ["container", "stop", "--time", "90", containerId],
+          ["rm", "-f", containerId],
+        ]);
+      const purge = { kind: "extensionVolumes.remove", extensionId: "demo-ext" } as const;
+      const remove = (operation: OpsOperation) =>
+        dispatchOpsOperation(runtime(infraDir), operation, {
+          ...context,
+          claim: { ...context.claim, operation, fingerprint: opsOperationFingerprint(operation) },
+        });
+      await expect(remove({ ...purge, keep: [] })).resolves.toMatchObject({ removed: [] });
+      docker.containersUsing.attached = ["other"];
+      await expect(remove(purge)).resolves.toMatchObject({ inUse: ["attached"] });
+      docker.containersUsing.attached = [];
+      if (applied) docker.vanishOnInspect = "attached";
+      await expect(remove(purge)).resolves.toMatchObject({ removed: applied ? [] : ["attached"] });
+      await expect(remove(purge)).resolves.toMatchObject({ removed: [] });
+    } finally {
+      rmSync(infraDir, { recursive: true, force: true });
+    }
+  });
+
   it("leaves the volumes it is told to keep", async () => {
     docker.volumes = [
       { name: "openmapx_openmapx-demo-kept", labels: labelled("demo-ext") },
@@ -327,6 +439,7 @@ describe("the host directory probe", () => {
     await expect(exists("/srv/present", signal())).resolves.toBe(true);
     await expect(exists("/srv/missing", signal())).resolves.toBe(false);
     const creates = seen.filter((args) => args[1] === "create");
+    expect(creates.every((args) => args[2] === "--pull=never")).toBe(true);
     expect(creates.every((args) => args.includes("none") && args.includes("true"))).toBe(true);
     expect(creates.map((args) => args[args.indexOf("--mount") + 1])).toContain(
       "type=bind,source=/srv/present,target=/openmapx-probe,readonly",

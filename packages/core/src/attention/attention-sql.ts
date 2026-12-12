@@ -26,15 +26,19 @@ const ORDER = ATTENTION_SEVERITY_ORDER_SQL;
 // parameter a second time and store the action as a JSON string. The optional
 // parameters treat empty text as absent, because `psql \bind` cannot send
 // NULL; the input contract already refuses an empty detail or reference.
-const ATTENTION_UPSERT_SQL = `WITH old AS (
+// Restore replay runs against the restored schema before migrations, so its
+// uncoded notice must keep the original column list and eight bindings.
+function upsertSql(withTranslation: boolean) {
+  return `WITH old AS (
   SELECT severity, acknowledged_at, occurrence_ref FROM attention_item WHERE key = $1::text FOR UPDATE
 ), written AS (
-  INSERT INTO attention_item AS item (key, severity, source, title, detail, action, clearance, occurrence_ref)
+  INSERT INTO attention_item AS item (key, severity, source, title, detail, action, clearance, occurrence_ref${withTranslation ? ", code, params" : ""})
   SELECT $1::text, $2::text, $3::text, $4::text, NULLIF($5::text, ''), NULLIF($6::text, '')::jsonb,
-    COALESCE(NULLIF($7::text, ''), 'condition'), NULLIF($8::text, '')
+    COALESCE(NULLIF($7::text, ''), 'condition'), NULLIF($8::text, '')${withTranslation ? ", NULLIF($9::text, ''), NULLIF($10::text, '')::jsonb" : ""}
   FROM (SELECT count(*) FROM old) AS locked
   ON CONFLICT (key) DO UPDATE SET
     severity = EXCLUDED.severity, source = EXCLUDED.source, title = EXCLUDED.title,
+    ${withTranslation ? "code = EXCLUDED.code, params = EXCLUDED.params," : ""}
     detail = EXCLUDED.detail, action = EXCLUDED.action, clearance = EXCLUDED.clearance,
     occurrence_ref = EXCLUDED.occurrence_ref, updated_at = now(),
     raised_at = CASE WHEN EXCLUDED.occurrence_ref IS NOT NULL
@@ -45,8 +49,8 @@ const ATTENTION_UPSERT_SQL = `WITH old AS (
       WHEN array_position(${ORDER}, EXCLUDED.severity)
          > array_position(${ORDER}, item.severity) THEN NULL
       ELSE item.acknowledged_at END
-  WHERE (item.severity, item.source, item.title, item.detail, item.action, item.clearance, item.occurrence_ref)
-      IS DISTINCT FROM (EXCLUDED.severity, EXCLUDED.source, EXCLUDED.title, EXCLUDED.detail, EXCLUDED.action, EXCLUDED.clearance, EXCLUDED.occurrence_ref)
+  WHERE (item.severity, item.source, item.title, item.detail, item.action, item.clearance, item.occurrence_ref${withTranslation ? ", item.code, item.params" : ""})
+      IS DISTINCT FROM (EXCLUDED.severity, EXCLUDED.source, EXCLUDED.title, EXCLUDED.detail, EXCLUDED.action, EXCLUDED.clearance, EXCLUDED.occurrence_ref${withTranslation ? ", EXCLUDED.code, EXCLUDED.params" : ""})
     AND NOT (item.acknowledged_at IS NOT NULL
       AND item.occurrence_ref IS NOT DISTINCT FROM EXCLUDED.occurrence_ref
       AND array_position(${ORDER}, EXCLUDED.severity)
@@ -61,6 +65,7 @@ SELECT CASE
   WHEN array_position(${ORDER}, $2::text)
      > array_position(${ORDER}, (SELECT severity FROM old)) THEN 'escalated'
   ELSE 'changed' END AS outcome`;
+}
 
 /**
  * The statement that raises or updates one attention item, returning one row
@@ -73,15 +78,19 @@ SELECT CASE
  *   never a JSON value the client encodes itself; NULL or `''` when absent.
  * - `$7` clearance: `condition` or `acknowledge`; NULL or `''` mean `condition`.
  *
+ * `$9` translation code and `$10` JSON-encoded title parameters are optional.
  * `values` holds them in that order, with NULL for an absent value. A client
  * that cannot send NULL, such as `psql \bind`, passes `''` instead.
  */
-export function attentionUpsertStatement(input: AttentionUpsertInput): {
+export function attentionUpsertStatement(
+  input: AttentionUpsertInput,
+  withTranslation = input.code !== undefined,
+): {
   text: string;
   values: (string | null)[];
 } {
   return {
-    text: ATTENTION_UPSERT_SQL,
+    text: upsertSql(withTranslation),
     values: [
       input.key,
       input.severity,
@@ -91,6 +100,9 @@ export function attentionUpsertStatement(input: AttentionUpsertInput): {
       input.action ? JSON.stringify(input.action) : null,
       input.clearance ?? "condition",
       input.occurrenceRef ?? null,
+      ...(withTranslation
+        ? [input.code ?? null, input.params ? JSON.stringify(input.params) : null]
+        : []),
     ],
   };
 }

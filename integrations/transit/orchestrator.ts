@@ -108,7 +108,11 @@ export interface TransitPlanner {
 }
 
 /** A plan together with the planner that was called for it. */
-export type PlannedTrip = MobilityResult<TripPlan | null> & { planner?: TransitPlanner };
+export type PlannedTrip = MobilityResult<TripPlan | null> & {
+  planner?: TransitPlanner;
+  /** A fallback inventory may differ from the one advertised when search started. */
+  rentalScope?: { source: string; instance: string; datasetEpoch: string };
+};
 
 export class UnsupportedTransitPlanningCapabilitiesError extends Error {
   constructor(readonly capabilities: string[]) {
@@ -143,6 +147,47 @@ function supportsPlanningRequest(provider: TransitProvider, required: string[]):
   if (required.length === 0) return true;
   const features = provider.capabilities.planningFeatures;
   return required.every((capability) => features?.[capability as keyof typeof features] === true);
+}
+
+// Vehicle types can fall back to another matching inventory. Identifiers and
+// cursors belong to a specific dataset and cannot move between planners.
+function rentalRequestFor(
+  provider: TransitProvider,
+  request: TripPlanRequest,
+): TripPlanRequest | null {
+  const { rentalFilters } = request;
+  const metadata = provider.planningMetadata;
+  if (!rentalFilters) return request;
+  if (!metadata) {
+    // A type can be matched without an advertised inventory. Provider and
+    // group IDs are meaningful only within a confirmed inventory.
+    return Object.values(rentalFilters).some(
+      (filter) => filter?.providerIds?.length || filter?.groupIds?.length,
+    )
+      ? null
+      : request;
+  }
+  const { source, instance, datasetEpoch, rentalFormFactors } = metadata;
+  const scoped = { ...rentalFilters };
+  for (const key of ["direct", "preTransit", "postTransit"] as const) {
+    const filter = rentalFilters[key];
+    if (!filter) continue;
+    if (
+      filter.formFactors?.length &&
+      !filter.formFactors.some((factor) => rentalFormFactors.includes(factor))
+    )
+      return null;
+    if (filter.providerIds?.length || filter.groupIds?.length || request.pageCursor) {
+      if (
+        filter.source !== source ||
+        filter.instance !== instance ||
+        filter.datasetEpoch !== (datasetEpoch || "active")
+      )
+        return null;
+    }
+    scoped[key] = { ...filter, source, instance, datasetEpoch: datasetEpoch || "active" };
+  }
+  return { ...request, rentalFilters: scoped, capabilityEpoch: datasetEpoch || undefined };
 }
 
 /**
@@ -676,7 +721,11 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
    * `source` fields name instances and services, and differ between the plan
    * and its itineraries.
    */
-  async function planTrip(params: TripPlanRequest, waypointCount = 2): Promise<PlannedTrip> {
+  async function planTrip(
+    params: TripPlanRequest,
+    waypointCount = 2,
+    pagePlanner?: TransitPlanner,
+  ): Promise<PlannedTrip> {
     const tripBbox: BBox = [
       Math.min(params.from.lng, params.to.lng) - 0.5,
       Math.min(params.from.lat, params.to.lat) - 0.5,
@@ -684,21 +733,36 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
       Math.max(params.from.lat, params.to.lat) + 0.5,
     ];
 
-    const matching = (await getProvidersForBbox(tripBbox)).filter((p) => p.planTrip);
+    // A cursor belongs to the planner that answered the preceding page.
+    // Reapply coverage, source policy and health even when its identity is known.
+    const issuer = pagePlanner && findPlanner(pagePlanner);
+    const { healthy, coolingDown } = await partitionByHealth(
+      providersOverlapping(tripBbox).filter((p) => p.planTrip && (!pagePlanner || p === issuer)),
+    );
     const required = requiredPlanningCapabilities(params, waypointCount);
-    const eligible = matching.filter((provider) => supportsPlanningRequest(provider, required));
-    if (matching.length > 0 && eligible.length === 0 && required.length > 0) {
+    const requestFor = (provider: TransitProvider) =>
+      supportsPlanningRequest(provider, required) ? rentalRequestFor(provider, params) : null;
+    const eligible = healthy.flatMap((provider) => {
+      const request = requestFor(provider);
+      return request ? [{ provider, request }] : [];
+    });
+    if (
+      healthy.length > 0 &&
+      eligible.length === 0 &&
+      required.length > 0 &&
+      !coolingDown.some(requestFor)
+    ) {
       recordDecision("plan", undefined, "unsupported");
       throw new UnsupportedTransitPlanningCapabilitiesError(required);
     }
 
     // Waterfall: try each in served order, return first success
-    for (const provider of eligible) {
+    for (const { provider, request } of eligible) {
       const planFn = provider.planTrip;
       if (!planFn) continue;
       const bound = planFn.bind(provider);
       const outcome = await timed(providerHealth, metricsRecorder, provider.id, "planTrip", () =>
-        bound(params),
+        bound(request),
       );
       if (!outcome.ok) {
         recordDecision("plan", provider, "transport_failure");
@@ -708,7 +772,15 @@ export function createTransitOrchestrator(ctx: HostIntegrationContext) {
       const first = res?.data?.[0];
       if (first?.itineraries?.length) {
         recordDecision("plan", provider, "selected");
+        const inventory = request.rentalFilters?.direct;
         return {
+          ...(inventory && {
+            rentalScope: {
+              source: inventory.source,
+              instance: inventory.instance,
+              datasetEpoch: inventory.datasetEpoch,
+            },
+          }),
           data: { ...first, provider: first.provider ?? provider.prefix.replace(/:$/, "") },
           attributions: contributorsForRecords(first.itineraries),
           freshness: res?.freshness ?? freshnessNow(),

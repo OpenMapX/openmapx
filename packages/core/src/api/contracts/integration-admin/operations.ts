@@ -12,7 +12,12 @@ import {
   managedByExtensionSettingSchema,
 } from "../configuration-ownership";
 import { integrationApplyReceiptSchema } from "./application";
-import { adminAttentionKeyParamsSchema, adminAttentionListSchema } from "./attention";
+import {
+  adminAttentionKeyParamsSchema,
+  adminAttentionListSchema,
+  adminAttentionTestNotificationRequestSchema,
+  adminAttentionTestNotificationSchema,
+} from "./attention";
 import {
   adminIntegrationBindingDeleteSchema,
   adminIntegrationBindingParamsSchema,
@@ -332,6 +337,13 @@ export const integrationAdminOperations = {
     auth: "admin",
     request: { params: adminAttentionKeyParamsSchema },
     responses: { ...missing, 204: adminEmpty() },
+  },
+  testAdminAttentionNotification: {
+    method: "POST",
+    path: "/api/admin/attention/test-notification",
+    auth: "admin",
+    request: { body: adminAttentionTestNotificationRequestSchema },
+    responses: { ...common, 200: adminJson(adminAttentionTestNotificationSchema) },
   },
 } as const satisfies Record<string, AdminOperation>;
 export type IntegrationAdminOperationId = keyof typeof integrationAdminOperations;

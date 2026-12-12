@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isGrantId } from "./grants";
 import { deriveGrants, describeGrants, hostPathProblems, missingGrants } from "./service-grants";
+import { ALLOWED_CAPS } from "./service-policy";
 import type { ServiceManifest } from "./service-types";
 
 const base: ServiceManifest = {
@@ -26,6 +27,15 @@ function community(overrides: Partial<ServiceManifest>): ServiceManifest {
 describe("service grants", () => {
   it("derives nothing from a default container", () => {
     expect(deriveGrants(community({}))).toEqual([]);
+  });
+
+  it("requires a separate grant for every allowed Linux capability", () => {
+    const capAdd = [...ALLOWED_CAPS].sort();
+    const manifest = community({ container: { ...base.container, capAdd } });
+    expect(describeGrants(manifest).map(({ id, subject }) => [id, subject])).toEqual(
+      capAdd.map((name) => [`capability:${name}`, name]),
+    );
+    expect(missingGrants(manifest, ["capability:CHOWN"])).toHaveLength(capAdd.length - 1);
   });
 
   it("derives every grant kind, sorted by id", () => {

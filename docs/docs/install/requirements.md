@@ -75,7 +75,9 @@ init` writes that account's IDs into `infra/docker/.env` as `UID` and `GID`, and
 the launcher runs the CLI as it. Any uid other than root works; `openmapx init`
 refuses a directory root owns. The account needs access to the Docker socket,
 for example through the `docker` group, and to the registry credentials
-directory if private images are used.
+directory (`OPENMAPX_DOCKER_CONFIG_DIR`) if private built-in images are used.
+Community extensions' images never receive those credentials and must be
+publicly pullable.
 
 Only that account may write the instance directory: services mount
 configuration files and overrides from it, and `infra/docker/.env` lives in it.

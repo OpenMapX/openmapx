@@ -54,8 +54,20 @@ import {
   type RestoreBackupInput,
   restoreBackup,
 } from "../lib/backup-restore";
+import { CheckFactsError, gatherCheckFacts } from "../lib/check-facts";
+import {
+  type CheckFacts,
+  checkExitCode,
+  collectChecks,
+  printCheckReport,
+  printFactsBeforeListing,
+} from "../lib/check-results";
 import { dockerComposeStream } from "../lib/docker";
-import { cliProcessOptions } from "../lib/execution-deadline";
+import {
+  cliProcessOptions,
+  LocalDeadlineExceededError,
+  withLocalDeadline,
+} from "../lib/execution-deadline";
 import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
 import {
   HostAttemptStillRunning,
@@ -64,6 +76,7 @@ import {
   takeOverDeadHostAttempt,
 } from "../lib/host-attempt-takeover";
 import { currentHostLease, HostTargetsBusyError, withHostTargets } from "../lib/host-effect";
+import { ensureComposeImages } from "../lib/image-acquisition";
 import { loadInfraEnv } from "../lib/infra-env";
 import { type reexecInImage, reexecInRelease } from "../lib/launcher-reexec";
 import { log } from "../lib/output";
@@ -81,6 +94,7 @@ import { unsafeInstanceCharacter } from "./init";
 type RecoveryKit = coreServices.RecoveryKit;
 type RestoreInstanceState = coreServices.RestoreInstanceState;
 type RestoreInstanceStep = coreServices.RestoreInstanceStep;
+type RestoreInstanceStepRecord = coreServices.RestoreInstanceStepRecord;
 
 /** Runs this command again in the release `selector` names; resolves to that run's exit code. */
 export type RestoreInstanceReexecute = (
@@ -127,6 +141,16 @@ export interface RestoreInstanceDeps {
   render(options: RenderRepoOptions): Promise<{ enabledServiceIds: string[] }>;
   /** `docker compose <args>` on the stack; resolves to its exit code. */
   compose(args: readonly string[]): Promise<number>;
+  /**
+   * Makes the images of the applied generation's `serviceIds` present, and
+   * with dependencies those of the services they depend on: each missing one
+   * is pulled with its service's credentials, a community service's
+   * anonymously. Throws, naming the image, when one cannot be.
+   */
+  ensureImages(
+    serviceIds: readonly string[],
+    options: { withDependencies: boolean },
+  ): Promise<void>;
   /** The services the applied generation's Compose file holds. */
   renderedServices(): Promise<string[]>;
   /** Waits until the platform database answers. */
@@ -144,6 +168,8 @@ export interface RestoreInstanceDeps {
   restoreBackup(infraDir: string, input: RestoreBackupInput): Promise<unknown>;
   /** Runs this CLI with `args`; resolves to its exit code. */
   runCli(args: readonly string[]): Promise<number>;
+  /** What `openmapx check` reads, with the in-network probes; throws when it cannot be read. */
+  checkFacts(): Promise<CheckFacts>;
   exit(code: number): never;
   docker(args: readonly string[]): Promise<{ exitCode: number; stdout: string; stderr: string }>;
   ownContainerId(): Promise<string | null>;
@@ -179,7 +205,7 @@ function operatorFiles(): string[] {
   );
 }
 
-function defaultDeps(rootDir: string): RestoreInstanceDeps {
+export function defaultDeps(rootDir: string): RestoreInstanceDeps {
   return {
     docker: async (args) => {
       const result = await execa("docker", [...args], {
@@ -217,6 +243,9 @@ function defaultDeps(rootDir: string): RestoreInstanceDeps {
       if (args[0] === "up" && !args.includes("--no-deps"))
         await applyGeneratedHardlinksBeforeStart();
       return dockerComposeStream([...args]);
+    },
+    ensureImages: async (serviceIds, options) => {
+      await ensureComposeImages(serviceIds, { ...options, paths: repoPaths(rootDir) });
     },
     renderedServices: async () =>
       (await dockerCompose(ctxFromRepo(rootDir), ["config", "--services"]))
@@ -268,6 +297,7 @@ function defaultDeps(rootDir: string): RestoreInstanceDeps {
       });
       return result.exitCode ?? 1;
     },
+    checkFacts: () => gatherCheckFacts({ infraDir: join(rootDir, "infra", "docker"), probe: true }),
     exit: (code) => process.exit(code),
   };
 }
@@ -1150,6 +1180,7 @@ async function startDatabases(run: LeasedRun): Promise<void> {
   const services = [platform, ...new Set(databases)].filter(
     (id, index) => index === 0 || rendered.has(id),
   );
+  await run.deps.ensureImages(services, { withDependencies: false });
   await composeOrThrow(run, [
     "up",
     "-d",
@@ -1269,26 +1300,67 @@ async function renderAndStart(run: LeasedRun): Promise<void> {
     pullMissingImages: true,
   });
   removeRestoredConfiguration(run.infraDir);
-  if (enabledServiceIds.length > 0) await composeOrThrow(run, ["up", "-d", ...enabledServiceIds]);
+  if (enabledServiceIds.length === 0) return;
+  await run.deps.ensureImages(enabledServiceIds, { withDependencies: true });
+  await composeOrThrow(run, ["up", "-d", ...enabledServiceIds]);
 }
 
-/** Step 9: the checks, which report and never refuse. */
-async function checkInstance(run: LeasedRun): Promise<void> {
+/** What step 9 records beside `at`. */
+type CheckRecord = Required<Pick<RestoreInstanceStepRecord, "failedChecks">> &
+  Pick<RestoreInstanceStepRecord, "problem">;
+
+/**
+ * Step 9: the checks of `openmapx check`, run in this process, which report
+ * and never refuse. Records the ids of the failed checks, and a one-line
+ * problem when the checks could not be read.
+ */
+async function checkInstance(run: LeasedRun): Promise<CheckRecord> {
   const { deps } = run;
-  const check = await deps.runCli(["check"]);
-  if (check !== 0) deps.error(`openmapx check reported problems (exit ${check})`);
+  let recorded: CheckRecord;
+  try {
+    const facts = await withLocalDeadline(10 * 60_000, () => deps.checkFacts());
+    const checks = collectChecks(facts);
+    printCheckReport(facts, checks, { probe: true });
+    recorded = { failedChecks: checks.filter((c) => c.status === "fail").map((c) => c.id) };
+    if (checkExitCode(checks) !== 0)
+      deps.error(`The checks found failures: ${recorded.failedChecks.join(", ")}`);
+  } catch (error) {
+    if (error instanceof CheckFactsError) printFactsBeforeListing(error.before);
+    const problem = oneLineProblem(
+      error instanceof LocalDeadlineExceededError
+        ? "The checks did not finish within 10 minutes"
+        : error instanceof Error
+          ? error.message
+          : String(error),
+    );
+    deps.error(`The checks could not run: ${problem}`);
+    recorded = { failedChecks: [], problem };
+  }
   deps.print(
     "A backup holds no engine datasets: rebuild those `openmapx data status` lists as missing.",
   );
   const status = await deps.runCli(["data", "status"]);
   if (status !== 0) deps.error(`openmapx data status failed (exit ${status})`);
+  return recorded;
 }
 
-/** The steps under the host lease, in order. */
+/** An error's first line, bounded as the progress file records it. */
+function oneLineProblem(message: string): string {
+  const line =
+    message
+      .split("\n")
+      .find((entry) => entry.trim() !== "")
+      ?.trim() ?? "";
+  const problem = line === "" ? "unknown error" : line;
+  const max = coreServices.RESTORE_INSTANCE_PROBLEM_MAX_LENGTH;
+  return problem.length <= max ? problem : `${problem.slice(0, max - 1)}…`;
+}
+
+/** The steps under the host lease, in order; step 9 returns what its record holds beside `at`. */
 const LEASED_STEPS: ReadonlyArray<{
   step: RestoreInstanceStep;
   title: string;
-  run: (run: LeasedRun) => Promise<void>;
+  run: (run: LeasedRun) => Promise<void | CheckRecord>;
 }> = [
   { step: "4", title: "first render", run: firstRender },
   { step: "5", title: "database servers", run: startDatabases },
@@ -1420,10 +1492,10 @@ async function leasedSteps(run: LeasedRun): Promise<void> {
       for (const step of LEASED_STEPS) {
         if (run.state.steps[step.step]) continue;
         deps.print(`Step ${step.step}: ${step.title}`);
-        await step.run(run);
+        const recorded = await step.run(run);
         if (step.step === "9") {
           const now = new Date().toISOString();
-          run.state.steps["9"] = { at: now };
+          run.state.steps["9"] = { at: now, ...(recorded ?? {}) };
           run.state.completedAt = now;
           saveState(run);
         } else {

@@ -29,7 +29,9 @@ vi.mock("../../services/data-use-policy.js", () => ({
 // App logger (used by GET /admin/logs)
 const mockGetEntries = vi.fn().mockReturnValue({ entries: [], total: 0 });
 const mockGetSources = vi.fn().mockReturnValue([]);
+const mockListStoredAppLogs = vi.fn().mockResolvedValue({ entries: [], total: 0, sources: [] });
 vi.mock("../../services/app-logger.js", () => ({
+  listStoredAppLogs: (...args: unknown[]) => mockListStoredAppLogs(...args),
   appLogger: {
     add: vi.fn(),
     getEntries: (...args: unknown[]) => mockGetEntries(...args),
@@ -44,7 +46,9 @@ const mockLoadEmailConfig = vi.fn();
 const mockSendViaEmailLabs = vi.fn().mockResolvedValue(undefined);
 const mockSendViaLettermint = vi.fn().mockResolvedValue(undefined);
 const mockSendViaSmtp = vi.fn().mockResolvedValue(undefined);
+const mockMailConfigured = vi.fn().mockResolvedValue(true);
 vi.mock("../../utils/email.js", () => ({
+  mailConfigured: (...args: unknown[]) => mockMailConfigured(...args),
   loadEmailConfig: (...args: unknown[]) => mockLoadEmailConfig(...args),
   sendViaEmailLabs: (...args: unknown[]) => mockSendViaEmailLabs(...args),
   sendViaLettermint: (...args: unknown[]) => mockSendViaLettermint(...args),
@@ -148,6 +152,7 @@ describe("GET /admin/settings", () => {
       "map",
       "policy",
       "legal",
+      "operations",
       "extensions",
       "updates",
       "backups",
@@ -159,6 +164,41 @@ describe("GET /admin/settings", () => {
       envVar: "SMTP_SECURITY",
       options: ["starttls", "tls", "none"],
     });
+    const operations = body.groups.find((g: { id: string }) => g.id === "operations");
+    expect(operations.label).toBe("Operations");
+    expect(operations.settings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: "operations.notifySeverity",
+          value: "warning",
+          options: ["warning", "critical", "off"],
+          envVar: "OPERATIONS_NOTIFY_SEVERITY",
+        }),
+        expect.objectContaining({ key: "operations.notifyEmail", value: true }),
+        expect.objectContaining({ key: "operations.notifyWebhookUrl", secret: true }),
+        expect.objectContaining({ key: "operations.watchdog", value: true }),
+      ]),
+    );
+    expect(operations).not.toHaveProperty("notices");
+  });
+
+  it("notes on the operations group that mail is not configured", async () => {
+    mockMailConfigured.mockResolvedValueOnce(false);
+    const body = (await app.inject({ method: "GET", url: "/admin/settings" })).json();
+    const notices = Object.fromEntries(
+      body.groups.map((group: { id: string; notices?: string[] }) => [group.id, group.notices]),
+    );
+    expect(notices.operations).toEqual(["mail-not-configured"]);
+    expect(Object.values(notices).filter(Boolean)).toHaveLength(1);
+  });
+
+  it("shows the settings without the notice when mail cannot be checked", async () => {
+    mockMailConfigured.mockRejectedValueOnce(new Error("database unavailable"));
+    const res = await app.inject({ method: "GET", url: "/admin/settings" });
+    expect(res.statusCode).toBe(200);
+    expect(
+      res.json().groups.find((group: { id: string }) => group.id === "operations"),
+    ).not.toHaveProperty("notices");
   });
 
   it("reflects database overrides when rows are returned", async () => {
@@ -175,6 +215,7 @@ describe("GET /admin/settings", () => {
   it("redacts env-sourced secrets but exposes non-secret env values", async () => {
     vi.stubEnv("MAPTILER_API_KEY", "super-secret-key");
     vi.stubEnv("SMTP_HOST", "mail.env.test");
+    vi.stubEnv("OPERATIONS_NOTIFY_WEBHOOK_URL", "https://ntfy.example/private-topic");
 
     const res = await app.inject({ method: "GET", url: "/admin/settings" });
     const body = res.json();
@@ -185,6 +226,12 @@ describe("GET /admin/settings", () => {
     const apiKey = map.settings.find((s: { key: string }) => s.key === "maptiler.apiKey");
     expect(apiKey).toMatchObject({ source: "env", envOverride: true, secret: true });
     expect(apiKey.value).not.toBe("super-secret-key");
+    expect(res.body).not.toContain("private-topic");
+    expect(
+      body.groups
+        .find((g: { id: string }) => g.id === "operations")
+        .settings.find((s: { key: string }) => s.key === "operations.notifyWebhookUrl"),
+    ).toMatchObject({ secret: true, envOverride: true, value: "***" });
 
     // A non-secret env override exposes its real value so the UI can show it.
     const email = body.groups.find((g: { id: string }) => g.id === "email");
@@ -487,6 +534,42 @@ describe("GET /admin/logs", () => {
     ]);
     expect(body.sources).toEqual(["api", "admin"]);
     expect(body.total).toBe(1);
+    expect(mockListStoredAppLogs).not.toHaveBeenCalled();
+  });
+
+  it("reads the stored warnings and errors with the same filters and paging", async () => {
+    mockListStoredAppLogs.mockResolvedValueOnce({
+      entries: [{ id: 42, level: "error", source: "jobs", message: "job failed", time: 7 }],
+      total: 1,
+      sources: ["jobs", "mail"],
+    });
+
+    const res = await app.inject({
+      method: "GET",
+      url: "/admin/logs?store=stored&level=error&source=jobs&search=failed&since=5&limit=900&offset=10",
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      entries: [{ id: 42, level: "error", source: "jobs", message: "job failed", time: 7 }],
+      total: 1,
+      sources: ["jobs", "mail"],
+    });
+    expect(mockListStoredAppLogs).toHaveBeenCalledWith({
+      level: "error",
+      source: "jobs",
+      search: "failed",
+      since: 5,
+      limit: 500,
+      offset: 10,
+    });
+    expect(mockGetEntries).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unknown store", async () => {
+    const res = await app.inject({ method: "GET", url: "/admin/logs?store=disk" });
+    expect(res.statusCode).toBe(400);
+    expect(mockListStoredAppLogs).not.toHaveBeenCalled();
   });
 });
 

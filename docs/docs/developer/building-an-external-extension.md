@@ -44,6 +44,13 @@ records who reviewed the bytes, and is not a security audit. See the operator's
 
 ## Set up
 
+Choose an id for each extension, integration and service. OpenMapX reserves
+all built-in integration and service ids, `core`, `openmapx`, every id starting
+with `openmapx-`, and the fixed path segments under `/api/admin/extensions/`.
+New built-in ids use the `openmapx-` prefix so unreserved bare ids stay free
+for authors. Use a publisher prefix to avoid collisions with other authors.
+Scaffolding, bundling, validation and installation reject reserved ids.
+
 Use Node.js 24 or newer. After confirming the desired packages are published,
 install the author CLI and scaffold one of these shapes:
 
@@ -228,8 +235,10 @@ total deadline. `allowPrivateHosts` is an explicit exception for an authorized
 private feed mirror, not a default for arbitrary configuration. When credentials
 are sent, supply `allowedRedirectHosts` and, for same-origin credentials,
 `allowedRedirectOrigin`; the private-address guard alone does not stop credential
-forwarding. Avoid credentials in URLs. Raw `fetch` is refused by the provider
-HTTP gate. The other lint gate requires captured cache writes through a writer
+forwarding. Avoid credentials in URLs. The provider HTTP gate refuses raw `fetch`
+and direct runtime imports of `http`, `https`, `http2` (including their `node:`
+forms), `undici`, `axios`, `got` and `node-fetch`. It also checks literal
+`process.getBuiltinModule` calls. The other lint gate requires captured cache writes through a writer
 from `captureCacheWriter` (in-tree code may also use `withCache`), so results retain their source receipts.
 
 ### Routing maneuvers
@@ -522,7 +531,13 @@ task tests; these unit fakes do not establish host/browser integration behavior.
 ## Services
 
 Services run in containers with their own network, a required literal memory
-limit, 512-process limit, `no-new-privileges` and `NET_RAW` dropped by default.
+limit, a 512-process limit, `no-new-privileges` and no Linux capabilities by default.
+Set file ownership when building the image and start as a non-root user.
+If a capability is essential, request it by name in `container.capAdd`, for
+example `["CHOWN"]`. The install review lists each name and the security rating
+reflects its risk. `ALL` is forbidden in `capAdd`. Compose keeps
+`cap_drop: ["ALL"]` even when it adds approved names back through `cap_add`.
+
 Every access beyond the default requires an administrator-approved grant:
 
 | Request                         | Grant identifier                                   |
@@ -544,6 +559,20 @@ Every access beyond the default requires an administrator-approved grant:
 claim a built-in id, use `bindMounts`, or request paths reaching the Docker
 socket, secrets directory or agent state. Use named volumes or
 `requests.hostPaths` for explicit read-only/read-write directories.
+
+Publish each service image so that anyone can pull it without logging in. The
+host pulls community images with an empty Docker configuration, never with its
+own registry credentials, and Compose never pulls on its own. An image that
+needs a login fails the install, update or enable before any container starts,
+with:
+
+```text
+The image <image>:<tag>@<digest> of <extension-id> could not be pulled without credentials. Community images must be publicly pullable. Docker reported: <reason>
+```
+
+`<reason>` is the first line Docker printed, with credentials removed. It tells
+a private image from a mistyped reference, a name that does not resolve or a
+registry's rate limit.
 
 `reachable-by-platform` joins `openmapx-extensions`, shared with API,
 data-manager and other granted extensions: those extensions can reach one another.
@@ -613,7 +642,10 @@ openmapx-ext package . --out ../my-weather.tar.gz
 openmapx-ext check-install ../my-weather.tar.gz
 ```
 
-`validate` follows `build` because declared bundles must exist. Lint exceptions
+`validate` follows `build` because declared bundles must exist. Without a backend
+entry, lint checks only for deprecated SDK use in TypeScript, TSX and JSX files
+under `src/`. Direct HTTP client imports and raw `fetch` use both count toward
+the `raw-fetch` exception. Lint exceptions
 live in `openmapx-lint.json` at the project root: `providerHttp` entries name
 `raw-fetch`, `credentialed-fetch-json` or `null-island`; `cacheWrites` entries
 cover captured-cache exceptions. Each needs an exact positive `count` and a

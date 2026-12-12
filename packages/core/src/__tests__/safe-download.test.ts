@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const undiciLifecycle = vi.hoisted(() => ({
   close: vi.fn().mockResolvedValue(undefined),
@@ -42,17 +44,19 @@ vi.mock("undici", async (importOriginal) => {
 // Import AFTER vi.mock so the mocked lookup is captured. We re-import the
 // mocked module to drive the mock.
 import { lookup as dnsLookup } from "node:dns/promises";
-import { fetch as undiciFetch } from "undici";
+import { Agent, fetch as undiciFetch } from "undici";
 import { createPinnedFetchTransport } from "../http/pinned-fetch";
 import {
   assertResolvesToPublicIp,
   resolvePublicConnectionAddresses,
   SafeFetchHttpError,
+  SafePostError,
   safeDownload,
   safeFetchJson,
   safeFetchJsonResponse,
   safeFetchStatus,
   safeFetchText,
+  safePostJson,
 } from "../http/safe-download";
 import { mobilityHttpTransport } from "../mobility-http-transport";
 import { enablePublicOverpassPolicy, setOsmQueryEngineState } from "../utils/osm-query-state";
@@ -444,7 +448,7 @@ describe("safeFetchStatus", () => {
     expect(undiciFetchMock).toHaveBeenCalledOnce();
   });
 
-  it("reports a canonical URL after exhausting redirects", async () => {
+  it("reports only the host after exhausting redirects with an encoded query key", async () => {
     lookupMock.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
     stubFetchSequence(
       makeResponse({
@@ -461,7 +465,7 @@ describe("safeFetchStatus", () => {
       safeFetchStatus("https://status.test/health?appid=fixture'secret", {
         maxRedirects: 1,
       }),
-    ).rejects.toThrow("fixture%27secret");
+    ).rejects.toThrow(/^Too many redirects while fetching from status\.test$/);
   });
 
   it("blocks DNS rebinding before the connection opens", async () => {
@@ -497,6 +501,139 @@ describe("safeFetchStatus", () => {
 
     await expect(operation).rejects.toThrow(/fixture abort/i);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("safePostJson", () => {
+  // These cases talk to real local servers, so the real Undici transport is restored.
+  const agentMock = vi.mocked(Agent);
+  const fakeAgent = agentMock.getMockImplementation();
+  const servers: Server[] = [];
+
+  beforeEach(async () => {
+    const actual = await vi.importActual<typeof import("undici")>("undici");
+    agentMock.mockImplementation(function RealAgent(
+      options?: ConstructorParameters<typeof Agent>[0],
+    ) {
+      return new actual.Agent(options);
+    } as unknown as NonNullable<typeof fakeAgent>);
+    undiciFetchMock.mockImplementation(actual.fetch);
+  });
+  afterEach(async () => {
+    if (fakeAgent) agentMock.mockImplementation(fakeAgent);
+    await Promise.all(
+      servers.splice(0).map(
+        (server) =>
+          new Promise<void>((resolve) => {
+            server.closeAllConnections();
+            server.close(() => resolve());
+          }),
+      ),
+    );
+  });
+
+  async function listen(
+    handler: (request: IncomingMessage, response: ServerResponse) => void | Promise<void>,
+  ): Promise<{ url: string }> {
+    const server = createServer((request, response) => void handler(request, response));
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    const { port } = server.address() as AddressInfo;
+    return { url: `http://127.0.0.1:${port}/hook` };
+  }
+  async function readBody(request: IncomingMessage): Promise<string> {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    return Buffer.concat(chunks).toString("utf8");
+  }
+
+  it("posts JSON and never follows a redirect", async () => {
+    let secondHits = 0;
+    const bodies: string[] = [];
+    const types: (string | undefined)[] = [];
+    const methods: (string | undefined)[] = [];
+    const second = await listen((_, response) => {
+      secondHits += 1;
+      response.end();
+    });
+    const first = await listen(async (request, response) => {
+      methods.push(request.method);
+      types.push(request.headers["content-type"]);
+      bodies.push(await readBody(request));
+      response.writeHead(302, { location: second.url });
+      response.end();
+    });
+
+    await expect(
+      safePostJson(
+        first.url,
+        { a: 1 },
+        { allowPrivateHosts: ["127.0.0.1"], maxRedirects: 0, timeoutMs: 2_000 },
+      ),
+    ).resolves.toEqual({ status: 302 });
+    expect(bodies).toEqual(['{"a":1}']);
+    expect(methods).toEqual(["POST"]);
+    expect(types).toEqual(["application/json"]);
+    expect(secondHits).toBe(0);
+  });
+
+  it("returns any status without reading the response body", async () => {
+    const receiver = await listen((_, response) => {
+      response.writeHead(500, { "content-type": "text/plain" });
+      response.end("receiver detail with secret-topic");
+    });
+    await expect(
+      safePostJson(
+        receiver.url,
+        {},
+        { allowPrivateHosts: ["127.0.0.1"], maxRedirects: 0, timeoutMs: 2_000 },
+      ),
+    ).resolves.toEqual({ status: 500 });
+  });
+
+  it("refuses a private host it was not given and reports errors without the URL", async () => {
+    const error = await safePostJson(
+      "http://127.0.0.1:9/secret-topic",
+      {},
+      { allowPrivateHosts: [], maxRedirects: 0, timeoutMs: 2_000 },
+    ).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SafePostError);
+    expect(error).toMatchObject({ code: "refused", message: "Webhook request failed: refused" });
+    expect(String((error as Error).message)).not.toContain("secret-topic");
+
+    const slow = await listen(() => {});
+    const timeout = await safePostJson(
+      `${slow.url}?token=secret-topic`,
+      {},
+      { allowPrivateHosts: ["127.0.0.1"], maxRedirects: 0, timeoutMs: 200 },
+    ).catch((caught: unknown) => caught);
+    expect(timeout).toBeInstanceOf(SafePostError);
+    expect(timeout).toMatchObject({ code: "timeout", message: "Webhook request failed: timeout" });
+    expect(JSON.stringify(timeout)).not.toContain("secret-topic");
+  });
+
+  it("reports a refused connection and an unresolvable host by code only", async () => {
+    const closed = await listen(() => {});
+    const port = new URL(closed.url).port;
+    await new Promise<void>((resolve) => servers.pop()?.close(() => resolve()));
+    await expect(
+      safePostJson(
+        `http://127.0.0.1:${port}/secret-topic`,
+        {},
+        { allowPrivateHosts: ["127.0.0.1"], maxRedirects: 0, timeoutMs: 2_000 },
+      ),
+    ).rejects.toMatchObject({ code: "refused", message: "Webhook request failed: refused" });
+
+    lookupMock.mockRejectedValue(
+      Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" }),
+    );
+    await expect(
+      safePostJson(
+        "https://missing.example/secret-topic",
+        {},
+        { allowPrivateHosts: [], maxRedirects: 0, timeoutMs: 2_000 },
+      ),
+    ).rejects.toMatchObject({ code: "dns", message: "Webhook request failed: dns" });
   });
 });
 
@@ -590,6 +727,14 @@ describe("safeFetchJson", () => {
     },
   );
 
+  it("reports only the host for an empty response body", async () => {
+    lookupMock.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
+    stubFetchSequence(new Response(null));
+    await expect(safeFetchJsonResponse("https://ex.test/error?key=fixture")).rejects.toThrow(
+      /^Empty response body from ex\.test$/,
+    );
+  });
+
   it("rejects an unexpected HTML content type before buffering it", async () => {
     lookupMock.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
     stubFetchSequence(
@@ -600,7 +745,7 @@ describe("safeFetchJson", () => {
       safeFetchJsonResponse("https://ex.test/error", {
         acceptedContentTypes: ["application/json"],
       }),
-    ).rejects.toThrow(/content type/i);
+    ).rejects.toThrow(/^Unexpected response content type from ex\.test$/);
     expect(undiciLifecycle.close).toHaveBeenCalledOnce();
   });
 
@@ -631,7 +776,7 @@ describe("safeFetchJson", () => {
 
     let caught: Error | undefined;
     try {
-      await safeFetchJsonResponse("https://ex.test/me");
+      await safeFetchJsonResponse("https://ex.test/me?key=fixture");
     } catch (error) {
       caught = error as Error;
     }
@@ -641,7 +786,7 @@ describe("safeFetchJson", () => {
       retryAfterSeconds: null,
       finalUrl: "https://ex.test/me",
     });
-    expect(caught?.message).not.toMatch(/upstream diagnostic/i);
+    expect(caught?.message).not.toMatch(/upstream diagnostic|fixture|\/me/i);
   });
 
   it("reports a 429 retry delay as a typed safe HTTP error", async () => {
@@ -1326,7 +1471,7 @@ describe("safeDownload", () => {
           allowedContentTypes: [],
           credentialPolicy: "none",
         }),
-      ).rejects.toThrow(/private|internal/i);
+      ).rejects.toMatchObject({ reason: "policy", code: "HTTP_DESTINATION_REFUSED" });
       expect(undiciFetchMock).not.toHaveBeenCalled();
       await expect(readdir(directory)).resolves.toEqual([]);
     } finally {

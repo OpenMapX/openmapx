@@ -57,11 +57,11 @@ export function NavigationSettingsDialog({
   const mapNorthUp = useSettingsStore((s) => s.mapNorthUp);
   const setMapNorthUp = useSettingsStore((s) => s.setMapNorthUp);
 
-  const avoidHighways = useDirectionsStore((s) => s.avoidHighways);
+  const avoidHighways = useDirectionsStore((s) => (s.linkedRouteDefaults ?? s).avoidHighways);
   const setAvoidHighways = useDirectionsStore((s) => s.setAvoidHighways);
-  const avoidTolls = useDirectionsStore((s) => s.avoidTolls);
+  const avoidTolls = useDirectionsStore((s) => (s.linkedRouteDefaults ?? s).avoidTolls);
   const setAvoidTolls = useDirectionsStore((s) => s.setAvoidTolls);
-  const avoidFerries = useDirectionsStore((s) => s.avoidFerries);
+  const avoidFerries = useDirectionsStore((s) => (s.linkedRouteDefaults ?? s).avoidFerries);
   const setAvoidFerries = useDirectionsStore((s) => s.setAvoidFerries);
 
   return (

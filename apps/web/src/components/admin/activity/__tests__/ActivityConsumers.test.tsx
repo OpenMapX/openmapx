@@ -142,7 +142,13 @@ describe("Activity generated SDK consumers", () => {
     vi.stubGlobal("fetch", async (input: string) => {
       const { result: _, logs: __, stages: ___, ...row } = job();
       return Response.json({
-        jobs: [{ ...row, actor: null, actorLabel: new URL(input).origin }],
+        jobs: [
+          {
+            ...row,
+            actor: { id: "user", name: new URL(input).origin, email: "admin@example.test" },
+            createdBy: "user",
+          },
+        ],
         total: 1,
       });
     });
@@ -528,6 +534,38 @@ describe("Activity generated SDK consumers", () => {
   });
 });
 
+it("names the holder while waiting for a busy lease", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json(
+      job({
+        status: "running",
+        result: {
+          observation: {
+            state: "unknown",
+            reason: "busy",
+            heldBy: {
+              target: "api",
+              executor: "data-manager",
+              operationKey: "opk1_abcdefghijklmnop",
+              ownerKind: "job:demo",
+              state: "running",
+            },
+            nextCheckAt: timestamp,
+          },
+        },
+        logs: [],
+      }),
+    ),
+  );
+  mount(<JobDetail jobId="job-1" source="application" />);
+  expect(
+    await screen.findByText(
+      "Waiting for api, held by data-manager operation opk1_abcdefghijklmnop.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Outcome unknown/)).toBeNull();
+});
+
 it("shows unknown observation and independent retained diagnostics while cancellation is pending", async () => {
   vi.stubGlobal("fetch", async () =>
     Response.json(
@@ -636,6 +674,9 @@ it("clears the previous task return when selecting a different inventory job", a
   mount(<JobList />);
   fireEvent.click(await screen.findByRole("button", { name: "Open job next" }));
   expect(screen.queryByRole("link", { name: "Return to task" })).not.toBeInTheDocument();
+  expect(new URL(adminTestHistory.read(), "http://app.test").searchParams.has("source")).toBe(
+    false,
+  );
 });
 
 describe("integration task runs", () => {

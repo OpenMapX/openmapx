@@ -3,7 +3,7 @@
  * themselves; the message stays the reason an administrator reads.
  */
 export type ExtensionRefusalCode =
-  /** The extension id is a fixed path of the admin API. */
+  /** The platform reserves the extension or component id. */
   | "EXTENSION_ID_RESERVED"
   /** The extension needs a newer platform. */
   | "EXTENSION_PLATFORM_UNSUPPORTED"

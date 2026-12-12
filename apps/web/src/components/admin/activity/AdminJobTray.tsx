@@ -67,8 +67,15 @@ export function AdminJobTray() {
                 {job.label}
               </Button>
               {job.unresolved ? (
-                <Typography variant="caption" sx={{ color: "warning.main" }}>
-                  {t("outcomeUnknown")}
+                <Typography
+                  variant="caption"
+                  sx={{ color: "warning.main", overflowWrap: "anywhere", flex: 1 }}
+                >
+                  {job.busyTarget !== undefined
+                    ? job.busyTarget
+                      ? t("waitingForTarget", { target: job.busyTarget })
+                      : t("waitingForLease")
+                    : t("outcomeUnknown")}
                 </Typography>
               ) : (
                 <JobStatusChip status={job.status} />

@@ -86,6 +86,7 @@ export const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
   "docker.status",
   "stack.status",
   "services.inspect",
+  "services.stats",
   "configuration.inspect",
   "configuration.hardlinks.inspect",
   "service.logs",
@@ -110,6 +111,7 @@ export const RELEASE_RECOVERY_READ_KINDS = new Set<OpsOperationKind>([
 ]);
 export const MONITORING_READ_KINDS = new Set<OpsOperationKind>([
   "services.inspect",
+  "services.stats",
   "system.inspect",
   "backup.list",
   "host.storage.inspect",
@@ -411,6 +413,7 @@ export function createAdmission(options: {
           );
         } catch (error) {
           if (error instanceof LeaseRefused) throw new RequestGuardError("authorization", 403);
+          if (error instanceof TargetBusyError) throw new RequestGuardError("busy", 409);
           // A busy store lock or a file system error may come after the store
           // was written; only a lease rule refusal certainly wrote nothing.
           if (error instanceof services.LockBusyError || (error as { code?: unknown }).code)

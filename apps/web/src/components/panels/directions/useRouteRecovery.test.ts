@@ -43,6 +43,14 @@ describe("route recovery options", () => {
     ).toEqual([]);
   });
 
+  it("checks a saved trip clock against the suggested mode", () => {
+    const untimed = engine("routing-basic", { timeAware: false, modes: ["walking", "driving"] });
+    const options = { ...request, hasTripTime: true, failed: undefined, engines: [untimed] };
+    expect(routeRecoveryOptions(options).modes).toEqual(["walking"]);
+    expect(routeRecoveryOptions({ ...options, mode: "walking" }).modes).toEqual([]);
+    expect(routeRecoveryOptions({ ...options, scheduled: true }).modes).toEqual([]);
+  });
+
   it("does not offer an engine that cannot honour the schedule", () => {
     expect(
       routeRecoveryOptions({

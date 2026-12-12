@@ -72,6 +72,7 @@ const SERVER = [
   "./data-manager-sdk",
   "./database-session",
   "./deployment-secret-policy",
+  "./diagnostics",
   "./domains/knowledge",
   "./erasure-journal",
   "./feed-id",

@@ -164,8 +164,7 @@ describe("SystemMaintenance", () => {
     expect(markup).toContain("Update OpenMapX");
     expect(markup).toContain("Update available");
     expect(markup).toContain("1 update available");
-    expect(markup).toContain("Deep diagnostics");
-    expect(markup).toContain("Host-control readiness");
+    expect(markup).not.toContain("Run diagnostics");
   });
 
   it("lets the update replace an outdated agent first", async () => {
@@ -186,7 +185,7 @@ describe("SystemMaintenance", () => {
       render(<SystemMaintenance />);
       expect(screen.getByRole("button", { name: "Update OpenMapX" })).toBeDisabled();
       expect(screen.getByRole("alert")).toHaveTextContent("Host update required");
-      expect(screen.getByRole("alert")).toHaveTextContent("Inspect Activity and host diagnostics");
+      expect(screen.getByRole("alert")).toHaveTextContent("Inspect Activity and the Health page");
       expect(screen.getByRole("alert")).not.toHaveTextContent("system update");
       expect(screen.getByRole("link", { name: "Host recovery guide" })).toHaveAttribute(
         "href",
@@ -354,10 +353,17 @@ describe("the Updates page", () => {
   it("warns in the return dialog that .env differs from the configuration it returns to", async () => {
     const user = userEvent.setup();
     // The current configuration recorded today's .env; the earlier one did not.
-    status({ update: openPartial, environmentChanged: false, revertEnvironmentChanged: true });
+    status({
+      update: openPartial,
+      environmentChanged: false,
+      revertEnvironmentChanged: true,
+      revertVariableNames: { added: ["NEW_VAR"], removed: ["OLD_VAR"] },
+    });
     const { SystemMaintenance } = await import("./SystemMaintenance");
     render(<SystemMaintenance section="updates" />);
     await user.click(screen.getByRole("button", { name: "Return to 1.0.0" }));
+    expect(screen.getByText("Added: NEW_VAR")).toBeVisible();
+    expect(screen.getByText("Removed: OLD_VAR")).toBeVisible();
     expect(
       screen.getByText(
         ".env has changed since this configuration was applied. The services will start with today's .env.",

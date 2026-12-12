@@ -279,11 +279,12 @@ describe("assembled production service authority", () => {
         .map((line) => JSON.parse(line) as string[]);
       // The CLI the agent runs replaces only the target, which has no
       // dependencies to start first; it can never replace the agent itself.
+      // The update pulls the target's image again, by its rendered reference.
       const effects = calls
         .filter((args) => args.includes("pull") || args.includes("up"))
         .map((args) => args.slice(args.includes("pull") ? -2 : args.indexOf("up")));
       expect(effects).toEqual([
-        ["pull", "motis"],
+        ["pull", "example/motis:1"],
         ["up", "-d", "--force-recreate", "--no-deps", "motis"],
       ]);
       expect(calls.some((args) => args.includes("config"))).toBe(true);
@@ -548,6 +549,16 @@ describe("assembled production service authority", () => {
           services.configurationGenerationComposeFile(infra, current),
         ]),
       );
+    });
+
+    it.each(["2.39.0", undefined])("omits drift for Compose writer %s", async (version) => {
+      const { host, inspect, setConfigHash } = await driftHost(answer);
+      Object.assign(host.row.Labels, { "com.docker.compose.version": version });
+      setConfigHash("d".repeat(64));
+      const result = await inspect();
+      const service = result.services.find((s) => s.serviceId === "motis");
+      expect(service?.state).toBe("running");
+      expect(service).not.toHaveProperty("drift");
     });
 
     it("reports a definition drift when the container's config hash differs", async () => {
@@ -982,13 +993,16 @@ describe("assembled production service authority", () => {
     await dispatchOpsOperation(runtime, stop, await host.context(stop));
     expect(host.calls).toContainEqual(["stop", host.row.Id]);
 
-    // Each retired service is removed on its own, by container id.
+    // The previous generation still defines this service.
     const removeOld = { kind: "service.remove", serviceId: "old-svc" } as const;
     await expect(
       dispatchOpsOperation(runtime, removeOld, await host.context(removeOld)),
     ).resolves.toEqual({ changed: true });
-    expect(host.calls).toContainEqual(["rm", "-f", "c".repeat(64)]);
-    expect(host.calls.some((args) => args[0] === "compose" && args.includes("rm"))).toBe(false);
+    expect(host.calls.find((args) => args.includes("rm"))?.slice(-3)).toEqual([
+      "rm",
+      "-sf",
+      "old-svc",
+    ]);
     host.setRows([{ ...host.row }, container("older-svc", "e".repeat(64))]);
     const before = host.calls.length;
     await expect(
@@ -1090,8 +1104,8 @@ describe("assembled production service authority", () => {
   });
 });
 
-async function installedCommunity() {
-  const host = await fixture({ actualComposeConfig: true });
+async function installedCommunity(actualComposeConfig = true) {
+  const host = await fixture({ actualComposeConfig });
   host.setRows([]);
   const publication = await host.repositories.publish(
     {
@@ -1150,6 +1164,34 @@ async function installedCommunity() {
   };
   return { host, start, remove, checkout, record, create };
 }
+it("admits only community removal for a deselected service", async () => {
+  const { host, create, start } = await installedCommunity(false);
+  create();
+  await host.deselect();
+  await expect(
+    host.context({ ...start, expectedConfigurationRevisionId: currentRevision(host.infraDir) }),
+  ).rejects.toThrow("Admission denied");
+  await expect(host.context({ kind: "service.remove", serviceId: "motis" })).rejects.toThrow(
+    "Admission denied",
+  );
+  const remove = { kind: "service.remove", serviceId: start.serviceId } as const;
+  await dispatchOpsOperation(host.runtime, remove, await host.context(remove));
+  expect(host.calls.slice(-2)).toEqual([
+    ["container", "stop", "--time", "10", "c".repeat(64)],
+    ["rm", "-f", "c".repeat(64)],
+  ]);
+});
+
+it("uses Compose for an unverified enabled community service", async () => {
+  const { host, start } = await installedCommunity(false);
+  host.row.Labels["com.docker.compose.service"] = start.serviceId;
+  host.row.Labels["com.docker.compose.project.working_dir"] = "/foreign";
+  host.setRows([host.row]);
+  const remove = { kind: "service.remove", serviceId: start.serviceId } as const;
+  await dispatchOpsOperation(host.runtime, remove, await host.context(remove));
+  expect(host.calls.at(-1)?.slice(-3)).toEqual(["rm", "-sf", start.serviceId]);
+});
+
 const drain = () => new Promise<void>((resolve) => setImmediate(resolve));
 it.runIf(installedCompose)(
   "executes assembled retained-generation cleanup after real Compose path qualification",

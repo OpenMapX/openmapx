@@ -11,6 +11,7 @@ import {
 import type { CoordinatorMode } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { dockerComposeStream } from "./docker";
+import { ensureComposeImages } from "./image-acquisition";
 export async function ensureCliCoordinatorReady(options: {
   ownership: services.VerifiedLifecycleOwnership;
   transport: DataManagerTransport;
@@ -33,6 +34,7 @@ export async function ensureCliCoordinatorReady(options: {
   await forward();
   if (await ready()) return;
   if (options.mode !== "ensure-running") throw Error("Configuration coordinator unavailable");
+  await ensureComposeImages(["data-manager"], { withDependencies: true });
   await forward();
   const code = await dockerComposeStream(["up", "-d", "--no-recreate", "data-manager"]);
   if (code !== 0) throw Error("Configuration coordinator Start failed");

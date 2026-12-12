@@ -101,6 +101,12 @@ if (args[0] === 'compose' && args.some(arg => arg.includes('drizzle.__drizzle_mi
   process.exit(0);
 }
 if (args[0] === 'compose' && (args.includes('start') || args.includes('stop'))) process.exit(0);
+if (args[0] === 'image' && args[1] === 'inspect' && args.length === 3) {
+  if (mode === 'helper-missing') { console.error('Error: No such image: ' + args[2]); process.exit(1); }
+  process.stdout.write('[{}]');
+  process.exit(0);
+}
+if (args[0] === 'image' && args[1] === 'pull') { console.error('manifest unknown'); process.exit(1); }
 if (args[0] === 'rm') {
   if (!args[2].startsWith('openmapx-backup-tar-') || args.includes('-v')) process.exit(73);
   if (fs.existsSync(file('container'))) {
@@ -419,11 +425,13 @@ it("archives to standard output with the pinned helper as root without network o
     helperImage: REF,
   });
   const args = runArgs();
+  // Its presence is checked first; the run itself never pulls.
+  expect(dockerCommands().slice(0, 1)).toEqual([["image", "inspect", REF]]);
   expect(args).toEqual([
     "run",
+    "--pull=never",
     "--rm",
     "--init",
-    "--pull=never",
     "--user",
     "0:0",
     "--network",
@@ -445,6 +453,18 @@ it("archives to standard output with the pinned helper as root without network o
   ]);
   expect(args.join(" ")).not.toContain("/backup");
   expect(args).not.toContain("alpine");
+});
+
+it("archives nothing and creates no file when the helper image is missing and cannot be pulled", async () => {
+  fixtureMode("helper-missing");
+  await expect(
+    tarVolumeToFile("v", root, "s__v.tar.gz", signal, { helperImage: REF }),
+  ).rejects.toThrow(`The image ${REF} could not be pulled: manifest unknown`);
+  expect(existsSync(join(root, "s__v.tar.gz"))).toBe(false);
+  expect(dockerCommands()).toEqual([
+    ["image", "inspect", REF],
+    ["image", "pull", REF],
+  ]);
 });
 
 it("refuses a helper image that is not pinned before creating the file", async () => {
@@ -482,7 +502,8 @@ it("never writes through an existing file or link at the archive's name", async 
     tarVolumeToFile("v", root, "s__v.tar.gz", signal, { helperImage: REF }),
   ).rejects.toMatchObject({ code: "EEXIST" });
   expect(readFileSync(join(root, "elsewhere"), "utf8")).toBe("kept");
-  expect(existsSync(join(root, "commands"))).toBe(false);
+  // Only the helper image's presence was read; no helper ran.
+  expect(dockerCommands()).toEqual([["image", "inspect", REF]]);
 });
 
 it("fails an archive whose gzip stream is corrupt and removes it", async () => {
@@ -636,54 +657,61 @@ it.each([
   { signal: "SIGINT" as const, group: false },
   { signal: "SIGTERM" as const, group: true },
   { signal: "SIGINT" as const, group: true },
-])("actual CLI drains its writer on $signal (group=$group)", async ({ signal, group }) => {
-  fixtureMode("hold-ignore");
-  const child = fork(
-    resolve(import.meta.dirname, "../src/index.ts"),
-    ["backup", "create", "--name", "interrupted"],
-    {
-      execArgv: ["--import", createRequire(import.meta.url).resolve("tsx/esm")],
-      detached: true,
-      cwd: root,
-      env: { ...process.env },
-      stdio: ["ignore", "pipe", "pipe", "ipc"],
-    },
-  );
-  let output = "";
-  child.stdout?.on("data", (chunk) => {
-    output = (output + chunk).slice(-4096);
-  });
-  child.stderr?.on("data", (chunk) => {
-    output = (output + chunk).slice(-4096);
-  });
-  const exited = new Promise<unknown>((resolveExit, reject) => {
-    child.once("exit", (code, exitSignal) => resolveExit({ code, signal: exitSignal }));
-    child.once("error", reject);
-  }).catch((error: unknown) => error);
-  try {
-    await vi.waitFor(() => expect(existsSync(join(root, "started")), output).toBe(true), {
-      timeout: 5000,
-    });
-    const writer = Number(readFileSync(join(root, "started"), "utf8"));
-    if (!child.pid) throw Error("Missing owned CLI fixture PID");
-    if (group) process.kill(-child.pid, signal);
-    else {
-      child.kill(signal);
-      child.kill(signal); // Repeat Node-only signals must not bypass draining.
-    }
-    await vi.waitFor(
-      () => expect(child.exitCode !== null || child.signalCode !== null, output).toBe(true),
-      { timeout: 5000 },
+])(
+  "actual CLI drains its writer on $signal (group=$group)",
+  { timeout: 40000 },
+  async ({ signal, group }) => {
+    fixtureMode("hold-ignore");
+    const child = fork(
+      resolve(import.meta.dirname, "../src/index.ts"),
+      ["backup", "create", "--name", "interrupted"],
+      {
+        execArgv: ["--import", createRequire(import.meta.url).resolve("tsx/esm")],
+        detached: true,
+        cwd: root,
+        env: { ...process.env },
+        stdio: ["ignore", "pipe", "pipe", "ipc"],
+      },
     );
-    expect(await exited, output).toEqual({ code: 130, signal: null });
-    expect(() => process.kill(writer, 0)).toThrow();
-    expect(existsSync(join(root, "infra/docker/backups/interrupted"))).toBe(false);
-  } finally {
-    if (child.pid) {
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {}
+    let output = "";
+    child.stdout?.on("data", (chunk) => {
+      output = (output + chunk).slice(-4096);
+    });
+    child.stderr?.on("data", (chunk) => {
+      output = (output + chunk).slice(-4096);
+    });
+    const exited = new Promise<unknown>((resolveExit, reject) => {
+      child.once("exit", (code, exitSignal) => resolveExit({ code, signal: exitSignal }));
+      child.once("error", reject);
+    }).catch((error: unknown) => error);
+    try {
+      // The writer starts after the forked CLI transpiles and loads the CLI and
+      // core sources, which takes about 2 s cold locally and over 5 s on a busy
+      // runner: only the drain below is bounded tightly.
+      await vi.waitFor(() => expect(existsSync(join(root, "started")), output).toBe(true), {
+        timeout: 20000,
+      });
+      const writer = Number(readFileSync(join(root, "started"), "utf8"));
+      if (!child.pid) throw Error("Missing owned CLI fixture PID");
+      if (group) process.kill(-child.pid, signal);
+      else {
+        child.kill(signal);
+        child.kill(signal); // Repeat Node-only signals must not bypass draining.
+      }
+      await vi.waitFor(
+        () => expect(child.exitCode !== null || child.signalCode !== null, output).toBe(true),
+        { timeout: 5000 },
+      );
+      expect(await exited, output).toEqual({ code: 130, signal: null });
+      expect(() => process.kill(writer, 0)).toThrow();
+      expect(existsSync(join(root, "infra/docker/backups/interrupted"))).toBe(false);
+    } finally {
+      if (child.pid) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {}
+      }
+      await exited;
     }
-    await exited;
-  }
-});
+  },
+);

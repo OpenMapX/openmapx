@@ -114,6 +114,8 @@ async function emulatedCompose(args: readonly string[]): Promise<string> {
 describe("service drift against the current generation", () => {
   it.each([
     ["no container", { containerId: null, imageId: null, configHash: null }, "missing"],
+    ["unknown hash", { containerId: "c", imageId: genImage, configHash: null }, undefined],
+    ["known image drift", { containerId: "c", imageId: otherImage, configHash: null }, "image"],
     ["other hash", { containerId: "c", imageId: genImage, configHash: "old" }, "definition"],
     ["other image", { containerId: "c", imageId: otherImage, configHash: genHash }, "image"],
     ["both", { containerId: "c", imageId: otherImage, configHash: "old" }, "definition"],

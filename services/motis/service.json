@@ -39,13 +39,6 @@
       "timeout": "10s",
       "retries": 5,
       "startPeriod": "600s"
-    },
-    "logging": {
-      "driver": "json-file",
-      "options": {
-        "max-size": "50m",
-        "max-file": "3"
-      }
     }
   },
   "provides": ["transit-engine", "routing-engine"],

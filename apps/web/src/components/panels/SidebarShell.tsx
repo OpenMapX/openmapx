@@ -6,13 +6,14 @@ import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useSidebarStore } from "@openmapx/core";
 import { useTranslations } from "next-intl";
-import { lazy, type ReactNode, Suspense, useState } from "react";
+import { lazy, type ReactNode, Suspense, useId, useState } from "react";
 import { SidebarCollapseToggle } from "@/components/ui/SidebarCollapseToggle";
 import { PANEL_WIDTH, SEARCH_BAR_CLEARANCE } from "@/lib/layout";
 import { useMapObstruction } from "@/lib/mapObstructions";
 import { useMobilePanelHeightTracker } from "@/lib/mobilePanelHeight";
 import { type SearchBarClearance, SearchBarClearanceContext } from "./searchBarClearance";
 import { type DetentConfig, LIST_DETENTS } from "./sheet/detents";
+import { useSidebarFocus } from "./useSidebarFocus";
 
 const MobileBottomSheet = lazy(() =>
   import("./sheet/MobileBottomSheet").then((m) => ({ default: m.MobileBottomSheet })),
@@ -32,7 +33,7 @@ interface SidebarShellProps {
   obscured?: boolean;
   /** Mobile: swiping the sheet down past its lowest detent closes the panel this way. */
   onDismiss?: () => void;
-  /** Mobile: the sheet's accessible name. Defaults to the search results label. */
+  /** The panel's accessible name. Defaults to the search results label. */
   ariaLabel?: string;
 }
 
@@ -64,13 +65,25 @@ export function SidebarShell({
       </Suspense>
     );
   }
-  return <DesktopSidebar searchBarClearance={searchBarClearance}>{children}</DesktopSidebar>;
+  return (
+    <DesktopSidebar
+      searchBarClearance={searchBarClearance}
+      ariaLabel={ariaLabel ?? t("resultsPanelAriaLabel")}
+      onDismiss={onDismiss}
+    >
+      {children}
+    </DesktopSidebar>
+  );
 }
 
 function DesktopSidebar({
   children,
   searchBarClearance,
+  ariaLabel,
+  onDismiss,
 }: {
+  ariaLabel: string;
+  onDismiss?: () => void;
   children: ReactNode;
   searchBarClearance: SearchBarClearance;
 }) {
@@ -78,6 +91,8 @@ function DesktopSidebar({
   const toggleCollapsed = useSidebarStore((s) => s.toggleCollapsed);
   const [el, setEl] = useState<HTMLDivElement | null>(null);
   const [scrolled, setScrolled] = useState(false);
+  const titleId = useId();
+  const onKeyDown = useSidebarFocus(collapsed ? null : el, onDismiss);
   useMobilePanelHeightTracker("sidebar", el);
   useMapObstruction("sidebar", "left", collapsed ? null : PANEL_WIDTH);
 
@@ -86,6 +101,11 @@ function DesktopSidebar({
       <SidebarCollapseToggle collapsed={collapsed} onToggle={toggleCollapsed} />
       <Paper
         ref={setEl}
+        role="region"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        inert={collapsed}
+        onKeyDown={onKeyDown}
         elevation={0}
         onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
         sx={(theme) => ({
@@ -101,6 +121,8 @@ function DesktopSidebar({
           ...theme.applyStyles("dark", { bgcolor: "background.default" }),
           overflowY: "auto",
           borderRadius: 0,
+          // The panel takes focus only programmatically, as a landing point.
+          "&:focus": { outline: "none" },
           boxShadow: "4px 0 12px var(--omx-shadow-soft)",
           zIndex: 9,
           transform: collapsed ? "translateX(-100%)" : "translateX(0)",
@@ -116,6 +138,9 @@ function DesktopSidebar({
         >
           {children}
         </SearchBarClearanceContext.Provider>
+        <span hidden id={titleId}>
+          {ariaLabel}
+        </span>
       </Paper>
     </>
   );

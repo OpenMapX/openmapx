@@ -98,7 +98,7 @@ function dockerFixture(
             }),
       );
     }
-    if (args.join(" ") === `pull ghcr.io/openmapx/release-manifest:main`)
+    if (args.join(" ") === `image pull ghcr.io/openmapx/release-manifest:main`)
       return ok(`Digest: ${digest("1")}`);
     if (
       args.join(" ") ===
@@ -107,7 +107,8 @@ function dockerFixture(
       return ok(digest("2"));
     if (args.join(" ") === `image inspect --format {{.Id}} ${candidate.images["data-manager"]}`)
       return ok(options.cachedImageId ?? runningImage);
-    if (args.join(" ") === `create ${digest("2")} true`) return ok("f".repeat(64));
+    if (args.join(" ") === `image inspect ${digest("2")}`) return ok("[]\n");
+    if (args.join(" ") === `create --pull=never ${digest("2")} true`) return ok("f".repeat(64));
     if (args[0] === "cp" && args[1] === `${"f".repeat(64)}:/release-manifest.json`) {
       const destination = args[2];
       if (!destination) throw Error("Manifest destination is missing");

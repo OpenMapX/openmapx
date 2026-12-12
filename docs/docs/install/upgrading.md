@@ -195,8 +195,8 @@ is unavailable. Run `update apply` as the examples below show: from the private
 directory that holds the session file and receipt, with `OPENMAPX_ROOT_DIR`
 naming the instance directory, and with the ID and digest the check in step 1
 printed. If an agent/helper
-replacement or prerequisite actually failed, inspect Activity and host
-diagnostics and resolve it first. Running the same candidate through the CLI
+replacement or prerequisite actually failed, inspect Activity and System →
+Health and resolve it first. Running the same candidate through the CLI
 does not repair that failure and may create another backup.
 
 While an update runs, the page lists its steps and their state; afterwards it
@@ -327,7 +327,7 @@ selection. A missing stable release, preview or pin fails without falling back t
 faster channel. See [Product releases](../developer/product-releases.md).
 
 An unfinished update or unconsumed handoff must finish or recover before a new
-update. Preserve those records and inspect Activity and diagnostics; do not
+update. Preserve those records and inspect Activity and System → Health; do not
 reinterpret pinned images in the applied configuration as proof of completion.
 
 ### Recovering a refused host service update
@@ -724,6 +724,16 @@ field keeps working, mapped to its replacement, for at least two named minor
 releases and six months after the release that deprecates it, whichever is
 longer. This matches the promise for the extension SDK's exports
 ([Extension compatibility](../developer/extension-compatibility.md#deprecation-promise)).
+
+After the deprecation period, a release may stop declaring a configuration key.
+On upgrade or rollback, the running release ignores stored service and
+integration settings and vault keys absent from its schemas. It also skips
+service vault keys no longer marked as secret, except for provisioned
+connection strings and platform consumers’ capability tokens. If a service
+or integration is missing and no extension owns its configuration or secret
+rows, the release ignores those rows too. Configuration warnings identify
+the affected components and keys without showing values. Applying leaves
+the stored data in place. Duplicate or malformed rows still fail validation.
 
 A release that removes a deprecated name raises its upgrade floor to at least
 the release that introduced the replacement, so an instance can never skip the

@@ -11,6 +11,11 @@ import {
 import { serviceConfigEnvName } from "./config-env-names";
 import { configSchemaKeys } from "./config-resolver";
 import { resolveConsumesDependencies } from "./consumes-dependencies";
+import {
+  type ContainerLoggingMode,
+  DEFAULT_CONTAINER_LOGGING,
+  readContainerLoggingMode,
+} from "./container-logging";
 import { serviceContainerName, serviceNetworkAlias } from "./core-service-ids";
 import { STACK_PROJECT } from "./deployment";
 import {
@@ -384,6 +389,14 @@ export interface RenderContext {
    */
   externalProxyNetwork?: string | null;
   /**
+   * Log driver of the containers whose manifest sets no `logging` (see
+   * `container-logging.ts`): `local` writes the rotating default, `daemon`
+   * leaves the driver to the Docker daemon. `undefined` reads
+   * `OPENMAPX_CONTAINER_LOGGING`; `null` writes the default regardless of the
+   * environment.
+   */
+  containerLogging?: ContainerLoggingMode | null;
+  /**
    * IPv4 subnet of the extensions network, as `.env` sets it; `undefined`
    * means the default. Rendered into the network and into the environment of
    * the built-ins that exclude it from their trusted proxies, never read from
@@ -402,6 +415,11 @@ export interface RenderContext {
 function externalProxyNetwork(ctx: RenderContext): string | undefined {
   if (ctx.externalProxyNetwork === null) return undefined;
   return ctx.externalProxyNetwork ?? readExternalProxyNetwork();
+}
+
+function containerLoggingMode(ctx: RenderContext): ContainerLoggingMode {
+  if (ctx.containerLogging === null) return "local";
+  return ctx.containerLogging ?? readContainerLoggingMode();
 }
 
 /**
@@ -583,6 +601,7 @@ export interface ComposeServiceSnippet {
   healthcheck?: Record<string, unknown>;
   depends_on?: Record<string, { condition: string }>;
   logging?: { driver: string; options?: Record<string, string> };
+  pull_policy?: "never";
   deploy?: {
     resources?: {
       limits?: { memory?: string; cpus?: string; pids?: number };
@@ -948,7 +967,7 @@ export function renderServiceSnippet(
   if (c.user) snippet.user = c.user;
   if (c.shmSize) snippet.shm_size = c.shmSize;
   if (c.capAdd?.length) snippet.cap_add = c.capAdd;
-  if (c.capDrop?.length) snippet.cap_drop = c.capDrop;
+  if (service.isBuiltIn && c.capDrop?.length) snippet.cap_drop = c.capDrop;
   if (c.devices?.length) snippet.devices = c.devices;
   if (c.privileged) snippet.privileged = true;
 
@@ -1095,7 +1114,17 @@ export function renderServiceSnippet(
     );
   }
 
+  // A manifest's own block wins; a community one only renders once its
+  // installation approved the `logging` grant.
   if (c.logging) snippet.logging = c.logging;
+  else if (containerLoggingMode(ctx) === "local")
+    snippet.logging = {
+      driver: DEFAULT_CONTAINER_LOGGING.driver,
+      options: { ...DEFAULT_CONTAINER_LOGGING.options },
+    };
+  // Images enter only through the one pull function, before any Compose
+  // command that starts a container; Compose itself never pulls.
+  snippet.pull_policy = "never";
   const limits = resolveServiceRuntimeResources(m, resolved ?? {});
   if (limits.memory || limits.cpus || c.gpu) {
     const resources: NonNullable<NonNullable<typeof snippet.deploy>["resources"]> = {};
@@ -1117,18 +1146,8 @@ export function renderServiceSnippet(
     resources.limits = { ...resources.limits, pids: COMMUNITY_PIDS_LIMIT };
     snippet.deploy = { ...snippet.deploy, resources };
     snippet.security_opt = ["no-new-privileges:true"];
-    // Docker grants raw sockets by default. On a network shared with other
-    // extensions they would let one forge ARP replies and intercept another's
-    // database login or the tokens platform services send it, so a service
-    // keeps them only through the approved `capability:NET_RAW` grant.
-    const dropped = c.capDrop ?? [];
-    if (
-      !c.capAdd?.includes("NET_RAW") &&
-      !dropped.includes("ALL") &&
-      !dropped.includes("NET_RAW")
-    ) {
-      snippet.cap_drop = [...dropped, "NET_RAW"];
-    }
+    // Only the named cap_add entries checked by assertRenderSandbox are added back.
+    snippet.cap_drop = ["ALL"];
     deepEscapeCommunitySnippet(snippet);
   } else if (!BUILT_IN_SERVICES_WITHOUT_PRIVILEGE_LOCK.has(m.id)) {
     snippet.security_opt = ["no-new-privileges:true"];

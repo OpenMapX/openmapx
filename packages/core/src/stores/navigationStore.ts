@@ -154,6 +154,9 @@ export interface TransitReplanOptions {
   requireBikeTransport?: boolean;
   bikeHillPreference?: "default" | "avoid" | "strongly-avoid";
   rentalFormFactors?: string[];
+  rentalSource?: string;
+  rentalInstance?: string;
+  capabilityEpoch?: string;
   preTransitModes?: string[];
   postTransitModes?: string[];
   directModes?: string[];

@@ -1,17 +1,19 @@
 // @vitest-environment jsdom
 
 import {
+  type DataSourceMapContext,
   type DataSourcePartialReason,
   type DataSourceResult,
   useDataSourceStore,
 } from "@openmapx/core";
 import en from "@openmapx/i18n/locales/en.json";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
   results: [] as DataSourceResult[],
+  context: null as DataSourceMapContext | null,
   partial: null as DataSourcePartialReason | null,
   isFetching: false,
   refetch: vi.fn(),
@@ -37,6 +39,7 @@ vi.mock("@openmapx/core", async (original) => ({
       ],
     },
   }),
+  useDataSourceMapContext: () => ({ data: fixture.context }),
   useDataSourceSearch: () => ({
     data: fixture.results,
     isLoading: false,
@@ -134,4 +137,113 @@ describe("data-source answers that lack results", () => {
     expect(screen.getByText("0 in view")).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
   });
+});
+
+it("explains broad parking rules beside the results and never assumes a missing permission", () => {
+  fixture.results = [
+    { ...station("one", "Central Station"), mapContext: { systemIds: ["sample"] } },
+  ];
+  fixture.context = {
+    geojson: {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: {
+            type: "MultiPolygon",
+            coordinates: [
+              [
+                [
+                  [13.3, 52.4],
+                  [13.5, 52.4],
+                  [13.5, 52.6],
+                  [13.3, 52.6],
+                  [13.3, 52.4],
+                ],
+              ],
+            ],
+          },
+          properties: {
+            zoneClass: "parking_hub",
+            contextKind: "restriction_zone",
+            contextId: "one",
+            zoneName: "20251127AA_BusinessArea_GADM4",
+            providerName: "euregiobike",
+            formFactors: ["bicycle"],
+            stationParking: true,
+            rideEndAllowed: true,
+            rideStartAllowed: null,
+            rideThroughAllowed: false,
+          },
+        },
+      ],
+    },
+  };
+  const { rerender } = render(view());
+  expect(screen.getByText("Central Station")).toBeVisible();
+  expect(screen.getByText("Rental areas")).toBeVisible();
+  expect(screen.queryByText(/BusinessArea/)).toBeNull();
+  const button = screen.getByRole("button", {
+    name: /Station-only parking.*euregiobike.*Entire map view/,
+  });
+  fireEvent.click(button);
+  expect(button).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByText("At stations only")).toBeVisible();
+  expect(screen.getByText("Not specified")).toBeVisible();
+  expect(screen.getByText("No")).toBeVisible();
+  expect(screen.queryByText("Yes")).toBeNull();
+  expect(screen.getByText(/Bicycles/)).toBeVisible();
+  fixture.context = null;
+  rerender(view());
+  expect(screen.queryByText("At stations only")).toBeNull();
+});
+
+it("limits station areas to results that can open and keeps the selected restriction visible", () => {
+  fixture.results = [{ ...station("s:one", "Central"), mapContext: { systemIds: ["fleet"] } }];
+  const zone = (id: string, properties: Record<string, unknown>) => ({
+    type: "Feature" as const,
+    geometry: {
+      type: "Polygon" as const,
+      coordinates: [
+        [
+          [13.35, 52.45],
+          [13.45, 52.45],
+          [13.4, 52.5],
+          [13.35, 52.45],
+        ],
+      ],
+    },
+    properties: { contextId: id, ...properties },
+  });
+  fixture.context = {
+    geojson: {
+      type: "FeatureCollection",
+      features: [
+        zone("one", {
+          contextKind: "station_area",
+          zoneClass: "station_area",
+          stationId: "s:one",
+          stationName: "Central",
+        }),
+        zone("absent", {
+          contextKind: "station_area",
+          zoneClass: "station_area",
+          stationId: "s:absent",
+          stationName: "Filtered out",
+        }),
+        zone("a", { zoneClass: "slow_zone", zoneName: "Market", maximumSpeedKph: 15 }),
+        zone("b", { zoneClass: "slow_zone", zoneName: "Riverside", maximumSpeedKph: 10 }),
+      ],
+    },
+  };
+  render(view());
+  expect(screen.getByText("Market")).toBeVisible();
+  expect(screen.queryByText("Riverside")).toBeNull();
+  act(() => useDataSourceStore.getState().inspectArea("b", true));
+  expect(screen.getByText("Maximum 10 km/h")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Show all 3 areas" }));
+  expect(screen.queryByText("Filtered out")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Station area.*Central/ }));
+  expect(useDataSourceStore.getState().selectedItem?.itemId).toBe("s:one");
+  fixture.context = null;
 });

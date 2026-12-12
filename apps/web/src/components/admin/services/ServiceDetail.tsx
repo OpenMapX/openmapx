@@ -58,8 +58,9 @@ import { ServiceConfigForm } from "./ServiceConfigForm";
 import { ServiceCredentials } from "./ServiceCredentials";
 import { ServiceHealthLabel } from "./ServiceHealthLabel";
 import { ServiceLogsPanel } from "./ServiceLogsDrawer";
+import { ServiceDriftChip, ServiceRuntimeCard } from "./ServiceRuntime";
 
-function OverviewTab({ data }: { data: ServiceDetailData }) {
+function OverviewTab({ data, actionLabel }: { data: ServiceDetailData; actionLabel: string }) {
   const t = useAdminTranslations("adminServices");
   const { manifest } = data;
 
@@ -69,6 +70,7 @@ function OverviewTab({ data }: { data: ServiceDetailData }) {
         gap: 2,
       }}
     >
+      <ServiceRuntimeCard service={data} actionLabel={actionLabel} />
       <Accordion variant="outlined" disableGutters>
         <AccordionSummary>{t("technicalMetadata")}</AccordionSummary>
         <AccordionDetails>
@@ -565,6 +567,7 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
   const reason = (action: import("@openmapx/core/ops").ServiceAction) =>
     serviceActionReason(data.actions?.[action], t);
   const isBusy = actionMutation.isPending;
+  const actionLabel = data.status === "running" ? t("applyChanges") : t("start");
 
   async function runAction(action: AdminServiceAction["action"]) {
     if (reason(action))
@@ -607,6 +610,7 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
                 variant="outlined"
               />
             </Tooltip>
+            <ServiceDriftChip drift={data.drift} actionLabel={actionLabel} />
             <ServiceHealthLabel health={data.health} />
             {!data.enabled && <Chip label={t("disabled")} size="small" variant="outlined" />}
           </>
@@ -621,7 +625,7 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
               disabled={isBusy || !!reason(startAction)}
               onClick={() => void runAction(startAction).catch(() => {})}
             >
-              {data.status === "running" ? t("applyChanges") : t("start")}
+              {actionLabel}
             </Button>
             <Button
               variant="outlined"
@@ -716,7 +720,7 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
         </Tabs>
 
         <div role="tabpanel" id={`service-panel-${tab}`} aria-labelledby={`service-tab-${tab}`}>
-          {tab === 0 && <OverviewTab data={data} />}
+          {tab === 0 && <OverviewTab data={data} actionLabel={actionLabel} />}
           {tab === 1 && (
             <ConfigTab
               data={data}

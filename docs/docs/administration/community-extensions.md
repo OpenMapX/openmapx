@@ -296,8 +296,8 @@ When the platform refuses an extension before there is a review (a reserved
 id, a name or component another extension owns, a service repository or
 integration archive that breaks the rules, a platform that is too old, a
 delisted or critical extension), preview, install and update print its code
-and its reason, for example `HTTP 400 EXTENSION_ID_RESERVED: "Extension id
-\"catalog\" is reserved: …"`; the admin panel shows the same reason under
+and its reason, for example `HTTP 400 EXTENSION_ID_RESERVED: "Id \"catalog\" is reserved by OpenMapX"`.
+The admin panel shows the same reason under
 **This extension cannot be installed here** (for an update, **This extension
 cannot be updated here**). A value a setting's target field
 refuses is answered `INVALID_EXTENSION_SETTING` with the key and the reason,
@@ -330,6 +330,22 @@ human inputs; the platform provisions generated values before enabling.
 Optional services are registered and shown in review but not started; enable
 them later in Services. Installation finishes only after enabled services pass
 the health/running checks below.
+
+Before any service starts, the operations agent pulls each service's image
+with an empty Docker configuration: the host's registry credentials
+(`OPENMAPX_DOCKER_CONFIG_DIR`) serve only built-in images, and Compose never
+pulls on its own. A community image must therefore be publicly pullable. One
+that needs a login fails the install, update or enable with:
+
+```text
+The image <image>:<tag>@<digest> of <extension-id> could not be pulled without credentials. Community images must be publicly pullable. Docker reported: <reason>
+```
+
+`<reason>` is the first line Docker printed, with credentials removed. When it
+says that access was denied, logging the host in to the registry does not help;
+the extension's publisher has to make the image public. Other reasons, such as
+a name that does not resolve or a registry's rate limit, point at the host or
+the registry instead.
 
 It attempts rollback on failure; a rollback or cleanup failure still requires
 operator investigation. Do not assume a failed job left every component
@@ -446,7 +462,7 @@ integration's configuration schema only while its `manifest.json` has exactly
 the recorded bytes; `api` serves only the files whose bytes match. File
 owners and modes in the store decide nothing. An integration the
 agent did not install, or whose files changed, is left out and reported (in the
-agent's startup log and in **Run diagnostics**) without affecting the others.
+agent's startup log and in the checks on **System → Health**) without affecting the others.
 Install it again to fix it.
 
 Each record also names its owner: the extension that installed it, or the
@@ -517,10 +533,10 @@ subnet. The services granted `reachable-by-platform` share the
 (default `10.231.0.0/24`) has room for its addresses less the network,
 broadcast and gateway addresses, `api` and `data-manager`: 251 in a `/24`, 11
 in a `/28`. The review refuses an install or update that would pass either
-limit and names it. The platform also drops the `NET_RAW` capability,
-which Docker grants by default, so a container on a network shared with other
-extensions cannot forge packets to intercept their traffic; a service that
-needs raw sockets requests the grant `capability:NET_RAW`. Operator configuration belongs in
+limit and names it. Community containers start with all Linux capabilities
+dropped by default. Review each requested capability individually. For example,
+`capability:NET_RAW` allows raw sockets and can expose traffic on shared
+networks. Operator configuration belongs in
 `configSchema`; secret fields are delivered as `/run/secrets/<KEY>` with
 `<KEY>_FILE` set. A community Git URL must also be `https://` on a short
 allowlist of public hosts (`github.com`, `gitlab.com`, `codeberg.org`,
@@ -771,6 +787,8 @@ choice.
 | **Keep data**   | Keeps its named volumes, its settings and generated secrets, its stored configuration and credentials, its database roles with their schemas, its integrations' database schemas, and the names it claimed. Installing an extension with the same id again finds them; no other extension can take those names.      |
 | **Remove data** | Deletes all of that: the volumes, the database roles and every schema they were given, the integrations' schemas and bookkeeping, the settings and generated secrets, the stored configuration and credentials, and the name claims. Erasure requests still owed over that data are settled by deleting it. No undo. |
 
+**Keep data** also preserves anonymous volumes created by the container image. **Remove data** and purge delete those the operations agent recorded when removing the extension's containers. Review already detached, unrecorded volumes manually.
+
 Neither choice touches backups made earlier, the audit trail or the jobs in
 **Activity**. A backup made before the removal still contains the data.
 Acknowledgements of security advisories end with the uninstall in both cases.
@@ -926,7 +944,8 @@ write that branch can add denials and also drop earlier ones.
   missing or different format version and keeps its last good denials, so a
   later format never silently reads as "nothing revoked" on an older host.
 - `removed` delists an extension. `critical` is a security advisory.
-- Both lists are optional; a feed with neither is valid and empty. `id` is
+- Both lists are required. Use `[]` for an empty list. If either is missing,
+  the host keeps its last good denials and reports the feed as unreadable. `id` is
   required on every entry and `reason` is optional text. `maxVersion` on a
   `critical` entry is optional and must be a semantic version such as `1.2.0`;
   it names the newest affected version.
@@ -945,8 +964,7 @@ write that branch can add denials and also drop earlier ones.
   Editing the reason, even to fix a typo, or changing the bound makes it a new
   advisory: installations where an administrator acknowledged the old one and
   enabled the extension again disable it once more.
-- A feed with `schemaVersion` and no lists is a readable, empty feed and lifts
-  every revocation.
+- To lift every revocation, publish `{"schemaVersion":1,"removed":[],"critical":[]}`.
 
 The feed is deny-only and its format evolves additively: readers ignore unknown
 keys, `schemaVersion` stays `1`, and an incompatible successor needs a new URL.

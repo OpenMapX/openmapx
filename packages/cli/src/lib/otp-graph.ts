@@ -4,6 +4,7 @@ import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { withStagedBuildDir } from "./build-staging";
 import { cliProcessOptions } from "./execution-deadline";
+import { ensureBuildImages } from "./image-acquisition";
 import { resolveOsmPbf } from "./osm-pbf";
 import { repoPaths } from "./paths";
 
@@ -15,7 +16,7 @@ export const OTP_BUILD_JAVA_TOOL_OPTIONS_ENV = "OTP_BUILD_JAVA_TOOL_OPTIONS";
 export type CommandRunner = (
   command: string,
   args: string[],
-  opts: { cwd?: string; stdio?: "inherit" },
+  opts: { cwd?: string; stdio?: "inherit" | "pipe" },
 ) => Promise<void>;
 
 export interface BuildOtpGraphOptions {
@@ -38,7 +39,7 @@ export interface BuildOtpGraphResult {
 async function defaultRunner(
   command: string,
   args: string[],
-  opts: { cwd?: string; stdio?: "inherit" },
+  opts: { cwd?: string; stdio?: "inherit" | "pipe" },
 ): Promise<void> {
   await execa(command, args, {
     ...cliProcessOptions(),
@@ -86,6 +87,7 @@ function dockerOtpArgs(
 ): string[] {
   return [
     "run",
+    coreServices.NO_PULL_FLAG,
     "--rm",
     "--name",
     "openmapx-build-otp",
@@ -125,6 +127,8 @@ export async function buildOtpGraph(opts: BuildOtpGraphOptions): Promise<BuildOt
     "config/build-config.json",
   );
 
+  // Present before the run, which never pulls.
+  await ensureBuildImages([image], runner, { cwd: paths.infraDir, infraDir: paths.infraDir });
   const gtfsFeeds = await withStagedBuildDir(graphDir, async (nextDir) => {
     linkOrCopy(sourcePbf, join(nextDir, basename(sourcePbf)));
     const staged = stageGtfsFeeds(join(dataDir, "gtfs"), nextDir);

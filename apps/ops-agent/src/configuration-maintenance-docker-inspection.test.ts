@@ -69,7 +69,10 @@ function fixture(volumes = 3, secrets = 1, configs = 1) {
     State: { Status: "running", Running: true },
     Config: {
       Image: spec.image,
-      Labels: { "com.docker.compose.config-hash": configHash },
+      Labels: {
+        "com.docker.compose.config-hash": configHash,
+        "com.docker.compose.version": "5.7.2",
+      },
       Env: [],
     },
     Mounts: [
@@ -127,6 +130,7 @@ function fixture(volumes = 3, secrets = 1, configs = 1) {
       containers: [container],
       signal: new AbortController().signal,
       execFile: async (_file, args) => {
+        if (args.join(" ") === "compose version --short") return { stdout: "5.7.2", stderr: "" };
         if (args[0] === "compose" && args.includes("--format"))
           return { stdout: JSON.stringify(compose), stderr: "" };
         if (args[0] === "compose" && args.includes("--hash"))
@@ -156,6 +160,12 @@ function fixture(volumes = 3, secrets = 1, configs = 1) {
     },
   };
 }
+
+it("refuses to attest a replacement with an incomparable Compose hash", async () => {
+  const f = fixture();
+  f.observed.Config.Labels["com.docker.compose.version"] = "5.6.1";
+  await expect(f.inspect()).rejects.toThrow(/hash unavailable/);
+});
 
 it("retains a bounded digest of all 512 verified mounts, including secret/config contents", async () => {
   const f = fixture(256, 128, 128),

@@ -215,7 +215,7 @@ export async function resolvePublicConnectionAddresses(
 ): Promise<FetchConnectionAddress[]> {
   validatePublicUrl(url.toString());
   throwIfAborted(signal);
-  const resolution = resolvePublicHostOrThrow(url.hostname);
+  const resolution = resolvePublicAddresses(url.hostname);
   return signal ? abortable(resolution, signal) : resolution;
 }
 
@@ -381,7 +381,7 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
   const remainingOperationMs = Math.max(1, operationDeadlineAt - Date.now());
   const timeoutSignal = AbortSignal.timeout(remainingOperationMs);
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeoutSignal]) : timeoutSignal;
-  await abortable(resolvePublicHostOrThrow(opts.url.hostname), signal);
+  await abortable(resolvePublicAddresses(opts.url.hostname), signal);
   const pinnedTransport = createPinnedFetchTransport();
 
   const fetchOpts: FetchWithRedirectsOptions = {
@@ -397,7 +397,7 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
     resolveConnectionAddresses: async (nextUrl) => {
       throwIfAborted(signal);
       assertAllowedDownloadUrl(nextUrl);
-      return abortable(resolvePublicHostOrThrow(nextUrl.hostname), signal);
+      return abortable(resolvePublicAddresses(nextUrl.hostname), signal);
     },
     pinnedFetchImplementation: pinnedTransport.fetch,
     releaseResponse: (response, options) =>
@@ -576,7 +576,10 @@ export interface SafeFetchJsonOptions {
    * Hostnames (exact or "*.suffix") permitted to resolve to a private address.
    * Defaults to none. Transit and mobility feed downloads opt in to the
    * operator's feed mirrors by passing `privateFeedHostAllowlist()`; other
-   * callers must not, because that setting covers feed mirrors only.
+   * callers must not, because that setting covers feed mirrors only. The
+   * second permitted caller is the operator-configured notification webhook
+   * (`safePostJson`), which passes only its own URL's host: an administrator
+   * entered that URL, and a self-hosted receiver commonly runs on the LAN.
    */
   allowPrivateHosts?: string[];
   /**
@@ -632,20 +635,6 @@ export interface SafeStatusResponse {
   status: number;
   headers: Headers;
   finalUrl: string;
-}
-
-/**
- * Resolve `hostname` and reject private targets, rethrowing without the
- * resolved IP so an operator-facing error never echoes an internal address.
- */
-async function resolvePublicHostOrThrow(hostname: string): Promise<FetchConnectionAddress[]> {
-  try {
-    return await resolvePublicAddresses(hostname);
-  } catch {
-    throw new Error(
-      `URL host "${hostname}" is not allowed (private, internal, or unresolvable address)`,
-    );
-  }
 }
 
 /**
@@ -718,7 +707,7 @@ interface SafeFetchResponseContext {
 
 async function consumeSafeFetchResponse<T>(
   url: string,
-  opts: SafeFetchJsonOptions,
+  opts: SafeFetchJsonOptions & { returnRedirects?: boolean },
   consume: (context: SafeFetchResponseContext) => Promise<T>,
   statusPolicy?: Pick<SafeFetchStatusOptions, "allowDispatch" | "allowRedirectFrom">,
 ): Promise<T> {
@@ -805,6 +794,7 @@ async function consumeSafeFetchResponse<T>(
       method: opts.method,
       body: opts.body,
       maxRedirects,
+      returnRedirects: opts.returnRedirects,
       timeoutMs: Math.max(1, operationDeadlineAt - Date.now()),
       signal: operationSignal,
       cleanupDeadlineAt: operationDeadlineAt,
@@ -849,7 +839,7 @@ async function consumeSafeFetchResponse<T>(
       signal: operationSignal,
       cancelBody: () => cancelUnconsumedBody(operationDeadlineAt),
       openBodyReader: () => {
-        if (!response?.body) throw new Error(`Empty response body for ${finalUrl}`);
+        if (!response?.body) throw new Error(`Empty response body from ${finalHostname}`);
         if (reader) throw new Error("Response body reader already acquired");
         reader = response.body.getReader();
         return reader;
@@ -909,6 +899,77 @@ export async function safeFetchStatus(
   );
 }
 
+export type SafePostErrorCode = "timeout" | "refused" | "dns";
+
+/**
+ * A failed `safePostJson`, by class only. The URL can carry a secret (a
+ * webhook token), so neither the message nor a cause ever includes it.
+ */
+export class SafePostError extends Error {
+  constructor(readonly code: SafePostErrorCode) {
+    super(`Webhook request failed: ${code}`);
+    this.name = "SafePostError";
+  }
+}
+
+export interface SafePostJsonOptions {
+  /** Private hosts this request may reach, exact or "*.suffix"; empty for none. */
+  allowPrivateHosts: string[];
+  /** Redirects are never followed: a 3xx is returned as the status. */
+  maxRedirects: 0;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}
+
+function isTimeoutError(error: unknown): boolean {
+  for (let current = error, depth = 0; current && depth < 4; depth += 1) {
+    if (current instanceof Error && current.name === "TimeoutError") return true;
+    current = current instanceof Error ? current.cause : undefined;
+  }
+  return false;
+}
+
+/**
+ * POST a JSON body through the same pinned SSRF-safe lifecycle as
+ * `safeFetchStatus` and return only the status; the response body is canceled
+ * unread. Every failure becomes a `SafePostError` with a class code, so
+ * nothing about the URL reaches an error message or a log. A caller's own
+ * abort is rethrown as its reason.
+ */
+export async function safePostJson(
+  url: string,
+  body: unknown,
+  options: SafePostJsonOptions,
+): Promise<{ status: number }> {
+  if (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0) {
+    throw new Error("safePostJson timeoutMs must be a positive safe integer");
+  }
+  const timeout = AbortSignal.timeout(options.timeoutMs);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  try {
+    return await consumeSafeFetchResponse(
+      url,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "content-type": "application/json" },
+        allowPrivateHosts: options.allowPrivateHosts,
+        maxRedirects: 0,
+        returnRedirects: true,
+        timeoutMs: options.timeoutMs,
+        signal,
+      },
+      async ({ response }) => ({ status: response.status }),
+    );
+  } catch (error) {
+    if (options.signal?.aborted) throw options.signal.reason;
+    if (timeout.aborted || isTimeoutError(error)) throw new SafePostError("timeout");
+    if (error instanceof HttpDestinationError && error.reason === "resolution")
+      throw new SafePostError("dns");
+    throw new SafePostError("refused");
+  }
+}
+
 /**
  * Fetch and JSON-parse a URL with the same SSRF protection as `safeDownload`:
  * textual public-URL validation, DNS resolution of the initial and final host
@@ -957,7 +1018,7 @@ export async function safeFetchJsonResponse<T = unknown>(
           (!accepted.includes(contentType) &&
             !acceptedSubstrings.some((value) => contentType.includes(value)))
         ) {
-          throw new Error(`Unexpected response content type for ${finalUrl}`);
+          throw new Error(`Unexpected response content type from ${new URL(finalUrl).hostname}`);
         }
       }
 
@@ -1002,7 +1063,7 @@ export async function safeFetchJsonResponse<T = unknown>(
           finalUrl,
         };
       } catch {
-        throw new Error(`Invalid JSON response from ${finalUrl}`);
+        throw new Error(`Invalid JSON response from ${new URL(finalUrl).hostname}`);
       }
     },
   );

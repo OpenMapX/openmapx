@@ -78,9 +78,6 @@ function ServiceRequireRow({
   );
 }
 
-/** Where the platform's OSM query engine order is set. */
-const OSM_QUERY_SETTINGS_HREF = "/admin/settings/map?field=osmQuery.primaryEngine";
-
 /**
  * A capability the platform orders across every enabled provider: there is no
  * binding to choose, and several providers are not an unresolved choice.
@@ -119,7 +116,11 @@ function PlatformOrderedRequireRow({ req }: { req: RequireEntry & { capability: 
       <Alert severity="info" sx={{ flex: 1, py: 0 }}>
         <Stack sx={{ alignItems: "flex-start" }}>
           <span>{t("platformOrderedCapability")}</span>
-          <Button component={Link} href={OSM_QUERY_SETTINGS_HREF} size="small">
+          <Button
+            component={Link}
+            href="/admin/settings/map?field=osmQuery.primaryEngine"
+            size="small"
+          >
             {t("openOsmQuerySettings")}
           </Button>
         </Stack>

@@ -645,7 +645,7 @@ describe("openmapx-ext lint", () => {
     expect(nestedResult.findings[0]?.message).toMatch(/skipped.*api-report\.json/i);
   });
 
-  it("detects deprecated @openmapx/web-sdk exports and members in tsx files", async () => {
+  it.each(["tsx", "jsx"])("detects deprecated web SDK exports and members in %s", async (ext) => {
     const webReport = {
       schemaVersion: 1,
       package: "@openmapx/web-sdk",
@@ -671,14 +671,15 @@ describe("openmapx-ext lint", () => {
     const source = project({
       "tsconfig.json":
         '{"compilerOptions":{"strict":true,"module":"ESNext","moduleResolution":"Bundler","jsx":"preserve","noEmit":true},"include":["src"]}',
-      "src/web/index.tsx":
+      [`src/web/index.${ext}`]:
         'import { oldHook } from "@openmapx/web-sdk";\nexport function Layer() {\n  const map = oldHook();\n  map.oldZoom();\n  return null;\n}',
       ...sdk(webTypes, webReport, "@openmapx/web-sdk"),
     });
     const result = await runLint({ source });
+    expect(result.backendScanned).toBe(false);
     expect(result.findings.map((f) => [f.file, f.line, f.rule, f.severity])).toEqual([
-      ["src/web/index.tsx", 1, "deprecated-api", "warning"],
-      ["src/web/index.tsx", 4, "deprecated-api", "warning"],
+      [`src/web/index.${ext}`, 1, "deprecated-api", "warning"],
+      [`src/web/index.${ext}`, 4, "deprecated-api", "warning"],
     ]);
     expect(result.findings[1]?.message).toContain(
       "MapContextValue.oldZoom is deprecated since 1.0",

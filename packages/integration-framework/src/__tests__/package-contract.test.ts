@@ -4,6 +4,7 @@ import {
   chmodSync,
   closeSync,
   fstatSync,
+  fsyncSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -16,10 +17,15 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { installIntegration, packageIntegration } from "../installer";
 
 const roots: string[] = [];
+
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, fsyncSync: vi.fn(fs.fsyncSync) };
+});
 
 function sourceTree(): string {
   const directory = mkdtempSync(join(tmpdir(), "openmapx-package-src-"));
@@ -101,6 +107,7 @@ function treeDigest(directory: string): string {
 }
 
 afterEach(async () => {
+  vi.mocked(fsyncSync).mockReset();
   const { rm } = await import("node:fs/promises");
   await Promise.all(roots.splice(0).map((r) => rm(r, { recursive: true, force: true })));
 });
@@ -262,6 +269,8 @@ describe("integration packaging contract", () => {
   });
 
   it("counts a preview below assets/ that the asset pattern does not collect", async () => {
+    // Exercise actual extraction at the asset limit without 512 disk flushes.
+    vi.mocked(fsyncSync).mockImplementation(() => undefined);
     const source = sourceTree();
     const file = join(source, "manifest.json");
     writeFileSync(

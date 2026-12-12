@@ -34,10 +34,13 @@ export const adminSettingSchema = z.strictObject({
   /** The API could not reload the live OSM query settings. */
   dispatchReadFailed: z.literal(true).optional(),
 });
+export const ADMIN_SETTINGS_GROUP_NOTICES = ["mail-not-configured"] as const;
 export const adminSettingsGroupSchema = z.strictObject({
   id: z.string(),
   label: z.string(),
   settings: z.array(adminSettingSchema),
+  /** Conditions the editor shows beside the group, such as mail missing for email alerts. */
+  notices: z.array(z.enum(ADMIN_SETTINGS_GROUP_NOTICES)).optional(),
 });
 export const adminSettingsSchema = z.strictObject({ groups: z.array(adminSettingsGroupSchema) });
 export const adminSettingsUpdatedSchema = z.strictObject({
@@ -53,6 +56,11 @@ export const adminTestEmailSentSchema = z.strictObject({
 const decimal = z.string().regex(/^\d{1,16}$/);
 const filterText = z.string().max(256);
 export const adminLogsQuerySchema = z.object({
+  /**
+   * `memory`: every level since the API last started. `stored`: the warnings
+   * and errors kept in the database for the log retention period.
+   */
+  store: z.enum(["memory", "stored"]).default("memory"),
   level: filterText.optional(),
   source: filterText.optional(),
   search: filterText.optional(),

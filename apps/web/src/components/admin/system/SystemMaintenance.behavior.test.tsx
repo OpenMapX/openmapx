@@ -16,7 +16,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("keeps a queued update blocking Diagnostics across topic remounts", async () => {
+it("keeps a queued update blocking another update across remounts", async () => {
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     if (init?.method === "POST") return Response.json({ ok: true, jobId: "check-job" });
     if (input.includes("/check-job?source=application"))
@@ -33,10 +33,10 @@ it("keeps a queued update blocking Diagnostics across topic remounts", async () 
     });
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = (section: "updates" | "diagnostics") => (
+  const view = (key: string) => (
     <QueryClientProvider client={client}>
       <SystemMaintenanceProvider>
-        <SystemMaintenance key={section} section={section} />
+        <SystemMaintenance key={key} section="updates" />
       </SystemMaintenanceProvider>
     </QueryClientProvider>
   );
@@ -46,9 +46,8 @@ it("keeps a queued update blocking Diagnostics across topic remounts", async () 
   );
   fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
   await screen.findByText("running");
-  mounted.rerender(view("diagnostics"));
-  expect(await screen.findByRole("button", { name: "Run diagnostics" })).toBeDisabled();
-  expect(screen.queryByRole("button", { name: "Check for updates" })).toBeNull();
+  mounted.rerender(view("remounted"));
+  expect(await screen.findByRole("button", { name: "Check for updates" })).toBeDisabled();
   expect(screen.getByRole("link", { name: /View job/ })).toHaveAttribute(
     "href",
     expect.stringContaining("job=check-job"),
@@ -200,7 +199,11 @@ it("keeps host instructions after a raced apply failure and clears them after a 
       expect(screen.getByRole("alert")).toHaveTextContent("Host update required"),
     );
     expect(screen.getByRole("alert")).toHaveTextContent("previous agent keeps running");
-    expect(screen.getByRole("alert")).toHaveTextContent("Inspect Activity and host diagnostics");
+    expect(screen.getByRole("alert")).toHaveTextContent("Inspect Activity and the Health page");
+    expect(screen.getByRole("link", { name: "Health" })).toHaveAttribute(
+      "href",
+      "/admin/system/health",
+    );
     expect(screen.queryByRole("button", { name: "Copy commands" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Update OpenMapX" })).toBeDisabled();
     // The failed job is no longer tracked, but its instructions remain visible.
@@ -482,9 +485,9 @@ it("does not present a host-unavailable 409 as an active operation", async () =>
 it("keeps each action's wait and feedback independent when another action is rejected", async () => {
   vi.useFakeTimers();
   const posts: string[] = [];
-  const diagnosticsResponses = [
+  const convergeResponses = [
     tooManyRequests({ "Retry-After": "5" }, { retryAfter: 5 }),
-    Response.json({ ok: true, jobId: "diagnostics-job" }),
+    Response.json({ ok: true, jobId: "converge-job" }),
   ];
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const url = String(input);
@@ -492,21 +495,26 @@ it("keeps each action's wait and feedback independent when another action is rej
       posts.push(url.slice(url.lastIndexOf("/system/") + 8));
       return url.endsWith("/updates/check")
         ? tooManyRequests({ "Retry-After": "30" }, { retryAfter: 30 })
-        : (diagnosticsResponses.shift() ?? Response.json({ ok: true, jobId: "diagnostics-job" }));
+        : (convergeResponses.shift() ?? Response.json({ ok: true, jobId: "converge-job" }));
     }
-    if (url.includes("/diagnostics-job?source=application")) {
+    if (url.includes("/converge-job?source=application")) {
       return Response.json(
-        job({ id: "diagnostics-job", status: "succeeded", error: null, cancelable: false }),
+        job({ id: "converge-job", status: "succeeded", error: null, cancelable: false }),
       );
     }
-    return Response.json({ deployment: readyDeployment, release: {}, images: [] });
+    return Response.json({
+      deployment: readyDeployment,
+      release: {},
+      images: [],
+      drift: { count: 1 },
+    });
   });
   const client = renderMaintenance();
   try {
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Run diagnostics" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     await settle();
     // Both rejections stay visible, each with its own wait.
     const alertText = () => screen.getAllByRole("alert").map((alert) => alert.textContent);
@@ -515,16 +523,16 @@ it("keeps each action's wait and feedback independent when another action is rej
       expect.stringContaining("5 seconds"),
     ]);
     expect(screen.getByRole("button", { name: "Check for updates" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Run diagnostics" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
 
     // The shorter wait ends; the longer one is untouched.
     await settle(5_100);
-    expect(screen.getByRole("button", { name: "Run diagnostics" })).not.toBeDisabled();
+    expect(screen.getByRole("button", { name: "Apply" })).not.toBeDisabled();
     expect(screen.getByRole("button", { name: "Check for updates" })).toBeDisabled();
     expect(alertText()[0]).toContain("30 seconds");
 
     // Submitting the other action does not erase the pending wait or its feedback.
-    fireEvent.click(screen.getByRole("button", { name: "Run diagnostics" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     await settle();
     expect(screen.getByRole("button", { name: "Check for updates" })).toBeDisabled();
     expect(screen.getAllByRole("alert")).toHaveLength(1);
@@ -535,7 +543,7 @@ it("keeps each action's wait and feedback independent when another action is rej
     expect(screen.getByRole("button", { name: "Check for updates" })).not.toBeDisabled();
     await settle(30_000);
     // Nothing was ever resubmitted automatically.
-    expect(posts).toEqual(["updates/check", "diagnostics", "diagnostics"]);
+    expect(posts).toEqual(["updates/check", "converge", "converge"]);
   } finally {
     cleanup();
     client.clear();
@@ -562,7 +570,6 @@ it("shows a rejected check without tracking a job and re-enables only that actio
     expect(screen.getByRole("alert")).toHaveTextContent("Too many requests");
     expect(screen.getByRole("alert")).toHaveTextContent("12 seconds");
     expect(screen.getByRole("button", { name: "Check for updates" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Run diagnostics" })).not.toBeDisabled();
     expect(screen.queryByText("cancel pending")).not.toBeInTheDocument();
     await settle(12_500);
     expect(screen.getByRole("button", { name: "Check for updates" })).not.toBeDisabled();
@@ -587,9 +594,9 @@ it("clears the retry timer when the page is disposed during a wait", async () =>
   const cleared = vi.spyOn(globalThis, "clearTimeout");
   try {
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "Run diagnostics" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
     await settle();
-    expect(screen.getByRole("button", { name: "Run diagnostics" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Check for updates" })).toBeDisabled();
     const { calls, results } = (
       timers as unknown as { mock: { calls: unknown[][]; results: { value: unknown }[] } }
     ).mock;

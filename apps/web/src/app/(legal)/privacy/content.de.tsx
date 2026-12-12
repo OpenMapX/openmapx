@@ -1108,6 +1108,12 @@ export default function PrivacyContentDe({
           <li>
             <Typography>Zwei-Faktor-Authentifizierungscodes</Typography>
           </li>
+          <li>
+            <Typography>
+              Betriebshinweise an Administratorkonten, wenn diese Instanz Aufmerksamkeit erfordert
+              (nur die Dringlichkeit und ein kurzer Titel jedes Problems)
+            </Typography>
+          </li>
         </ul>
         {(() => {
           const email = disclosures.find((d) => d.type === "email");

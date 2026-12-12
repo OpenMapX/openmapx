@@ -335,6 +335,8 @@ describe("restore test item", () => {
     const item = raised(result, VERIFY_FAILED);
     expect(item).toMatchObject({
       clearance: "acknowledge",
+      code: VERIFY_FAILED,
+      params: { reason: "failed" },
       occurrenceRef: T,
       severity: "critical",
       source: BACKUP_ATTENTION_SOURCE,
@@ -762,6 +764,8 @@ describe("evaluateBackupAttention", () => {
     ]);
     for (const item of result.raise) {
       expect(item.key).toMatch(ATTENTION_KEY_PATTERN);
+      expect(item.code).toBe(item.key.split(":")[0]);
+      expect(item.params).toEqual(expect.any(Object));
       expect(() => attentionInputSchema.parse(item)).not.toThrow();
       expect(item).toMatchObject({
         source: BACKUP_ATTENTION_SOURCE,

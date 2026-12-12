@@ -34,6 +34,56 @@ describe("MOTIS planner request mapping", () => {
     planMock.mockReset().mockResolvedValue(response());
   });
 
+  it("reports an unusable primary response to the orchestrator and accepts a valid empty timetable", async () => {
+    const run = () =>
+      planTrip(instance, 1, 2, 3, 4, "2026-07-15", "10:00:00", false, 3, { throwOnError: true });
+    planMock.mockResolvedValueOnce({
+      error: { message: "offline" },
+      response: { ok: false, status: 503 },
+    });
+    await expect(run()).rejects.toThrow();
+    await expect(run()).resolves.toBeNull();
+  });
+
+  it("separates unusable plan rows from mixed results and unrequested direct walks", async () => {
+    const run = () =>
+      planTrip(instance, 1, 2, 3, 4, "2026-07-15", "10:00:00", false, 3, { throwOnError: true });
+    const { from, to } = response().data;
+    const journey = (destination: object) => ({
+      startTime: "2026-07-15T10:00:00Z",
+      endTime: "2026-07-15T10:15:00Z",
+      duration: 900,
+      transfers: 0,
+      legs: [
+        {
+          mode: "BUS",
+          from,
+          to: destination,
+          duration: 900,
+          startTime: "2026-07-15T10:00:00Z",
+          endTime: "2026-07-15T10:15:00Z",
+        },
+      ],
+    });
+    const invalid = journey({ name: "missing coordinates" });
+    const valid = journey(to);
+    planMock.mockResolvedValueOnce({
+      data: { ...response().data, itineraries: [{ ...valid, legs: [] }] },
+    });
+    await expect(run()).rejects.toThrow("no usable itineraries");
+    planMock.mockResolvedValueOnce({ data: { ...response().data, itineraries: [invalid] } });
+    await expect(run()).rejects.toThrow();
+    planMock.mockResolvedValueOnce({ data: { ...response().data, itineraries: [invalid, valid] } });
+    expect((await run())?.itineraries).toHaveLength(1);
+    planMock.mockResolvedValueOnce({
+      data: {
+        ...response().data,
+        direct: [{ ...valid, legs: valid.legs.map((leg) => ({ ...leg, mode: "WALK" })) }],
+      },
+    });
+    expect((await run())?.itineraries).toHaveLength(0);
+  });
+
   it("maps bounded controls and scoped rental filters without weakening return constraints", async () => {
     await planTrip(instance, 1, 2, 3, 4, "2026-07-15", "10:00:00", false, 3, {
       modes: ["BUS"],

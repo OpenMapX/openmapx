@@ -37,6 +37,7 @@ function parseSse(body: string): ParsedFrame[] {
 function jobRow(overrides: Record<string, unknown> = {}) {
   return {
     source: "application",
+    initiator: null,
     id: "0193e4a0-0000-7000-8001-000000000001",
     type: "data.operation.run",
     status: "running",

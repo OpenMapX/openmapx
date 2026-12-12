@@ -40,7 +40,7 @@ describe("buildOtpGraph", () => {
     const graphDir = join(tmp, "infra", "docker", "data", OTP_GRAPH_DIR);
     const runner: CommandRunner = async (command, args, opts) => {
       calls.push({ command, args, cwd: opts.cwd });
-      writeFileSync(join(`${graphDir}.next`, OTP_GRAPH_FILENAME), "GRAPH");
+      if (args[0] === "run") writeFileSync(join(`${graphDir}.next`, OTP_GRAPH_FILENAME), "GRAPH");
     };
 
     const result = await buildOtpGraph({
@@ -55,10 +55,13 @@ describe("buildOtpGraph", () => {
     expect(result.graphPath).toBe(join(graphDir, OTP_GRAPH_FILENAME));
     expect(result.gtfsFeeds).toEqual([join(graphDir, "feed.gtfs.zip")]);
     expect(existsSync(result.graphPath)).toBe(true);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.cwd).toBe(join(tmp, "infra", "docker"));
-    expect(calls[0]?.args).toEqual([
+    // The image is inspected before the run, which never pulls.
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.args).toEqual(["image", "inspect", "opentripplanner/opentripplanner:2.10.0"]);
+    expect(calls[1]?.cwd).toBe(join(tmp, "infra", "docker"));
+    expect(calls[1]?.args).toEqual([
       "run",
+      "--pull=never",
       "--rm",
       "--name",
       "openmapx-build-otp",
@@ -86,11 +89,12 @@ describe("buildOtpGraph", () => {
         image: "opentripplanner/opentripplanner:2.10.0",
         runner: async (_command, args) => {
           calls.push(args);
-          writeFileSync(join(`${graphDir}.next`, OTP_GRAPH_FILENAME), "GRAPH");
+          if (args[0] === "run")
+            writeFileSync(join(`${graphDir}.next`, OTP_GRAPH_FILENAME), "GRAPH");
         },
       });
       expect(result.javaToolOptions).toBe("-Xmx10g");
-      expect(calls[0]).toContain("JAVA_TOOL_OPTIONS=-Xmx10g");
+      expect(calls[1]).toContain("JAVA_TOOL_OPTIONS=-Xmx10g");
     } finally {
       delete process.env[OTP_BUILD_JAVA_TOOL_OPTIONS_ENV];
     }

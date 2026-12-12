@@ -24,8 +24,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
+import { selectTransitMapPreview } from "@/integration-api/map/useTransitItineraryOnMap";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { PRIMARY_BLUE_HEX } from "@/integration-api/runtime/theme";
+import { positionBounds } from "@/lib/positionBounds";
 import { ROUTE_COLORS, ROUTE_WIDTHS } from "@/lib/routeStyle";
 import { shouldRefineLegGeometry } from "./legGeometryRefine";
 import { TransitWalkRouteLayer } from "./TransitWalkRouteLayer";
@@ -43,7 +45,7 @@ const POINTS_LAYER_ID = "transit-itinerary-points";
 
 // One line feature per leg; refined trip geometry replaces the inline one when available.
 function legLineFeatures(
-  itinerary: TripItinerary,
+  itinerary: Pick<TripItinerary, "legs">,
   legGeometries: Record<string, GeoJSONLineString>,
 ): GeoJSON.FeatureCollection {
   return {
@@ -53,7 +55,10 @@ function legLineFeatures(
       const color = isStreet
         ? (MODE_COLORS[leg.mode] ?? "#757575")
         : routeColor({ color: leg.route?.color, mode: leg.mode }, PRIMARY_BLUE_HEX);
-      const geometry = (leg.tripId ? legGeometries[leg.tripId] : undefined) ?? leg.geometry;
+      const geometry =
+        (leg.tripId
+          ? legGeometries[JSON.stringify([leg.tripId, leg.from.stopId, leg.to.stopId])]
+          : undefined) ?? leg.geometry;
 
       return {
         type: "Feature" as const,
@@ -75,7 +80,7 @@ function legLineFeatures(
 }
 
 // Every leg's boarding point plus the final destination.
-function transferPointFeatures(itinerary: TripItinerary): GeoJSON.FeatureCollection {
+function transferPointFeatures(itinerary: Pick<TripItinerary, "legs">): GeoJSON.FeatureCollection {
   const features: Array<{
     type: "Feature";
     properties: { name: string; _mapAttributions: string };
@@ -200,17 +205,13 @@ function transitItineraryGroup(
 
 export function TransitItineraryLayer() {
   const { mapReady, fitBounds } = useMap();
-  const { mode, transitItineraries, activeItineraryIndex } = useDirectionsStore();
+  const preview = selectTransitMapPreview(useDirectionsStore());
   const navActive = useNavigationStore(
     (s) => s.status !== "idle" && s.status !== "arrived" && s.kind === "transit",
   );
   const navLegIndex = useNavigationStore((s) => s.transitProgress?.currentLegIndex ?? 0);
   const navItinerary = useNavigationStore((s) => s.itinerary);
-  const candidate = navActive
-    ? navItinerary
-    : mode === "transit"
-      ? transitItineraries[activeItineraryIndex]
-      : undefined;
+  const candidate = navActive ? navItinerary : preview;
   const itinerary = candidate && candidate.legs.length > 0 ? candidate : null;
   const activeWalk =
     navActive &&
@@ -227,14 +228,11 @@ export function TransitItineraryLayer() {
   );
 
   // Refined per-leg geometries fetched lazily from /leg-geometry after the
-  // itinerary is selected. Keyed by tripId; replaces stopovers geometry when available.
+  // itinerary is selected. A trip can appear in more than one section of a chain.
   const [legGeometries, setLegGeometries] = useState<Record<string, GeoJSONLineString>>({});
   // Track the fetch generation so stale responses from a previous itinerary are discarded.
   const fetchGenRef = useRef(0);
-  // Track which (itinerary list, index) pair has already had bounds fitted.
-  // Keying on the list reference catches new searches that reset the index back
-  // to 0, which a bare index comparison would miss.
-  const fittedRef = useRef<{ list: typeof transitItineraries; index: number } | null>(null);
+  const fittedRef = useRef<typeof itinerary>(null);
 
   // A native restore can have no directions preview. Refine exactly the
   // displayed trips, retaining results across equivalent full snapshots.
@@ -260,7 +258,7 @@ export function TransitItineraryLayer() {
           );
           const geo = env.data;
           if (fetchGenRef.current === gen && geo?.coordinates?.length >= 2)
-            setLegGeometries((prev) => ({ ...prev, [tripId]: geo }));
+            setLegGeometries((prev) => ({ ...prev, [JSON.stringify([tripId, from, to])]: geo }));
         } catch {
           /* Keep the captured inline geometry. */
         }
@@ -289,33 +287,22 @@ export function TransitItineraryLayer() {
     ),
   );
 
-  // Fit bounds only when the itinerary set or selected index changes, not when
-  // refined leg geometry arrives. Comparing the list reference catches new
-  // searches that reset the index to 0 (a bare index check would miss them).
+  // Fit each new preview once, without refitting as individual shapes arrive.
   useEffect(() => {
-    if (!mapReady || !itinerary || navActive) return;
-    const alreadyFitted =
-      fittedRef.current?.list === transitItineraries &&
-      fittedRef.current?.index === activeItineraryIndex;
-    if (alreadyFitted) return;
-    fittedRef.current = { list: transitItineraries, index: activeItineraryIndex };
-    const allCoords: [number, number][] = [];
-    for (const leg of itinerary.legs) {
-      for (const coord of leg.geometry.coordinates) {
-        allCoords.push(coord);
-      }
-    }
-    if (allCoords.length < 2) return;
-    const lngs = allCoords.map((c) => c[0]);
-    const lats = allCoords.map((c) => c[1]);
-    fitBounds(
-      [
-        [Math.min(...lngs), Math.min(...lats)],
-        [Math.max(...lngs), Math.max(...lats)],
-      ],
-      80,
-    );
-  }, [mapReady, itinerary, transitItineraries, activeItineraryIndex, fitBounds, navActive]);
+    if (!mapReady || navActive || fittedRef.current === itinerary) return;
+    fittedRef.current = itinerary;
+    if (!itinerary) return;
+    const coords = itinerary.legs.flatMap((leg) => leg.geometry.coordinates);
+    const bounds = coords.length > 1 ? positionBounds(coords) : null;
+    if (bounds)
+      fitBounds(
+        [
+          [bounds.west, bounds.south],
+          [bounds.east, bounds.north],
+        ],
+        80,
+      );
+  }, [mapReady, itinerary, fitBounds, navActive]);
 
   return <TransitWalkRouteLayer leg={activeWalk} legIndex={navLegIndex} />;
 }

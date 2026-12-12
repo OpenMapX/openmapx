@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchWithRedirects } from "../http/fetchWithRedirects.js";
+import { type FetchImplementation, fetchWithRedirects } from "../http/fetchWithRedirects.js";
 import { createPinnedFetchTransport } from "../http/pinned-fetch.js";
 
 afterEach(() => {
@@ -44,6 +44,23 @@ async function flushTasks(): Promise<void> {
 }
 
 describe("fetchWithRedirects", () => {
+  it("reports only the host when a nonnumeric redirect limit skips the loop", async () => {
+    await expect(
+      fetchWithRedirects("https://api.test/private?key=fixture", { maxRedirects: Number.NaN }),
+    ).rejects.toThrow(/^Too many redirects while fetching from api\.test$/);
+  });
+
+  it.each([true, false])("omits sensitive URLs when redirect validation returns %s", async (ok) => {
+    const url = "https://api.test/private?key=fixture";
+    await expect(
+      fetchWithRedirects(url, {
+        fetchImplementation: async () => Response.redirect(url),
+        maxRedirects: 0,
+        validateRedirectUrl: () => ok,
+      }),
+    ).rejects.toThrow(/^(Too many redirects|Redirect target rejected)[^?]*api\.test$/);
+  });
+
   it("follows non-standard 203 redirects when explicitly enabled", async () => {
     const fetchMock = vi
       .fn()
@@ -703,5 +720,51 @@ describe("fetchWithRedirects", () => {
     } finally {
       process.off("unhandledRejection", observeUnhandled);
     }
+  });
+});
+
+describe("fetchWithRedirects returnRedirects", () => {
+  const FIRST = "https://origin.test/hook";
+  const SECOND = "https://elsewhere.test/next";
+  const redirecting = () =>
+    vi.fn<FetchImplementation>(async (input) =>
+      String(input) === FIRST
+        ? new Response(null, { status: 302, headers: { location: SECOND } })
+        : new Response("done", { status: 200 }),
+    );
+
+  it("returns a redirect as it is and never requests its Location", async () => {
+    const fetchImplementation = redirecting();
+    const response = await fetchWithRedirects(FIRST, {
+      fetchImplementation,
+      maxRedirects: 0,
+      returnRedirects: true,
+    });
+    expect(response.status).toBe(302);
+    expect(fetchImplementation).toHaveBeenCalledOnce();
+    expect(fetchImplementation.mock.calls[0]?.[0]).toBe(FIRST);
+  });
+
+  it("keeps the option out of the request handed to the transport", async () => {
+    const fetchImplementation = redirecting();
+    await fetchWithRedirects(FIRST, { fetchImplementation, returnRedirects: true, method: "POST" });
+    const init = fetchImplementation.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(init).not.toHaveProperty("returnRedirects");
+    expect(init).toMatchObject({ method: "POST", redirect: "manual" });
+  });
+
+  it("still follows a redirect without the option", async () => {
+    const fetchImplementation = redirecting();
+    const response = await fetchWithRedirects(FIRST, { fetchImplementation });
+    expect(response.status).toBe(200);
+    expect(fetchImplementation.mock.calls.map(([input]) => String(input))).toEqual([FIRST, SECOND]);
+  });
+
+  it("still refuses a redirect at zero hops without the option", async () => {
+    const fetchImplementation = redirecting();
+    await expect(
+      fetchWithRedirects(FIRST, { fetchImplementation, maxRedirects: 0 }),
+    ).rejects.toThrow(/Too many redirects/);
+    expect(fetchImplementation).toHaveBeenCalledOnce();
   });
 });

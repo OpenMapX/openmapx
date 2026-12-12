@@ -10,7 +10,13 @@ vi.mock("../ops-client", () => ({
   executeAndWait: inspect,
 }));
 vi.mock("../service-registry", () => ({ getServiceRegistry: () => ({ list }) }));
-const { readServiceInventory } = await import("../service-inventory");
+const { readServiceInventory: readSharedInventory } = await import("../service-inventory");
+const { resetAgentReadCacheForTests } = await import("../agent-read-cache");
+/** Each read in these cases asks the agent afresh; the shared read has its own case. */
+const readServiceInventory = () => {
+  resetAgentReadCacheForTests();
+  return readSharedInventory();
+};
 const { hostControlConfigured, isSelfHostedDeployment } = await import("../deployment-mode");
 afterEach(() => vi.unstubAllEnvs());
 it("keeps known rows unknown and every action unavailable on acquisition failure", async () => {
@@ -18,7 +24,7 @@ it("keeps known rows unknown and every action unavailable on acquisition failure
   inspect.mockRejectedValue(new Error("unavailable"));
   const result = await readServiceInventory();
   expect(result.acquisition).toEqual({ state: "unavailable", reason: "ops_unavailable" });
-  expect(result.summary).toEqual({ running: 0, stopped: 0, unknown: 2, total: 2 });
+  expect(result.summary).toEqual({ running: 0, stopped: 0, unverified: 0, unknown: 2, total: 2 });
   for (const service of result.services) {
     expect(service.status).toBe("unknown");
     expect(Object.keys(service.actions)).toHaveLength(SERVICE_ACTIONS.length);
@@ -33,11 +39,24 @@ it("distinguishes successful empty inventory from a failure and preserves unknow
     summary: { stopped: 1, unknown: 0 },
     services: [{ status: "not-running" }],
   });
+  inspect.mockResolvedValue({ services: [{ serviceId: "motis", state: "unverified" }] });
+  expect((await readServiceInventory()).summary).toMatchObject({ stopped: 0, unverified: 1 });
   inspect.mockResolvedValue({ services: [{ serviceId: "motis", state: "unknown" }] });
   expect(await readServiceInventory()).toMatchObject({
     acquisition: { state: "available" },
     summary: { stopped: 0, unknown: 1 },
     services: [{ status: "unknown" }],
+  });
+});
+it.each(["created", "restarting", "paused", "stopped"])("counts %s as stopped", async (state) => {
+  list.mockReturnValue([serviceFixture("motis")]);
+  inspect.mockResolvedValue({ services: [{ serviceId: "motis", state }] });
+  expect((await readServiceInventory()).summary).toEqual({
+    running: 0,
+    stopped: 1,
+    unverified: 0,
+    unknown: 0,
+    total: 1,
   });
 });
 it("takes a running container's health from the service inspection, and unknown otherwise", async () => {
@@ -146,4 +165,14 @@ it("passes the agent's runtime facts through and shows an unverified container",
     startedAt: null,
     drift: null,
   });
+});
+
+it("shares one agent inspection between requests that arrive together", async () => {
+  resetAgentReadCacheForTests();
+  list.mockReturnValue([serviceFixture("motis")]);
+  inspect.mockClear();
+  inspect.mockResolvedValue({ services: [] });
+  await Promise.all([readSharedInventory(), readSharedInventory()]);
+  await readSharedInventory();
+  expect(inspect).toHaveBeenCalledTimes(1);
 });

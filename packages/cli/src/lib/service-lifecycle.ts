@@ -96,6 +96,7 @@ export async function runCliServiceLifecycle(options: {
   const { assertCliDeploymentSecrets } = await import("./deployment-secret-policy");
   const { renderComposeWithWriter } = await import("../commands/compose");
   const { dockerComposeStream, dockerCompose } = await import("./docker");
+  const { ensureComposeImages, pullComposeImages } = await import("./image-acquisition");
   const release = await import("./release");
   const { API_SERVICE_ID, migrateBeforeApiUpdate } = await import("./api-migrations");
   const paths = repoPaths();
@@ -145,6 +146,22 @@ export async function runCliServiceLifecycle(options: {
         "Coordinator maintenance required before service creation",
       );
     return dependencies;
+  };
+  /**
+   * Makes every image a start or recreate runs present before its first
+   * Compose effect: the dependencies', which Compose starts with theirs, and
+   * the selected services', which it starts on their own.
+   */
+  const ensureStartImages = async (
+    { healthy, started }: Dependencies,
+    selected: readonly string[],
+    signal?: AbortSignal,
+  ) => {
+    const loaded = registry.list();
+    const dependencyIds = [...healthy, ...started];
+    if (dependencyIds.length)
+      await ensureComposeImages(dependencyIds, { withDependencies: true, loaded, signal });
+    await ensureComposeImages(selected, { withDependencies: false, loaded, signal });
   };
   // A start or recreate replaces no service but the selected ones and never
   // runs their old containers. Compose would also replace each dependency
@@ -464,12 +481,15 @@ export async function runCliServiceLifecycle(options: {
     async pull(selected, signal) {
       const conflict = "Lifecycle configuration revision conflict";
       await beforeDockerEffect(expected, conflict, signal);
-      const code = await dockerComposeStream(["pull", ...selected]);
-      if (code !== 0)
+      try {
+        await pullComposeImages(selected, { loaded: registry.list(), signal });
+      } catch (error) {
+        if (!(error instanceof services.ImagePullError)) throw error;
         throw new ServiceLifecycleCommandError(
-          code,
-          "Image pull failed; refusing to recreate services",
+          1,
+          `Image pull failed; refusing to recreate services: ${error.message}`,
         );
+      }
       await withWriterStep(async (owned) => {
         assertConfigurationUnchanged(expected, conflict);
         await checkpoint(owned, { phase: "pulled" });
@@ -513,6 +533,11 @@ export async function runCliServiceLifecycle(options: {
         if (!(await ready())) {
           if (coordinatorMode !== "ensure-running")
             throw Error("Configuration coordinator unavailable");
+          await ensureComposeImages(["data-manager"], {
+            withDependencies: true,
+            loaded: registry.list(),
+            signal,
+          });
           await beforeDockerEffect(rendered.revisionId, conflict, signal);
           const code = await dockerComposeStream(["up", "-d", "--no-recreate", "data-manager"]);
           if (code !== 0)
@@ -547,6 +572,8 @@ export async function runCliServiceLifecycle(options: {
       const revisionId = committedRevisionId();
       const conflict = "Lifecycle generation changed before recreation";
       const dependencies = await assertNativeCreation();
+      // Before the migration stops the API: a missing image changes nothing.
+      await ensureStartImages(dependencies, selected, signal);
       if (selected.includes(API_SERVICE_ID)) {
         await beforeDockerEffect(revisionId, conflict, signal);
         const migrationCode = await migrateBeforeApiUpdate({ deps: !noDeps });
@@ -643,6 +670,7 @@ export async function runCliServiceLifecycle(options: {
         const revisionId = committedRevisionId();
         const dependencies = await assertNativeCreation();
         const conflict = "Lifecycle generation changed before Start";
+        await ensureStartImages(dependencies, ids);
         await beforeDockerEffect(revisionId, conflict);
         await startDependencies(dependencies, revisionId, conflict, "Service Start failed");
         const code = await dockerComposeStream([

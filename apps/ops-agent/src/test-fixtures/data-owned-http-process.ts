@@ -54,15 +54,41 @@ const held = new Promise<void>((resolve) => {
 let effects = 0;
 let validations = 0;
 const send = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`);
+const loaded: coreServices.LoadedService[] = ["motis", "motis-feed-proxy"].map((id) => ({
+  manifest: {
+    id,
+    name: id,
+    version: "1.0.0",
+    quality: "built-in",
+    container: { image: `registry.test/${id}`, tag: "1" },
+  },
+  directory: root,
+  enabled: true,
+  isBuiltIn: true,
+}));
+writeFileSync(
+  join(root, "compose.yml"),
+  JSON.stringify({
+    services: Object.fromEntries(
+      loaded.map((service) => [
+        service.manifest.id,
+        { image: `registry.test/${service.manifest.id}:1` },
+      ]),
+    ),
+  }),
+);
 const runtime = createDockerRuntime({
   stack: {
     infraDir: root,
     composePath: join(root, "compose.yml"),
   },
   fileExists: existsSync,
+  loadServices: async () => loaded,
   // Only external Docker I/O is substituted. Production handlers, admission,
   // journal, HTTP auth, delegation and cancellation run in this process.
   execFile: async (_file, args, options) => {
+    if (args[0] === "image" && args[1] === "inspect")
+      return { stdout: JSON.stringify([{ Id: `sha256:${"a".repeat(64)}` }]), stderr: "" };
     if (args[2] === "/bin/sh") {
       validations++;
       const invalid = validationFailure && (validations === 1 || validationFailure === "twice");

@@ -1,3 +1,4 @@
+import type { AttentionItem } from "@openmapx/core/api-contracts";
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
 import type { FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -248,34 +249,71 @@ afterAll(() => app?.close());
 afterEach(() => {
   vi.clearAllMocks();
   mockDbSelect.mockReset().mockImplementation(() => makeSelectChain());
+  mockGetCachedHealthStatus.mockReset().mockReturnValue(null);
   mockInventoryAcquisition = { state: "available", reason: null };
   mockInventoryServices = [];
   vi.unstubAllEnvs();
 });
 
+function storedItem(key: string, severity: AttentionItem["severity"]): AttentionItem {
+  return {
+    key,
+    severity,
+    source: "operations",
+    title: `Synthetic ${key}`,
+    detail: null,
+    action: null,
+    clearance: "acknowledge",
+    acknowledgedAt: null,
+    raisedAt: "2026-11-25T00:00:00.000Z",
+    updatedAt: "2026-11-25T00:00:00.000Z",
+  };
+}
+
 describe("GET /admin/overview", () => {
-  it("shows stored items first, with critical as an error", async () => {
+  it("returns stored items only and derives health from them", async () => {
+    vi.stubEnv("OPS_AGENT_URL", "http://ops-agent.invalid");
     vi.mocked(listAttention).mockResolvedValueOnce([
-      {
-        key: "extensions.revoked:demo",
-        severity: "critical",
-        source: "extensions",
-        title: "Demo was disabled",
-        detail: "Advisory 1",
-        action: { label: "Open", href: "/admin/extensions/demo" },
-        clearance: "condition",
-        acknowledgedAt: null,
-        raisedAt: "2026-11-25T00:00:00.000Z",
-        updatedAt: "2026-11-25T00:00:00.000Z",
-      },
+      storedItem("service-unhealthy:api", "critical"),
+      storedItem("job-failed:application:x", "warning"),
     ]);
-    const res = await app.inject({ method: "GET", url: "/admin/overview" });
-    expect(res.json().attention[0]).toEqual({
-      type: "stored",
-      severity: "error",
-      message: "Demo was disabled: Advisory 1",
-      target: "/admin/extensions/demo",
-    });
+    // No computed item any more: a restarting container is the sweep's to judge.
+    mockInventoryServices = [{ id: "valhalla", status: "restarting", health: "unknown" }];
+
+    const body = (await app.inject({ method: "GET", url: "/admin/overview" })).json();
+
+    expect(body.attention.map((item: AttentionItem) => item.key)).toEqual([
+      "service-unhealthy:api",
+      "job-failed:application:x",
+    ]);
+    expect(body.systemHealth).toEqual({ status: "down", unhealthyCount: 2 });
+    expect(body.services.unhealthy).toBe(1);
+  });
+
+  it("passes every stored item through unchanged, the update and backup items included", async () => {
+    const items = [
+      {
+        ...storedItem("platform-update-failed", "critical"),
+        source: "updates",
+        detail: "Release 2 could not start",
+        action: { label: "Open updates", href: "/admin/system/updates" },
+      },
+      { ...storedItem("backup-stale", "warning"), source: "backups", clearance: "condition" },
+      {
+        ...storedItem("extensions.revoked:demo", "warning"),
+        source: "extensions",
+        clearance: "condition",
+        acknowledgedAt: "2026-11-25T01:00:00.000Z",
+      },
+      { ...storedItem("integration-unhealthy:demo", "info"), clearance: "condition" },
+    ] satisfies AttentionItem[];
+    vi.mocked(listAttention).mockResolvedValueOnce(items);
+
+    const body = (await app.inject({ method: "GET", url: "/admin/overview" })).json();
+
+    expect(body.attention).toEqual(items);
+    // The acknowledged condition item still counts; the information item does not.
+    expect(body.systemHealth).toEqual({ status: "down", unhealthyCount: 3 });
   });
 
   it("returns system health overview with integration stats", async () => {
@@ -292,7 +330,7 @@ describe("GET /admin/overview", () => {
     expect(body.integrations).toMatchObject({ total: 1, enabled: 1 });
   });
 
-  it("includes data-manager jobs and surfaces their failures", async () => {
+  it("includes data-manager jobs and leaves their failures to the stored items", async () => {
     mockListActivityJobs.mockResolvedValueOnce({
       total: 1,
       jobs: [
@@ -324,91 +362,105 @@ describe("GET /admin/overview", () => {
         id: "0193e4a0-0000-7000-8001-000000000002",
       }),
     ]);
-    expect(res.json().attention).toContainEqual(
-      expect.objectContaining({
-        type: "job_failed",
-        target: "0193e4a0-0000-7000-8001-000000000002",
-        job: { type: "transit-sync", status: "failed" },
-      }),
-    );
+    expect(res.json().attention).toEqual([]);
+    expect(res.json().systemHealth).toEqual({ status: "pass", unhealthyCount: 0 });
   });
 
-  it("does not raise an interrupted job, which is still recovering, as failed", async () => {
-    mockListActivityJobs.mockResolvedValueOnce({
-      total: 1,
-      jobs: [
-        {
-          source: "data-manager",
-          id: "0193e4a0-0000-7000-8001-000000000003",
-          type: "transit-sync",
-          payload: {},
-          progress: null,
-          createdBy: null,
-          actorLabel: "System",
-          actor: null,
-          createdAt: new Date("2026-10-20T00:00:00Z"),
-          startedAt: new Date("2026-10-20T00:00:01Z"),
-          finishedAt: null,
-          cancelable: false,
-          status: "interrupted",
-          error: null,
-        },
-      ],
-    });
-
-    const res = await app.inject({ method: "GET", url: "/admin/overview" });
-
-    expect(res.statusCode).toBe(200);
-    expect(res.json().attention).not.toContainEqual(
-      expect.objectContaining({ type: "job_failed" }),
-    );
-  });
-
-  it("counts a running service whose health check fails as unhealthy", async () => {
-    vi.stubEnv("OPS_AGENT_URL", "http://ops-agent.invalid");
-    mockInventoryServices = [{ id: "demo", status: "running", health: "unhealthy" }];
-
-    const res = await app.inject({ method: "GET", url: "/admin/overview" });
-
-    expect(res.statusCode).toBe(200);
-    expect(res.json().systemHealth).toEqual({ status: "degraded", unhealthyCount: 1 });
-    mockInventoryServices = [{ id: "demo", status: "running", health: "healthy" }];
-    expect(
-      (await app.inject({ method: "GET", url: "/admin/overview" })).json().systemHealth,
-    ).toEqual({ status: "pass", unhealthyCount: 0 });
-  });
-
-  it("counts restarting and unhealthy services, and no other health, in the service figures", async () => {
+  it("counts unhealthy services from the open service-unhealthy items, not the inventory", async () => {
     vi.stubEnv("OPS_AGENT_URL", "http://ops-agent.invalid");
     mockInventoryServices = [
       { id: "crashing", status: "restarting", health: "unknown" },
       { id: "failing", status: "running", health: "unhealthy" },
-      { id: "warming", status: "running", health: "starting" },
       { id: "fine", status: "running", health: "healthy" },
-      { id: "unchecked", status: "running", health: "none" },
-      { id: "gone", status: "not-running", health: "unknown" },
     ];
+    vi.mocked(listAttention).mockResolvedValueOnce([
+      {
+        ...storedItem("service-unhealthy:fine", "warning"),
+        clearance: "condition",
+        acknowledgedAt: "2026-11-25T01:00:00.000Z",
+      },
+      storedItem("service-stopped:demo", "info"),
+    ]);
 
     const body = (await app.inject({ method: "GET", url: "/admin/overview" })).json();
 
-    expect(body.services).toMatchObject({ running: 4, unhealthy: 2 });
-    expect(body.systemHealth).toEqual({ status: "degraded", unhealthyCount: 2 });
-    mockInventoryServices = [];
+    expect(body.services).toMatchObject({ running: 2, unhealthy: 1 });
+    expect(body.attention.map((item: AttentionItem) => item.key)).toEqual([
+      "service-unhealthy:fine",
+      "service-stopped:demo",
+    ]);
+    expect(body.systemHealth).toEqual({ status: "degraded", unhealthyCount: 1 });
   });
 
-  it("points an unavailable service inventory at the canonical services page", async () => {
+  it("adds no item for an unavailable inventory or a failing health check", async () => {
     vi.stubEnv("OPS_AGENT_URL", "http://ops-agent.invalid");
     mockInventoryAcquisition = { state: "unavailable", reason: "ops_unavailable" };
+    mockGetAllIntegrations.mockReturnValueOnce([
+      { ...MOCK_INTEGRATION, manifest: { ...MOCK_INTEGRATION.manifest, healthCheck: {} } },
+    ]);
+    mockGetCachedHealthStatus.mockReturnValue({ status: "down", error: "Synthetic failure" });
 
     const res = await app.inject({ method: "GET", url: "/admin/overview" });
 
     expect(res.statusCode).toBe(200);
-    expect(res.json().attention).toContainEqual(
-      expect.objectContaining({
-        type: "control_plane_unavailable",
-        target: "/admin/system/services",
+    expect(res.json().attention).toEqual([]);
+    expect(res.json().systemHealth).toEqual({ status: "pass", unhealthyCount: 0 });
+    expect(res.json().integrations).toMatchObject({ unhealthy: 1 });
+  });
+
+  it("keeps the overview alive when a stored action does not match the contract", async () => {
+    const stored = (key: string, action: unknown) => ({
+      key,
+      severity: "warning",
+      source: "operations",
+      title: `Synthetic ${key}`,
+      detail: null,
+      action,
+      clearance: "condition",
+      acknowledgedAt: null,
+      raisedAt: new Date("2026-11-25T00:00:00.000Z"),
+      updatedAt: new Date("2026-11-25T00:00:00.000Z"),
+      occurrenceRef: null,
+    });
+    const rows = [
+      stored("later-release", {
+        label: "Open services",
+        href: "/admin/system/services",
+        icon: "server",
       }),
+      stored("outbound", { label: "Open", href: "https://example.test/" }),
+      stored("no-label", { href: "/admin" }),
+      stored("not-an-object", "/admin"),
+      { ...stored("none", null), code: "service-unhealthy", params: { serviceId: "demo" } },
+    ];
+    const database = {
+      select: () => ({ from: () => ({ where: () => ({ orderBy: async () => rows }) }) }),
+    };
+    const actual = await vi.importActual<typeof import("../../services/attention")>(
+      "../../services/attention",
     );
+    vi.mocked(listAttention).mockImplementationOnce(() =>
+      actual.listAttention(database as unknown as Parameters<typeof actual.listAttention>[0]),
+    );
+
+    const res = await app.inject({ method: "GET", url: "/admin/overview" });
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json().attention.at(-1)).toMatchObject({
+      code: "service-unhealthy",
+      params: { serviceId: "demo" },
+    });
+    expect(
+      Object.fromEntries(
+        res.json().attention.map((item: AttentionItem) => [item.key, item.action]),
+      ),
+    ).toEqual({
+      "later-release": { label: "Open services", href: "/admin/system/services" },
+      outbound: null,
+      "no-label": null,
+      "not-an-object": null,
+      none: null,
+    });
   });
 
   it("rejects unauthenticated requests with 401", async () => {

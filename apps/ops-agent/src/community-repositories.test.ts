@@ -233,7 +233,7 @@ describe("community repository store", () => {
     expect(broken.problems).toEqual(
       expect.arrayContaining([
         expect.stringContaining("must pin its container image by sha256 digest"),
-        'a/service.json: Service id "postgis" belongs to a built-in service',
+        'a/service.json: Id "postgis" is reserved by OpenMapX',
       ]),
     );
     // Nothing was installed and no staging clone remains.

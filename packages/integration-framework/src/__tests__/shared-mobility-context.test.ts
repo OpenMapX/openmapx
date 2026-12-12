@@ -264,3 +264,50 @@ it("captures separate MOTIS geometry and Entur branch contributors before dedupl
     ),
   ).toEqual(["entur-mobility"]);
 });
+
+it("does not show unrelated providers when selection has only a system ID", async () => {
+  expect(
+    await buildSharedMobilityMapContext(bbox, new Set(["bicycle"]), runtime, {
+      systemIds: ["entur-only"],
+    }),
+  ).toBeNull();
+});
+
+it("keeps type-specific restrictions and labels within the selected vehicle category", async () => {
+  const data = snapshot();
+  const provider = data.providers[0];
+  const zone = data.zones[0];
+  assert.isDefined(provider);
+  assert.isDefined(zone);
+  provider.formFactors.push("car");
+  Object.assign(provider, {
+    vehicleTypes: [
+      { id: "type-bike", formFactor: "bicycle" },
+      { id: "type-car", formFactor: "car" },
+    ],
+  });
+  zone.rules.push({
+    ...zone.rules[0],
+    vehicleTypeIds: ["type-car"],
+    rideThroughAllowed: false,
+    rideEndAllowed: false,
+    rideStartAllowed: false,
+  });
+  fetchMotisRentals.mockResolvedValue(data);
+  const context = await buildSharedMobilityMapContext(bbox, new Set(["bicycle"]), runtime);
+  expect(context?.geojson.features[1]?.properties).toMatchObject({
+    zoneClass: "no_parking",
+    formFactors: ["bicycle"],
+    vehicleTypeIds: ["type-bike"],
+  });
+});
+
+it("never expands a selected system to every nearby Entur operator on partial MOTIS coverage", async () => {
+  const data = snapshot();
+  data.completeness.zones = false;
+  fetchMotisRentals.mockResolvedValue(data);
+  await buildSharedMobilityMapContext(bbox, new Set(["bicycle"]), runtime, {
+    systemIds: ["provider-native"],
+  });
+  expect(buildEnturGeofencingMapContext).not.toHaveBeenCalled();
+});

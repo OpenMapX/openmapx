@@ -22,6 +22,7 @@ import {
 import { AdminDraftSummary } from "./AdminDraftSummary";
 import { AdminSearch } from "./AdminSearch";
 import { AdminJobTray } from "./activity/AdminJobTray";
+import { AdminAttentionBell } from "./attention/AdminAttentionBell";
 import { SIDEBAR_WIDTH, TOPBAR_HEIGHT } from "./layoutConstants";
 
 interface AdminTopBarProps {
@@ -140,6 +141,7 @@ export function AdminTopBar({ user, selfHosted, sidebarOpen, onToggleSidebar }: 
             <AdminSearch role={user.role} selfHosted={selfHosted} actorId={user.id} />
             <AdminDraftSummary />
             <AdminJobTray />
+            <AdminAttentionBell />
           </>
         )}
         <Tooltip title={ta("backToMap")}>

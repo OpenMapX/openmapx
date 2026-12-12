@@ -1,13 +1,12 @@
 "use client";
 
-import Box from "@mui/material/Box";
-import { alpha } from "@mui/material/styles";
-import type { DataSourceMapContextSelection, DataSourceResult, LngLat } from "@openmapx/core";
+import { useColorScheme } from "@mui/material/styles";
+import type { DataSourceResult, LngLat } from "@openmapx/core";
 import {
   applyClientSideFilters,
+  geoJsonBBox,
   PANEL,
   splitFilters,
-  useDataSourceMapContext,
   useDataSourceSearch,
   useDataSourceStore,
   useDataSources,
@@ -24,7 +23,6 @@ import {
   serializeContributors,
   snapshotContributors,
   withContributors,
-  withFeatureContributors,
 } from "@openmapx/mobility-core/contributors";
 import type * as maplibregl from "maplibre-gl";
 import type { Map as MaplibreMap } from "maplibre-gl";
@@ -50,16 +48,13 @@ import { dataSourceRecordContributors } from "@/lib/attributionForProviders";
 import { dataSourceBrandImageId, loadDataSourceBrandMarker } from "@/lib/dataSourceBrandMarker";
 import { translateDataSourceSummary } from "@/lib/dataSourceSummaryI18n";
 import { createMarkerSvg } from "@/lib/markerSvg";
-import { positionBounds } from "@/lib/positionBounds";
+import { useDataSourceAreas } from "@/lib/useDataSourceAreas";
 import { pickDataSourceContextAction } from "./dataSourceContextInteraction";
 import {
-  CONTEXT_ZONE_STYLES,
-  type ContextZoneClass,
   contextColorExpression,
   contextFillOpacityExpression,
   contextLineWidthExpression,
   contextSortKeyExpression,
-  contextZoneClassesIn,
 } from "./dataSourceContextStyle";
 import { pickHoveredDataSourceItemId } from "./dataSourceHover";
 
@@ -105,45 +100,6 @@ function mapContextOutlineLayerId(dsId: string) {
 
 const loadedBrandAssets = new WeakMap<MaplibreMap, Map<string, readonly Attribution[]>>();
 
-const ZONE_LABEL_KEYS = {
-  no_ride: "contextNoRide",
-  no_parking: "contextNoParking",
-  no_start: "contextNoStart",
-  parking_hub: "contextStationParking",
-  slow_zone: "contextSlowZone",
-  station_area: "contextStationArea",
-} as const satisfies Record<ContextZoneClass, string>;
-
-function buildMapContextSelection(results: DataSourceResult[]): DataSourceMapContextSelection {
-  const systemIds = new Set<string>();
-  const vehicleTypeIds = new Set<string>();
-  const providerIds = new Set<string>();
-  const providerGroupIds = new Set<string>();
-  const formFactors = new Set<string>();
-
-  for (const result of results) {
-    for (const systemId of result.mapContext?.systemIds ?? []) {
-      systemIds.add(systemId);
-    }
-    for (const vehicleTypeId of result.mapContext?.vehicleTypeIds ?? []) {
-      vehicleTypeIds.add(vehicleTypeId);
-    }
-    for (const providerId of result.mapContext?.providerIds ?? []) providerIds.add(providerId);
-    for (const groupId of result.mapContext?.providerGroupIds ?? []) {
-      providerGroupIds.add(groupId);
-    }
-    for (const formFactor of result.mapContext?.formFactors ?? []) formFactors.add(formFactor);
-  }
-
-  return {
-    systemIds: [...systemIds].sort(),
-    vehicleTypeIds: [...vehicleTypeIds].sort(),
-    providerIds: [...providerIds].sort(),
-    providerGroupIds: [...providerGroupIds].sort(),
-    formFactors: [...formFactors].sort(),
-  };
-}
-
 /**
  * Creates a 64x64 SVG (2x for retina): colored circle with white icon path.
  */
@@ -172,14 +128,17 @@ export function DataSourceLayer() {
   const filters = useDataSourceStore((s) => s.filters);
   const selectItem = useDataSourceStore((s) => s.selectItem);
   const searchBbox = useDataSourceStore((s) => s.searchBbox);
-  const viewportBbox = useDataSourceStore((s) => s.viewportBbox);
+  const { mode, systemMode } = useColorScheme();
+  const isDark = (mode === "system" ? systemMode : mode) === "dark";
   const viewportZoom = useDataSourceStore((s) => s.viewportZoom);
   const setViewport = useDataSourceStore((s) => s.setViewport);
   const setSearchBbox = useDataSourceStore((s) => s.setSearchBbox);
   const setMapMoved = useDataSourceStore((s) => s.setMapMoved);
   const hoveredItemId = useDataSourceStore((s) => s.hoveredItemId);
   const setHoveredItemId = useDataSourceStore((s) => s.setHoveredItemId);
-  const [inspectedContext, setInspectedContext] = useState<Record<string, unknown> | null>(null);
+  const areasVisible = useDataSourceStore((s) => s.areasVisible);
+  const inspectedArea = useDataSourceStore((s) => s.inspectedArea);
+  const inspectArea = useDataSourceStore((s) => s.inspectArea);
 
   const openingHoursFilter = useOpeningHoursStore((s) => s.openingHoursFilter);
 
@@ -251,40 +210,23 @@ export function DataSourceLayer() {
     [capturedResults, filters, openingHoursFilter],
   );
 
-  const mapContextSelection = useMemo(
-    () => buildMapContextSelection(filteredResults),
-    [filteredResults],
-  );
-
-  const shouldFetchMapContext = shouldFetch && viewportBbox !== null;
-
-  const { data: fetchedMapContext } = useDataSourceMapContext(
-    shouldFetchMapContext ? activeSource : null,
-    shouldFetchMapContext ? viewportBbox : null,
+  const { areas, isFetching: fetchingAreas } = useDataSourceAreas(
+    shouldFetch ? activeSource : null,
+    filteredResults,
     serverFilters,
-    mapContextSelection,
   );
+  const mapContextData = useMemo<GeoJSON.FeatureCollection>(
+    () => ({
+      type: "FeatureCollection",
+      features: areasVisible ? areas.flatMap((area) => (area.feature ? [area.feature] : [])) : [],
+    }),
+    [areas, areasVisible],
+  );
+  useEffect(() => {
+    if (inspectedArea && !fetchingAreas && !areas.some((area) => area.id === inspectedArea.id))
+      inspectArea(null);
+  }, [inspectedArea, fetchingAreas, areas, inspectArea]);
 
-  const mapContext = useMemo(
-    () =>
-      fetchedMapContext
-        ? {
-            ...fetchedMapContext,
-            geojson: {
-              ...fetchedMapContext.geojson,
-              features: fetchedMapContext.geojson.features.map((feature) =>
-                withFeatureContributors(
-                  feature,
-                  feature.contributors ??
-                    readCapturedContributors(feature.properties?._mapAttributions) ??
-                    [],
-                ),
-              ),
-            },
-          }
-        : fetchedMapContext,
-    [fetchedMapContext],
-  );
   const attributionLayerIds = useMemo(
     () =>
       activeSource
@@ -561,16 +503,18 @@ export function DataSourceLayer() {
       });
     }
 
-    const mapContextData = mapContext?.geojson;
-    if (mapContextData && mapContextData.features.length > 0) {
+    if (mapContextData.features.length > 0) {
       const contextSid = mapContextSourceId(activeSource);
-      const isDark = document.documentElement.classList.contains("dark");
+      const width: maplibregl.ExpressionSpecification = inspectedArea
+        ? ["case", ["==", ["get", "contextId"], inspectedArea.id], 4, contextLineWidthExpression]
+        : contextLineWidthExpression;
       sources[contextSid] = { type: "geojson", data: mapContextData };
       layers.push(
         {
           id: mapContextFillLayerId(activeSource),
           type: "fill",
           source: contextSid,
+          filter: ["==", ["geometry-type"], "Polygon"],
           layout: { "fill-sort-key": contextSortKeyExpression },
           paint: {
             "fill-color": contextColorExpression(isDark),
@@ -583,9 +527,10 @@ export function DataSourceLayer() {
           id: mapContextOutlineLayerId(activeSource),
           type: "line",
           source: contextSid,
+          layout: { "line-sort-key": contextSortKeyExpression, "line-join": "round" },
           paint: {
             "line-color": contextColorExpression(isDark),
-            "line-width": contextLineWidthExpression,
+            "line-width": width,
             "line-opacity": 0.85,
           },
           slot: "overlay-lines",
@@ -667,7 +612,9 @@ export function DataSourceLayer() {
     geojson,
     brandedData,
     trackGeojson,
-    mapContext,
+    mapContextData,
+    inspectedArea,
+    isDark,
     mapRef,
   ]);
   useEffect(() => {
@@ -676,35 +623,17 @@ export function DataSourceLayer() {
   useMapLayerGroup(group);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapContext) return;
     const onFocusContext = (event: Event) => {
       const contextId = (event as CustomEvent<{ contextId?: string }>).detail?.contextId;
-      if (!contextId) return;
-      const feature = mapContext.geojson.features.find(
-        (candidate) => candidate.properties?.contextId === contextId,
-      );
-      if (!feature) return;
-      const positions: number[][] = [];
-      const collect = (value: unknown): void => {
-        if (
-          Array.isArray(value) &&
-          value.length >= 2 &&
-          typeof value[0] === "number" &&
-          typeof value[1] === "number"
-        ) {
-          positions.push(value as number[]);
-          return;
-        }
-        if (Array.isArray(value)) for (const child of value) collect(child);
-      };
-      collect(feature.geometry.coordinates);
-      const bounds = positionBounds(positions);
+      const area = areas.find((candidate) => candidate.id === contextId);
+      if (!area) return;
+      const bounds = geoJsonBBox(area.geometry);
       if (!bounds) return;
+      useDataSourceStore.getState().setAreasVisible(true);
       fitBounds(
         [
-          [bounds.west, bounds.south],
-          [bounds.east, bounds.north],
+          [bounds[0], bounds[1]],
+          [bounds[2], bounds[3]],
         ],
         48,
         { maxZoom: 17 },
@@ -712,7 +641,7 @@ export function DataSourceLayer() {
     };
     window.addEventListener("openmapx:focus-data-source-context", onFocusContext);
     return () => window.removeEventListener("openmapx:focus-data-source-context", onFocusContext);
-  }, [mapContext, mapRef, fitBounds]);
+  }, [areas, fitBounds]);
 
   const markersLid = activeSource ? markersLayerId(activeSource) : "";
   useMapOverlayInteraction({
@@ -748,7 +677,7 @@ export function DataSourceLayer() {
       ? [mapContextFillLayerId(activeSource), mapContextOutlineLayerId(activeSource)]
       : [],
     priority: CONTEXT_INTERACTION_PRIORITY,
-    enabled: activeSource !== null,
+    enabled: mapContextData.features.length > 0,
     onClick: ({ features }) => {
       if (!activeSource) return;
       const action = pickDataSourceContextAction(
@@ -759,7 +688,13 @@ export function DataSourceLayer() {
         useSidebarStore.getState().openDetail(PANEL.PLACE_CARD);
         return;
       }
-      if (action.type === "inspect") setInspectedContext(action.properties);
+      if (action.type === "inspect" && typeof action.properties.contextId === "string") {
+        // Read typed rules from the query. MapLibre serializes arrays to strings.
+        inspectArea(action.properties.contextId, true);
+        const sidebar = useSidebarStore.getState();
+        sidebar.closeDetail();
+        sidebar.openSidebar(PANEL.DATASOURCE);
+      }
     },
   });
   // A hover that outlives its source would pin a marker for a result no longer drawn.
@@ -768,182 +703,5 @@ export function DataSourceLayer() {
     return () => setHoveredItemId(null);
   }, [activeSource, setHoveredItemId]);
 
-  const contextFeatures = mapContext?.geojson.features ?? [];
-  if (contextFeatures.length === 0) return null;
-  const legendZoneClasses = contextZoneClassesIn(contextFeatures);
-  const inspectContextFeature = (properties: Record<string, unknown>) => {
-    if (
-      activeSource &&
-      properties.contextKind === "station_area" &&
-      typeof properties.stationId === "string"
-    ) {
-      selectItem(activeSource, properties.stationId);
-      useSidebarStore.getState().openDetail(PANEL.PLACE_CARD);
-      return;
-    }
-    setInspectedContext(properties);
-  };
-  return (
-    <Box
-      component="aside"
-      aria-label={t("contextLegend")}
-      sx={(theme) => ({
-        pointerEvents: "auto",
-        position: "absolute",
-        bottom: 96,
-        left: 12,
-        zIndex: 20,
-        maxWidth: 320,
-        p: 1.5,
-        borderRadius: 1,
-        bgcolor: theme.vars
-          ? `rgba(${theme.vars.palette.background.paperChannel} / 0.95)`
-          : alpha(theme.palette.background.paper, 0.95),
-        fontSize: 12,
-        lineHeight: "16px",
-        boxShadow: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
-        backdropFilter: "blur(8px)",
-      })}
-    >
-      <Box sx={{ fontWeight: 500 }}>{t("contextLegend")}</Box>
-      {legendZoneClasses.length > 0 && (
-        <Box
-          component="ul"
-          sx={{
-            mt: 1,
-            display: "grid",
-            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-            columnGap: 1.5,
-            rowGap: 0.5,
-          }}
-        >
-          {legendZoneClasses.map((zoneClass) => {
-            const style = CONTEXT_ZONE_STYLES[zoneClass];
-            return (
-              <Box
-                component="li"
-                key={zoneClass}
-                sx={{ display: "flex", alignItems: "center", gap: 0.75 }}
-              >
-                <Box
-                  component="span"
-                  data-zone-class={zoneClass}
-                  aria-hidden="true"
-                  sx={(theme) => ({
-                    flexShrink: 0,
-                    width: 10,
-                    height: 10,
-                    borderRadius: 0.5,
-                    border: "1.5px solid",
-                    borderColor: style.light,
-                    bgcolor: alpha(style.light, style.fillOpacity),
-                    ...theme.applyStyles("dark", {
-                      borderColor: style.dark,
-                      bgcolor: alpha(style.dark, style.fillOpacity),
-                    }),
-                  })}
-                />
-                {t(ZONE_LABEL_KEYS[zoneClass])}
-              </Box>
-            );
-          })}
-        </Box>
-      )}
-      <Box component="details" sx={{ mt: 1, pt: 1, borderTop: 1, borderColor: "divider" }}>
-        <Box component="summary" sx={{ cursor: "pointer" }}>
-          {t("contextInspectAreas")}
-        </Box>
-        <Box
-          component="ul"
-          sx={{
-            mt: 0.5,
-            maxHeight: 128,
-            overflowY: "auto",
-            display: "flex",
-            flexDirection: "column",
-            gap: 0.5,
-          }}
-        >
-          {mapContext?.geojson.features.map((feature, index) => {
-            const properties = (feature.properties ?? {}) as Record<string, unknown>;
-            const label = String(
-              properties.zoneName ??
-                properties.stationName ??
-                properties.providerName ??
-                t("contextArea"),
-            );
-            return (
-              <li key={String(properties.contextId ?? index)}>
-                <Box
-                  component="button"
-                  type="button"
-                  onClick={() => inspectContextFeature(properties)}
-                  sx={{
-                    width: "100%",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                    textAlign: "left",
-                    textDecoration: "underline",
-                  }}
-                >
-                  {label}
-                </Box>
-              </li>
-            );
-          })}
-        </Box>
-      </Box>
-      {inspectedContext && (
-        <Box role="status" sx={{ mt: 1.5, pt: 1, borderTop: 1, borderColor: "divider" }}>
-          <Box sx={{ fontWeight: 500 }}>
-            {String(
-              inspectedContext.zoneName ??
-                inspectedContext.stationName ??
-                inspectedContext.providerName ??
-                t("contextArea"),
-            )}
-          </Box>
-          {inspectedContext.providerName != null && (
-            <div>{String(inspectedContext.providerName)}</div>
-          )}
-          {Array.isArray(inspectedContext.formFactors) &&
-            inspectedContext.formFactors.length > 0 && (
-              <div>
-                {t("contextVehicles", {
-                  vehicles: inspectedContext.formFactors.join(", "),
-                })}
-              </div>
-            )}
-          <Box
-            component="dl"
-            sx={{
-              mt: 0.5,
-              display: "grid",
-              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-              columnGap: 1,
-            }}
-          >
-            <dt>{t("contextRideStart")}</dt>
-            <dd>{inspectedContext.rideStartAllowed === false ? t("no") : t("yes")}</dd>
-            <dt>{t("contextRideEnd")}</dt>
-            <dd>{inspectedContext.rideEndAllowed === false ? t("no") : t("yes")}</dd>
-            <dt>{t("contextRideThrough")}</dt>
-            <dd>{inspectedContext.rideThroughAllowed === false ? t("no") : t("yes")}</dd>
-          </Box>
-          {typeof inspectedContext.maximumSpeedKph === "number" && (
-            <div>{t("contextMaximumSpeed", { speed: inspectedContext.maximumSpeedKph })}</div>
-          )}
-          <Box
-            component="button"
-            type="button"
-            onClick={() => setInspectedContext(null)}
-            sx={{ mt: 1, textDecoration: "underline" }}
-          >
-            {t("close")}
-          </Box>
-        </Box>
-      )}
-    </Box>
-  );
+  return null;
 }

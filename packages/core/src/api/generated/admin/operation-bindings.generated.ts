@@ -257,6 +257,15 @@ export async function downloadAdminArtifactTransferContentRequest<T>(
 ): Promise<T> {
   return downloadAdminArtifactTransferContentBound<T>(url, options);
 }
+const downloadAdminDiagnosticsReportBound = bindAdminByteOperation(
+  "downloadAdminDiagnosticsReport",
+);
+export async function downloadAdminDiagnosticsReportRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return downloadAdminDiagnosticsReportBound<T>(url, options);
+}
 const downloadAdminServiceBackupBound = bindAdminByteOperation("downloadAdminServiceBackup");
 export async function downloadAdminServiceBackupRequest<T>(
   url: string,
@@ -539,6 +548,13 @@ export async function getAdminServiceSelectionRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return getAdminServiceSelectionBound<T>(url, options);
+}
+const getAdminServiceStatsBound = bindAdminOperation("getAdminServiceStats");
+export async function getAdminServiceStatsRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return getAdminServiceStatsBound<T>(url, options);
 }
 const getAdminSettingsBound = bindAdminOperation("getAdminSettings");
 export async function getAdminSettingsRequest<T>(
@@ -1326,6 +1342,13 @@ export async function streamAdminServiceLogsRequest<T>(
   options?: AdminSdkRequestOptions,
 ): Promise<T> {
   return streamAdminServiceLogsBound<T>(url, options);
+}
+const testAdminAttentionNotificationBound = bindAdminOperation("testAdminAttentionNotification");
+export async function testAdminAttentionNotificationRequest<T>(
+  url: string,
+  options?: AdminSdkRequestOptions,
+): Promise<T> {
+  return testAdminAttentionNotificationBound<T>(url, options);
 }
 const testAdminIntegrationCredentialsBound = bindAdminOperation("testAdminIntegrationCredentials");
 export async function testAdminIntegrationCredentialsRequest<T>(

@@ -28,6 +28,8 @@ export type ScheduleAnchor =
 export interface ResolveScheduleInput {
   waypoints: { coords: LngLat; schedule?: WaypointSchedule }[];
   anchor: ScheduleAnchor;
+  /** A planner with an absolute trip time can bypass local clock conversion. */
+  anchorInstantMs?: number;
   /** Injected for tests; defaults to `Date.now()`. */
   nowMs?: number;
 }
@@ -136,7 +138,8 @@ export function resolveScheduleConstraints(input: ResolveScheduleInput): Resolve
   const anchorZone = direction === "backward" ? stops[lastIndex]?.timeZone : stops[0]?.timeZone;
   let anchorMs = nowMs;
   if (input.anchor.kind !== "now") {
-    const parsed = anchorZone ? instantIn(anchorZone, input.anchor.wallClock) : null;
+    const parsed =
+      input.anchorInstantMs ?? (anchorZone ? instantIn(anchorZone, input.anchor.wallClock) : null);
     if (parsed === null) {
       violations.push({
         kind: "invalid-time",

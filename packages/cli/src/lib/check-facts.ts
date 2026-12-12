@@ -1,0 +1,524 @@
+/**
+ * What `openmapx check` reads from the host, the checkout and Docker. The
+ * checks themselves are derived from these facts in `check-results.ts`.
+ */
+import { statSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { services as coreServices } from "@openmapx/core/server";
+import { instanceStorageRoots, measureStorage, type StorageStatus } from "@openmapx/core/storage";
+import { execa } from "execa";
+import { runsInAgent } from "./agent-integrations";
+import type { CheckFacts } from "./check-results";
+import { assertCliDeploymentSecrets } from "./deployment-secret-policy";
+import { dockerCompose, dockerRun } from "./docker";
+import { ensureHostImages } from "./image-acquisition";
+import { serviceFileReport } from "./service-file-report";
+
+export interface PsLine {
+  Service?: string;
+  Name?: string;
+  State?: string;
+  Health?: string;
+}
+
+type DockerComposeResult = Awaited<ReturnType<typeof dockerCompose>>;
+const { CORE_SERVICE_ID } = coreServices;
+const DOCKER_READ_TIMEOUT_MS = 30_000;
+
+export async function dockerComposeAfterDeploymentSecretCheck(
+  args: string[],
+  dependencies: {
+    env?: NodeJS.ProcessEnv;
+    dockerCompose?: (args: string[]) => Promise<DockerComposeResult>;
+  } = {},
+): Promise<DockerComposeResult> {
+  assertCliDeploymentSecrets(dependencies.env ?? process.env);
+  return (dependencies.dockerCompose ?? dockerCompose)(args);
+}
+
+/**
+ * Application-level deep probes per service, restored from the old
+ * `manage.sh check` runbook. The renderer's docker healthcheck already covers
+ * the "is the process up?" case via `docker compose ps`; this map adds the
+ * "is it returning real responses?" check that catches wedged-but-running
+ * states (Pelias indexer not finished, MOTIS missing config feeds, etc.).
+ *
+ * `path` is appended to `http://<service-id>:<port>` and probed from an
+ * ephemeral curl container on the openmapx network — no dependency on what
+ * tooling each service image happens to ship. `expect` is a substring grep on
+ * the response body; omit to require any 2xx.
+ */
+export const DEEP_PROBES: Record<string, { port: number; path: string; expect?: string } | null> = {
+  valhalla: { port: 8002, path: "/status", expect: "tileset_last_modified" },
+  osrm: { port: 5000, path: "/nearest/v1/driving/13.405,52.52", expect: "waypoints" },
+  motis: { port: 8080, path: "/api/v1/geocode?text=test", expect: "name" },
+  otp: { port: 8080, path: "/otp/routers" },
+  nominatim: { port: 8080, path: "/status" },
+  photon: { port: 2322, path: "/api?q=test", expect: "features" },
+  // The same string every time, as Docker's healthcheck has too: the bundled
+  // service sets OVERPASS_ALLOW_DUPLICATE_QUERIES=yes, without which the
+  // dispatcher answers a repeated string with a `duplicate_query` error page
+  // (HTTP 200, no `elements`) for about 30 seconds. `[timeout:25]` bounds the
+  // query. `node(1)` is a cheap liveness query — an empty `elements` array is
+  // still a valid 2xx body.
+  overpass: {
+    port: 80,
+    path: "/api/interpreter?data=%5Bout%3Ajson%5D%5Btimeout%3A25%5D%3Bnode(1)%3Bout%3B",
+    expect: "elements",
+  },
+  "regol-server": { port: 8080, path: "/api/status", expect: "slots available" },
+  tileserver: { port: 8080, path: "/health" },
+  pelias: { port: 4000, path: "/v1/place?ids=whosonfirst:locality:101748479" },
+  [CORE_SERVICE_ID.api]: { port: 3001, path: "/health" },
+  martin: { port: 3000, path: "/health" },
+  // Services whose engine-level healthcheck is the most useful probe — leave to docker.
+  [CORE_SERVICE_ID.postgis]: null,
+  [CORE_SERVICE_ID.redis]: null,
+  elasticsearch: null,
+  [CORE_SERVICE_ID.traefik]: null,
+  [CORE_SERVICE_ID.web]: null,
+  [CORE_SERVICE_ID.wellKnown]: null,
+  [CORE_SERVICE_ID.dataManager]: { port: 4000, path: "/status", expect: "ok" },
+  "motis-feed-proxy": { port: 80, path: "/healthz" },
+  "pelias-pip": { port: 4200, path: "/" },
+  "pelias-placeholder": { port: 4100, path: "/parser/findbyid?ids=1" },
+};
+
+interface ProbeResult {
+  status: "ok" | "fail" | "skipped";
+  detail: string;
+}
+
+export function probeFailureDetail(stderr: string, exitCode: number): string {
+  const lines = stderr
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !/^Run 'docker run --help' for more information\.?$/.test(line));
+  return lines.at(-1) ?? `exit ${exitCode}`;
+}
+
+/**
+ * The env file holds deployment credentials. Anything broader than owner-only
+ * read/write means another local account on the host can read them. Returns a
+ * warning string, or null when the mode is acceptable or the file is absent.
+ */
+export function envFilePermissionWarning(path: string, mode: number | null): string | null {
+  if (mode === null) return null;
+  const permissions = mode & 0o777;
+  if ((permissions & 0o077) === 0) return null;
+  const octal = permissions.toString(8).padStart(3, "0");
+  return `${path} is mode 0${octal} — readable beyond its owner. Run: chmod 600 ${path}`;
+}
+
+export function composeNetworkName(configText: string): string | null {
+  try {
+    const config = JSON.parse(configText) as {
+      name?: unknown;
+      networks?: Record<string, { name?: unknown } | null>;
+    };
+    const explicitName = config.networks?.openmapx?.name;
+    if (typeof explicitName === "string" && explicitName.trim()) return explicitName.trim();
+    if (typeof config.name === "string" && config.name.trim()) {
+      return `${config.name.trim()}_openmapx`;
+    }
+  } catch {
+    // Fall back to the conventional reference-deployment network below.
+  }
+  return null;
+}
+
+/**
+ * Probe image: a small, pinned curl container. curl's ENTRYPOINT is `curl`, so
+ * everything after the image name is curl flags. `-f` turns non-2xx responses
+ * into a non-zero exit (the "require any 2xx" contract); `-sS` keeps stdout to
+ * the body while still surfacing transport errors on stderr.
+ */
+export const PROBE_IMAGE = "curlimages/curl:8.20.0";
+
+/**
+ * Build the argv (after `docker run`) for an in-network HTTP probe: a one-off
+ * curl container attached to the compose network. This must run via `docker
+ * run`, not `docker compose run` — the latter rejects `--network` ("unknown
+ * flag") and treats the image as a service name.
+ */
+export function buildProbeArgs(network: string, url: string): string[] {
+  return ["--rm", "--network", network, PROBE_IMAGE, "-fsS", "--max-time", "5", url];
+}
+
+/** What the table's Probe column says for a service that was not probed although probing was on. */
+export function skippedProbeDetail(serviceId: string): string {
+  const probe = DEEP_PROBES[serviceId];
+  if (probe === null) return "skipped: no app-level probe";
+  if (probe === undefined) return "skipped: unknown service";
+  return "—";
+}
+
+async function runDeepProbe(serviceId: string, network: string): Promise<ProbeResult> {
+  const probe = DEEP_PROBES[serviceId];
+  if (probe === null) return { status: "skipped", detail: "no app-level probe" };
+  if (probe === undefined) return { status: "skipped", detail: "unknown service" };
+
+  const url = `http://${coreServices.serviceNetworkAlias(serviceId)}:${probe.port}${probe.path}`;
+  const result = await dockerRun(buildProbeArgs(network, url));
+
+  if (result.exitCode !== 0) {
+    return { status: "fail", detail: probeFailureDetail(result.stderr, result.exitCode) };
+  }
+  if (probe.expect && !result.stdout.toLowerCase().includes(probe.expect.toLowerCase())) {
+    return { status: "fail", detail: `response missing "${probe.expect}"` };
+  }
+  return { status: "ok", detail: "" };
+}
+
+/**
+ * The deep probes of the running, settled services. The probe image is made
+ * present once, before the first probe runs; when it cannot be, every
+ * service that would be probed fails with the reason and none runs.
+ */
+export async function probeRunningServices(
+  rows: readonly PsLine[],
+  network: string,
+  ensureProbeImage: () => Promise<unknown>,
+): Promise<Map<string, { status: "ok" | "fail"; detail: string }>> {
+  const probes = new Map<string, { status: "ok" | "fail"; detail: string }>();
+  let image: { ready: true } | { ready: false; detail: string } | undefined;
+  for (const row of rows) {
+    const service = row.Service ?? "(unknown)";
+    const state = (row.State ?? "unknown").toLowerCase();
+    const health = (row.Health ?? "").toLowerCase();
+    if (state !== "running" || health === "starting") continue;
+    if (DEEP_PROBES[service]) {
+      image ??= await ensureProbeImage().then(
+        () => ({ ready: true }) as const,
+        (error: unknown) => ({
+          ready: false as const,
+          detail: `probe image unavailable: ${error instanceof Error ? error.message : String(error)}`,
+        }),
+      );
+      if (!image.ready) {
+        probes.set(service, { status: "fail", detail: image.detail });
+        continue;
+      }
+    }
+    const probed = await runDeepProbe(service, network);
+    if (probed.status !== "skipped")
+      probes.set(service, { status: probed.status, detail: probed.detail });
+  }
+  return probes;
+}
+
+async function detectComposeNetwork(): Promise<string> {
+  // Read the network name from this checkout's rendered config. `compose ls`
+  // lists every project on the host and its first row may belong to an
+  // unrelated deployment (for example the docs stack).
+  const result = await dockerCompose(["config", "--format", "json"]);
+  if (result.exitCode === 0) {
+    const name = composeNetworkName(result.stdout);
+    if (name) return name;
+  }
+  return `${coreServices.STACK_PROJECT}_openmapx`;
+}
+
+/**
+ * Installed integrations the operations agent does not load, and why: not
+ * installed through it, changed since, or needing a reinstall after an
+ * upgrade. Empty from source, where nothing is recorded.
+ */
+export function installedIntegrationWarnings(rootDir: string): string[] {
+  if (!coreServices.embeddedBuiltInIntegrationManifests()) return [];
+  try {
+    return coreServices
+      .loadTrustedIntegrationAuthority(rootDir)
+      .problems.map(
+        ({ integrationId, problem }) => `Integration "${integrationId}" is not loaded: ${problem}`,
+      );
+  } catch (error) {
+    return [`Installed integrations could not be checked: ${(error as Error).message}`];
+  }
+}
+
+/**
+ * What stops stack commands until the operator acts: an `.env` that is not the
+ * operator's alone, which every stack command refuses.
+ */
+export function deploymentStateErrors(infraDir: string): string[] {
+  return [coreServices.deploymentEnvironmentFileProblem(join(infraDir, ".env"))].filter(
+    (error): error is string => error !== null,
+  );
+}
+
+interface ComposeConfigService {
+  user?: unknown;
+}
+
+/**
+ * How the deployment's user (UID and GID in .env) disagrees with the checkout's
+ * owner, the uid running this check and the stack's running containers. Only
+ * services Compose runs as a user are compared with what their containers were
+ * created with.
+ */
+export function deploymentUserProblems(input: {
+  infraDir: string;
+  processUid: number | undefined;
+  /** `docker compose config --format json`'s services, or null when it failed. */
+  composeServices: Record<string, ComposeConfigService> | null;
+  /** The user each running container was created with, by Compose service. */
+  runningUsers: Map<string, string>;
+  /** Whether this is the operations agent's fixed CLI, which never writes .env. */
+  inAgent?: boolean;
+}): string[] {
+  const problems: string[] = [];
+  let assigned: { uid?: number; gid?: number };
+  try {
+    assigned = coreServices.readDeploymentUserAssignments(input.infraDir);
+  } catch (error) {
+    return [(error as Error).message];
+  }
+  // Only a render on the host writes a missing UID or GID.
+  const missing = coreServices.missingDeploymentUserProblem(assigned);
+  if (missing && (input.inAgent ?? runsInAgent())) return [missing];
+  // An operations agent without the checkout has no owner to compare: what
+  // holds the checkout's place there is a directory Docker made.
+  const owner = coreServices.checkoutMountedAt(input.infraDir)
+    ? coreServices.checkoutOwner(input.infraDir)
+    : null;
+  if (assigned.uid === undefined || assigned.gid === undefined) {
+    problems.push(
+      owner
+        ? `infra/docker/.env sets no ${assigned.uid === undefined ? "UID" : "GID"}: the next render writes UID and GID from the instance directory's owner (uid ${owner.uid}, gid ${owner.gid}). Run \`openmapx compose render\`.`
+        : `infra/docker/.env sets no ${assigned.uid === undefined ? "UID" : "GID"}: run \`openmapx compose render\` on the host, as the instance directory's owner, which writes UID and GID from that owner.`,
+    );
+    return problems;
+  }
+  const { uid } = assigned as { uid: number };
+  if (owner && uid !== owner.uid) {
+    problems.push(
+      `UID in infra/docker/.env is ${uid}, but the instance directory belongs to uid ${owner.uid}: the stack's containers would not own the files they share with it.`,
+    );
+  }
+  if (input.processUid !== undefined && input.processUid !== uid) {
+    problems.push(
+      `This check runs as uid ${input.processUid}, not as the deployment's user (UID=${uid}): run renders and stack commands as that user.`,
+    );
+  }
+  if (input.composeServices === null) return problems;
+  for (const [service, config] of Object.entries(input.composeServices)) {
+    if (typeof config.user !== "string" || config.user === "") continue;
+    const running = input.runningUsers.get(service);
+    if (running !== undefined && running !== config.user) {
+      problems.push(
+        `${service} runs as ${running ? `"${running}"` : "its image's default user"}, not "${config.user}": recreate it with \`openmapx services update ${service}\`.`,
+      );
+    }
+  }
+  return problems;
+}
+
+/**
+ * Runs `docker inspect --format <format>` on containers listed a moment
+ * before; a container removed since is left out. Null when Docker fails.
+ */
+async function inspectRunning(names: readonly string[], format: string): Promise<string | null> {
+  try {
+    const { output } = await coreServices.inspectListedContainers(names, async (listed) => {
+      const result = await execa("docker", ["inspect", "--format", format, ...listed], {
+        reject: false,
+        timeout: DOCKER_READ_TIMEOUT_MS,
+      });
+      if (result.exitCode !== 0)
+        throw Object.assign(new Error("docker inspect failed"), {
+          stderr: String(result.stderr ?? ""),
+        });
+      return String(result.stdout ?? "");
+    });
+    return output;
+  } catch {
+    return null;
+  }
+}
+
+/** The user each running stack container was created with, by Compose service. */
+async function runningContainerUsers(names: string[]): Promise<Map<string, string>> {
+  const users = new Map<string, string>();
+  const output = await inspectRunning(
+    names,
+    '{{index .Config.Labels "com.docker.compose.service"}}\t{{.Config.User}}',
+  );
+  for (const line of (output ?? "").split("\n")) {
+    const [service, user = ""] = line.split("\t");
+    if (service) users.set(service, user.trim());
+  }
+  return users;
+}
+
+/**
+ * The log driver of each running container and its `max-size` option, by
+ * Compose service. A container whose driver cannot be read is left out.
+ */
+export function parseLogDrivers(
+  output: string,
+  serviceByContainer: ReadonlyMap<string, string>,
+): Map<string, { driver: string; maxSize: string | null }> {
+  const drivers = new Map<string, { driver: string; maxSize: string | null }>();
+  for (const line of output.split("\n")) {
+    const [name = "", driver = "", ...rest] = line.trim().split(/\s+/);
+    const maxSize = rest.join(" ");
+    const service = serviceByContainer.get(name.replace(/^\//, ""));
+    if (!service || !driver) continue;
+    drivers.set(service, {
+      driver,
+      maxSize: maxSize === "" || maxSize === "<no value>" ? null : maxSize,
+    });
+  }
+  return drivers;
+}
+
+async function runningLogDrivers(
+  rows: readonly PsLine[],
+): Promise<Map<string, { driver: string; maxSize: string | null }>> {
+  const serviceByContainer = new Map<string, string>();
+  for (const row of rows) {
+    if (row.State?.toLowerCase() === "running" && row.Name && row.Service)
+      serviceByContainer.set(row.Name, row.Service);
+  }
+  const output = await inspectRunning(
+    [...serviceByContainer.keys()],
+    '{{.Name}} {{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}}',
+  );
+  return parseLogDrivers(output ?? "", serviceByContainer);
+}
+
+/** Docker's storage driver, or null when Docker cannot say. */
+async function dockerStorageDriver(): Promise<string | null> {
+  try {
+    const result = await execa("docker", ["info", "--format", "{{.Driver}}"], {
+      reject: false,
+      timeout: DOCKER_READ_TIMEOUT_MS,
+    });
+    const driver = result.exitCode === 0 ? String(result.stdout ?? "").trim() : "";
+    return driver || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The instance's filesystems, measured as the operations agent measures them. */
+async function instanceStorage(infraDir: string): Promise<StorageStatus | null> {
+  try {
+    return await measureStorage(instanceStorageRoots(infraDir, await dockerStorageDriver()));
+  } catch {
+    return null;
+  }
+}
+
+/** The facts read before the stack's containers are listed. */
+export type CheckFactsBeforeListing = Pick<
+  CheckFacts,
+  | "envProblem"
+  | "envPermissionWarning"
+  | "stateErrors"
+  | "serviceFileReport"
+  | "integrationWarnings"
+>;
+
+/**
+ * The stack's containers could not be listed. `exitCode` is the exit code
+ * `openmapx check` ends with; `before` holds what was read until then.
+ */
+export class CheckFactsError extends Error {
+  constructor(
+    message: string,
+    readonly exitCode: number,
+    readonly before: CheckFactsBeforeListing,
+  ) {
+    super(message);
+    this.name = "CheckFactsError";
+  }
+}
+
+/**
+ * Reads everything the checks are derived from. Throws `CheckFactsError` when
+ * `docker compose ps` fails or prints what cannot be read, and the deployment
+ * secret policy's error when `.env` holds a placeholder.
+ */
+export async function gatherCheckFacts(input: {
+  infraDir: string;
+  probe: boolean;
+}): Promise<CheckFacts> {
+  const { infraDir } = input;
+  const envPath = join(infraDir, ".env");
+  let envMode: number | null = null;
+  try {
+    envMode = statSync(envPath).mode;
+  } catch {
+    // A missing local .env is handled by compose; this advisory stays non-fatal.
+  }
+  const envProblem = coreServices.deploymentEnvironmentFileProblem(envPath);
+  const before: CheckFactsBeforeListing = {
+    envProblem,
+    envPermissionWarning: envProblem === null ? envFilePermissionWarning(envPath, envMode) : null,
+    // The unsafe .env is its own check.
+    stateErrors: deploymentStateErrors(infraDir).filter((error) => error !== envProblem),
+    // The service files: the overrides in use and what a host render would refuse.
+    serviceFileReport: await serviceFileReport(),
+    // Integrations the operations agent installed are trusted by its records;
+    // only its fixed CLI reads them, so a check from source has none to report.
+    integrationWarnings: installedIntegrationWarnings(resolve(infraDir, "..", "..")),
+  };
+
+  const result = await dockerComposeAfterDeploymentSecretCheck(["ps", "--format", "json"]);
+  if (result.exitCode !== 0)
+    throw new CheckFactsError(
+      result.stderr || "docker compose ps failed",
+      result.exitCode ?? 1,
+      before,
+    );
+  let rows: PsLine[];
+  try {
+    rows = coreServices.parseComposePsJson(result.stdout) as PsLine[];
+  } catch (error) {
+    throw new CheckFactsError(error instanceof Error ? error.message : String(error), 1, before);
+  }
+
+  // The deployment's user against the checkout, this process and the
+  // running containers.
+  const config = await dockerCompose(["config", "--format", "json"]);
+  let composeServices: Record<string, ComposeConfigService> | null = null;
+  if (config.exitCode === 0) {
+    try {
+      composeServices =
+        (JSON.parse(config.stdout) as { services?: Record<string, ComposeConfigService> })
+          .services ?? {};
+    } catch {
+      composeServices = null;
+    }
+  }
+  const runningUsers = await runningContainerUsers(
+    rows
+      .filter((row) => row.State === "running" && typeof row.Name === "string")
+      .map((row) => row.Name as string),
+  );
+  const userProblems = deploymentUserProblems({
+    infraDir,
+    processUid: process.geteuid?.(),
+    composeServices,
+    runningUsers,
+  });
+
+  const probes =
+    input.probe && rows.length > 0
+      ? await probeRunningServices(rows, await detectComposeNetwork(), () =>
+          ensureHostImages([PROBE_IMAGE], { infraDir }),
+        )
+      : new Map<string, { status: "ok" | "fail"; detail: string }>();
+
+  return {
+    ...before,
+    userProblems,
+    rows,
+    probes,
+    storage: await instanceStorage(infraDir),
+    logDrivers: await runningLogDrivers(rows),
+    containerLoggingValue: coreServices.readContainerLoggingValue(process.env),
+  };
+}

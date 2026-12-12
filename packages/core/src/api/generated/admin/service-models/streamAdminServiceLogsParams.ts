@@ -5,4 +5,5 @@ export type StreamAdminServiceLogsParams = {
   lines?: number | string;
   follow?: boolean | "true" | "false";
   maxDurationSeconds?: number | string;
+  download?: boolean | "true" | "false";
 };

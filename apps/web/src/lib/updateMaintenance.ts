@@ -74,7 +74,13 @@ async function isApiStatusAnswer(response: Response): Promise<boolean> {
  */
 export function suggestsApiDown(error: unknown): boolean {
   for (let current = error, depth = 0; current && depth < 3; depth++) {
-    if (current instanceof TypeError) return true;
+    if (
+      current instanceof TypeError &&
+      /^(?:failed to fetch|fetch failed|load failed|networkerror when attempting to fetch resource\.?|network request failed)$/i.test(
+        current.message,
+      )
+    )
+      return true;
     if (typeof current !== "object") return false;
     const { status, cause } = current as { status?: unknown; cause?: unknown };
     if (typeof status === "number" && GATEWAY_STATUSES.has(status)) return true;

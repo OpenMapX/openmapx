@@ -316,6 +316,8 @@ describe("leaveSafeMode", () => {
 describe("syncSafeModeAttention", () => {
   const item = {
     key: "safe-mode",
+    code: "safe-mode",
+    params: { mode: expect.any(String) },
     severity: "warning",
     source: "safe-mode",
     title: "Safe mode is on",
@@ -335,6 +337,7 @@ describe("syncSafeModeAttention", () => {
 
     expect(attention.raiseAttention).toHaveBeenCalledWith({
       ...item,
+      params: { mode: "automatic" },
       title: "Safe mode after repeated crashes",
       detail: expect.stringContaining("Acme Places"),
     });

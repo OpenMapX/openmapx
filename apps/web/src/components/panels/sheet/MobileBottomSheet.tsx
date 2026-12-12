@@ -11,6 +11,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -26,6 +27,7 @@ import {
 } from "@/lib/mobilePanelHeight";
 import { useBackDismiss } from "@/lib/useBackDismiss";
 import { useVisualViewport } from "@/lib/useVisualViewport";
+import { useSidebarFocus } from "../useSidebarFocus";
 import { SHEET_PART_STYLES, sheetChromeVars } from "./chrome";
 import { type Detent, type DetentConfig, detentIndex, snapSlots } from "./detents";
 import { DetailChromeContext, FloatingHandleContext } from "./mobileSheetShared";
@@ -141,6 +143,14 @@ export function MobileBottomSheet({
   const theme = useTheme();
   const t = useTranslations("common");
   const [host, setHost] = useState<BottomSheetElement | null>(null);
+  const sidebar = id === "sidebar";
+  const titleId = useId();
+  const onSidebarKeyDown = useSidebarFocus(
+    sidebar || id === "detail" ? host : null,
+    onDismiss,
+    obscured,
+    id === "detail",
+  );
   const [footerOutlet, setFooterOutlet] = useState<HTMLDivElement | null>(null);
   const [peekEl, setPeekEl] = useState<HTMLElement | null>(null);
   const [peekPx, setPeekPx] = useState<number | null>(null);
@@ -548,7 +558,8 @@ export function MobileBottomSheet({
             // which this one is not.
             {...(onDismiss && restingAtPeek ? { "swipe-to-dismiss": true } : {})}
             role="region"
-            aria-label={ariaLabel ?? t("panelAriaLabel")}
+            aria-labelledby={sidebar ? titleId : undefined}
+            aria-label={sidebar ? undefined : (ariaLabel ?? t("panelAriaLabel"))}
             // `visibility: hidden` (below) already drops a covered sheet from
             // the tab order; clearing tabIndex keeps that explicit rather than
             // relying on it, and `inert` covers anything focusable inside.
@@ -591,6 +602,7 @@ export function MobileBottomSheet({
             ]}
             {...(floating ? { "floating-handle": "" } : {})}
             onKeyDown={(event: ReactKeyboardEvent) => {
+              onSidebarKeyDown(event);
               if (!isHostKeyDown(event)) return;
               const next = keyboardDetent(event.key, state.detent, detents);
               if (!next) return;
@@ -612,6 +624,11 @@ export function MobileBottomSheet({
               />
             ))}
             {chromeHeader ? <div slot="header">{chromeHeader}</div> : null}
+            {sidebar && (
+              <span hidden id={titleId}>
+                {ariaLabel ?? t("panelAriaLabel")}
+              </span>
+            )}
             <Box ref={setPeekEl} sx={contentSx}>
               {children}
             </Box>

@@ -6,6 +6,7 @@ import {
   safeFetchJson,
   safeFetchText,
 } from "@openmapx/core/server";
+import { reservedIdError } from "@openmapx/extension-contracts/identifiers";
 import { satisfiesWebPlatformVersion } from "@openmapx/extension-contracts/platform";
 import { PLATFORM_VERSION, satisfiesPlatformVersion } from "@openmapx/integration-framework";
 import { db } from "../db";
@@ -33,7 +34,6 @@ import {
 } from "./extension-catalog-sources";
 import { mergeCriticalAdvisories } from "./extension-critical-advisory";
 import { EXTENSION_FETCH_OPTIONS } from "./extension-fetch-options";
-import { RESERVED_EXTENSION_IDS } from "./extension-name-claims";
 import { advisoryText, readRevocations } from "./extension-revocations";
 import { publishExtensionCatalog, readExtensionSnapshot } from "./extension-store-cache";
 import { ExtensionStoreError } from "./extension-store-error";
@@ -500,12 +500,15 @@ async function buildCatalog(
       if (owner !== undefined && owner !== source) continue;
       const slot = `${entry.prerelease === true ? "prerelease" : "stable"}:${entry.id}`;
       if (seen.has(slot)) continue;
-      // Such an extension could never reach its own admin routes; the
-      // install refuses it too, but the store should not offer it.
-      if (RESERVED_EXTENSION_IDS.has(entry.id)) {
-        warnings.push(
-          `Catalog entry "${entry.id}" from ${source.label} was skipped: its id is reserved for a fixed path of the admin API`,
-        );
+      const reserved = [
+        entry.id,
+        ...(entry.services ?? []).map(({ service }) => service),
+        ...(entry.integrations ?? []).map(({ id }) => id),
+      ]
+        .map(reservedIdError)
+        .find(Boolean);
+      if (reserved) {
+        warnings.push(`Catalog entry "${entry.id}" from ${source.label} was skipped: ${reserved}`);
         continue;
       }
       owners.set(entry.id, source);

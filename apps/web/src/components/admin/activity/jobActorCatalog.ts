@@ -12,6 +12,7 @@ export const JOB_ACTOR_LABELS: readonly string[] = [
   "Operations agent",
   "Scheduled",
   "System",
+  "Watchdog",
 ];
 
 /** The `adminActivity.actorLabel` select key for an actor label. */

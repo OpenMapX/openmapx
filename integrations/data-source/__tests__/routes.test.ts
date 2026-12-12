@@ -248,3 +248,46 @@ describe("data-source detail route", () => {
     );
   });
 });
+
+it("keeps the edges of clipped map context aligned after a small pan", async () => {
+  const ctx = ctxWith(
+    provider({
+      getMapContext: async ({ west }) => ({
+        data: {
+          geojson: {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                properties: {},
+                geometry: {
+                  type: "Polygon",
+                  coordinates: [
+                    [
+                      [west, 52.4],
+                      [13.5, 52.4],
+                      [13.5, 52.6],
+                      [west, 52.4],
+                    ],
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        attributions: [],
+        freshness: FRESHNESS,
+      }),
+    }),
+  );
+  for (const west of ["13.3", "13.3001"]) {
+    const res = reply();
+    await route(ctx, "/:id/map-context")(
+      routeRequest({ query: { ...QUERY, west }, params: { id: "fuel" } }),
+      res,
+    );
+    expect(
+      res.send.mock.calls[0]?.[0].data.geojson.features[0].geometry.coordinates[0][0][0],
+    ).toBeCloseTo(Number(west), 8);
+  }
+});

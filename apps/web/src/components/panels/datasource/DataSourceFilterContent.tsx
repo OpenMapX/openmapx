@@ -41,6 +41,7 @@ import { translateDataSourceLabel, translateDataSourceSummary } from "@/lib/data
 import { FUEL_SOURCE_ID, fuelComparisonGrade, selectedFuelGrades } from "@/lib/fuel/fuelGrades";
 import { BrandMark } from "../shared/BrandMark";
 import { DataSourcePartialNotice } from "./DataSourcePartialNotice";
+import { RentalAreas } from "./RentalAreas";
 
 /** Matches 3-decimal Euro prices like "2.119" within a summary string. */
 const EURO_PRICE_GLOBAL_RE = /(\d+\.\d{2})(\d)\s*\u20ac/g;
@@ -278,6 +279,15 @@ export function DataSourceFilterContent() {
             operatorOptions={operatorOptions}
             selectedOperators={(filters.operator as string[] | undefined) ?? []}
             onChangeOperators={(ops) => setFilter("operator", ops)}
+          />
+        )}
+
+        {activeSource && shouldFetch && filteredResults.some((result) => result.mapContext) && (
+          <RentalAreas
+            key={activeSource}
+            source={activeSource}
+            results={filteredResults}
+            serverFilters={serverFilters}
           />
         )}
 

@@ -5,6 +5,15 @@ import { cleanup, render, screen, within } from "@/test";
 import { AdminSidebar } from "./AdminSidebar";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/system/services" }));
+vi.mock("./attention/useAttention", () => ({
+  useAttentionItems: () => ({
+    data: [
+      { severity: "critical", acknowledgedAt: null },
+      { severity: "warning", acknowledgedAt: null },
+      { severity: "critical", acknowledgedAt: "2026-11-25T10:00:00Z" },
+    ],
+  }),
+}));
 // jsdom lays CSS out at a fixed 1024px viewport, where only the docked desktop
 // drawer is displayed; matchMedia has to agree with that layout.
 const stubWide = (matches: boolean) =>
@@ -55,6 +64,16 @@ it("shows privacy casework to full administrators", () => {
     "href",
     "/admin/privacy",
   );
+});
+
+it("shows the same unacknowledged severity count on Overview", () => {
+  render(
+    <NextIntlClientProvider locale="en" messages={en}>
+      <AdminSidebar open={true} onClose={() => {}} />
+    </NextIntlClientProvider>,
+  );
+  const overview = screen.getAllByRole("link", { name: /Overview/ })[0];
+  expect(overview?.querySelector(".MuiChip-colorError")).toHaveTextContent("2");
 });
 
 it("closes mobile navigation on an ordinary destination selection", () => {

@@ -14,6 +14,7 @@ import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
 import { withStagedBuildDir } from "./build-staging";
 import { cliProcessOptions } from "./execution-deadline";
+import { ensureBuildImages } from "./image-acquisition";
 import { resolveOsmPbf } from "./osm-pbf";
 import { repoPaths } from "./paths";
 
@@ -120,6 +121,7 @@ function writeBuildComposeFile(
     services: {
       elasticsearch: {
         image: images.elasticsearch,
+        pull_policy: "never",
         environment: {
           "discovery.type": "single-node",
           ES_JAVA_OPTS: "-Xms2g -Xmx2g",
@@ -131,6 +133,7 @@ function writeBuildComposeFile(
       },
       "pelias-schema": {
         image: images.schema,
+        pull_policy: "never",
         command: ["npm", "run", "create_index"],
         environment: { PELIAS_CONFIG: "/code/pelias.json" },
         volumes: [configMount],
@@ -139,21 +142,25 @@ function writeBuildComposeFile(
       },
       "pelias-whosonfirst-download": {
         image: images.whosonfirst,
+        pull_policy: "never",
         command: ["npm", "run", "download"],
         ...serviceBase,
       },
       "pelias-whosonfirst-import": {
         image: images.whosonfirst,
+        pull_policy: "never",
         command: ["npm", "start"],
         ...serviceBase,
       },
       "pelias-openstreetmap-import": {
         image: images.openstreetmap,
+        pull_policy: "never",
         command: ["npm", "start"],
         ...serviceBase,
       },
       "pelias-placeholder-build": {
         image: images.placeholder,
+        pull_policy: "never",
         command: ["sh", "-lc", "npm run extract && npm run build"],
         ...serviceBase,
       },
@@ -241,9 +248,18 @@ export async function buildPeliasData(
     "config/pelias.json",
   );
 
+  // The build project never pulls: its images are present before it starts.
+  const images = [
+    opts.elasticsearchImage,
+    opts.schemaImage,
+    opts.whosonfirstImage,
+    opts.openstreetmapImage,
+    opts.placeholderImage,
+  ];
   // The whole tree, including the Elasticsearch index, is built into a staged
   // dir so a failed import never leaves the runtime stack with a half index.
   try {
+    await ensureBuildImages(images, runner, { cwd: paths.infraDir, infraDir: paths.infraDir });
     await withStagedBuildDir(peliasDir, (buildDir) =>
       buildPeliasTree({
         buildDir,

@@ -5,7 +5,7 @@ export type GetAdminOverview200AttentionItemSeverity =
   (typeof GetAdminOverview200AttentionItemSeverity)[keyof typeof GetAdminOverview200AttentionItemSeverity];
 
 export const GetAdminOverview200AttentionItemSeverity = {
-  warning: "warning",
-  error: "error",
   info: "info",
+  warning: "warning",
+  critical: "critical",
 } as const;

@@ -55,6 +55,7 @@ import {
   missingRequiredConfiguration,
   validateTrustedConfigurationValues,
 } from "./configuration-schema";
+import { readContainerLoggingMode } from "./container-logging";
 import type { ContainerBindMounts } from "./container-mounts";
 import { CORE_SERVICE_ID } from "./core-service-ids";
 import {
@@ -1878,14 +1879,14 @@ function releaseReportedVersion(release: ReleaseManifest): string | undefined {
  *
  * A state file the agent's checks refuse to read (an operator who copied it
  * back with another owner or mode) affects only the services of its
- * extension: they are written without their connection, so they cannot start,
+ * extension: they are omitted from the generation,
  * and a warning names the file, while every other service is committed.
  */
 function withProvisionedSecrets(
   infraDir: string,
   stored: ReadonlyMap<string, Record<string, string>>,
   enabled: readonly LoadedService[],
-): { secrets: Map<string, Record<string, string>>; warnings: string[] } {
+) {
   const secrets = new Map(stored);
   const unreadable: UnreadableRoleState[] = [];
   const provisioned = readProvisionedDatabaseSecrets(infraDir, enabled, unreadable);
@@ -1894,7 +1895,7 @@ function withProvisionedSecrets(
     const entries = unreadable.filter((entry) => entry.extensionId === extensionId);
     const files = [...new Set(entries.map((entry) => `role ${entry.role}, ${entry.file}`))];
     const ids = [...new Set(entries.map((entry) => entry.serviceId))];
-    return `The database role state of extension "${extensionId}" cannot be read (${files.join("; ")}), so ${ids.length === 1 ? "service" : "services"} ${ids.join(", ")} ${ids.length === 1 ? "is" : "are"} written without ${ids.length === 1 ? "its" : "their"} database connection and cannot start; give the file back to the operations agent's user with mode 0600, or provision the extension's roles again`;
+    return `The database role state of extension "${extensionId}" cannot be read (${files.join("; ")}), so ${ids.length === 1 ? "service" : "services"} ${ids.join(", ")} ${ids.length === 1 ? "is" : "are"} omitted from Compose; give the file back to the operations agent's user with mode 0600, or provision the extension's roles again`;
   });
   for (const service of enabled) {
     const id = service.manifest.id;
@@ -1906,7 +1907,7 @@ function withProvisionedSecrets(
       secrets.set(id, { ...secrets.get(id), [key]: value });
     }
   }
-  return { secrets, warnings };
+  return { secrets, warnings, omitted: left };
 }
 
 /** Each service's secret keys: the stored ones, then those the platform provisions. */
@@ -1934,6 +1935,9 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
   // Null renders the bundled Traefik; undefined leaves the renderer to read this process's environment.
   const externalProxyNetwork =
     options.env === undefined ? undefined : (readExternalProxyNetwork(options.env) ?? null);
+  // Undefined leaves the renderer to read this process's environment as well.
+  const containerLogging =
+    options.env === undefined ? undefined : readContainerLoggingMode(options.env);
   const resolved = resolveInput(
     options.services,
     options.integrationSchemas,
@@ -1993,6 +1997,7 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
     ...(options.checkoutInfraDir ? { checkoutInfraDir: options.checkoutInfraDir } : {}),
     ...(extensionsSubnet === undefined ? {} : { extensionsSubnet }),
     ...(externalProxyNetwork === undefined ? {} : { externalProxyNetwork }),
+    ...(containerLogging === undefined ? {} : { containerLogging }),
     allServices: resolved.allServices,
     resolvedServiceConfigs: resolved.serviceConfigs,
     serviceConfigEnvKeys: resolved.serviceConfigEnvKeys,
@@ -2181,12 +2186,34 @@ async function commitOwnedConfigurationFiles(
   release: ReleaseServiceFiles,
 ): Promise<CommittedConfiguration> {
   const { infraDir, input } = options;
-  const { resolved, context, rendered, serviceFiles, overrides, release: pinned } = prepared;
-  const { secrets, warnings: secretWarnings } = withProvisionedSecrets(
-    infraDir,
-    resolved.serviceSecrets,
-    resolved.enabled,
-  );
+  const { serviceFiles, overrides, release: pinned } = prepared;
+  let { resolved, context, rendered } = prepared;
+  const {
+    secrets,
+    warnings: secretWarnings,
+    omitted,
+  } = withProvisionedSecrets(infraDir, resolved.serviceSecrets, resolved.enabled);
+  if (omitted.size) {
+    // Keep the desired selection intact. The applied roots must expand to the
+    // same services as Compose, with no dangling depends_on entries.
+    const selectedRoots = resolved.appliedRoots.filter((root) => {
+      const closure = expandServiceSelection(resolved.allServices, [root], {
+        externalProxyNetwork: context.externalProxyNetwork,
+      });
+      return !closure.enabledIdsOrdered.some((id) => omitted.has(id));
+    });
+    resolved = resolveInput(
+      options.services,
+      options.integrationSchemas,
+      { ...input, selectedRoots },
+      false,
+      context.externalProxyNetwork,
+    );
+    const keys = new Map(context.serviceSecretKeys);
+    for (const id of omitted) keys.delete(id);
+    context = { ...context, allServices: resolved.allServices, serviceSecretKeys: keys };
+    rendered = renderCompose(resolved.enabled, context);
+  }
   const generations = join(infraDir, CONFIGURATION_GENERATIONS);
   await retainConfigurationGenerations(
     infraDir,

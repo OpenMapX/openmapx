@@ -673,6 +673,15 @@ describe("making a retained generation current", () => {
     ).toEqual(g0Routes);
   });
 
+  it("refuses an unsafe auth.yml before restoring the dynamic files", async () => {
+    const { infraDir, g0 } = await twoGenerations();
+    const before = dynamicFiles(infraDir);
+    writeOperatorAuth(infraDir, AUTH_A);
+    chmodSync(join(infraDir, "overrides/services/traefik/config/dynamic/auth.yml"), 0o666);
+    await expect(makeGenerationCurrent(infraDir, g0)).rejects.toThrow(/auth.yml/);
+    expect(dynamicFiles(infraDir)).toEqual(before);
+  });
+
   it("keeps an operator's auth.yml added after the generation it makes current", async () => {
     const { infraDir, g0, g0Dynamic } = await twoGenerations();
     expect(Object.keys(g0Dynamic)).not.toContain("auth.yml");
@@ -850,6 +859,22 @@ it("keeps host-owned Compose interpolation equivalent to legacy generations", ()
   expect(after.rendered.composeYaml).toBe(before.rendered.composeYaml);
 });
 
+it("reads the container log driver from the deployment's settings when they are given", () => {
+  const { infraDir } = checkout();
+  const logging = (env: Record<string, string>) =>
+    (
+      parseYaml(
+        renderConfiguration({ infraDir, services: [service("alpha")], input: input(), env })
+          .rendered.composeYaml,
+      ) as { services: { alpha: { logging?: unknown } } }
+    ).services.alpha.logging;
+  expect(logging({})).toEqual({
+    driver: "local",
+    options: { "max-size": "20m", "max-file": "5" },
+  });
+  expect(logging({ OPENMAPX_CONTAINER_LOGGING: "daemon" })).toBeUndefined();
+});
+
 it("refuses a render while .env holds a bad recipient list the host owns, never naming its value", () => {
   const { infraDir } = checkout();
   const recipient = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
@@ -904,6 +929,28 @@ it("refuses a render while .env holds a bad recipient list the host owns, never 
       env: { BACKUP_RECIPIENTS: recipient },
     }),
   ).not.toThrow();
+});
+
+it("checks the previous host retention from the commit environment before adopting a value", async () => {
+  const { infraDir } = checkout();
+  const options = {
+    infraDir,
+    services,
+    input: input({
+      platform: { version: 1, backupRetentionDays: { source: "database", value: 60 } },
+    }),
+  };
+  vi.stubEnv("RETENTION_BACKUP_DAYS", "0");
+  try {
+    await expect(commitConfigurationGeneration(options)).rejects.toThrow(
+      "Too small: expected number to be >=1",
+    );
+    expect(currentConfigurationGeneration(infraDir)).toBeNull();
+    await commitConfigurationGeneration({ ...options, env: { RETENTION_BACKUP_DAYS: "14" } });
+    expect(currentConfigurationGeneration(infraDir)).not.toBeNull();
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 it("applied selector and retention follow the current generation and explicit return to host", async () => {
@@ -1157,17 +1204,33 @@ describe("provisioned database credentials", () => {
     writeRoleState(infraDir);
     const file = join(agentStatePaths(infraDir).extensionDatabase, "demo_writer.json");
     chmodSync(file, 0o644);
+    const dependent: LoadedService = {
+      ...demo,
+      manifest: {
+        ...demo.manifest,
+        id: "dependent",
+        requests: {},
+        container: { ...demo.manifest.container, dependsOn: [{ service: "demo" }] },
+      },
+    };
+    const installed = [...services, demo, dependent];
     const committed = await commitConfigurationGeneration({
       infraDir,
-      services: [...services, demo],
-      input: input({ selectedRoots: ["demo"] }),
+      services: installed,
+      input: input({ selectedRoots: ["alpha", "demo", "dependent"] }),
     });
     const generation = join(infraDir, CONFIGURATION_GENERATIONS, committed.revisionId);
+    const yaml = readFileSync(join(generation, GENERATED_COMPOSE_FILE), "utf8");
+    const document = parseYaml(yaml) as { services: Record<string, unknown> };
+    expect(Object.keys(document.services)).toEqual(["alpha"]);
+    expect(readAppliedServiceIds(infraDir, installed)).toEqual(new Set(["alpha"]));
+    expect(yaml).not.toContain("DATABASE_URL");
+    expect(committed.enabledServiceIds).not.toContain("demo");
     expect(existsSync(join(generation, GENERATED_SECRETS_DIRNAME, "demo", "DATABASE_URL"))).toBe(
       false,
     );
     expect(committed.warnings).toContainEqual(
-      `The database role state of extension "demo-ext" cannot be read (role demo_writer, ${file}), so service demo is written without its database connection and cannot start; give the file back to the operations agent's user with mode 0600, or provision the extension's roles again`,
+      `The database role state of extension "demo-ext" cannot be read (role demo_writer, ${file}), so service demo is omitted from Compose; give the file back to the operations agent's user with mode 0600, or provision the extension's roles again`,
     );
   });
 
@@ -1494,6 +1557,25 @@ describe("release pins in the generation", () => {
           "Configuration generation is not owned by this user or has unsafe permissions",
         );
       }
+    });
+
+    it("writes and reads the version-1 release OCI digest file", async () => {
+      const { infraDir } = checkout();
+      const contents = fixture("generation-release-oci-digest-v1");
+      const digest = "ab".repeat(32);
+      expect(contents).toBe(`sha256:${digest}\n`);
+      const { revisionId } = await commitConfigurationGeneration({
+        infraDir,
+        services: pinned,
+        input: input({ selectedRoots: ["api", "data-manager", "alpha"] }),
+        release: manifest("release-1", "1"),
+        releaseOciDigest: `sha256:${digest}`,
+      });
+      const name = "release-oci-digest";
+      const file = join(infraDir, CONFIGURATION_GENERATIONS, revisionId, name);
+      expect(readFileSync(file, "utf8")).toBe(contents);
+      replaceGenerationFile(infraDir, revisionId, name, contents);
+      expect(readGenerationRelease(infraDir, revisionId)?.ociDigest).toBe(digest);
     });
 
     it("reads the version-1 cli-image fixtures", async () => {

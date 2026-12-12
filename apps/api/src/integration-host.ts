@@ -1348,6 +1348,14 @@ function integrationScheduler(): IntegrationScheduler {
 }
 
 /**
+ * The scheduled tasks the running integrations declared, by integration id;
+ * undefined until the scheduler exists, when nothing is known about them yet.
+ */
+export function activeIntegrationTasks(): Map<string, Set<string>> | undefined {
+  return scheduler?.activeTasks();
+}
+
+/**
  * Fails the task runs a previous API process left running. The server calls
  * it once at boot, before the first generation starts its tasks.
  */
@@ -1386,10 +1394,9 @@ const hostLog: Logger = (() => {
 
 /**
  * Runs an integration's shutdown handlers one after another and passes each
- * failure to `onError`. A handler of an installed integration is awaited for
+ * failure to `onError`. Each handler is awaited for
  * at most `SHUTDOWN_HANDLER_DEADLINE_MS` and then left running, so none can
- * hold up start-up or the reload queue. A built-in's handlers are awaited to
- * their end. The process's shutdown uses `shutdownIntegrations` instead.
+ * hold up start-up or the reload queue.
  */
 async function runShutdownHandlers(
   integration: Pick<LoadedIntegration, "id" | "isBuiltIn">,
@@ -1398,7 +1405,7 @@ async function runShutdownHandlers(
 ): Promise<void> {
   for (const handler of handlers) {
     try {
-      await (integration.isBuiltIn ? handler() : withinShutdownDeadline(integration.id, handler));
+      await withinShutdownDeadline(integration.id, handler);
     } catch (error) {
       onError(error);
     }
@@ -1559,6 +1566,8 @@ async function migrateIntegration(integration: LoadedIntegration): Promise<void>
         key,
         severity: "warning",
         source: "extensions",
+        code: "integration-schema-ahead",
+        params: { name: integration.manifest.name || integration.id },
         title: `${integration.manifest.name || integration.id} runs against a newer database schema`,
         detail:
           "A later version of this extension migrated its tables, and the files were rolled back. Install a fixed version.",
@@ -2566,7 +2575,7 @@ async function doReloadIntegrations(
  * other installed integrations, and all of them share
  * `PROCESS_SHUTDOWN_BUDGET_MS`: once it is spent, the integrations still
  * running are named in a warning and shutdown goes on without them. A
- * built-in's handlers are awaited to their end.
+ * built-in's handlers run sequentially with the usual per-handler deadline.
  */
 export async function shutdownIntegrations(): Promise<void> {
   // Before the shutdown handlers: no task starts or keeps running beside them.

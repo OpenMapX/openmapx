@@ -369,6 +369,15 @@ import type {
   SetAdminIntegrationCredential503,
   SetAdminIntegrationCredentialBody,
   SetAdminIntegrationCredentialHeaders,
+  TestAdminAttentionNotification200,
+  TestAdminAttentionNotification400,
+  TestAdminAttentionNotification401,
+  TestAdminAttentionNotification403,
+  TestAdminAttentionNotification413,
+  TestAdminAttentionNotification415,
+  TestAdminAttentionNotification429,
+  TestAdminAttentionNotification500,
+  TestAdminAttentionNotificationBody,
   TestAdminIntegrationCredentials200,
   TestAdminIntegrationCredentials400,
   TestAdminIntegrationCredentials401,
@@ -417,6 +426,7 @@ import {
   runAdminIntegrationHealthChecksRequest,
   setAdminIntegrationBindingRequest,
   setAdminIntegrationCredentialRequest,
+  testAdminAttentionNotificationRequest,
   testAdminIntegrationCredentialsRequest,
 } from "./operation-bindings.generated";
 export type listAdminAttentionResponse200 = {
@@ -489,6 +499,104 @@ export const listAdminAttention = async (
     ...options,
     method: "GET",
   });
+};
+
+export type testAdminAttentionNotificationResponse200 = {
+  data: TestAdminAttentionNotification200;
+  status: 200;
+};
+
+export type testAdminAttentionNotificationResponse400 = {
+  data: TestAdminAttentionNotification400;
+  status: 400;
+};
+
+export type testAdminAttentionNotificationResponse401 = {
+  data: TestAdminAttentionNotification401;
+  status: 401;
+};
+
+export type testAdminAttentionNotificationResponse403 = {
+  data: TestAdminAttentionNotification403;
+  status: 403;
+};
+
+export type testAdminAttentionNotificationResponse413 = {
+  data: TestAdminAttentionNotification413;
+  status: 413;
+};
+
+export type testAdminAttentionNotificationResponse415 = {
+  data: TestAdminAttentionNotification415;
+  status: 415;
+};
+
+export type testAdminAttentionNotificationResponse429 = {
+  data: TestAdminAttentionNotification429;
+  status: 429;
+};
+
+export type testAdminAttentionNotificationResponse500 = {
+  data: TestAdminAttentionNotification500;
+  status: 500;
+};
+
+export type testAdminAttentionNotificationResponseSuccess =
+  testAdminAttentionNotificationResponse200 & {
+    headers: Headers;
+  };
+export type testAdminAttentionNotificationResponseError = (
+  | testAdminAttentionNotificationResponse400
+  | testAdminAttentionNotificationResponse401
+  | testAdminAttentionNotificationResponse403
+  | testAdminAttentionNotificationResponse413
+  | testAdminAttentionNotificationResponse415
+  | testAdminAttentionNotificationResponse429
+  | testAdminAttentionNotificationResponse500
+) & {
+  headers: Headers;
+};
+
+export type testAdminAttentionNotificationResponse =
+  | testAdminAttentionNotificationResponseSuccess
+  | testAdminAttentionNotificationResponseError;
+
+export const getTestAdminAttentionNotificationUrl = () => {
+  return `/api/admin/attention/test-notification`;
+};
+
+export const testAdminAttentionNotification = async (
+  testAdminAttentionNotificationBody?: TestAdminAttentionNotificationBody,
+  options?: Parameters<typeof testAdminAttentionNotificationRequest>[1],
+): Promise<testAdminAttentionNotificationResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit["headers"]>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return testAdminAttentionNotificationRequest<testAdminAttentionNotificationResponse>(
+    getTestAdminAttentionNotificationUrl(),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...getHeaders(options?.headers) },
+      body: JSON.stringify(testAdminAttentionNotificationBody),
+    },
+  );
 };
 
 export type acknowledgeAdminAttentionResponse204 = {

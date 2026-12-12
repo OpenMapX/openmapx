@@ -79,8 +79,9 @@ function parseRing(value: unknown): Position[] | null {
 
 function parsePolygon(value: unknown): Polygon | null {
   if (!Array.isArray(value)) return null;
-  const rings = value.map(parseRing).filter((ring): ring is Position[] => ring !== null);
-  return rings.length > 0 ? rings : null;
+  // Ring zero is the shell. Dropping it would turn an exclusion into a zone.
+  const rings = value.map(parseRing);
+  return rings.length > 0 && rings.every((ring) => ring !== null) ? rings : null;
 }
 
 function parseGeometry(geometry: {
@@ -116,11 +117,13 @@ function intersection(
   if (boundary === "west" || boundary === "east") {
     const x = boundary === "west" ? bbox.west : bbox.east;
     const t = x1 === x2 ? 0 : (x - x1) / (x2 - x1);
-    return [x, Math.min(bbox.north, Math.max(bbox.south, y1 + (y2 - y1) * t))];
+    // Clip one plane at a time. Snapping y to a corner here changes the
+    // slope before the north/south passes can find the real intersection.
+    return [x, y1 + (y2 - y1) * t];
   }
   const y = boundary === "south" ? bbox.south : bbox.north;
   const t = y1 === y2 ? 0 : (y - y1) / (y2 - y1);
-  return [Math.min(bbox.east, Math.max(bbox.west, x1 + (x2 - x1) * t)), y];
+  return [x1 + (x2 - x1) * t, y];
 }
 
 function clipBoundary(ring: Position[], bbox: BoundingBox, boundary: Boundary): Position[] {
@@ -158,7 +161,11 @@ function clipPolygon(polygon: Polygon, bbox: BoundingBox): Polygon | null {
     .slice(1)
     .map((ring) => clipRing(ring, bbox))
     .filter((ring): ring is Position[] => ring !== null);
-  return [outer, ...holes];
+  // A view wholly inside a hole has no restriction, even though the
+  // clipped shell and hole each enclose the entire viewport.
+  const area =
+    Math.abs(ringArea(outer)) - holes.reduce((sum, hole) => sum + Math.abs(ringArea(hole)), 0);
+  return area > 1e-10 ? [outer, ...holes] : null;
 }
 
 export function normalizeAndClipMobilityGeometry(

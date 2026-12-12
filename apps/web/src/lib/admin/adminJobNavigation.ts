@@ -24,7 +24,7 @@ export function parseAdminJobSelection(
   params: Pick<URLSearchParams, "get">,
 ): { id: string; source: AdminActivityJobSource; returnTo: string | null } | null {
   const id = params.get("job"),
-    source = params.get("source");
+    source = params.get("jobSource") ?? params.get("source");
   if (!boundedId(id) || !isJobSource(source)) return null;
   return { id, source, returnTo: safeAdminJobReturn(params.get("returnTo")) };
 }
@@ -38,7 +38,7 @@ export function adminJobHref({
   returnTo?: string;
 }): string {
   if (!boundedId(id) || !isJobSource(source)) return "/admin/activity?tab=jobs";
-  const params = new URLSearchParams({ tab: "jobs", job: id, source });
+  const params = new URLSearchParams({ tab: "jobs", job: id, jobSource: source });
   const safeReturn = safeAdminJobReturn(returnTo);
   if (safeReturn) params.set("returnTo", safeReturn);
   return `/admin/activity?${params.toString()}`;

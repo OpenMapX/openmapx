@@ -38,6 +38,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   fetchMock.mockReset();
 });
 
@@ -88,5 +89,35 @@ describe("AppLogViewer", () => {
       expect(url.searchParams.get("offset")).toBe("0");
       expect(url.searchParams.get("search")).toBe("boom");
     });
+  });
+
+  it("reads the stored warnings and errors without polling once switched to them", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<AppLogViewer />, { wrapper: createQueryWrapper() });
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(lastFetchUrl().searchParams.get("store")).toBe("memory");
+    // The memory ring polls every five seconds.
+    const beforePoll = fetchMock.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(5_000);
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(beforePoll));
+
+    await user.click(screen.getByRole("button", { name: "Stored warnings and errors" }));
+    await waitFor(() => expect(lastFetchUrl().searchParams.get("store")).toBe("stored"));
+    const stored = lastFetchUrl();
+    expect(stored.searchParams.get("offset")).toBe("0");
+    // Stored rows are warnings and above, kept for days: no level or time filter at first.
+    expect(stored.searchParams.get("level")).toBeNull();
+    expect(stored.searchParams.get("since")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Pause auto-refresh" })).toBeNull();
+
+    const afterSwitch = fetchMock.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(fetchMock.mock.calls.length).toBe(afterSwitch);
+
+    await user.click(screen.getByRole("button", { name: "Since last restart, all levels" }));
+    await waitFor(() => expect(lastFetchUrl().searchParams.get("store")).toBe("memory"));
+    expect(lastFetchUrl().searchParams.get("level")).toBe("info");
   });
 });

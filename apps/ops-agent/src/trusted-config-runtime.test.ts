@@ -1179,6 +1179,8 @@ describe("ops-agent trusted configuration runtime", () => {
       // The image of major 20 was never pulled, or was pruned.
       if (args[0] === "image" && args.at(-1) === "example/postgis:20")
         throw Error("No such image: example/postgis:20");
+      if (args[0] === "image" && args[1] === "inspect" && args.length === 3)
+        return { stdout: "[]\n", stderr: "" };
       if (args[0] === "image" && args.includes("{{json .Config.Env}}"))
         return {
           stdout: JSON.stringify([`PG_MAJOR=${args.at(-1) === "example/postgis:19" ? 19 : 18}`]),
@@ -1293,6 +1295,8 @@ describe("ops-agent trusted configuration runtime", () => {
     const calls: string[][] = [];
     const execFile = async (_file: string, args: readonly string[]) => {
       calls.push([...args]);
+      if (args[0] === "image" && args[1] === "inspect" && args.length === 3)
+        return { stdout: "[]\n", stderr: "" };
       if (args[0] === "image" && args.includes("{{json .Config.Env}}"))
         return {
           stdout: JSON.stringify([`PG_MAJOR=${args.at(-1) === "example/postgis:19" ? 19 : 18}`]),
@@ -1336,7 +1340,7 @@ describe("ops-agent trusted configuration runtime", () => {
     expect(probing.map((args) => args.slice(0, 5))).toEqual([
       ["ps", "--all", "--quiet", "--filter", "label=openmapx.engine-probe=postgis"],
       ["rm", "--force", "0123456789ab"],
-      ["run", "--rm", "--pull", "never", "--label"],
+      ["run", "--pull=never", "--rm", "--label", "openmapx.engine-probe=postgis"],
     ]);
     expect(probing[2]).toEqual(
       expect.arrayContaining([

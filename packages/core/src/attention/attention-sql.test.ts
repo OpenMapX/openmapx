@@ -40,6 +40,8 @@ describe("attentionUpsertStatement", () => {
       action: { label: "Open", href: "/admin" },
       clearance: "acknowledge",
       occurrenceRef: "job-1",
+      code: "job-failed",
+      params: { type: "demo" },
     });
     expect(values).toEqual([
       "k",
@@ -50,6 +52,8 @@ describe("attentionUpsertStatement", () => {
       '{"label":"Open","href":"/admin"}',
       "acknowledge",
       "job-1",
+      "job-failed",
+      '{"type":"demo"}',
     ]);
   });
 });

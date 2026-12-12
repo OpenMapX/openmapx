@@ -21,6 +21,7 @@ export type ListAdminActivityJobs200JobsItem =
       finishedAt: string | null;
       cancelable: boolean;
       source: "application";
+      initiator: "watchdog" | null;
       status: "queued" | "running" | "cancel_pending" | "succeeded" | "failed" | "cancelled";
       actor: {
         id: string;

@@ -1,8 +1,6 @@
 "use client";
 
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import CopyIcon from "@mui/icons-material/ContentCopy";
-import DiagnosticsIcon from "@mui/icons-material/MonitorHeart";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import UpdateIcon from "@mui/icons-material/SystemUpdateAlt";
 import Alert from "@mui/material/Alert";
@@ -36,7 +34,6 @@ import {
   finishAdminSystemUpdate,
   type getAdminSystemStatus,
   revertAdminSystemUpdate,
-  runAdminSystemDiagnostics,
   unwrapAdminResponse,
 } from "@openmapx/core/api-admin-sdk";
 import {
@@ -101,15 +98,13 @@ type SubmissionPath =
   | "updates/apply"
   | "updates/finish"
   | "updates/revert"
-  | "converge"
-  | "diagnostics";
+  | "converge";
 const SUBMISSION_PATHS: SubmissionPath[] = [
   "updates/check",
   "updates/apply",
   "updates/finish",
   "updates/revert",
   "converge",
-  "diagnostics",
 ];
 
 /**
@@ -178,8 +173,6 @@ async function submitMaintenance(
   switch (path) {
     case "updates/check":
       return checkAdminSystemUpdates(undefined, { client });
-    case "diagnostics":
-      return runAdminSystemDiagnostics(undefined, { client });
     case "converge":
       return convergeAdminSystem(undefined, { client });
     case "updates/finish":
@@ -261,7 +254,7 @@ export function SystemMaintenance({
   section,
   showHeader = true,
 }: {
-  section?: "updates" | "diagnostics";
+  section?: "updates";
   showHeader?: boolean;
 } = {}) {
   const t = useTranslations("adminSystem.maintenance");
@@ -418,7 +411,7 @@ export function SystemMaintenance({
         jobId: result.jobId,
         label,
         kind: `maintenance:${path}`,
-        returnTo: path === "diagnostics" ? "/admin/system/diagnostics" : "/admin/system/updates",
+        returnTo: "/admin/system/updates",
         onSettled: () => queryClient.invalidateQueries({ queryKey: ["admin", "system", apiUrl] }),
       });
       const job = { id: result.jobId, label, path, expectedDigest: body?.expectedDigest };
@@ -591,7 +584,7 @@ export function SystemMaintenance({
         <Alert severity="warning" sx={{ minWidth: 0 }}>
           <AlertTitle>{t("hostUnavailableTitle")}</AlertTitle>
           <Typography variant="body2">{t("hostUnavailable")}</Typography>
-          {!hostUpdateRequired && section !== "diagnostics" && (
+          {!hostUpdateRequired && (
             <>
               <Typography variant="body2">{t("hostCliHint")}</Typography>
               <Box
@@ -625,18 +618,19 @@ export function SystemMaintenance({
         </Alert>
       )}
 
-      {section !== "diagnostics" && updateUnreadable && (
+      {updateUnreadable && (
         <Alert severity="warning" sx={{ minWidth: 0 }}>
           <AlertTitle>{t("updateUnreadableTitle")}</AlertTitle>
           {t.rich("updateUnreadable", { code: (chunks) => <code>{chunks}</code> })}
         </Alert>
       )}
 
-      {section !== "diagnostics" && update && updateOpen && (
+      {update && updateOpen && (
         <OpenUpdatePanel
           update={update}
           heldRoots={status?.heldRoots?.length ?? 0}
           revertEnvironmentChanged={status?.revertEnvironmentChanged ?? null}
+          revertVariableNames={status?.revertVariableNames}
           disabled={active || !status?.deployment.maintenanceReady}
           onFinish={() =>
             queueJob.mutate({
@@ -675,13 +669,11 @@ export function SystemMaintenance({
         />
       )}
 
-      {section !== "diagnostics" && update && updating && <UpdatePhases update={update} />}
+      {update && updating && <UpdatePhases update={update} />}
 
-      {section !== "diagnostics" && update && !updateOpen && update.outcome && (
-        <UpdateOutcomeBanner update={update} />
-      )}
+      {update && !updateOpen && update.outcome && <UpdateOutcomeBanner update={update} />}
 
-      {section !== "diagnostics" && !updateOpen && (
+      {!updateOpen && (
         <>
           <Paper
             component="section"
@@ -805,7 +797,7 @@ export function SystemMaintenance({
               <Button component={Link} href="/admin/activity" size="small">
                 {t("inspectActivity")}
               </Button>
-              <Button component={Link} href="/admin/system/diagnostics" size="small">
+              <Button component={Link} href="/admin/system/health" size="small">
                 {t("hostDiagnostics")}
               </Button>
               <Button
@@ -844,7 +836,7 @@ export function SystemMaintenance({
         </Paper>
       )}
 
-      {section !== "diagnostics" && !updateOpen && (
+      {!updateOpen && (
         <AdminTableSurface
           title={t("applicationTitle")}
           description={t("applicationDescription")}
@@ -943,60 +935,6 @@ export function SystemMaintenance({
             </Table>
           </TableContainer>
         </AdminTableSurface>
-      )}
-
-      {section !== "updates" && (
-        <>
-          <Paper component="section" variant="outlined" sx={{ p: 2 }}>
-            <Stack
-              direction={{ xs: "column", sm: "row" }}
-              sx={{ gap: 2, alignItems: { sm: "center" } }}
-            >
-              <DiagnosticsIcon color="primary" />
-              <Box sx={{ flexGrow: 1 }}>
-                <Typography component="h2" variant="subtitle1">
-                  {t("diagnosticsTitle")}
-                </Typography>
-                <Typography variant="body2" sx={{ color: "text.secondary" }}>
-                  {t("diagnosticsDescription")}
-                </Typography>
-              </Box>
-              <Button
-                variant="outlined"
-                startIcon={<DiagnosticsIcon />}
-                disabled={active || !status?.deployment.maintenanceReady || waiting("diagnostics")}
-                onClick={() =>
-                  queueJob.mutate({ path: "diagnostics", label: jobLabel("diagnostics") })
-                }
-              >
-                {t("runDiagnostics")}
-              </Button>
-            </Stack>
-          </Paper>
-
-          <Paper component="section" variant="outlined" sx={{ p: 2 }}>
-            <Typography component="h2" variant="subtitle1" sx={{ mb: 1.5 }}>
-              {t("readiness")}
-            </Typography>
-            <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
-              {(
-                [
-                  ["docker", status?.deployment.dockerAvailable],
-                  ["compose", status?.deployment.composeRendered],
-                  ["hostControl", status?.deployment.hostControlConfigured],
-                ] as const
-              ).map(([check, ok]) => (
-                <Chip
-                  key={check}
-                  icon={ok ? <CheckCircleIcon /> : undefined}
-                  color={ok ? "success" : "warning"}
-                  variant="outlined"
-                  label={t("readinessCheck", { check })}
-                />
-              ))}
-            </Stack>
-          </Paper>
-        </>
       )}
 
       <Dialog

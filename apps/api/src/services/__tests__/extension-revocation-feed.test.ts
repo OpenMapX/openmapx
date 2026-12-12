@@ -52,7 +52,7 @@ import { revocationStore as store } from "./support/in-memory-revocation-store";
 
 /** A revocation document in the format this host reads. */
 function feedJson(body: Record<string, unknown>): string {
-  return JSON.stringify({ schemaVersion: 1, ...body });
+  return JSON.stringify({ schemaVersion: 1, removed: [], critical: [], ...body });
 }
 
 function jsonResponse(status: number, body: string, contentType = "application/json"): Response {
@@ -101,6 +101,30 @@ afterEach(() => {
 });
 
 describe("revocation feed", () => {
+  it("bounds the wait for a hanging feed to five seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), ms);
+        return controller.signal;
+      });
+      fetchSpy.mockImplementationOnce(
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init.signal.addEventListener("abort", () => reject(init.signal.reason));
+          }),
+      );
+      const finished = vi.fn();
+      const read = readRevocations({ maxAgeMs: 0 }).then(finished);
+      await vi.advanceTimersByTimeAsync(5_001);
+      expect(finished).toHaveBeenCalledOnce();
+      await read;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("denies the entries a fresh feed lists and reports the data as current", async () => {
     serveFeed(() =>
       jsonResponse(
@@ -179,6 +203,23 @@ describe("revocation feed", () => {
     expect(kill.stale).toBe(true);
     expect(store.writes).toHaveLength(0);
   });
+
+  it.each([{ removed: [] }, { critical: [] }, {}])(
+    "keeps both kinds of denial when lists are missing from %j",
+    async (lists) => {
+      serveFeed(() =>
+        jsonResponse(200, feedJson({ removed: [{ id: "gone" }], critical: [{ id: "bad" }] })),
+      );
+      await freshKillSwitch();
+      const incomplete = { schemaVersion: 1, ...lists };
+      expect(parseRevocationFeed(incomplete)).toEqual({ ok: false, reason: "invalid_list" });
+      serveFeed(() => jsonResponse(200, JSON.stringify(incomplete)));
+      const kill = await freshKillSwitch();
+      expect(kill.stale).toBe(true);
+      expect(kill.removed.has("gone")).toBe(true);
+      expect(kill.critical.has("bad")).toBe(true);
+    },
+  );
 
   it("keeps the last good snapshot when a later feed is malformed", async () => {
     serveFeed(() =>

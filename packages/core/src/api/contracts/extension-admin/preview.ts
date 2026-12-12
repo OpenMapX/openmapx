@@ -139,6 +139,9 @@ export const adminExtensionInstallPreviewSchema = z.strictObject({
     })
     .nullable(),
   warnings: z.array(z.string()),
+  warningDetails: z
+    .array(z.strictObject({ code: z.string(), params: z.record(z.string(), z.string()) }))
+    .optional(),
   /** Why this extension cannot be installed here; when there is any, there is no confirmation. */
   problems: z.array(z.string()),
   confirmation: confirmationSchema.nullable(),

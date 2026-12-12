@@ -258,6 +258,16 @@ describe("normal provider trip selection handoff", () => {
   beforeEach(reset);
   const selection = () =>
     providerPlanSelection({ bikeHillPreference: useDirectionsStore.getState().bikeHillPreference });
+  it("opens a walking handoff independently of saved cycling hills", () => {
+    const state = useDirectionsStore.getState();
+    state.setBikeHillPreference("avoid");
+    try {
+      expect(state.openTransitSelection(providerPlanSelection())).toBe(true);
+      expect(useDirectionsStore.getState().bikeHillPreference).toBe("avoid");
+    } finally {
+      state.setBikeHillPreference(state.bikeHillPreference);
+    }
+  });
   it("publishes provider endpoints and the normal trip without DB metadata", () => {
     const result = selection();
     expect(useDirectionsStore.getState().openTransitSelection(result)).toBe(true);

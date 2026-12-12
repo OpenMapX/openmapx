@@ -24,6 +24,8 @@ import {
   BACKUP_INVENTORY_MAX_IMPORT_LEFTOVERS,
   compareServiceBuildOrder,
   createServiceBatchResult,
+  DIAGNOSTIC_CHECK_MESSAGE_MAX_LENGTH,
+  diagnosticCheckDocumentSchema,
   type ExecutionRef,
   executionRefSchema,
   OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES,
@@ -102,11 +104,22 @@ interface FixedCliOptions {
   storeLockHeld?: true;
   /** How long a cancelled command may take to clean up before it is killed; two seconds by default. */
   killGraceMs?: number;
+  /**
+   * Returns the command's stdout as it wrote it instead of emitting it as log
+   * lines; for a command that prints a document there.
+   */
+  captureStdout?: boolean;
   signal: AbortSignal;
   emitLog(stream: "stdout" | "stderr", message: string): void;
 }
 
-export type FixedCliRunner = (args: readonly string[], options: FixedCliOptions) => Promise<void>;
+export type FixedCliRunner = (
+  args: readonly string[],
+  options: FixedCliOptions,
+) => Promise<{ stdout?: string } | void>;
+
+/** The most stdout a fixed CLI command may print when it is captured. */
+const FIXED_CLI_CAPTURE_MAX_BYTES = 2 * 1024 * 1024;
 
 export interface AdministrativeRuntimeOptions {
   rootDir: string;
@@ -471,7 +484,7 @@ function inventoryEntry(
   rootDir: string,
   backupId: string,
   record: coreServices.BackupCheckRecord,
-): BackupInventoryEntry {
+): BackupInventoryEntry | null {
   let parsed: ParsedBackupManifest;
   let children: DescriptorDirectoryEntry[];
   try {
@@ -482,6 +495,7 @@ function inventoryEntry(
       return corruptEntry(backupId, "missing_manifest");
     parsed = parseManifest(rootDir, backupId);
   } catch {
+    if (storeEntryAbsent(rootDir, backupId)) return null;
     return corruptEntry(backupId, "invalid_manifest");
   }
   const { manifest } = parsed;
@@ -547,26 +561,33 @@ function inspectBackupInventory(
   const following = cursor === undefined ? listed : listed.filter((name) => name > cursor);
   const limit = page.limit ?? OPS_MAX_BACKUP_INVENTORY_ENTRIES;
   const backups: BackupInventoryEntry[] = [];
+  let more = false;
   let entryBytes = 0;
   for (const name of following) {
-    if (backups.length >= limit) break;
+    if (backups.length >= limit) {
+      more = true;
+      break;
+    }
     const entry = unsafe.has(name)
       ? corruptEntry(name, "unsafe_entry")
       : inventoryEntry(rootDir, name, record);
+    if (!entry) continue;
     // The entry and, after the first, the comma that separates it.
     const bytes = Buffer.byteLength(JSON.stringify(entry)) + (backups.length > 0 ? 1 : 0);
     if (
       backups.length > 0 &&
       entryBytes + bytes + OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES > OPS_MAX_RESULT_BYTES
-    )
+    ) {
+      more = true;
       break;
+    }
     backups.push(entry);
     entryBytes += bytes;
   }
   const last = backups.at(-1);
   return {
     backups,
-    nextCursor: last !== undefined && backups.length < following.length ? last.backupId : null,
+    nextCursor: more && last ? last.backupId : null,
     warningCount: strays,
     importLeftovers,
     ...store,
@@ -869,7 +890,7 @@ export function createDefaultReleaseEffects(
         maxBuffer: MAX_CLI_OUTPUT_BYTES,
         ...(args[0] === "compose" ? { env: coreServices.composeEnvironment() } : {}),
       };
-      if (args[0] === "pull") {
+      if (args[0] === "image" && args[1] === "pull") {
         // A failed pull's stderr says whether the tag exists at all, which
         // decides what the operator is told.
         const result = await runContainedProcessWithExit("docker", args, processOptions);
@@ -1276,15 +1297,50 @@ export function createDefaultFixedCli(
       }
     } else if (options.child) throw new Error("Execution context is required");
     if (options.storeLockHeld) env.OPENMAPX_BACKUP_STORE_LOCK_HELD = "1";
-    await runContainedStreamingProcess(executable as string, [...prefix, ...args], {
+    const result = await runContainedStreamingProcess(executable as string, [...prefix, ...args], {
       env,
       signal: options.signal,
       timeout,
       ...(options.killGraceMs === undefined ? {} : { killGraceMs: options.killGraceMs }),
+      ...(options.captureStdout
+        ? { captureStdout: { maxBytes: FIXED_CLI_CAPTURE_MAX_BYTES } }
+        : {}),
       onLine: options.emitLog,
       redact: safeProcessDiagnostic,
     });
+    return options.captureStdout ? { stdout: result.stdout ?? "" } : undefined;
   };
+}
+
+/**
+ * The result of `system.diagnostics` from what `openmapx check --json`
+ * printed: the last non-empty line is the document. Each message is redacted
+ * again, since the CLI does not scrub what it prints.
+ */
+function diagnosticChecks(stdout: string): OpsResultFor<"system.diagnostics"> {
+  const line = stdout
+    .split("\n")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "")
+    .at(-1);
+  let document: { checks: OpsResultFor<"system.diagnostics">["checks"] };
+  try {
+    document = diagnosticCheckDocumentSchema.parse(JSON.parse(line ?? ""));
+  } catch {
+    throw new OpsExecutionFailure("runtime", {});
+  }
+  const checks = document.checks.map((check) => {
+    // A redaction marker can be longer than what it replaces.
+    const message = safeProcessDiagnostic(check.message);
+    return {
+      ...check,
+      message:
+        message.length <= DIAGNOSTIC_CHECK_MESSAGE_MAX_LENGTH
+          ? message
+          : `${message.slice(0, DIAGNOSTIC_CHECK_MESSAGE_MAX_LENGTH - 1)}…`,
+    };
+  });
+  return { ok: checks.every((check) => check.status !== "fail"), checks };
 }
 
 export function createAdministrativeRuntime(
@@ -1706,11 +1762,12 @@ export function createAdministrativeRuntime(
     return { completed: true };
   };
   runtime["system.diagnostics"] = async (_operation, context) => {
-    await runFixedCli(["check"], {
+    const printed = await runFixedCli(["check", "--json"], {
       ...context,
       operationKind: context.claim.operation.kind,
+      captureStdout: true,
     });
-    return { ok: true, checks: [] };
+    return diagnosticChecks(printed?.stdout ?? "");
   };
   runtime["system.inspect"] = async (_operation, context) => releaseEffects.inspectSystem(context);
   runtime["release.resolve"] = async (_operation, context) => {

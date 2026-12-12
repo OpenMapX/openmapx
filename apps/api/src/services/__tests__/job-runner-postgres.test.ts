@@ -35,7 +35,9 @@ const {
   readJobExecution,
   JobOwnershipLost,
 } = await import("../admin-job-state");
-const { executeAdminJobOperation, readProjection } = await import("../admin-job-ops");
+const { executeAdminJobOperation, prepareAdminJobOperationRoot, readProjection } = await import(
+  "../admin-job-ops"
+);
 const { jobEventBus } = await import("../job-events");
 const { OpsClientError } = await import("@openmapx/core/ops");
 const { adminJob, adminJobLog } = schema;
@@ -147,42 +149,84 @@ describe.skipIf(
     return found;
   };
 
-  it("two concurrent update requests create exactly one job", async () => {
+  it("serializes retained update keys even after the first job leaves the active slot", async () => {
     const admissionMarker = randomUUID();
-    const outcomes = await Promise.allSettled([
-      jobRunner.enqueue("system.update", { operation: "check", admissionMarker }, null),
-      jobRunner.enqueue("system.update", { operation: "check", admissionMarker }, null),
-    ]);
-    expect(await jobsMarked(admissionMarker)).toHaveLength(1);
-    expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
-    const rejected = outcomes.find((outcome) => outcome.status === "rejected");
+    const payload = { operation: "check", admissionMarker };
+    const protocol = {
+      updateRequest: { actorId: randomUUID(), key: randomUUID(), digest: "a".repeat(64) },
+    };
+    const enqueue = () => jobRunner.enqueue("system.update", payload, null, undefined, protocol);
+    const id = await enqueue();
+    await state.db.update(adminJob).set({ status: "succeeded" }).where(eq(adminJob.id, id));
     const { ActiveMaintenanceConflict } = await import("../active-maintenance-conflict");
-    expect(rejected?.status === "rejected" && rejected.reason).toBeInstanceOf(
-      ActiveMaintenanceConflict,
-    );
+    await expect(enqueue()).rejects.toBeInstanceOf(ActiveMaintenanceConflict);
+    expect(await jobsMarked(admissionMarker)).toHaveLength(1);
   });
 
-  it("serializes an update against diagnostics but admits it once the active job is terminal", async () => {
+  it.each(["system.update", "system.diagnostics.collect"] as const)(
+    "two concurrent %s requests create exactly one job",
+    async (type) => {
+      const admissionMarker = randomUUID();
+      const outcomes = await Promise.allSettled([
+        jobRunner.enqueue(type, { operation: "check", admissionMarker }, null),
+        jobRunner.enqueue(type, { operation: "check", admissionMarker }, null),
+      ]);
+      expect(await jobsMarked(admissionMarker)).toHaveLength(1);
+      expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
+      const rejected = outcomes.find((outcome) => outcome.status === "rejected");
+      const { ActiveMaintenanceConflict } = await import("../active-maintenance-conflict");
+      expect(rejected?.status === "rejected" && rejected.reason).toBeInstanceOf(
+        ActiveMaintenanceConflict,
+      );
+    },
+  );
+
+  it("serializes diagnostics requests until the active diagnostics job is terminal", async () => {
     const admissionMarker = randomUUID();
     const first = await jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null);
     await expect(
-      jobRunner.enqueue("system.update", { operation: "check", admissionMarker }, null),
+      jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null),
     ).rejects.toThrow(/already active/);
     await state.db.update(adminJob).set({ status: "cancel_pending" }).where(eq(adminJob.id, first));
     await expect(
-      jobRunner.enqueue("system.update", { operation: "check", admissionMarker }, null),
+      jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null),
     ).rejects.toThrow(/already active/);
     for (const terminal of ["succeeded", "failed", "cancelled"] as const) {
       await state.db.update(adminJob).set({ status: terminal }).where(eq(adminJob.id, first));
-      const next = await jobRunner.enqueue(
-        "system.update",
-        { operation: "check", admissionMarker },
-        null,
-      );
+      const next = await jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null);
       await state.db.update(adminJob).set({ status: terminal }).where(eq(adminJob.id, next));
     }
     expect((await jobsMarked(admissionMarker)).length).toBe(4);
   });
+
+  it.each(["system.update", "system.converge", "system.revert"] as const)(
+    "admits %s beside queued, running and cancelling diagnostics",
+    async (type) => {
+      const admissionMarker = randomUUID();
+      try {
+        const diagnostics = await jobRunner.enqueue(
+          "system.diagnostics.collect",
+          { admissionMarker },
+          null,
+        );
+        for (const status of ["queued", "running", "cancel_pending"] as const) {
+          await state.db.update(adminJob).set({ status }).where(eq(adminJob.id, diagnostics));
+          const writer = await jobRunner.enqueue(
+            type,
+            { operation: "apply", admissionMarker },
+            null,
+          );
+          await state.db
+            .update(adminJob)
+            .set({ status: "succeeded" })
+            .where(eq(adminJob.id, writer));
+        }
+      } finally {
+        await jobsMarked(admissionMarker);
+      }
+      expect(await jobsMarked(admissionMarker)).toHaveLength(4);
+    },
+  );
 
   it("does not serialize other job types behind an active update", async () => {
     const admissionMarker = randomUUID();
@@ -899,37 +943,46 @@ describe.skipIf(
       await unlock.promise;
     });
     await lockReady.promise;
-    const first = executeAdminJobOperation(
-      required(holders.contexts[0]),
-      { kind: "backup.delete", backupId: "winner" },
-      "test",
-      { operationKey: "opk1_sameaddress12345", client: remote.client, pollIntervalMs: 1 },
-    );
-    await new Promise((r) => setTimeout(r, 15));
-    const second = executeAdminJobOperation(
-      required(holders.contexts[1]),
-      { kind: "backup.delete", backupId: "loser" },
-      "test",
-      { operationKey: "opk1_sameaddress12345", client: remote.client, pollIntervalMs: 1 },
+    // Distinct budgets make the keys different even in one clock tick.
+    // Either transaction may acquire the row first.
+    const operationKey = "opk1_sameaddress12345";
+    const candidates = holders.contexts.map((ctx, index) => ({
+      ctx,
+      backupId: `candidate-${index}`,
+      preparedRoot: prepareAdminJobOperationRoot(ctx, "backup.delete", operationKey, {
+        budgetMs: (index + 1) * 60_000,
+      }),
+    }));
+    const attempts = candidates.map(({ ctx, backupId, preparedRoot }) =>
+      executeAdminJobOperation(ctx, { kind: "backup.delete", backupId }, "test", {
+        operationKey,
+        preparedRoot,
+        client: remote.client,
+        pollIntervalMs: 1,
+      }),
     );
     unlock.resolve();
     await locked;
-    await Promise.allSettled([first, second]);
+    await Promise.allSettled(attempts);
+    expect(new Set(candidates.map((c) => c.preparedRoot.operationKey)).size).toBe(2);
     const saved = checkedCheckpoint(await row(job.id));
     expect(Object.keys(saved.operations.steps)).toHaveLength(1);
     expect(Object.keys(saved.operations.operations)).toHaveLength(1);
     expect(remote.counts().mutations).toBe(1);
     const winner = required(saved.operations.steps.opk1_sameaddress12345);
-    expect(
-      (
-        required(saved.operations.operations[winner.operationKey]).operation as {
-          backupId: string;
-        }
-      ).backupId,
-    ).toBe("winner");
-    expect(holders.contexts[1]?.protocol).toMatchObject({
-      operations: { steps: { opk1_sameaddress12345: winner } },
-    });
+    const selected = required(
+      candidates.find((candidate) => candidate.preparedRoot.operationKey === winner.operationKey),
+    );
+    const operation = { kind: "backup.delete", backupId: selected.backupId };
+    expect(required(saved.operations.operations[winner.operationKey]).operation).toEqual(operation);
+    expect(remote.client.execute).toHaveBeenCalledWith(
+      operation,
+      expect.objectContaining({ operationKey: winner.operationKey }),
+    );
+    for (const { ctx } of candidates)
+      expect(ctx.protocol).toMatchObject({
+        operations: { steps: { opk1_sameaddress12345: winner } },
+      });
     await holders.finish();
   });
   it("renewal: current-row log capacity admits one last event and a checkpoint keeps its charge", async () => {

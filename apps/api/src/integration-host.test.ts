@@ -1225,6 +1225,8 @@ describe("initIntegrations — loader", () => {
       expect(g.__omxInstalledSetup).toBe(true);
       expect(raiseAttention).toHaveBeenCalledWith({
         key: "integration-schema-ahead:demo",
+        code: "integration-schema-ahead",
+        params: { name: "Demo Ledger" },
         severity: "warning",
         source: "extensions",
         title: "Demo Ledger runs against a newer database schema",
@@ -2323,6 +2325,25 @@ describe("initIntegrations — loader", () => {
         await vi.waitFor(() => expect(settled).toBe(true), { timeout: 5_000 });
         await work;
       }
+
+      it("bounds a built-in shutdown handler during reload", async () => {
+        writeBuiltIn(
+          "stuck-builtin",
+          [
+            "export function setup(ctx) {",
+            "  ctx.onShutdown(async () => {",
+            "    if (globalThis.__omxInstalledHangs) return;",
+            "    globalThis.__omxInstalledHangs = 1;",
+            "    await new Promise(() => {});",
+            "  });",
+            "}",
+          ].join("\n"),
+        );
+        await initIntegrations(makeApp(), [builtIn()]);
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        await settlesPastHungShutdownHandler(reloadIntegrations(), 1);
+        await shutdownIntegrations();
+      });
 
       it("does not let a shutdown handler that never settles hold up a reload", async () => {
         writeInstalled(

@@ -24,6 +24,8 @@ import type { TripItinerary, TripPlan } from "@openmapx/mobility-core/transit";
 import { captureTransitContributors } from "@openmapx/mobility-core/transit-contributors";
 import { composeBackwardTransitSchedule } from "./backward-chain-schedule.js";
 
+export class TransitChainUnavailableError extends Error {}
+
 export interface PlanTransitChainArgs {
   waypoints: { lat: number; lng: number }[];
   schedules: (WaypointSchedule | null)[];
@@ -71,6 +73,10 @@ export async function planTransitChain(args: PlanTransitChainArgs): Promise<Chai
       schedule: args.schedules[index] ?? undefined,
     })),
     anchor: args.anchor,
+    anchorInstantMs:
+      args.anchor.kind !== "now" && /(?:Z|[+-]\d{2}:\d{2})$/.test(args.anchor.wallClock)
+        ? Date.parse(args.anchor.wallClock)
+        : undefined,
   });
 
   const finalStop = resolved.stops.at(-1);
@@ -105,7 +111,8 @@ export async function planTransitChain(args: PlanTransitChainArgs): Promise<Chai
     };
 
     const result = await args.planTrip(request);
-    const options = captureTransitContributors(result.data?.itineraries ?? [], result.attributions);
+    if (!result.data) throw new TransitChainUnavailableError();
+    const options = captureTransitContributors(result.data.itineraries, result.attributions);
     const itineraries = pinArrival
       ? options.filter((option) => {
           const start = Date.parse(option.startTime);
@@ -123,7 +130,7 @@ export async function planTransitChain(args: PlanTransitChainArgs): Promise<Chai
       warnings.push({ kind: "no-connection", segmentIndex });
       return null;
     }
-    provider ??= result.data?.provider;
+    provider ??= result.data.provider;
 
     if (chosen.legs.some((leg) => leg.cancelled)) {
       warnings.push({ kind: "cancelled-leg", segmentIndex });

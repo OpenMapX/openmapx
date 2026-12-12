@@ -33,7 +33,8 @@ function registry(manifest: unknown, ociDigest = digest("1")) {
   const calls: string[][] = [];
   const docker: ReleaseResolutionDocker = vi.fn(async (args: readonly string[]) => {
     calls.push([...args]);
-    if (args[0] === "pull") return { stdout: `Digest: ${ociDigest}\n`, stderr: "" };
+    if (args[0] === "image" && args[1] === "pull")
+      return { stdout: `Digest: ${ociDigest}\n`, stderr: "" };
     if (args[0] === "image") return { stdout: `${digest("2")}\n`, stderr: "" };
     if (args[0] === "create") return { stdout: `${"f".repeat(64)}\n`, stderr: "" };
     if (args[0] === "cp") {
@@ -57,7 +58,7 @@ describe("release resolution", () => {
       ociDigest: digest("1"),
     });
     expect(calls).toEqual([
-      ["pull", "ghcr.io/openmapx/release-manifest:stable"],
+      ["image", "pull", "ghcr.io/openmapx/release-manifest:stable"],
       [
         "image",
         "inspect",
@@ -65,7 +66,8 @@ describe("release resolution", () => {
         "{{.Id}}",
         `ghcr.io/openmapx/release-manifest@${digest("1")}`,
       ],
-      ["create", digest("2"), "true"],
+      ["image", "inspect", digest("2")],
+      ["create", "--pull=never", digest("2"), "true"],
       ["cp", `${"f".repeat(64)}:/release-manifest.json`, expect.any(String)],
       ["rm", "-f", "f".repeat(64)],
     ]);
@@ -79,7 +81,11 @@ describe("release resolution", () => {
     });
     expect(resolved.ociDigest).toBe(digest("9"));
     expect(resolved.manifest.images.api).toMatch(/^registry\.example\.org\/fork\/api@/);
-    expect(calls[0]).toEqual(["pull", `registry.example.org/fork/release-manifest@${digest("9")}`]);
+    expect(calls[0]).toEqual([
+      "image",
+      "pull",
+      `registry.example.org/fork/release-manifest@${digest("9")}`,
+    ]);
   });
 
   it("refuses a manifest whose registry digest is not the selected one", async () => {
@@ -138,14 +144,18 @@ describe("release resolution", () => {
     );
   });
 
-  it("keeps the pull's own error for a missing manifest on another channel", async () => {
+  it("reports a failed pull for a missing manifest on another channel", async () => {
     const failure = Object.assign(new Error("Contained process failed"), {
       stderr: "Error response from daemon: manifest unknown",
     });
     const docker: ReleaseResolutionDocker = async () => {
       throw failure;
     };
-    await expect(resolveReleaseManifest("main", { docker })).rejects.toBe(failure);
+    await expect(resolveReleaseManifest("main", { docker })).rejects.toMatchObject({
+      name: "ImagePullError",
+      message:
+        "The image ghcr.io/openmapx/release-manifest:main could not be pulled: Error response from daemon: manifest unknown",
+    });
   });
 
   it("refuses local and an unknown selector before calling Docker", async () => {
@@ -160,7 +170,9 @@ describe("release resolution", () => {
   it("refuses an image id or container id Docker returns malformed", async () => {
     const { docker } = registry(manifestObject());
     const malformed: ReleaseResolutionDocker = async (args) =>
-      args[0] === "image" ? { stdout: "not-an-id", stderr: "" } : docker(args);
+      args[0] === "image" && args[1] === "inspect"
+        ? { stdout: "not-an-id", stderr: "" }
+        : docker(args);
     await expect(resolveReleaseManifest("stable", { docker: malformed })).rejects.toThrow(
       "Docker returned an invalid release-manifest image id",
     );

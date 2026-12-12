@@ -1,6 +1,6 @@
 import { getOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
 import type { FastifyInstance } from "fastify";
-import { appLogger } from "../services/app-logger";
+import { appLogger, listStoredAppLogs } from "../services/app-logger";
 import { invalidateDataUsePolicy, refreshDataUsePolicy } from "../services/data-use-policy";
 import {
   didOsmQuerySettingsReadFail,
@@ -18,7 +18,13 @@ import {
   settingsView,
 } from "../services/settings";
 import { writeAuditLog } from "../utils/audit-log";
-import { loadEmailConfig, sendViaEmailLabs, sendViaLettermint, sendViaSmtp } from "../utils/email";
+import {
+  loadEmailConfig,
+  mailConfigured,
+  sendViaEmailLabs,
+  sendViaLettermint,
+  sendViaSmtp,
+} from "../utils/email";
 import { invalidateMapSettings } from "../utils/map-settings";
 import { emailTestLimit } from "../utils/rate-limit";
 import { getAdminSession, requireAdmin } from "../utils/require-admin";
@@ -28,7 +34,7 @@ import { registerServiceAdminRoute } from "./admin-service-contract";
 // Include the live restriction on both reads and save responses. Reading a
 // previously saved ON value must never clear a pending opt-out.
 async function adminSettingsView() {
-  const groups = await settingsView();
+  const groups = await settingsView(undefined, { mailConfigured });
   const permission = groups
     .flatMap((group) => group.settings)
     .find((setting) => setting.key === "osmQuery.allowPublicOverpass");
@@ -215,15 +221,17 @@ export async function adminSettingsRoute(app: FastifyInstance) {
   );
 
   registerServiceAdminRoute(app, "listAdminLogs", async (request) => {
-    const { level, source, search, since, limit = "100", offset = "0" } = request.query;
-    const result = appLogger.getEntries({
+    const { store, level, source, search, since, limit = "100", offset = "0" } = request.query;
+    const filters = {
       level,
       source,
       search,
       since: since ? Number(since) : undefined,
       limit: Math.min(Number(limit), 500),
       offset: Number(offset),
-    });
+    };
+    if (store === "stored") return listStoredAppLogs(filters);
+    const result = appLogger.getEntries(filters);
     return { ...result, sources: appLogger.getSources() };
   });
 }

@@ -26,9 +26,8 @@ const SERVICES_ACTION: AttentionAction = {
 const CHECK_FAILING_AFTER_MS = 7 * 86_400_000;
 /**
  * How old the latest attempt may be and still speak for the check. A running
- * check attempts at most a day and an hour after the last attempt; an older
- * one predates a pause of the automatic check, so the check is given its next
- * run before its failure counts.
+ * check normally attempts at most a day and an hour after the last attempt.
+ * A longer gap can mean a pause or a maintenance job blocking a new attempt.
  */
 const CHECK_ATTEMPT_CURRENT_MS = 26 * 3_600_000;
 /**
@@ -174,12 +173,14 @@ function item(
   severity: AttentionInput["severity"],
   title: string,
   detail: string | null,
-  extra: Partial<Pick<AttentionInput, "clearance" | "occurrenceRef" | "action">> = {},
+  extra: Partial<Pick<AttentionInput, "clearance" | "occurrenceRef" | "action" | "params">> = {},
 ): AttentionInput {
   return {
     key,
     severity,
     source: SOURCE,
+    code: key.split(":", 1)[0],
+    params: extra.params ?? {},
     title,
     ...(detail ? { detail } : {}),
     action: extra.action ?? UPDATES_ACTION,
@@ -213,6 +214,7 @@ function availableItem(inspection: ReceivedOpsResultFor<"release.inspect">): Att
     security
       ? "It includes security fixes. Open Updates to read its release notes and apply it."
       : "Open Updates to read its release notes and apply it.",
+    { params: { kind: version ? "version" : "release", version: version ?? "" } },
   );
 }
 
@@ -229,13 +231,15 @@ function checkItems(input: UpdateAttentionInput, plan: UpdateAttentionPlan): voi
     automaticCheck &&
     lastAttemptAt !== null &&
     lastError !== null &&
-    now - lastAttemptAt.getTime() <= CHECK_ATTEMPT_CURRENT_MS &&
     since !== null &&
     now - since.getTime() > CHECK_FAILING_AFTER_MS;
   if (!failing) {
     plan.resolve.push(K.checkFailing);
     return;
   }
+  // A skipped check is no new evidence. Keep an existing warning without
+  // raising an old failure when automatic checks are switched back on.
+  if (now - lastAttemptAt.getTime() > CHECK_ATTEMPT_CURRENT_MS) return;
   plan.raise.push(
     item(
       K.checkFailing,
@@ -355,6 +359,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
       plan.raise.push(
         item(K.failed, "warning", `The update to ${to} did not change anything`, banner(outcome), {
           clearance: "acknowledge",
+          params: { to },
           occurrenceRef: update.updateId,
         }),
       );
@@ -362,6 +367,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
       plan.raise.push(
         item(K.rolledBack, "warning", `The update to ${to} was rolled back`, banner(outcome), {
           clearance: "acknowledge",
+          params: { to },
           occurrenceRef: update.updateId,
         }),
       );
@@ -377,7 +383,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
         "critical",
         `The update to ${to} stopped after the database migration`,
         banner(outcome),
-        { occurrenceRef: update.updateId },
+        { occurrenceRef: update.updateId, params: { to } },
       ),
     );
   else if (!update || outcome === "committed" || outcome === "reverted")
@@ -390,7 +396,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
         "critical",
         `The outcome of the update to ${to} is unknown`,
         banner("unknown"),
-        { occurrenceRef: update.updateId },
+        { occurrenceRef: update.updateId, params: { kind: "release", to } },
       ),
     );
   else if (input.recoveryJobs.length > 0) {
@@ -402,7 +408,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
           "critical",
           RECOVERY_JOB_TITLE[job.type],
           "The job lost track of what the operations agent did. Run `openmapx update status` and `openmapx control status` on the host to see what it left behind.",
-          { occurrenceRef: job.id },
+          { occurrenceRef: job.id, params: { kind: job.type.slice("system.".length) } },
         ),
       );
   } else if (!open) plan.resolve.push(K.recovery);
@@ -420,7 +426,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
         "warning",
         `The data links of the update to ${to} are not applied`,
         `${CONVERGE_COMMAND} to apply them.`,
-        { occurrenceRef: update.updateId },
+        { occurrenceRef: update.updateId, params: { to } },
       ),
     );
   else plan.resolve.push(K.linksOwed);
@@ -461,6 +467,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
         `It keeps running ${hold.heldImage}; the release brings PostgreSQL ${hold.imageMajor}. Its data is not moved to the new version automatically, so the service stays on the older image until its volume holds a PostgreSQL ${hold.imageMajor} cluster.`,
         {
           action: SERVICES_ACTION,
+          params: { serviceId: hold.serviceId, versions: hold.foundMajors.join(", ") },
           occurrenceRef: shortDigest(
             JSON.stringify([hold.imageMajor, hold.foundMajors, hold.heldImage]),
           ),

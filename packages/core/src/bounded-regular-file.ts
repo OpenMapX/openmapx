@@ -26,6 +26,15 @@ export class BoundedRegularFileLinkCountError extends Error {
   }
 }
 
+export class BoundedRegularFileSizeError extends Error {
+  constructor(
+    label: string,
+    readonly size: number,
+  ) {
+    super(`${label} exceeds the size limit`);
+  }
+}
+
 function errorCode(error: unknown): string | undefined {
   return error && typeof error === "object" && "code" in error
     ? String((error as { code?: unknown }).code)
@@ -64,7 +73,7 @@ export function readBoundedRegularFile(
       );
     }
     if (stats.size < 1) throw new Error(`${label} file is empty`);
-    if (stats.size > maxBytes) throw new Error(`${label} exceeds the size limit`);
+    if (stats.size > maxBytes) throw new BoundedRegularFileSizeError(label, stats.size);
     // One byte past the size it had, so growth while it is read is seen.
     const bytes = Buffer.alloc(stats.size + 1);
     let bytesRead = 0;
@@ -73,7 +82,7 @@ export function readBoundedRegularFile(
       if (count === 0) break;
       bytesRead += count;
     }
-    if (bytesRead > maxBytes) throw new Error(`${label} exceeds the size limit`);
+    if (bytesRead > maxBytes) throw new BoundedRegularFileSizeError(label, bytesRead);
     const after = fstatSync(fd);
     if (
       !after.isFile() ||

@@ -5,7 +5,12 @@ import {
   JOB_STATUSES,
   TERMINAL_JOB_STATUSES,
 } from "../../jobs/vocabulary";
+import { busyHolderSchema, parseBusyHolder } from "../../ops/busy-holder";
 import { opsFailureResultSchema, processDiagnosticsSchema } from "../../ops/job-evidence";
+
+export { ADMIN_JOB_TYPES } from "../../jobs/vocabulary";
+export { storedDiagnosticChecksSchema } from "../../ops/diagnostic-checks";
+
 export const adminJobObservationSchema = z.strictObject({
   state: z.literal("unknown"),
   reason: z.enum([
@@ -17,11 +22,29 @@ export const adminJobObservationSchema = z.strictObject({
     "busy",
   ]),
   detail: z.string().min(1).max(512).optional(),
+  heldBy: busyHolderSchema.optional(),
   nextCheckAt: z.iso.datetime(),
 });
+export function jobLeaseHolder(observation: z.infer<typeof adminJobObservationSchema>) {
+  return observation.heldBy ?? parseBusyHolder(observation.detail);
+}
+
+export { parseBusyHolder };
 export const adminJobEvidenceSchema = opsFailureResultSchema.safeExtend({
   observation: adminJobObservationSchema.optional(),
   diagnostics: processDiagnosticsSchema.optional(),
+  // Stored job results outlive a rollback, so a summary written by a later
+  // release must still read: unknown fields pass, unknown section states read
+  // as unavailable.
+  reportSummary: z
+    .object({
+      /** UTF-8 size of the stored report, as the download serves it. */
+      bytes: z.number().int().nonnegative(),
+      sections: z.record(z.string(), z.enum(["available", "unavailable"]).catch("unavailable")),
+      omitted: z.array(z.string()),
+      logServices: z.array(z.string()),
+    })
+    .optional(),
 });
 
 import {
@@ -63,6 +86,7 @@ const fields = {
 const application = z.strictObject({
   ...fields,
   source: z.literal("application"),
+  initiator: z.enum(["watchdog"]).nullable(),
   status: adminApplicationJobStatusSchema,
 });
 const dataManager = z.strictObject({
@@ -113,9 +137,14 @@ export const adminActivityJobResultSchema = adminJsonValueSchema.superRefine((va
     ctx.addIssue({ code: "custom", message: "Internal administrative job state" });
   const evidence = Object.fromEntries(
     Object.entries(value).filter(([key]) =>
-      ["serviceBatch", "dataWorkflow", "serviceLifecycle", "diagnostics", "observation"].includes(
-        key,
-      ),
+      [
+        "serviceBatch",
+        "dataWorkflow",
+        "serviceLifecycle",
+        "diagnostics",
+        "observation",
+        "reportSummary",
+      ].includes(key),
     ),
   );
   if (!adminJobEvidenceSchema.safeParse(evidence).success)
@@ -192,8 +221,11 @@ const integerQuery = (min: number, max: number) =>
     (value) => (typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value),
     z.number().int().safe().min(min).max(max),
   );
+export const ADMIN_ACTIVITY_JOB_TYPE_PATTERN = /^[a-z0-9][a-z0-9._:-]{0,127}$/;
 export const adminActivityJobsQuerySchema = z.strictObject({
   status: z.enum(["active", "completed", "failed"]).optional(),
+  type: z.string().regex(ADMIN_ACTIVITY_JOB_TYPE_PATTERN).optional(),
+  source: adminActivityJobSourceSchema.optional(),
   limit: integerQuery(1, 200).default(50),
   offset: integerQuery(0, Number.MAX_SAFE_INTEGER).default(0),
 });

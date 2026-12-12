@@ -75,7 +75,7 @@ it("fix1 nested default build runner spends the stored remaining budget across p
   writeFileSync(join(root, "infra/docker/data/osrm-graph/region.osrm"), "previous-live");
   writeFileSync(
     join(root, "bin/docker"),
-    `#!${process.execPath}\nconst fs=require('node:fs');fs.appendFileSync(${JSON.stringify(marker)},'phase\\n');const mount=process.argv.find(a=>a.endsWith(':/data')).slice(0,-6);setTimeout(()=>{fs.writeFileSync(mount+'/region.osrm','new');},400);\n`,
+    `#!${process.execPath}\nif(process.argv[2]==='image')process.exit(0);const fs=require('node:fs');fs.appendFileSync(${JSON.stringify(marker)},'phase\\n');const mount=process.argv.find(a=>a.endsWith(':/data')).slice(0,-6);setTimeout(()=>{fs.writeFileSync(mount+'/region.osrm','new');},400);\n`,
     { mode: 0o755 },
   );
   try {

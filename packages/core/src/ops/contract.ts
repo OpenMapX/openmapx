@@ -54,6 +54,7 @@ import {
   receivedBackupRestoreTestReasonSchema,
   receivedBackupRestoreTestSkipSchema,
 } from "./backup-prune";
+import { parseBusyHolder } from "./busy-holder";
 import {
   configurationGenerationRevisionSchema,
   configurationHardlinksApplyOperationSchema,
@@ -77,6 +78,14 @@ import {
   missingServiceSettingsSchema,
 } from "./configuration-result-records";
 import { dataInspectionResultSchema } from "./data-inventory-records";
+import {
+  DIAGNOSTIC_CHECK_ID_PATTERN,
+  DIAGNOSTIC_CHECK_MESSAGE_MAX_LENGTH,
+  DIAGNOSTIC_CHECKS_MAX,
+  type DiagnosticCheck,
+  diagnosticCheckDocumentSchema,
+  diagnosticCheckSchema,
+} from "./diagnostic-checks";
 import { ignoringUnknownKeys } from "./ignore-unknown-keys";
 import { dataWorkflowReceiptSchema } from "./job-evidence";
 import { type OpsSettlement, opsSettlementSchema } from "./journal-settlement";
@@ -172,6 +181,7 @@ export const OPS_OPERATION_KINDS = [
   "docker.status",
   "stack.status",
   "services.inspect",
+  "services.stats",
   "stack.render",
   "configuration.inspect",
   "configuration.hardlinks.inspect",
@@ -332,6 +342,8 @@ export const OPS_KIND_POLICIES = {
   "docker.status": sync("api", 5_000),
   "stack.status": sync("api", 15_000, 256 * 1024),
   "services.inspect": sync("api", 15_000, 512 * 1024),
+  // `docker stats --no-stream` samples for about two seconds before it answers.
+  "services.stats": sync("api", 20_000, 64 * 1024),
   "configuration.inspect": sync("api", 15_000),
   "configuration.hardlinks.inspect": sync("api", 15_000, 1024 * 1024),
   "configuration.sources.inspect": sync("api", 15_000, 128 * 1024),
@@ -391,7 +403,8 @@ export const OPS_KIND_POLICIES = {
   "backup.verify": asyncEffect("api", 12 * 3600_000),
   // Opens the stream and returns; the bytes travel on the stream route.
   "backup.export.open": sync("api", 30_000),
-  "system.diagnostics": asyncEffect("api", 10 * 60_000, 256 * 1024),
+  // Up to 1,024 checks of 500 characters each; never lowered.
+  "system.diagnostics": asyncEffect("api", 10 * 60_000, 1024 * 1024),
   "system.inspect": sync("api", 30_000, 256 * 1024),
   "host.storage.inspect": sync("api", 15_000, 16 * 1024),
   "serviceRepository.inspect": asyncEffect("api", 5 * 60_000, 1024 * 1024),
@@ -573,6 +586,7 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   kindOnly("docker.status"),
   kindOnly("stack.status"),
   kindOnly("services.inspect"),
+  kindOnly("services.stats"),
   kindOnly("configuration.inspect").extend({ includeServiceSelection: z.literal(true).optional() }),
   kindOnly("configuration.sources.inspect"),
   configurationMaintenancePrepareSchema,
@@ -1445,6 +1459,15 @@ const communityServicesInspectResultSchema = z.strictObject({
     .max(256),
 });
 
+export {
+  DIAGNOSTIC_CHECK_ID_PATTERN,
+  DIAGNOSTIC_CHECK_MESSAGE_MAX_LENGTH,
+  DIAGNOSTIC_CHECKS_MAX,
+  type DiagnosticCheck,
+  diagnosticCheckDocumentSchema,
+  diagnosticCheckSchema,
+};
+
 export const OPS_RESULT_SCHEMAS = {
   ...standaloneIntegrationResultSchemas,
   ...artifactTransferResultSchemas,
@@ -1470,6 +1493,28 @@ export const OPS_RESULT_SCHEMAS = {
             .optional(),
           leasedUntil: timestampSchema.optional(),
           drift: z.enum(["current", "definition", "image", "missing"]).optional(),
+        }),
+      )
+      .max(MAX_STACK_SERVICES),
+  }),
+  /**
+   * One `docker stats` sample of the registered services' running containers;
+   * a stopped or not yet sampled container has no entry. A memory limit is
+   * null when the container has none.
+   */
+  "services.stats": z.strictObject({
+    host: z.strictObject({
+      cpus: z.number().int().positive(),
+      memoryBytes: z.number().int().nonnegative(),
+      dockerVersion: z.string().max(64),
+    }),
+    services: z
+      .array(
+        z.strictObject({
+          serviceId: serviceIdSchema,
+          cpuPercent: z.number().nonnegative(),
+          memoryBytes: z.number().int().nonnegative(),
+          memoryLimitBytes: z.number().int().positive().nullable(),
         }),
       )
       .max(MAX_STACK_SERVICES),
@@ -1564,7 +1609,9 @@ export const OPS_RESULT_SCHEMAS = {
   "service.recreate": changed,
   "service.recreateIsolated": changed,
   "service.pull": servicePullResultSchema,
-  "service.remove": changed,
+  "service.remove": changed.extend({
+    retainedVolumes: z.array(dockerVolumeNameSchema).max(MAX_EXTENSION_VOLUMES).optional(),
+  }),
   "service.update": z.strictObject({
     changed: z.literal(true),
     revisionId: configurationGenerationRevisionSchema,
@@ -1714,6 +1761,12 @@ export const OPS_RESULT_SCHEMAS = {
      * update is open and that record can be read.
      */
     revertEnvironmentChanged: z.boolean().optional(),
+    revertVariableNames: z
+      .strictObject({
+        added: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/)),
+        removed: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/)),
+      })
+      .optional(),
   }),
   /** The attempt the agent launched; its outcome is read through `release.status`. */
   "release.finish": z.strictObject({ attemptId: z.uuid() }),
@@ -1811,9 +1864,7 @@ export const OPS_RESULT_SCHEMAS = {
   }),
   "system.diagnostics": z.strictObject({
     ok: z.boolean(),
-    checks: z
-      .array(z.strictObject({ id: stableIdSchema, status: z.enum(["pass", "fail", "warn"]) }))
-      .max(128),
+    checks: diagnosticCheckDocumentSchema.shape.checks,
   }),
   "system.inspect": z.strictObject({
     dockerReachable: z.boolean(),
@@ -2509,11 +2560,9 @@ export function opsBusyHolderMessage(holder: {
 }): string {
   return `Target ${holder.target} is busy: held by ${holder.executor} operation ${holder.operationKey} (${holder.ownerKind}, ${holder.state}). See \`openmapx control status\`.`;
 }
-const BUSY_HOLDER_MESSAGE =
-  /^Target [a-z0-9][a-z0-9-]{0,63} is busy: held by [a-z-]{1,32} operation opk1_[A-Za-z0-9_-]{16,64} \([A-Za-z0-9_.:-]{1,128}, [a-z_]{1,32}\)\. See `openmapx control status`\.$/;
 /** Whether `message` is a holder message a busy error may carry instead of the fixed text. */
 export function isOpsBusyHolderMessage(message: unknown): message is string {
-  return typeof message === "string" && BUSY_HOLDER_MESSAGE.test(message);
+  return parseBusyHolder(message) !== undefined;
 }
 
 export function redactedOpsError(

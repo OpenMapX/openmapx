@@ -723,13 +723,15 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       });
       expect(key).toMatch(/^account-deletion-blocked:blocked:[0-9a-f]{16}$/);
       expect(
-        await raw`select key, severity, source, title, detail from attention_item
+        await raw`select key, severity, source, code, params, title, detail from attention_item
           where starts_with(key, 'account-deletion-blocked:')`,
       ).toEqual([
         {
           key,
           severity: "warning",
           source: "privacy",
+          code: "account-deletion-blocked",
+          params: { name: "blocked" },
           title: "blocked blocks account deletion",
           detail:
             "blocked's table ext_blocked.s holds the foreign key s_t, which refused an account deletion; the account was left unchanged. Deleting accounts works again once this key is changed to ON DELETE CASCADE or dropped, by an update of the extension that owns the table or of the extension whose migration added the key. Removing the extension alone keeps its schema and this key. This item resolves itself at the next daily check once the key no longer refuses deletions; then ask the person to delete the account again.",

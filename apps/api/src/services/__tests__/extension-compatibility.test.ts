@@ -426,6 +426,8 @@ describe("reconcileExtensionState", () => {
     });
     expect(raiseAttention).toHaveBeenCalledWith({
       key: "extension-incompatible:maps",
+      code: "extension-incompatible",
+      params: { name: "Maps" },
       severity: "warning",
       source: "extensions",
       title: "Maps is disabled: this OpenMapX version cannot run it",
@@ -740,6 +742,8 @@ describe("reconcileExtensionState", () => {
     await reconcileExtensionState();
     expect(raiseAttention).toHaveBeenCalledWith({
       key: "extension-selection-retired",
+      code: "extension-selection-retired",
+      params: { variable: "OPENMAPX_ENABLED_SERVICES" },
       severity: "critical",
       source: "extensions",
       title: "OPENMAPX_ENABLED_SERVICES names services this release cannot run",

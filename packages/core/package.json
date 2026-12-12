@@ -412,6 +412,10 @@
       "types": "./src/scrub-secrets.ts",
       "default": "./src/scrub-secrets.ts"
     },
+    "./diagnostics": {
+      "types": "./src/diagnostics/index.ts",
+      "default": "./src/diagnostics/index.ts"
+    },
     "./build-artifacts": {
       "types": "./src/build-artifacts/index.ts",
       "default": "./src/build-artifacts/index.ts"

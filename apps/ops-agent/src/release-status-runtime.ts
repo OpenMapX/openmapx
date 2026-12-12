@@ -99,10 +99,22 @@ export async function releaseStatus(
 function revertEnvironmentChanged(
   infraDir: string,
   revisionId: string,
-): { revertEnvironmentChanged?: boolean } {
+): {
+  revertEnvironmentChanged?: boolean;
+  revertVariableNames?: { added: string[]; removed: string[] };
+} {
   try {
+    const { changed, added, removed } = services.environmentDifference(infraDir, revisionId);
+    // Keep the optional list well within the release.status response budget.
+    // If the record contains anything but names, omit the entire list.
+    const names = { added, removed };
+    const showNames =
+      changed &&
+      Buffer.byteLength(JSON.stringify(names)) <= 32 * 1024 &&
+      [...added, ...removed].every((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name));
     return {
-      revertEnvironmentChanged: services.environmentDifference(infraDir, revisionId).changed,
+      revertEnvironmentChanged: changed,
+      ...(showNames ? { revertVariableNames: names } : {}),
     };
   } catch {
     return {};

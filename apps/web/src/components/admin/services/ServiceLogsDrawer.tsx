@@ -1,6 +1,7 @@
 "use client";
 
 import CloseIcon from "@mui/icons-material/Close";
+import DownloadIcon from "@mui/icons-material/Download";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
@@ -10,15 +11,30 @@ import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { streamAdminServiceLogs } from "@openmapx/core/api-admin-sdk";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useActivityClient } from "@/components/admin/activity/activityQueries";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
+import { createBlobSink } from "@/lib/admin/downloadSink";
 import { serviceOrThrow } from "@/lib/admin/serviceAdmin";
 
 import { BoundedServiceLogBuffer } from "./service-log-buffer";
+
+/** The quoted file name of a `Content-Disposition: attachment` header. */
+function attachmentName(header: string | null): string | null {
+  return /filename="([^"/\\]+)"/.exec(header ?? "")?.[1] ?? null;
+}
+
+/** UTC `yyyymmddThhmmssZ`, as the API names a downloaded log. */
+function utcFileTimestamp(at: Date): string {
+  return at
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d{3}Z$/, "Z");
+}
 
 interface ServiceLogsDrawerProps {
   open: boolean;
@@ -89,12 +105,14 @@ function ServiceLogsSession({
   const t = useTranslations("adminServices");
   const [output, setOutput] = useState({ lines: [] as string[], truncated: false });
   const [streaming, setStreaming] = useState(open),
-    [error, setError] = useState<string | null>(null);
+    [error, setError] = useState<string | null>(null),
+    [downloadError, setDownloadError] = useState<string | null>(null);
   const [tail, setTail] = useState(200),
     [follow, setFollow] = useState(true),
     [duration, setDuration] = useState(900),
     [paused, setPaused] = useState(false),
-    [connection, setConnection] = useState(0);
+    [connection, setConnection] = useState(0),
+    [downloading, setDownloading] = useState(false);
   const lines = output.lines;
   const request = useMemo(
     () => ({ tail, follow, duration, connection, idempotencyKey: crypto.randomUUID() }),
@@ -153,6 +171,32 @@ function ServiceLogsSession({
       if (outputRef.current) outputRef.current.scrollTop = outputRef.current.scrollHeight;
     }
   }, [lines, open]);
+
+  async function handleDownload() {
+    setDownloading(true);
+    setDownloadError(null);
+    try {
+      const chunks: string[] = [];
+      const response = await streamAdminServiceLogs(
+        serviceId,
+        { "idempotency-key": crypto.randomUUID() },
+        { lines: tail, follow: false, download: true },
+        { client, onTextChunk: (chunk) => void chunks.push(chunk) },
+      );
+      await serviceOrThrow(Promise.resolve(response));
+      const sink = createBlobSink(
+        attachmentName(response.headers.get("content-disposition")) ??
+          `${serviceId}-${utcFileTimestamp(new Date())}.log`,
+        "text/plain;charset=utf-8",
+      );
+      await sink.write(new TextEncoder().encode(chunks.join("")), new AbortController().signal);
+      await sink.close();
+    } catch (error) {
+      setDownloadError(adminErrorText(error, t("serviceRequestFailed")));
+    } finally {
+      setDownloading(false);
+    }
+  }
 
   function handleClose() {
     abortRef.current?.abort();
@@ -306,7 +350,21 @@ function ServiceLogsSession({
         >
           {follow ? t("reconnect") : t("reloadSnapshot")}
         </Button>
+        <Tooltip title={t("downloadLogsHint", { count: tail })}>
+          <span>
+            <Button
+              startIcon={<DownloadIcon fontSize="small" />}
+              disabled={downloading}
+              onClick={() => void handleDownload()}
+            >
+              {t("downloadLogs")}
+            </Button>
+          </span>
+        </Tooltip>
       </Stack>
+      {downloadError && (
+        <Alert severity="error">{t("errorDetail", { error: downloadError })}</Alert>
+      )}
       {output.truncated && <Alert severity="info">{t("earlierOutputWasDiscardedDisplay")}</Alert>}
       {!streaming && !error && (
         <Typography variant="caption" sx={{ px: 2, pb: 1 }}>

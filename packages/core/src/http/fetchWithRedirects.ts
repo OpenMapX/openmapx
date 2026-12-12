@@ -63,6 +63,8 @@ export interface FetchWithRedirectsOptions extends Omit<RequestInit, "redirect">
    * large-file redirects. When enabled, follow that Location manually.
    */
   follow203Redirect?: boolean;
+  /** Return a redirect response to the caller instead of following its Location. */
+  returnRedirects?: boolean;
 }
 
 function isRedirectStatus(status: number, response: Response, follow203Redirect: boolean): boolean {
@@ -147,7 +149,7 @@ function assertRedirectAllowed(
   }
 
   if (options.validateRedirectUrl && !options.validateRedirectUrl(nextUrl, previousUrl)) {
-    throw new Error(`Redirect target rejected: ${nextUrl.toString()}`);
+    throw new Error(`Redirect target rejected: ${nextUrl.hostname}`);
   }
 }
 
@@ -165,6 +167,7 @@ function toRequestInit(
     pinnedFetchImplementation: _pinnedFetchImplementation,
     releaseResponse: _releaseResponse,
     resolveConnectionAddresses: _resolveConnectionAddresses,
+    returnRedirects: _returnRedirects,
     timeoutMs: _timeoutMs,
     validateRedirectUrl: _validateRedirectUrl,
     ...fetchInit
@@ -355,7 +358,7 @@ export async function fetchWithRedirects(
     }
 
     const location = response.headers.get("location");
-    if (!location) {
+    if (!location || currentInit.returnRedirects) {
       return response;
     }
 
@@ -365,7 +368,7 @@ export async function fetchWithRedirects(
       nextUrl = new URL(location, currentUrl);
       assertRedirectAllowed(nextUrl, previousUrl, currentInit);
       if (i === maxRedirects) {
-        throw new Error(`Too many redirects while fetching ${currentUrl}`);
+        throw new Error(`Too many redirects while fetching from ${previousUrl.hostname}`);
       }
     } catch (error) {
       await releaseRedirectResponse(
@@ -386,5 +389,5 @@ export async function fetchWithRedirects(
     currentInit = nextRequestInit(currentInit, response);
   }
 
-  throw new Error(`Too many redirects while fetching ${currentUrl}`);
+  throw new Error(`Too many redirects while fetching from ${new URL(currentUrl).hostname}`);
 }

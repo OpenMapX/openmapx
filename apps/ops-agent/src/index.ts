@@ -182,9 +182,10 @@ async function main(): Promise<void> {
     // After the configuration helper replaces it, this agent starts before
     // anything has rendered with its code, so the state directories it opens
     // may not exist yet.
-    await services.withConfigurationGenerationWriter(paths.infraDir, async () =>
-      services.prepareAgentStateDirectories(paths.infraDir),
-    );
+    await services.withConfigurationGenerationWriter(paths.infraDir, async () => {
+      services.prepareAgentStateDirectories(paths.infraDir);
+      services.prepareAnonymousRegistry(paths.infraDir);
+    });
     // Every lease lives in the agent's own state; the agent applies its rules
     // to its own operations and on behalf of data-manager and the host CLI.
     const leaseStore = openLeaseStore({

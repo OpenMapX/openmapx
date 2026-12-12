@@ -2,7 +2,9 @@ import { apiClient, useDirectionsStore } from "@openmapx/core";
 import type { TripItinerary, TripPlan } from "@openmapx/mobility-core/transit";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createQueryWrapper, createTestQueryClient, nth } from "@/test";
+import { TransitItineraryLayer } from "@/components/map/layers/TransitItineraryLayer";
+import { selectTransitItineraryOnMap } from "@/integration-api/map/useTransitItineraryOnMap";
+import { createFakeMap, createQueryWrapper, createTestQueryClient, nth, render } from "@/test";
 import {
   signTransitPageToken,
   transitRequestFingerprint,
@@ -14,6 +16,16 @@ import {
   type TransitDirectionsSnapshot,
   useTransitDirectionsPlan,
 } from "./useTransitDirectionsPlan";
+
+const map = createFakeMap({ styleLoaded: true });
+const fitBounds = vi.fn();
+const mapRef = { current: map.map };
+vi.mock("@/integration-api/map/MapContext", () => ({
+  useMap: () => ({ mapRef, mapReady: true, styleVersion: 0, fitBounds }),
+}));
+vi.mock("@/integration-api/overlay/useRenderedMapAttributions", () => ({
+  useRenderedMapAttributions: vi.fn(),
+}));
 
 const mocks = vi.hoisted(() => ({
   plan: vi.fn(),
@@ -92,6 +104,78 @@ afterEach(() => {
 });
 
 describe("transit planning controller", () => {
+  it("replaces a direct map preview with just the chosen chain legs and clears stale geometry on edits", () => {
+    const store = useDirectionsStore.getState();
+    store.setMode("transit");
+    const direct = nth(providerPlanSelection().plan.data.itineraries, 0);
+    const leg = nth(direct.legs, 0);
+    const hop = (id: string, coordinates: [number, number][]) =>
+      itinerary(id, {
+        legs: [{ ...leg, tripId: undefined, geometry: { type: "LineString", coordinates } }],
+      });
+    const first = hop("first", [
+      [13, 52],
+      [12, 51],
+    ]);
+    const second = hop("second", [
+      [12, 51],
+      [14, 53],
+    ]);
+    const ordinary = hop("direct", [
+      [13, 52],
+      [14, 53],
+    ]);
+    mocks.plan.mockReturnValue({ data: response([ordinary]) });
+    const view = renderHook((props: TransitDirectionsSnapshot) => useTransitDirectionsPlan(props), {
+      initialProps: snapshot(),
+    });
+    render(<TransitItineraryLayer />);
+    const features = () =>
+      (
+        map.state.sources.get("transit-itinerary-source")?.data as
+          | { features: unknown[] }
+          | undefined
+      )?.features ?? [];
+    expect(features()).toHaveLength(1);
+    mocks.plan.mockReturnValue({ data: undefined });
+    act(() => store.addWaypoint(0));
+    view.rerender(snapshot());
+    expect(features()).toHaveLength(0);
+    expect(lastPlan().origin).toBeNull();
+    act(() => store.setWaypoint(1, [12, 51], "Via"));
+    view.rerender(snapshot());
+    expect(selectTransitItineraryOnMap(useDirectionsStore.getState())).toBe(false);
+    mocks.chain.mockReturnValue({
+      data: {
+        segments: [
+          { itinerary: first, alternatives: [ordinary] },
+          { itinerary: second, alternatives: [] },
+        ],
+      },
+    });
+    view.rerender(snapshot());
+    expect(features()).toMatchObject([
+      { geometry: first.legs[0]?.geometry },
+      { geometry: second.legs[0]?.geometry },
+    ]);
+    expect(selectTransitItineraryOnMap(useDirectionsStore.getState())).toBe(true);
+    expect(fitBounds).toHaveBeenLastCalledWith(
+      [
+        [12, 51],
+        [14, 53],
+      ],
+      80,
+    );
+    mocks.chain.mockReturnValue({ data: undefined, isError: true });
+    act(() => store.setWaypoint(1, [11, 50], "New via"));
+    view.rerender(snapshot());
+    expect(features()).toHaveLength(0);
+    mocks.plan.mockReturnValue({ data: response([ordinary]) });
+    act(() => store.removeWaypoint(1));
+    view.rerender(snapshot());
+    expect(features()).toHaveLength(1);
+  });
+
   it("uses only point-to-point acquisition for an ordinary two-stop trip", () => {
     const view = renderHook(() => useTransitDirectionsPlan(snapshot()));
     expect(view.result.current.isChained).toBe(false);
@@ -164,6 +248,72 @@ describe("transit planning controller", () => {
     view.rerender(snapshot({ enabled: false, deutschlandticketOnly: true }));
     expect(mocks.germany.mock.calls.at(-1)).toEqual([null, null]);
     expect(lastPlan().deutschlandticketOnly).toBe(false);
+  });
+  it("keeps cycling preferences out of walking access plans, chains and replans", () => {
+    const props = snapshot({ transitAccessMode: "walk", bikeHillPreference: "avoid" });
+    const view = renderHook((p: TransitDirectionsSnapshot) => useTransitDirectionsPlan(p), {
+      initialProps: props,
+    });
+    expect(lastPlan().bikeHillPreference).toBe("default");
+    expect(view.result.current.replanOptions.bikeHillPreference).toBe("default");
+    useDirectionsStore.getState().setWaypointSchedule(0, { dwellSeconds: 300 });
+    view.rerender({ ...props, waypoints: useDirectionsStore.getState().waypoints });
+    expect(mocks.chain.mock.calls.at(-1)?.[0]).toMatchObject({ bikeHillPreference: "default" });
+  });
+  it.each([
+    ["car_share", ["CAR"]],
+    ["bike_share", ["BICYCLE", "CARGO_BICYCLE"]],
+    ["scooter_share", ["SCOOTER_STANDING", "SCOOTER_SEATED", "MOPED"]],
+  ] as const)(
+    "retains %s for chained plans and replans",
+    (transitAccessMode, rentalFormFactors) => {
+      mocks.capabilities.mockReturnValue(epoch("E1", "source"));
+      useDirectionsStore.getState().setWaypointSchedule(0, { dwellSeconds: 300 });
+      const view = renderHook(() => useTransitDirectionsPlan(snapshot({ transitAccessMode })));
+      expect(mocks.chain.mock.calls.at(-1)?.[0]).toMatchObject({
+        rentalFormFactors,
+        rentalSource: "source",
+        capabilityEpoch: "E1",
+      });
+      expect(view.result.current.replanOptions.rentalFormFactors).toEqual(rentalFormFactors);
+    },
+  );
+  it("uses the rental inventory that offers the requested vehicle for direct and chained trips", () => {
+    const available = {
+      source: "cars",
+      instance: "second",
+      datasetEpoch: "E2",
+      rentalFormFactors: ["CAR"],
+    };
+    mocks.capabilities.mockReturnValue({
+      data: {
+        providers: [
+          {
+            id: "local",
+            metadata: {
+              source: "bikes",
+              instance: "first",
+              datasetEpoch: "E1",
+              rentalFormFactors: ["BICYCLE"],
+            },
+          },
+          { id: "hosted", metadata: available },
+        ],
+      },
+    });
+    const props = () => snapshot({ transitAccessMode: "car_share" });
+    const view = renderHook(() => useTransitDirectionsPlan(props()));
+    const scope = {
+      rentalSource: "cars",
+      rentalInstance: "second",
+      capabilityEpoch: "E2",
+      rentalFormFactors: ["CAR"],
+    };
+    expect(lastPlan()).toMatchObject(scope);
+    act(() => useDirectionsStore.getState().setWaypointSchedule(0, { dwellSeconds: 60 }));
+    view.rerender();
+    expect(mocks.chain.mock.calls.at(-1)?.[0]).toMatchObject(scope);
+    expect(view.result.current.replanOptions).toMatchObject(scope);
   });
   it("preserves rental metadata and immutable captured navigation options", () => {
     mocks.capabilities.mockReturnValue({
@@ -413,7 +563,11 @@ const routingChanges: Change[] = [
   },
   { name: "transferBuffer", next: { transferBuffer: "relaxed" } },
   { name: "requireBikeTransport", next: { requireBikeTransport: true } },
-  { name: "bikeHillPreference", next: { bikeHillPreference: "avoid" } },
+  {
+    name: "bikeHillPreference",
+    initial: { transitAccessMode: "bike" },
+    next: { bikeHillPreference: "avoid" },
+  },
   { name: "preferred modes", next: { transitPreferredModes: ["bus"] } },
   { name: "access mode", next: { transitAccessMode: "bike" } },
   {

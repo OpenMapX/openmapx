@@ -438,16 +438,21 @@ describe("restoreBackup core", () => {
       stopRunning: true,
       leaveStopped: false,
     });
-    const runs = vi
-      .mocked(execa)
-      .mock.calls.map(([, args]) => (args ?? []) as string[])
-      .filter((args) => args[0] === "run");
+    const docker = vi.mocked(execa).mock.calls.map(([, args]) => (args ?? []) as string[]);
+    const runs = docker.filter((args) => args[0] === "run");
     expect(runs).toHaveLength(1);
+    // The helper's presence is checked right before the run, which never pulls.
+    expect(docker[docker.indexOf(runs[0] as string[]) - 1]).toEqual([
+      "image",
+      "inspect",
+      HELPER_IMAGE,
+    ]);
+    expect(docker.some((args) => args[0] === "image" && args[1] === "pull")).toBe(false);
     expect(runs[0]?.slice(0, 15)).toEqual([
       "run",
+      "--pull=never",
       "--rm",
       "--init",
-      "--pull=never",
       "--user",
       "0:0",
       "--network",

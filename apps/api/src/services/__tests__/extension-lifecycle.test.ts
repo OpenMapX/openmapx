@@ -816,6 +816,23 @@ describe("enableExtension", () => {
     expect(appliedRoots.at(-1)).toEqual(["api", "web"]);
   });
 
+  it("fails the enable with the public-image rule when the agent cannot pull anonymously", async () => {
+    const refusal =
+      "The image registry.example/private@sha256:0123 of maps could not be pulled without credentials. Community images must be publicly pullable.";
+    vi.mocked(dockerComposeAction).mockRejectedValueOnce(
+      new ApiOpsError("runtime", {
+        diagnostics: { tail: [{ stream: "stderr", message: refusal }], truncated: false },
+      }),
+    );
+    const failure = enableExtension(ctx, { id: "maps", actorId: "u1" });
+    await expect(failure).rejects.toThrow(
+      /could not be pulled without credentials\. Community images must be publicly pullable\./,
+    );
+    await expect(failure).rejects.toMatchObject({ message: refusal });
+    expect(serviceStart).not.toHaveBeenCalled();
+    expect(state.enabled.get("maps")).toBe(false);
+  });
+
   it("still reports the pull failure when the revert cannot render", async () => {
     vi.mocked(dockerComposeAction).mockResolvedValueOnce({ exitCode: 1, stdout: "", stderr: "" });
     vi.mocked(renderAndPersistCompose)

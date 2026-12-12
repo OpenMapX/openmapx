@@ -206,9 +206,12 @@ discriminated union: callers cannot supply a command, arbitrary arguments,
 Compose/YAML, environment maps, caller paths, or container names. The agent
 maps authorized operation kinds to fixed runtime adapters and emits only
 bounded structured audit fields. Sync monitoring reads (`services.inspect`,
-`system.inspect`, `backup.list`, `host.storage.inspect`) are admitted against
-their own limit of four, so a long build or a followed log cannot keep them from
-answering. The agent is reachable solely on the private `openmapx` network.
+`services.stats`, `system.inspect`, `backup.list`, `host.storage.inspect`) are
+admitted against their own limit of four, so a long build or a followed log
+cannot keep them from answering. The API shares one `services.inspect` reading
+for up to 10 seconds and one `services.stats` sample for up to 30 seconds
+between its pages and reports instead of asking the agent per request. The
+agent is reachable solely on the private `openmapx` network.
 
 `ops-agent` is the sole owner of the Docker socket and trusted repository write
 mounts, including its stores of community service checkouts and installed

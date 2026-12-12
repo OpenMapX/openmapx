@@ -76,6 +76,7 @@ async function fixture(mode = "success") {
     finishedAt: new Date().toISOString(),
     cancelable: false,
     source: "application",
+    initiator: null,
     status: "succeeded",
     result,
     logs: [],

@@ -138,6 +138,8 @@ describe("enforcing the revocation feed on installed copies", () => {
     expect(raiseAttention).toHaveBeenCalledWith(
       expect.objectContaining({
         key: "extension-advisory:maps",
+        code: "extension-advisory",
+        params: { name: "Maps" },
         severity: "critical",
         title: "Security advisory for Maps",
         detail: "credential theft Affects version 1.2.0 and earlier; update to a later version.",
@@ -287,6 +289,8 @@ describe("enforcing the revocation feed on installed copies", () => {
     expect(enqueue).not.toHaveBeenCalled();
     expect(raiseAttention).toHaveBeenCalledWith({
       key: "extension-withdrawn:maps",
+      code: "extension-withdrawn",
+      params: { name: "Maps" },
       severity: "warning",
       source: "extensions",
       title: "Maps was withdrawn from the catalogue",

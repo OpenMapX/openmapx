@@ -66,6 +66,7 @@ const inventory = [
   ["getAdminOverview", "GET", "/api/admin/overview"],
   ["listAdminAttention", "GET", "/api/admin/attention"],
   ["acknowledgeAdminAttention", "POST", "/api/admin/attention/:key/acknowledge"],
+  ["testAdminAttentionNotification", "POST", "/api/admin/attention/test-notification"],
 ];
 const health = {
   id: "sample",
@@ -145,10 +146,21 @@ const overview = {
   integrations: { total: 3, enabled: 2, unhealthy: 1, unconfigured: 0 },
   services: { running: 1, stopped: 2, unhealthy: 0, unknown: 0 },
   attention: [
-    { type: "health_check_failed", severity: "error", message: "Probe failed", target: "sample" },
+    {
+      key: "integration-unhealthy:sample",
+      severity: "warning",
+      source: "operations",
+      title: "Integration sample is unreachable",
+      detail: null,
+      action: { label: "Open integration", href: "/admin/integrations/sample" },
+      clearance: "condition",
+      acknowledgedAt: null,
+      raisedAt: at,
+      updatedAt: at,
+    },
   ],
   recentActivity: [audit],
-  activeJobs: [job],
+  activeJobs: [{ ...job, initiator: null }],
 };
 const reload = { ok: true, message: "Reloaded", reloaded: 3, enabled: 2 };
 const source = {
@@ -377,9 +389,18 @@ describe("integration administration canonical producer contracts", () => {
           },
         ],
       },
+      testAdminAttentionNotification: { email: "sent", webhook: "skipped" },
     };
     for (const [id, fixture] of Object.entries(fixtures))
       expect(success(id as keyof typeof fixtures, fixture)).toEqual(fixture);
+    // The test result names outcomes only, never a receiver's code or URL.
+    expect(
+      contracts.adminAttentionTestNotificationSchema.safeParse({
+        email: "sent",
+        webhook: "failed",
+        code: "http_500",
+      }).success,
+    ).toBe(false);
   });
   it("preserves unfamiliar nested manifest/schema/source JSON while checking known metadata", () => {
     // Raw wire metadata must survive even when its future schema is not understood here.
@@ -473,7 +494,7 @@ describe("integration administration canonical producer contracts", () => {
           },
         ],
         activeJobs: [
-          job,
+          { ...job, initiator: null },
           { ...job, source: "data-manager", status: "interrupted", actor: null, cancelable: false },
         ],
       }),
@@ -487,6 +508,19 @@ describe("integration administration canonical producer contracts", () => {
       contracts.adminOverviewSchema.safeParse({
         ...overview,
         activeJobs: [{ ...job, status: "invented" }],
+      }).success,
+    ).toBe(false);
+  });
+  it("carries the stored attention items, not computed entries", () => {
+    expect(success("getAdminOverview", overview)).toMatchObject({
+      attention: overview.attention,
+    });
+    expect(
+      contracts.adminOverviewSchema.safeParse({
+        ...overview,
+        attention: [
+          { type: "health_check_failed", severity: "error", message: "Probe failed", target: "x" },
+        ],
       }).success,
     ).toBe(false);
   });
@@ -676,6 +710,20 @@ it.each(["previewAdminStandaloneIntegration", "installAdminStandaloneIntegration
 );
 
 describe("attention list contracts", () => {
+  it("bounds stored translation codes and parameter values", () => {
+    const input = {
+      key: "storage-low",
+      severity: "warning",
+      source: "operations",
+      title: "Disk space low",
+    };
+    for (const code of ["Bad.key", "a".repeat(65)]) {
+      expect(attentionInputSchema.safeParse({ ...input, code }).success).toBe(false);
+    }
+    const params = { filesystems: "x".repeat(201) };
+    expect(attentionInputSchema.safeParse({ ...input, params }).success).toBe(false);
+  });
+
   it("limits an attention action to the admin area", () => {
     const input = {
       key: "extensions.revoked:demo",

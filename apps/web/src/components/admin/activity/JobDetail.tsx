@@ -13,12 +13,15 @@ import { cancelAdminActivityJob, unwrapAdminResponse } from "@openmapx/core/api-
 import {
   type AdminActivityJobSource,
   adminJobObservationSchema,
+  jobLeaseHolder,
   serviceBatchResultSchema,
 } from "@openmapx/core/api-contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
 import { type AdminFormatters, useAdminFormat } from "@/lib/admin/adminFormat";
+import { jobOriginPage } from "@/lib/admin/jobOriginPages";
 import { DataManagerJobStages } from "../shared/DataManagerJobStages";
 import { JobStatusChip } from "../shared/JobStatusChip";
 import {
@@ -160,7 +163,20 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
       : {};
   const batch = serviceBatchResultSchema.safeParse(result.serviceBatch);
   const observation = adminJobObservationSchema.safeParse(result.observation);
+  const holder = observation.success && jobLeaseHolder(observation.data);
   const recovery = data.source === "application" ? pendingRecovery(data) : null;
+  const originPage =
+    data.source === "application" && data.status === "failed"
+      ? jobOriginPage(data.type, data.payload)
+      : null;
+  const originPageKind = data.type.startsWith("service.")
+    ? "services"
+    : data.type.startsWith("backup.")
+      ? "backups"
+      : data.type.startsWith("extension.")
+        ? "extensions"
+        : "updates";
+  const originPageLabel = t("originPage", { page: originPageKind });
   const diagnostics =
     result.diagnostics &&
     typeof result.diagnostics === "object" &&
@@ -232,6 +248,11 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
           </Button>
         )}
       </Stack>
+      {originPage && (
+        <Button component={Link} href={originPage} size="small" sx={{ alignSelf: "flex-start" }}>
+          {t("startAgainFrom", { page: originPageLabel })}
+        </Button>
+      )}
       {cancel.isError && isRecoveryPendingRefusal(cancel.error) && (
         <Typography role="alert" variant="body2" sx={{ color: "error.main" }}>
           {t("cancelRecoveryPending")}
@@ -274,7 +295,11 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
       ) : (
         observation.success && (
           <Typography role="status" variant="body2" sx={{ color: "warning.main" }}>
-            {t("outcomeUnknownCheckingRetainedOperation")}
+            {observation.data.reason === "busy"
+              ? holder
+                ? t("waitingForHolder", holder)
+                : t("waitingForLease")
+              : t("outcomeUnknownCheckingRetainedOperation")}
           </Typography>
         )
       )}

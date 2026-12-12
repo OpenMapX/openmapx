@@ -93,11 +93,6 @@ export function communityServiceManifestProblems(raw: unknown): string[] {
       `Service "${manifest.id}" requires extension protocol ${manifest.platform}; this host supports ${PLATFORM_VERSION}`,
     );
   }
-  // The registry keeps the built-in service of an ID, so a community service
-  // sharing it would never run.
-  if ((RELEASE_BUILT_IN_SERVICE_IDS as readonly string[]).includes(manifest.id)) {
-    problems.push(`Service id "${manifest.id}" belongs to a built-in service`);
-  }
   for (const host of bareBuiltInHosts(manifest)) {
     problems.push(
       `Service "${manifest.id}" reaches built-in service "${host}" by its bare ID; use "${serviceNetworkAlias(host)}"`,

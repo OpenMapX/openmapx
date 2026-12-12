@@ -399,7 +399,10 @@ describe("openmapx control rollback", () => {
     expect(vi.mocked(generationImages).mock.calls).toEqual([[infraDir, previous]]);
     expect(events[0]).toEqual({ event: `pull ${engine}`, current });
     expect(events.slice(1).every(({ current: at }) => at === previous)).toBe(true);
-    expect(vi.mocked(pullGenerationImage).mock.calls.map((call) => call[0])).toEqual([engine]);
+    // Pulled for this instance, whose registry decides the credentials.
+    expect(vi.mocked(pullGenerationImage).mock.calls).toEqual([
+      [engine, expect.any(AbortSignal), infraDir],
+    ]);
   });
 
   it("refuses with the image named and changes nothing when a pull fails", async () => {

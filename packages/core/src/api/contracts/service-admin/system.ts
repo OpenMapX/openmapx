@@ -3,7 +3,13 @@ import type { ReleaseOutcome } from "../../../ops/release-helper-records";
 import { engineHoldSchema, releaseRootHoldSchema } from "../../../ops/release-holds";
 import { RELEASE_REFUSAL_CODES, RELEASE_RELATIONS } from "../../../services/release-selection";
 import { storageStatusSchema, unavailableSchema } from "../../../storage/storage-schema";
-import { type AdminOperation, adminCommonResponses, adminJson } from "../admin";
+import {
+  type AdminOperation,
+  adminBytes,
+  adminCommonResponses,
+  adminJson,
+  httpErrorSchema,
+} from "../admin";
 import {
   adminServiceAcceptedSchema,
   adminServiceEmptyMutationSchema,
@@ -11,6 +17,16 @@ import {
 } from "./common";
 
 export const ADMIN_SYSTEM_UPDATE_CONFIRMATION = "UPDATE OPENMAPX";
+export const adminSystemDiagnosticsInputSchema = z.strictObject({
+  report: z.boolean().default(false),
+});
+export const adminDiagnosticsDownloadHeadersSchema = z.object({
+  "content-disposition": z
+    .string()
+    .regex(/^attachment; filename="openmapx-diagnostics-\d{8}T\d{6}Z\.json"$/),
+  "cache-control": z.literal("no-store"),
+  "x-content-type-options": z.literal("nosniff"),
+});
 const releaseIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
 const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
 export const adminSystemDeploymentSchema = z.strictObject({
@@ -96,6 +112,12 @@ export const adminSystemStatusSchema = z.strictObject({
    * is open or the agent could not compare them.
    */
   revertEnvironmentChanged: z.boolean().nullable().optional(),
+  revertVariableNames: z
+    .strictObject({
+      added: z.array(z.string()),
+      removed: z.array(z.string()),
+    })
+    .optional(),
   /** Null before the first scheduled check; see `lastCheckUnreadable`. */
   lastCheck: adminSystemUpdateCheckSchema.nullable().optional(),
   /** Present, with `lastCheck` null, when the check's record could not be read. */
@@ -195,6 +217,17 @@ const maintenanceResponses = {
 };
 
 export const systemAdminOperations = {
+  downloadAdminDiagnosticsReport: {
+    method: "GET",
+    path: "/api/admin/system/diagnostics/:jobId/report",
+    auth: "admin",
+    request: { params: z.strictObject({ jobId: z.uuid() }) },
+    responses: {
+      ...adminCommonResponses,
+      200: adminBytes("application/json", adminDiagnosticsDownloadHeadersSchema, true),
+      404: adminJson(httpErrorSchema),
+    },
+  },
   getAdminSystemStatus: {
     method: "GET",
     path: "/api/admin/system",
@@ -256,7 +289,7 @@ export const systemAdminOperations = {
     method: "POST",
     path: "/api/admin/system/diagnostics",
     auth: "admin",
-    request: { body: adminServiceEmptyMutationSchema },
+    request: { body: adminSystemDiagnosticsInputSchema.optional() },
     responses: maintenanceResponses,
   },
 } as const satisfies Record<string, AdminOperation>;

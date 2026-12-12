@@ -5,6 +5,38 @@ import { withCliControlContext } from "./control-context";
 
 // Restriction only. These values authenticate no principal, parent, role or lease.
 const deadlines = new AsyncLocalStorage<{ deadlineAt: number; signal: AbortSignal }>();
+
+export class LocalDeadlineExceededError extends Error {
+  constructor() {
+    super("Execution deadline elapsed");
+  }
+}
+
+/** Bounds local work and its child processes without extending an inherited deadline. */
+export async function withLocalDeadline<T>(ms: number, run: () => Promise<T>): Promise<T> {
+  const parent = deadlines.getStore();
+  const deadlineAt = Math.min(Date.now() + ms, parent?.deadlineAt ?? Infinity);
+  const controller = new AbortController();
+  const signal = parent ? AbortSignal.any([parent.signal, controller.signal]) : controller.signal;
+  let onAbort!: () => void;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  const timer = setTimeout(
+    () => controller.abort(new LocalDeadlineExceededError()),
+    Math.max(0, deadlineAt - Date.now()),
+  );
+  try {
+    if (signal.aborted) throw signal.reason;
+    if (deadlineAt <= Date.now()) throw new LocalDeadlineExceededError();
+    return await deadlines.run({ deadlineAt, signal }, () => Promise.race([run(), aborted]));
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
 function localBudget(args: readonly string[]): number {
   const [group, action] = args;
   const kind =

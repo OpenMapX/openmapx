@@ -89,7 +89,7 @@ function fixture(options: { downloadError?: Error } = {}): Fixture {
   const store = new IntegrationStore({
     rootDir: root,
     uid,
-    builtInIds: () => new Set(["routing"]),
+    builtInIds: () => new Set(["example-routing"]),
     download: async ({ url, destination }) => {
       downloads.push(url.href);
       if (options.downloadError) throw options.downloadError;
@@ -605,13 +605,13 @@ describe("integration store", () => {
         },
       }),
     ).rejects.toThrow("Unsupported artifact entry type '2'");
-    const builtIn = await artifact(f, "routing");
+    const builtIn = await artifact(f, "example-routing");
     await expect(
       publish({
-        integrationId: "routing",
+        integrationId: "example-routing",
         source: { kind: "artifact", url: builtIn.url, sha256: builtIn.sha256 },
       }),
-    ).rejects.toThrow("reserved");
+    ).rejects.toThrow('Built-in integration id "example-routing" is reserved');
     expect(
       readdirSync(join(f.root, "infra", "docker", "state", "ops-agent", "custom-integrations")),
     ).toEqual([]);
@@ -989,50 +989,69 @@ describe("integration store", () => {
     ).rejects.toThrow("An integration may hold at most 1024 regular files");
   });
 
-  it("refuses an install whose paths would overflow one inspection", async () => {
-    skipFsync();
+  // The file-count test exercises full extraction. Seed an existing inventory
+  // here so each byte-budget case only needs to extract the marginal files.
+  function nearlyFullInventory() {
     const f = fixture();
-    const deep = Array.from({ length: 6 }, () => "a".repeat(100)).join("/");
-    const paths = Array.from({ length: 1_000 }, (_, i) => `static/${deep}/${i}.bin`);
-    // 1,000 entries of about 620 + 96 bytes: 716 KB against a budget of 640 KiB
+    const infra = join(f.root, "infra", "docker");
+    const sha256 = "0".repeat(64);
+    const files = [
+      ...Array.from({ length: 1_023 }, (_, i) => ({
+        path: `${"a".repeat(250)}/${"b".repeat(250)}/${String(i).padStart(4, "0")}${"x".repeat(38)}`,
+        sha256,
+      })),
+      { path: "manifest.json", sha256 },
+    ];
+    expect(services.recordedInventoryBytes(files)).toBe(
+      services.MAX_RECORDED_INVENTORY_BYTES - 531,
+    );
+    mkdirSync(services.integrationRecordsDirectory(infra), { recursive: true, mode: 0o700 });
+    writeFileSync(
+      services.integrationRecordPath(infra, "existing"),
+      JSON.stringify({
+        version: services.INTEGRATION_RECORD_VERSION,
+        integrationId: "existing",
+        extensionId: null,
+        status: "ok",
+        reason: null,
+        source: { kind: "upload", sha256 },
+        files,
+        pending: null,
+      }),
+      { mode: 0o600 },
+    );
+    expect(record(f, "existing")?.files).toHaveLength(1_024);
+    return f;
+  }
+
+  it("refuses an install whose paths would overflow one inspection", async () => {
+    const f = nearlyFullInventory();
+    const paths = [Array.from({ length: 6 }, () => "a".repeat(100)).join("/")];
     await expect(
       publish(f, "long-paths", artifactWithPaths(f, "long-paths", paths)),
     ).rejects.toThrow("Installed integrations would exceed what one inspection can report");
   });
 
   it("counts a path's JSON escapes against the inspection budget", async () => {
-    skipFsync();
-    const f = fixture();
-    const quotes = Array.from({ length: 2 }, () => '"'.repeat(200)).join("/");
-    const paths = Array.from({ length: 800 }, (_, i) => `${quotes}/${i}`);
-    // About 405 bytes each in UTF-8 (400 KB in all) but about 805 as JSON (720 KB).
+    const f = nearlyFullInventory();
+    // The unescaped path fits with the manifest and locator. JSON doubles each quote.
+    const paths = [`static/${'"'.repeat(170)}`];
     await expect(
       publish(f, "quoted-paths", artifactWithPaths(f, "quoted-paths", paths)),
     ).rejects.toThrow("Installed integrations would exceed what one inspection can report");
   });
 
   it("counts an artifact's URL against the inspection budget", async () => {
-    skipFsync();
-    const f = fixture();
-    // manifest.json (109 bytes) and 1,023 entries of 544 + 96 bytes: 531 bytes below the budget.
-    const paths = Array.from(
-      { length: 1_023 },
-      (_, i) =>
-        `${"a".repeat(250)}/${"b".repeat(250)}/${String(i).padStart(4, "0")}${"x".repeat(38)}`,
-    );
-    expect(
-      services.recordedInventoryBytes([
-        { path: "manifest.json", sha256: "0".repeat(64) },
-        ...paths.map((path) => ({ path, sha256: "0".repeat(64) })),
-      ]),
-    ).toBe(services.MAX_RECORDED_INVENTORY_BYTES - 531);
+    const f = nearlyFullInventory();
     const longUrl = `https://artifacts.example.test/${"u".repeat(600)}/url-budget.tar.gz`;
     await expect(
-      publish(f, "url-budget", artifactWithPaths(f, "url-budget", paths, longUrl)),
+      publish(f, "url-budget", artifactWithPaths(f, "url-budget", [], longUrl)),
     ).rejects.toThrow("Installed integrations would exceed what one inspection can report");
     await expect(
-      publish(f, "url-budget", artifactWithPaths(f, "url-budget", paths)),
-    ).resolves.toMatchObject({ integrationId: "url-budget" });
+      publish(f, "url-budget", artifactWithPaths(f, "url-budget", [])),
+    ).resolves.toMatchObject({
+      integrationId: "url-budget",
+    });
   });
 
   it("measures an inventory entry as its path as JSON plus 96 bytes", () => {
