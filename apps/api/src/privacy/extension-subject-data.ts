@@ -24,9 +24,6 @@ import {
 /** The longest the host waits for one call of an integration's `erase`. */
 export const ERASE_DEADLINE_MS = 30_000;
 
-/** The longest error text kept on a pending erasure. */
-const MAX_ERROR_LENGTH = 2_000;
-
 /**
  * The server ends a processing transaction that stays idle this long. The
  * host itself never waits longer than `ERASE_DEADLINE_MS` for a handler; this
@@ -119,14 +116,6 @@ function callHandler<T>(
       },
     );
   });
-}
-
-/** `text` cut to `max` characters without splitting a surrogate pair. */
-function truncate(text: string, max: number): string {
-  if (text.length <= max) return text;
-  const cut = text.slice(0, max);
-  const last = cut.charCodeAt(cut.length - 1);
-  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
 
 /**
@@ -429,7 +418,7 @@ export function createExtensionSubjectData(dependencies: ExtensionSubjectDataDep
     if (stalled) {
       // The call that overran has not settled; calling the handler again
       // would pile up calls. The run counts as one more failed attempt.
-      const error = `The erase call that passed its ${eraseDeadlineMs / 1000}-second deadline has still not settled`;
+      const error = "erase_stalled";
       try {
         await store.recordStalled(integration.id, stalled.subjectId, error);
       } catch (cause) {
@@ -464,7 +453,11 @@ export function createExtensionSubjectData(dependencies: ExtensionSubjectDataDep
           );
           return call.ok
             ? { ok: true }
-            : { ok: false, error: truncate(call.error, MAX_ERROR_LENGTH), timedOut: call.timedOut };
+            : {
+                ok: false,
+                error: call.timedOut ? "erase_timeout" : "erase_failed",
+                timedOut: call.timedOut,
+              };
         });
       } catch (error) {
         log.warn(

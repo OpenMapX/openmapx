@@ -54,11 +54,14 @@ account that keeps failing does not hold up the others.
 
 The administration's attention list shows "Erasure pending in _extension_"
 whenever records are waiting and the extension either failed to erase (with
-how many accounts wait, how often erasing failed and the last error) or
+how many accounts wait, how often erasing failed and the latest failure code when available) or
 cannot erase now (with the reason, for example that it is disabled or failed
 to load, and how many accounts wait). The item disappears once nothing is
-pending for that extension. The record holds only the deleted account's ID
-and the extension. It is removed without an erase in two cases only: the
+pending for that extension. The record holds the deleted account's ID,
+extension, request time, attempt count and a host-defined failure code.
+`erase_failed` means the handler failed, `erase_timeout` means the deadline
+passed and `erase_stalled` means that call is still pending at retry.
+The host omits the handler's error text from both the record and the item. It is removed without an erase in two cases only: the
 extension runs without a handler (an update dropped it), or its data is
 removed. The API log then says how many owed erasures were dropped and why,
 and the item is resolved.

@@ -297,7 +297,7 @@ describe.skipIf(skipDatabase)("extension subject data in PostgreSQL", () => {
     expect(
       await raw`select attempts, last_error from subject_erasure_pending
         where integration_id = 'notes'`,
-    ).toEqual([{ attempts: 1, last_error: "boom" }]);
+    ).toEqual([{ attempts: 1, last_error: "erase_failed" }]);
     expect(await raw`select key, severity, source, title, detail from attention_item`).toEqual([
       {
         key: "subject-erasure-pending:notes",
@@ -305,7 +305,7 @@ describe.skipIf(skipDatabase)("extension subject data in PostgreSQL", () => {
         source: "privacy",
         title: "Erasure pending in Notes",
         detail:
-          "1 deleted account waits for this extension to erase their data; erasing has failed up to 1 time per account. Last error: boom. Repair or update the extension, or remove its data.",
+          "1 deleted account waits for this extension to erase their data; erasing has failed up to 1 time per account. Last error: erase_failed. Repair or update the extension, or remove its data.",
       },
     ]);
   });
@@ -475,7 +475,7 @@ describe.skipIf(skipDatabase)("extension subject data in PostgreSQL", () => {
       {
         subject_user_id: firstId,
         attempts: 1,
-        last_error: "Erase did not finish within 1 seconds",
+        last_error: "erase_timeout",
       },
       { subject_user_id: secondId, attempts: 0, last_error: null },
     ]);
