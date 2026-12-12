@@ -13,6 +13,22 @@ function log(seq: number) {
 }
 
 describe("JobEventBus", () => {
+  it("forgets an empty stream after its last listener leaves and preserves replay", () => {
+    const bus = new JobEventBus();
+    const first = bus.subscribe("old", () => {});
+    const last = bus.subscribe("old", () => {});
+    first();
+    expect(bus.history("old", 0)).toEqual([]);
+    last();
+    expect(bus.history("old", 0)).toBeNull();
+    const current = bus.subscribe("old", () => {});
+    last();
+    expect(bus.history("old", 0)).toEqual([]);
+    bus.publish("old", log(1));
+    current();
+    expect(bus.history("old", 0)).toHaveLength(1);
+  });
+
   it("assigns monotonic cursors per job starting at 1", () => {
     const bus = new JobEventBus();
     expect(bus.publish("a", log(0)).cursor).toBe(1);
