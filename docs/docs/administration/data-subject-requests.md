@@ -128,7 +128,12 @@ requires another explicit confirmation.
   and resolve the `backup-retained-copies` task with its outcome.
 
 Capability hints do not grant authority. Every mutation and byte response
-checks the current server state.
+checks the current server state. Both download routes check for refusal again
+after collection, even when every extension responded. If the case was refused,
+the API discards the archive before streaming and leaves the administrator's
+sign-in proof unused. Completion during collection still allows an archive
+with no missing extensions. A self-service download can complete a case only
+if no task is open when the API locks the case for completion.
 
 ## Notifications
 
@@ -196,9 +201,23 @@ retention holds that keep matching source rows until the case closes.
 An exact account ID supplied for assisted intake can hold records without giving
 the account access to the case or notifying it. Deleted accounts and IDs that do
 not resolve at intake stay unlinked. Cases without an account reference do
-not suspend account retention or closed-case cleanup. Existing cases are
-not backfilled. The subject's own export includes cases matched through
+not suspend account retention or closed-case cleanup. Existing cases receive no new
+preservation links. The subject's own export includes cases matched through
 the preservation reference.
+
+If you also link an account, an exact account ID must match that link.
+You can still supply an email address alongside an account link. For older
+cases with an encrypted account ID and a link still present at upgrade time,
+the migration stores a digest of the case ID and linked account ID. If the
+IDs conflict, downloads return HTTP 409 (`SUBJECT_LOCATOR_CONFLICT`), even
+if the account is later deleted. The self-service message asks the person
+to contact the operator without revealing account details. Verify the subject
+independently and respond manually.
+
+If the linked account was deleted before the upgrade, OpenMapX cannot check
+for a conflict. Manually verify the subject and exact account ID before
+downloading an export for such an assisted case.
+
 Short-lived categories, such as sign-in verifications, sessions and rate-limit
 controls, may expire under their own retention between the request and the
 export; the response report names them.
@@ -212,7 +231,13 @@ Frozen shares include list names, icons and saved place details, including
 place IDs and contributor receipts, or route waypoints, preferences and
 schedules. The export omits link tokens and hashes the target ID. A live
 link has no frozen content.
+
 Dawarich family location requests appear only for the requester and target.
+Family invitations include only those sent by the person or addressed to
+their Dawarich email when it matches their verified OpenMapX address.
+The API sends a request-specific digest for this case-insensitive check.
+Invitation rows omit addresses and tokens.
+
 If a value exceeds a collector limit, such as 65,536 characters in a string
 or 10,000 elements in an array, collection fails with `limit_exceeded`
 instead of returning shortened data. Track geometry can exceed 10,000

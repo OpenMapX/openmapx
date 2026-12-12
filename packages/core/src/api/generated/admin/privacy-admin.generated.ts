@@ -915,6 +915,9 @@ export type ExportPrivacyAdminCase404 =
       code?: string;
     };
 
+/**
+ * SUBJECT_LOCATOR_CONFLICT means the exact account ID differs from the original account link. Other case or sign-in conflicts also return 409.
+ */
 export type ExportPrivacyAdminCase409 =
   | {
       error: string;

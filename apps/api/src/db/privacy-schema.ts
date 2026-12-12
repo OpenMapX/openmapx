@@ -85,6 +85,8 @@ export const dataSubjectRequest = pgTable(
     userId: text("user_id"),
     // Retention and subject exports. Never grants account access or selects notification recipients.
     preservationUserId: text("preservation_user_id"),
+    // Only for links created before exact locator equality was enforced.
+    legacyLinkDigest: text("legacy_link_digest"),
     actorUserId: text("actor_user_id"),
     /** The acting session's id as recorded text. Backups leave sessions out,
      * so it has no foreign key and outlives the session it names. */

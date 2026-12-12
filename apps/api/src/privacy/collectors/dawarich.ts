@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db as defaultDb } from "../../db/index.js";
-import { personalTimelineConnection } from "../../db/schema.js";
+import { personalTimelineConnection, user } from "../../db/schema.js";
 import {
   fetchManagedDawarichSubjectExport,
   type ManagedDawarichExportOptions,
@@ -31,9 +31,12 @@ export async function collectManagedDawarich(
   const rows = await database
     .select({
       mode: personalTimelineConnection.mode,
+      email: user.email,
+      emailVerified: user.emailVerified,
       upstreamUserId: personalTimelineConnection.upstreamUserId,
     })
     .from(personalTimelineConnection)
+    .innerJoin(user, eq(user.id, personalTimelineConnection.userId))
     .where(eq(personalTimelineConnection.userId, context.userId))
     .limit(1);
   const connection = rows[0];
@@ -66,6 +69,13 @@ export async function collectManagedDawarich(
         requestId,
         openmapxSubjectId: context.userId,
         expectedDawarichUserId: expected,
+        ...(connection.emailVerified
+          ? {
+              verifiedEmailDigest: createHash("sha256")
+                .update(`${requestId}:${connection.email.toLowerCase()}`)
+                .digest("hex"),
+            }
+          : {}),
         cutoff: context.cutoffAt.toISOString(),
         rights,
       },

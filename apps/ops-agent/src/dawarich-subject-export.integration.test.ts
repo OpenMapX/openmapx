@@ -290,10 +290,12 @@ VALUES (1,1,'Subject poster',TIMESTAMP '${at}',TIMESTAMP '${at}'), (2,2,'FOREIGN
 INSERT INTO shared_links (id,user_id,name,resource_type,created_at,updated_at)
 VALUES ('00000000-0000-4000-8000-000000000001',1,'Subject link',0,TIMESTAMP '${at}',TIMESTAMP '${at}'),
        ('00000000-0000-4000-8000-000000000002',2,'FOREIGN_SENTINEL',0,TIMESTAMP '${at}',TIMESTAMP '${at}');
-INSERT INTO families (id,creator_id,name,created_at,updated_at) VALUES (1,1,'Subject family',TIMESTAMP '${at}',TIMESTAMP '${at}');
+INSERT INTO families (id,creator_id,name,created_at,updated_at) VALUES (1,1,'Subject family',TIMESTAMP '${at}',TIMESTAMP '${at}'), (2,2,'FOREIGN_SENTINEL',TIMESTAMP '${at}',TIMESTAMP '${at}');
 INSERT INTO family_memberships (id,family_id,user_id,created_at,updated_at) VALUES (2,1,2,TIMESTAMP '${at}',TIMESTAMP '${at}'), (3,1,3,TIMESTAMP '${at}',TIMESTAMP '${at}'), (1,1,1,TIMESTAMP '${at}',TIMESTAMP '${at}');
 INSERT INTO family_invitations (id,family_id,invited_by_id,email,token,expires_at,created_at,updated_at)
-VALUES (1,1,1,'other-family-member@example.test','INVITATION_SECRET',TIMESTAMP '${cutoff}',TIMESTAMP '${at}',TIMESTAMP '${at}');
+VALUES (1,1,1,'other-family-member@example.test','INVITATION_SECRET',TIMESTAMP '${cutoff}',TIMESTAMP '${at}',TIMESTAMP '${at}'),
+(2,1,2,'third@example.test','UNRELATED_INVITATION_SECRET',TIMESTAMP '${cutoff}',TIMESTAMP '${at}',TIMESTAMP '${at}'),
+(3,2,2,${sql(`${subject}@example.test`.toUpperCase())},'INCOMING_INVITATION_SECRET',TIMESTAMP '${cutoff}',TIMESTAMP '${at}',TIMESTAMP '${at}');
 INSERT INTO family_location_requests (id,family_id,requester_id,target_user_id,expires_at,created_at,updated_at)
 VALUES (2,1,2,3,TIMESTAMP '${cutoff}',TIMESTAMP '${at}',TIMESTAMP '${at}'), (1,1,1,2,TIMESTAMP '${cutoff}',TIMESTAMP '${at}',TIMESTAMP '${at}');
 INSERT INTO pending_imports (id,claimed_by_user_id,original_filename,origin,expires_at,created_at,updated_at)
@@ -424,6 +426,9 @@ describe.skipIf(!runExactImage)("managed Dawarich exact-image export", () => {
         version: 1,
         requestId: "00000000-0000-4000-8000-000000000001",
         openmapxSubjectId: subject,
+        verifiedEmailDigest: createHash("sha256")
+          .update(`00000000-0000-4000-8000-000000000001:${subject.toLowerCase()}@example.test`)
+          .digest("hex"),
         expectedDawarichUserId: 1,
         cutoff: "2026-09-04T10:00:00.000Z",
         rights: ["access", "portability"],
@@ -537,13 +542,22 @@ describe.skipIf(!runExactImage)("managed Dawarich exact-image export", () => {
       ]) {
         expect(plaintext, secret).not.toContain(secret);
       }
-      const requests = entries
+      const familyRows = entries
         .find((entry) => entry.id === "family")
         ?.content.toString("utf8")
         .split("\n")
         .filter(Boolean)
-        .map((line) => JSON.parse(line) as Record<string, unknown>)
-        .filter((row) => row.kind === "location-request");
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      const requests = familyRows?.filter((row) => row.kind === "location-request");
+      const invitations = familyRows?.filter((row) => row.kind === "invitation");
+      expect(invitations).toHaveLength(2);
+      expect(invitations).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ invitedBySubject: true, emailMatchesSubject: false }),
+          expect.objectContaining({ invitedBySubject: false, emailMatchesSubject: true }),
+        ]),
+      );
+      expect(JSON.stringify(invitations)).not.toContain("@");
       expect(requests).toEqual([expect.objectContaining({ role: "requester" })]);
       const webhookRows = entries
         .find((entry) => entry.id === "webhooks")

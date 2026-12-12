@@ -243,7 +243,11 @@ describe("update smoke script", () => {
     ["1", "no such manifest: ghcr.io/openmapx/release-manifest:stable", 0],
     ["", "no such manifest: ghcr.io/openmapx/release-manifest:stable", 1],
     ["1", "manifest unknown", 0],
-    ["1", "credential helper not found", 1],
+    [
+      "1",
+      "credential helper not found\nno such manifest: ghcr.io/openmapx/release-manifest:stable",
+      1,
+    ],
     ["1", "manifest unknown: permission denied", 1],
     ["1", "no such manifest: other", 1],
   ])("limits stable skips to prelaunch (%s, %s)", (flag, message, status) => {

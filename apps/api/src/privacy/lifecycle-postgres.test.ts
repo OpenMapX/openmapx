@@ -511,6 +511,35 @@ suite("privacy request lifecycle on PostgreSQL", () => {
     });
   });
 
+  it("keeps holds when an extension task commits just before the completion lock", async () => {
+    const userId = await subject();
+    const request = await service().create({
+      userId,
+      kind: "portability",
+      channel: "self_service",
+    });
+    await resolveAll(request.id);
+    const before = await holds(request.id);
+    const transact = fixture.db.transaction.bind(fixture.db);
+    const spy = vi.spyOn(fixture.db, "transaction").mockImplementationOnce(async (run) => {
+      await service().recordExtensionsLeftOut(request.id, [
+        { integrationId: "acme-tracker", warningCode: "extension-not-loaded" },
+      ]);
+      return transact(run);
+    });
+    try {
+      const current = await service().finishExport(request.id, { kind: "subject", id: userId });
+      expect(current.status).toBe("in_progress");
+      expect((await tasks(request.id)).some((task) => task.status === "open")).toBe(true);
+      expect(await holds(request.id)).toEqual(before);
+      expect((await notifications(request.id)).map((row) => row.template)).not.toContain(
+        "completed",
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("reopens a case an administrator completed while its export was still collecting", async () => {
     const userId = await subject();
     const request = await service().create({
