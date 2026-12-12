@@ -146,6 +146,24 @@ describe("renderComposeForRepo", () => {
     }
   });
 
+  it("retries with the applied pin when the channel has advanced and the cache is absent", async () => {
+    writeManifest("alpha", { ...baseManifest, id: "alpha" });
+    const release = releaseWith();
+    const opts = { rootDir: tmp, domain: "example.com", services: ["alpha"] };
+    await renderComposeForRepo({ ...opts, release });
+    vi.stubEnv("OPENMAPX_RELEASE", "v1.0.3");
+    vi.stubEnv("OPENMAPX_LAUNCHER_VERSION", "1");
+    vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", `ghcr.io/openmapx/ops-agent@sha256:${"9".repeat(64)}`);
+    try {
+      await expect(renderComposeForRepo(opts)).rejects.toThrow("without --release");
+      vi.stubEnv("OPENMAPX_LAUNCHER_IMAGE", release.images["ops-agent"]);
+      await renderComposeForRepo(opts);
+      expect(coreServices.readAppliedRelease(join(tmp, "infra/docker"))?.manifest).toEqual(release);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("requires a release before the first launcher render", async () => {
     writeManifest("alpha", { ...baseManifest, id: "alpha" });
     vi.stubEnv("OPENMAPX_LAUNCHER_VERSION", "1");

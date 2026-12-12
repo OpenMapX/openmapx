@@ -410,6 +410,9 @@ System status lists the five services whose images the release pins: `api`,
 
 The applied configuration generation holds the release's image pins, so
 restarting or re-rendering the stack keeps the digest-pinned release. The checkout-free launcher requires pins and refuses to clear them. Before the first render, run `openmapx compose release`.
+If the launcher reports an image mismatch on a pinned installation, repeat the
+render or start without `--release`. The current generation selects its own CLI
+even when the channel has advanced or the manifest cache is empty.
 Forks and mirrored registries select their own channel with
 `OPENMAPX_RELEASE` and `OPENMAPX_RELEASE_MANIFEST_REPOSITORY` (see [Configuration](./configuration.md)).
 `services update` keeps the applied release pins and stops before container
@@ -639,22 +642,26 @@ update** and **Return to** the previous release. When the API does not answer,
 the web app shows a maintenance page instead: "Updating to … ; back shortly"
 while the update runs, and "The update to … did not complete. An administrator
 must run `openmapx update status` on the host." once it has stopped.
+If publication stops between the attempt record and the public status file,
+the agent republishes the latest outcome when it observes the stopped helper.
 
-If Docker stops responding during initial verification, an apply that has
-not started rendering can still end as contained. For an older open attempt,
-`openmapx update finish` can confirm that verification stopped before any
-changes if the original generation is still current and the attempt records
-and retained generations agree. Check status and start a fresh update after
-fixing the cause. If the update changes while a host command waits for
-confirmation or pulls images, check status again before retrying.
+If Docker stops responding during verification or the engine volume check,
+the update can end as contained before the committing render. Once Docker
+is available, run `openmapx update status`. For an open attempt,
+`openmapx update finish` checks the original pointer, service and generation
+history, and any recorded database fingerprint before confirming that no
+changes took effect. If the database cannot be read, restore access and retry
+finish. After containment, fix the cause and start a fresh update. If the
+update changes while a host command waits for confirmation or pulls images,
+check status again before retrying.
 
 If the recovery helper cannot start, the update stays open and both
 configuration generations remain protected. Retry recovery after correcting
 the launch failure. A retry of a revert that recorded a completed database
 restore resumes without restoring the database again. A resumed revert checks
 for stopped services and repeats the health watch for services it started.
-When retrying a pointer switch, finish and revert republish the target service
-selection and routes even if the pointer already moved. Once the revert has
+Automatic recovery, finish and revert republish the target service selection
+and routes even if the pointer already moved. Once the revert has
 advanced past `reverting`, both the host and the admin panel refuse to finish
 the update. Continue the revert in **Admin → System → Updates** or run
 `openmapx update revert` on the host.
@@ -726,9 +733,12 @@ generation was pruned (sixteen generations are kept).
 A rollback renders nothing and needs no checkout. With `--yes` it first pulls
 every image of the target generation that the host lacks, and stops with the
 image named, before changing anything, when a pull fails. Under the rollback
-lease it checks the target engine images against existing volumes. A newer
-PostgreSQL cluster blocks rollback,
-even if an older cluster remains alongside it. Restore a compatible backup or
+lease it checks the target engine images against existing volumes. Before
+moving the pointer it checks again for an open update and reads the live
+database migration state again. If an update is open, run
+`openmapx update status` and finish or revert it before retrying rollback.
+A newer PostgreSQL cluster blocks rollback even if an older cluster remains
+alongside it. Restore a compatible backup or
 fix forward. Rollback never substitutes a different engine image.
 
 After the checks pass, rollback makes the target generation current again, which restores its service selection (so services the

@@ -276,6 +276,10 @@ export async function renderComposeWithWriter(
         "The launcher requires a pinned release. Run openmapx compose release before rendering.",
       );
     if (process.env.OPENMAPX_LAUNCHER_IMAGE !== release.images["ops-agent"]) {
+      if (coreServices.readAppliedRelease(paths.infraDir))
+        throw Error(
+          "The launcher image differs from the applied release. Retry the original command without --release so the launcher uses the applied pin.",
+        );
       const digest = coreServices.readCachedReleaseOciDigest(
         paths.infraDir,
         coreServices.releaseManifestDigest(release),

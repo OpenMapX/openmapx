@@ -4,7 +4,7 @@ impacts: [operator-action]
 
 ## What changes
 
-The launcher requires a pinned release and matching service definitions. Recovery checks the update again after confirmation and repeats interrupted configuration publication and service checks. Rollback refuses an older PostgreSQL engine on a migrated volume. An empty or unreadable version marker blocks the volume check.
+The launcher requires a pinned release and matching service definitions. Recovery checks the update again after confirmation and repeats interrupted configuration publication and service checks. The agent repairs interrupted status writes from the latest attempt. Rollback rechecks open updates and database migrations under the lease and refuses an older PostgreSQL engine on a migrated volume. An empty or unreadable version marker blocks the volume check.
 
 ## Who is affected
 
@@ -12,4 +12,4 @@ Operators installing with the launcher, recovering an interrupted update or roll
 
 ## Required action
 
-Run `openmapx compose release` before the first render. If the image differs, use the printed command with the selected release digest. Clear pins only from a source checkout. Check `openmapx update status` after an interrupted recovery. If rollback moved the pointer and stopped, follow the service selection and lease recovery instructions in the upgrade guide before starting services. Restore a compatible backup or fix forward after a PostgreSQL major upgrade.
+Run `openmapx compose release` before the first render. On an image mismatch, use the printed digest command for the first selection. On a pinned instance, retry without `--release`. Only a source checkout can clear pins or restore a locally built release. For a local backup, run `pnpm openmapx backup restore-instance <name> --local-release` from a compatible checkout. Check `openmapx update status` after an interrupted recovery. If rollback moved the pointer and stopped, follow the service selection and lease recovery instructions in the upgrade guide before starting services. Restore a compatible backup or fix forward after a PostgreSQL major upgrade.
