@@ -962,22 +962,17 @@ setting.
   uses overpass-api.de and can retry at overpass.kumi.systems. The API
   container normally sets `OVERPASS_URL` to `https://overpass-api.de`, so
   this path uses just that host.
-- Set the switch to `false` to block both public hosts, even if named in
-  `OVERPASS_URL`. Your own Overpass instance at another host is still allowed
-  when no engine is enabled. Without either, OSM queries are unavailable.
-  Harbour facilities always require a local engine.
+- With the switch off, the API's Overpass client skips both public hosts,
+  including either hostname in `OVERPASS_URL`. Overpass health checks skip
+  them too. With no local engine, the client can still use an operator URL
+  at another host. Without one, queries are unavailable. Harbour facilities
+  always require a local engine.
 
-Permission starts closed in each process. Only the API can enable it once
-settings are known, from a successful read or both environment overrides.
-Other OpenMapX server processes always refuse both hosts. Integration HTTP
-redirects to or from either host are refused even with permission on.
-The guard covers these hostnames on HTTP(S), health and SMTP paths, including
-operator overrides on other ports. It does not cover aliases, direct IPs,
-database or cache connections, or external subprocesses. For wider egress
-restrictions, apply network controls as well.
+The API loads these settings at startup and reloads them after a save or
+import. If a read fails, the client disables public queries until a successful
+reload. Check the API logs and correct the settings if needed.
 
-If a save or import that disables public access loses its acknowledgement,
-OpenMapX keeps public access suspended. If the switch is editable, confirm
-your choice with **Save again**. If the environment controls it, check
-`OSM_QUERY_ALLOW_PUBLIC_OVERPASS` and restart the API. If the API could
-not read the settings, check its logs and correct the problem before restarting it.
+The client and Overpass health checks never follow redirects. Use network
+controls for wider outbound restrictions. [OpenConditions ingest workers](../guides/osm-data-queries.md#openconditions)
+use the URLs from their last deployment. Apply changes to those workers after
+changing the switch or engine selection.

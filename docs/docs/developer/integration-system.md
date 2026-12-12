@@ -392,12 +392,13 @@ For `overpass`, the platform orders eligible enabled [`osm-query` providers](./s
 by `osmQuery.primaryEngine` and ignores per-integration bindings. The endpoint
 names the first engine outside cooldown, or the first engine if all are cooling
 down. The shared client tries subsequent engines on eligible failures.
-Only **Allow public Overpass API** permits requests to overpass-api.de or
-overpass.kumi.systems, including through operator URLs. The switch defaults
-to on. The API checks every HTTP hop and connection attempt, including pooled
-requests, address retries and integration health checks. Status probes never
-follow redirects from either public host or an `${endpoint:overpass}` URL.
-Features that can reach these hosts must disclose both sources.
+Use the shared Overpass client for OSM queries. It tries overpass-api.de and
+then overpass.kumi.systems after eligible local failures when **Allow public
+Overpass API** is on (the default). With the switch off, the client and
+Overpass health checks skip both hosts even in operator URLs. Neither follows
+redirects. Features that can use public Overpass must disclose both sources.
+Update the caller inventory in `scripts/overpass-disclosure.test.ts` when
+adding a caller or a shared query helper.
 See [OSM query engines](../install/configuration.md#osm-query-engines).
 
 | Id           | Service                          | Operator URL     | Public default                                       |

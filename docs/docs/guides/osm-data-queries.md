@@ -185,30 +185,10 @@ scheduled downloads run for regol.
 
 ### Verify an uncached application query
 
-With the routing integration enabled, choose a point inside your extract that
-you have not queried in the last week. Landmarks are cached per point rounded
-to four decimal places. Use the same coordinates in both commands below,
-without trailing zeros.
-
-On the Linux Docker host with packet capture permission, use TShark to
-confirm that the API sends this query to regol. This prints only the method,
-path and host. Stop it after the check.
-
-```bash
-tshark -n -l -i any -f 'tcp dst port 8080' -d tcp.port==8080,http \
-  -Y 'http.host == "openmapx-regol-server:8080" && urlencoded-form.value contains "around:150,52.5203,13.4051"' \
-  -T fields -e http.request.method -e http.request.uri -e http.host
-```
-
-The fallback warning is logged at `warn`, so make sure the API's `LOG_LEVEL`
-is `warn` or more verbose. In a second terminal, follow new API log lines
-before you send the query:
-
-```bash
-openmapx services logs api --tail 0 --follow
-```
-
-Then run the application query in a third terminal with your instance URL.
+Check [readiness](#readiness-and-refresh) first. With routing enabled,
+choose a point inside your extract that you have not queried in the last week.
+The landmarks cache rounds coordinates to four decimal places. Substitute your
+instance URL and point below.
 
 ```bash
 curl -fsS https://maps.example.org/api/integrations/routing/navigation/landmarks \
@@ -216,13 +196,13 @@ curl -fsS https://maps.example.org/api/integrations/routing/navigation/landmarks
   jq -e '.results[0] | (.unavailable != true) and (.candidates | type == "array")'
 ```
 
-Require all three signals together. TShark shows `POST /api/interpreter` on
-`openmapx-regol-server:8080`, jq prints `true`, and the followed API log shows
-no `osm query fell back` line while the query runs. Any fallback line means
-regol did not answer, even if jq passed because Overpass did. If you scrape
-metrics, `openmapx_osm_query_fallback_total` must not change during the check.
-A cached answer can pass the jq check without reaching either engine. If there
-is no matching POST, retry with a different point and check the API selection.
+A successful response alone cannot prove which engine answered. The API may
+have used a cached result or fallen back to Overpass. Check the API logs for
+`osm query fell back` during the request and retry with a fresh point if needed.
+
+For additional evidence, optionally capture traffic on the Docker host. Look
+for the matching `POST /api/interpreter` to `openmapx-regol-server:8080`
+and check that the API reported no fallback.
 
 ## OpenConditions
 

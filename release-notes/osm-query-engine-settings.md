@@ -14,7 +14,7 @@ The built-in service reserves the ID `regol-server`. Extensions using that ID mu
 
 ## Required action
 
-To block both public hosts, turn off **Allow public Overpass API** under **Settings → Map → OSM queries** or set `OSM_QUERY_ALLOW_PUBLIC_OVERPASS=false`. Apply changes to existing regol-server containers and both enabled ingest workers. Reapply ingest after changing engines or public access. Until then workers keep their previous destinations.
+To keep the API’s Overpass client from querying either public host, turn off **Allow public Overpass API** under **Settings → Map → OSM queries** or set `OSM_QUERY_ALLOW_PUBLIC_OVERPASS=false`. Apply changes to existing regol-server containers and both enabled ingest workers. Reapply ingest after changing engines or public access. Until then workers keep their previous destinations.
 
 For OpenConditions 0.9.0, allow the first local hostname (`openmapx-regol-server` or `openmapx-overpass`) in each worker's `OPENCONDITIONS_EGRESS_ALLOWED_HOSTS` and verify a feed. Remove the allowance after upgrading to a grant-aware image.
 
