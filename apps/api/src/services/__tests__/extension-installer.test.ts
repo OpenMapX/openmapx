@@ -89,12 +89,18 @@ vi.mock("../agent-integrations", () => ({
 const installedState = vi.hoisted(() => ({
   manifest: null as Record<string, unknown> | null,
   storedKeys: [] as string[],
+  sealedKeys: [] as string[],
 }));
 vi.mock("../extension-settings", async (actual) => ({
   ...(await actual<typeof import("../extension-settings")>()),
   installedExtensionManifest: vi.fn(async () => installedState.manifest),
   installedExtensionSource: vi.fn(async () => null),
-  readExtensionSettingRows: vi.fn(async () => installedState.storedKeys.map((key) => ({ key }))),
+  readExtensionSettingRows: vi.fn(async () =>
+    installedState.storedKeys.map((key) => ({
+      key,
+      ciphertext: installedState.sealedKeys.includes(key) ? "sealed" : null,
+    })),
+  ),
   stageExtensionSettings: vi.fn(async () => []),
   deleteExtensionSettings: vi.fn(async () => undefined),
   pendingExtensionSettingRows: vi.fn(async () => []),
@@ -627,6 +633,7 @@ beforeEach(() => {
   lockMock.mockImplementation((work) => work());
   installedState.manifest = null;
   installedState.storedKeys = [];
+  installedState.sealedKeys = [];
   vi.mocked(provisionExtensionDatabase).mockResolvedValue([]);
   vi.mocked(waitForExtensionServicesHealthy).mockResolvedValue(undefined);
   vi.mocked(executeAdminJobOperation).mockResolvedValue({} as never);
@@ -1010,6 +1017,49 @@ describe("installExtension", () => {
       }),
     ).resolves.toEqual({ id: "bundle-x", components: 2 });
     expect(insertedRows).toEqual([]);
+  });
+
+  it("requires confirmation before sharing a stored secret with another grant-free service", async () => {
+    const targets = TWO_REPO_MANIFEST.services.map(({ service }) => ({
+      component: `service:${service}`,
+      key: "SVC_TOKEN",
+    }));
+    const setting = { key: "token", secret: true, targets };
+    installedState.manifest = {
+      ...TWO_REPO_MANIFEST,
+      services: TWO_REPO_MANIFEST.services.slice(0, 1),
+      config: [{ ...setting, targets: targets.slice(0, 1) }],
+    };
+    installedState.storedKeys = ["token"];
+    installedState.sealedKeys = ["token"];
+    inspectMock.mockImplementation(
+      async ({ url }) =>
+        inspection(url, {
+          services: TWO_REPO_MANIFEST.services
+            .filter(({ repo }) => repo === url)
+            .map(({ service }) => ({
+              manifest: communityManifest(service, {
+                configSchema: {
+                  properties: { SVC_TOKEN: { type: "string", "x-openmapx-secret": true } },
+                },
+              }),
+              path: service,
+            })),
+        }) as never,
+    );
+    const opts = {
+      manifest: { ...TWO_REPO_MANIFEST, config: [setting] },
+      sourceTrust: "community" as const,
+    };
+    await expect(
+      installExtension(makeCtx(), { ...opts, confirmation: undefined }),
+    ).rejects.toBeInstanceOf(ExtensionReviewRequiredError);
+    expect(stageExtensionSettings).not.toHaveBeenCalled();
+    expect(publishMock).not.toHaveBeenCalled();
+    const confirmation = await confirmationFor(opts);
+    await expect(installExtension(makeCtx(), { ...opts, confirmation })).resolves.toMatchObject({
+      components: 2,
+    });
   });
 
   it("stops an update that adds a host port or a required setting without a review", async () => {

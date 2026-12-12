@@ -105,7 +105,7 @@ function changesSummary(changes: ExtensionInstallChanges): string {
       ? [`trust: ${changes.trustChange.from} to ${changes.trustChange.to}`]
       : []),
   ];
-  return parts.join("; ");
+  return parts.length ? parts.join("; ") : "new secret recipients";
 }
 
 /**
@@ -509,6 +509,13 @@ function reviewChanges(
   const addedRequiredSettings = settings
     .filter((setting) => setting.required && !setting.hasValue)
     .map((setting) => setting.key);
+  const addsSecretRecipient = (opts.manifest.config ?? []).some((setting) => {
+    if (!setting.secret) return false;
+    const previous = state.installedManifest?.config?.find((entry) => entry.key === setting.key);
+    if (!previous?.secret) return false;
+    const recipients = new Set(previous.targets.map(fingerprintJson));
+    return setting.targets.some((target) => !recipients.has(fingerprintJson(target)));
+  });
   const installedIntegrations = new Set(
     (state.installedManifest?.integrations ?? []).map(({ id }) => id),
   );
@@ -540,6 +547,7 @@ function reviewChanges(
       grants.some((entry) => entry.added.length > 0) ||
       addedHostPorts.length > 0 ||
       addedRequiredSettings.length > 0 ||
+      addsSecretRecipient ||
       addedIntegrations.length > 0 ||
       addedCode.backend ||
       addedCode.web ||

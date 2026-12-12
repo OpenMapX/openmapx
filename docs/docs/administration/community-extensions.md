@@ -271,9 +271,10 @@ openmapx extensions update <id> --confirmation <fingerprint> --session-file "$SE
 
 Without `--confirmation`, an update is queued directly, and its job refuses it,
 before anything changes, when it adds a grant, a host port, a required
-setting or an integration, adds code that runs in the API or in the browser to
+setting, a new recipient of an existing secret or an integration, adds code that runs in the API or in the browser to
 an integration that had none, or changes trust level. With `--confirmation`, the update is checked
-against that review before it is queued. By default an update first takes a
+against that review before it is queued. A recipient is a component and field
+or a capability. Check all targets before confirming. By default an update first takes a
 backup named `pre-extension-update-<job id>` of the OpenMapX database and of the
 backup-enabled volumes of the extension's services.
 
