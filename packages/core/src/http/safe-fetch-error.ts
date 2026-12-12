@@ -11,6 +11,13 @@ export class HttpDestinationError extends Error {
   }
 }
 
+export class PublicOverpassDisabledError extends HttpDestinationError {
+  constructor() {
+    super();
+    this.message = "Public Overpass is disabled";
+  }
+}
+
 /** Safe metadata for non-success HTTP responses; deliberately excludes their body and request headers. */
 export class SafeFetchHttpError extends Error {
   readonly status: number;

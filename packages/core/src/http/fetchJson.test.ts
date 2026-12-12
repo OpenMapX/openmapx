@@ -1,4 +1,5 @@
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
+import { setOsmQueryEngineState } from "../utils/platform-endpoints";
 import { type FetchJsonHttpError, fetchJson } from "./fetchJson";
 import { USER_AGENT } from "./userAgent";
 
@@ -53,6 +54,19 @@ afterEach(() => {
 });
 
 describe("fetchJson", () => {
+  it("refuses a public Overpass URL before calling the fetch implementation", async () => {
+    const send = mockFetch(() => jsonResponse({}));
+    setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: false });
+    try {
+      await expect(fetchJson("https://overpass-api.de/api/status")).rejects.toThrow(
+        "Public Overpass is disabled",
+      );
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      setOsmQueryEngineState(null);
+    }
+  });
+
   it("returns parsed JSON on a 2xx response", async () => {
     const fetch = mockFetch(() => jsonResponse({ ok: true, n: 42 }));
     const data = await fetchJson<{ ok: boolean; n: number }>("https://x.test/data");

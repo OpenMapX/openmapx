@@ -1,3 +1,4 @@
+import { assertPublicOverpassAllowed } from "../utils/osm-query-state";
 import { FetchJsonHttpError } from "./fetch-json-error";
 import { parseRetryAfterMs } from "./retry-after";
 import { USER_AGENT } from "./userAgent";
@@ -353,6 +354,7 @@ async function request<T>(url: string, options: FetchJsonOptions): Promise<T> {
     : timeoutController.signal;
   try {
     signal.throwIfAborted();
+    assertPublicOverpassAllowed(url);
     const fetchPromise = fetch(url, {
       ...init,
       ...(hasPotentiallyCredentialBearingHeaders(headers) ? { redirect: "error" as const } : {}),

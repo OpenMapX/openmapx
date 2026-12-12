@@ -1,3 +1,5 @@
+import { assertPublicOverpassAllowed } from "../utils/osm-query-state";
+
 export interface FetchConnectionAddress {
   address: string;
   family: 4 | 6;
@@ -318,11 +320,13 @@ export async function fetchWithRedirects(
   for (let i = 0; i <= maxRedirects; i++) {
     const requestSignal = withTimeoutSignal(currentInit.signal, currentInit.timeoutMs);
     requestSignal?.throwIfAborted();
+    assertPublicOverpassAllowed(currentUrl);
     const addresses = currentInit.resolveConnectionAddresses
       ? await abortable(currentInit.resolveConnectionAddresses(new URL(currentUrl)), requestSignal)
       : undefined;
     const requestInit = toRequestInit(currentInit, requestSignal);
     requestSignal?.throwIfAborted();
+    if (addresses) assertPublicOverpassAllowed(currentUrl);
     const fetchPromise = addresses
       ? currentInit.pinnedFetchImplementation
         ? currentInit.pinnedFetchImplementation(currentUrl, addresses, requestInit)

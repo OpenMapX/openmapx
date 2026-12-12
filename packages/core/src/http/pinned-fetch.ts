@@ -5,6 +5,7 @@ import {
   type RequestInit as UndiciRequestInit,
   fetch as undiciFetch,
 } from "undici";
+import { assertPublicOverpassAllowed } from "../utils/osm-query-state";
 import type { FetchConnectionAddress, ReleaseResponseOptions } from "./fetchWithRedirects";
 
 interface PinnedDispatcher {
@@ -30,6 +31,8 @@ export interface PinnedFetchTransport {
 }
 
 export interface PinnedFetchTransportOptions {
+  /** Additional synchronous policy for this transport, including each address retry. */
+  allowDispatch?: (url: string) => boolean;
   /** Pool sockets for one policy, resolving and classifying afresh on every new connection. */
   resolveConnectionAddresses?: (url: URL, signal: AbortSignal) => Promise<FetchConnectionAddress[]>;
   /** Test seam for the socket-owning dispatcher; production uses a direct Undici Agent. */
@@ -38,21 +41,43 @@ export interface PinnedFetchTransportOptions {
   fetchImplementation?: (input: string | URL, init: PinnedFetchRequestInit) => Promise<Response>;
 }
 
-function createPinnedDispatcher(
+function checkDestination(
+  url: string,
+  allowDispatch?: PinnedFetchTransportOptions["allowDispatch"],
+) {
+  assertPublicOverpassAllowed(url);
+  if (allowDispatch && !allowDispatch(url))
+    throw new Error("Request blocked by destination policy");
+}
+
+export function createPinnedDispatcher(
   addresses: FetchConnectionAddress[],
   resolveAddresses?: PinnedFetchTransportOptions["resolveConnectionAddresses"],
   lifetimeSignal?: AbortSignal,
+  allowDispatch?: PinnedFetchTransportOptions["allowDispatch"],
 ): Dispatcher {
-  if (!addresses.length) throw new Error("No validated addresses available for connection");
+  if (!resolveAddresses && !addresses.length)
+    throw new Error("No validated addresses available for connection");
   const connector = buildConnector({});
   return new Agent({
     connect(options, callback) {
+      const hostname =
+        options.hostname.includes(":") && !options.hostname.startsWith("[")
+          ? `[${options.hostname}]`
+          : options.hostname;
+      const origin = new URL(`${options.protocol}//${hostname}:${options.port}`);
       const connect = (checked: FetchConnectionAddress[]) => {
         let nextAddress = 0;
         const connectNext = (): void => {
           const address = checked[nextAddress++];
           if (!address) {
             callback(new Error("No validated addresses available for connection"), null);
+            return;
+          }
+          try {
+            checkDestination(origin.href, allowDispatch);
+          } catch (error) {
+            callback(error instanceof Error ? error : new Error("Destination refused"), null);
             return;
           }
           connector(
@@ -90,11 +115,7 @@ function createPinnedDispatcher(
         lifetimeSignal ?? new AbortController().signal,
         deadline.signal,
       ]);
-      const hostname =
-        options.hostname.includes(":") && !options.hostname.startsWith("[")
-          ? `[${options.hostname}]`
-          : options.hostname;
-      void resolveAddresses(new URL(`${options.protocol}//${hostname}:${options.port}`), signal)
+      void resolveAddresses(origin, signal)
         .finally(() => clearTimeout(deadlineTimer))
         .then(
           (checked) => {
@@ -208,7 +229,12 @@ export function createPinnedFetchTransport(
   const createDispatcher =
     options.createDispatcher ??
     ((addresses) =>
-      createPinnedDispatcher(addresses, options.resolveConnectionAddresses, lifetime.signal));
+      createPinnedDispatcher(
+        addresses,
+        options.resolveConnectionAddresses,
+        lifetime.signal,
+        options.allowDispatch,
+      ));
   let pooledDispatcher: PinnedDispatcher | undefined;
   let disposed = false;
   const dispatchers = new Set<PinnedDispatcher>();
@@ -232,6 +258,7 @@ export function createPinnedFetchTransport(
       if (options.resolveConnectionAddresses) pooledDispatcher = dispatcher;
       dispatchers.add(dispatcher);
       try {
+        checkDestination(input.toString(), options.allowDispatch);
         const response = await fetchImplementation(input, { ...init, dispatcher });
         responseDispatchers.set(response, dispatcher);
         return response;

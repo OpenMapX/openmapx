@@ -622,6 +622,8 @@ export type SafeFetchStatusOptions = Omit<
 > & {
   /** Synchronous destination policy evaluated after DNS on every hop. */
   allowDispatch?: (url: string) => boolean;
+  /** Status probes can forbid following redirects from a particular hop. */
+  allowRedirectFrom?: (url: URL) => boolean;
 };
 
 export interface SafeStatusResponse {
@@ -715,7 +717,7 @@ async function consumeSafeFetchResponse<T>(
   url: string,
   opts: SafeFetchJsonOptions,
   consume: (context: SafeFetchResponseContext) => Promise<T>,
-  allowDispatch?: SafeFetchStatusOptions["allowDispatch"],
+  statusPolicy?: Pick<SafeFetchStatusOptions, "allowDispatch" | "allowRedirectFrom">,
 ): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? 15_000;
   const maxRedirects = opts.maxRedirects ?? 5;
@@ -728,7 +730,8 @@ async function consumeSafeFetchResponse<T>(
 
   await resolveFetchConnectionAddresses(url, allowPrivateHosts, operationSignal);
   const { hostname } = new URL(url);
-  const pinnedTransport = createPinnedFetchTransport();
+  const allowDispatch = statusPolicy?.allowDispatch;
+  const pinnedTransport = createPinnedFetchTransport({ allowDispatch });
   let response: Response | undefined;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let bodyConsumed = false;
@@ -816,7 +819,9 @@ async function consumeSafeFetchResponse<T>(
           ...options,
           cleanupDeadlineAt: operationDeadlineAt,
         }),
-      validateRedirectUrl: (nextUrl) => {
+      validateRedirectUrl: (nextUrl, previousUrl) => {
+        if (statusPolicy?.allowRedirectFrom && !statusPolicy.allowRedirectFrom(previousUrl))
+          throw new Error("Status redirect refused");
         const next = nextUrl.hostname;
         if (!isDeclaredPrivateHost(next, allowPrivateHosts)) {
           validatePublicUrl(nextUrl.toString());
@@ -897,7 +902,7 @@ export async function safeFetchStatus(
       headers: response.headers,
       finalUrl,
     }),
-    opts.allowDispatch,
+    opts,
   );
 }
 
