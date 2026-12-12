@@ -1,0 +1,10 @@
+{
+  "catalogCommit": "838b8d2a23a6a1f45c4dffccb5670fee58821195",
+  "extensions": {
+    "openconditions": {
+      "manifest": "https://github.com/OpenConditions/openconditions/releases/download/v0.9.0/extension.json",
+      "manifestSha256": "653faac39895d81e9a2c1292a3a87daf9771c223ee48dc8447deb0e502645c28",
+      "acceptanceSha256": "4d0c3b088d93f0201d2aedeb3be2a0fc95bc95116a7ad5a356caf77813ca0332"
+    }
+  }
+}

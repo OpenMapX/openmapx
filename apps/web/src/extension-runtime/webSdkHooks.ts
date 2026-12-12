@@ -18,7 +18,7 @@ import type {
 import type * as maplibregl from "maplibre-gl";
 import { useCallback, useContext, useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
+
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup as useHostMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -111,26 +111,27 @@ export function useMapLayerGroup(group: MapLayerGroup | null): void {
     [prefix],
   );
 
-  const live = useRef(true);
-  // Declared before the host hook, so a loader the host runs again when the
-  // group mounts again (StrictMode does that) already finds the group live.
-  useEffect(() => {
-    live.current = true;
-    return () => {
-      live.current = false;
-    };
-  }, []);
+  // A removed id can be requested again before its previous loader finishes.
+  const generations = useRef(new Map<string, symbol>());
   const loaders = group?.images;
   const guarded = useMemo(() => {
     if (!loaders) return undefined;
-    const isLive = () => live.current;
     return Object.fromEntries(
       Object.entries(loaders).map(([id, load]) => [
         id,
-        (map: maplibregl.Map) => load(guardedLoaderMap(map, isLive)),
+        (map: maplibregl.Map) => {
+          const generation = Symbol(id);
+          generations.current.set(id, generation);
+          load(
+            guardedLoaderMap(
+              map,
+              () => mapRef.current === map && generations.current.get(id) === generation,
+            ),
+          );
+        },
       ]),
     );
-  }, [loaders]);
+  }, [loaders, mapRef]);
   useHostMapLayerGroup(group && guarded ? { ...group, images: guarded } : group, validate);
 
   // The ids this group holds, and the map it holds them on. A replaced map
@@ -143,7 +144,13 @@ export function useMapLayerGroup(group: MapLayerGroup | null): void {
     const map = mapRef.current;
     if (!map) return;
     if (held.current.map !== map) held.current = { map, ids: new Set() };
-    for (const id of Object.keys(group?.images ?? {})) {
+    for (const id of held.current.ids) {
+      if (id.startsWith(prefix) && Object.hasOwn(loaders ?? {}, id)) continue;
+      generations.current.delete(id);
+      held.current.ids.delete(id);
+      releaseImage(map, id);
+    }
+    for (const id of Object.keys(loaders ?? {})) {
       if (!id.startsWith(prefix) || held.current.ids.has(id)) continue;
       held.current.ids.add(id);
       holdImage(map, id);
@@ -152,6 +159,7 @@ export function useMapLayerGroup(group: MapLayerGroup | null): void {
   // Declared after the host hook, so its layers are gone before their images.
   useEffect(() => {
     return () => {
+      generations.current.clear();
       const { map, ids } = held.current;
       held.current = { map: null, ids: new Set() };
       if (map && map === mapRef.current) for (const id of ids) releaseImage(map, id);
@@ -228,18 +236,6 @@ export function useUserLocation(): LngLat | null {
 
 export function useSelectedPlace(): SelectedPlace | null {
   return usePlaceStore((s) => s.selectedPlace);
-}
-
-/** Layers whose ids were already interactive stay so when the registration is removed. */
-export function registerInteractiveLayers(ids: readonly string[]): () => void {
-  const added = ids.filter((id) => !INTERACTIVE_LAYER_IDS.has(id));
-  for (const id of added) INTERACTIVE_LAYER_IDS.add(id);
-  let active = true;
-  return () => {
-    if (!active) return;
-    active = false;
-    for (const id of added) INTERACTIVE_LAYER_IDS.delete(id);
-  };
 }
 
 export function useNavigationActive(): boolean {

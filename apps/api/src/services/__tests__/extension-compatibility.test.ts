@@ -81,15 +81,14 @@ vi.mock("../../process-logger", () => ({
   processLogger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
 
-const { incompatibleRequirements } = await import("@openmapx/extension-contracts/platform");
+const { extensionManifestRequirement, incompatibleRequirements, integrationIncompatibility } =
+  await import("@openmapx/extension-contracts/platform");
 const { advisoryKey } = await import("../extension-revocations");
 const {
   extensionManifestIncompatibilities,
-  extensionManifestRequirement,
   extensionRequirements,
   findIncompatibleExtensions,
   installedExtensionRequirements,
-  integrationIncompatibility,
   reconcileExtensionState,
   startExtensionReconciliation,
   stopExtensionReconciliation,
@@ -870,4 +869,10 @@ describe("findIncompatibleExtensions", () => {
     ]);
     expect(readCommunityServices).toHaveBeenCalledTimes(1);
   });
+});
+
+it("leaves platform helpers on the contracts entry", async () => {
+  const service = await import("../extension-compatibility");
+  expect(service).not.toHaveProperty("extensionManifestRequirement");
+  expect(service).not.toHaveProperty("integrationIncompatibility");
 });

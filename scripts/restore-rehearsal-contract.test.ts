@@ -33,6 +33,34 @@ const workflow = parseWorkflow(".github/workflows/restore-rehearsal.yml");
 const script = read("scripts/ci/restore-rehearsal.sh");
 
 describe("restore rehearsal", () => {
+  it("blocks untrusted acceptance settings before running the restore program", () => {
+    const dir = mkdtempSync(resolve(tmpdir(), "restore-acceptance-"));
+    try {
+      const result = spawnSync(
+        "bash",
+        [
+          "-c",
+          `
+        source scripts/ci/restore-rehearsal.sh
+        work="$1"
+        rehearsal_extension=openconditions
+        admin_api() { echo '{"id":"openconditions","manifest":"https://github.com/OpenConditions/openconditions/releases/download/v0.9.0/extension.json","manifestSha256":"653faac39895d81e9a2c1292a3a87daf9771c223ee48dc8447deb0e502645c28"}'; }
+        curl() { echo 'console.error("UNVERIFIED"); process.exit(1)' > "$work/acceptance/openmapx-acceptance.mjs"; }
+        rehearsal_install_extension
+      `,
+          "bash",
+          dir,
+        ],
+        { cwd: root, encoding: "utf8" },
+      );
+      expect(result.stderr).not.toContain("UNVERIFIED");
+      expect(result.stderr).toContain("acceptance program SHA-256 mismatch");
+      expect(result.status).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("runs only on the nightly schedule and on manual dispatch", () => {
     expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
     expect(workflow.on.schedule).toEqual([{ cron: "47 2 * * *" }]);

@@ -3,19 +3,18 @@ import type {
   MapOverlayInteractionRegistration,
 } from "@openmapx/web-sdk";
 import type { MapGeoJSONFeature, Map as MaplibreMap, MapMouseEvent, Popup } from "maplibre-gl";
-import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
+import { retainInteractiveLayers } from "@/integration-api/map/interactiveLayers";
 import { getMapClickOwner } from "@/integration-api/map/mapClickOwnership";
 
 export type { MapOverlayInteractionEvent, MapOverlayInteractionRegistration };
 
 interface RegistrationRecord extends MapOverlayInteractionRegistration {
   order: number;
+  releaseLayers?: () => void;
 }
 
 interface MapInteractionState {
   registrations: Map<string, RegistrationRecord>;
-  layerOwners: Map<string, number>;
-  arbiterOwnedLayerIds: Set<string>;
   nextOrder: number;
   /** Whether the pointer cursor on the map is the one this arbiter set. */
   ownsCursor: boolean;
@@ -95,34 +94,9 @@ function showPointer(map: MaplibreMap, state: MapInteractionState, pointer: bool
   if (style.cursor !== cursor) style.cursor = cursor;
 }
 
-function addRegistrationLayers(state: MapInteractionState, layerIds: readonly string[]): void {
-  for (const id of new Set(layerIds)) {
-    const owners = state.layerOwners.get(id) ?? 0;
-    state.layerOwners.set(id, owners + 1);
-    if (owners === 0 && !INTERACTIVE_LAYER_IDS.has(id)) {
-      INTERACTIVE_LAYER_IDS.add(id);
-      state.arbiterOwnedLayerIds.add(id);
-    }
-  }
-}
-
-function removeRegistrationLayers(state: MapInteractionState, layerIds: readonly string[]): void {
-  for (const id of new Set(layerIds)) {
-    const owners = state.layerOwners.get(id) ?? 0;
-    if (owners <= 1) {
-      state.layerOwners.delete(id);
-      if (state.arbiterOwnedLayerIds.delete(id)) INTERACTIVE_LAYER_IDS.delete(id);
-    } else {
-      state.layerOwners.set(id, owners - 1);
-    }
-  }
-}
-
 function createMapState(map: MaplibreMap): MapInteractionState {
   const state = {} as MapInteractionState;
   state.registrations = new Map();
-  state.layerOwners = new Map();
-  state.arbiterOwnedLayerIds = new Set();
   state.nextOrder = 0;
   state.ownsCursor = false;
   state.onClick = (event) => {
@@ -162,8 +136,9 @@ export function registerMapOverlayInteraction(
 ): () => void {
   const state = mapStates.get(map) ?? createMapState(map);
   const record: RegistrationRecord = { ...registration, order: state.nextOrder++ };
+  if (registration.onClick) record.releaseLayers = retainInteractiveLayers(registration.layerIds);
+  state.registrations.get(registration.id)?.releaseLayers?.();
   state.registrations.set(registration.id, record);
-  if (registration.onClick) addRegistrationLayers(state, registration.layerIds);
 
   let active = true;
   return () => {
@@ -171,7 +146,7 @@ export function registerMapOverlayInteraction(
     active = false;
     if (state.registrations.get(registration.id) !== record) return;
     state.registrations.delete(registration.id);
-    if (registration.onClick) removeRegistrationLayers(state, registration.layerIds);
+    record.releaseLayers?.();
     if (state.registrations.size > 0) return;
 
     map.off("click", state.onClick);
