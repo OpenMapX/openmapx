@@ -587,7 +587,8 @@ OpenMapX checks its retained volumes too. The host and agent pull a missing cand
 image before checking it. The agent logs the pull while other configuration
 writes wait for it to finish. After a subset render or a disable, OpenMapX can
 reuse the newest retained image it can verify locally against the cluster.
-If the volumes contain only another major and no compatible image can be
+If the refusal names an unreadable retained image, pull it and apply again
+to check its major. If the volumes contain only another major and no compatible image can be
 verified, back up and migrate the cluster before enabling the service. Missing and empty volumes remain eligible.
 
 A held service is released at the first update or **Apply** after its volume

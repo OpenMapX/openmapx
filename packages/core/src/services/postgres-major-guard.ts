@@ -229,7 +229,7 @@ async function volumeExists(volumeName: string, run: DockerRunner): Promise<bool
 /**
  * Check changed engines and newly enabled services against their candidate
  * volumes. Without a compatible image to hold, an incompatible cluster blocks
- * re-enablement until the operator migrates it.
+ * re-enablement until a compatible image is available or the cluster is migrated.
  *
  * A candidate image that cannot be inspected refuses the render (it throws
  * `EngineImageUnreadableError`) unless the current image is readable and sets
@@ -295,6 +295,7 @@ export async function engineHolds(input: {
     const foundMajors = [...found].sort((a, b) => a - b);
     if (postgresMajorHold(serviceId, imageMajor, foundMajors).held) {
       let heldImage = before;
+      let unreadableImage: string | undefined;
       if (!heldImage) {
         // A subset render or a disable can omit a previously held service.
         const checked = new Set([candidate]);
@@ -304,16 +305,21 @@ export async function engineHolds(input: {
           if (!image || checked.has(image)) continue;
           checked.add(image);
           const major = await readOptionalPostgresMajor(image, input.run);
+          if (major === undefined) unreadableImage ??= image;
           if (typeof major === "number" && found.has(major)) {
             heldImage = image;
             break;
           }
         }
       }
-      if (!heldImage)
+      if (!heldImage) {
+        const advice = unreadableImage
+          ? `Pull ${unreadableImage} and apply again, or back up and migrate the cluster.`
+          : "Back up and migrate the cluster before enabling it.";
         throw new EngineMajorMismatchError(
-          `Cannot enable ${serviceId}. Its volumes hold PostgreSQL ${foundMajors.join(", ")} and its image requires PostgreSQL ${imageMajor}. Back up and migrate the cluster before enabling it.`,
+          `Cannot enable ${serviceId}. Its volumes hold PostgreSQL ${foundMajors.join(", ")} and its image requires PostgreSQL ${imageMajor}. ${advice}`,
         );
+      }
       holds.push({
         serviceId,
         imageMajor,

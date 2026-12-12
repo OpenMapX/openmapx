@@ -16,6 +16,7 @@ Operators changing releases, re-enabling a database or recovering an interrupted
 ## Required action
 
 Use `openmapx update apply` or `openmapx control rollback` to change releases.
+If the check names an unreadable retained image, pull it and apply again.
 If a retained cluster requires another major and no compatible image can be held, back up and migrate the cluster before enabling it.
 Expiry pruning keeps the required local backup during `revert-engines` and `revert-restore`. Resume promptly while erasure journal coverage remains available.
 If release update history is unreadable, repair the records and rerun local expiry pruning.

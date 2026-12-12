@@ -521,6 +521,18 @@ describe("enabling a database with retained volumes", () => {
     expect(restored.services[0]?.manifest.container.tag).toBe("18");
   });
 
+  it("suggests pulling an unreadable retained image before migrating", async () => {
+    run.respondWhen(isInspectOf(current), noSuchImage());
+    engines("18");
+    await commitConfigurationGeneration(commitOptions([database("18")]));
+    const subset = commitOptions([database("19")]);
+    subset.input.selectedRoots = [];
+    await commitConfigurationGeneration(subset);
+    await expect(holdEngineServices(commitOptions([database("19")]), run)).rejects.toThrow(
+      /Pull example\/postgis:18 and apply again.*migrate/,
+    );
+  });
+
   it("refuses a retained image whose major does not match the cluster", async () => {
     engines("17");
     await commitConfigurationGeneration(commitOptions([database("18")]));
