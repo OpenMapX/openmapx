@@ -51,6 +51,19 @@ const revert = (updateId?: string) => start("release.revert", updateId);
 const runs = () => host.docker.calls.filter((call) => call[0] === "run");
 
 describe("finishing and reverting an open update", () => {
+  it("refuses a backup-free revert under the lease without consuming verification", async () => {
+    host = await recoveryHost("unknown", { noBackup: true });
+    host.helperExits({ outcome: "unknown", phase: "verifying" });
+    const updateId = host.updateId();
+    const attempts = services.listReleaseAttempts(host.infraDir, updateId);
+    const progress = services.readReleaseProgress(host.infraDir, updateId);
+    await expect(revert()).rejects.toMatchObject({ errorClass: "conflict" });
+    expect(logs.join(" ")).toContain("openmapx update finish");
+    expect(effects).toEqual([]);
+    expect(services.listReleaseAttempts(host.infraDir, updateId)).toEqual(attempts);
+    expect(services.readReleaseProgress(host.infraDir, updateId)).toEqual(progress);
+  });
+
   it("refuses revert for an update that is not open", async () => {
     host = await recoveryHost("committed");
     await expect(revert()).rejects.toMatchObject({ errorClass: "conflict" });

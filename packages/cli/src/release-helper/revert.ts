@@ -78,10 +78,8 @@ const NOT_MEASURED =
  * The phase a revert attempt, or a `resolve` of one, carries until it enters
  * its first step: the revert's phase the earlier progress records, so an
  * attempt that ends before its first step (a refusal, a failed check, a
- * kill) keeps the step the revert reached; `started` when no revert recorded
- * it. When the attempt files cannot be read, whose phase the earlier
- * progress records is not known: it is kept as it is, and `unreadable` tells
- * the caller to end the attempt as unknown.
+ * kill) keeps the revert step or the apply checkpoint. If the attempt files
+ * cannot be read, keep the phase and end the attempt as unknown.
  */
 export function keptRevertPhase(
   infraDir: string,
@@ -91,7 +89,11 @@ export function keptRevertPhase(
   return {
     phase: (earlier) => {
       try {
-        return coreServices.revertPhaseOf(infraDir, updateId, earlier) ?? "started";
+        return (
+          coreServices.revertPhaseOf(infraDir, updateId, earlier) ??
+          coreServices.preCommitPhase(earlier) ??
+          "started"
+        );
       } catch {
         unreadable = true;
         return earlier?.phase ?? "started";
@@ -180,7 +182,10 @@ export function revertRefusal(input: {
   if (!input.restored) {
     const backupId = update.backupId;
     if (backupId === null)
-      return { code: "no_backup", message: "The update has no pre-update backup to revert to" };
+      return {
+        code: "no_backup",
+        message: "The update has no pre-update backup to revert to. Run openmapx update finish.",
+      };
     const rootDir = dirname(dirname(infraDir));
     let manifest: BackupManifest;
     try {

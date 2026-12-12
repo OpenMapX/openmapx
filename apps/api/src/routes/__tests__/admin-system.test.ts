@@ -1052,13 +1052,31 @@ describe("admin system routes", () => {
   describe("finishing or reverting an open update", () => {
     const updateId = "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f";
     const openRelease = {
-      update: { updateId, from: { releaseId: "1.0.0" }, to: { releaseId: "1.1.0" } },
+      update: {
+        updateId,
+        backupId: "pre-update-1",
+        from: { releaseId: "1.0.0" },
+        to: { releaseId: "1.1.0" },
+      },
       progress: null,
       open: true,
     };
     const post = (url: string, payload: Record<string, unknown>) =>
       app.inject({ method: "POST", url: `/admin/system/updates/${url}`, payload });
     const revertBody = { updateId, confirmation: "REVERT OPENMAPX" };
+
+    it("refuses a backup-free revert before queuing and still admits finish", async () => {
+      readReleaseStatus.mockResolvedValue({
+        ...openRelease,
+        update: { ...openRelease.update, backupId: null },
+      });
+      const response = await post("revert", revertBody);
+      expect(response.statusCode).toBe(409);
+      expect(response.json().error).toContain("openmapx update finish");
+      expect(enqueue).not.toHaveBeenCalled();
+      expect((await post("finish", { updateId })).statusCode).toBe(200);
+      expect(enqueue).toHaveBeenCalledTimes(1);
+    });
 
     it("directs an interrupted revert back to revert without queuing a finish", async () => {
       readReleaseStatus.mockResolvedValue({ ...openRelease, revertRequired: true });

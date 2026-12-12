@@ -57,15 +57,24 @@ export async function continueFinish(
         attempts.at(-1)?.attemptId === run.attemptId &&
         history[0]?.mode === "apply" &&
         history.some((attempt) => attempt.attemptId === earlier.attemptId) &&
-        history.slice(1).every((attempt) => attempt.mode === "resolve" || attempt.mode === "finish")
+        // Recovery attempts keep the checkpoint until their first effect.
+        history.slice(1).every((attempt) => attempt.mode !== "apply")
       ) {
         const retained = new Set(coreServices.retainedRevisionIds(run.infraDir));
         if (
           current === run.update.from.revisionId &&
           (earlier.phase === "verifying" || (earlier.phase === "rendering" && recorded)) &&
-          !history.some((attempt) =>
-            retained.has(commitRevisionId(run.update.updateId, attempt.attemptId)),
-          )
+          history.every((attempt) => {
+            const id = commitRevisionId(run.update.updateId, attempt.attemptId);
+            if (earlier.services.some((service) => service.generation === id)) return false;
+            // Rendering saves a complete directory before switching the pointer.
+            return (
+              !retained.has(id) ||
+              (earlier.phase === "rendering" &&
+                (attempt.mode === "apply" || attempt.mode === "resolve") &&
+                unrecordedCommit(run.infraDir, run.update, id))
+            );
+          })
         ) {
           if (recorded) {
             const now = await readDecidingFingerprint(run.infraDir, run.update, run.clock);

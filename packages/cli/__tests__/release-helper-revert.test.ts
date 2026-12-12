@@ -493,7 +493,7 @@ it("refuses without an effect when an image of G0 is not on the host", async () 
 it("refuses without an effect when the update has no backup", async () => {
   open.update = { ...open.update, backupId: null };
   await expect(revert()).resolves.toBe("unknown");
-  expect(readProgress().message).toMatch(/no_backup/);
+  expect(readProgress().message).toMatch(/no_backup.*openmapx update finish/);
   expect(makeGenerationCurrentCalls()).toBe(0);
   expect(docker.recreates).toEqual([]);
 });

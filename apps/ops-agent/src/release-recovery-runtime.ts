@@ -297,6 +297,13 @@ export async function startReleaseRecovery(
     throw new OpsExecutionFailure("conflict", {});
   const { update } = open;
   const mode = operation.kind === "release.finish" ? "finish" : "revert";
+  if (mode === "revert" && update.backupId === null) {
+    context.emitLog(
+      "stderr",
+      "This update has no pre-update backup. Run openmapx update finish on the host.",
+    );
+    throw new OpsExecutionFailure("conflict", {});
+  }
   const generation =
     mode === "revert" ? update.from.revisionId : (open.progress?.committedRevisionId ?? null);
   if (generation !== null) await pullMissingImages(deps, generation, context);
