@@ -17,6 +17,7 @@ import {
   AUDIT_ACTION_PATTERN,
   AUDIT_ACTIONS,
   AUDIT_TARGET_TYPES,
+  HISTORICAL_AUDIT_ACTIONS,
 } from "../packages/core/src/api/contracts/service-admin/audit-actions";
 import { ADMIN_JOB_TYPES } from "../packages/core/src/jobs/vocabulary";
 import { dataExecutionInputSchema } from "../packages/core/src/services/data-manager/contracts/executions";
@@ -26,10 +27,9 @@ import en from "../packages/i18n/locales/en.json";
 /**
  * The admin area words server codes (job types, transit stages, actor labels,
  * audit actions, audit target types) through catalogues keyed by the code.
- * These tests collect the codes
- * from the code that writes them and fail when the catalogue misses one or
- * keeps one nothing writes, so a new job type or audit action cannot reach
- * the screen as a raw English code.
+ * Compare active writers with the writable vocabulary. Check display and
+ * filtering against the whole readable vocabulary, including retired actions
+ * found in existing installations and restored backups.
  */
 
 const root = resolve(import.meta.dirname, "..");
@@ -809,8 +809,11 @@ describe("admin audit catalogue", () => {
     );
   });
 
-  it("records exactly the registered audit actions, each following the action grammar", () => {
-    expect(auditActions()).toEqual(sorted(AUDIT_ACTION_NAMES));
+  it("records exactly the writable audit actions, each following the action grammar", () => {
+    const historical = new Set<string>(HISTORICAL_AUDIT_ACTIONS);
+    expect(auditActions()).toEqual(
+      sorted(AUDIT_ACTION_NAMES.filter((action) => !historical.has(action))),
+    );
     expect(AUDIT_ACTION_NAMES.filter((action) => !AUDIT_ACTION_PATTERN.test(action))).toEqual([]);
     expect(ADMIN_REAUTH_PURPOSES.filter((purpose) => !AUDIT_ACTION_PATTERN.test(purpose))).toEqual(
       [],
@@ -818,8 +821,8 @@ describe("admin audit catalogue", () => {
     expect(AUDIT_TARGET_TYPES.filter((type) => !/^[a-z][a-z0-9_]*$/.test(type))).toEqual([]);
   });
 
-  it("words and offers every audit action the API records, and nothing else", () => {
-    const actions = auditActions();
+  it("words and offers every readable audit action, including historical records", () => {
+    const actions = sorted(AUDIT_ACTION_NAMES);
     const expected = sorted(actions.map(catalogueKey));
     expect(sorted(Object.keys(en.adminShared.auditActions))).toEqual(expected);
     expect(sorted(Object.keys(de.adminShared.auditActions))).toEqual(expected);

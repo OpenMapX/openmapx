@@ -1,11 +1,11 @@
-import type { AuditAction } from "@openmapx/core/api-contracts";
+import type { WritableAuditAction } from "@openmapx/core/api-contracts";
 import { currentAccountMutation } from "../account/account-context";
 import { writeAuditLog } from "./audit-log";
 
 // Map admin-plugin endpoint paths to the audit actions they record. Keep keys
 // aligned with better-auth's `admin` plugin route table — see
 // node_modules/better-auth/dist/plugins/admin/admin.mjs.
-const ADMIN_AUDIT_ROUTES: Record<string, { action: AuditAction }> = {
+const ADMIN_AUDIT_ROUTES: Record<string, { action: WritableAuditAction }> = {
   "/admin/ban-user": { action: "user.ban" },
   "/admin/unban-user": { action: "user.unban" },
   "/admin/set-role": { action: "user.role.change" },

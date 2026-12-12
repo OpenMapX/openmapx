@@ -1,4 +1,4 @@
-import { type AuditAction, auditEntry } from "@openmapx/core/api-contracts";
+import { auditEntry, type WritableAuditAction } from "@openmapx/core/api-contracts";
 import type { FastifyRequest } from "fastify";
 import { currentAccountMutation } from "../account/account-context";
 import { type AuthDatabase, currentAuthDatabase } from "../account/auth-database";
@@ -11,7 +11,7 @@ export interface AuditLogEntry {
   actorId?: string | null;
   targetId?: string | null;
   /** The action names its target type in the audit registry. */
-  action: AuditAction;
+  action: WritableAuditAction;
   details?: Record<string, unknown> | null;
   request?: FastifyRequest;
 }
