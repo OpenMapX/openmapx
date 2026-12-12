@@ -1044,7 +1044,7 @@ case_real_previous_release() {
   # authentication or a network error fails the case.
   if ! inspect_error="$(docker manifest inspect "$stable" 2>&1 >/dev/null)"; then
     if [[ "${UPDATE_SMOKE_PRELAUNCH:-}" == 1 &&
-      ( "$inspect_error" == *"no such manifest: $stable" || "$inspect_error" == "manifest unknown" ) ]]; then
+      ( "$inspect_error" == "no such manifest: $stable" || "$inspect_error" == "manifest unknown" ) ]]; then
       echo "::notice title=update-smoke::Skipped the published-release case: $stable does not resolve yet"
       return 0
     fi

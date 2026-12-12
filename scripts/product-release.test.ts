@@ -14,6 +14,7 @@ import {
 } from "./product-release.mjs";
 import {
   candidateHash,
+  canonicalCandidate,
   planProductRelease,
   readinessChecks,
   sha256,
@@ -33,6 +34,29 @@ type Draft = {
   immutable?: boolean;
   assets: Record<string, string>;
 };
+const readiness = (candidate: ReturnType<typeof planProductRelease>, digest: string) => ({
+  schemaVersion: 1,
+  candidateHash: candidateHash(candidate),
+  candidateManifestDigest: digest,
+  environment: "synthetic fixture only",
+  platform: "linux/amd64",
+  testedAt: "2026-10-18T10:00:00Z",
+  checks: Object.fromEntries(
+    readinessChecks.map((name: string) => [
+      name,
+      { passed: true, evidence: `https://example.invalid/synthetic/${name}` },
+    ]),
+  ),
+  limitations: ["Synthetic; no runtime acceptance"],
+  immutableReleases: {
+    enabled: true,
+    repository: candidate.repository,
+    candidateHash: candidateHash(candidate),
+    checkedBy: "synthetic-owner",
+    checkedAt: "2026-10-18T10:00:00Z",
+    evidence: "https://example.invalid/synthetic/settings",
+  },
+});
 function setup() {
   const input = fixture();
   const candidate = planProductRelease(input);
@@ -125,32 +149,9 @@ function setup() {
       fail("tag-target");
     },
   };
-  const readiness = () => ({
-    schemaVersion: 1,
-    candidateHash: candidateHash(candidate),
-    candidateManifestDigest: digest,
-    environment: "synthetic fixture only",
-    platform: "linux/amd64",
-    testedAt: "2026-10-18T10:00:00Z",
-    checks: Object.fromEntries(
-      readinessChecks.map((name: string) => [
-        name,
-        { passed: true, evidence: `https://example.invalid/synthetic/${name}` },
-      ]),
-    ),
-    limitations: ["Synthetic; no runtime acceptance"],
-    immutableReleases: {
-      enabled: true,
-      repository: input.repository,
-      candidateHash: candidateHash(candidate),
-      checkedBy: "synthetic-owner",
-      checkedAt: "2026-10-18T10:00:00Z",
-      evidence: "https://example.invalid/synthetic/settings",
-    },
-  });
   const stage = async () => {
     await prepareProductRelease({ sourceRunId: 123 }, ports);
-    state.draft.assets["readiness.json"] = JSON.stringify(readiness());
+    state.draft.assets["readiness.json"] = JSON.stringify(readiness(candidate, digest));
     return inspectPublication(
       { version: candidate.version, expectedCandidateHash: candidateHash(candidate) },
       ports,
@@ -444,7 +445,13 @@ describe("prerelease promotion to stable", () => {
       prerelease: true,
       immutable: true,
       assets: {
-        "release-manifest.json": `${JSON.stringify(candidate.manifest)}\n`,
+        "candidate.json": JSON.stringify({
+          candidate,
+          candidateHash: candidateHash(candidate),
+          candidateManifestDigest: sourceDigest,
+        }),
+        "readiness.json": JSON.stringify(readiness(candidate, sourceDigest)),
+        "release-manifest.json": `${canonicalCandidate(candidate.manifest)}\n`,
         "notes.md": input.notes,
       },
     });
@@ -480,6 +487,7 @@ describe("prerelease promotion to stable", () => {
         const stored: Draft = {
           ...structuredClone(value),
           id,
+          assets: { ...releases.get(value.version)?.assets, ...value.assets },
           name: value.version,
           body: value.assets["notes.md"],
         };
@@ -550,6 +558,120 @@ describe("prerelease promotion to stable", () => {
     };
     return { ports, releases, publishedOptions };
   }
+
+  const promotion = { from: "1.4.0-rc.2", version: "1.4.0" };
+
+  it("leaves aliases untouched until a draft is staged and resumes an empty owner draft", async () => {
+    const { ports, releases } = promotionSetup();
+    await expect(
+      promoteProductRelease(promotion, {
+        ...ports,
+        async writeDraft() {
+          return { status: "owner-action-required" };
+        },
+      }),
+    ).resolves.toMatchObject({ status: "owner-action-required" });
+    expect(ports.tags()).toEqual(["release-manifest:v1.4.0-rc.2"]);
+    const source = releases.get("v1.4.0-rc.2");
+    if (!source) throw new Error("missing source");
+    releases.set("v1.4.0", {
+      ...source,
+      id: 51,
+      version: "v1.4.0",
+      name: "v1.4.0",
+      immutable: false,
+      draft: true,
+      prerelease: false,
+      assets: {},
+    });
+    await expect(promoteProductRelease(promotion, ports)).resolves.toMatchObject({
+      stableAdvanced: true,
+    });
+    expect(releases.get("v1.4.0")?.id).toBe(51);
+  });
+
+  it("recovers an interrupted version alias only for the exact promotion", async () => {
+    const { ports, releases } = promotionSetup();
+    const first = await promoteProductRelease(promotion, {
+      ...ports,
+      now: () => "2026-03-01T00:00:00.000Z",
+      async publish() {
+        throw new Error("interrupted");
+      },
+    }).catch((error: Error) => error);
+    expect(first).toMatchObject({ message: "interrupted" });
+    releases.delete("v1.4.0");
+    const frozen = ports.manifest("v1.4.0");
+    frozen.sourceSequence = 0;
+    await expect(promoteProductRelease(promotion, ports)).rejects.toThrow(/conflict/i);
+    expect(releases.has("v1.4.0")).toBe(false);
+    frozen.sourceSequence = 4211;
+    await expect(promoteProductRelease(promotion, ports)).resolves.toMatchObject({
+      stableAdvanced: true,
+    });
+    expect(ports.manifest("v1.4.0").createdAt).toBe("2026-03-01T00:00:00.000Z");
+  });
+
+  it("refuses retained attachments before assigning aliases or publishing", async () => {
+    const { ports, releases, publishedOptions } = promotionSetup();
+    await expect(
+      promoteProductRelease(promotion, {
+        ...ports,
+        async writeDraft(value: Draft) {
+          await ports.writeDraft(value);
+          throw new Error("interrupted upload");
+        },
+      }),
+    ).rejects.toThrow("interrupted upload");
+    const draft = releases.get("v1.4.0");
+    if (!draft) throw new Error("missing draft");
+    draft.assets.extra = "unexpected";
+    await expect(promoteProductRelease(promotion, ports)).rejects.toThrow("Promotion draft assets");
+    expect(ports.tags()).toEqual(["release-manifest:v1.4.0-rc.2"]);
+    expect(publishedOptions).toEqual([]);
+  });
+
+  it.each(["candidate.json", "readiness.json", "release-manifest.json", "notes.md"])(
+    "requires immutable %s before running the launcher",
+    async (name) => {
+      const { ports, releases } = promotionSetup();
+      const source = releases.get("v1.4.0-rc.2");
+      if (!source) throw new Error("missing source");
+      delete source.assets[name];
+      await expect(promoteProductRelease(promotion, ports)).rejects.toThrow();
+      expect(ports.launcherImages).toEqual([]);
+    },
+  );
+
+  it.each([
+    "candidateHash",
+    "candidateManifestDigest",
+    "repository",
+    "version",
+    "sourceRevision",
+    "manifest",
+    "readiness",
+    "notes",
+  ])("checks the source %s before running the launcher", async (field) => {
+    const { ports, releases } = promotionSetup();
+    const source = releases.get("v1.4.0-rc.2");
+    if (!source) throw new Error("missing source");
+    const envelope = JSON.parse(source.assets["candidate.json"] ?? "");
+    const evidence = JSON.parse(source.assets["readiness.json"] ?? "");
+    if (field === "readiness") evidence.checks.authentication.passed = false;
+    else if (field === "notes") source.assets["notes.md"] = "changed";
+    else if (field === "candidateHash" || field === "candidateManifestDigest")
+      envelope[field] = "changed";
+    else {
+      envelope.candidate[field] = "changed";
+      envelope.candidateHash = candidateHash(envelope.candidate);
+      evidence.candidateHash = evidence.immutableReleases.candidateHash = envelope.candidateHash;
+    }
+    source.assets["candidate.json"] = JSON.stringify(envelope);
+    source.assets["readiness.json"] = JSON.stringify(evidence);
+    await expect(promoteProductRelease(promotion, ports)).rejects.toThrow();
+    expect(ports.launcherImages).toEqual([]);
+  });
 
   it("promotes a published prerelease without rebuilding", async () => {
     const { ports, publishedOptions } = promotionSetup();
