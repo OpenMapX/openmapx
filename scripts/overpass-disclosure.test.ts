@@ -83,17 +83,26 @@ function identifiersIn(node: ts.Node): Set<string> {
   return names;
 }
 
+function bindingNames(name: ts.BindingName): string[] {
+  return ts.isIdentifier(name)
+    ? [name.text]
+    : name.elements.flatMap((element) =>
+        ts.isBindingElement(element) ? bindingNames(element.name) : [],
+      );
+}
+
 /** The top-level functions, classes and initialised constants a module declares, with their bodies. */
 function topLevelDeclarations(source: ts.SourceFile): Array<[string, ts.Node]> {
   return source.statements.flatMap((statement): Array<[string, ts.Node]> => {
     if (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) {
       return [[statement.name?.text ?? "default", statement]];
     }
+    if (ts.isExportAssignment(statement)) return [["default", statement.expression]];
     if (ts.isVariableStatement(statement)) {
       return statement.declarationList.declarations.flatMap(
         (declaration): Array<[string, ts.Node]> =>
-          ts.isIdentifier(declaration.name) && declaration.initializer
-            ? [[declaration.name.text, declaration.initializer]]
+          declaration.initializer
+            ? bindingNames(declaration.name).map((name) => [name, declaration])
             : [],
       );
     }
@@ -138,9 +147,11 @@ const CORE_EXPORTS = JSON.parse(readFileSync(join(REPO, "packages/core/package.j
 
 /** The source file a relative module specifier in core names, if any. */
 function resolveCoreFile(from: string, specifier: string): string | null {
-  const base = resolve(from, "..", specifier.replace(/\.js$/, ""));
+  const base = resolve(from, "..", specifier.replace(/\.[jt]sx?$/, ""));
   return (
-    [`${base}.ts`, `${base}.tsx`, join(base, "index.ts")].find((path) => existsSync(path)) ?? null
+    [`${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")].find((path) =>
+      existsSync(path),
+    ) ?? null
   );
 }
 
@@ -215,6 +226,12 @@ function integrationExports(
     }
   }
   return EMPTY;
+}
+
+function relativeCoreFile(from: string, specifier: string): string | null {
+  if (!specifier.startsWith(".") || !resolve(from, "..", specifier).startsWith(`${CORE_SRC}/`))
+    return null;
+  return resolveCoreFile(from, specifier);
 }
 
 /** A named binding, a direct property use, or an opaque reference to a reaching module. */
@@ -295,14 +312,21 @@ function moduleUsage(
   dependency?: (path: string) => void,
 ) {
   const uses: ClientUse[] = [];
+  const unresolved: string[] = [];
   const record = (specifier: string, use: ClientUse) => {
     // A wrapper exported by another integration cannot promise to forward
     // the client's options, even if its binding has the same spelling.
-    uses.push(CORE_MODULE.test(specifier) ? use : { node: use.node });
+    uses.push(
+      CORE_MODULE.test(specifier) || relativeCoreFile(source.fileName, specifier)
+        ? use
+        : { node: use.node },
+    );
   };
   const local = new Set<string>();
   const exported = new Set<string>();
   const namesFrom = (specifier: string, namespace = false) => {
+    const file = relativeCoreFile(source.fileName, specifier);
+    if (file) return namespace && !coreFileExposesClient(file) ? EMPTY : reaching;
     if (!CORE_MODULE.test(specifier))
       return integrationExports(source.fileName, specifier, modules, dependency);
     return namespace && !coreModuleExposesClient(specifier) ? EMPTY : reaching;
@@ -367,18 +391,28 @@ function moduleUsage(
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       const specifier = node.arguments[0];
-      if (!specifier || !ts.isStringLiteralLike(specifier)) return;
+      if (!specifier || !ts.isStringLiteralLike(specifier)) {
+        // An opaque runtime dependency cannot be certified, even if the
+        // integration already lists both public services.
+        if (source.fileName.startsWith(`${INTEGRATIONS}/`)) {
+          const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+          unresolved.push(`${relative(INTEGRATIONS, source.fileName)}:${line}`);
+          uses.push({ node });
+          local.add("*");
+        }
+        return;
+      }
       const names = namesFrom(specifier.text, true);
       if (!names.size) return;
       const bindings = dynamicBindings(node, names);
       if (!bindings.length) return;
-      const enclosing = declarations.find(
+      const enclosing = declarations.filter(
         ([, body]) => body.pos <= node.pos && body.end >= node.end,
       );
-      if (enclosing) local.add(enclosing[0]);
+      for (const [name] of enclosing) local.add(name);
       for (const binding of bindings) {
         record(specifier.text, binding);
-        if (!enclosing) local.add(binding.alias ?? binding.imported ?? "*");
+        if (!enclosing.length) local.add(binding.alias ?? binding.imported ?? "*");
       }
     }
     ts.forEachChild(node, visit);
@@ -396,9 +430,12 @@ function moduleUsage(
         if ([...refs].some((ref) => local.has(ref))) local.add(name);
       }
     } while (local.size > previous);
-    for (const [name, body] of declarations) {
+    for (const [name, declaration] of declarations) {
       if (!local.has(name)) continue;
-      const declaration = ts.isVariableDeclaration(body.parent) ? body.parent : body;
+      if (ts.isExportAssignment(declaration.parent)) {
+        exported.add("default");
+        continue;
+      }
       if (
         !ts.isVariableDeclaration(declaration) &&
         !ts.isFunctionDeclaration(declaration) &&
@@ -410,11 +447,6 @@ function moduleUsage(
         exported.add(flags & ts.ModifierFlags.Default ? "default" : name);
     }
     for (const statement of source.statements) {
-      if (
-        ts.isExportAssignment(statement) &&
-        [...identifiersIn(statement.expression)].some((ref) => local.has(ref))
-      )
-        exported.add("default");
       if (
         !ts.isExportDeclaration(statement) ||
         statement.isTypeOnly ||
@@ -429,7 +461,7 @@ function moduleUsage(
       }
     }
   }
-  return { uses: local.size > 0 || exported.size > 0, exported, bindings: uses };
+  return { uses: local.size > 0 || exported.size > 0, exported, bindings: uses, unresolved };
 }
 
 function usesOverpassClient(
@@ -464,6 +496,7 @@ function integrationIds(): string[] {
 /** When an export changes, only its importers need another pass. */
 function integrationCallers(sources: readonly (string | ts.SourceFile)[]) {
   const users = new Set<string>();
+  const unresolved = new Set<string>();
   const modules = new Map<string, ReadonlySet<string>>();
   const importers = new Map<string, Set<string>>();
   const fixtures = new Map<string, ts.SourceFile>();
@@ -476,21 +509,28 @@ function integrationCallers(sources: readonly (string | ts.SourceFile)[]) {
   for (const path of pending) {
     pending.delete(path);
     const source = fixtures.get(path) ?? parseFile(path);
-    const { uses, exported } = moduleUsage(source, CORE_REACHING, modules, (target) => {
+    const {
+      uses,
+      exported,
+      unresolved: opaque,
+    } = moduleUsage(source, CORE_REACHING, modules, (target) => {
       const consumers = importers.get(target) ?? new Set<string>();
       consumers.add(path);
       importers.set(target, consumers);
     });
+    for (const location of opaque) unresolved.add(location);
     if (uses) users.add(relative(INTEGRATIONS, path).split("/")[0] ?? "");
     if (exported.size <= (modules.get(path)?.size ?? 0)) continue;
     modules.set(path, exported);
     for (const consumer of importers.get(path) ?? []) pending.add(consumer);
   }
-  return { users, modules };
+  return { users, modules, unresolved: [...unresolved] };
 }
-const { users: INTEGRATION_CALLERS, modules: INTEGRATION_EXPORTS } = integrationCallers(
-  integrationIds().flatMap((id) => sourceFiles(join(INTEGRATIONS, id))),
-);
+const {
+  users: INTEGRATION_CALLERS,
+  modules: INTEGRATION_EXPORTS,
+  unresolved: UNRESOLVED_IMPORTS,
+} = integrationCallers(integrationIds().flatMap((id) => sourceFiles(join(INTEGRATIONS, id))));
 
 function queriesOverpass(integration: string): boolean {
   return INTEGRATION_CALLERS.has(integration);
@@ -639,6 +679,9 @@ it("discovers every way a module can use the client", () => {
 });
 
 it("every Overpass-using integration declares both public sources", () => {
+  expect(UNRESOLVED_IMPORTS, "Use literal runtime imports so disclosure can be checked").toEqual(
+    [],
+  );
   const users = publicOverpassUsers();
   // The scan must keep finding the known users, or it proves nothing.
   expect([...users.keys()]).toEqual(
@@ -852,4 +895,40 @@ it("accepts dynamic calls whose last effective option forces localOnly", () => {
     'const {overpassQuery: run} = await import("@openmapx/core"); run(q,{...options,localOnly:true}); (await import("@openmapx/core")).overpassQuerySafe(q,null,{localOnly:true});',
   );
   expect(callsWithoutLocalOnly(source, CORE_REACHING)).toEqual([]);
+});
+
+it("rejects unresolved runtime imports even for integrations that already disclose both hosts", () => {
+  const text =
+    'const moduleName = "@openmapx/core" as const; (await import(moduleName)).overpassQuery("q");';
+  const source = parse(join(INTEGRATIONS, "geocoding/index.ts"), text);
+  const nautical = parse(join(INTEGRATIONS, "overlay-nautical/index.ts"), text);
+  expect.soft(integrationCallers([source]).unresolved).toEqual(["geocoding/index.ts:1"]);
+  expect.soft(usesOverpassClient(nautical, CORE_REACHING)).toBe(true);
+  expect(callsWithoutLocalOnly(nautical, CORE_REACHING)).not.toEqual([]);
+});
+
+it.each([
+  'import { overpassQuery } from "../../packages/core/src/places/overpass/client"; overpassQuery("q");',
+  '(await import("../../packages/core/src/places/overpass/client.js")).overpassQuery("q");',
+])("traces relative imports of the core client in both scans: %s", (text) => {
+  const source = parse(join(INTEGRATIONS, "overlay-nautical/index.ts"), text);
+  expect.soft(integrationCallers([source]).users.has("overlay-nautical")).toBe(true);
+  expect(callsWithoutLocalOnly(source, CORE_REACHING)).not.toEqual([]);
+});
+
+it.each([
+  [
+    'import { overpassQuery as q } from "@openmapx/core"; export const { run } = { run: q };',
+    "import { run }",
+  ],
+  ['export default () => import("@openmapx/core").then(c => c.overpassQuery("q"));', "import run"],
+])("propagates a reaching export to nautical: %s", (text, binding) => {
+  const helper = parse(join(INTEGRATIONS, "helper/index.ts"), text);
+  const caller = parse(
+    join(INTEGRATIONS, "overlay-nautical/index.ts"),
+    `${binding} from "../helper"; run("q");`,
+  );
+  const { users, modules } = integrationCallers([caller, helper]);
+  expect.soft(users.has("overlay-nautical")).toBe(true);
+  expect(callsWithoutLocalOnly(caller, CORE_REACHING, modules)).not.toEqual([]);
 });
