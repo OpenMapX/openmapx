@@ -85,7 +85,7 @@ export interface ExtensionCatalogEntry {
   lastUpdated?: string;
   /** URL of the authoritative extension.json (the components to install). */
   manifest?: string;
-  /** Canonical document that supplied inline components, assigned only by the store. */
+  /** Canonical document that supplied the entry, assigned only by the store. */
   catalogUrl?: string;
   /** Inline components (alternative to a separate manifest file). */
   services?: ExtensionManifest["services"];
@@ -531,7 +531,7 @@ async function buildCatalog(
       const resolved = resolveEntryTrust(source, entry);
       entries.push({
         ...entry,
-        ...(!entry.manifest ? { catalogUrl: normalizeExtensionLocator(source.url) } : {}),
+        catalogUrl: normalizeExtensionLocator(source.url),
         trust: resolved.trust,
         // A verified entry's authorized version and digest come from the
         // catalog entry that pins the manifest, not from whatever the

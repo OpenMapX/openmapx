@@ -260,6 +260,7 @@ describe("extension source and catalog coherence", () => {
       {
         ...item,
         manifest: canonicalManifest,
+        catalogUrl: extraUrl,
         version: "2.0.0",
         integrations: [
           {
@@ -270,7 +271,13 @@ describe("extension source and catalog coherence", () => {
         trust: "community",
         prereleaseAvailable: false,
       },
-      { ...emptyItem, version: "3.0.0", trust: "community", prereleaseAvailable: false },
+      {
+        ...emptyItem,
+        catalogUrl: extraUrl,
+        version: "3.0.0",
+        trust: "community",
+        prereleaseAvailable: false,
+      },
     ]);
   });
 

@@ -181,6 +181,7 @@ vi.mock("../../services/extension-settings.js", async (original) => ({
 }));
 
 const ENTRY = {
+  catalogUrl: "https://example.test/catalog.json",
   id: "openconditions",
   name: "OpenConditions",
   version: "1.0.0",
@@ -577,6 +578,7 @@ describe("POST /admin/extensions/install", () => {
     expect(mockPreviewExtensionInstall).toHaveBeenCalledWith({
       manifest: MANIFEST,
       sourceUrl: ENTRY.manifest,
+      catalogUrl: ENTRY.catalogUrl,
       sourceTrust: "verified",
     });
     expect(mockEnqueue).not.toHaveBeenCalled();

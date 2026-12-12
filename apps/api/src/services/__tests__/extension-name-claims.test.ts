@@ -31,7 +31,11 @@ const extension = {
   ],
 } as ExtensionManifest;
 
-const openConditionsVerified = { manifest: extension, sourceTrust: "verified" as const };
+const openConditionsVerified = {
+  manifest: extension,
+  sourceTrust: "verified" as const,
+  catalogUrl: "https://example.test/catalog.json",
+};
 
 function service(id: string, role: { name: string; privileges: string[] }): ServiceManifest {
   return {
@@ -67,9 +71,21 @@ describe("extension name claims", () => {
       { kind: "database-role", name: "openconditions_contributions", source: "verified" },
       { kind: "database-role", name: "openconditions_ingest", source: "verified" },
       { kind: "database-schema", name: "conditions", source: "verified" },
-      { kind: "extension", name: "openconditions", source: '["verified","verified"]' },
-      { kind: "integration", name: "crowd-reports", source: "verified" },
-      { kind: "integration", name: "openconditions", source: "verified" },
+      {
+        kind: "extension",
+        name: "openconditions",
+        source: '["verified","catalog:https://example.test/catalog.json"]',
+      },
+      {
+        kind: "integration",
+        name: "crowd-reports",
+        source: "catalog:https://example.test/catalog.json",
+      },
+      {
+        kind: "integration",
+        name: "openconditions",
+        source: "catalog:https://example.test/catalog.json",
+      },
       { kind: "service", name: "openconditions-contributions-api", source: "verified" },
       { kind: "service", name: "openconditions-ingest", source: "verified" },
     ]);
@@ -77,7 +93,7 @@ describe("extension name claims", () => {
 
   it("binds a community extension's service, role and schema names to the repository", () => {
     const claims = extensionNameClaims(
-      { ...openConditionsVerified, sourceTrust: "community", sourceUrl: manifestUrl },
+      { manifest: extension, sourceTrust: "community", sourceUrl: manifestUrl },
       serviceManifests,
     );
     expect(
@@ -85,16 +101,14 @@ describe("extension name claims", () => {
         .filter((claim) => claim.kind !== "integration" && claim.kind !== "extension")
         .every((c) => c.source === repo),
     ).toBe(true);
-    expect(claims.find((claim) => claim.kind === "integration")?.source).toBe(
-      "https://raw.githubusercontent.com/someone/thing",
-    );
+    expect(claims.find((claim) => claim.kind === "integration")?.source).toBe(manifestUrl);
   });
 
   it("protects kept settings when a different publisher replaces every component", async () => {
     const original = {
       manifest: extension,
       sourceTrust: "community" as const,
-      sourceUrl: manifestUrl,
+      sourceUrl: "https://example.test/public/extensions/alice/extension.json",
     };
     where.mockResolvedValue(
       extensionNameClaims(original, serviceManifests).map((claim) => ({
@@ -112,10 +126,27 @@ describe("extension name claims", () => {
         extension.id,
         extensionNameClaims({ ...original, manifest, sourceUrl }, new Map()),
       );
-    await expect(reinstall(manifestUrl)).resolves.toBeUndefined();
+    await expect(reinstall(original.sourceUrl)).resolves.toBeUndefined();
+    await expect(
+      reinstall("https://example.test/public/extensions/bob/extension.json"),
+    ).rejects.toThrow(/same source.*purge/i);
     await expect(
       reinstall("https://raw.githubusercontent.com/other/new/main/extension.json"),
     ).rejects.toThrow(/same source.*purge/i);
+  });
+
+  it("binds linked manifests to the winning catalog even if their URL changes", () => {
+    const source = (catalogUrl: string, sourceUrl: string) =>
+      extensionNameClaims(
+        { manifest: extension, sourceTrust: "community", catalogUrl, sourceUrl },
+        serviceManifests,
+      ).find((claim) => claim.kind === "extension")?.source;
+    const a = "https://example.test/team/releases/a.json";
+    const b = "https://example.test/team/releases/b.json";
+    expect(source(a, manifestUrl)).not.toBe(source(b, manifestUrl));
+    expect(source(a, manifestUrl)).toBe(
+      source(a, "https://other.example.test/next/extension.json"),
+    );
   });
 
   it("distinguishes inline publishers sharing a directory", () => {
@@ -124,8 +155,7 @@ describe("extension name claims", () => {
         {
           ...openConditionsVerified,
           sourceTrust: "community",
-          inlineCatalog: true,
-          sourceUrl: `https://example.test/team/releases/${file}.json`,
+          catalogUrl: `https://example.test/team/releases/${file}.json`,
         },
         serviceManifests,
       ).find((claim) => claim.kind === "integration")?.source;
@@ -138,20 +168,11 @@ describe("extension name claims", () => {
     ).toEqual(["extension", "integration", "integration", "service", "service"]);
   });
 
-  it.each([
-    [
-      "verified",
-      "https://raw.githubusercontent.com/OpenMapX/community-extensions/abc/x/extension.json",
-      "verified",
-    ],
-    [
-      "community",
-      "https://raw.githubusercontent.com/someone/thing/v1.2.0/extension.json",
-      "https://raw.githubusercontent.com/someone/thing",
-    ],
-    ["community", undefined, "local"],
-  ] as const)("publisher key of %s %s", (trust, url, key) => {
-    expect(publisherKey(trust, url)).toBe(key);
+  it("canonicalizes the full direct URL and distinguishes the same URL used as a catalog", () => {
+    const url = "https://example.test/team/releases/a.json";
+    expect(publisherKey("https://EXAMPLE.test:443/team/./releases/a.json")).toBe(url);
+    expect(publisherKey(url, url)).not.toBe(publisherKey(url));
+    expect(publisherKey()).toBe("local");
   });
 
   it("reserves every fixed admin route and built-in component id", () => {

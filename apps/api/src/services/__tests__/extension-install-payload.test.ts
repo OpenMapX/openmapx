@@ -34,6 +34,15 @@ const base = {
 };
 
 describe("normalizeExtensionInstallPayload", () => {
+  it("preserves the canonical catalog document independently of the manifest", () => {
+    expect(
+      normalizeExtensionInstallPayload({
+        ...base,
+        catalogUrl: "https://CAT.test:443/a/../catalog.json",
+      }),
+    ).toMatchObject({ catalogUrl: "https://cat.test/catalog.json" });
+    expect(() => normalizeExtensionInstallPayload({ ...base, catalogUrl: 42 })).toThrow();
+  });
   it("accepts the administration route fixture", () => {
     expect(() =>
       normalizeExtensionInstallPayload({

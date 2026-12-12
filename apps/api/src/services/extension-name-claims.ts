@@ -2,12 +2,11 @@
  * Which extension a name belongs to. An extension claims its service and
  * integration ids and the database roles and schemas its services request;
  * the claim outlives a kept-data uninstall, so a later extension cannot take
- * over what the first one left behind. A claim is bound to its source too: a
- * verified extension to the catalogue, a community one to the repository (or
- * publisher) it came from, so a manifest of the same id from elsewhere is
- * refused as well.
+ * over what the first one left behind. The extension id is bound to the trust level and
+ * the full catalog document or direct manifest URL. Community service,
+ * role and schema claims also retain the service repository.
  */
-import { assertAllowedGitUrl, type services as coreServices } from "@openmapx/core/server";
+import { assertAllowedGitUrl, services as coreServices } from "@openmapx/core/server";
 import { reservedIdError } from "@openmapx/extension-contracts/identifiers";
 import { planDatabaseRoles } from "@openmapx/extension-contracts/service";
 import { and, asc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
@@ -60,26 +59,11 @@ function assertClaimIds(extensionId: string, claims: readonly NameClaim[]): void
       assertExtensionIdRoutable(claim.name);
 }
 
-/**
- * Who publishes a community extension's integrations: the host and first two
- * path segments of its manifest's address (an owner and a repository on the
- * hosts extensions are published from), or `local` without an address. A
- * verified extension's publisher is the catalogue. Inline community entries
- * are bound to the entire catalogue URL, even within a shared directory.
- */
-export function publisherKey(
-  sourceTrust: ExtensionTrust,
-  sourceUrl: string | undefined,
-  inlineCatalog = false,
-): string {
-  if (sourceTrust !== "community") return VERIFIED_SOURCE;
-  if (inlineCatalog && !sourceUrl)
-    throw new ExtensionPreflightError("The inline catalog source is missing");
-  if (!sourceUrl) return "local";
-  if (inlineCatalog) return `catalog:${new URL(sourceUrl).href}`;
-  const url = new URL(sourceUrl);
-  const segments = url.pathname.split("/").filter((segment) => segment !== "");
-  return [`${url.protocol}//${url.host}`, ...segments.slice(0, 2)].join("/");
+/** Catalogs may move a manifest between releases. Direct installs have only the manifest URL. */
+export function publisherKey(sourceUrl?: string, catalogUrl?: string): string {
+  if (catalogUrl !== undefined)
+    return `catalog:${coreServices.canonicalExtensionLocator(catalogUrl)}`;
+  return sourceUrl === undefined ? "local" : coreServices.canonicalExtensionLocator(sourceUrl);
 }
 
 function claimOrder(left: NameClaim, right: NameClaim): number {
@@ -92,19 +76,17 @@ export function extensionNameClaims(
   opts: {
     manifest: ExtensionManifest;
     sourceUrl?: string;
-    inlineCatalog?: boolean;
+    catalogUrl?: string;
     sourceTrust: ExtensionTrust;
   },
   services: ReadonlyMap<string, ServiceManifest>,
 ): NameClaim[] {
   const community = opts.sourceTrust === "community";
-  const publisher = publisherKey(opts.sourceTrust, opts.sourceUrl, opts.inlineCatalog);
+  const publisher = publisherKey(opts.sourceUrl, opts.catalogUrl);
   const repositoryOf = new Map(
     (opts.manifest.services ?? []).map((component) => [
       component.service,
-      community
-        ? `${opts.inlineCatalog ? `${publisher} ` : ""}${assertAllowedGitUrl(component.repo).canonical}`
-        : VERIFIED_SOURCE,
+      community ? assertAllowedGitUrl(component.repo).canonical : VERIFIED_SOURCE,
     ]),
   );
   const claims: NameClaim[] = [

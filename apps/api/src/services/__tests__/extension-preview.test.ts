@@ -338,7 +338,7 @@ describe("previewExtensionInstall", () => {
       await expect(
         previewExtensionInstall({
           ...options(),
-          inlineCatalog: true,
+          catalogUrl: "https://example.test/team/releases/b.json",
           sourceUrl: "https://example.test/team/releases/b.json",
         }),
       ).resolves.toMatchObject({ problems: [state.claimRefusal], confirmation: null });
@@ -374,6 +374,12 @@ describe("previewExtensionInstall", () => {
       });
       expect(withSource.sourceUrl).toBe("https://example.test/demo/extension.json");
       expect(withSource.confirmation).not.toBe(preview.confirmation);
+      const fromCatalog = await previewExtensionInstall({
+        ...options(),
+        sourceUrl: "https://example.test/demo/extension.json",
+        catalogUrl: "https://example.test/catalog.json",
+      });
+      expect(fromCatalog.confirmation).not.toBe(withSource.confirmation);
       state.services.set(
         "demo",
         demoService({

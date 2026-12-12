@@ -59,9 +59,10 @@ export type ExtensionTrust = "built-in" | "verified" | "community";
 
 export interface InstallExtensionOptions {
   manifest: ExtensionManifest;
-  /** Catalog/source URL the bundle came from (null for raw install-by-manifest). */
+  /** Manifest URL, or the catalog URL for inline components. */
   sourceUrl?: string;
-  inlineCatalog?: boolean;
+  /** Winning catalog document. Absent for direct installs. */
+  catalogUrl?: string;
   sourceTrust: ExtensionTrust;
   actorId?: string;
   /** The `confirmation` of the review the administrator confirmed. */
@@ -162,7 +163,7 @@ export function normalizedInstallOptions(opts: InstallExtensionOptions): Install
   return normalizeExtensionInstallPayload({
     manifest: opts.manifest,
     sourceUrl: opts.sourceUrl,
-    inlineCatalog: opts.inlineCatalog,
+    catalogUrl: opts.catalogUrl,
     sourceTrust: opts.sourceTrust,
     actorId: opts.actorId,
     confirmation: opts.confirmation,
@@ -859,7 +860,7 @@ export async function reviewExtensionInstall(
         manifest: opts.manifest,
         sourceTrust: opts.sourceTrust,
         sourceUrl,
-        inlineCatalog: opts.inlineCatalog,
+        catalogUrl: opts.catalogUrl,
         code,
         integrations: integrationList,
         services,

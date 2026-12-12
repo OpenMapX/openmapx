@@ -2146,7 +2146,7 @@ export async function handleExtensionInstallJob(ctx: JobContext): Promise<Record
     return await installExtension(ctx, {
       manifest: payload.manifest,
       sourceUrl: payload.sourceUrl,
-      inlineCatalog: payload.inlineCatalog,
+      catalogUrl: payload.catalogUrl,
       sourceTrust: payload.sourceTrust,
       actorId: payload.actorId,
       confirmation: payload.confirmation,
