@@ -214,9 +214,8 @@ export function scaffoldService(opts: { id: string; outDir: string }): string {
     );
   }
 
-  const ownsSchema = id.replace(/-/g, "_");
   const content = readFileSync(serviceTemplatePath, "utf-8");
-  const replaced = content.replaceAll("__ID__", id).replaceAll("__OWNS_SCHEMA__", ownsSchema);
+  const replaced = content.replaceAll("__ID__", id);
   try {
     writeFileSync(destPath, replaced, { encoding: "utf-8", flag: "wx" });
   } catch (error) {

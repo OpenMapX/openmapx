@@ -131,21 +131,23 @@ describe("scaffold service", () => {
       quality: string;
       platform: string;
       version: string;
-      ownsSchema: string;
     };
     expect(service.id).toBe("my-service");
     expect(service.quality).toBe("community");
     expect(service.platform).toBe("1.0");
     expect(service.version).toBe("1.0.0");
-    expect(service.ownsSchema).toBe("my_service");
+    expect(service).not.toHaveProperty("ownsSchema");
   });
 
-  it("produces a service.json that passes the OpenMapX service-manifest validator", () => {
-    const destPath = scaffoldService({ id: "valid-svc", outDir: tmp });
-    const parsed: unknown = JSON.parse(readFileSync(destPath, "utf-8"));
-    const result = validateServiceManifest(parsed, { firstParty: false });
-    expect(result.valid, `manifest validation failed: ${result.errors.join("; ")}`).toBe(true);
-  });
+  it.each(["valid-svc", "ext-weather", "pg-cache", "public"])(
+    "produces a valid community service manifest for %s",
+    (id) => {
+      const destPath = scaffoldService({ id, outDir: tmp });
+      const parsed: unknown = JSON.parse(readFileSync(destPath, "utf-8"));
+      const result = validateServiceManifest(parsed, { firstParty: false });
+      expect(result.valid, `manifest validation failed: ${result.errors.join("; ")}`).toBe(true);
+    },
+  );
 });
 
 describe("validate", () => {

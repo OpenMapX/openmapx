@@ -706,7 +706,8 @@ function readLiteralUnion(sourceId: string): string[] {
 }
 
 describe("production authority inventory", () => {
-  // Parses every source file in the repository, so it outgrows the default timeout on busy runners.
+  // Parsing production TypeScript in the API, Data Manager and core can exceed
+  // the default timeout on busy runners.
   it("compares the exact bidirectional process-callsite/effect/owner set", {
     timeout: 60_000,
   }, () => {
