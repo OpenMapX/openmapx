@@ -8,7 +8,7 @@ import {
   type RepositoryMutation,
   SessionRepository,
 } from "./SessionRepository";
-import { DELETE_ACTIVE, UPSERT_ACTIVE } from "./sql";
+import { DELETE_ACTIVE, INSERT_SCHEDULED_ALERT, UPSERT_ACTIVE } from "./sql";
 import { openTestDatabase } from "./testing/nodeSqliteDatabase";
 import { groundSessionFixture, nextRevision } from "./testing/sessionFixture";
 
@@ -55,7 +55,7 @@ describe("SessionRepository", () => {
       const { repository, database } = await freshRepository();
       await repository.createPreparing(groundSessionFixture({ status: "stopped" }));
       await repository.replaceScheduledAlerts(
-        "session-1",
+        groundSessionFixture(),
         [{ alertId: "a1", legIndex: 0, triggerAtMs: NOW }],
         NOW,
       );
@@ -188,11 +188,12 @@ describe("SessionRepository", () => {
     it("rolls receipt replacement back completely when the second write fails", async () => {
       const { repository } = await freshRepository();
       const existing = { alertId: "old", legIndex: 0, triggerAtMs: NOW };
-      await repository.replaceScheduledAlerts("session-1", [existing], NOW);
+      await repository.createPreparing(groundSessionFixture());
+      await repository.replaceScheduledAlerts(groundSessionFixture(), [existing], NOW);
 
       await expect(
         repository.replaceScheduledAlerts(
-          "session-1",
+          groundSessionFixture(),
           [
             { alertId: "a1", legIndex: 0, triggerAtMs: NOW },
             { alertId: "a2", legIndex: -1, triggerAtMs: NOW },
@@ -315,10 +316,26 @@ describe("SessionRepository", () => {
   });
 
   describe("scheduled alerts", () => {
+    it("refuses a detached receipt and a stale cancellation", async () => {
+      const { repository } = await freshRepository();
+      const session = groundSessionFixture();
+      const alarm = { alertId: "a1", legIndex: 0, triggerAtMs: NOW };
+      expect(await repository.replaceScheduledAlerts(session, [alarm], NOW)).toBe(false);
+      await repository.createPreparing(session);
+      expect(await repository.replaceScheduledAlerts(session, [alarm], NOW)).toBe(true);
+      expect(await repository.replaceScheduledAlerts(nextRevision(session, {}), [], NOW)).toBe(
+        false,
+      );
+      expect(await repository.listScheduledAlerts(session.sessionId)).toEqual([
+        { ...alarm, state: "scheduled" },
+      ]);
+    });
+
     it("replaces the whole set for a session", async () => {
-      const { database, repository } = await freshRepository();
+      const { repository } = await freshRepository();
+      await repository.createPreparing(groundSessionFixture());
       await repository.replaceScheduledAlerts(
-        "session-1",
+        groundSessionFixture(),
         [
           { alertId: "a1", legIndex: 0, triggerAtMs: NOW + 1_000 },
           { alertId: "a2", legIndex: 1, triggerAtMs: NOW + 2_000 },
@@ -327,7 +344,7 @@ describe("SessionRepository", () => {
       );
 
       await repository.replaceScheduledAlerts(
-        "session-1",
+        groundSessionFixture(),
         [{ alertId: "a3", legIndex: 2, triggerAtMs: NOW + 3_000 }],
         NOW,
       );
@@ -338,12 +355,14 @@ describe("SessionRepository", () => {
     });
 
     it("does not overwrite a different session's receipt on an ID conflict", async () => {
-      const { repository } = await freshRepository();
+      const { database, repository } = await freshRepository();
       const first = { alertId: "a1", legIndex: 0, triggerAtMs: NOW };
-      await repository.replaceScheduledAlerts("session-1", [first], NOW);
+      const successor = groundSessionFixture({ sessionId: "session-2" });
+      await repository.createPreparing(successor);
+      await database.runAsync(INSERT_SCHEDULED_ALERT, [first.alertId, "session-1", 0, NOW, NOW]);
 
       await expect(
-        repository.replaceScheduledAlerts("session-2", [{ ...first, legIndex: 1 }], NOW),
+        repository.replaceScheduledAlerts(successor, [{ ...first, legIndex: 1 }], NOW),
       ).rejects.toThrow();
       expect(await repository.listScheduledAlerts("session-1")).toEqual([
         { ...first, state: "scheduled" },
@@ -357,7 +376,7 @@ describe("SessionRepository", () => {
       const { database, repository } = await freshRepository();
       await repository.createPreparing(groundSessionFixture({ status: "active", revision: 4 }));
       await repository.replaceScheduledAlerts(
-        "session-1",
+        groundSessionFixture({ revision: 4 }),
         [{ alertId: "a1", legIndex: 0, triggerAtMs: NOW }],
         NOW,
       );

@@ -10,102 +10,138 @@ export interface AlertPortDeps {
   scheduler: NotificationScheduler;
   now: () => number;
   isAvailable: () => boolean;
+  canSchedule: () => boolean;
 }
+
+// Separate runtimes have separate executors. Limit repairs so continuous
+// updates cannot indefinitely block stopping guidance on this executor.
+const MAX_ATTEMPTS = 4;
 
 /**
  * The session determines what we want, Expo tells us what it holds, and the
  * alert table records only acknowledged requests for snapshot projection.
- * All three are reconciled on the coordinator's serial executor.
  */
 export function createAlertPort(deps: AlertPortDeps): AlertPort & {
   clear(): Promise<void>;
-  verify(sessionId: string): Promise<void>;
 } {
   const { repository, scheduler, now } = deps;
 
-  const reconcile = async (
-    sessionId: string | undefined,
-    mode: "schedule" | "verify" | "clear",
-  ) => {
-    const session = await repository.loadActive(now());
-    // Termination deletes the session and its rows before cancellation runs.
-    // A delayed cancellation must never clear a successor's alerts.
-    if (session && sessionId !== undefined && session.sessionId !== sessionId) return;
-    if (mode !== "clear" && session?.kind !== "transit") return;
-
-    const recorded = session ? await repository.listScheduledAlerts(session.sessionId) : [];
-    const forget = async () => {
-      if (session && recorded.length)
-        await repository.replaceScheduledAlerts(session.sessionId, [], now());
-    };
-    try {
-      const pending = (await scheduler.pending()).filter(
-        ({ alertId }) => isOpenMapXNotificationId(alertId) && alertId.startsWith("omx-alight-"),
-      );
-      if (pending.length || session) {
-        // Separate runtimes share SQLite, but each process has its own queue.
-        // Another process may have started a new trip or undone an arrival
-        // while Expo was reading the requests.
+  const reconcile = async (sessionId: string | undefined, clear: boolean) => {
+    let writtenId: string | undefined;
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      const session = await repository.loadActive(now());
+      if (sessionId !== undefined && session?.sessionId !== sessionId) {
+        // A late completion can outlive the session and its rows. Only the
+        // identifier we wrote belongs to us once a successor is active.
+        if (writtenId) await scheduler.cancel(writtenId);
+        if (session || attempt > 0) return;
+      }
+      if (!clear && session?.kind !== "transit") return;
+      const recorded = session ? await repository.listScheduledAlerts(session.sessionId) : [];
+      try {
+        const pending = (await scheduler.pending()).filter(
+          ({ alertId }) => isOpenMapXNotificationId(alertId) && alertId.startsWith("omx-alight-"),
+        );
+        if (!pending.length && !session) return;
         const current = await repository.loadActive(now());
-        if (current?.sessionId !== session?.sessionId || current?.revision !== session?.revision)
-          return;
-      }
-      const desired =
-        mode !== "clear" && session?.kind === "transit" && deps.isAvailable()
-          ? computeAlightAlert(session, now(), alightAlertCopy(session.locale), pending)
-          : null;
-
-      const held = pending.find(({ alertId }) => alertId === desired?.id);
-      const replace = alertHasChanged(held, desired);
-      // Suspended guidance may keep a confirmed backup, but must never arm a
-      // new one until the rider resumes. Cancel an obsolete time instead.
-      const keep = desired && (mode === "schedule" || !replace);
-      for (const { alertId } of pending) {
-        if (!keep || alertId !== desired.id) await scheduler.cancel(alertId);
-      }
-      if (!keep || !session) {
-        await forget();
-        return;
-      }
-
-      const { triggerAtMs } = desired;
-      const textChanged = held?.title !== desired.title || held.body !== desired.body;
-      if (mode === "schedule" && (replace || textChanged)) {
-        // Recheck after asynchronous cleanup. A copy change must never disarm
-        // an imminent or already delivering request, nor schedule one in the past.
-        if (triggerAtMs - now() >= MIN_LEAD_MS) await scheduler.schedule(desired);
-        else if (replace) {
-          if (held) await scheduler.cancel(held.alertId);
-          await forget();
+        if (current?.sessionId !== session?.sessionId) {
+          if (writtenId) await scheduler.cancel(writtenId);
           return;
         }
+        // A cancellation for a prior revision (e.g. arrival followed by undo)
+        // must yield to the new desired state. Recovery clear has no trip ID.
+        if (current?.revision !== session?.revision) {
+          if (sessionId === undefined) return;
+          clear = false;
+          continue;
+        }
+        const desired =
+          !clear && session?.kind === "transit" && deps.isAvailable()
+            ? computeAlightAlert(session, now(), alightAlertCopy(session.locale), pending)
+            : null;
+
+        const held = pending.find(({ alertId }) => alertId === desired?.id);
+        const replace = alertHasChanged(held, desired);
+        // Suspended guidance may keep a confirmed backup, but must never
+        // arm a new one until the rider resumes.
+        const canSchedule = deps.canSchedule();
+        let keep = desired && (canSchedule || !replace);
+        let mutated = false;
+        for (const { alertId } of pending) {
+          if (!keep || alertId !== desired?.id) {
+            await scheduler.cancel(alertId);
+            mutated = true;
+          }
+        }
+        if (!session) return;
+        if (
+          keep &&
+          desired &&
+          canSchedule &&
+          (replace || held?.title !== desired.title || held.body !== desired.body)
+        ) {
+          // A copy change must never disarm an imminent request.
+          if (
+            desired.triggerAtMs - now() >= MIN_LEAD_MS &&
+            deps.canSchedule() &&
+            deps.isAvailable()
+          ) {
+            await scheduler.schedule(desired);
+            writtenId = desired.id;
+            mutated = true;
+            if (!deps.canSchedule() || !deps.isAvailable()) {
+              await scheduler.cancel(desired.id);
+              keep = false;
+            }
+          } else if (replace) {
+            if (held) {
+              await scheduler.cancel(held.alertId);
+              mutated = true;
+            }
+            keep = false;
+          }
+        }
+        const receipt =
+          keep && desired
+            ? { alertId: desired.id, legIndex: desired.legIndex, triggerAtMs: desired.triggerAtMs }
+            : null;
+        const previous = recorded[0];
+        if (
+          !mutated &&
+          (receipt
+            ? recorded.length === 1 &&
+              previous?.state === "scheduled" &&
+              previous.alertId === receipt.alertId &&
+              previous.triggerAtMs === receipt.triggerAtMs &&
+              previous.legIndex === receipt.legIndex
+            : !recorded.length)
+        )
+          return;
+
+        if (await repository.replaceScheduledAlerts(session, receipt ? [receipt] : [], now()))
+          return;
+        if (sessionId === undefined) return;
+        clear = false;
+      } catch (error) {
+        if (session) await repository.replaceScheduledAlerts(session, [], now());
+        throw error;
       }
-      const previous = recorded[0];
-      if (
-        recorded.length === 1 &&
-        previous?.state === "scheduled" &&
-        previous.alertId === desired.id &&
-        previous.triggerAtMs === triggerAtMs &&
-        previous.legIndex === desired.legIndex
-      )
-        return;
-      await repository.replaceScheduledAlerts(
-        session.sessionId,
-        [{ alertId: desired.id, legIndex: desired.legIndex, triggerAtMs }],
-        now(),
-      );
-    } catch (error) {
-      // If the platform cannot confirm the request, never advertise it as armed.
-      // Retrying reads the pending requests again, even if a write was interrupted.
-      await forget();
-      throw error;
     }
+    // Never claim that a device request is armed when we couldn't confirm
+    // ownership. The next coordinator event will read Expo again.
+    if (sessionId) {
+      await repository.invalidateScheduledAlerts(sessionId);
+      if (writtenId && (await repository.loadActive(now()))?.sessionId !== sessionId) {
+        await scheduler.cancel(writtenId);
+        return;
+      }
+    }
+    throw new Error("Alert ownership changed during reconciliation");
   };
 
   return {
-    reconcile: (sessionId) => reconcile(sessionId, "schedule"),
-    verify: (sessionId) => reconcile(sessionId, "verify"),
-    cancelSession: (sessionId) => reconcile(sessionId, "clear"),
-    clear: () => reconcile(undefined, "clear"),
+    reconcile: (sessionId) => reconcile(sessionId, false),
+    cancelSession: (sessionId) => reconcile(sessionId, true),
+    clear: () => reconcile(undefined, true),
   };
 }
