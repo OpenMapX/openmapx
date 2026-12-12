@@ -51,7 +51,7 @@ import { OpsHostUpdateRequiredError } from "./runtime";
 import { agentLogLine } from "./service-files-at-start";
 import { renderCoordinatorCandidate } from "./service-pull-runtime";
 
-export function guardedGenerationServices(
+function guardedGenerationServices(
   configuration: coreServices.RenderConfigurationOptions,
   execFile: NonNullable<DockerRuntimeOptions["execFile"]>,
   { signal, emitLog }: OpsExecutionContext,
