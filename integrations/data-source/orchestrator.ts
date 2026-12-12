@@ -92,7 +92,10 @@ export function createDataSourceOrchestrator(ctx: HostIntegrationContext) {
   ): string {
     const filterHash = filters ? hashKey("f", filters) : "none";
     const optionsHash = options ? hashKey("o", options) : "none";
-    return `ds:map-context:${providerId}:${bboxCacheKey(bbox)}:${filterHash}:${optionsHash}`;
+    // A clipped edge doubles as the drawing cutoff. Reusing the search
+    // grid here turns the previous viewport's edge into a visible boundary.
+    const clip = hashKey("clip", [bbox.west, bbox.south, bbox.east, bbox.north]);
+    return `ds:map-context:${providerId}:${clip}:${filterHash}:${optionsHash}`;
   }
 
   return {

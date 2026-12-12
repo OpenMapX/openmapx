@@ -37,6 +37,19 @@ external streams and players load only after you allow external media. Offline
 or outdated cameras appear dimmed. External media has a different privacy
 boundary from an image fetched through the OpenMapX API.
 
+## Check rental areas
+
+When a bike, scooter or car operator publishes area rules, look under **Rental
+areas** in the results panel. Choose a rule to check where you can start, ride
+or return a vehicle. **At stations only** means you need to return it to a
+station. A missing rule or **Not specified** does not confirm permission.
+
+A rule marked **Entire map view** applies throughout the visible area for that
+operator. The map shows local zones with a light fill and outlines boundaries
+that continue beyond the screen. Select a zone or its boundary to read the
+rule, or select a station area to open the station. The switch hides the areas
+while keeping vehicle and station markers visible.
+
 ## Read road information
 
 The [Road conditions overlay](./map-layers.md) includes information about the

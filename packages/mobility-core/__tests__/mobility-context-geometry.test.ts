@@ -34,7 +34,13 @@ describe("mobility context geometry", () => {
     );
     expect(geometry?.type).toBe("MultiPolygon");
     expect(geometry?.coordinates[0]).toHaveLength(2);
-    expect(geometry?.coordinates[0]?.[0]?.[0]).toEqual([0, 0]);
+    expect(geometry?.coordinates[0]?.[0]).toEqual([
+      [0, 10],
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+    ]);
   });
 
   it("rejects malformed geometry without affecting other features", () => {
@@ -79,4 +85,46 @@ describe("mobility context geometry", () => {
       ]),
     ).toEqual({ zoneClass: "slow_zone", maximumSpeedKph: 10 });
   });
+});
+
+it("intersects a diagonal with the top edge before clamping to the corner", () => {
+  // The segment crosses x=0 above the box at (0,12), then y=10 at (2,10).
+  const geometry = normalizeAndClipMobilityGeometry(
+    {
+      type: "Polygon",
+      coordinates: [
+        [
+          [-2, 14],
+          [6, 6],
+          [6, 14],
+          [-2, 14],
+        ],
+      ],
+    },
+    bbox,
+  );
+  expect(geometry?.coordinates[0]).toContainEqual([2, 10]);
+  expect(geometry?.coordinates[0]).not.toContainEqual([0, 10]);
+});
+
+it("does not promote a hole to a service area or return a zone inside its own exclusion", () => {
+  const ring = [
+    [-1, -1],
+    [11, -1],
+    [11, 11],
+    [-1, 11],
+    [-1, -1],
+  ];
+  const outer = [
+    [-2, -2],
+    [12, -2],
+    [12, 12],
+    [-2, 12],
+    [-2, -2],
+  ];
+  for (const shell of [outer, [[1, "bad"]]]) {
+    expect(
+      normalizeAndClipMobilityGeometry({ type: "Polygon", coordinates: [shell, ring] }, bbox),
+    ).toBeNull();
+  }
 });
