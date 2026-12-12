@@ -278,13 +278,13 @@ export const SETTING_DEFS: readonly SettingDef[] = [
   {
     group: "map",
     subgroup: "osmQuery",
-    key: "osmQuery.publicFallback",
-    label: "Public Overpass fallback",
+    key: "osmQuery.allowPublicOverpass",
+    label: "Allow public Overpass API",
     description:
-      "If the self-hosted OSM query engines cannot answer, send the query to the public Overpass API (overpass-api.de, then overpass.kumi.systems). This sends map areas and search terms to those services and is listed in the privacy policy. Without any self-hosted engine, OpenMapX always uses the public Overpass API.",
+      "When no self-hosted OSM query engine is enabled or can answer, OpenMapX may send map areas and search terms to overpass-api.de and then overpass.kumi.systems. Turn this off to block both public services. OSM queries will then require a self-hosted engine or your own Overpass URL.",
     type: "boolean",
     env: true,
-    default: false,
+    default: true,
   },
   // Data-use policy
   {

@@ -22,10 +22,13 @@ a bounding box or hiking relations. It serves data rather than routing graphs
 or rendered tiles. A self-hosted instance has finite query resources too;
 removing public-server quotas does not make expensive queries unrestricted.
 
-Without a local endpoint, configured integrations can use public Overpass
-services. Review the relevant server's usage policy and availability before
-relying on it for application traffic. A local Overpass covers only the area
-and data timestamp you imported and maintained.
+By default, OpenMapX can send map areas and search terms to public Overpass
+when no local engine is enabled or can answer. To avoid public queries during
+imports or outages, turn off **Allow public Overpass API** under **Settings →
+Map → OSM queries**. The [OSM query settings](../install/configuration.md#osm-query-engines)
+also explain how to use your own Overpass URL. Harbour facilities always use
+a local engine. A local Overpass covers only the area and data timestamp you
+imported and maintained.
 
 ## What it powers
 

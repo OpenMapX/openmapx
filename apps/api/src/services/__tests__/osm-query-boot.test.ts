@@ -44,7 +44,7 @@ it("an unreadable OSM query setting at boot keeps the defaults and still starts 
       { serviceId: "regol-server", url: "http://openmapx-regol-server:8080" },
       { serviceId: "overpass", url: "http://openmapx-overpass:80" },
     ],
-    publicFallback: false,
+    allowPublicOverpass: false,
   });
 });
 
@@ -60,6 +60,6 @@ it("boot reads the settings before the registry's first apply", async () => {
       { serviceId: "overpass", url: "http://openmapx-overpass:80" },
       { serviceId: "regol-server", url: "http://openmapx-regol-server:8080" },
     ],
-    publicFallback: true,
+    allowPublicOverpass: true,
   });
 });

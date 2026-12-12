@@ -12,6 +12,7 @@ import {
   isOsmQueryEngineCoolingDown,
   markOsmQueryEngineUnavailable,
   type OverpassFallbackReason,
+  publicOverpassHost,
   reportOverpassFallback,
 } from "./fallback";
 import type { OverpassResponse } from "./types";
@@ -288,7 +289,7 @@ const PUBLIC_HOPS: readonly OverpassHop[] = [
 
 /**
  * Where a query goes, in order. With self-hosted engines: those not cooling
- * down, then, only when the operator opted in and the caller allows it, the
+ * down, then, only when the switch is on and the caller allows it, the
  * public instances not cooling down. When every engine cools down, the query
  * goes straight to the public leg if it may, and otherwise to the first
  * engine only, so a hung engine costs its full wait once a minute, not on
@@ -302,16 +303,16 @@ function overpassChain(state: OsmQueryEngineState, localOnly: boolean): Overpass
     const hops: OverpassHop[] = [];
     let skippedEngines: string[] = [];
     for (const hop of local) {
-      if (isOsmQueryEngineCoolingDown(hop.id)) {
+      if (isOsmQueryEngineCoolingDown(hop.id, hop.url)) {
         skippedEngines.push(hop.id);
       } else {
         hops.push({ ...hop, skippedEngines });
         skippedEngines = [];
       }
     }
-    if (!localOnly && state.selectionVerified && state.publicFallback) {
+    if (!localOnly && state.allowPublicOverpass) {
       for (const hop of PUBLIC_HOPS) {
-        if (isOsmQueryEngineCoolingDown(hop.id)) continue;
+        if (isOsmQueryEngineCoolingDown(hop.id, hop.url)) continue;
         hops.push({ ...hop, skippedEngines });
         skippedEngines = [];
       }
@@ -325,35 +326,17 @@ function overpassChain(state: OsmQueryEngineState, localOnly: boolean): Overpass
   return endpoint.source === "default" ? [...hops, ...PUBLIC_HOPS.slice(1)] : hops;
 }
 
-/** An in-flight query cannot establish that a different set of engines failed. */
-function mayDispatchPublicly(initial: OsmQueryEngineState): boolean {
-  const current = getOsmQueryEngineState();
-  return (
-    current.selectionVerified &&
-    (current.engines.length === 0 || current.publicFallback) &&
-    current.engines.length === initial.engines.length &&
-    current.engines.every(
-      ({ serviceId, url }, index) =>
-        serviceId === initial.engines[index]?.serviceId && url === initial.engines[index]?.url,
-    )
-  );
-}
-
 /**
  * Why `error` from `hop` lets the query move to `next`, or null when it
- * must not: unavailable and rate-limited move on; a busy local engine (the
+ * must not: unavailable and rate-limited move on; a busy dispatcher (the
  * `duplicate_query` page) only to another local engine; a 400 only when regol-server refused the query and
  * `next` is local Overpass. Redirects also stay local. None of these starts the
  * public leg. A 200 with a remark is an answer, and a timeout page or the
  * caller's abort is no reason to ask elsewhere.
  */
-function fallbackReason(
-  error: unknown,
-  hop: OverpassHop,
-  next: OverpassHop,
-): OverpassFallbackReason | null {
+function fallbackReason(error: unknown, next: OverpassHop): OverpassFallbackReason | null {
   if (error instanceof OverpassUnavailableError) {
-    return hop.local && isBusyPage(error) && !next.local ? null : "unavailable";
+    return isBusyPage(error) && !next.local ? null : "unavailable";
   }
   if (error instanceof OverpassRateLimitError) return "rate-limited";
   if (error instanceof OverpassRedirectError) return next.local ? "redirect" : null;
@@ -388,11 +371,17 @@ export async function overpassQuery(
   let localOnlyNow = false;
   let previous: { id: string; reason: OverpassFallbackReason; error: unknown } | undefined;
   for (const [index, hop] of hops.entries()) {
-    if (!hop.local && !mayDispatchPublicly(initial)) {
+    const isPublic = publicOverpassHost(hop.url) !== null;
+    if (isPublic && (options.localOnly || !getOsmQueryEngineState().allowPublicOverpass)) {
       throw previous?.error ?? new OverpassUnavailableError();
     }
     if (previous) reportOverpassFallback(previous.id, hop.id, previous.reason);
     for (const id of hop.skippedEngines ?? []) reportOverpassFallback(id, hop.id, "cooldown");
+    // Reporting calls application code. Recheck after it, with no callbacks or
+    // awaits between the decision and dispatch.
+    if (isPublic && !getOsmQueryEngineState().allowPublicOverpass) {
+      throw previous?.error ?? new OverpassUnavailableError();
+    }
     const budget = Math.min(OVERPASS_REQUEST_TIMEOUT_MS, deadline - Date.now());
     try {
       return await fetchOverpass(`${hop.url}/api/interpreter`, query, options, budget);
@@ -400,14 +389,15 @@ export async function overpassQuery(
       options.signal?.throwIfAborted();
       const cutShort = budget < OVERPASS_REQUEST_TIMEOUT_MS && hopTimeouts.has(error as object);
       if ((hopFailures.has(error as object) && !cutShort) || isOutagePage(error)) {
-        markOsmQueryEngineUnavailable(hop.id);
+        // The operator-only path never consults cooldowns and may carry credentials.
+        if (initial.engines.length) markOsmQueryEngineUnavailable(hop.id, hop.url);
       }
       // Only local Overpass may retry a query refused by regol, exactly once.
       if (previous?.reason === "unsupported-query") throw error;
       const next = hops[index + 1];
-      const reason = next ? fallbackReason(error, hop, next) : null;
+      const reason = next ? fallbackReason(error, next) : null;
       if (!next || !reason || (localOnlyNow && !next.local) || Date.now() >= deadline) throw error;
-      if (reason === "redirect" || (hop.local && isBusyPage(error))) {
+      if (reason === "redirect" || isBusyPage(error)) {
         localOnlyNow = true;
       }
       previous = { id: hop.id, reason, error };

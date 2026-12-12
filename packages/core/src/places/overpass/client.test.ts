@@ -205,7 +205,7 @@ describe("an answer that is Overpass's error page, not JSON", () => {
     await expect(answer(errorPage(DUPLICATE_QUERY))).rejects.not.toBeInstanceOf(SyntaxError);
   });
 
-  it("from the public server, tries the public mirror, as for a 504", async () => {
+  it("a busy page from a public server does not move on to another public server", async () => {
     vi.stubEnv("OVERPASS_URL", "");
     const fetchMock = vi
       .fn()
@@ -213,8 +213,8 @@ describe("an answer that is Overpass's error page, not JSON", () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ elements: [] })));
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(overpassQuery(QUERY)).resolves.toMatchObject({ elements: [] });
-    expect(fetchMock.mock.calls[1]?.[0]).toContain("kumi");
+    await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it("is a timeout or a rate limit when it says so, as the status or remark would", async () => {
@@ -300,7 +300,7 @@ const PUBLIC = "https://overpass-api.de/api/interpreter";
 const KUMI = "https://overpass.kumi.systems/api/interpreter";
 
 /** regol-server first, then overpass, as `auto` orders them. */
-function useEngines(publicFallback = false, ids = ["regol-server", "overpass"]): void {
+function useEngines(allowPublicOverpass = false, ids = ["regol-server", "overpass"]): void {
   const urls: Record<string, string> = {
     "regol-server": "http://openmapx-regol-server:8080",
     overpass: "http://openmapx-overpass:80",
@@ -309,7 +309,7 @@ function useEngines(publicFallback = false, ids = ["regol-server", "overpass"]):
   setOsmQueryEngineState({
     selectionVerified: true,
     engines: ids.map((serviceId) => ({ serviceId, url: urls[serviceId] ?? "" })),
-    publicFallback,
+    allowPublicOverpass,
   });
 }
 
@@ -337,7 +337,7 @@ describe("the engine chain", () => {
     [308, true],
   ] as const)(
     "never follows a %i across origins with fallback %s",
-    async (status, publicFallback) => {
+    async (status, allowPublicOverpass) => {
       const received: string[] = [];
       const target = await listen((req, res) => {
         received.push(req.method ?? "");
@@ -351,11 +351,11 @@ describe("the engine chain", () => {
         setOsmQueryEngineState({
           selectionVerified: true,
           engines: [{ serviceId: "overpass", url: local.url }],
-          publicFallback,
+          allowPublicOverpass,
         });
         await expect(overpassQuery(QUERY)).rejects.toThrow(`Overpass API error: ${status}`);
         expect(received).toEqual([]);
-        expect(isOsmQueryEngineCoolingDown("overpass")).toBe(false);
+        expect(isOsmQueryEngineCoolingDown("overpass", local.url)).toBe(false);
       } finally {
         local.close();
         target.close();
@@ -372,7 +372,9 @@ describe("the engine chain", () => {
     vi.stubGlobal("fetch", fetchMock);
     await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
     expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
-    expect(isOsmQueryEngineCoolingDown("regol-server")).toBe(false);
+    expect(isOsmQueryEngineCoolingDown("regol-server", "http://openmapx-regol-server:8080")).toBe(
+      false,
+    );
   });
 
   it.each([400, 429, 503])(
@@ -404,7 +406,7 @@ describe("the engine chain", () => {
         true,
         cooling ? ["regol-server", "overpass", "community"] : ["regol-server", "community"],
       );
-      if (cooling) markOsmQueryEngineUnavailable("overpass");
+      if (cooling) markOsmQueryEngineUnavailable("overpass", "http://openmapx-overpass:80");
       const fetchMock = vi.fn().mockResolvedValueOnce(regolRefusal()).mockResolvedValue(answered());
       vi.stubGlobal("fetch", fetchMock);
       await expect(overpassQuery(QUERY)).rejects.toThrow("Overpass API error: 400");
@@ -424,8 +426,80 @@ describe("the engine chain", () => {
     expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
   });
 
+  it.each([
+    "",
+    "https://overpass-api.de",
+    "http://OVERPASS-API.DE.:8080/api/interpreter",
+    "https://user:pass@overpass.kumi.systems:8443/path",
+  ])("blocks the default and public operator URLs with the switch off (%s)", async (url) => {
+    vi.stubEnv("OVERPASS_URL", url);
+    useEngines(false, []);
+    const dispatch = vi.fn(async () => answered());
+    vi.stubGlobal("fetch", dispatch);
+    await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("allows an operator instance even with an unverified empty selection and public access off", async () => {
+    vi.stubEnv("OVERPASS_URL", "https://maps.example.test");
+    setOsmQueryEngineState({ selectionVerified: false, engines: [], allowPublicOverpass: false });
+    const dispatch = vi.fn(async () => answered());
+    vi.stubGlobal("fetch", dispatch);
+    await overpassQuery(QUERY);
+    expect(urlsOf(dispatch)).toEqual(["https://maps.example.test/api/interpreter"]);
+  });
+
+  it("rechecks public access even after the reporter runs", async () => {
+    useEngines(true, ["overpass"]);
+    setOverpassFallbackReporter(() => useEngines(false, ["overpass"]));
+    const dispatch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValue(answered());
+    vi.stubGlobal("fetch", dispatch);
+    await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    expect(urlsOf(dispatch)).toEqual([OVERPASS]);
+  });
+
+  it.each([true, false])(
+    "a public host cannot masquerade as a local engine (localOnly %s)",
+    async (localOnly) => {
+      setOsmQueryEngineState({
+        selectionVerified: true,
+        engines: [{ serviceId: "overpass", url: "http://overpass.kumi.systems:80" }],
+        allowPublicOverpass: localOnly,
+      });
+      const dispatch = vi.fn(async () => answered());
+      vi.stubGlobal("fetch", dispatch);
+      await expect(overpassQuery(QUERY, { localOnly })).rejects.toBeInstanceOf(
+        OverpassUnavailableError,
+      );
+      expect(dispatch).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a late outage does not cool the replacement URL of the same engine", async () => {
+    useEngines(true, ["overpass"]);
+    const replacement = "http://openmapx-overpass:8181";
+    const dispatch = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        setOsmQueryEngineState({
+          selectionVerified: true,
+          engines: [{ serviceId: "overpass", url: replacement }],
+          allowPublicOverpass: true,
+        });
+        return new Response(null, { status: 503 });
+      })
+      .mockImplementation(async () => answered());
+    vi.stubGlobal("fetch", dispatch);
+    await overpassQuery(QUERY);
+    await overpassQuery(QUERY);
+    expect(urlsOf(dispatch)).toEqual([OVERPASS, PUBLIC, `${replacement}/api/interpreter`]);
+  });
+
   it.each([REGOL, PUBLIC])(
-    "stops before the next public hop if an engine joins during %s",
+    "keeps the public leg enabled if an engine joins during %s",
     async (stopAt) => {
       useEngines(true, ["regol-server"]);
       const fetchMock = vi.fn(async (url: string) => {
@@ -434,18 +508,18 @@ describe("the engine chain", () => {
       });
       vi.stubGlobal("fetch", fetchMock);
       await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
-      expect(urlsOf(fetchMock)).toEqual(stopAt === REGOL ? [REGOL] : [REGOL, PUBLIC]);
+      expect(urlsOf(fetchMock)).toEqual([REGOL, PUBLIC, KUMI]);
     },
   );
 
-  it.each([REGOL, PUBLIC])("rechecks the opt-in after an in-flight 503 from %s", async (stopAt) => {
+  it.each([REGOL, PUBLIC])("rechecks the switch after an in-flight 503 from %s", async (stopAt) => {
     useEngines(true, ["regol-server"]);
     const fetchMock = vi.fn(async (url: string) => {
       if (url === stopAt)
         setOsmQueryEngineState({
           selectionVerified: true,
           engines: [{ serviceId: "regol-server", url: "http://openmapx-regol-server:8080" }],
-          publicFallback: false,
+          allowPublicOverpass: false,
         });
       return new Response(null, { status: 503 });
     });
@@ -468,7 +542,9 @@ describe("the engine chain", () => {
     await overpassQuery(QUERY);
     expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
     expect(reporter).toHaveBeenCalledWith("regol-server", "overpass", "unavailable");
-    expect(isOsmQueryEngineCoolingDown("regol-server")).toBe(true);
+    expect(isOsmQueryEngineCoolingDown("regol-server", "http://openmapx-regol-server:8080")).toBe(
+      true,
+    );
 
     await overpassQuery(QUERY);
     expect(urlsOf(fetchMock)[2]).toBe(OVERPASS);
@@ -488,7 +564,9 @@ describe("the engine chain", () => {
     vi.stubGlobal("fetch", fetchMock);
     await overpassQuery(QUERY);
     expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
-    expect(isOsmQueryEngineCoolingDown("regol-server")).toBe(true);
+    expect(isOsmQueryEngineCoolingDown("regol-server", "http://openmapx-regol-server:8080")).toBe(
+      true,
+    );
 
     clearOsmQueryEngineCooldowns();
     fetchMock
@@ -497,7 +575,9 @@ describe("the engine chain", () => {
       .mockResolvedValueOnce(answered());
     await overpassQuery(QUERY);
     expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
-    expect(isOsmQueryEngineCoolingDown("regol-server")).toBe(false);
+    expect(isOsmQueryEngineCoolingDown("regol-server", "http://openmapx-regol-server:8080")).toBe(
+      false,
+    );
   });
 
   it("moves on from an error page that says unavailable without cooling the engine down", async () => {
@@ -509,7 +589,9 @@ describe("the engine chain", () => {
     vi.stubGlobal("fetch", fetchMock);
     await overpassQuery(QUERY);
     expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
-    expect(isOsmQueryEngineCoolingDown("regol-server")).toBe(false);
+    expect(isOsmQueryEngineCoolingDown("regol-server", "http://openmapx-regol-server:8080")).toBe(
+      false,
+    );
   });
 
   it("a regol-server 400 moves on to a local overpass but never to the public leg", async () => {
@@ -576,10 +658,12 @@ describe("the engine chain", () => {
       "AbortError",
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(isOsmQueryEngineCoolingDown("regol-server")).toBe(false);
+    expect(isOsmQueryEngineCoolingDown("regol-server", "http://openmapx-regol-server:8080")).toBe(
+      false,
+    );
   });
 
-  it("no_public_hop_without_opt_in", async () => {
+  it("never goes public with the switch off", async () => {
     useEngines(false);
     const fetchMock = vi.fn().mockImplementation(async () => new Response(null, { status: 503 }));
     vi.stubGlobal("fetch", fetchMock);
@@ -641,8 +725,10 @@ describe("the engine chain", () => {
       [REGOL, 35_000],
       [OVERPASS, 10_000],
     ]);
-    expect(isOsmQueryEngineCoolingDown("regol-server")).toBe(true);
-    expect(isOsmQueryEngineCoolingDown("overpass")).toBe(false);
+    expect(isOsmQueryEngineCoolingDown("regol-server", "http://openmapx-regol-server:8080")).toBe(
+      true,
+    );
+    expect(isOsmQueryEngineCoolingDown("overpass", "http://openmapx-overpass:80")).toBe(false);
 
     for (const _query of [2, 3]) {
       fetchMock.mockClear();
@@ -698,8 +784,10 @@ describe("the engine chain", () => {
     await vi.advanceTimersByTimeAsync(35_000);
     await first;
     expect(urlsOf(fetchMock)).toEqual([OVERPASS, REGOL]);
-    expect(isOsmQueryEngineCoolingDown("overpass")).toBe(true);
-    expect(isOsmQueryEngineCoolingDown("regol-server")).toBe(true);
+    expect(isOsmQueryEngineCoolingDown("overpass", "http://openmapx-overpass:80")).toBe(true);
+    expect(isOsmQueryEngineCoolingDown("regol-server", "http://openmapx-regol-server:8080")).toBe(
+      true,
+    );
 
     fetchMock.mockClear();
     const second = expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
@@ -722,7 +810,7 @@ describe("the engine chain", () => {
     await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
     expect(urlsOf(fetchMock)).toEqual([OVERPASS, OVERPASS]);
     expect(reporter).not.toHaveBeenCalled();
-    expect(isOsmQueryEngineCoolingDown("overpass")).toBe(false);
+    expect(isOsmQueryEngineCoolingDown("overpass", "http://openmapx-overpass:80")).toBe(false);
 
     // Busy regol-server, then an unavailable overpass: still no public leg.
     useEngines(true);
@@ -749,7 +837,7 @@ describe("the engine chain", () => {
     vi.stubGlobal("fetch", fetchMock);
     await expect(overpassQuery(QUERY)).resolves.toMatchObject({ elements: [] });
     expect(urlsOf(fetchMock)).toEqual([OVERPASS, PUBLIC]);
-    expect(isOsmQueryEngineCoolingDown("overpass")).toBe(true);
+    expect(isOsmQueryEngineCoolingDown("overpass", "http://openmapx-overpass:80")).toBe(true);
   });
 
   it("a hop cut short by the chain deadline still cools down when it fails for another reason", async () => {
@@ -769,13 +857,13 @@ describe("the engine chain", () => {
     await vi.advanceTimersByTimeAsync(35_000);
     await result;
     expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
-    expect(isOsmQueryEngineCoolingDown("overpass")).toBe(true);
+    expect(isOsmQueryEngineCoolingDown("overpass", "http://openmapx-overpass:80")).toBe(true);
   });
 
   it("without engines no chain deadline applies: kumi keeps its full 35 s", async () => {
     vi.useFakeTimers();
     vi.stubEnv("OVERPASS_URL", "");
-    setOsmQueryEngineState({ selectionVerified: true, engines: [], publicFallback: false });
+    setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
     const budgets: Array<[string, number]> = [];
     const fetchMock = vi.fn((url: string, init: RequestInit) => {
       const started = Date.now();
@@ -849,7 +937,7 @@ describe("the engine chain", () => {
     );
     expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
 
-    setOsmQueryEngineState({ selectionVerified: true, engines: [], publicFallback: true });
+    setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
     fetchMock.mockClear();
     await expect(overpassQuery(QUERY, { localOnly: true })).rejects.toBeInstanceOf(
       OverpassUnavailableError,
@@ -859,7 +947,7 @@ describe("the engine chain", () => {
   });
 
   it("no engines keeps the existing resolution, kumi only for source default", async () => {
-    setOsmQueryEngineState({ selectionVerified: true, engines: [], publicFallback: true });
+    setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
     const fetchMock = vi.fn().mockImplementation(async () => new Response(null, { status: 503 }));
     vi.stubGlobal("fetch", fetchMock);
 

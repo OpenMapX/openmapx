@@ -190,18 +190,29 @@ function SettingField({
   const unreadableText = setting.secret ? text.unreadableSecret : text.invalidStoredValue;
 
   if (setting.type === "boolean") {
-    return (
+    const disclosure = setting.key === "osmQuery.allowPublicOverpass" && setting.description;
+    const descriptionId = disclosure ? `setting-${setting.key}-description` : undefined;
+    const control = (
       <FormControlLabel
         control={
           <Switch
             checked={Boolean(value)}
             onChange={(e) => onChange(e.target.checked)}
             disabled={disabled}
+            slotProps={{ input: { "aria-describedby": descriptionId } }}
             size="small"
           />
         }
         label={setting.label}
       />
+    );
+    return disclosure ? (
+      <Stack>
+        {control}
+        <FormHelperText id={descriptionId}>{disclosure}</FormHelperText>
+      </Stack>
+    ) : (
+      control
     );
   }
 

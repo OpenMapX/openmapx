@@ -1,5 +1,8 @@
 import { services } from "@openmapx/core/server";
-import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
+import {
+  parseOsmQueryEngineSeed,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/platform-endpoints";
 import { resolveSettingValues } from "./settings";
 
 let readRegistry:
@@ -16,48 +19,87 @@ let readRegistry:
 export function setOsmQueryRegistryReader(reader: NonNullable<typeof readRegistry>): void {
   readRegistry = reader;
 }
-let settings = { primaryEngine: "auto", publicFallback: false };
+let settings = { primaryEngine: "auto", allowPublicOverpass: false };
 
 let refreshVersion = 0;
 let pendingOptOuts = 0;
+let uncertainOptOut: symbol | undefined;
 
-/** A write can commit before the caller learns its outcome. Hold the opt-out
- * across concurrent refreshes until we can reread committed rows. */
-export function suspendOsmQueryPublicFallback(): () => void {
-  pendingOptOuts++;
-  recomputeOsmQueryEngineState();
-  return () => {
-    pendingOptOuts--;
-  };
+/**
+ * An ordinary SELECT can still see the previous row after a lost COMMIT
+ * acknowledgement. Only a later successful upsert of the same key serializes
+ * with that transaction. Never let an overlapping save clear a newer hold.
+ */
+export async function withOsmQuerySettingsWrite<T>(
+  changes: Readonly<Record<string, unknown>>,
+  save: () => Promise<T>,
+  outcome: (result: T) => "committed" | "conflict" | "unknown",
+  warn: (error: unknown) => void,
+): Promise<T> {
+  if (!Object.keys(changes).some((key) => key.startsWith("osmQuery."))) return save();
+  const permission = changes["osmQuery.allowPublicOverpass"];
+  const previousHold = uncertainOptOut;
+  if (permission === false) {
+    pendingOptOuts++;
+    recomputeOsmQueryEngineState();
+  }
+  let saved: ReturnType<typeof outcome> = "unknown";
+  try {
+    const result = await save();
+    saved = outcome(result);
+    return result;
+  } finally {
+    if (permission === false) {
+      pendingOptOuts--;
+      if (saved === "unknown") uncertainOptOut = Symbol();
+    }
+    if (
+      typeof permission === "boolean" &&
+      saved === "committed" &&
+      previousHold === uncertainOptOut
+    )
+      uncertainOptOut = undefined;
+    // Reload even on a host failure after SQL commit. A failed read closes
+    // public access without masking the original write outcome.
+    try {
+      await loadOsmQuerySettings();
+    } catch (error) {
+      warn(error);
+    }
+  }
 }
 
 /** Close the public leg immediately. Only the newest successful snapshot can reopen it. */
 export async function loadOsmQuerySettings(): Promise<void> {
   const version = ++refreshVersion;
-  settings.publicFallback = false;
+  settings.allowPublicOverpass = false;
   recomputeOsmQueryEngineState();
-  const values = await resolveSettingValues(["osmQuery.primaryEngine", "osmQuery.publicFallback"]);
+  const values = await resolveSettingValues([
+    "osmQuery.primaryEngine",
+    "osmQuery.allowPublicOverpass",
+  ]);
   if (version !== refreshVersion) return;
   settings = {
     primaryEngine: values["osmQuery.primaryEngine"] as string,
-    publicFallback: values["osmQuery.publicFallback"] === true,
+    allowPublicOverpass: values["osmQuery.allowPublicOverpass"] === true,
   };
   recomputeOsmQueryEngineState();
 }
 
 export function recomputeOsmQueryEngineState(): void {
   const registry = readRegistry?.();
-  if (!registry) return;
+  const seed = registry ? registry.engineSeed : parseOsmQueryEngineSeed(process.env);
   setOsmQueryEngineState(
     services.osmQueryEngineStateFor(
-      registry.services,
-      registry.appliedIds,
+      registry?.services ?? [],
+      registry?.appliedIds ?? new Set(seed?.map(({ serviceId }) => serviceId)),
       {
         ...settings,
-        selectionVerified: registry.selectionVerified,
-        publicFallback: settings.publicFallback && pendingOptOuts === 0,
+        selectionVerified: registry?.selectionVerified ?? false,
+        allowPublicOverpass:
+          settings.allowPublicOverpass && pendingOptOuts === 0 && !uncertainOptOut,
       },
-      registry.engineSeed,
+      seed,
     ),
   );
 }

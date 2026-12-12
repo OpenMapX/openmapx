@@ -1,10 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { appLogger } from "../services/app-logger";
 import { invalidateDataUsePolicy, refreshDataUsePolicy } from "../services/data-use-policy";
-import {
-  loadOsmQuerySettings,
-  suspendOsmQueryPublicFallback,
-} from "../services/osm-query-engine-state";
+import { withOsmQuerySettingsWrite } from "../services/osm-query-engine-state";
 import { assertSecretsConfigured } from "../services/secrets";
 import {
   isSecretSetting,
@@ -72,24 +69,13 @@ export async function adminSettingsRoute(app: FastifyInstance) {
       }
     }
 
-    // The transaction may commit even if the acknowledgement is lost.
-    const resume = toWrite.some(
-      ({ key, value }) => key === "osmQuery.publicFallback" && value === false,
-    )
-      ? suspendOsmQueryPublicFallback()
-      : undefined;
-    try {
-      await saveSystemSettings(toWrite, adminSession.user.id);
-    } finally {
-      resume?.();
-      if (toWrite.some(({ key }) => key.startsWith("osmQuery."))) {
-        try {
-          await loadOsmQuerySettings();
-        } catch (error) {
-          request.log.warn({ err: error }, "OSM query settings could not be reloaded after saving");
-        }
-      }
-    }
+    await withOsmQuerySettingsWrite(
+      Object.fromEntries(toWrite.map(({ key, value }) => [key, value])),
+      () => saveSystemSettings(toWrite, adminSession.user.id),
+      () => "committed",
+      (error) =>
+        request.log.warn({ err: error }, "OSM query settings could not be reloaded after saving"),
+    );
 
     await writeAuditLog({
       actorId: adminSession.user.id,

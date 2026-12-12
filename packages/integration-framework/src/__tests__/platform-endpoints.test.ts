@@ -40,7 +40,7 @@ it("harness and bridge resolve capability endpoints from the holder without requ
   setOsmQueryEngineState({
     selectionVerified: true,
     engines: [{ serviceId: "regol-server", url: "http://openmapx-regol-server:8080" }],
-    publicFallback: false,
+    allowPublicOverpass: false,
   });
   try {
     const required = vi.fn(() => ({ url: "http://stale", enabled: true }));

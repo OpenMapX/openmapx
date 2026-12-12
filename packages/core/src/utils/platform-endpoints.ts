@@ -1,4 +1,4 @@
-import { isOsmQueryEngineCoolingDown } from "../places/overpass/fallback";
+import { isOsmQueryEngineCoolingDown, publicOverpassHost } from "../places/overpass/fallback";
 
 export {
   isOsmQueryEngineCoolingDown,
@@ -123,11 +123,15 @@ export function resolvePlatformEndpoint(
     const suffix = definition.routeSuffix;
     return suffix && trimmed.endsWith(suffix) ? trimmed.slice(0, -suffix.length) : trimmed;
   };
-  if (definition.capability) {
-    const { engines, selectionVerified } = getOsmQueryEngineState(env);
-    const engine = engines.find((e) => !isOsmQueryEngineCoolingDown(e.serviceId)) ?? engines[0];
-    if (engine) return { url: base(engine.url), source: "service" };
-    if (!selectionVerified) return null;
+  const state = definition.capability ? getOsmQueryEngineState(env) : null;
+  if (state) {
+    const { engines } = state;
+    const engine =
+      engines.find((e) => !isOsmQueryEngineCoolingDown(e.serviceId, e.url)) ?? engines[0];
+    if (engine) {
+      if (!state.allowPublicOverpass && publicOverpassHost(engine.url)) return null;
+      return { url: base(engine.url), source: "service" };
+    }
   }
   // Once the registry owns the engine list, an operator URL equal to a seed
   // engine's internal URL is the render-baked first engine (`selection.ts`),
@@ -149,7 +153,10 @@ export function resolvePlatformEndpoint(
     [definition.publicDefault, "default"],
   ];
   for (const [value, source] of candidates) {
-    if (typeof value === "string" && value.trim()) return { url: base(value), source };
+    if (typeof value !== "string" || !value.trim()) continue;
+    const url = base(value);
+    if (state && !state.allowPublicOverpass && publicOverpassHost(url)) return null;
+    return { url, source };
   }
   return null;
 }
@@ -160,7 +167,7 @@ export type OsmQueryEngineState = {
   engines: OsmQueryEngine[];
   /** A render-time seed alone cannot establish that no other engine is enabled. */
   selectionVerified: boolean;
-  publicFallback: boolean;
+  allowPublicOverpass: boolean;
 };
 let osmQueryEngineState: OsmQueryEngineState | null = null;
 
@@ -200,6 +207,7 @@ export function getOsmQueryEngineState(
   env: Record<string, string | undefined> = process.env,
 ): OsmQueryEngineState {
   if (osmQueryEngineState) return osmQueryEngineState;
+  const permission = env.OSM_QUERY_ALLOW_PUBLIC_OVERPASS?.trim();
   const ports = new Map(parseOsmQueryEngineSeed(env).map((e) => [e.serviceId, e.port]));
   return {
     // Standalone clients have no applied selection. A rendered API always
@@ -209,6 +217,6 @@ export function getOsmQueryEngineState(
       serviceId,
       url: `http://${serviceNetworkAlias(serviceId)}:${ports.get(serviceId)}`,
     })),
-    publicFallback: false,
+    allowPublicOverpass: !permission || permission === "true" || permission === "1",
   };
 }

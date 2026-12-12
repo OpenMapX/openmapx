@@ -367,7 +367,7 @@ describe("/harbor/:id", () => {
     setOsmQueryEngineState({
       selectionVerified: true,
       engines: [{ serviceId: "overpass", url: "https://overpass.test" }],
-      publicFallback: false,
+      allowPublicOverpass: false,
     });
     const cache = createFencedMemoryCache();
     const ctx = createMockIntegrationContext({ cache });
@@ -403,7 +403,7 @@ describe("/harbor/:id", () => {
     setOsmQueryEngineState({
       selectionVerified: true,
       engines: [{ serviceId: "overpass", url: "https://overpass.test" }],
-      publicFallback: false,
+      allowPublicOverpass: false,
     });
     overpassQuery.mockReset();
     loadStations.mockReset().mockResolvedValue([farStation]);
@@ -466,7 +466,7 @@ describe("/harbor/:id", () => {
     setOsmQueryEngineState({
       selectionVerified: true,
       engines: [{ serviceId: "overpass", url: "https://overpass.test" }],
-      publicFallback: false,
+      allowPublicOverpass: false,
     });
     overpassQuery.mockReset();
     loadStations.mockReset().mockResolvedValue([farStation]);

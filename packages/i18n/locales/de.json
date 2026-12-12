@@ -5681,7 +5681,7 @@
     "activeBinding": "Aktiv: {binding}",
     "applySavedBinding": "Gespeicherte Zuordnung anwenden",
     "noInstalledServicesProvideThis": "Kein installierter Dienst bietet diese Fähigkeit",
-    "platformOrderedCapability": "OpenMapX verwendet die aktivierten OSM-Abfrage-Engines in der unter Einstellungen → Karte → OSM-Abfragen festgelegten Reihenfolge. Ohne eigene Engine nutzen Funktionen, die externe Abfragen zulassen, die konfigurierte Overpass-URL oder standardmäßig die öffentliche Overpass-API. Für die Abfrage von Hafeneinrichtungen ist eine selbst gehostete Engine erforderlich.",
+    "platformOrderedCapability": "OpenMapX nutzt die aktivierten OSM-Abfrage-Engines in der Reihenfolge unter Einstellungen → Karte → OSM-Abfragen. „Öffentliche Overpass-API erlauben“ ist standardmäßig eingeschaltet. Damit darf OpenMapX öffentliche Dienste nutzen, wenn keine Engine aktiviert ist oder antworten kann. Eine eigene Overpass-URL funktioniert auch ohne Engine. Hafeneinrichtungen erfordern eine selbst gehostete Engine.",
     "openOsmQuerySettings": "OSM-Abfrage-Einstellungen öffnen",
     "requiredServices": "Erforderliche Dienste",
     "bindingSavedAndActive": "Zuordnung gespeichert und aktiv.",
@@ -6693,7 +6693,7 @@
       },
       "osmQuery": {
         "label": "OSM-Abfragen",
-        "description": "Wohin OpenStreetMap-Abfragen gehen: die Reihenfolge der aktivierten selbst gehosteten Engines und ob die öffentliche Overpass-API als letzte Möglichkeit dient."
+        "description": "Lege die Reihenfolge der lokalen Engines fest und entscheide, ob Abfragen die öffentliche Overpass-API erreichen dürfen."
       }
     },
     "transfer": {
@@ -6921,9 +6921,9 @@
           "label": "Primäre OSM-Abfrage-Engine",
           "description": "Ordnet nur aktivierte Engines. Auto bevorzugt regol-server, dann Overpass. Eine deaktivierte Engine zu wählen wirkt wie Auto."
         },
-        "publicFallback": {
-          "label": "Öffentliche Overpass-API als Ersatz",
-          "description": "Können die selbst gehosteten OSM-Abfrage-Engines nicht antworten, geht die Abfrage an die öffentliche Overpass-API (overpass-api.de, dann overpass.kumi.systems). Dabei werden Kartenausschnitte und Suchbegriffe an diese Dienste übermittelt; das steht in der Datenschutzerklärung. Ohne selbst gehostete Engine verwendet OpenMapX immer die öffentliche Overpass-API."
+        "allowPublicOverpass": {
+          "label": "Öffentliche Overpass-API erlauben",
+          "description": "Wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann, darf OpenMapX Kartenausschnitte und Suchbegriffe an overpass-api.de und danach an overpass.kumi.systems senden. Schalte diese Option aus, um beide öffentlichen Dienste zu sperren. OSM-Abfragen benötigen dann eine selbst gehostete Engine oder deine eigene Overpass-URL."
         }
       },
       "dataUse": {

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   load: vi.fn(),
   persist: vi.fn(),
   warn: vi.fn(),
+  allow: false,
 }));
 vi.mock("../../account/auth-policy", () => ({ authPolicyKeys: [] }));
 vi.mock("../../process-logger", () => ({ processLogger: { warn: mocks.warn } }));
@@ -46,7 +47,10 @@ vi.mock("./staging", () => ({
     value: {
       expectedCurrentRevisionId: null,
       overlay: { changes: [] },
-      settings: { "osmQuery.primaryEngine": "overpass", "osmQuery.publicFallback": false },
+      settings: {
+        "osmQuery.primaryEngine": "overpass",
+        "osmQuery.allowPublicOverpass": mocks.allow,
+      },
     },
   }),
 }));
@@ -72,13 +76,17 @@ beforeEach(async () => {
   }));
   mocks.load
     .mockReset()
-    .mockResolvedValue({ "osmQuery.primaryEngine": "auto", "osmQuery.publicFallback": true });
-  await loadOsmQuerySettings();
+    .mockResolvedValue({ "osmQuery.primaryEngine": "auto", "osmQuery.allowPublicOverpass": true });
+  mocks.allow = true;
+  mocks.persist.mockResolvedValue({ saved: "committed", application: { outcome: "failed" } });
+  await runConfigurationMigration(jobContext(), input);
+  mocks.allow = false;
   recomputeOsmQueryEngineState();
-  expect(getOsmQueryEngineState().publicFallback).toBe(true);
-  mocks.load
-    .mockClear()
-    .mockResolvedValue({ "osmQuery.primaryEngine": "overpass", "osmQuery.publicFallback": false });
+  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(true);
+  mocks.load.mockClear().mockResolvedValue({
+    "osmQuery.primaryEngine": "overpass",
+    "osmQuery.allowPublicOverpass": false,
+  });
   mocks.persist.mockReset();
   mocks.warn.mockReset();
 });
@@ -116,7 +124,7 @@ it("refreshes committed OSM settings even when later host application fails", as
       kind: "migration",
     }),
   ).rejects.toThrow("host apply failed");
-  expect(getOsmQueryEngineState().publicFallback).toBe(false);
+  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
 });
 
 it("a failed settings refresh does not fail a migration that persisted", async () => {
@@ -128,7 +136,7 @@ it("a failed settings refresh does not fail a migration that persisted", async (
   await expect(runConfigurationMigration(jobContext(), input)).resolves.toMatchObject({
     value: { outcome: "partial" },
   });
-  expect(getOsmQueryEngineState().publicFallback).toBe(false);
+  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
   expect(mocks.warn).toHaveBeenCalledOnce();
 });
 
@@ -141,8 +149,32 @@ it("a failed settings refresh does not mask the error persisting raised", async 
 it("an imported opt-out blocks public fallback while host apply is still pending", async () => {
   mocks.persist.mockImplementation(async () => {
     recomputeOsmQueryEngineState();
-    expect(getOsmQueryEngineState().publicFallback).toBe(false);
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
     return { saved: "committed", application: { outcome: "failed" } };
   });
   await runConfigurationMigration(jobContext(), input);
 });
+
+it.each(["throw", "unknown", "unchanged"])(
+  "an ambiguous import (%s) cannot reopen public access from the old row",
+  async (failure) => {
+    mocks.load.mockResolvedValue({
+      "osmQuery.primaryEngine": "auto",
+      "osmQuery.allowPublicOverpass": true,
+    });
+    if (failure === "throw") {
+      mocks.persist.mockRejectedValue(new Error("lost acknowledgement"));
+      await expect(runConfigurationMigration(jobContext(), input)).rejects.toThrow(
+        "lost acknowledgement",
+      );
+    } else {
+      mocks.persist.mockResolvedValue({ saved: failure, application: { outcome: "unknown" } });
+      await expect(runConfigurationMigration(jobContext(), input)).rejects.toMatchObject({
+        reason: "recovery_required",
+      });
+    }
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
+    await loadOsmQuerySettings();
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
+  },
+);

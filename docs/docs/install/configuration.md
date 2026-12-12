@@ -937,8 +937,23 @@ regol-server before Overpass), `overpass` or `regol-server`. Choosing a disabled
 engine behaves like `auto`. The setting is also available as
 `osmQuery.primaryEngine` in the map settings.
 
-`OSM_QUERY_PUBLIC_FALLBACK` (`false` by default), also `osmQuery.publicFallback`,
-allows queries that no self-hosted engine could answer to reach overpass-api.de,
-then overpass.kumi.systems. This sends map areas and search terms to those
-services and is disclosed in the privacy policy. Without a self-hosted engine,
-the existing `OVERPASS_URL` or public default applies regardless of this setting.
+`OSM_QUERY_ALLOW_PUBLIC_OVERPASS` controls **Allow public Overpass API**
+(`osmQuery.allowPublicOverpass`) under **Settings → Map → OSM queries**.
+It defaults to `true`. A value set through the environment overrides the admin
+setting.
+
+- With local engines enabled, OpenMapX tries them in order. When none can
+  answer, eligible queries may send map areas and search terms to
+  overpass-api.de and then overpass.kumi.systems.
+- Without a local engine, OpenMapX uses `OVERPASS_URL` if set. Otherwise it
+  uses overpass-api.de and can retry at overpass.kumi.systems. The API
+  container normally sets `OVERPASS_URL` to `https://overpass-api.de`, so
+  this path uses just that host.
+- Set the switch to `false` to block both public hosts, even if named in
+  `OVERPASS_URL`. Your own Overpass instance at another host is still allowed
+  when no engine is enabled. Without either, OSM queries are unavailable.
+  Harbour facilities always require a local engine.
+
+If a save or import that disables public access loses its acknowledgement,
+OpenMapX keeps public access suspended. Save the switch again successfully
+or restart the API to reload the setting.

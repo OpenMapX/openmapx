@@ -49,7 +49,7 @@ it("shows the platform's engine order for osm-query instead of a binding picker"
   );
   expect(
     await screen.findByText(
-      "OpenMapX uses every enabled OSM query engine in the platform's order, set in Settings → Map → OSM queries. Without an engine, features that allow external queries use the configured Overpass URL or, by default, the public Overpass API. Harbour facilities require a self-hosted engine.",
+      /Allow public Overpass API.*on by default.*Harbour facilities require a self-hosted engine/i,
     ),
   ).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Open OSM query settings" })).toHaveAttribute(

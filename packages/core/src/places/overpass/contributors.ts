@@ -1,4 +1,5 @@
 import { type Attribution, OPENSTREETMAP_ATTRIBUTION } from "@openmapx/mobility-core/attribution";
+import { publicOverpassHost } from "./fallback";
 
 const OSM_CREDIT =
   '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>';
@@ -10,7 +11,7 @@ const OSM_CREDIT =
  * OpenStreetMap. Captured before the request, never read from upstream JSON.
  */
 export function overpassContributors(url: string): readonly Attribution[] {
-  const host = new URL(url).hostname;
+  const host = publicOverpassHost(url);
   if (host === "overpass-api.de") {
     return [
       {

@@ -4,15 +4,25 @@
  */
 const COOLDOWN_MS = 60_000;
 const unavailableUntil = new Map<string, number>();
-export function markOsmQueryEngineUnavailable(serviceId: string): void {
-  unavailableUntil.set(serviceId, Date.now() + COOLDOWN_MS);
+
+/** Match the actual destination, including operator overrides and absolute DNS names. */
+export function publicOverpassHost(url: string): string | null {
+  const host = URL.parse(url)?.hostname.toLowerCase().replace(/\.+$/, "");
+  return host === "overpass-api.de" || host === "overpass.kumi.systems" ? host : null;
 }
-export function isOsmQueryEngineCoolingDown(serviceId: string): boolean {
-  const until = unavailableUntil.get(serviceId);
-  if (until === undefined) return false;
-  if (until > Date.now()) return true;
-  unavailableUntil.delete(serviceId);
-  return false;
+
+function cooldownKey(serviceId: string, url: string): string {
+  return `${serviceId}\0${url}`;
+}
+
+export function markOsmQueryEngineUnavailable(serviceId: string, url: string): void {
+  const now = Date.now();
+  // Retired URLs may never be looked up again.
+  for (const [key, until] of unavailableUntil) if (until <= now) unavailableUntil.delete(key);
+  unavailableUntil.set(cooldownKey(serviceId, url), now + COOLDOWN_MS);
+}
+export function isOsmQueryEngineCoolingDown(serviceId: string, url: string): boolean {
+  return (unavailableUntil.get(cooldownKey(serviceId, url)) ?? 0) > Date.now();
 }
 /** Tests only: forget every cooldown. */
 export function clearOsmQueryEngineCooldowns(): void {

@@ -55,7 +55,7 @@ describe("resolvePlatformEndpoint", () => {
         source: "service",
       });
       // The only engine was disabled in-process.
-      setOsmQueryEngineState({ selectionVerified: true, engines: [], publicFallback: false });
+      setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
       expect(resolvePlatformEndpoint("overpass", {}, baked)).toEqual({
         url: "https://overpass-api.de",
         source: "default",

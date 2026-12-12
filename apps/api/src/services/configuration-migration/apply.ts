@@ -11,7 +11,7 @@ import {
 } from "../administrative-configuration-writer-owner";
 import { withConfigurationCommitParticipant } from "../configuration-commit-participant";
 import type { JobContext } from "../job-runner";
-import { loadOsmQuerySettings, suspendOsmQueryPublicFallback } from "../osm-query-engine-state";
+import { withOsmQuerySettingsWrite } from "../osm-query-engine-state";
 import {
   discardStagedMigrationPreview,
   persistAndApplyProspectiveConfiguration,
@@ -137,34 +137,26 @@ export async function runConfigurationMigration(ctx: JobContext, input: Migratio
             signal: ctx.signal,
           });
           const osmSettings = stage.kind === "migration" ? (plan as MigrationPlan).settings : {};
-          const receipt = await (async () => {
-            const resume =
-              osmSettings["osmQuery.publicFallback"] === false
-                ? suspendOsmQueryPublicFallback()
-                : undefined;
-            try {
-              return await persistAndApplyProspectiveConfiguration(candidate, {
+          const receipt = await withOsmQuerySettingsWrite(
+            osmSettings,
+            () =>
+              persistAndApplyProspectiveConfiguration(candidate, {
                 coordinatorMode: scope.overlay.coordinatorMode,
                 signal: ctx.signal,
-              });
-            } finally {
-              // SQL may have committed even if the later host apply fails. Read only
-              // committed values here, never from inside the participant transaction.
-              resume?.();
-              if (Object.keys(osmSettings).some((key) => key.startsWith("osmQuery."))) {
-                // A failed refresh neither fails a persisted migration nor
-                // masks the error persisting raised; the last order stands.
-                try {
-                  await loadOsmQuerySettings();
-                } catch (error) {
-                  processLogger.warn(
-                    { err: error },
-                    "OSM query settings could not be reloaded after the configuration migration",
-                  );
-                }
-              }
-            }
-          })();
+              }),
+            // Settings-only migrations can have no versioned overlay rows.
+            ({ saved, application }) =>
+              application.outcome === "unknown"
+                ? "unknown"
+                : saved === "unchanged"
+                  ? "committed"
+                  : saved,
+            (error) =>
+              processLogger.warn(
+                { err: error },
+                "OSM query settings could not be reloaded after the configuration migration",
+              ),
+          );
           let outcome: MigrationResult["outcome"];
           if (completeTrustedConfigurationApply(receipt.application)) {
             await ctx.checkpoint({

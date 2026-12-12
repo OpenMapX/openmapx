@@ -31,7 +31,7 @@
     "envFile": [".env"],
     "environment": {
       "OSM_QUERY_PRIMARY_ENGINE": "${OSM_QUERY_PRIMARY_ENGINE:-}",
-      "OSM_QUERY_PUBLIC_FALLBACK": "${OSM_QUERY_PUBLIC_FALLBACK:-}",
+      "OSM_QUERY_ALLOW_PUBLIC_OVERPASS": "${OSM_QUERY_ALLOW_PUBLIC_OVERPASS:-}",
       "BASEMAP_PROVIDER": "${BASEMAP_PROVIDER:-}",
       "PORT": "3001",
       "HOST": "0.0.0.0",

@@ -1,4 +1,4 @@
-import { en } from "@openmapx/i18n";
+import { de, en } from "@openmapx/i18n";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, createQueryWrapper, render, screen, waitFor } from "@/test";
@@ -74,3 +74,44 @@ it("reveals and focuses an addressable setting", async () => {
   );
   await waitFor(() => expect(screen.getByLabelText("email field")).toHaveFocus());
 });
+
+it.each([
+  [
+    "en",
+    "Allow public Overpass API",
+    /map areas and search terms.*overpass-api.de.*overpass.kumi.systems.*own Overpass URL/,
+  ],
+  [
+    "de",
+    "Öffentliche Overpass-API erlauben",
+    /Kartenausschnitte und Suchbegriffe.*overpass-api.de.*overpass.kumi.systems.*eigene Overpass-URL/,
+  ],
+] as const)(
+  "explains public dispatch beside the %s map setting",
+  async (locale, label, disclosure) => {
+    const setting = {
+      group: "map",
+      subgroup: "osmQuery",
+      key: "osmQuery.allowPublicOverpass",
+      label: "Server label",
+      type: "boolean",
+      value: true,
+      source: "default",
+      secret: false,
+      envOverride: false,
+    };
+    vi.stubGlobal("fetch", async () =>
+      Response.json({ groups: [{ id: "map", label: "Map", settings: [setting] }] }),
+    );
+    render(
+      <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : de}>
+        <SettingsWorkspace topic="map" />
+      </NextIntlClientProvider>,
+      { wrapper: createQueryWrapper() },
+    );
+    const field = await screen.findByRole("switch", { name: label });
+    expect(field).toBeChecked();
+    expect(field).toHaveAccessibleDescription(disclosure);
+    expect(screen.getByText(disclosure)).toBeVisible();
+  },
+);

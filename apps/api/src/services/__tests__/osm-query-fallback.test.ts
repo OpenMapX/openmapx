@@ -19,7 +19,7 @@ it("public_hops_logged_and_counted by the API reporter", async () => {
       { serviceId: "regol-server", url: "http://regol:8080" },
       { serviceId: "overpass", url: "http://overpass:80" },
     ],
-    publicFallback: true,
+    allowPublicOverpass: true,
   });
   vi.stubGlobal(
     "fetch",

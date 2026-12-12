@@ -8,7 +8,7 @@ vi.mock("../community-service-inventory", () => ({
 vi.mock("../settings", () => ({
   resolveSettingValues: async () => ({
     "osmQuery.primaryEngine": "auto",
-    "osmQuery.publicFallback": process.env.OSM_QUERY_PUBLIC_FALLBACK === "true",
+    "osmQuery.allowPublicOverpass": process.env.OSM_QUERY_ALLOW_PUBLIC_OVERPASS === "true",
   }),
 }));
 
@@ -25,11 +25,12 @@ beforeEach(() => {
   vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "");
   vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
   vi.stubEnv("OVERPASS_URL", "https://overpass-api.de");
-  vi.stubEnv("OSM_QUERY_PUBLIC_FALLBACK", "false");
+  vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", "false");
   inspect.mockReset().mockRejectedValue(new Error("Agent unavailable"));
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -37,7 +38,7 @@ afterEach(() => {
 });
 
 it.each([true, false])(
-  "blocks an empty seed through failed inspections until the agent confirms Overpass enabled=%s",
+  "keeps public access off across failed inspections and recovery (Overpass enabled=%s)",
   async (enabled) => {
     const { initServiceRegistryAtBoot } = await import("../service-registry");
     const { overpassQuery, OverpassUnavailableError, resolvePlatformEndpoint } = await import(
@@ -63,23 +64,24 @@ it.each([true, false])(
     });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(inspect).toHaveBeenCalledTimes(3);
-    await overpassQuery(query);
-    expect(dispatch.mock.calls).toEqual([[enabled ? local : publicUrl, expect.anything()]]);
+    if (enabled) await overpassQuery(query);
+    else await expect(overpassQuery(query)).rejects.toBeInstanceOf(OverpassUnavailableError);
+    expect(dispatch.mock.calls.map(([url]) => url)).toEqual(enabled ? [local] : []);
   },
 );
 
-it("allows only seeded local queries despite opt-in until a committed apply verifies the selection", async () => {
+it("allows public dispatch with the switch on before and after a committed apply", async () => {
   vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "overpass:80");
-  vi.stubEnv("OSM_QUERY_PUBLIC_FALLBACK", "true");
+  vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", "true");
   const { getServiceRegistry, initServiceRegistryAtBoot } = await import("../service-registry");
-  const { overpassQuery, OverpassUnavailableError } = await import("@openmapx/core");
+  const { overpassQuery } = await import("@openmapx/core");
   await initServiceRegistryAtBoot({ info: vi.fn(), warn: vi.fn() });
   dispatch.mockResolvedValueOnce(new Response(null, { status: 503 }));
-  await expect(overpassQuery(query)).rejects.toBeInstanceOf(OverpassUnavailableError);
-  expect(dispatch.mock.calls.map(([url]) => url)).toEqual([local]);
+  await overpassQuery(query);
+  expect(dispatch.mock.calls.map(([url]) => url)).toEqual([local, publicUrl]);
   getServiceRegistry().applyEnabledIds(new Set(["api"]));
   await vi.advanceTimersByTimeAsync(60_000);
   await overpassQuery(query);
-  expect(dispatch.mock.calls.map(([url]) => url)).toEqual([local, publicUrl]);
+  expect(dispatch.mock.calls.map(([url]) => url)).toEqual([local, publicUrl, publicUrl]);
   expect(inspect).toHaveBeenCalledTimes(1);
 });

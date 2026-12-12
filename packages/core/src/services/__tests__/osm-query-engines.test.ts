@@ -69,7 +69,7 @@ describe("OSM query engines", () => {
         { serviceId: "regol-server", url: "http://openmapx-regol-server:8080" },
         { serviceId: "overpass", url: "http://openmapx-overpass:80" },
       ],
-      publicFallback: false,
+      allowPublicOverpass: true,
     });
     expect(
       parseOsmQueryEngineSeed({
@@ -85,7 +85,7 @@ describe("OSM query engines", () => {
     const state = {
       selectionVerified: true,
       engines: [{ serviceId: "custom", url: "http://custom" }],
-      publicFallback: true,
+      allowPublicOverpass: true,
     };
     setOsmQueryEngineState(state);
     expect(getOsmQueryEngineState({})).toEqual(state);
@@ -97,18 +97,18 @@ describe("OSM query engines", () => {
     const state = osmQueryEngineStateFor(
       [engine("overpass")],
       new Set(["overpass", "unloaded", "missing"]),
-      { selectionVerified: true, primaryEngine: "auto", publicFallback: true },
+      { selectionVerified: true, primaryEngine: "auto", allowPublicOverpass: true },
       env,
     );
     expect(state.engines.map((e) => e.serviceId)).toEqual(["overpass", "unloaded"]);
-    expect(state.publicFallback).toBe(true);
+    expect(state.allowPublicOverpass).toBe(true);
     const untrusted = engine("unloaded");
     untrusted.isBuiltIn = false;
     expect(
       osmQueryEngineStateFor(
         [untrusted],
         new Set(["unloaded"]),
-        { selectionVerified: true, primaryEngine: "auto", publicFallback: false },
+        { selectionVerified: true, primaryEngine: "auto", allowPublicOverpass: false },
         env,
       ).engines,
     ).toEqual([]);
@@ -117,15 +117,13 @@ describe("OSM query engines", () => {
     setOsmQueryEngineState({
       selectionVerified: true,
       engines: [{ serviceId: "regol-server", url: "http://openmapx-regol-server:8080" }],
-      publicFallback: false,
+      allowPublicOverpass: false,
     });
     expect(resolvePlatformEndpoint("overpass", { selfHostedUrl: "http://stale" }, {})).toEqual({
       url: "http://openmapx-regol-server:8080",
       source: "service",
     });
-    setOsmQueryEngineState({ selectionVerified: true, engines: [], publicFallback: false });
-    expect(resolvePlatformEndpoint("overpass", { selfHostedUrl: "http://stale" }, {})?.source).toBe(
-      "default",
-    );
+    setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: false });
+    expect(resolvePlatformEndpoint("overpass", { selfHostedUrl: "http://stale" }, {})).toBeNull();
   });
 });

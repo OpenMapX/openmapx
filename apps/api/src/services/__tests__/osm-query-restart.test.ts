@@ -29,7 +29,7 @@ async function restart(infraDir?: string) {
         OPS_AGENT_URL: "http://openmapx-ops-agent:4300",
         OPS_AGENT_TOKEN_FILE: "/unused",
         OSM_QUERY_PRIMARY_ENGINE: "auto",
-        OSM_QUERY_PUBLIC_FALLBACK: "false",
+        OSM_QUERY_ALLOW_PUBLIC_OVERPASS: "false",
       },
     },
   );
@@ -79,9 +79,7 @@ it.each([true, false])(
       const boot = await restart(infraDir);
       expect(boot.enabled).toBe(enable);
       expect(boot.endpoint).toEqual(
-        enable
-          ? { url: "http://openmapx-overpass:80", source: "service" }
-          : { url: "https://overpass-api.de", source: "default" },
+        enable ? { url: "http://openmapx-overpass:80", source: "service" } : null,
       );
       expect(boot.engines.map((engine: { serviceId: string }) => engine.serviceId)).toEqual(
         enable ? ["overpass", "community"] : [],

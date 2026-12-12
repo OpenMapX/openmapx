@@ -385,6 +385,13 @@ through one function, in this order:
 3. the operator's environment variable;
 4. the public default.
 
+For `overpass`, the platform orders enabled `osm-query` providers and ignores
+per-integration service bindings. The shared client tries local engines first.
+Only **Allow public Overpass API** permits requests to overpass-api.de or
+overpass.kumi.systems, including through operator URLs. The switch defaults
+to on. Features that can reach these hosts must disclose both sources.
+See [OSM query engines](../install/configuration.md#osm-query-engines).
+
 | Id           | Service     | Operator URL     | Public default                                       |
 | ------------ | ----------- | ---------------- | ---------------------------------------------------- |
 | `overpass`   | `overpass`  | `OVERPASS_URL`   | `https://overpass-api.de`                            |

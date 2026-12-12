@@ -8,14 +8,14 @@ import { afterEach, expect, it, vi } from "vitest";
 
 const settings = vi.hoisted(() => ({
   primary: "overpass",
-  publicFallback: false,
+  allowPublicOverpass: false,
   wait: Promise.resolve(),
 }));
 const read = vi.hoisted(() =>
   vi.fn(async () => {
     const snapshot = {
       "osmQuery.primaryEngine": settings.primary,
-      "osmQuery.publicFallback": settings.publicFallback,
+      "osmQuery.allowPublicOverpass": settings.allowPublicOverpass,
     };
     await settings.wait;
     return snapshot;
@@ -25,7 +25,11 @@ vi.mock("../settings", () => ({
   resolveSettingValues: read,
 }));
 
-import { loadOsmQuerySettings, recomputeOsmQueryEngineState } from "../osm-query-engine-state";
+import {
+  loadOsmQuerySettings,
+  recomputeOsmQueryEngineState,
+  withOsmQuerySettingsWrite,
+} from "../osm-query-engine-state";
 import { getServiceRegistry, initServiceRegistry } from "../service-registry";
 
 afterEach(() => {
@@ -84,12 +88,12 @@ it("settings cache changes engine order and public fallback without a restart", 
     "regol-server",
   ]);
   settings.primary = "auto";
-  settings.publicFallback = true;
+  settings.allowPublicOverpass = true;
   await loadOsmQuerySettings();
   recomputeOsmQueryEngineState();
   expect(getOsmQueryEngineState()).toMatchObject({
     engines: [{ serviceId: "regol-server" }, { serviceId: "overpass" }],
-    publicFallback: true,
+    allowPublicOverpass: true,
   });
 });
 
@@ -101,8 +105,8 @@ it("forwards environment-settable OSM query settings into the API container", ()
   expect(manifest.container.environment.OSM_QUERY_PRIMARY_ENGINE).toBe(
     "${OSM_QUERY_PRIMARY_ENGINE:-}",
   );
-  expect(manifest.container.environment.OSM_QUERY_PUBLIC_FALLBACK).toBe(
-    "${OSM_QUERY_PUBLIC_FALLBACK:-}",
+  expect(manifest.container.environment.OSM_QUERY_ALLOW_PUBLIC_OVERPASS).toBe(
+    "${OSM_QUERY_ALLOW_PUBLIC_OVERPASS:-}",
   );
 });
 
@@ -113,7 +117,7 @@ it("an older read completing last cannot restore an opt-in or reorder the engine
   vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "regol-server:8080");
   await initServiceRegistry();
   getServiceRegistry().applyEnabledIds(new Set(["overpass", "regol-server"]));
-  settings.publicFallback = true;
+  settings.allowPublicOverpass = true;
   settings.primary = "auto";
   let release!: () => void;
   settings.wait = new Promise<void>((resolve) => {
@@ -122,7 +126,7 @@ it("an older read completing last cannot restore an opt-in or reorder the engine
   read.mockClear();
   const older = loadOsmQuerySettings();
   settings.wait = Promise.resolve();
-  settings.publicFallback = false;
+  settings.allowPublicOverpass = false;
   settings.primary = "overpass";
   await loadOsmQuerySettings();
   release();
@@ -130,7 +134,31 @@ it("an older read completing last cannot restore an opt-in or reorder the engine
   recomputeOsmQueryEngineState();
   expect(getOsmQueryEngineState()).toMatchObject({
     engines: [{ serviceId: "overpass" }, { serviceId: "regol-server" }],
-    publicFallback: false,
+    allowPublicOverpass: false,
   });
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("an older save finishing after an ambiguous opt-out cannot lift its hold", async () => {
+  settings.allowPublicOverpass = true;
+  await loadOsmQuerySettings();
+  const older = Promise.withResolvers<void>();
+  const save = (allow: boolean, write: () => Promise<void>) =>
+    withOsmQuerySettingsWrite(
+      { "osmQuery.allowPublicOverpass": allow },
+      write,
+      () => "committed",
+      vi.fn(),
+    );
+  const pending = save(true, () => older.promise);
+  await expect(
+    save(false, async () => {
+      throw new Error("Lost acknowledgement");
+    }),
+  ).rejects.toThrow("Lost acknowledgement");
+  older.resolve();
+  await pending;
+  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
+  await save(true, async () => {});
+  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(true);
 });

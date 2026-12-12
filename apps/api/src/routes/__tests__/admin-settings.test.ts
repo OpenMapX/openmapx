@@ -607,25 +607,41 @@ describe("map settings review regressions", () => {
   });
 });
 
+it("defaults public Overpass to on and honors the environment lock", async () => {
+  const key = "osmQuery.allowPublicOverpass";
+  for (const [env, expected] of [
+    ["", true],
+    ["0", false],
+  ] as const) {
+    vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", env);
+    const response = await app.inject("/admin/settings");
+    const map = response.json().groups.find((g: { id: string }) => g.id === "map");
+    expect(map.settings.find((s: { key: string }) => s.key === key)).toMatchObject({
+      value: expected,
+      envOverride: !!env,
+    });
+  }
+});
+
 it("saving an osmQuery setting before the service registry exists stores it and answers 200", async () => {
   // Importing the registry module installs its reader; no registry is initialised yet.
   await import("../../services/service-registry");
   vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "overpass:80");
-  selectResolveWith = [{ key: "osmQuery.publicFallback", value: true }];
+  selectResolveWith = [{ key: "osmQuery.allowPublicOverpass", value: true }];
   const response = await app.inject({
     method: "PATCH",
     url: "/admin/settings",
-    payload: { "osmQuery.publicFallback": true },
+    payload: { "osmQuery.allowPublicOverpass": true },
   });
   expect(response.statusCode).toBe(200);
   expect(insertChain.values).toHaveBeenCalledWith(
-    expect.objectContaining({ key: "osmQuery.publicFallback", value: true }),
+    expect.objectContaining({ key: "osmQuery.allowPublicOverpass", value: true }),
   );
   // The render-baked seed still stands.
   expect(getOsmQueryEngineState()).toEqual({
     selectionVerified: false,
     engines: [{ serviceId: "overpass", url: "http://openmapx-overpass:80" }],
-    publicFallback: false,
+    allowPublicOverpass: true,
   });
 });
 
@@ -669,62 +685,70 @@ it("saving osmQuery.primaryEngine through the admin route reorders without a res
   setOsmQueryEngineState(null);
 });
 
-it.each([false, true, "unreadable"])(
-  "suspends consent during an uncertain opt-out and rereads the committed value (%s)",
-  async (committed) => {
-    const state = await import("../../services/osm-query-engine-state");
-    const registry = await import("../../services/service-registry");
-    vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass");
-    selectResolveWith = [{ key: "osmQuery.publicFallback", value: true }];
+it("keeps an opt-out suspended when COMMIT finishes after the PATCH error and stale reads", async () => {
+  const state = await import("../../services/osm-query-engine-state");
+  const registry = await import("../../services/service-registry");
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api");
+  vi.stubEnv("OVERPASS_URL", "https://overpass-api.de");
+  const key = "osmQuery.allowPublicOverpass";
+  selectResolveWith = [{ key, value: true }];
+  await state.loadOsmQuerySettings();
+  await registry.initServiceRegistry();
+  registry.getServiceRegistry().applyEnabledIds(new Set(["api"]));
+  const allowed = () => getOsmQueryEngineState().allowPublicOverpass;
+  expect(allowed()).toBe(true);
+  const duringSave: boolean[] = [];
+  let finishCommit!: () => void;
+  const delayedCommit = new Promise<void>((resolve) => {
+    finishCommit = resolve;
+  }).then(() => {
+    selectResolveWith = [{ key, value: false }];
+  });
+  acknowledgeCommit.mockImplementationOnce(async () => {
+    duringSave.push(allowed());
     await state.loadOsmQuerySettings();
-    await registry.initServiceRegistry();
-    registry.getServiceRegistry().applyEnabledIds(new Set(["overpass"]));
-    expect(getOsmQueryEngineState().publicFallback).toBe(true);
-
-    const duringSave: boolean[] = [];
-    acknowledgeCommit.mockImplementationOnce(async () => {
-      duringSave.push(getOsmQueryEngineState().publicFallback);
-      // Another refresh can still observe the old row before commit.
-      await state.loadOsmQuerySettings();
-      duringSave.push(getOsmQueryEngineState().publicFallback);
-      selectResolveWith = [{ key: "osmQuery.publicFallback", value: committed }];
-      throw new Error("Lost commit acknowledgement");
-    });
-    const response = await app.inject({
-      method: "PATCH",
-      url: "/admin/settings",
-      payload: { "osmQuery.publicFallback": false },
-    });
-    expect(response.statusCode).toBe(500);
-    expect(response.json()).toEqual({ error: "Service administration failed" });
-    expect(duringSave).toEqual([false, false]);
-    expect(getOsmQueryEngineState().publicFallback).toBe(committed === true);
-    registry.getServiceRegistry().applyEnabledIds(new Set(["overpass"]));
-    expect(getOsmQueryEngineState().publicFallback).toBe(committed === true);
-    setOsmQueryEngineState(null);
-  },
-);
+    duringSave.push(allowed());
+    throw new Error("Lost commit acknowledgement");
+  });
+  const patch = (value: boolean) =>
+    app.inject({ method: "PATCH", url: "/admin/settings", payload: { [key]: value } });
+  const response = await patch(false);
+  expect(response.statusCode).toBe(500);
+  expect(response.json()).toEqual({ error: "Service administration failed" });
+  expect(duringSave).toEqual([false, false]);
+  expect(allowed()).toBe(false);
+  await state.loadOsmQuerySettings();
+  registry.getServiceRegistry().applyEnabledIds(new Set(["api"]));
+  expect(allowed()).toBe(false);
+  finishCommit();
+  await delayedCommit;
+  expect(allowed()).toBe(false);
+  selectResolveWith = [{ key, value: true }];
+  expect((await patch(true)).statusCode).toBe(200);
+  expect(allowed()).toBe(true);
+  setOsmQueryEngineState(null);
+});
 
 it("a failed reload after saving an opt-out revokes the live and cached public fallback", async () => {
   const state = await import("../../services/osm-query-engine-state");
   const registry = await import("../../services/service-registry");
   vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass");
-  selectResolveWith = [{ key: "osmQuery.publicFallback", value: true }];
+  selectResolveWith = [{ key: "osmQuery.allowPublicOverpass", value: true }];
   await state.loadOsmQuerySettings();
   await registry.initServiceRegistry();
-  expect(getOsmQueryEngineState().publicFallback).toBe(true);
+  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(true);
   selectResolveWith = [{ key: "osmQuery.primaryEngine", value: "invalid" }];
   const response = await app.inject({
     method: "PATCH",
     url: "/admin/settings",
-    payload: { "osmQuery.publicFallback": false },
+    payload: { "osmQuery.allowPublicOverpass": false },
   });
   expect(response.statusCode).toBe(200);
   expect(insertChain.values).toHaveBeenCalledWith(
-    expect.objectContaining({ key: "osmQuery.publicFallback", value: false }),
+    expect.objectContaining({ key: "osmQuery.allowPublicOverpass", value: false }),
   );
-  expect(getOsmQueryEngineState().publicFallback).toBe(false);
+  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
   registry.getServiceRegistry().applyEnabledIds(new Set(["overpass"]));
-  expect(getOsmQueryEngineState().publicFallback).toBe(false);
+  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
   setOsmQueryEngineState(null);
 });

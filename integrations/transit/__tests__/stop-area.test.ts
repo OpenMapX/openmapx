@@ -433,7 +433,7 @@ describe("resolveStopArea", () => {
     );
     const sources = { overpass: overpassQuery, siblings: siblings([]) };
     try {
-      setOsmQueryEngineState({ selectionVerified: true, engines: [], publicFallback: false });
+      setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
       vi.stubEnv("OVERPASS_URL", "");
       const viaPublic = await resolveStopArea(busStop, sources);
       expect(viaPublic.area?.source).toBe("osm");
@@ -442,7 +442,7 @@ describe("resolveStopArea", () => {
       setOsmQueryEngineState({
         selectionVerified: true,
         engines: [{ serviceId: "overpass", url: "http://openmapx-overpass:80" }],
-        publicFallback: false,
+        allowPublicOverpass: false,
       });
       const viaLocal = await resolveStopArea(busStop, sources);
       expect(viaLocal.attributions.map((a) => a.sourceId)).toEqual(["openstreetmap"]);
