@@ -5,7 +5,6 @@ import { generateDocument } from "../document";
 // Independent approved inventory: dropping a registry entry must fail too.
 const inventory = [
   ["pullAdminServiceImages", "POST", "/services/images/pull"],
-  ["clearAdminReleaseSelection", "POST", "/system/release/clear"],
   ["previewAdminBackupPrune", "POST", "/services/backups/prune/preview"],
   ["pruneAdminServiceBackups", "POST", "/services/backups/prune"],
   ["listAdminCacheNamespaces", "GET", "/cache"],
@@ -84,14 +83,14 @@ const inventory = [
   ["rotateAdminDawarichOidcSecret", "POST", "/dawarich/rotate-oidc-secret"],
 ] as const;
 
-it("collects exactly 77 actual service producers with complete statuses, media, headers and auth", async () => {
+it("collects exactly 76 actual service producers with complete statuses, media, headers and auth", async () => {
   const network = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error("Network denied"));
   try {
     const document = JSON.parse(await generateDocument());
     const tagged = Object.values(document.paths)
       .flatMap((item) => Object.values(item as object))
       .filter((value) => (value as { tags?: string[] }).tags?.includes("service-admin"));
-    expect(tagged).toHaveLength(77);
+    expect(tagged).toHaveLength(76);
     expect(Object.keys(serviceAdminOperations).sort()).toEqual(inventory.map(([id]) => id).sort());
     for (const [id, method, path] of inventory) {
       const contract = serviceAdminOperations[id];

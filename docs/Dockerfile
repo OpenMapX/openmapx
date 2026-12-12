@@ -10,9 +10,6 @@ RUN corepack enable && \
     corepack prepare "$(node -e "console.log(require('/tmp/package.json').packageManager)")" --activate && \
     pnpm --version
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-# The lockfile references patched dependencies by file hash, so `pnpm install`
-# cannot resolve without the patch itself.
-COPY patches/ patches/
 RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm typecheck && pnpm build

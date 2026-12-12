@@ -614,73 +614,13 @@ it("clears the retry timer when the page is disposed during a wait", async () =>
   }
 });
 
-it("clears the pin of the current release, retaining the request key after a lost response", async () => {
-  const posts: { url: string; body: unknown; key: string | null }[] = [];
-  const status = {
-    deployment: {
-      dockerAvailable: true,
-      composeRendered: true,
-      hostControlConfigured: true,
-      maintenanceReady: true,
-    },
-    release: {
-      currentReleaseId: "pinned-release",
-      configuredSelector: "main",
-    },
-    images: [],
-  };
-  vi.stubGlobal("fetch", async (input: unknown, init?: RequestInit) => {
-    const url = String(input);
-    if (init?.method === "POST") {
-      posts.push({
-        url,
-        body: JSON.parse(String(init.body)),
-        key: new Headers(init.headers).get("idempotency-key"),
-      });
-      return posts.length === 1
-        ? Response.json({ error: "Response unavailable" }, { status: 503 })
-        : Response.json({ ok: true, jobId: "clear-pin-job" }, { status: 202 });
-    }
-    if (url.includes("clear-pin-job"))
-      return Response.json(job({ id: "clear-pin-job", status: "running" }));
-    return Response.json(status);
-  });
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
-  try {
-    render(
-      <QueryClientProvider client={client}>
-        <SystemMaintenance />
-      </QueryClientProvider>,
-    );
-    await screen.findByText("Current release (pinned): pinned-release");
-    fireEvent.click(screen.getByRole("button", { name: "Clear the release pin" }));
-    const confirm = screen.getByRole("button", { name: "Clear release pin" });
-    expect(confirm).toBeDisabled();
-    fireEvent.change(screen.getByLabelText("Clear confirmation"), {
-      target: { value: "CLEAR RELEASE PIN" },
-    });
-    fireEvent.click(confirm);
-    await waitFor(() => expect(posts).toHaveLength(1));
-    await waitFor(() => expect(confirm).not.toBeDisabled());
-    fireEvent.click(confirm);
-    await waitFor(() => expect(posts).toHaveLength(2));
-    expect(posts[0]?.url).toBe("http://api.test/api/admin/system/release/clear");
-    expect(posts[0]?.body).toEqual({
-      expectedReleaseId: "pinned-release",
-      confirmation: "CLEAR RELEASE PIN",
-    });
-    expect(posts[0]?.key).toBeTruthy();
-    expect(posts[1]?.key).toBe(posts[0]?.key);
-    expect(screen.getByText("Configured channel: main")).toBeInTheDocument();
-  } finally {
-    cleanup();
-    client.clear();
-  }
-});
-
 it.each([
+  {
+    when: "a release is pinned",
+    ready: true,
+    release: { configuredSelector: "main", currentReleaseId: "pinned-release" },
+    lines: ["Current release (pinned): pinned-release"],
+  },
   {
     when: "the agent did not answer",
     ready: false,
@@ -717,7 +657,7 @@ it.each([
       </QueryClientProvider>,
     );
     for (const line of lines) expect(await screen.findByText(line)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Clear the release pin" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /clear.*pin/i })).not.toBeInTheDocument();
   } finally {
     cleanup();
     client.clear();

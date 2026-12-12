@@ -206,7 +206,6 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
   "system.update",
   "system.converge",
   "system.revert",
-  "release.clear",
   "service.image.pull",
   "backup.prune",
   "artifact.validate",

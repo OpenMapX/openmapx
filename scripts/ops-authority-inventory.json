@@ -112,7 +112,6 @@
       "integration.remove",
       "integration.settle",
       "integrationConfig.apply",
-      "release.clear",
       "release.finish",
       "release.images.pull",
       "release.inspect",
@@ -573,12 +572,6 @@
         "apps/ops-agent/src/standalone-ownership-runtime.ts#installStandaloneOwnershipRuntime"
       ],
       "typedKinds": ["integration.inventory", "integration.inspectOwnership", "integration.remove"]
-    },
-    {
-      "id": "api.release-pin-selection",
-      "callSiteIds": [],
-      "semanticSources": ["apps/api/src/services/admin-release-controls.ts#handleReleaseClearJob"],
-      "typedKinds": ["release.clear"]
     },
     {
       "id": "api.immutable-image-staging",

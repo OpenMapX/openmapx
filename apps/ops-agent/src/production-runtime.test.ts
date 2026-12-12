@@ -137,41 +137,7 @@ describe("assembled production service authority", () => {
     };
   }
 
-  it("keeps a held engine when refusing an admin pin clear", async () => {
-    const host = await fixture();
-    const db = host.loaded.find((s) => s.manifest.id === "postgis");
-    assert.isDefined(db);
-    db.manifest.volumes = [{ name: "pgdata", mountAt: "/var/lib/postgresql" }];
-    db.manifest.container.tag = "19";
-    const hold = {
-      serviceId: "postgis",
-      imageMajor: 19,
-      foundMajors: [18],
-      heldImage: "example/postgis:18",
-    };
-    await services.commitConfigurationGeneration({
-      infraDir: host.infraDir,
-      services: services.holdServices(host.loaded, [hold]),
-      engineHolds: [hold],
-      input: {
-        ...services.readAppliedConfiguration(host.infraDir),
-        domain: "example.test",
-        selectedRoots: ["postgis"],
-      },
-      release: checkedPin(),
-    });
-    const operation = { kind: "release.clear", releaseId: "checked-pin" } as const;
-    await expect(
-      dispatchOpsOperation(host.runtime, operation, await host.context(operation)),
-    ).rejects.toThrow("pnpm openmapx compose release --clear");
-    expect(services.readEngineHolds(host.infraDir)).toEqual([hold]);
-    expect(
-      services.readGenerationServiceVolumes(host.infraDir, currentRevision(host.infraDir)).postgis
-        ?.image,
-    ).toBe(hold.heldImage);
-  });
-
-  it("keeps the launcher usable after an admin pin clear is refused", async () => {
+  it("inspects the pinned release used by the launcher", async () => {
     const host = await fixture();
     const manifest = checkedPin();
     await services.commitConfigurationGeneration({
@@ -184,6 +150,7 @@ describe("assembled production service authority", () => {
       },
       release: manifest,
     });
+    const pinned = services.currentConfigurationGeneration(host.infraDir);
     expect(await productionReleaseEffects(host.runtime).inspect()).toMatchObject({
       currentReleaseId: "checked-pin",
     });
@@ -194,11 +161,6 @@ describe("assembled production service authority", () => {
     expect(parseOpsResult("system.inspect", inspection).release.currentReleaseId).toBe(
       "checked-pin",
     );
-    const pinned = services.currentConfigurationGeneration(host.infraDir);
-    const operation = { kind: "release.clear", releaseId: "checked-pin" } as const;
-    await expect(
-      dispatchOpsOperation(host.runtime, operation, await host.context(operation)),
-    ).rejects.toThrow("pnpm openmapx compose release --clear");
     expect(currentRevision(host.infraDir)).toBe(pinned);
     const bin = join(host.root, "launcher-bin");
     mkdirSync(bin);
