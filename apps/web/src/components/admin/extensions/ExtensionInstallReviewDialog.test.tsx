@@ -433,6 +433,29 @@ describe("the install review", () => {
     expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
   });
 
+  it("keeps the original warning and rating when translation parameters are missing", () => {
+    render(
+      <ExtensionInstallReviewDialog
+        preview={previewWith({
+          warnings: ["Stored warning"],
+          warningDetails: [{ code: "hostPath", params: {} }],
+          services: [
+            service({
+              securityRating: {
+                ...rating,
+                factors: ["Stored factor"],
+                factorDetails: [{ code: "hostGrants", delta: -2, params: {} }],
+              },
+            }),
+          ],
+        })}
+        {...props}
+      />,
+    );
+    expect(screen.getByText("Stored warning")).toBeVisible();
+    expect(screen.getByText("Stored factor")).toBeVisible();
+  });
+
   it("shows a host directory that must exist and one that is missing", () => {
     render(
       <ExtensionInstallReviewDialog
@@ -811,7 +834,7 @@ describe("following the job", () => {
       />,
     );
     expect(screen.getByText("It stopped while starting the services.")).toBeInTheDocument();
-    expect(screen.getByText(/Services left stopped: demo/)).toBeInTheDocument();
+    expect(screen.getByText(/because they are no longer selected: demo/)).toBeInTheDocument();
   });
 
   it("never says it was undone when the rollback did not finish and names nothing left", () => {

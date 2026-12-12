@@ -5350,7 +5350,7 @@
     "jobSucceeded": "{action, select, update {{name} was updated.} other {{name} was installed.}}",
     "jobFailedTitle": "{action, select, update {The update failed} other {The install failed}}",
     "jobFailedStep": "It stopped while {step, select, preflight {checking the extension} review {reviewing the extension} backup {backing up} settings {storing the settings} names {reserving the names} repository {publishing the service repositories} database {creating the database logins} selection {selecting the services} render {writing the configuration} pull {pulling the images} start {starting the services} health {waiting for the services to become healthy} integration {installing the integrations} reload {reloading the integrations} bookkeeping {recording the installation} other {running another step}}.",
-    "jobLeftStopped": "Rollback completed. Services left stopped: {services}. Select them again to start them.",
+    "jobLeftStopped": "Everything it had changed was undone. These services stay stopped because they are no longer selected: {services}. Select them again to start them.",
     "ratingLabels": {
       "noPorts": "No published host ports",
       "ports": "Published host ports: {count}",
@@ -5848,6 +5848,18 @@
     "needsAttention": "Needs Attention",
     "attentionEmpty": "Nothing needs attention.",
     "attentionSeverity": "{severity, select, critical {Critical} warning {Warning} other {Information}}",
+    "attentionActions": {
+      "service": "Open service",
+      "services": "Open Services",
+      "health": "Open Health",
+      "deployment": "Open Deployment",
+      "settings": "Open settings",
+      "runs": "Open runs",
+      "job": "Open job",
+      "integration": "Open integration"
+    },
+    "lastAgentError": "Last error: {errorClass}",
+    "recoveryDetail": "The outcome is unknown. Run `openmapx control status` on the host to see the open operation. Once you know whether it took effect, run `openmapx control resolve --op '<key>' --as committed|failed`.",
     "attentionTitles": {
       "ops-agent-unreachable": "The operations agent does not answer or refuses the API",
       "service-unhealthy": "Service {serviceId} is unhealthy",

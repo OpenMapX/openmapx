@@ -84,17 +84,17 @@ export function computeServiceSecurityRating(
   if (hostPorts === 0) {
     score += 1;
     factorDetails.push({ delta: 1, code: "noPorts", params: {} });
-    factors.push("+1 no host ports published (inter-container only)");
+    factors.push("No published host ports (+1)");
   } else {
     score -= hostPorts;
     factorDetails.push({ delta: -hostPorts, code: "ports", params: { count: String(hostPorts) } });
-    factors.push(`-${hostPorts} publishes ${hostPorts} host port(s)`);
+    factors.push(`Published host ports: ${hostPorts} (-${hostPorts})`);
   }
 
   if (hostLevel.length > 0) {
     score -= 2;
     factorDetails.push({ delta: -2, code: "hostGrants", params: { grants: hostLevel.join(", ") } });
-    factors.push(`-2 host-level grants: ${hostLevel.join(", ")}`);
+    factors.push(`Host-level grants: ${hostLevel.join(", ")} (-2)`);
   }
 
   if (elevated.length > 0) {
@@ -114,9 +114,7 @@ export function computeServiceSecurityRating(
       code: "variables",
       params: { names: deploymentVariables.join(", ") },
     });
-    factors.push(
-      `-2 reads ${deploymentVariables.length} deployment environment variable(s): ${deploymentVariables.join(", ")}`,
-    );
+    factors.push(`Deployment variables: ${deploymentVariables.join(", ")} (-2)`);
   }
 
   score = Math.max(MIN_SCORE, Math.min(MAX_SCORE, score));

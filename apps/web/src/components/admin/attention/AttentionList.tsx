@@ -15,8 +15,22 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
+import { useStoredTranslation } from "@/lib/admin/useStoredTranslation";
 import { CompactAlert } from "../shared/CompactAlert";
 import { useAcknowledgeAttention } from "./useAttention";
+
+function actionKey(href: string) {
+  if (href.startsWith("/admin/system/services/")) return "service";
+  if (href === "/admin/system/services") return "services";
+  if (href === "/admin/system/health") return "health";
+  if (href === "/admin/system/deployment") return "deployment";
+  if (href === "/admin/settings/notifications") return "settings";
+  if (href === "/admin/activity?tab=jobs&source=integration-task") return "runs";
+  if (href.startsWith("/admin/activity?tab=jobs")) return "job";
+  if (href === "/admin/integrations" || href.startsWith("/admin/integrations/"))
+    return "integration";
+  return null;
+}
 
 function AttentionRow({
   item,
@@ -30,8 +44,17 @@ function AttentionRow({
   onAcknowledgeFailed?: (key: string) => void;
 }) {
   const t = useTranslations("adminOverview");
-  const titleKey = `attentionTitles.${item.code}` as const;
-  const title = item.code && t.has(titleKey) ? t(titleKey, item.params) : item.title;
+  const translate = useStoredTranslation();
+  const title =
+    (item.code && translate(`adminOverview.attentionTitles.${item.code}`, item.params)) ||
+    item.title;
+  const action = item.code && item.action && actionKey(item.action.href);
+  const detail =
+    item.code === "job-recovery-required"
+      ? t("recoveryDetail")
+      : item.code === "ops-agent-unreachable" && item.params?.errorClass
+        ? t("lastAgentError", { errorClass: item.params.errorClass })
+        : item.detail;
   const format = useAdminFormat();
   const [expanded, setExpanded] = useState(false);
   const detailId = useId();
@@ -108,7 +131,7 @@ function AttentionRow({
                 variant="body2"
                 sx={{ mt: 1, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
               >
-                {item.detail}
+                {detail}
               </Typography>
             </Collapse>
           )}
@@ -122,7 +145,7 @@ function AttentionRow({
                 onClick={onNavigate}
                 sx={{ overflowWrap: "anywhere", maxWidth: "100%" }}
               >
-                {item.action.label}
+                {action ? t(`attentionActions.${action}`) : item.action.label}
               </Button>
             )}
             {item.acknowledgedAt ? (
