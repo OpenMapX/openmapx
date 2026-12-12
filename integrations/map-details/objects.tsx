@@ -347,24 +347,38 @@ export function useMapDetailsObjects({
       select();
     };
 
-    const onMoveEnd = () => {
-      clearTimeout(debounce);
-      debounce = setTimeout(rebuild, MOVE_DEBOUNCE_MS);
-    };
-    const onMove = () => {
-      if (lastCentre && groundDistanceM(map.getCenter(), lastCentre) > MOVE_REBUILD_M) rebuild();
-    };
     // MapLibre updates drawn coverage after the tile event. Coalesce arrivals
     // and let a settled rebuild take the same batch when it comes first.
     const scheduleTerrain = () => {
       if (!selectTimer) selectTimer = setTimeout(select, SELECT_THROTTLE_MS);
     };
+    const invalidateTerrain = () => {
+      if (!grids.size || !probe.enabled()) return;
+      grids.clear();
+      if (navigation) layer.invalidateSignalGround();
+      scheduleTerrain();
+    };
+    // A cached pan need not send a source event. MapLibre keeps the same
+    // coverage index until its drawn tiles or DEM change. Compare across the
+    // camera's next render, even when a jump rebuilds before zoom fires.
+    let beforeMove: object | null | undefined;
+    const onMove = () => {
+      if (beforeMove === undefined) beforeMove = map.terrain?.getCoverageIndex?.();
+      if (lastCentre && groundDistanceM(map.getCenter(), lastCentre) > MOVE_REBUILD_M) rebuild();
+    };
+    const onRender = () => {
+      if (beforeMove === undefined) return;
+      const previous = beforeMove;
+      beforeMove = undefined;
+      if (previous !== map.terrain?.getCoverageIndex?.()) invalidateTerrain();
+    };
+    const onMoveEnd = () => {
+      if (map.terrain && !map.terrain.getCoverageIndex) invalidateTerrain();
+      clearTimeout(debounce);
+      debounce = setTimeout(rebuild, MOVE_DEBOUNCE_MS);
+    };
     const onZoom = () => {
-      if (grids.size && Math.floor(map.getZoom()) !== gridZoom && probe.enabled()) {
-        grids.clear();
-        if (navigation) layer.invalidateSignalGround();
-        scheduleTerrain();
-      }
+      if (Math.floor(map.getZoom()) !== gridZoom) invalidateTerrain();
     };
     const onSourceData = (event: MapSourceDataEvent) => {
       if (!grids.size || !event.sourceId || event.sourceId !== map.getTerrain()?.source) return;
@@ -397,6 +411,7 @@ export function useMapDetailsObjects({
     rebuild();
     map.on("moveend", onMoveEnd);
     map.on("move", onMove);
+    map.on("render", onRender);
     map.on("zoom", onZoom);
     map.on("sourcedataloading", onSourceData);
     map.on("sourcedata", onSourceData);
@@ -410,6 +425,7 @@ export function useMapDetailsObjects({
       clearTimeout(selectTimer);
       map.off("moveend", onMoveEnd);
       map.off("move", onMove);
+      map.off("render", onRender);
       map.off("zoom", onZoom);
       map.off("sourcedataloading", onSourceData);
       map.off("sourcedata", onSourceData);

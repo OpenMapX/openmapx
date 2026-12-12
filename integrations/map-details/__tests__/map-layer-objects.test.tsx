@@ -523,15 +523,21 @@ describe("objects wiring", () => {
       });
     });
 
-    it("invalidates loaded terrain when the same signal cell loses and regains exact coverage", async () => {
+    async function renderTerrainSignal() {
       enter3dNavigation();
       fake.state.terrain = { source: "dem" };
       let height: number | undefined = 45;
+      let coverage = {};
       const sample = vi.fn(() => height);
+      const changeCoverage = (next: number | undefined) => {
+        height = next;
+        coverage = {};
+      };
       Object.assign(fake.map, {
         terrain: {
           getElevationAndDEMStateForLngLat: () => ({ demState: "loaded" }),
           getDrawnElevationForLngLat: sample,
+          getCoverageIndex: () => coverage,
         },
       });
       render(<MapDetailsLayer />);
@@ -549,7 +555,81 @@ describe("objects wiring", () => {
       const grid = () => (draw.mock.calls.at(-1)?.[2] as Map<string, unknown>).get(`${x}/${y}`);
       expect(grid()).toEqual(new Float32Array(81).fill(45));
       draw.mockClear();
-      height = undefined;
+      return { x, y, changeCoverage, grid, draw, sample };
+    }
+
+    it.each([17, 18])(
+      "refreshes cached terrain after a move to z%i with no source event",
+      async (zoom) => {
+        const { changeCoverage, grid, draw, sample } = await renderTerrainSignal();
+        const invalidate = sceneMock.layer.invalidateSignalGround;
+        // MapLibre emits move before zoom. A jump can rebuild from the previous
+        // drawn tiles before the new camera's terrain becomes available.
+        fake.state.center = { lng: zoom === 18 ? 13.4135 : 13.4105, lat: 52.52 };
+        fake.state.bounds = { west: 13.408, south: 52.517, east: 13.418, north: 52.523 };
+        fake.state.zoom = zoom;
+        act(() => {
+          fake.emit("move");
+          if (zoom === 18) fake.emit("zoom");
+          fake.emit("moveend");
+        });
+        draw.mockClear();
+        changeCoverage(undefined);
+        act(() => fake.emit("render"));
+        await advance(300);
+        expect(grid()).toBe("pending");
+        expect(invalidate).toHaveBeenCalledOnce();
+        expect(draw).toHaveBeenCalledOnce();
+
+        // Another pan restores a cached exact tile, even before moveend.
+        fake.state.center = { lng: fake.state.center.lng + 0.0001, lat: 52.52 };
+        act(() => {
+          fake.emit("move");
+          changeCoverage(82);
+          fake.emit("render");
+        });
+        await advance(300);
+        expect(grid()).toEqual(new Float32Array(81).fill(82));
+        expect(draw).toHaveBeenCalledTimes(2);
+        sample.mockClear();
+        act(() => {
+          fake.emit("move");
+          fake.emit("render");
+          fake.emit("render");
+          fake.emit("render");
+        });
+        await advance(500);
+        expect(sample).not.toHaveBeenCalled();
+        expect(draw).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it("resamples once on settling when the terrain exposes no coverage index", async () => {
+      const { changeCoverage, grid, draw } = await renderTerrainSignal();
+      Object.assign(fake.map.terrain ?? {}, { getCoverageIndex: undefined });
+      act(() => {
+        fake.emit("move");
+        fake.emit("moveend");
+        changeCoverage(undefined);
+        fake.emit("render");
+        fake.emit("render");
+      });
+      await advance(300);
+      expect(grid()).toBe("pending");
+      expect(draw).toHaveBeenCalledOnce();
+      act(() => {
+        fake.emit("move");
+        fake.emit("moveend");
+        changeCoverage(82);
+      });
+      await advance(300);
+      expect(grid()).toEqual(new Float32Array(81).fill(82));
+      expect(draw).toHaveBeenCalledTimes(2);
+    });
+
+    it("invalidates loaded terrain when the same signal cell loses and regains exact coverage", async () => {
+      const { x, y, changeCoverage, grid, draw, sample } = await renderTerrainSignal();
+      changeCoverage(undefined);
       fake.state.zoom = 18;
       act(() => fake.emit("zoom"));
       expect(sceneMock.layer.invalidateSignalGround).toHaveBeenCalledOnce();
@@ -562,21 +642,26 @@ describe("objects wiring", () => {
         coord: { canonical: { x: col * 4 + 1, y: y * 4 + 1, z: 18 } },
       });
       sample.mockClear();
-      act(() => fake.emit("sourcedata", tile(x + 5)));
+      act(() => {
+        // MapLibre resets the index even for a DEM tile outside the selection.
+        changeCoverage(undefined);
+        fake.emit("sourcedata", tile(x + 5));
+        fake.emit("render");
+      });
       await advance(300);
       expect(sample).not.toHaveBeenCalled();
       expect(sceneMock.layer.invalidateSignalGround).toHaveBeenCalledOnce();
       expect(draw).toHaveBeenCalledTimes(1);
-      height = 82;
+      changeCoverage(82);
       act(() => fake.emit("sourcedata", tile(x)));
       await advance(300);
       expect(draw).toHaveBeenCalledTimes(2);
       expect(grid()).toEqual(new Float32Array(81).fill(82));
-      height = undefined;
+      changeCoverage(undefined);
       act(() => fake.emit("sourcedata", tile(x)));
       await advance(300);
       expect(grid()).toBe("pending");
-      height = 74;
+      changeCoverage(74);
       act(() => fake.emit("sourcedata", tile(x)));
       await advance(300);
       expect(grid()).toEqual(new Float32Array(81).fill(74));
