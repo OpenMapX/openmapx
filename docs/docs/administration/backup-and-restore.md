@@ -920,9 +920,7 @@ repository. It checks the recorded release digest. The default repository is
 `ghcr.io/openmapx/release-manifest`. If the kit names a different repository,
 verify the namespace independently and pass
 `--release-repository registry/namespace/release-manifest` to
-`restore-instance`, including on resume. The CLI can also take
-`OPENMAPX_RELEASE_MANIFEST_REPOSITORY` from its initial process environment.
-The launcher does not forward arbitrary shell variables.
+`restore-instance`, including on resume.
 
 **Download backup** on a backup's row streams its portable file. It needs a
 sign-in from the last ten minutes, sending an older session to sign in again
@@ -1185,8 +1183,10 @@ too.
    instance directory, such as `/srv/openmapx/restore`. A downloaded file
    works as well. Restore checks instance backups in order of creation, newest first,
    and uses the newest journal for this instance even if another file in
-   that backup is damaged. An unusable newer kit stops recovery. Recover
-   it from protected storage so erased accounts stay erased.
+   that backup is damaged. An unreadable manifest in any named backup
+   directory prevents ordering the backups. It stops recovery, as does an
+   unusable newer kit. Re-import the affected backup from protected storage
+   so erased accounts stay erased.
 
 3. Import each file. The key file must lie inside the instance directory or
    the current directory; put it there for the import only and remove it

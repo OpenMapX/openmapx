@@ -101,7 +101,7 @@ type RestoreInstanceStepRecord = coreServices.RestoreInstanceStepRecord;
 export type RestoreInstanceReexecute = (
   selector: string,
   argv: readonly string[],
-  options?: { manifestDigest?: string; repository?: string; migrationWhen?: number },
+  options: { manifestDigest?: string; repository: string; migrationWhen?: number },
 ) => Promise<number>;
 
 export interface RestoreInstanceInput {
@@ -110,7 +110,7 @@ export interface RestoreInstanceInput {
   resume: boolean;
   yes: boolean;
   localRelease: boolean;
-  releaseRepository?: string;
+  releaseRepository: string;
   /** Exits with {@link STOP_AFTER_SWAP_EXIT_CODE} once the platform database was swapped in; only with `yes`. */
   stopAfterSwap: boolean;
   ask: (question: string) => Promise<boolean>;
@@ -387,8 +387,11 @@ function journalCandidates(infraDir: string): Array<{ name: string; createdAt: s
     try {
       if (!lstatSync(directory).isDirectory()) continue;
       manifest = readBackupManifest(join(directory, "manifest.json"));
-    } catch {
-      continue;
+    } catch (cause) {
+      throw new Error(
+        `Cannot read manifest.json for backup ${name}. Re-import it or move the directory out of the backup store after verifying journal coverage.`,
+        { cause },
+      );
     }
     if (manifest.name !== name || manifest.scope !== "instance") continue;
     candidates.push({ name, createdAt: manifest.createdAt });
@@ -476,7 +479,6 @@ async function switchToBackupRelease(
   const selector = backupReleaseSelector(release);
   const argv = input.argv ?? process.argv.slice(2);
   const forwarded =
-    input.releaseRepository &&
     input.releaseRepository !== coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY &&
     !argv.some((arg) => arg === "--release-repository" || arg.startsWith("--release-repository="))
       ? [...argv, "--release-repository", input.releaseRepository]
@@ -1102,10 +1104,7 @@ async function backupRelease(
     return null;
   }
   const selector = backupReleaseSelector(recorded);
-  const resolved = await deps.resolveRelease(
-    selector,
-    input.releaseRepository ?? coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
-  );
+  const resolved = await deps.resolveRelease(selector, input.releaseRepository);
   const expected = `sha256:${recorded.manifestDigest}`;
   if (resolved.manifestDigest !== expected) {
     throw new Error(
@@ -1553,11 +1552,6 @@ export async function restoreInstance(
     if (input.stopAfterSwap && !input.yes) {
       throw new Error("--stop-after-swap is accepted only with --yes");
     }
-    input = {
-      ...input,
-      releaseRepository:
-        input.releaseRepository ?? coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
-    };
     const backup = readStoredBackup(infraDir, input.name);
     const problem = coreServices.finishedInstanceProblem(backup.manifest);
     if (problem) throw new Error(problem);
@@ -1613,7 +1607,7 @@ async function askOnTerminal(question: string): Promise<boolean> {
 export function reexecuteInBackupRelease(
   selector: string,
   argv: readonly string[],
-  options: { manifestDigest?: string; repository?: string; migrationWhen?: number } = {},
+  options: { manifestDigest?: string; repository: string; migrationWhen?: number },
   injected: {
     docker?: coreServices.ReleaseResolutionDocker;
     pull?: (reference: string) => Promise<void>;
@@ -1624,7 +1618,7 @@ export function reexecuteInBackupRelease(
     ...options,
     resolve: async (named) => {
       const resolved = await coreServices.resolveReleaseManifest(named, {
-        repository: options.repository ?? coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
+        repository: options.repository,
         docker: injected.docker ?? releaseResolutionDocker(),
       });
       assertCompatibleSchema(options.migrationWhen, resolved.manifest.databaseMigrationHead);
@@ -1636,10 +1630,6 @@ export function reexecuteInBackupRelease(
 }
 
 export function registerRestoreInstanceCommand(backup: Command): void {
-  // Capture the shell setting before the CLI loads a previously restored .env.
-  const hostRepository =
-    process.env[coreServices.RELEASE_REPOSITORY_ENV] ||
-    coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY;
   backup
     .command("restore-instance <name>")
     .description(
@@ -1648,6 +1638,7 @@ export function registerRestoreInstanceCommand(backup: Command): void {
     .option(
       "--release-repository <repository>",
       "Trusted registry/namespace/release-manifest for recovery",
+      coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
     )
     .option("--resume", "Continue the open run from the step that did not finish")
     .option("--yes", "Answer yes when asked whether the newest backup here is the newest anywhere")
@@ -1662,7 +1653,7 @@ export function registerRestoreInstanceCommand(backup: Command): void {
       async (
         name: string,
         options: {
-          releaseRepository?: string;
+          releaseRepository: string;
           resume?: boolean;
           yes?: boolean;
           localRelease?: boolean;
@@ -1672,7 +1663,7 @@ export function registerRestoreInstanceCommand(backup: Command): void {
         const code = await restoreInstance({
           infraDir: repoPaths().infraDir,
           name,
-          releaseRepository: options.releaseRepository ?? hostRepository,
+          releaseRepository: options.releaseRepository,
           resume: Boolean(options.resume),
           yes: Boolean(options.yes),
           localRelease: Boolean(options.localRelease),

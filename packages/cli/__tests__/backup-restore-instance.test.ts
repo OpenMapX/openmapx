@@ -413,6 +413,7 @@ function run(
   return restoreInstance(
     {
       infraDir: infra,
+      releaseRepository: coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
       name: "b1",
       resume: false,
       yes: true,
@@ -1152,15 +1153,18 @@ describe("step 2", () => {
     expect(printed()).not.toContain("other-instance");
   });
 
-  it("refuses a missing newest journal kit before writing", async () => {
-    await addBackup("b1", { createdAt: new Date(Date.now() - 3 * DAY).toISOString() });
-    const newer = await addBackup("newer-journal");
-    rmSync(join(newer.directory, "recovery-kit.tar"));
-    await expect(run()).resolves.toBe(1);
-    expect(printed()).toContain("newer-journal");
-    expect(printed()).toContain("recovery-kit.tar");
-    expectUnfenced();
-  });
+  it.each(["recovery-kit.tar", "manifest.json"])(
+    "refuses a missing newest %s before writing",
+    async (file) => {
+      await addBackup("b1", { createdAt: new Date(Date.now() - 3 * DAY).toISOString() });
+      const newer = await addBackup("newer-journal");
+      rmSync(join(newer.directory, file));
+      await expect(run()).resolves.toBe(1);
+      expect(printed()).toContain("newer-journal");
+      expect(printed()).toContain(file);
+      expectUnfenced();
+    },
+  );
 
   it("refuses a newer backup of another key set as the journal's source before writing", async () => {
     await addBackup("older-restored", { createdAt: new Date(Date.now() - 3 * DAY).toISOString() });
@@ -2021,8 +2025,8 @@ describe("reexecuteInBackupRelease", () => {
     ...releaseProvenance(),
     product: { version: "1.0.0" },
   });
-  const canonical = (manifest: unknown) =>
-    `sha256:${coreServices.releaseManifestDigest(coreServices.parseReleaseManifest(JSON.stringify(manifest)))}`;
+  const canonical = (manifest: unknown, prefix = "ghcr.io/openmapx") =>
+    `sha256:${coreServices.releaseManifestDigest(coreServices.parseReleaseManifest(JSON.stringify(manifest), prefix))}`;
 
   /** A registry serving `manifest` under the registry digest `sha("1")`. */
   function registry(manifest: unknown) {
@@ -2043,14 +2047,15 @@ describe("reexecuteInBackupRelease", () => {
   }
 
   it("resolves in the manifest repository the operator names and runs the verified image", async () => {
-    process.env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY = "registry.example.org/fork/release-manifest";
+    process.env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY =
+      "registry.example.org/other/release-manifest";
     const manifest = releaseManifest("registry.example.org/fork");
     const { docker, calls } = registry(manifest);
     const pull = vi.fn(async () => undefined);
     const runImage = vi.fn(async () => 7);
     const injected = { docker, pull, run: runImage };
     const options = {
-      manifestDigest: canonical(manifest),
+      manifestDigest: canonical(manifest, "registry.example.org/fork"),
       repository: "registry.example.org/fork/release-manifest",
     };
     await expect(reexecuteInBackupRelease(sha("1"), ARGV, options, injected)).resolves.toBe(7);
@@ -2062,19 +2067,30 @@ describe("reexecuteInBackupRelease", () => {
     expect(pull).toHaveBeenCalledWith(`registry.example.org/fork/ops-agent@${sha("d")}`);
     expect(runImage).toHaveBeenCalledWith({
       image: `registry.example.org/fork/ops-agent@${sha("d")}`,
-      release: canonical(manifest),
+      release: canonical(manifest, "registry.example.org/fork"),
       argv: ARGV,
     });
   });
 
-  it("falls back to the default repository for an empty value", async () => {
+  it("refuses a newer database schema before pulling or running the release image", async () => {
     const manifest = releaseManifest("ghcr.io/openmapx");
-    const manifestDigest = canonical(manifest);
-    process.env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY = "";
-    const { docker, calls } = registry(manifest);
-    const injected = { docker, pull: async () => undefined, run: async () => 0 };
-    await reexecuteInBackupRelease(sha("1"), ARGV, { manifestDigest }, injected);
-    expect(calls[0]).toEqual(["image", "pull", `ghcr.io/openmapx/release-manifest@${sha("1")}`]);
+    const { docker } = registry(manifest);
+    const pull = vi.fn(async () => undefined);
+    const run = vi.fn(async () => 0);
+    await expect(
+      reexecuteInBackupRelease(
+        sha("1"),
+        ARGV,
+        {
+          repository: coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
+          manifestDigest: canonical(manifest),
+          migrationWhen: manifest.databaseMigrationHead.when + 1,
+        },
+        { docker, pull, run },
+      ),
+    ).rejects.toThrow("newer than the selected release");
+    expect(pull).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
   });
 
   it("refuses a manifest of another canonical digest before pulling its image", async () => {
@@ -2084,7 +2100,12 @@ describe("reexecuteInBackupRelease", () => {
     const runImage = vi.fn(async () => 0);
     const injected = { docker, pull, run: runImage };
     await expect(
-      reexecuteInBackupRelease(sha("1"), ARGV, { manifestDigest: sha("0") }, injected),
+      reexecuteInBackupRelease(
+        sha("1"),
+        ARGV,
+        { manifestDigest: sha("0"), repository: coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY },
+        injected,
+      ),
     ).rejects.toThrow(`not ${sha("0")}; nothing was re-executed`);
     expect(pull).not.toHaveBeenCalled();
     expect(runImage).not.toHaveBeenCalled();
@@ -2093,10 +2114,15 @@ describe("reexecuteInBackupRelease", () => {
 
 describe("registerRestoreInstanceCommand", () => {
   it("offers restore-instance with --resume, --yes and --local-release", () => {
+    process.env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY =
+      "registry.example/untrusted/release-manifest";
     const program = new Command();
     const backup = program.command("backup");
     registerRestoreInstanceCommand(backup);
     const command = backup.commands.find((entry) => entry.name() === "restore-instance");
+    expect(command?.opts().releaseRepository).toBe(
+      coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
+    );
     expect(command?.registeredArguments.map((argument) => argument.name())).toEqual(["name"]);
     expect(command?.options.map((option) => option.long)).toEqual([
       "--release-repository",
