@@ -422,13 +422,13 @@ describe("saved-data ownership across sessions", () => {
     },
   );
 
-  it("an unowned stored mirror is not seeded for a signed-in user", async () => {
-    auth.current = signedIn("u2", "s2");
+  it.each([true, false])("does not seed an unowned mirror (pending %s)", async (pending) => {
+    auth.current = pending ? { data: null, isPending: true, error: null } : signedIn("u2", "s2");
     storage.get.mockResolvedValue({ ...u1Mirror(), userId: undefined });
     const client = new QueryClient();
     const view = render(tree(client));
     await flush();
-    expectNoSavedData(client);
+    expect(client.getQueryData(["labeledPlaces", pending ? false : "u2"])).toBeUndefined();
     expect(storage.remove).toHaveBeenCalledWith(SAVED_PLACES_MIRROR_KEY);
     view.unmount();
     client.clear();

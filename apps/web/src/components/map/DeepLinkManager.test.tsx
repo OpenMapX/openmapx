@@ -34,10 +34,13 @@ import {
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openLabeledPlace } from "@/components/panels/saved/openLabeledPlace";
+import { SavedPlacesMirror } from "@/components/pwa/SavedPlacesMirror";
 import { applySearchAction } from "@/components/search/applySearchAction";
 import { resolveLabeledPlaceAction, resolveSearchAction } from "@/components/search/searchAction";
 import { shareCurrentUrl } from "@/lib/deepLink";
+import * as idb from "@/lib/idbStore";
 import { openSavedPlace } from "@/lib/openSavedPlace";
+import { localStorageAdapter } from "@/lib/storage";
 import { SessionAuthorityBoundary } from "@/providers/SessionAuthorityBoundary";
 import { nth } from "@/test";
 
@@ -61,7 +64,7 @@ import { DirectionsPanelContent } from "@/components/panels/directions/Direction
 import { resetBackNavigationForTests } from "@/lib/backNavigation";
 import { DEEPLINK_OPEN_EVENT, DEEPLINK_UPDATE_EVENT } from "@/lib/deepLink";
 import { settleHistory } from "@/test/history";
-import { createQueryWrapper } from "@/test/query";
+import { createQueryWrapper, createTestQueryClient } from "@/test/query";
 import { ContextualOverlays } from "./ContextualOverlays";
 import { DeepLinkManager } from "./DeepLinkManager";
 
@@ -725,6 +728,60 @@ describe("session map state", () => {
     view.rerender(tree());
     expect(usePlaceStore.getState().selectedPlace?.name).toBe("Grotesque");
     expect(window.location.search).toContain("placeName=Grotesque");
+  });
+
+  it.each([
+    ["mirror first", "a"],
+    ["session first", "a"],
+    ["mirror first", "b"],
+  ])("opens a shared place with %s and confirmed owner %s", async (order, owner) => {
+    const previous = getStorage();
+    configureStorage(localStorageAdapter);
+    const client = createTestQueryClient();
+    client.setQueryDefaults(["labeledPlaces"], { gcTime: Infinity });
+    const mirror = { version: 1, userId: "a", labels: [home] };
+    let finish!: (value: typeof mirror) => void;
+    const pending = new Promise<typeof mirror>((resolve) => {
+      finish = resolve;
+    });
+    const read = vi.spyOn(idb, "idbGet").mockReturnValue(pending);
+    const page = () => (
+      <SessionAuthorityBoundary>
+        <SavedPlacesMirror />
+        <DeepLinkManager />
+      </SessionAuthorityBoundary>
+    );
+    try {
+      session.isPending = true;
+      window.history.replaceState(null, "", `/?panel=place&${grotesquePlace}&map=50.78,6.08,15`);
+      flyTo([6.08, 50.78]);
+      const view = render(page(), { wrapper: createQueryWrapper(client) });
+      if (order === "mirror first") {
+        await act(async () => finish(mirror));
+        expect(client.getQueryData(["labeledPlaces", false])).toEqual([home]);
+      }
+      session.isPending = false;
+      session.data = authority(owner);
+      view.rerender(page());
+      await act(async () => finish(mirror));
+      if (owner === "a") {
+        expect(usePlaceStore.getState().selectedPlace?.name).toBe("Grotesque");
+        expect(window.location.search).toContain("placeName=Grotesque");
+        expect(window.location.search).toContain("map=");
+        expect(readLastMapView()?.center).toEqual([6.08, 50.78]);
+        session.data = { user: { id: owner }, session: { id: "replacement" } };
+        view.rerender(page());
+      }
+      expect(window.location.search).toBe("");
+      expect(usePlaceStore.getState().selectedPlace).toBeNull();
+      expect(readLastMapView()).toBeNull();
+    } finally {
+      cleanup();
+      client.clear();
+      read.mockRestore();
+      localStorage.clear();
+      configureStorage(previous);
+    }
   });
 
   it.each([

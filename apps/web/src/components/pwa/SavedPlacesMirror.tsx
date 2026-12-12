@@ -134,7 +134,11 @@ export function SavedPlacesMirror(): null {
       }
       const record = await idbGet<Partial<StoredSavedMirror>>(MIRROR_KEY);
       if (cancelled || !record) return;
-      if (record.version !== SAVED_PLACES_MIRROR_VERSION) {
+      if (
+        record.version !== SAVED_PLACES_MIRROR_VERSION ||
+        typeof record.userId !== "string" ||
+        !record.userId
+      ) {
         await idbDelete(MIRROR_KEY);
         return;
       }
@@ -144,7 +148,7 @@ export function SavedPlacesMirror(): null {
         await dropSavedCaches(queryClient);
         return;
       }
-      if (owner === false) markMirrorAvailable?.();
+      if (owner === false) markMirrorAvailable?.(record.userId);
       // Network results may have arrived while IndexedDB was reading. Preserve
       // current cache data before merging/seeding the older stored snapshot.
       const lists =

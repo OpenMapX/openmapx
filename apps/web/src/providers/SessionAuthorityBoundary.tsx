@@ -32,7 +32,7 @@ type SettledSessionAuthority = {
   authorityKey: string | null;
   data: Session | null;
   isPending: boolean;
-  markMirrorAvailable?: () => void;
+  markMirrorAvailable?: (userId: string) => void;
 };
 
 const SessionAuthorityContext = createContext<SettledSessionAuthority | null>(null);
@@ -68,18 +68,24 @@ export function SessionAuthorityBoundary({ children }: { children: ReactNode }) 
   useLayoutEffect(() => scopeRecentHistory(owner), [owner]);
   const authority = owner === undefined ? undefined : authorityKey;
   const [previousAuthority, setPreviousAuthority] = useState<
-    typeof authority | typeof initialLookup
+    typeof authority | typeof initialLookup | { mirrorOwner: string }
   >(isPending && !signedIn ? initialLookup : authority);
-  // A cold lookup can expose saved data before the server replies. Only then
-  // does settling it replace an existing authority instead of opening a link.
-  const markMirrorAvailable = useCallback(() => {
-    setPreviousAuthority((previous) => (previous === initialLookup ? undefined : previous));
+  // The offline mirror can be the first authority to expose private data.
+  // Keep its owner until the server confirms or replaces it.
+  const markMirrorAvailable = useCallback((mirrorOwner: string) => {
+    setPreviousAuthority({ mirrorOwner });
   }, []);
-  const changing = !isPending && previousAuthority !== authority;
+  const mirrored = previousAuthority !== null && typeof previousAuthority === "object";
+  const changing =
+    !isPending && previousAuthority !== authority && !(mirrored && owner === undefined);
   useLayoutEffect(() => {
     if (!changing) return;
     setPreviousAuthority(authority);
-    if (previousAuthority === initialLookup) return;
+    if (
+      previousAuthority === initialLookup ||
+      (mirrored && previousAuthority.mirrorOwner === owner)
+    )
+      return;
     closeSettings();
     useSidebarStore.getState().closeAll();
     usePlaceStore.getState().setSelectedPlace(null);
@@ -98,7 +104,7 @@ export function SessionAuthorityBoundary({ children }: { children: ReactNode }) 
     const url = new URL(window.location.href);
     url.search = paramsWithoutDeepLink(url.search).toString();
     window.history.replaceState(window.history.state, "", url);
-  }, [authority, changing, closeSettings, previousAuthority]);
+  }, [authority, changing, closeSettings, mirrored, owner, previousAuthority]);
 
   // A signed-in response without both exact identifiers is not a safe
   // authority, and a pending refresh must not expose a half-resolved session.
