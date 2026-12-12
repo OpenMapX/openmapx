@@ -1,6 +1,9 @@
 import { isBuiltin } from "node:module";
 import { type Node, parse } from "acorn";
 
+import zodPackage from "zod/package.json" with { type: "json" };
+import * as locales from "zod/v4/locales";
+
 const SDK_PACKAGE = "@openmapx/integration-sdk";
 
 /** Use the host SDK's exports in the API, or the SDK metadata bundled with the author CLI. */
@@ -14,12 +17,23 @@ export function integrationSdkSpecifiers(
   );
 }
 
-function isAllowedSpecifier(specifier: string, sdkSpecifiers: ReadonlySet<string>): boolean {
-  if (specifier === "zod" || specifier.startsWith("zod/")) return true;
-  if (specifier === SDK_PACKAGE || specifier.startsWith(`${SDK_PACKAGE}/`)) {
-    return sdkSpecifiers.has(specifier);
+// The CLI bundles Zod, so derive the same entries without relying on a
+// node_modules directory at runtime. Locale aliases like ptBR name pt-BR.js.
+const zodSpecifiers = new Set(
+  Object.keys(zodPackage.exports)
+    .filter((key) => !key.includes("*"))
+    .map((key) => `zod${key.slice(1)}`),
+);
+if ("./v4/locales/*" in zodPackage.exports) {
+  for (const locale of ["index", ...Object.keys(locales)]) {
+    const file = locale.replace(/([A-Z]{2})$/, "-$1");
+    zodSpecifiers.add(`zod/v4/locales/${file}.js`);
+    zodSpecifiers.add(`zod/v4/locales/${file}.cjs`);
   }
-  return isBuiltin(specifier);
+}
+
+export function isAllowedSpecifier(specifier: string, sdkSpecifiers: ReadonlySet<string>): boolean {
+  return sdkSpecifiers.has(specifier) || zodSpecifiers.has(specifier) || isBuiltin(specifier);
 }
 
 type SyntaxNode = Node & Record<string, unknown>;

@@ -76,6 +76,7 @@ describe("installed backend bundle imports", () => {
     'export { httpError } from "@openmapx/integration-sdk/errors";',
     'import { z } from "zod";',
     'import { z } from "zod/v4";',
+    'import en from "zod/v4/locales/en.js"; import pt from "zod/v4/locales/pt-BR.cjs";',
     'import { createHash } from "node:crypto";',
     'import { readFile } from "fs/promises";',
     'const http = await import("node:http");',
