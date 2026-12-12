@@ -188,6 +188,10 @@ function syncSubtleRelief(
 
 const SHADE_STRENGTH = 0.35;
 const LIGHT_ALTITUDES = [30, 30, 30, 30];
+// MapLibre can cache the first frame after a style change in the terrain
+// tile texture. Apply the full contrast then. Light altitude already snaps.
+const IMMEDIATE_CONTRAST = { duration: 0, delay: 0 };
+
 function contourOpacity(mountainous: boolean): ExpressionSpecification {
   const lower = mountainous ? 0.14 : 0.2;
   return ["interpolate", ["linear"], ["zoom"], 9, lower, 13, lower * 2];
@@ -319,6 +323,7 @@ export function syncTerrainStyle(
         paint: {
           "hillshade-method": "multidirectional",
           "hillshade-exaggeration": SHADE_STRENGTH,
+          "hillshade-exaggeration-transition": IMMEDIATE_CONTRAST,
           "hillshade-shadow-color": dark
             ? ["#263443", "#304351", "#263443", "#304351"]
             : ["#687682", "#89947f", "#687682", "#89947f"],
@@ -345,6 +350,7 @@ export function syncTerrainStyle(
         paint: {
           "line-color": dark ? "#b4a998" : "#786b60",
           "line-opacity": contourOpacity(false),
+          "line-opacity-transition": IMMEDIATE_CONTRAST,
           "line-width": generatedContourUrl
             ? ["case", [">", ["get", "level"], 0], 1.1, 0.5]
             : ["case", [">=", ["get", "nth_line"], 5], 1.1, 0.5],

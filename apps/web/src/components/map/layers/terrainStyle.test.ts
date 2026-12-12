@@ -117,6 +117,18 @@ describe("terrain on the vector basemap", () => {
     });
   });
 
+  it("applies slope and contour contrast in the first frame cached on terrain tiles", () => {
+    const { map, layers } = fakeMap();
+    syncTerrainStyle(map as unknown as Parameters<typeof syncTerrainStyle>[0], "full", options);
+    const immediate = { duration: 0, delay: 0 };
+    const hillshade = layers.get("openmapx-terrain-hillshade")?.paint;
+    expect.soft(hillshade?.["hillshade-exaggeration-transition"]).toEqual(immediate);
+    expect(hillshade).not.toHaveProperty("hillshade-illumination-altitude-transition");
+    expect(
+      layers.get("openmapx-terrain-contour-lines")?.paint?.["line-opacity-transition"],
+    ).toEqual(immediate);
+  });
+
   it("turns relief off without fetching sources when selected again offline", () => {
     const { map } = fakeMap();
     syncTerrainStyle(map as unknown as Parameters<typeof syncTerrainStyle>[0], "off", options);
