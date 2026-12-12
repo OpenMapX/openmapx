@@ -129,7 +129,7 @@ async function loadEmailConfig(): Promise<EmailConfig> {
     provider,
     from: text("email.fromAddress") || `OpenMapX <noreply@${contactDomain()}>`,
     smtp: {
-      host: text("smtp.host") || "localhost",
+      host: text("smtp.host").trim(),
       port: values["smtp.port"] as number,
       security: values["smtp.security"] as SmtpSecurity,
       user: text("smtp.user"),
@@ -196,7 +196,7 @@ async function sendViaLettermint(opts: MailOptions, config: EmailConfig): Promis
 
 async function sendViaSmtp(opts: MailOptions, config: EmailConfig): Promise<void> {
   const transporter = createTransport({
-    host: config.smtp.host,
+    host: config.smtp.host || "localhost",
     port: config.smtp.port,
     ...smtpTransportSecurity(config.smtp.security),
     connectionTimeout: 30000,
