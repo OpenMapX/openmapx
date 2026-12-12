@@ -384,7 +384,8 @@ encoding. It contains release and images, host,
 services, checks, storage, attention items, failed jobs of the last 30 days,
 extensions, the update and backup summaries, up to 200 log lines of each
 failing service and up to 500 API warnings and errors of the last 24 hours.
-Every free text passes a filter that removes secrets, personal data, links,
+When logs are shortened to fit, each shortening note gives the original and
+final counts. Every free text passes a filter that removes secrets, personal data, links,
 the instance's paths and its domain, and the logs of geocoders, Dawarich and
 local AI are left out entirely.
 

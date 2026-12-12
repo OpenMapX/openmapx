@@ -119,13 +119,17 @@ describe("guarded system maintenance routing", () => {
   it("shortens an oversized stored encoding and reports the final byte count", async () => {
     const oversized = structuredClone(builtReport);
     oversized.logs.services.valhalla[0] = "x".repeat(1024);
+    oversized.omitted.unshift("logs.services.valhalla: shortened from 4 to 2 lines to fit 2 MiB");
     collectReport.mockResolvedValueOnce(oversized);
     storedBytes.mockResolvedValueOnce(2 * 1024 * 1024 + 1).mockResolvedValueOnce(1_900_000);
     const result = await handleSystemDiagnosticsJob(context({ report: true }));
     const report = diagnosticsReportSchema.parse(result.report);
     expect(report.logs.services.valhalla).toEqual(builtReport.logs.services.valhalla.slice(-1));
     expect(result.reportSummary).toMatchObject({ bytes: 1_900_000 });
-    expect(report.omitted.some((note) => note.includes("shortened"))).toBe(true);
+    expect(report.omitted).toEqual([
+      "logs.services.valhalla: shortened from 4 to 1 lines to fit 2 MiB",
+      ...builtReport.omitted,
+    ]);
   });
 
   it("fails a cancelled collection instead of storing its degraded report", async () => {

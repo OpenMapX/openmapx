@@ -643,11 +643,26 @@ export function trimDiagnosticsReport(
   if (bytes(input) <= maxBytes) return input;
   let { services: serviceLogs, api: apiLogs } = input.logs;
   const sections: Record<SectionName, unknown> = { ...input };
-  const fullServiceCounts = Object.fromEntries(
-    Object.entries(serviceLogs).map(([id, lines]) => [id, lines.length]),
-  );
-  const fullApiCount = apiLogs.length;
+  const fullServiceCounts = new Map<string, number>();
+  let fullApiCount = apiLogs.length;
+  // A second pass for the stored encoding replaces the compact pass's notes.
+  const omitted = input.omitted.filter((note) => {
+    const previous =
+      /^logs\.(?:services\.(.+)|api): shortened from (\d+) to \d+ (?:lines|entries) to fit 2 MiB$/.exec(
+        note,
+      );
+    if (!previous) return true;
+    const [, id, count] = previous;
+    if (id === undefined) fullApiCount = Math.max(fullApiCount, Number(count));
+    else fullServiceCounts.set(id, Number(count));
+    return false;
+  });
 
+  // All nonempty service logs shrink together. Once shortened, any missing
+  // notes are already included in the overflow count.
+  if (!fullServiceCounts.size) {
+    for (const [id, lines] of Object.entries(serviceLogs)) fullServiceCounts.set(id, lines.length);
+  }
   const tooLarge: string[] = [];
 
   for (;;) {
@@ -672,7 +687,7 @@ export function trimDiagnosticsReport(
     }
     const notes: string[] = [];
     for (const [id, lines] of Object.entries(serviceLogs)) {
-      const full = fullServiceCounts[id] ?? lines.length;
+      const full = fullServiceCounts.get(id) ?? lines.length;
       if (lines.length < full) {
         notes.push(
           `logs.services.${id}: shortened from ${full} to ${lines.length} lines to fit 2 MiB`,
@@ -684,7 +699,7 @@ export function trimDiagnosticsReport(
         `logs.api: shortened from ${fullApiCount} to ${apiLogs.length} entries to fit 2 MiB`,
       );
     }
-    notes.push(...tooLarge.map((name) => `${name}: unavailable (too large)`), ...input.omitted);
+    notes.push(...tooLarge.map((name) => `${name}: unavailable (too large)`), ...omitted);
     const report = diagnosticsReportSchema.parse({
       ...sections,
       logs: { services: serviceLogs, api: apiLogs },
@@ -702,8 +717,7 @@ function withoutLinks(text: string): string {
 function limitOmitted(notes: readonly string[]): string[] {
   const clipped = notes.map((note) => clip(note, MAX_OMITTED_LENGTH));
   if (clipped.length <= MAX_OMITTED) return clipped;
-  return [
-    ...clipped.slice(0, MAX_OMITTED - 1),
-    `omitted: ${clipped.length - MAX_OMITTED + 1} more entries left out`,
-  ];
+  const previous = /^omitted: (\d+) more entries left out$/.exec(clipped.at(-1) ?? "");
+  const hidden = clipped.length - MAX_OMITTED + (previous ? Number(previous[1]) : 1);
+  return [...clipped.slice(0, MAX_OMITTED - 1), `omitted: ${hidden} more entries left out`];
 }
