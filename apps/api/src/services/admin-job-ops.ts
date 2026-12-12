@@ -41,6 +41,7 @@ import {
   JobStepAllocationConflict,
 } from "./admin-job-state";
 import { readArtifactPurposeObservation } from "./artifact-purpose-observation";
+import { INTERRUPTED_BY_RESTART_ERROR } from "./job-interruption";
 import type { JobContext } from "./job-runner";
 import {
   type ApiOpsClient,
@@ -409,26 +410,53 @@ async function observeOperation(
       };
     } else {
       if (!projected.operation) throw new OpsObservationPending(identity, "invalid_identity");
-      admission = await submitOpsOperationWithRecovery(
-        client,
-        projected.operation,
-        projected.operationKey,
-        {
-          signal: sendDespiteAbort ? observer.signal : signal,
-          admissionAlreadyAttempted: !fresh,
-          recoveryTimeoutMs: 2_000,
-          ...(projected.attempt
-            ? { execution: { requestedDeadlineAt: projected.attempt.requestedDeadlineAt } }
-            : {}),
-          ...(projected.attempt
-            ? { parentAssertion: issueApiJobChildAssertion(projected.attempt) }
-            : {}),
-          ...(options.payload ? { payload: options.payload } : {}),
-        },
-      ).catch((error: unknown) => {
-        if (error instanceof OpsSettledByOtherRelease) settledByOtherRelease(error);
-        throw error;
-      });
+      if (
+        !fresh &&
+        projected.kind === "service.restart" &&
+        context.payload.initiator === "watchdog"
+      ) {
+        // Only the live eligibility check may initiate an automatic restart.
+        const deadline = entryRequestedDeadlineAt(projected);
+        const expired = deadline !== undefined && Date.now() >= deadline + NEVER_ADMITTED_GRACE_MS;
+        const lookup = await lookupOpsOperationWithRecovery(
+          client,
+          projected.operation,
+          projected.operationKey,
+          {
+            signal,
+            recoveryTimeoutMs: 2000,
+            maxAttempts: expired ? undefined : 1,
+            execution: projected.attempt
+              ? { requestedDeadlineAt: projected.attempt.requestedDeadlineAt }
+              : undefined,
+          },
+        );
+        if (lookup.outcome !== "found") {
+          if (expired && lookup.outcome === "not_found") throw new ApiOpsError("expired");
+          throw new JobObservationPending("transport");
+        }
+        admission = lookup.admission;
+      } else
+        admission = await submitOpsOperationWithRecovery(
+          client,
+          projected.operation,
+          projected.operationKey,
+          {
+            signal: sendDespiteAbort ? observer.signal : signal,
+            admissionAlreadyAttempted: !fresh,
+            recoveryTimeoutMs: 2_000,
+            ...(projected.attempt
+              ? { execution: { requestedDeadlineAt: projected.attempt.requestedDeadlineAt } }
+              : {}),
+            ...(projected.attempt
+              ? { parentAssertion: issueApiJobChildAssertion(projected.attempt) }
+              : {}),
+            ...(options.payload ? { payload: options.payload } : {}),
+          },
+        ).catch((error: unknown) => {
+          if (error instanceof OpsSettledByOtherRelease) settledByOtherRelease(error);
+          throw error;
+        });
       if (admission.execution === "sync") {
         projected.result = admission.value;
         projected.terminal = true;
@@ -865,6 +893,13 @@ export async function resumeAdminJobObservation(
     }
   }
   const evidence = { ...ctx.checkpointResult };
+  if (
+    failure?.errorClass === "expired" &&
+    ctx.jobType === "service.restart" &&
+    ctx.payload.initiator === "watchdog" &&
+    firstEntry.phase === "refused"
+  )
+    throw new AdminJobFailure(INTERRUPTED_BY_RESTART_ERROR, evidence);
   if (failure)
     throw new AdminJobFailure(failure.message, { ...evidence, ...failure.failureResult });
   const settled = evidence._settled as

@@ -183,6 +183,8 @@ describe.skipIf(
 
   it("reconciles a direct cancellation before admission but keeps unknown children pending", async () => {
     const direct = await seed("service.stop", {}, "cancel_pending");
+    const core = await seed("service.core.restart", {}, "cancel_pending");
+    const data = await seed("data.operation.run", {}, "cancel_pending");
     const uncertain = await seed(
       "service.restart",
       { _dataExecutions: [{ state: "running" }] },
@@ -190,6 +192,8 @@ describe.skipIf(
     );
     await jobRunner.reconcile();
     expect((await row(direct.id)).status).toBe("cancelled");
+    expect((await row(core.id)).status).toBe("cancelled");
+    expect((await row(data.id)).status).toBe("cancelled");
     expect((await row(uncertain.id)).status).toBe("cancel_pending");
   });
 

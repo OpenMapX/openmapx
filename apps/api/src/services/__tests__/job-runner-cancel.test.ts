@@ -116,7 +116,7 @@ function firstJsonParam(query: { params: unknown[] }) {
 }
 
 describe("admin job cancellation", () => {
-  it.each(["service.stop", "service.restart"])(
+  it.each(["service.stop", "service.restart", "service.core.restart", "data.operation.run"])(
     "settles %s cancelled before the first admission",
     async (type) => {
       database.row = {

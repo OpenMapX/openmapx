@@ -103,8 +103,13 @@ export interface JobContext {
 
 // These handlers reserve their only operation under the running row lock
 // before dispatch. The cancel_pending write fences any later reservation.
-function cancelledBeforeDispatch(job: typeof adminJob.$inferSelect): boolean {
-  if (job.type !== "service.stop" && job.type !== "service.restart") return false;
+function directJobBeforeDispatch(job: typeof adminJob.$inferSelect): boolean {
+  if (
+    !["service.stop", "service.restart", "service.core.restart", "data.operation.run"].includes(
+      job.type,
+    )
+  )
+    return false;
   const checkpoint = jobCheckpoint(job.result, job.protocol);
   const projection = readProjection(job.protocol, checkpoint);
   return (
@@ -1045,7 +1050,7 @@ class AdminJobRunner {
       /* The job's next run sends the same abandonment. */
     }
     try {
-      outcome = cancelledBeforeDispatch(job)
+      outcome = directJobBeforeDispatch(job)
         ? "canceled"
         : await cancelAdminJobOperations(context.checkpointResult, context.protocol, undefined, {
             context,
@@ -1710,7 +1715,7 @@ class AdminJobRunner {
                     ? "artifactTransfer.import"
                     : "artifactTransfer.validate"),
             );
-          const outcome = cancelledBeforeDispatch(current)
+          const outcome = directJobBeforeDispatch(current)
             ? "canceled"
             : await cancelAdminJobOperations(original, current.protocol, undefined, {
                 context: ctx,
@@ -1779,6 +1784,12 @@ class AdminJobRunner {
             .returning({ id: adminJob.id });
           if (!rows.length) return;
         }
+        if (
+          type === "service.restart" &&
+          executionPayload.initiator === "watchdog" &&
+          directJobBeforeDispatch(current)
+        )
+          throw new AdminJobFailure(INTERRUPTED_BY_RESTART_ERROR, {});
       }
       const result = await handler(ctx);
       // A failed terminal write is uncertainty, not a handler failure. Never

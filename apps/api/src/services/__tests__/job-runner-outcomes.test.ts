@@ -1250,12 +1250,12 @@ it("fails a cancel_pending diagnostics job on the observe path when cancellation
   expect(events.some((event) => event.status === "cancelled")).toBe(false);
 });
 
-/** Recovers a `backup.operation.run` job as startup does, with no recorded agent operation. */
-async function recoverBackupOperation(payload: Record<string, unknown>) {
+async function recoverWithoutOperation(
+  payload: Record<string, unknown>,
+  type = "backup.operation.run",
+) {
   const protocol = { execution };
-  store.rows = [
-    { id: jobId, type: "backup.operation.run", status: "running", result: {}, protocol },
-  ];
+  store.rows = [{ id: jobId, type, status: "running", result: {}, protocol }];
   const events: Array<{ status?: string; error?: string | null }> = [];
   const stop = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events.push(event);
@@ -1263,7 +1263,7 @@ async function recoverBackupOperation(payload: Record<string, unknown>) {
   try {
     await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
       jobId,
-      "backup.operation.run",
+      type,
       payload,
       { observation: { state: "unknown", reason: "transport" } },
       protocol,
@@ -1286,7 +1286,7 @@ it.each([
   ["a retention delete", { operation: "delete", name: "b1", reason: "retention" }],
 ])("ends %s cut before any agent operation as interrupted by restart", async (_label, payload) => {
   vi.spyOn(processLogger, "info").mockImplementation(() => undefined);
-  const events = await recoverBackupOperation(payload);
+  const events = await recoverWithoutOperation(payload);
   const write = store.writes.at(-1)?.values;
   expect(write).toMatchObject({
     status: "failed",
@@ -1300,10 +1300,21 @@ it.each([
 });
 
 it("keeps parking a backup create cut before any agent operation for recovery", async () => {
-  await recoverBackupOperation({ operation: "create", name: "b1" });
+  await recoverWithoutOperation({ operation: "create", name: "b1" });
   expect(store.writes.some((write) => write.values.status === "failed")).toBe(false);
   const observationPatch = new PgDialect().sqlToQuery(store.writes.at(-1)?.values.result as SQL);
   expect(firstJsonParam(observationPatch)).toMatchObject({
     observation: { state: "unknown", reason: "recovery_required" },
   });
+});
+
+it("interrupts a reclaimed watchdog inspection before reservation", async () => {
+  vi.spyOn(processLogger, "info").mockImplementation(() => undefined);
+  const events = await recoverWithoutOperation(
+    { initiator: "watchdog", service: "osrm" },
+    "service.restart",
+  );
+  expect(events).toContainEqual(
+    expect.objectContaining({ status: "failed", error: "interrupted by restart" }),
+  );
 });

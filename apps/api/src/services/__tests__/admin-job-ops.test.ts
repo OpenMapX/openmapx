@@ -1825,3 +1825,62 @@ describe("resumed single-effect backup jobs", () => {
     }
   });
 });
+
+it.each(["found", "missing", "grace", "unknown"])(
+  "observes a watchdog reservation without resending (%s)",
+  async (state) => {
+    const ops = await import("../ops-client");
+    const ctx = context();
+    ctx.jobType = "service.restart";
+    ctx.payload = { initiator: "watchdog" };
+    ctx.observationOnly = true;
+    const operationKey = createControlRootOperationKey({
+      nonce: Buffer.alloc(16, 5),
+      notAfter: Date.now() - (state === "grace" ? 1000 : NEVER_ADMITTED_GRACE_MS + 1000),
+    });
+    const kind = "service.restart";
+    seedProjection(ctx, operationKey, kind);
+    const projection = readProjection(ctx.protocol);
+    const entry = projection.operations[operationKey];
+    assert(entry);
+    entry.operation = { kind, serviceId: "valhalla" };
+    ctx.protocol = { operations: projection };
+    const receipt = {
+      ...identity,
+      operationKey,
+      operationId: "job1_abcdefghijklmnop",
+      kind,
+      state: "succeeded",
+      result: { changed: true },
+    };
+    const client = {
+      execute: vi.fn().mockRejectedValue(new OpsClientError("expired")),
+      lookup:
+        state === "found"
+          ? vi.fn().mockResolvedValue(receipt)
+          : vi
+              .fn()
+              .mockRejectedValue(
+                new OpsClientError(state === "unknown" ? "authorization" : "not_found"),
+              ),
+      status: vi.fn().mockResolvedValue(receipt),
+      events: vi.fn().mockResolvedValue({ events: [], nextCursor: 0, terminal: true }),
+    };
+    const spy = vi.spyOn(ops, "createApiOpsClient").mockReturnValue(client as never);
+    try {
+      const outcome = await resumeAdminJobObservation(ctx).catch((error) => error);
+      expect(client.execute).not.toHaveBeenCalled();
+      expect(client.lookup).toHaveBeenCalled();
+      if (state === "found") expect(outcome).toMatchObject(receipt.result);
+      else if (state === "missing")
+        expect(outcome).toMatchObject({
+          name: "AdminJobFailure",
+          message: "interrupted by restart",
+        });
+      else
+        expect(outcome).toMatchObject({ reason: state === "grace" ? "transport" : "unavailable" });
+    } finally {
+      spy.mockRestore();
+    }
+  },
+);
