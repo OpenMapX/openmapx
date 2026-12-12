@@ -26,15 +26,8 @@
     {
       "idx": 3,
       "version": "7",
-      "when": 1797066270549,
-      "tag": "0003_assisted_account_link",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "7",
-      "when": 1797066431471,
-      "tag": "0004_preservation_erasure",
+      "when": 1797067962344,
+      "tag": "0003_privacy_case_integrity",
       "breakpoints": true
     }
   ]
