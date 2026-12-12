@@ -188,6 +188,8 @@ vi.mock("../community-repositories", () => ({
     return structuredClone(communityServices);
   }),
 }));
+const inspect = vi.hoisted(() => vi.fn());
+vi.mock("../agent-read-cache", () => ({ readServicesInspect: inspect }));
 vi.mock("../admin-cli", () => ({
   getServiceSelectionSummary: vi.fn(async () => structuredClone(selection)),
 }));
@@ -313,6 +315,7 @@ beforeEach(() => {
     { manifest: { id: "maps-geocoder" } },
   ];
   communityServices.incompatible = [];
+  inspect.mockResolvedValue({ ok: true, result: { services: [] } });
   selection.selectedRoots = ["api", "web", "maps-tiles", "maps-geocoder"];
   selection.effectiveIds = ["api", "web", "postgis", "maps-tiles", "maps-geocoder"];
   journal.on = false;
@@ -1030,6 +1033,37 @@ describe("enableExtension", () => {
       expect(resolveAttention).not.toHaveBeenCalled();
     },
   );
+
+  it("removes a deselected container left by a failed enable undo", async () => {
+    vi.mocked(failedIntegrationLoads).mockReturnValueOnce([
+      { id: "maps-overlay", phase: "setup", message: "unavailable" },
+    ]);
+    vi.mocked(dockerComposeAction)
+      .mockImplementationOnce(async () => ({ exitCode: 0, stdout: "", stderr: "" }))
+      .mockImplementationOnce(async () => ({ exitCode: 0, stdout: "", stderr: "" }))
+      .mockRejectedValueOnce(new Error("remove failed"));
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+      "unavailable",
+    );
+    expect(state.enabled.get("maps")).toBe(false);
+    expect(state.appliedRoots.at(-1)).toEqual(["api", "web"]);
+    vi.clearAllMocks();
+    inspect.mockResolvedValueOnce({
+      ok: true,
+      result: {
+        services: [
+          { serviceId: "maps-tiles", state: "running", containerId: "a".repeat(64) },
+          { serviceId: "maps-geocoder", state: "unverified" },
+        ],
+      },
+    });
+    await disableExtension(ctx, { id: "maps", actorId: null, reason: "admin" });
+    expect(dockerComposeAction).toHaveBeenCalledExactlyOnceWith(
+      "maps-tiles",
+      "remove",
+      expect.anything(),
+    );
+  });
 
   it("rejects disabled holds but honors safe mode on enable", async () => {
     vi.mocked(heldBackIntegrationLoads).mockReturnValueOnce([

@@ -13,6 +13,7 @@ import {
 import { getIntegration } from "../integration-host";
 import { processLogger } from "../process-logger";
 import { getServiceSelectionSummary, type ServiceSelectionSummary } from "./admin-cli";
+import { readServicesInspect } from "./agent-read-cache";
 import { raiseAttention, resolveAttention } from "./attention";
 import {
   type CommunityServicesSnapshot,
@@ -294,6 +295,11 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
     const leftContainers = new Set(
       community.incompatible.filter((entry) => entry.hasContainer).map((entry) => entry.serviceId),
     );
+    const inspection = await readServicesInspect();
+    if (inspection.ok) {
+      for (const service of inspection.result.services)
+        if (service.containerId) leftContainers.add(service.serviceId);
+    } else result.retry = true;
     const disable = (id: string, reason: ExtensionDisabledReason, advisoryKey?: string) =>
       attempt(`The disable of extension ${id} could not be queued`, () =>
         jobRunner.enqueue(

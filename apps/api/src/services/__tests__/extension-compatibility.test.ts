@@ -59,6 +59,8 @@ vi.mock("../../integration-host", () => ({
 }));
 vi.mock("../attention", () => ({ raiseAttention, resolveAttention }));
 vi.mock("../job-runner", () => ({ jobRunner: { enqueue, findActive } }));
+const inspect = vi.hoisted(() => vi.fn());
+vi.mock("../agent-read-cache", () => ({ readServicesInspect: inspect }));
 vi.mock("../admin-cli", () => ({
   getServiceSelectionSummary: async () => ({
     source: selection.source,
@@ -101,6 +103,7 @@ function resetState(): void {
   community.services = [];
   community.incompatible = [];
   loadedIntegrations.clear();
+  inspect.mockResolvedValue({ ok: true, result: { services: [] } });
   selection.source = "file";
   selection.roots = [];
   selection.dependencies = [];
@@ -642,6 +645,19 @@ describe("reconcileExtensionState", () => {
       { id: "maps", actorId: null, reason: "admin" },
       null,
     );
+  });
+
+  it("resumes a deselected service only while its owned container remains", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
+    inspect.mockResolvedValueOnce({
+      ok: true,
+      result: {
+        services: [{ serviceId: "maps-tiles", state: "running", containerId: "a".repeat(64) }],
+      },
+    });
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [] });
+    expect(enqueue).toHaveBeenCalledTimes(1);
   });
 
   it("retries removal for a disabled service still selected as a dependency", async () => {

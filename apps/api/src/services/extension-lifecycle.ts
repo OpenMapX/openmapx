@@ -20,6 +20,7 @@ import { sanitizeExtensionOutputString } from "../utils/safe-log-fields";
 import { getServiceSelectionSummary } from "./admin-cli";
 import { JobObservationPending } from "./admin-job-failure";
 import { JobOwnershipLost } from "./admin-job-state";
+import { readServicesInspect } from "./agent-read-cache";
 import { resolveAttention } from "./attention";
 import {
   applyChangedCapabilityConsumers,
@@ -153,23 +154,28 @@ async function disableExtensionNow(
     const inventory = await extensionStep(workflow, "disable.services.before", {}, async () => {
       const community = await readCommunityServices({ signal: ctx.signal });
       const selection = await getServiceSelectionSummary(getServiceRegistry());
+      const inspection = await readServicesInspect();
+      if (!inspection.ok) throw new Error("Could not inspect extension service containers");
       return {
         loaded: community.services.map((service) => service.manifest.id),
         incompatible: community.incompatible.map((service) => service.serviceId),
         selectedRoots: [...selection.selectedRoots],
         effectiveIds: [...selection.effectiveIds],
+        containers: inspection.result.services
+          .filter((entry) => entry.containerId)
+          .map((entry) => entry.serviceId),
       };
     });
     const loaded = new Set(inventory.loaded);
-    const effective = new Set(inventory.effectiveIds);
+    const removable = new Set([...inventory.effectiveIds, ...inventory.containers]);
     const incompatible = new Set(inventory.incompatible);
-    // A deselected service has no container, and the agent refuses to remove
-    // one it does not run. A service this release cannot run has no
+    // Rollback can restore selection even if removing a container failed.
+    // A service this release cannot run has no
     // selection; the agent removes its container by id. The container is
     // removed, not stopped: once the service leaves the compose file, a
     // stopped container would be an orphan that blocks removing its repository.
     for (const svc of serviceIds) {
-      if (!((loaded.has(svc) && effective.has(svc)) || incompatible.has(svc))) continue;
+      if (!((loaded.has(svc) && removable.has(svc)) || incompatible.has(svc))) continue;
       await ctx.log(`Removing service container ${svc}...`);
       let removed: { exitCode: number };
       try {
