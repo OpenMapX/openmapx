@@ -110,6 +110,7 @@ export const STORAGE_KEYS = {
   recentMapDataGeneration: local("openmapx:cache:recent-map-data-generation"),
   queryCache: record("openmapx:cache:queries", "keyValue", true),
 
+  savedMirrorGeneration: local("openmapx:saved:mirror-generation"),
   savedPlacesMirror: record("openmapx:saved:places-mirror", "keyValue", false),
 
   installPromptDismissedAt: local("openmapx:pwa:install-dismissed-at"),

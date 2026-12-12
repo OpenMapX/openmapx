@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearPrivateDeviceData } from "@/lib/accountDeletionCleanup";
 
 const storage = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), remove: vi.fn() }));
 vi.mock("@/lib/idbStore", () => ({
@@ -111,6 +112,7 @@ describe("saved-list mirror cleanup", () => {
       expect(storage.set).toHaveBeenCalledWith(
         SAVED_PLACES_MIRROR_KEY,
         expect.objectContaining({ listPlaces: { l1: [{ id: "p1" }], l2: [{ id: "new-p2" }] } }),
+        expect.any(Function),
       );
       view.unmount();
       client.clear();
@@ -163,6 +165,7 @@ describe("saved-list mirror cleanup", () => {
           labels: [{ id: "fresh-label" }],
           listPlaces: { l2: [{ id: "fresh-p2" }] },
         }),
+        expect.any(Function),
       );
       view.unmount();
       client.clear();
@@ -195,6 +198,7 @@ describe("saved-list mirror cleanup", () => {
     expect(storage.set).toHaveBeenCalledWith(
       SAVED_PLACES_MIRROR_KEY,
       expect.objectContaining({ lists: [{ id: "l1" }], listPlaces: { l1: [{ id: "p1" }] } }),
+      expect.any(Function),
     );
     view.unmount();
     client.clear();
@@ -230,6 +234,7 @@ describe("saved-list mirror cleanup", () => {
     expect(storage.set).toHaveBeenCalledWith(
       SAVED_PLACES_MIRROR_KEY,
       expect.objectContaining({ lists: [{ id: "l2" }], listPlaces: { l2: [{ id: "p2" }] } }),
+      expect.any(Function),
     );
     view.unmount();
     client.clear();
@@ -274,6 +279,7 @@ it("hydrates and persists exact saved/label field receipts including authoritati
       listPlaces: { l1: [{ ...saved, note: "My note" }] },
       labels: [label],
     }),
+    expect.any(Function),
   );
   view.unmount();
   client.clear();
@@ -325,6 +331,7 @@ describe("saved-data ownership across sessions", () => {
     expect(storage.set).toHaveBeenCalledWith(
       SAVED_PLACES_MIRROR_KEY,
       expect.objectContaining({ version: 1, userId: "u1", lists: [{ id: "l1" }] }),
+      expect.any(Function),
     );
     view.unmount();
     client.clear();
@@ -494,6 +501,33 @@ it.each([true, false])(
     view.rerender(app());
     await flush();
     expect(seen).not.toContainEqual(u1Mirror().labels);
+    view.unmount();
+    client.clear();
+  },
+);
+
+it.each(["before event", "after event", "during write"])(
+  "prevents a second tab restoring deleted labels %s",
+  async (timing) => {
+    vi.useFakeTimers();
+    storage.get.mockResolvedValue(u1Mirror());
+    const client = new QueryClient();
+    const view = render(tree(client));
+    await flush();
+    if (timing === "during write") await vi.advanceTimersByTimeAsync(1000);
+    // Account deletion clears local storage in the other tab.
+    await clearPrivateDeviceData({
+      queryClient: new QueryClient(),
+      clearIdb: async () => {},
+      clearOfflinePackages: async () => {},
+      clearExtensionDatabases: async () => {},
+    });
+    if (timing === "after event") window.dispatchEvent(new StorageEvent("storage", { key: null }));
+    await vi.advanceTimersByTimeAsync(1000);
+    if (timing === "during write") {
+      const current = storage.set.mock.calls[0]?.[2];
+      expect(current?.()).toBe(false);
+    } else expect(storage.set).not.toHaveBeenCalled();
     view.unmount();
     client.clear();
   },

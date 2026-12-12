@@ -5,10 +5,27 @@ import { STORAGE_KEYS, useSavedOwner } from "@openmapx/core";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { idbDelete, idbGet, idbSet } from "@/lib/idbStore";
+import { localStorageAdapter } from "@/lib/storage";
 
 export const SAVED_PLACES_MIRROR_KEY = STORAGE_KEYS.savedPlacesMirror.key;
 /** Version of the stored mirror record; a record of any other version is dropped. */
 export const SAVED_PLACES_MIRROR_VERSION = 1;
+const generationKey = STORAGE_KEYS.savedMirrorGeneration.key;
+
+// Account deletion clears local storage. A later sign-in creates a fresh token,
+// so even a suspended writer cannot regain permission after missing that event.
+function writerGeneration() {
+  const existing = localStorageAdapter.getString(generationKey);
+  if (existing) return existing;
+  try {
+    const generation = crypto.randomUUID();
+    localStorageAdapter.setString(generationKey, generation);
+    return generation;
+  } catch {
+    return null;
+  }
+}
+
 const MIRROR_KEY = SAVED_PLACES_MIRROR_KEY;
 const SAVED_QUERY_ROOTS = ["savedLists", "labeledPlaces", "savedListPlaces", "savedCheck"];
 
@@ -69,13 +86,28 @@ export function SavedPlacesMirror(): null {
     const deletedListIds = new Set<string>();
     let writeTimer: ReturnType<typeof setTimeout> | null = null;
 
+    const generation = userId ? writerGeneration() : null;
+    const current = () =>
+      !cancelled &&
+      prevOwnerRef.current === userId &&
+      generation !== null &&
+      localStorageAdapter.getString(generationKey) === generation;
+    const onStorage = (event: StorageEvent) => {
+      if ((event.key === null || (userId && event.key === generationKey)) && !current()) {
+        cancelled = true;
+        if (writeTimer) clearTimeout(writeTimer);
+        if (owner !== null) removeSavedQueries(queryClient, owner);
+      }
+    };
+    window.addEventListener("storage", onStorage);
     const scheduleWrite = () => {
-      if (!userId || writeTimer) return;
+      if (!userId || writeTimer || !current()) return;
       writeTimer = setTimeout(() => {
         writeTimer = null;
+        if (!current()) return;
         mirror.userId = userId;
         const stored: StoredSavedMirror = { ...mirror, version: SAVED_PLACES_MIRROR_VERSION };
-        void idbSet(MIRROR_KEY, stored);
+        void idbSet(MIRROR_KEY, stored, current);
       }, 1000);
     };
 
@@ -176,6 +208,7 @@ export function SavedPlacesMirror(): null {
     return () => {
       cancelled = true;
       if (writeTimer) clearTimeout(writeTimer);
+      window.removeEventListener("storage", onStorage);
       unsubscribe();
       // This signed-in owner is ending (sign-out, account switch, impersonation).
       // Release their saved data from memory; the next instance decides about the
