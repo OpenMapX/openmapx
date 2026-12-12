@@ -208,6 +208,16 @@ service that is disabled or removed resolve at once. A service under a lease (a 
 build) and every service that depends on it are not judged while the lease's
 deadline lies ahead.
 
+**Activity.** Cancellation before admission now closes direct stops, restarts
+(including core services) and data operations. Bulk stops and restarts can
+also be cancelled before the first service reservation. Live Activity removes
+the cancellation option when an integration reload starts. Requests to cancel
+a running reload return HTTP 409. Abandoned reloads end as interrupted
+without replay. Recovered bulk stops and restarts require a successful receipt
+for each requested service. A late cancellation preserves the failed batch’s
+completed, failed and remaining service IDs. Check the remaining services before
+submitting another batch.
+
 **Watchdog.** Docker restarts a container that exits, but not one that keeps
 running while its health check fails. With `operations.watchdog` on (the
 default), the sweep now queues the ordinary `service.restart` job, shown as
@@ -220,9 +230,15 @@ agent, the API, Traefik, the Data Manager, PostGIS or Redis, a service with any
 lease (expired or not) or a dependency under a lease, a service with a restart
 already queued or running, and nothing at all while monitoring is paused, an
 update is open, or an update, converge, revert or scheduled backup is queued
-or running. Each attempt needs three fresh unhealthy readings. A service is
-restarted at most three times in 60 minutes; a restart the agent refused as
-busy does not count and resolves its item, and every other failure counts.
+or running. The notice confirms queueing. Activity records `skipped: true`
+if the job cannot confirm eligibility at dispatch. Skipped attempts count
+toward the budget. Recovery follows admitted restarts without sending a
+new request. An interrupted inspection or a confirmed missing reservation
+leaves the next decision to the sweep. Each attempt needs three fresh
+unhealthy readings. The limit is three attempts in 60 minutes. A restart
+the agent refuses as busy ends immediately and uses no budget. A sweep
+clears the matching notice while the job is within 60 minutes of creation.
+Every other failure counts.
 Three unhealthy readings after the last allowed attempt, the critical item
 `service-watchdog-exhausted:<id>` is raised, and the watchdog leaves the
 service alone until it has been healthy for ten readings, the setting is

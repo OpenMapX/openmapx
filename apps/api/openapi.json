@@ -137898,6 +137898,12 @@
                             ],
                             "additionalProperties": false
                           },
+                          "foreign": {
+                            "type": "boolean"
+                          },
+                          "incompatibleKeys": {
+                            "type": "boolean"
+                          },
                           "restorable": {
                             "type": "boolean"
                           },
@@ -147951,9 +147957,6 @@
                           "minLength": 1,
                           "maxLength": 64
                         }
-                      },
-                      "continueOnError": {
-                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -147987,9 +147990,6 @@
                         }
                       },
                       "noDeps": {
-                        "type": "boolean"
-                      },
-                      "continueOnError": {
                         "type": "boolean"
                       }
                     },
@@ -216090,6 +216090,20 @@
         "x-openmapx-source": "integrations/geocoding/index.ts"
       }
     },
+    "/api/integrations/health": {
+      "get": {
+        "operationId": "getApiIntegrationsHealth",
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "integrations"
+        ],
+        "x-openmapx-auth": "public"
+      }
+    },
     "/api/integrations/hotels/config": {
       "get": {
         "operationId": "getApiIntegrationsHotelsConfig",
@@ -219223,6 +219237,30 @@
         "x-openmapx-auth": "public",
         "x-openmapx-integration": "weather",
         "x-openmapx-source": "integrations/weather/index.ts"
+      }
+    },
+    "/api/integrations/{id}/preview": {
+      "get": {
+        "operationId": "getApiIntegrationsIdPreview",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "integrations"
+        ],
+        "x-openmapx-auth": "public"
       }
     },
     "/api/internal/metrics": {
@@ -226494,7 +226532,8 @@
                       ],
                       "additionalProperties": false
                     }
-                  ]
+                  ],
+                  "description": "SUBJECT_LOCATOR_CONFLICT means the exact account ID differs from the original account link. Other case or sign-in conflicts also return 409."
                 }
               }
             }

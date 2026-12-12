@@ -1,5 +1,6 @@
 import type { AttentionInput } from "@openmapx/core/api-contracts";
 import type { JobStatus as AdminJobStatus, AdminJobType } from "@openmapx/core/jobs";
+import { services } from "@openmapx/core/server";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -82,7 +83,7 @@ let state: {
   nextId: number;
   targetId: string | null;
   targetNotSetUp: boolean;
-  sidecarObjects: Set<string> | null;
+  sidecarObjects: Map<string, services.BackupSidecar> | null;
   targetRuns: Array<{
     targetId: string;
     finishedAt: string;
@@ -104,6 +105,7 @@ function backupEntry(
     expiresAt: "2027-01-30T04:00:00.000Z",
     release: null,
     manifestDigest: "a".repeat(64),
+    manifestWithoutExpirySha256: "d".repeat(64),
     formatVersion: 1,
     scope: purpose === "pre-update" ? "services" : "instance",
     labels: { "openmapx.purpose": purpose },
@@ -324,7 +326,7 @@ beforeEach(() => {
     nextId: 0,
     targetId: null,
     targetNotSetUp: false,
-    sidecarObjects: new Set(),
+    sidecarObjects: new Map(),
     targetRuns: [],
     raisedCopyFailureKeys: [],
   };
@@ -927,6 +929,27 @@ describe("runBackupsTick", () => {
 describe("runBackupsTick, copy step", () => {
   const ME = "11111111-1111-4111-8111-111111111111";
   const TARGET = "backup-target-s3";
+  const copied = (manifestSha256: string, expiresAt = "2027-01-30T04:00:00.000Z") =>
+    services.buildBackupSidecar({
+      instance: ME,
+      manifestSha256,
+      manifestWithoutExpirySha256: "d".repeat(64),
+      manifest: {
+        name: "scheduled-10",
+        createdAt: "2026-12-10T04:00:00.000Z",
+        expiresAt,
+        labels: { "openmapx.purpose": "scheduled" },
+        scope: "instance",
+        release: null,
+      },
+      payload: {
+        file: services.payloadObjectName(ME, "scheduled-10", false),
+        sizeBytes: 1,
+        sha256: "c".repeat(64),
+        encrypted: false,
+        recipients: [],
+      },
+    });
   const sidecarOf = (name: string) => `${ME}.${name}.omxbackup.json`;
   const failedCopy = (name: string, error: string) => ({
     type: "backup.copy.run",
@@ -959,6 +982,36 @@ describe("runBackupsTick, copy step", () => {
     ]);
   });
 
+  it("does not replace or copy local backups with foreign imports", async () => {
+    settings({ keepLocal: 1 });
+    state.inventory = {
+      ...inventoryOf([
+        backupEntry("local", "scheduled", 9),
+        backupEntry("import", "scheduled", 10, { foreign: true }),
+      ]),
+      instanceId: ME,
+    };
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.operation.run")).toEqual([]);
+    expect(enqueueCalls("backup.copy.run")).toEqual([["backup.copy.run", { name: "local" }, null]]);
+  });
+
+  it("excludes failed integrity checks from count retention and copying", async () => {
+    settings({ keepLocal: 1 });
+    state.inventory = {
+      ...inventoryOf([
+        backupEntry("good", "scheduled", 9),
+        backupEntry("broken", "scheduled", 10, {
+          checks: { integrity: { ok: false, at: "2026-12-10T05:00:00.000Z" }, restoreTest: null },
+        }),
+      ]),
+      instanceId: ME,
+    };
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.operation.run")).toEqual([]);
+    expect(enqueueCalls("backup.copy.run")).toEqual([["backup.copy.run", { name: "good" }, null]]);
+  });
+
   it("enqueues one copy of the newest instance backup and none after two failures", async () => {
     await runBackupsTick(deps, signal);
     await runBackupsTick(deps, signal);
@@ -988,12 +1041,26 @@ describe("runBackupsTick, copy step", () => {
     },
   );
 
-  it("enqueues nothing once this instance's sidecar of the newest backup exists", async () => {
-    state.sidecarObjects = new Set([sidecarOf("scheduled-10")]);
+  it("does not keep scheduling a copy after local expiry was shortened", async () => {
+    state.sidecarObjects = new Map([
+      [sidecarOf("scheduled-10"), copied("b".repeat(64), "2027-02-01T04:00:00.000Z")],
+    ]);
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.copy.run")).toEqual([]);
-    state.sidecarObjects = new Set([
-      `22222222-2222-4222-8222-222222222222.scheduled-10.omxbackup.json`,
+  });
+
+  it("does not skip a same-name copy with a different manifest", async () => {
+    state.sidecarObjects = new Map([[sidecarOf("scheduled-10"), copied("b".repeat(64))]]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toHaveLength(1);
+  });
+
+  it("enqueues nothing once this instance's sidecar of the newest backup exists", async () => {
+    state.sidecarObjects = new Map([[sidecarOf("scheduled-10"), copied("a".repeat(64))]]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toEqual([]);
+    state.sidecarObjects = new Map([
+      [`22222222-2222-4222-8222-222222222222.scheduled-10.omxbackup.json`, copied("a".repeat(64))],
     ]);
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.copy.run")).toHaveLength(1);
@@ -1022,7 +1089,7 @@ describe("runBackupsTick, copy step", () => {
     state.targetId = TARGET;
     state.sidecarObjects = null;
     await runBackupsTick(deps, signal);
-    state.sidecarObjects = new Set();
+    state.sidecarObjects = new Map();
     state.inventory = { ...(state.inventory as BackupInventory), instanceId: null };
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.copy.run")).toEqual([]);
@@ -1030,7 +1097,7 @@ describe("runBackupsTick, copy step", () => {
 
   it("raises the copy failure and the unencrypted warning from stored state", async () => {
     state.inventory = { ...(state.inventory as BackupInventory), recipients: [] };
-    state.sidecarObjects = new Set([sidecarOf("scheduled-10")]);
+    state.sidecarObjects = new Map([[sidecarOf("scheduled-10"), copied("a".repeat(64))]]);
     state.targetRuns = [
       {
         targetId: TARGET,
@@ -1147,7 +1214,11 @@ describe("runBackupsTick, verify step", () => {
     inventory(["s2", "s3"]);
     expect(await tickAt(THURSDAY_W49)).toEqual([]);
     expect(await tickAt(MONDAY_W50)).toEqual([
-      ["backup.verify.run", { name: "s3", level: "restore" }, null],
+      [
+        "backup.verify.run",
+        { name: "s3", level: "restore", manifestWithoutExpirySha256: "d".repeat(64) },
+        null,
+      ],
     ]);
   });
 
@@ -1166,11 +1237,16 @@ describe("runBackupsTick, verify step", () => {
         backupEntry("s2", "scheduled", 2),
         backupEntry("pre-update-3", "pre-update", 3),
         backupEntry("broken-4", "scheduled", 4, { corrupt: true }),
+        backupEntry("foreign-5", "scheduled", 5, { foreign: true }),
       ]),
       restoreTests: [],
     };
     expect(await tickAt(THURSDAY_W49)).toEqual([
-      ["backup.verify.run", { name: "s2", level: "restore" }, null],
+      [
+        "backup.verify.run",
+        { name: "s2", level: "restore", manifestWithoutExpirySha256: "d".repeat(64) },
+        null,
+      ],
     ]);
   });
 
@@ -1205,12 +1281,29 @@ describe("runBackupsTick, verify step", () => {
     expect(await tickAt(THURSDAY_W49)).toEqual([]);
   });
 
+  it("keeps local failures when a foreign import reuses the tested name", async () => {
+    state.inventory = {
+      ...inventoryOf([
+        backupEntry("s2", "scheduled", 2),
+        backupEntry("s3", "scheduled", 3, { foreign: true }),
+      ]),
+      restoreTests: [],
+    };
+    jobs([
+      failedVerify("2026-12-01T05:00:00.000Z", "failed"),
+      failedVerify("2026-12-02T05:00:00.000Z", "failed"),
+    ]);
+    expect(await tickAt(THURSDAY_W49)).toEqual([]);
+    expect(raisedKeys()).toContain("backup-verify-failed");
+  });
+
   it("stops after two failed verify jobs in a week and ignores interrupted ones", async () => {
     inventory(["s2", "s3"]);
     jobs([
       failedVerify("2026-12-01T05:00:00.000Z", "The operations agent is busy"),
       failedVerify("2026-12-02T05:00:00.000Z", "interrupted by update"),
       failedVerify("2026-12-02T06:00:00.000Z", "interrupted by restart"),
+      failedVerify("2026-12-02T07:00:00.000Z", "interrupted by backup replacement"),
     ]);
     expect(await tickAt(THURSDAY_W49)).toHaveLength(1);
     jobs([
@@ -1221,7 +1314,11 @@ describe("runBackupsTick, verify step", () => {
     expect(raisedKeys()).toContain("backup-verify-failed");
     // A new week starts afresh.
     expect(await tickAt(MONDAY_W50)).toEqual([
-      ["backup.verify.run", { name: "s3", level: "restore" }, null],
+      [
+        "backup.verify.run",
+        { name: "s3", level: "restore", manifestWithoutExpirySha256: "d".repeat(64) },
+        null,
+      ],
     ]);
   });
 
@@ -1255,6 +1352,17 @@ describe("runBackupsTick, verify step", () => {
       await tickAt("2026-12-10T12:00:00.000Z");
       expect(verifyFailedRaise()).toBeUndefined();
     }
+
+    // An integrity failure does not erase the evidence of when the instance existed.
+    if (state.inventory instanceof Error) throw state.inventory;
+    state.inventory.backups.push(
+      backupEntry("broken", "scheduled", 1, {
+        createdAt: "2026-11-19T10:00:00.000Z",
+        checks: { integrity: { ok: false, at: "2026-12-10T05:00:00.000Z" }, restoreTest: null },
+      }),
+    );
+    await tickAt("2026-12-10T12:00:00.000Z");
+    expect(verifyFailedRaise()).toMatchObject({ occurrenceRef: "2026-W49" });
   });
 
   it("raises the failed test from the record", async () => {

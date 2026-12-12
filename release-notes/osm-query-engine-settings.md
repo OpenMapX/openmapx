@@ -4,7 +4,7 @@ impacts: [breaking, migration, operator-action]
 
 ## What changes
 
-OpenMapX tries enabled OSM engines in the order set by `osmQuery.primaryEngine`. **Allow public Overpass API** (`osmQuery.allowPublicOverpass`) defaults to on. If local engines are absent or unavailable, queries can reach overpass-api.de and then overpass.kumi.systems. The regenerated API baseline accepts both settings.
+OpenMapX tries enabled OSM engines in the order set by `osmQuery.primaryEngine`. **Allow public Overpass API** (`osmQuery.allowPublicOverpass`) defaults to on. If local engines are absent or unavailable, queries can reach overpass-api.de and then overpass.kumi.systems. Migration `0005_osm_query_settings` adds both keys to the database constraint on system settings.
 
 ## Who is affected
 
@@ -18,4 +18,4 @@ To keep the API’s Overpass client from querying either public host, turn off *
 
 For OpenConditions 0.9.0, allow the first local hostname (`openmapx-regol-server` or `openmapx-overpass`) in each worker's `OPENCONDITIONS_EGRESS_ALLOWED_HOSTS` and verify a feed. Remove the allowance after upgrading to a grant-aware image.
 
-Recreate development databases built from the earlier, unreleased baseline.
+The API applies the migration on startup. Only development databases built from a different, unreleased baseline need to be recreated.

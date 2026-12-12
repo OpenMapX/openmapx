@@ -106,12 +106,13 @@ describe("readFailedCopyCount", () => {
     expect(where.sql).toContain(`"admin_job"."status" = $2`);
     expect(where.sql).toContain(`"admin_job"."payload"->>'name' = $3`);
     expect(where.sql).toContain(
-      `("admin_job"."error" is null or not "admin_job"."error" IN ($4, $5, $6, $7, $8))`,
+      `("admin_job"."error" is null or not "admin_job"."error" IN ($4, $5, $6, $7, $8, $9))`,
     );
     expect(where.params).toEqual([
       "backup.copy.run",
       "failed",
       "scheduled-01",
+      "interrupted by backup replacement",
       "interrupted by restart",
       "interrupted by update",
       "interrupted by handoff",
@@ -167,7 +168,7 @@ describe("readLastCopyRun", () => {
     const where = rendered(query?.where);
     expect(where.sql).toContain(`"admin_job"."status" in ($2, $3)`);
     expect(where.sql).toContain(
-      `("admin_job"."error" is null or not "admin_job"."error" IN ($4, $5, $6, $7, $8))`,
+      `("admin_job"."error" is null or not "admin_job"."error" IN ($4, $5, $6, $7, $8, $9))`,
     );
     expect(where.params.slice(0, 3)).toEqual(["backup.copy.run", "succeeded", "failed"]);
   });
@@ -330,6 +331,9 @@ describe("readRestoreVerifyRunsSince", () => {
     const where = rendered(query.where);
     expect(where.sql).toContain(`"admin_job"."type" = $1`);
     expect(where.sql).toContain(`"admin_job"."payload"->>'level' = 'restore'`);
+    expect(where.sql).toContain(
+      `"admin_job"."payload"->>'excludeFromHealth' IS DISTINCT FROM 'true'`,
+    );
     expect(where.sql).toContain(`"admin_job"."status" in ($2, $3)`);
     expect(where.sql).toContain(`"admin_job"."finished_at" >= $4`);
     expect(where.params.slice(0, 3)).toEqual(["backup.verify.run", "succeeded", "failed"]);

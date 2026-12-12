@@ -69,7 +69,10 @@ export function openUpdateRefusal(infraDir: string, action: string): string | nu
     return `openmapx ${action} is refused: the release update records cannot be read (${error instanceof Error ? error.message : String(error)}), so an update may be open. Run openmapx update status, then end the update with openmapx update finish or openmapx update revert.`;
   }
   if (!open) return null;
-  return `openmapx ${action} is refused: update ${open.update.updateId} to ${open.update.to.releaseId} is open. Run openmapx update status, then finish it with openmapx update finish or return to ${open.update.from.releaseId} with openmapx update revert.`;
+  const guidance = `openmapx ${action} is refused: update ${open.update.updateId} to ${open.update.to.releaseId} is open. Run openmapx update status, then finish it with openmapx update finish`;
+  return open.update.backupId === null
+    ? `${guidance}.`
+    : `${guidance} or return to ${open.update.from.releaseId} with openmapx update revert.`;
 }
 
 /**

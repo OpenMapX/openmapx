@@ -1,5 +1,6 @@
 {
   "formatVersion": 1,
+  "instanceId": "4c1f3a52-8d0e-4b7a-9e21-6f5d8c3b2a10",
   "name": "pre-update-0193a8f2-7c4e-7d21-9b3f-5e8a1c2d4f60",
   "createdAt": "2026-12-01T04:23:00.000Z",
   "expiresAt": "2026-12-31T04:23:00.000Z",
@@ -18,8 +19,8 @@
   },
   "databaseMigration": { "tag": "0000_baseline", "when": 1795143600000 },
   "keys": {
-    "secretsKey": "a256643a5643a69645fb941e99a8e03230d42b44ac47280c7e6ae1b03fc4f0a5",
-    "erasureJournalKey": "c462a991e91154cd87f808002a307e187285638de4be26a1e2f0f3c774556531"
+    "secretsKey": "9abc7bc414df9898a01141e3fc85dc25b35fd2dfc7c14c02132d2cc27a850cdf",
+    "erasureJournalKey": "6bce9d60fd173300443fd064c697b5471eba74ae14abedba7cfcd5d696a763b2"
   },
   "services": [{ "id": "postgis", "version": "1.0.0" }, { "id": "traefik", "version": "1.0.0" }],
   "components": [
@@ -52,9 +53,16 @@
     {
       "kind": "recovery-kit",
       "file": "recovery-kit.tar",
-      "sizeBytes": 65,
-      "sha256": "5ca71d409650bf54b982ebefa095a2b48e4eda0c65b36c67bb753a80493a8230",
-      "journal": { "coverageStartedAt": "2026-10-01T00:00:00.000Z", "requests": 4 }
+      "sizeBytes": 8192,
+      "sha256": "baa4b509aa020e489f9d3cd4699928ae18eddffc1ef4b2f6b06898685a609b31",
+      "journal": { "coverageStartedAt": "2000-01-01T00:00:00.000Z", "requests": 0 }
+    },
+    {
+      "kind": "extension-state",
+      "file": "extension-state.tar.gz",
+      "sizeBytes": 206,
+      "sha256": "8d52c66df08a8f6d24bf14bf6e226858616b8f56c6e40c9357f382c4f86c02f1",
+      "extensions": []
     }
   ]
 }

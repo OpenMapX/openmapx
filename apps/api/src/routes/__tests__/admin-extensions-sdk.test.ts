@@ -18,6 +18,7 @@ import {
 } from "./helpers/extension-admin-fixtures";
 
 const session = mockAdminSession();
+const catalogEntry = { ...entry, catalogUrl: "https://example.test/catalog.json" };
 /** An install the administrator reviewed: the preview's confirmation and the required setting. */
 const installBody = {
   id: entry.id,
@@ -155,7 +156,7 @@ beforeEach(async () => {
   registered.length = 0;
   getSession.mockResolvedValue(session);
   catalog.mockResolvedValue([entry]);
-  detail.mockResolvedValue(entry);
+  detail.mockResolvedValue(catalogEntry);
   resolve.mockResolvedValue(manifest);
   installedManifest.mockResolvedValue(manifest);
   kill.mockResolvedValue({ removed: new Map(), critical: new Map(), stale: false });
@@ -335,7 +336,7 @@ describe("actual extension producers", () => {
         options,
       ),
     ).toMatchObject({ status: 200, data: preview });
-    expect(resolve).toHaveBeenLastCalledWith(entry);
+    expect(resolve).toHaveBeenLastCalledWith(catalogEntry);
     storeInstallLimit.reset();
     extensionPreviewLimit.reset();
     expect(await sdk.installAdminExtension(installBody, options)).toMatchObject({
@@ -347,6 +348,7 @@ describe("actual extension producers", () => {
       {
         manifest,
         sourceUrl: entry.manifest,
+        catalogUrl: catalogEntry.catalogUrl,
         sourceTrust: "community",
         actorId: session.user.id,
         confirmation: preview.confirmation,
@@ -649,7 +651,7 @@ describe("extension contract boundaries", () => {
       data: { error: "Extension is not in any catalog source" },
     });
     expect(enqueue).not.toHaveBeenCalled();
-    detail.mockResolvedValue(entry);
+    detail.mockResolvedValue(catalogEntry);
     storeInstallLimit.reset();
     extensionPreviewLimit.reset();
     enqueue.mockRejectedValue(Error("synthetic dependency"));

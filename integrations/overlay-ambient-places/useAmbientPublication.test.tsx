@@ -131,6 +131,40 @@ describe("useAmbientPublication discovery", () => {
     expect(view.result.current).toBeNull();
   });
 
+  it("pauses discovery while hidden, then immediately checks for a replacement", async () => {
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    try {
+      const view = await mount();
+      await answer(0, { manifest: publication(FIRST) });
+      visibility.mockReturnValue("hidden");
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await advance(180_000);
+      expect(requests).toHaveLength(1);
+      visibility.mockReturnValue("visible");
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(requests).toHaveLength(2);
+      await answer(1, { manifest: publication(SECOND) });
+      expect(view.result.current?.generation).toBe(SECOND);
+      await advance(60_000);
+      expect(requests).toHaveLength(3);
+      visibility.mockReturnValue("hidden");
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(nth(requests, 2).signal.aborted).toBe(true);
+      view.unmount();
+      visibility.mockReturnValue("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(requests).toHaveLength(3);
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
   it("refreshes every minute, replaces the in-flight request and keeps content meanwhile", async () => {
     const view = await mount();
     await answer(0, { manifest: publication(FIRST) });

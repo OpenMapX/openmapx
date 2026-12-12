@@ -108,6 +108,7 @@ describe("job runner restart initialization", () => {
     expect(filter.sql).toContain(`"status" IN ('running', 'cancel_pending')`);
     expect(filter.sql).toContain('"type" in');
     expect(filter.params).toContain("system.diagnostics.collect");
+    expect(filter.params).toContain("integration.reload");
     expect(dbMock.updates[failing]?.finishedAt).toBeInstanceOf(Date);
     const protocol = dbMock.updates[failing]?.protocol;
     expect(isSql(protocol)).toBe(true);

@@ -5,8 +5,15 @@ import { create } from "zustand";
 const STORAGE_KEY = STORAGE_KEYS.recentSearches.key;
 const SETTING_KEY = STORAGE_KEYS.searchHistoryEnabled.key;
 const DESTINATIONS_KEY = STORAGE_KEYS.recentDestinations.key;
-const DESTINATIONS_ACCOUNT_KEY = STORAGE_KEYS.recentDestinationsAccount.key;
+const OWNER_KEY = STORAGE_KEYS.recentDestinationsAccount.key;
 const MAX_ENTRIES = 10;
+
+// A pending or offline lookup may use search, but cannot read or persist history.
+let activeOwner: string | undefined;
+
+function ownsHistory() {
+  return activeOwner !== undefined && getStorage().getString(OWNER_KEY) === activeOwner;
+}
 
 function normalize(values: unknown): string[] {
   if (!Array.isArray(values)) return [];
@@ -55,7 +62,7 @@ export const useRecentSearchStore = create<RecentSearchState>((set, get) => ({
       parsed.data,
       ...get().destinations.filter((p) => p.id !== parsed.data.id),
     ].slice(0, 20);
-    getStorage().setString(DESTINATIONS_KEY, JSON.stringify(destinations));
+    if (ownsHistory()) getStorage().setString(DESTINATIONS_KEY, JSON.stringify(destinations));
     set({ destinations });
   },
   add: (query) => {
@@ -68,15 +75,21 @@ export const useRecentSearchStore = create<RecentSearchState>((set, get) => ({
     }
     const entries = normalize([query, ...get().entries]);
     if (!entries.length) return;
-    getStorage().setString(STORAGE_KEY, JSON.stringify(entries));
+    if (ownsHistory()) getStorage().setString(STORAGE_KEY, JSON.stringify(entries));
     set({ entries });
   },
   clear: () => {
-    getStorage().remove(STORAGE_KEY);
-    getStorage().remove(DESTINATIONS_KEY);
+    if (ownsHistory()) {
+      getStorage().remove(STORAGE_KEY);
+      getStorage().remove(DESTINATIONS_KEY);
+    }
     set({ entries: [], destinations: [] });
   },
   hydrate: () => {
+    if (!ownsHistory()) {
+      set({ entries: [], destinations: [] });
+      return;
+    }
     if (
       !useSettingsStore.getState().searchHistoryEnabled ||
       getStorage().getString(SETTING_KEY) === "false"
@@ -109,7 +122,11 @@ useSettingsStore.subscribe((state, previous) => {
 export function subscribeRecentSearchStorage(): () => void {
   if (typeof window === "undefined") return () => {};
   const onStorage = (event: StorageEvent) => {
-    if (event.key !== SETTING_KEY && event.key !== STORAGE_KEY && event.key !== null) return;
+    if (
+      event.key !== null &&
+      ![SETTING_KEY, STORAGE_KEY, DESTINATIONS_KEY, OWNER_KEY].includes(event.key)
+    )
+      return;
     useSettingsStore.getState().hydrate();
     useRecentSearchStore.getState().hydrate();
   };
@@ -117,15 +134,25 @@ export function subscribeRecentSearchStorage(): () => void {
   return () => window.removeEventListener("storage", onStorage);
 }
 
-/** An account switch must not republish the previous user's coordinate history. */
-export function scopeRecentDestinations(account: string | null) {
+/** Bind text and coordinate history together before releasing the next view. */
+export function scopeRecentHistory(account: string | null | undefined) {
   const storage = getStorage();
-  const scope = account ?? "signed-out";
-  if (storage.getString(DESTINATIONS_ACCOUNT_KEY) !== scope) {
-    storage.setString(DESTINATIONS_ACCOUNT_KEY, scope);
-    storage.remove(DESTINATIONS_KEY);
-    useRecentSearchStore.setState({ destinations: [] });
-    return [];
+  activeOwner = account === undefined ? undefined : JSON.stringify(account);
+  if (activeOwner !== undefined && !ownsHistory()) {
+    try {
+      storage.remove(STORAGE_KEY);
+      storage.remove(DESTINATIONS_KEY);
+      storage.setString(OWNER_KEY, activeOwner);
+    } catch {
+      // A refused cleanup must never reassign the previous owner's records.
+      activeOwner = undefined;
+    }
   }
-  return useRecentSearchStore.getState().destinations;
+  useRecentSearchStore.getState().hydrate();
+}
+
+export function scopeRecentDestinations(account: string | null) {
+  return activeOwner === JSON.stringify(account) && ownsHistory()
+    ? useRecentSearchStore.getState().destinations
+    : [];
 }

@@ -129,6 +129,75 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("suspends map snapshot polls and queued move refreshes while hidden and resumes on return", async () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  const view = render(<LiveTransitLayer />);
+  try {
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    act(() => fake.emit("moveend"));
+    visibility.mockReturnValue("hidden");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(45_000));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    visibility.mockReturnValue("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(vehicleData()?.features).toHaveLength(1);
+  } finally {
+    view.unmount();
+    visibility.mockRestore();
+  }
+});
+
+it("aborts pending snapshots when hidden and retires old observations before a slow resume", async () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  const view = render(<LiveTransitLayer />);
+  try {
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(vehicleData()?.features).toHaveLength(1);
+    vi.mocked(fetch).mockImplementation(() => new Promise(() => {}));
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    const signal = vi.mocked(fetch).mock.lastCall?.[1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    visibility.mockReturnValue("hidden");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(signal?.aborted).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(121_000));
+    visibility.mockReturnValue("visible");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(vehicleData()?.features).toHaveLength(0);
+    expect(useLiveTransitStore.getState().visibleVehicleCount).toBe(0);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  } finally {
+    view.unmount();
+    visibility.mockRestore();
+  }
+});
+
+it("does not replace an already empty vehicle source on each poll", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({ ok: true, json: async () => ({ vehicles: [], alerts: [] }) })),
+  );
+  const view = render(<LiveTransitLayer />);
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  const initial = fake.state.counts.setData.get(SOURCE);
+  expect(vehicleData()?.features).toHaveLength(0);
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(fake.state.counts.setData.get(SOURCE)).toBe(initial);
+  view.unmount();
+});
+
 it.each(["hide", "unmount"] as const)(
   "retains vehicles and the current itinerary across a pending-source style replacement, then cleans up on %s",
   async (teardown) => {
@@ -197,14 +266,16 @@ it("republishes the full vehicle collection into a rebuilt source before diffing
     }
     return fake.map;
   });
-  let current = snapshot;
+  const bus = nth(snapshot.vehicles, 0);
+  const others = ["bus-43", "bus-44"].map((id) => ({ ...bus, id }));
+  let current: LiveTransitSnapshot = { ...snapshot, vehicles: [bus, ...others] };
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => ({ ok: true, json: async () => current })),
   );
   const relabel = (displayLabel: string): LiveTransitSnapshot => ({
     ...snapshot,
-    vehicles: snapshot.vehicles.map((vehicle) => ({ ...vehicle, displayLabel })),
+    vehicles: [{ ...bus, displayLabel }, ...others],
   });
   const poll = async () => {
     await act(async () => {
@@ -217,17 +288,23 @@ it("republishes the full vehicle collection into a rebuilt source before diffing
     await Promise.resolve();
     await Promise.resolve();
   });
+  current = relabel("42");
+  await poll();
+  expect(diffs).toHaveLength(0);
   current = relabel("42A");
   await poll();
   expect(diffs).toHaveLength(1);
   expect(nth(diffs, 0).source).toBe(fake.map.getSource(SOURCE));
+  expect(nth(diffs, 0).diff.update).toEqual([
+    { id: "bus-42", addOrUpdateProperties: [{ key: "displayLabel", value: "42A" }] },
+  ]);
 
   act(() => {
     fake.map.setStyle({ version: 8, sources: {}, layers: [] });
   });
   const rebuilt = fake.map.getSource(SOURCE);
   expect(rebuilt).not.toBe(nth(diffs, 0).source);
-  expect(vehicleData()?.features).toHaveLength(1);
+  expect(vehicleData()?.features).toHaveLength(3);
   expect(vehicleData()?.features[0]?.properties).toMatchObject({ displayLabel: "42A" });
   expect(diffs).toHaveLength(1);
 
@@ -236,5 +313,14 @@ it("republishes the full vehicle collection into a rebuilt source before diffing
   expect(diffs).toHaveLength(2);
   expect(nth(diffs, 1).source).toBe(rebuilt);
   expect(nth(diffs, 1).diff.update?.map((entry) => entry.id)).toEqual(["bus-42"]);
+
+  current = { ...snapshot, vehicles: [{ ...bus, fieldContributors: { lat: [receipt] } }] };
+  await poll();
+  expect(nth(diffs, 2).diff).toMatchObject({ remove: ["bus-43", "bus-44"] });
+  current = snapshot;
+  await poll();
+  expect(nth(diffs, 3).diff.update).toMatchObject([
+    { id: "bus-42", removeProperties: ["_mapFieldAttributions"] },
+  ]);
   view.unmount();
 });

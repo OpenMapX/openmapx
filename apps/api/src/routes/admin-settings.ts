@@ -94,10 +94,16 @@ export async function adminSettingsRoute(app: FastifyInstance) {
 
     await withOsmQuerySettingsWrite(
       toWrite.map(({ key }) => key),
-      () => saveSystemSettings(toWrite, adminSession.user.id),
+      async () => {
+        await saveSystemSettings(toWrite, adminSession.user.id);
+        // Apply restrictions before the OSM settings reload can wait on another read.
+        invalidateMapSettings();
+        invalidateDataUsePolicy(toWrite);
+      },
       (error) =>
         request.log.warn({ err: error }, "OSM query settings could not be reloaded after saving"),
     );
+    await refreshDataUsePolicy();
 
     await writeAuditLog({
       actorId: adminSession.user.id,
@@ -106,15 +112,6 @@ export async function adminSettingsRoute(app: FastifyInstance) {
       details: { keys: toWrite.map((t) => t.key) },
       request,
     });
-
-    // Policy toggles take effect immediately rather than after the cache TTL.
-    // Invalidate alone only marks the cache stale — the synchronous gated-set
-    // getters behind the response filter keep serving the last-good sets until
-    // a refresh lands, so await one here: by the time this response returns,
-    // the new policy is live on every request path.
-    invalidateMapSettings();
-    invalidateDataUsePolicy();
-    await refreshDataUsePolicy();
 
     const groups = await adminSettingsView();
     return {
@@ -213,7 +210,7 @@ export async function adminSettingsRoute(app: FastifyInstance) {
     { preHandler: [emailTestLimit.preHandler()] },
   );
 
-  registerServiceAdminRoute(app, "listAdminLogs", async (request) => {
+  registerServiceAdminRoute(app, "listAdminLogs", async (request, reply) => {
     const { store, level, source, search, since, limit = "100", offset = "0" } = request.query;
     const filters = {
       level,
@@ -223,6 +220,11 @@ export async function adminSettingsRoute(app: FastifyInstance) {
       limit: Math.min(Number(limit), 500),
       offset: Number(offset),
     };
+    if (filters.since !== undefined && Number.isNaN(new Date(filters.since).getTime())) {
+      return reply
+        .status(400)
+        .send({ error: "The since timestamp is outside the valid date range" });
+    }
     if (store === "stored") return listStoredAppLogs(filters);
     const result = appLogger.getEntries(filters);
     return { ...result, sources: appLogger.getSources() };

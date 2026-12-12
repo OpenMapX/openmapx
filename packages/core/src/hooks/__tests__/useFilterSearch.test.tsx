@@ -41,7 +41,7 @@ describe("useFilterSearch", () => {
         east: bbox.east,
         lang: "en",
       },
-      expect.objectContaining({ signal: expect.anything(), timeoutMs: 20_000 }),
+      expect.objectContaining({ signal: expect.anything(), timeoutMs: 75_000 }),
     );
   });
 
@@ -58,7 +58,7 @@ describe("useFilterSearch", () => {
     expect(spy).toHaveBeenCalledWith(
       API_ENDPOINTS.poiFilter,
       expect.not.objectContaining({ lang: expect.anything() }),
-      expect.objectContaining({ signal: expect.anything(), timeoutMs: 20_000 }),
+      expect.objectContaining({ signal: expect.anything(), timeoutMs: 75_000 }),
     );
   });
 

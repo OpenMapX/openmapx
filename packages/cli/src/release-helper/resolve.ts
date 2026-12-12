@@ -15,6 +15,7 @@ import type {
   ReleaseUpdateRecord,
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
+import { readInfraEnv } from "../lib/infra-env";
 import {
   type AttemptState,
   beginAttempt,
@@ -28,13 +29,7 @@ import {
   pendingServices,
   unrecordedCommit,
 } from "./apply";
-import {
-  earlierRevertStep,
-  type HelperClock,
-  interruptedAttempt,
-  type RevertStep,
-  systemClock,
-} from "./attempt";
+import { type HelperClock, interruptedAttempt, systemClock } from "./attempt";
 import { continueFinish } from "./finish";
 import { leftoverMigrations, stoppedApiContainer } from "./migrate";
 import { continueRevert, keptRevertPhase, revertPreflight, UNREADABLE_ATTEMPTS } from "./revert";
@@ -52,7 +47,7 @@ export type ResumePoint =
   /** The interrupted attempt was restoring after a failure. */
   | { from: "restore" }
   /** The first step of an interrupted revert not yet done. */
-  | { from: "revert-step"; step: RevertStep };
+  | { from: "revert-step"; step: coreServices.RevertStep };
 
 const ANOTHER_GENERATION = "another configuration generation is current";
 
@@ -76,7 +71,10 @@ export async function observeResumePoint(input: {
   const { infraDir, update, progress } = input;
   const phase = progress?.phase ?? null;
   if (input.interrupted.mode === "revert")
-    return { from: "revert-step", step: earlierRevertStep(infraDir, update.updateId, progress) };
+    return {
+      from: "revert-step",
+      step: coreServices.earlierRevertStep(infraDir, update.updateId, progress),
+    };
   if (phase === "restoring" || phase === "rolling_back") return { from: "restore" };
   const current = coreServices.currentConfigurationGeneration(infraDir);
   if (current === null) throw Error("No configuration generation is current");
@@ -159,6 +157,21 @@ export async function runResolveMode(input: {
       if (!before) throw Error("The interrupted attempt recorded no database fingerprint");
       const pointerMoved =
         coreServices.currentConfigurationGeneration(run.infraDir) !== update.from.revisionId;
+      if (
+        point.from === "commit-recorded" ||
+        (point.from === "migration" && earlier?.phase === "committed")
+      ) {
+        const revisionId =
+          point.from === "commit-recorded" ? point.revisionId : earlier?.committedRevisionId;
+        if (!revisionId) throw Error("No committed generation to publish");
+        run.progress.record({ committedRevisionId: revisionId, phase: "committed" });
+        run.lease.forward();
+        run.signal.throwIfAborted();
+        await coreServices.makeGenerationCurrent(run.infraDir, revisionId, {
+          expectedCurrentRevisionId: revisionId,
+          env: readInfraEnv(run.rootDir),
+        });
+      }
       state = {
         before: {
           newestMigrationAt: before.newestMigrationAt,
@@ -167,8 +180,10 @@ export async function runResolveMode(input: {
             newestAppliedAt: before.extensionMigrations.newestAppliedAt,
           },
         },
-        // A pointer already back at the original generation need not move.
-        committedRevisionId: pointerMoved ? (earlier?.committedRevisionId ?? null) : null,
+        // Restore must republish even if the pointer already moved back.
+        committedRevisionId: pointerMoved
+          ? run.progress.current.committedRevisionId
+          : update.from.revisionId,
         stoppedApiContainerId: await stoppedApiContainer(earlier?.services ?? []),
       };
       if (point.from === "migration")
@@ -191,9 +206,6 @@ export async function runResolveMode(input: {
   if (state === null) return endAttempt(run, "unknown", "The interrupted attempt is not readable");
   switch (point.from) {
     case "commit-recorded":
-      state.committedRevisionId = point.revisionId;
-      run.progress.record({ committedRevisionId: point.revisionId, phase: "committed" });
-      return continueFromMigration(run, state, { interrupted: false });
     case "migration":
       return continueFromMigration(run, state, { interrupted: migrationInterrupted });
     case "replace":

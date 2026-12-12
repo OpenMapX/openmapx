@@ -109,6 +109,10 @@ declared directly on the server instance in `app.ts` would be served but
 absent from the document. This is why `/health`, `/api/id-schemes` and
 `/api/transit/registry` live in `routes/meta.ts` rather than inline.
 
+The public integrations plugin also registers `GET /api/integrations/health`
+and `GET /api/integrations/{id}/preview`. These core operations read the
+cached health snapshot and the enabled integration's preview at request time.
+
 Whatever Fastify JSON schema a route declares (`querystring`, `params`, `body`,
 `response`) flows through into the document. Inventory-only operations can describe only the path, method and auth level.
 Adopted contract families also define payloads, statuses and headers. Check the
@@ -197,6 +201,15 @@ fastify.post("/mobile-auth/issue", { config: { auth: "session" } }, handler);
 
 `unspecified` is deliberately distinct from `public`: an unclassified route must
 never be documented as open.
+
+### Expected session user
+
+Clients can send `X-OpenMapX-Expected-User` on routes guarded by `requireAuth`
+or `requireAuthHook`, including saved places, account garage and owner share
+operations. Use the user ID associated with the query key or write. If the
+authenticated session belongs to another user, the API returns HTTP 401
+(`Session changed`) before the handler runs. The header is optional and
+never grants access. Omitting it preserves the usual session check.
 
 ### Authentication and request bodies
 
@@ -973,6 +986,8 @@ Single-service actions, bulk actions and backup create/restore/delete/copy/verif
 An exact retry by the same administrator returns the original job, even when
 capabilities or backup inventory have changed since admission. Reusing the key
 for another payload or action returns409. Bulk presets resolve once at admission;
-replay keeps the original expanded service set. A deliberately new operation
+replay keeps the original expanded service set. Only bulk builds accept
+`continueOnError`. Sending it with start, stop, restart or update returns HTTP
+400 even when the value is false. A deliberately new operation
 needs a new key. The panel retains the pending key after transport failure and
 rotates it after acceptance; this does not change backend cancellation ownership.

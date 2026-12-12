@@ -15,6 +15,7 @@ import {
   FreshSignInPrompt,
 } from "@/components/auth/freshSignIn";
 import { clearPrivateDeviceData } from "@/lib/accountDeletionCleanup";
+import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
 
 /**
  * The actionable half of the public deletion page.
@@ -34,7 +35,7 @@ export function DeleteAccountActions() {
   const registry = useIntegrationRegistry();
   const [confirming, setConfirming] = useState(false);
   const [state, setState] = useState<"idle" | "working" | "done" | "error">("idle");
-  const [cleanupIncomplete, setCleanupIncomplete] = useState(false);
+
   // A deletion refused for an old sign-in or an impersonation session explains
   // that instead of the generic failure. A recent sign-in is the confirmation
   // for every kind of account, so no password is asked for.
@@ -60,7 +61,7 @@ export function DeleteAccountActions() {
         queryClient,
         integrationIds: registry.getAll().map((i) => i.id),
       });
-      setCleanupIncomplete(failures > 0);
+      useAccountSettingsStore.getState().setCleanupIncomplete(failures > 0);
       setState("done");
     } catch {
       setState("error");
@@ -75,9 +76,6 @@ export function DeleteAccountActions() {
         <Alert severity="success" role="status">
           {t("deleteAccountTimingBody")}
         </Alert>
-        {cleanupIncomplete && (
-          <Alert severity="warning">{tAccount("deviceCleanupIncomplete")}</Alert>
-        )}
       </Stack>
     );
   }

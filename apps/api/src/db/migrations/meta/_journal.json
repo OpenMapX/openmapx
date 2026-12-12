@@ -5,15 +5,43 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1797044864713,
+      "when": 1797026463065,
       "tag": "0000_baseline",
       "breakpoints": true
     },
     {
       "idx": 1,
       "version": "7",
-      "when": 1797044865656,
+      "when": 1797026472513,
       "tag": "0001_database_objects",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797045627165,
+      "tag": "0002_privacy_retention",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797067962344,
+      "tag": "0003_privacy_case_integrity",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797071026990,
+      "tag": "0004_extension_publisher",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797073981366,
+      "tag": "0005_osm_query_settings",
       "breakpoints": true
     }
   ]

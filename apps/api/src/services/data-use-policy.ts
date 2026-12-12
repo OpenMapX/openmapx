@@ -36,9 +36,11 @@ interface PolicyCache {
 }
 
 let cache: PolicyCache | null = null;
+let generation = 0;
 let inFlight: Promise<void> | null = null;
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
 const CACHE_TTL_MS = 30_000;
+const RETRY_MS = 1_000;
 const EMPTY: Set<string> = new Set();
 
 /**
@@ -139,18 +141,26 @@ function computeGatedIntegrations(gatedSources: Set<string>): Set<string> {
  * resolves even when the DB is down.
  */
 export async function refreshDataUsePolicy(): Promise<void> {
-  const { value, authoritative } = await loadPolicy(cache);
-  const gatedSources = computeGatedSources(value);
-  const gatedIntegrations = computeGatedIntegrations(gatedSources);
-  cache = { value, authoritative, at: Date.now(), gatedSources, gatedIntegrations };
+  const started = generation;
+  inFlight ??= loadPolicy(cache)
+    .then(({ value, authoritative }) => {
+      if (started !== generation) return;
+      const gatedSources = computeGatedSources(value);
+      const gatedIntegrations = computeGatedIntegrations(gatedSources);
+      cache = { value, authoritative, at: Date.now(), gatedSources, gatedIntegrations };
+    })
+    .finally(() => {
+      if (started === generation) inFlight = null;
+    });
+  await inFlight;
+  // A settings write must wait for a current read even if another invalidation intervened.
+  if (started !== generation) await ensureFresh();
 }
 
 async function ensureFresh(): Promise<PolicyCache> {
-  if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache;
-  inFlight ??= refreshDataUsePolicy().finally(() => {
-    inFlight = null;
-  });
-  await inFlight;
+  if (cache && Date.now() - cache.at < (cache.authoritative ? CACHE_TTL_MS : RETRY_MS))
+    return cache;
+  await refreshDataUsePolicy();
   return cache as PolicyCache;
 }
 
@@ -178,15 +188,27 @@ export function stopDataUsePolicyRefresh(): void {
   refreshTimer = null;
 }
 
-/**
- * Mark the cached policy stale so the next async read reloads it. The
- * last-computed gated sets are deliberately KEPT for the synchronous getters
- * until a refresh replaces them, so a policy change never opens an
- * "allow everything" window in the response filter mid-transition. Call after an
- * admin settings write or an integration reload.
- */
-export function invalidateDataUsePolicy(): void {
-  if (cache) cache.at = 0;
+/** Apply committed restrictions immediately. Only a successful read may relax them. */
+export function invalidateDataUsePolicy(
+  committed: readonly { key: string; value: unknown }[] = [],
+): void {
+  generation++;
+  inFlight = null;
+  if (!cache) return;
+  const value = { ...cache.value };
+  for (const { key, value: allowed } of committed) {
+    if (allowed !== false) continue;
+    if (key === NON_COMMERCIAL_SETTING) value.allowNonCommercial = false;
+    if (key === GREY_AREA_SETTING) value.allowGreyArea = false;
+  }
+  const gatedSources = computeGatedSources(value);
+  cache = {
+    value,
+    authoritative: false,
+    at: 0,
+    gatedSources,
+    gatedIntegrations: computeGatedIntegrations(gatedSources),
+  };
 }
 
 export async function getDataUsePolicy(): Promise<DataUsePolicy> {

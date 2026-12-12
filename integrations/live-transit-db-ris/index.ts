@@ -11,8 +11,6 @@ import { createRisClient, type RisClient } from "@openmapx/mobility-core/ris-cli
 import { trainNumberOf } from "@openmapx/mobility-core/scheduled-journey";
 import type { LiveTransitVehicle } from "@openmapx/mobility-core/transit";
 
-const attribution = createManifestAttribution();
-
 interface RisTransportInfo {
   journeyName?: string;
   journeyNumber?: number;
@@ -110,13 +108,7 @@ function toLiveVehicle(
   };
 }
 
-async function getDbLiveTransitVehicles(
-  risClient: RisClient,
-  bbox: BBox,
-  administrationIds: string[],
-): Promise<LiveTransitVehicle[]> {
-  if (!risClient.isConfigured()) return [];
-
+async function readPositions(risClient: RisClient, administrationIds: string[]) {
   const body = { administrationIDs: administrationIds };
   const [liveResult, emulatedResult] = await Promise.allSettled([
     risClient.post<RisPositionsResponse>("maps", "/journey-positions/", body),
@@ -127,15 +119,24 @@ async function getDbLiveTransitVehicles(
   const emulatedEntries =
     emulatedResult.status === "fulfilled" ? (emulatedResult.value.positions ?? []) : [];
 
+  return { liveEntries, emulatedEntries };
+}
+
+function vehiclesInBox(
+  { liveEntries, emulatedEntries }: Awaited<ReturnType<typeof readPositions>>,
+  bbox: BBox,
+): LiveTransitVehicle[] {
   const byJourneyId = new Map<string, LiveTransitVehicle>();
   for (const entry of emulatedEntries) {
+    if (!isInsideBbox(bbox, entry.longitude, entry.latitude)) continue;
     const vehicle = toLiveVehicle(entry, true);
-    if (!vehicle || !isInsideBbox(bbox, vehicle.lng, vehicle.lat)) continue;
+    if (!vehicle) continue;
     byJourneyId.set(entry.journeyID, vehicle);
   }
   for (const entry of liveEntries) {
+    if (!isInsideBbox(bbox, entry.longitude, entry.latitude)) continue;
     const vehicle = toLiveVehicle(entry, false);
-    if (!vehicle || !isInsideBbox(bbox, vehicle.lng, vehicle.lat)) continue;
+    if (!vehicle) continue;
     byJourneyId.set(entry.journeyID, vehicle);
   }
 
@@ -143,6 +144,7 @@ async function getDbLiveTransitVehicles(
 }
 
 export function setup(ctx: IntegrationContext): void {
+  const attribution = createManifestAttribution();
   ctx.onActivate(() => {
     attribution.set(ctx.manifest.dataSources ?? []);
   });
@@ -156,6 +158,9 @@ export function setup(ctx: IntegrationContext): void {
 
   const administrationIds = parseAdministrationIds(ctx.config.administrationIds);
 
+  // Both POST bodies are national. Share only concurrent reads in this
+  // provider setup and host cache epoch. Never persist the national feed.
+  const positionsKey = `positions:${crypto.randomUUID()}`;
   const provider: RealtimeProvider = {
     id: "live-transit-db-ris",
     coverage: { bbox: GERMANY_BBOX },
@@ -167,7 +172,18 @@ export function setup(ctx: IntegrationContext): void {
       tripUpdates: false,
     },
     async getVehiclePositions(bbox: BBox) {
-      const data = await getDbLiveTransitVehicles(risClient, bbox, administrationIds);
+      const data = risClient.isConfigured()
+        ? vehiclesInBox(
+            await ctx.cache.withCache(
+              positionsKey,
+              0,
+              () => readPositions(risClient, administrationIds),
+              undefined,
+              () => false,
+            ),
+            bbox,
+          )
+        : [];
       return withAttribution(
         captureTransitContributors(data, attribution.all()),
         attribution.all(),

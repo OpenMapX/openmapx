@@ -36,13 +36,13 @@ const withMargin = (fs: FilesystemStatus): FilesystemStatus => ({
  */
 export function storageReadings(
   status: StorageStatus | Unavailable,
-  newestInstanceBytes: number | null,
+  newestInstanceBytes: number | null | undefined,
   storedKeys: ReadonlySet<string>,
 ): ProbeOutput {
   if ("unavailable" in status) return EMPTY;
   const backups = filesystemFor(status, "backups");
   const needed =
-    newestInstanceBytes !== null && newestInstanceBytes > 0
+    typeof newestInstanceBytes === "number" && newestInstanceBytes > 0
       ? newestInstanceBytes * BACKUP_HEADROOM
       : null;
   const readings: Reading[] = [];
@@ -68,6 +68,7 @@ export function storageReadings(
       });
       continue;
     }
+    if (fs === backups && newestInstanceBytes === undefined) continue;
     const roomy =
       storageLevel(withMargin(fs)) === "ok" &&
       (neededHere === null || fs.freeBytes / CLEAR_MARGIN >= neededHere);
@@ -81,7 +82,7 @@ export function storageReadings(
 
 export interface StorageProbeInput {
   status: StorageStatus | Unavailable;
-  newestInstanceBytes: number | null;
+  newestInstanceBytes: number | null | undefined;
 }
 
 /** What the storage probe reads in one sweep run. */
@@ -90,11 +91,11 @@ export type StorageProbeGather = (context: SweepContext) => Promise<StorageProbe
 /** The measurement, and the newest instance backup's size unless the backups cannot be read. */
 async function gatherStorageInput(): Promise<StorageProbeInput> {
   const status = await readStorageStatus();
-  if ("unavailable" in status) return { status, newestInstanceBytes: null };
+  if ("unavailable" in status) return { status, newestInstanceBytes: undefined };
   try {
     return { status, newestInstanceBytes: (await readBackupSummary()).newestInstanceBytes };
   } catch {
-    return { status, newestInstanceBytes: null };
+    return { status, newestInstanceBytes: undefined };
   }
 }
 

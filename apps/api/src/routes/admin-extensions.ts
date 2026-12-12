@@ -280,16 +280,19 @@ function approvedGrantIds(preview: Review["preview"]) {
 }
 
 function catalogSource(entry: ExtensionCatalogEntry) {
-  if (entry.manifest) return { sourceUrl: normalizeExtensionLocator(entry.manifest) };
   if (!entry.catalogUrl)
-    throw new ExtensionInstallRequestError("The inline catalog source is missing");
-  return { sourceUrl: normalizeExtensionLocator(entry.catalogUrl), inlineCatalog: true };
+    throw new ExtensionInstallRequestError("The catalog source is missing. Refresh the catalog.");
+  const catalogUrl = normalizeExtensionLocator(entry.catalogUrl);
+  return {
+    sourceUrl: entry.manifest ? normalizeExtensionLocator(entry.manifest) : catalogUrl,
+    catalogUrl,
+  };
 }
 
 async function resolveInstallRequest(body: AdminExtensionPreviewRequest): Promise<{
   manifest: coreServices.ExtensionManifest;
   sourceUrl?: string;
-  inlineCatalog?: boolean;
+  catalogUrl?: string;
   sourceTrust: "verified" | "community";
   catalogChangelog?: string;
 }> {
@@ -600,7 +603,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
         normalizeExtensionInstallPayload({
           manifest,
           sourceUrl,
-          inlineCatalog: resolved.inlineCatalog,
+          catalogUrl: resolved.catalogUrl,
           sourceTrust,
           actorId: adminSession.user.id,
           confirmation: body.confirmation,
@@ -708,7 +711,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
         normalizeExtensionInstallPayload({
           manifest,
           sourceUrl,
-          inlineCatalog: resolved.inlineCatalog,
+          catalogUrl: resolved.catalogUrl,
           sourceTrust,
           actorId: adminSession.user.id,
           ...(body.confirmation === undefined ? {} : { confirmation: body.confirmation }),

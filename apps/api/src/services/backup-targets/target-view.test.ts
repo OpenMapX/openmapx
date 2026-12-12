@@ -56,6 +56,7 @@ function sidecar(
       release: null,
     },
     manifestSha256: "a".repeat(64),
+    manifestWithoutExpirySha256: "d".repeat(64),
     payload: {
       file: services.payloadObjectName(ME, name, encrypted),
       sizeBytes: 2048,
@@ -66,11 +67,23 @@ function sidecar(
   });
 }
 
+/** Stores a string under `objectName`, or a sidecar together with its payload of the recorded size. */
 function put(value: services.BackupSidecar | string, objectName?: string) {
-  const name = objectName ?? services.sidecarObjectName(ME, (value as services.BackupSidecar).name);
-  state.target?.objects.set(name, {
-    bytes: new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value)),
-    lastModified: "2026-12-01T00:00:00.000Z",
+  const lastModified = "2026-12-01T00:00:00.000Z";
+  if (typeof value === "string") {
+    state.target?.objects.set(objectName ?? "", {
+      bytes: new TextEncoder().encode(value),
+      lastModified,
+    });
+    return;
+  }
+  state.target?.objects.set(services.sidecarObjectName(ME, value.name), {
+    bytes: new TextEncoder().encode(JSON.stringify(value)),
+    lastModified,
+  });
+  state.target?.objects.set(value.payload.file, {
+    bytes: new Uint8Array(value.payload.sizeBytes),
+    lastModified,
   });
 }
 

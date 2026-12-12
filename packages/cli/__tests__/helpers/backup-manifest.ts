@@ -51,6 +51,7 @@ export function formatOneManifest(raw: Fields): Fields {
   }
   return {
     formatVersion: coreServices.BACKUP_FORMAT_VERSION,
+    instanceId: "4c1f3a52-8d0e-4b7a-9e21-6f5d8c3b2a10",
     ...(expiresAt === undefined ? {} : { expiresAt }),
     scope: "instance",
     labels: {},

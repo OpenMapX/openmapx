@@ -124,8 +124,7 @@ export function productionBackupReads(runtime: OpsRuntime): {
   return reads;
 }
 
-/** Release resolution and the pin clear run under the configuration
- * generation writer, after the staged-coordinator release-write check. */
+/** Release resolution runs under the configuration generation writer. */
 function installReleaseCapabilityBoundary(
   runtime: OpsRuntime,
   rootDir: string,
@@ -133,7 +132,6 @@ function installReleaseCapabilityBoundary(
   base: AdministrativeReleaseEffects,
   owned: OwnedServiceResolver,
   execFile: NonNullable<DockerRuntimeOptions["execFile"]>,
-  loadAuthority: ProductionOpsRuntimeOptions["loadAuthority"],
 ): AdministrativeReleaseEffects {
   const withSource = async <T>(
     signal: AbortSignal,
@@ -151,45 +149,12 @@ function installReleaseCapabilityBoundary(
       throw error;
     }
   };
-  // Clearing the pin renders the applied generation again without it; running
-  // containers keep their images until they are next recreated.
-  runtime["release.clear"] = async (operation, context) =>
-    withSource(context.signal, async (writer) => {
-      context.signal.throwIfAborted();
-      const current = services.currentConfigurationGeneration(infraDir);
-      if (
-        !current ||
-        services.readGenerationRelease(infraDir, current)?.manifest.release !== operation.releaseId
-      )
-        throw Error("Release selection changed");
-      const { release: _pinned, ...input } = services.readGenerationConfiguration(
-        infraDir,
-        current,
-      );
-      const authority = await loadAuthority();
-      await writer.commit({
-        services: authority.services,
-        integrationSchemas: authority.integrationSchemas,
-        input,
-        allowMissingSelected: true,
-        expectedCurrentRevisionId: current,
-        release: null,
-        imageIds: (references) =>
-          services.inspectLocalImageIds(
-            references,
-            async (args) =>
-              (
-                await execFile("docker", args, {
-                  signal: context.signal,
-                  timeout: 15000,
-                  maxBuffer: 4096,
-                })
-              ).stdout,
-          ),
-        signal: context.signal,
-      });
-      return { releaseId: operation.releaseId, cleared: true as const };
-    });
+  // The agent cannot establish that a checkout CLI will remain available.
+  runtime["release.clear"] = async () => {
+    throw Error(
+      "Only a source checkout can clear release pins. Run pnpm openmapx compose release --clear from the checkout.",
+    );
+  };
   return {
     ...base,
     resolve: (context) => withSource(context.signal, () => base.resolve(context)),
@@ -437,7 +402,6 @@ export async function createProductionOpsRuntime(
     createDefaultReleaseEffects(options.rootDir, options.releaseRuntimeOptions),
     owned,
     options.docker?.execFile ?? runContainedProcess,
-    options.loadAuthority,
   );
   installReleaseStatusRuntime(runtime, {
     infraDir: options.stack.infraDir,

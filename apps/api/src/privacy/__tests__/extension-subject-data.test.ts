@@ -160,14 +160,16 @@ function setup(
     ),
   };
   const log = { warn: vi.fn() };
+  const eraseLog = { warn: vi.fn() };
   const subjectData = createExtensionSubjectData({
     store,
     integrations: () => registry,
     attention,
     log,
+    eraseLog,
     safeModeReason: () => safeModeReason,
   });
-  return { ...subjectData, attention, log, items };
+  return { ...subjectData, attention, log, eraseLog, items };
 }
 
 afterEach(() => {
@@ -280,13 +282,19 @@ describe("pending erasures", () => {
   it("keeps the row, counts the attempt and raises attention when the handler throws", async () => {
     const a = integration("a");
     withHandler(a, async () => {
-      throw new Error("boom");
+      throw new Error("private@example.test https://private.test/token");
     });
     const store = memoryStore({ handlers: ["a"], pending: [["a", "u1"]] });
-    const { runPendingErasures, attention } = setup(store, [a]);
+    const { runPendingErasures, attention, log, eraseLog } = setup(store, [a]);
 
     expect(await runPendingErasures()).toEqual({ erased: 0, failed: 1 });
 
+    expect(log.warn).not.toHaveBeenCalled();
+    expect(eraseLog.warn).toHaveBeenCalledWith(
+      { integrationId: "a", code: "erase_failed", errorClass: "Error" },
+      expect.any(String),
+    );
+    expect(JSON.stringify(eraseLog.warn.mock.calls)).not.toContain("private");
     expect(attention.raise).toHaveBeenCalledWith({
       key: "subject-erasure-pending:a",
       code: "subject-erasure-pending",
@@ -295,17 +303,17 @@ describe("pending erasures", () => {
       source: "privacy",
       title: "Erasure pending in Demo A",
       detail:
-        "1 deleted account waits for this extension to erase their data; erasing has failed up to 1 time per account. Last error: boom. Repair or update the extension, or remove its data.",
+        "1 deleted account waits for this extension to erase their data; erasing has failed up to 1 time per account. Last error: erase_failed. Repair or update the extension, or remove its data.",
     });
     expect(attention.resolve).not.toHaveBeenCalled();
     expect(store.pendingRows("a")[0]).toMatchObject({
       attempts: 1,
-      last_error: expect.stringContaining("boom"),
+      last_error: "erase_failed",
     });
   });
 
   it.each([
-    ["an object without a prototype", () => Object.create(null), "a value that cannot be shown"],
+    ["an object without a prototype", () => Object.create(null)],
     [
       "an Error whose message getter throws",
       () => {
@@ -317,17 +325,16 @@ describe("pending erasures", () => {
         });
         return error;
       },
-      "a value that cannot be shown",
     ],
-    ["a string", () => "plain text", "plain text"],
-  ])("records a failure when erase rejects with %s", async (_label, value, expected) => {
+    ["a string", () => "plain text"],
+  ])("records a failure when erase rejects with %s", async (_label, value) => {
     const a = integration("a");
     withHandler(a, () => Promise.reject(value()));
     const store = memoryStore({ handlers: ["a"], pending: [["a", "u1"]] });
     const { runPendingErasures } = setup(store, [a]);
 
     expect(await runPendingErasures()).toEqual({ erased: 0, failed: 1 });
-    expect(store.pendingRows("a")[0]).toMatchObject({ attempts: 1, last_error: expected });
+    expect(store.pendingRows("a")[0]).toMatchObject({ attempts: 1, last_error: "erase_failed" });
   });
 
   it("records a failure when erase throws before returning a promise", async () => {
@@ -339,10 +346,10 @@ describe("pending erasures", () => {
     const { runPendingErasures } = setup(store, [a]);
 
     expect(await runPendingErasures()).toEqual({ erased: 0, failed: 1 });
-    expect(store.pendingRows("a")[0]?.last_error).toBe("at once");
+    expect(store.pendingRows("a")[0]?.last_error).toBe("erase_failed");
   });
 
-  it("shortens the recorded error to 2 000 characters and leaves an empty one out of the item's text", async () => {
+  it("uses the same host failure code for long and empty errors", async () => {
     const a = integration("a");
     const b = integration("b");
     withHandler(a, async () => {
@@ -362,12 +369,12 @@ describe("pending erasures", () => {
 
     await runPendingErasures();
 
-    expect(store.pendingRows("a")[0]?.last_error).toHaveLength(2_000);
+    expect(store.pendingRows("a")[0]?.last_error).toBe("erase_failed");
     const raisedForB = attention.raise.mock.calls
       .map(([input]) => input)
       .find((input) => input.key === "subject-erasure-pending:b");
     expect(raisedForB?.detail).toBe(
-      "1 deleted account waits for this extension to erase their data; erasing has failed up to 1 time per account. Repair or update the extension, or remove its data.",
+      "1 deleted account waits for this extension to erase their data; erasing has failed up to 1 time per account. Last error: erase_failed. Repair or update the extension, or remove its data.",
     );
   });
 
@@ -391,7 +398,7 @@ describe("pending erasures", () => {
         ["a", "u2"],
       ],
     });
-    const { runPendingErasures, attention } = setup(store, [a]);
+    const { runPendingErasures, attention, eraseLog } = setup(store, [a]);
 
     const run = runPendingErasures();
     await vi.advanceTimersByTimeAsync(ERASE_DEADLINE_MS - 1);
@@ -403,10 +410,10 @@ describe("pending erasures", () => {
       ["u1", 1],
       ["u2", 0],
     ]);
-    expect(store.pendingRows("a")[0]?.last_error).toBe("Erase did not finish within 30 seconds");
+    expect(store.pendingRows("a")[0]?.last_error).toBe("erase_timeout");
     expect(attention.raise).toHaveBeenCalledWith(
       expect.objectContaining({
-        detail: expect.stringContaining("Last error: Erase did not finish within 30 seconds."),
+        detail: expect.stringContaining("Last error: erase_timeout."),
       }),
     );
     // A second run does not call into a handler that is still busy; the
@@ -417,9 +424,11 @@ describe("pending erasures", () => {
       ["u1", 2],
       ["u2", 0],
     ]);
-    expect(store.pendingRows("a")[0]?.last_error).toBe(
-      "The erase call that passed its 30-second deadline has still not settled",
-    );
+    expect(store.pendingRows("a")[0]?.last_error).toBe("erase_stalled");
+    expect(eraseLog.warn.mock.calls.map(([fields]) => fields)).toEqual([
+      { integrationId: "a", code: "erase_timeout", errorClass: "TimeoutError" },
+      { integrationId: "a", code: "erase_stalled", errorClass: "TimeoutError" },
+    ]);
     expect(attention.raise).toHaveBeenLastCalledWith(
       expect.objectContaining({
         detail: expect.stringContaining("erasing has failed up to 2 times per account"),

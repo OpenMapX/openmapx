@@ -46,6 +46,7 @@ export const DIRECT_USER_FK_CLASSIFICATIONS: Record<string, string> = {
   "admin_action_reauthentication.actor_user_id": "auth-sessions",
   "share_link.user_id": "share-links",
   "two_factor.user_id": "auth-two-factor",
+  "data_subject_request.preservation_user_id": "privacy-case-records",
   "data_subject_request.user_id": "privacy-case-records",
   "data_subject_request.actor_user_id": "privacy-case-handling-attribution",
   "data_subject_request_notification.recipient_user_id": "privacy-case-handling-attribution",

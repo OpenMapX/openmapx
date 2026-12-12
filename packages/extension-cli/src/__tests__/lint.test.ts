@@ -604,7 +604,7 @@ describe("openmapx-ext lint", () => {
 
   it("stays quiet when an SDK is not installed, and emits one skip warning without hiding other findings when an SDK lacks its report", async () => {
     const backendOnly = project({ "src/backend/index.ts": "export function setup() {}" });
-    expect((await runLint({ source: backendOnly })).findings).toEqual([]);
+    expect((await runLint({ source: backendOnly, strict: true })).findings).toEqual([]);
 
     const brokenWithFetch = project({
       "src/backend/index.ts":
@@ -640,6 +640,16 @@ describe("openmapx-ext lint", () => {
       "child/node_modules/@openmapx/integration-sdk/index.d.ts": TYPES,
     });
     const nestedResult = await runLint({ source: join(nested, "child") });
+    const strict = await runLint({ source: join(nested, "child"), strict: true });
+    expect(strict.errorCount).toBe(1);
+    expect(strict.warningCount).toBe(0);
+    expect(strict.findings).toEqual([
+      expect.objectContaining({
+        rule: "deprecated-api",
+        severity: "error",
+        message: expect.stringMatching(/skipped.*api-report\.json/i),
+      }),
+    ]);
     expect(nestedResult.errorCount).toBe(0);
     expect(nestedResult.warningCount).toBe(1);
     expect(nestedResult.findings[0]?.message).toMatch(/skipped.*api-report\.json/i);

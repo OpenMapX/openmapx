@@ -92,7 +92,10 @@ const database = vi.hoisted(() => {
 });
 
 vi.mock("../../db", () => ({ db: database.db }));
-vi.mock("../admin-job-ops", () => ({ cancelAdminJobOperations: cancelOperations }));
+vi.mock("../admin-job-ops", async (original) => ({
+  ...(await original<typeof import("../admin-job-ops")>()),
+  cancelAdminJobOperations: cancelOperations,
+}));
 
 const { jobRunner } = await import("../job-runner");
 
@@ -116,6 +119,78 @@ function firstJsonParam(query: { params: unknown[] }) {
 }
 
 describe("admin job cancellation", () => {
+  it.each(["service.stop", "service.restart", "service.core.restart", "data.operation.run"])(
+    "settles %s cancelled before the first admission",
+    async (type) => {
+      database.row = {
+        id: "job-1",
+        type,
+        status: "running",
+        result: {},
+        protocol: database.protocol,
+      };
+      cancelOperations.mockResolvedValue("pending");
+      expect(await jobRunner.cancel("job-1")).toBe(true);
+      expect(database.row.status).toBe("cancelled");
+    },
+  );
+  it.each(["stop", "restart"])("cancels bulk %s before the first reservation", async (action) => {
+    database.row = {
+      id: "job-1",
+      type: "service.batch.run",
+      status: "running",
+      payload: { action, serviceIds: ["osrm"] },
+      result: {},
+      protocol: database.protocol,
+    };
+    cancelOperations.mockResolvedValue("pending");
+    expect(await jobRunner.cancel("job-1")).toBe(true);
+    expect(database.row.status).toBe("cancelled");
+    expect(cancelOperations).not.toHaveBeenCalled();
+  });
+
+  it("cancels a core restart during configuration inspection without dispatch", async () => {
+    jobRunner.stopPumping();
+    const ops = await import("../ops-client");
+    const { runCoreServiceMaintenance } = await import("../core-service-maintenance");
+    const started = Promise.withResolvers<void>();
+    const inspect = vi
+      .spyOn(ops, "executeAndWait")
+      .mockImplementation(async (_client, operation, _key, options) => {
+        started.resolve();
+        expect(operation).toEqual({ kind: "configuration.inspect" });
+        await new Promise<void>((resolve) =>
+          options?.signal?.addEventListener("abort", () => resolve(), { once: true }),
+        );
+        throw new DOMException("Aborted", "AbortError");
+      });
+    const execute = vi.fn();
+    const client = vi.spyOn(ops, "createApiOpsClient").mockReturnValue({ execute } as never);
+    database.row = {
+      id: "1d2b29cd-23de-4b19-8c32-86c196833b79",
+      type: "service.core.restart",
+      status: "running",
+      payload: { service: "api" },
+      result: {},
+      protocol: { execution: { owner: "4c0c9623-252c-41b6-8f99-41915ad38b12", version: 1 } },
+    };
+    jobRunner.register("service.core.restart", runCoreServiceMaintenance);
+    const running = (jobRunner as unknown as { launchJob(job: unknown): Promise<void> }).launchJob(
+      database.row,
+    );
+    try {
+      await started.promise;
+      await expect(jobRunner.cancel(database.row.id)).resolves.toBe(true);
+      await running;
+      expect(database.row.status).toBe("cancelled");
+      expect(execute).not.toHaveBeenCalled();
+      expect(cancelOperations).not.toHaveBeenCalled();
+    } finally {
+      inspect.mockRestore();
+      client.mockRestore();
+    }
+  });
+
   it("cancels through the persisted agent projection before reporting canceled", async () => {
     cancelOperations.mockResolvedValue("canceled");
 
@@ -224,7 +299,7 @@ describe("admin job cancellation", () => {
 
 it("observer abort without backend containment never publishes canceled", async () => {
   const controller = new AbortController();
-  jobRunner.register("integration.reload", async () => {
+  jobRunner.register("service.batch.run", async () => {
     controller.abort();
     throw new DOMException("Aborted", "AbortError");
   });
@@ -238,7 +313,7 @@ it("observer abort without backend containment never publishes canceled", async 
       signal: AbortSignal,
     ): Promise<void>;
   };
-  await execute.executeJob("job-1", "integration.reload", {}, null, {}, controller.signal);
+  await execute.executeJob("job-1", "service.batch.run", {}, null, {}, controller.signal);
   expect(database.updates).not.toContainEqual(expect.objectContaining({ status: "cancelled" }));
   const patch = new PgDialect().sqlToQuery(database.updates.at(-1)?.result as SQL);
   expect(firstJsonParam(patch)).toMatchObject({

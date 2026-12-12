@@ -6,8 +6,12 @@ import {
   safeFetchJson,
   safeFetchText,
 } from "@openmapx/core/server";
+import { semverSchema } from "@openmapx/extension-contracts";
 import { reservedIdError } from "@openmapx/extension-contracts/identifiers";
-import { satisfiesWebPlatformVersion } from "@openmapx/extension-contracts/platform";
+import {
+  platformVersionSchema,
+  satisfiesWebPlatformVersion,
+} from "@openmapx/extension-contracts/platform";
 import { PLATFORM_VERSION, satisfiesPlatformVersion } from "@openmapx/integration-framework";
 import z from "zod/v4";
 import { db } from "../db";
@@ -81,7 +85,7 @@ export interface ExtensionCatalogEntry {
   lastUpdated?: string;
   /** URL of the authoritative extension.json (the components to install). */
   manifest?: string;
-  /** Canonical document that supplied inline components, assigned only by the store. */
+  /** Canonical document that supplied the entry, assigned only by the store. */
   catalogUrl?: string;
   /** Inline components (alternative to a separate manifest file). */
   services?: ExtensionManifest["services"];
@@ -237,12 +241,17 @@ function hasSupportedSchemaVersion(document: Record<string, unknown>): boolean {
   return document.schemaVersion === CATALOG_SCHEMA_VERSION;
 }
 
-// Keep forward-compatible metadata, but never pass malformed search fields
-// to the store, including when reading an older snapshot.
+// A malformed requirement must remain incompatible, even on an older cache hit.
+// Only an absent requirement permits any protocol.
+const catalogProtocol = platformVersionSchema.optional().catch("");
 const catalogEntries = z.array(
   z.looseObject({
     id: z.string(),
     name: z.string(),
+    // Keep opaque strings for exact manifest binding. They never compare as updates.
+    version: z.string().optional().catch(undefined),
+    minPlatform: catalogProtocol,
+    minWebPlatform: catalogProtocol,
     summary: z.string().optional().catch(undefined),
     author: z.string().optional().catch(undefined),
     tags: z.array(z.string()).optional().catch(undefined),
@@ -376,12 +385,11 @@ export async function fetchManifestMeta(url: string): Promise<ManifestMeta | nul
       platform?: unknown;
       webPlatform?: unknown;
     }>(url, EXTENSION_FETCH_OPTIONS);
-    const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
-    const webPlatform = text(data.webPlatform);
+    const webPlatform = catalogProtocol.parse(data.webPlatform);
     return {
-      version: text(data.version),
-      platform: text(data.platform),
-      ...(webPlatform ? { webPlatform } : {}),
+      version: semverSchema.optional().catch(undefined).parse(data.version),
+      platform: catalogProtocol.parse(data.platform),
+      ...(webPlatform !== undefined ? { webPlatform } : {}),
     };
   } catch {
     return null;
@@ -416,8 +424,8 @@ export async function applyLiveVersions(
       if (entry.trust === "verified") return;
       const meta = await fetchMeta(entry.manifest);
       if (meta?.version) entry.version = meta.version;
-      if (meta?.platform) entry.minPlatform = meta.platform;
-      if (meta?.webPlatform) entry.minWebPlatform = meta.webPlatform;
+      if (meta?.platform !== undefined) entry.minPlatform = meta.platform;
+      if (meta?.webPlatform !== undefined) entry.minWebPlatform = meta.webPlatform;
     }),
   );
 }
@@ -523,7 +531,7 @@ async function buildCatalog(
       const resolved = resolveEntryTrust(source, entry);
       entries.push({
         ...entry,
-        ...(!entry.manifest ? { catalogUrl: normalizeExtensionLocator(source.url) } : {}),
+        catalogUrl: normalizeExtensionLocator(source.url),
         trust: resolved.trust,
         // A verified entry's authorized version and digest come from the
         // catalog entry that pins the manifest, not from whatever the
@@ -857,8 +865,16 @@ export async function resolveDirectExtensionManifest(url: string): Promise<Exten
 }
 
 export function isExtensionCompatible(entry: ExtensionCatalogEntry): boolean {
-  if (entry.minPlatform && !satisfiesPlatformVersion(entry.minPlatform)) return false;
-  if (entry.minWebPlatform && !satisfiesWebPlatformVersion(entry.minWebPlatform)) return false;
+  if (
+    entry.minPlatform !== undefined &&
+    (typeof entry.minPlatform !== "string" || !satisfiesPlatformVersion(entry.minPlatform))
+  )
+    return false;
+  if (
+    entry.minWebPlatform !== undefined &&
+    (typeof entry.minWebPlatform !== "string" || !satisfiesWebPlatformVersion(entry.minWebPlatform))
+  )
+    return false;
   return true;
 }
 

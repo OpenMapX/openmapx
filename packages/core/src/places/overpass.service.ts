@@ -65,8 +65,11 @@ export function overpassOutStatement(): string {
  * cut the set. The sentinel element beyond the ceiling is dropped rather than
  * returned, so `results` never exceeds {@link OVERPASS_FETCH_LIMIT}.
  */
-export async function overpassPoiSearch(query: string): Promise<PoiSearchOutcome> {
-  const data = await overpassQuery(query);
+export async function overpassPoiSearch(
+  query: string,
+  signal?: AbortSignal,
+): Promise<PoiSearchOutcome> {
+  const data = await overpassQuery(query, { signal });
   // Elements cut short by the query's own time or memory limit would pass
   // for every match in the area; a smaller area can be asked instead.
   if (isOverpassRuntimeLimit(data.remark)) throw new OverpassTimeoutError();
@@ -269,10 +272,11 @@ export function mapOverpassElements(
 export async function searchByCategory(
   filters: OsmFilter[],
   bbox: BoundingBox,
+  signal?: AbortSignal,
 ): Promise<PoiSearchOutcome> {
   // An empty union matches nothing, and regol-server refuses it outright.
   if (filters.length === 0) return { results: [], truncated: false };
-  return overpassPoiSearch(buildCategoryQuery(filters, bbox));
+  return overpassPoiSearch(buildCategoryQuery(filters, bbox), signal);
 }
 
 /**
@@ -284,10 +288,11 @@ export async function searchByCategory(
 export async function searchByOsmTags(
   tags: Record<string, string>,
   bbox: BoundingBox,
+  signal?: AbortSignal,
 ): Promise<PoiSearchOutcome> {
   // An empty tag-set would match every element in the area; ask nothing.
   if (Object.keys(tags).length === 0) return { results: [], truncated: false };
-  return overpassPoiSearch(buildPresetQuery(tags, bbox));
+  return overpassPoiSearch(buildPresetQuery(tags, bbox), signal);
 }
 
 /** Escape backslash and double-quote so a literal value can be safely embedded inside `"..."`. */
@@ -326,8 +331,9 @@ export async function searchByCategoryWithAttributes(
   filters: OsmFilter[],
   attributes: Record<string, string>,
   bbox: BoundingBox,
+  signal?: AbortSignal,
 ): Promise<PoiSearchOutcome> {
-  return overpassPoiSearch(buildCategoryWithAttributesQuery(filters, attributes, bbox));
+  return overpassPoiSearch(buildCategoryWithAttributesQuery(filters, attributes, bbox), signal);
 }
 
 // POI tag keys a free-text name search is scoped to, so we match named places
@@ -360,7 +366,11 @@ export function buildTextQuery(query: string, bbox: BoundingBox): string {
  * Returns the same rich shape as {@link searchByCategory} so the results panel
  * and facet filters work identically for text and category searches.
  */
-export async function searchByText(query: string, bbox: BoundingBox): Promise<PoiSearchOutcome> {
+export async function searchByText(
+  query: string,
+  bbox: BoundingBox,
+  signal?: AbortSignal,
+): Promise<PoiSearchOutcome> {
   if (query.trim().length === 0) return { results: [], truncated: false };
-  return overpassPoiSearch(buildTextQuery(query, bbox));
+  return overpassPoiSearch(buildTextQuery(query, bbox), signal);
 }

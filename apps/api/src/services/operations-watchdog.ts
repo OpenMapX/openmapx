@@ -17,6 +17,7 @@ import {
   type ObservationStore,
   type StoredObservation,
 } from "./attention-observations";
+import { readMonitoringPause } from "./monitoring-pause";
 import { OPERATIONS_ITEM_TEXT } from "./operations-probes/item-text";
 import { suppressedServiceIds } from "./operations-probes/service-probes";
 import type { ProbeOutput, SweepContext, SweepHooks, SweepState } from "./operations-sweep";
@@ -92,7 +93,7 @@ export interface WatchdogDeps {
   resolve(key: string): Promise<void>;
   enqueue(
     type: "service.restart",
-    payload: { service: string; initiator: "watchdog" },
+    payload: { service: string; initiator: "watchdog"; containerId: string },
     createdBy: null,
   ): Promise<string>;
   settingOn(): Promise<boolean>;
@@ -171,9 +172,9 @@ export function countWatchdogRestarts(rows: ReadonlyArray<{ id: string; protocol
  * The watchdog's restarts of a service created in the last 60 minutes that a
  * runner slot has started, whatever their outcome. One still queued does not
  * count; it holds `restart-active` instead. One the agent refused as busy does
- * not count and is returned in `busyJobIds`. One that found the service no
- * longer running and restarted nothing still counts, which errs towards fewer
- * restarts.
+ * not count and is returned in `busyJobIds`. A queued job that starts but skips
+ * the restart because it cannot confirm eligibility still counts toward the
+ * hourly budget. The job logs why it skipped.
  */
 export async function watchdogRestarts(
   serviceId: string,
@@ -284,29 +285,46 @@ export async function defaultHostBusy(
   }
 }
 
-/**
- * Whether a queued watchdog restart is still wanted when it runs: the service
- * may have been stopped meanwhile outside the job queue (the host CLI). Only
- * a first run is checked; a job resumed with an agent operation already
- * recorded goes on, and so does one whose inspection the agent cannot answer,
- * since the agent then refuses or fails the restart itself.
- */
+/** Recheck only before admission. Recorded operations must still be observed. */
 export async function watchdogRestartStillWanted(
   serviceId: string,
-  job: { observationOnly?: boolean; protocol?: { operations?: unknown } },
+  job: {
+    observationOnly?: boolean;
+    protocol?: { operations?: unknown };
+    payload?: Record<string, unknown>;
+  },
   inspect: () => Promise<InspectRead> = readServicesInspect,
+  deps: Pick<WatchdogDeps, "settingOn" | "hostBusy" | "services"> & {
+    paused(): Promise<boolean>;
+  } = {
+    ...defaultDeps(),
+    paused: async () => (await readMonitoringPause()).paused,
+  },
 ): Promise<boolean> {
   if (job.observationOnly) return true;
   try {
     if (Object.keys(readProjection(job.protocol).operations).length > 0) return true;
+    const id = job.payload?.containerId;
+    if (typeof id !== "string" || !id || EXCLUDED.has(serviceId)) return false;
+    if (!(await deps.settingOn()) || (await deps.paused()) || (await deps.hostBusy())) return false;
+    const services = await deps.services();
+    if (!services.some((service) => service.id === serviceId && service.enabled)) return false;
+    const read = await inspect();
+    if (!read.ok) return false;
+    const entries = read.result.services;
+    const entry = entries.find((item) => item.serviceId === serviceId);
+    return (
+      entry?.containerId === id &&
+      entry.state === "running" &&
+      entry.health === "unhealthy" &&
+      entry.actions.restart.available &&
+      entry.actions.restart.execution === "direct" &&
+      entry.leasedUntil === undefined &&
+      !suppressedServiceIds(services, entries, new Date()).has(serviceId)
+    );
   } catch {
-    return true;
+    return false;
   }
-  const read = await inspect();
-  if (!read.ok) return true;
-  return read.result.services.some(
-    (entry) => entry.serviceId === serviceId && entry.state === "running",
-  );
 }
 
 function defaultDeps(): WatchdogDeps {
@@ -449,7 +467,7 @@ export async function runWatchdog(
         // global pause does; asked only when the watchdog would act.
         if ((refusal === null || refusal === "budget-spent") && (await isHostBusy()))
           refusal = "paused";
-        if (refusal === null && unhealthy) {
+        if (refusal === null && unhealthy && entry.containerId) {
           // The reset comes first: a crash or a failed enqueue after it only
           // delays the next attempt by three readings, never brings it early.
           const reset: StoredObservation = { ...unhealthy, badCount: 0, goodCount: 0 };
@@ -457,7 +475,7 @@ export async function runWatchdog(
           observations.set(unhealthyKey, reset);
           const jobId = await deps.enqueue(
             "service.restart",
-            { service: serviceId, initiator: "watchdog" },
+            { service: serviceId, initiator: "watchdog", containerId: entry.containerId },
             null,
           );
           const text = OPERATIONS_ITEM_TEXT["service-watchdog-restarted"]({ serviceId, jobId });

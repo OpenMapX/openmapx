@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, createFakeMap, createQueryWrapper, type FakeMap, render } from "@/test";
+import { act, createFakeMap, createQueryWrapper, type FakeMap, nth, render } from "@/test";
 
 let fake: FakeMap;
 const mapRef = {
@@ -55,6 +55,28 @@ afterEach(() => {
 });
 
 describe("nautical chart coverage", () => {
+  it("starts one station read per enable, filter or new viewport and cancels superseded reads", () => {
+    const view = render(<NauticalLayer />, { wrapper: createQueryWrapper() });
+    const requests = () =>
+      vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("/stations?"));
+    act(() => useNauticalStore.setState({ showTideStations: true, tideStationFilter: "all" }));
+    expect(requests()).toHaveLength(1);
+    act(() => useNauticalStore.getState().setTideStationFilter("currents"));
+    expect(requests()).toHaveLength(2);
+    expect(nth(requests(), 0)[1]?.signal?.aborted).toBe(true);
+    expect(String(nth(requests(), 1)[0])).toContain("currents");
+    panTo(NORTH_SEA);
+    expect(requests()).toHaveLength(2);
+    panTo(OSLOFJORD);
+    expect(requests()).toHaveLength(3);
+    act(() => useNauticalStore.setState({ layerVisible: false }));
+    expect(nth(requests(), 2)[1]?.signal?.aborted).toBe(true);
+    act(() => useNauticalStore.setState({ layerVisible: true }));
+    expect(requests()).toHaveLength(4);
+    view.unmount();
+    expect(nth(requests(), 3)[1]?.signal?.aborted).toBe(true);
+  });
+
   it("follows the viewport into and out of each provider's waters", () => {
     const view = render(<NauticalLayer />, { wrapper: createQueryWrapper() });
     expect(fake.map.getLayer(NOAA_LAYER)).toBeUndefined();

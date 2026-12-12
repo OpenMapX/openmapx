@@ -1,6 +1,10 @@
 import { configureStorage, type StorageAdapter, useSettingsStore } from "@openmapx/core";
 import { beforeEach, describe, expect, it } from "vitest";
-import { subscribeRecentSearchStorage, useRecentSearchStore } from "./recentSearchStore";
+import {
+  scopeRecentHistory,
+  subscribeRecentSearchStorage,
+  useRecentSearchStore,
+} from "./recentSearchStore";
 
 function memoryStorage(): StorageAdapter {
   const values = new Map<string, string>();
@@ -20,6 +24,7 @@ let storage: StorageAdapter;
 beforeEach(() => {
   storage = memoryStorage();
   configureStorage(storage);
+  scopeRecentHistory("a");
   useSettingsStore.getState().hydrate();
   useRecentSearchStore.getState().clear();
 });
@@ -109,4 +114,26 @@ describe("useRecentSearchStore", () => {
     useRecentSearchStore.getState().hydrate();
     expect(useRecentSearchStore.getState().entries).toEqual([]);
   });
+});
+
+it("waits for the owner before hydrating and ignores another tab's history", () => {
+  const history = useRecentSearchStore.getState();
+  history.add("Private studio");
+  scopeRecentHistory(undefined);
+  history.hydrate();
+  expect(useRecentSearchStore.getState().entries).toEqual([]);
+  scopeRecentHistory("a");
+  expect(useRecentSearchStore.getState().entries).toEqual(["Private studio"]);
+
+  const unsubscribe = subscribeRecentSearchStorage();
+  try {
+    storage.setString("openmapx:search:recent-destinations-account", '"b"');
+    storage.setString("openmapx:search:recent-searches", '["Other studio"]');
+    window.dispatchEvent(new StorageEvent("storage", { key: "openmapx:search:recent-searches" }));
+    expect(useRecentSearchStore.getState().entries).toEqual([]);
+    history.add("New search");
+    expect(storage.getString("openmapx:search:recent-searches")).toBe('["Other studio"]');
+  } finally {
+    unsubscribe();
+  }
 });

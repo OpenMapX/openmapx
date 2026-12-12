@@ -148,6 +148,21 @@ describe("POST /data-manager/transit/bump-transitous-ref", () => {
     expect(response.statusCode).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+  it("preserves a federated admin denial before proxying", async () => {
+    tryAdminSessionMock.mockResolvedValue({
+      error: 403,
+      message: "Sign in with your password and second factor",
+    });
+    const res = await app.inject({
+      method: "POST",
+      url: "/data-manager/transit/bump-transitous-ref",
+      payload: { branch: "main" },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toMatch(/password and second factor/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("returns 401 when neither bearer nor admin session is present", async () => {
     tryAdminSessionMock.mockResolvedValue(null);
 

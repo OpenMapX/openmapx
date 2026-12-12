@@ -58,21 +58,16 @@ describe("image-only staging controls", () => {
   });
 });
 describe("release selection controls", () => {
-  it("queues the exact pin and caller-owned key without a synchronous host effect", async () => {
+  it("refuses an admin pin clear with the checkout command and no job", async () => {
     const result = await app.inject({
       method: "POST",
       url: "/api/admin/system/release/clear",
       headers: key,
       payload: body,
     });
-    expect(result.statusCode).toBe(202);
-    expect(result.json()).toEqual({ ok: true, jobId: "job-release-clear" });
-    expect(enqueue).toHaveBeenCalledWith(
-      "release.clear",
-      body,
-      getAdminSession.mock.results.at(-1)?.value.user.id,
-      key["idempotency-key"],
-    );
+    expect(result.statusCode).toBe(409);
+    expect(result.json().error).toContain("pnpm openmapx compose release --clear");
+    expect(enqueue).not.toHaveBeenCalled();
   });
   it.each([
     { ...body, confirmation: "clear" },
@@ -112,15 +107,15 @@ describe("release selection controls", () => {
     ).toBe(401);
     expect(enqueue).not.toHaveBeenCalled();
   });
-  it("reports actor/key conflict without accepting another mutation", async () => {
+  it("reports actor/key conflict on image staging without accepting another mutation", async () => {
     enqueue.mockRejectedValueOnce(new MaintenanceRequestConflict("different request"));
     expect(
       (
         await app.inject({
           method: "POST",
-          url: "/api/admin/system/release/clear",
+          url: "/api/admin/services/images/pull",
           headers: key,
-          payload: body,
+          payload: { serviceIds: ["motis"] },
         })
       ).statusCode,
     ).toBe(409);

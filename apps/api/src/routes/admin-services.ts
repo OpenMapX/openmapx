@@ -200,6 +200,10 @@ function presentBackupInventory(inventory: BackupInventory, target: TargetView |
           }
         : {}),
       ...(backup.checks !== undefined ? { checks: backup.checks } : {}),
+      ...(backup.foreign !== undefined ? { foreign: backup.foreign } : {}),
+      ...(backup.incompatibleKeys !== undefined
+        ? { incompatibleKeys: backup.incompatibleKeys }
+        : {}),
       ...(backup.restorable !== undefined ? { restorable: backup.restorable } : {}),
       ...(backup.extensions !== undefined ? { extensions: backup.extensions } : {}),
       serviceCount: backup.serviceCount,
@@ -495,8 +499,8 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       action === "build"
         ? new Set(["action", "serviceIds", "all", "region", "continueOnError", "presetIds"])
         : action === "update"
-          ? new Set(["action", "serviceIds", "continueOnError", "noDeps", "presetIds"])
-          : new Set(["action", "serviceIds", "continueOnError", "presetIds"]);
+          ? new Set(["action", "serviceIds", "noDeps", "presetIds"])
+          : new Set(["action", "serviceIds", "presetIds"]);
     if (!hasOnlyBodyKeys(req.body, allowedKeys)) {
       reply.status(400);
       return { error: "Request contains unsupported fields" };
@@ -542,7 +546,7 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
         serviceIds,
         all: ("all" in req.body ? req.body.all : undefined) === true,
         region,
-        continueOnError: req.body?.continueOnError,
+        ...("continueOnError" in req.body ? { continueOnError: req.body.continueOnError } : {}),
         ...("noDeps" in req.body ? { noDeps: req.body.noDeps } : {}),
       },
       adminSession.user.id,
@@ -1383,6 +1387,15 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       };
     }
 
+    if (backup.foreign || backup.incompatibleKeys) {
+      reply.status(409);
+      return {
+        error: backup.foreign
+          ? `Backup ${name} belongs to another instance`
+          : `Backup ${name} requires another key set`,
+      };
+    }
+
     let jobId: string;
     try {
       jobId = await jobRunner.enqueueMaintenance(
@@ -1473,9 +1486,16 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     try {
       jobId = await jobRunner.enqueueMaintenance(
         "backup.verify.run",
-        payload,
+        level === "restore"
+          ? {
+              ...payload,
+              manifestWithoutExpirySha256: backup.manifestWithoutExpirySha256,
+              ...(backup.foreign || backup.incompatibleKeys ? { excludeFromHealth: true } : {}),
+            }
+          : payload,
         adminSession.user.id,
         key,
+        payload,
       );
     } catch (error) {
       // Queued by another request since the check above: one long job at a time.

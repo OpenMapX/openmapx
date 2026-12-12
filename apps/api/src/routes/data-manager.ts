@@ -93,10 +93,11 @@ async function resolveDataManagerAuthentication(req: FastifyRequest): Promise<Au
   // Non-throwing admin check: this resolver reports a denial to its own caller
   // rather than aborting the request, so it must not send or throw.
   const session = await tryAdminSession(req);
+  if (session && "error" in session) return { kind: "denied", reason: session.message };
   if (session) {
     return { kind: "session", userId: session.user.id };
   }
-  return { kind: "denied", reason: "no-credentials" };
+  return { kind: "denied" };
 }
 
 const authenticatedRequests = new WeakMap<FastifyRequest, Promise<AuthResult>>();
@@ -149,8 +150,11 @@ export async function dataManagerRoute(app: FastifyInstance): Promise<void> {
   // and before DB, proxy or job work. Handler guards consume this same cached
   // result.
   app.addHook("onRequest", async (request, reply) => {
-    if ((await authenticateDataManager(request)).kind === "denied")
-      return reply.code(401).send({ error: "Authentication required" });
+    const auth = await authenticateDataManager(request);
+    if (auth.kind === "denied")
+      return reply
+        .code(auth.reason ? 403 : 401)
+        .send({ error: auth.reason ?? "Authentication required" });
   });
   registerDataManagerAdminRoute(
     app,

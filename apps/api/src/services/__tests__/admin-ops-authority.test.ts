@@ -30,10 +30,9 @@ vi.mock("../service-preparation", () => ({
 vi.mock("../service-registry.js", () => ({
   getServiceRegistry: () => ({ get: registryGet }),
 }));
-const readServicesInspect = vi.fn();
-vi.mock("../agent-read-cache.js", async (importActual) => ({
-  ...(await importActual<typeof import("../agent-read-cache.js")>()),
-  readServicesInspect: (...args: unknown[]) => readServicesInspect(...args),
+const watchdogRestartStillWanted = vi.fn();
+vi.mock("../operations-watchdog", () => ({
+  watchdogRestartStillWanted: (...args: unknown[]) => watchdogRestartStillWanted(...args),
 }));
 
 let serviceApply: typeof import("../admin-ops.js").serviceApply;
@@ -115,33 +114,36 @@ describe("admin service authority split", () => {
     expect(executeAdminJobOperation).not.toHaveBeenCalled();
   });
 
-  it("skips a queued watchdog restart of a service stopped meanwhile, and asks only for the watchdog's", async () => {
+  it("skips a queued watchdog restart that is no longer wanted, and asks only for the watchdog's", async () => {
     registryGet.mockReturnValue({ manifest: { id: "photon" }, enabled: true, isBuiltIn: true });
-    const inspectWith = (state: string) => ({
-      ok: true,
-      result: { services: [{ serviceId: "photon", state, actions: {} }] },
-      at: 1,
-    });
     const watchdogJob = () => ({
       ...context(),
       payload: { service: "photon", initiator: "watchdog" },
     });
 
-    readServicesInspect.mockResolvedValue(inspectWith("stopped"));
-    const stopped = watchdogJob();
-    await serviceRestart("photon", stopped);
+    watchdogRestartStillWanted.mockResolvedValue(false);
+    const skipped = watchdogJob();
+    await expect(serviceRestart("photon", skipped)).resolves.toEqual({
+      service: "photon",
+      action: "restart",
+      skipped: true,
+    });
+    expect(watchdogRestartStillWanted).toHaveBeenCalledWith("photon", skipped);
     expect(executeAdminJobOperation).not.toHaveBeenCalled();
-    expect(stopped.log).toHaveBeenCalledWith(
-      "photon is no longer running; the watchdog does not restart it.",
+    expect(skipped.log).toHaveBeenCalledWith(
+      "photon was skipped because the watchdog could not confirm restart eligibility.",
     );
 
-    readServicesInspect.mockResolvedValue(inspectWith("running"));
-    await serviceRestart("photon", watchdogJob());
+    watchdogRestartStillWanted.mockResolvedValue(true);
+    await expect(serviceRestart("photon", watchdogJob())).resolves.toEqual({
+      service: "photon",
+      action: "restart",
+    });
     expect(executeAdminJobOperation).toHaveBeenCalledTimes(1);
 
-    readServicesInspect.mockClear();
+    watchdogRestartStillWanted.mockClear();
     await serviceRestart("photon", context());
-    expect(readServicesInspect).not.toHaveBeenCalled();
+    expect(watchdogRestartStillWanted).not.toHaveBeenCalled();
     expect(executeAdminJobOperation).toHaveBeenCalledTimes(2);
   });
 

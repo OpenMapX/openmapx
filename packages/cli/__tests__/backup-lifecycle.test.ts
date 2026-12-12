@@ -281,6 +281,12 @@ beforeEach(() => {
   failedStarts = new Map();
   failedArchives = new Set();
   vi.mocked(execa).mockImplementation(((_command: string, args: string[]) => {
+    if (args.includes("ps"))
+      return Promise.resolve({
+        exitCode: 0,
+        stdout: JSON.stringify(held().map((Service) => ({ Service }))),
+        stderr: "",
+      });
     if (args.includes("config"))
       return Promise.resolve({
         exitCode: 0,
@@ -335,6 +341,32 @@ it("keeps the service's lease and publishes nothing when restarting it fails", a
   expect(held()).toEqual(["postgis"]);
   expect(leaseOf("postgis")?.settlement?.outcome).toBe("unknown");
 });
+
+it.each(["exited", "created", "dead", "restarting", "paused"])(
+  "checks %s state inside the lease before archiving",
+  async (State) => {
+    const normal = vi.mocked(execa).getMockImplementation();
+    if (!normal) throw Error("Missing fixture");
+    vi.mocked(execa).mockImplementation(((command: string, args: string[], options: unknown) => {
+      if (args.includes("ps")) {
+        step("ps");
+        return Promise.resolve({
+          exitCode: 0,
+          stdout: JSON.stringify(args.includes("--all") ? [{ Service: "postgis", State }] : []),
+          stderr: "",
+        });
+      }
+      return Reflect.apply(normal, undefined, [command, args, options]);
+    }) as never);
+    await createBackup({ rootDir: root, name: "stopped", serviceIds: ["postgis"] });
+    if (State === "paused" || State === "restarting") {
+      expect(events).toEqual(["stop:postgis", "archive", "start:postgis"]);
+      return;
+    }
+    expect(events).toEqual(["archive"]);
+    expect(steps).toEqual(["ps[postgis]", "archive:postgis[postgis]"]);
+  },
+);
 
 it("restarts a service even when the stop acknowledgement fails", async () => {
   failedStops.add("postgis");
@@ -625,6 +657,18 @@ it("writes scope services and the labels, and dumps only the named service", asy
   expect(composeCalls().filter((args) => args[0] === "stop")).toEqual([]);
 });
 
+it("rejects a non-platform postgis database before dumping or stopping services", async () => {
+  dumpAndTwoTarServices();
+  service("postgis", {
+    backupMode: "pg_dump",
+    environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "another" },
+  });
+  await expect(createBackup({ rootDir: root, name: "wrong-db" })).rejects.toThrow(
+    "exactly one postgis platform database dump",
+  );
+  expect(steps).toEqual([]);
+});
+
 it("writes a manifest every reader parses back unchanged, with a volume component for a tar volume", async () => {
   dumpAndTwoTarServices();
   const result = await createBackup({ rootDir: root, name: "round-trip" });
@@ -723,14 +767,28 @@ it("puts one recovery kit, last, in an instance backup and records its digest an
   expect(steps.at(-1)).toBe("start:traefik[traefik]");
   const read = await coreServices.readRecoveryKit(file);
   expect(read.instanceId).toBe(coreServices.readInstanceId(infraDir()));
+  expect(result.manifest.instanceId).toBe(read.instanceId);
   expect(readBackupManifest(join(root, "infra/docker/backups/with-kit/manifest.json"))).toEqual(
     result.manifest,
   );
 });
 
+it("refuses publication if the secrets key changes during the dump", async () => {
+  dumpAndTwoTarServices();
+  vi.mocked(pgDumpToFile).mockImplementationOnce(async (_ctx, _id, _user, _db, output) => {
+    writeFileSync(output, "synthetic SQL");
+    writeRecoveryKitSources(infraDir(), { secretsKey: Buffer.alloc(32, 99).toString("base64url") });
+  });
+  await expect(createBackup({ rootDir: root, name: "changed-key" })).rejects.toThrow(
+    /key fingerprints/,
+  );
+  expect(existsSync(join(backupsRoot(), "changed-key"))).toBe(false);
+});
+
 it("puts no recovery kit in a services backup", async () => {
   dumpAndTwoTarServices();
   const result = await createBackup({ rootDir: root, name: "no-kit", serviceIds: ["postgis"] });
+  expect(result.manifest.instanceId).toBe(coreServices.readInstanceId(infraDir()));
   expect(result.manifest.components.some((component) => component.kind === "recovery-kit")).toBe(
     false,
   );

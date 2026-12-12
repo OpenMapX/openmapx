@@ -144,6 +144,16 @@ describe("loadBrandMarkerImage", () => {
     vi.restoreAllMocks();
   });
 
+  it("skips attribution when the result disappears during the detail request", async () => {
+    const get = vi.spyOn(apiClient, "get").mockResolvedValue({ qid: "Q1", logoFile: "Logo.svg" });
+    let wanted = true;
+    const loading = loadBrandMarkerImage(map, "Q1", () => wanted);
+    wanted = false;
+    expect(await loading).toBe(false);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(addImage).not.toHaveBeenCalled();
+  });
+
   it("does not trust an already registered image without captured file credit", async () => {
     hasImage.mockReturnValue(true);
     const spy = vi.spyOn(apiClient, "get").mockResolvedValue({ qid: "Q1", logoFile: "Logo.svg" });
@@ -272,6 +282,9 @@ describe("loadBrandMarkerImage", () => {
     const ok = await loadBrandMarkerImage(map, "Q1");
 
     expect(ok).toBe(true);
+    expect(apiClient.get).toHaveBeenCalledWith(expect.stringMatching(/logo-attribution$/), {
+      fileMetadata: "3",
+    });
     expect(addImage).toHaveBeenCalledTimes(1);
     expect(nth(addImage.mock.calls, 0)[0]).toBe(brandImageId("Q1"));
   });

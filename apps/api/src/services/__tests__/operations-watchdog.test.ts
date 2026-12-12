@@ -199,36 +199,48 @@ describe("defaultHostBusy", () => {
 });
 
 describe("watchdogRestartStillWanted", () => {
-  const inspectOf =
-    (state: string): (() => Promise<InspectRead>) =>
-    async () =>
-      ({
-        ok: true,
-        result: { services: [{ serviceId: "photon", state, actions: ACTIONS }] },
-        at: 1,
-      }) as InspectRead;
-
-  it("runs only while the service still runs", async () => {
-    expect(await watchdogRestartStillWanted("photon", {}, inspectOf("running"))).toBe(true);
-    expect(await watchdogRestartStillWanted("photon", {}, inspectOf("stopped"))).toBe(false);
-    expect(await watchdogRestartStillWanted("otp", {}, inspectOf("running"))).toBe(false);
+  const job = { payload: { containerId: "c1" } };
+  const deps = {
+    settingOn: async () => true,
+    paused: async () => false,
+    hostBusy: async () => false,
+    services: async () => [{ id: "photon", enabled: true, dependsOn: ["db"] }],
+  };
+  it("requires the same unhealthy container and current permission", async () => {
+    const inspect = (services: InspectEntry[]) => async () =>
+      ({ ok: true, result: { services }, at: 1 }) as InspectRead;
+    const fresh = inspect(entries("photon", "c1", "unhealthy"));
+    for (const read of [
+      inspect(entries("photon", "c2", "unhealthy")),
+      inspect(entries("photon", "c1", "healthy")),
+      inspect(entries("photon", "c1", "unhealthy", { leasedUntil: "2038-01-01" })),
+      inspect(
+        entries("photon", "c1", "unhealthy", { dependencyLeasedUntil: { db: "2038-01-01" } }),
+      ),
+    ]) {
+      expect(await watchdogRestartStillWanted("photon", job, read, deps)).toBe(false);
+    }
+    expect(await watchdogRestartStillWanted("photon", job, fresh, deps)).toBe(true);
+    expect(await watchdogRestartStillWanted("photon", {}, fresh, deps)).toBe(false);
+    for (const override of [
+      { paused: async () => true },
+      { settingOn: async () => false },
+      { hostBusy: async () => true },
+    ])
+      expect(await watchdogRestartStillWanted("photon", job, fresh, { ...deps, ...override })).toBe(
+        false,
+      );
   });
 
-  it("lets a resumed job and an unanswered inspection go on", async () => {
-    const stopped = inspectOf("stopped");
-    expect(await watchdogRestartStillWanted("photon", { observationOnly: true }, stopped)).toBe(
+  it("skips unanswered inspections but continues observation", async () => {
+    const failed = async () =>
+      ({ ok: false, failure: "unreachable", errorClass: "network", at: 1 }) as InspectRead;
+    expect(await watchdogRestartStillWanted("photon", job, failed, deps)).toBe(false);
+    expect(await watchdogRestartStillWanted("photon", { observationOnly: true }, failed)).toBe(
       true,
     );
     const protocol = { operations: projectionWith({ phase: "terminal", errorClass: "runtime" }) };
-    expect(await watchdogRestartStillWanted("photon", { protocol }, stopped)).toBe(true);
-    expect(
-      await watchdogRestartStillWanted(
-        "photon",
-        {},
-        async () =>
-          ({ ok: false, failure: "unreachable", errorClass: "network", at: 1 }) as InspectRead,
-      ),
-    ).toBe(true);
+    expect(await watchdogRestartStillWanted("photon", { protocol }, failed)).toBe(true);
   });
 });
 
@@ -444,7 +456,7 @@ describe("the watchdog in the sweep", () => {
     await s.sweep(1, unhealthy("photon", "c1"));
     expect(s.enqueue).toHaveBeenCalledWith(
       "service.restart",
-      { service: "photon", initiator: "watchdog" },
+      { service: "photon", initiator: "watchdog", containerId: "c1" },
       null,
     );
     expect(s.items.get("service-watchdog-restarted:photon")).toMatchObject({
@@ -452,7 +464,7 @@ describe("the watchdog in the sweep", () => {
       source: "operations",
       clearance: "acknowledge",
       occurrenceRef: "job-0",
-      title: "The watchdog restarted photon",
+      title: "The watchdog queued a restart for photon",
     });
     expect(s.store.observations.get("service-unhealthy:photon")).toMatchObject({
       badCount: 0,

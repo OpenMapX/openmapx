@@ -122,6 +122,15 @@ function maintenanceRelease(value: { hardlinks: "unchanged" | "applied" | "faile
 }
 
 describe("release.status", () => {
+  it("reports when only continuing the revert is allowed", async () => {
+    writeUpdate(u1, { ...progress("unknown"), phase: "revert-restored" });
+    const result = await status();
+    expect(parseOpsResult("release.status", result)).toMatchObject({
+      open: true,
+      revertRequired: true,
+    });
+  });
+
   it("returns { update: null } without any update record", async () => {
     await expect(status({})).resolves.toEqual({ update: null, progress: null, open: false });
   });

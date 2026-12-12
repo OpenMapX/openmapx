@@ -2,7 +2,10 @@ import { COMPONENT_ID_PATTERN } from "../component-id";
 import { BACKUP_FORMAT_VERSION } from "./backup-format";
 import { BACKUP_SCOPES, backupLabelsSchema } from "./backup-labels";
 import { backupRetentionExpiry } from "./backup-retention";
+import { CORE_SERVICE_ID } from "./core-service-ids";
+import { INSTANCE_ID_PATTERN } from "./instance-id";
 import { isSafePostgresIdentifier } from "./manifest-schema";
+import { PLATFORM_DATABASE_NAME } from "./provisioned-secrets";
 
 /**
  * Manifest format 1 (`manifest.json` in each backup directory) and its one
@@ -85,6 +88,7 @@ export interface BackupDatabaseMigration {
 }
 
 export interface BackupManifest {
+  instanceId: string;
   formatVersion: typeof BACKUP_FORMAT_VERSION;
   name: string;
   createdAt: string;
@@ -105,6 +109,20 @@ export interface BackupManifest {
   foreignComponents: ForeignBackupComponent[];
   /** `file` of every component, known and foreign, in manifest order. */
   componentOrder: string[];
+}
+
+export function backupOwnership(
+  manifest: BackupManifest,
+  instanceId: string | null,
+  keys: BackupManifest["keys"] | null,
+) {
+  return {
+    foreign: manifest.instanceId !== instanceId,
+    incompatibleKeys:
+      !keys ||
+      keys.secretsKey !== manifest.keys.secretsKey ||
+      keys.erasureJournalKey !== manifest.keys.erasureJournalKey,
+  };
 }
 
 // Leading char must be alphanumeric: this rejects "." / ".." (which, joined into
@@ -435,6 +453,9 @@ export function parseBackupManifest(raw: unknown, context: string): BackupManife
   if (formatVersion !== BACKUP_FORMAT_VERSION) {
     throw new Error(`Malformed backup format version in ${context}`);
   }
+  const instanceId = field(raw, "instanceId");
+  if (typeof instanceId !== "string" || !INSTANCE_ID_PATTERN.test(instanceId))
+    throw new Error(`Malformed backup instance id in ${context}`);
   const name = field(raw, "name");
   if (!matches(name, NAME_REGEX, NAME_MAX_LENGTH)) {
     throw new Error(`Malformed backup identity in ${context}`);
@@ -473,6 +494,7 @@ export function parseBackupManifest(raw: unknown, context: string): BackupManife
   }
   return {
     formatVersion: BACKUP_FORMAT_VERSION,
+    instanceId,
     name: name as string,
     createdAt,
     expiresAt,
@@ -490,14 +512,48 @@ function isKnownScope(scope: string): boolean {
   return (BACKUP_SCOPES as readonly string[]).includes(scope);
 }
 
-/** Null when every component is known and the scope is known; otherwise the reason a full restore is refused. */
+/** Validate finished backups separately from planning and forward-compatible inspection. */
+export function finishedInstanceProblem(manifest: BackupManifest): string | null {
+  if (manifest.scope !== "instance") return null;
+  const targets = new Set<string>();
+  const volumes = new Set<string>();
+  let platform = 0;
+  for (const component of manifest.components) {
+    if (component.kind === "database" || component.kind === "volume") {
+      const volume = `${component.service}/${component.volume}`;
+      if (volumes.has(volume)) return `Duplicate backup volume target ${volume}`;
+      volumes.add(volume);
+      if (component.kind === "database" && component.postgresDb === PLATFORM_DATABASE_NAME) {
+        if (component.service !== CORE_SERVICE_ID.postgis)
+          return "The platform database must belong to postgis";
+        platform++;
+      }
+    }
+    const target =
+      component.kind === "database"
+        ? `database/${component.service}/${component.postgresDb}`
+        : component.kind === "volume"
+          ? `volume/${component.resolvedName}`
+          : component.kind;
+    if (targets.has(target)) return `Duplicate backup target ${target}`;
+    targets.add(target);
+  }
+  if (platform !== 1) return "An instance backup needs exactly one postgis platform database dump";
+  if (!manifest.databaseMigration) return "An instance backup needs database migration metadata";
+  for (const kind of ["recovery-kit", "extension-state"]) {
+    if (!targets.has(kind)) return `An instance backup needs a ${kind} archive`;
+  }
+  return null;
+}
+
+/** Why a full restore cannot safely use this manifest. */
 export function fullRestoreRefusal(manifest: BackupManifest): string | null {
   if (manifest.foreignComponents.length > 0) {
     const kinds = [...new Set(manifest.foreignComponents.map((c) => c.kind))];
     return `This backup contains components of a kind this release does not know: ${kinds.join(", ")}`;
   }
   if (!isKnownScope(manifest.scope)) return `This backup has an unknown scope: ${manifest.scope}`;
-  return null;
+  return finishedInstanceProblem(manifest);
 }
 
 function writtenComponent(component: BackupComponent): Record<string, unknown> {
@@ -541,6 +597,7 @@ function writtenComponent(component: BackupComponent): Record<string, unknown> {
 function writtenManifest(manifest: BackupManifest) {
   return {
     formatVersion: BACKUP_FORMAT_VERSION,
+    instanceId: manifest.instanceId,
     name: manifest.name,
     createdAt: manifest.createdAt,
     expiresAt: manifest.expiresAt,

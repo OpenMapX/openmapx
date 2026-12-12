@@ -16,18 +16,20 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest"
 import { releaseProvenance } from "../../core/src/services/__fixtures__/release-provenance";
 import { renderComposeForRepo } from "../src/commands/compose";
 import { registerControlCommands } from "../src/commands/control";
-import { dockerCompose, dockerComposeStream } from "../src/lib/docker";
+import { dockerCompose, dockerComposeStream, engineDocker } from "../src/lib/docker";
 import { applyGeneratedHardlinksBeforeStart } from "../src/lib/hardlinks";
 import { imagePresent, pullGenerationImage } from "../src/lib/host-release-attempt";
 import { assertDatabaseAllowsRollback, planRollback, type RollbackPlan } from "../src/lib/rollback";
 import { readRollbackDrift } from "../src/lib/rollback-host";
 import { generationImages } from "../src/release-helper/revert";
+import { candidateOf, releaseWith } from "./helpers/release-helper-instance";
 
 vi.setConfig({ testTimeout: 60000 });
 
 // The Docker and data-manager edges; generations, leases and the renderer are real.
 vi.mock("../src/lib/docker", async (original) => ({
   ...(await original<typeof import("../src/lib/docker")>()),
+  engineDocker: vi.fn(),
   dockerCompose: vi.fn(),
   dockerComposeStream: vi.fn(),
   // A recreation that fails with an exit code reports a known outcome while the daemon answers.
@@ -261,6 +263,64 @@ describe("the database check", () => {
 });
 
 describe("openmapx control rollback", () => {
+  it("refuses an older engine even when the volume retains both clusters", async () => {
+    const file = join(root, "services/postgis/service.json");
+    const definition = JSON.parse(readFileSync(file, "utf8"));
+    definition.volumes = [{ name: "openmapx-pgdata", mountAt: "/var/lib/postgresql" }];
+    writeFileSync(file, JSON.stringify(definition));
+    await render(["postgis"], manifest("release-1", "1", 100));
+    const current = await render(["postgis"], manifest("release-2", "2", 100));
+    newestAppliedMigration(100);
+    vi.mocked(engineDocker).mockImplementation(async (args) => {
+      expect(rollbackLeases()).toHaveLength(1);
+      if (args[0] === "volume") return "openmapx_openmapx-pgdata";
+      if (args[0] === "image") return '["PG_MAJOR=18"]';
+      if (args[0] === "run") return "18\n19\n";
+      return "";
+    });
+    await expect(rollback("--yes")).rejects.toThrow(/postgis.*18.*19/);
+    expect(services.currentConfigurationGeneration(infraDir)).toBe(current);
+    expect(recreated()).toEqual([]);
+  });
+
+  it.each(["update", "schema"])("rechecks the %s under the rollback lease", async (change) => {
+    await render(["alpha"], manifest("release-1", "1", 100));
+    const current = await render(["alpha"], manifest("release-2", "2", 200));
+    newestAppliedMigration(100);
+    vi.mocked(generationImages).mockImplementationOnce(async () => {
+      expect(rollbackLeases()).toHaveLength(1);
+      if (change === "schema") newestAppliedMigration(200);
+      else {
+        const updateId = "3d0f7c2e-5b8a-4e1f-9c6d-2a7b8e9f0a1b";
+        services.writeReleaseRecordAtomically(
+          join(services.releaseUpdateDirectory(infraDir, updateId), "update.json"),
+          {
+            version: 1,
+            updateId,
+            apiJobId: null,
+            maintenanceId: null,
+            from: {
+              releaseId: "release-2",
+              manifestDigest: `sha256:${"2".repeat(64)}`,
+              ociDigest: null,
+              revisionId: current,
+              agentImageId: `sha256:${"3".repeat(64)}`,
+            },
+            to: candidateOf(releaseWith({}, "v1.0.3")),
+            backupId: null,
+            createdAt: new Date().toISOString(),
+          },
+        );
+      }
+      return [];
+    });
+    await expect(rollback("--yes")).rejects.toThrow(
+      change === "schema" ? /newer than release release-1/ : /is open.*openmapx update status/,
+    );
+    expect(services.currentConfigurationGeneration(infraDir)).toBe(current);
+    expect(recreated()).toEqual([]);
+  });
+
   it("prints the plan and the configuration it reverts, and changes nothing without --yes", async () => {
     await render(["alpha"], manifest("release-1", "1", 100));
     const current = await render(["alpha", "api"], manifest("release-2", "2", 200));
@@ -477,6 +537,20 @@ describe("openmapx control rollback", () => {
       "`.env` has changed since this configuration was applied. The services will start with today's `.env`.",
     );
     expect(output).toContain("Added since: NEW_VAR");
+  });
+
+  it("holds the lease when selection publication fails after the pointer moves", async () => {
+    const target = await render(["alpha"], manifest("release-1", "1", 100));
+    await render(["alpha", "api"], manifest("release-2", "2", 200));
+    newestAppliedMigration(100);
+    const selection = services.serviceSelectionPath(infraDir);
+    rmSync(selection);
+    mkdirSync(selection);
+    await expect(rollback("--yes")).rejects.toThrow("exit:1");
+    expect(services.currentConfigurationGeneration(infraDir)).toBe(target);
+    expect(rollbackLeases()[0]?.state).toBe("recovery_required");
+    expect(printed.join("\n")).toContain("openmapx control resolve --op");
+    expect(recreated()).toEqual([]);
   });
 
   it("keeps the services held and audits the rollback when it fails after its commit", async () => {

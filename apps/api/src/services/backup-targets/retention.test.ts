@@ -71,6 +71,7 @@ function sidecar(
       release: null,
     },
     manifestSha256: "a".repeat(64),
+    manifestWithoutExpirySha256: "d".repeat(64),
     payload: {
       file: services.payloadObjectName(instance, name, encrypted),
       sizeBytes: 10,
@@ -101,7 +102,18 @@ const unreadable = (name: string, expiresAt: string | null): services.SidecarPar
 const plan = (input: Partial<Parameters<typeof planTargetRetention>[0]>) =>
   planTargetRetention({
     sidecars: [],
-    objects: [],
+    objects: (input.sidecars ?? []).flatMap((parse) =>
+      parse.ok
+        ? [
+            { name: parse.sidecar.payload.file, size: 10, lastModified: DAY(1).toISOString() },
+            {
+              name: services.sidecarObjectName(parse.sidecar.instance, parse.sidecar.name),
+              size: 100,
+              lastModified: DAY(1).toISOString(),
+            },
+          ]
+        : [],
+    ),
     uploads: [],
     instanceId: ME,
     retentionDays: 30,
@@ -111,6 +123,31 @@ const plan = (input: Partial<Parameters<typeof planTargetRetention>[0]>) =>
   });
 
 describe("planTargetRetention", () => {
+  it("never counts a missing or truncated replacement", () => {
+    const result = plan({
+      sidecars: [mine("good", 1), mine("short", 2), mine("missing", 3)],
+      objects: ["good", "short", "missing"].flatMap((name) => [
+        {
+          name: services.sidecarObjectName(ME, name),
+          size: 100,
+          lastModified: DAY(1).toISOString(),
+        },
+        ...(name === "missing"
+          ? []
+          : [
+              {
+                name: services.payloadObjectName(ME, name, false),
+                size: name === "good" ? 10 : 9,
+                lastModified: DAY(1).toISOString(),
+              },
+            ]),
+      ]),
+      keepOffHost: 1,
+    });
+    expect(result.deleteSidecars).toEqual([]);
+    expect(result.deletePayloads).toEqual([]);
+  });
+
   it("expires and counts only this instance's sidecars", () => {
     const result = plan({
       sidecars: [
@@ -230,21 +267,22 @@ describe("planTargetRetention", () => {
   });
 });
 
+const store = (target: ReturnType<typeof fakeBackupTarget>, value: services.BackupSidecar) => {
+  target.objects.set(services.sidecarObjectName(value.instance, value.name), {
+    bytes: new TextEncoder().encode(JSON.stringify(value)),
+    lastModified: value.createdAt,
+  });
+  target.objects.set(value.payload.file, {
+    bytes: new Uint8Array(10),
+    lastModified: value.createdAt,
+  });
+};
+
 describe("applyTargetRetention", () => {
   beforeEach(() => {
     stored.runs = [];
   });
 
-  const store = (target: ReturnType<typeof fakeBackupTarget>, value: services.BackupSidecar) => {
-    target.objects.set(services.sidecarObjectName(value.instance, value.name), {
-      bytes: new TextEncoder().encode(JSON.stringify(value)),
-      lastModified: value.createdAt,
-    });
-    target.objects.set(value.payload.file, {
-      bytes: new Uint8Array(10),
-      lastModified: value.createdAt,
-    });
-  };
   const input = { instanceId: ME, retentionDays: 30, keepOffHost: 1, now: DAY(4) };
 
   it("lists only this instance's names, deletes sidecars before payloads and stores the run", async () => {
@@ -342,6 +380,25 @@ describe("registerBackupsTargetRetention", () => {
     await registeredRun()({ signal: new AbortController().signal });
     expect(target.calls()).toEqual(["list"]);
     expect(stored.runs).toEqual([{ targetId: "fake", ok: true, error: null }]);
+  });
+
+  it("expires an unchanged remote pair under the current shorter policy", async () => {
+    const target = fakeBackupTarget();
+    periodic.target = { id: "fake", provider: target };
+    const pair = sidecar(ME, "older", 0);
+    store(target, pair);
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(DAY(8));
+      const run = registeredRun();
+      await run({ signal: new AbortController().signal });
+      expect(target.objects.size).toBe(2);
+      periodic.inventory.retentionDays = 7;
+      await run({ signal: new AbortController().signal });
+      expect(target.objects.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("leaves a target that is not set up alone and stores no run", async () => {

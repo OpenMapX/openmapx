@@ -3,7 +3,6 @@ import type { PersistedClient, Persister } from "@tanstack/react-query-persist-c
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen, waitFor } from "@/test";
-import { removePersonalTimelineMutations } from "./personalTimelineCachePolicy";
 import { RecentMapDataQueryProvider } from "./RecentMapDataQueryProvider";
 import { QUERY_CACHE_BUSTER, RECENT_MAP_DATA_CACHE_ENABLED_KEY } from "./recentMapDataCache";
 
@@ -44,28 +43,17 @@ function Probe({ queryFn }: { queryFn: () => Promise<string> }) {
 }
 
 describe("recent map data query provider", () => {
-  it("gates network queries until restore and cleanup finish", async () => {
+  it("gates network queries until restore finishes", async () => {
     const f = fixture();
     let releaseRestore!: (client: PersistedClient) => void;
-    let releaseCleanup!: () => void;
     f.persister.restoreClient.mockImplementation(
       () =>
         new Promise((resolve) => {
           releaseRestore = resolve;
         }),
     );
-    const cleanup = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          releaseCleanup = resolve;
-        }),
-    );
     render(
-      <RecentMapDataQueryProvider
-        client={f.queryClient}
-        persistOptions={f.persistOptions}
-        onSuccess={cleanup}
-      >
+      <RecentMapDataQueryProvider client={f.queryClient} persistOptions={f.persistOptions}>
         <Probe queryFn={f.queryFn} />
       </RecentMapDataQueryProvider>,
     );
@@ -73,12 +61,6 @@ describe("recent map data query provider", () => {
     expect(f.queryFn).not.toHaveBeenCalled();
     await act(async () => {
       releaseRestore(f.snapshot);
-    });
-    expect(cleanup).toHaveBeenCalledTimes(1);
-    expect(screen.getByText("restoring")).toBeInTheDocument();
-    expect(f.queryFn).not.toHaveBeenCalled();
-    await act(async () => {
-      releaseCleanup();
     });
     await screen.findByText("cached");
     expect(f.queryFn).not.toHaveBeenCalled();
@@ -93,13 +75,8 @@ describe("recent map data query provider", () => {
           release = resolve;
         }),
     );
-    const onSuccess = vi.fn();
     const view = render(
-      <RecentMapDataQueryProvider
-        client={f.queryClient}
-        persistOptions={f.persistOptions}
-        onSuccess={onSuccess}
-      >
+      <RecentMapDataQueryProvider client={f.queryClient} persistOptions={f.persistOptions}>
         <Probe queryFn={f.queryFn} />
       </RecentMapDataQueryProvider>,
     );
@@ -108,7 +85,6 @@ describe("recent map data query provider", () => {
       release(f.snapshot);
     });
     expect(f.queryClient.getQueryData(["place", "test"])).toBeUndefined();
-    expect(onSuccess).not.toHaveBeenCalled();
     expect(f.persister.persistClient).not.toHaveBeenCalled();
   });
 
@@ -138,40 +114,6 @@ describe("recent map data query provider", () => {
     await screen.findByText("network");
     expect(f.persister.removeClient).toHaveBeenCalledTimes(1);
     expect(f.queryFn).toHaveBeenCalledTimes(1);
-  });
-
-  it("cleans legacy timeline mutations before releasing restoration", async () => {
-    const f = fixture();
-    const stored = new QueryClient();
-    stored.getMutationCache().build(
-      stored,
-      { mutationKey: ["personalTimeline", "connect"] },
-      {
-        context: undefined,
-        data: undefined,
-        error: null,
-        failureCount: 0,
-        failureReason: null,
-        isPaused: true,
-        status: "pending",
-        submittedAt: Date.now(),
-        variables: { apiKey: "secret" },
-      },
-    );
-    f.snapshot.clientState.mutations = dehydrate(stored).mutations;
-    const cleanup = vi.fn(() => removePersonalTimelineMutations(f.queryClient));
-    render(
-      <RecentMapDataQueryProvider
-        client={f.queryClient}
-        persistOptions={f.persistOptions}
-        onSuccess={cleanup}
-      >
-        <Probe queryFn={f.queryFn} />
-      </RecentMapDataQueryProvider>,
-    );
-    await screen.findByText("cached");
-    expect(cleanup).toHaveBeenCalledTimes(1);
-    expect(f.queryClient.getMutationCache().getAll()).toEqual([]);
   });
 
   it("releases queries after a restore error", async () => {

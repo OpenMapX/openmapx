@@ -77,7 +77,10 @@ export function preservationAllowsDeletion(input: {
   if (blockingStatuses.length === 0)
     throw new Error("A preservation deletion guard requires a blocking hold status");
   const subjectMatch = sql.join(
-    input.subjectIds.map((subjectId) => sql`preservation_request.user_id = ${subjectId}`),
+    input.subjectIds.map(
+      (subjectId) =>
+        sql`preservation_request.user_id = ${subjectId} or preservation_request.preservation_user_id = ${subjectId}`,
+    ),
     sql` or `,
   );
   return sql`not exists (
@@ -89,7 +92,6 @@ export function preservationAllowsDeletion(input: {
       and preservation.status ${blockingStatusCondition(blockingStatuses)}
       and preservation.released_at is null
       and preservation.source_cutoff_at >= ${input.candidateTimestamp}
-      and preservation_request.user_id is not null
       and (${subjectMatch})
   )`;
 }

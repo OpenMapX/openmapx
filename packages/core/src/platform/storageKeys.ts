@@ -58,6 +58,7 @@ export const STORAGE_KEYS = {
   searchHistoryEnabled: preference("openmapx:search:history-enabled"),
   recentSearches: local("openmapx:search:recent-searches"),
   recentDestinations: local("openmapx:search:recent-destinations"),
+  carDestinationsAccount: local("openmapx:navigation:car-destinations-account"),
   recentDestinationsAccount: local("openmapx:search:recent-destinations-account"),
 
   voiceEnabled: preference("openmapx:navigation:voice-enabled"),
@@ -106,8 +107,10 @@ export const STORAGE_KEYS = {
   roadConditions: preference("openmapx:road-conditions:choices"),
 
   recentMapDataCacheEnabled: preference("openmapx:cache:recent-map-data-enabled"),
+  recentMapDataGeneration: local("openmapx:cache:recent-map-data-generation"),
   queryCache: record("openmapx:cache:queries", "keyValue", true),
 
+  savedMirrorGeneration: local("openmapx:saved:mirror-generation"),
   savedPlacesMirror: record("openmapx:saved:places-mirror", "keyValue", false),
 
   installPromptDismissedAt: local("openmapx:pwa:install-dismissed-at"),
@@ -201,6 +204,9 @@ export const INDEXED_DB_DATABASES = {
 } as const;
 
 export type IndexedDbDatabaseName = keyof typeof INDEXED_DB_DATABASES;
+
+/** Serwist's own expiration database, named here so clearing recent data can reach it. */
+export const SERWIST_EXPIRATION_DATABASE = "serwist-expiration";
 
 /** Runtime Cache Storage names. Build- or version-scoped names end with `-`. */
 export const CACHE_STORAGE_NAMES = {

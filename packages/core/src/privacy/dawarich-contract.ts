@@ -36,6 +36,11 @@ export const dawarichSubjectRequestV1Schema = z
     version: z.literal(1),
     requestId,
     openmapxSubjectId: subjectId,
+    /** SHA-256 of requestId:lowercaseEmail, only for a verified OpenMapX address. */
+    verifiedEmailDigest: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     expectedDawarichUserId: z.number().int().positive().nullable(),
     cutoff: isoDate,
     rights: z

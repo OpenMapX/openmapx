@@ -37,6 +37,7 @@ export function useAmbientPublication(apiUrl: string): AmbientManifest | null {
 
   useEffect(() => {
     let current = true;
+    let fetching = false;
     let controller: AbortController | null = null;
     // Re-evaluate what is held before each request: a different origin's
     // generation, or one that has aged out, must not outlive a hanging refresh.
@@ -47,6 +48,7 @@ export function useAmbientPublication(apiUrl: string): AmbientManifest | null {
     const refresh = async () => {
       controller?.abort();
       controller = new AbortController();
+      fetching = true;
       const signal = controller.signal;
       setDiscovery(retained);
       try {
@@ -69,14 +71,36 @@ export function useAmbientPublication(apiUrl: string): AmbientManifest | null {
         if (current && !signal.aborted) setDiscovery({ apiUrl, manifest: body.manifest });
       } catch {
         if (current && !signal.aborted) setDiscovery(retained);
+      } finally {
+        if (controller?.signal === signal) fetching = false;
       }
     };
-    void refresh();
-    const timer = setInterval(() => void refresh(), REFRESH_MS);
+    // A quick tab switch should neither force a new read nor postpone one.
+    let nextRefresh = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      clearTimeout(timer);
+      if (document.visibilityState === "hidden") {
+        if (fetching) {
+          controller?.abort();
+          nextRefresh = 0;
+        }
+        return;
+      }
+      const now = Date.now();
+      if (now >= nextRefresh || nextRefresh - now > REFRESH_MS) {
+        nextRefresh = now + REFRESH_MS;
+        void refresh();
+      }
+      timer = setTimeout(schedule, nextRefresh - now);
+    };
+    schedule();
+    document.addEventListener("visibilitychange", schedule);
     return () => {
       current = false;
       controller?.abort();
-      clearInterval(timer);
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
     };
   }, [apiUrl]);
 

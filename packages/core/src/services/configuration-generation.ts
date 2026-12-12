@@ -91,6 +91,7 @@ import { readCachedReleaseOciDigest } from "./release-cache";
 import {
   canonicalReleaseManifest,
   parseReleaseManifest,
+  RELEASE_ID_PATTERN,
   type ReleaseManifest,
   releaseManifestDigest,
   releaseServiceImages,
@@ -1040,6 +1041,7 @@ export function readAppliedConfiguration(
 
 /** The non-secret configuration a generation was rendered from, as it stores it. */
 interface ResolvedConfiguration {
+  recoveryRelease?: z.infer<typeof recoveryReleaseSchema>;
   domain: string;
   osmQueryPrimaryEngine?: ConfigurationInput["osmQueryPrimaryEngine"];
   osmQueryAllowPublicOverpass?: boolean;
@@ -1277,6 +1279,31 @@ export function readAppliedRelease(infraDir: string): GenerationRelease | null {
   return active ? readGenerationRelease(infraDir, active) : null;
 }
 
+const recoveryReleaseSchema = z.object({
+  release: z.string().regex(RELEASE_ID_PATTERN),
+  manifestDigest: z.string().regex(/^[a-f0-9]{64}$/),
+});
+
+/** A rollback moves the pointer without changing the generation write order. */
+export function readRecoveryRelease(infraDir: string) {
+  const active = currentConfigurationGeneration(infraDir);
+  if (!active) return null;
+  const pinned = readGenerationRelease(infraDir, active);
+  if (pinned) return { release: pinned.manifest.release, manifestDigest: pinned.manifestDigest };
+  const directory = dirname(configurationGenerationComposeFile(infraDir, active));
+  const { recoveryRelease } = parseResolvedConfiguration(
+    readOwnGenerationFile(join(directory, RESOLVED_CONFIG_FILE), [0o400n, 0o600n]),
+  );
+  if (recoveryRelease !== undefined) return recoveryReleaseSchema.parse(recoveryRelease);
+  // Older pinless generations did not record the release they cleared.
+  for (const id of retainedRevisionIds(infraDir)) {
+    const retained = readGenerationRelease(infraDir, id);
+    if (retained)
+      return { release: retained.manifest.release, manifestDigest: retained.manifestDigest };
+  }
+  return null;
+}
+
 /** The `ops-agent` CLI image recorded for a retained generation, or `"local"`. */
 export function readGenerationCliImage(infraDir: string, revisionId: string): string {
   const directory = dirname(configurationGenerationComposeFile(infraDir, revisionId));
@@ -1347,7 +1374,14 @@ export function readGenerationServiceVolumes(
   revisionId: string,
 ): Record<string, { image: string | null; volumes: string[] }> {
   const file = configurationGenerationComposeFile(infraDir, revisionId);
-  const parsed = loadYaml(readOwnGenerationFile(file, [0o400n, 0o600n]), {
+  return composeServiceVolumes(readOwnGenerationFile(file, [0o400n, 0o600n]));
+}
+
+/** Docker volume identities from either a candidate or a retained Compose render. */
+export function composeServiceVolumes(
+  yaml: string,
+): Record<string, { image: string | null; volumes: string[] }> {
+  const parsed = loadYaml(yaml, {
     schema: JSON_SCHEMA,
   }) as
     | {
@@ -1397,6 +1431,19 @@ export function environmentDifference(infraDir: string, revisionId: string): Env
   };
 }
 
+/** Complete generation directories, newest rendered configuration first. */
+export function retainedRevisionIds(infraDir: string): string[] {
+  const generations = join(infraDir, CONFIGURATION_GENERATIONS);
+  return readdirSync(generations)
+    .filter((name) => REVISION.test(name))
+    .map((name) => ({
+      name,
+      writtenAt: lstatSync(join(generations, name, RESOLVED_CONFIG_FILE)).mtimeMs,
+    }))
+    .sort((a, b) => b.writtenAt - a.writtenAt || a.name.localeCompare(b.name))
+    .map(({ name }) => name);
+}
+
 /**
  * The newest retained generation, other than `revisionId`, that pins a
  * release older than the one it pins (`releaseRelation` is `older`), or null
@@ -1409,15 +1456,8 @@ export function environmentDifference(infraDir: string, revisionId: string): Env
 export function readPreviousReleaseGeneration(infraDir: string, revisionId: string): string | null {
   const current = readGenerationRelease(infraDir, revisionId);
   if (!current) return null;
-  const generations = join(infraDir, CONFIGURATION_GENERATIONS);
-  const candidates = readdirSync(generations)
-    .filter((name) => REVISION.test(name) && name !== revisionId)
-    .map((name) => ({
-      name,
-      writtenAt: lstatSync(join(generations, name, RESOLVED_CONFIG_FILE)).mtimeMs,
-    }))
-    .sort((a, b) => b.writtenAt - a.writtenAt || a.name.localeCompare(b.name));
-  for (const { name } of candidates) {
+  for (const name of retainedRevisionIds(infraDir)) {
+    if (name === revisionId) continue;
     const other = readGenerationRelease(infraDir, name);
     if (other && releaseRelation(current, other) === "older") return name;
   }
@@ -2138,6 +2178,7 @@ export async function makeGenerationCurrent(
     env?: Readonly<Record<string, string | undefined>>;
   } = {},
 ): Promise<{ previousRevisionId: string | null; routesRestored: boolean }> {
+  let switched: string[] | undefined;
   const result = await withConfigurationGenerationWriter(infraDir, async () => {
     // Switching would start an old generation and overwrite the kit's selection.
     assertNoRestoreInProgress(infraDir);
@@ -2155,12 +2196,14 @@ export async function makeGenerationCurrent(
       await syncDirectory(dirname(configurationGenerationBasePath(infraDir, revisionId)));
     const previousRevisionId = currentConfigurationGeneration(infraDir);
     if (previousRevisionId !== revisionId) {
+      const enabled = Object.keys(readGenerationServiceVolumes(infraDir, revisionId));
       const pointer = join(infraDir, CURRENT_CONFIGURATION);
       const nonce = randomUUID().replaceAll("-", "");
       const pointerTemporary = join(dirname(pointer), `.${basename(pointer)}.${nonce}.tmp`);
       symlinkSync(pointerTarget(revisionId), pointerTemporary);
       try {
         renameSync(pointerTemporary, pointer);
+        switched = enabled;
       } catch (error) {
         rmSync(pointerTemporary, { force: true });
         throw error;
@@ -2172,6 +2215,18 @@ export async function makeGenerationCurrent(
     if (dynamic)
       writeTraefikDynamicDirectory(infraDir, dynamic.files, dynamic.routes, operatorDynamic);
     return { previousRevisionId, routesRestored: dynamic !== null };
+  }).catch((error: unknown) => {
+    if (!switched) throw error;
+    throw new ConfigurationGenerationError(
+      {
+        outcome: "committed",
+        revisionId,
+        enabledServiceIds: switched,
+        followUp: "failed",
+        cleanupFailed: error instanceof ConfigurationGenerationError && error.result.cleanupFailed,
+      },
+      error,
+    );
   });
   if ("conflict" in result) throw new ConfigurationGenerationConflictError(result.conflict ?? null);
   return result;
@@ -2229,6 +2284,7 @@ async function commitOwnedConfigurationFiles(
 ): Promise<CommittedConfiguration> {
   const { infraDir, input } = options;
   const { serviceFiles, overrides, release: pinned } = prepared;
+  const recoveryRelease = pinned ? null : readRecoveryRelease(infraDir);
   let { resolved, context, rendered } = prepared;
   const {
     secrets,
@@ -2287,6 +2343,7 @@ async function commitOwnedConfigurationFiles(
       join(temporary, RESOLVED_CONFIG_FILE),
       `${JSON.stringify({
         version: RESOLVED_CONFIG_VERSION,
+        ...(recoveryRelease ? { recoveryRelease } : {}),
         domain: input.domain,
         ...(input.osmQueryPrimaryEngine
           ? { osmQueryPrimaryEngine: input.osmQueryPrimaryEngine }

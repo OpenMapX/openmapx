@@ -535,7 +535,7 @@ both.
 The agent's files are the checkout's only when its image is a local build.
 `OPENMAPX_RELEASE=local` does not clear the release pins of the applied
 configuration, which keep pinning the release's images until you clear them with
-`openmapx compose release --clear`. And an ops-agent image pulled by its
+`pnpm openmapx compose release --clear` from the checkout. The installed launcher refuses to clear pins. An ops-agent image pulled by its
 tag, such as `ghcr.io/openmapx/ops-agent:main`, is a published build, not
 yours. In either case the agent renders that release's service files, not your
 checkout's.

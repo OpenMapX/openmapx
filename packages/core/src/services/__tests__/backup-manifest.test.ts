@@ -8,6 +8,7 @@ import {
   BACKUP_MANIFEST_MAX_BYTES,
   type BackupComponent,
   type BackupManifest,
+  backupOwnership,
   EXTENSION_STATE_FILE,
   fullRestoreRefusal,
   parseBackupManifest,
@@ -23,9 +24,9 @@ const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..", "..");
 // release that cannot parse them has broken manifest format 1.
 const PINNED_FIXTURE_DIGESTS = {
   "backup-manifest-format-1.json":
-    "9b0c2677831f200ad32f0971e0931afbc5e42f17806a8e0759091fcdeb9d15c8",
+    "b905ca66b5d09c367b9a3d89a57986387ed75c54eafe9ee6b8466764fbdb7a49",
   "backup-manifest-format-1-later-release.json":
-    "c2dd3d683d98b0716d692642608b2d78b4c1e60f5d115547902d1a94625f7684",
+    "85c6632adb648f04d6880bfc3da01cc2cc4aec5d87bb32ebff9b114f2ce18a2b",
 } as const;
 
 const rawFixture = (name: keyof typeof PINNED_FIXTURE_DIGESTS) =>
@@ -41,6 +42,61 @@ const withComponent = (index: number, change: Record<string, unknown>) => {
 };
 
 describe("backup manifest format 1", () => {
+  it("distinguishes a clone with the same keys from a rebuild or changed keys", () => {
+    const instanceId = "11111111-1111-4111-8111-111111111111";
+    const raw = { ...read("backup-manifest-format-1.json"), instanceId };
+    const manifest = parseBackupManifest(raw, "host");
+    expect(backupOwnership(manifest, instanceId, manifest.keys)).toEqual({
+      foreign: false,
+      incompatibleKeys: false,
+    });
+    expect(
+      backupOwnership(manifest, "22222222-2222-4222-8222-222222222222", manifest.keys),
+    ).toEqual({ foreign: true, incompatibleKeys: false });
+    expect(
+      backupOwnership(manifest, instanceId, { ...manifest.keys, secretsKey: "changed" }),
+    ).toEqual({ foreign: false, incompatibleKeys: true });
+    expect(backupOwnership(manifest, instanceId, null).incompatibleKeys).toBe(true);
+    expect(() => parseBackupManifest({ ...raw, instanceId: "invalid" }, "host")).toThrow(
+      /instance id/,
+    );
+  });
+
+  it.each(["instance", "services"])("requires an instance UUID for %s backups", (scope) => {
+    const raw = { ...read("backup-manifest-format-1.json"), scope, instanceId: undefined };
+    expect(() => parseBackupManifest(raw, "host")).toThrow(/instance id/);
+  });
+
+  it("refuses incomplete instance backups and duplicate restore targets", () => {
+    const manifest = parseBackupManifest(read("backup-manifest-format-1.json"), "fixture");
+    for (const kind of ["database", "recovery-kit", "extension-state"]) {
+      expect(
+        fullRestoreRefusal({
+          ...manifest,
+          components: manifest.components.filter((c) => c.kind !== kind),
+        }),
+      ).toContain(kind);
+    }
+    expect(fullRestoreRefusal({ ...manifest, databaseMigration: null })).toContain("migration");
+    for (const c of manifest.components) {
+      expect(
+        fullRestoreRefusal({
+          ...manifest,
+          components: [...manifest.components, { ...c, file: "other.dump" }],
+        }),
+      ).not.toBeNull();
+      if (c.kind === "database")
+        expect(
+          fullRestoreRefusal({
+            ...manifest,
+            components: manifest.components.map((x) =>
+              x === c ? { ...c, postgresDb: "other" } : x,
+            ),
+          }),
+        ).toContain("database");
+    }
+  });
+
   it("keeps the committed fixtures byte for byte", () => {
     for (const [name, digest] of Object.entries(PINNED_FIXTURE_DIGESTS)) {
       const bytes = rawFixture(name as keyof typeof PINNED_FIXTURE_DIGESTS);
@@ -710,6 +766,7 @@ describe("serializeBackupManifest", () => {
     const written = JSON.parse(serializeBackupManifest(manifest)) as Record<string, unknown>;
     expect(Object.keys(written)).toEqual([
       "formatVersion",
+      "instanceId",
       "name",
       "createdAt",
       "expiresAt",

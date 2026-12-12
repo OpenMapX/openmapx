@@ -95,6 +95,7 @@ function inventoryEntry(backupId: string) {
     expiresAt: "2026-09-22T18:00:00.000Z",
     release: "2026.11.0",
     manifestDigest: "f".repeat(64),
+    manifestWithoutExpirySha256: "e".repeat(64),
     formatVersion: 1 as const,
     scope: "instance",
     labels: { "openmapx.purpose": "scheduled" },
@@ -111,6 +112,8 @@ function inventoryEntry(backupId: string) {
     extensions: [{ id: "openconditions", version: "0.9.0" }],
     checks: { integrity: { at, ok: true }, restoreTest: null },
     restorable: true,
+    foreign: false,
+    incompatibleKeys: false,
     serviceCount: 1,
     volumeCount: 1,
     totalBytes: 50,
@@ -841,7 +844,7 @@ describe("ops contract", () => {
     for (const [kind, timeoutMs] of [
       ["docker.status", 5_000],
       ["stack.status", 15_000],
-      ["stack.render", 120_000],
+      ["stack.render", 1_020_000],
       ["service.logs", 30_000],
       ["service.logs.follow", 900_000],
       ["service.pull", 900_000],
@@ -1009,12 +1012,16 @@ describe("ops contract", () => {
       { ...usable, formatVersion: undefined },
       { ...usable, release: undefined },
       { ...usable, manifestDigest: undefined },
+      { ...usable, manifestWithoutExpirySha256: undefined },
+      { ...usable, manifestWithoutExpirySha256: "invalid" },
       { ...usable, scope: undefined },
       { ...usable, labels: undefined },
       { ...usable, components: undefined },
       { ...usable, extensions: undefined },
       { ...usable, checks: undefined },
       { ...usable, restorable: undefined },
+      { ...usable, foreign: undefined },
+      { ...usable, incompatibleKeys: undefined },
       { ...usable, corruptReason: "missing_file" },
       { ...usable, verified: true },
       { ...usable, components: [{ ...usable.components[0], sha256: null }] },
@@ -1126,12 +1133,15 @@ describe("ops contract", () => {
   });
 
   it("accepts both verification levels and refuses unknown keys in the request and result", () => {
-    for (const level of ["integrity", "restore"] as const)
-      expect(
-        parseOpsRequest(request({ kind: "backup.verify", backupId: "b1", level }), { role: "api" })
-          .operation,
-      ).toEqual({ kind: "backup.verify", backupId: "b1", level });
+    const restore = { kind: "backup.verify", backupId: "b1", level: "restore" };
     for (const operation of [
+      { ...restore, level: "integrity" },
+      { ...restore, manifestWithoutExpirySha256: "a".repeat(64) },
+    ])
+      expect(parseOpsRequest(request(operation), { role: "api" }).operation).toEqual(operation);
+    for (const operation of [
+      restore,
+      { ...restore, manifestWithoutExpirySha256: "bad" },
       { kind: "backup.verify", backupId: "b1", level: "integrity", force: true },
       { kind: "backup.verify", backupId: "b1", level: "full" },
       { kind: "backup.verify", backupId: "b1" },
@@ -1147,7 +1157,7 @@ describe("ops contract", () => {
     expect(parseOpsResult("backup.verify", { integrity: { at, ok: false } })).toEqual({
       integrity: { at, ok: false },
     });
-    for (const reason of ["update", "restore", "deletion"] as const) {
+    for (const reason of ["update", "restore", "deletion", "replacement"] as const) {
       const cancelled = { integrity: { at, ok: true }, restoreTestCancelled: reason };
       expect(parseOpsResult("backup.verify", cancelled)).toEqual(cancelled);
       // Cancelled before any integrity was read or recorded: none is reported.

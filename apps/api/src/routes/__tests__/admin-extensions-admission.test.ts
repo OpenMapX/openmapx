@@ -122,7 +122,15 @@ function catalog(overrides = {}) {
   ports.cache.set(
     "extstore:catalog",
     JSON.stringify({
-      entries: [{ ...manifest, manifest: url, trust: "community", ...overrides }],
+      entries: [
+        {
+          ...manifest,
+          catalogUrl: LATEST_CATALOG_URL,
+          manifest: url,
+          trust: "community",
+          ...overrides,
+        },
+      ],
       killSwitch: { removed: [], critical: [] },
       sourcesKey: defaultSourcesKey,
       defaultSourceRead: "latest",
@@ -186,6 +194,29 @@ afterEach(async () => {
 });
 
 describe("real resolver through extension routes and final SDK", () => {
+  it("keeps the catalog identity for linked manifest preview, install and update", async () => {
+    catalog({ catalogUrl: LATEST_CATALOG_URL });
+    const opts = options();
+    const identity = expect.objectContaining({ sourceUrl: url, catalogUrl: LATEST_CATALOG_URL });
+    expect((await sdk.previewAdminExtensionInstall({ id: manifest.id }, opts)).status).toBe(200);
+    expect(ports.preview).toHaveBeenCalledWith(identity);
+    expect((await sdk.installAdminExtension({ id: manifest.id, ...reviewed }, opts)).status).toBe(
+      202,
+    );
+    expect(ports.enqueue).toHaveBeenLastCalledWith(
+      "extension.install",
+      identity,
+      expect.any(String),
+    );
+    await resetLimits();
+    expect((await sdk.updateAdminExtension(manifest.id, undefined, opts)).status).toBe(202);
+    expect(ports.enqueue).toHaveBeenLastCalledWith(
+      "extension.install",
+      identity,
+      expect.any(String),
+    );
+  });
+
   it("passes the inline catalog URL to inspection and the update job", async () => {
     catalog({
       manifest: undefined,
@@ -195,12 +226,12 @@ describe("real resolver through extension routes and final SDK", () => {
     const opts = options();
     expect((await sdk.previewAdminExtensionInstall({ id: manifest.id }, opts)).status).toBe(200);
     expect(ports.preview).toHaveBeenCalledWith(
-      expect.objectContaining({ sourceUrl: LATEST_CATALOG_URL, inlineCatalog: true }),
+      expect.objectContaining({ sourceUrl: LATEST_CATALOG_URL, catalogUrl: LATEST_CATALOG_URL }),
     );
     expect((await sdk.updateAdminExtension(manifest.id, undefined, opts)).status).toBe(202);
     expect(ports.enqueue).toHaveBeenCalledWith(
       "extension.install",
-      expect.objectContaining({ sourceUrl: LATEST_CATALOG_URL, inlineCatalog: true }),
+      expect.objectContaining({ sourceUrl: LATEST_CATALOG_URL, catalogUrl: LATEST_CATALOG_URL }),
       expect.any(String),
     );
   });

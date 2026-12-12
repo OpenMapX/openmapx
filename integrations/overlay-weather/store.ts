@@ -45,6 +45,7 @@ export const useWeatherStore = createOverlayStore({
     radarPastFrames: [] as RadarFrame[],
     radarNowcastFrames: [] as RadarFrame[],
     radarHost: "",
+    radarUpdatedAt: null as number | null,
 
     currentWeather: null as CurrentWeather | null,
     currentWeatherLocation: undefined as LngLat | undefined,
@@ -65,7 +66,12 @@ export const useWeatherStore = createOverlayStore({
     setRadarPlaying: (playing: boolean) => set({ radarPlaying: playing }),
     setRadarFrameIndex: (index: number) => set({ radarFrameIndex: index }),
     setRadarMeta: (host: string, past: RadarFrame[], nowcast: RadarFrame[]) =>
-      set({ radarHost: host, radarPastFrames: past, radarNowcastFrames: nowcast }),
+      set({
+        radarHost: host,
+        radarPastFrames: past,
+        radarNowcastFrames: nowcast,
+        radarUpdatedAt: host ? Date.now() : null,
+      }),
     setCurrentWeather: (
       weather: CurrentWeather | null,
       contributors: NonNullable<ContributingRecord["contributors"]> = [],

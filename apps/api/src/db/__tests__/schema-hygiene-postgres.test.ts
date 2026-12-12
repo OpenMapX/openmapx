@@ -144,7 +144,7 @@ const CLOSED_VALUE_SETS: Record<string, { table: string; column: string; values:
   extension_name_claim_kind_check: {
     table: "extension_name_claim",
     column: "kind",
-    values: ["service", "integration", "database-role", "database-schema"],
+    values: ["extension", "service", "integration", "database-role", "database-schema"],
   },
   health_history_status_check: {
     table: "health_history",
@@ -1187,6 +1187,7 @@ integration("schema hygiene", () => {
     it("name claims, catalogue sources and the revocation snapshot keep their keys", async () => {
       const claim = (kind: string, name: string, extension: string) =>
         fixture.sql`INSERT INTO extension_name_claim (kind, name, extension_id, source) VALUES (${kind}, ${name}, ${extension}, 'verified')`;
+      await claim("extension", "demo", "demo");
       await claim("service", "demo-engine", "demo");
       await claim("database-role", "demo-engine", "demo");
       await refused(claim("service", "demo-engine", "other"), "extension_name_claim_pkey");

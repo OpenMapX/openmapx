@@ -334,7 +334,20 @@ async function refuseUnlessOpen(
 ): Promise<{ error: string } | null> {
   const status = await readReleaseStatus({ updateId });
   if ("unavailable" in status) return updateOpenConflict(reply, new UpdateOpenUnknown());
-  if (status.open && status.update?.updateId === updateId) return null;
+  if (status.open && status.update?.updateId === updateId) {
+    if (action === "reverted" && status.update.backupId === null) {
+      reply.status(409);
+      return {
+        error: "This update has no pre-update backup. Run openmapx update finish on the host.",
+      };
+    }
+    if (action !== "finished" || !status.revertRequired) return null;
+    reply.status(409);
+    return {
+      error:
+        "A revert was interrupted. Continue the revert in Admin → System → Updates or run openmapx update revert on the host.",
+    };
+  }
   reply.status(409);
   return {
     error: status.update

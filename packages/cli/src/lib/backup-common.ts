@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, createReadStream, fstatSync, openSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { OPS_MAX_BACKUP_ID_LENGTH } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
@@ -17,6 +17,20 @@ export type BackupDatabaseComponent = coreServices.BackupDatabaseComponent;
 export type BackupVolumeComponent = coreServices.BackupVolumeComponent;
 export type BackupRelease = coreServices.BackupRelease;
 export type BackupDatabaseMigration = coreServices.BackupDatabaseMigration;
+
+export function assertRecoveryKitMatches(
+  manifest: BackupManifest,
+  kit: Pick<coreServices.RecoveryKit, "instanceId" | "keys">,
+): void {
+  const { foreign, incompatibleKeys } = coreServices.backupOwnership(
+    manifest,
+    kit.instanceId,
+    kit.keys,
+  );
+  if (foreign) throw new Error("The recovery kit and manifest identify different instances");
+  if (incompatibleKeys)
+    throw new Error("The recovery kit and manifest have different key fingerprints");
+}
 
 /** A component that belongs to one service: its database dump or a volume archive. */
 export type BackupServiceComponent = BackupDatabaseComponent | BackupVolumeComponent;
@@ -108,15 +122,7 @@ export function readBackupManifest(filePath: string): BackupManifest {
  * The keys themselves never reach the manifest or a log.
  */
 export function readKeyFingerprints(rootDir?: string): BackupManifest["keys"] {
-  const secrets = join(repoPaths(rootDir).infraDir, "secrets");
-  const fingerprint = (file: string) => {
-    const { bytes } = coreServices.readKeyFile(join(secrets, file), `The key file secrets/${file}`);
-    return createHash("sha256").update(bytes).digest("hex");
-  };
-  return {
-    secretsKey: fingerprint("secrets-key"),
-    erasureJournalKey: fingerprint("erasure-journal-key"),
-  };
+  return coreServices.readBackupKeyFingerprints(repoPaths(rootDir).infraDir);
 }
 
 /**
@@ -349,14 +355,15 @@ export async function dockerCompose(
 }
 
 /**
- * Returns the set of currently-running service ids in the compose project.
+ * Returns the set of service ids that may still write to volumes in the compose project.
  */
 export async function listRunningServices(ctx: ComposeContext): Promise<Set<string>> {
-  const stdout = await dockerCompose(ctx, ["ps", "--status=running", "--format", "json"]);
+  const stdout = await dockerCompose(ctx, ["ps", "--all", "--format", "json"]);
   // Output that can't be read refuses the restore: reading it as no running
   // services would skip stopping the ones it needs stopped.
   const running = new Set<string>();
   for (const entry of coreServices.parseComposePsJson(stdout)) {
+    if (entry.State === "exited" || entry.State === "created" || entry.State === "dead") continue;
     if (typeof entry.Service === "string" && entry.Service) running.add(entry.Service);
   }
   return running;

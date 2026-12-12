@@ -56,6 +56,18 @@ describe("reading the backup inventory page by page", () => {
     expect(inventory).not.toHaveProperty("nextCursor");
   });
 
+  it("keeps local test history after name reuse by a foreign import", async () => {
+    const imported = { ...entry("reused", "2026-12-01T00:00:00.000Z"), foreign: true };
+    pages(
+      page([imported], "reused"),
+      page([], null, {
+        restoreTests: [{ backup: "reused" }],
+      }),
+    );
+    const inventory = await readBackupInventoryPages("admin.backup.list", "id");
+    expect(inventory.restoreTests).toEqual([{ backup: "reused" }]);
+  });
+
   it("reads a single page as the whole store", async () => {
     pages(page([], null));
     await expect(readBackupInventoryPages("admin.system.backup.list", "id")).resolves.toEqual({

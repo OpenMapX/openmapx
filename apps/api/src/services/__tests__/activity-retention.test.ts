@@ -1,6 +1,6 @@
-import { PgDialect } from "drizzle-orm/pg-core";
+import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { adminJob } from "../../db/schema";
+import { adminJob, configurationMigrationPreview } from "../../db/schema";
 import { createDbMock, type DbMock } from "../../test/db.js";
 
 const { processLogger } = vi.hoisted(() => ({
@@ -40,6 +40,24 @@ describe("pruneAuditLog / pruneCompletedJobs retention guard", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it("keeps jobs referenced by encrypted migration stages", async () => {
+    dbMock.queueDelete([]);
+    dbMock.queueDelete([]);
+    dbMock.queueDelete([]);
+    await pruneCompletedJobs(7);
+    const where = dbMock.db.delete.mock.results.at(-1)?.value.where;
+    const query = new PgDialect().sqlToQuery(where.mock.calls[0][0]);
+    expect(query.sql).toContain(
+      'NOT EXISTS (SELECT 1 FROM "configuration_migration_preview" WHERE "configuration_migration_preview"."consumed_by_job_id" = "admin_job"."id")',
+    );
+    const fk = getTableConfig(configurationMigrationPreview).foreignKeys.find(
+      (key) =>
+        key.reference().columns[0]?.name === configurationMigrationPreview.consumedByJobId.name,
+    );
+    expect(fk?.reference().foreignColumns[0]).toBe(adminJob.id);
+    expect(fk?.onDelete).toBe("restrict");
   });
 
   describe.each([

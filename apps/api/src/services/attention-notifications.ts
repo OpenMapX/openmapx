@@ -5,7 +5,7 @@ import {
 } from "@openmapx/core/diagnostics";
 import { uuidv7 } from "@openmapx/core/ids/uuidv7";
 import { createTranslator, defaultLocale } from "@openmapx/i18n";
-import { and, asc, eq, gt, inArray, lt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, lt, lte, or, sql } from "drizzle-orm";
 import { db as defaultDb } from "../db";
 import { attentionItem, attentionNotification } from "../db/schema";
 import { errorNameCode } from "../privacy/error-name-code";
@@ -16,7 +16,7 @@ import { raiseAttention, resolveAttention } from "./attention";
 import type { NotificationChannel } from "./attention-notification-queue";
 import { sendWebhook as httpWebhookSender, type WebhookSender } from "./attention-webhook";
 import { OPERATIONS_ITEM_TEXT, operationsItem } from "./operations-probes/item-text";
-import { registerPeriodicTask } from "./scheduler";
+import { periodicTaskDeadlineMs, registerPeriodicTask } from "./scheduler";
 
 export {
   channelsFor,
@@ -170,7 +170,9 @@ export function planNotificationBatch(input: {
   claimed: readonly ClaimedNotification[];
   items: ReadonlyMap<string, NotifiedItem>;
   /** Pending and retryable rows of the claimed keys on this channel. */
-  openRows: ReadonlyArray<{ id: string; attentionKey: string; severity: string }>;
+  openRows: ReadonlyArray<
+    Pick<ClaimedNotification, "id" | "attentionKey" | "severity" | "occurrence">
+  >;
   lastSent: ReadonlyMap<string, { severity: string; sentAt: Date }>;
   newestRestoreAt: Date | null;
   settings: NotificationSettings;
@@ -187,13 +189,17 @@ export function planNotificationBatch(input: {
   for (const row of ordered) {
     const sameKey = (other: { id: string; attentionKey: string }) =>
       other.attentionKey === row.attentionKey && other.id !== row.id;
-    const item = input.items.get(row.attentionKey);
+    const live = input.items.get(row.attentionKey);
+    const prefix = live && `${live.raisedAt.toISOString()}|`;
+    const item = prefix && row.occurrence.startsWith(prefix) ? live : undefined;
     // A higher row above the item's current severity will be canceled as
     // downgraded, so it cannot stand in for this one.
     const itemRank = item ? rank(item.severity) : -1;
     const higherOpenRow = [...input.openRows, ...send].some(
       (other) =>
         sameKey(other) &&
+        prefix &&
+        other.occurrence.startsWith(prefix) &&
         rank(other.severity) > rank(row.severity) &&
         rank(other.severity) <= itemRank,
     );
@@ -311,16 +317,30 @@ export async function dispatchAttentionNotifications(
     );
   }
 
-  // A requeued claim keeps its due time, so the too-old rule still applies.
-  await database
+  // A crash on the last attempt must not grant an extra send.
+  const stale = await database
     .update(attentionNotification)
-    .set({ status: "retryable", updatedAt: at })
+    .set({
+      status: sql`case when ${attentionNotification.attempts} >= ${NOTIFICATION_MAX_ATTEMPTS} then 'failed' else 'retryable' end`,
+      lastErrorCode: "DELIVERY_INTERRUPTED",
+      updatedAt: at,
+    })
     .where(
       and(
         eq(attentionNotification.status, "sending"),
         lt(attentionNotification.updatedAt, new Date(at.getTime() - NOTIFICATION_STALE_SENDING_MS)),
       ),
-    );
+    )
+    .returning({ channel: attentionNotification.channel, status: attentionNotification.status });
+  const exhausted = stale.filter((row) => row.status === "failed");
+  counts.failed += exhausted.length;
+  for (const channel of ["email", "webhook"] as const) {
+    if (
+      exhausted.some((row) => row.channel === channel) &&
+      !channelsOff(settings).includes(channel)
+    )
+      await raiseDeliveryFailure(channel, database);
+  }
 
   const [restored] = await database
     .select({ raisedAt: attentionItem.raisedAt })
@@ -329,19 +349,21 @@ export async function dispatchAttentionNotifications(
   const newestRestoreAt = restored ? toDate(restored.raisedAt) : null;
 
   const channels: NotificationChannel[] = ["email", "webhook"];
-  for (const channel of channels) {
-    if (options.signal?.aborted) break;
-    // One channel's failure must not keep the other from delivering.
-    try {
-      await dispatchChannel(
-        channel,
-        { ...options, database, settings, at, clock, newestRestoreAt },
-        counts,
-      );
-    } catch (error) {
-      warn(`Notifications by ${channel} could not be dispatched`, error);
-    }
-  }
+  await Promise.all(
+    channels.map(async (channel) => {
+      if (options.signal?.aborted) return;
+      // One channel's failure must not keep the other from delivering.
+      try {
+        await dispatchChannel(
+          channel,
+          { ...options, database, settings, at, clock, newestRestoreAt },
+          counts,
+        );
+      } catch (error) {
+        warn(`Notifications by ${channel} could not be dispatched`, error);
+      }
+    }),
+  );
   return counts;
 }
 
@@ -368,15 +390,33 @@ async function dispatchChannel(
   const claimed = await claimDue(channel, context);
   if (claimed.length === 0) return;
   let pending: readonly ClaimedNotification[] = claimed;
+  // Reserve the last minute of the scheduler deadline for settlement.
+  const deliveryBudgetMs = periodicTaskDeadlineMs(NOTIFICATIONS_INTERVAL_MS) - 60_000;
+  const deadline = new AbortController();
+  const signal = context.signal
+    ? AbortSignal.any([context.signal, deadline.signal])
+    : deadline.signal;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let outcome: DeliveryOutcome | null;
   try {
-    outcome = await planAndSend(channel, claimed, context, counts, (send) => {
-      pending = send;
-    });
+    outcome = await Promise.race([
+      planAndSend(channel, claimed, { ...context, signal }, counts, (send) => {
+        pending = send;
+      }),
+      new Promise<DeliveryOutcome>((resolve) => {
+        timer = setTimeout(() => {
+          resolve({ ok: false, code: "DELIVERY_TIMEOUT" });
+          deadline.abort();
+        }, deliveryBudgetMs);
+        timer.unref?.();
+      }),
+    ]);
   } catch (error) {
     outcome = { ok: false, code: errorNameCode(error, "NOTIFICATION_DELIVERY_FAILED") };
+  } finally {
+    clearTimeout(timer);
   }
-  if (outcome === null) return;
+  if (outcome === null || context.signal?.aborted) return;
   await settle(channel, pending, outcome, context, counts);
 }
 
@@ -471,6 +511,7 @@ async function planAndSend(
     await database
       .select({
         id: attentionNotification.id,
+        occurrence: attentionNotification.occurrence,
         attentionKey: attentionNotification.attentionKey,
         severity: attentionNotification.severity,
       })
@@ -520,11 +561,15 @@ async function planAndSend(
     settings,
     now: at,
   });
-  const byReason = new Map<string, string[]>();
+  const byReason = new Map<string, ClaimedNotification[]>();
   for (const { row, reason } of cancel)
-    byReason.set(reason, [...(byReason.get(reason) ?? []), row.id]);
-  for (const [reason, ids] of byReason)
-    counts.canceled += await cancelRows(database, ids, reason, at);
+    byReason.set(reason, [...(byReason.get(reason) ?? []), row]);
+  for (const [reason, rows] of byReason) {
+    if (context.signal?.aborted) return null;
+    const canceled = await cancelRows(database, rows, reason, at);
+    counts.canceled += canceled;
+  }
+  if (context.signal?.aborted) return null;
   onPlanned(send);
   if (send.length === 0) return null;
 
@@ -545,13 +590,10 @@ async function planAndSend(
   let outcome: DeliveryOutcome;
   if (channel === "email") {
     const recipients = await (context.recipients ?? adminRecipients)(database, at);
+    if (context.signal?.aborted) return null;
     if (recipients.length === 0) {
-      counts.canceled += await cancelRows(
-        database,
-        send.map((row) => row.id),
-        "no_recipients",
-        at,
-      );
+      const canceled = await cancelRows(database, send, "no_recipients", at);
+      counts.canceled += canceled;
       return null;
     }
     const mail = notificationEmail(entries, process.env.DOMAIN);
@@ -597,6 +639,18 @@ async function planAndSend(
   return outcome;
 }
 
+// A stale sender cannot settle a later attempt of the same notification.
+function ownsClaim(rows: readonly ClaimedNotification[]) {
+  return and(
+    eq(attentionNotification.status, "sending"),
+    or(
+      ...rows.map((row) =>
+        and(eq(attentionNotification.id, row.id), eq(attentionNotification.attempts, row.attempts)),
+      ),
+    ),
+  );
+}
+
 /** Marks a batch sent, or retryable or failed, and raises or resolves the channel's failure item. */
 async function settle(
   channel: NotificationChannel,
@@ -605,23 +659,17 @@ async function settle(
   context: ChannelContext,
   counts: DispatchCounts,
 ): Promise<void> {
-  const { database, at } = context;
+  const { database } = context;
+  const at = context.clock();
   if (send.length === 0) return;
   const failingKey = `${DELIVERY_FAILING}:${channel}`;
   if (outcome.ok) {
     const sent = await database
       .update(attentionNotification)
       .set({ status: "sent", sentAt: at, lastErrorCode: null, updatedAt: at })
-      .where(
-        and(
-          inArray(
-            attentionNotification.id,
-            send.map((row) => row.id),
-          ),
-          eq(attentionNotification.status, "sending"),
-        ),
-      )
+      .where(ownsClaim(send))
       .returning({ id: attentionNotification.id });
+    if (!sent.length) return;
     counts.sent += sent.length;
     await resolveAttention(failingKey, database).catch((error) =>
       warn(`The ${failingKey} item could not be resolved`, error),
@@ -640,7 +688,7 @@ async function settle(
         lastErrorCode: outcome.code,
         updatedAt: at,
       })
-      .where(and(eq(attentionNotification.id, row.id), eq(attentionNotification.status, "sending")))
+      .where(ownsClaim([row]))
       .returning({ id: attentionNotification.id });
     if (updated.length === 0) continue;
     if (next.status === "failed") {
@@ -648,26 +696,32 @@ async function settle(
       exhausted = true;
     } else counts.retried += 1;
   }
-  if (!exhausted) return;
-  await raiseAttention(
-    operationsItem(failingKey, "warning", OPERATIONS_ITEM_TEXT[DELIVERY_FAILING]({ channel })),
-    database,
-  ).catch((error) => warn(`The ${failingKey} item could not be raised`, error));
+  if (exhausted) await raiseDeliveryFailure(channel, database);
+}
+
+async function raiseDeliveryFailure(channel: NotificationChannel, database: typeof defaultDb) {
+  const failingKey = `${DELIVERY_FAILING}:${channel}`;
+  try {
+    await raiseAttention(
+      operationsItem(failingKey, "warning", OPERATIONS_ITEM_TEXT[DELIVERY_FAILING]({ channel })),
+      database,
+    );
+  } catch (error) {
+    warn(`The ${failingKey} item could not be raised`, error);
+  }
 }
 
 async function cancelRows(
   database: typeof defaultDb,
-  ids: readonly string[],
+  rows: readonly ClaimedNotification[],
   reason: string,
   at: Date,
 ): Promise<number> {
-  if (ids.length === 0) return 0;
+  if (rows.length === 0) return 0;
   const canceled = await database
     .update(attentionNotification)
     .set({ status: "canceled", lastErrorCode: reason, updatedAt: at })
-    .where(
-      and(inArray(attentionNotification.id, [...ids]), eq(attentionNotification.status, "sending")),
-    )
+    .where(ownsClaim(rows))
     .returning({ id: attentionNotification.id });
   return canceled.length;
 }

@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -84,6 +84,9 @@ it("returns the creation receipt and encodes opaque IDs for rotate/revoke", asyn
     await result.current.rotate.mutateAsync("a / café");
     await result.current.revoke.mutateAsync("a / café");
   });
+  for (const [, init] of fetcher.mock.calls) {
+    expect(new Headers(init?.headers).get("x-openmapx-expected-user")).toBe("user-a");
+  }
   expect(fetcher.mock.calls[1]?.[0]).toBe(
     "https://sharing.example/api/shares/a%20%2F%20caf%C3%A9/rotate",
   );
@@ -151,4 +154,15 @@ it("counts a list as shared while an unexpired link names it", () => {
       now,
     ) ?? []),
   ]).toEqual(["open", "later"]);
+});
+
+it("refuses offline share changes without pausing", async () => {
+  const { result } = renderHook(() => useRevokeShare(), { wrapper });
+  onlineManager.setOnline(false);
+  try {
+    act(() => result.current.mutate("share"));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+  } finally {
+    onlineManager.setOnline(true);
+  }
 });

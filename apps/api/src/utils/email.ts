@@ -1,6 +1,7 @@
 import { contactDomain } from "@openmapx/core";
 import type { EmailDisclosure, TransferSafeguard } from "@openmapx/integration-framework";
 import { createTransport } from "nodemailer";
+import { db } from "../db";
 import { recordDataDisclosureBestEffort } from "../privacy/disclosures.js";
 import { redis } from "../redis";
 import { appLogger } from "../services/app-logger.js";
@@ -87,11 +88,11 @@ export function smtpTransportSecurity(security: SmtpSecurity): {
  * > SMTP. A secret counts as configured when its environment variable is set
  * or a value is stored; nothing is decrypted to decide.
  */
-export async function activeProvider(): Promise<Provider> {
-  const storedSecrets = await storedSecretSettingKeys();
+export async function activeProvider(database: Pick<typeof db, "select"> = db): Promise<Provider> {
+  const storedSecrets = await storedSecretSettingKeys(database);
   const configured = (key: string) =>
     storedSecrets.has(key) || settingFromEnvironment(settingDefinition(key)) !== undefined;
-  const smtpAccount = (await resolveSetting("emaillabs.smtpAccount")) as string;
+  const smtpAccount = (await resolveSetting("emaillabs.smtpAccount", { database })) as string;
   if (configured("emaillabs.appKey") && configured("emaillabs.secretKey") && smtpAccount)
     return "emaillabs";
   if (configured("lettermint.apiToken")) return "lettermint";
@@ -113,35 +114,44 @@ export async function mailConfigured(): Promise<boolean> {
  * SecretSettingUnreadableError when a needed value cannot be decrypted.
  * Re-evaluated on every send so admin edits apply without a server restart.
  */
-async function loadEmailConfig(): Promise<EmailConfig> {
-  const provider = await activeProvider();
-  const values = await resolveSettingValues([
-    "email.fromAddress",
-    "emaillabs.smtpAccount",
-    "smtp.host",
-    "smtp.port",
-    "smtp.user",
-    "smtp.security",
-    ...PROVIDER_SECRETS[provider],
-  ]);
-  const text = (key: string) => (values[key] as string | undefined) ?? "";
-  return {
-    provider,
-    from: text("email.fromAddress") || `OpenMapX <noreply@${contactDomain()}>`,
-    smtp: {
-      host: text("smtp.host") || "localhost",
-      port: values["smtp.port"] as number,
-      security: values["smtp.security"] as SmtpSecurity,
-      user: text("smtp.user"),
-      pass: text("smtp.password"),
+function loadEmailConfig(onProviderSelected?: (provider: Provider) => void): Promise<EmailConfig> {
+  return db.transaction(
+    async (database) => {
+      const provider = await activeProvider(database);
+      onProviderSelected?.(provider);
+      const values = await resolveSettingValues(
+        [
+          "email.fromAddress",
+          "emaillabs.smtpAccount",
+          "smtp.host",
+          "smtp.port",
+          "smtp.user",
+          "smtp.security",
+          ...PROVIDER_SECRETS[provider],
+        ],
+        { database },
+      );
+      const text = (key: string) => (values[key] as string | undefined) ?? "";
+      return {
+        provider,
+        from: text("email.fromAddress") || `OpenMapX <noreply@${contactDomain()}>`,
+        smtp: {
+          host: text("smtp.host").trim(),
+          port: values["smtp.port"] as number,
+          security: values["smtp.security"] as SmtpSecurity,
+          user: text("smtp.user"),
+          pass: text("smtp.password"),
+        },
+        emaillabs: {
+          appKey: text("emaillabs.appKey"),
+          secretKey: text("emaillabs.secretKey"),
+          smtpAccount: text("emaillabs.smtpAccount"),
+        },
+        lettermint: { apiToken: text("lettermint.apiToken") },
+      };
     },
-    emaillabs: {
-      appKey: text("emaillabs.appKey"),
-      secretKey: text("emaillabs.secretKey"),
-      smtpAccount: text("emaillabs.smtpAccount"),
-    },
-    lettermint: { apiToken: text("lettermint.apiToken") },
-  };
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 }
 
 /** Parse "Name <addr>" or plain "addr" into { name, address }. */
@@ -176,8 +186,10 @@ async function sendViaEmailLabs(opts: MailOptions, config: EmailConfig): Promise
   });
 
   if (!res.ok) {
-    if (res.status >= 400 && res.status < 500) throw new MailDeliveryRefusedError();
-    throw new Error("Mail delivery outcome is unknown");
+    if (res.status >= 400 && res.status < 500) throw new MailDeliveryRefusedError(res.status);
+    throw Object.assign(new Error("Mail delivery outcome is unknown"), {
+      responseCode: res.status,
+    });
   }
 }
 
@@ -196,7 +208,7 @@ async function sendViaLettermint(opts: MailOptions, config: EmailConfig): Promis
 
 async function sendViaSmtp(opts: MailOptions, config: EmailConfig): Promise<void> {
   const transporter = createTransport({
-    host: config.smtp.host,
+    host: config.smtp.host || "localhost",
     port: config.smtp.port,
     ...smtpTransportSecurity(config.smtp.security),
     connectionTimeout: 30000,
@@ -208,7 +220,7 @@ async function sendViaSmtp(opts: MailOptions, config: EmailConfig): Promise<void
   try {
     await transporter.sendMail({ from: config.from, ...opts });
   } catch (error) {
-    const detail = error as { command?: unknown; responseCode?: unknown };
+    const detail = error as { command?: unknown; responseCode?: unknown; code?: unknown };
     if (
       typeof detail.responseCode === "number" &&
       detail.responseCode >= 400 &&
@@ -216,13 +228,19 @@ async function sendViaSmtp(opts: MailOptions, config: EmailConfig): Promise<void
       typeof detail.command === "string" &&
       /^(DATA|MAIL FROM|RCPT TO|AUTH(?: .*)?)$/.test(detail.command)
     )
-      throw new MailDeliveryRefusedError();
+      throw new MailDeliveryRefusedError(
+        detail.responseCode,
+        typeof detail.code === "string" ? detail.code : undefined,
+      );
     throw error;
   }
 }
 
 export async function sendMail(opts: MailOptions): Promise<void> {
-  const config = await loadEmailConfig();
+  await deliverMail(opts, await loadEmailConfig());
+}
+
+async function deliverMail(opts: MailOptions, config: EmailConfig): Promise<void> {
   const { disclosure, ...message } = opts;
   switch (config.provider) {
     case "emaillabs":
@@ -256,15 +274,44 @@ export async function sendMail(opts: MailOptions): Promise<void> {
 }
 
 /**
- * Sends authentication mail that an anonymous request can trigger: sign-up
+ * Queue authentication mail that an anonymous request can trigger: sign-up
  * verification, verification resend, password reset and email-code mail.
  * Beyond the recipient's hourly allowance the message is dropped silently, so
  * the response never reveals the limit or whether the address has an account.
  * Administrator-initiated and privacy mail use `sendMail` and are not counted.
  */
 export async function sendAuthMail(opts: MailOptions): Promise<void> {
-  if (!(await recipientLimit.admit(opts.to))) return;
-  await sendMail(opts);
+  // Anonymous OTPs can lack a user and action receipt, both required by the
+  // durable admin outbox. Defer admission and delivery beyond the request.
+  setImmediate(() => void deliverAuthMail(opts));
+}
+
+async function deliverAuthMail(opts: MailOptions): Promise<void> {
+  let provider: Provider | undefined;
+  try {
+    if (!(await recipientLimit.admit(opts.to))) return;
+    const config = await loadEmailConfig((selected) => {
+      provider = selected;
+    });
+    await deliverMail(opts, config);
+  } catch (error) {
+    const detail = error as { responseCode?: unknown; code?: unknown } | null;
+    const name = error instanceof Error ? error.name : "";
+    appLogger.add({
+      level: "warn",
+      source: "mail",
+      message: "Authentication mail delivery failed",
+      time: Date.now(),
+      metadata: {
+        provider: provider ?? "unknown",
+        errorClass: /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name) ? name : "UnknownError",
+        ...(typeof detail?.responseCode === "number" ? { responseCode: detail.responseCode } : {}),
+        ...(typeof detail?.code === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(detail.code)
+          ? { code: detail.code }
+          : {}),
+      },
+    });
+  }
 }
 
 const TRANSFER_SAFEGUARDS = ["eea", "adequacy", "dpf", "scc", "none"] as const;

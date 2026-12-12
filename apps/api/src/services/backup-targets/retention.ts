@@ -17,7 +17,7 @@ import { backupTargetRun } from "../../db/backup-target-run-schema";
 import type { BackupInventory } from "../backup-inventory";
 import { readBackupInventory, readBackupSettings } from "../backup-status";
 import { registerPeriodicTask } from "../scheduler";
-import { invalidateTargetListing, readTargetSidecars } from "./listing";
+import { invalidateTargetListing, payloadProblem, readTargetSidecars } from "./listing";
 import { activeBackupTarget, targetNotSetUp } from "./registry";
 
 export const BACKUPS_TARGET_RETENTION_TASK = "backups-target-retention";
@@ -99,7 +99,7 @@ export function planTargetRetention(input: {
   const ceilingMs = input.retentionDays * DAY_MS;
   const mine = (objectName: string) => services.objectInstance(objectName) === instanceId;
   const objects = input.objects.filter((object) => mine(object.name));
-  const listed = new Set(objects.map((object) => object.name));
+  const listed = new Map(objects.map((object) => [object.name, object.size]));
 
   // The backup names whose copies go.
   const doomed = new Set<string>();
@@ -116,7 +116,7 @@ export function planTargetRetention(input: {
         Date.parse(sidecar.createdAt) + ceilingMs,
       );
       if (until < now) doomed.add(sidecar.name);
-      else kept.push(sidecar);
+      else if (!payloadProblem(sidecar, listed)) kept.push(sidecar);
     } else if (parse.instance === instanceId && parse.name !== null) {
       if (time(parse.expiresAt) < now) doomed.add(parse.name);
     }

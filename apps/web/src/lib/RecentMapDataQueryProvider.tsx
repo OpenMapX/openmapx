@@ -7,23 +7,25 @@ import {
 } from "@tanstack/react-query-persist-client";
 import { useEffect, useRef, useState } from "react";
 import { subscribeRecentMapDataPersistence } from "./queryPersistence";
+import { currentQueryCacheBuster } from "./recentMapDataCache";
 
 /** Keep TanStack restoration/gating while coalescing saves before dehydration. */
 export function RecentMapDataQueryProvider({
   client,
   children,
   persistOptions,
-  onSuccess,
   onError,
-}: PersistQueryClientProviderProps) {
+}: Omit<PersistQueryClientProviderProps, "onSuccess">) {
   const [restoredClient, setRestoredClient] = useState<QueryClient | null>(null);
   const activeClient = useRef<QueryClient | null>(null);
-  const restore = useRef<{ client: QueryClient; promise: Promise<void> } | null>(null);
-  const callbacks = useRef({ persistOptions, onSuccess, onError });
+  const restore = useRef<{ client: QueryClient; buster: string; promise: Promise<void> } | null>(
+    null,
+  );
+  const callbacks = useRef({ persistOptions, onError });
   const isRestoring = restoredClient !== client;
 
   useEffect(() => {
-    callbacks.current = { persistOptions, onSuccess, onError };
+    callbacks.current = { persistOptions, onError };
   });
 
   useEffect(() => {
@@ -33,6 +35,7 @@ export function RecentMapDataQueryProvider({
     let unsubscribe: (() => void) | undefined;
     if (isRestoring) {
       if (restore.current?.client !== client) {
+        const buster = currentQueryCacheBuster();
         const promise = persistQueryClientRestore({
           ...options,
           persister: {
@@ -44,22 +47,18 @@ export function RecentMapDataQueryProvider({
             },
           },
         })
-          .then(() => {
-            if (activeClient.current === client) return callbacks.current.onSuccess?.();
-            return undefined;
-          })
           .catch(() => {
             if (activeClient.current === client) return callbacks.current.onError?.();
             return undefined;
           })
           .then(() => {});
-        restore.current = { client, promise };
+        restore.current = { client, buster, promise };
       }
       void restore.current.promise.finally(() => {
         if (active) setRestoredClient(client);
       });
     } else {
-      unsubscribe = subscribeRecentMapDataPersistence(options);
+      unsubscribe = subscribeRecentMapDataPersistence(options, restore.current?.buster);
     }
     return () => {
       active = false;

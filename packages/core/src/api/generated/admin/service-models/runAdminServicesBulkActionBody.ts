@@ -12,7 +12,6 @@ export type RunAdminServicesBulkActionBody =
        * @items.maxLength 64
        */
       presetIds?: string[];
-      continueOnError?: boolean;
     }
   | {
       action: "update";
@@ -25,7 +24,6 @@ export type RunAdminServicesBulkActionBody =
        */
       presetIds?: string[];
       noDeps?: boolean;
-      continueOnError?: boolean;
     }
   | {
       action: "build";

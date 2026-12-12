@@ -162,6 +162,7 @@ interface ParsedBackupManifest {
   manifest: coreServices.BackupManifest;
   /** SHA-256 of the exact manifest bytes that were parsed. */
   manifestDigest: string;
+  manifestWithoutExpirySha256: string;
 }
 
 interface DataAuthorityService {
@@ -261,7 +262,13 @@ function parseManifest(rootDir: string, backupId: string): ParsedBackupManifest 
     throw new Error("Backup authority rejected");
   }
   if (manifest.name !== backupId) throw new Error("Backup authority rejected");
-  return { manifest, manifestDigest: createHash("sha256").update(contents).digest("hex") };
+  return {
+    manifest,
+    manifestDigest: createHash("sha256").update(contents).digest("hex"),
+    manifestWithoutExpirySha256: coreServices.backupManifestWithoutExpirySha256(
+      candidate as Record<string, unknown>,
+    ),
+  };
 }
 
 /**
@@ -484,6 +491,8 @@ function inventoryEntry(
   rootDir: string,
   backupId: string,
   record: coreServices.BackupCheckRecord,
+  instanceId: string | null,
+  keys: coreServices.BackupManifest["keys"] | null,
 ): BackupInventoryEntry | null {
   let parsed: ParsedBackupManifest;
   let children: DescriptorDirectoryEntry[];
@@ -507,6 +516,7 @@ function inventoryEntry(
     expiresAt: resultTime(manifest.expiresAt),
     release: manifest.release?.release ?? null,
     manifestDigest: parsed.manifestDigest,
+    manifestWithoutExpirySha256: parsed.manifestWithoutExpirySha256,
     formatVersion: manifest.formatVersion,
     scope: manifest.scope,
     labels: { ...manifest.labels },
@@ -518,6 +528,7 @@ function inventoryEntry(
     ),
     checks: inventoryChecks(record, manifest),
     restorable: coreServices.fullRestoreRefusal(manifest) === null,
+    ...coreServices.backupOwnership(manifest, instanceId, keys),
     serviceCount: manifest.services.length,
     volumeCount: manifest.components.filter(
       (component) => component.kind === "database" || component.kind === "volume",
@@ -560,6 +571,12 @@ function inspectBackupInventory(
   const { cursor } = page;
   const following = cursor === undefined ? listed : listed.filter((name) => name > cursor);
   const limit = page.limit ?? OPS_MAX_BACKUP_INVENTORY_ENTRIES;
+  let keys: coreServices.BackupManifest["keys"] | null = null;
+  try {
+    keys = coreServices.readBackupKeyFingerprints(infraDir);
+  } catch {
+    // Without live keys, keep the store visible but exclude it from automatic use.
+  }
   const backups: BackupInventoryEntry[] = [];
   let more = false;
   let entryBytes = 0;
@@ -570,7 +587,7 @@ function inspectBackupInventory(
     }
     const entry = unsafe.has(name)
       ? corruptEntry(name, "unsafe_entry")
-      : inventoryEntry(rootDir, name, record);
+      : inventoryEntry(rootDir, name, record, store.instanceId, keys);
     if (!entry) continue;
     // The entry and, after the first, the comma that separates it.
     const bytes = Buffer.byteLength(JSON.stringify(entry)) + (backups.length > 0 ? 1 : 0);
@@ -1583,7 +1600,7 @@ export function createAdministrativeRuntime(
         read.release();
       }
     }
-    return runRestoreTest(operation.backupId, context);
+    return runRestoreTest(operation.backupId, operation.manifestWithoutExpirySha256, context);
   };
 
   /**
@@ -1595,10 +1612,10 @@ export function createAdministrativeRuntime(
    */
   async function runRestoreTest(
     backupId: string,
+    selectedDigest: string | undefined,
     context: OpsExecutionContext,
   ): Promise<OpsResultFor<"backup.verify">> {
     const infraDir = infraDirectory(options.rootDir);
-    const { manifest } = parseManifest(options.rootDir, backupId);
     if (restoreTestRunning || options.releaseUpdatePending?.())
       throw new OpsExecutionFailure("busy", {});
     restoreTestRunning = true;
@@ -1611,12 +1628,17 @@ export function createAdministrativeRuntime(
     }
     const read = claimForRead(backupId, "restore-test", context.signal);
     const startedAt = Date.now();
-    const recordedIntegrity = () => {
-      const kept = coreServices.checksFor(coreServices.readBackupChecks(infraDir), manifest);
-      return kept?.integrity ? { at: resultTime(kept.integrity.at), ok: kept.integrity.ok } : null;
-    };
-    let integrity: { at: string; ok: boolean };
     try {
+      const { manifest, manifestWithoutExpirySha256 } = parseManifest(options.rootDir, backupId);
+      if (manifestWithoutExpirySha256 !== selectedDigest)
+        return { integrity: null, restoreTestCancelled: "replacement" };
+      const recordedIntegrity = () => {
+        const kept = coreServices.checksFor(coreServices.readBackupChecks(infraDir), manifest);
+        return kept?.integrity
+          ? { at: resultTime(kept.integrity.at), ok: kept.integrity.ok }
+          : null;
+      };
+      let integrity: { at: string; ok: boolean };
       try {
         integrity = await checkIntegrity(backupId, manifest, read.signal);
       } catch (error) {
@@ -1641,9 +1663,10 @@ export function createAdministrativeRuntime(
       const reason = read.cancelled();
       if (reason !== null && !context.signal.aborted)
         return { integrity, restoreTestCancelled: reason };
-      const recorded = coreServices
-        .readBackupChecks(infraDir)
-        .restoreTests.find((test) => test.backup === backupId && Date.parse(test.at) >= startedAt);
+      const { restoreTests, lastExcludedRestoreTest } = coreServices.readBackupChecks(infraDir);
+      const recorded = [lastExcludedRestoreTest, ...restoreTests].find(
+        (test) => test?.backup === backupId && Date.parse(test.at) >= startedAt,
+      );
       if (recorded)
         return {
           integrity,

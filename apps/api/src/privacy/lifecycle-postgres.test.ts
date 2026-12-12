@@ -7,8 +7,10 @@ import {
   dataSubjectRequestNotification,
   dataSubjectRequestPreservation,
   dataSubjectRequestTask,
+  shareLink,
   user,
 } from "../db/schema.js";
+import { pruneDeclaredRetention } from "../services/declared-retention.js";
 import { createMigratedPostgresFixture } from "../test/postgres-fixture.js";
 import { SUBJECT_DATA_CATALOGUE } from "./catalogue.js";
 import { runPrivacyDatabaseCleanup } from "./cleanup.js";
@@ -210,6 +212,59 @@ suite("privacy request lifecycle on PostgreSQL", () => {
     });
     expect(request.userId).toBeNull();
     expect(service().subjectUserId(request)).toBe(userId);
+    expect(request.preservationUserId).toBe(userId);
+    expect(await service().listForUser(userId)).toEqual([]);
+    expect((await notifications(request.id)).map((row) => row.recipientUserId)).not.toContain(
+      userId,
+    );
+    const closed = await service().create({
+      userId,
+      kind: "access",
+      channel: "self_service",
+      locale: "en",
+      timeZone: "UTC",
+    });
+    await service().withdraw(closed.id, userId, closed.version, `withdraw-${closed.id}`);
+    const later = new Date(now.getTime() + 1200 * 86_400_000);
+    await runPrivacyDatabaseCleanup({ database: fixture.db, now: later });
+    expect(await service().getById(closed.id)).toBeDefined();
+    const id = randomUUID();
+    await fixture.db.insert(shareLink).values({
+      id,
+      userId,
+      tokenHash: randomUUID(),
+      targetType: "list",
+      targetId: randomUUID(),
+      mode: "snapshot",
+      label: "Places",
+      snapshot: { name: "Places", icon: null, places: [] },
+      snapshotVersion: 1,
+      createdAt: new Date(0),
+      expiresAt: new Date(1),
+    });
+    const prune = async () => {
+      await pruneDeclaredRetention({
+        database: fixture.db,
+        offlinePrincipalKey: async () => undefined,
+      });
+      return fixture.db.select().from(shareLink).where(eq(shareLink.id, id));
+    };
+    expect(await prune()).toHaveLength(1);
+    await fixture.db
+      .update(dataSubjectRequest)
+      .set({ preservationUserId: null })
+      .where(eq(dataSubjectRequest.id, request.id));
+    expect(await prune()).toHaveLength(0);
+    await runPrivacyDatabaseCleanup({ database: fixture.db, now: later });
+    expect(await service().listForUser(userId)).toEqual([]);
+    await service().recordDecision({
+      requestId: request.id,
+      version: request.version,
+      decision: "refused",
+      reasonCode: "identity-not-confirmed",
+      actorId: ADMINS[0],
+      idempotencyKey: `refuse-${request.id}`,
+    });
   });
 
   it("keeps a downloaded self-service request in progress until every operator-held source is resolved", async () => {
@@ -454,6 +509,35 @@ suite("privacy request lifecycle on PostgreSQL", () => {
         codes: ["extension-handler-failed", "extension-not-installed"],
       },
     });
+  });
+
+  it("keeps holds when an extension task commits just before the completion lock", async () => {
+    const userId = await subject();
+    const request = await service().create({
+      userId,
+      kind: "portability",
+      channel: "self_service",
+    });
+    await resolveAll(request.id);
+    const before = await holds(request.id);
+    const transact = fixture.db.transaction.bind(fixture.db);
+    const spy = vi.spyOn(fixture.db, "transaction").mockImplementationOnce(async (run) => {
+      await service().recordExtensionsLeftOut(request.id, [
+        { integrationId: "acme-tracker", warningCode: "extension-not-loaded" },
+      ]);
+      return transact(run);
+    });
+    try {
+      const current = await service().finishExport(request.id, { kind: "subject", id: userId });
+      expect(current.status).toBe("in_progress");
+      expect((await tasks(request.id)).some((task) => task.status === "open")).toBe(true);
+      expect(await holds(request.id)).toEqual(before);
+      expect((await notifications(request.id)).map((row) => row.template)).not.toContain(
+        "completed",
+      );
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("reopens a case an administrator completed while its export was still collecting", async () => {

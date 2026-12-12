@@ -350,7 +350,7 @@
       },
       "PLATFORM_VERSION": {
         "kind": "const",
-        "signature": "\"1.0\""
+        "signature": "string"
       },
       "ParamlessRouteRequest": {
         "kind": "type",
@@ -4064,16 +4064,16 @@
             "signature": "string"
           },
           "search": {
-            "signature": "(category: string, bbox: BoundingBox, options?: undefined | { lang?: string | undefined; filters?: Record<string, unknown> | undefined; osmTags?: Record<string, string> | undefined; }) => Promise<PoiSearchReturn>"
+            "signature": "(category: string, bbox: BoundingBox, options?: undefined | { signal?: AbortSignal | undefined; lang?: string | undefined; filters?: Record<string, unknown> | undefined; osmTags?: Record<string, string> | undefined; }) => Promise<PoiSearchReturn>"
           },
           "searchByFilter?": {
-            "signature": "((filter: OverpassFilter, bbox: BoundingBox, options?: undefined | { lang?: string | undefined; }) => Promise<PoiSearchReturn>) | undefined"
+            "signature": "((filter: OverpassFilter, bbox: BoundingBox, options?: undefined | { lang?: string | undefined; signal?: AbortSignal | undefined; }) => Promise<PoiSearchReturn>) | undefined"
           },
           "searchFiltered?": {
-            "signature": "((category: string, attributes: Record<string, string>, bbox: BoundingBox, options?: undefined | { lang?: string | undefined; }) => Promise<PoiSearchReturn>) | undefined"
+            "signature": "((category: string, attributes: Record<string, string>, bbox: BoundingBox, options?: undefined | { lang?: string | undefined; signal?: AbortSignal | undefined; }) => Promise<PoiSearchReturn>) | undefined"
           },
           "searchText?": {
-            "signature": "((query: string, bbox: BoundingBox, options?: undefined | { lang?: string | undefined; }) => Promise<PoiSearchReturn>) | undefined"
+            "signature": "((query: string, bbox: BoundingBox, options?: undefined | { lang?: string | undefined; signal?: AbortSignal | undefined; }) => Promise<PoiSearchReturn>) | undefined"
           }
         },
         "signature": ""

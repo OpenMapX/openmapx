@@ -663,7 +663,9 @@ runtime source keeps its credit when it carries a key the schema does not name;
 the key is dropped. The host drops an invalid
 source, a repeated `sourceId`, or a `sourceId` another live integration already
 declares, and logs a warning that names it (and, for the last, both
-integrations). It keeps the rest.
+integrations). It keeps the rest. At startup and reload the host reserves static
+IDs from all validated incoming manifests before setup begins, even if a runtime
+source is registered before its static owner loads.
 
 `setDataSources` returns the accepted list. A dropped source is neither
 credited nor gated by the data-use policy, so the integration serves records
@@ -682,7 +684,9 @@ The accepted list replaces `manifest.dataSources`. From then on:
 
 Call `setDataSources` again whenever the upstream list changes. A reload
 re-reads the manifest from disk, so each new generation starts with an empty
-list and must supply its sources again. The retired generation's list is never
+list and must supply its sources again. During reload the host reserves the
+incoming static IDs first, then accepts each runtime ID for one owner in setup
+order. A source can move between integrations in the same reload. The retired generation's list is never
 served or indexed.
 
 The legal tables need a purpose and the data sent for every source. A runtime
@@ -753,6 +757,11 @@ has nothing to gate, so they serve nothing:
   list does not suggest it; it does for `partial: "area"`, which the provider
   sends when OpenConditions reports incomplete coverage or the read stops at
   its station cap.
+
+For JSON road flow and flow along a route, the host omits a segment if its
+source or any field contributor is excluded. Both server caches use the policy
+revision, so the next request to the server sees the change. Browsers can
+reuse a successful `/flow` response for up to 60 seconds.
 
 After the first list, a feed record whose source is not listed is left out.
 This also holds for a feed a later refresh drops. Crowd and federated road

@@ -24,6 +24,7 @@ import { type Command, Option } from "commander";
 import kleur from "kleur";
 import { runsInAgent } from "../lib/agent-integrations";
 import {
+  assertRecoveryKitMatches,
   assertValidBackupName,
   type BackupComponent,
   type BackupDatabaseMigration,
@@ -36,6 +37,7 @@ import {
   dockerCompose,
   formatBytes,
   isValidBackupName,
+  listRunningServices,
   manifestTotalBytes,
   readBackupDatabaseState,
   readBackupManifest,
@@ -469,6 +471,10 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     if (newest === null)
       throw new Error("The API database has applied no migrations; start the API before a backup.");
     databaseMigration = nameAppliedMigration(newest, appliedRelease, opts.rootDir);
+    if (appliedRelease && newest > appliedRelease.manifest.databaseMigrationHead.when)
+      log.warn(
+        "The database is newer than the pinned release. Backup continues, but restore-instance requires a new backup after applying a compatible release.",
+      );
   }
   // Postgis-only backups, such as the one before an update, archive no volume.
   const helperImage = targets.some((service) =>
@@ -494,6 +500,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   const createdAt = new Date().toISOString();
   const components: BackupComponent[] = [];
   const manifest: BackupManifest = {
+    instanceId: coreServices.ensureInstanceId(infraDir),
     formatVersion: BACKUP_FORMAT_VERSION,
     name,
     createdAt,
@@ -520,10 +527,13 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     serializeRecordableBackupManifest(manifest);
     // Every reader refuses a manifest above the bound, so the finished one,
     // with each planned component at the widest size and digest, must fit.
-    coreServices.assertBackupManifestFits({
+    const planned = {
       ...manifest,
       components: plannedComponents(targets, volumeNames, scope, installedExtensions, createdAt),
-    });
+    };
+    coreServices.assertBackupManifestFits(planned);
+    const problem = coreServices.finishedInstanceProblem(planned);
+    if (problem) throw new Error(problem);
   } catch (error) {
     throw new BackupPreflightError((error as Error).message, { cause: error });
   }
@@ -662,13 +672,17 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
           let stopRequested = false;
           let failure: { error: unknown } | undefined;
           try {
-            log.dim(`  stopping ${svc.id}…`);
-            // A refused/lost stop acknowledgement may still have stopped it.
-            stopRequested = true;
-            await dockerCompose(ctx, ["stop", svc.id], {
-              signal: controller.signal,
-              killGraceMs: 500,
-            });
+            const running = await listRunningServices(ctx);
+            assertForward();
+            if (running.has(svc.id)) {
+              log.dim(`  stopping ${svc.id}…`);
+              // A refused/lost stop acknowledgement may still have stopped it.
+              stopRequested = true;
+              await dockerCompose(ctx, ["stop", svc.id], {
+                signal: controller.signal,
+                killGraceMs: 500,
+              });
+            }
             for (const v of archives) {
               assertForward();
               const realVol = volumeNames.get(v.volumeName) ?? v.volumeName;
@@ -749,6 +763,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
       const out = join(backupDir, file);
       log.dim(`  recovery kit → ${file}`);
       const kit = await coreServices.writeRecoveryKit(infraDir, out);
+      assertRecoveryKitMatches(manifest, kit);
       assertForward();
       components.push({
         kind: "recovery-kit",
@@ -764,6 +779,8 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
     // is ambiguous, so never delete the directory after attempting publication;
     // a serializer error comes before that decision and removes the directory.
     assertForward();
+    const problem = coreServices.finishedInstanceProblem(manifest);
+    if (problem) throw new Error(problem);
     const serializedManifest = serializeBackupManifest(manifest);
     publicationAttempted = true;
     publishSerializedManifest(join(backupDir, "manifest.json"), serializedManifest);

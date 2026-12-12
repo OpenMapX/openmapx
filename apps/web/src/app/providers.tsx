@@ -14,6 +14,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { AdminDraftRoot } from "@/lib/admin/AdminDraftProvider";
 import { ImpersonationBanner } from "../components/admin/ImpersonationBanner";
+import { AccountCleanupNotice } from "../components/auth/AccountCleanupNotice";
 import { AuthPromptHost } from "../components/auth/AuthPromptHost";
 import { MutationErrorNotice } from "../components/MutationErrorNotice";
 import { SavedPlacesMirror } from "../components/pwa/SavedPlacesMirror";
@@ -23,10 +24,6 @@ import { createAppQueryClient } from "../lib/appQueryClient";
 import { appTheme } from "../lib/appTheme";
 import { CarDestinationsPublisher } from "../lib/mobile/CarDestinationsPublisher";
 import { MobileRuntimeProvider } from "../lib/mobile/MobileRuntimeProvider";
-import {
-  removePersonalTimelineMutations,
-  shouldDehydrateOpenMapXMutation,
-} from "../lib/personalTimelineCachePolicy";
 import { installHighCardinalityQueryCacheBudget } from "../lib/queryCacheBudget";
 import { createIdbPersister } from "../lib/queryPersister";
 import { RecentMapDataQueryProvider } from "../lib/RecentMapDataQueryProvider";
@@ -110,6 +107,7 @@ function PhoneProviders({ children }: { children: React.ReactNode }) {
       {/* Outside the session boundary: a refused session refreshes the session,
           which remounts the private tree, and the notice must outlive that. */}
       <MutationErrorNotice />
+      <AccountCleanupNotice />
       <AdminDraftRoot>
         <SessionAuthorityBoundary>
           <KeypairSessionGuard />
@@ -131,13 +129,11 @@ function PhoneProviders({ children }: { children: React.ReactNode }) {
     return (
       <RecentMapDataQueryProvider
         client={queryClient}
-        onSuccess={() => removePersonalTimelineMutations(queryClient)}
         persistOptions={{
           persister,
           maxAge: 24 * 60 * 60 * 1000,
           buster: QUERY_CACHE_BUSTER,
           dehydrateOptions: {
-            shouldDehydrateMutation: shouldDehydrateOpenMapXMutation,
             shouldDehydrateQuery: (q) =>
               q.state.status === "success" && isRecentMapDataQueryKey(q.queryKey),
           },

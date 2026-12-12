@@ -641,6 +641,7 @@ export async function submitOpsOperationWithRecovery<K extends OpsOperationKind>
   options: {
     signal?: AbortSignal;
     admissionAlreadyAttempted?: boolean;
+    settleBusyRefusal?: boolean;
     recoveryTimeoutMs?: number;
     execution?: { requestedDeadlineAt: number };
     parentAssertion?: string;
@@ -659,6 +660,13 @@ export async function submitOpsOperationWithRecovery<K extends OpsOperationKind>
         payload: options.payload,
       });
     } catch (error) {
+      if (
+        options.settleBusyRefusal &&
+        error instanceof OpsClientError &&
+        error.status === 409 &&
+        error.errorClass === "busy"
+      )
+        throw new ApiOpsError("busy");
       firstError = error;
     }
   } else {

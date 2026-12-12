@@ -11,7 +11,6 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { readBackupManifest } from "../src/lib/backup-common";
-import type { RevertStep } from "../src/release-helper/attempt";
 import { ProgressWriter } from "../src/release-helper/progress";
 import { runResolveMode } from "../src/release-helper/resolve";
 import {
@@ -21,7 +20,6 @@ import {
   runRevertMode,
   UNREADABLE_ATTEMPTS,
 } from "../src/release-helper/revert";
-import { updateStatusPath } from "../src/release-helper/status-file";
 import { clock, docker, testClock } from "./helpers/release-helper-docker";
 import {
   BACKUP_ID,
@@ -178,7 +176,7 @@ function setup(fixture: Fixture) {
   };
 }
 
-const revert = (signal = new AbortController().signal, fromStep?: RevertStep) =>
+const revert = (signal = new AbortController().signal, fromStep?: coreServices.RevertStep) =>
   runRevertMode({
     rootDir: open.rootDir,
     attempt: nextAttempt(open, "revert"),
@@ -387,7 +385,9 @@ it("runs the six steps in order with the restore leaving clients stopped, under 
   expect(docker.ups).toEqual([["martin"]]);
   expect(coreServices.currentConfigurationGeneration(open.infraDir)).toBe(open.G0);
   expect(readProgress()).toMatchObject({ outcome: "reverted", message: null });
-  expect(JSON.parse(readFileSync(updateStatusPath(open.infraDir), "utf8"))).toMatchObject({
+  expect(
+    JSON.parse(readFileSync(coreServices.updateStatusPath(open.infraDir), "utf8")),
+  ).toMatchObject({
     state: "none",
     outcome: "reverted",
   });
@@ -421,6 +421,14 @@ it("reverts when a container it listed is removed before Docker inspects it", as
   expect(docker.ups).toEqual([["martin"]]);
 });
 
+it("republishes the selection when revert already points to the original", async () => {
+  await pointerAtG0();
+  interruptedRevert("reverting");
+  coreServices.writeServiceSelectionFile(open.infraDir, ["obsolete"]);
+  await expect(revert()).resolves.toBe("reverted");
+  expect(coreServices.readServiceSelectionFile(open.infraDir)).toContain("martin");
+});
+
 it("makes the original generation current with the deployment's settings from .env", async () => {
   await revert();
   const [, revisionId, options] = vi.mocked(coreServices.makeGenerationCurrent).mock.calls[0] ?? [];
@@ -429,6 +437,23 @@ it("makes the original generation current with the deployment's settings from .e
     expectedCurrentRevisionId: open.G1,
     env: { DOMAIN: "maps.example.org" },
   });
+});
+
+it("watches an unchanged engine again after it exits during revert soak", async () => {
+  restores.clients.push("redis");
+  docker.onCall = () => {
+    if (!docker.ups.length || readProgress().phase !== "soaking") return;
+    const redis = docker.containers.find((container) => container.serviceId === "redis");
+    if (redis) redis.running = false;
+  };
+  await expect(revert()).resolves.toBe("unknown");
+  expect(readProgress().failedService).toBe("redis");
+  await expect(revert()).resolves.toBe("unknown");
+  expect(docker.ups.at(-1)).toEqual(["redis"]);
+  expect(restoreCalls()).toHaveLength(1);
+  docker.onCall = undefined;
+  await expect(revert()).resolves.toBe("reverted");
+  expect(restoreCalls()).toHaveLength(1);
 });
 
 it("continues at the restore when run again after it failed there", async () => {
@@ -468,7 +493,7 @@ it("refuses without an effect when an image of G0 is not on the host", async () 
 it("refuses without an effect when the update has no backup", async () => {
   open.update = { ...open.update, backupId: null };
   await expect(revert()).resolves.toBe("unknown");
-  expect(readProgress().message).toMatch(/no_backup/);
+  expect(readProgress().message).toMatch(/no_backup.*openmapx update finish/);
   expect(makeGenerationCurrentCalls()).toBe(0);
   expect(docker.recreates).toEqual([]);
 });
@@ -507,6 +532,46 @@ async function pointerAtG0(): Promise<void> {
 function interruptedRevert(phase: string): void {
   leaveProgress(open, nextAttempt(open, "revert"), { phase, services: VERIFIED });
 }
+
+it.each(["revert-engines", "revert-restore"])("resumes %s after backup expiry", async (phase) => {
+  await pointerAtG0();
+  interruptedRevert(phase);
+  expireBackup();
+  await expect(revert()).resolves.toBe("reverted");
+  expect(restoreCalls()).toHaveLength(1);
+});
+
+it("keeps the required backup out of expiry pruning only until restore completes", async () => {
+  expireBackup();
+  const candidates = () =>
+    coreServices
+      .backupPruneInventory(open.infraDir, 30, new Date(T0))
+      .candidates.map((entry) => entry.backupId);
+  expect(candidates()).toContain(BACKUP_ID);
+  interruptedRevert("revert-engines");
+  expect(candidates()).not.toContain(BACKUP_ID);
+  interruptedRevert("revert-restored");
+  expect(candidates()).toContain(BACKUP_ID);
+});
+
+it.each(["revert-restored", "revert-start", "soaking"])(
+  "resumes after %s without a backup when the resolve helper could not start",
+  async (phase) => {
+    await pointerAtG0();
+    interruptedRevert(phase);
+    const attempt = nextAttempt(open, "resolve");
+    coreServices.writeLauncherOutcome(open.infraDir, {
+      updateId: open.update.updateId,
+      attemptId: attempt.attemptId,
+      outcome: "unknown",
+      message: "Resolve could not start",
+    });
+    expect(readProgress().phase).toBe(phase);
+    expireBackup();
+    await expect(revert()).resolves.toBe("reverted");
+    expect(restoreCalls()).toEqual([]);
+  },
+);
 
 it("keeps the step a revert reached when a later one is refused, and never restores twice", async () => {
   await failAfterRestore();
@@ -567,6 +632,7 @@ it("resolves an interrupted revert from its restore step, restoring once", async
       stopRunning: true,
       leaveStopped: true,
       storeLocked: true,
+      resumingRevert: true,
     },
   ]);
   expect(makeGenerationCurrentCalls()).toBe(0);

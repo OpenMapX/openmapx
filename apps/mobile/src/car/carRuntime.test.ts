@@ -3,7 +3,7 @@ jest.mock("../config/runtimeConfig", () => ({
   getRuntimeConfig: () => ({ webOrigin: "https://example.com", apiOrigin: "https://example.com" }),
 }));
 jest.mock("../shell/shellCopy", () => ({ deviceMobileLocale: () => "de" }));
-jest.mock("../bridge/receiveCarDestinations", () => ({ readCarDestinations: async () => null }));
+jest.mock("../bridge/receiveCarDestinations", () => ({ readCarDestinations: () => null }));
 jest.mock("../navigation/createCoordinator", () => ({
   getSharedCoordinatorCore: async () => ({ repository: { loadActive: async () => null } }),
 }));
@@ -34,6 +34,7 @@ it("uses the phone composition without constructing another chain and resolves o
   const remove = jest.fn();
   let connected = true;
   const native = {
+    destinations: jest.fn(),
     configure: jest.fn(),
     runtimeReady: jest.fn(),
     isConnected: async () => connected,
@@ -51,6 +52,9 @@ it("uses the phone composition without constructing another chain and resolves o
   (nativeCar as jest.Mock).mockReturnValue(native);
   await startCarRuntime();
   expect(createInvisibleNavigation).not.toHaveBeenCalled();
+  expect(native.destinations).toHaveBeenCalledWith(
+    JSON.stringify({ account: null, saved: [], recent: [] }),
+  );
   expect(native.configure).toHaveBeenCalledWith("https://example.com", "de", "metric");
   expect(native.detach).toHaveBeenCalledTimes(1);
   expect(remove).toHaveBeenCalledTimes(1);
@@ -70,6 +74,7 @@ it("composes once without an Activity and disposes the car chain when the phone 
   (createInvisibleNavigation as jest.Mock).mockResolvedValue({ coordinator: {}, dispose });
   let connected = true;
   const native = {
+    destinations: jest.fn(),
     configure: jest.fn(),
     runtimeReady: jest.fn(),
     isConnected: async () => connected,
@@ -100,6 +105,7 @@ it("ignores a detach from an ended session once the next car session is connecte
   let listener: ((event: { command: string }) => void) | undefined;
   let connected = true;
   const native = {
+    destinations: jest.fn(),
     configure: jest.fn(),
     runtimeReady: jest.fn(),
     isConnected: async () => connected,

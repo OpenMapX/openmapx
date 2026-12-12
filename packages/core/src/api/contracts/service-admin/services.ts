@@ -217,7 +217,6 @@ export const adminServicesBulkActionSchema = z.union([
     .strictObject({
       action: z.enum(["start", "stop", "restart"]),
       ...selection,
-      continueOnError: z.boolean().optional(),
     })
     .refine(hasSelection, "A service or preset selection is required"),
   z
@@ -225,7 +224,6 @@ export const adminServicesBulkActionSchema = z.union([
       action: z.literal("update"),
       ...selection,
       noDeps: z.boolean().optional(),
-      continueOnError: z.boolean().optional(),
     })
     .refine(hasSelection, "A service or preset selection is required"),
   z

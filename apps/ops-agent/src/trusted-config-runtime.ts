@@ -34,7 +34,12 @@ import {
   verifyFrozenConfigurationRelease,
 } from "./configuration-release-preflight";
 import { configurationPolicyRevision } from "./configured-resource-authority";
-import { type DockerRuntimeOptions, runContainedProcess } from "./docker-runtime";
+import {
+  type DockerRuntimeOptions,
+  imagePullEnvironment,
+  imagePullRunner,
+  runContainedProcess,
+} from "./docker-runtime";
 import {
   assertMaintenanceGenerationStep,
   readMaintenancePlan,
@@ -45,6 +50,39 @@ import type { OpsExecutionContext, OpsRuntime, OpsTrustedClaim } from "./runtime
 import { OpsHostUpdateRequiredError } from "./runtime";
 import { agentLogLine } from "./service-files-at-start";
 import { renderCoordinatorCandidate } from "./service-pull-runtime";
+
+function guardedGenerationServices(
+  configuration: coreServices.RenderConfigurationOptions,
+  execFile: NonNullable<DockerRuntimeOptions["execFile"]>,
+  { signal, emitLog }: OpsExecutionContext,
+) {
+  const run = imagePullRunner({ execFile, signal, timeoutMs: () => 15 * 60_000 });
+  return coreServices.holdEngineServices(
+    configuration,
+    async (args) =>
+      (await execFile("docker", args, { signal, timeout: 60_000, maxBuffer: 64 * 1024 })).stdout,
+    async (_, image) => {
+      try {
+        await coreServices.ensureImages(
+          [coreServices.imageNeedForReference(image, configuration.services)],
+          {
+            infraDir: configuration.infraDir,
+            signal,
+            env: imagePullEnvironment(),
+            run: (args, options) => {
+              if (args[1] === "pull")
+                emitLog("stdout", `Pulling ${image} to check its PostgreSQL major`);
+              return run(args, options);
+            },
+          },
+        );
+      } catch (error) {
+        // Let the guard report an unreadable candidate or recognise a non-database service.
+        if (!(error instanceof coreServices.ImagePullError)) throw error;
+      }
+    },
+  );
+}
 
 const FAILED = "Trusted configuration apply failed";
 const PLAN_FAILED = "Configuration hardlink plan unavailable";
@@ -290,7 +328,7 @@ async function commitGeneration(
         const input = { ...payload, selectedRoots };
         // A service whose new image would start an empty cluster beside its
         // volume's keeps the image the current generation pins.
-        const engines = await coreServices.holdEngineServices(
+        const engines = await guardedGenerationServices(
           {
             infraDir: options.infraDir,
             services,
@@ -299,9 +337,8 @@ async function commitGeneration(
             allowMissingSelected,
             ...(release ? { release } : {}),
           },
-          async (args) =>
-            (await docker("docker", args, { signal, timeout: 60_000, maxBuffer: 64 * 1024 }))
-              .stdout,
+          docker,
+          executionContext,
         );
         const mounts = await options.containerBindMounts?.();
         const committed = await writer.commit({
@@ -382,6 +419,7 @@ function operatorProblem(error: unknown): OperatorProblem | null {
     if (
       cause instanceof coreServices.ServiceFileError ||
       cause instanceof coreServices.DeploymentUserError ||
+      cause instanceof coreServices.EngineMajorMismatchError ||
       cause instanceof coreServices.EngineImageUnreadableError
     )
       return { problem: cause.message, missingSettings: null };

@@ -32,6 +32,7 @@ const useGeocodingMock = vi.fn();
 const useNlpSearchMock = vi.fn();
 const useSearchSuggestionsMock = vi.fn();
 const useBrandSuggestMock = vi.fn();
+const useCountryMock = vi.fn();
 const useBrandLogoAttributionMock = vi.fn();
 const usePresetSuggestMock = vi.fn();
 const useChipTranslationsMock = vi.fn();
@@ -79,9 +80,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
     usePresetSuggest: (...a: unknown[]) => usePresetSuggestMock(...a),
     useChipTranslations: (...a: unknown[]) => useChipTranslationsMock(...a),
     useDataSources: () => useDataSourcesMock(),
-    // A focused box looks up the viewport's country to rank brand matches; no
-    // test here depends on a resolved country.
-    useCountryFromCoordinates: () => ({ data: null }),
+    useCountryFromCoordinates: (...a: unknown[]) => useCountryMock(...a),
     useLabeledPlaces: () => useLabeledPlacesMock(),
     // The mobile empty state only needs a signed-out session. Keep the real
     // Better Auth client (and its delayed browser lifecycle) out of this test.
@@ -137,8 +136,11 @@ import type {
 } from "@openmapx/core";
 import {
   apiClient,
+  configureStorage,
   createPlace,
+  getStorage,
   PANEL,
+  STORAGE_KEYS,
   useCategorySearchStore,
   useDirectionsStore,
   useMapStore,
@@ -152,6 +154,8 @@ import {
 import type { Disclosure } from "@openmapx/core/api-contracts";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
 import { IntegrationDisclosuresProvider } from "@/lib/integrationDisclosuresContext";
+import { localStorageAdapter } from "@/lib/storage";
+import { SessionAuthorityBoundary } from "@/providers/SessionAuthorityBoundary";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
 import { SearchBar } from "./SearchBar";
 
@@ -174,6 +178,7 @@ beforeEach(() => {
   useGeocodingMock.mockReset().mockReturnValue({ data: [] });
   useNlpSearchMock.mockReset().mockReturnValue({ data: undefined, isFetching: false });
   useSearchSuggestionsMock.mockReset().mockReturnValue({ data: undefined, isFetching: false });
+  useCountryMock.mockReset().mockReturnValue({ data: null });
   useBrandSuggestMock.mockReset().mockReturnValue({ data: undefined });
   useBrandLogoAttributionMock.mockReset().mockReturnValue({ data: undefined });
   usePresetSuggestMock.mockReset().mockReturnValue({ data: undefined });
@@ -293,6 +298,71 @@ describe("SearchBar", () => {
       vi.useRealTimers();
     }
   });
+
+  it("uses a fast country answer during debounce to send one ranked brand lookup", async () => {
+    const core = await vi.importActual<typeof import("@openmapx/core")>("@openmapx/core");
+    useCountryMock.mockImplementation(core.useCountryFromCoordinates);
+    useBrandSuggestMock.mockImplementation(core.useBrandSuggest);
+    const get = vi
+      .spyOn(apiClient, "get")
+      .mockImplementation(async (path) =>
+        path === core.API_ENDPOINTS.geocodeCountry
+          ? { countryCode: "de" }
+          : new Promise<never>(() => {}),
+      );
+    vi.useFakeTimers();
+    const client = createTestQueryClient();
+    const view = renderBar([], client);
+    try {
+      act(() => useSearchStore.setState({ query: "Aldi", isFocused: true }));
+      await act(async () => vi.advanceTimersByTimeAsync(80));
+      await act(async () => vi.advanceTimersByTimeAsync(250));
+      await act(async () => vi.advanceTimersByTimeAsync(10));
+      act(() => useSearchStore.setState({ query: "A" }));
+      act(() => useSearchStore.setState({ query: "Ax" }));
+      await act(async () => vi.advanceTimersByTimeAsync(250));
+      const brands = get.mock.calls.filter(([path]) => path === core.API_ENDPOINTS.brandSuggest);
+      expect(brands.map(([, params]) => params)).toMatchObject([
+        { q: "Aldi", country: "de" },
+        { q: "Ax", country: "de" },
+      ]);
+    } finally {
+      view.unmount();
+      client.clear();
+      get.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["coordinates", "nearby"])(
+    "keeps %s searches local even after debounce",
+    async (mode) => {
+      vi.useFakeTimers();
+      try {
+        if (mode === "nearby") {
+          useCategorySearchStore.setState({
+            anchor: { id: "anchor", name: "Anchor", coordinates: [1, 1] } as Place,
+          });
+        }
+        const query = mode === "nearby" ? "pizza" : "52.52, 13.405";
+        useSearchStore.setState({ query, isFocused: true });
+        renderBar();
+        await act(async () => vi.advanceTimersByTime(600));
+        expect(screen.getAllByRole("option").length).toBeGreaterThan(0);
+        for (const hook of [
+          useAutocompleteMock,
+          useSearchSuggestionsMock,
+          usePresetSuggestMock,
+          useBrandSuggestMock,
+          useGeocodingMock,
+        ]) {
+          expect(hook.mock.calls.some(([text]) => text)).toBe(false);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("shows a shared integration and POI category only once", async () => {
     const registry = new IntegrationRegistry([
@@ -3200,4 +3270,56 @@ it("keeps an address house number in selection and both history records", async 
   expect(usePlaceStore.getState().selectedPlace?.addressEvidence).toEqual(row.addressEvidence);
   expect(useRecentSearchStore.getState().entries[0]).toBe(row.label);
   expect(nth(useRecentSearchStore.getState().destinations, 0).label).toBe(row.label);
+});
+
+it.each([null, "b"])("clears clicked custom labels before releasing account %s", async (next) => {
+  const previous = getStorage();
+  configureStorage(localStorageAdapter);
+  try {
+    const session = (id: string | null) => ({
+      data: id ? { user: { id }, session: { id } } : null,
+      isPending: false,
+    });
+    useSessionMock.mockReturnValue(session("a"));
+    useLabeledPlacesMock.mockReturnValue({
+      data: [
+        {
+          id: "p",
+          label: "Private studio",
+          name: "Studio",
+          address: "Jakobstraße 45",
+          lat: 50,
+          lng: 6,
+          placeId: "osm:node/5",
+          icon: null,
+        },
+      ],
+    });
+    const tree = () => (
+      <SessionAuthorityBoundary>
+        <IntegrationDisclosuresProvider value={[]}>
+          <SearchBar />
+        </IntegrationDisclosuresProvider>
+      </SessionAuthorityBoundary>
+    );
+    const view = render(tree(), { wrapper: createQueryWrapper() });
+    const input = screen.getByLabelText("search.ariaLabel");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "Jakob" } });
+    fireEvent.click(await screen.findByRole("option", { name: /Private studio/ }));
+    expect(useRecentSearchStore.getState().entries).toEqual(["Private studio"]);
+    expect(localStorage.getItem(STORAGE_KEYS.recentSearches.key)).toContain("Private studio");
+
+    useSessionMock.mockReturnValue(session(next));
+    useLabeledPlacesMock.mockReturnValue({ data: [] });
+    view.rerender(tree());
+    expect.soft(useRecentSearchStore.getState().entries).toEqual([]);
+    expect.soft(localStorage.getItem(STORAGE_KEYS.recentSearches.key)).toBeNull();
+    expect.soft(localStorage.getItem(STORAGE_KEYS.recentDestinations.key)).toBeNull();
+    act(() => useRecentSearchStore.getState().hydrate());
+    fireEvent.focus(screen.getByLabelText("search.ariaLabel"));
+    expect(screen.queryByText("Private studio")).toBeNull();
+  } finally {
+    configureStorage(previous);
+  }
 });

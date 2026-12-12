@@ -99,8 +99,7 @@ interface MarineCurrent {
   seaState: DouglasState;
 }
 
-interface MarineResponse extends ContributingRecord {
-  location: { lat: number; lng: number };
+interface MarineForecast extends ContributingRecord {
   current: MarineCurrent;
   hourly: MarineHourlyPoint[];
   source: "open-meteo-marine";
@@ -194,7 +193,7 @@ type MarineFetch =
   | { kind: "rejected" }
   | { kind: "failed" };
 
-async function fetchMarine(lat: number, lng: number): Promise<MarineFetch> {
+async function fetchMarine(lat: number, lng: number, signal: AbortSignal): Promise<MarineFetch> {
   // GMT, because a local zone can change offset (DST) inside the forecast
   // window while the response states only one `utc_offset_seconds`.
   const url =
@@ -202,6 +201,7 @@ async function fetchMarine(lat: number, lng: number): Promise<MarineFetch> {
     `&hourly=${HOURLY_FIELDS}&forecast_days=3&timezone=GMT`;
   try {
     const data = await fetchJson<OpenMeteoMarineResponse>(url, {
+      signal,
       timeoutMs: FETCH_TIMEOUT_MS,
       label: "Open-Meteo Marine",
     });
@@ -226,67 +226,47 @@ export function setup(ctx: IntegrationContext): void {
     }
 
     const captured = resolveIntegrationContributors(ctx, ["open-meteo-marine"]);
-    const cacheKey = `marine:utc-v1:${round2(lat)},${round2(lng)}`;
-    const cached = await ctx.cache.get<MarineResponse | { notFound: true }>(cacheKey);
-    if (cached) {
-      if ("notFound" in cached) {
-        reply.status(204).send(null);
-        return;
-      }
-      reply.header("Cache-Control", "public, max-age=1800");
-      reply.send(cached);
-      return;
-    }
-
-    const writer = await captureCacheWriter(ctx.cache);
-    const fetched = await fetchMarine(lat, lng);
-    if (fetched.kind === "failed") {
-      // A failed request says nothing about this point: answer like "no data"
-      // for now, but keep it out of the cache so the next request asks again.
-      reply.header("Cache-Control", "no-store");
+    const cacheKey = `marine:utc-v2:${round2(lat)},${round2(lng)}`;
+    // Share reads and acquisition through the host. Write both outcomes
+    // through the captured fence, with exact TTLs instead of the host's
+    // jitter. Only the stored value is reusable, never the loader envelope.
+    type Stored = MarineForecast | { notFound: true };
+    const lookup = await ctx.cache.withCache<Stored | { acquired: Stored | null }>(
+      cacheKey,
+      CACHE_TTL,
+      async (signal) => {
+        const writer = await captureCacheWriter(ctx.cache);
+        const fetched = await fetchMarine(lat, lng, signal);
+        signal.throwIfAborted();
+        if (fetched.kind === "failed") return { acquired: null };
+        const data = fetched.kind === "answered" ? fetched.data : null;
+        const hourly = data?.hourly && !data.error ? parseHourly(data) : [];
+        // Inland points can return a successful series of all-null samples.
+        const current = hourly.some((h) => h.waveHeightM !== undefined)
+          ? buildCurrent(hourly)
+          : null;
+        const acquired: Stored = current
+          ? {
+              current,
+              hourly: hourly.slice(0, 48),
+              source: "open-meteo-marine",
+              contributors: snapshotContributors(captured),
+            }
+          : { notFound: true };
+        await writer.set(cacheKey, acquired, current ? CACHE_TTL : NOT_FOUND_TTL);
+        return { acquired };
+      },
+      req.signal,
+      (value) => !("acquired" in value),
+    );
+    const result = "acquired" in lookup ? lookup.acquired : lookup;
+    if (!result || "notFound" in result) {
+      if (!result) reply.header("Cache-Control", "no-store");
       reply.status(204).send(null);
       return;
     }
-    const data = fetched.kind === "answered" ? fetched.data : null;
-    if (!data || data.error || !data.hourly) {
-      // Open-Meteo returns `error: true` for inland points outside any
-      // marine model grid. Cache that result so we don't pound the upstream
-      // every time the user opens an inland POI. A 400 is the same answer.
-      await writer.set(cacheKey, { notFound: true }, NOT_FOUND_TTL);
-      reply.status(204).send(null);
-      return;
-    }
-
-    const hourly = parseHourly(data);
-    // Open-Meteo returns 200 with an all-`null` wave_height series for
-    // inland points the marine grid doesn't cover (e.g. Aachen). The
-    // sentinel `error: true` is only emitted for far-from-water points;
-    // anywhere within the bounding box of an extrapolated grid cell gets
-    // the silent-nulls treatment instead. Treat any series with zero real
-    // wave_height samples as inland.
-    const hasMarineData = hourly.some((h) => h.waveHeightM !== undefined);
-    if (!hasMarineData) {
-      await writer.set(cacheKey, { notFound: true }, NOT_FOUND_TTL);
-      reply.status(204).send(null);
-      return;
-    }
-
-    const current = buildCurrent(hourly);
-    if (!current) {
-      await writer.set(cacheKey, { notFound: true }, NOT_FOUND_TTL);
-      reply.status(204).send(null);
-      return;
-    }
-
-    const result: MarineResponse = {
-      location: { lat, lng },
-      current,
-      hourly: hourly.slice(0, 48),
-      source: "open-meteo-marine",
-      contributors: snapshotContributors(captured),
-    };
-    await writer.set(cacheKey, result, CACHE_TTL);
     reply.header("Cache-Control", "public, max-age=1800");
-    reply.send(result);
+    // Requests sharing a model grid point still own their exact coordinates.
+    reply.send({ ...result, location: { lat, lng } });
   });
 }

@@ -283,26 +283,39 @@ describe("reading the majors", () => {
     await expect(probeVolume(other)).rejects.toThrow(/unreadable PG_VERSION/);
   });
 
-  it("reads each PG_VERSION on a line of its own, so files without a final newline do not join into one major", async () => {
-    // The probe's own script, run by a shell over a directory standing in for the volume.
-    const volume = mkdtempSync(join(tmpdir(), "openmapx-pg-guard-volume-"));
-    roots.push(volume);
-    mkdirSync(join(volume, "18", "docker"), { recursive: true });
-    mkdirSync(join(volume, "19", "docker"), { recursive: true });
-    writeFileSync(join(volume, "18", "docker", "PG_VERSION"), "18");
-    writeFileSync(join(volume, "19", "docker", "PG_VERSION"), "19");
-    const shell = fakeDocker();
-    noLeftovers(shell);
-    const viaShell: FakeDocker = Object.assign(
-      async (args: string[]) => {
-        if (args[0] !== "run") return shell(args);
-        const script = (args.at(-1) ?? "").replace(" /data ", ` ${volume} `);
-        return execFileSync("sh", ["-c", script], { encoding: "utf8" });
-      },
-      { calls: shell.calls, respondWhen: shell.respondWhen },
-    );
-    await expect(probeVolume(viaShell)).resolves.toEqual([18, 19]);
-  });
+  it.each(["valid", "empty", "unreadable"])(
+    "probes separate PG_VERSION lines with a %s marker",
+    async (kind) => {
+      // The probe's own script, run by a shell over a directory standing in for the volume.
+      const volume = mkdtempSync(join(tmpdir(), "openmapx-pg-guard-volume-"));
+      roots.push(volume);
+      mkdirSync(join(volume, "18", "docker"), { recursive: true });
+      mkdirSync(join(volume, "19", "docker"), { recursive: true });
+      writeFileSync(join(volume, "18", "docker", "PG_VERSION"), "18");
+      writeFileSync(join(volume, "19", "docker", "PG_VERSION"), "19");
+      const shell = fakeDocker();
+      noLeftovers(shell);
+      const viaShell: FakeDocker = Object.assign(
+        async (args: string[]) => {
+          if (args[0] !== "run") return shell(args);
+          const script = (args.at(-1) ?? "").replace(" /data ", ` ${volume} `);
+          return execFileSync("sh", ["-c", script], { encoding: "utf8" });
+        },
+        { calls: shell.calls, respondWhen: shell.respondWhen },
+      );
+      const marker = join(volume, "19", "docker", "PG_VERSION");
+      if (kind === "valid") {
+        await expect(probeVolume(viaShell)).resolves.toEqual([18, 19]);
+        return;
+      }
+      if (kind === "empty") writeFileSync(marker, "");
+      else {
+        rmSync(marker);
+        symlinkSync("missing", marker);
+      }
+      await expect(probeVolume(viaShell)).rejects.toThrow("unreadable PG_VERSION");
+    },
+  );
 
   it("reads PG_MAJOR from the image's configuration, and null when the configuration sets none", async () => {
     run.respondWhen(isInspectOf(candidate), env(19));
@@ -333,6 +346,9 @@ describe("reading the majors", () => {
 });
 
 describe("engineHolds", () => {
+  const databaseRender = (image: string) => ({
+    postgis: { image, volumes: ["openmapx_openmapx-pgdata"] },
+  });
   beforeEach(async () => {
     await commitConfigurationGeneration(commitOptions([database("18")]));
   });
@@ -340,7 +356,7 @@ describe("engineHolds", () => {
   it("holds a service whose volume holds only another major at the current generation's image", async () => {
     engines("18\n");
     await expect(
-      engineHolds({ infraDir, candidateImages: { postgis: candidate }, run }),
+      engineHolds({ infraDir, candidateServices: databaseRender(candidate), run }),
     ).resolves.toEqual([
       { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: current },
     ]);
@@ -351,14 +367,14 @@ describe("engineHolds", () => {
   it("does not hold once the volume holds a cluster of the image's major", async () => {
     engines("18\n19\n");
     await expect(
-      engineHolds({ infraDir, candidateImages: { postgis: candidate }, run }),
+      engineHolds({ infraDir, candidateServices: databaseRender(candidate), run }),
     ).resolves.toEqual([]);
   });
 
   it("never holds a fresh volume and starts no container for a volume Docker does not have", async () => {
     engines("", "openmapx_openmapx-pgdata-other\n");
     await expect(
-      engineHolds({ infraDir, candidateImages: { postgis: candidate }, run }),
+      engineHolds({ infraDir, candidateServices: databaseRender(candidate), run }),
     ).resolves.toEqual([]);
     expect(run.calls().some((argv) => argv[0] === "run")).toBe(false);
   });
@@ -367,12 +383,12 @@ describe("engineHolds", () => {
     run.respondWhen(isInspectOf("example/postgis:18-3.7"), env(18));
     run.respondWhen(isInspectOf(current), env(18));
     await expect(
-      engineHolds({ infraDir, candidateImages: { postgis: "example/postgis:18-3.7" }, run }),
+      engineHolds({ infraDir, candidateServices: databaseRender("example/postgis:18-3.7"), run }),
     ).resolves.toEqual([]);
     expect(run.calls().map((argv) => argv[0])).toEqual(["image", "image"]);
     run.calls().length = 0;
     await expect(
-      engineHolds({ infraDir, candidateImages: { postgis: current }, run }),
+      engineHolds({ infraDir, candidateServices: databaseRender(current), run }),
     ).resolves.toEqual([]);
     expect(run.calls()).toEqual([]);
   });
@@ -380,12 +396,12 @@ describe("engineHolds", () => {
   it("holds nothing for an image without PG_MAJOR, or before the first generation", async () => {
     run.respondWhen(isInspectOf(candidate), JSON.stringify(["PATH=/usr/bin"]));
     await expect(
-      engineHolds({ infraDir, candidateImages: { postgis: candidate }, run }),
+      engineHolds({ infraDir, candidateServices: databaseRender(candidate), run }),
     ).resolves.toEqual([]);
     const empty = mkdtempSync(join(tmpdir(), "openmapx-pg-guard-empty-"));
     roots.push(empty);
     await expect(
-      engineHolds({ infraDir: empty, candidateImages: { postgis: candidate }, run }),
+      engineHolds({ infraDir: empty, candidateServices: databaseRender(candidate), run }),
     ).resolves.toEqual([]);
   });
 
@@ -397,7 +413,7 @@ describe("engineHolds", () => {
     it("refuses the render of a service whose current image is a PostgreSQL image", async () => {
       run.respondWhen(isInspectOf(candidate), answer);
       run.respondWhen(isInspectOf(current), env(18));
-      const refused = engineHolds({ infraDir, candidateImages: { postgis: candidate }, run });
+      const refused = engineHolds({ infraDir, candidateServices: databaseRender(candidate), run });
       await expect(refused).rejects.toBeInstanceOf(EngineImageUnreadableError);
       await expect(refused).rejects.toThrow(
         "The image example/postgis:19 of postgis cannot be read to check its PostgreSQL major. Pull it and apply again.",
@@ -409,7 +425,7 @@ describe("engineHolds", () => {
       run.respondWhen(isInspectOf(candidate), answer);
       run.respondWhen(isInspectOf(current), noSuchImage());
       await expect(
-        engineHolds({ infraDir, candidateImages: { postgis: candidate }, run }),
+        engineHolds({ infraDir, candidateServices: databaseRender(candidate), run }),
       ).rejects.toBeInstanceOf(EngineImageUnreadableError);
     });
 
@@ -417,7 +433,7 @@ describe("engineHolds", () => {
       run.respondWhen(isInspectOf(candidate), answer);
       run.respondWhen(isInspectOf(current), JSON.stringify(["PATH=/usr/bin"]));
       await expect(
-        engineHolds({ infraDir, candidateImages: { postgis: candidate }, run }),
+        engineHolds({ infraDir, candidateServices: databaseRender(candidate), run }),
       ).resolves.toEqual([]);
     });
 
@@ -426,7 +442,7 @@ describe("engineHolds", () => {
       await expect(
         engineHolds({
           infraDir,
-          candidateImages: { postgis: candidate },
+          candidateServices: databaseRender(candidate),
           run,
           unreadableCandidate: "undecided",
         }),
@@ -447,7 +463,7 @@ describe("engineHolds", () => {
     noLeftovers(run);
     run.respondWhen((argv) => argv[0] === "run", "18\n");
     await expect(
-      engineHolds({ infraDir, candidateImages: { postgis: candidate }, run }),
+      engineHolds({ infraDir, candidateServices: databaseRender(candidate), run }),
     ).resolves.toEqual([
       { serviceId: "postgis", imageMajor: 19, foundMajors: [18], heldImage: current },
     ]);
@@ -458,7 +474,7 @@ describe("engineHolds", () => {
     await expect(
       engineHolds({
         infraDir,
-        candidateImages: { postgis: candidate },
+        candidateServices: databaseRender(candidate),
         run,
         unreadableCandidate: "undecided",
       }),
@@ -489,6 +505,78 @@ describe("engineHolds", () => {
     );
     expect(compose.services.postgis.image).toBe(current);
     expect(readEngineHolds(infraDir)).toEqual(held.holds);
+  });
+});
+
+describe("enabling a database with retained volumes", () => {
+  beforeEach(async () => {
+    const disabled = commitOptions([database("18")]);
+    disabled.input.selectedRoots = [];
+    await commitConfigurationGeneration(disabled);
+  });
+
+  it("recovers a compatible hold after a subset render omits the database", async () => {
+    engines("18");
+    await commitConfigurationGeneration(commitOptions([database("18")]));
+    const full = commitOptions([database("19")]);
+    const held = await holdEngineServices(full, run);
+    await commitConfigurationGeneration({
+      ...full,
+      services: held.services,
+      engineHolds: held.holds,
+    });
+    const subset = commitOptions([database("19")]);
+    subset.input.selectedRoots = [];
+    await commitConfigurationGeneration(subset);
+    expect(readEngineHolds(infraDir)).toEqual([]);
+    const restored = await holdEngineServices(full, run);
+    expect(restored.holds).toEqual(held.holds);
+    expect(restored.services[0]?.manifest.container.tag).toBe("18");
+  });
+
+  it("suggests pulling an unreadable retained image before migrating", async () => {
+    run.respondWhen(isInspectOf(current), noSuchImage());
+    engines("18");
+    await commitConfigurationGeneration(commitOptions([database("18")]));
+    const subset = commitOptions([database("19")]);
+    subset.input.selectedRoots = [];
+    await commitConfigurationGeneration(subset);
+    await expect(holdEngineServices(commitOptions([database("19")]), run)).rejects.toThrow(
+      /Pull example\/postgis:18 and apply again.*migrate/,
+    );
+  });
+
+  it("refuses a retained image whose major does not match the cluster", async () => {
+    engines("17");
+    await commitConfigurationGeneration(commitOptions([database("18")]));
+    const subset = commitOptions([database("19")]);
+    subset.input.selectedRoots = [];
+    await commitConfigurationGeneration(subset);
+    await expect(holdEngineServices(commitOptions([database("19")]), run)).rejects.toThrow(
+      /migrate/,
+    );
+  });
+
+  it("refuses a different major on the candidate volume when no current image can be held", async () => {
+    engines("18");
+    await expect(holdEngineServices(commitOptions([database("19")]), run)).rejects.toThrow(
+      /postgis.*18.*19.*migrate/i,
+    );
+    expect(run.calls().find((args) => args[0] === "run")).toContain(
+      "openmapx_openmapx-pgdata:/data:ro",
+    );
+  });
+
+  it.each([
+    ["", ""],
+    ["", "openmapx_openmapx-pgdata"],
+    ["19", "openmapx_openmapx-pgdata"],
+  ])("allows an absent, empty or compatible volume (%s, %s)", async (listing, volumes) => {
+    engines(listing, volumes);
+    await expect(holdEngineServices(commitOptions([database("19")]), run)).resolves.toMatchObject({
+      holds: [],
+    });
+    expect(run.calls().some((args) => args[0] === "run")).toBe(Boolean(volumes));
   });
 });
 

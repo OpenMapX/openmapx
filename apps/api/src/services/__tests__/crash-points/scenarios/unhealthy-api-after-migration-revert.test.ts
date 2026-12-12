@@ -32,9 +32,17 @@ crashScenario({
     expect(host.currentRevision()).toBe(update?.committedRevisionId);
     expect(await host.migrationHead()).toBe(host.releaseMigrationHead("next"));
 
-    const revert = await host.runHostCli(["update", "revert", "--yes"], { apiDown: true });
+    // Fail the first publication after the pointer rename, then resume on the same target.
+    const unblock = host.blockSelectionWrite();
+    const interrupted = await host.runHostCli(["update", "revert", "--yes"], { apiDown: true });
+    expect(interrupted.code).not.toBe(0);
+    expect(host.currentRevision()).toBe(update?.fromRevisionId);
+    expect(host.update()).toMatchObject({ open: true, outcome: "unknown" });
+    unblock();
+    const revert = await host.runHostCli(["update", "revert", "--yes"]);
     expect(revert.code, `${revert.stdout}\n${revert.stderr}`).toBe(0);
     expect(revert.stdout).toContain("ended reverted");
+    expect(host.selectionMatchesCurrent()).toBe(true);
     const reverted = host.update();
     expect(reverted).toMatchObject({ open: false, outcome: "reverted" });
     expect(reverted?.attempts.at(-1)).toMatchObject({ mode: "revert", launchedBy: "host-cli" });

@@ -27,6 +27,7 @@ export {
   type ReportInput,
   type Section,
   servicesNeedingLogs,
+  trimDiagnosticsReport,
   updateSummarySchema,
 } from "./report";
 export {

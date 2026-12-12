@@ -13,6 +13,7 @@ import type {
   TimelineConnectionView,
 } from "../types/personalTimeline";
 import type { MutationHookOptions } from "./mutationErrorDisplay";
+import { expectedOwner } from "./personalWrite";
 
 export const PERSONAL_TIMELINE_QUERY_KEY = ["personalTimeline"] as const;
 
@@ -28,7 +29,7 @@ export const personalTimelineDayQueryKey = (ownerId: string, date: string) =>
 export function useTimelineConnection(ownerId: string) {
   return useQuery<TimelineConnectionView, PersonalTimelineApiError>({
     queryKey: personalTimelineConnectionQueryKey(ownerId),
-    queryFn: ({ signal }) => getTimelineConnection({ signal }),
+    queryFn: ({ signal }) => getTimelineConnection({ ...expectedOwner(ownerId), signal }),
   });
 }
 
@@ -42,7 +43,7 @@ export function useConnectTimeline(ownerId: string, options: MutationHookOptions
   >({
     ...options,
     mutationKey,
-    mutationFn: connectTimeline,
+    mutationFn: (request) => connectTimeline(request, expectedOwner(ownerId)),
     networkMode: "always",
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: personalTimelineOwnerQueryKey(ownerId) }),
@@ -68,7 +69,7 @@ export function useTestTimelineConnection(ownerId: string, options: MutationHook
   return useMutation<TimelineConnectionView, PersonalTimelineApiError, void>({
     ...options,
     mutationKey: [...personalTimelineOwnerQueryKey(ownerId), "test"],
-    mutationFn: testTimelineConnection,
+    mutationFn: () => testTimelineConnection(expectedOwner(ownerId)),
     networkMode: "always",
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: personalTimelineOwnerQueryKey(ownerId) }),
@@ -80,7 +81,7 @@ export function useDisconnectTimeline(ownerId: string, options: MutationHookOpti
   return useMutation<{ ok: true }, PersonalTimelineApiError, void>({
     ...options,
     mutationKey: [...personalTimelineOwnerQueryKey(ownerId), "disconnect"],
-    mutationFn: disconnectTimeline,
+    mutationFn: () => disconnectTimeline(expectedOwner(ownerId)),
     networkMode: "always",
     onSuccess: () => {
       queryClient.removeQueries({ queryKey: personalTimelineOwnerQueryKey(ownerId) });
@@ -91,7 +92,7 @@ export function useDisconnectTimeline(ownerId: string, options: MutationHookOpti
 export function usePersonalTimelineDay(ownerId: string, date: string, enabled: boolean) {
   return useQuery<PersonalTimelineDayV1, PersonalTimelineApiError>({
     queryKey: personalTimelineDayQueryKey(ownerId, date),
-    queryFn: ({ signal }) => getPersonalTimelineDay(date, { signal }),
+    queryFn: ({ signal }) => getPersonalTimelineDay(date, { ...expectedOwner(ownerId), signal }),
     enabled,
     staleTime: 30_000,
     gcTime: 5 * 60_000,

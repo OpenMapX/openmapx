@@ -53,11 +53,22 @@ text and precise map coordinates. Most entries expire within minutes to 24
 hours; photo lookup caches can last up to seven days.
 
 Cached responses do not provide fresh searches, traffic, or guaranteed coverage.
-Routes are always requested from the network first; a remembered route is used
-only when the network is unavailable, and car routes planned with live traffic
-are never remembered. Turn the setting off to clear its retained response data, or use **Clear recent
-map data** in Storage. Removing an offline area and clearing recent data are
-separate actions.
+Only walking and cycling directions without closure avoidance are eligible for
+recent map storage. The cache excludes pending edits and imports. Turn the
+setting off to clear retained responses, or use **Clear recent map data** in
+Storage. Clearing invalidates older snapshots across tabs, including tabs that
+resume later. When a service worker is active, clearing waits up to 30 seconds
+for it to finish outstanding writes and confirm deletion of responses and
+their URL expiration records. If an older worker
+doesn't respond, close all OpenMapX tabs, reopen the app and clear again.
+Without an active worker, the page clears recent map data and URL expiration
+records directly. Both paths wait for the browser to commit the deletion of
+URL records. If the browser aborts it, clear the data again. Removing an
+offline area is a separate action.
+
+Deleting your account also cancels pending saves of offline labels and lists
+in other tabs. If device cleanup fails, the app shows a warning even if you
+have already signed out.
 
 ### Use several areas {/* #rendering-one-or-many-areas */}
 

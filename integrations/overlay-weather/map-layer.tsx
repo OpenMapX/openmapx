@@ -7,13 +7,14 @@ import {
   useOverlayExclusion,
   type WeatherSubLayer,
 } from "@openmapx/core";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { addLayerInSlot, removeSlottedLayers } from "@/integration-api/map/layerStack";
 import { useMap } from "@/integration-api/map/MapContext";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 import { useSlottedLayersCleanup } from "@/integration-api/map/useSlottedLayersCleanup";
 import { addAttributedRasterSource } from "@/integration-api/overlay/rasterMapContribution";
 import { useContributorResolver } from "@/integration-api/overlay/useContributorResolver";
+import { useOverlayInForeground } from "@/integration-api/overlay/useOverlayInForeground";
 import { useRasterMapAttributions } from "@/integration-api/overlay/useRasterMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
 import { effectiveWeatherSubLayer, useWeatherStore } from "./store";
@@ -23,6 +24,7 @@ const RADAR_LAYER_PREFIX = "weather-radar-layer-";
 const OWM_SOURCE_ID = "weather-owm-source";
 const OWM_LAYER_ID = "weather-owm-layer";
 const WINDOW_SIZE = 5;
+const RADAR_REFRESH_MS = 5 * 60 * 1000;
 
 const OWM_LAYER_MAP: Record<WeatherSubLayer, string | null> = {
   radar: null,
@@ -62,7 +64,6 @@ export function WeatherLayer() {
   // What to render, not what was asked for: an OWM layer requested while OWM
   // is unavailable (deep link, key removed) renders radar instead of 503 tiles.
   const activeSubLayer = useWeatherStore(effectiveWeatherSubLayer);
-  const radarHost = useWeatherStore((s) => s.radarHost);
   const radarPastFrames = useWeatherStore((s) => s.radarPastFrames);
   const radarNowcastFrames = useWeatherStore((s) => s.radarNowcastFrames);
   const radarFrameIndex = useWeatherStore((s) => s.radarFrameIndex);
@@ -106,48 +107,81 @@ export function WeatherLayer() {
     layerVisible,
   );
 
-  // Fetch radar metadata
-  const fetchRadarMeta = useCallback(async () => {
-    try {
-      setRadarLoading(true);
-      const res = await fetch(`${env.apiUrl}/api/integrations/overlay-weather/radar/meta`);
-      if (!res.ok) {
-        setRadarUnavailable(true);
-        return;
-      }
-      const data = (await res.json()) as RadarMeta;
-      setRadarMeta(data.host, data.past, data.nowcast);
-      setRadarUnavailable(false);
-    } catch {
-      setRadarUnavailable(true);
-    } finally {
-      setRadarLoading(false);
-    }
-  }, [env.apiUrl, setRadarMeta, setRadarLoading, setRadarUnavailable]);
-
   // Fetch OWM availability
   useEffect(() => {
     if (!layerVisible) return;
-    fetch(`${env.apiUrl}/api/integrations/overlay-weather/config`)
+    const controller = new AbortController();
+    const { signal } = controller;
+    fetch(`${env.apiUrl}/api/integrations/overlay-weather/config`, { signal })
       .then((r) => r.json())
-      .then((cfg: Record<string, boolean>) => setOwmAvailable(cfg.temperature === true))
-      .catch(() => setOwmAvailable(false));
-  }, [layerVisible, env.apiUrl, setOwmAvailable]);
+      .then((cfg: Record<string, boolean>) => {
+        if (!signal.aborted) setOwmAvailable(cfg.temperature === true);
+      })
+      .catch(() => {
+        if (!signal.aborted) setOwmAvailable(false);
+      });
+    return () => {
+      controller.abort();
+      // A reopened overlay must recheck the supplier policy. Only reuse
+      // frames during tab or sub-layer switches within this open session.
+      if (useWeatherStore.getState().radarHost) setRadarMeta("", [], []);
+    };
+  }, [layerVisible, env.apiUrl, setOwmAvailable, setRadarMeta]);
 
-  // Fetch radar metadata on open + refresh interval
+  const radarActive = useOverlayInForeground(layerVisible && activeSubLayer === "radar");
   useEffect(() => {
-    if (!layerVisible) return;
-    fetchRadarMeta();
-    const refresh = setInterval(fetchRadarMeta, 5 * 60 * 1000);
-    return () => clearInterval(refresh);
-  }, [layerVisible, fetchRadarMeta]);
+    if (!radarActive) return;
+    let controller: AbortController | undefined;
+    const refresh = async () => {
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      try {
+        setRadarLoading(true);
+        const res = await fetch(`${env.apiUrl}/api/integrations/overlay-weather/radar/meta`, {
+          signal,
+        });
+        if (signal.aborted) return;
+        if (res.status === 451) setRadarMeta("", [], []);
+        if (!res.ok) throw new Error("Radar unavailable");
+        const data = (await res.json()) as RadarMeta;
+        if (signal.aborted) return;
+        setRadarMeta(data.host, data.past, data.nowcast);
+        setRadarUnavailable(false);
+      } catch {
+        if (!signal.aborted) setRadarUnavailable(true);
+      } finally {
+        if (!signal.aborted) setRadarLoading(false);
+      }
+    };
+    // Keep the remaining interval across quick switches. After missing a
+    // refresh, retire the old "Now" frame before starting playback again.
+    const { radarUpdatedAt } = useWeatherStore.getState();
+    const age = radarUpdatedAt === null ? null : Date.now() - radarUpdatedAt;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = () => {
+      void refresh();
+      timer = setTimeout(tick, RADAR_REFRESH_MS);
+    };
+    if (age !== null && age >= 0 && age < RADAR_REFRESH_MS) {
+      timer = setTimeout(tick, RADAR_REFRESH_MS - age);
+    } else {
+      if (age !== null) setRadarMeta("", [], []);
+      tick();
+    }
+    return () => {
+      clearTimeout(timer);
+      controller?.abort();
+      setRadarLoading(false);
+    };
+  }, [radarActive, env.apiUrl, setRadarMeta, setRadarLoading, setRadarUnavailable]);
 
   // Radar animation — use store.getState() to avoid re-creating interval on every frame
   const frameCountRef = useRef(allFrames.length);
   frameCountRef.current = allFrames.length;
 
   useEffect(() => {
-    if (!radarPlaying || allFrames.length === 0) return;
+    if (!radarActive || !radarPlaying || allFrames.length === 0) return;
 
     const animation = setInterval(() => {
       const current = useWeatherStore.getState().radarFrameIndex;
@@ -155,7 +189,7 @@ export function WeatherLayer() {
     }, 500);
 
     return () => clearInterval(animation);
-  }, [radarPlaying, allFrames.length, setRadarFrameIndex]);
+  }, [radarActive, radarPlaying, allFrames.length, setRadarFrameIndex]);
 
   // Manage radar tile sources/layers with sliding window
   useEffect(() => {
@@ -173,7 +207,13 @@ export function WeatherLayer() {
       for (const [i, path] of mountedRadarFrames.current) {
         if (allFrames[i]?.path !== path) removeFrame(i);
       }
-      if (!layerVisible || activeSubLayer !== "radar" || allFrames.length === 0 || !radarHost) {
+      // The refresh effect may already have retired this catalog in this commit.
+      if (
+        !layerVisible ||
+        activeSubLayer !== "radar" ||
+        allFrames.length === 0 ||
+        !useWeatherStore.getState().radarHost
+      ) {
         for (const i of mountedRadarFrames.current.keys()) removeFrame(i);
         return;
       }
@@ -241,7 +281,6 @@ export function WeatherLayer() {
     currentMap,
     layerVisible,
     activeSubLayer,
-    radarHost,
     allFrames,
     radarFrameIndex,
     radarPlaying,

@@ -30,7 +30,6 @@ import {
   commitRevisionId,
   type HelperClock,
   systemClock,
-  updateAttempts,
 } from "./attempt";
 import { decideInterruptedMigration, migrateDatabase } from "./migrate";
 import {
@@ -52,7 +51,6 @@ import {
   rollbackServices,
   soakServices,
 } from "./replace";
-import { terminalUpdateState, writeUpdateStatus } from "./status-file";
 
 const IMAGE_ID = /^sha256:[a-f0-9]{64}$/;
 const API = coreServices.CORE_SERVICE_ID.api;
@@ -133,9 +131,9 @@ export function unrecordedCommit(
   update: ReleaseUpdateRecord,
   revisionId: string,
 ): boolean {
-  const ownId = updateAttempts(infraDir, update.updateId).some(
-    (attempt) => commitRevisionId(update.updateId, attempt.attemptId) === revisionId,
-  );
+  const ownId = coreServices
+    .listReleaseAttempts(infraDir, update.updateId)
+    .some((attempt) => commitRevisionId(update.updateId, attempt.attemptId) === revisionId);
   if (!ownId) return false;
   try {
     const release = coreServices.readGenerationRelease(infraDir, revisionId);
@@ -194,15 +192,11 @@ export interface AttemptState {
 type Decision = { outcome: ReleaseOutcome; message: string | null };
 
 function updateStatus(run: AttemptRun, outcome: ReleaseOutcome | null): void {
-  writeUpdateStatus(
+  coreServices.writeUpdateStatus(
     run.infraDir,
-    {
-      state: outcome === null ? "updating" : terminalUpdateState(outcome),
-      fromRelease: run.update.from.releaseId,
-      toRelease: run.update.to.releaseId,
-      outcome,
-    },
-    run.clock,
+    run.update,
+    outcome,
+    new Date(run.clock.now()).toISOString(),
   );
 }
 
@@ -271,7 +265,12 @@ export async function beginAttempt(input: {
     restoreOnFailure: true,
   };
   updateStatus(run, null);
-  if (typeof input.phase === "string") run.progress.record({ phase: input.phase });
+  if (typeof input.phase === "string")
+    run.progress.record({
+      phase: unreadable
+        ? "unreadable"
+        : ((input.seed ? coreServices.preCommitPhase(earlier) : null) ?? input.phase),
+    });
   return { run, earlier, unreadable };
 }
 
@@ -286,7 +285,8 @@ export async function endAttempt(
   try {
     await run.progress.observeServices(run.observed);
   } catch (error) {
-    final = "unknown";
+    if (outcome !== "contained" || !coreServices.preCommitPhase(run.progress.current))
+      final = "unknown";
     text = messageOf(`The services could not be observed: ${messageOf(error)}`);
   }
   run.progress.record({ outcome: final, message: text });
@@ -339,15 +339,17 @@ export async function pendingServices(
   );
 }
 
-async function renderAndCommit(run: AttemptRun, state: AttemptState): Promise<Decision> {
-  forward(run);
+async function renderAndCommit(
+  run: AttemptRun,
+  state: AttemptState,
+  engineHolds: coreServices.EngineHold[],
+): Promise<Decision> {
   run.progress.record({ phase: "rendering" });
   const committed = (revisionId: string) => {
     state.committedRevisionId = revisionId;
     run.progress.record({ committedRevisionId: revisionId, phase: "committed" });
   };
   let render: Awaited<ReturnType<typeof renderCandidate>>;
-  const engineHolds = await candidateEngineHolds({ rootDir: run.rootDir, update: run.update });
   try {
     render = await renderCandidate({
       rootDir: run.rootDir,
@@ -483,6 +485,8 @@ async function forwardFrom(
  * replaces and soaks. A failure before the commit ends `contained`.
  */
 export async function continueFromVerify(run: AttemptRun): Promise<ReleaseOutcome> {
+  if (!coreServices.preCommitPhase(run.progress.current))
+    run.progress.record({ phase: "verifying" });
   try {
     const plan = readPlan(run.infraDir, run.update);
     run.observed = [...plan.recreate];
@@ -498,8 +502,16 @@ export async function continueFromVerify(run: AttemptRun): Promise<ReleaseOutcom
       extensionMigrations: { ...before.extensionMigrations },
     },
   });
+  let engineHolds: coreServices.EngineHold[];
+  try {
+    forward(run);
+    engineHolds = await candidateEngineHolds({ rootDir: run.rootDir, update: run.update });
+    forward(run);
+  } catch (error) {
+    return endAttempt(run, "contained", messageOf(error));
+  }
   const state: AttemptState = { before, committedRevisionId: null, stoppedApiContainerId: null };
-  return forwardFrom(run, state, () => renderAndCommit(run, state));
+  return forwardFrom(run, state, () => renderAndCommit(run, state, engineHolds));
 }
 
 /**
@@ -578,6 +590,12 @@ async function conclude(
       ? "partial"
       : decided.outcome;
   if (outcome === "contained" || outcome === "rolled_back") {
+    if (
+      outcome === "contained" &&
+      state.committedRevisionId === null &&
+      state.stoppedApiContainerId === null
+    )
+      return endAttempt(run, outcome, message);
     progress.record({ phase: "restoring" });
     let restore: RestoreResult;
     try {
@@ -672,12 +690,18 @@ export async function runApplyMode(input: {
 }): Promise<ReleaseOutcome> {
   const { update } = input;
   const clock = input.clock ?? systemClock;
-  const { run, earlier } = await beginAttempt({
+  const { run, earlier, unreadable } = await beginAttempt({
     ...input,
     clock,
     phase: "verifying",
     seed: false,
   });
+  if (unreadable)
+    return endAttempt(
+      run,
+      "unknown",
+      "Restore the unreadable update progress and run openmapx update finish.",
+    );
   const earlierCommit = earlier?.committedRevisionId ?? null;
   let currentRevisionId: string | null = null;
   try {

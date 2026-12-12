@@ -11,6 +11,7 @@ import {
   isBackupImportEntry,
   isBackupStoreLockEntry,
 } from "./backup-retention-store";
+import { requiredRevertBackup } from "./release-updates";
 
 const BACKUP_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -46,9 +47,9 @@ class SkippedEntry extends Error {
  * import leftovers are listed in `importLeftovers`. Every other entry is
  * inspected on its own: one with an unsafe name, one that is not a directory,
  * holds an unsafe member or cannot be read becomes a `skipped` record, bound
- * into the inventory digest, and is never a candidate. Only a store root that
- * cannot be trusted, or one with more than `BACKUP_STORE_MAX_ENTRIES`
- * entries, throws.
+ * into the inventory digest, and is never a candidate. Refuse an unreadable
+ * update history, an unsafe store or more than `BACKUP_STORE_MAX_ENTRIES`
+ * entries.
  */
 export function backupPruneInventory(infraDir: string, retentionDays: number, at = new Date()) {
   backupRetentionExpiry(new Date(0).toISOString(), retentionDays);
@@ -70,7 +71,8 @@ export function backupPruneInventory(infraDir: string, retentionDays: number, at
     }
     if (root) {
       const store = root;
-      records.push({ root: identity(store.stat) });
+      const required = requiredRevertBackup(infraDir);
+      records.push({ root: identity(store.stat), required });
       for (const name of store.listBounded(BACKUP_STORE_MAX_ENTRIES).sort()) {
         if (isBackupStoreLockEntry(name)) continue;
         if (isBackupImportEntry(name)) {
@@ -90,7 +92,7 @@ export function backupPruneInventory(infraDir: string, retentionDays: number, at
         const { record, corrupt, directory } = inspected;
         if (corrupt) corruptBackups.push(name);
         records.push(inspected.digestRecord);
-        if (Date.parse(record.expiresAt) < at.getTime()) {
+        if (name !== required && Date.parse(record.expiresAt) < at.getTime()) {
           candidates.push(record);
           candidateIdentities[name] = directory;
         } else retainedCount++;
