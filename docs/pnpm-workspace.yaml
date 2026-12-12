@@ -82,6 +82,3 @@ overrides:
   # which has no fixed release. 0.8 keeps the driver API; it only disables the
   # legacy draft-75/76 protocols by default, which sockjs clients do not use.
   "websocket-driver": "^0.8.1" # GHSA-v36f-rjg3-3v46, GHSA-c4gv-fww2-jp3r, GHSA-9g4r-f5gq-qjrr, GHSA-7487-9gcw-9w8w, GHSA-v674-7268-hvqh
-
-patchedDependencies:
-  image-size@2.0.4: patches/image-size@2.0.4.patch

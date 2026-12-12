@@ -26,24 +26,6 @@ If you have not received an acknowledgement after seven calendar days, please se
 
 OpenMapX is experimental and its contracts are still evolving. Fixes land on active main development and the most recent named preview when one has been published. Older previews are not maintained. There is no supported stable release commitment yet.
 
-## Temporary dependency exceptions
-
-### `image-size` malformed-image denial of service
-
-- **Advisories:** GHSA-w3rx-r6r6-pgpr and GHSA-5p2g-fcmc-qvqq.
-- **Affected dependency:** The standalone docs lockfile pins `image-size@2.0.4`
-  for Docusaurus. The root lockfile has no `image-size` dependency.
-- **Mitigation:** The docs workspace applies `docs/patches/image-size@2.0.4.patch`
-  to reject malformed ICNS and ISO-BMFF/JXL/HEIF box traversal.
-  `scripts/check-image-size-dos.mjs` probes the installed docs package under
-  isolated child-process deadlines.
-- **Audit handling:** The patched version may still appear in scanner results.
-  The production audit allowance list has no entry for `image-size`.
-- **Owner:** Security maintainers.
-- **Status:** The previous exception expired on 2026-11-23. The docs patch
-  remains in use. A fresh security review is required to renew the exception.
-  Prefer a maintained release that fixes both advisories.
-
 ## Scope
 
 In scope:
