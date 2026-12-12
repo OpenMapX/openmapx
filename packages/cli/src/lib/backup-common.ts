@@ -166,13 +166,6 @@ export async function readBackupDatabaseState(
 export const UNMEASURED_DOCKER_MESSAGE =
   "Free space on the Docker filesystem could not be measured";
 
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
-}
-
 export async function sha256File(filePath: string): Promise<string> {
   const hash = createHash("sha256");
   const stream = createReadStream(filePath, { flags: "r" });

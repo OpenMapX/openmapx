@@ -11,9 +11,8 @@ import {
 } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import type { StorageStatus } from "@openmapx/core/storage";
-import { formatBytes } from "./backup-common";
 import { skippedProbeDetail } from "./check-facts";
-import { log, table } from "./output";
+import { formatBytes, log, table } from "./output";
 
 export interface CheckFacts {
   /** Why `.env` is not the deployment's alone, which every stack command refuses. */

@@ -1416,6 +1416,53 @@ const availableExtensionCompatibilityShape = {
     .max(512)
     .optional(),
 };
+const releaseInspectionSchema = z.strictObject({
+  /** The release the applied configuration pins: what runs, and what an update replaces. */
+  currentReleaseId: stableIdSchema.optional(),
+  availableReleaseId: stableIdSchema.optional(),
+  configuredSelector: z.string().max(128).optional(),
+  currentVersion: z.string().max(128).optional(),
+  availableVersion: z.string().max(128).optional(),
+  availableDigest: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  checkedSelector: z.string().max(128).optional(),
+  checkedAt: timestampSchema.optional(),
+  currentSequence: z.number().int().positive().safe().optional(),
+  availableSequence: z.number().int().positive().safe().optional(),
+  relation: z.enum(RELEASE_RELATIONS).optional(),
+  /**
+   * Information for the Updates page only; enforcement is the agent's
+   * `release_refused` at `release.images.pull` and at prepare.
+   */
+  refusal: z
+    .strictObject({
+      code: z.enum(RELEASE_REFUSAL_CODES),
+      message: z.string().min(1).max(512),
+    })
+    .optional(),
+  migratesDatabase: z.boolean().optional(),
+  availableImpacts: z
+    .array(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/))
+    .max(16)
+    .optional(),
+  availableReleases: z.array(z.string().max(128)).max(64).optional(),
+  availableCreatedAt: timestampSchema.optional(),
+  availableSourceRevision: z
+    .string()
+    .regex(/^[a-f0-9]{40}$/)
+    .optional(),
+  /** The running release's source commit, for the link that compares it with the candidate's. */
+  currentSourceRevision: z
+    .string()
+    .regex(/^[a-f0-9]{40}$/)
+    .optional(),
+  /** When the running release was built, from its manifest. */
+  currentCreatedAt: timestampSchema.optional(),
+  currentImagesBytes: z.number().int().nonnegative().safe().optional(),
+  ...availableExtensionCompatibilityShape,
+});
 const serviceRepositoryInspectResultSchema = z.strictObject({
   url: gitRepositoryUrlSchema,
   repository: repositoryIdSchema,
@@ -1692,53 +1739,7 @@ export const OPS_RESULT_SCHEMAS = {
       })
       .optional(),
   }),
-  "release.inspect": z.strictObject({
-    /** The release the applied configuration pins: what runs, and what an update replaces. */
-    currentReleaseId: stableIdSchema.optional(),
-    availableReleaseId: stableIdSchema.optional(),
-    configuredSelector: z.string().max(128).optional(),
-    currentVersion: z.string().max(128).optional(),
-    availableVersion: z.string().max(128).optional(),
-    availableDigest: z
-      .string()
-      .regex(/^[a-f0-9]{64}$/)
-      .optional(),
-    checkedSelector: z.string().max(128).optional(),
-    checkedAt: timestampSchema.optional(),
-    currentSequence: z.number().int().positive().safe().optional(),
-    availableSequence: z.number().int().positive().safe().optional(),
-    relation: z.enum(RELEASE_RELATIONS).optional(),
-    /**
-     * Information for the Updates page only; enforcement is the agent's
-     * `release_refused` at `release.images.pull` and at prepare.
-     */
-    refusal: z
-      .strictObject({
-        code: z.enum(RELEASE_REFUSAL_CODES),
-        message: z.string().min(1).max(512),
-      })
-      .optional(),
-    migratesDatabase: z.boolean().optional(),
-    availableImpacts: z
-      .array(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/))
-      .max(16)
-      .optional(),
-    availableReleases: z.array(z.string().max(128)).max(64).optional(),
-    availableCreatedAt: timestampSchema.optional(),
-    availableSourceRevision: z
-      .string()
-      .regex(/^[a-f0-9]{40}$/)
-      .optional(),
-    /** The running release's source commit, for the link that compares it with the candidate's. */
-    currentSourceRevision: z
-      .string()
-      .regex(/^[a-f0-9]{40}$/)
-      .optional(),
-    /** When the running release was built, from its manifest. */
-    currentCreatedAt: timestampSchema.optional(),
-    currentImagesBytes: z.number().int().nonnegative().safe().optional(),
-    ...availableExtensionCompatibilityShape,
-  }),
+  "release.inspect": releaseInspectionSchema,
   "release.status": z.strictObject({
     /** The update's record without the candidate's manifest; null when no update was recorded. */
     update: releaseUpdateStatusSchema.nullable(),
@@ -1882,50 +1883,7 @@ export const OPS_RESULT_SCHEMAS = {
     dockerReachable: z.boolean(),
     composeReady: z.boolean(),
     maintenanceReady: z.boolean(),
-    release: z.strictObject({
-      currentReleaseId: stableIdSchema.optional(),
-      availableReleaseId: stableIdSchema.optional(),
-      configuredSelector: z.string().max(128).optional(),
-      currentVersion: z.string().max(128).optional(),
-      availableVersion: z.string().max(128).optional(),
-      availableDigest: z
-        .string()
-        .regex(/^[a-f0-9]{64}$/)
-        .optional(),
-      checkedSelector: z.string().max(128).optional(),
-      checkedAt: timestampSchema.optional(),
-      currentSequence: z.number().int().positive().safe().optional(),
-      availableSequence: z.number().int().positive().safe().optional(),
-      relation: z.enum(RELEASE_RELATIONS).optional(),
-      /**
-       * Information for the Updates page only; enforcement is the agent's
-       * `release_refused` at `release.images.pull` and at prepare.
-       */
-      refusal: z
-        .strictObject({
-          code: z.enum(RELEASE_REFUSAL_CODES),
-          message: z.string().min(1).max(512),
-        })
-        .optional(),
-      migratesDatabase: z.boolean().optional(),
-      availableImpacts: z
-        .array(z.string().regex(/^[a-z][a-z0-9-]{0,31}$/))
-        .max(16)
-        .optional(),
-      availableReleases: z.array(z.string().max(128)).max(64).optional(),
-      availableCreatedAt: timestampSchema.optional(),
-      availableSourceRevision: z
-        .string()
-        .regex(/^[a-f0-9]{40}$/)
-        .optional(),
-      currentSourceRevision: z
-        .string()
-        .regex(/^[a-f0-9]{40}$/)
-        .optional(),
-      currentCreatedAt: timestampSchema.optional(),
-      currentImagesBytes: z.number().int().nonnegative().safe().optional(),
-      ...availableExtensionCompatibilityShape,
-    }),
+    release: releaseInspectionSchema,
     services: z
       .array(
         z.strictObject({

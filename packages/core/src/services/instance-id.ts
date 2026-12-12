@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { BoundedRegularFileLinkCountError, readBoundedRegularFile } from "../bounded-regular-file";
+import { fsyncTrustedDirectory } from "../release-files";
 
 /** This instance's identity on a shared backup target, relative to `infra/docker`. */
 export const INSTANCE_ID_FILE = "state/instance-id";
@@ -54,15 +55,6 @@ export function readInstanceId(infraDir: string): string | null {
   const id = parseInstanceId(bytes.toString("utf8"));
   if (id === null) throw new Error(`${INSTANCE_ID_FILE} does not hold an instance id`);
   return id;
-}
-
-function fsyncDirectory(directory: string): void {
-  const fd = openSync(directory, constants.O_RDONLY | constants.O_DIRECTORY);
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
 }
 
 function unlinkIfPresent(path: string): void {
@@ -107,7 +99,7 @@ function removeLeftoverTemporaryFiles(path: string): boolean {
       removed = true;
     }
   }
-  if (removed) fsyncDirectory(directory);
+  if (removed) fsyncTrustedDirectory(directory);
   return removed;
 }
 
@@ -170,7 +162,7 @@ export function ensureInstanceId(infraDir: string): string {
   }
   // A concurrent render may already have removed it as a leftover.
   unlinkIfPresent(temporary);
-  fsyncDirectory(directory);
+  fsyncTrustedDirectory(directory);
   const id = readPublishedInstanceId(infraDir);
   if (id === null) throw new Error(`${INSTANCE_ID_FILE} disappeared after it was written`);
   return id;

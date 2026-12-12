@@ -7,6 +7,7 @@
  * same backup, so each header is written here field by field rather than by a
  * general tar packer.
  */
+
 import { createHash, type Hash } from "node:crypto";
 import {
   chmodSync,
@@ -26,6 +27,7 @@ import {
   identity,
   sameInode,
 } from "../build-artifacts/filesystem";
+import { fsyncTrustedDirectory } from "../release-files";
 import {
   BACKUP_MANIFEST_MAX_BYTES,
   type BackupManifest,
@@ -492,15 +494,6 @@ async function writeMember(
   if (pad512(size) > size) await input.take(pad512(size) - size);
 }
 
-function fsyncDirectory(path: string): void {
-  const descriptor = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY);
-  try {
-    fsyncSync(descriptor);
-  } finally {
-    closeSync(descriptor);
-  }
-}
-
 /** Extracts into `targetDirectory` (must not exist), checks every member against the manifest; returns the parsed manifest and the SHA-256 of its bytes. */
 export async function extractPortable(
   input: ReadableStream<Uint8Array>,
@@ -578,7 +571,7 @@ export async function extractPortable(
     if (!(await tar.restIsZero(TAR_RECORD - 2 * BLOCK)))
       throw new Error("The portable backup file has data after its end blocks");
     chmodSync(targetDirectory, 0o700);
-    fsyncDirectory(targetDirectory);
+    fsyncTrustedDirectory(targetDirectory);
     return { manifest, manifestSha256: sha256(manifestBytes) };
   } catch (error) {
     await tar.cancel();

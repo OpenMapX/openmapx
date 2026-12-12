@@ -24,6 +24,7 @@ import { pipeline } from "node:stream/promises";
 import { createGunzip, createGzip } from "node:zlib";
 import { extract as extractTar, pack as packTar } from "tar-stream";
 import { COMPONENT_ID_PATTERN } from "../component-id";
+import { fsyncTrustedDirectory } from "../release-files";
 import { agentStatePaths } from "./agent-state";
 import {
   communityRecordRepository,
@@ -479,15 +480,6 @@ function removeStagingLeftovers(stateDirectory: string): void {
   }
 }
 
-function syncDirectory(path: string): void {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY);
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
-
 function parseExtensionList(bytes: Buffer): InstalledExtension[] {
   const invalid = new Error(`The extension state archive's ${EXTENSION_LIST} is invalid`);
   let raw: unknown;
@@ -816,7 +808,7 @@ function publishExtracted(
     }
     throw error;
   }
-  syncDirectory(agentStatePaths(infraDir).directory);
+  fsyncTrustedDirectory(agentStatePaths(infraDir).directory);
 }
 
 /**

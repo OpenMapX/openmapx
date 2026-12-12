@@ -477,6 +477,32 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       });
     }, 180000);
 
+    it("rejects a credential claimed by an extension between preview and save", async () => {
+      await coordinator();
+      const ctx = await job();
+      await owned(ctx, async () => {
+        const candidate = await credentialCandidate(ctx, "synthetic-direct-credential");
+        // A kept-data uninstall retains claims even without a loaded manifest.
+        await fixture.db.insert(schema.extensionSetting).values({
+          extensionId: "demo-ext",
+          key: "relayToken",
+          value: "private",
+          targets: [{ component: "service:data-manager", key: "TOKEN" }],
+        });
+        const { application } = await prospective.persistAndApplyProspectiveConfiguration(
+          candidate,
+          { coordinatorMode: "require-running", signal: ctx.signal },
+        );
+        expect(application).toMatchObject({ outcome: "not_committed", reason: "conflict" });
+        expect(await fixture.db.select().from(schema.serviceSecret)).toEqual([]);
+        expect(services.currentConfigurationGeneration(host.infraDir)).toBe(
+          host.initial.revisionId,
+        );
+        expect(phase(ctx)).toBeUndefined();
+        expect(heldTargets(host.infraDir)).toEqual([]);
+      });
+    }, 180000);
+
     it("abandons the prepared maintenance unused when the save rolls back", async () => {
       await coordinator();
       const ctx = await job();
