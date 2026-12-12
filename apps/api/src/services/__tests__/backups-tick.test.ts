@@ -1277,6 +1277,17 @@ describe("runBackupsTick, verify step", () => {
       await tickAt("2026-12-10T12:00:00.000Z");
       expect(verifyFailedRaise()).toBeUndefined();
     }
+
+    // An integrity failure does not erase the evidence of when the instance existed.
+    if (state.inventory instanceof Error) throw state.inventory;
+    state.inventory.backups.push(
+      backupEntry("broken", "scheduled", 1, {
+        createdAt: "2026-11-19T10:00:00.000Z",
+        checks: { integrity: { ok: false, at: "2026-12-10T05:00:00.000Z" }, restoreTest: null },
+      }),
+    );
+    await tickAt("2026-12-10T12:00:00.000Z");
+    expect(verifyFailedRaise()).toMatchObject({ occurrenceRef: "2026-W49" });
   });
 
   it("raises the failed test from the record", async () => {

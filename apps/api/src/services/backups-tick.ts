@@ -319,12 +319,7 @@ async function enqueueCopy(
 function oldestInstanceBackupAt(backups: BackupInventory["backups"]): string | null {
   let oldest: number | null = null;
   for (const entry of backups) {
-    if (
-      entry.scope !== "instance" ||
-      entry.corrupt === true ||
-      entry.checks?.integrity?.ok === false
-    )
-      continue;
+    if (entry.scope !== "instance" || entry.corrupt === true) continue;
     const at = Date.parse(entry.createdAt);
     if (!Number.isNaN(at) && (oldest === null || at < oldest)) oldest = at;
   }
