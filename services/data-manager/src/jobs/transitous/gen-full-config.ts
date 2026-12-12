@@ -138,9 +138,7 @@ export const run: StageFn = async (ctx) => {
         message: `generate-motis-config.py not present at ${scriptPath}`,
       } satisfies StageResult;
     }
-    // Scope to the build's countries + skip un-fetched feeds (see
-    // gen-motis-config.ts) — without region args the upstream script globs every
-    // feed file and fails.
+    // Without region arguments the upstream script tries every catalog feed.
     await ctx.runScript({
       script: "generate-motis-config",
       importOnly: false,
@@ -153,10 +151,7 @@ export const run: StageFn = async (ctx) => {
     } catch (error) {
       throw new Error(`generate-motis-config.py did not produce ${configPath}`, { cause: error });
     }
-    // Apply the SAME post-processors as gen-motis-config so the runtime config
-    // the live MOTIS serves agrees with the import-only config staging built
-    // against — most importantly the `osm:` extract, whose mismatch (a stale
-    // `planet-latest.osm.pbf`) previously failed every post-promote re-import.
+    // Finalize the candidate once. Staging and promotion use this same config.
     const overrides = applyConfigOverrides(configPath, ctx.logger);
 
     const feedProxy = await generateFeedProxyConfig(ctx, catalogDir);

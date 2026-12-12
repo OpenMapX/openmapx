@@ -22,20 +22,6 @@ function readConfig(configPath: string, logger: JobLogger, purpose: string): str
 }
 
 /**
- * Post-processors applied to a generated MOTIS `config.yml`.
- *
- * Both `gen-motis-config` (the `--import-only` config the staging MOTIS imports)
- * and `gen-full-config` (the runtime config the live MOTIS serves) emit their
- * own `config.yml`, and the two must agree on every import-affecting setting —
- * the `osm:` extract, `osr_footpath`, and the RT/elevator options. If they
- * diverge, the staging instance imports cleanly against one config but the
- * promoted live instance then re-runs `/motis import` against the other and can
- * fail verification (e.g. a stale `osm: planet-latest.osm.pbf` that doesn't
- * exist on a regional deployment). Sharing the overrides here keeps both
- * configs in lockstep.
- */
-
-/**
  * Flip a `<key>: true|false` YAML scalar in `configPath` from a boolean env var.
  * Shared by the incremental_rt_update and osr_footpath overrides (identical
  * read → regex-flip → write shape). `yamlKey` is a hardcoded literal, so the
@@ -302,10 +288,6 @@ export function applyOsmRegionOverride(configPath: string, logger: JobLogger): b
  * own tileserver, not MOTIS, so we drop the block by default; operators who
  * provision the profile + coastline keep it with `MOTIS_TILES=true`.
  *
- * The `--import-only` config has no `tiles:` block, so this is a no-op there —
- * which is exactly why staging imported cleanly while the promoted live config
- * (with `tiles:`) did not.
- *
  * Returns `true` iff the file was modified (the block was removed).
  */
 export function applyTilesDisable(configPath: string, logger: JobLogger): boolean {
@@ -317,7 +299,7 @@ export function applyTilesDisable(configPath: string, logger: JobLogger): boolea
   // last child's newline (stops at the next non-indented key). Same shape as the
   // elevators block matcher.
   const re = /^tiles:.*(?:\n[ \t]+.*)*\n?/m;
-  if (!re.test(text)) return false; // no tiles block (import-only config)
+  if (!re.test(text)) return false;
   const next = text.replace(re, "");
   if (next === text) return false;
   try {
@@ -344,9 +326,7 @@ export interface ConfigOverrideFlags {
 
 /**
  * Apply every MOTIS config post-processor to `configPath`, returning which ones
- * mutated the file. Called by BOTH `gen-motis-config` (import-only config) and
- * `gen-full-config` (runtime config) so the two stay in lockstep — a divergent
- * `osm:` line between them is what previously made every promote roll back.
+ * changed the candidate before staging and promotion.
  */
 export function applyConfigOverrides(configPath: string, logger: JobLogger): ConfigOverrideFlags {
   return {

@@ -82,9 +82,6 @@ export interface BakePredictedDeps {
   csvDir?: string;
   /** Test seam; production creates a unique directory for every prepared bake. */
   preparedGeneration?: string;
-  /** Same directory as seen INSIDE the Valhalla container. Defaults to the `osm-pbf` shared mount point. */
-  containerCsvDir?: string;
-  configPath?: string;
   /** Test seam: invoked instead of a real `fetch()` against `${roadConditionsFeedUrl}/segments/profiles.json`. */
   fetchProfiles?: () => Promise<ProfileSegment[]>;
   /** Test seam: resolves the union way-id key set the pre-bake map refresh is built from. */

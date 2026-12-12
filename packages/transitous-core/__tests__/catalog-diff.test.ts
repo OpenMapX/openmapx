@@ -8,6 +8,52 @@ import {
 } from "../src/catalog-diff";
 
 describe("canonical catalog review", () => {
+  it("includes same-name endpoint and attribution changes in the review", () => {
+    const oldFeeds = new Map([
+      [
+        "de",
+        {
+          sources: [
+            {
+              name: "BVG",
+              url: "https://old.test/feed",
+              attribution: { text: "Original operator" },
+            },
+          ],
+        },
+      ],
+    ]);
+    const newFeeds = new Map([
+      [
+        "de",
+        {
+          sources: [
+            { name: "BVG", url: "https://new.test/feed", attribution: { text: "New operator" } },
+          ],
+        },
+      ],
+    ]);
+    expect(diffCatalogFeeds(oldFeeds, newFeeds).modifiedRegions).toEqual(["de"]);
+  });
+
+  it("reports removed feeds and license changes for compatibility review", () => {
+    const summary = diffCatalogFeeds(
+      new Map([
+        [
+          "de",
+          {
+            sources: [
+              { name: "BVG", license: { "spdx-identifier": "CC-BY-4.0" } },
+              { name: "Removed" },
+            ],
+          },
+        ],
+      ]),
+      new Map([["de", { sources: [{ name: "BVG", license: { "spdx-identifier": "ODbL-1.0" } }] }]]),
+    );
+    expect(summary.removedSources).toBe(1);
+    expect(summary.licenseChanges).toEqual([{ region: "de", source: "BVG" }]);
+  });
   it("reviews endpoints, origins, structured licensing, attribution and policy", () => {
     const before = new Map([
       [

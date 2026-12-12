@@ -1,31 +1,11 @@
 import { runOpsOperation } from "../../ops-client.js";
 import { TrafficMaintenancePreflightError } from "./preflight-error.js";
 
-export const DEFAULT_VALHALLA_CONFIG_PATH = "/custom_files/valhalla.json";
-/** Must match `mjolnir.tile_dir` in services/valhalla/config/valhalla.json. */
-export const TILE_DIR_PATH = "/custom_files/valhalla_tiles";
-
-export interface DockerRunResult {
-  exitCode: number;
-  stdout: string;
-}
-
-/**
- * Retained shape for callers/tests; the effect itself is a typed agent
- * operation, so the unit suite
- * never shells out to docker. One shape covers `exec`, `restart`, and the
- * `stat`-based mtime probes used by the staleness check — the first arg
- * (`args[0]`) distinguishes them, mirroring `cron.ts`'s `reloadFeedProxy` seam.
- */
-export type DockerRunner = (args: string[]) => Promise<DockerRunResult>;
-
 interface TrafficExtractLogger {
   info: (msg: string, extra?: Record<string, unknown>) => void;
 }
 
 export interface EnsureTrafficExtractDeps {
-  runDocker?: DockerRunner;
-  configPath?: string;
   logger?: TrafficExtractLogger;
   /**
    * Skip the presence check and rebuild unconditionally. Used by the guard
@@ -41,7 +21,7 @@ export interface EnsureTrafficExtractResult {
 
 /**
  * Ensures the Valhalla container has a `traffic.tar` extract at
- * `mjolnir.traffic_extract` before anything tries to mmap it (the future
+ * `mjolnir.traffic_extract` before anything tries to mmap it (the
  * live-speed writer needs the tar to already exist).
  *
  * Ordering constraint: the extract is sized to the graph's directed-edge
@@ -59,7 +39,7 @@ export async function ensureTrafficExtract(
   // The whole build/validate/chown/restart sequence is host authority and lives
   // in the operations agent. Data-manager holds no Docker socket and names no
   // container, config path, or argv.
-  if (!deps.force && !(await isTrafficExtractStale(deps))) {
+  if (!deps.force && !(await isTrafficExtractStale())) {
     deps.logger?.info("traffic-extract: already present");
     return { built: false };
   }
@@ -77,9 +57,7 @@ export async function ensureTrafficExtract(
  * the edge-count-sized extract). Used by the slow guard cron in `cron.ts` —
  * see the ordering-constraint note on `ensureTrafficExtract`.
  */
-export async function isTrafficExtractStale(
-  _deps: EnsureTrafficExtractDeps = {},
-): Promise<boolean> {
+export async function isTrafficExtractStale(): Promise<boolean> {
   let result: Awaited<ReturnType<typeof runOpsOperation<"valhalla.traffic.inspect">>>;
   try {
     result = await runOpsOperation({ kind: "valhalla.traffic.inspect" });
