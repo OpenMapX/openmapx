@@ -13,9 +13,11 @@ import {
   approvedGrantsSchema,
 } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
+import { serviceRefError } from "@openmapx/extension-contracts/extension";
 import {
-  satisfiesWebPlatformVersion,
-  WEB_PLATFORM_VERSION,
+  extensionManifestRequirement,
+  HOST_PLATFORM_VERSIONS,
+  incompatibleRequirements,
 } from "@openmapx/extension-contracts/platform";
 import {
   databaseRequestProblems,
@@ -23,7 +25,6 @@ import {
   hostPathProblems,
   planDatabaseRoles,
 } from "@openmapx/extension-contracts/service";
-import { PLATFORM_VERSION, satisfiesPlatformVersion } from "@openmapx/integration-framework";
 import { inspectIntegration } from "./agent-integrations";
 import { inspectServiceRepository, type RepositoryInspection } from "./community-repositories";
 import { assertComponentOwnership } from "./extension-component-ownership";
@@ -228,15 +229,11 @@ export async function preflightExtensionInstall(
 ): Promise<ExtensionInstallPreflight> {
   const { manifest } = opts;
   assertExtensionIdRoutable(manifest.id);
-  if (!satisfiesPlatformVersion(manifest.platform)) {
+  const [problem] = incompatibleRequirements([extensionManifestRequirement(manifest.id, manifest)]);
+  if (problem) {
+    const protocol = problem.reason === "webPlatform" ? "web platform" : "platform";
     throw new ExtensionPreflightError(
-      `Extension "${manifest.id}" requires platform >= ${manifest.platform} (this is ${PLATFORM_VERSION}).`,
-      "EXTENSION_PLATFORM_UNSUPPORTED",
-    );
-  }
-  if (manifest.webPlatform !== undefined && !satisfiesWebPlatformVersion(manifest.webPlatform)) {
-    throw new ExtensionPreflightError(
-      `Extension "${manifest.id}" requires web platform >= ${manifest.webPlatform} (this is ${WEB_PLATFORM_VERSION}).`,
+      `Extension "${manifest.id}" requires ${protocol} >= ${problem.required} (this is ${HOST_PLATFORM_VERSIONS[problem.reason]}).`,
       "EXTENSION_PLATFORM_UNSUPPORTED",
     );
   }
@@ -256,16 +253,8 @@ export async function preflightExtensionInstall(
     }
     seen.add(key);
   }
-  const refs = new Map<string, string | undefined>();
-  for (const component of manifest.services ?? []) {
-    if (refs.has(component.repo) && refs.get(component.repo) !== component.ref) {
-      throw new ExtensionPreflightError(
-        `Extension service repository "${component.repo}" is requested at conflicting refs`,
-        "EXTENSION_MANIFEST_INVALID",
-      );
-    }
-    refs.set(component.repo, component.ref);
-  }
+  const conflict = serviceRefError(manifest.services ?? []);
+  if (conflict) throw new ExtensionPreflightError(conflict, "EXTENSION_MANIFEST_INVALID");
   const installed = await installedExtensionRecord(manifest.id);
   if (installed) {
     for (const { kind, componentId: id } of installed.components) {

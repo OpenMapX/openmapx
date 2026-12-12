@@ -1,13 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { isBuiltin } from "node:module";
 import { dirname, join, resolve, sep } from "node:path";
 import {
   BACKEND_ENTRY_PATH,
   INTEGRATION_ARCHIVE_LIMITS,
 } from "@openmapx/extension-contracts/archive";
-import { integrationSdkSpecifiers } from "@openmapx/integration-framework/bundle-imports";
+import {
+  integrationSdkSpecifiers,
+  isAllowedSpecifier,
+} from "@openmapx/integration-framework/bundle-imports";
 import sdkPackage from "@openmapx/integration-sdk/package.json";
 import { type BuildOptions, build, type Message, type Metafile } from "esbuild";
 
@@ -123,19 +125,6 @@ export function packageInfoForInput(source: string, inputPath: string): Resolved
   }
   const fromPath = packageNameFromNodeModulesPath(inputPath);
   return fromPath ? { name: fromPath } : null;
-}
-
-function isAllowedBackendExternal(specifier: string): boolean {
-  if (
-    specifier === "@openmapx/integration-sdk" ||
-    specifier.startsWith("@openmapx/integration-sdk/")
-  ) {
-    return SDK_SPECIFIERS.has(specifier);
-  }
-  if (specifier === "zod" || specifier.startsWith("zod/")) {
-    return true;
-  }
-  return isBuiltin(specifier);
 }
 
 function readProjectPackageJson(source: string): ProjectPackageJson | null {
@@ -293,7 +282,9 @@ export async function buildBackend(options: {
     }
 
     for (const imp of output.imports) {
-      if (!isAllowedBackendExternal(imp.path)) {
+      if (!isAllowedSpecifier(imp.path, SDK_SPECIFIERS)) {
+        if (imp.path.startsWith("zod/"))
+          throw new Error(`"${imp.path}" is not an entry point of zod.`);
         if (imp.path.startsWith("@openmapx/integration-sdk/")) {
           throw new Error(
             `"${imp.path}" is not an entry point of @openmapx/integration-sdk. Import from one of the SDK's public entry points.`,

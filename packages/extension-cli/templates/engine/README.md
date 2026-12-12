@@ -23,7 +23,7 @@ npm install --ignore-scripts
 Before publication, place the candidate tarballs in `tools/` and install them as development dependencies:
 
 ```sh
-npm install --save-dev --ignore-scripts ./tools/extension-cli.tgz ./tools/integration-sdk.tgz
+npm install --save-dev --ignore-scripts ./tools/extension-cli.tgz ./tools/extension-contracts.tgz ./tools/integration-sdk.tgz
 ```
 
 Any third-party runtime library that your code imports must be listed in `dependencies` (not `devDependencies`) so `openmapx-ext package` records its licence in `dist/licenses.json`. The OpenMapX SDKs and build tools are external to the bundle and belong in `devDependencies`.

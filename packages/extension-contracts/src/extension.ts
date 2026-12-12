@@ -277,6 +277,19 @@ export function extensionComponentSummary(m: ExtensionManifest): ExtensionCompon
   ];
 }
 
+/** All services from a repository are inspected and installed from one checkout. */
+export function serviceRefError(
+  services: readonly ExtensionServiceComponent[],
+): string | undefined {
+  const refs = new Map<string, string | undefined>();
+  for (const { repo, ref } of services) {
+    if (refs.has(repo) && refs.get(repo) !== ref)
+      return `Extension service repository "${repo}" is requested at conflicting refs`;
+    refs.set(repo, ref);
+  }
+  return undefined;
+}
+
 export function validateExtensionManifest(raw: unknown): ManifestValidationResult {
   const result = extensionManifestSchema.safeParse(raw);
   if (!result.success) {
@@ -289,5 +302,7 @@ export function validateExtensionManifest(raw: unknown): ManifestValidationResul
   }
   const ids = [result.data.id, ...extensionComponentSummary(result.data).map(({ id }) => id)];
   const errors = [...new Set(ids)].map(reservedIdError).filter((error) => error !== undefined);
+  const conflict = serviceRefError(result.data.services ?? []);
+  if (conflict) errors.push(conflict);
   return { valid: errors.length === 0, errors };
 }

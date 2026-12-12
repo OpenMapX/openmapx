@@ -165,3 +165,41 @@ describe("bundle protocol preflight", () => {
     }
   }
 });
+
+it("rejects an extension requiring a newer web protocol before bundling", async () => {
+  const input = join(dir, "source.json");
+  writeFileSync(input, JSON.stringify({ ...doc, webPlatform: "1.1" }));
+  expect((await validateAuthoringInput(input, "extension")).errors.join()).toMatch(
+    /web.*protocol/i,
+  );
+  expect(() => runBundle({ input, out: join(dir, "extension.json") })).toThrow(/web.*protocol/i);
+});
+
+it.each(["v2", undefined])(
+  "rejects a second service ref %s for the same repository",
+  async (ref) => {
+    const input = join(dir, "source.json");
+    const services = [...doc.services, { ...doc.services[0], service: "second-service", ref }];
+    writeFileSync(input, JSON.stringify({ ...doc, services }));
+    expect((await validateAuthoringInput(input, "extension")).errors.join()).toMatch(
+      /conflicting refs/,
+    );
+    expect(() => runBundle({ input, out: join(dir, "extension.json") })).toThrow(
+      /conflicting refs/,
+    );
+  },
+);
+
+it.each(["provider", "engine", "overlay"] as const)(
+  "installs the unpublished SDK dependencies together in the %s instructions",
+  (shape) => {
+    const source = scaffoldExtension({ shape, id: "demo-example", domain: "weather", outDir: dir });
+    const readme = readFileSync(join(source, "README.md"), "utf8");
+    const install = readme
+      .split("\n")
+      .find(
+        (line) => line.startsWith("npm install ") && line.includes("./tools/integration-sdk.tgz"),
+      );
+    expect(install?.split(" ")).toContain("./tools/extension-contracts.tgz");
+  },
+);
