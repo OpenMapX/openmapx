@@ -104,6 +104,9 @@ jobs:
       # policy probe verifies both independently locked copies.
       - run: pnpm -C docs install --frozen-lockfile
 
+      - name: Check the published integration directory against built-in manifests
+        run: pnpm -C docs directory --check
+
       - name: Lint commit messages (PR only)
         if: github.event_name == 'pull_request'
         run: pnpm exec commitlint --from "${BASE_SHA}" --to "${HEAD_SHA}" --verbose
