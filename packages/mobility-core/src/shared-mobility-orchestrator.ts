@@ -185,17 +185,17 @@ const MOTIS_FETCH_TIMEOUT_MS = 12_000;
 const ADAPTER_FETCH_TIMEOUT_MS = 15_000;
 
 /**
- * Race a fetch against an independent timer that resolves to `fallback`. A
+ * Race a fetch against an independent timer that rejects on expiry. A
  * malformed upstream response can crash undici's HTTP parser and leave the
  * originating fetch permanently unsettled (its own AbortController can't rescue
  * a dead parser); this top-level bound guarantees each adapter — and the MOTIS
  * snapshot — settles regardless of any orphan inside it, so a single flaky feed
  * can't hang the whole shared-mobility request.
  */
-function boundFetch<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+function boundFetch<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<T>((resolve) => {
-    timer = setTimeout(() => resolve(fallback), ms);
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Shared mobility fetch deadline exceeded")), ms);
   });
   return Promise.race([promise, timeout]).finally(() => {
     if (timer) clearTimeout(timer);
@@ -216,7 +216,6 @@ export async function orchestrateSharedMobility(
         config.resolveContributors,
       ),
       MOTIS_FETCH_TIMEOUT_MS,
-      null,
     );
     local =
       snapshot?.completeness?.stations && snapshot?.completeness?.vehicles
@@ -229,8 +228,8 @@ export async function orchestrateSharedMobility(
   }
 
   const settled = await Promise.allSettled(
-    config.adapters.map((adapter) =>
-      boundFetch(adapter.fetch(bbox), ADAPTER_FETCH_TIMEOUT_MS, { stations: [], vehicles: [] }),
+    config.adapters.map(async (adapter) =>
+      boundFetch(adapter.fetch(bbox), ADAPTER_FETCH_TIMEOUT_MS),
     ),
   );
   const supplements = settled.flatMap((result) =>
