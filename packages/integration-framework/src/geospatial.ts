@@ -24,10 +24,49 @@ export interface RadiusLimits {
 }
 
 function finiteNumber(value: unknown): number | null {
-  if (typeof value === "string" && value.trim() === "") return null;
+  // Query coordinates are decimal numbers, never JS hex/binary literals or prefixes.
+  if (
+    typeof value === "string" &&
+    !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim())
+  )
+    return null;
   if (typeof value !== "number" && typeof value !== "string") return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Parse one optional refinement independently of its counterpart. */
+export function parseLatitude(raw: unknown, limits: PointLimits = {}): number | undefined {
+  const value = finiteNumber(raw);
+  return value !== null && Math.abs(value) <= Math.min(90, limits.maxAbsLatitude ?? 90)
+    ? value
+    : undefined;
+}
+
+export function parseLongitude(raw: unknown): number | undefined {
+  const value = finiteNumber(raw);
+  return value !== null && Math.abs(value) <= 180 ? value : undefined;
+}
+
+/** Map coordinates can refer to a world copy. Keep ordering and crossing
+ * policy with the consumer, which knows which boxes its provider can serve. */
+export function parseViewportBounds(values: {
+  west?: unknown;
+  south?: unknown;
+  east?: unknown;
+  north?: unknown;
+}): Wgs84BoundingBox | null {
+  const west = finiteNumber(values.west);
+  const east = finiteNumber(values.east);
+  const south = finiteNumber(values.south);
+  const north = finiteNumber(values.north);
+  if (west === null || east === null || south === null || north === null) return null;
+  return [west, south, east, north];
+}
+
+/** Transit coverage uses ordered boxes. Touching edges alone do not select a provider. */
+export function coverageOverlaps(a: Wgs84BoundingBox, b: Wgs84BoundingBox): boolean {
+  return a[2] > b[0] && b[2] > a[0] && a[3] > b[1] && b[3] > a[1];
 }
 
 export function parseWgs84Point(
@@ -35,19 +74,9 @@ export function parseWgs84Point(
   latitude: unknown,
   limits: PointLimits = {},
 ): Wgs84Point | null {
-  const lng = finiteNumber(longitude);
-  const lat = finiteNumber(latitude);
-  const maxAbsLatitude = limits.maxAbsLatitude ?? 90;
-  if (
-    lng === null ||
-    lat === null ||
-    lng < -180 ||
-    lng > 180 ||
-    lat < -maxAbsLatitude ||
-    lat > maxAbsLatitude
-  ) {
-    return null;
-  }
+  const lng = parseLongitude(longitude);
+  const lat = parseLatitude(latitude, limits);
+  if (lng === undefined || lat === undefined) return null;
   return [lng, lat];
 }
 
@@ -109,11 +138,9 @@ export function clampViewportBoundingBox(
   values: { west: unknown; south: unknown; east: unknown; north: unknown },
   limits: BoundingBoxLimits,
 ): Wgs84BoundingBox | null {
-  const rawWest = finiteNumber(values.west);
-  const rawSouth = finiteNumber(values.south);
-  const rawEast = finiteNumber(values.east);
-  const rawNorth = finiteNumber(values.north);
-  if (rawWest === null || rawSouth === null || rawEast === null || rawNorth === null) return null;
+  const bounds = parseViewportBounds(values);
+  if (!bounds) return null;
+  const [rawWest, rawSouth, rawEast, rawNorth] = bounds;
 
   let south = Math.max(-90, Math.min(rawSouth, rawNorth));
   let north = Math.min(90, Math.max(rawSouth, rawNorth));
@@ -123,8 +150,10 @@ export function clampViewportBoundingBox(
     west = -180;
     east = 180;
   } else {
-    west = wrapLongitude(Math.min(rawWest, rawEast));
-    east = wrapLongitude(Math.max(rawWest, rawEast));
+    // West and east are ordered edges. Sorting a canonical crossing such
+    // as 170 to -170 would put the centre on the opposite side of Earth.
+    west = wrapLongitude(rawWest);
+    east = wrapLongitude(rawEast);
     if (west > east) {
       // Antimeridian crossing cannot be expressed as one west<east box; keep
       // the wider side so the dominant part of the viewport is still served.

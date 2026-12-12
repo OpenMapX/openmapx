@@ -1,4 +1,5 @@
 import type { BBox } from "@openmapx/core";
+import { coverageOverlaps } from "@openmapx/integration-framework";
 import { TRANSPORT_APIS_COMMIT } from "./pin";
 import type { ProtocolType, RegistryEntry } from "./registry-types";
 
@@ -26,10 +27,6 @@ const RETIRED_ENDPOINT_IDS = new Set([
 
 /** Protocols we currently have adapters for */
 const SUPPORTED_ADAPTER_PROTOCOLS = new Set<ProtocolType>(["hafasMgate", "otpGraphQl"]);
-
-function bboxesOverlap(a: BBox, b: BBox): boolean {
-  return a[2] > b[0] && b[2] > a[0] && a[3] > b[1] && b[3] > a[1];
-}
 
 export class RegistryManager {
   private entries: RegistryEntry[] = [];
@@ -141,7 +138,7 @@ export class RegistryManager {
 
   /** Find all dynamic providers whose coverage overlaps the given bbox */
   findProviders(bbox: BBox): RegistryEntry[] {
-    return this.entries.filter((e) => bboxesOverlap(bbox, e.coverage.bbox));
+    return this.entries.filter((e) => coverageOverlaps(bbox, e.coverage.bbox));
   }
 
   /** Find a provider by its stop-ID prefix (e.g. "oebb:") */

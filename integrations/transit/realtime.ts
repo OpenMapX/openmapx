@@ -1,6 +1,7 @@
 import type { BBox } from "@openmapx/core";
 import {
   collectOrderedProviders,
+  coverageOverlaps,
   type HostIntegrationContext,
   type RealtimeProvider,
   type TripUpdate,
@@ -40,16 +41,12 @@ export interface EnrichDeparturesOptions {
   stopId: string;
 }
 
-function bboxesOverlap(a: BBox, b: BBox): boolean {
-  return a[2] > b[0] && b[2] > a[0] && a[3] > b[1] && b[3] > a[1];
-}
-
 function providerMatches(provider: RealtimeProvider, bbox: BBox | undefined): boolean {
   if (!provider.capabilities.tripUpdates) return false;
   if (!provider.getTripUpdate && !provider.getTripUpdates) return false;
   if ("all" in provider.coverage) return true;
   if (!bbox) return false;
-  return bboxesOverlap(bbox, provider.coverage.bbox);
+  return coverageOverlaps(bbox, provider.coverage.bbox);
 }
 
 /** Live-transit sources in the operator's order; unlisted ones follow by priority. */

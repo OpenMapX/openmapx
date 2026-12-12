@@ -1,4 +1,4 @@
-import type { RideQuoteRequest } from "@openmapx/integration-framework";
+import { parseWgs84Point, type RideQuoteRequest } from "@openmapx/integration-framework";
 
 const DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 const MAX_PASSENGERS = 8;
@@ -10,11 +10,7 @@ function parseCoord(
   lng: string | undefined,
 ): [number, number] | null | "invalid" {
   if (lat === undefined && lng === undefined) return null;
-  const latN = Number.parseFloat(lat ?? "");
-  const lngN = Number.parseFloat(lng ?? "");
-  if (!Number.isFinite(latN) || !Number.isFinite(lngN)) return "invalid";
-  if (latN < -90 || latN > 90 || lngN < -180 || lngN > 180) return "invalid";
-  return [lngN, latN];
+  return parseWgs84Point(lng, lat) ?? "invalid";
 }
 
 function parsePositiveInt(raw: string | undefined): number | undefined {

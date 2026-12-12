@@ -1,5 +1,9 @@
 import type { BBox, RoadConditionBindingDetail } from "@openmapx/core";
-import { type HostIntegrationContext, scalarQueries } from "@openmapx/integration-framework";
+import {
+  type HostIntegrationContext,
+  parseWgs84Point,
+  scalarQueries,
+} from "@openmapx/integration-framework";
 import { eventsToFeatureCollection } from "./eventsToGeojson.js";
 import { flowSpansForRoutes, parseRouteFlowBody } from "./flowAlongRoute.js";
 import { flowToFeatureCollection } from "./flowToGeojson.js";
@@ -66,32 +70,15 @@ function listParam(raw: string | undefined): string[] {
   ].sort();
 }
 
-/**
- * Parse a `west,south,east,north` query param into a BBox, rejecting malformed
- * or out-of-domain input rather than silently substituting a wrong value.
- *
- * NOTE: kept aligned with the provider's own `parseBbox` query parser — there
- * is no shared package either side imports from, so any future change here
- * must be mirrored there too.
- */
+/** Road intersections include edges and zero-area boxes, but cannot wrap. */
 export function parseBbox(raw: string | undefined): BBox | null {
-  if (typeof raw !== "string" || !raw) return null;
-  const segments = raw.split(",");
-  // Reject blank segments explicitly — `Number("")` is `0` (finite), so
-  // "1,,3,4" would otherwise silently parse to [1, 0, 3, 4] instead of
-  // being rejected as malformed.
-  if (segments.length !== 4 || segments.some((s) => s.trim() === "")) return null;
-  const parts = segments.map(Number);
-  if (parts.some((n) => !Number.isFinite(n))) return null;
-  const [west, south, east, north] = parts as BBox;
-  if (west < -180 || west > 180 || east < -180 || east > 180) return null;
-  if (south < -90 || south > 90 || north < -90 || north > 90) return null;
-  if (south > north) return null;
-  // west > east would describe an antimeridian-crossing box; those are not
-  // supported downstream (bbox intersection assumes west <= east), so reject
-  // rather than silently returning empty/wrong results.
-  if (west > east) return null;
-  return parts as BBox;
+  if (typeof raw !== "string") return null;
+  const parts = raw.split(",");
+  if (parts.length !== 4) return null;
+  const sw = parseWgs84Point(parts[0], parts[1]);
+  const ne = parseWgs84Point(parts[2], parts[3]);
+  if (!sw || !ne || sw[0] > ne[0] || sw[1] > ne[1]) return null;
+  return [...sw, ...ne];
 }
 
 function bboxKey(bbox: BBox): string {

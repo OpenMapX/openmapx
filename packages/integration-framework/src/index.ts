@@ -322,9 +322,13 @@ export {
 export {
   type BoundingBoxLimits,
   clampViewportBoundingBox,
+  coverageOverlaps,
   type PointLimits,
   type PointListLimits,
+  parseLatitude,
+  parseLongitude,
   parsePositiveRadius,
+  parseViewportBounds,
   parseWgs84BoundingBox,
   parseWgs84Point,
   parseWgs84PointList,

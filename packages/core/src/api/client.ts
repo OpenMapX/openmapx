@@ -6,6 +6,7 @@
 
 import { readBoundedResponseText } from "../http/fetchJson";
 import { parseRetryAfterMs } from "../http/retry-after";
+import { API_ENDPOINTS } from "./endpoints";
 import { observeServerClock } from "./serverClock";
 
 export interface ApiClientConfig {
@@ -536,5 +537,5 @@ export function proxyImageUrl(url: string): string {
   if (target.protocol !== "http:" && target.protocol !== "https:") return url;
   if (target.hostname === RELATIVE_URL_HOST) return url;
   const cfg = getConfig();
-  return `${cfg.baseUrl}/api/image-proxy?url=${encodeURIComponent(target.href)}`;
+  return `${cfg.baseUrl}${API_ENDPOINTS.imageProxy}?url=${encodeURIComponent(target.href)}`;
 }

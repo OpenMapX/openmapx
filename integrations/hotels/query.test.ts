@@ -51,3 +51,10 @@ describe("parseHotelQuery", () => {
     expect(bad.ok && bad.query.wikidata).toBeUndefined();
   });
 });
+
+it("drops malformed coordinate refinements independently without losing zero", () => {
+  expect(parseHotelQuery({ name: "Place", lat: "52oops", lng: "0" })).toMatchObject({
+    ok: true,
+    query: { lat: undefined, lng: 0 },
+  });
+});

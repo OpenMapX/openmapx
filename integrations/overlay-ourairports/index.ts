@@ -2,6 +2,7 @@ import type { AirportType } from "@openmapx/core";
 import {
   dataSourceToAttribution,
   type IntegrationContext,
+  parseViewportBounds,
   scalarQueries,
 } from "@openmapx/integration-framework";
 import {
@@ -72,18 +73,9 @@ function round4(n: number): number {
 function parseBbox(
   q: Record<string, string>,
 ): { west: number; south: number; east: number; north: number } | { error: string } {
-  const west = Number.parseFloat(q.west ?? "");
-  const south = Number.parseFloat(q.south ?? "");
-  const east = Number.parseFloat(q.east ?? "");
-  const north = Number.parseFloat(q.north ?? "");
-  if (
-    !Number.isFinite(west) ||
-    !Number.isFinite(south) ||
-    !Number.isFinite(east) ||
-    !Number.isFinite(north)
-  ) {
-    return { error: "west/south/east/north must be valid numbers" };
-  }
+  const bounds = parseViewportBounds(q);
+  if (!bounds) return { error: "west/south/east/north must be valid numbers" };
+  const [west, south, east, north] = bounds;
   if (south < -90 || north > 90 || south > north) {
     return { error: "Invalid south/north range" };
   }
