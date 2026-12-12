@@ -8,7 +8,7 @@
       "dataReceived": "OSM nodes with name, ref, transport mode tags (train, tram, bus, subway, ferry, etc.)"
     },
     "overpass-kumi": {
-      "purpose": "Overpass mirror (Kumi Systems e.U., Austria) for the stop discovery. By default, this mirror is used when overpass-api.de is rate-limited or unavailable. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
+      "purpose": "Overpass mirror (Kumi Systems e.U., Austria) for the stop discovery. If overpass-api.de is unavailable or rate-limits a request, OpenMapX may switch to Kumi Systems. The operator can also configure this service directly. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "The Overpass QL query containing the map-viewport bounding box. Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "OSM nodes with name, ref, transport mode tags (train, tram, bus, subway, ferry, etc.)"
     }

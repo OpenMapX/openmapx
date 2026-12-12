@@ -8,7 +8,7 @@
       "dataReceived": "OSM nodes and ways with their tags and coordinates (traffic signs, crossings, lane tags, fuel stations, places of worship, pharmacies, supermarkets, fast-food brands)"
     },
     "overpass-kumi": {
-      "purpose": "Overpass mirror (Kumi Systems e.U., Austria) for the navigation alerts, lane guidance and landmark lookups. By default, this mirror is used when overpass-api.de is rate-limited or unavailable. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
+      "purpose": "Overpass mirror (Kumi Systems e.U., Austria) for the navigation alerts, lane guidance and landmark lookups. If overpass-api.de is unavailable or rate-limits a request, OpenMapX may switch to Kumi Systems. The operator can also configure this service directly. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "Overpass QL queries built from the route: bounding boxes along the route for alerts, short route traces near motorway decision points for lane guidance, and manoeuvre points for landmarks. Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "OSM nodes and ways with their tags and coordinates"
     }

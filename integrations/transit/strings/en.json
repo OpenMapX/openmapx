@@ -8,7 +8,7 @@
       "dataReceived": "OSM platforms, stop positions, stations and stop-area relations with tags and geometry"
     },
     "overpass-kumi": {
-      "purpose": "Overpass mirror (Kumi Systems e.U., Austria) for the stop area lookup. By default, this mirror is used when overpass-api.de is rate-limited or unavailable. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
+      "purpose": "Overpass mirror (Kumi Systems e.U., Austria) for the stop area lookup. If overpass-api.de is unavailable or rate-limits a request, OpenMapX may switch to Kumi Systems. The operator can also configure this service directly. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "The Overpass QL query with the stop's coordinates and a search radius (150 m, 300 m for rail). Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "OSM platforms, stop positions, stations and stop-area relations with tags and geometry"
     }

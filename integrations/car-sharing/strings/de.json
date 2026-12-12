@@ -117,7 +117,7 @@
       "dataReceived": "OSM-Knoten und -Wege in der Nähe mit Tags und Koordinaten oder Mittelpunkten."
     },
     "overpass-kumi": {
-      "purpose": "Abgleich von Carsharing-Stationen mit nahegelegenen OpenStreetMap-Objekten. Standardmäßig wird Kumi Systems angefragt, wenn overpass-api.de die Anfragen begrenzt oder nicht verfügbar ist. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
+      "purpose": "Abgleich von Carsharing-Stationen mit nahegelegenen OpenStreetMap-Objekten. Bei einer Störung oder einem Anfragelimit von overpass-api.de kann OpenMapX auf Kumi Systems ausweichen. Der Betreiber kann diesen Dienst auch direkt konfigurieren. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
       "dataSent": "Overpass-QL-Abfragen zu Carsharing-Stationen mit einem Begrenzungsrahmen um den gewählten Ort (±0,002° Breite und Länge) und OSM-Filtern für amenity (car_sharing). Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Knoten und -Wege in der Nähe mit Tags und Koordinaten oder Mittelpunkten."
     },

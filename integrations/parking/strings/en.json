@@ -114,7 +114,7 @@
       "dataReceived": "Nearby OSM nodes and ways with tags and coordinates or centre points."
     },
     "overpass-kumi": {
-      "purpose": "Matching car parks and parking spaces to nearby OpenStreetMap features. By default, Kumi Systems is asked when overpass-api.de is rate-limited or unavailable. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
+      "purpose": "Matching car parks and parking spaces to nearby OpenStreetMap features. If overpass-api.de is unavailable or rate-limits a request, OpenMapX may switch to Kumi Systems. The operator can also configure this service directly. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "Overpass QL queries for car parks and parking spaces with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (parking, parking_space). Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "Nearby OSM nodes and ways with tags and coordinates or centre points."
     }

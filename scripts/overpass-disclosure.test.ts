@@ -702,6 +702,15 @@ it("every Overpass-using integration declares both public sources", () => {
         readFileSync(join(INTEGRATIONS, id, "strings", `${locale}.json`), "utf8"),
       );
       for (const source of PUBLIC_SOURCES) {
+        if (source === "overpass-kumi") {
+          expect
+            .soft(strings.dataSources?.[source]?.purpose, `${id}/${locale}/${source}`)
+            .toMatch(
+              locale === "en"
+                ? /OpenMapX may switch to Kumi Systems.*operator can also configure this service directly/
+                : /kann OpenMapX auf Kumi Systems ausweichen.*Betreiber kann diesen Dienst auch direkt konfigurieren/,
+            );
+        }
         expect(strings.dataSources?.[source], `${id}/${locale}/${source}`).toMatchObject({
           purpose: expect.stringContaining(
             locale === "en"
