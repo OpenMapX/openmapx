@@ -1,5 +1,5 @@
 import { mobilityHttpTransport } from "@openmapx/core/mobility-http-transport";
-import { createDataSourceResolver } from "@openmapx/integration-data-source/resolver";
+import { createAddressOnlyResolver } from "@openmapx/integration-data-source/resolver";
 import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import { createSharedMobilityContributorResolver } from "@openmapx/integration-framework/shared-mobility-provider";
 import { createSharedMobilityRuntime } from "@openmapx/mobility-core/shared-mobility-runtime";
@@ -48,6 +48,6 @@ export function setup(ctx: HostIntegrationContext): void {
   ctx.registerMobilityDataSource(scooterSharingProvider);
   registerPlaceResolver(
     scooterSharingProvider.id,
-    createDataSourceResolver(scooterSharingProvider),
+    createAddressOnlyResolver(scooterSharingProvider),
   );
 }

@@ -353,7 +353,7 @@ describe("pruneUnresolvableSources", () => {
     expect(logger.warnings.some((w) => w.includes("f-ghost"))).toBe(true);
   });
 
-  it("defers a non-resolution failure to the real gen-motis-config stage", async () => {
+  it("defers a non-resolution failure to the real gen-full-config stage", async () => {
     const catalogDir = makeCatalog([
       { name: "MBTA", type: "transitland-atlas", "transitland-atlas-id": "f-mbta" },
     ]);

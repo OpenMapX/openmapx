@@ -82,6 +82,7 @@ export interface MetricsHandle {
   routingAlternateCount: Histogram;
   routingTrafficDelay: Histogram;
   routingBaselineCounter: Counter;
+  osmQueryFallbackCounter: Counter;
   osmContributionCounter: Counter;
   osmContributionLatency: Histogram;
   personalTimelineRequestCounter: Counter;
@@ -260,6 +261,9 @@ export function initMetrics(): MetricsHandle {
     observation.observe(privacySnapshot.notificationFailures),
   );
 
+  const osmQueryFallbackCounter = meter.createCounter("openmapx_osm_query_fallback_total", {
+    description: "OSM query fallback hops",
+  });
   const osmContributionCounter = meter.createCounter("osm_contribution_operations_total", {
     description: "OpenStreetMap contribution operations by operation and outcome",
   });
@@ -305,6 +309,7 @@ export function initMetrics(): MetricsHandle {
     routingAlternateCount,
     routingTrafficDelay,
     routingBaselineCounter,
+    osmQueryFallbackCounter,
     osmContributionCounter,
     osmContributionLatency,
     personalTimelineRequestCounter,

@@ -169,6 +169,14 @@ capacity change.
 
 Planet stays experimental until a dated benchmark records host specs, pinned inputs, download volume, import wall time, peak RSS/CPU, temporary/final disk, provider counts, first-query latency, probe time, and rollback time for small-region, large-country, and multi-continent fixtures. Production-ready status requires two consecutive full builds and one forced rollback meeting declared dataset-age, build-duration, query-p95, failure-tolerance, rollback, and disk-headroom SLOs.
 
+### Check a local benchmark report
+
+From the repository root, run `pnpm -C services/data-manager qualify:planet /absolute/path/report.json`. This offline command reads a single JSON document with `runs` and `slo` fields. Exit 0 means the supplied measurements meet the criteria, 1 reports blockers and 2 indicates a file or JSON error. It changes no deployment settings.
+
+Use the strict [report schema](https://github.com/OpenMapX/openmapx/blob/main/services/data-manager/src/jobs/transitous/planet-acceptance.ts) and [fixture](https://github.com/OpenMapX/openmapx/blob/main/services/data-manager/__tests__/transitous/planet-acceptance.test.ts) as the field reference. Supply a unique ID, UTC timestamps and a lowercase SHA-256 digest of the pinned inputs for each run. Use `startedAt` and `finishedAt` for the actual build interval, with a matching `buildDurationMs` on completed attempts. Mark an early failure as `outcome: "failed"` with just the ID, input class, pins hash, host and interval. Use `outcome: "completed"` with measurements for a successful build. Record the oldest source timestamp as `datasetAt`. Dataset age is measured at build completion. Set `maximumDatasetAgeMs` alongside the duration, latency, failure and headroom thresholds before benchmarking. Record both rollback duration and the pass or fail outcome whenever a rollback was attempted.
+
+Include every attempt, including failures, and a measured successful rollback for each of the three fixture classes. The two most recently completed planet builds must be distinct and non-overlapping on matching hardware and pins. At least one must exercise rollback. An unsuccessful rollback in either build blocks qualification. Preserve the raw benchmark logs and pin manifests for review. The checker cannot authenticate the measurements, detect omitted attempts or promote an experimental profile.
+
 ## Crowdsource decision
 
 Crowdsource sidecars are intentionally absent. The audited Transitous deployment referenced opaque/mutable binaries without an authoritative pinned source/release chain, and the protocol/governance evidence did not establish a license, controller, authentication, abuse/moderation, retention/deletion, consent, or takedown contract. Packaging remains blocked pending a new source and governance review.

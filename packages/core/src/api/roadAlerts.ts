@@ -1,3 +1,4 @@
+import { type ContributingRecord, parseContributors } from "@openmapx/mobility-core/contributors";
 import type { RoadAlertType } from "../navigation/alerts";
 import type { LngLat } from "../types/geometry";
 import { apiClient } from "./client";
@@ -20,7 +21,7 @@ export interface RoadAlertRoad {
 }
 
 /** An approach alert before it is projected onto a route. */
-export interface RawRoadAlert {
+export interface RawRoadAlert extends ContributingRecord {
   id: string;
   type: RoadAlertType;
   /** The mapped OSM node position. */
@@ -48,11 +49,17 @@ export interface AlertBBox {
  */
 export async function fetchRoadAlerts(bbox: AlertBBox): Promise<RawRoadAlert[]> {
   try {
-    const res = await apiClient.get<{ alerts?: RawRoadAlert[] }>(API_ENDPOINTS.navigationAlerts, {
-      bbox: `${bbox.south},${bbox.west},${bbox.north},${bbox.east}`,
-    });
+    const res = await apiClient.get<ContributingRecord & { alerts?: RawRoadAlert[] }>(
+      API_ENDPOINTS.navigationAlerts,
+      {
+        bbox: `${bbox.south},${bbox.west},${bbox.north},${bbox.east}`,
+      },
+    );
+    // Alerts from multiple boxes are merged by the caller. Keep the receipt on each alert.
+    const contributors = parseContributors(res.contributors);
     return (res.alerts ?? []).map((alert) => ({
       ...alert,
+      ...(contributors === undefined ? {} : { contributors }),
       roads: Array.isArray(alert.roads) ? alert.roads : [],
     }));
   } catch {

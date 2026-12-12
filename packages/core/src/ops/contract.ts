@@ -216,7 +216,6 @@ export const OPS_OPERATION_KINDS = [
   "release.resolve",
   "release.images.pull",
   "release.inspect",
-  "release.clear",
   "release.status",
   "release.finish",
   "release.revert",
@@ -385,7 +384,6 @@ export const OPS_KIND_POLICIES = {
   // plan and stopping its helper, and the rest for the images the plan names.
   "release.images.pull": asyncEffect("api", 60 * 60_000),
   "release.inspect": sync("api", 30_000, 256 * 1024),
-  "release.clear": asyncEffect("api", RENDER_TIMEOUT_MS),
   "release.status": sync("api", 15_000, 256 * 1024),
   // The operation launches a helper attempt and ends; its root stays held
   // until the attempt's outcome is known, for up to 26 hours. Never lowered:
@@ -589,7 +587,7 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   kindOnly("stack.status"),
   kindOnly("services.inspect"),
   kindOnly("services.stats"),
-  kindOnly("configuration.inspect"),
+  kindOnly("configuration.inspect").extend({ includeServiceSelection: z.literal(true).optional() }),
   kindOnly("configuration.sources.inspect"),
   configurationMaintenancePrepareSchema,
   configurationMaintenanceInspectSchema,
@@ -700,7 +698,6 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
     manifestDigest: configurationReleaseSelectionSchema.shape.manifestDigest,
   }),
   kindOnly("release.inspect"),
-  z.strictObject({ kind: z.literal("release.clear"), releaseId: stableIdSchema }),
   // The newest update, or the one named.
   z.strictObject({ kind: z.literal("release.status"), updateId: z.uuid().optional() }),
   // Finishes or reverts the open update with an attempt of the candidate's helper.
@@ -1586,6 +1583,19 @@ export const OPS_RESULT_SCHEMAS = {
     missingSettings: missingServiceSettingsSchema.nullable(),
   }),
   "configuration.inspect": z.strictObject({
+    serviceSelection: z
+      .strictObject({
+        enabledServiceIds: serviceIdListSchema,
+        osmQueryEngines: z
+          .array(
+            z.strictObject({
+              serviceId: serviceIdSchema,
+              port: z.number().int().min(1).max(65535),
+            }),
+          )
+          .max(256),
+      })
+      .optional(),
     revisionId: configurationGenerationRevisionSchema.nullable(),
     platform: platformConfigurationSchema.optional(),
     integrationConfigDigests: z
@@ -1729,7 +1739,6 @@ export const OPS_RESULT_SCHEMAS = {
     currentImagesBytes: z.number().int().nonnegative().safe().optional(),
     ...availableExtensionCompatibilityShape,
   }),
-  "release.clear": z.strictObject({ releaseId: stableIdSchema, cleared: z.literal(true) }),
   "release.status": z.strictObject({
     /** The update's record without the candidate's manifest; null when no update was recorded. */
     update: releaseUpdateStatusSchema.nullable(),

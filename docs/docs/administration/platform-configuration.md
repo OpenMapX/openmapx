@@ -79,8 +79,7 @@ mount paths, executable options or Docker socket access.
 
 In **System → Updates**, **Current release (pinned)** names the release the
 applied configuration generation pins, which is the release the services run.
-The launcher needs these pins to select its CLI. The admin action refuses to
-clear them. Only on a source installation, run
+The launcher needs these pins to select its CLI. Only on a source installation, run
 `pnpm openmapx compose release --clear` from the checkout to render without pins.
 Running containers keep their images until recreated. The configured channel
 stays unchanged, so a later start can select it again. To return to the configuration applied with the previous release, use

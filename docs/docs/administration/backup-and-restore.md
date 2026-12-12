@@ -237,7 +237,7 @@ never touches:
 
 - Nominatim's geocoding database
 - Elasticsearch (the Pelias backend)
-- the Valhalla, MOTIS, Photon, TileServer, and Overpass data directories
+- the Valhalla, MOTIS, Photon, TileServer, Overpass and regol-server data directories
 
 Rebuild those indexes from retained source data using
 [Preparing data](../install/preparing-data.md). Preserve operator-only sources,
@@ -907,9 +907,10 @@ choose a backup without the key; it holds no personal data. An instance lists,
 expires and cleans up only objects with its own instance id.
 
 **What is copied.** Managed copies require a non-corrupt backup from this
-instance and readable host keys that match both fingerprints. The API refuses
-**Copy off-host now** before queuing a job if either `foreign` or
-`incompatibleKeys` is set. For independent recovery, use
+instance and readable host keys that match both fingerprints. If either
+`foreign` or `incompatibleKeys` is set, **Copy off-host now** is disabled
+and its tooltip explains why. The API refuses the request before queuing
+a job. For independent recovery, use
 [**Download backup** or `openmapx backup export`](#download-export-and-import)
 to save a portable file outside the managed target.
 

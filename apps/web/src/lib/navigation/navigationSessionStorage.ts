@@ -69,11 +69,3 @@ const defaultStorage = createNavigationSessionStorage();
 export function readNavigationSession(): Promise<NavigationSessionSnapshot | null> {
   return defaultStorage.read();
 }
-
-export function writeNavigationSession(snapshot: NavigationSessionSnapshot): Promise<void> {
-  return defaultStorage.write(snapshot);
-}
-
-export function clearNavigationSession(): Promise<void> {
-  return defaultStorage.clear();
-}

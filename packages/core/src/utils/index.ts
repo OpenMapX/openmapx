@@ -96,6 +96,7 @@ export {
 } from "./parseCoordinates";
 export {
   ENDPOINT_URL_TEMPLATE,
+  getOsmQueryEngineState,
   isPlatformEndpointId,
   PLATFORM_ENDPOINTS,
   type PlatformEndpointDefinition,

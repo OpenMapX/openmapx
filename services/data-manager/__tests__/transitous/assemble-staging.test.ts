@@ -286,7 +286,7 @@ describe("assemble-staging run()", () => {
   });
 
   it("returns status 'error' (empty-staging guard) when the config references no feeds", async () => {
-    // gen-motis-config with --skip-missing-files emits a config with 0 datasets
+    // gen-full-config with --skip-missing-files emits a config with 0 datasets
     // when nothing was acquired. Staging 0 feeds would import + promote an empty
     // timetable, so the stage must error (it's a hardStop in the pipeline).
     const fx = setupFixture({ withConfig: true, feeds: [] });

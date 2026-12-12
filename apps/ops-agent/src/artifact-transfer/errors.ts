@@ -7,3 +7,14 @@ export class ArtifactTransferError extends Error {
     this.name = "ArtifactTransferError";
   }
 }
+
+export function failed(
+  status: ConstructorParameters<typeof ArtifactTransferError>[0],
+  message: string,
+): never {
+  throw new ArtifactTransferError(status, message);
+}
+
+export function absent(error: unknown) {
+  return (error as NodeJS.ErrnoException).code === "ENOENT";
+}

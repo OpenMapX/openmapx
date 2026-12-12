@@ -406,11 +406,6 @@ export class DataOpsObservationPending extends Error {
   }
 }
 export class DataOpsChildFailed extends Error {}
-export async function lookupOwnedDataOpsChildren(
-  context: DataExecutionContext,
-): Promise<readonly DataOpsChildAttempt[]> {
-  return (await context.record()).children;
-}
 function sameStatus(child: DataOpsChildAttempt, status: OpsJobStatus) {
   if (
     child.state === "reserved" ||

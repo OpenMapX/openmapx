@@ -9,6 +9,7 @@ import { parseMediaHostEntry } from "./media-hosts";
 import { platformVersionSchema } from "./platform";
 import { semverSchema } from "./semver";
 import type { ManifestProvenance } from "./service-types";
+import { checkSubjectData, subjectDataFields } from "./subject-data";
 
 const governanceUrlSchema = z.url().refine((value) => {
   const protocol = new URL(value).protocol;
@@ -355,58 +356,20 @@ const infrastructureSchema = z.object({
 
 export const integrationSubjectDataSchema = z
   .object({
-    storesPersonalData: z.boolean(),
-    strategy: z.enum(["collector", "operator_task", "not_personal"]),
-    registrationIds: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/)).max(64),
+    storesPersonalData: subjectDataFields.storesPersonalData,
+    strategy: subjectDataFields.strategy,
+    registrationIds: subjectDataFields.registrationIds,
     /**
      * An installed integration's personal-data registrations as plain
      * objects. Their schema lives in the host, which validates each entry
      * when it builds the catalogue.
      */
     registrations: z.array(z.record(z.string(), z.unknown())).max(64).optional(),
-    operatorInstructions: z.string().min(1).max(2_000).nullable(),
+    operatorInstructions: subjectDataFields.operatorInstructions,
   })
   .strict()
   .superRefine((value, ctx) => {
-    if (value.storesPersonalData && value.strategy === "not_personal") {
-      ctx.addIssue({
-        code: "custom",
-        path: ["strategy"],
-        message: "personal data cannot be not_personal",
-      });
-    }
-    if (
-      value.storesPersonalData &&
-      value.strategy === "collector" &&
-      value.registrationIds.length === 0
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["registrationIds"],
-        message: "collector needs a registration id",
-      });
-    }
-    if (
-      value.storesPersonalData &&
-      value.strategy === "operator_task" &&
-      !value.operatorInstructions
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["operatorInstructions"],
-        message: "operator_task needs instructions",
-      });
-    }
-    if (
-      !value.storesPersonalData &&
-      (value.registrationIds.length > 0 || value.operatorInstructions)
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["registrationIds"],
-        message: "non-personal integration cannot declare subject data",
-      });
-    }
+    checkSubjectData(value, ctx, "integration");
     if (!value.storesPersonalData && (value.registrations?.length ?? 0) > 0) {
       ctx.addIssue({
         code: "custom",

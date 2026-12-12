@@ -8,7 +8,7 @@ import { applyGeneratedHardlinks, logAppliedHardlinks } from "../lib/hardlinks";
 import { leasedHostEffect } from "../lib/host-effect";
 import { log, table } from "../lib/output";
 import { repoPaths } from "../lib/paths";
-import { expandPresets, UnknownPresetError } from "../lib/presets";
+import { expandPresets, PRESET_HELP, UnknownPresetError } from "../lib/presets";
 import { buildServices } from "../lib/service-builds";
 import { runCliServiceLifecycle, ServiceLifecycleCommandError } from "../lib/service-lifecycle";
 import {
@@ -346,10 +346,7 @@ export function registerServicesCommands(program: Command): void {
     .description(
       "Render compose, auto-apply/prune hardlinks, start their dependencies without replacing them, then start one or more services (docker compose up -d --no-deps)",
     )
-    .option(
-      "--preset <names>",
-      "Comma/space-separated preset names (app, routing, transit, pelias, nominatim, photon, overpass, tiles, martin, proxy, dev)",
-    )
+    .option("--preset <names>", PRESET_HELP)
     .option(
       "--expected-configuration-revision <revision>",
       "Require this applied configuration generation",
@@ -391,7 +388,7 @@ export function registerServicesCommands(program: Command): void {
   services
     .command("stop [ids...]")
     .description("Stop one or more services (docker compose stop)")
-    .option("--preset <names>", "Comma/space-separated preset names")
+    .option("--preset <names>", PRESET_HELP)
     .action(async (ids: string[], options: { preset?: string }) => {
       const allIds = mergeIdsWithPresets(ids, options.preset);
       if (allIds.length === 0) {
@@ -410,7 +407,7 @@ export function registerServicesCommands(program: Command): void {
     .description(
       "In-place reboot of one or more services (docker compose restart — use `start` to pick up compose-file changes)",
     )
-    .option("--preset <names>", "Comma/space-separated preset names")
+    .option("--preset <names>", PRESET_HELP)
     .action(async (ids: string[], options: { preset?: string }) => {
       const allIds = mergeIdsWithPresets(ids, options.preset);
       if (allIds.length === 0) {
@@ -436,7 +433,7 @@ export function registerServicesCommands(program: Command): void {
     .description(
       "Pull selected release/local images and replace one or more services (render + hardlinks, start their dependencies without replacing them, then docker compose up -d --force-recreate --no-deps). For api, the database migration's one-off container may still start or replace its dependencies",
     )
-    .option("--preset <names>", "Comma/space-separated preset names")
+    .option("--preset <names>", PRESET_HELP)
     .option("--no-deps", "Skip starting the dependencies of the selected services")
     .option(
       "--expected-configuration-revision <revision>",

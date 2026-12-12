@@ -58,3 +58,12 @@ describe("parseRideQuery", () => {
     if (r.ok) expect(r.request.route).toBeUndefined();
   });
 });
+
+it.each(["52oops", "0x10", " ", "5.3.2"])(
+  "rejects malformed coordinates %j in either requested pair",
+  (value) => {
+    const pickup = { pickupLat: "0", pickupLng: "0" };
+    expect(parseRideQuery({ ...pickup, pickupLat: value }).ok).toBe(false);
+    expect(parseRideQuery({ ...pickup, dropoffLat: "0", dropoffLng: value }).ok).toBe(false);
+  },
+);

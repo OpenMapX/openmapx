@@ -3,6 +3,7 @@ import type { HostIntegrationContext, RealtimeProvider } from "@openmapx/integra
 import {
   captureTransitContributors,
   collectOrderedProviders,
+  coverageOverlaps,
 } from "@openmapx/integration-framework";
 import {
   observedJourneys,
@@ -11,10 +12,6 @@ import {
 } from "@openmapx/mobility-core/scheduled-journey";
 import type { LiveTransitVehicle, ServiceAlert } from "@openmapx/mobility-core/transit";
 import type { LiveTransitSnapshot } from "./types.js";
-
-function bboxesOverlap(a: BBox, b: BBox): boolean {
-  return a[2] > b[0] && b[2] > a[0] && a[3] > b[1] && b[3] > a[1];
-}
 
 function dedupeById<T extends { id: string }>(items: T[]): T[] {
   const byId = new Map<string, T>();
@@ -74,7 +71,7 @@ export function createLiveTransitOrchestrator(ctx: HostIntegrationContext) {
   function getMatchingProviders(bbox: BBox): RealtimeProvider[] {
     return getProviders().filter((provider) => {
       if ("all" in provider.coverage) return true;
-      return bboxesOverlap(bbox, provider.coverage.bbox);
+      return coverageOverlaps(bbox, provider.coverage.bbox);
     });
   }
 

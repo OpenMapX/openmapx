@@ -99,6 +99,3 @@ export class OfflinePackagePrepareRateLimiter {
     }
   }
 }
-
-export const OFFLINE_PACKAGE_PREPARE_LIMIT = PREPARE_MAX;
-export const OFFLINE_PACKAGE_PREPARE_WINDOW_MS = PREPARE_WINDOW_MS;

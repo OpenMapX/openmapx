@@ -2,7 +2,7 @@ import type { MobilityEnvelope } from "@openmapx/mobility-core/result";
 import type { StopTransfer } from "@openmapx/mobility-core/transit";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "../../api/client";
-import { API_ENDPOINTS } from "../../api/endpoints";
+import { API_ENDPOINTS, transitPath } from "../../api/endpoints";
 import { type MobilityEnvelopeQueryResult, wrapMobilityEnvelope } from "./useMobilityEnvelope";
 
 /**
@@ -15,10 +15,7 @@ export function useStopTransfers(
   const query = useQuery({
     queryKey: ["stop-transfers", stopId],
     queryFn: ({ signal }) => {
-      const url = API_ENDPOINTS.transitStopTransfers.replace(
-        ":id",
-        encodeURIComponent(stopId as string),
-      );
+      const url = transitPath(API_ENDPOINTS.transitStopTransfers, stopId);
       return apiClient.get<MobilityEnvelope<StopTransfer[]>>(url, undefined, { signal });
     },
     enabled: stopId !== null,

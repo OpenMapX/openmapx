@@ -149,8 +149,7 @@ const toast = vi.fn();
 vi.mock("@/integration-api/runtime/EnvProvider", () => ({ useEnv: () => ({ apiUrl }) }));
 vi.mock("../shared/AdminToast", () => ({ useAdminToast: () => toast }));
 vi.mock("./ManagedDawarichSetup", () => ({ ManagedDawarichSetup: () => null }));
-vi.mock("./ServiceLogsDrawer", () => ({
-  ServiceLogsDrawer: () => null,
+vi.mock("./ServiceLogsPanel", () => ({
   ServiceLogsPanel: () => <div>Inline service logs</div>,
 }));
 const caches: ReturnType<typeof createTestQueryClient>[] = [];

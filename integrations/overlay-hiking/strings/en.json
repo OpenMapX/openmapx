@@ -16,6 +16,16 @@
       "purpose": "Full hiking trail geometry with per-segment SAC difficulty grading",
       "dataSent": "OSM relation ID for trail geometry",
       "dataReceived": "Relation members with inline geometry, way tags (sac_scale, surface, highway)"
+    },
+    "overpass": {
+      "purpose": "Full geometry of a selected hiking trail with per-segment SAC difficulty grading. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
+      "dataSent": "The Overpass QL query with the OSM relation ID of the selected trail. Sent from the OpenMapX server without any user identifier.",
+      "dataReceived": "Relation members with inline geometry, way tags (sac_scale, surface, highway)"
+    },
+    "overpass-kumi": {
+      "purpose": "Overpass mirror (Kumi Systems e.U., Austria) for the trail geometry. If overpass-api.de is unavailable or rate-limits a request, OpenMapX may switch to Kumi Systems. The operator can also configure this service directly. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
+      "dataSent": "The Overpass QL query with the OSM relation ID of the selected trail. Sent from the OpenMapX server without any user identifier.",
+      "dataReceived": "Relation members with inline geometry, way tags (sac_scale, surface, highway)"
     }
   }
 }

@@ -414,7 +414,6 @@ const samples: Record<(typeof OPS_OPERATION_KINDS)[number], OpsOperation> = {
     manifestDigest: "a".repeat(64),
   },
   "release.inspect": { kind: "release.inspect" },
-  "release.clear": { kind: "release.clear", releaseId: "checked-release" },
   "release.status": { kind: "release.status", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
   "release.finish": { kind: "release.finish", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },
   "release.revert": { kind: "release.revert", updateId: "0b7f8a1e-2d4c-4b6a-9e3f-1a2b3c4d5e6f" },

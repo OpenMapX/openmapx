@@ -67,6 +67,15 @@ describe("GET /navigation/alerts", () => {
     expect(reply.header).toHaveBeenCalledWith("Cache-Control", "public, max-age=86400");
   });
 
+  it("credits the Overpass instance that answered", async () => {
+    const credit = [{ sourceId: "openstreetmap", name: "OpenStreetMap contributors" }];
+    overpassQuerySafe.mockResolvedValue({ elements: kaarst.elements, contributors: credit });
+    const { handler } = environment();
+    const reply = createRoutingTestReply();
+    await handler({ query: { bbox: BBOX } }, reply);
+    expect((reply.body as { contributors?: unknown }).contributors).toEqual(credit);
+  });
+
   it("queries the box on the 0.001° grid its cache key stands for", async () => {
     overpassQuerySafe.mockResolvedValue({ elements: [] });
     const { handler } = environment();

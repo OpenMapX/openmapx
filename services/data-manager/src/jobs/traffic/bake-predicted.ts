@@ -82,9 +82,6 @@ export interface BakePredictedDeps {
   csvDir?: string;
   /** Test seam; production creates a unique directory for every prepared bake. */
   preparedGeneration?: string;
-  /** Same directory as seen INSIDE the Valhalla container. Defaults to the `osm-pbf` shared mount point. */
-  containerCsvDir?: string;
-  configPath?: string;
   /** Test seam: invoked instead of a real `fetch()` against `${roadConditionsFeedUrl}/segments/profiles.json`. */
   fetchProfiles?: () => Promise<ProfileSegment[]>;
   /** Test seam: resolves the union way-id key set the pre-bake map refresh is built from. */
@@ -111,7 +108,7 @@ export interface BakePredictedResult {
   rows: number;
   /** Number of distinct tiles (CSV files) touched. */
   tiles: number;
-  /** Whether `ensureTrafficExtract` rebuilt `traffic.tar`. False when the bake was skipped for having no rows. */
+  /** Whether the operations agent rebuilt `traffic.tar`. False when the bake was skipped for having no rows. */
   built: boolean;
   /** Profiles whose way appears in the way→edge map. Because the map is derived
    * from a key set containing every profile way immediately before it is read,
@@ -202,13 +199,9 @@ interface TileGroup {
 /**
  * Fetches OpenConditions' predicted-speed profiles, encodes each into
  * Valhalla's DCT-II payload, groups the resulting rows into per-tile CSVs at
- * their `tileSuffix` paths, runs `valhalla_add_predicted_traffic` against
- * them, then rebuilds the downstream traffic extract. Order matters: the
- * way-to-edge map is re-derived FIRST so the bake matches against this graph
- * rather than against whatever an earlier job left on disk, then the bake runs,
- * then `ensureTrafficExtract({ force: true })` rebuilds the extract against
- * the now-updated tiles — that call ALSO restarts Valhalla itself, so no
- * separate restart is issued here.
+ * their `tileSuffix` paths, and hands the prepared generation to the operations
+ * agent. The map is derived from this graph before preparing rows. The agent
+ * then owns tile mutation, extract rebuilding, validation and restart together.
  */
 export async function bakePredicted(deps: BakePredictedDeps): Promise<BakePredictedResult> {
   const preparedGeneration = deps.preparedGeneration ?? randomUUID();

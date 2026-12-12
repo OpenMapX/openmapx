@@ -897,6 +897,12 @@ describe("initIntegrations — loader", () => {
       const installedContext = g.__omxInstalledContext as Record<string, unknown>;
       expect(Object.isFrozen(installedContext)).toBe(true);
       expect(hostMembers.filter((name) => name in installedContext)).toEqual([]);
+      expect(Object.isFrozen(installedContext.http)).toBe(true);
+      expect(installedContext.http).not.toHaveProperty("send");
+      expect(installedContext).not.toHaveProperty("backupTargets");
+      expect(installedContext.http).not.toHaveProperty("dispose");
+      for (const field of ["scope", "completeSetup", "discardSetup"])
+        expect(installedContext).not.toHaveProperty(field);
       expect(Object.keys(installedContext)).toEqual(
         expect.arrayContaining(["id", "manifest", "http", "registerRoute", "schedule"]),
       );
@@ -1437,6 +1443,26 @@ describe("initIntegrations — loader", () => {
 
     const HOSTILE_PROXY =
       "new Proxy(Object.freeze({}), { get() { throw new Error('trap'); }, has() { throw new Error('trap'); }, getPrototypeOf() { throw new Error('trap'); }, getOwnPropertyDescriptor() { throw new Error('trap'); }, ownKeys() { throw new Error('trap'); } })";
+
+    it("detaches a failed built-in listener before reporting setup failures", async () => {
+      writeBuiltIn(
+        "partial",
+        `export function setup(ctx) {
+        ctx.on("integration.error", () => { globalThis.__omxInstalledErrors = ["stale"]; });
+        ctx.registerRoute("GET", "/owned", (_q, reply) => reply.send({owned:true}));
+        ctx.onShutdown(async()=>{globalThis.__omxInstalledHangs=(globalThis.__omxInstalledHangs??0)+1;});
+        throw new Error("failed after registration");
+      }`,
+      );
+      const app = makeApp();
+      await initIntegrations(app, [builtIn()]);
+      expect(getIntegration("partial")?.loadState).toBe("failed");
+      expect(g.__omxInstalledErrors).toBeUndefined();
+      expect((await app.inject("/api/integrations/partial/owned")).statusCode).toBe(404);
+      expect(g.__omxInstalledHangs).toBe(1);
+      await shutdownIntegrations();
+      expect(g.__omxInstalledHangs).toBe(1);
+    });
 
     it("reports a built-in whose setup throws a proxy with an error that describes it", async () => {
       writeBuiltIn(
@@ -3359,6 +3385,24 @@ describe("integration layer previews", () => {
 // ---------------------------------------------------------------------------
 
 describe("resolved service cache identity", () => {
+  it("rejects a service binding lost between setup and activation without replacing the live graph", async () => {
+    const app = makeApp();
+    try {
+      await initIntegrations(app, [FIXTURES_DIR]);
+      const current = getIntegration("alpha");
+      vi.mocked(resolveRequiresForIntegration).mockReturnValueOnce(
+        new Map([
+          ["geocoder", { serviceId: "photon", url: "https://first.example", enabled: true }],
+        ]),
+      );
+      await expect(reloadIntegrations()).rejects.toThrow("Service binding changed");
+      expect(getIntegration("alpha")).toBe(current);
+      expect((await app.inject("/api/integrations/alpha/hello")).statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("captures immutable bindings for initial and reloaded provider generations", async () => {
     const service = { serviceId: "photon", url: "https://first.example", enabled: true };
     vi.mocked(resolveRequiresForIntegration).mockReturnValue(new Map([["geocoder", service]]));
@@ -3796,6 +3840,12 @@ describe("reloadIntegrations — concurrency and mid-reload visibility", () => {
         (g.__omxActivationEvents as string[] | undefined)?.push(event);
       };
       registerPlaceResolver("process-state-probe", async () => registeredGeneration);
+      if (g.__omxProcessStateActivationFail)
+        ctx.onShutdown(async () => {
+          registerPlaceResolver("process-state-probe", async () => -registeredGeneration);
+        });
+      if (g.__omxProcessStateFail)
+        registerPlaceResolver("abandoned-probe", async () => registeredGeneration);
       ctx.onActivate(
         () => record(`activate:${registeredGeneration}:first`),
         () => record(`rollback:${registeredGeneration}:first`),
@@ -3981,6 +4031,7 @@ describe("reloadIntegrations — concurrency and mid-reload visibility", () => {
     const parent = writeProcessStateFixture();
     const g = globalThis as Record<string, unknown>;
     const app = makeApp();
+    const previousResolver = getPlaceResolver("process-state-probe");
     g.__omxActivationEvents = [];
     g.__omxProcessStateFail = true;
     installProcessStateProbe(g);
@@ -3988,6 +4039,8 @@ describe("reloadIntegrations — concurrency and mid-reload visibility", () => {
       await initIntegrations(app, [{ directory: parent, isBuiltIn: true }]);
 
       expect(getIntegration("process-state-probe")?.enabled).toBe(false);
+      expect(getPlaceResolver("process-state-probe")).toBe(previousResolver);
+      expect(getPlaceResolver("abandoned-probe")).toBeUndefined();
       expect(g.__omxActivationEvents).toEqual([
         "activate:1:first",
         "activate:1:second",

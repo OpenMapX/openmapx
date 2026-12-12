@@ -7,12 +7,7 @@ vi.mock("@/integration-api/runtime/EnvProvider", () => ({
   useEnv: () => ({ apiUrl: "https://api.example.test" }),
 }));
 
-import {
-  useSyncTransit,
-  useTransitFeeds,
-  useTransitJobDetail,
-  useTransitState,
-} from "./transitHooks";
+import { useTransitFeeds, useTransitJobDetail, useTransitState } from "./transitHooks";
 
 const clients: QueryClient[] = [];
 function environment() {
@@ -58,11 +53,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const reviewed = {
-  countries: ["de"],
-  preflightId: "00000000-0000-4000-8000-000000000001",
-  fingerprint: "a".repeat(64),
-};
 describe("transit administration acquisition", () => {
   it("rejects a malformed successful state instead of caching an asserted DTO", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
@@ -70,18 +60,6 @@ describe("transit administration acquisition", () => {
     const { result } = renderHook(() => useTransitState(), { wrapper });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(client.getQueryData(["admin", "transit", "state"])).toBeUndefined();
-  });
-  it("rejects a malformed accepted sync and does not invalidate successful state", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      Response.json({}, { status: 202 }),
-    );
-    const { client, wrapper } = environment();
-    const invalidate = vi.spyOn(client, "invalidateQueries");
-    const { result } = renderHook(() => useSyncTransit(), { wrapper });
-    await act(async () => {
-      await expect(result.current.mutateAsync(reviewed)).rejects.toThrow();
-    });
-    expect(invalidate).not.toHaveBeenCalled();
   });
   it("uses the API origin, cookies, query signal and existing state cache key", async () => {
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, optionsValue) => {
@@ -141,47 +119,6 @@ describe("transit administration acquisition", () => {
         "11111111-1111-4111-8111-111111111111",
       ]),
     ).toEqual(job);
-  });
-  it("invalidates state and jobs only for a validated accepted sync", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, initValue) => {
-      const init = initValue as RequestInit | undefined;
-      expect(JSON.parse(init?.body as string)).toEqual({
-        ...reviewed,
-        idempotencyKey: "attempt-1",
-      });
-      return Response.json({ ok: true, jobId: "job-1", status: "started" }, { status: 202 });
-    });
-    const { client, wrapper } = environment();
-    const invalidate = vi.spyOn(client, "invalidateQueries");
-    const { result } = renderHook(() => useSyncTransit(), { wrapper });
-    await act(async () => {
-      await expect(
-        result.current.mutateAsync({ ...reviewed, idempotencyKey: "attempt-1" }),
-      ).resolves.toMatchObject({ jobId: "job-1" });
-    });
-    expect(invalidate.mock.calls).toEqual([
-      [{ queryKey: ["admin", "transit", "state"] }],
-      [{ queryKey: ["admin", "transit", "jobs"] }],
-    ]);
-  });
-  it("treats a checked sync conflict as an error without successful invalidation", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
-      Response.json(
-        {
-          error: "Another data job is running. Try again when it finishes.",
-          code: "IN_FLIGHT",
-          existingJobId: "active-job",
-        },
-        { status: 409 },
-      ),
-    );
-    const { client, wrapper } = environment();
-    const invalidate = vi.spyOn(client, "invalidateQueries");
-    const { result } = renderHook(() => useSyncTransit(), { wrapper });
-    await act(async () => {
-      await expect(result.current.mutateAsync(reviewed)).rejects.toMatchObject({ status: 409 });
-    });
-    expect(invalidate).not.toHaveBeenCalled();
   });
   it("cancels the API request when its query observer unmounts", async () => {
     let signal: AbortSignal | null | undefined;

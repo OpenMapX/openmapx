@@ -189,7 +189,6 @@
     "rsClear": "Löschen",
     "rsAdd": "Hinzufügen",
     "rsCancel": "Abbrechen",
-    "rsDetour": "+{minutes} Min. Umweg",
     "rsDetourNetwork": "+{minutes} Min. über das Straßennetz",
     "rsDetourApproximate": "Etwa +{minutes} Min. · Luftlinien-Schätzung",
     "rsDetourChecking": "Umweg über das Straßennetz wird geprüft…",
@@ -5338,6 +5337,7 @@
     "grantPrivileged": "Privilegiert laufen, mit voller Kontrolle über den Host",
     "grantLogging": "Seine Logs an ein selbst gewähltes Ziel senden",
     "grantPlatformService": "Sich mit dem Plattformdienst {subject} verbinden",
+    "grantOsmQueryEngine": "Aktivierte lokale OSM-Dienste (regol-server oder Overpass) und, falls erlaubt, öffentliche Overpass-Server nutzen",
     "grantReachableByPlatform": "Von OpenMapX aufgerufen werden und die internen Endpunkte der API und von data-manager aufrufen",
     "grantPeerServices": "Sich mit den anderen Diensten dieser Erweiterung verbinden",
     "grantDatabaseRole": "Eine Datenbankanmeldung namens {subject} in der Plattformdatenbank erhalten",
@@ -5378,6 +5378,7 @@
     },
     "reviewWarnings": {
       "disabledService": "Dienst {service} benötigt Zugriff auf {target}. Dieser Dienst ist auf dieser Instanz deaktiviert.",
+      "noOsmQueryEngine": "Dienst {service} benötigt OSM-Abfragen. Weder regol-server noch Overpass ist aktiviert.",
       "hostPath": "Dienst {service} bindet das Hostverzeichnis {path} ein ({mode, select, ro {schreibgeschützt} other {beschreibbar}}). Legen Sie es vor der Installation an.",
       "otherProvider": "Dienst {service} bietet {capability} an. Erweiterung {extension} bietet diese Funktion bereits über {provider} an. Die Plattform liest nur einen Anbieter aus."
     },
@@ -5741,6 +5742,8 @@
     "activeBinding": "Aktiv: {binding}",
     "applySavedBinding": "Gespeicherte Zuordnung anwenden",
     "noInstalledServicesProvideThis": "Kein installierter Dienst bietet diese Fähigkeit",
+    "platformOrderedCapability": "OpenMapX nutzt die aktivierten OSM-Abfrage-Engines in der Reihenfolge unter Einstellungen → Karte → OSM-Abfragen. „Öffentliche Overpass-API erlauben“ ist standardmäßig eingeschaltet. Damit darf OpenMapX öffentliche Dienste nutzen, wenn keine Engine aktiviert ist oder antworten kann. Eine eigene Overpass-URL funktioniert auch ohne Engine. Hafeneinrichtungen erfordern eine selbst gehostete Engine.",
+    "openOsmQuerySettings": "OSM-Abfrage-Einstellungen öffnen",
     "requiredServices": "Erforderliche Dienste",
     "bindingSavedAndActive": "Zuordnung gespeichert und aktiv.",
     "bindingSavedIntegrationIsDisabled": "Zuordnung gespeichert. Die Integration ist deaktiviert; die Aktivierung steht aus.",
@@ -6145,7 +6148,6 @@
     "loadingSnapshot": "Momentaufnahme wird geladen",
     "following": "folgt",
     "lineCount": "{count, plural, one {# Zeile} other {# Zeilen}}",
-    "closeServiceLogs": "Dienstprotokolle schließen",
     "tailLines": "Letzte Zeilen",
     "logMode": "Protokollmodus",
     "follow": "Mitlesen",
@@ -6375,6 +6377,8 @@
         "action": "Jetzt extern kopieren",
         "noTarget": "Es ist kein externes Ziel eingerichtet",
         "corrupt": "Beschädigte Sicherung — kann nicht kopiert werden",
+        "foreign": "Diese Sicherung gehört zu einer anderen Instanz",
+        "incompatibleKeys": "Diese Sicherung erfordert andere Schlüssel",
         "copied": "Bereits außerhalb des Hosts kopiert",
         "queued": "Kopie von {name} eingereiht ({jobId})",
         "failed": "Die Kopie konnte nicht eingereiht werden.",
@@ -6836,6 +6840,10 @@
       "envSecretValue": "(durch Umgebungsvariable gesetzt)",
       "unreadableSecret": "Gespeichert, aber der aktuelle Schlüssel kann den Wert nicht entschlüsseln. Stellen Sie die Schlüsseldatei wieder her, mit der er gespeichert wurde (infra/docker/secrets/secrets-key), oder geben Sie den Wert erneut ein.",
       "invalidStoredValue": "Der gespeicherte Wert ist für diese Einstellung nicht gültig, daher werden die Funktionen, die ihn lesen, verweigert. Angezeigt wird der Standardwert; speichern Sie einen gültigen Wert.",
+      "overpassSuspendedLocked": "Anfragen an öffentliche Overpass-Dienste sind ausgesetzt. Eine Umgebungsvariable steuert diese Einstellung. Bitte die Server-Administration, OSM_QUERY_ALLOW_PUBLIC_OVERPASS und die API-Protokolle zu prüfen.",
+      "overpassSuspendedReadFailed": "Anfragen an öffentliche Overpass-Dienste sind ausgesetzt. OpenMapX konnte die OSM-Abfrageeinstellungen nicht lesen. Prüfe die API-Protokolle und korrigiere die Einstellungen, bevor du die API neu lädst.",
+      "overpassSuspended": "Anfragen an öffentliche Overpass-Dienste sind ausgesetzt. OpenMapX konnte die aktuelle Einstellung nicht bestätigen. Prüfe den Schalter und speichere deine Auswahl erneut.",
+      "saveAgain": "Erneut speichern",
       "showSecret": "Anzeigen",
       "hideSecret": "Ausblenden",
       "databaseSource": "Auf dieser Instanz gespeichert",
@@ -6869,6 +6877,10 @@
       "smtp": {
         "label": "SMTP (Priorität 3, Fallback)",
         "description": "Wird verwendet, wenn weder EmailLabs noch Lettermint eingerichtet ist."
+      },
+      "osmQuery": {
+        "label": "OSM-Abfragen",
+        "description": "Lege die Reihenfolge der lokalen Engines fest und entscheide, ob Abfragen die öffentliche Overpass-API erreichen dürfen. Wende nach einer Änderung die Konfiguration der OpenConditions-Ingest-Dienste erneut an, damit die Änderung dort wirksam wird."
       }
     },
     "transfer": {
@@ -7091,6 +7103,16 @@
           "description": "MapTiler-Cloud-API-Schlüssel für den eingebauten Kachel- und Stil-Proxy von MapTiler."
         }
       },
+      "osmQuery": {
+        "primaryEngine": {
+          "label": "Primäre OSM-Abfrage-Engine",
+          "description": "Ordnet nur aktivierte Engines. Auto bevorzugt regol-server, dann Overpass. Eine deaktivierte Engine zu wählen wirkt wie Auto."
+        },
+        "allowPublicOverpass": {
+          "label": "Öffentliche Overpass-API erlauben",
+          "description": "Wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann, darf OpenMapX Kartenausschnitte und Suchbegriffe an overpass-api.de und danach an overpass.kumi.systems senden. Schalte diese Option aus, um beide öffentlichen Dienste zu sperren. OSM-Abfragen benötigen dann eine selbst gehostete Engine oder deine eigene Overpass-URL."
+        }
+      },
       "dataUse": {
         "allowNonCommercial": {
           "label": "Nur nichtkommerziell nutzbare Quellen erlauben",
@@ -7264,7 +7286,7 @@
     "configurationSaved": "Konfiguration gespeichert.",
     "configurationSavedApplyWhenReady": "Konfiguration gespeichert. Wenden Sie die gespeicherte Konfiguration an, wenn Sie bereit sind.",
     "configurationSavedRuntimePending": "Konfiguration gespeichert. Die Anwendung zur Laufzeit steht noch aus.",
-    "hostEnvVarsAlwaysWin": "Umgebungsvariablen des Hosts haben immer Vorrang. Überschreiben Sie jedes Feld unten, indem Sie <code>{pattern}</code> in der Host-Umgebung setzen.",
+    "hostEnvVarsAlwaysWin": "Überschreiben Sie bearbeitbare Felder, indem Sie <code>{pattern}</code> in der Host-Umgebung setzen.",
     "currentlySourcedFrom": "Aktuelle Quelle: {sourceLabel}",
     "configSource": "{source, select, default {Standard} database {Datenbank} extension {Erweiterung} vault {Tresor} config_json {config.json} env {Umgebung} missing {fehlt} other {{source}}}",
     "hostFile": "Host-Datei",
@@ -7273,6 +7295,7 @@
     "extensionSettingChip": "Erweiterungseinstellung",
     "managedByExtensionSetting": "Wird über eine Einstellung der Erweiterung gesetzt, nicht in diesem Formular: Der Wert wird beim Installieren oder Aktualisieren der Erweiterung festgelegt.",
     "controlledByTheHostConfig": "Wird durch die Host-Konfigurationsdatei gesteuert. Entfernen Sie die Überschreibung auf dem Host, aktualisieren Sie und speichern Sie dann.",
+    "controlledByOsmGrant": "Die Overpass-Freigabe legt diesen Wert fest. Ändere ihn unter Einstellungen → Karte → OSM-Abfragen und wende die Dienstkonfiguration erneut an.",
     "controlledByTheHostEnvironment": "Wird durch die Host-Umgebung gesteuert. Entfernen Sie die Überschreibung, aktualisieren Sie und speichern Sie dann.",
     "controlledByHostVariable": "Wird durch die Host-Umgebung gesteuert ({envVar}). Entfernen Sie die Überschreibung, aktualisieren Sie und speichern Sie dann.",
     "json": "JSON",
@@ -7430,7 +7453,6 @@
       "overture_pull": "Overture-Daten herunterladen",
       "overture_sync": "Overture synchronisieren",
       "platform_apply": "Plattformkonfiguration anwenden",
-      "release_clear": "Release-Festlegung aufheben",
       "search_index_build": "Suchindex erstellen",
       "service_apply": "Dienstkonfiguration anwenden",
       "service_batch_run": "Aktion für mehrere Dienste",
@@ -7658,8 +7680,7 @@
       "manifest": "Manifest: {digest}",
       "incompatibleExtensions": "Nach diesem Update deaktiviert OpenMapX {count, plural, one {# Erweiterung} other {# Erweiterungen}}, die diese Version nicht ausführen kann: {names}. Aktualisieren oder entfernen Sie sie vorher, oder fahren Sie fort und aktualisieren Sie sie, sobald kompatible Versionen verfügbar sind.",
       "extensionCompatibilityUnknown": "Dieser Build gibt nicht an, welche Erweiterungsversionen er unterstützt. OpenMapX kann Ihre installierten Erweiterungen daher nicht vorab prüfen. Erweiterungen, die er nicht ausführen kann, werden nach dem Update deaktiviert; es wird nichts gelöscht.",
-      "releaseSelectionHelp": "Die Prüfung liest das Manifest ohne Downloads von Images oder Neustarts. Das Update lädt genau diese Version, bevor Container ersetzt werden. Das Aufheben der Festlegung ändert weder den Kanal noch laufende Container. Die nächste Konfigurationsänderung kann wieder die Version des Kanals verwenden.",
-      "clearPin": "Release-Festlegung aufheben",
+      "releaseSelectionHelp": "Die Prüfung liest das Manifest ohne Downloads von Images oder Neustarts. Das Update lädt genau diese Version, bevor Container ersetzt werden.",
       "hostUpdateRequiredTitle": "Hostaktualisierung erforderlich",
       "hostUpdateRequired": "{cause, select, true {Der Operations-Agent konnte nicht über das Verwaltungspanel aktualisiert werden. Der bisherige Agent läuft weiter.} other {Der Operations-Agent oder sein Sicherungshelfer konnte für dieses Release nicht überprüft werden. Die Aktualisierung über das Verwaltungspanel ist gesperrt.}} Prüfen Sie die Aktivität und die Seite „Systemzustand“ und folgen Sie dann der Anleitung zur Hostwiederherstellung. Beheben Sie die fehlgeschlagene Voraussetzung, bevor Sie diesen Kandidaten erneut anwenden; ein erneuter Versuch über die CLI repariert den Host nicht.",
       "inspectActivity": "Aktivität prüfen",
@@ -7680,19 +7701,13 @@
       "status": "Status",
       "imageIdentity": "{id} · {state, select, running {läuft} stopped {gestoppt} created {erstellt} restarting {startet neu} paused {pausiert} unknown {unbekannt} other {{state}}}",
       "imageStatus": "{status, select, update_available {Aktualisierung verfügbar} up_to_date {Aktuell} not_running {Läuft nicht} other {Unbekannt}}",
-      "clearPinTitle": "Release-Auswahl aufheben",
-      "clearPinBody": "Ausgewählte Festlegung {release} aufheben. Images, laufende Container, Release-Nachweise und der eingestellte Kanal bleiben unverändert. Das Aufheben wählt keine lokalen Images aus.",
-      "clearPinPending": "Schließen Sie eine ausstehende Aktualisierung des Datenmanagers ab, bevor Sie eine Release-Festlegung aufheben. Wenn sich die ausgewählte Festlegung ändert, prüfen Sie sie erneut.",
-      "clearConfirmation": "Bestätigung zum Aufheben",
-      "typePhrase": "{phrase} eingeben",
-      "clearPinConfirm": "Release-Festlegung aufheben",
       "applyRelease": "Geprüftes Release {release} anwenden. Manifest: {digest}",
       "applyOrder": "Images werden heruntergeladen, bevor Container ersetzt werden. Dienste werden in der Reihenfolge ihrer Abhängigkeiten aktualisiert, der Operations-Agent zuletzt. Aktualisierungen von API oder Proxy können diese Seite kurz unterbrechen; verbinden Sie sich erneut, um den ursprünglichen Auftrag zu verfolgen.",
       "createBackup": "Vor der Aktualisierung eine Sicherung erstellen (empfohlen)",
       "noBackupWarning": "Datenbankmigrationen lassen sich nicht zurücknehmen. Eine Aktualisierung ohne Sicherung schränkt die Wiederherstellung ein.",
       "typeToContinue": "Zum Fortfahren {phrase} eingeben",
       "updateApplication": "Anwendung aktualisieren",
-      "jobLabel": "{path, select, updates_check {Aktualisierungsprüfung} updates_apply {OpenMapX-Aktualisierung} updates_finish {Abschluss der Aktualisierung} updates_revert {Rückkehr zum vorherigen Release} converge {Anwenden der Konfiguration} other {Aufheben der Release-Festlegung}}",
+      "jobLabel": "{path, select, updates_check {Aktualisierungsprüfung} updates_apply {OpenMapX-Aktualisierung} updates_finish {Abschluss der Aktualisierung} updates_revert {Rückkehr zum vorherigen Release} converge {Anwenden der Konfiguration} other {Wartung}}",
       "lastCheck": "Letzte Prüfung: {at}, {outcome, select, succeeded {erfolgreich} failed {fehlgeschlagen} checking {läuft gerade} other {Ergebnis unbekannt}}",
       "lastCheckNone": "Letzte Prüfung: noch keine",
       "lastCheckUnreadable": "Letzte Prüfung: ihr Eintrag kann nicht gelesen werden",
@@ -7752,8 +7767,6 @@
       "jobQueued": "{label} eingereiht",
       "tooManyRequests": "Zu viele Anfragen",
       "queueFailed": "{label} konnte nicht eingereiht werden",
-      "originChanged": "Der API-Ursprung hat sich geändert; prüfen Sie die Release-Auswahl erneut",
-      "clearPinFailed": "Die Release-Festlegung konnte nicht aufgehoben werden",
       "notQueued": "{label} wurde nicht eingereiht",
       "rejection": "{message}. {hint, select, wait {Versuchen Sie es in etwa {seconds, plural, one {# Sekunde} other {# Sekunden}} erneut.} retry {Sie können es erneut versuchen.} busy {Versuchen Sie es erneut, wenn der laufende Vorgang abgeschlossen ist.} other {Prüfen Sie unten die Bereitschaft der Hoststeuerung und versuchen Sie es dann erneut.}}",
       "releaseDetails": "Manifest und Versionsbindung"

@@ -2,6 +2,10 @@ import { act, renderHook } from "@testing-library/react-native";
 import { Linking } from "react-native";
 import { useIncomingLinks } from "./useIncomingLinks";
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 const config = { webOrigin: "https://openmapx.com", scheme: "openmapx" };
 
 it("keeps the newest event over a delayed initial URL, and allows repeated warm requests", async () => {
@@ -51,4 +55,23 @@ it("ignores an initial URL that resolves after unmount", async () => {
   await hook.unmount();
   await act(async () => resolveInitial("geo:1,2"));
   expect(deliver).not.toHaveBeenCalled();
+});
+
+it("queues a cold map intent once, leaves the origin alone and handles End natively", async () => {
+  jest.spyOn(Linking, "getInitialURL").mockResolvedValue("openmapx://?query=cafe");
+  const deliver = jest.fn();
+  const confirmEnd = jest.fn();
+  const hook = await renderHook(() => useIncomingLinks(config, deliver, confirmEnd));
+  expect(deliver).not.toHaveBeenCalled();
+  hook.result.current.bridgeReady();
+  hook.result.current.bridgeReady();
+  hook.result.current.receive("https://evil.example/?query=cafe");
+  hook.result.current.receive("openmapx:///navigation/end?sessionId=s1");
+  hook.result.current.receive("openmapx://navigation/active");
+  expect(deliver.mock.calls).toEqual([
+    [{ kind: "map", query: "?query=cafe" }],
+    [{ kind: "active-navigation" }],
+  ]);
+  expect(confirmEnd).toHaveBeenCalledWith("s1");
+  await hook.unmount();
 });

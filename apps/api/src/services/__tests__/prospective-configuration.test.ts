@@ -12,6 +12,11 @@ vi.mock("../../db", () => ({
         const rows = () => {
           if (table.name === "service_config" && state.failService)
             throw new Error("synthetic unavailable service query");
+          if (table.name === "system_setting")
+            return [
+              { key: "osmQuery.primaryEngine", value: "overpass" },
+              { key: "osmQuery.allowPublicOverpass", value: false },
+            ];
           return table.name === "service_secret" ? state.vaultRows : [];
         };
         return {
@@ -30,6 +35,7 @@ vi.mock("../../db", () => ({
   },
 }));
 vi.mock("../../db/schema", () => ({
+  systemSetting: { name: "system_setting", key: "key", value: "value" },
   serviceConfig: { name: "service_config", serviceId: "service_id" },
   integrationConfig: { name: "integration_config" },
   serviceSecret: { name: "service_secret", serviceId: "service_id" },
@@ -130,5 +136,7 @@ it("preserves the agent-observed platform projection when collecting unrelated d
   const payload = await buildConfigurationInput(undefined, platform);
   expect(payload.domain).toBe("adopted.example.test");
   expect(payload.platform).toEqual(platform);
+  expect(payload.osmQueryPrimaryEngine).toBe("overpass");
+  expect(payload.osmQueryAllowPublicOverpass).toBe(false);
   expect(payload.serviceConfigs).toHaveLength(3);
 });

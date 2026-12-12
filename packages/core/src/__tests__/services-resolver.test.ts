@@ -92,6 +92,38 @@ describe("resolveRequirement", () => {
     expect(result.reason).toBe("no-providers");
   });
 
+  it("resolves a platform-ordered capability with several providers, ignoring bindings", () => {
+    const engines = [
+      svc("overpass", { provides: ["osm-query"] }),
+      svc("regol-server", { provides: ["osm-query"] }),
+    ];
+    for (const bindings of [undefined, new Map([["osm-query", "overpass"]])]) {
+      const result = resolveRequirement(engines, { capability: "osm-query" }, { bindings });
+      expect(result).toEqual({
+        satisfied: true,
+        match: { serviceId: "regol-server", source: "capability" },
+      });
+    }
+    expect(resolveRequirement([], { capability: "osm-query" }).reason).toBe("no-providers");
+  });
+
+  it("does not count an osm-query provider the engine state would never query", () => {
+    const community = { ...svc("community-osm", { provides: ["osm-query"] }), isBuiltIn: false };
+    const hostNetworked = svc("host-osm", {
+      provides: ["osm-query"],
+      container: { image: "t/host-osm", tag: "latest", expose: [80], networkMode: "host" },
+    });
+    expect(resolveRequirement([community, hostNetworked], { capability: "osm-query" })).toEqual({
+      satisfied: false,
+      reason: "no-providers",
+    });
+    expect(
+      resolveRequirement([community, svc("overpass", { provides: ["osm-query"] })], {
+        capability: "osm-query",
+      }).match?.serviceId,
+    ).toBe("overpass");
+  });
+
   it("treats Git URL as a service identifier (resolves by URL match)", () => {
     const community = svc("foo", { provides: [] });
     community.directory = "/tmp/.community/abc/foo";

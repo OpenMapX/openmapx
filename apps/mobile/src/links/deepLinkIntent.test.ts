@@ -1,9 +1,4 @@
-import {
-  coldStartUrl,
-  type DeepLinkConfig,
-  MAX_LINK_LENGTH,
-  parseDeepLinkIntent,
-} from "./deepLinkIntent";
+import { type DeepLinkConfig, MAX_LINK_LENGTH, parseDeepLinkIntent } from "./deepLinkIntent";
 
 const CONFIG: DeepLinkConfig = { webOrigin: "https://openmapx.com", scheme: "openmapx" };
 
@@ -120,27 +115,6 @@ describe("deep link fragments", () => {
 
   it("treats a fragment-only link as a plain map link", () => {
     expect(parse("openmapx://#navigation/active")).toEqual({ kind: "map", query: "" });
-  });
-});
-
-describe("coldStartUrl", () => {
-  it("builds from the compiled origin, not the inbound link", () => {
-    expect(coldStartUrl({ kind: "map", query: "?query=cafe" }, CONFIG)).toBe(
-      "https://openmapx.com/?query=cafe",
-    );
-  });
-
-  it("sends the active-navigation intent to the plain root", () => {
-    // The screen is chosen by a bridge message once the page is up, not by a URL
-    // the shell was handed.
-    expect(coldStartUrl({ kind: "active-navigation" }, CONFIG)).toBe("https://openmapx.com/");
-  });
-
-  it("cannot be made to carry a host from the link", () => {
-    const intent = parse("https://openmapx.com/?next=https://evil.example");
-
-    expect(intent).not.toBeNull();
-    expect(coldStartUrl(intent as never, CONFIG).startsWith("https://openmapx.com/")).toBe(true);
   });
 });
 

@@ -9,6 +9,7 @@
     "build": "node ../../scripts/build-runtime-bundles.mjs data-manager",
     "start": "node dist/supervisor.mjs",
     "check-types": "tsc --noEmit",
+    "qualify:planet": "tsx scripts/qualify-planet.ts",
     "bench:live-writer": "tsx scripts/bench-live-writer.ts"
   },
   "dependencies": {

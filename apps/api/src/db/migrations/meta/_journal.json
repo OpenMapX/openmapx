@@ -36,6 +36,20 @@
       "when": 1797071026990,
       "tag": "0004_extension_publisher",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797073981366,
+      "tag": "0005_osm_query_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797084182163,
+      "tag": "0006_retire_release_pin_job",
+      "breakpoints": true
     }
   ]
 }

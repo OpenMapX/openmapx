@@ -10,22 +10,16 @@ import LinearProgress from "@mui/material/LinearProgress";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
-import { createApiClient } from "@openmapx/core";
 import * as sdk from "@openmapx/core/api-admin-sdk";
 import type { NotablePlacesStatus } from "@openmapx/core/api-contracts";
-import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useMemo, useState } from "react";
+
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { adminJobHref } from "@/lib/admin/adminJobNavigation";
 import { adminErrorText } from "@/lib/admin/adminRequestError";
-import { SERVICE_READ_TIMEOUT_MS } from "@/lib/admin/serviceAdmin";
-import { useServiceJobRegistration } from "@/lib/admin/serviceAdminJobs";
-import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
-import { runAdminOperation } from "../operations/adminOperationsApi";
-import { useAdminToast } from "../shared/AdminToast";
 import { ConfirmDialog } from "../shared/ConfirmDialog";
+import { useIndexBuild, useIndexStatus } from "./useIndexMaintenance";
 
 export type { NotablePlacesStatus };
 
@@ -44,51 +38,16 @@ export function NotablePlacesMaintenance({ apiUrl }: { apiUrl: string }) {
 function NotablePlacesMaintenanceView({ apiUrl }: { apiUrl: string }) {
   const t = useTranslations("adminServices");
   const format = useAdminFormat();
-  const showToast = useAdminToast();
-  const [lastAcceptedJobId, setLastAcceptedJobId] = useState<string | null>(null);
-  const register = useServiceJobRegistration();
-  const client = useMemo(
-    () => createApiClient({ baseUrl: apiUrl, credentials: "include" }),
-    [apiUrl],
-  );
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const statusQuery = useQuery<NotablePlacesStatus | null>({
-    queryKey: notablePlacesStatusQueryKey(apiUrl),
-    queryFn: async ({ signal }) => {
-      const response = await sdk.getApiDataManagerNotablePlacesStatus({
-        client,
-        signal,
-        timeoutMs: SERVICE_READ_TIMEOUT_MS,
-      });
-      if (response.status === 404) return null;
-      return sdk.unwrapAdminResponse(response);
-    },
-    refetchInterval: (query) => (query.state.data?.building ? 10_000 : 60_000),
-  });
+  const key = notablePlacesStatusQueryKey(apiUrl);
+  const { client, statusQuery } = useIndexStatus(key, sdk.getApiDataManagerNotablePlacesStatus);
   const status = statusQuery.data;
-  const owner = useAdminMutationOwner(client, String(confirmOpen));
-  const operation = useMutation({
-    retry: false,
-    mutationFn: async () => {
-      const execution = owner;
-      const effect = {
-        kind: "operations",
-        refreshKeys: [notablePlacesStatusQueryKey(apiUrl)],
-      } as const;
-      try {
-        const jobId = await runAdminOperation(client, "notable-places-build", {});
-        register({ client, apiUrl, jobId, effect });
-        if (execution.active) setLastAcceptedJobId(jobId);
-        if (execution.active) {
-          showToast(t("notablePlacesBuildQueued", { jobId }));
-          setConfirmOpen(false);
-        }
-      } catch (error) {
-        if (execution.active) showToast(adminErrorText(error, t("operationFailed")), "error");
-        throw error;
-      }
-    },
-  });
+  const { operation, lastAcceptedJobId, confirmOpen, setConfirmOpen } = useIndexBuild(
+    client,
+    key,
+    { kind: "notable-places-build" },
+    (jobId) => t("notablePlacesBuildQueued", { jobId }),
+    t("operationFailed"),
+  );
 
   return (
     <Paper component="section" variant="outlined" sx={{ p: 2 }}>

@@ -10,6 +10,8 @@ export interface AdministrativeConfigurationReadContext {
   readonly services: readonly ReturnType<ReturnType<typeof getServiceRegistry>["list"]>[number][];
   readonly integrations: readonly ReturnType<typeof getAllIntegrations>[number][];
   readonly env: Readonly<NodeJS.ProcessEnv>;
+  readonly osmQueryAllowPublicOverpass?: boolean;
+  readonly osmQueryPrimaryEngine?: "auto" | "regol-server" | "overpass";
   readonly serviceRows: readonly (typeof schema.serviceConfig.$inferSelect)[];
   readonly integrationRows: readonly (typeof schema.integrationConfig.$inferSelect)[];
   readonly serviceSecretRows: readonly (typeof schema.serviceSecret.$inferSelect)[];

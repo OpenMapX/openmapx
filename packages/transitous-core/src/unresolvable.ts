@@ -72,7 +72,7 @@ function markSourcesSkipById(
 
 export interface PruneUnresolvableSourcesOptions {
   catalogDir: string;
-  /** Region globs scoping the check; mirror gen-motis-config's own scope. */
+  /** Region globs scoping the check; mirror gen-full-config's own scope. */
   countries: string[];
   /**
    * Runs upstream's import-only config generation over `countries` and rejects
@@ -122,7 +122,7 @@ export async function pruneUnresolvableSources(
       const ids = parseUnresolvableIds(resolveErrorText(err));
       if (ids.length === 0) {
         opts.logger.warn(
-          "transitous: resolution pre-check failed for a non-resolution reason; deferring to gen-motis-config",
+          "transitous: resolution pre-check failed for a non-resolution reason; deferring to gen-full-config",
         );
         return skipped;
       }
@@ -141,7 +141,7 @@ export async function pruneUnresolvableSources(
     }
   }
   opts.logger.warn(
-    `transitous: resolution pre-check hit the ${cap}-iteration cap; deferring remaining failures to gen-motis-config`,
+    `transitous: resolution pre-check hit the ${cap}-iteration cap; deferring remaining failures to gen-full-config`,
   );
   return skipped;
 }

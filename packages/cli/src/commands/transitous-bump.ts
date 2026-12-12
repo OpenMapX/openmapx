@@ -1,50 +1,16 @@
 import { createInterface } from "node:readline/promises";
 import { readCatalogPinSet } from "@openmapx/core/catalog-pins";
-import type { GbfsCatalogLock, TransitousLock } from "@openmapx/core/catalog-pins/types";
 import {
   DEFAULT_CATALOG_BRANCH,
   transitBumpResultSchema,
 } from "@openmapx/core/data-manager-contracts";
 import * as dm from "@openmapx/core/data-manager-sdk";
-import { diffCatalogFeeds, parseRefShaPair } from "@openmapx/transitous-core";
 import type { Command } from "commander";
 import { cliDataManagerToken } from "../lib/data-manager-token";
 import { dataManagerUrl } from "../lib/data-manager-url";
 import { cliAcquisitionOptions, constrainCliDataManagerTransport } from "../lib/execution-deadline";
 import { log } from "../lib/output";
 import { repoPaths } from "../lib/paths";
-
-export function combinedPinsAreCurrent(
-  transitous: TransitousLock | null,
-  gbfs: GbfsCatalogLock | null,
-  transitousSha: string,
-  gbfsCommit: string,
-): boolean {
-  return (
-    (transitous ? parseRefShaPair(transitous.ref).sha : null) === transitousSha &&
-    gbfs?.commit === gbfsCommit
-  );
-}
-
-export interface FeedFile {
-  sources?: Array<{ name?: string; license?: Record<string, unknown> }>;
-}
-
-export interface FeedDiffSummary {
-  addedRegions: string[];
-  removedRegions: string[];
-  modifiedRegions: string[];
-  addedSources: number;
-  removedSources: number;
-  licenseChanges: Array<{ region: string; source: string }>;
-}
-
-export function diffFeedFiles(
-  oldFeeds: Map<string, FeedFile>,
-  newFeeds: Map<string, FeedFile>,
-): FeedDiffSummary {
-  return diffCatalogFeeds(oldFeeds, newFeeds);
-}
 
 async function promptConfirm(question: string): Promise<boolean> {
   if (!process.stdin.isTTY) {

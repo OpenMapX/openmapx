@@ -1,4 +1,4 @@
-import { createPlace, fetchJson, USER_AGENT } from "@openmapx/core";
+import { createPlace, getOsmQueryEngineState, overpassQuery, USER_AGENT } from "@openmapx/core";
 import {
   captureCacheWriter,
   dataSourceToAttribution,
@@ -21,6 +21,7 @@ import {
 } from "@openmapx/noaa-coops-data";
 import { registerPlaceResolver } from "@openmapx/place-ids";
 import manifest from "./manifest.json";
+import { buildHarborFacilitiesQuery } from "./query.js";
 import {
   dedupTideStations,
   loadAllTideStations,
@@ -248,7 +249,7 @@ async function fetchHarborSurroundings(
   // Facilities + nearest-tide-station lookups run in parallel — the
   // station catalog is Redis-cached for a week so the second leg is cheap.
   const [facilities, tide] = await Promise.all([
-    fetchHarborFacilities(ctx, lat, lng),
+    fetchHarborFacilities(lat, lng),
     (async (): Promise<{ station: HarborSurroundings["nearestTideStation"]; ok: boolean }> => {
       try {
         const credits = stationContributors("noaa");
@@ -279,33 +280,19 @@ async function fetchHarborSurroundings(
 
 /** Seamark facilities around a position, or `null` when the Overpass lookup failed. */
 async function fetchHarborFacilities(
-  ctx: IntegrationContext,
   lat: number,
   lng: number,
 ): Promise<HarborDetail["facilities"] | null> {
-  const overpass = ctx.getRequiredService("overpass");
-  if (!overpass) return [];
-
-  const query = `[out:json][timeout:15];
-(
-  node["seamark:type"="small_craft_facility"](around:500,${lat},${lng});
-  node["seamark:type"="berth"](around:500,${lat},${lng});
-  node["seamark:type"="mooring"](around:500,${lat},${lng});
-  node["seamark:type"="bunker_station"](around:500,${lat},${lng});
-  node["amenity"="fuel"]["seamark:type"](around:500,${lat},${lng});
-);
-out body;`;
-
-  const upstream = overpass.url.endsWith("/interpreter")
-    ? overpass.url
-    : `${overpass.url.replace(/\/$/, "")}/api/interpreter`;
-
-  const data = await fetchJson<OverpassResponse>(upstream, {
-    timeoutMs: FETCH_TIMEOUT_MS,
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    nullOnError: true,
-    init: { method: "POST", body: `data=${encodeURIComponent(query)}` },
-  });
+  const { engines, selectionVerified } = getOsmQueryEngineState();
+  // Only confirmed absence is a complete answer worth caching for a day.
+  if (engines.length === 0) return selectionVerified ? [] : null;
+  const query = buildHarborFacilitiesQuery(lat, lng);
+  let data: OverpassResponse;
+  try {
+    data = await overpassQuery(query, { localOnly: true });
+  } catch {
+    return null;
+  }
   // Overpass reports a timeout or memory limit with a 200 and a `remark`, over
   // elements that may be cut short: no answer.
   if (!data || data.remark) return null;

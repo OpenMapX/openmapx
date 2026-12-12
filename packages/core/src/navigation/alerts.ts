@@ -1,3 +1,4 @@
+import type { ContributingRecord } from "@openmapx/mobility-core/contributors";
 import type { LngLat } from "../types/geometry";
 
 /**
@@ -17,7 +18,7 @@ export type RoadAlertType =
   | "traffic_calming"
   | "tunnel";
 
-export interface RoadAlert {
+export interface RoadAlert extends ContributingRecord {
   /** Stable de-dup / single-fire key. */
   id: string;
   type: RoadAlertType;

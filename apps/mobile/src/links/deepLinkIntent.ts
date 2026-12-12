@@ -139,21 +139,6 @@ function normalisePath(path: string): string {
   return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
 }
 
-/**
- * The URL the WebView is actually pointed at for a cold start.
- *
- * Built from the compiled origin plus the validated query, never from the
- * inbound link's own string — so even a link that parsed cannot contribute a
- * host, a port, a path, or a fragment.
- */
-export function coldStartUrl(intent: DeepLinkIntent, config: DeepLinkConfig): string {
-  const base = new URL(config.webOrigin);
-  base.pathname = "/";
-  base.search = intent.kind === "map" ? intent.query : "";
-  base.hash = "";
-  return base.toString();
-}
-
 /** Android map intents carry location data, never an origin or a screen path. */
 function parseGeoLink(url: URL): DeepLinkIntent | null {
   if (url.host || url.hash) return null;

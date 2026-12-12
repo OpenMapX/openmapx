@@ -5,6 +5,7 @@ import {
   createReadStream,
   fstatSync,
   fsyncSync,
+  lstatSync,
   mkdirSync,
   openSync,
   statfsSync,
@@ -43,11 +44,8 @@ import {
   type StageClaimIdentity,
   type StageClaimSettlement,
   type StageInspectionBinding,
-  stageClaimSettlementSchema,
-  stageInspectionBindingSchema,
   type TransferPurpose,
   type TransferStage,
-  transferStageSchema,
 } from "@openmapx/core/ops";
 import {
   assertIntegrationPublicationJournal,
@@ -75,79 +73,22 @@ import {
 } from "../standalone-integration-records";
 import { acquireArtifactByteOwner } from "./byte-owner";
 import { inspectStageCleanup, removeStageCleanup } from "./cleanup";
-import { ArtifactTransferError } from "./errors";
+import { ArtifactTransferError, absent, failed } from "./errors";
 import {
   type ArtifactTransferPolicy,
   DEFAULT_TRANSFER_POLICY,
   purposeByteLimit,
   transferPolicyRevision,
 } from "./policy";
+import { claimedFileBytes, contentIdentity, same, verifyStageContent } from "./stage-content";
+import {
+  canReleaseStage,
+  failedStageAfterLease,
+  REPLAY_RETENTION_MS,
+} from "./stage-reconciliation";
+import { type Meta, StageRecords } from "./stage-records";
 
-/** A consumer borrows the already-open descriptor; destroying its stream must
- * not close the descriptor before the store's final identity verification. */
-async function* claimedFileBytes(file: FileHandle, signal: AbortSignal, bytes: number) {
-  let position = 0;
-  for (;;) {
-    signal.throwIfAborted();
-    const buffer = Buffer.alloc(64 * 1024),
-      { bytesRead } = await file.read(buffer, 0, buffer.length, position);
-    if (!bytesRead) break;
-    position += bytesRead;
-    if (position > bytes) failed(409, "Artifact consumer exceeded its immutable byte count");
-    yield buffer.subarray(0, bytesRead);
-  }
-  if (position !== bytes) failed(409, "Artifact consumer byte count changed");
-}
 const id = z.uuid();
-const integrationClaimRecordSchema = z.strictObject({
-  claim: artifactStageClaimSchema,
-  settlement: stageClaimSettlementSchema.nullable(),
-  preparation: z.record(z.string(), z.unknown()).nullable(),
-  transactionId: z.uuid().nullable(),
-});
-const metaSchema = z.strictObject({
-  stage: transferStageSchema,
-  ownerId: z.string().min(1).max(128),
-  operationKey: z.string().regex(/^opk1_[A-Za-z0-9_-]{16,64}$/),
-  createdAt: z.number().safe().int(),
-  policyRevision: z.string().regex(/^[a-f0-9]{64}$/),
-  declaredBytes: z.number().safe().int().nonnegative().nullable(),
-  expectedSha256: z
-    .string()
-    .regex(/^[a-f0-9]{64}$/)
-    .nullable(),
-  reservedBytes: z.number().safe().int().nonnegative(),
-  directory: z.strictObject({ dev: z.string(), ino: z.string() }),
-  content: z
-    .strictObject({
-      dev: z.string(),
-      ino: z.string(),
-      size: z.string(),
-      mtimeNs: z.string(),
-      ctimeNs: z.string(),
-    })
-    .nullable(),
-  integrationInspection: stageInspectionBindingSchema.nullable().default(null),
-  importPreview: z
-    .strictObject({
-      preview: artifactImportPreviewSchema,
-      targetFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
-      preparationId: z.uuid(),
-    })
-    .nullable()
-    .default(null),
-  claims: z.array(integrationClaimRecordSchema).max(8).default([]),
-  attempts: z
-    .array(
-      z.strictObject({
-        attemptId: z.uuid(),
-        openedAt: z.number().int().safe(),
-        deadlineAt: z.number().int().safe(),
-      }),
-    )
-    .max(32),
-});
-type Meta = z.infer<typeof metaSchema>;
 type StreamInput = {
   stageId: string;
   ownerId: string;
@@ -156,25 +97,13 @@ type StreamInput = {
   deadlineAt: number;
   signal?: AbortSignal;
 };
-function failed(
-  status: ConstructorParameters<typeof ArtifactTransferError>[0],
-  message: string,
-): never {
-  throw new ArtifactTransferError(status, message);
-}
-function absent(error: unknown) {
-  return (error as NodeJS.ErrnoException).code === "ENOENT";
-}
-function same(a: { dev: string; ino: string }, b: { dev: bigint; ino: bigint }) {
-  return a.dev === String(b.dev) && a.ino === String(b.ino);
-}
-
 /** One filesystem store for metadata, reservations and body ownership. Public IDs never become paths without UUID validation. */
 export class ArtifactTransferStore {
   readonly policy: ArtifactTransferPolicy;
   readonly revision: string;
   private readonly data: AnchoredDirectory;
   private readonly records: AnchoredDirectory;
+  private readonly stages: StageRecords;
   private readonly integrationRecords: AnchoredDirectory;
   private readonly byteOwners: AnchoredDirectory;
   private readonly byteOperations = new Set<Promise<void>>();
@@ -208,6 +137,7 @@ export class ArtifactTransferStore {
     mkdirSync(options.privateRoot, { recursive: true, mode: 0o700 });
     this.data = new AnchoredDirectory(options.dataRoot, undefined, true);
     this.records = new AnchoredDirectory(options.privateRoot, undefined, true);
+    this.stages = new StageRecords(this.records);
     this.integrationRecords = this.records.directory("integrations", true, true);
     this.byteOwners = this.records.directory("byte-owners", true, true);
     this.capacity =
@@ -226,7 +156,8 @@ export class ArtifactTransferStore {
     return this.streams.size + this.purposeOwners.size;
   }
   close() {
-    if (this.streams.size || this.purposeOwners.size) throw Error("Transfer streams still owned");
+    if (this.streams.size || this.purposeOwners.size || this.byteOperations.size)
+      throw Error("Transfer streams still owned");
     for (const journal of this.integrationJournals.values())
       closeIntegrationPublicationJournal(journal);
     this.integrationJournals.clear();
@@ -269,9 +200,13 @@ export class ArtifactTransferStore {
       entry.controller.abort(new ArtifactTransferError(503, "Artifact byte stream is closing"));
     await Promise.all([...owned.map((entry) => entry.closed), ...this.byteOperations]);
   }
-  private async withByteOwner<T>(stageId: string, run: () => Promise<T>): Promise<T> {
+  private async withByteOwner<T>(
+    stageId: string,
+    run: () => Promise<T> | T,
+    purpose: "stream" | "cleanup" = "stream",
+  ): Promise<T> {
     id.parse(stageId);
-    this.admit();
+    if (purpose === "stream") this.admit();
     let done!: () => void;
     const pending = new Promise<void>((resolve) => {
       done = resolve;
@@ -280,6 +215,7 @@ export class ArtifactTransferStore {
     let owner: Awaited<ReturnType<typeof acquireArtifactByteOwner>> = null;
     try {
       owner = await acquireArtifactByteOwner(this.byteOwners.name(stageId));
+      this.byteOwners.check();
       return await run();
     } finally {
       try {
@@ -290,44 +226,6 @@ export class ArtifactTransferStore {
       }
     }
   }
-  private lock<T>(run: () => T): T {
-    let guard: AnchoredDirectory;
-    try {
-      mkdirSync(this.records.name("writer"), { mode: 0o700 });
-      guard = this.records.directory("writer");
-    } catch {
-      failed(503, "Artifact transfer state is busy or unavailable");
-    }
-    try {
-      return run();
-    } finally {
-      const stat = { dev: String(guard.stat.dev), ino: String(guard.stat.ino) };
-      guard.close();
-      this.records.removeDirectory("writer", stat);
-    }
-  }
-  private load(stageId: string): Meta {
-    id.parse(stageId);
-    try {
-      const meta = metaSchema.parse(
-        JSON.parse(this.records.read(`${stageId}.json`, 30000).toString("utf8")),
-      );
-      if (meta.stage.stageId !== stageId) throw Error("Stage identity changed");
-      return meta;
-    } catch (error) {
-      if (absent(error)) failed(404, "Artifact stage not found");
-      throw error;
-    }
-  }
-  private save(meta: Meta) {
-    this.records.write(`${meta.stage.stageId}.json`, canonicalJson(metaSchema.parse(meta)));
-  }
-  private all(): Meta[] {
-    return this.records
-      .listBounded(10005)
-      .filter((name) => /^[a-f0-9-]{36}\.json$/.test(name))
-      .map((name) => this.load(name.slice(0, -5)));
-  }
   private directory(meta: Meta): AnchoredDirectory {
     const directory = this.data.directory(meta.stage.stageId, false, true);
     if (!same(meta.directory, directory.stat)) {
@@ -337,7 +235,7 @@ export class ArtifactTransferStore {
     return directory;
   }
   private owned(stageId: string, ownerId: string, purpose?: TransferPurpose): Meta {
-    const meta = this.load(stageId);
+    const meta = this.stages.load(stageId);
     if (meta.ownerId !== ownerId || (purpose !== undefined && meta.stage.purpose !== purpose))
       failed(404, "Artifact stage not found");
     const directory = this.directory(meta);
@@ -355,17 +253,24 @@ export class ArtifactTransferStore {
     if (meta.policyRevision !== this.revision)
       failed(409, "Artifact transfer policy changed; create a new stage");
   }
-  private checkCapacity(additional: number, records = this.all()) {
+  private checkCapacity(
+    additional: number,
+    records = this.stages.all(),
+    progress?: Pick<TransferStage, "stageId" | "bytes">,
+  ) {
     let available: { bytes: number; inodes: number };
     try {
       available = this.capacity();
     } catch {
       failed(507, "Artifact transfer free capacity is unavailable");
     }
-    const pending = records.reduce(
-      (sum, m) => sum + Math.max(0, m.reservedBytes - m.stage.bytes),
-      0,
-    );
+    // Other admissions conservatively see the last persisted progress. The
+    // byte owner can account for all bytes already reflected in free space.
+    const pending = records.reduce((sum, record) => {
+      const bytes =
+        progress?.stageId === record.stage.stageId ? progress.bytes : record.stage.bytes;
+      return sum + Math.max(0, record.reservedBytes - bytes);
+    }, 0);
     const headroom = Math.max(1024 ** 3, Math.ceil(additional * 0.05));
     if (
       !Number.isSafeInteger(available.bytes) ||
@@ -381,7 +286,9 @@ export class ArtifactTransferStore {
       failed(507, "Artifact stage quota exceeded");
   }
   async reservedBytes() {
-    return this.lock(() => this.all().reduce((sum, m) => sum + m.reservedBytes, 0));
+    return this.stages.withWriter(() =>
+      this.stages.all().reduce((sum, m) => sum + m.reservedBytes, 0),
+    );
   }
   async transferCapabilities() {
     let freeBytes: number | null = null,
@@ -407,8 +314,8 @@ export class ArtifactTransferStore {
   async createStage(raw: CreateTransferStage): Promise<TransferStage> {
     const input = createTransferStageSchema.parse(raw);
     this.admit();
-    return this.lock(() => {
-      const records = this.all();
+    return this.stages.withWriter(() => {
+      const records = this.stages.all();
       const existing = records.find(
         (m) => m.ownerId === input.ownerId && m.operationKey === input.operationKey,
       );
@@ -447,7 +354,7 @@ export class ArtifactTransferStore {
       };
       const directory = this.data.directory(stage.stageId, true, true);
       try {
-        this.save({
+        this.stages.save({
           stage,
           ownerId: input.ownerId,
           operationKey: input.operationKey,
@@ -474,11 +381,14 @@ export class ArtifactTransferStore {
     ownerId: string;
     purpose: TransferPurpose;
   }): Promise<TransferStage> {
-    return this.lock(() => this.owned(input.stageId, input.ownerId, input.purpose).stage);
+    return this.stages.withWriter(
+      () => this.owned(input.stageId, input.ownerId, input.purpose).stage,
+    );
   }
   async listStages(input: { ownerId: string; limit: number; offset: number }) {
-    return this.lock(() => {
-      const records = this.all()
+    return this.stages.withWriter(() => {
+      const records = this.stages
+        .all()
         .filter((m) => m.ownerId === input.ownerId && m.stage.cleanup !== "complete")
         .sort((a, b) => b.createdAt - a.createdAt);
       return {
@@ -490,221 +400,152 @@ export class ArtifactTransferStore {
     });
   }
   async deleteStage(input: { stageId: string; ownerId: string }): Promise<void> {
-    return this.cleanupStage(input, "expired");
+    // Authorize before opening an owner file, then re-read under both locks.
+    // Cleanup remains available while new byte admissions are draining.
+    this.stages.withWriter(() => this.owned(input.stageId, input.ownerId));
+    await this.withByteOwner(
+      input.stageId,
+      () =>
+        this.stages.withWriter(() => {
+          this.cleanupStage(this.owned(input.stageId, input.ownerId), "expired");
+        }),
+      "cleanup",
+    );
   }
-  private async cleanupStage(
-    input: { stageId: string; ownerId: string },
-    terminalState: "expired" | "failed",
-  ): Promise<void> {
-    this.lock(() => {
-      const meta = this.owned(input.stageId, input.ownerId);
-      if (
-        meta.stage.state === "claimed" ||
-        meta.stage.state === "validating" ||
-        meta.stage.state === "uploading" ||
-        meta.claims.some(
-          (record) => !record.settlement || record.settlement.outcome === "unknown",
-        ) ||
-        this.streams.has(input.stageId)
-      )
-        failed(409, "Artifact stage is owned by unfinished work");
-      const dir = this.directory(meta);
-      try {
-        const roots = dir.listBounded(9);
-        for (const name of roots) {
-          if (name === "content") {
-            const current = dir.fileIdentity(name);
-            if (
-              !meta.content ||
-              current.dev !== meta.content.dev ||
-              current.ino !== meta.content.ino
-            )
-              failed(409, "Artifact cleanup content changed");
-            continue;
-          }
-          const record = meta.claims.find((entry) => name === `prepared-${entry.claim.claimId}`);
-          const original = z
-            .object({ directory: z.object({ dev: z.string(), ino: z.string() }) })
-            .safeParse(record?.preparation);
-          if (!record || record.claim.use !== "validate-build" || !original.success)
-            failed(409, "Unrecognized artifact stage content");
-          const child = dir.directory(name, false, true);
-          try {
-            if (!same(original.data.directory, child.stat))
-              failed(409, "Prepared cleanup root changed");
-          } finally {
-            child.close();
-          }
+  private locallyOwned(stageId: string) {
+    return this.streams.has(stageId) || this.purposeOwners.has(stageId);
+  }
+  /** The caller holds the byte lease and the synchronous metadata writer. */
+  private cleanupStage(meta: Meta, terminalState: "expired" | "failed") {
+    if (!canReleaseStage(meta, this.locallyOwned(meta.stage.stageId)))
+      failed(409, "Artifact stage is owned by unfinished work");
+    const dir = this.directory(meta);
+    try {
+      const roots = dir.listBounded(9);
+      for (const name of roots) {
+        if (name === "content") {
+          const current = dir.fileIdentity(name);
+          if (!meta.content || current.dev !== meta.content.dev || current.ino !== meta.content.ino)
+            failed(409, "Artifact cleanup content changed");
+          continue;
         }
-        const tree = inspectStageCleanup(dir, {
-          remaining: Math.min(
-            this.policy.maxEntries * Math.max(1, meta.claims.length) + 32,
-            Math.floor(this.policy.memoryBudgetBytes / 2048),
-          ),
-          maxDepth: this.policy.maxPathDepth + 3,
-        });
-        // Retain an authenticated cleanup intent before deletion. Failed cleanup
-        // keeps quota charged; a retry can remove only the remaining owned tree.
-        meta.stage.cleanup = "failed";
-        this.save(meta);
-        removeStageCleanup(dir, tree);
-        meta.stage.cleanup = "complete";
-        meta.stage.state = terminalState;
-        meta.reservedBytes = 0;
-        meta.content = null;
-        this.save(meta);
-      } catch (error) {
-        meta.stage.cleanup = "failed";
-        this.save(meta);
-        throw error;
-      } finally {
-        dir.close();
+        const record = meta.claims.find((entry) => name === `prepared-${entry.claim.claimId}`);
+        const original = z
+          .object({ directory: z.object({ dev: z.string(), ino: z.string() }) })
+          .safeParse(record?.preparation);
+        if (record?.claim.use !== "validate-build" || !original.success)
+          failed(409, "Unrecognized artifact stage content");
+        const child = dir.directory(name, false, true);
+        try {
+          if (!same(original.data.directory, child.stat))
+            failed(409, "Prepared cleanup root changed");
+        } finally {
+          child.close();
+        }
       }
-    });
+      const tree = inspectStageCleanup(dir, {
+        remaining: Math.min(
+          this.policy.maxEntries * Math.max(1, meta.claims.length) + 32,
+          Math.floor(this.policy.memoryBudgetBytes / 2048),
+        ),
+        maxDepth: this.policy.maxPathDepth + 3,
+      });
+      // Retain an authenticated cleanup intent before deletion. Failed cleanup
+      // keeps quota charged; a retry can remove only the remaining owned tree.
+      meta.stage.cleanup = "failed";
+      this.stages.save(meta);
+      removeStageCleanup(dir, tree);
+      meta.stage.cleanup = "complete";
+      meta.stage.state = terminalState;
+      meta.reservedBytes = 0;
+      meta.content = null;
+      this.stages.save(meta);
+    } catch (error) {
+      meta.stage.cleanup = "failed";
+      this.stages.save(meta);
+      throw error;
+    } finally {
+      dir.close();
+    }
   }
   /** Expiry never grants authority to terminate an owner or discard unknown
    * work. Purpose consumers must first settle their actual retained claims. */
   async reconcileTransferStages(input: { signal: AbortSignal }) {
     const summary = { expired: 0, removed: 0, cleanupFailed: 0 };
-    const stages = this.lock(() => {
-      const names = this.records
-        .listBounded(10005)
-        .filter((name) => /^[a-f0-9-]{36}\.json$/.test(name))
-        .sort();
-      let after = "";
-      try {
-        after = z
-          .strictObject({ after: z.string().max(64) })
-          .parse(JSON.parse(this.records.read("sweep-cursor.json", 1024).toString("utf8"))).after;
-      } catch (error) {
-        if (!absent(error)) throw error;
-      }
-      const ordered = [
-        ...names.filter((name) => name > after),
-        ...names.filter((name) => name <= after),
-      ].slice(0, 1000);
-      const entries = ordered.map((name) => this.load(name.slice(0, -5)));
-      this.records.write("sweep-cursor.json", JSON.stringify({ after: ordered.at(-1) ?? "" }));
-      return entries.map((meta) => ({
-        stageId: meta.stage.stageId,
-        ownerId: meta.ownerId,
-        expiresAt: meta.stage.expiresAt,
-        cleanup: meta.stage.cleanup,
-      }));
-    });
-    for (const stage of stages) {
+    for (const stage of this.stages.sweepCandidates()) {
       input.signal.throwIfAborted();
       if (stage.cleanup === "complete") {
-        if (this.now() >= Date.parse(stage.expiresAt) + 7 * 86400000)
-          this.lock(() => {
-            const meta = this.owned(stage.stageId, stage.ownerId);
+        if (this.now() >= Date.parse(stage.expiresAt) + REPLAY_RETENTION_MS)
+          this.stages.withWriter(() => {
+            // The previous sweep may have removed the empty directory and
+            // stopped before removing the byte owner and replay record.
+            const meta = this.stages.load(stage.stageId);
             if (
+              meta.ownerId !== stage.ownerId ||
+              this.now() < Date.parse(meta.stage.expiresAt) + REPLAY_RETENTION_MS ||
               meta.stage.cleanup !== "complete" ||
               meta.reservedBytes !== 0 ||
-              this.streams.has(stage.stageId) ||
-              meta.claims.some(
-                (entry) => !entry.settlement || entry.settlement.outcome === "unknown",
-              )
+              !canReleaseStage(meta, this.locallyOwned(stage.stageId))
             )
               return;
-            let dir: AnchoredDirectory | undefined;
-            try {
-              dir = this.directory(meta);
-              if (dir.listBounded(1).length) throw Error("Completed artifact stage is not empty");
-            } catch (error) {
-              if (!absent(error)) throw error;
-            } finally {
-              dir?.close();
+            // Only the child itself may already be gone. A missing root
+            // invalidates our authority to finish this sweep.
+            const name = this.data.name(stage.stageId);
+            this.byteOwners.check();
+            if (lstatSync(name, { throwIfNoEntry: false })) {
+              this.directory(meta).close();
+              this.data.removeDirectory(stage.stageId, meta.directory);
             }
-            if (dir) this.data.removeDirectory(stage.stageId, meta.directory);
+            this.data.check();
             // A completed stage cannot admit another stream. Its UUID is never
             // reused, and every original attempt has outlived its bounded clock.
-            try {
+            if (lstatSync(this.byteOwners.name(stage.stageId), { throwIfNoEntry: false })) {
               this.byteOwners.removeFile(stage.stageId);
-            } catch (error) {
-              if (!absent(error)) throw error;
             }
-            this.records.removeFile(`${stage.stageId}.json`);
+            this.byteOwners.check();
+            this.stages.remove(stage.stageId);
           });
         continue;
       }
-      // The Linux kernel lease proves the old byte owner has actually exited.
-      // Only a partial UPLOAD without any host-purpose claim is recoverable this
-      // way; downloads/exports and publication claims require their own proof.
+      if (this.locallyOwned(stage.stageId)) continue;
       if (
-        process.platform === "linux" &&
-        !this.streams.has(stage.stageId) &&
-        !this.purposeOwners.has(stage.stageId)
-      ) {
-        let owner: Awaited<ReturnType<typeof acquireArtifactByteOwner>> = null;
-        try {
-          owner = await acquireArtifactByteOwner(this.byteOwners.name(stage.stageId));
-          const orphan = this.lock(() => {
-            const meta = this.owned(stage.stageId, stage.ownerId);
-            if (
-              meta.stage.direction === "upload" &&
-              ["uploading", "failed"].includes(meta.stage.state) &&
-              !meta.claims.length &&
-              !this.streams.has(stage.stageId)
-            ) {
-              meta.stage.state = "failed";
-              this.save(meta);
-              return true;
-            }
-            const current = meta.claims.at(-1);
-            if (
-              meta.stage.purpose === "prepared-artifact" &&
-              ["validating", "failed"].includes(meta.stage.state) &&
-              current?.claim.use === "validate-build" &&
-              (!current.settlement || current.settlement.outcome === "failed") &&
-              !this.purposeOwners.has(stage.stageId) &&
-              meta.claims
-                .slice(0, -1)
-                .every((entry) => entry.settlement && entry.settlement.outcome !== "unknown")
-            ) {
-              // This fixed purpose can write only its private extraction tree.
-              // The whole validation method held the same kernel descriptor.
-              current.settlement = {
-                outcome: "failed",
-                receiptId: current.claim.identity.executionId,
-              };
-              meta.stage.state = "failed";
-              this.save(meta);
-              return true;
-            }
-            return false;
-          });
-          if (orphan) {
-            await this.cleanupStage(stage, "failed");
-            summary.removed++;
-            continue;
-          }
-        } catch {
-          /* A live or unverifiable kernel owner retains bytes and quota. */
-        } finally {
-          await owner?.release();
-        }
-      }
-      if (Date.parse(stage.expiresAt) > this.now()) continue;
-      // Reacquire and revalidate immediately before each deletion. No expiry
-      // snapshot or external execution status can substitute for purpose proof.
-      const eligible = this.lock(() => {
-        const meta = this.owned(stage.stageId, stage.ownerId);
-        return (
-          !["uploading", "validating", "claimed"].includes(meta.stage.state) &&
-          !this.streams.has(stage.stageId) &&
-          meta.claims.every(
-            (record) => record.settlement && record.settlement.outcome !== "unknown",
-          )
-        );
-      });
-      if (!eligible) continue;
-      summary.expired++;
+        Date.parse(stage.expiresAt) > this.now() &&
+        !(process.platform === "linux" && stage.mayNeedRecovery)
+      )
+        continue;
+
+      // A download remains ready while another process reads it. Hold the
+      // same exclusive lease through both orphan recovery and ordinary expiry.
+      let owner: Awaited<ReturnType<typeof acquireArtifactByteOwner>>;
       try {
-        await this.deleteStage(stage);
-        summary.removed++;
+        owner = await acquireArtifactByteOwner(this.byteOwners.name(stage.stageId));
       } catch {
-        summary.cleanupFailed++;
+        // A live or unverifiable kernel owner retains its bytes and quota.
+        continue;
+      }
+      try {
+        input.signal.throwIfAborted();
+        this.byteOwners.check();
+        this.stages.withWriter(() => {
+          const meta = this.owned(stage.stageId, stage.ownerId);
+          if (meta.stage.cleanup === "complete" || this.locallyOwned(stage.stageId)) return;
+          const orphan = owner && failedStageAfterLease(meta);
+          if (orphan) {
+            this.stages.save(orphan);
+          } else {
+            if (Date.parse(meta.stage.expiresAt) > this.now() || !canReleaseStage(meta, false))
+              return;
+            summary.expired++;
+          }
+          try {
+            this.cleanupStage(orphan ?? meta, orphan ? "failed" : "expired");
+            summary.removed++;
+          } catch {
+            summary.cleanupFailed++;
+          }
+        });
+      } finally {
+        await owner?.release();
       }
     }
     return summary;
@@ -715,7 +556,7 @@ export class ArtifactTransferStore {
     exporting = false,
   ): { meta: Meta; controller: AbortController; done: () => void; touch: () => void } {
     this.admit();
-    const meta = this.lock(() => {
+    const meta = this.stages.withWriter(() => {
       const meta = this.owned(input.stageId, input.ownerId, input.purpose);
       this.alive(meta);
       id.parse(input.attemptId);
@@ -749,7 +590,7 @@ export class ArtifactTransferStore {
         ),
       });
       if (upload) meta.stage.state = "uploading";
-      this.save(meta);
+      this.stages.save(meta);
       return meta;
     });
     const controller = new AbortController();
@@ -828,29 +669,33 @@ export class ArtifactTransferStore {
         failed(422, "Artifact length does not match admitted stage");
       const stageDir = this.directory(meta);
       dir = stageDir;
-      fd = openSync(
-        stageDir.name("content"),
-        C.O_WRONLY | C.O_CREAT | C.O_EXCL | C.O_NOFOLLOW,
-        0o600,
-      );
-      const opened = fstatSync(fd, { bigint: true });
-      meta.content = {
-        dev: String(opened.dev),
-        ino: String(opened.ino),
-        size: String(opened.size),
-        mtimeNs: String(opened.mtimeNs),
-        ctimeNs: String(opened.ctimeNs),
-      };
-      // The immutable upload proof is finalized only at EOF. Retain its inode
-      // now so a contained failed upload can clean only the file it created.
-      this.lock(() => this.save(meta));
+      // Acquire the writer before creating content. A competing writer must
+      // not strand an unrecorded inode that recovery cannot safely unlink.
+      fd = this.stages.withWriter(() => {
+        const descriptor = openSync(
+          stageDir.name("content"),
+          C.O_WRONLY | C.O_CREAT | C.O_EXCL | C.O_NOFOLLOW,
+          0o600,
+        );
+        try {
+          meta.content = contentIdentity(fstatSync(descriptor, { bigint: true }));
+          this.stages.save(meta);
+          return descriptor;
+        } catch (error) {
+          closeSync(descriptor);
+          throw error;
+        }
+      });
       reader = input.body.getReader();
       const hash = createHash("sha256");
-      let bytes = 0;
+      let bytes = 0,
+        persisted = 0,
+        lastProgress = 0;
       while (true) {
         lifetime.controller.signal.throwIfAborted();
         const part = await this.readChunk(reader, lifetime.controller.signal);
         if (part.done) break;
+        if (!part.value.byteLength) continue;
         if (part.value.byteLength > 8 * 1024 ** 2)
           failed(413, "Artifact stream chunk exceeds queue limit");
         const next = bytes + part.value.byteLength;
@@ -858,24 +703,40 @@ export class ArtifactTransferStore {
         if (!Number.isSafeInteger(next) || next > limit)
           failed(413, "Artifact stream exceeds admitted byte limit");
         if (next > meta.reservedBytes)
-          this.lock(() => {
-            const current = this.load(meta.stage.stageId);
+          this.stages.withWriter(() => {
+            const current = this.stages.load(meta.stage.stageId);
             const reserved = Math.min(limit, Math.ceil(next / 1024 ** 3) * 1024 ** 3);
-            this.checkCapacity(reserved - current.reservedBytes);
+            this.checkCapacity(reserved - current.reservedBytes, this.stages.all(), meta.stage);
             meta.reservedBytes = reserved;
             current.reservedBytes = reserved;
-            this.save(current);
+            this.stages.save(current);
           });
         let written = 0;
         while (written < part.value.byteLength)
           written += writeSync(fd, part.value, written, part.value.byteLength - written);
         hash.update(part.value);
+        // The byte lease already owns the full reservation. Persist the first
+        // progress, then at most 4 MiB or one second apart on Linux, so 64 KiB
+        // chunks need no per-chunk flock process. EOF and failures always save.
+        const now = this.now();
+        const checkpoint =
+          process.platform !== "linux" ||
+          persisted === 0 ||
+          next - persisted >= 4 * 1024 ** 2 ||
+          now - lastProgress >= 1000;
+        const progress = { stageId: meta.stage.stageId, bytes: next };
+        meta.stage.bytes = next;
+        if (checkpoint) {
+          this.stages.withWriter(() => {
+            this.checkCapacity(0, this.stages.all(), progress);
+            this.stages.save(meta);
+          });
+          persisted = next;
+          lastProgress = now;
+        } else {
+          this.checkCapacity(0, this.stages.observeCapacity(), progress);
+        }
         bytes = next;
-        meta.stage.bytes = bytes;
-        this.lock(() => {
-          this.checkCapacity(0);
-          this.save(meta);
-        });
         lifetime.touch();
       }
       lifetime.controller.signal.throwIfAborted();
@@ -888,27 +749,20 @@ export class ArtifactTransferStore {
       const stat = fstatSync(fd, { bigint: true });
       if (!stat.isFile() || stat.nlink !== 1n || stat.size !== BigInt(bytes))
         failed(409, "Artifact content changed");
-      meta.content = {
-        dev: String(stat.dev),
-        ino: String(stat.ino),
-        size: String(stat.size),
-        mtimeNs: String(stat.mtimeNs),
-        ctimeNs: String(stat.ctimeNs),
-      };
+      meta.content = contentIdentity(stat);
       meta.stage.sha256 = sha256;
       meta.stage.state = "uploaded";
       meta.reservedBytes = bytes;
-      this.lock(() => {
-        stageDir.check();
-        stageDir.fileIdentity("content");
-        this.save(meta);
+      this.stages.withWriter(() => {
+        verifyStageContent(stageDir, stat, meta.content, "Artifact upload content changed");
+        this.stages.save(meta);
       });
       complete = true;
       return meta.stage;
     } catch (error) {
       meta.stage.state = "failed";
       try {
-        this.lock(() => this.save(meta));
+        this.stages.withWriter(() => this.stages.save(meta));
       } catch {}
       throw error;
     } finally {
@@ -1016,7 +870,7 @@ export class ArtifactTransferStore {
       await Promise.all(work);
       signal.throwIfAborted();
       await assertArtifactTargetLeaseExecution(lease, context.execution);
-      return this.lock(() => {
+      return this.stages.withWriter(() => {
         const meta = this.owned(stage.stageId, operation.ownerId, "prepared-artifact");
         if (meta.stage.state !== "uploaded" || !meta.stage.sha256)
           failed(409, "Export bytes are not finalized");
@@ -1024,7 +878,7 @@ export class ArtifactTransferStore {
         meta.stage.expiresAt = new Date(
           Math.min(Date.parse(meta.stage.expiresAt), this.now() + this.policy.downloadRetentionMs),
         ).toISOString();
-        this.save(meta);
+        this.stages.save(meta);
         return {
           stageId: meta.stage.stageId,
           sha256: meta.stage.sha256,
@@ -1036,11 +890,11 @@ export class ArtifactTransferStore {
       abort.abort(error);
       target.destroy(error instanceof Error ? error : new Error("Prepared export failed"));
       await Promise.allSettled(work);
-      this.lock(() => {
+      this.stages.withWriter(() => {
         const meta = this.owned(stage.stageId, operation.ownerId, "prepared-artifact");
         if (meta.stage.state !== "ready") {
           meta.stage.state = "failed";
-          this.save(meta);
+          this.stages.save(meta);
         }
       });
       throw error;
@@ -1089,16 +943,7 @@ export class ArtifactTransferStore {
       dir = this.directory(lifetime.meta);
       file = await open(dir.name("content"), C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK);
       const stat = await file.stat({ bigint: true });
-      if (
-        !lifetime.meta.content ||
-        !stat.isFile() ||
-        stat.nlink !== 1n ||
-        !same(lifetime.meta.content, stat) ||
-        String(stat.size) !== lifetime.meta.content.size ||
-        String(stat.mtimeNs) !== lifetime.meta.content.mtimeNs ||
-        String(stat.ctimeNs) !== lifetime.meta.content.ctimeNs
-      )
-        failed(409, "Artifact content changed");
+      verifyStageContent(dir, stat, lifetime.meta.content, "Artifact content changed");
       const source = createReadStream("", {
         fd: file.fd,
         autoClose: false,
@@ -1146,13 +991,12 @@ export class ArtifactTransferStore {
       lifetime.controller.signal.throwIfAborted();
       if (!eof) failed(409, "Artifact download consumer did not complete");
       const after = await file.stat({ bigint: true });
-      if (
-        after.size !== stat.size ||
-        after.mtimeNs !== stat.mtimeNs ||
-        after.ctimeNs !== stat.ctimeNs
-      )
-        failed(409, "Artifact content changed during download");
-      dir.check();
+      verifyStageContent(
+        dir,
+        after,
+        lifetime.meta.content,
+        "Artifact content changed during download",
+      );
       return result;
     } finally {
       try {
@@ -1169,7 +1013,7 @@ export class ArtifactTransferStore {
     // Fixed upper bound for the offline MOTIS producer and its separate proxy
     // consumer copy. No request may choose or reduce this reservation.
     const allowance = 64 * 1024 * 1024;
-    return this.lock(() => {
+    return this.stages.withWriter(() => {
       const meta = this.owned(input.stageId, input.ownerId, "prepared-artifact");
       if (!["ready", "claimed"].includes(meta.stage.state)) failed(409, "Validated stage required");
       const preparation = [...meta.claims]
@@ -1184,7 +1028,7 @@ export class ArtifactTransferStore {
         meta.stage.bytes + preparation.expandedBytes + this.policy.maxManifestBytes + allowance;
       this.checkCapacity(Math.max(0, required - meta.reservedBytes));
       meta.reservedBytes = Math.max(required, meta.reservedBytes);
-      this.save(meta);
+      this.stages.save(meta);
     });
   }
   async withPreparedArtifact<T>(
@@ -1196,7 +1040,9 @@ export class ArtifactTransferStore {
       bundle: ValidatedBuildBundle;
     }) => Promise<T>,
   ): Promise<T> {
-    const meta = this.lock(() => this.owned(input.stageId, input.ownerId, "prepared-artifact"));
+    const meta = this.stages.withWriter(() =>
+      this.owned(input.stageId, input.ownerId, "prepared-artifact"),
+    );
     if (meta.stage.state !== "claimed") this.alive(meta);
     if (!["ready", "claimed"].includes(meta.stage.state) || !meta.stage.sha256)
       failed(409, "Validate the prepared archive first");
@@ -1245,19 +1091,14 @@ export class ArtifactTransferStore {
       )
         failed(409, "Prepared service changed");
       // Recheck the original immutable upload as well as the extracted manifest.
-      const content = directory.fileIdentity("content"),
-        fd = openSync(directory.name("content"), C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK);
+      const fd = openSync(directory.name("content"), C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK);
       try {
-        const stat = fstatSync(fd, { bigint: true });
-        if (
-          !meta.content ||
-          !same(content, stat) ||
-          !same(meta.content, stat) ||
-          String(stat.size) !== meta.content.size ||
-          String(stat.mtimeNs) !== meta.content.mtimeNs ||
-          String(stat.ctimeNs) !== meta.content.ctimeNs
-        )
-          failed(409, "Prepared upload changed");
+        verifyStageContent(
+          directory,
+          fstatSync(fd, { bigint: true }),
+          meta.content,
+          "Prepared upload changed",
+        );
       } finally {
         closeSync(fd);
       }
@@ -1288,7 +1129,7 @@ export class ArtifactTransferStore {
     targetFingerprint: string;
     preview: ArtifactImportPreview;
   }) {
-    return this.lock(() => {
+    return this.stages.withWriter(() => {
       const meta = this.owned(input.stageId, input.ownerId, "prepared-artifact");
       this.alive(meta);
       if (
@@ -1302,7 +1143,7 @@ export class ArtifactTransferStore {
         targetFingerprint: input.targetFingerprint,
         preparationId: input.preparationId,
       };
-      this.save(meta);
+      this.stages.save(meta);
       return input.preview;
     });
   }
@@ -1313,7 +1154,7 @@ export class ArtifactTransferStore {
     expectedSha256: string;
     expectedCurrentRevisionId: string | null;
   }) {
-    return this.lock(() => {
+    return this.stages.withWriter(() => {
       const meta = this.owned(input.stageId, input.ownerId, "prepared-artifact");
       this.alive(meta);
       const retained = meta.importPreview;
@@ -1349,7 +1190,7 @@ export class ArtifactTransferStore {
       result.artifactFingerprint !== publication.artifactFingerprint
     )
       failed(409, "Committed publication evidence required");
-    return this.lock(() => {
+    return this.stages.withWriter(() => {
       const meta = this.owned(claim.stageId, claim.ownerId, "prepared-artifact"),
         entry = meta.claims.find((entry) => entry.claim.claimId === claim.claimId);
       if (
@@ -1366,7 +1207,7 @@ export class ArtifactTransferStore {
         failed(409, "Import claim changed");
       entry.settlement = { outcome: "consumed", receiptId: context.execution.executionId };
       meta.stage.state = "consumed";
-      this.save(meta);
+      this.stages.save(meta);
       return meta.stage;
     });
   }
@@ -1378,7 +1219,7 @@ export class ArtifactTransferStore {
       throw Error("Validation still owns its private files");
     const owner = await acquireArtifactByteOwner(this.byteOwners.name(operation.stageId));
     try {
-      const failed = this.lock(() => {
+      this.stages.withWriter(() => {
         const meta = this.owned(operation.stageId, operation.ownerId, "prepared-artifact"),
           entry = meta.claims.find(
             (value) =>
@@ -1387,10 +1228,10 @@ export class ArtifactTransferStore {
               value.claim.identity.operationKey === authority.execution.operationKey &&
               value.claim.identity.fingerprint === authority.execution.fingerprint,
           );
-        return meta.stage.state === "failed" && entry?.settlement?.outcome === "failed";
+        if (meta.stage.state !== "failed" || entry?.settlement?.outcome !== "failed")
+          throw Error("Original private validation failure required");
+        this.cleanupStage(meta, "failed");
       });
-      if (!failed) throw Error("Original private validation failure required");
-      await this.cleanupStage(operation, "failed");
       return await this.recoverPreparedValidation(authority);
     } finally {
       await owner?.release();
@@ -1400,7 +1241,7 @@ export class ArtifactTransferStore {
     authority: import("@openmapx/core/build-artifacts").ExecutionHandle,
   ) {
     const operation = originalArtifactValidationOperation(authority);
-    return this.lock(() => {
+    return this.stages.withWriter(() => {
       const meta = this.owned(operation.stageId, operation.ownerId, "prepared-artifact");
       const entry = meta.claims.find(
         (entry) =>
@@ -1437,7 +1278,7 @@ export class ArtifactTransferStore {
   ) {
     const operation = this.preparedContext(context);
     if (operation.kind !== "artifactTransfer.import") failed(409, "Original import required");
-    const claim = this.lock(
+    const claim = this.stages.withWriter(
       () =>
         this.owned(operation.stageId, operation.ownerId).claims.find(
           (entry) =>
@@ -1454,7 +1295,7 @@ export class ArtifactTransferStore {
     authority: import("@openmapx/core/build-artifacts").ExecutionHandle,
   ) {
     const operation = await inspectUnstartedArtifactImport(authority);
-    return this.lock(() => {
+    return this.stages.withWriter(() => {
       const meta = this.owned(operation.stageId, operation.ownerId, "prepared-artifact");
       const entry = meta.claims.find(
         (entry) =>
@@ -1470,7 +1311,7 @@ export class ArtifactTransferStore {
       // Keep that inert candidate deletable, rather than pretending it is the
       // original validation projection for another import.
       meta.stage.state = "failed";
-      this.save(meta);
+      this.stages.save(meta);
     });
   }
   async releaseRestoredPreparedImport(context: OpsExecutionContext) {
@@ -1499,7 +1340,7 @@ export class ArtifactTransferStore {
     )
       failed(409, "Restored original publication required");
     await verifyLocalArtifactTargetRootRelease(authority);
-    const retained = this.lock(() => {
+    const retained = this.stages.withWriter(() => {
       const meta = this.owned(operation.stageId, operation.ownerId, "prepared-artifact"),
         entry = meta.claims.find(
           (record) =>
@@ -1514,7 +1355,7 @@ export class ArtifactTransferStore {
     });
     if (retained) return retained; // Historical replay cannot change a later stage owner.
     await cleanupRestoredArtifactPublication(authority);
-    return this.lock(() => {
+    return this.stages.withWriter(() => {
       const meta = this.owned(operation.stageId, operation.ownerId, "prepared-artifact"),
         entry = meta.claims.find(
           (record) =>
@@ -1532,7 +1373,7 @@ export class ArtifactTransferStore {
         failed(409, "Original import claim recovery differs");
       entry.settlement = { outcome: "released", evidence: "restored" };
       meta.stage.state = Date.parse(meta.stage.expiresAt) > this.now() ? "ready" : "expired";
-      this.save(meta);
+      this.stages.save(meta);
       return meta.stage;
     });
   }
@@ -1573,7 +1414,7 @@ export class ArtifactTransferStore {
     context: OpsExecutionContext,
   ): Promise<TransferStage> {
     const operation = this.preparedContext(context);
-    const stage = this.lock(
+    const stage = this.stages.withWriter(
       () => this.owned(operation.stageId, operation.ownerId, "prepared-artifact").stage,
     );
     if (!stage.sha256) failed(409, "Prepared upload is incomplete");
@@ -1594,7 +1435,7 @@ export class ArtifactTransferStore {
       },
       context,
     );
-    const previous = this.lock(() =>
+    const previous = this.stages.withWriter(() =>
       this.claimRecord(this.owned(claim.stageId, claim.ownerId), claim.claimId),
     );
     if (previous.settlement) {
@@ -1604,7 +1445,9 @@ export class ArtifactTransferStore {
         stage.state !== "ready"
       )
         failed(409, "Prepared validation has already settled");
-      const directory = this.directory(this.lock(() => this.owned(claim.stageId, claim.ownerId))),
+      const directory = this.directory(
+          this.stages.withWriter(() => this.owned(claim.stageId, claim.ownerId)),
+        ),
         prepared = directory.directory(`prepared-${claim.claimId}`, false, true);
       try {
         if (
@@ -1621,28 +1464,31 @@ export class ArtifactTransferStore {
       }
       return stage;
     }
-    const directory = this.directory(this.lock(() => this.owned(claim.stageId, claim.ownerId)));
+    const directory = this.directory(
+      this.stages.withWriter(() => this.owned(claim.stageId, claim.ownerId)),
+    );
     let prepared: AnchoredDirectory | undefined;
     let created = false;
     try {
-      // An unexplained extraction from an earlier process is recovery work, never
-      // permission to erase it or rerun a fresh validation identity.
-      mkdirSync(directory.name(`prepared-${claim.claimId}`), { mode: 0o700 });
-      created = true;
-      fsyncSync(directory.fd);
-      prepared = directory.directory(`prepared-${claim.claimId}`, false, true);
-      const extracted = prepared;
-      this.lock(() => {
+      const extracted = this.stages.withWriter(() => {
         const current = this.owned(claim.stageId, claim.ownerId),
           entry = current.claims.find((record) => record.claim.claimId === claim.claimId);
         if (!entry || entry.settlement || current.stage.state !== "validating")
           failed(409, "Prepared validation owner changed");
+        // Never reuse an unexplained extraction or create one before taking
+        // the metadata lock that protects publication of its identity.
+        mkdirSync(directory.name(`prepared-${claim.claimId}`), { mode: 0o700 });
+        created = true;
+        fsyncSync(directory.fd);
+        const opened = directory.directory(`prepared-${claim.claimId}`, false, true);
+        prepared = opened;
         entry.preparation = {
           version: 1,
           state: "extracting",
-          directory: { dev: String(extracted.stat.dev), ino: String(extracted.stat.ino) },
+          directory: { dev: String(opened.stat.dev), ino: String(opened.stat.ino) },
         };
-        this.save(current);
+        this.stages.save(current);
+        return opened;
       });
       const result = await this.withStageFile(
         { claim, signal: context.signal },
@@ -1655,7 +1501,7 @@ export class ArtifactTransferStore {
               limits: this.policy,
               signal,
               reservePayload: (reservation) =>
-                this.lock(() => {
+                this.stages.withWriter(() => {
                   const current = this.owned(claim.stageId, claim.ownerId),
                     entry = current.claims.find((record) => record.claim.claimId === claim.claimId);
                   if (!entry || entry.settlement || current.stage.state !== "validating")
@@ -1665,10 +1511,13 @@ export class ArtifactTransferStore {
                   if (!Number.isSafeInteger(required))
                     failed(413, "Prepared stage capacity overflow");
                   this.checkCapacity(Math.max(0, required - current.reservedBytes));
-                  if (this.capacity().inodes < reservation.entries + this.all().length * 3 + 16)
+                  if (
+                    this.capacity().inodes <
+                    reservation.entries + this.stages.all().length * 3 + 16
+                  )
                     failed(507, "Insufficient artifact inode capacity");
                   current.reservedBytes = Math.max(required, current.reservedBytes);
-                  this.save(current);
+                  this.stages.save(current);
                 }),
             });
           } finally {
@@ -1685,7 +1534,7 @@ export class ArtifactTransferStore {
       if (context.execution.deadlineAt <= this.now())
         failed(410, "Prepared validation deadline expired");
       extracted.write("manifest.json", manifest, true);
-      return this.lock(() => {
+      return this.stages.withWriter(() => {
         const current = this.owned(claim.stageId, claim.ownerId),
           entry = current.claims.find((record) => record.claim.claimId === claim.claimId);
         if (!entry || entry.settlement || current.stage.state !== "validating")
@@ -1715,19 +1564,21 @@ export class ArtifactTransferStore {
         };
         entry.settlement = { outcome: "validated", inspection };
         current.stage.state = "ready";
-        this.save(current);
+        this.stages.save(current);
         return current.stage;
       });
     } catch (error) {
-      if (!created)
+      if (!created) {
+        if (error instanceof ArtifactTransferError) throw error;
         throw new ArtifactTransferError(409, "Prepared extraction requires original recovery");
-      this.lock(() => {
+      }
+      this.stages.withWriter(() => {
         const current = this.owned(claim.stageId, claim.ownerId),
           entry = current.claims.find((record) => record.claim.claimId === claim.claimId);
         if (entry && !entry.settlement) {
           entry.settlement = { outcome: "failed", receiptId: context.execution.executionId };
           current.stage.state = "failed";
-          this.save(current);
+          this.stages.save(current);
         }
       });
       throw error;
@@ -1778,7 +1629,7 @@ export class ArtifactTransferStore {
     const operation = this.integrationContext(context);
     if (operation.kind !== "integration.install" || operation.inspectionId !== inspectionId)
       throw Error("Standalone inspection read execution mismatch");
-    return this.lock(() => {
+    return this.stages.withWriter(() => {
       const record = this.readIntegrationRecord(
         `inspection-${id.parse(inspectionId)}.json`,
         standaloneInspectionRecordSchema,
@@ -1799,7 +1650,7 @@ export class ArtifactTransferStore {
       canonicalJson(record.source) !== canonicalJson(operation.source)
     )
       throw Error("Standalone inspection producer mismatch");
-    this.lock(() =>
+    this.stages.withWriter(() =>
       this.writeIntegrationRecord(
         `inspection-${record.inspection.inspectionId}.json`,
         record,
@@ -1817,7 +1668,7 @@ export class ArtifactTransferStore {
       (operation.kind !== "integration.settle" || operation.transactionId !== transactionId)
     )
       throw Error("Standalone transaction read execution mismatch");
-    return this.lock(() => {
+    return this.stages.withWriter(() => {
       const record = this.readIntegrationRecord(
         `transaction-${id.parse(transactionId)}.json`,
         standaloneTransactionRecordSchema,
@@ -1854,7 +1705,7 @@ export class ArtifactTransferStore {
       record.publication = describeIntegrationPublication(publication);
     } else if (operation.kind !== "integration.install" || record.publication !== null)
       throw Error("Actual standalone publication producer required");
-    this.lock(() => {
+    this.stages.withWriter(() => {
       const name = `transaction-${record.transactionId}.json`;
       let previous: StandaloneTransactionRecord | null = null;
       try {
@@ -1873,7 +1724,7 @@ export class ArtifactTransferStore {
     });
   }
   standalonePendingInventory() {
-    return this.lock(() => {
+    return this.stages.withWriter(() => {
       const entries: Array<{
         integrationId: string;
         version: string | null;
@@ -1924,7 +1775,7 @@ export class ArtifactTransferStore {
       (op.kind !== "integration.settle" || op.transactionId !== transactionId)
     )
       throw Error("Ownership execution mismatch");
-    return this.lock(() => {
+    return this.stages.withWriter(() => {
       const record = this.readIntegrationRecord(
         `ownership-${id.parse(transactionId)}.json`,
         standaloneOwnershipRecordSchema,
@@ -1962,7 +1813,7 @@ export class ArtifactTransferStore {
       op.decision !== record.decision
     )
       throw Error("Ownership settlement producer mismatch");
-    this.lock(() => {
+    this.stages.withWriter(() => {
       const name = `ownership-${record.transactionId}.json`;
       let previous: StandaloneOwnershipRecord | null = null;
       try {
@@ -2017,7 +1868,7 @@ export class ArtifactTransferStore {
       ? this.preparedContext(context)
       : this.integrationContext(context);
     this.admit();
-    return this.lock(() => {
+    return this.stages.withWriter(() => {
       const meta = this.owned(input.stageId, input.ownerId, input.purpose);
       const identity = {
         executionId: context.execution.executionId,
@@ -2063,7 +1914,7 @@ export class ArtifactTransferStore {
         )
           failed(409, "Prepared validation claim mismatch");
         if (
-          this.all().filter((record) => record.stage.state === "validating").length >=
+          this.stages.all().filter((record) => record.stage.state === "validating").length >=
           this.policy.maxConcurrentArchiveJobs
         )
           failed(429, "Archive validation concurrency limit exceeded");
@@ -2113,20 +1964,13 @@ export class ArtifactTransferStore {
       const directory = this.directory(meta);
       let fd: number | undefined;
       try {
-        directory.fileIdentity("content");
         fd = openSync(directory.name("content"), C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK);
-        const stat = fstatSync(fd, { bigint: true });
-        if (
-          !meta.content ||
-          !stat.isFile() ||
-          stat.nlink !== 1n ||
-          !same(meta.content, stat) ||
-          String(stat.size) !== meta.content.size ||
-          String(stat.mtimeNs) !== meta.content.mtimeNs ||
-          String(stat.ctimeNs) !== meta.content.ctimeNs
-        )
-          failed(409, "Artifact content changed since upload");
-        directory.check();
+        verifyStageContent(
+          directory,
+          fstatSync(fd, { bigint: true }),
+          meta.content,
+          "Artifact content changed since upload",
+        );
       } finally {
         if (fd !== undefined) closeSync(fd);
         directory.close();
@@ -2157,7 +2001,7 @@ export class ArtifactTransferStore {
       meta.stage.state = ["inspect-integration", "validate-build"].includes(input.use)
         ? "validating"
         : "claimed";
-      this.save(meta);
+      this.stages.save(meta);
       return claim;
     });
   }
@@ -2166,7 +2010,7 @@ export class ArtifactTransferStore {
     ownerId: string;
     identity: StageClaimIdentity;
   }): Promise<{ claim: ArtifactStageClaim; settlement: StageClaimSettlement | null } | null> {
-    return this.lock(() => {
+    return this.stages.withWriter(() => {
       const meta = this.owned(input.stageId, input.ownerId);
       const entry = meta.claims.find(
         (record) => canonicalJson(record.claim.identity) === canonicalJson(input.identity),
@@ -2201,7 +2045,7 @@ export class ArtifactTransferStore {
       },
       context,
     );
-    const prior = this.lock(() =>
+    const prior = this.stages.withWriter(() =>
       this.claimRecord(this.owned(claim.stageId, claim.ownerId), claim.claimId),
     );
     if (prior.settlement) {
@@ -2245,11 +2089,13 @@ export class ArtifactTransferStore {
         expiresAt: new Date(
           Math.min(
             this.now() + 600000,
-            Date.parse(this.lock(() => this.load(claim.stageId).stage.expiresAt)),
+            Date.parse(
+              this.stages.withWriter(() => this.stages.load(claim.stageId).stage.expiresAt),
+            ),
           ),
         ).toISOString(),
       };
-      this.lock(() => {
+      this.stages.withWriter(() => {
         const meta = this.owned(claim.stageId, claim.ownerId);
         const record = this.claimRecord(meta, claim.claimId);
         if (record.settlement || meta.stage.state !== "validating")
@@ -2258,17 +2104,17 @@ export class ArtifactTransferStore {
         record.settlement = { outcome: "validated", inspection };
         meta.integrationInspection = inspection;
         meta.stage.state = "ready";
-        this.save(meta);
+        this.stages.save(meta);
       });
       return { claim, inspection, prepared };
     } catch (error) {
-      this.lock(() => {
+      this.stages.withWriter(() => {
         const meta = this.owned(claim.stageId, claim.ownerId);
         const record = this.claimRecord(meta, claim.claimId);
         if (!record.settlement) {
           record.settlement = { outcome: "failed", receiptId: claim.claimId };
           meta.stage.state = "failed";
-          this.save(meta);
+          this.stages.save(meta);
         }
       });
       throw error;
@@ -2316,7 +2162,7 @@ export class ArtifactTransferStore {
         : receipt.outcome !== "restored")
     )
       throw Error("Integration publication has not settled under this original execution");
-    return this.lock(() => {
+    return this.stages.withWriter(() => {
       const meta = this.owned(claim.stageId, claim.ownerId, "integration-artifact");
       const record = meta.claims.find(
         (entry) => canonicalJson(entry.claim) === canonicalJson(claim),
@@ -2347,7 +2193,7 @@ export class ArtifactTransferStore {
           : Date.parse(meta.stage.expiresAt) > this.now()
             ? "ready"
             : "expired";
-      this.save(meta);
+      this.stages.save(meta);
       return meta.stage;
     });
   }
@@ -2362,7 +2208,7 @@ export class ArtifactTransferStore {
     run: (file: FileHandle, signal: AbortSignal) => Promise<T>,
   ): Promise<T> {
     const claim = artifactStageClaimSchema.parse(input.claim);
-    const meta = this.lock(() => {
+    const meta = this.stages.withWriter(() => {
       const meta = this.owned(claim.stageId, claim.ownerId, claim.purpose);
       const record = meta.claims.find(
         (entry) => canonicalJson(entry.claim) === canonicalJson(claim),
@@ -2403,20 +2249,12 @@ export class ArtifactTransferStore {
       );
       file = content;
       const verify = async () => {
-        const stat = await content.stat({ bigint: true });
-        if (
-          !meta.content ||
-          !stat.isFile() ||
-          stat.nlink !== 1n ||
-          !same(meta.content, stat) ||
-          String(stat.size) !== meta.content.size ||
-          String(stat.mtimeNs) !== meta.content.mtimeNs ||
-          String(stat.ctimeNs) !== meta.content.ctimeNs ||
-          canonicalJson({ dev: meta.content.dev, ino: meta.content.ino }) !==
-            canonicalJson(stageDir.fileIdentity("content"))
-        )
-          failed(409, "Artifact content changed");
-        stageDir.check();
+        verifyStageContent(
+          stageDir,
+          await content.stat({ bigint: true }),
+          meta.content,
+          "Artifact content changed",
+        );
       };
       await verify();
       const result = await run(content, controller.signal);

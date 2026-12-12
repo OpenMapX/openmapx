@@ -7,7 +7,7 @@
  */
 
 import { fetchJson } from "@openmapx/core";
-import type { MangroveWireReviewsResponse, MangroveWireSubject } from "./types.js";
+import type { MangroveWireReviewsResponse } from "./types.js";
 
 export const MANGROVE_API_URL = "https://api.mangrove.reviews";
 export const MANGROVE_UPLOAD_URL = "https://upload.mangrove.reviews";
@@ -41,15 +41,6 @@ export async function mangroveGetReviews(
     signal: opts?.signal,
     headers: { Accept: "application/json" },
     errorMessage: ({ status, statusText }) => `Mangrove getReviews failed: ${status} ${statusText}`,
-  });
-}
-
-export async function mangroveGetSubject(sub: string): Promise<MangroveWireSubject> {
-  const url = new URL(`${MANGROVE_API_URL}/subject/${encodeURIComponent(sub)}`);
-  return fetchJson<MangroveWireSubject>(url.toString(), {
-    timeoutMs: FETCH_TIMEOUT_MS,
-    headers: { Accept: "application/json" },
-    errorMessage: ({ status, statusText }) => `Mangrove getSubject failed: ${status} ${statusText}`,
   });
 }
 

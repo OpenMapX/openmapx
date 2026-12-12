@@ -159,6 +159,7 @@ export async function renderCandidate(input: {
     input: {
       domain: saved.domain,
       ...(saved.platform ? { platform: saved.platform } : {}),
+      ...coreServices.savedOsmQuerySettings(saved),
       ...(saved.transitCredentialsRevision
         ? { transitCredentialsRevision: saved.transitCredentialsRevision }
         : {}),

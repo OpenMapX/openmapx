@@ -162,6 +162,14 @@ describe("envFilePermissionWarning", () => {
 });
 
 describe("DEEP_PROBES", () => {
+  it("checks the regol status text on the internal port", () => {
+    expect(DEEP_PROBES["regol-server"]).toEqual({
+      port: 8080,
+      path: "/api/status",
+      expect: "slots available",
+    });
+  });
+
   it("bounds the overpass query with an explicit timeout", () => {
     // A timeout-less Overpass query reaped under load can orphan its
     // query-hash-keyed shm segment, after which that exact string returns

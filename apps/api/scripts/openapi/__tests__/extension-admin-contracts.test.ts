@@ -9,19 +9,15 @@ it("collects all eighteen actual extension producers in the current path invento
   const committed = JSON.parse(
     readFileSync(new URL("../../../openapi.json", import.meta.url), "utf8"),
   );
-  expect(Object.keys(document.paths).sort()).toEqual(Object.keys(committed.paths).sort());
-  expect(Object.keys(document.paths)).toHaveLength(417);
-  expect(
-    Object.values(document.paths).reduce(
-      (count: number, item) => count + Object.keys(item as object).length,
-      0,
-    ),
-  ).toBe(448);
+  // Compare the actual operations, including their methods and IDs. Unrelated
+  // service routes can change without altering the extension contract.
+  expect(document.paths).toEqual(committed.paths);
   const tagged = Object.entries(document.paths).flatMap(([path, methods]) =>
     Object.entries(methods as object)
       .filter(([, operation]) => operation.tags?.includes("extension-admin"))
       .map(([method, operation]) => [method.toUpperCase(), path, operation.operationId]),
   );
+  expect(tagged).toHaveLength(18);
   expect(tagged.sort()).toEqual(
     extensionOperationInventory
       .map(([method, path, id]) => [

@@ -66,7 +66,7 @@ const RESTART_POLL_INTERVAL_MS = parseIntEnv("MOTIS_PROMOTE_RESTART_POLL_INTERVA
 const STAGING_SENTINEL_FILES = ["data/tt.bin", "data/meta", "data/osr", "data/adr"];
 
 /**
- * `config.yml` is written by the gen-motis-config stage and is the one
+ * `config.yml` is written by the gen-full-config stage and is the one
  * artifact we can rely on every successful run producing. Used as the
  * outer guard before we look for any import marker.
  */
@@ -91,7 +91,7 @@ interface PromoteArtifacts {
  * Decide whether `dir` looks like a freshly-finished MOTIS import worth
  * promoting. Three gates, in priority order:
  *
- *   1. `config.yml` must exist. Without the gen-motis-config artifact
+ *   1. `config.yml` must exist. Without the gen-full-config artifact
  *      there is no defined target for `motis import` and the rest of the
  *      checks are moot.
  *   2. EITHER the data-manager-written {@link IMPORT_MARKER_FILE} is
@@ -264,10 +264,8 @@ async function restartPrimary(ctx: JobContext, recovery = false): Promise<string
  *   previous = data/motis/live.previous (the old live data)
  *   staging = data/motis/staging        (gone — became current)
  *
- * Best-effort: rename current → staging, previous → current. On any error
- * we leave the filesystem as-is and surface a descriptive reason. The
- * operator can then manually rescue via `mv data/motis/live.previous-broken
- * data/motis/live`.
+ * Confirm the previous directory exists before moving anything. Propagate
+ * lease and filesystem errors to the caller, including a partial swap.
  */
 async function tryRollback(
   ctx: JobContext,
@@ -275,24 +273,20 @@ async function tryRollback(
   stagingDir: string,
   previousDir: string,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
-  try {
-    if (!existsSync(previousDir)) {
-      return { ok: false, reason: `previous dir ${previousDir} missing; cannot rollback` };
-    }
-    await assertTransitForward(ctx);
-    if (existsSync(stagingDir)) {
-      // Staging was recreated empty after the swap; remove the empty shell
-      // so we can move current → staging cleanly.
-      rmSync(stagingDir, { recursive: true, force: true });
-    }
-    await assertTransitForward(ctx);
-    if (existsSync(currentDir)) renameSync(currentDir, stagingDir);
-    await assertTransitForward(ctx);
-    renameSync(previousDir, currentDir);
-    return { ok: true };
-  } catch (error) {
-    throw error;
+  if (!existsSync(previousDir)) {
+    return { ok: false, reason: `previous dir ${previousDir} missing; cannot rollback` };
   }
+  await assertTransitForward(ctx);
+  if (existsSync(stagingDir)) {
+    // Staging was recreated empty after the swap; remove the empty shell
+    // so we can move current → staging cleanly.
+    rmSync(stagingDir, { recursive: true, force: true });
+  }
+  await assertTransitForward(ctx);
+  if (existsSync(currentDir)) renameSync(currentDir, stagingDir);
+  await assertTransitForward(ctx);
+  renameSync(previousDir, currentDir);
+  return { ok: true };
 }
 
 async function promoteTwoSlot(
