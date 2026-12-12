@@ -2,7 +2,7 @@
   "id": "regol-server",
   "name": "regol",
   "version": "1.0.0",
-  "description": "Lightweight OSM query engine. Answers OpenMapX’s Overpass queries from one OSM extract. Requires a private data directory owned by UID 65532. Refresh by relinking the extract.",
+  "description": "Lightweight OSM query engine. Answers OpenMapX’s Overpass queries from one OSM extract. Refresh by relinking the extract.",
   "license": "Apache-2.0",
   "quality": "built-in",
   "homepage": "https://github.com/openmapx/regol-server",
@@ -17,7 +17,7 @@
     "tag": "0.1.0",
     "digest": "sha256:f7cc337c882879c59ba978bc23edf97ba2bbbe049572f808d8f715df79b890c0",
     "expose": [8080],
-    "user": "65532:65532",
+    "user": "${UID:?UID must be set, run openmapx compose render}:${GID:?GID must be set, run openmapx compose render}",
     "environment": {
       "REGOL_OSM_SOURCE": "/osm/data.osm.pbf",
       "REGOL_DATA_DIR": "/var/lib/regol",

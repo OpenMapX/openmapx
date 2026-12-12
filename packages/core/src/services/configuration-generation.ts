@@ -1811,7 +1811,17 @@ function writeStackFiles(
   // Traefik watches its dynamic directory, so every file there is replaced,
   // never rewritten in place.
   writeTraefikDynamicDirectory(infraDir, serviceFiles.traefik.dynamic, routes);
-  for (const dir of writableBindDirs) mkdirSync(dir, { recursive: true });
+  const regolIndex = resolve(infraDir, "data/regol-server");
+  for (const dir of writableBindDirs) {
+    if (dir === regolIndex) {
+      // Only the index is private. A recursive 0700 mkdir could also hide
+      // the shared data root from services running under other UIDs.
+      mkdirSync(dirname(dir), { recursive: true });
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+    } else {
+      mkdirSync(dir, { recursive: true });
+    }
+  }
   // Compose would create a missing directory as root, and the release helper,
   // running as the deployment's user, could not write the status into it. The
   // web container reads it as another uid, so it stays readable by all.

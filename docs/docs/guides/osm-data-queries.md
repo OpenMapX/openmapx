@@ -83,13 +83,11 @@ GeoDesk GOL from one PBF. It has **no authentication**. Keep the Docker
 network and host trusted. Only trusted clients should reach port 8080.
 The host publishes it on `127.0.0.1:8084`. Do not proxy it publicly.
 
-From the instance directory, prepare a private local directory **before**
-enabling the service. The image runs as UID and GID 65532. The normal render
-creates missing directories as the deployment account and cannot change their
-owner. On a standard Linux Docker host, use the following for a new directory.
+Run these commands from the instance directory as the deployment user.
+OpenMapX creates the private index directory with mode `0700` and runs
+regol-server with the deployment's `UID` and `GID` from `infra/docker/.env`.
 
 ```bash
-sudo install -d -m 0700 -o 65532 -g 65532 infra/docker/data/regol-server
 openmapx data download osm europe/germany
 openmapx services enable regol-server
 openmapx data link
@@ -100,12 +98,15 @@ curl -sS http://127.0.0.1:8084/api/status
 Skip the download if you already have the desired extract. Wait for the
 download to finish before linking. `data/osm` must contain exactly one regular
 file. The data manager hardlinks it under `data/.inputs/regol-server/osm-pbf`
-and the container reads it at `/osm/data.osm.pbf`. Keep it readable by UID 65532. The input mount is read-only. No conversion or CLI build is needed.
+and the container reads it at `/osm/data.osm.pbf`. The deployment user must
+be able to read the file. The input mount is read-only. No conversion or CLI
+build is needed.
 
 Reserve `infra/docker/data/regol-server` (mounted at `/var/lib/regol`) for
-one server. Use trusted parent directories and a filesystem supporting file
-locks, hardlinks and durable rename. Never modify a mapped GOL. The index is
-derived data and excluded from volume backups.
+one server. If you reuse an existing directory, make sure the deployment user
+owns it and can write to it. Use trusted parent directories and a local
+filesystem supporting file locks, hardlinks and durable rename. Never modify
+a mapped GOL. The index is derived data and excluded from volume backups.
 
 ### Readiness and refresh
 

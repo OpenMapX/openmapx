@@ -135,7 +135,18 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
     const registry = new ServiceRegistry({ rootDir: repoRoot });
     await registry.load();
     expect(expandPresets(["regol-server"])).toEqual(["regol-server"]);
-    const result = renderCompose(registry.enabled(), { domain: "example.com" });
+    const result = renderCompose(
+      registry
+        .enabled()
+        .filter((service) => ["data-manager", "regol-server"].includes(service.manifest.id)),
+      { domain: "example.com", allServices: registry.list(), composeOutDir: "/repo/infra/docker" },
+    );
+    expect(result.writableBindDirs).toEqual(
+      expect.arrayContaining([
+        "/repo/infra/docker/data/regol-server",
+        "/repo/infra/docker/data/.inputs/regol-server/osm-pbf",
+      ]),
+    );
     const { services } = parseYaml(result.composeYaml) as { services: Record<string, unknown> };
     expect(
       result.hardlinkPlan.find((entry) => entry.consumerService === "regol-server"),
@@ -146,7 +157,7 @@ describe("end-to-end: built-in manifests render to a valid compose", () => {
     });
     expect(services["regol-server"]).toMatchObject({
       image: expect.stringMatching(/^ghcr\.io\/openmapx\/regol-server:[^@]+@sha256:[a-f0-9]{64}$/),
-      user: "65532:65532",
+      user: expect.stringMatching(/^\$\{UID:\?[^}]+\}:\$\{GID:\?[^}]+\}$/),
       ports: [`127.0.0.1:\${REGOL_SERVER_HOST_PORT:-8084}:8080`],
       volumes: expect.arrayContaining([
         "./data/.inputs/regol-server/osm-pbf:/osm:ro",

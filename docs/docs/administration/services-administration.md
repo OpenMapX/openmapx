@@ -57,8 +57,8 @@ Container state is not a functional health check. Use **Run Service Check** or
 [Monitoring](./monitoring.md) when a running container does not serve requests.
 
 Filter by `osm-query` to see **regol** and **Overpass API**. Both may be
-enabled. Prepare [regol's private directory](../guides/osm-data-queries.md#enabling-regol-server)
-on the host first. Choose the primary engine and review **Allow public
+enabled. OpenMapX creates [regol's private index directory](../guides/osm-data-queries.md#enabling-regol-server)
+as the deployment user. Choose the primary engine and review **Allow public
 Overpass API** (on by default) under **Settings → Map → OSM queries**.
 
 ### Service selection

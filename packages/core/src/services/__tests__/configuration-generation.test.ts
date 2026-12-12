@@ -210,6 +210,23 @@ describe("configuration generations", () => {
     expect(existsSync(join(root, "custom_integrations"))).toBe(false);
   });
 
+  it("creates a private regol index as the deployment user without restricting shared data", async () => {
+    const { infraDir } = checkout();
+    const regol = service("regol-server");
+    regol.manifest.bindMounts = [
+      { source: "@infra:data/regol-server", target: "/var/lib/regol", readOnly: false },
+    ];
+    await commitConfigurationGeneration({
+      infraDir,
+      services: [regol],
+      input: input({ selectedRoots: ["regol-server"] }),
+    });
+    const index = statSync(join(infraDir, "data", "regol-server"));
+    expect(index.uid).toBe(statSync(infraDir).uid);
+    expect(index.mode & 0o777).toBe(0o700);
+    expect(statSync(join(infraDir, "data")).mode & 0o777).toBe(0o777 & ~process.umask());
+  });
+
   it("creates the update status directory, readable by every user, once a service mounts it", async () => {
     const { infraDir } = checkout();
     const web = service("web");
