@@ -83,6 +83,8 @@ export const dataSubjectRequest = pgTable(
     kind: text("kind").$type<RequestKind>().notNull(),
     channel: text("channel").$type<RequestChannel>().notNull(),
     userId: text("user_id"),
+    // Retention and subject exports. Never grants account access or selects notification recipients.
+    preservationUserId: text("preservation_user_id"),
     actorUserId: text("actor_user_id"),
     /** The acting session's id as recorded text. Backups leave sessions out,
      * so it has no foreign key and outlives the session it names. */
@@ -113,6 +115,12 @@ export const dataSubjectRequest = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
+    foreignKey({
+      name: "data_subject_request_preservation_user_id_fkey",
+      columns: [table.preservationUserId],
+      foreignColumns: [user.id],
+    }).onDelete("set null"),
+    index("data_subject_request_preservation_user_id_idx").on(table.preservationUserId),
     foreignKey({
       name: "data_subject_request_user_id_fkey",
       columns: [table.userId],

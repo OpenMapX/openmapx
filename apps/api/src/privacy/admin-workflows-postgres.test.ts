@@ -268,6 +268,8 @@ suite("privacy case administration on PostgreSQL", () => {
         expect(first.statusCode, first.body).toBe(202);
         expect(second.statusCode, second.body).toBe(202);
         expect(second.json().request.id).toBe(first.json().request.id);
+        const changed = await post(server, key, body(`${randomUUID()}@example.test`));
+        expect(changed.statusCode).toBe(409);
         expect(await caseCount()).toBe(before + 1);
         const events = await fixture.db
           .select()

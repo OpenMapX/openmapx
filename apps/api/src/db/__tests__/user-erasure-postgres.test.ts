@@ -89,6 +89,7 @@ describe.skipIf(skipDatabase)("user erasure constraints with PostgreSQL", () => 
       "configuration_migration_preview.actor_user_id:c",
       "data_disclosure_event.user_id:n",
       "data_subject_request.actor_user_id:n",
+      "data_subject_request.preservation_user_id:n",
       "data_subject_request.user_id:n",
       "data_subject_request_event.actor_user_id:n",
       "data_subject_request_notification.recipient_user_id:n",

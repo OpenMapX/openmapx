@@ -528,9 +528,11 @@ export class PostgresOfflinePackageAccountingStore implements OfflinePackageAcco
       if (job?.status !== "preparing" || job.lease_owner !== workerId) {
         throw new Error("Offline package completion does not own the durable lease");
       }
+      // Erasure deletes ownership before references. Hold these rows until
+      // the references commit so its second DELETE sees every new reference.
       const owners = await tx<{ principal: string }[]>`
         SELECT principal FROM data_manager.offline_package_job_owner
-        WHERE job_id = ${jobId} ORDER BY principal ASC
+        WHERE job_id = ${jobId} ORDER BY principal ASC FOR UPDATE
       `;
       const evicted: string[] = [];
       for (const owner of owners) {

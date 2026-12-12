@@ -238,7 +238,7 @@ VALUES (1, 'openid_connect', ${sql(subject)}, ${sql(`${subject}@example.test`)},
   ${sql('{"api_key":"SECRET_SENTINEL","timezone":"UTC","foreign_secret":"FOREIGN_SECRET"}')}::jsonb,
   TIMESTAMP '${at}', TIMESTAMP '${at}');
 INSERT INTO users (id, provider, uid, email, encrypted_password, created_at, updated_at)
-VALUES (2, 'openid_connect', 'foreign-subject', 'foreign@example.test', '', TIMESTAMP '${at}', TIMESTAMP '${at}');
+VALUES (3, 'openid_connect', 'third-subject', 'third@example.test', '', TIMESTAMP '${at}', TIMESTAMP '${at}'), (2, 'openid_connect', 'foreign-subject', 'foreign@example.test', '', TIMESTAMP '${at}', TIMESTAMP '${at}');
 INSERT INTO areas (id,user_id,name,latitude,longitude,radius,created_at,updated_at)
 VALUES (1,1,'Subject area',52.5,13.4,100,TIMESTAMP '${at}',TIMESTAMP '${at}'),
        (2,2,'FOREIGN_SENTINEL',52.6,13.5,100,TIMESTAMP '${at}',TIMESTAMP '${at}');
@@ -291,11 +291,11 @@ INSERT INTO shared_links (id,user_id,name,resource_type,created_at,updated_at)
 VALUES ('00000000-0000-4000-8000-000000000001',1,'Subject link',0,TIMESTAMP '${at}',TIMESTAMP '${at}'),
        ('00000000-0000-4000-8000-000000000002',2,'FOREIGN_SENTINEL',0,TIMESTAMP '${at}',TIMESTAMP '${at}');
 INSERT INTO families (id,creator_id,name,created_at,updated_at) VALUES (1,1,'Subject family',TIMESTAMP '${at}',TIMESTAMP '${at}');
-INSERT INTO family_memberships (id,family_id,user_id,created_at,updated_at) VALUES (1,1,1,TIMESTAMP '${at}',TIMESTAMP '${at}');
+INSERT INTO family_memberships (id,family_id,user_id,created_at,updated_at) VALUES (2,1,2,TIMESTAMP '${at}',TIMESTAMP '${at}'), (3,1,3,TIMESTAMP '${at}',TIMESTAMP '${at}'), (1,1,1,TIMESTAMP '${at}',TIMESTAMP '${at}');
 INSERT INTO family_invitations (id,family_id,invited_by_id,email,token,expires_at,created_at,updated_at)
 VALUES (1,1,1,'other-family-member@example.test','INVITATION_SECRET',TIMESTAMP '${cutoff}',TIMESTAMP '${at}',TIMESTAMP '${at}');
 INSERT INTO family_location_requests (id,family_id,requester_id,target_user_id,expires_at,created_at,updated_at)
-VALUES (1,1,1,2,TIMESTAMP '${cutoff}',TIMESTAMP '${at}',TIMESTAMP '${at}');
+VALUES (2,1,2,3,TIMESTAMP '${cutoff}',TIMESTAMP '${at}',TIMESTAMP '${at}'), (1,1,1,2,TIMESTAMP '${cutoff}',TIMESTAMP '${at}',TIMESTAMP '${at}');
 INSERT INTO pending_imports (id,claimed_by_user_id,original_filename,origin,expires_at,created_at,updated_at)
 VALUES (1,1,'subject.gpx','subject-test',TIMESTAMP '${cutoff}',TIMESTAMP '${at}',TIMESTAMP '${at}');
 INSERT INTO action_text_rich_texts (id,name,record_type,record_id,body,created_at,updated_at)
@@ -537,6 +537,14 @@ describe.skipIf(!runExactImage)("managed Dawarich exact-image export", () => {
       ]) {
         expect(plaintext, secret).not.toContain(secret);
       }
+      const requests = entries
+        .find((entry) => entry.id === "family")
+        ?.content.toString("utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as Record<string, unknown>)
+        .filter((row) => row.kind === "location-request");
+      expect(requests).toEqual([expect.objectContaining({ role: "requester" })]);
       const webhookRows = entries
         .find((entry) => entry.id === "webhooks")
         ?.content.toString("utf8")

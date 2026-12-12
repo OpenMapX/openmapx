@@ -15,6 +15,13 @@
       "when": 1797026472513,
       "tag": "0001_database_objects",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797045627165,
+      "tag": "0002_privacy_retention",
+      "breakpoints": true
     }
   ]
 }

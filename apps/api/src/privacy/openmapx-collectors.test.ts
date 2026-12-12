@@ -1,4 +1,11 @@
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it, vi } from "vitest";
+import {
+  listSnapshotFrom,
+  SHARE_SNAPSHOT_VERSION,
+  validateRouteShare,
+} from "../services/share-links.js";
 import { SUBJECT_DATA_CATALOGUE } from "./catalogue.js";
 import { streamDrizzleRows, streamOpenMapxRegistrationRecords } from "./openmapx-collectors.js";
 
@@ -44,6 +51,79 @@ describe("OpenMapX subject collectors", () => {
     await read().catch((error: unknown) => {
       if (error !== projectionReached) throw error;
     });
+  });
+
+  it.each([undefined, "current"])(
+    "includes assisted cases in the subject export (request %s)",
+    async (requestId) => {
+      const where = (filter: SQL) => {
+        const query = new PgDialect().sqlToQuery(filter);
+        expect(query.sql).toContain('"preservation_user_id" = $2');
+        expect(query.params.slice(0, 2)).toEqual(["u1", "u1"]);
+        throw projectionReached;
+      };
+      const records = streamOpenMapxRegistrationRecords("privacy-case-records", {
+        database: { select: () => ({ from: () => ({ where }) }) } as never,
+        userId: "u1",
+        cutoffAt: new Date(),
+        requestId,
+      });
+      await expect(records.next()).rejects.toBe(projectionReached);
+    },
+  );
+
+  it("exports minted list and route snapshots by version without exposing target IDs", async () => {
+    const place = { name: "Harbour", address: "Port", lat: 52, lng: 13, note: "Meet here" };
+    const list = listSnapshotFrom({ name: "Day trip", icon: null }, [
+      {
+        ...place,
+        placeId: "osm:node/123",
+        fieldContributors: { name: [{ sourceId: "osm", name: "OpenStreetMap" }] },
+      },
+    ]);
+    const route = validateRouteShare({
+      mode: "cycling",
+      waypoints: [
+        { lat: 52, lng: 13, label: "Start" },
+        { lat: 53, lng: 14 },
+      ],
+      bikeSpeedKmh: 18,
+      avoidFerries: true,
+      schedules: [{ departAfter: "2026-03-01T10:00" }, null],
+    });
+    expect(list).not.toBeNull();
+    expect(route).not.toBeNull();
+    const rows = [
+      {
+        targetType: "list",
+        targetId: "foreign-list",
+        snapshotVersion: SHARE_SNAPSHOT_VERSION,
+        snapshot: list,
+      },
+      {
+        targetType: "route",
+        targetId: null,
+        snapshotVersion: SHARE_SNAPSHOT_VERSION,
+        snapshot: route,
+      },
+      { targetType: "list", targetId: null, snapshotVersion: 99, snapshot: list },
+    ];
+    const select = vi.fn(() => ({ from: () => ({ where: () => ({ orderBy: () => rows }) }) }));
+    const records = [];
+    for await (const record of streamOpenMapxRegistrationRecords("share-links", {
+      database: { select } as never,
+      userId: "u1",
+      cutoffAt: new Date(),
+    }))
+      records.push(record.data);
+    expect(records.map((row) => row.snapshot)).toEqual([list, route, null]);
+    expect(JSON.stringify(records)).not.toContain("foreign-");
+    expect(select).toHaveBeenCalledWith(
+      expect.objectContaining({ snapshotVersion: expect.anything() }),
+    );
+    expect(select).not.toHaveBeenCalledWith(
+      expect.objectContaining({ tokenHash: expect.anything() }),
+    );
   });
 
   it("refuses a registration of its database that no projection reads", async () => {

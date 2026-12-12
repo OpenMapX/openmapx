@@ -1,11 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runInIntegrationScope } from "../integration-scope";
-import { processLogger } from "../process-logger";
+import { processLogger, stdoutLogger } from "../process-logger";
+import { appLogger } from "../services/app-logger";
 import { createIntegrationLogger } from "../utils/integration-logger";
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("process logger", () => {
+  it("keeps stdout-only warnings out of the admin log", () => {
+    const add = vi.spyOn(appLogger, "add");
+    const written: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      written.push(String(chunk));
+      return true;
+    });
+    const fields = { integrationId: "demo", code: "erase_failed", errorClass: "TypeError" };
+    stdoutLogger.warn(fields, "Extension erasure failed");
+    expect(JSON.parse(written.join(""))).toMatchObject(fields);
+    expect(add).not.toHaveBeenCalled();
+  });
+
   it("redacts a credential in a raw error's URL before it reaches stdout", () => {
     const written: string[] = [];
     vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
