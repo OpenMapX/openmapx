@@ -221,9 +221,27 @@ local endpoint, Transitous can be a separate fallback. This is subject to
 fallback is not an availability guarantee.
 
 Regional providers include Entur, MBTA, TfL, iRail, Swiss transport, and German
-rail adapters. Catalog integrations have narrower roles: Transitland and
-Overpass can supply stop discovery without a complete journey-planning service.
-Mobility Database supplies feed catalog metadata, not departures or journeys.
+rail adapters. Overpass can supply stop discovery. Mobility Database supplies
+feed catalog metadata. Neither provides departures or journey planning.
+
+For Transitland stops, OpenMapX asks for [routes serving the stop](https://www.transit.land/documentation/rest-api/routes)
+by Onestop ID. It follows at most five pages of 100 records using the returned
+cursor. If a complete list is unavailable or empty, it tries the next 12 hours
+of departures. That fallback can miss infrequent lines. It does not provide a
+complete journey-planning service.
+
+For a TfL line overview, OpenMapX looks for one complete outbound route that
+serves the selected stop. It checks inbound when the outbound lookup cannot
+resolve the path. When several branches match, the overview can omit the
+sequence. The order is for browsing the line and does not indicate the
+direction of a particular vehicle.
+
+Both providers require a configured key and a working shared upstream store.
+Every page, direction and health check consumes one request. OpenMapX allows
+500 TfL requests per minute and, by default, 5,000 Transitland requests in a
+31-day window beginning with the first request. Set the Transitland request
+budget for your deployment after checking [plan limits and commercial-use terms](https://www.transit.land/plans-pricing).
+OpenMapX cannot account for requests made outside the deployment.
 
 ### The dynamic registry
 

@@ -1,10 +1,12 @@
 import { FetchJsonHttpError } from "@openmapx/core";
 import {
-  type HttpClient,
+  type IntegrationContext,
   ProviderInputError,
+  ProviderPayloadError,
   parseProviderPayload,
   parseProviderRecords,
 } from "@openmapx/integration-framework";
+import { createKeyedTransitClient } from "@openmapx/integration-framework/keyed-transit-client";
 import { oldestDataAsOf, upstreamDataAsOf } from "@openmapx/mobility-core/freshness";
 import type {
   AlertSeverity,
@@ -35,11 +37,15 @@ const MODE_MAP: Record<string, TransportMode> = {
   "cable-car": "cable_car",
 };
 
-/** The host client and the current generation's app key; without a key nothing is asked. */
-export interface TflAccess {
-  http: HttpClient;
-  apiKey: string | null;
+export function createTflAccess(ctx: IntegrationContext) {
+  return createKeyedTransitClient(ctx, {
+    sourceId: "tfl",
+    origin: BASE_URL,
+    credential: { query: "app_key" },
+    policy: { id: "tfl-registered", durationMs: 60000, limit: 500, minIntervalMs: 0 },
+  });
 }
+export type TflAccess = ReturnType<typeof createTflAccess>;
 
 /**
  * Fetch a TfL resource whose failure must not read as "nothing here". Request
@@ -53,7 +59,7 @@ async function tflJson(
   signal?: AbortSignal,
 ): Promise<unknown> {
   try {
-    return await access.http.get<unknown>(url, signal ? { signal } : undefined);
+    return await access.get(url, undefined, signal);
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new Error(`TfL ${what} unavailable`, { cause: error });
@@ -126,9 +132,9 @@ type TflLineStatus = z.infer<typeof lineStatusSchema>;
 
 const sequenceStopSchema = z.object({
   id: z.string().min(1),
-  name: z.string(),
-  lat: latitude,
-  lon: longitude,
+  name: z.string().min(1),
+  lat: latitude.nullish(),
+  lon: longitude.nullish(),
 });
 
 const disruptionSchema = z.object({
@@ -180,8 +186,7 @@ export async function getStops(
   lng: number,
   radiusMeters: number,
 ): Promise<TransitStop[]> {
-  const key = access.apiKey;
-  if (!key) return [];
+  if (!access.configured) return [];
 
   const clampedRadius = Math.min(Math.round(radiusMeters), MAX_RADIUS);
   const params = new URLSearchParams({
@@ -189,7 +194,6 @@ export async function getStops(
     lon: String(lng),
     radius: String(clampedRadius),
     stoptypes: "NaptanMetroStation,NaptanRailStation,NaptanPublicBusCoachTram,NaptanFerryBerth",
-    app_key: key,
   });
 
   const data = await tflJson(access, `${BASE_URL}/StopPoint?${params}`, "nearby stops");
@@ -201,18 +205,21 @@ export async function getStops(
   return parseProviderRecords(stopPointSchema, stopPoints, "TfL nearby stops").map(normalizeStop);
 }
 
+/** Each method addresses one resource. Dot segments change the endpoint
+ * even after encodeURIComponent and lists are different operations. */
+function pathId(value: string) {
+  const id = value.startsWith("tfl:") ? value.slice(4) : value;
+  if (!id || id === "." || id === ".." || id.includes(","))
+    throw new ProviderInputError("Invalid TfL identifier");
+  return id;
+}
+
 export async function getStop(access: TflAccess, stopId: string): Promise<TransitStop | null> {
-  const key = access.apiKey;
-  if (!key) return null;
-  const naptanId = stopId.startsWith("tfl:") ? stopId.slice(4) : stopId;
-  const params = new URLSearchParams({ app_key: key });
+  if (!access.configured) return null;
+  const naptanId = pathId(stopId);
   let data: unknown;
   try {
-    data = await tflJson(
-      access,
-      `${BASE_URL}/StopPoint/${encodeURIComponent(naptanId)}?${params}`,
-      "stop",
-    );
+    data = await tflJson(access, `${BASE_URL}/StopPoint/${encodeURIComponent(naptanId)}`, "stop");
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;
@@ -226,15 +233,13 @@ export async function searchByName(
   limit = 10,
   signal?: AbortSignal,
 ): Promise<TransitStop[]> {
-  const key = access.apiKey;
-  if (!key) return [];
+  if (!access.configured) return [];
   // An empty, "." or ".." path segment collapses during URL normalisation and
   // would query a different TfL path, whose failure would count against TfL.
   // Such text names no stop.
   if (query === "" || query === "." || query === "..") return [];
   const params = new URLSearchParams({
     maxResults: String(Math.min(limit, 50)),
-    app_key: key,
   });
   // Search text is not an identifier: TfL answers unmatched text with no
   // matches, so a 404 here means the endpoint broke and counts as a failure.
@@ -329,15 +334,15 @@ function lineToAlerts(line: TflLineStatus): ServiceAlert[] {
   return [...byCode.values()];
 }
 
-async function lineAlerts(
-  access: TflAccess,
-  url: string,
-  what: string,
-  callerKeyed: boolean,
-): Promise<ServiceAlert[]> {
-  const data = callerKeyed
-    ? await tflKeyedJson(access, url, what)
-    : await tflJson(access, url, what);
+export async function getRouteAlerts(access: TflAccess, lineId: string): Promise<ServiceAlert[]> {
+  if (!access.configured) return [];
+  const rawId = pathId(lineId);
+  const what = "line status";
+  const data = await tflKeyedJson(
+    access,
+    `${BASE_URL}/Line/${encodeURIComponent(rawId)}/Status`,
+    what,
+  );
   const lines = parseProviderPayload(z.array(z.unknown()), data, `TfL ${what}`);
   const alerts: ServiceAlert[] = [];
   for (const line of parseProviderRecords(lineStatusSchema, lines, `TfL ${what}`)) {
@@ -346,75 +351,71 @@ async function lineAlerts(
   return alerts;
 }
 
-export async function getAlerts(access: TflAccess): Promise<ServiceAlert[]> {
-  const key = access.apiKey;
-  if (!key) return [];
-  const params = new URLSearchParams({ app_key: key });
-  return lineAlerts(
-    access,
-    `${BASE_URL}/Line/Mode/tube,dlr,elizabeth-line,overground,tram/Status?${params}`,
-    "line status",
-    false,
-  );
-}
+const sequenceSchema = z.object({
+  stopPointSequences: z.array(z.object({ stopPoint: z.array(sequenceStopSchema) })),
+  orderedLineRoutes: z.array(z.object({ naptanIds: z.array(z.string().min(1)).min(2) })).nullish(),
+});
 
-export async function getRouteAlerts(access: TflAccess, lineId: string): Promise<ServiceAlert[]> {
-  const key = access.apiKey;
-  if (!key) return [];
-  const rawId = lineId.startsWith("tfl:") ? lineId.slice(4) : lineId;
-  const params = new URLSearchParams({ app_key: key });
-  return lineAlerts(
-    access,
-    `${BASE_URL}/Line/${encodeURIComponent(rawId)}/Status?${params}`,
-    "line status",
-    true,
+/** A line detail displays a single path. Branch fragments alone cannot be
+ * concatenated: only an ordered route identifies the connections and loops. */
+function selectSequence(payload: unknown, hint: string | undefined) {
+  const { stopPointSequences, orderedLineRoutes } = parseProviderPayload(
+    sequenceSchema,
+    payload,
+    "TfL route sequence",
   );
+  const points = stopPointSequences.flatMap((sequence) => sequence.stopPoint);
+  const byId = new Map(points.map((stop) => [stop.id, stop]));
+  const paths = orderedLineRoutes?.length
+    ? orderedLineRoutes.map((r) => r.naptanIds)
+    : stopPointSequences.length === 1 && points.length >= 2
+      ? [points.map((stop) => stop.id)]
+      : [];
+  const candidates = new Map(
+    paths.filter((ids) => !hint || ids.includes(hint)).map((ids) => [JSON.stringify(ids), ids]),
+  );
+  if (candidates.size !== 1) return [];
+  const [path] = candidates.values();
+  return (path ?? []).map((id, sequence): RouteStop => {
+    const point = byId.get(id);
+    if (!point) throw new ProviderPayloadError("TfL sequence references an unknown stop");
+    return {
+      id: `tfl:${point.id}`,
+      name: point.name,
+      ...(point.lat != null && point.lon != null ? { lat: point.lat, lng: point.lon } : {}),
+      sequence: sequence + 1,
+    };
+  });
 }
 
 export async function getRouteStopSequence(
   access: TflAccess,
   lineId: string,
+  hintStopId?: string,
 ): Promise<RouteStop[]> {
-  const key = access.apiKey;
-  if (!key) return [];
-  const rawId = lineId.startsWith("tfl:") ? lineId.slice(4) : lineId;
-
-  const params = new URLSearchParams({ app_key: key });
-  const data = await tflKeyedJson(
-    access,
-    `${BASE_URL}/Line/${encodeURIComponent(rawId)}/Route/Sequence/outbound?${params}`,
-    "route sequence",
-  );
-  const { stopPointSequences } = parseProviderPayload(
-    z.object({ stopPointSequences: z.array(z.object({ stopPoint: z.array(z.unknown()) })) }),
-    data,
-    "TfL route sequence",
-  );
-  // A sequence is one ordered path; a stop without coordinates breaks it.
-  const stops = parseProviderPayload(
-    z.array(sequenceStopSchema),
-    stopPointSequences[0]?.stopPoint ?? [],
-    "TfL route sequence",
-  );
-  return stops.map(
-    (s, index): RouteStop => ({
-      id: `tfl:${s.id}`,
-      name: s.name,
-      lat: s.lat,
-      lng: s.lon,
-      sequence: index,
-    }),
-  );
+  if (!access.configured) return [];
+  const id = pathId(lineId);
+  const hint = hintStopId?.startsWith("tfl:") ? hintStopId.slice(4) : undefined;
+  // This is a line overview, not an itinerary. Prefer the standard outbound
+  // order, then check inbound for one-way stops and asymmetric routes.
+  for (const direction of ["outbound", "inbound"] as const) {
+    const payload = await tflKeyedJson(
+      access,
+      `${BASE_URL}/Line/${encodeURIComponent(id)}/Route/Sequence/${direction}`,
+      "route sequence",
+    );
+    const stops = selectSequence(payload, hint);
+    if (stops.length) return stops;
+  }
+  return [];
 }
 
 export async function getStopAlerts(access: TflAccess, stopId: string): Promise<ServiceAlert[]> {
-  const key = access.apiKey;
-  if (!key) return [];
-  const naptanId = stopId.startsWith("tfl:") ? stopId.slice(4) : stopId;
-  const params = new URLSearchParams({ app_key: key });
+  if (!access.configured) return [];
+  const naptanId = pathId(stopId);
   const data = await tflKeyedJson(
     access,
-    `${BASE_URL}/StopPoint/${encodeURIComponent(naptanId)}/Disruption?${params}`,
+    `${BASE_URL}/StopPoint/${encodeURIComponent(naptanId)}/Disruption`,
     "stop alerts",
   );
   const disruptions = parseProviderPayload(z.array(z.unknown()), data, "TfL stop alerts");
@@ -449,14 +450,12 @@ export async function getDepartures(
   stopId: string,
   minutes: number,
 ): Promise<DepartureBoard> {
-  const key = access.apiKey;
-  if (!key) return { departures: [] };
+  if (!access.configured) return { departures: [] };
 
-  const naptanId = stopId.startsWith("tfl:") ? stopId.slice(4) : stopId;
-  const params = new URLSearchParams({ app_key: key });
+  const naptanId = pathId(stopId);
   const data = await tflKeyedJson(
     access,
-    `${BASE_URL}/StopPoint/${encodeURIComponent(naptanId)}/Arrivals?${params}`,
+    `${BASE_URL}/StopPoint/${encodeURIComponent(naptanId)}/Arrivals`,
     "timetable",
   );
   const arrivals = parseProviderPayload(z.array(z.unknown()), data, "TfL timetable");

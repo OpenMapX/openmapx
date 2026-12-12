@@ -1,10 +1,20 @@
-import { classifyProviderFailure, ProviderPayloadError } from "@openmapx/integration-framework";
-import { fakeHttpClient, httpStatus } from "@openmapx/integration-framework/testing";
+import {
+  classifyProviderFailure,
+  integrationManifestSchema,
+  ProviderPayloadError,
+  type UpstreamRuntime,
+} from "@openmapx/integration-framework";
+import {
+  createMockIntegrationContext,
+  fakeHttpClient,
+  httpStatus,
+} from "@openmapx/integration-framework/testing";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import arrivalsFixture from "./__fixtures__/arrivals.json";
 import stopPointsFixture from "./__fixtures__/stop-points.json";
+import manifest from "./manifest.json";
 import {
-  getAlerts,
+  createTflAccess,
   getDepartures,
   getRouteAlerts,
   getRouteStopSequence,
@@ -27,9 +37,20 @@ beforeEach(() => {
   mockFetch = vi.fn<(input: unknown) => unknown>();
   const http = fakeHttpClient(async ({ url }) => {
     const response = (await mockFetch(url)) as Response;
-    return response.ok ? response.json() : httpStatus(response.status);
+    return response.ok ? response.text() : httpStatus(response.status);
   });
-  access = { http, apiKey: "test-tfl-key" };
+  const ctx = createMockIntegrationContext({
+    id: manifest.id,
+    manifest: integrationManifestSchema.parse(manifest),
+    config: { apiKey: "test-tfl-key" },
+    http,
+  });
+  access = createTflAccess({
+    ...ctx,
+    upstreamRuntime: {
+      admitSharedRequest: async () => ({ allowed: true }),
+    } as unknown as UpstreamRuntime,
+  });
 });
 
 describe("TfL payload validation", () => {
@@ -92,7 +113,7 @@ describe("TfL payload validation", () => {
 
     for (const call of [
       () => getStops(access, 51.5, -0.1, 300),
-      () => getAlerts(access),
+      () => getRouteAlerts(access, "tfl:central"),
       () => getRouteStopSequence(access, "tfl:victoria"),
     ]) {
       const failure = await call().catch((error: unknown) => error);
@@ -123,11 +144,10 @@ describe("TfL payload validation", () => {
     }
   });
 
-  it("still counts a 404 on the fixed mode-status, nearby and stop-search endpoints", async () => {
+  it("still counts a 404 on the fixed nearby and stop-search endpoints", async () => {
     mockFetch.mockImplementation(async () => new Response("not found", { status: 404 }));
 
     for (const call of [
-      () => getAlerts(access),
       () => getStops(access, 51.5, -0.1, 300),
       () => searchByName(access, "no such place", 5),
     ]) {
@@ -247,7 +267,7 @@ describe("TfL transit provider", () => {
       ]),
     );
 
-    const alerts = await getAlerts(access);
+    const alerts = await getRouteAlerts(access, "tfl:central");
 
     expect(alerts).toEqual([
       {
@@ -286,7 +306,7 @@ describe("TfL transit provider", () => {
       ]),
     );
 
-    const alerts = await getAlerts(access);
+    const alerts = await getRouteAlerts(access, "tfl:central");
 
     expect(alerts).toHaveLength(2);
     expect(alerts[0]).toMatchObject({
@@ -321,7 +341,7 @@ describe("TfL transit provider", () => {
       ),
     );
 
-    const alerts = await getAlerts(access);
+    const alerts = await getRouteAlerts(access, "tfl:central");
 
     expect(alerts.map((alert) => alert.severity)).toEqual([
       "warning",
@@ -355,7 +375,7 @@ describe("TfL transit provider", () => {
       ]),
     );
 
-    expect(await getAlerts(access)).toEqual([]);
+    expect(await getRouteAlerts(access, "tfl:central")).toEqual([]);
   });
 
   it("represents every simultaneous status on a line", async () => {
@@ -386,7 +406,7 @@ describe("TfL transit provider", () => {
       ]),
     );
 
-    const alerts = await getAlerts(access);
+    const alerts = await getRouteAlerts(access, "tfl:central");
 
     expect(alerts).toHaveLength(2);
     expect(alerts[0]).toMatchObject({
@@ -417,7 +437,7 @@ describe("TfL transit provider", () => {
       ]),
     );
 
-    const alerts = await getAlerts(access);
+    const alerts = await getRouteAlerts(access, "tfl:central");
 
     expect(alerts.map((alert) => alert.severity)).toEqual(["warning", "severe"]);
   });
@@ -439,8 +459,8 @@ describe("TfL transit provider", () => {
     const stops = await getRouteStopSequence(access, "tfl:central");
 
     expect(stops).toEqual([
-      { id: "tfl:s1", name: "Stop 1", lat: 51.5, lng: -0.1, sequence: 0 },
-      { id: "tfl:s2", name: "Stop 2", lat: 51.51, lng: -0.11, sequence: 1 },
+      { id: "tfl:s1", name: "Stop 1", lat: 51.5, lng: -0.1, sequence: 1 },
+      { id: "tfl:s2", name: "Stop 2", lat: 51.51, lng: -0.11, sequence: 2 },
     ]);
     expect(String(mockFetch.mock.calls[0]?.[0])).toContain("/Line/central/Route/Sequence/outbound");
   });
@@ -498,4 +518,12 @@ describe("TfL departure board age", () => {
     mockFetch.mockResolvedValueOnce(mockOk([arrival("v1", "2026-03-10T10:00:40Z"), arrival("v2")]));
     expect((await getDepartures(access, "tfl:940GZZLUOXC", 10)).dataAsOf).toBeUndefined();
   });
+});
+
+it.each(["tfl:", "tfl:.", "tfl:.."])("prevents path changes for %s", async (id) => {
+  await expect(getStop(access, id)).rejects.toThrow();
+  await expect(getRouteAlerts(access, id)).rejects.toThrow();
+  await expect(getDepartures(access, id, 30)).rejects.toThrow();
+  await expect(getStopAlerts(access, id)).rejects.toThrow();
+  expect(mockFetch).not.toHaveBeenCalled();
 });
