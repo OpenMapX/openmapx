@@ -54,10 +54,6 @@
       "types": "./src/api/map-config.ts",
       "default": "./src/api/map-config.ts"
     },
-    "./http/server-dispatch": {
-      "types": "./src/http/server-dispatch.ts",
-      "default": "./src/http/server-dispatch.ts"
-    },
     "./server-api": {
       "types": "./src/api/server.ts",
       "default": "./src/api/server.ts"

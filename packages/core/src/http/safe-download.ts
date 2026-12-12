@@ -6,7 +6,6 @@ import { BlockList, isIP, SocketAddress } from "node:net";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { assertPublicOverpassAllowed } from "../utils/osm-query-state";
 import {
   type FetchConnectionAddress,
   type FetchImplementation,
@@ -375,7 +374,6 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
     opts.url.username = "";
     opts.url.password = "";
   }
-  assertPublicOverpassAllowed(opts.url.href);
   assertAllowedDownloadUrl(opts.url);
   const initialOrigin = opts.url.origin;
   const remainingOperationMs = Math.max(1, operationDeadlineAt - Date.now());
@@ -627,12 +625,7 @@ export type SafeFetchStatusOptions = Omit<
   | "method"
   | "parseJson"
   | "truncate"
-> & {
-  /** Synchronous destination policy evaluated after DNS on every hop. */
-  allowDispatch?: (url: string) => boolean;
-  /** Status probes can forbid following redirects from a particular hop. */
-  allowRedirectFrom?: (url: URL) => boolean;
-};
+>;
 
 export interface SafeStatusResponse {
   status: number;
@@ -675,7 +668,6 @@ export async function resolveFetchConnectionAddresses(
   signal?: AbortSignal,
 ): Promise<FetchConnectionAddress[]> {
   signal?.throwIfAborted();
-  assertPublicOverpassAllowed(url);
   const parsed = assertHttpProtocol(url);
   let resolution: Promise<FetchConnectionAddress[]>;
   if (isDeclaredPrivateHost(parsed.hostname, allowPrivateHosts)) {
@@ -712,7 +704,6 @@ async function consumeSafeFetchResponse<T>(
   url: string,
   opts: SafeFetchJsonOptions & { returnRedirects?: boolean },
   consume: (context: SafeFetchResponseContext) => Promise<T>,
-  statusPolicy?: Pick<SafeFetchStatusOptions, "allowDispatch" | "allowRedirectFrom">,
 ): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? 15_000;
   const maxRedirects = opts.maxRedirects ?? 5;
@@ -725,8 +716,7 @@ async function consumeSafeFetchResponse<T>(
 
   await resolveFetchConnectionAddresses(url, allowPrivateHosts, operationSignal);
   const { hostname } = new URL(url);
-  const allowDispatch = statusPolicy?.allowDispatch;
-  const pinnedTransport = createPinnedFetchTransport({ allowDispatch });
+  const pinnedTransport = createPinnedFetchTransport();
   let response: Response | undefined;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let bodyConsumed = false;
@@ -803,21 +793,15 @@ async function consumeSafeFetchResponse<T>(
       cleanupDeadlineAt: operationDeadlineAt,
       allowedRedirectHosts: opts.allowedRedirectHosts,
       allowedRedirectOrigin: opts.allowedRedirectOrigin,
-      pinnedFetchImplementation: (input, addresses, init) => {
-        if (allowDispatch && !allowDispatch(input.toString()))
-          throw new Error("Request blocked by destination policy");
-        return fetchImplementation
-          ? fetchImplementation(input, init)
-          : pinnedTransport.fetch(input, addresses, init);
-      },
+      pinnedFetchImplementation: fetchImplementation
+        ? (input, _addresses, init) => fetchImplementation(input, init)
+        : pinnedTransport.fetch,
       releaseResponse: (redirectResponse, options) =>
         pinnedTransport.releaseResponse(redirectResponse, {
           ...options,
           cleanupDeadlineAt: operationDeadlineAt,
         }),
-      validateRedirectUrl: (nextUrl, previousUrl) => {
-        if (statusPolicy?.allowRedirectFrom && !statusPolicy.allowRedirectFrom(previousUrl))
-          throw new Error("Status redirect refused");
+      validateRedirectUrl: (nextUrl) => {
         const next = nextUrl.hostname;
         if (!isDeclaredPrivateHost(next, allowPrivateHosts)) {
           validatePublicUrl(nextUrl.toString());
@@ -890,16 +874,11 @@ export async function safeFetchStatus(
   url: string,
   opts: SafeFetchStatusOptions = {},
 ): Promise<SafeStatusResponse> {
-  return consumeSafeFetchResponse(
-    url,
-    opts,
-    async ({ response, finalUrl }) => ({
-      status: response.status,
-      headers: response.headers,
-      finalUrl,
-    }),
-    opts,
-  );
+  return consumeSafeFetchResponse(url, opts, async ({ response, finalUrl }) => ({
+    status: response.status,
+    headers: response.headers,
+    finalUrl,
+  }));
 }
 
 export type SafePostErrorCode = "timeout" | "refused" | "dns";

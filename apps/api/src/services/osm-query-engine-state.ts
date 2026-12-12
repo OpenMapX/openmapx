@@ -1,6 +1,5 @@
 import { services } from "@openmapx/core/server";
 import {
-  enablePublicOverpassPolicy,
   parseOsmQueryEngineSeed,
   setOsmQueryEngineState,
 } from "@openmapx/core/utils/platform-endpoints";
@@ -98,7 +97,6 @@ export async function loadOsmQuerySettings(): Promise<void> {
   });
   if (version !== refreshVersion) return;
   readFailed = false;
-  enablePublicOverpassPolicy();
   settings = {
     primaryEngine: values["osmQuery.primaryEngine"] as string,
     allowPublicOverpass: values["osmQuery.allowPublicOverpass"] === true,

@@ -22,7 +22,7 @@ import { getSecretFields } from "../utils/validate-config-body";
 import { recordHealthResult } from "./health-history";
 import { serviceUrl } from "./service-registry";
 
-function allowHealthDispatch(url: string): boolean {
+function allowHealthProbe(url: string): boolean {
   return publicOverpassHost(url) === null || getOsmQueryEngineState().allowPublicOverpass;
 }
 
@@ -361,7 +361,7 @@ async function executeSingleHealthCheck(
         cadence: "external",
       };
     }
-    const result = allowHealthDispatch(`http://${url.host}`)
+    const result = allowHealthProbe(`http://${url.host}`)
       ? await tcpCheck(address.address, port, remainingMs)
       : { ok: false, error: "Public Overpass is disabled" };
     return {
@@ -602,12 +602,12 @@ async function executeSingleHealthCheck(
       ? "keyed"
       : "external";
 
+  if (publicOverpassHost(checkUrl)) overpassProbe = true;
   const runProbe = async (): Promise<RawHttpProbeOutcome> => {
     const start = Date.now();
     try {
+      if (!allowHealthProbe(checkUrl)) throw new Error("Public Overpass is disabled");
       const res = await safeFetchStatus(checkUrl, {
-        allowDispatch: allowHealthDispatch,
-        allowRedirectFrom: (url) => publicOverpassHost(url.href) === null,
         headers: {
           "User-Agent": UA,
           ...interpolatedHeaders,

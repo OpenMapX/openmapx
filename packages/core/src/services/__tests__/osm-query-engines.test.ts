@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  enablePublicOverpassPolicy,
   getOsmQueryEngineState,
   parseOsmQueryEngineSeed,
   resolvePlatformEndpoint,
@@ -70,7 +69,7 @@ describe("OSM query engines", () => {
         { serviceId: "regol-server", url: "http://openmapx-regol-server:8080" },
         { serviceId: "overpass", url: "http://openmapx-overpass:80" },
       ],
-      allowPublicOverpass: false,
+      allowPublicOverpass: true,
     });
     expect(
       parseOsmQueryEngineSeed({
@@ -88,7 +87,6 @@ describe("OSM query engines", () => {
       engines: [{ serviceId: "custom", url: "http://custom" }],
       allowPublicOverpass: true,
     };
-    enablePublicOverpassPolicy();
     setOsmQueryEngineState(state);
     expect(getOsmQueryEngineState({})).toEqual(state);
     setOsmQueryEngineState(null);

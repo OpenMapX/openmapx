@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  enablePublicOverpassPolicy,
   isPlatformEndpointId,
   isPlatformOrderedCapability,
   platformEndpointServiceId,
@@ -56,7 +55,6 @@ describe("resolvePlatformEndpoint", () => {
         source: "service",
       });
       // The only engine was disabled in-process.
-      enablePublicOverpassPolicy();
       setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
       expect(resolvePlatformEndpoint("overpass", {}, baked)).toEqual({
         url: "https://overpass-api.de",

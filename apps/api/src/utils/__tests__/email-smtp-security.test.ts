@@ -24,20 +24,6 @@ afterEach(() => {
 });
 
 describe("SMTP connection security", () => {
-  it("refuses to open a mail transport to a disabled public Overpass host", async () => {
-    vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", "false");
-    await expect(
-      sendViaSmtp(
-        { to: "person@example.test", subject: "s", text: "t" },
-        {
-          ...config,
-          smtp: { ...config.smtp, host: "overpass.kumi.systems." },
-        },
-      ),
-    ).rejects.toThrow("Public Overpass is disabled");
-    expect(transport.createTransport).not.toHaveBeenCalled();
-  });
-
   it("maps each mode to the nodemailer options it names", () => {
     expect(smtpTransportSecurity("starttls")).toEqual({
       secure: false,

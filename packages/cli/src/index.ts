@@ -1,5 +1,4 @@
 #!/usr/bin/env -S node --experimental-strip-types --no-warnings
-import { installServerDispatchGuard } from "@openmapx/core/http/server-dispatch";
 import { services as coreServices } from "@openmapx/core/server";
 import { Command } from "commander";
 import { registerAttentionCommand } from "./commands/attention";
@@ -25,8 +24,6 @@ import { loadInfraEnv } from "./lib/infra-env";
 import { assertSupportedLauncherVersion } from "./lib/launcher-reexec";
 import { installOpenUpdateGuard } from "./lib/open-update-guard";
 import { log } from "./lib/output";
-
-installServerDispatchGuard();
 
 // Mirror Docker Compose's behaviour: auto-load infra/docker/.env so that
 // `--domain` and `SERVICE_<ID>_<KEY>` overrides resolve consistently between

@@ -1,6 +1,3 @@
-// HTTP clients need the live permission without importing unrelated provider URLs.
-import { PublicOverpassDisabledError, PublicOverpassRedirectError } from "../http/safe-fetch-error";
-import { publicOverpassHost } from "../places/overpass/fallback";
 import { serviceNetworkAlias } from "../services/core-service-ids";
 
 export const OSM_QUERY_ENGINES_ENV = "OPENMAPX_OSM_QUERY_ENGINES";
@@ -12,27 +9,6 @@ export type OsmQueryEngineState = {
   allowPublicOverpass: boolean;
 };
 export let osmQueryEngineState: OsmQueryEngineState | null = null;
-
-// Only the API reads the saved setting. A seed or environment variable in
-// another process (including a worker) must never be enough to grant access.
-let publicOverpassPolicy: "deny" | "api" = "deny";
-export function enablePublicOverpassPolicy(): void {
-  publicOverpassPolicy = "api";
-}
-
-/** Read the live permission only for a public Overpass destination. */
-export function assertPublicOverpassAllowed(url: string): void {
-  if (publicOverpassHost(url) && !getOsmQueryEngineState().allowPublicOverpass)
-    throw new PublicOverpassDisabledError();
-}
-
-/** Permission applies to direct requests only, never to either end of a redirect. */
-export function assertOverpassRedirectAllowed(from: string, to: string): void {
-  if (publicOverpassHost(from) || publicOverpassHost(to)) {
-    assertPublicOverpassAllowed(to);
-    throw new PublicOverpassRedirectError();
-  }
-}
 
 /** Client-safe ordering, also used by the registry and Compose renderer. */
 export function orderOsmQueryEngines(ids: string[], primary: string): string[] {
@@ -64,13 +40,13 @@ export function parseOsmQueryEngineSeed(
 
 /** Null restores the render-baked seed used before the API registry is ready. */
 export function setOsmQueryEngineState(state: OsmQueryEngineState | null): void {
-  osmQueryEngineState =
-    state && publicOverpassPolicy === "deny" ? { ...state, allowPublicOverpass: false } : state;
+  osmQueryEngineState = state;
 }
 export function getOsmQueryEngineState(
   env: Record<string, string | undefined> = process.env,
 ): OsmQueryEngineState {
   if (osmQueryEngineState) return osmQueryEngineState;
+  const permission = env.OSM_QUERY_ALLOW_PUBLIC_OVERPASS?.trim();
   const ports = new Map(parseOsmQueryEngineSeed(env).map((e) => [e.serviceId, e.port]));
   return {
     // Standalone clients have no applied selection. A rendered API always
@@ -80,6 +56,6 @@ export function getOsmQueryEngineState(
       serviceId,
       url: `http://${serviceNetworkAlias(serviceId)}:${ports.get(serviceId)}`,
     })),
-    allowPublicOverpass: false,
+    allowPublicOverpass: !permission || permission === "true" || permission === "1",
   };
 }

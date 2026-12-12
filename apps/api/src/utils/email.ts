@@ -1,8 +1,4 @@
 import { contactDomain } from "@openmapx/core";
-import {
-  assertPublicOverpassAllowed,
-  publicOverpassHost,
-} from "@openmapx/core/utils/platform-endpoints";
 import type { EmailDisclosure, TransferSafeguard } from "@openmapx/integration-framework";
 import { createTransport } from "nodemailer";
 import { recordDataDisclosureBestEffort } from "../privacy/disclosures.js";
@@ -18,7 +14,6 @@ import {
 } from "../services/settings.js";
 import { MailDeliveryRefusedError } from "./mail-outcome";
 import { createMailRecipientLimit } from "./mail-recipient-limit";
-import { connectPublicOverpassTcp } from "./public-overpass-tcp";
 
 const recipientLimit = createMailRecipientLimit({
   store: redis,
@@ -200,22 +195,9 @@ async function sendViaLettermint(opts: MailOptions, config: EmailConfig): Promis
 }
 
 async function sendViaSmtp(opts: MailOptions, config: EmailConfig): Promise<void> {
-  const { host, port } = config.smtp;
-  const destination = `http://${host}`;
-  assertPublicOverpassAllowed(destination);
   const transporter = createTransport({
-    ...(publicOverpassHost(destination)
-      ? {
-          getSocket(_options: unknown, callback: (error: Error | null, options: object) => void) {
-            void connectPublicOverpassTcp(host, port, 30_000).then(
-              (connection) => callback(null, { connection }),
-              (error) => callback(error, {}),
-            );
-          },
-        }
-      : {}),
-    host,
-    port,
+    host: config.smtp.host,
+    port: config.smtp.port,
     ...smtpTransportSecurity(config.smtp.security),
     connectionTimeout: 30000,
     greetingTimeout: 30000,

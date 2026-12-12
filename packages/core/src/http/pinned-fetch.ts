@@ -1,5 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
-import { Socket } from "node:net";
 import {
   Agent,
   buildConnector,
@@ -7,7 +5,6 @@ import {
   type RequestInit as UndiciRequestInit,
   fetch as undiciFetch,
 } from "undici";
-import { assertPublicOverpassAllowed } from "../utils/osm-query-state";
 import type { FetchConnectionAddress, ReleaseResponseOptions } from "./fetchWithRedirects";
 
 interface PinnedDispatcher {
@@ -33,8 +30,6 @@ export interface PinnedFetchTransport {
 }
 
 export interface PinnedFetchTransportOptions {
-  /** Additional synchronous policy for this transport, including each address retry. */
-  allowDispatch?: (url: string) => boolean;
   /** Pool sockets for one policy, resolving and classifying afresh on every new connection. */
   resolveConnectionAddresses?: (url: URL, signal: AbortSignal) => Promise<FetchConnectionAddress[]>;
   /** Test seam for the socket-owning dispatcher; production uses a direct Undici Agent. */
@@ -43,115 +38,45 @@ export interface PinnedFetchTransportOptions {
   fetchImplementation?: (input: string | URL, init: PinnedFetchRequestInit) => Promise<Response>;
 }
 
-function checkDestination(
-  url: string,
-  allowDispatch?: PinnedFetchTransportOptions["allowDispatch"],
-) {
-  assertPublicOverpassAllowed(url);
-  if (allowDispatch && !allowDispatch(url))
-    throw new Error("Request blocked by destination policy");
-}
-
-// Undici's fetch omits the signal from DispatchOptions, and a pooled connector
-// gets only the origin. Carry it with the initiating call, never on the pool.
-export const connectionSignal = new AsyncLocalStorage<AbortSignal | undefined>();
-
-function connectChecked(
-  connector: buildConnector.connector,
-  options: buildConnector.Options,
-  callback: buildConnector.Callback,
-  checked: FetchConnectionAddress[],
-  signal: AbortSignal,
-  check: () => void,
-) {
-  const remaining = [...checked];
-  let pending = 0;
-  let settled = false;
-  let fallback: NodeJS.Timeout | undefined;
-  const sockets = new Set<Socket>();
-  const finish = (...result: Parameters<buildConnector.Callback>) => {
-    if (settled) {
-      result[1]?.destroy();
-      return;
-    }
-    settled = true;
-    clearTimeout(fallback);
-    signal.removeEventListener("abort", abort);
-    for (const socket of sockets) if (socket !== result[1]) socket.destroy();
-    callback(...result);
-  };
-  const abort = () =>
-    finish(signal.reason instanceof Error ? signal.reason : new Error("Request aborted"), null);
-  const attempt = (index = 0) => {
-    if (settled) return;
-    const [address] = remaining.splice(index, 1);
-    if (!address) {
-      finish(new Error("No validated addresses available for connection"), null);
-      return;
-    }
-    try {
-      check();
-      signal.throwIfAborted();
-      pending++;
-      // Undici returns the connecting socket, though its callback type only
-      // promises void. Also close late successes if a connector returns none.
-      const connecting: unknown = connector(
-        {
-          ...options,
-          hostname: address.address,
-          servername: options.servername ?? options.hostname,
-        },
-        (error, socket) => {
-          pending--;
-          if (!error) return finish(null, socket);
-          if (settled) return;
-          if (remaining.length) attempt();
-          else if (!pending) finish(error, null);
-        },
-      );
-      if (connecting instanceof Socket && !settled) sockets.add(connecting);
-    } catch (error) {
-      finish(error instanceof Error ? error : new Error("Connection failed"), null);
-    }
-  };
-  signal.addEventListener("abort", abort, { once: true });
-  // Give the other address family a chance before a stalled handshake times out.
-  // At most two attempts can be in flight, both individually policy checked.
-  const firstFamily = remaining[0]?.family;
-  if (remaining.some(({ family }) => family !== firstFamily)) {
-    fallback = setTimeout(() => {
-      const index = remaining.findIndex(({ family }) => family !== firstFamily);
-      if (index >= 0) attempt(index);
-    }, 250);
-  }
-  attempt();
-}
-
-export function createPinnedDispatcher(
+function createPinnedDispatcher(
   addresses: FetchConnectionAddress[],
   resolveAddresses?: PinnedFetchTransportOptions["resolveConnectionAddresses"],
   lifetimeSignal?: AbortSignal,
-  allowDispatch?: PinnedFetchTransportOptions["allowDispatch"],
 ): Dispatcher {
-  if (!resolveAddresses && !addresses.length)
-    throw new Error("No validated addresses available for connection");
+  if (!addresses.length) throw new Error("No validated addresses available for connection");
   const connector = buildConnector({});
   return new Agent({
     connect(options, callback) {
-      const hostname =
-        options.hostname.includes(":") && !options.hostname.startsWith("[")
-          ? `[${options.hostname}]`
-          : options.hostname;
-      const origin = new URL(`${options.protocol}//${hostname}:${options.port}`);
-      const requestSignal = connectionSignal.getStore();
-      const signal = AbortSignal.any([
-        ...(lifetimeSignal ? [lifetimeSignal] : []),
-        ...(requestSignal ? [requestSignal] : []),
-      ]);
-      const connect = (checked: FetchConnectionAddress[]) =>
-        connectChecked(connector, options, callback, checked, signal, () =>
-          checkDestination(origin.href, allowDispatch),
-        );
+      const connect = (checked: FetchConnectionAddress[]) => {
+        let nextAddress = 0;
+        const connectNext = (): void => {
+          const address = checked[nextAddress++];
+          if (!address) {
+            callback(new Error("No validated addresses available for connection"), null);
+            return;
+          }
+          connector(
+            {
+              ...options,
+              hostname: address.address,
+              // Preserve the requested hostname for TLS certificate verification and SNI.
+              servername: options.servername ?? options.hostname,
+            },
+            (error, socket) => {
+              if (error) {
+                if (nextAddress < checked.length) {
+                  connectNext();
+                  return;
+                }
+                callback(error, null);
+                return;
+              }
+              callback(null, socket);
+            },
+          );
+        };
+        connectNext();
+      };
       if (!resolveAddresses) {
         connect(addresses);
         return;
@@ -161,12 +86,19 @@ export function createPinnedDispatcher(
         () => deadline.abort(new DOMException("Connection resolution timed out", "TimeoutError")),
         10_000,
       );
-      const resolutionSignal = AbortSignal.any([signal, deadline.signal]);
-      void resolveAddresses(origin, resolutionSignal)
+      const signal = AbortSignal.any([
+        lifetimeSignal ?? new AbortController().signal,
+        deadline.signal,
+      ]);
+      const hostname =
+        options.hostname.includes(":") && !options.hostname.startsWith("[")
+          ? `[${options.hostname}]`
+          : options.hostname;
+      void resolveAddresses(new URL(`${options.protocol}//${hostname}:${options.port}`), signal)
         .finally(() => clearTimeout(deadlineTimer))
         .then(
           (checked) => {
-            if (resolutionSignal.aborted) callback(resolutionSignal.reason, null);
+            if (signal.aborted) callback(signal.reason, null);
             else connect(checked);
           },
           (error) =>
@@ -276,12 +208,7 @@ export function createPinnedFetchTransport(
   const createDispatcher =
     options.createDispatcher ??
     ((addresses) =>
-      createPinnedDispatcher(
-        addresses,
-        options.resolveConnectionAddresses,
-        lifetime.signal,
-        options.allowDispatch,
-      ));
+      createPinnedDispatcher(addresses, options.resolveConnectionAddresses, lifetime.signal));
   let pooledDispatcher: PinnedDispatcher | undefined;
   let disposed = false;
   const dispatchers = new Set<PinnedDispatcher>();
@@ -305,10 +232,7 @@ export function createPinnedFetchTransport(
       if (options.resolveConnectionAddresses) pooledDispatcher = dispatcher;
       dispatchers.add(dispatcher);
       try {
-        checkDestination(input.toString(), options.allowDispatch);
-        const response = await connectionSignal.run(init.signal ?? undefined, () =>
-          fetchImplementation(input, { ...init, dispatcher }),
-        );
+        const response = await fetchImplementation(input, { ...init, dispatcher });
         responseDispatchers.set(response, dispatcher);
         return response;
       } catch (error) {

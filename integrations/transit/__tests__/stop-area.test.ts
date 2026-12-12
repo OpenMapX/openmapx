@@ -1,9 +1,6 @@
 import { type OverpassResponse, overpassQuery } from "@openmapx/core";
 import { stopAreaDistance } from "@openmapx/core/navigation";
-import {
-  enablePublicOverpassPolicy,
-  setOsmQueryEngineState,
-} from "@openmapx/core/utils/platform-endpoints";
+import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
 import { describe, expect, it, vi } from "vitest";
 import {
   deriveStopAreaFromOsm,
@@ -436,7 +433,6 @@ describe("resolveStopArea", () => {
     );
     const sources = { overpass: overpassQuery, siblings: siblings([]) };
     try {
-      enablePublicOverpassPolicy();
       setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
       vi.stubEnv("OVERPASS_URL", "");
       const viaPublic = await resolveStopArea(busStop, sources);

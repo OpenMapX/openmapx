@@ -1,8 +1,5 @@
 import type { PlaceAddressComponents } from "@openmapx/core";
-import {
-  enablePublicOverpassPolicy,
-  setOsmQueryEngineState,
-} from "@openmapx/core/utils/platform-endpoints";
+import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
 import type { MobilityDataSourceProvider } from "@openmapx/integration-framework";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAddressOnlyResolver } from "../../data-source/resolver.js";
@@ -224,10 +221,7 @@ describe("local name", () => {
 });
 
 describe("Overpass own address tags", () => {
-  // No local engine here, so the lookup uses public Overpass: only the API
-  // process with the switch on may do that.
   beforeEach(() => {
-    enablePublicOverpassPolicy();
     setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
   });
   afterEach(() => setOsmQueryEngineState(null));

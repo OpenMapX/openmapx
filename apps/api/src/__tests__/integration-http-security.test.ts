@@ -1,9 +1,5 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import {
-  enablePublicOverpassPolicy,
-  setOsmQueryEngineState,
-} from "@openmapx/core/utils/platform-endpoints";
 import { createNoopLogger } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHttpClient } from "../integration-clients";
@@ -18,48 +14,6 @@ afterEach(() => {
 });
 
 describe("integration HTTP destinations", () => {
-  it("refuses direct and redirected requests on a warm pool after opt-out", async () => {
-    const seen: string[] = [];
-    const server = createServer((req, res) => {
-      seen.push(req.headers.host ?? "");
-      if (req.url === "/redirect") {
-        res.writeHead(302, { location: `http://overpass.kumi.systems:${port}/` }).end();
-      } else res.writeHead(200, { "content-type": "application/json" }).end("{}");
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const port = (server.address() as AddressInfo).port;
-    lookup.mockResolvedValue([{ address: "127.0.0.1", family: 4 }]);
-    const client = createHttpClient(createNoopLogger(), {
-      allowPrivateHosts: ["overpass.kumi.systems", "other.invalid"],
-    });
-    const target = `http://overpass.kumi.systems:${port}/`;
-    enablePublicOverpassPolicy();
-    const allow = (allowPublicOverpass: boolean) =>
-      setOsmQueryEngineState({ engines: [], selectionVerified: true, allowPublicOverpass });
-    try {
-      allow(true);
-      await client.get(target);
-      await expect(client.get(`http://other.invalid:${port}/redirect`)).rejects.toMatchObject({
-        code: "HTTP_DESTINATION_REFUSED",
-      });
-      allow(false);
-      await expect(client.get(target)).rejects.toThrow("Public Overpass is disabled");
-      await expect(client.get(`http://other.invalid:${port}/redirect`)).rejects.toThrow(
-        "Public Overpass is disabled",
-      );
-      expect(seen).toEqual([
-        `overpass.kumi.systems:${port}`,
-        `other.invalid:${port}`,
-        `other.invalid:${port}`,
-      ]);
-    } finally {
-      setOsmQueryEngineState(null);
-      await client.dispose();
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    }
-  });
-
   it("reuses service connections and revokes the client on disposal", async () => {
     let connections = 0;
     const server = createServer((_req, res) =>

@@ -1,8 +1,3 @@
-import {
-  assertOverpassRedirectAllowed,
-  assertPublicOverpassAllowed,
-} from "../utils/osm-query-state";
-
 export interface FetchConnectionAddress {
   address: string;
   family: 4 | 6;
@@ -124,8 +119,6 @@ function assertRedirectAllowed(
   previousUrl: URL,
   options: FetchWithRedirectsOptions,
 ): void {
-  assertOverpassRedirectAllowed(previousUrl.href, nextUrl.href);
-
   if (nextUrl.protocol !== "http:" && nextUrl.protocol !== "https:") {
     throw new Error(`Redirect target protocol not allowed: ${nextUrl.protocol}`);
   }
@@ -328,13 +321,11 @@ export async function fetchWithRedirects(
   for (let i = 0; i <= maxRedirects; i++) {
     const requestSignal = withTimeoutSignal(currentInit.signal, currentInit.timeoutMs);
     requestSignal?.throwIfAborted();
-    assertPublicOverpassAllowed(currentUrl);
     const addresses = currentInit.resolveConnectionAddresses
       ? await abortable(currentInit.resolveConnectionAddresses(new URL(currentUrl)), requestSignal)
       : undefined;
     const requestInit = toRequestInit(currentInit, requestSignal);
     requestSignal?.throwIfAborted();
-    if (addresses) assertPublicOverpassAllowed(currentUrl);
     const fetchPromise = addresses
       ? currentInit.pinnedFetchImplementation
         ? currentInit.pinnedFetchImplementation(currentUrl, addresses, requestInit)

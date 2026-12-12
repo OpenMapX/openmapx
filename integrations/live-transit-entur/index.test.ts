@@ -32,7 +32,6 @@ vi.mock("../../apps/api/src/redis", () => ({
   },
 }));
 
-import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
 import { setup } from "./index.js";
 
 const DATA_SOURCES = JSON.parse(readFileSync(join(__dirname, "manifest.json"), "utf-8"))
@@ -43,7 +42,7 @@ function mockOk(data: unknown) {
 }
 
 /** Run setup() with a capturing context and return the registered realtime provider. */
-function registerIntegration(config: Record<string, unknown> = {}) {
+function registerProvider(config: Record<string, unknown> = {}) {
   const ctx = createMockIntegrationContext({
     id: "live-transit-entur",
     config,
@@ -58,11 +57,6 @@ function registerIntegration(config: Record<string, unknown> = {}) {
     },
   });
   setup(ctx);
-  return ctx;
-}
-
-function registerProvider(config: Record<string, unknown> = {}) {
-  const ctx = registerIntegration(config);
   const provider = ctx.registered.realtime[0];
   if (!provider?.getAlertsForBbox || !provider.getVehiclePositions)
     throw new Error("no bbox alert and vehicle position provider registered");
@@ -505,32 +499,4 @@ describe("current Entur situation affects", () => {
     const result = await registerProvider().getAlertsForBbox([10, 59, 12, 61]);
     expect(result.data.map((alert) => alert.id)).toEqual(["entur:RUT:Situation:quay"]);
   });
-});
-
-it("permits an unrelated Entur health endpoint but refuses a configured public Overpass host", async () => {
-  setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: false });
-  mockFetch.mockImplementation(async () =>
-    mockOk({ __typename: "Query", stopPlace: { id: "stop" } }),
-  );
-  const probe = async (vehiclesEndpoint: string) => {
-    const ctx = registerIntegration({ vehiclesEndpoint });
-    const check = ctx.registered.healthChecks[0];
-    if (!check) throw new Error("Missing Entur health check");
-    return check();
-  };
-  try {
-    expect(await probe("https://vehicles.example.org/graphql")).toEqual({ status: "up" });
-    expect(await probe("https://overpass.kumi.systems/graphql")).toEqual({
-      status: "down",
-      error: "Public Overpass is disabled",
-    });
-    expect(mockFetch.mock.calls.map(([url]) => new URL(url).hostname)).toContain(
-      "vehicles.example.org",
-    );
-    expect(mockFetch.mock.calls.map(([url]) => new URL(url).hostname)).not.toContain(
-      "overpass.kumi.systems",
-    );
-  } finally {
-    setOsmQueryEngineState(null);
-  }
 });

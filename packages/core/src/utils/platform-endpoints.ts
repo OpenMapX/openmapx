@@ -7,6 +7,7 @@ export {
 } from "../places/overpass/fallback";
 
 import type { PlatformEndpointId } from "@openmapx/extension-contracts";
+import { PUBLIC_OVERPASS_URLS } from "../places/overpass/public";
 import { serviceNetworkAlias } from "../services/core-service-ids";
 
 import {
@@ -17,8 +18,6 @@ import {
 
 export { ENDPOINT_URL_TEMPLATE, isPlatformEndpointId } from "@openmapx/extension-contracts";
 export {
-  assertPublicOverpassAllowed,
-  enablePublicOverpassPolicy,
   getOsmQueryEngineState,
   OSM_QUERY_ENGINES_ENV,
   type OsmQueryEngine,
@@ -52,7 +51,7 @@ export const PLATFORM_ENDPOINTS: Readonly<Record<PlatformEndpointId, PlatformEnd
       serviceId: "overpass",
       capability: "osm-query",
       envVar: "OVERPASS_URL",
-      publicDefault: "https://overpass-api.de",
+      publicDefault: PUBLIC_OVERPASS_URLS[0],
       routeSuffix: "/api/interpreter",
     },
     nominatim: {

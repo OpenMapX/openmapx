@@ -1,5 +1,5 @@
 import type { BBox } from "@openmapx/core";
-import { createEnturClient, isEnturRequestError } from "@openmapx/entur-client";
+import { createEnturClient } from "@openmapx/entur-client";
 import {
   captureTransitContributors,
   type HostIntegrationContext,
@@ -277,8 +277,7 @@ export function setup(ctx: HostIntegrationContext): void {
     return { data: [...byId.values()], fetchedAt: snapshot.fetchedAt };
   }
 
-  ctx.registerHealthCheck(async () => {
-    const failed = { status: "down" as const, error: "Entur realtime API probe failed" };
+  async function isEnturLiveTransitAvailable(): Promise<boolean> {
     try {
       const [vehicles, journeyPlanner] = await Promise.all([
         client.graphQl("vehicles", VehicleHealthCheckDocument, {}, generation.signal),
@@ -289,16 +288,17 @@ export function setup(ctx: HostIntegrationContext): void {
           generation.signal,
         ),
       ]);
-      return vehicles.__typename && journeyPlanner.stopPlace?.id
-        ? { status: "up" as const }
-        : failed;
+      return Boolean(vehicles.__typename && journeyPlanner.stopPlace?.id);
     } catch (error) {
       if (generation.signal.aborted) throw error;
-      if (isEnturRequestError(error) && error.kind === "overpass-disabled")
-        return { status: "down" as const, error: "Public Overpass is disabled" };
-      return failed;
+      return false;
     }
-  });
+  }
+  ctx.registerHealthCheck(async () =>
+    (await isEnturLiveTransitAvailable())
+      ? { status: "up" as const }
+      : { status: "down" as const, error: "Entur realtime API probe failed" },
+  );
   const provider: RealtimeProvider = {
     id: "live-transit-entur",
     coverage: { bbox: NORWAY_BBOX },

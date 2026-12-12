@@ -43,14 +43,6 @@ function read(base: string, overrides: Partial<Parameters<typeof readCapabilityD
 }
 
 describe("readCapabilityDocument", () => {
-  it("refuses a public Overpass endpoint before handing it to node:http", async () => {
-    // Even the unguarded node:http client would reject HTTPS before network I/O.
-    await expect(read("https://OVERPASS.KUMI.SYSTEMS.:8443")).rejects.toMatchObject({
-      name: "CapabilityReadError",
-      message: expect.stringContaining("Public Overpass is disabled"),
-    });
-  });
-
   it("returns a good document and sends the token to the rendered endpoint", async () => {
     const seen: Array<{ url?: string; authorization?: string }> = [];
     const result = await withServer(

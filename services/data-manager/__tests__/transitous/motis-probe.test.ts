@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchWithTimeout, probeHttp } from "../../src/jobs/transitous/motis-probe.js";
+import { afterEach, describe, expect, it } from "vitest";
+import { fetchWithTimeout } from "../../src/jobs/transitous/motis-probe.js";
 
 let server: Server | undefined;
 afterEach(async () => {
@@ -23,18 +23,6 @@ function listen(handler: (req: IncomingMessage, res: ServerResponse) => void): P
 }
 
 describe("fetchWithTimeout (node:http, bypassing undici)", () => {
-  it("refuses either public Overpass host before calling the classic client", async () => {
-    const get = vi.spyOn(probeHttp, "get").mockResolvedValue(new Response());
-    try {
-      for (const url of ["http://OVERPASS-API.DE.:8080/health", "https://overpass.kumi.systems/"]) {
-        await expect(fetchWithTimeout(url, 1000)).rejects.toThrow("Public Overpass is disabled");
-      }
-      expect(get).not.toHaveBeenCalled();
-    } finally {
-      get.mockRestore();
-    }
-  });
-
   it("returns a standard Response for a 200 JSON body", async () => {
     const base = await listen((_req, res) => {
       res.setHeader("content-type", "application/json");

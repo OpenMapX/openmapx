@@ -1,5 +1,4 @@
 import {
-  enablePublicOverpassPolicy,
   getOsmQueryEngineState,
   setOsmQueryEngineState,
 } from "@openmapx/core/utils/platform-endpoints";
@@ -34,7 +33,6 @@ async function readHarbor() {
 }
 
 beforeEach(() => {
-  enablePublicOverpassPolicy();
   setOsmQueryEngineState({
     selectionVerified: true,
     engines: [
