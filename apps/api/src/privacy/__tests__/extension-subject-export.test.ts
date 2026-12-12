@@ -452,7 +452,7 @@ describe("extension export parts", () => {
   const cyclic: Record<string, unknown> = {};
   cyclic.self = cyclic;
   it.each([
-    ["throws", () => Promise.reject(new Error("boom"))],
+    ["throws", () => Promise.reject(new Error("private address 123"))],
     ["rejects with an object without a prototype", () => Promise.reject(Object.create(null))],
     [
       "throws before returning a promise",
@@ -467,7 +467,7 @@ describe("extension export parts", () => {
       "returns a value whose toJSON throws",
       async () => ({
         toJSON() {
-          throw new Error("no");
+          throw new Error("private address 123");
         },
       }),
     ],
@@ -482,8 +482,12 @@ describe("extension export parts", () => {
       blocking: false,
     });
     expect(part?.entries).toBeUndefined();
+    expect(JSON.stringify(log.warn.mock.calls)).not.toContain("private address 123");
     expect(log.warn).toHaveBeenCalledWith(
-      expect.objectContaining({ integrationId: "acme-broken", error: expect.any(String) }),
+      expect.objectContaining({
+        integrationId: "acme-broken",
+        causeCode: _label.startsWith("returns") ? "serialization_failed" : "handler_failed",
+      }),
       expect.stringContaining("acme-broken"),
     );
   });
@@ -621,7 +625,7 @@ describe("extension export parts", () => {
     expect(log.warn).toHaveBeenLastCalledWith(
       expect.objectContaining({
         integrationId: "acme-stuck",
-        error: "an earlier export call has not settled",
+        causeCode: "previous_call_pending",
       }),
       expect.any(String),
     );
