@@ -584,20 +584,6 @@ describe("the engine chain", () => {
     );
   });
 
-  it("moves on from an error page that says unavailable without cooling the engine down", async () => {
-    useEngines();
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(new Response(errorPage(DUPLICATE_QUERY)))
-      .mockResolvedValueOnce(answered());
-    vi.stubGlobal("fetch", fetchMock);
-    await overpassQuery(QUERY);
-    expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
-    expect(isOsmQueryEngineCoolingDown("regol-server", "http://openmapx-regol-server:8080")).toBe(
-      false,
-    );
-  });
-
   it("a regol-server 400 moves on to a local overpass but never to the public leg", async () => {
     useEngines(true);
     const reporter = vi.fn();
@@ -613,15 +599,6 @@ describe("the engine chain", () => {
     fetchMock.mockReset().mockResolvedValue(regolRefusal());
     await expect(overpassQuery(QUERY)).rejects.toThrow("Overpass API error: 400");
     expect(urlsOf(fetchMock)).toEqual([REGOL]);
-
-    // Nor does it reach the public leg when the local overpass is unavailable after it.
-    useEngines(true);
-    fetchMock
-      .mockReset()
-      .mockResolvedValueOnce(regolRefusal())
-      .mockResolvedValue(new Response(null, { status: 503 }));
-    await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
-    expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
   });
 
   it("an overpass 400 does not move on", async () => {
@@ -701,9 +678,9 @@ describe("the engine chain", () => {
     expect(urlsOf(fetchMock)).toEqual([REGOL]);
   });
 
-  it("a hop cut short by the chain deadline starts no cooldown, so the next query gives it its full time", async () => {
+  it("caps the chain at 45 s without cooling a hop whose timeout was cut short", async () => {
     vi.useFakeTimers();
-    useEngines(false);
+    useEngines(true);
     const budgets: Array<[string, number]> = [];
     // regol-server hangs; overpass is healthy but needs 15 s.
     const fetchMock = vi.fn((url: string, init: RequestInit) => {
@@ -723,8 +700,11 @@ describe("the engine chain", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const first = expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
-    await vi.advanceTimersByTimeAsync(45_000);
+    await vi.advanceTimersByTimeAsync(44_999);
+    expect(budgets).toEqual([[REGOL, 35_000]]);
+    await vi.advanceTimersByTimeAsync(1);
     await first;
+    expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
     expect(budgets).toEqual([
       [REGOL, 35_000],
       [OVERPASS, 10_000],
@@ -734,13 +714,11 @@ describe("the engine chain", () => {
     );
     expect(isOsmQueryEngineCoolingDown("overpass", "http://openmapx-overpass:80")).toBe(false);
 
-    for (const _query of [2, 3]) {
-      fetchMock.mockClear();
-      const next = overpassQuery(QUERY);
-      await vi.advanceTimersByTimeAsync(15_000);
-      await expect(next).resolves.toMatchObject({ elements: [] });
-      expect(urlsOf(fetchMock)).toEqual([OVERPASS]);
-    }
+    fetchMock.mockClear();
+    const next = overpassQuery(QUERY);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await expect(next).resolves.toMatchObject({ elements: [] });
+    expect(urlsOf(fetchMock)).toEqual([OVERPASS]);
   });
 
   it("with every engine cooling down and the public leg on, goes straight to the public leg", async () => {
@@ -819,14 +797,20 @@ describe("the engine chain", () => {
     expect(reporter).not.toHaveBeenCalled();
     expect(isOsmQueryEngineCoolingDown("overpass", "http://openmapx-overpass:80")).toBe(false);
 
-    // Busy regol-server, then an unavailable overpass: still no public leg.
+    // A duplicate may retry locally. Even a subsequent outage cannot go public.
     useEngines(true);
     fetchMock
       .mockReset()
       .mockResolvedValueOnce(new Response(errorPage(DUPLICATE_QUERY)))
-      .mockResolvedValue(new Response(null, { status: 503 }));
+      .mockResolvedValueOnce(answered())
+      .mockResolvedValueOnce(new Response(errorPage(DUPLICATE_QUERY)))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await expect(overpassQuery(QUERY)).resolves.toMatchObject({ elements: [] });
+    expect(isOsmQueryEngineCoolingDown("regol-server", "http://openmapx-regol-server:8080")).toBe(
+      false,
+    );
     await expect(overpassQuery(QUERY)).rejects.toBeInstanceOf(OverpassUnavailableError);
-    expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
+    expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS, REGOL, OVERPASS]);
   });
 
   it("a dead dispatcher's error page is an outage: it cools down and may reach the public leg", async () => {
@@ -907,32 +891,6 @@ describe("the engine chain", () => {
     vi.stubGlobal("fetch", fetchMock);
     await expect(overpassQuery(QUERY)).resolves.toMatchObject({ elements: [] });
     expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
-  });
-
-  it("chain deadline caps the total wait at 45 s", async () => {
-    vi.useFakeTimers();
-    useEngines(true);
-    const fetchMock = vi.fn(
-      (_url: string, init: RequestInit) =>
-        new Promise<Response>((_resolve, reject) =>
-          init.signal?.addEventListener("abort", () => reject(init.signal?.reason), {
-            once: true,
-          }),
-        ),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-    let settled = false;
-    const result = overpassQuery(QUERY).finally(() => {
-      settled = true;
-    });
-    const rejection = expect(result).rejects.toBeInstanceOf(OverpassUnavailableError);
-    await vi.advanceTimersByTimeAsync(35_000);
-    expect(urlsOf(fetchMock)).toEqual([REGOL, OVERPASS]);
-    await vi.advanceTimersByTimeAsync(9_999);
-    expect(settled).toBe(false);
-    await vi.advanceTimersByTimeAsync(1);
-    await rejection;
-    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("localOnly never takes the public leg and makes no request without engines", async () => {

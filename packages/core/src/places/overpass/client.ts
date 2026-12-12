@@ -58,7 +58,10 @@ export class OverpassTimeoutError extends Error {
  * help; trying again later may. `detail` is Overpass's own error text.
  */
 export class OverpassUnavailableError extends Error {
-  constructor(readonly detail?: string) {
+  constructor(
+    readonly detail?: string,
+    readonly reason: "outage" | "timeout" | "duplicate" = "outage",
+  ) {
     super(detail ? `Overpass API unavailable: ${detail}` : "Overpass API unavailable");
     this.name = "OverpassUnavailableError";
   }
@@ -117,7 +120,8 @@ function overpassErrorPageText(body: string): string | null {
 function overpassErrorPageError(text: string): Error {
   if (/timed out|out of memory/i.test(text)) return new OverpassTimeoutError();
   if (/rate_limited/i.test(text)) return new OverpassRateLimitError();
-  if (/Dispatcher|duplicate_query|runtime error/i.test(text)) {
+  if (/duplicate_query/i.test(text)) return new OverpassUnavailableError(text, "duplicate");
+  if (/Dispatcher|runtime error/i.test(text)) {
     return new OverpassUnavailableError(text);
   }
   return new Error(`Overpass API error: ${text}`);
@@ -137,40 +141,6 @@ interface OverpassQueryOptions {
   signal?: AbortSignal;
   /** Self-hosted queries only (nautical). */
   localOnly?: boolean;
-}
-
-/**
- * Unavailability of the hop itself (connection error, 502, 503, 504, 408 or
- * the hop's timeout), as opposed to an error page Overpass answered with.
- * These cool the hop down, a timeout only when the hop had its full time
- * (`hopTimeouts`); of the error pages only an outage page does (`isOutagePage`).
- */
-const hopFailures = new WeakSet<object>();
-/** The hop failures that were the hop running out of its time. */
-const hopTimeouts = new WeakSet<object>();
-function hopUnavailable(timedOut: boolean): OverpassUnavailableError {
-  const error = new OverpassUnavailableError();
-  hopFailures.add(error);
-  if (timedOut) hopTimeouts.add(error);
-  return error;
-}
-
-/**
- * The dispatcher's `duplicate_query` page: the server is up and already
- * running this very query. Other dispatcher or runtime-error pages (a dead
- * dispatcher, say) mean the engine can't answer, and count as an outage.
- */
-function isBusyPage(error: unknown): boolean {
-  return (
-    error instanceof OverpassUnavailableError &&
-    !hopFailures.has(error) &&
-    /duplicate_query/i.test(error.message)
-  );
-}
-
-/** An error page other than `duplicate_query` that says the engine can't run queries. */
-function isOutagePage(error: unknown): boolean {
-  return error instanceof OverpassUnavailableError && !hopFailures.has(error) && !isBusyPage(error);
 }
 
 /** A timeout error, from the hop's own deadline or a lower layer's. */
@@ -208,10 +178,8 @@ async function fetchOverpass(
       body: `data=${encodeURIComponent(query)}`,
       signal,
     }).catch((error: unknown) => {
-      if (options.signal?.aborted) throw options.signal.reason;
-      if ((error as { name?: string })?.name === "AbortError" && !deadline.signal.aborted)
-        throw error;
-      throw hopUnavailable(deadline.signal.aborted || isTimeout(error));
+      if (isTimeout(error) || (error as { name?: string })?.name === "AbortError") throw error;
+      throw new OverpassUnavailableError();
     });
 
     if (!res.ok) {
@@ -220,7 +188,7 @@ async function fetchOverpass(
       if (res.status >= 300 && res.status < 400)
         throw new OverpassRedirectError(`Overpass API error: ${res.status}`);
       if (res.status === 429) throw new OverpassRateLimitError();
-      if ([502, 503, 504, 408].includes(res.status)) throw hopUnavailable(false);
+      if ([502, 503, 504, 408].includes(res.status)) throw new OverpassUnavailableError();
       if (res.status === 400)
         throw new OverpassRefusedError(res.headers.get("X-OSM-Query-Engine") === "regol-server");
       throw new Error(`Overpass API error: ${res.status}`);
@@ -245,15 +213,10 @@ async function fetchOverpass(
     // A server that does not answer in time is as unavailable as one that
     // says it is too busy.
     if (options.signal?.aborted) throw options.signal.reason;
-    if (hopFailures.has(err as object)) throw err;
-    if (
-      deadline.signal.aborted ||
-      isTimeout(err) ||
-      // The connection dropped while the body was read.
-      err instanceof TypeError
-    ) {
-      throw hopUnavailable(deadline.signal.aborted || isTimeout(err));
-    }
+    if (deadline.signal.aborted || isTimeout(err))
+      throw new OverpassUnavailableError(undefined, "timeout");
+    // The connection dropped while the body was read.
+    if (err instanceof TypeError) throw new OverpassUnavailableError();
     throw err;
   } finally {
     clearTimeout(timer);
@@ -333,20 +296,11 @@ function overpassChain(state: OsmQueryEngineState, localOnly: boolean): Overpass
   return endpoint.source === "default" ? [...hops, ...PUBLIC_HOPS.slice(1)] : hops;
 }
 
-/**
- * Why `error` from `hop` lets the query move to `next`, or null when it
- * must not: unavailable and rate-limited move on; a busy dispatcher (the
- * `duplicate_query` page) only to another local engine; a 400 only when regol-server refused the query and
- * `next` is local Overpass. Redirects also stay local. None of these starts the
- * public leg. A 200 with a remark is an answer, and a timeout page or the
- * caller's abort is no reason to ask elsewhere.
- */
+/** Only a refusal from regol-server permits a 400 retry, on local Overpass. */
 function fallbackReason(error: unknown, next: OverpassHop): OverpassFallbackReason | null {
-  if (error instanceof OverpassUnavailableError) {
-    return isBusyPage(error) && !next.local ? null : "unavailable";
-  }
+  if (error instanceof OverpassUnavailableError) return "unavailable";
   if (error instanceof OverpassRateLimitError) return "rate-limited";
-  if (error instanceof OverpassRedirectError) return next.local ? "redirect" : null;
+  if (error instanceof OverpassRedirectError) return "redirect";
   if (
     error instanceof OverpassRefusedError &&
     error.regol &&
@@ -394,19 +348,22 @@ export async function overpassQuery(
       return await fetchOverpass(`${hop.url}/api/interpreter`, query, options, budget);
     } catch (error) {
       options.signal?.throwIfAborted();
-      const cutShort = budget < OVERPASS_REQUEST_TIMEOUT_MS && hopTimeouts.has(error as object);
-      if ((hopFailures.has(error as object) && !cutShort) || isOutagePage(error)) {
-        // The operator-only path never consults cooldowns and may carry credentials.
-        if (initial.engines.length) markOsmQueryEngineUnavailable(hop.id, hop.url);
+      if (error instanceof OverpassRedirectError) localOnlyNow = true;
+      if (error instanceof OverpassUnavailableError) {
+        if (error.reason === "duplicate") localOnlyNow = true;
+        else if (
+          initial.engines.length &&
+          (error.reason === "outage" || budget === OVERPASS_REQUEST_TIMEOUT_MS)
+        ) {
+          // A shortened timeout says nothing about the engine's availability.
+          markOsmQueryEngineUnavailable(hop.id, hop.url);
+        }
       }
       // Only local Overpass may retry a query refused by regol, exactly once.
       if (previous?.reason === "unsupported-query") throw error;
       const next = hops[index + 1];
       const reason = next ? fallbackReason(error, next) : null;
       if (!next || !reason || (localOnlyNow && !next.local) || Date.now() >= deadline) throw error;
-      if (reason === "redirect" || isBusyPage(error)) {
-        localOnlyNow = true;
-      }
       previous = { id: hop.id, reason, error };
     }
   }
