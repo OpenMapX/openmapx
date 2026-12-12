@@ -28,6 +28,7 @@ import {
   CELL_CACHE_SIZE,
   cellKey,
   FURNITURE_MIN_ZOOM,
+  type Selection,
   selectInstances,
   visibleCells,
 } from "./web/selection";
@@ -236,6 +237,8 @@ export function useMapDetailsObjects({
     const { layer } = scene;
     const probe = mapTerrainProbe(map);
     let grids = new Map<string, ReturnType<typeof sampleTerrainGrid>>();
+    let sampledCells: Selection["cells"] = [];
+    let gridZoom = -1;
     let controller = new AbortController();
     const sourceKey = `${streetTemplate ?? ""}|${forest?.templates.join(" ") ?? ""}|${forest?.maxzoom ?? ""}`;
     let lastCentre: { lng: number; lat: number } | null = null;
@@ -278,10 +281,12 @@ export function useMapDetailsObjects({
         zoom,
       );
       // The selection bounds the grid cache. Pass one coherent batch to the renderer.
-      const previous = grids;
+      const previous = gridZoom === Math.floor(zoom) ? grids : undefined;
+      gridZoom = Math.floor(zoom);
+      sampledCells = selection.cells;
       grids = new Map();
-      for (const cell of selection.cells) {
-        const grid = previous.get(cell.key);
+      for (const cell of sampledCells) {
+        const grid = previous?.get(cell.key);
         grids.set(
           cell.key,
           grid === undefined
@@ -339,16 +344,39 @@ export function useMapDetailsObjects({
     const onMove = () => {
       if (lastCentre && groundDistanceM(map.getCenter(), lastCentre) > MOVE_REBUILD_M) rebuild();
     };
-    // Cells waiting for terrain are sampled again as terrain tiles arrive.
-    const onSourceData = (event: MapSourceDataEvent) => {
-      if (event.sourceId !== map.getTerrain()?.source) return;
-      let retry = false;
-      for (const [key, grid] of grids) {
-        if (grid !== "pending") continue;
-        grids.delete(key);
-        retry = true;
+    // MapLibre updates drawn coverage after the tile event. Coalesce arrivals
+    // and let a settled rebuild take the same batch when it comes first.
+    const scheduleTerrain = () => {
+      if (!selectTimer) selectTimer = setTimeout(select, SELECT_THROTTLE_MS);
+    };
+    const onZoom = () => {
+      if (grids.size && Math.floor(map.getZoom()) !== gridZoom && probe.enabled()) {
+        grids.clear();
+        if (navigation) layer.invalidateSignalGround();
+        scheduleTerrain();
       }
-      if (retry) scheduleSelect();
+    };
+    const onSourceData = (event: MapSourceDataEvent) => {
+      if (!grids.size || !event.sourceId || event.sourceId !== map.getTerrain()?.source) return;
+      if (event.sourceDataType === "idle" || event.sourceDataType === "visibility") return;
+      const tile = event.coord?.canonical;
+      const span = tile ? 2 ** (CELL_ZOOM - tile.z) : 0;
+      const west = tile ? tile.x * span + (event.coord.wrap ?? 0) * 2 ** CELL_ZOOM : 0;
+      const north = tile ? tile.y * span : 0;
+      const previousSize = grids.size;
+      for (const cell of sampledCells) {
+        // The sampled grid includes both edges of a cell.
+        if (
+          tile &&
+          (cell.x > west + span || cell.x + 1 < west || cell.y > north + span || cell.y + 1 < north)
+        )
+          continue;
+        grids.delete(cell.key);
+      }
+      if (grids.size !== previousSize) {
+        if (navigation) layer.invalidateSignalGround(grids);
+        scheduleTerrain();
+      }
     };
     const onTerrain = () => {
       grids.clear();
@@ -359,6 +387,8 @@ export function useMapDetailsObjects({
     rebuild();
     map.on("moveend", onMoveEnd);
     map.on("move", onMove);
+    map.on("zoom", onZoom);
+    map.on("sourcedataloading", onSourceData);
     map.on("sourcedata", onSourceData);
     map.on("terrain", onTerrain);
     map.on("style.load", onTerrain);
@@ -369,6 +399,8 @@ export function useMapDetailsObjects({
       clearTimeout(selectTimer);
       map.off("moveend", onMoveEnd);
       map.off("move", onMove);
+      map.off("zoom", onZoom);
+      map.off("sourcedataloading", onSourceData);
       map.off("sourcedata", onSourceData);
       map.off("terrain", onTerrain);
       map.off("style.load", onTerrain);

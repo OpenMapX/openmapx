@@ -353,6 +353,43 @@ describe("MapDetailsObjectsLayer", () => {
     expect(layer.drewMapped()).toBe(false);
   });
 
+  it("withdraws only stale signal cells immediately while waiting for a terrain batch", () => {
+    const { layer, gl } = setup();
+    const report = vi.fn();
+    layer.setSignalReporter(report);
+    const signal = selected("signal", [
+      [10, 20, 1],
+      [10, 20, 1],
+    ]);
+    signal.signalNodes = new Float32Array([10, 20, 10, 20]);
+    signal.cell[1] = 1;
+    const chosen = selection(signal);
+    chosen.cells.push({ key: "35210/21492", x: 35210, y: 21492 });
+    const grids = new Map([
+      [CELL.key, new Float32Array(81).fill(22)],
+      ["35210/21492", new Float32Array(81).fill(22)],
+    ]);
+    layer.setInstances(chosen, ORIGIN, grids);
+    layer.render(gl, renderArgs());
+    expect(report.mock.calls.at(-1)?.[0].size).toBe(2);
+    grids.delete(CELL.key);
+    layer.invalidateSignalGround(grids);
+    expect(report.mock.calls.at(-1)?.[0].size).toBe(1);
+    layer.render(gl, renderArgs());
+    expect(report.mock.calls.at(-1)?.[0].size).toBe(1);
+    // A tile event between a replacement layout and its first frame cannot
+    // grant coverage for a new pole that has never been drawn.
+    signal.signalNodes[2] = 45;
+    layer.setInstances(chosen, ORIGIN, grids);
+    layer.invalidateSignalGround(grids);
+    expect(report).toHaveBeenLastCalledWith(new Set());
+    layer.render(gl, renderArgs());
+    expect(report.mock.calls.at(-1)?.[0].size).toBe(1);
+    layer.invalidateSignalGround();
+    layer.render(gl, renderArgs());
+    expect(report).toHaveBeenLastCalledWith(new Set());
+  });
+
   it("reports selected, grounded signal nodes once after drawing and restores fallback when detached", () => {
     const { layer, gl, map } = setup();
     const report = vi.fn();

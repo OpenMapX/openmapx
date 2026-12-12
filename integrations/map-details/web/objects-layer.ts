@@ -62,6 +62,12 @@ const TREE_KINDS = new Set<ModelKind>(["broadleaf", "conifer"]);
 
 type Terrain = Float32Array | "pending" | null;
 
+interface SignalNode {
+  key: string;
+  heads: { cell: string; position: Vector4 }[];
+  visible: boolean;
+}
+
 /**
  * Draws forests and street objects as instanced procedural models inside
  * MapLibre's 3D pass, sharing its depth buffer. One instanced mesh per model
@@ -89,7 +95,7 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
   private palette: Palette = "day";
   private mappedDrawn = false;
   private reportSignals?: (keys: ReadonlySet<string>) => void;
-  private readonly signals = new Map<string, { key: string; heads: Vector4[]; visible: boolean }>();
+  private readonly signals = new Map<string, SignalNode>();
   private readonly signalMatrix = new Matrix4();
   private readonly clip = new Vector4();
   private reportedSignals: ReadonlySet<string> | undefined;
@@ -128,15 +134,34 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
     this.reportedSignals = undefined;
   }
 
+  /** Restore the flat fallback while affected cells wait for their next terrain batch. */
+  invalidateSignalGround(retained?: ReadonlyMap<string, Terrain>): void {
+    if (!retained?.size) {
+      this.signals.clear();
+      this.clearSignalReport();
+      return;
+    }
+    for (const signal of this.signals.values()) {
+      for (let i = signal.heads.length - 1; i >= 0; i--) {
+        const head = signal.heads[i];
+        if (head && !retained.has(head.cell)) signal.heads.splice(i, 1);
+      }
+    }
+    if (this.reportedSignals?.size) this.reportVisibleSignals("withdraw");
+  }
+
   /** A node may still be on screen after its only kerbside pole leaves the view. */
-  private reportVisibleSignals(): void {
+  private reportVisibleSignals(mode: "draw" | "withdraw"): void {
     if (!this.reportSignals) return;
     let count = 0;
     let changed = false;
     for (const signal of this.signals.values()) {
       signal.visible = false;
+      if (mode === "withdraw" && !this.reportedSignals?.has(signal.key)) continue;
       for (const head of signal.heads) {
-        const { x, y, z, w } = this.clip.copy(head).applyMatrix4(this.camera.projectionMatrix);
+        const { x, y, z, w } = this.clip
+          .copy(head.position)
+          .applyMatrix4(this.camera.projectionMatrix);
         if (Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) < w) {
           signal.visible = true;
           count++;
@@ -272,6 +297,7 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
       const k =
         1 / (EARTH_CIRCUMFERENCE_M * Math.cos((lat * Math.PI) / 180)) / origin.metersToUnits;
       return {
+        key: cell.key,
         size,
         corner,
         k,
@@ -327,11 +353,12 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
                 (Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) * 180) / Math.PI,
               ]);
               const signal = this.signals.get(key) ?? { key, heads: [], visible: false };
-              signal.heads.push(
-                new Vector4(...SIGNAL_HEAD_CENTRE, 1).applyMatrix4(
+              signal.heads.push({
+                cell: cell.key,
+                position: new Vector4(...SIGNAL_HEAD_CENTRE, 1).applyMatrix4(
                   this.signalMatrix.fromArray(matrix),
                 ),
-              );
+              });
               this.signals.set(key, signal);
             }
           }
@@ -386,7 +413,7 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
     renderer.resetState();
     if (!this.reportSignals) return;
     if (this.map.getZoom() < FURNITURE_MIN_ZOOM) this.clearSignalReport();
-    else this.reportVisibleSignals();
+    else this.reportVisibleSignals("draw");
   }
 
   /** Off the map: keep the renderer for this GL context and the instances for a re-add. */

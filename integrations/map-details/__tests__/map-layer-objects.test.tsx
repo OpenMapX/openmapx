@@ -96,6 +96,7 @@ vi.mock("../web/scene", () => ({
       setInstances: vi.fn(),
       setLighting: vi.fn(),
       setSignalReporter: vi.fn(),
+      invalidateSignalGround: vi.fn(),
       drewMapped: vi.fn(() => sceneMock.mapped),
       dispose: vi.fn(),
     };
@@ -449,6 +450,66 @@ describe("objects wiring", () => {
         useNavigationSceneStore.getState().setActive(false);
         useNavigationStore.setState({ status: "idle" });
       });
+    });
+
+    it("invalidates loaded terrain when the same signal cell loses and regains exact coverage", async () => {
+      enter3dNavigation();
+      fake.state.terrain = { source: "dem" };
+      let height: number | undefined = 45;
+      const sample = vi.fn(() => height);
+      Object.assign(fake.map, {
+        terrain: {
+          getElevationAndDEMStateForLngLat: () => ({ demState: "loaded" }),
+          getDrawnElevationForLngLat: sample,
+        },
+      });
+      render(<MapDetailsLayer />);
+      await activate();
+      const request = worker.queries[0];
+      if (!request) throw Error("missing signal cell");
+      const { cellX: x, cellY: y } = request.query;
+      const data = new Float32Array([100, 100, 0, 3.5, 3.5, 0, 0, 1]);
+      request.resolve([
+        { kind: "signal", count: 1, data, signalNodes: new Float32Array([100, 100]) },
+      ]);
+      await flush();
+      await advance(300);
+      const draw = sceneMock.layer.setInstances as ReturnType<typeof vi.fn>;
+      const grid = () => (draw.mock.calls.at(-1)?.[2] as Map<string, unknown>).get(`${x}/${y}`);
+      expect(grid()).toEqual(new Float32Array(81).fill(45));
+      draw.mockClear();
+      height = undefined;
+      fake.state.zoom = 18;
+      act(() => fake.emit("zoom"));
+      expect(sceneMock.layer.invalidateSignalGround).toHaveBeenCalledOnce();
+      act(() => fake.emit("moveend"));
+      await advance(300);
+      expect(draw).toHaveBeenCalledTimes(1);
+      expect(grid()).toBe("pending");
+      const tile = (col: number) => ({
+        sourceId: "dem",
+        coord: { canonical: { x: col * 4 + 1, y: y * 4 + 1, z: 18 } },
+      });
+      sample.mockClear();
+      act(() => fake.emit("sourcedata", tile(x + 5)));
+      await advance(300);
+      expect(sample).not.toHaveBeenCalled();
+      expect(sceneMock.layer.invalidateSignalGround).toHaveBeenCalledOnce();
+      expect(draw).toHaveBeenCalledTimes(1);
+      height = 82;
+      act(() => fake.emit("sourcedata", tile(x)));
+      await advance(300);
+      expect(draw).toHaveBeenCalledTimes(2);
+      expect(grid()).toEqual(new Float32Array(81).fill(82));
+      height = undefined;
+      act(() => fake.emit("sourcedata", tile(x)));
+      await advance(300);
+      expect(grid()).toBe("pending");
+      height = 74;
+      act(() => fake.emit("sourcedata", tile(x)));
+      await advance(300);
+      expect(grid()).toEqual(new Float32Array(81).fill(74));
+      expect(draw).toHaveBeenCalledTimes(4);
     });
 
     it("navigation mode requests no basemap templates", async () => {
