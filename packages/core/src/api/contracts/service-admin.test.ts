@@ -17,7 +17,6 @@ const actions = Object.fromEntries(
 const at = "2026-10-21T10:00:00.000Z";
 const inventory = [
   ["pullAdminServiceImages", "POST", "/services/images/pull"],
-  ["clearAdminReleaseSelection", "POST", "/system/release/clear"],
   ["previewAdminBackupPrune", "POST", "/services/backups/prune/preview"],
   ["pruneAdminServiceBackups", "POST", "/services/backups/prune"],
   ["listAdminCacheNamespaces", "GET", "/cache"],

@@ -650,6 +650,23 @@ describe("BackupsPage off-host copies", () => {
     expect(screen.queryByLabelText("Also copy off-host")).toBeNull();
   });
 
+  it.each([
+    ["foreign", /another instance/i],
+    ["incompatibleKeys", /requires different keys/i],
+  ] as const)("disables off-host copy and explains why for %s backups", async (flag, reason) => {
+    const user = userEvent.setup();
+    serve([localOnly, { ...scheduled, [flag]: true }], withTarget());
+    mount();
+    const eligible = await screen.findByRole("button", {
+      name: "Copy off-host now: backup-local-only",
+    });
+    await vi.waitFor(() => expect(eligible).toBeEnabled());
+    const blocked = screen.getByRole("button", { name: "Copy off-host now: backup-scheduled" });
+    expect(blocked).toBeDisabled();
+    await user.hover(blocked.parentElement as HTMLElement);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(reason);
+  });
+
   it("shows where each backup is kept and copies one off-host now", async () => {
     const user = userEvent.setup();
     serve([copied, localOnly], withTarget());
