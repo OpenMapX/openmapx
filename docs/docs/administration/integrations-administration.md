@@ -249,6 +249,9 @@ Sources marked `conditional` still require review of their conditions.
 If the database cannot be read when the policy refreshes, the API keeps the last
 policy it read successfully, so exclusions you set stay in force through a
 database outage, and logs a warning (`data-use-policy`) on each failed refresh.
+The API that saves a restriction applies it immediately even if the next read
+fails. It retains earlier exclusions until a successful read, and a request
+for fresh policy can retry after one second.
 An environment variable still overrides the kept value. The policy is then
 reported as not current to the road-conditions writer, which does not treat it as
 authoritative until a refresh succeeds. Only when the very first load after a

@@ -13,13 +13,14 @@ const {
   writeAuditLog: mockWriteAuditLog,
 } = installAdminRouteMocks();
 
-// Data-use policy — the PATCH handler calls invalidateDataUsePolicy() then
-// awaits refreshDataUsePolicy(); both must be mocked or the route 500s.
-const mockInvalidateDataUsePolicy = vi.fn();
-const mockRefreshDataUsePolicy = vi.fn().mockResolvedValue(undefined);
-vi.mock("../../services/data-use-policy.js", () => ({
-  invalidateDataUsePolicy: (...args: unknown[]) => mockInvalidateDataUsePolicy(...args),
-  refreshDataUsePolicy: (...args: unknown[]) => mockRefreshDataUsePolicy(...args),
+vi.mock("../../integration-host.js", () => ({
+  getAllIntegrations: () => [
+    {
+      id: "grey",
+      manifest: { dataSources: [{ sourceId: "grey-source", commercialUse: "unknown" }] },
+    },
+    { id: "nc", manifest: { dataSources: [{ sourceId: "nc-source", commercialUse: "no" }] } },
+  ],
 }));
 
 // App logger (used by GET /admin/logs)
@@ -344,7 +345,45 @@ describe("GET /admin/settings", () => {
 });
 
 describe("PATCH /admin/settings", () => {
-  it("writes allowed keys to DB, calls invalidateDataUsePolicy, returns updated groups", async () => {
+  it("enforces new and previous restrictions when the post-commit read fails but the settings view succeeds", async () => {
+    const policy = await import("../../services/data-use-policy.js");
+    selectResolveWith = [{ key: "dataUse.allowNonCommercial", value: false }];
+    await policy.refreshDataUsePolicy();
+    expect([...policy.getGatedSourceIdsSync()]).toEqual(["nc-source"]);
+    mockDbSelect.mockImplementationOnce(() => {
+      throw Error("temporary failure");
+    });
+    selectResolveWith = [{ key: "dataUse.allowGreyArea", value: false }];
+    const res = await app.inject({
+      method: "PATCH",
+      url: "/admin/settings",
+      payload: { "dataUse.allowGreyArea": false, "dataUse.allowNonCommercial": true },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      ok: true,
+      groups: expect.arrayContaining([
+        expect.objectContaining({
+          id: "policy",
+          settings: expect.arrayContaining([
+            expect.objectContaining({ key: "dataUse.allowGreyArea", value: false }),
+          ]),
+        }),
+      ]),
+    });
+    expect([...policy.getGatedSourceIdsSync()].sort()).toEqual(["grey-source", "nc-source"]);
+    expect((await policy.getRoadConditionsPolicySnapshot()).authoritative).toBe(false);
+    vi.useFakeTimers();
+    try {
+      vi.advanceTimersByTime(1500);
+      expect((await policy.getRoadConditionsPolicySnapshot()).authoritative).toBe(true);
+      expect([...policy.getGatedSourceIdsSync()]).toEqual(["grey-source"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("writes allowed keys to DB, returns updated groups", async () => {
     const res = await app.inject({
       method: "PATCH",
       url: "/admin/settings",
@@ -356,8 +395,6 @@ describe("PATCH /admin/settings", () => {
     expect(body.ok).toBe(true);
     expect(Array.isArray(body.groups)).toBe(true);
     expect(mockDbInsert).toHaveBeenCalled();
-    expect(mockInvalidateDataUsePolicy).toHaveBeenCalled();
-    expect(mockRefreshDataUsePolicy).toHaveBeenCalled();
     expect(mockWriteAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({ action: "setting.update", actorId: fakeSession.user.id }),
     );
