@@ -451,18 +451,6 @@ const serwist = new Serwist({
         ),
       },
 
-      // Category search — NetworkFirst (contains live fuel prices)
-      {
-        matcher: /\/api\/places\/search/,
-        handler: withRecentMapDataCache(
-          new RecentNetworkFirst({
-            cacheName: CACHE_STORAGE_NAMES.apiCategorySearch,
-            networkTimeoutSeconds: 5,
-            plugins: [new ExpirationPlugin({ maxEntries: 100, maxAgeSeconds: 5 * 60 })],
-          }),
-        ),
-      },
-
       // Autocomplete — NetworkFirst (fresh suggestions always preferred)
       {
         matcher: /\/api\/integrations\/geocoding\/autocomplete/,
