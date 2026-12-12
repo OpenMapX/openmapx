@@ -74,10 +74,14 @@ export class TileQueue {
   private async download(tile: Tile, signal: AbortSignal): Promise<void> {
     try {
       const response = await this.fetchImpl(tile.url, { signal });
-      signal.throwIfAborted();
       let bytes: Bytes = null;
-      if (response.status !== 404 && response.status !== 204) {
-        if (!response.ok) throw new Error(`Tile request failed with ${response.status}`);
+      if (signal.aborted || !response.ok || response.status === 204) {
+        // Receiving headers alone leaves the download consuming a slot.
+        await response.body?.cancel().catch(() => undefined);
+        signal.throwIfAborted();
+        if (!response.ok && response.status !== 404)
+          throw new Error(`Tile request failed with ${response.status}`);
+      } else {
         bytes = new Uint8Array(await response.arrayBuffer());
       }
       for (const consumer of tile.consumers) consumer.resolve(bytes);

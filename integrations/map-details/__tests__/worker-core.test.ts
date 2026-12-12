@@ -145,6 +145,37 @@ const objects = {
 };
 
 describe("worker tile acquisition", () => {
+  it.each([404, 503])(
+    "closes unused %i response bodies before releasing download slots",
+    async (status) => {
+      let open = 0;
+      let peak = 0;
+      const core = coreWith(async () => {
+        peak = Math.max(peak, ++open);
+        return new Response(
+          new ReadableStream({
+            async cancel() {
+              await new Promise((resolve) => setTimeout(resolve, 0));
+              open--;
+            },
+          }),
+          { status },
+        );
+      });
+      const results = await Promise.all(
+        Array.from({ length: 12 }, (_, id) => core.handle({ ...paint, id, x: X + id })),
+      );
+      expect(peak).toBeLessThanOrEqual(6);
+      expect(open).toBe(0);
+      for (const result of results)
+        expect(result.response).toMatchObject(
+          status === 404
+            ? { kind: "paint", bytes: null }
+            : { error: expect.stringContaining("503") },
+        );
+    },
+  );
+
   it("bounds active downloads and drops cancelled queued cells before they start", async () => {
     const { core, calls } = pendingTiles();
     const cells = Array.from({ length: 49 }, (_, id) =>
