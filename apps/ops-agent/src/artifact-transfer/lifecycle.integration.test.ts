@@ -9,7 +9,9 @@ import { expect, it } from "vitest";
 // The deployment uses Linux's inherited descriptor flock. macOS development
 // keeps uncertain orphans fenced; the controller also runs these exact fixtures
 // in the pinned Linux image rather than substituting a process-liveness check.
-it.skipIf(process.platform !== "linux").each(["byte-recovery", "validation-recovery"])(
+it
+  .skipIf(process.platform !== "linux")
+  .each(["byte-recovery", "validation-recovery", "ownership-recovery"])(
   "recovers actual killed %s ownership through the production store",
   async (fixture) => {
     const root = await mkdtemp(join(tmpdir(), "omx-native-stage-bundle-"));
