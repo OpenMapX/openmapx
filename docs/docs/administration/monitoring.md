@@ -357,7 +357,8 @@ or the agent confirms the key was never admitted after the deadline and grace
 period, the job ends as interrupted. A later sweep decides whether to try again.
 
 The watchdog allows three restart attempts per service in 60 minutes. An
-attempt refused as busy by the agent does not count. Other failures count,
+attempt the agent explicitly refuses as busy ends immediately and does not
+count. The next sweep clears the notice for that attempt. Other failures count,
 including a queued restart that starts but skips the restart because it cannot
 confirm eligibility. The job log explains why it skipped. When
 the service is still unhealthy after the last allowed restart, the critical item

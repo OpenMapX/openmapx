@@ -410,11 +410,9 @@ async function observeOperation(
       };
     } else {
       if (!projected.operation) throw new OpsObservationPending(identity, "invalid_identity");
-      if (
-        !fresh &&
-        projected.kind === "service.restart" &&
-        context.payload.initiator === "watchdog"
-      ) {
+      const watchdogRestart =
+        projected.kind === "service.restart" && context.payload.initiator === "watchdog";
+      if (!fresh && watchdogRestart) {
         // Only the live eligibility check may initiate an automatic restart.
         const deadline = entryRequestedDeadlineAt(projected);
         const expired = deadline !== undefined && Date.now() >= deadline + NEVER_ADMITTED_GRACE_MS;
@@ -444,6 +442,7 @@ async function observeOperation(
           {
             signal: sendDespiteAbort ? observer.signal : signal,
             admissionAlreadyAttempted: !fresh,
+            settleBusyRefusal: watchdogRestart,
             recoveryTimeoutMs: 2_000,
             ...(projected.attempt
               ? { execution: { requestedDeadlineAt: projected.attempt.requestedDeadlineAt } }

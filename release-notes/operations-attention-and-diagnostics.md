@@ -234,7 +234,8 @@ toward the budget. Recovery follows admitted restarts without sending a
 new request. An interrupted inspection or a confirmed missing reservation
 leaves the next decision to the sweep. Each attempt needs three fresh
 unhealthy readings. The limit is three attempts in 60 minutes. A restart
-the agent refused as busy does not count and resolves its item. Every other
+the agent refuses as busy ends immediately and uses no budget. The next
+sweep clears its notice. Every other
 failure counts.
 Three unhealthy readings after the last allowed attempt, the critical item
 `service-watchdog-exhausted:<id>` is raised, and the watchdog leaves the

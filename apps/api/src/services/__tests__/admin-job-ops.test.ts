@@ -1884,3 +1884,30 @@ it.each(["found", "missing", "grace", "unknown"])(
     }
   },
 );
+
+it("excludes a fresh watchdog 409 busy refusal from the budget and identifies its notice", async () => {
+  const { countWatchdogRestarts } = await import("../operations-watchdog");
+  const ctx = context();
+  ctx.jobType = "service.restart";
+  ctx.payload = { initiator: "watchdog", service: "photon" };
+  const client = {
+    execute: vi.fn().mockRejectedValue(new OpsClientError("busy", 409)),
+    lookup: vi.fn().mockRejectedValue(new OpsClientError("not_found", 404)),
+  };
+  await expect(
+    executeAdminJobOperation(
+      ctx,
+      { kind: "service.restart", serviceId: "photon" },
+      "admin-job.service.restart",
+      { client: client as never, durableIdentity: "photon" },
+    ),
+  ).rejects.toMatchObject({ name: "ApiOpsError", errorClass: "busy" });
+  expect(client.execute).toHaveBeenCalledOnce();
+  expect(Object.values(readProjection(ctx.protocol).operations)).toEqual([
+    expect.objectContaining({ phase: "refused", terminal: true, errorClass: "busy" }),
+  ]);
+  expect(countWatchdogRestarts([{ id: ctx.jobId, protocol: ctx.protocol }])).toEqual({
+    counted: 0,
+    busyJobIds: [ctx.jobId],
+  });
+});
