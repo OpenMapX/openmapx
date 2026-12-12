@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => {
   const counts = new Map<string, number>();
   return {
     counts,
+    secretRows: [] as { key: string; keyVersion: number }[],
     smtp: vi.fn(async () => ({})),
     disclosure: vi.fn(async () => undefined),
     store: {
@@ -21,11 +22,12 @@ vi.mock("../../db", () => ({
     transaction(run: (tx: unknown) => Promise<unknown>) {
       return run(this);
     },
-    select: () => ({
+    select: (fields?: unknown) => ({
       from: () => ({
-        where: async () => [],
+        where: async () => (fields ? [] : mocks.secretRows),
         // biome-ignore lint/suspicious/noThenProperty: drizzle builders are thenable; the stub mirrors that.
-        then: (resolve: (rows: unknown[]) => unknown) => Promise.resolve([]).then(resolve),
+        then: (resolve: (rows: unknown[]) => unknown) =>
+          Promise.resolve(mocks.secretRows).then(resolve),
       }),
     }),
   },
@@ -43,6 +45,7 @@ import { sendAuthMail, sendMail } from "../email";
 
 beforeEach(() => {
   mocks.counts.clear();
+  mocks.secretRows.length = 0;
   mocks.smtp.mockClear();
   mocks.disclosure.mockClear();
   mocks.store.eval.mockClear();
@@ -143,4 +146,21 @@ it("logs only diagnostic fields for rejected authentication mail", async () => {
       code: "EAUTH",
     },
   });
+});
+
+it("logs the selected provider without sensitive details when a stored credential cannot be decrypted", async () => {
+  vi.stubEnv("SMTP_PASSWORD", "");
+  mocks.secretRows.push({ key: "smtp.password", keyVersion: -1 });
+  const log = vi.spyOn(appLogger, "add").mockImplementation(() => {});
+  await sendAuthMail(message("person@example.test"));
+  await vi.waitFor(() => expect(log).toHaveBeenCalledOnce());
+  expect(log.mock.calls[0]?.[0]).toEqual({
+    level: "warn",
+    source: "mail",
+    time: expect.any(Number),
+    message: "Authentication mail delivery failed",
+    metadata: { provider: "smtp", errorClass: "SecretSettingUnreadableError" },
+  });
+  expect(mocks.smtp).not.toHaveBeenCalled();
+  expect(mocks.disclosure).not.toHaveBeenCalled();
 });

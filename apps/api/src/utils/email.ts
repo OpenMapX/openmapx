@@ -114,10 +114,11 @@ export async function mailConfigured(): Promise<boolean> {
  * SecretSettingUnreadableError when a needed value cannot be decrypted.
  * Re-evaluated on every send so admin edits apply without a server restart.
  */
-function loadEmailConfig(): Promise<EmailConfig> {
+function loadEmailConfig(onProviderSelected?: (provider: Provider) => void): Promise<EmailConfig> {
   return db.transaction(
     async (database) => {
       const provider = await activeProvider(database);
+      onProviderSelected?.(provider);
       const values = await resolveSettingValues(
         [
           "email.fromAddress",
@@ -289,8 +290,9 @@ async function deliverAuthMail(opts: MailOptions): Promise<void> {
   let provider: Provider | undefined;
   try {
     if (!(await recipientLimit.admit(opts.to))) return;
-    const config = await loadEmailConfig();
-    provider = config.provider;
+    const config = await loadEmailConfig((selected) => {
+      provider = selected;
+    });
     await deliverMail(opts, config);
   } catch (error) {
     const detail = error as { responseCode?: unknown; code?: unknown } | null;

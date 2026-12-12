@@ -639,6 +639,10 @@ Valkey cannot answer within a second, the message is sent uncounted and a
 warning is logged, so a Valkey outage does not silently stop account recovery;
 the per-IP authentication limits still apply.
 
+If the API cannot decrypt a stored credential for deferred authentication mail,
+the warning names the selected provider and error class. It omits the recipient,
+message contents, credentials and error text.
+
 | Variable                           | Description                                                                                                                                                             | Required / Default           |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | `EMAIL_FROM_ADDRESS`               | Sender address, e.g. `OpenMapX <noreply@openmapx.example.com>`.                                                                                                         | Optional. Commented          |
