@@ -2,9 +2,7 @@
 
 Types and helpers for OpenMapX extension backends, including `IntegrationContext`, provider contracts, HTTP clients and test factories.
 
-```sh
-npm install @openmapx/integration-sdk
-```
+For a source checkout, [pack the SDK and its companion dependencies](https://docs.openmapx.org/developer/building-an-external-extension/#create-a-weather-provider) and install those tarballs in your extension. If a compatible version is available on npm, use `npm install --save-dev @openmapx/integration-sdk`.
 
 `openmapx-ext build` leaves this package and its subpaths external. Never bundle the SDK into an extension: OpenMapX provides it at runtime, preserving the host's shared instances and source policies. Private workspace implementations are inlined into the SDK's published files; consumers install no private host packages.
 

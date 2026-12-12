@@ -2,9 +2,11 @@
 
 Standalone Apache-2.0 CLI for scaffolding, linting, building, validating, packaging and bundling OpenMapX extensions. It shares its portable contracts with the host through `@openmapx/extension-contracts`.
 
-Node.js 24 or newer is required. For local qualification or an unpublished version, run `pnpm --filter @openmapx/extension-cli pack --out /tmp/extension-cli.tgz` and install that tarball in your authoring project. Use registry installation only after confirming the desired version is published.
+Node.js 24 or newer is required. For a local build, [pack the CLI, contracts and SDK together](https://docs.openmapx.org/developer/building-an-external-extension/#create-a-weather-provider) and test the generated project.
 
 ## Install
+
+Use the registry commands below only if your target version is available on npm.
 
 ```sh
 npm install -g @openmapx/extension-cli

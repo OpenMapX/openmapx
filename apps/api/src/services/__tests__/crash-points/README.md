@@ -1,127 +1,77 @@
-# Crash-point suite catalogue
+# Crash-point suite
 
-The suite pins the update and control plane at boundaries that survive a
-rewrite of its internals. How it runs, and how to run it, is described in
-`CONTRIBUTING.md` ("Crash-point suite"). Scenario files talk only to
-`driver.ts`; when the update system changes, only the driver may change.
-An update-system replacement may change a scenario's expected outcome where
-the spec changes it (Updates §16.1); the commit body names each scenario and
-the spec section.
+Run this suite against a disposable Linux environment. It exercises update and recovery through the CLI, HTTP and external process failures. Scenarios use `driver.ts`. Preserve the scenarios when updating internals. If the specification changes an expected outcome, identify the affected scenarios and specification section in the commit body.
 
-Each scenario lists the outcomes the system may show. When the operator exit
-(`control status`, `clear`, `resolve`) does not exist yet, "held and visible"
-means: the update does not succeed and a new update is refused while it is
-held. An API job that stays `running` after a failed agent operation counts as
-held and visible.
+## Run the suite
+
+Each role runs in its own mount and PID namespace that reproduces its Compose bind mounts and user, so the suite needs Linux, passwordless `sudo`, `unshare` and `setpriv` (util-linux) and the Docker CLI with the Compose plugin (only `docker compose config` is run for real). It needs no Docker daemon. Each scenario creates and drops its own database and role on the server `DATABASE_URL` names, whose user must be allowed to create roles and databases. `OPENMAPX_RUN_CRASH_POINT_TESTS=1` turns a missing prerequisite into a failure; CI sets it. The scenario with a full agent state filesystem also mounts a small filesystem and runs only with `OPENMAPX_RUN_CRASH_DISK_TESTS=1`; without it, that scenario is skipped. CI sets it too. `OPENMAPX_CRASH_DEBUG=1` prints the provisioning steps and `OPENMAPX_CRASH_KEEP=1` keeps the host directory (role logs and the Docker trace are in its `work/`) and the database after a run.
+
+On macOS, or any machine without those prerequisites, run it in a disposable privileged Linux container with its own dependency install, never sharing the host's `node_modules`:
+
+```bash
+docker network create crash-net
+docker run -d --rm --name crash-pg --network crash-net \
+  -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=openmapx_test \
+  ghcr.io/baosystems/postgis:18-3.6@sha256:dd7515b7d8b8b8bac3516a9c3e12584df5890b0864c29295c1b934ecd1db81a7
+docker run -d --init --privileged --name crash-dev --network crash-net node:24.22.2-bookworm sleep infinity
+docker exec crash-dev sh -c 'apt-get update -qq && apt-get install -y -qq sudo curl \
+  && arch=$(uname -m) \
+  && curl -fsSL "https://download.docker.com/linux/static/stable/$arch/docker-29.0.0.tgz" | tar -xz -C /tmp \
+  && cp /tmp/docker/docker /usr/local/bin/ \
+  && mkdir -p /usr/local/lib/docker/cli-plugins \
+  && curl -fsSL -o /usr/local/lib/docker/cli-plugins/docker-compose \
+       "https://github.com/docker/compose/releases/download/v2.40.3/docker-compose-linux-$arch" \
+  && chmod +x /usr/local/lib/docker/cli-plugins/docker-compose'
+docker exec crash-dev sh -c 'useradd -m runner && echo "runner ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/runner && mkdir /work && chown runner /work && corepack enable'
+git ls-files -co --exclude-standard | grep -v '^node_modules/' | COPYFILE_DISABLE=1 tar -cf - -T - \
+  | docker exec -i -u runner crash-dev tar -xf - -C /work
+docker exec -u runner -w /work crash-dev pnpm install --frozen-lockfile
+docker exec -u runner -w /work \
+  -e DATABASE_URL=postgresql://postgres:postgres@crash-pg:5432/openmapx_test \
+  -e OPENMAPX_RUN_CRASH_POINT_TESTS=1 -e OPENMAPX_RUN_CRASH_DISK_TESTS=1 \
+  crash-dev pnpm test:database crash-points
+docker rm -f crash-dev crash-pg && docker network rm crash-net
+```
+
+A tmpfs for `TMPDIR` inside the container (`mount -t tmpfs tmpfs /fast` as root, then `-e TMPDIR=/fast`) makes runs on Docker Desktop considerably faster.
 
 ## Known failures
 
-Some scenarios fail on today's code because of defects the update-system
-replacement removes. They are committed with their full expectations and
-listed in `known-failures.json`. Each entry gives a one-line `reason` and a
-`fails` signature: a regular expression matched against the failure's message
-and, for an assertion, the values it compared. Every scenario declares itself
-through `crashScenario()` (`scenario.ts`), which opens one fresh host for it and
-closes it afterwards. A scenario that fails keeps its host's role logs, Docker
-trace and release update records in `OPENMAPX_CRASH_LOG_DIR` (by default a new
-private `openmapx-crash-logs-*` directory under the system temp directory, whose
-path the run prints) before the host is removed. The roles' environment files
-and the agent's other state hold the run's tokens and passwords and are not
-kept, because CI uploads that directory (`support/evidence.ts`). A listed scenario passes only when it
-fails with its signature within its normal timeout. CI turns red when it
-passes, when it fails any other way (the original error is reported) and when
-it hangs. The rules:
+The catalog in `known-failures.json` records exceptions. Each entry gives a one-line `reason` and a `fails` signature: a regular expression matched against the failure's message and, for an assertion, the values it compared. Every scenario declares itself through `crashScenario()` (`scenario.ts`), which opens one fresh host for it and closes it afterwards. A scenario that fails keeps its host's role logs, Docker trace and release update records in `OPENMAPX_CRASH_LOG_DIR` (by default a new private `openmapx-crash-logs-*` directory under the system temp directory, whose path the run prints) before the host is removed. The roles' environment files and the agent's other state hold the run's tokens and passwords and are not kept, because CI uploads that directory (`support/evidence.ts`). A listed scenario passes only when it fails with its signature within its normal timeout. CI turns red when it passes, when it fails any other way (the original error is reported) and when it hangs. The rules:
 
 - Entries may only be removed, when their scenario passes.
-- Scenario files never change to make a scenario pass. An update-system
-  replacement may change a scenario's expected outcome where the spec changes
-  it (Updates §16.1); the commit body names each scenario and the spec section.
-- A signature names the defect, not just "something failed": the observation
-  a held job shows, the assertion that fails, or the role's own error.
-- `scripts/crash-point-scenarios.test.ts` checks that every entry names an
-  existing scenario with a reason and a valid signature, and that each file
-  declares one scenario through `crashScenario()`. Biome rules (`biome.json`)
-  keep the suite's imports outside the control layer, the agent and the
-  data-manager, and scenario files to vitest, the driver and the wrapper.
+- Scenario files never change to make a scenario pass. An update-system replacement may change a scenario's expected outcome where the spec changes it (Updates §16.1); the commit body names each scenario and the spec section.
+- A signature names the defect, not just "something failed": the observation a held job shows, the assertion that fails, or the role's own error.
+- `scripts/crash-point-scenarios.test.ts` checks that every entry names an existing scenario with a reason and a valid signature, and that each file declares one scenario through `crashScenario()`. Biome rules (`biome.json`) keep the suite's imports outside the control layer, the agent and the data-manager, and scenario files to vitest, the driver and the wrapper.
 
 ## Environment
 
-The roles run offline: inside their namespaces no name but `localhost`
-resolves, and the database is reached by its address. The data-manager's
-first notable-places build is switched off (`NOTABLE_PLACES_REFRESH_CRON=off`),
-as it is in the native update smoke.
+The roles run offline: inside their namespaces no name but `localhost` resolves, and the database is reached by its address. The data-manager's first notable-places build is switched off (`NOTABLE_PLACES_REFRESH_CRON=off`), as it is in the native update smoke.
 
-The agent refuses an operation whose targets another lease holds with the
-error class `busy` (HTTP 409), naming the holder. Some scenarios still accept a
-held job with `recovery_required` as held and visible, which an earlier agent
-reported for the same refusal.
+The agent refuses an operation whose targets another lease holds with the error class `busy` (HTTP 409), naming the holder. Some scenarios still accept a held job with `recovery_required` as held and visible, which an earlier agent reported for the same refusal.
 
-On a new installation the first notable-places build starts right after the
-installation, downloads for minutes and holds the `data-manager` target as a
-data job. An update requested meanwhile is refused as busy (C13 pins the same
-refusal for any data job).
+On a new installation the first notable-places build starts right after the installation, downloads for minutes and holds the `data-manager` target as a data job. An update requested meanwhile is refused as busy (C13 pins the same refusal for any data job).
 
-The fake engine refuses two mounts at one container path with the daemon's
-"Duplicate mount point" error. Before it did, every scenario that reached the
-configuration helper passed while every real self-update failed to start the
-helper.
+The fake engine refuses two mounts at one container path with the daemon's "Duplicate mount point" error. Before it did, every scenario that reached the configuration helper passed while every real self-update failed to start the helper.
 
-Before an update the agent reads the database's migration fingerprint with
-`docker compose exec` of `psql -c` in the PostgreSQL service. The fake engine
-answers `psql -c` there, unaligned and without headers, from the host's
-database in a read-only transaction, and refuses every other `exec`. Then
-the agent plans the update with the candidate's release helper, which it
-starts with `docker run` and removes once the helper wrote its plan. The
-driver counts neither the fingerprint read nor a plan's launch and removal
-as effects: they change no container, image or row of the stack. The launch
-of the helper that applies the update (or resolves an interrupted attempt)
-is an effect; scenarios name it with the `helper launch` match.
+Before an update the agent reads the database's migration fingerprint with `docker compose exec` of `psql -c` in the PostgreSQL service. The fake engine answers `psql -c` there, unaligned and without headers, from the host's database in a read-only transaction, and refuses every other `exec`. Then the agent plans the update with the candidate's release helper, which it starts with `docker run` and removes once the helper wrote its plan. The driver counts neither the fingerprint read nor a plan's launch and removal as effects: they change no container, image or row of the stack. The launch of the helper that applies the update (or resolves an interrupted attempt) is an effect; scenarios name it with the `helper launch` match.
 
 ## Migrations, backups and probes
 
-A host opened with `migrates` publishes release N+1 with a migration head a
-minute newer than the checkout's, so its update migrates. The helper's
-`compose run` of the migration starts a one-off container (`oneoff=True`,
-with the helper's labels) whose command the driver answers: it adds a row at
-N+1's head to the host's migration ledger and exits 0, or, as a scenario sets
-it, fails without a change, or commits (or not) and keeps running until
-`docker stop` ends it. Every other `compose run` is refused.
+A host opened with `migrates` publishes release N+1 with a migration head a minute newer than the checkout's, so its update migrates. The helper's `compose run` of the migration starts a one-off container (`oneoff=True`, with the helper's labels) whose command the driver answers: it adds a row at N+1's head to the host's migration ledger and exits 0, or, as a scenario sets it, fails without a change, or commits (or not) and keeps running until `docker stop` ends it. Every other `compose run` is refused.
 
-A backup's `pg_dump` and a restore's `pg_restore`, `psql`, `createdb` and
-`dropdb` in the PostgreSQL service are modelled on the migration ledger
-alone: the dump holds the ledger's rows, and the restore's swap of the
-scratch database puts them back. That is what the database fingerprint, the
-helper's outcomes and the restore's version check read; every other table
-keeps its rows across a restore.
+A backup's `pg_dump` and a restore's `pg_restore`, `psql`, `createdb` and `dropdb` in the PostgreSQL service are modelled on the migration ledger alone: the dump holds the ledger's rows, and the restore's swap of the scratch database puts them back. That is what the database fingerprint, the helper's outcomes and the restore's version check read; every other table keeps its rows across a restore.
 
-A scenario can make the next container of a service fail one healthcheck
-probe a while after it became healthy: the engine adds the failed probe to
-`Health.Log` and leaves the status healthy, as one failure under Docker's
-retries does.
+A scenario can make the next container of a service fail one healthcheck probe a while after it became healthy: the engine adds the failed probe to `Health.Log` and leaves the status healthy, as one failure under Docker's retries does.
 
 ## Known gaps
 
-- **A failed helper launch is not pinned.** When the daemon refuses the
-  release helper's `docker run`, the agent finds no helper container, writes
-  the attempt's outcome `contained` and the update ends without recreating
-  anything. `maintenance-holds-admission.test.ts` refuses the launch but pins
-  only that nothing changed, not the outcome, so only unit tests cover it.
-- **No restart count.** `RestartCount` stays 0, including when the host
-  restarts a crashed role as a restart policy would. The helper's soak
-  therefore fails a service only on a failed probe, or when its container
-  stops or is replaced. No scenario relies on it.
-- **A restore restores the ledger only.** Rows written after the backup stay
-  in every other table, so no scenario can pin what a revert's restore does
-  to data, only to the schema the fingerprint reads.
-- **`psql -c` reads the live database whatever `-d` names.** A restore's
-  reads of the scratch database, such as the user rows it checks, therefore
-  see the live rows, not the archive's.
+- **A failed helper launch is not pinned.** When the daemon refuses the release helper's `docker run`, the agent finds no helper container, writes the attempt's outcome `contained` and the update ends without recreating anything. `maintenance-holds-admission.test.ts` refuses the launch but pins only that nothing changed, not the outcome, so only unit tests cover it.
+- **No restart count.** `RestartCount` stays 0, including when the host restarts a crashed role as a restart policy would. The helper's soak therefore fails a service only on a failed probe, or when its container stops or is replaced. No scenario relies on it.
+- **A restore restores the ledger only.** Rows written after the backup stay in every other table, so no scenario can pin what a revert's restore does to data, only to the schema the fingerprint reads.
+- **`psql -c` reads the live database whatever `-d` names.** A restore's reads of the scratch database, such as the user rows it checks, therefore see the live rows, not the archive's.
 
-The native update smoke (`scripts/ci/update-smoke.sh`) runs a self-update and
-an update to an unhealthy API image against a real Docker daemon, which shows
-what this suite cannot: the engine here reports a recreated container healthy
-at once, and the roles see the host's file system. Every other fault is pinned
-here.
+The native update smoke (`scripts/ci/update-smoke.sh`) runs a self-update and an update to an unhealthy API image against a real Docker daemon, which shows what this suite cannot: the engine here reports a recreated container healthy at once, and the roles see the host's file system. Every other fault is pinned here.
 
 ## Scenarios
 
@@ -159,11 +109,7 @@ here.
 
 ## Nightly scenarios
 
-These run only in the `crash-points-nightly` group, from
-`.github/workflows/crash-points-nightly.yml` (scheduled and on demand), never
-in a pull request or the merge queue. The workflow runs the group as two
-shards. A failed nightly run does not block a merge; a shard that fails or is
-cancelled uploads its evidence as an artifact of the run.
+These run only in the `crash-points-nightly` group, from `.github/workflows/crash-points-nightly.yml` (scheduled and on demand), never in a pull request or the merge queue. The workflow runs the group as two shards. A failed nightly run does not block a merge; a shard that fails or is cancelled uploads its evidence as an artifact of the run.
 
 | Fault and boundary                                         | Scenario file                                        | Pinned outcome                                                                                   |
 | ---------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
