@@ -6,7 +6,10 @@ import { readCarDestinations, receiveCarDestinations } from "./receiveCarDestina
 
 jest.mock("../storage/database", () => ({ getDatabase: jest.fn() }));
 const mockDestinations = jest.fn();
-jest.mock("../car/nativeCar", () => ({ nativeCar: () => ({ destinations: mockDestinations }) }));
+const mockCar = jest.fn((): { destinations: typeof mockDestinations } | null => ({
+  destinations: mockDestinations,
+}));
+jest.mock("../car/nativeCar", () => ({ nativeCar: () => mockCar() }));
 it("persists minimal scoped places, replaces accounts, clears on logout and instance changes", async () => {
   const database = openTestDatabase();
   await migrateSessionSchema(database, 1_000);
@@ -51,6 +54,11 @@ it("persists minimal scoped places, replaces accounts, clears on logout and inst
     await receiveCarDestinations("https://one.example", { ...payload, account: null });
     expect(readCarDestinations("https://one.example")?.saved).toEqual([]);
     expect(readCarDestinations("https://two.example")).toBeNull();
+    mockCar.mockReturnValueOnce(null);
+    await expect(receiveCarDestinations("https://one.example", payload)).rejects.toThrow(
+      "unavailable",
+    );
+    expect(readCarDestinations("https://one.example")).toBeNull();
   } finally {
     await database.closeAsync();
   }

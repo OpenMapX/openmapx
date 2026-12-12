@@ -22,12 +22,16 @@ export async function receiveCarDestinations(
 ): Promise<void> {
   const value = carDestinationsSchema.parse(input);
   const car = nativeCar();
+  if (!car) {
+    confirmed = null;
+    throw new Error("Android Auto unavailable");
+  }
   if (
     readCarDestinations(instance)?.account !== value.account ||
     (!preserveSaved && !value.saved.length && !value.recent.length)
   ) {
     confirmed = null;
-    await car?.destinations(JSON.stringify({ ...value, saved: [], recent: [] }));
+    await car.destinations(JSON.stringify({ ...value, saved: [], recent: [] }));
   }
   const database = await getDatabase();
   if (value.account === null) value.saved = [];
@@ -38,7 +42,7 @@ export async function receiveCarDestinations(
     value.recent = matching?.recent ?? [];
   }
   await database.runAsync(UPSERT_CAR_DESTINATIONS, [instance, JSON.stringify(value)]);
-  await car?.destinations(JSON.stringify(value));
+  await car.destinations(JSON.stringify(value));
   confirmed = { instance, value };
 }
 async function storedCarDestinations(instance: string): Promise<CarDestinations | null> {
