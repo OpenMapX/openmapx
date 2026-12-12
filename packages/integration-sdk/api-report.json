@@ -2824,9 +2824,6 @@
           "body?": {
             "signature": "string | undefined"
           },
-          "fetchImplementation?": {
-            "signature": "FetchImplementation | undefined"
-          },
           "headers?": {
             "signature": "Record<string, string> | undefined"
           },
@@ -2839,17 +2836,11 @@
           "method?": {
             "signature": "string | undefined"
           },
-          "parseJson?": {
-            "signature": "boolean | undefined"
-          },
           "signal?": {
             "signature": "AbortSignal | undefined"
           },
           "timeoutMs?": {
             "signature": "number | undefined"
-          },
-          "truncate?": {
-            "signature": "boolean | undefined"
           }
         },
         "signature": ""
@@ -2908,15 +2899,15 @@
       },
       "safeFetchJson": {
         "kind": "function",
-        "signature": "<T = unknown>(url: string, opts?: SafeFetchJsonOptions): Promise<T>"
+        "signature": "<T = unknown>(url: string, opts?: SafeFetchRequestOptions): Promise<T>"
       },
       "safeFetchText": {
         "kind": "function",
-        "signature": "(url: string, opts?: Omit<SafeFetchJsonOptions, \"parseJson\">): Promise<string>"
+        "signature": "(url: string, opts?: SafeFetchTextOptions): Promise<string>"
       },
       "safeFetchTextResponse": {
         "kind": "function",
-        "signature": "(url: string, opts?: Omit<SafeFetchJsonOptions, \"parseJson\">): Promise<SafeTextResponse>"
+        "signature": "(url: string, opts?: SafeFetchTextOptions): Promise<SafeTextResponse>"
       }
     },
     "./knowledge": {
@@ -10740,10 +10731,6 @@
       },
       "signature": "extends CacheWriter"
     },
-    "FetchImplementation": {
-      "kind": "type",
-      "signature": "(input: URL | string, init?: (RequestInit & { dispatcher?: unknown; }) | undefined) => Promise<Response>"
-    },
     "FetchJsonOptions": {
       "kind": "interface",
       "members": {
@@ -11642,7 +11629,7 @@
     },
     "RequestJsonOptions": {
       "kind": "type",
-      "signature": "{ label?: string | undefined; headers?: Record<string, string> | undefined; signal?: AbortSignal | undefined; maxBytes?: number | undefined; timeoutMs?: number | undefined; errorMessage?: ((info: { status: number; statusText: string; url: string; body?: string | undefined; }) => string) | undefined; userAgent?: null | string | undefined; init?: Omit<RequestInit, \"headers\" | \"signal\"> | undefined; }"
+      "signature": "{ label?: string | undefined; headers?: Record<string, string> | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined; maxBytes?: number | undefined; errorMessage?: ((info: { status: number; statusText: string; url: string; body?: string | undefined; }) => string) | undefined; userAgent?: null | string | undefined; init?: Omit<RequestInit, \"headers\" | \"signal\"> | undefined; }"
     },
     "RequestJsonScope": {
       "kind": "interface",
@@ -11973,6 +11960,10 @@
     "RoutingProviderErrorCode": {
       "kind": "type",
       "signature": "\"unsupported-exclusions\""
+    },
+    "SafeFetchTextOptions": {
+      "kind": "type",
+      "signature": "SafeFetchRequestOptions & { truncate?: boolean | undefined; }"
     },
     "SafeJsonResponse": {
       "kind": "interface",

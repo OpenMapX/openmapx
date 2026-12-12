@@ -54,12 +54,6 @@ describe("integration SDK surface", () => {
     expect((await import("@openmapx/integration-sdk/places")).registerPlaceResolver).toBe(
       (await import("@openmapx/place-ids")).registerPlaceResolver,
     );
-    const http = await import("@openmapx/integration-sdk/http");
-    const server = await import("@openmapx/core/server");
-    for (const name of ["safeFetchJson", "safeFetchText", "safeFetchTextResponse"] as const) {
-      expect(http[name], name).toBeTypeOf("function");
-      expect(http[name], name).toBe(server[name]);
-    }
   });
 
   it("has exactly the reviewed entry points", () => {
@@ -265,3 +259,30 @@ describe("integration SDK surface", () => {
     }
   });
 });
+
+it("always parses complete JSON even with raw reader flags from JavaScript", async () => {
+  const { createServer } = await import("node:http");
+  const { safeFetchJson } = await import("@openmapx/integration-sdk/http");
+  const server = createServer((_, response) => response.end('{"ok":true}'));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing port");
+    const options = { allowPrivateHosts: ["127.0.0.1"], parseJson: false, truncate: true };
+    await expect(safeFetchJson(`http://127.0.0.1:${address.port}`, options)).resolves.toEqual({
+      ok: true,
+    });
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+it.each(["safeFetchJson", "safeFetchText", "safeFetchTextResponse"] as const)(
+  "%s rejects custom transports before making a request",
+  async (name) => {
+    const http = await import("@openmapx/integration-sdk/http");
+    const options = { timeoutMs: 1000, fetchImplementation: async () => new Response("{}") };
+    await expect(http[name]("https://1.1.1.1", options)).rejects.toThrow(/fetchImplementation/);
+  },
+);

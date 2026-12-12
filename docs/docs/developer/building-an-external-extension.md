@@ -231,7 +231,9 @@ bundle boundaries, where class identity may differ.
 `safeFetchJson`, `safeFetchText` and `safeFetchTextResponse` validate HTTP(S),
 reject private/non-public literal and resolved addresses by default, pin checked
 DNS addresses to sockets, and recheck every redirect. They bound the body and
-total deadline. `allowPrivateHosts` is an explicit exception for an authorized
+total deadline. The SDK supplies the transport. `safeFetchJson` always parses the
+complete response. Use `safeFetchTextResponse` for text and response metadata,
+including when you need to verify a digest before parsing. `allowPrivateHosts` is an explicit exception for an authorized
 private feed mirror, not a default for arbitrary configuration. When credentials
 are sent, supply `allowedRedirectHosts` and, for same-origin credentials,
 `allowedRedirectOrigin`; the private-address guard alone does not stop credential
