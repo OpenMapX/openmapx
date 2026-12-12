@@ -205,6 +205,7 @@ export function DirectionsPanelContent() {
         )}
         {showTimePicker && time.pickerOpen && (
           <TimeModePicker
+            allowArrival={!isEvMode}
             timeMode={time.mode}
             value={time.value}
             onTimeModeChange={time.changeMode}

@@ -170,6 +170,9 @@ export interface TransitChainPlanRequest {
   schedules?: (WaypointSchedule | null)[];
   departureTime?: string;
   arrivalTime?: string;
+  rentalFormFactors?: string[];
+  rentalSource?: string;
+  rentalInstance?: string;
   modes?: string[];
   wheelchairRequired?: boolean;
   maxTransfers?: number;

@@ -23,7 +23,7 @@ export function CarDestinationsPublisher() {
   const recent = useRecentSearchStore((s) => s.destinations);
   const locale = useLocale();
   const settings = useSettingsStore();
-  const directions = useDirectionsStore();
+  const directions = useDirectionsStore((s) => s.linkedRouteDefaults ?? s);
   const navigation = useNavigationStore();
   useEffect(() => {
     if (isPending) return;

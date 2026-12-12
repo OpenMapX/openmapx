@@ -23,11 +23,13 @@ export function toDateTimeLocalString(d: Date): string {
  */
 export function TimeModePicker({
   timeMode,
+  allowArrival = true,
   value,
   onTimeModeChange,
   onValueChange,
 }: {
   timeMode: TimeMode;
+  allowArrival?: boolean;
   /** Datetime for the active depart/arrive selection; null in "now" mode. */
   value: Date | null;
   onTimeModeChange: (mode: TimeMode) => void;
@@ -40,10 +42,12 @@ export function TimeModePicker({
         {(["now", "depart", "arrive"] as const).map((m) => (
           <ClickableRow
             aria-pressed={timeMode === m}
+            disabled={!allowArrival && m === "arrive"}
             key={m}
             onClick={() => onTimeModeChange(m)}
             sx={{
               width: "auto",
+              "&.Mui-disabled": { opacity: 0.5 },
               px: 1.5,
               py: 0.5,
               borderRadius: "8px",

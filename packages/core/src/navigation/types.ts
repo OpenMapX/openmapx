@@ -150,6 +150,8 @@ export interface NavTickState {
   spokenCues: string[];
   /** Snapped arc-length of the previous fix, m. */
   lastAlongMeters?: number;
+  /** Best recent approach, retained only across a short retreat on the route. */
+  approachMeters?: number;
   /** Timestamp of the previous fix, ms. */
   lastFixMs?: number;
   /** Accuracy-weighted speed trend from real fixes only; synthetic coasts leave it alone. */

@@ -549,6 +549,21 @@ export function snapPreparedRoute(
   raw: LngLat,
   seedSegmentIndex?: number,
 ): SnapResult {
+  return snapWithProgress(prepared, raw, undefined, seedSegmentIndex);
+}
+
+/**
+ * Live navigation can disambiguate equally close visits by their distance from
+ * the previous progress. The ordinary Turf-compatible snap has no such history.
+ */
+export function snapWithProgress(
+  prepared: PreparedRouteMatcher,
+  raw: LngLat,
+  progressDistance:
+    | ((alongMeters: number, segmentIndex: number, otherAlongMeters: number) => number)
+    | undefined,
+  seedSegmentIndex?: number,
+): SnapResult {
   const idx = (prepared as IndexedMatcher)[INTERNALS];
   if (!idx) throw new Error("not a prepared route matcher");
   if (counting) counters.snaps++;
@@ -572,14 +587,23 @@ export function snapPreparedRoute(
     if (!start || !end) return;
     const local = nearestPointOnLine(lineString([start, end]), inputPoint, METERS);
     const dist = local.properties.dist as number;
-    // Strictly closer wins; an equal distance only wins for an earlier edge,
-    // which is what Turf's ascending scan with a strict comparison produces.
-    if (dist < bestDist || (bestEdge >= 0 && dist === bestDist && edge < bestEdge)) {
+    const along = numberAt(idx.prefix, edge) + (local.properties.location as number);
+    const index = edge + (local.properties.index as number);
+    // Turf's strict comparison in route order keeps the earliest edge on a tie.
+    let better = dist < bestDist || (bestEdge >= 0 && dist === bestDist && edge < bestEdge);
+    if (progressDistance && Math.abs(dist - bestDist) <= PRUNE_ABS_METERS) {
+      const difference =
+        progressDistance(along, index, bestAlong) - progressDistance(bestAlong, bestIndex, along);
+      // At the exact turnaround, both visits can be equally far from the last
+      // fix in opposite directions. Prefer continuing forward in route order.
+      better = Math.abs(difference) <= PRUNE_ABS_METERS ? along > bestAlong : difference < 0;
+    }
+    if (better) {
       bestDist = dist;
       bestEdge = edge;
       bestSnapped = local.geometry.coordinates as LngLat;
-      bestIndex = edge + (local.properties.index as number);
-      bestAlong = numberAt(idx.prefix, edge) + (local.properties.location as number);
+      bestIndex = index;
+      bestAlong = along;
     }
   };
 

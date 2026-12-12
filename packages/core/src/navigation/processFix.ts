@@ -6,7 +6,7 @@ import { maneuverStartMeters } from "./maneuverPosition";
 import { navigationSpeed } from "./navigationSpeed";
 import { computeProgress, upcomingManeuverIndex } from "./progress";
 import { shouldReroute, updateOffRouteScore } from "./reroute";
-import { type PreparedRouteMatcher, routeMatcherFor, snapPreparedRoute } from "./routeMatcher";
+import { type PreparedRouteMatcher, routeMatcherFor, snapWithProgress } from "./routeMatcher";
 import { advanceStepGate } from "./stepGate";
 import type { FixInput, NavTickOptions, NavTickResult, NavTickState } from "./types";
 import { nextVoiceCue } from "./voiceCue";
@@ -62,6 +62,53 @@ function motionBearing(fix: FixInput, lastRaw: LngLat | undefined, moving: boole
   return null;
 }
 
+function snapFix(
+  matcher: PreparedRouteMatcher,
+  fix: FixInput,
+  state: NavTickState,
+  opts: NavTickOptions,
+) {
+  const previous = state.lastAlongMeters;
+  if (previous === undefined) return snapWithProgress(matcher, fix.coords, undefined);
+  const speed = fix.speed ?? state.speedEstimate?.speedMps ?? 0;
+  const seconds = Math.max(0, fix.timestampMs - (state.lastFixMs ?? fix.timestampMs)) / 1000;
+  const moving = speed > opts.minMovingSpeedMps && Number.isFinite(speed * seconds);
+  const heading = motionBearing(fix, state.lastRaw, moving);
+  const travel = heading === null ? 0 : Math.min(opts.stepGateEntryMeters, speed * seconds);
+  // Slow, headingless fixes can turn just short of the vertex. Once movement
+  // away from the closest approach crosses the maneuver exit margin, allow
+  // the turn anywhere within GPS uncertainty. Only equally close projections
+  // compete, so a real reversal away from a turnaround still moves backwards.
+  const approach = state.approachMeters ?? previous;
+  const uncertainty = Math.min(opts.stepGateEntryMeters, Math.max(MIN_MOTION_METERS, fix.accuracy));
+  // Below the heading speed floor require displacement outside the accuracy
+  // margin too. Test this fix's projections so a gap cannot skip the window.
+  const exit = moving ? opts.stepGateExitMeters : Math.max(opts.stepGateExitMeters, uncertainty);
+  return snapWithProgress(matcher, fix.coords, (along, segment, otherAlong) => {
+    const retreat = approach - Math.min(along, otherAlong);
+    // On a retraced road the turn lies halfway between the two visits.
+    // Outside the uncertainty window, keep the heading and travel evidence.
+    const turn = (along + otherAlong) / 2;
+    if (
+      !fix.coasted &&
+      fix.speed !== 0 &&
+      retreat >= exit &&
+      Math.abs(turn - approach) <= uncertainty
+    ) {
+      return Math.abs(along - (approach + uncertainty));
+    }
+    // Fixes can straddle a turnaround. Compare forward matches in the direction
+    // of travel to the expected position, bounded to the maneuver entry zone.
+    // A noisy heading alone must never favor jumping back to an earlier visit.
+    const delta = along - previous;
+    const forward =
+      delta >= 0 &&
+      heading !== null &&
+      angularDiff(heading, bearingAt(matcher.geometry, segment)) < WRONG_DIRECTION_DEG;
+    return forward ? Math.abs(delta - travel) : Math.abs(delta) + travel;
+  });
+}
+
 /**
  * Process one GPS fix against the active route. Pure: returns the new progress,
  * off-route / reroute / arrival flags, an optional voice cue, and the next tick
@@ -104,7 +151,7 @@ export function processFix(
   }
 
   const weakGps = fix.accuracy > opts.weakGpsMeters;
-  const snap = snapPreparedRoute(routeMatcherFor(route.geometry, matcher), fix.coords);
+  const snap = snapFix(routeMatcherFor(route.geometry, matcher), fix, state, opts);
   // Gate which step is shown/announced on maneuver completion, so the banner
   // doesn't flip before the turn is made and a brief forward GPS jump can't skip
   // a step. The gate is monotonic; arrival (below) stays distance-based so it's
@@ -252,6 +299,13 @@ export function processFix(
       rerouteBackoffMs: nextBackoff,
       spokenCues,
       lastAlongMeters: snap.alongMeters,
+      approachMeters:
+        offRoute || weakGps || fix.coasted
+          ? undefined
+          : state.approachMeters !== undefined &&
+              state.approachMeters - snap.alongMeters <= opts.stepGateEntryMeters
+            ? Math.max(state.approachMeters, snap.alongMeters)
+            : snap.alongMeters,
       lastFixMs: fix.timestampMs,
       speedEstimate,
       lastRaw: fix.coords,

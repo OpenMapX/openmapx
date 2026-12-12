@@ -6,9 +6,11 @@ import {
 } from "@integrations/overlay-natural-events/store";
 import { useWildfireStore } from "@integrations/overlay-wildfires/store";
 import {
+  configureStorage,
   createOverlayStore,
   createPlace,
   getRegisteredOverlayStore,
+  getStorage,
   HISTORY_STATE_KEY,
   idsFromPrimaryOrCoords,
   isOverlayActive,
@@ -532,6 +534,51 @@ describe("DeepLinkManager directions waypoints", () => {
       label: "Berlin",
       schedule: { arriveBy: "2026-09-02T14:00" },
     });
+  });
+
+  it("keeps navigation defaults across camera reloads and temporary shared route options", () => {
+    const original = getStorage();
+    const memory = new Map<string, string>();
+    configureStorage({
+      getString: (key) => memory.get(key) ?? null,
+      setString: (key, value) => memory.set(key, value),
+      remove: (key) => memory.delete(key),
+    });
+    try {
+      const directions = useDirectionsStore.getState();
+      directions.setAvoidHighways(true);
+      directions.setAvoidFerries(true);
+      directions.setAvoidTolls(true);
+      directions.setBikeProfile("gravel");
+      const storedPrefs = () => [...memory].filter(([key]) => key.startsWith("openmapx:routing:"));
+      const saved = storedPrefs();
+      const defaults = {
+        avoidHighways: true,
+        avoidFerries: true,
+        avoidTolls: true,
+        bikeProfile: "gravel",
+      };
+      window.history.replaceState(null, "", "/?map=50.94,6.96,12");
+      render(<DeepLinkManager />);
+      expect(useDirectionsStore.getState()).toMatchObject(defaults);
+      expect(storedPrefs()).toEqual(saved);
+      reopen(
+        "?panel=directions&mode=cycling&bikeProfile=road&avoid=ferries&waypoint=50.78,6.08&waypoint=52.52,13.405",
+      );
+      expect(useDirectionsStore.getState()).toMatchObject({
+        avoidHighways: false,
+        avoidFerries: true,
+        avoidTolls: false,
+        bikeProfile: "road",
+      });
+      expect(storedPrefs()).toEqual(saved);
+      act(() => directions.close());
+      expect(useDirectionsStore.getState()).toMatchObject(defaults);
+    } finally {
+      cleanup();
+      configureStorage(original);
+      useDirectionsStore.getState().hydrateRoutePrefs();
+    }
   });
 
   it("opens an existing fully specified link unchanged", () => {

@@ -13,11 +13,8 @@ export interface SearchEnterContext {
   query: string;
   inputRef: RefObject<HTMLInputElement | null>;
   mapRef: RefObject<maplibregl.Map | null>;
-  /** Whether phone directions borrowed the search to choose a stop. */
-  stopSearch: boolean;
   /** The place a nearby search is anchored to. */
   anchor: Place | null;
-  rows: readonly AutocompleteResult[];
   rankedSuggestions: readonly AutocompleteResult[];
   /** A row the typed text names outright, such as coordinates. */
   syntheticResult: AutocompleteResult | null;
@@ -41,11 +38,6 @@ export interface SearchEnterContext {
 export function submitSearch(ctx: SearchEnterContext): void {
   const q = ctx.query.trim();
   if (!q) return;
-  if (ctx.stopSearch) {
-    const first = ctx.rows[0];
-    if (first) ctx.select(first);
-    return;
-  }
   const nlpContext = ctx.beginSubmission();
   if (ctx.anchor) {
     ctx.inputRef.current?.blur();

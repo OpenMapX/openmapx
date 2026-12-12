@@ -1,4 +1,5 @@
 import { parseWgs84Point, type TripPlanRequest } from "@openmapx/integration-framework";
+import type { TransitPlanner } from "./orchestrator.js";
 import { transitRequestFingerprint, verifyTransitPageToken } from "./page-token.js";
 import { parseModes } from "./route-helpers.js";
 
@@ -11,7 +12,7 @@ const FORM_FACTORS = [
   "MOPED",
 ] as const;
 type RentalFormFactor = (typeof FORM_FACTORS)[number];
-const RENTAL_FORM_FACTORS: ReadonlySet<string> = new Set(FORM_FACTORS);
+export const RENTAL_FORM_FACTORS: ReadonlySet<string> = new Set(FORM_FACTORS);
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -51,6 +52,50 @@ export function planInstant(
   return `${day}T${clock}Z`;
 }
 
+export function parseRentalFilters(
+  q: Record<string, string | undefined>,
+): Parsed<TripPlanRequest["rentalFilters"]> {
+  const rentalFormFactors = parseBoundedList(q.rental_form_factors, RENTAL_FORM_FACTORS);
+  const rentalProviderIds = parseBoundedList(q.rental_provider_ids);
+  const rentalGroupIds = parseBoundedList(q.rental_group_ids);
+  const hasRentalSelection =
+    rentalFormFactors.length > 0 || rentalProviderIds.length > 0 || rentalGroupIds.length > 0;
+  const hasRentalMode = [q.pre_modes, q.post_modes, q.direct_modes].some((modes) =>
+    (modes ?? "").split(",").includes("RENTAL"),
+  );
+  if (hasRentalSelection && !hasRentalMode) {
+    return { ok: false, error: "rental filters require an explicit rental access mode" };
+  }
+  if (q.require_bike_transport === "true" && rentalFormFactors.includes("CAR")) {
+    return { ok: false, error: "bike transport cannot be combined with car share" };
+  }
+  if (
+    (rentalProviderIds.length > 0 || rentalGroupIds.length > 0) &&
+    (!q.rental_source || !q.rental_instance || !q.capability_epoch)
+  ) {
+    return {
+      ok: false,
+      error: "provider/group rental filters require source, instance, and capability epoch",
+    };
+  }
+  const rentalFilter = hasRentalSelection
+    ? {
+        formFactors: rentalFormFactors as RentalFormFactor[],
+        providerIds: rentalProviderIds,
+        groupIds: rentalGroupIds,
+        source: q.rental_source ?? "transit-motis-local",
+        instance: q.rental_instance ?? "local",
+        datasetEpoch: q.capability_epoch ?? "active",
+      }
+    : undefined;
+  return {
+    ok: true,
+    value: rentalFilter
+      ? { direct: rentalFilter, preTransit: rentalFilter, postTransit: rentalFilter }
+      : undefined,
+  };
+}
+
 /** The trip's two ends and its departure or arrival instant. */
 export interface PlanEndpoints {
   from: { lat: number; lng: number };
@@ -85,6 +130,7 @@ export function parsePlanEndpoints(q: Record<string, string>): Parsed<PlanEndpoi
 export interface PlanRequest {
   request: TripPlanRequest;
   fingerprint: string;
+  planner?: TransitPlanner;
 }
 
 /**
@@ -119,48 +165,28 @@ export function parsePlanOptions(
   if (!["default", "avoid", "strongly-avoid"].includes(bikeHillPreference)) {
     return { ok: false, error: "invalid bike_hill_preference" };
   }
-  const rentalFormFactors = parseBoundedList(q.rental_form_factors, RENTAL_FORM_FACTORS);
-  const rentalProviderIds = parseBoundedList(q.rental_provider_ids);
-  const rentalGroupIds = parseBoundedList(q.rental_group_ids);
-  const hasRentalSelection =
-    rentalFormFactors.length > 0 || rentalProviderIds.length > 0 || rentalGroupIds.length > 0;
-  const hasRentalMode = [q.pre_modes, q.post_modes, q.direct_modes].some((modes) =>
-    (modes ?? "").split(",").includes("RENTAL"),
-  );
-  if (hasRentalSelection && !hasRentalMode) {
-    return { ok: false, error: "rental filters require an explicit rental access mode" };
-  }
-  if (q.require_bike_transport === "true" && rentalFormFactors.includes("CAR")) {
-    return { ok: false, error: "bike transport cannot be combined with car share" };
-  }
-  if (
-    (rentalProviderIds.length > 0 || rentalGroupIds.length > 0) &&
-    (!q.rental_source || !q.rental_instance || !q.capability_epoch)
-  ) {
-    return {
-      ok: false,
-      error: "provider/group rental filters require source, instance, and capability epoch",
-    };
-  }
-  const rentalFilter = hasRentalSelection
-    ? {
-        formFactors: rentalFormFactors as RentalFormFactor[],
-        providerIds: rentalProviderIds,
-        groupIds: rentalGroupIds,
-        source: q.rental_source ?? "transit-motis-local",
-        instance: q.rental_instance ?? "local",
-        datasetEpoch: q.capability_epoch ?? "active",
-      }
-    : undefined;
+  const rentals = parseRentalFilters(q);
+  if (!rentals.ok) return rentals;
   const fingerprint = transitRequestFingerprint(q);
   let pageCursor: string | undefined;
+  let planner: TransitPlanner | undefined;
+  let rentalFilters = rentals.value;
+  let capabilityEpoch = q.capability_epoch;
   if (q.page_token) {
     try {
       const token = verifyTransitPageToken(q.page_token, pageSecret, fingerprint);
-      if (q.capability_epoch && token.datasetEpoch !== q.capability_epoch) {
+      // The fingerprint binds the original query. A rental cursor belongs to
+      // the inventory that actually answered, including after fallback.
+      if (rentalFilters?.direct) {
+        const { source, instance, datasetEpoch } = token;
+        const filter = { ...rentalFilters.direct, source, instance, datasetEpoch };
+        rentalFilters = { direct: filter, preTransit: filter, postTransit: filter };
+        capabilityEpoch = datasetEpoch;
+      } else if (q.capability_epoch && token.datasetEpoch !== q.capability_epoch) {
         throw new Error("dataset epoch changed");
       }
       pageCursor = token.cursor;
+      planner = token.planner;
     } catch {
       return { ok: false, error: "Invalid, expired, or stale transit page token" };
     }
@@ -170,6 +196,7 @@ export function parsePlanOptions(
     ok: true,
     value: {
       fingerprint,
+      planner,
       request: {
         regionalAlternatives: true,
         from,
@@ -182,10 +209,8 @@ export function parsePlanOptions(
         transferBuffer: transferBuffer as "standard" | "relaxed" | "extra",
         requireBikeTransport: q.require_bike_transport === "true",
         bikeHillPreference: bikeHillPreference as "default" | "avoid" | "strongly-avoid",
-        rentalFilters: rentalFilter
-          ? { direct: rentalFilter, preTransit: rentalFilter, postTransit: rentalFilter }
-          : undefined,
-        capabilityEpoch: q.capability_epoch,
+        rentalFilters,
+        capabilityEpoch,
         pageCursor,
         preTransitModes: parseModes(q.pre_modes),
         postTransitModes: parseModes(q.post_modes),

@@ -13,7 +13,7 @@ import {
 } from "@openmapx/core";
 import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
 import type { TripItinerary } from "@openmapx/mobility-core/transit";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   findTransitItinerary,
   mergeTransitItineraryPage,
@@ -71,9 +71,7 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
   const transitDepartAtStr = request.departAt;
   const transitArriveByStr = request.arriveBy;
   const transitIsChained = request.isChained;
-  const transitChainQuery = useTransitChainPlan(request.chainRequest);
-
-  const planningActive = enabled && !transitIsChained && origin !== null && destination !== null;
+  const planningActive = enabled && request.allWaypointsFilled && !transitIsChained;
 
   // Page tokens are signed against the query that issued them, so paging belongs
   // to that query's canonical request. The serializer collapses equivalent
@@ -155,11 +153,25 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
   const rawKey = rawQuery ? JSON.stringify(transitPlanQueryKey(rawQuery)) : "inactive";
   const waitingForSelection = Boolean(pending && currentKey !== pending.requestKey);
 
+  // While the picker settles, the previous time no longer owns the preview.
+  const transitChainQuery = useTransitChainPlan(
+    currentKey === rawKey ? request.chainRequest : null,
+  );
+  const chainData =
+    transitIsChained && !transitChainQuery.isError ? transitChainQuery.data : undefined;
+  const chainPreview = useMemo(
+    () =>
+      chainData?.segments.length
+        ? { legs: chainData.segments.flatMap(({ itinerary }) => itinerary.legs) }
+        : null,
+    [chainData],
+  );
+
   const transitPlanQuery = useTransitPlan({
     enabled: !waitingForSelection,
     reference,
-    origin: enabled && !transitIsChained ? origin : null,
-    destination: enabled && !transitIsChained ? destination : null,
+    origin: planningActive ? origin : null,
+    destination: planningActive ? destination : null,
     departAt: transitDepartAtStr,
     arriveBy: transitArriveByStr,
     ...planArgs,
@@ -191,6 +203,18 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
     const store = useDirectionsStore.getState();
     if (pending && rawKey !== pending.requestKey) {
       store.cancelTransitSelection(pending);
+      return;
+    }
+    // A chain is a map preview, never a point-to-point itinerary that can be
+    // selected, paged or handed to navigation. Retire the other plan on a switch.
+    if (store.transitChainPreview !== chainPreview) {
+      useDirectionsStore.setState({ transitChainPreview: chainPreview });
+    }
+    if (!planningActive && !reference) {
+      lastPublication.current = null;
+      publishedOwner.current = null;
+      retainedAlternative.current = null;
+      if (store.transitItineraries.length) store.setTransitItineraries([]);
       return;
     }
     if (waitingForSelection || !transitPlanData?.itineraries) return;
@@ -255,6 +279,9 @@ export function useTransitDirectionsPlan(snapshot: TransitDirectionsSnapshot) {
       if (index >= 0) store.setActiveItineraryIndex(index);
     }
   }, [
+    chainPreview,
+    planningActive,
+    reference,
     transitPlanData,
     pending,
     rawKey,

@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import type { TransitPlanner } from "./orchestrator.js";
 
 const TOKEN_VERSION = 1;
 const TOKEN_TTL_SECONDS = 15 * 60;
@@ -6,6 +7,8 @@ const TOKEN_TTL_SECONDS = 15 * 60;
 export interface TransitPageTokenPayload {
   v: 1;
   cursor: string;
+  /** Optional for tokens issued before planner pinning. */
+  planner?: TransitPlanner;
   source: string;
   instance: string;
   datasetEpoch: string;

@@ -7,13 +7,6 @@ import {
   formatDuration,
   type ScheduledDirectionsResult,
   type TravelMode,
-  useDebounce,
-  useDirections,
-  useDirectionsStore,
-  useEvDirections,
-  useScheduledDirections,
-  useSettingsStore,
-  useVehicles,
 } from "@openmapx/core";
 import { useIntegrationRegistry } from "@openmapx/integration-framework/react";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
@@ -25,23 +18,11 @@ import {
 import { type QueryKey, useQueryClient } from "@tanstack/react-query";
 import { useLocale } from "next-intl";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
-import { useShallow } from "zustand/react/shallow";
 import { MODES } from "@/components/panels/directions/ModeSelector";
-import {
-  buildEvDirectionsRequest,
-  GARAGE_VEHICLE_PREFIX,
-  isGarageVehicleId,
-} from "@/lib/buildEvDirectionsRequest";
-import { buildScheduleRequest } from "@/lib/directions/scheduleRequest";
 import { routeAttributions } from "@/lib/routeAttributions";
-import {
-  buildArrivalContext,
-  buildGroundRequest,
-  drivingWallClocks,
-  placedCoordinates,
-  tripComplete,
-} from "./directionsRequests";
+import { buildArrivalContext } from "./directionsRequests";
 import { planState } from "./RouteResultStates";
+import { useGroundRouteQueries } from "./useGroundRouteQueries";
 import { useRouteImpacts } from "./useRouteImpacts";
 
 /** A mode button's duration and the receipts that own it. */
@@ -95,57 +76,26 @@ export type GroundDirectionsPlan = ReturnType<typeof useGroundDirectionsPlan>;
 export function useGroundDirectionsPlan() {
   const locale = useLocale();
   const registry = useIntegrationRegistry();
-  const directions = useDirectionsStore(
-    useShallow((s) => ({
-      waypoints: s.waypoints,
-      mode: s.mode,
-      isEvMode: s.isEvMode,
-      evSocStartPct: s.evSocStartPct,
-      evSocArrivalMinPct: s.evSocArrivalMinPct,
-      evForceNonExclusive: s.evForceNonExclusive,
-      avoidHighways: s.avoidHighways,
-      avoidTolls: s.avoidTolls,
-      avoidFerries: s.avoidFerries,
-      bikeProfile: s.bikeProfile,
-      bikeHillPreference: s.bikeHillPreference,
-      bikePreferQuietRoads: s.bikePreferQuietRoads,
-      bikePreferSmoothSurfaces: s.bikePreferSmoothSurfaces,
-      bikeSpeedKmh: s.bikeSpeedKmh,
-      timeMode: s.timeMode,
-      tripTime: s.tripTime,
-      routingProvider: s.routingProvider,
-    })),
-  );
-  const settings = useSettingsStore(
-    useShallow((s) => ({
-      units: s.units,
-      avoidIncidents: s.avoidIncidents,
-      evVehicleId: s.evVehicleId,
-      evSocTargetPct: s.evSocTargetPct,
-      evPreferredNetworks: s.evPreferredNetworks,
-      evAvoidedNetworks: s.evAvoidedNetworks,
-      evExclusiveNetworks: s.evExclusiveNetworks,
-      evPreferCheaper: s.evPreferCheaper,
-      evHomePricePerKwh: s.evHomePricePerKwh,
-      evHomeCurrency: s.evHomeCurrency,
-    })),
-  );
-  const { data: garageVehicles } = useVehicles();
-  const { waypoints, mode, isEvMode, timeMode } = directions;
-  const { units, avoidIncidents } = settings;
-
-  // Ride mode still needs the real road route: it draws on the map and gives
-  // the panel its trip summary, so it plans like driving.
-  const routeMode: TravelMode = mode === "ride" ? "driving" : mode;
-  const plansGround = mode !== "transit" && mode !== "flying";
-  const routeWaypoints = useMemo(() => placedCoordinates(waypoints), [waypoints]);
-  const allWaypointsFilled = tripComplete(waypoints);
-  const origin = waypoints[0]?.coords ?? null;
-  const destination = waypoints.at(-1)?.coords ?? null;
-
-  // Debounced so dragging the time picker does not plan per change.
-  const tripTime = useDebounce(directions.tripTime, 500);
-  const { departAt, arriveBy } = drivingWallClocks(mode, timeMode, tripTime);
+  const {
+    waypoints,
+    mode,
+    routeMode,
+    timeMode,
+    origin,
+    destination,
+    routeWaypoints,
+    allWaypointsFilled,
+    departAt,
+    arriveBy,
+    settings,
+    garageVehicles,
+    groundRequest,
+    scheduleRequest,
+    evRequest,
+    directionsQuery,
+    scheduledQuery,
+    evQuery,
+  } = useGroundRouteQueries();
   const arrivalContext = buildArrivalContext({
     mode,
     timeMode,
@@ -154,152 +104,6 @@ export function useGroundDirectionsPlan() {
     origin,
     destination,
   });
-
-  const scheduleRequest = useMemo(
-    () =>
-      !plansGround || isEvMode
-        ? null
-        : buildScheduleRequest({
-            waypoints,
-            mode: routeMode,
-            timeMode,
-            tripTime,
-            avoidHighways: directions.avoidHighways,
-            avoidTolls: directions.avoidTolls,
-            avoidFerries: directions.avoidFerries,
-            bikeProfile: directions.bikeProfile,
-            bikeHillPreference: directions.bikeHillPreference,
-            bikePreferQuietRoads: directions.bikePreferQuietRoads,
-            bikePreferSmoothSurfaces: directions.bikePreferSmoothSurfaces,
-            bikeSpeedKmh: directions.bikeSpeedKmh,
-            avoidClosures: avoidIncidents,
-            units,
-            lang: locale,
-          }),
-    [
-      plansGround,
-      isEvMode,
-      waypoints,
-      routeMode,
-      timeMode,
-      tripTime,
-      directions.avoidHighways,
-      directions.avoidTolls,
-      directions.avoidFerries,
-      directions.bikeProfile,
-      directions.bikeHillPreference,
-      directions.bikePreferQuietRoads,
-      directions.bikePreferSmoothSurfaces,
-      directions.bikeSpeedKmh,
-      avoidIncidents,
-      units,
-      locale,
-    ],
-  );
-  const scheduledQuery = useScheduledDirections(scheduleRequest);
-
-  const groundRequest = useMemo(
-    () =>
-      buildGroundRequest({
-        mode: routeMode,
-        avoidHighways: directions.avoidHighways,
-        avoidTolls: directions.avoidTolls,
-        avoidFerries: directions.avoidFerries,
-        bikeProfile: directions.bikeProfile,
-        bikeHillPreference: directions.bikeHillPreference,
-        bikePreferQuietRoads: directions.bikePreferQuietRoads,
-        bikePreferSmoothSurfaces: directions.bikePreferSmoothSurfaces,
-        bikeSpeedKmh: directions.bikeSpeedKmh,
-        avoidClosures: avoidIncidents,
-        units,
-        lang: locale,
-        departAt,
-        arriveBy,
-        provider: directions.routingProvider ?? undefined,
-      }),
-    [
-      directions.routingProvider,
-      routeMode,
-      directions.avoidHighways,
-      directions.avoidTolls,
-      directions.avoidFerries,
-      directions.bikeProfile,
-      directions.bikeHillPreference,
-      directions.bikePreferQuietRoads,
-      directions.bikePreferSmoothSurfaces,
-      directions.bikeSpeedKmh,
-      avoidIncidents,
-      units,
-      locale,
-      departAt,
-      arriveBy,
-    ],
-  );
-  const directionsQuery = useDirections({
-    ...groundRequest,
-    waypoints:
-      plansGround && !isEvMode && !scheduleRequest && allWaypointsFilled ? routeWaypoints : [],
-  });
-
-  // Built exactly as RouteLayer builds its own request, so both read one cache entry.
-  const garageVehicle =
-    settings.evVehicleId && isGarageVehicleId(settings.evVehicleId)
-      ? (garageVehicles?.find(
-          (v) => v.id === settings.evVehicleId?.slice(GARAGE_VEHICLE_PREFIX.length),
-        )?.ev ?? null)
-      : null;
-  const evRequest = useMemo(
-    () =>
-      buildEvDirectionsRequest({
-        isEvMode,
-        waypoints: routeWaypoints,
-        allWaypointsFilled,
-        vehicleId: settings.evVehicleId,
-        garageVehicle,
-        socStartPct: directions.evSocStartPct,
-        socArrivalMinPct: directions.evSocArrivalMinPct,
-        socTargetPct: settings.evSocTargetPct,
-        departAt,
-        avoidHighways: directions.avoidHighways,
-        avoidTolls: directions.avoidTolls,
-        avoidFerries: directions.avoidFerries,
-        avoidClosures: avoidIncidents,
-        preferredNetworks: settings.evPreferredNetworks,
-        avoidedNetworks: settings.evAvoidedNetworks,
-        exclusiveNetworks: settings.evExclusiveNetworks,
-        forceNonExclusive: directions.evForceNonExclusive,
-        preferCheaper: settings.evPreferCheaper,
-        homePricePerKwh: settings.evHomePricePerKwh,
-        homeCurrency: settings.evHomeCurrency,
-        units,
-        lang: locale,
-      }),
-    [
-      isEvMode,
-      routeWaypoints,
-      allWaypointsFilled,
-      settings.evVehicleId,
-      garageVehicle,
-      directions.evSocStartPct,
-      directions.evSocArrivalMinPct,
-      settings.evSocTargetPct,
-      departAt,
-      directions.avoidHighways,
-      directions.avoidTolls,
-      directions.avoidFerries,
-      avoidIncidents,
-      settings.evPreferredNetworks,
-      settings.evAvoidedNetworks,
-      settings.evExclusiveNetworks,
-      directions.evForceNonExclusive,
-      settings.evPreferCheaper,
-      settings.evHomePricePerKwh,
-      settings.evHomeCurrency,
-      units,
-      locale,
-    ],
-  );
-  const evQuery = useEvDirections(evRequest);
 
   const displayed: DirectionsResult | ScheduledDirectionsResult | undefined = scheduleRequest
     ? scheduledQuery.data

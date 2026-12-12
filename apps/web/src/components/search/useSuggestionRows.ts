@@ -138,13 +138,19 @@ export function useSuggestionRows({
   const q = query.trim();
   const shortPlusCity = detectShortPlusCodeCity(q);
   const debouncedCity = useDebounce(shortPlusCity?.city ?? "", 400);
-  const { data: cityRefData } = useGeocoding(debouncedCity, locale);
+  const {
+    data: cityRefData,
+    isFetching: cityFetching,
+    isPlaceholderData: cityPlaceholder,
+  } = useGeocoding(debouncedCity, locale);
+  const cityReady =
+    !shortPlusCity || (debouncedCity === shortPlusCity.city && !cityFetching && !cityPlaceholder);
 
   // Coordinates and plus codes name one point, shown as a single row.
   let syntheticResult: AutocompleteResult | null = null;
   if (q.length >= 2) {
     let parsed = parseCoordinateInput(q) ?? parseDMSCoordinateInput(q);
-    if (!parsed && shortPlusCity && cityRefData?.[0]) {
+    if (!parsed && shortPlusCity && cityReady && cityRefData?.[0]) {
       const lngLat = decodeShortPlusCode(shortPlusCity.code, cityRefData[0].coordinates);
       if (lngLat) parsed = { lngLat, label: `${shortPlusCity.code} ${shortPlusCity.city}` };
     }
@@ -272,11 +278,23 @@ export function useSuggestionRows({
     ];
   }, [nearbyMode, q, t]);
 
+  const settled =
+    suggesting &&
+    debouncedQuery === query &&
+    cityReady &&
+    !autocompleteFetching &&
+    !autocompletePlaceholder &&
+    !aggregateSearchFetching &&
+    !aggregateSearchPlaceholder;
+  // A highlighted row or a tap must not pick a coordinate from an older query.
+  // Local coordinates and fully resolved Plus Codes need no remote suggestion.
   // A stop needs a position: category, brand and AI rows have none to give.
   const rows = nearbyMode
     ? nearbySuggestions
     : stopSearch
-      ? displaySuggestions.filter((row) => row.coordinates)
+      ? settled || syntheticResult
+        ? displaySuggestions.filter((row) => row.coordinates)
+        : []
       : displaySuggestions;
 
   return {
@@ -287,13 +305,7 @@ export function useSuggestionRows({
     /** Whether any place-row request is in flight. */
     fetching: autocompleteFetching || aggregateSearchFetching,
     /** Whether the rows describe the text as typed: debounced and answered, not stand-ins. */
-    settled:
-      suggesting &&
-      debouncedQuery === query &&
-      !autocompleteFetching &&
-      !autocompletePlaceholder &&
-      !aggregateSearchFetching &&
-      !aggregateSearchPlaceholder,
+    settled,
     /** The debounced text, so a submit can tell whether `geocodeResults` answer what is typed. */
     geocodeQuery: debouncedGeoQuery,
     geocodeResults: geocodeData,
