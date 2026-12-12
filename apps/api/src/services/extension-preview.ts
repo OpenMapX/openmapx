@@ -43,9 +43,9 @@ import {
   type ExtensionSettingValue,
   extensionSettingProblems,
   installedExtensionManifest,
-  installedExtensionTrust,
   readExtensionSettingRows,
 } from "./extension-settings";
+import { installedExtensionRecord } from "./extension-state";
 import { assertCommitPinnedServices, getKillSwitch } from "./extension-store";
 import type { JobContext } from "./job-runner";
 import { createDurableOpsKey } from "./ops-client";
@@ -61,6 +61,7 @@ export interface InstallExtensionOptions {
   manifest: ExtensionManifest;
   /** Catalog/source URL the bundle came from (null for raw install-by-manifest). */
   sourceUrl?: string;
+  inlineCatalog?: boolean;
   sourceTrust: ExtensionTrust;
   actorId?: string;
   /** The `confirmation` of the review the administrator confirmed. */
@@ -81,7 +82,10 @@ export type ExtensionInstallChanges = NonNullable<ExtensionInstallPreview["chang
 
 const { MAX_COMMUNITY_SERVICES } = coreServices;
 
-function changesSummary(changes: ExtensionInstallChanges): string {
+function changesSummary(
+  changes: ExtensionInstallChanges,
+  secretRecipientKeys: readonly string[],
+): string {
   const code = [
     ...(changes.addedCode.backend ? ["code that runs in the API"] : []),
     ...(changes.addedCode.web ? ["code that runs in the browser"] : []),
@@ -100,9 +104,7 @@ function changesSummary(changes: ExtensionInstallChanges): string {
       ? [`integrations: ${changes.addedIntegrations.join(", ")}`]
       : []),
     ...(code.length > 0 ? [code.join(" and ")] : []),
-    ...(changes.trustChange
-      ? [`trust: ${changes.trustChange.from} to ${changes.trustChange.to}`]
-      : []),
+    ...(secretRecipientKeys.length ? [`secret recipients: ${secretRecipientKeys.join(", ")}`] : []),
   ];
   return parts.join("; ");
 }
@@ -124,9 +126,12 @@ function fingerprintJson(value: unknown): string {
 
 /** An update that asks for more than was approved, submitted without a fresh review. */
 export class ExtensionReviewRequiredError extends ExtensionPreflightError {
-  constructor(readonly changes: ExtensionInstallChanges) {
+  constructor(
+    readonly changes: ExtensionInstallChanges,
+    secretRecipientKeys: readonly string[],
+  ) {
     super(
-      `This update asks for more than was approved and needs a fresh review and explicit confirmation (${changesSummary(changes)})`,
+      `This update asks for more than was approved and needs a fresh review and explicit confirmation (${changesSummary(changes, secretRecipientKeys)})`,
     );
   }
 }
@@ -143,10 +148,9 @@ export interface IntegrationInspection {
 /** The instance state a review is compared against. */
 export interface ReviewState {
   installed: boolean;
+  secretRecipientKeys: string[];
   /** The manifest of the installed version; null for a first install. */
   installedManifest: ExtensionManifest | null;
-  /** The trust of the source the installed version came from. */
-  installedTrust: ExtensionTrust | null;
   /** Whether each integration of the installed version runs code in the API or the browser. */
   installedIntegrationCode: ReadonlyMap<string, { backend: boolean; web: boolean }>;
   registered: readonly LoadedService[];
@@ -158,6 +162,7 @@ export function normalizedInstallOptions(opts: InstallExtensionOptions): Install
   return normalizeExtensionInstallPayload({
     manifest: opts.manifest,
     sourceUrl: opts.sourceUrl,
+    inlineCatalog: opts.inlineCatalog,
     sourceTrust: opts.sourceTrust,
     actorId: opts.actorId,
     confirmation: opts.confirmation,
@@ -210,6 +215,7 @@ export async function assertNotRevoked(
  * revocation decision is made before the first mutation.
  */
 export interface ExtensionInstallPreflight {
+  readonly disabledBefore: boolean;
   readonly manifest: ExtensionManifest;
   readonly components: readonly coreServices.ExtensionComponentRef[];
 }
@@ -249,8 +255,18 @@ export async function preflightExtensionInstall(
   }
   const conflict = serviceRefError(manifest.services ?? []);
   if (conflict) throw new ExtensionPreflightError(conflict, "EXTENSION_MANIFEST_INVALID");
+  const installed = await installedExtensionRecord(manifest.id);
+  if (installed) {
+    for (const { kind, componentId: id } of installed.components) {
+      if (!seen.has(`${kind}:${id}`)) {
+        throw new ExtensionPreflightError(
+          `This update removes ${kind} "${id}". Uninstall "${manifest.id}" first, then install the new version.`,
+        );
+      }
+    }
+  }
   await assertComponentOwnership(manifest.id, components);
-  return { manifest, components };
+  return { manifest, components, disabledBefore: installed?.enabled === false };
 }
 
 /**
@@ -421,8 +437,16 @@ export async function readReviewState(manifest: ExtensionManifest): Promise<Revi
   }
   return {
     installed: installedManifest !== null,
+    secretRecipientKeys: (manifest.config ?? [])
+      .filter((setting) => {
+        if (!setting.secret) return false;
+        const previous = installedManifest?.config?.find((entry) => entry.key === setting.key);
+        if (!previous?.secret) return false;
+        const recipients = new Set(previous.targets.map(fingerprintJson));
+        return setting.targets.some((target) => !recipients.has(fingerprintJson(target)));
+      })
+      .map((setting) => setting.key),
     installedManifest,
-    installedTrust: installedManifest ? await installedExtensionTrust(manifest.id) : null,
     installedIntegrationCode,
     registered: (manifest.services ?? []).length > 0 ? getServiceRegistry().list() : [],
     // A value stored sealed for an entry that is now plain, or the other way
@@ -489,25 +513,22 @@ function reviewChanges(
       (integration) => integration.web && before(integration.id)?.web !== true,
     ),
   };
-  const trustChange =
-    state.installedTrust && state.installedTrust !== opts.sourceTrust
-      ? { from: state.installedTrust, to: opts.sourceTrust }
-      : null;
   return {
     grants,
     addedHostPorts,
     addedRequiredSettings,
     addedIntegrations,
     addedCode,
-    trustChange,
+    // Store trust changes are refused by name claims. Keep the response field.
+    trustChange: null,
     reviewRequired:
       grants.some((entry) => entry.added.length > 0) ||
       addedHostPorts.length > 0 ||
       addedRequiredSettings.length > 0 ||
+      state.secretRecipientKeys.length > 0 ||
       addedIntegrations.length > 0 ||
       addedCode.backend ||
-      addedCode.web ||
-      trustChange !== null,
+      addedCode.web,
   };
 }
 
@@ -838,6 +859,7 @@ export async function reviewExtensionInstall(
         manifest: opts.manifest,
         sourceTrust: opts.sourceTrust,
         sourceUrl,
+        inlineCatalog: opts.inlineCatalog,
         code,
         integrations: integrationList,
         services,

@@ -583,15 +583,16 @@ async function installExtensionNow(
 
   // Everything that can be decided without touching the deployment is decided
   // here, before the first mutation.
-  const { installedBefore, installedSettingKeys } = await extensionStep(
+  const { installedBefore, disabledBefore, installedSettingKeys } = await extensionStep(
     workflow,
     "preflight",
     opts,
     async () => {
-      await preflightExtensionInstall(opts);
+      const { disabledBefore } = await preflightExtensionInstall(opts);
       const state = await readReviewState(manifest);
       return {
         installedBefore: state.installed,
+        disabledBefore,
         installedSettingKeys: (state.installedManifest?.config ?? []).map((entry) => entry.key),
       };
     },
@@ -694,12 +695,8 @@ async function installExtensionNow(
     // changed yet; a refusal here leaves the deployment as it was.
     step = "review";
     await extensionStep(workflow, "review", opts, async () => {
-      const review = await reviewExtensionInstall(
-        opts,
-        inspections,
-        integrationInspections,
-        await readReviewState(manifest),
-      );
+      const state = await readReviewState(manifest);
+      const review = await reviewExtensionInstall(opts, inspections, integrationInspections, state);
       if (review.problems.length > 0) throw new ExtensionPreflightError(review.problems.join("; "));
       if (opts.confirmation !== undefined || !installedBefore) {
         if (opts.confirmation !== review.confirmation)
@@ -707,7 +704,7 @@ async function installExtensionNow(
             "This extension needs a fresh review and explicit confirmation",
           );
       } else if (review.changes?.reviewRequired) {
-        throw new ExtensionReviewRequiredError(review.changes);
+        throw new ExtensionReviewRequiredError(review.changes, state.secretRecipientKeys);
       }
       const supplied = opts.settings ?? [];
       const entries = new Map((manifest.config ?? []).map((entry) => [entry.key, entry]));
@@ -1100,7 +1097,9 @@ async function installExtensionNow(
     if (integrationComponents.length > 0) {
       step = "integration.reload";
       await ctx.log("Reloading integrations...");
-      const r = await reloadIntegrations();
+      const r = installedBefore
+        ? await reloadIntegrations(undefined, manifest.id)
+        : await reloadIntegrations();
       await ctx.log(`Reload complete: ${r.reloaded} reloaded, ${r.enabled} enabled`);
       // The reload leaves out an installed integration whose code fails, or
       // that this release cannot run, instead of failing; this change
@@ -1109,7 +1108,10 @@ async function installExtensionNow(
       const ids = integrationComponents.map(({ id }) => id);
       const [failed] = failedIntegrationLoads(ids);
       if (failed) throw new Error(`Integration ${failed.id} failed to load: ${failed.message}`);
-      for (const held of heldBackIntegrationLoads(ids)) await ctx.log(held.message);
+      for (const held of heldBackIntegrationLoads(ids)) {
+        if (held.loadState === "disabled") throw new Error(held.message);
+        await ctx.log(held.message);
+      }
     }
     await ctx.setProgress(90);
 
@@ -1226,6 +1228,14 @@ async function installExtensionNow(
       },
     );
     bookkeepingCommitted = true;
+    // A concurrent reload may have seen the disabled parent after validation.
+    if (installedBefore && disabledBefore && integrationComponents.length > 0) {
+      await reloadIntegrations().catch((error) =>
+        ctx
+          .log(`The integrations could not be reloaded: ${safeDiagnostic(error)}`, "stderr")
+          .catch(() => {}),
+      );
+    }
 
     // Once the bookkeeping transaction commits, the install is authoritative.
     // Job-reporting failures must not roll back external state while leaving
@@ -1626,7 +1636,14 @@ async function rollbackInstall(
           },
         ),
     );
-  if (ledger.publishedIntegrations.length > 0) await reloadIntegrations().catch(() => {});
+  if (ledger.publishedIntegrations.length > 0) {
+    // Always use the committed owner state here, including on a recovery retry.
+    try {
+      await reloadIntegrations();
+    } catch {
+      throw new RollbackIncomplete(["integration reload", ...remaining]);
+    }
+  }
   stopIfBlocked();
 
   for (const svc of ledger.enabledServiceIds)
@@ -2146,6 +2163,7 @@ export async function handleExtensionInstallJob(ctx: JobContext): Promise<Record
     return await installExtension(ctx, {
       manifest: payload.manifest,
       sourceUrl: payload.sourceUrl,
+      inlineCatalog: payload.inlineCatalog,
       sourceTrust: payload.sourceTrust,
       actorId: payload.actorId,
       confirmation: payload.confirmation,
