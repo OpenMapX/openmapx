@@ -315,7 +315,7 @@ beforeEach(() => {
     { manifest: { id: "maps-geocoder" } },
   ];
   communityServices.incompatible = [];
-  inspect.mockResolvedValue({ ok: true, result: { services: [] } });
+  inspect.mockResolvedValue({ ok: false });
   selection.selectedRoots = ["api", "web", "maps-tiles", "maps-geocoder"];
   selection.effectiveIds = ["api", "web", "postgis", "maps-tiles", "maps-geocoder"];
   journal.on = false;
@@ -425,7 +425,7 @@ describe("disableExtension", () => {
     }
   });
 
-  it("removes each selected service container, deselects them and renders once", async () => {
+  it("removes selected services without inspection, deselects them and renders once", async () => {
     await disableExtension(ctx, { id: "maps", actorId: "u1", reason: "admin" });
     expect(vi.mocked(dockerComposeAction).mock.calls.map(([svc, action]) => [svc, action])).toEqual(
       [
@@ -451,7 +451,7 @@ describe("disableExtension", () => {
     ]);
   });
 
-  it("removes a service this release only knows as incompatible, and renders although the roots do not name it", async () => {
+  it("removes a retired service without inspection and renders although the roots do not name it", async () => {
     communityServices.incompatible = [
       {
         repository: REPO,
@@ -503,14 +503,18 @@ describe("disableExtension", () => {
     expect(state.enabled.get("other")).toBe(false);
   });
 
-  it("disabling an extension whose services are already deselected removes nothing and succeeds", async () => {
+  it("requests idempotent removal even for absent deselected services", async () => {
     state.enabled.set("maps", false);
     selection.selectedRoots = ["api", "web"];
     selection.effectiveIds = ["api", "web"];
     await expect(
       disableExtension(ctx, { id: "maps", actorId: null, reason: "admin" }),
     ).resolves.toMatchObject({ id: "maps" });
-    expect(dockerComposeAction).not.toHaveBeenCalled();
+    expect(vi.mocked(dockerComposeAction).mock.calls.map(([id, action]) => [id, action])).toEqual([
+      ["maps-tiles", "remove"],
+      ["maps-geocoder", "remove"],
+    ]);
+    expect(state.order).not.toContain("applySelectionRoots");
   });
 
   it("changes nothing more when it runs a second time", async () => {
@@ -521,7 +525,11 @@ describe("disableExtension", () => {
     await expect(
       disableExtension(ctx, { id: "maps", actorId: "u1", reason: "admin" }),
     ).resolves.toEqual({ id: "maps", services: 2, integrations: 1 });
-    expect(dockerComposeAction).not.toHaveBeenCalled();
+    expect(vi.mocked(dockerComposeAction).mock.calls.map(([id, action]) => [id, action])).toEqual([
+      ["maps-tiles", "remove"],
+      ["maps-geocoder", "remove"],
+    ]);
+    expect(state.appliedRoots).toHaveLength(1);
     expect(state.enabled.get("maps")).toBe(false);
   });
 
@@ -1062,21 +1070,8 @@ describe("enableExtension", () => {
     expect(state.enabled.get("maps")).toBe(false);
     expect(state.appliedRoots.at(-1)).toEqual(["api", "web"]);
     vi.clearAllMocks();
-    inspect.mockResolvedValueOnce({
-      ok: true,
-      result: {
-        services: [
-          { serviceId: "maps-tiles", state: "running", containerId: "a".repeat(64) },
-          { serviceId: "maps-geocoder", state: "unverified" },
-        ],
-      },
-    });
     await disableExtension(ctx, { id: "maps", actorId: null, reason: "admin" });
-    expect(dockerComposeAction).toHaveBeenCalledExactlyOnceWith(
-      "maps-tiles",
-      "remove",
-      expect.anything(),
-    );
+    expect(dockerComposeAction).toHaveBeenCalledWith("maps-tiles", "remove", expect.anything());
   });
 
   it("rejects disabled holds but honors safe mode on enable", async () => {
