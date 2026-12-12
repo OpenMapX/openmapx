@@ -133,3 +133,23 @@ it("delivers consent when the first worker becomes ready and ignores superseded 
     else Reflect.deleteProperty(navigator, "serviceWorker");
   }
 });
+
+it("allows enabling and clearing when worker registration is blocked", async () => {
+  const previous = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
+  const getRegistration = vi.fn().mockRejectedValue(new DOMException("blocked", "SecurityError"));
+  Object.defineProperty(navigator, "serviceWorker", {
+    value: { controller: null, getRegistration, ready: new Promise(() => {}) },
+    configurable: true,
+  });
+  try {
+    localStorage.removeItem(RECENT_MAP_DATA_CACHE_ENABLED_KEY);
+    await setRecentMapDataCacheEnabled(true);
+    expect(localStorage.getItem(RECENT_MAP_DATA_CACHE_ENABLED_KEY)).toBe("true");
+    await clearRecentMapDataCache();
+    expect(idbDelete).toHaveBeenCalledOnce();
+    expect(getRegistration).toHaveBeenCalledTimes(2);
+  } finally {
+    if (previous) Object.defineProperty(navigator, "serviceWorker", previous);
+    else Reflect.deleteProperty(navigator, "serviceWorker");
+  }
+});

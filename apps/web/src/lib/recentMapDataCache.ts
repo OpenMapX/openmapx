@@ -78,7 +78,8 @@ async function postRecentMapDataCachePreference(enabled: boolean, clear = false)
   if (typeof navigator === "undefined" || !navigator.serviceWorker) return;
   const generation = cacheGeneration;
   const worker =
-    navigator.serviceWorker.controller ?? (await navigator.serviceWorker.getRegistration())?.active;
+    navigator.serviceWorker.controller ??
+    (await navigator.serviceWorker.getRegistration().catch(() => undefined))?.active;
   if (generation !== cacheGeneration) return;
   if (!worker) {
     // Registration can follow the page's startup effect. There are no active
