@@ -91,8 +91,6 @@ vi.mock("../web/scene", () => ({
       render: vi.fn(),
       setInstances: vi.fn(),
       setLighting: vi.fn(),
-      setSatellite: vi.fn(),
-      setTerrain: vi.fn(),
       setSignalReporter: vi.fn(),
       drewMapped: vi.fn(() => sceneMock.mapped),
       dispose: vi.fn(),
@@ -175,6 +173,34 @@ afterEach(() => {
 });
 
 describe("objects wiring", () => {
+  it("defers street data and the renderer at z12 until details can appear", async () => {
+    fake.state.zoom = 12;
+    render(<MapDetailsLayer />);
+    await activate();
+    expect(sceneMock.created).toBe(0);
+    expect(fetch).not.toHaveBeenCalled();
+    fake.state.zoom = 16;
+    act(() => fake.emit("moveend"));
+    await advance(300);
+    expect(sceneMock.created).toBe(1);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("does not import the renderer with no usable source, then picks up a late basemap", async () => {
+    env.streetDetailTilesUrl = "";
+    fake.map.removeSource("openmaptiles");
+    render(<MapDetailsLayer />);
+    await activate();
+    expect(sceneMock.created).toBe(0);
+    fake.map.addSource("openmaptiles", {
+      type: "vector",
+      tiles: ["https://tiles.example/{z}/{x}/{y}.pbf"],
+    } as never);
+    act(() => fake.emit("sourcedata", { sourceId: "openmaptiles", sourceDataType: "metadata" }));
+    await advance(300);
+    expect(sceneMock.created).toBe(1);
+  });
+
   it("loads the scene module only on first activation and adds its layer", async () => {
     render(<MapDetailsLayer />);
     await flush();
@@ -329,19 +355,38 @@ describe("objects wiring", () => {
     expect((selection?.near.length ?? 0) + (selection?.far.length ?? 0)).toBeGreaterThan(0);
   });
 
-  it("samples terrain per cell and resamples when terrain tiles arrive", async () => {
+  it("batches only selected terrain, retries pending cells, and drops grids after a pan", async () => {
     fake.state.terrain = { source: "dem" };
-    const terrainCalls = () => (sceneMock.layer.setTerrain as ReturnType<typeof vi.fn>).mock.calls;
     render(<MapDetailsLayer />);
     await activate();
+    const draw = sceneMock.layer.setInstances as ReturnType<typeof vi.fn>;
+    draw.mockClear();
     worker.queries[0]?.resolve(instances(0));
+    worker.queries[1]?.resolve(instances(1));
+    worker.queries[2]?.resolve([]);
+    await flush();
     await advance(300);
-    const sampled = terrainCalls().length;
-    expect(sampled).toBeGreaterThan(0);
-    expect(terrainCalls()[0]?.[1]).toBe("pending");
+    expect(draw).toHaveBeenCalledTimes(1);
+    const grids = () => draw.mock.calls.at(-1)?.[2] as Map<string, unknown>;
+    expect([...grids().values()]).toEqual(["pending", "pending"]);
+    Object.assign(fake.map, {
+      terrain: {
+        getElevationAndDEMStateForLngLat: () => ({ demState: "loaded" }),
+        getDrawnElevationForLngLat: () => 45,
+      },
+    });
     act(() => fake.emit("sourcedata", { sourceId: "dem" }));
     await advance(300);
-    expect(terrainCalls().length).toBeGreaterThan(sampled);
+    expect(draw).toHaveBeenCalledTimes(2);
+    expect([...grids().values()]).toEqual([
+      new Float32Array(81).fill(45),
+      new Float32Array(81).fill(45),
+    ]);
+    fake.state.center = { lng: 14, lat: 52.52 };
+    fake.state.bounds = { west: 13.99, south: 52.517, east: 14.01, north: 52.523 };
+    act(() => fake.emit("moveend"));
+    await advance(300);
+    expect(grids().size).toBe(0);
   });
 
   it("passes the shared scene light, night and satellite through", async () => {
@@ -356,9 +401,14 @@ describe("objects wiring", () => {
     expect(sceneMock.layer.setLighting).toHaveBeenLastCalledWith(
       expect.objectContaining({ night: true }),
     );
+    const previous = worker.queries.length;
     act(() => useLayerStore.setState({ activeLayer: "satellite" }));
     await flush();
-    expect(sceneMock.layer.setSatellite).toHaveBeenLastCalledWith(true);
+    const onImagery = worker.queries.slice(previous);
+    expect(onImagery.length).toBeGreaterThan(0);
+    expect(
+      onImagery.every((q) => q.query.basemapTemplates.length === 0 && q.query.streetTemplate),
+    ).toBe(true);
   });
 
   describe("navigation mode", () => {
@@ -409,6 +459,8 @@ describe("objects wiring", () => {
       await activate();
       const state = () => useNavigationSceneStore.getState();
       expect(state().drawnSignals.size).toBe(0);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(sceneMock.created).toBe(0);
       fake.state.zoom = 17;
       act(() => fake.emit("moveend"));
       await advance(300);
@@ -434,14 +486,12 @@ describe("objects wiring", () => {
       expect(state().drawnSignals.size).toBe(0);
     });
 
-    it("navigation mode without street detail keeps buildings and landmarks", async () => {
+    it("keeps flat icons and skips an empty navigation scene without street data", async () => {
       env.streetDetailTilesUrl = "";
       enter3dNavigation();
       render(<MapDetailsLayer />);
       await activate();
-      // The objects scene still runs (activation does not need street detail),
-      // but no street objects stand in for the flat signal icons.
-      expect(sceneMock.created).toBe(1);
+      expect(sceneMock.created).toBe(0);
       expect(useNavigationSceneStore.getState().drawnSignals.size).toBe(0);
     });
   });

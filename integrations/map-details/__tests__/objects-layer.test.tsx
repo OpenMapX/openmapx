@@ -131,17 +131,39 @@ describe("MapDetailsObjectsLayer", () => {
     expect(fake.state.calls).toEqual([]);
   });
 
-  it("repaints only when instances, lighting, satellite or terrain change", () => {
+  it("repaints only when instances or lighting change", () => {
     const { layer, map } = setup();
     layer.setLighting(LIGHT);
     expect(map.triggerRepaint).not.toHaveBeenCalled();
     layer.setInstances(selection(selected("broadleaf", [[10, 10, 0]])), ORIGIN);
     layer.setLighting({ ...LIGHT, intensity: 0.5 });
-    layer.setSatellite(true);
-    layer.setSatellite(true);
-    layer.setTerrain(CELL.key, null);
-    layer.setTerrain(CELL.key, new Float32Array(81));
-    expect(map.triggerRepaint).toHaveBeenCalledTimes(4);
+    expect(map.triggerRepaint).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes all selected heights together in one layout", () => {
+    const { layer, map } = setup();
+    const set = selected("broadleaf", [
+      [10, 10, 0],
+      [20, 20, 0],
+    ]);
+    set.cell[1] = 1;
+    const trees = selection(set);
+    trees.cells.push({ key: "35210/21492", x: 35210, y: 21492 });
+    layer.setInstances(trees, ORIGIN);
+    const tree = mesh(layer, "broadleaf|near");
+    const version = tree.instanceMatrix.version;
+    map.triggerRepaint.mockClear();
+    layer.setInstances(
+      trees,
+      ORIGIN,
+      new Map([
+        [CELL.key, new Float32Array(81).fill(33)],
+        ["35210/21492", new Float32Array(81).fill(84)],
+      ]),
+    );
+    expect([zOf(tree, 0), zOf(tree, 1)]).toEqual([33, 84]);
+    expect(tree.instanceMatrix.version).toBe(version + 1);
+    expect(map.triggerRepaint).toHaveBeenCalledOnce();
   });
 
   it("draws the contact discs before the trees", () => {
@@ -168,31 +190,30 @@ describe("MapDetailsObjectsLayer", () => {
 
   it("hides a cell while its terrain loads and grounds it on the sampled grid", () => {
     const { layer } = setup();
-    layer.setInstances(selection(selected("broadleaf", [[SIZE / 2, SIZE / 2, 0]])), ORIGIN);
+    const chosen = selection(selected("broadleaf", [[SIZE / 2, SIZE / 2, 0]]));
+    layer.setInstances(chosen, ORIGIN);
     expect(mesh(layer, "broadleaf|near").count).toBe(1);
     expect(zOf(mesh(layer, "broadleaf|near"), 0)).toBeCloseTo(0, 6);
-    layer.setTerrain(CELL.key, "pending");
+    layer.setInstances(chosen, ORIGIN, new Map([[CELL.key, "pending"]]));
     expect(mesh(layer, "broadleaf|near").count).toBe(0);
     // A 9 × 9 grid rising 10 m per row northwards: the cell centre sits at 40 m.
     const grid = new Float32Array(81).map((_, i) => Math.floor(i / 9) * 10);
-    layer.setTerrain(CELL.key, grid);
+    layer.setInstances(chosen, ORIGIN, new Map([[CELL.key, grid]]));
     expect(mesh(layer, "broadleaf|near").count).toBe(1);
     expect(zOf(mesh(layer, "broadleaf|near"), 0)).toBeCloseTo(40, 1);
   });
 
   it("hides only planted trees on satellite imagery", () => {
     const { layer } = setup();
-    layer.setInstances(
-      selection(
-        selected("broadleaf", [
-          [10, 10, 0],
-          [20, 20, 1],
-        ]),
-      ),
-      ORIGIN,
+    const chosen = selection(
+      selected("broadleaf", [
+        [10, 10, 0],
+        [20, 20, 1],
+      ]),
     );
+    layer.setInstances(chosen, ORIGIN);
     expect(mesh(layer, "broadleaf|near").count).toBe(2);
-    layer.setSatellite(true);
+    layer.setInstances(chosen, ORIGIN, undefined, true);
     expect(mesh(layer, "broadleaf|near").count).toBe(1);
   });
 
@@ -201,9 +222,10 @@ describe("MapDetailsObjectsLayer", () => {
     expect(layer.drewMapped()).toBe(false);
     layer.setInstances(selection(selected("broadleaf", [[10, 10, 0]])), ORIGIN);
     expect(layer.drewMapped()).toBe(false);
-    layer.setInstances(selection(selected("lamp_arm", [[10, 10, 1]])), ORIGIN);
+    const chosen = selection(selected("lamp_arm", [[10, 10, 1]]));
+    layer.setInstances(chosen, ORIGIN);
     expect(layer.drewMapped()).toBe(true);
-    layer.setTerrain(CELL.key, "pending");
+    layer.setInstances(chosen, ORIGIN, new Map([[CELL.key, "pending"]]));
     expect(layer.drewMapped()).toBe(false);
   });
 
@@ -224,10 +246,10 @@ describe("MapDetailsObjectsLayer", () => {
       17,
     );
     layer.setInstances(chosen, ORIGIN);
-    layer.setTerrain(CELL.key, "pending");
+    layer.setInstances(chosen, ORIGIN, new Map([[CELL.key, "pending"]]));
     layer.render(gl, renderArgs());
     expect(report.mock.calls.every(([keys]) => !keys.size)).toBe(true);
-    layer.setTerrain(CELL.key, new Float32Array(81).fill(60));
+    layer.setInstances(chosen, ORIGIN, new Map([[CELL.key, new Float32Array(81).fill(60)]]));
     expect(report.mock.calls.every(([keys]) => !keys.size)).toBe(true);
     layer.render(gl, renderArgs());
     const centreKey = ORIGIN.map((v) => v.toFixed(5)).join(",");

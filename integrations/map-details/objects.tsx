@@ -41,7 +41,7 @@ const RELEASE_AFTER_MS = 30_000;
 const MOVE_DEBOUNCE_MS = 150;
 const MOVE_REBUILD_M = 150;
 const SELECT_THROTTLE_MS = 250;
-const MIN_ZOOM = 16;
+export const MIN_ZOOM = 16;
 const TERRAIN_GRID = 9;
 const CELL_ZOOM = 16;
 
@@ -82,15 +82,49 @@ function deviceTier() {
   });
 }
 
+type ForestSource = ReturnType<typeof findForestSource>;
+
+/** The live source may acquire templates only after its TileJSON arrives. */
+export function useForestSource(map: MaplibreMap | null, enabled: boolean): ForestSource {
+  const [source, setSource] = useState<ForestSource>(null);
+  useEffect(() => {
+    if (!map || !enabled) {
+      setSource(null);
+      return;
+    }
+    const refresh = () => {
+      const next = findForestSource(map.getStyle(), (id) => map.getSource(id));
+      setSource((previous) =>
+        previous?.maxzoom === next?.maxzoom &&
+        previous?.templates.join(" ") === next?.templates.join(" ")
+          ? previous
+          : next,
+      );
+    };
+    const metadata = (event: MapSourceDataEvent) => {
+      if (event.sourceDataType === "metadata") refresh();
+    };
+    refresh();
+    map.on("style.load", refresh);
+    map.on("sourcedata", metadata);
+    return () => {
+      map.off("style.load", refresh);
+      map.off("sourcedata", metadata);
+    };
+  }, [map, enabled]);
+  return enabled ? source : null;
+}
+
 /**
  * Forests and street objects (spec §6.3, §6.4): three.js loads on first
- * activation and is released 30 s after deactivation; z16 cells around the
+ * eligible view and is released 30 s after deactivation; z16 cells around the
  * view are filled by the worker and the nearest instances drawn within the
  * device budget; cells wait for exact terrain before they show.
  */
 export function useMapDetailsObjects({
   map,
   active,
+  forest,
   mode = "full",
   zoom,
   client,
@@ -100,6 +134,7 @@ export function useMapDetailsObjects({
 }: {
   map: MaplibreMap | null;
   active: boolean;
+  forest: ForestSource;
   zoom: number;
   /** `navigation`: no forests or furniture, only the street signs a driver uses. */
   mode?: "full" | "navigation";
@@ -113,7 +148,10 @@ export function useMapDetailsObjects({
   const light = useSceneLight((l) => l);
   const slot = useSceneSlot();
   const navigation = mode === "navigation";
-  const objectsActive = active && !unsupported && (!navigation || zoom >= FURNITURE_MIN_ZOOM);
+  const objectsActive =
+    active &&
+    !unsupported &&
+    (!!forest || (!!streetTemplate && (!navigation || zoom >= FURNITURE_MIN_ZOOM)));
   const cells = useRef(new LRU<string, Instances[]>(CELL_CACHE_SIZE));
   const budget = useMemo(() => TIER_BUDGETS[deviceTier()], []);
 
@@ -173,10 +211,6 @@ export function useMapDetailsObjects({
   }, [scene, light]);
 
   useEffect(() => {
-    scene?.layer.setSatellite(satellite);
-  }, [scene, satellite]);
-
-  useEffect(() => {
     if (!scene || !objectsActive || !navigation || !streetTemplate) return;
     const { setDrawnSignals } = useNavigationSceneStore.getState();
     scene.layer.setSignalReporter(setDrawnSignals);
@@ -191,9 +225,9 @@ export function useMapDetailsObjects({
     if (!map || !scene || !client || !objectsActive) return;
     const { layer } = scene;
     const probe = mapTerrainProbe(map);
-    const grids = new Map<string, Float32Array | "pending" | null>();
+    let grids = new Map<string, ReturnType<typeof sampleTerrainGrid>>();
     let controller = new AbortController();
-    let sourceKey = "";
+    const sourceKey = `${streetTemplate ?? ""}|${forest?.templates.join(" ") ?? ""}|${forest?.maxzoom ?? ""}`;
     let lastCentre: { lng: number; lat: number } | null = null;
     let debounce: ReturnType<typeof setTimeout> | undefined;
     let selectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -226,16 +260,21 @@ export function useMapDetailsObjects({
             key,
             navigation ? instances.filter((set) => NAVIGATION_KINDS.has(set.kind)) : instances,
           );
-          if (!grids.has(key)) {
-            const grid = sampleTerrainGrid(probe, ...cellBounds(cell.x, cell.y), TERRAIN_GRID);
-            grids.set(key, grid);
-            layer.setTerrain(key, grid);
-          }
         }
-      layer.setInstances(
-        selectInstances(chosen, { lng: centre.lng, lat: centre.lat }, budget, zoom),
-        [centre.lng, centre.lat],
-      );
+      const selection = selectInstances(chosen, centre, budget, zoom);
+      // The selection bounds the grid cache. Pass one coherent batch to the renderer.
+      const previous = grids;
+      grids = new Map();
+      for (const cell of selection.cells) {
+        const grid = previous.get(cell.key);
+        grids.set(
+          cell.key,
+          grid === undefined
+            ? sampleTerrainGrid(probe, ...cellBounds(cell.x, cell.y), TERRAIN_GRID)
+            : grid,
+        );
+      }
+      layer.setInstances(selection, [centre.lng, centre.lat], grids, satellite);
     };
     const scheduleSelect = () => {
       if (selectTimer) return;
@@ -253,12 +292,6 @@ export function useMapDetailsObjects({
       const centre = map.getCenter();
       lastCentre = { lng: centre.lng, lat: centre.lat };
       if (map.getZoom() >= MIN_ZOOM) {
-        // Navigation draws no forests, so the worker skips them altogether.
-        const forest = navigation
-          ? null
-          : findForestSource(map.getStyle(), (id) => map.getSource(id));
-        const street = streetTemplate;
-        sourceKey = `${street ?? ""}|${forest?.templates.join(" ") ?? ""}|${forest?.maxzoom ?? ""}`;
         for (const cell of viewCells()) {
           const key = `${sourceKey}|${cellKey(cell.x, cell.y)}`;
           if (cells.current.has(key)) continue;
@@ -267,7 +300,7 @@ export function useMapDetailsObjects({
               {
                 cellX: cell.x,
                 cellY: cell.y,
-                streetTemplate: street,
+                streetTemplate,
                 basemapTemplates: forest?.templates ?? [],
                 basemapMaxzoom: forest?.maxzoom ?? 14,
               },
@@ -294,12 +327,17 @@ export function useMapDetailsObjects({
     // Cells waiting for terrain are sampled again as terrain tiles arrive.
     const onSourceData = (event: MapSourceDataEvent) => {
       if (event.sourceId !== map.getTerrain()?.source) return;
-      for (const [key, grid] of grids) if (grid === "pending") grids.delete(key);
-      scheduleSelect();
+      let retry = false;
+      for (const [key, grid] of grids) {
+        if (grid !== "pending") continue;
+        grids.delete(key);
+        retry = true;
+      }
+      if (retry) scheduleSelect();
     };
     const onTerrain = () => {
       grids.clear();
-      scheduleSelect();
+      select();
     };
 
     rebuild();
@@ -307,6 +345,7 @@ export function useMapDetailsObjects({
     map.on("move", onMove);
     map.on("sourcedata", onSourceData);
     map.on("terrain", onTerrain);
+    map.on("style.load", onTerrain);
     return () => {
       controller.abort();
       clearTimeout(debounce);
@@ -315,9 +354,10 @@ export function useMapDetailsObjects({
       map.off("move", onMove);
       map.off("sourcedata", onSourceData);
       map.off("terrain", onTerrain);
+      map.off("style.load", onTerrain);
     };
     // A street template that arrives after the first rebuild (a late TileJSON) fills the cells again.
-  }, [map, scene, client, objectsActive, budget, streetTemplate, navigation]);
+  }, [map, scene, client, objectsActive, budget, streetTemplate, navigation, forest, satellite]);
 
   // OpenStreetMap is owed only while street objects are drawn; planted forests come from the basemap.
   const attribution = useMemo(

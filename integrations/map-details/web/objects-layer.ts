@@ -80,10 +80,7 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
   private readonly geometries = new Map<string, BufferGeometry>();
   private readonly meshes = new Map<string, InstancedMesh>();
   private shadows: InstancedMesh;
-  private selection: Selection | null = null;
   private origin: MercatorOrigin | null = null;
-  private readonly terrain = new Map<string, Terrain>();
-  private satellite = false;
   private palette: Palette = "day";
   private mappedDrawn = false;
   private reportSignals?: (keys: ReadonlySet<string>) => void;
@@ -125,29 +122,19 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
   }
 
   /** New instances around `origin` ([lng, lat]); repaints. */
-  setInstances(selection: Selection, origin: [number, number]): void {
-    this.selection = selection;
+  setInstances(
+    selection: Selection,
+    origin: [number, number],
+    terrain?: ReadonlyMap<string, Terrain>,
+    satellite = false,
+  ): void {
     this.origin = mercatorOrigin(origin[0], origin[1]);
-    this.layout();
+    this.layout(selection, this.origin, terrain, satellite);
     this.map?.triggerRepaint();
   }
 
   setLighting(lighting: ObjectLighting): void {
     if (this.applyLighting(lighting)) this.map?.triggerRepaint();
-  }
-
-  setSatellite(on: boolean): void {
-    if (on === this.satellite) return;
-    this.satellite = on;
-    this.layout();
-    this.map?.triggerRepaint();
-  }
-
-  setTerrain(cellKey: string, grid: Terrain): void {
-    if ((this.terrain.get(cellKey) ?? null) === grid) return;
-    this.terrain.set(cellKey, grid);
-    this.layout();
-    this.map?.triggerRepaint();
   }
 
   private applyLighting(lighting: ObjectLighting): boolean {
@@ -223,13 +210,16 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
   }
 
   /** Write every visible instance's matrix relative to the origin. */
-  private layout(): void {
+  private layout(
+    selection: Selection,
+    origin: MercatorOrigin,
+    terrain: ReadonlyMap<string, Terrain> | undefined,
+    satellite: boolean,
+  ): void {
     for (const mesh of this.meshes.values()) mesh.count = 0;
     this.shadows.count = 0;
     this.mappedDrawn = false;
     this.signals = new Set();
-    const { selection, origin } = this;
-    if (!selection || !origin) return;
     const matrix = new Float32Array(16);
     const tint = new Color();
     const shadowRows: number[][] = [];
@@ -246,7 +236,7 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
         k,
         east: (corner.x - origin.x) / origin.metersToUnits,
         north: -(corner.y - origin.y) / origin.metersToUnits,
-        terrain: this.terrain.get(cell.key) ?? null,
+        terrain: terrain?.get(cell.key) ?? null,
       };
     });
     for (const level of ["near", "far"] as const) {
@@ -259,7 +249,7 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
           if (!cell || cell.terrain === "pending") continue;
           const d = set.data.subarray(i * INSTANCE_STRIDE, (i + 1) * INSTANCE_STRIDE);
           const [x, y, heading, height, crown, , jitter, mapped] = d as unknown as number[];
-          if (this.satellite && mapped === 0) continue;
+          if (satellite && mapped === 0) continue;
           const ground = cell.terrain
             ? bilinear(
                 cell.terrain,
