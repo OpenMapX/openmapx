@@ -239,7 +239,7 @@ export function useMapDetailsObjects({
     let grids = new Map<string, ReturnType<typeof sampleTerrainGrid>>();
     let sampledCells: Selection["cells"] = [];
     let gridZoom = -1;
-    let controller = new AbortController();
+    const pending = new Map<string, AbortController>();
     const sourceKey = `${streetTemplate ?? ""}|${forest?.templates.join(" ") ?? ""}|${forest?.maxzoom ?? ""}`;
     let lastCentre: { lng: number; lat: number } | null = null;
     let debounce: ReturnType<typeof setTimeout> | undefined;
@@ -306,33 +306,43 @@ export function useMapDetailsObjects({
     const rebuild = () => {
       clearTimeout(debounce);
       debounce = undefined;
-      controller.abort();
-      controller = new AbortController();
-      const { signal } = controller;
       const centre = map.getCenter();
       lastCentre = { lng: centre.lng, lat: centre.lat };
-      if (map.getZoom() >= MIN_ZOOM) {
-        for (const cell of viewCells()) {
-          const key = `${sourceKey}|${cellKey(cell.x, cell.y)}`;
-          if (cells.current.has(key)) continue;
-          client
-            .objects(
-              {
-                cellX: cell.x,
-                cellY: cell.y,
-                streetTemplate,
-                basemapTemplates: forest?.templates ?? [],
-                basemapMaxzoom: forest?.maxzoom ?? 14,
-              },
-              signal,
-            )
-            .then((instances) => {
-              if (!instances || signal.aborted) return;
-              cells.current.set(key, instances);
-              scheduleSelect();
-            })
-            .catch(() => undefined);
-        }
+      // Frequent moveend events must let slow requests for the same cells finish.
+      // Drop outgoing cells first so the queue stays within the view cap.
+      const wanted = new Map<string, { x: number; y: number }>();
+      if (map.getZoom() >= (navigation ? FURNITURE_MIN_ZOOM : MIN_ZOOM)) {
+        for (const cell of viewCells()) wanted.set(`${sourceKey}|${cellKey(cell.x, cell.y)}`, cell);
+      }
+      for (const [key, request] of pending) {
+        if (wanted.has(key)) continue;
+        pending.delete(key);
+        request.abort();
+      }
+      for (const [key, cell] of wanted) {
+        if (pending.has(key) || cells.current.has(key)) continue;
+        const request = new AbortController();
+        pending.set(key, request);
+        client
+          .objects(
+            {
+              cellX: cell.x,
+              cellY: cell.y,
+              streetTemplate,
+              basemapTemplates: forest?.templates ?? [],
+              basemapMaxzoom: forest?.maxzoom ?? 14,
+            },
+            request.signal,
+          )
+          .then((instances) => {
+            if (!instances || request.signal.aborted) return;
+            cells.current.set(key, instances);
+            scheduleSelect();
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            if (pending.get(key) === request) pending.delete(key);
+          });
       }
       select();
     };
@@ -394,7 +404,8 @@ export function useMapDetailsObjects({
     map.on("style.load", onTerrain);
     return () => {
       reselect.current = null;
-      controller.abort();
+      for (const request of pending.values()) request.abort();
+      pending.clear();
       clearTimeout(debounce);
       clearTimeout(selectTimer);
       map.off("moveend", onMoveEnd);

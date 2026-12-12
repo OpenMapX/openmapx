@@ -32,6 +32,7 @@ const worker = vi.hoisted(() => ({
     query: ObjectsQuery;
     signal?: AbortSignal;
     resolve(v: Instances[] | null): void;
+    reject(error: Error): void;
   }>,
 }));
 const sceneMock = vi.hoisted(() => ({
@@ -76,9 +77,9 @@ vi.mock("../web/worker-client", async (original) => ({
   createMapDetailsWorker: () => ({
     paint: vi.fn(async () => null),
     objects: (query: ObjectsQuery, signal?: AbortSignal) =>
-      new Promise<Instances[] | null>((resolve) => {
-        worker.queries.push({ query, signal, resolve });
-        signal?.addEventListener("abort", () => resolve(null));
+      new Promise<Instances[] | null>((resolve, reject) => {
+        // Allow a late result to race with cancellation.
+        worker.queries.push({ query, signal, resolve, reject });
       }),
     dispose: vi.fn(),
   }),
@@ -321,35 +322,105 @@ describe("objects wiring", () => {
     render(<MapDetailsLayer />);
     await activate();
     const first = worker.queries.slice();
-    fake.state.center = { lng: 13.43, lat: 52.52 };
-    fake.state.bounds = { west: 13.425, south: 52.517, east: 13.435, north: 52.523 };
+    fake.state.center = { lng: 13.53, lat: 52.52 };
+    fake.state.bounds = { west: 13.525, south: 52.517, east: 13.535, north: 52.523 };
     act(() => fake.emit("moveend"));
     await advance(100);
     expect(worker.queries.length).toBe(first.length);
     await advance(100);
     expect(worker.queries.length).toBeGreaterThan(first.length);
     expect(first.every(({ signal }) => signal?.aborted)).toBe(true);
+    // Return before the cancelled requests settle. Their answers must neither
+    // draw stale results nor remove the new pending requests for these cells.
+    fake.state.center = CENTER;
+    fake.state.bounds = { west: 13.405, south: 52.517, east: 13.415, north: 52.523 };
+    act(() => fake.emit("moveend"));
+    await advance(200);
+    const count = worker.queries.length;
     const calls = (sceneMock.layer.setInstances as ReturnType<typeof vi.fn>).mock.calls.length;
     for (const { resolve } of first) resolve(instances(1));
     await advance(300);
     expect((sceneMock.layer.setInstances as ReturnType<typeof vi.fn>).mock.calls.length).toBe(
       calls,
     );
+    act(() => fake.emit("moveend"));
+    await advance(200);
+    expect(worker.queries).toHaveLength(count);
+    expect(lastSelection()?.cells).toHaveLength(0);
   });
 
-  it("rebuilds during a long move", async () => {
+  it("keeps slow cells in flight across repeated stops and accepts their answers", async () => {
     render(<MapDetailsLayer />);
     await activate();
+    const first = worker.queries.slice();
+    for (let i = 0; i < 2; i++) {
+      act(() => fake.emit("moveend"));
+      await advance(1000);
+    }
+    expect(worker.queries).toHaveLength(first.length);
+    expect(first.every(({ signal }) => !signal?.aborted)).toBe(true);
+    first[0]?.resolve(instances(1));
+    await flush();
+    await advance(300);
+    expect(lastSelection()?.cells).toHaveLength(1);
+  });
+
+  it("cancels only the outgoing column before requesting the new foreground", async () => {
+    const { unmount } = render(<MapDetailsLayer />);
+    await activate();
+    const first = worker.queries.slice();
+    const columns = first.map(({ query }) => query.cellX);
+    const west = Math.min(...columns);
+    const east = Math.max(...columns);
+    // Pan one z16 cell east, then settle over the same cells.
+    fake.state.center = { lng: 13.4155, lat: 52.52 };
+    fake.state.bounds = { west: 13.4105, south: 52.517, east: 13.4205, north: 52.523 };
+    act(() => {
+      fake.emit("move");
+      fake.emit("moveend");
+    });
+    await advance(200);
+    for (const { query, signal } of first) expect(signal?.aborted).toBe(query.cellX === west);
+    const incoming = worker.queries.slice(first.length);
+    expect(incoming).toHaveLength(columns.filter((x) => x === west).length);
+    expect(incoming.every(({ query }) => query.cellX === east + 1)).toBe(true);
+    unmount();
+    expect(worker.queries.every(({ signal }) => signal?.aborted)).toBe(true);
+  });
+
+  it("retries null and failed cells on the next rebuild without disturbing other cells", async () => {
+    render(<MapDetailsLayer />);
+    await activate();
+    const first = worker.queries.slice();
+    first[0]?.resolve(null);
+    first[1]?.reject(new Error("worker unavailable"));
+    first[2]?.resolve([]);
+    await flush();
+    await advance(300);
+    expect(worker.queries).toHaveLength(first.length);
+    act(() => fake.emit("moveend"));
+    await advance(200);
+    expect(worker.queries.slice(first.length).map(({ query }) => query)).toEqual([
+      first[0]?.query,
+      first[1]?.query,
+    ]);
+  });
+
+  it("reselects during a long move even when the cells stay the same", async () => {
+    render(<MapDetailsLayer />);
+    await activate();
+    const initial = lastSelection();
     const count = worker.queries.length;
     fake.state.center = { lng: 13.4105, lat: 52.52 };
     act(() => fake.emit("move"));
     await flush();
-    expect(worker.queries.length).toBe(count);
+    expect(lastSelection()).toBe(initial);
     fake.state.center = { lng: 13.4135, lat: 52.52 };
     fake.state.bounds = { west: 13.408, south: 52.517, east: 13.418, north: 52.523 };
     act(() => fake.emit("move"));
     await flush();
-    expect(worker.queries.length).toBeGreaterThan(count);
+    expect(lastSelection()).not.toBe(initial);
+    expect(worker.queries).toHaveLength(count);
   });
 
   it("selects instances as worker results arrive", async () => {
