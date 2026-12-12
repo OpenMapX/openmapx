@@ -328,7 +328,8 @@ exec "$(cat "$fixture/real-docker")" "$@"
         cli = observe(
           fork(
             resolve(import.meta.dirname, "../src/index.ts"),
-            ["backup", "create", "--name", name],
+            // A service backup: an instance backup also needs the platform database.
+            ["backup", "create", "--name", name, "--services", "postgis"],
             {
               execArgv: ["--import", loader],
               detached: true,
