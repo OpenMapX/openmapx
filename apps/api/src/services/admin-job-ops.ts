@@ -890,17 +890,27 @@ function recoveredServiceBatch(ctx: JobContext, projection: OpsProjection, failu
     if (entry.receiptDelivery?.terminalReceipt.state === "succeeded") completedServiceIds.push(id);
     else failedServiceIds.push(id);
   }
-  const result = { ...ctx.checkpointResult, action, completedServiceIds, failedServiceIds };
+  const settled = ctx.checkpointResult?._settled as
+    | { status?: string; error?: string; result?: Record<string, unknown> }
+    | undefined;
+  const error =
+    settled?.status === "failed" ? (settled.error ?? "Operation failed") : failure?.message;
+  const result = {
+    ...ctx.checkpointResult,
+    ...settled?.result,
+    ...failure?.failureResult,
+    action,
+    completedServiceIds,
+    failedServiceIds,
+    remainingServiceIds,
+  };
   if (remainingServiceIds.length)
     throw new AdminJobFailure(
-      `Batch interrupted before dispatch to ${remainingServiceIds.join(", ")}`,
-      { ...result, remainingServiceIds },
+      `Batch interrupted before dispatch to ${remainingServiceIds.join(", ")}${error ? `. ${error}` : ""}`,
+      result,
     );
-  if (failure || failedServiceIds.length)
-    throw new AdminJobFailure(failure?.message ?? "Service operation failed", {
-      ...result,
-      ...failure?.failureResult,
-    });
+  if (error !== undefined || failedServiceIds.length)
+    throw new AdminJobFailure(error ?? "Service operation failed", result);
   return result;
 }
 
@@ -941,10 +951,8 @@ export async function resumeAdminJobObservation(
     }
   }
   const evidence = { ...ctx.checkpointResult };
-  if (settledBefore?.status !== "failed") {
-    const batch = recoveredServiceBatch(ctx, projection, failure);
-    if (batch) return batch;
-  }
+  const batch = recoveredServiceBatch(ctx, projection, failure);
+  if (batch) return batch;
   if (
     failure?.errorClass === "expired" &&
     ctx.jobType === "service.restart" &&

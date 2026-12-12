@@ -213,7 +213,8 @@ deadline lies ahead.
 also be cancelled before the first service reservation. A running integration reload
 refuses cancellation with HTTP 409. Abandoned reloads end as interrupted
 without replay. Recovered bulk stops and restarts require a successful receipt
-for each requested service. Check the listed remaining services before
+for each requested service. A late cancellation preserves the failed batch’s
+completed, failed and remaining service IDs. Check the remaining services before
 submitting another batch.
 
 **Watchdog.** Docker restarts a container that exits, but not one that keeps
@@ -235,8 +236,7 @@ new request. An interrupted inspection or a confirmed missing reservation
 leaves the next decision to the sweep. Each attempt needs three fresh
 unhealthy readings. The limit is three attempts in 60 minutes. A restart
 the agent refuses as busy ends immediately and uses no budget. The next
-sweep clears its notice. Every other
-failure counts.
+sweep clears its notice. Every other failure counts.
 Three unhealthy readings after the last allowed attempt, the critical item
 `service-watchdog-exhausted:<id>` is raised, and the watchdog leaves the
 service alone until it has been healthy for ten readings, the setting is

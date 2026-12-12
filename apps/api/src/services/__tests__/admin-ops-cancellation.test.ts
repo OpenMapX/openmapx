@@ -61,7 +61,7 @@ function isTerminal(): boolean {
 }
 
 function agentStatus() {
-  const admission = agent.admissions[0];
+  const admission = agent.admissions.at(-1);
   if (!admission) throw new Error("status requested before admission");
   return parseOpsJobStatus({
     version: 1,
@@ -119,7 +119,7 @@ const agentClient = vi.hoisted(() => ({
         requestedDeadlineAt: options.execution?.requestedDeadlineAt,
         parent,
       });
-      const operationId = `job1_${operation.kind.replace(/\W/g, "_")}_0123456789`;
+      const operationId = `job1_${operation.kind.replace(/\W/g, "_")}_0123456789${agent.admissions.length}`;
       agent.admissions.push({
         operation,
         operationKey: options.operationKey,
@@ -471,6 +471,62 @@ describe.each(ACTIONS)("single-service $name cancellation", (scenario) => {
       result: { completedServiceIds: [], remainingServiceIds: ["redis", "osrm"] },
     });
     expect(agent.admissions).toHaveLength(1);
+  });
+
+  it("reconstructs failed batch receipts when late cancellation wins the terminal write", async () => {
+    const { executeAdminJobOperation } = await import("../admin-job-ops");
+    const { jobEventBus } = await import("../job-events");
+    const job = startJob(async (_, ctx) => {
+      for (const serviceId of ["redis", "osrm"]) {
+        agent.state = serviceId === "redis" ? "succeeded" : "failed";
+        await executeAdminJobOperation(
+          ctx,
+          { kind: scenario.kind, serviceId },
+          `admin-job.service.${scenario.name}`,
+          { durableIdentity: serviceId },
+        );
+      }
+    });
+    await until(() => job.outcome.state === "rejected");
+    expect(job.outcome.error).toMatchObject({ name: "ApiOpsError", errorClass: "runtime" });
+    expect(agent.admissions).toHaveLength(2);
+    const settled = {
+      status: "failed",
+      error: "Operation failed",
+      result: { detail: "original evidence", completedServiceIds: [], failedServiceIds: [] },
+    };
+    database.row.status = "cancel_pending";
+    database.row.protocol.handler = { _settled: settled };
+    const events: unknown[] = [];
+    const stop = jobEventBus.subscribe(JOB_ID, ({ event }) => events.push(event));
+    try {
+      await (jobRunner as unknown as { executeJob(...args: unknown[]): Promise<void> }).executeJob(
+        JOB_ID,
+        "service.batch.run",
+        { action: scenario.name, serviceIds: ["redis", "osrm", "photon"] },
+        { _settled: settled },
+        database.row.protocol,
+        new AbortController().signal,
+        true,
+      );
+      expect(database.row.status).toBe("failed");
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          status: "failed",
+          error: expect.stringMatching(/interrupted.*photon.*Operation failed/),
+          result: expect.objectContaining({
+            detail: "original evidence",
+            completedServiceIds: ["redis"],
+            failedServiceIds: ["osrm"],
+            remainingServiceIds: ["photon"],
+          }),
+        }),
+      );
+      expect(agent.admissions).toHaveLength(2);
+      expect(agent.cancelCalls).toEqual([]);
+    } finally {
+      stop();
+    }
   });
 
   it("reports cancellation only after the exact agent operation is contained", async () => {
