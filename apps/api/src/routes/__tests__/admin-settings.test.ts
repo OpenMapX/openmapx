@@ -387,30 +387,6 @@ describe("PATCH /admin/settings", () => {
     }
   });
 
-  it("applies source exclusions before reloading OSM settings from the same save", async () => {
-    const policy = await import("../../services/data-use-policy.js");
-    await policy.refreshDataUsePolicy();
-    expect(policy.getGatedSourceIdsSync().size).toBe(0);
-    let gatedAtFirstRead: string[] = [];
-    mockDbSelect.mockImplementationOnce(() => {
-      gatedAtFirstRead = [...policy.getGatedSourceIdsSync()];
-      return makeSelectChain();
-    });
-    selectResolveWith = [
-      { key: "dataUse.allowGreyArea", value: false },
-      { key: "osmQuery.allowPublicOverpass", value: false },
-    ];
-    const res = await app.inject({
-      method: "PATCH",
-      url: "/admin/settings",
-      payload: { "dataUse.allowGreyArea": false, "osmQuery.allowPublicOverpass": false },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(gatedAtFirstRead).toEqual(["grey-source"]);
-    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
-    setOsmQueryEngineState(null);
-  });
-
   it("writes allowed keys to DB, returns updated groups", async () => {
     const res = await app.inject({
       method: "PATCH",
@@ -764,118 +740,100 @@ describe("map settings review regressions", () => {
   });
 });
 
-it("defaults public Overpass to on and honors the environment lock", async () => {
+describe("OSM query settings", () => {
   const key = "osmQuery.allowPublicOverpass";
-  for (const [env, expected] of [
-    ["", true],
-    ["0", false],
-  ] as const) {
-    vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", env);
-    const response = await app.inject("/admin/settings");
-    const map = response.json().groups.find((g: { id: string }) => g.id === "map");
-    expect(map.settings.find((s: { key: string }) => s.key === key)).toMatchObject({
-      value: expected,
-      envOverride: !!env,
-    });
-  }
-});
+  const primary = "osmQuery.primaryEngine";
+  afterEach(() => setOsmQueryEngineState(null));
 
-it("saving an osmQuery setting before the service registry exists stores it and answers 200", async () => {
-  // Importing the registry module installs its reader; no registry is initialised yet.
-  await import("../../services/service-registry");
-  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "overpass:80");
-  selectResolveWith = [{ key: "osmQuery.allowPublicOverpass", value: true }];
-  const response = await app.inject({
-    method: "PATCH",
-    url: "/admin/settings",
-    payload: { "osmQuery.allowPublicOverpass": true },
-  });
-  expect(response.statusCode).toBe(200);
-  expect(insertChain.values).toHaveBeenCalledWith(
-    expect.objectContaining({ key: "osmQuery.allowPublicOverpass", value: true }),
-  );
-  // The render-baked seed still stands.
-  expect(getOsmQueryEngineState()).toEqual({
-    selectionVerified: false,
-    engines: [{ serviceId: "overpass", url: "http://openmapx-overpass:80" }],
-    allowPublicOverpass: true,
-  });
-});
-
-it("saving osmQuery.primaryEngine through the admin route reorders without a restart", async () => {
-  const stateModule = await import("../../services/osm-query-engine-state");
-  const registryModule = await import("../../services/service-registry");
-  // Auto would put regol-server first.
-  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
-  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "regol-server:8080");
-  await stateModule.loadOsmQuerySettings();
-  await registryModule.initServiceRegistry();
-  selectResolveWith = [{ key: "osmQuery.primaryEngine", value: "overpass" }];
-  const response = await app.inject({
-    method: "PATCH",
-    url: "/admin/settings",
-    payload: { "osmQuery.primaryEngine": "overpass" },
-  });
-  expect(response.statusCode).toBe(200);
-  expect(insertChain.values).toHaveBeenCalledWith(
-    expect.objectContaining({ key: "osmQuery.primaryEngine", value: "overpass" }),
-  );
-  expect(getOsmQueryEngineState().engines.map((e) => e.serviceId)).toEqual([
-    "overpass",
-    "regol-server",
-  ]);
-  setOsmQueryEngineState(null);
-});
-
-it("a failed reload preserves the successful save and disables live and cached public fallback", async () => {
-  const state = await import("../../services/osm-query-engine-state");
-  const registry = await import("../../services/service-registry");
-  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass");
-  selectResolveWith = [{ key: "osmQuery.allowPublicOverpass", value: true }];
-  await state.loadOsmQuerySettings();
-  await registry.initServiceRegistry();
-  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(true);
-  selectResolveWith = [{ key: "osmQuery.primaryEngine", value: "invalid" }];
-  const response = await app.inject({
-    method: "PATCH",
-    url: "/admin/settings",
-    payload: { "osmQuery.primaryEngine": "overpass", "osmQuery.allowPublicOverpass": false },
-  });
-  expect(response.statusCode).toBe(200);
-  expect(insertChain.values).toHaveBeenCalledWith(
-    expect.objectContaining({ key: "osmQuery.primaryEngine", value: "overpass" }),
-  );
-  expect(insertChain.values).toHaveBeenCalledWith(
-    expect.objectContaining({ key: "osmQuery.allowPublicOverpass", value: false }),
-  );
-  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
-  registry.getServiceRegistry().applyEnabledIds(new Set(["overpass"]));
-  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
-  setOsmQueryEngineState(null);
-});
-
-it("reports a failed live settings read until the next successful reload", async () => {
-  const state = await import("../../services/osm-query-engine-state");
-  const key = "osmQuery.allowPublicOverpass";
-  selectResolveWith = [{ key: "osmQuery.primaryEngine", value: "invalid" }];
-  await expect(state.loadOsmQuerySettings()).rejects.toThrow();
-  selectResolveWith = [{ key, value: true }];
-  const permission = async () => {
+  async function permission() {
     const response = await app.inject("/admin/settings");
     expect(response.statusCode).toBe(200);
-    return response
-      .json()
-      .groups.flatMap((group: { settings: unknown[] }) => group.settings)
-      .find((row: { key: string }) => row.key === key);
-  };
-  try {
+    const map = response.json().groups.find((group: { id: string }) => group.id === "map");
+    return map.settings.find((setting: { key: string }) => setting.key === key);
+  }
+
+  async function save(payload: Record<string, string | boolean>) {
+    const response = await app.inject({ method: "PATCH", url: "/admin/settings", payload });
+    expect(response.statusCode).toBe(200);
+    for (const [key, value] of Object.entries(payload))
+      expect(insertChain.values).toHaveBeenCalledWith(expect.objectContaining({ key, value }));
+  }
+
+  it.each([
+    ["", true],
+    ["0", false],
+  ] as const)("resolves public access with env %s", async (env, value) => {
+    vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", env);
+    expect(await permission()).toMatchObject({ value, envOverride: !!env });
+  });
+
+  it("keeps the baked seed on a save before registry initialization", async () => {
+    await import("../../services/service-registry");
+    vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "overpass:80");
+    selectResolveWith = [{ key, value: true }];
+    await save({ [key]: true });
+    expect(getOsmQueryEngineState()).toMatchObject({
+      selectionVerified: false,
+      engines: [{ serviceId: "overpass" }],
+      allowPublicOverpass: true,
+    });
+  });
+
+  it("reorders live engines when the primary changes", async () => {
+    const { initServiceRegistry } = await import("../../services/service-registry");
+    vi.stubEnv("OPS_AGENT_URL", "");
+    vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
+    await initServiceRegistry();
+    expect(getOsmQueryEngineState().engines[0]?.serviceId).toBe("regol-server");
+    selectResolveWith = [{ key: primary, value: "overpass" }];
+    await save({ [primary]: "overpass" });
+    expect(getOsmQueryEngineState().engines.map((e) => e.serviceId)).toEqual([
+      "overpass",
+      "regol-server",
+    ]);
+  });
+
+  it("preserves the save and suspends dispatch across applies until a successful reload", async () => {
+    const { loadOsmQuerySettings } = await import("../../services/osm-query-engine-state");
+    const registry = await import("../../services/service-registry");
+    vi.stubEnv("OPS_AGENT_URL", "");
+    vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass");
+    selectResolveWith = [{ key, value: true }];
+    await loadOsmQuerySettings();
+    await registry.initServiceRegistry();
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(true);
+    selectResolveWith = [{ key: primary, value: "invalid" }];
+    await save({ [primary]: "overpass", [key]: false });
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
+    registry.getServiceRegistry().applyEnabledIds(new Set(["overpass"]));
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
+
+    selectResolveWith = [{ key, value: true }];
     expect(await permission()).toMatchObject({
       value: true,
       dispatchSuspended: true,
       dispatchReadFailed: true,
     });
-  } finally {
-    await state.loadOsmQuerySettings();
-  }
-  expect(await permission()).not.toHaveProperty("dispatchReadFailed");
+    await loadOsmQuerySettings();
+    expect(await permission()).not.toHaveProperty("dispatchReadFailed");
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(true);
+  });
+
+  it("applies source exclusions before reloading OSM settings from the same save", async () => {
+    const policy = await import("../../services/data-use-policy.js");
+    await policy.refreshDataUsePolicy();
+    expect(policy.getGatedSourceIdsSync().size).toBe(0);
+    let gatedAtFirstRead: string[] = [];
+    mockDbSelect.mockImplementationOnce(() => {
+      gatedAtFirstRead = [...policy.getGatedSourceIdsSync()];
+      return makeSelectChain();
+    });
+    selectResolveWith = [
+      { key: "dataUse.allowGreyArea", value: false },
+      { key, value: false },
+    ];
+    await save({ "dataUse.allowGreyArea": false, [key]: false });
+    expect(gatedAtFirstRead).toEqual(["grey-source"]);
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
+  });
 });

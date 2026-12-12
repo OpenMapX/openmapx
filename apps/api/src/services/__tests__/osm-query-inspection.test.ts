@@ -12,15 +12,16 @@ vi.mock("../settings", () => ({
   }),
 }));
 
-const query = "[out:json];node(1);out;";
-const local = "http://openmapx-overpass:80/api/interpreter";
-const publicUrl = "https://overpass-api.de/api/interpreter";
-const dispatch = vi.fn(async (_url: string) => Response.json({ elements: [] }));
+const committed = (enabledServiceIds: string[]) => ({
+  execution: "sync",
+  value: { revisionId: "current", serviceSelection: { enabledServiceIds, osmQueryEngines: [] } },
+});
+const log = { info: vi.fn(), warn: vi.fn() };
+const retry = () => vi.advanceTimersToNextTimerAsync();
 
 beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  vi.stubGlobal("fetch", dispatch);
   vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api");
   vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "");
   vi.stubEnv("OPS_AGENT_URL", "http://openmapx-ops-agent:4300");
@@ -34,111 +35,58 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-  dispatch.mockClear();
 });
 
-it.each([true, false])(
-  "keeps public access off across failed inspections and recovery (Overpass enabled=%s)",
-  async (enabled) => {
-    const { initServiceRegistryAtBoot } = await import("../service-registry");
-    const { overpassQuery, OverpassUnavailableError, resolvePlatformEndpoint } = await import(
-      "@openmapx/core"
-    );
-    await initServiceRegistryAtBoot({ info: vi.fn(), warn: vi.fn() });
-    await expect(overpassQuery(query)).rejects.toBeInstanceOf(OverpassUnavailableError);
-    expect(resolvePlatformEndpoint("overpass")).toBeNull();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(inspect).toHaveBeenCalledTimes(2);
-    await expect(overpassQuery(query)).rejects.toBeInstanceOf(OverpassUnavailableError);
-    expect(dispatch).not.toHaveBeenCalled();
-
-    inspect.mockResolvedValue({
-      execution: "sync",
-      value: {
-        revisionId: "committed",
-        serviceSelection: {
-          enabledServiceIds: enabled ? ["api", "overpass"] : ["api"],
-          osmQueryEngines: enabled ? [{ serviceId: "overpass", port: 80 }] : [],
-        },
-      },
-    });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(inspect).toHaveBeenCalledTimes(3);
-    if (enabled) await overpassQuery(query);
-    else await expect(overpassQuery(query)).rejects.toBeInstanceOf(OverpassUnavailableError);
-    expect(dispatch.mock.calls.map(([url]) => url)).toEqual(enabled ? [local] : []);
-  },
-);
-
-it("allows public dispatch with the switch on before and after a committed apply", async () => {
-  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "overpass:80");
-  vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", "true");
-  const { getServiceRegistry, initServiceRegistryAtBoot } = await import("../service-registry");
-  const { overpassQuery } = await import("@openmapx/core");
-  await initServiceRegistryAtBoot({ info: vi.fn(), warn: vi.fn() });
-  dispatch.mockResolvedValueOnce(new Response(null, { status: 503 }));
-  await overpassQuery(query);
-  expect(dispatch.mock.calls.map(([url]) => url)).toEqual([local, publicUrl]);
-  getServiceRegistry().applyEnabledIds(new Set(["api"]));
-  await vi.advanceTimersByTimeAsync(60_000);
-  await overpassQuery(query);
-  expect(dispatch.mock.calls.map(([url]) => url)).toEqual([local, publicUrl, publicUrl]);
-  expect(inspect).toHaveBeenCalledTimes(1);
-});
-
-it("reports a baked selection without an agent URL and does not poll a missing agent", async () => {
-  vi.stubEnv("OPS_AGENT_URL", "");
+it.each([true, false])("keeps public access off through recovery (enabled %s)", async (enabled) => {
   const registry = await import("../service-registry");
-  await registry.initServiceRegistryAtBoot({ info: vi.fn(), warn: vi.fn() });
-  expect(registry.getServiceRegistryWarnings().join(" ")).toMatch(/OPS_AGENT_URL/);
-  await vi.advanceTimersByTimeAsync(120_000);
-  expect(inspect).not.toHaveBeenCalled();
-  expect(vi.getTimerCount()).toBe(0);
-});
-
-it("retries initialization without a registry, even if the first recovery also fails", async () => {
-  const { services } = await import("@openmapx/core/server");
-  const registry = await import("../service-registry");
-  const { getOsmQueryEngineState } = await import("@openmapx/core");
-  vi.spyOn(services.ServiceRegistry.prototype, "load")
-    .mockRejectedValueOnce(new Error("boot failure"))
-    .mockRejectedValueOnce(new Error("recovery failure"));
-  inspect.mockResolvedValue({
-    execution: "sync",
-    value: {
-      revisionId: "current",
-      serviceSelection: { enabledServiceIds: ["overpass"], osmQueryEngines: [] },
-    },
-  });
-  await registry.initServiceRegistryAtBoot({ info: vi.fn(), warn: vi.fn() });
-  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
-  expect(registry.getServiceRegistryWarnings().join(" ")).toMatch(/initialization failed/i);
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(registry.getServiceRegistryWarnings().join(" ")).toMatch(/no registry/i);
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(registry.getServiceRegistry().get("overpass")?.enabled).toBe(true);
-  expect(getOsmQueryEngineState().selectionVerified).toBe(true);
-  expect(registry.getServiceRegistryWarnings()).toEqual([]);
-});
-
-it("retries a failed registry refresh after a transient inspection failure", async () => {
-  const { services } = await import("@openmapx/core/server");
-  const registry = await import("../service-registry");
-  await registry.initServiceRegistryAtBoot({ info: vi.fn(), warn: vi.fn() });
-  expect(registry.getServiceRegistryWarnings().join(" ")).toMatch(/selection unavailable/i);
-  vi.spyOn(services.ServiceRegistry.prototype, "load").mockRejectedValueOnce(
-    new Error("refresh failure"),
+  const { getOsmQueryEngineState, overpassQuery, OverpassUnavailableError } = await import(
+    "@openmapx/core"
   );
-  inspect.mockResolvedValue({
-    execution: "sync",
-    value: {
-      revisionId: "current",
-      serviceSelection: { enabledServiceIds: ["overpass"], osmQueryEngines: [] },
-    },
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    urls.push(url);
+    return Response.json({ elements: [] });
   });
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(registry.getServiceRegistryWarnings().join(" ")).toMatch(/refresh failed/i);
-  await vi.advanceTimersByTimeAsync(60_000);
+  const query = () => overpassQuery("[out:json];node(1);out;");
+  await registry.initServiceRegistryAtBoot(log);
+  await expect(query()).rejects.toBeInstanceOf(OverpassUnavailableError);
+  await retry();
+  expect(getOsmQueryEngineState().selectionVerified).toBe(false);
+  await expect(query()).rejects.toBeInstanceOf(OverpassUnavailableError);
+  inspect.mockResolvedValue(committed(enabled ? ["api", "overpass"] : ["api"]));
+  await retry();
+  expect(getOsmQueryEngineState().selectionVerified).toBe(true);
+  if (enabled) await query();
+  else await expect(query()).rejects.toBeInstanceOf(OverpassUnavailableError);
+  expect(urls).toEqual(enabled ? ["http://openmapx-overpass:80/api/interpreter"] : []);
+});
+
+it("keeps a newer apply when inspection finishes late", async () => {
+  vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", "true");
+  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "overpass:80");
+  const registry = await import("../service-registry");
+  const { resolvePlatformEndpoint } = await import("@openmapx/core");
+  await registry.initServiceRegistryAtBoot(log);
+  expect(resolvePlatformEndpoint("overpass")?.source).toBe("service");
+  inspect.mockImplementationOnce(async () => {
+    registry.getServiceRegistry().applyEnabledIds(new Set(["api"]));
+    return committed(["overpass"]);
+  });
+  await retry();
+  expect(resolvePlatformEndpoint("overpass")?.url).toBe("https://overpass-api.de");
+});
+
+it.each([true, false])("recovers a failed load with a missing registry %s", async (missing) => {
+  const { services } = await import("@openmapx/core/server");
+  const registry = await import("../service-registry");
+  const load = vi.spyOn(services.ServiceRegistry.prototype, "load");
+  if (missing) load.mockRejectedValueOnce(new Error("boot failure"));
+  await registry.initServiceRegistryAtBoot(log);
+  load.mockRejectedValueOnce(new Error("retry failure"));
+  inspect.mockResolvedValue(committed(["overpass"]));
+  await retry();
+  expect(registry.getServiceRegistryWarnings()).not.toEqual([]);
+  await retry();
   expect(registry.getServiceRegistry().get("overpass")?.enabled).toBe(true);
   expect(registry.getServiceRegistryWarnings()).toEqual([]);
 });

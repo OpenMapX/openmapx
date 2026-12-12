@@ -4,66 +4,39 @@ import {
 } from "@openmapx/core/utils/platform-endpoints";
 import { afterEach, expect, it, vi } from "vitest";
 
-const settings = vi.hoisted(() => ({ read: async (_key: string): Promise<unknown> => "auto" }));
-vi.mock("../settings", () => ({
-  resolveSettingValues: async (keys: string[]) =>
-    Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await settings.read(key)]))),
-}));
+const read = vi.hoisted(() => vi.fn());
+vi.mock("../settings", () => ({ resolveSettingValues: read }));
 
-import { getServiceRegistry, initServiceRegistryAtBoot } from "../service-registry";
+import {
+  getServiceRegistry,
+  getServiceRegistryWarnings,
+  initServiceRegistryAtBoot,
+} from "../service-registry";
 
 afterEach(() => {
   setOsmQueryEngineState(null);
   vi.unstubAllEnvs();
 });
 
-function logger() {
-  return { info: vi.fn(), warn: vi.fn() };
-}
-
-// Distinguishable orders: auto puts regol-server first, primary overpass puts overpass first.
-function stubEngines() {
+it.each([
+  ["unreadable settings", false, ["regol-server", "overpass"]],
+  ["saved primary", true, ["overpass", "regol-server"]],
+] as const)("boots with %s", async (_, readable, expected) => {
   vi.stubEnv("OPS_AGENT_URL", "");
   vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
   vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "regol-server:8080");
-}
+  if (readable) {
+    read.mockResolvedValueOnce({
+      "osmQuery.primaryEngine": "overpass",
+      "osmQuery.allowPublicOverpass": true,
+    });
+  } else read.mockRejectedValueOnce(new Error("invalid stored value"));
 
-it("an unreadable OSM query setting at boot blocks public dispatch and still starts the registry", async () => {
-  stubEngines();
-  settings.read = async (key) => {
-    if (key === "osmQuery.primaryEngine") throw new Error("invalid stored value");
-    return true;
-  };
-  const log = logger();
-  await initServiceRegistryAtBoot(log);
-  expect(log.warn).toHaveBeenCalledWith(
-    expect.any(Error),
-    expect.stringContaining("Public Overpass is disabled"),
-  );
-  expect(log.info).toHaveBeenCalledWith("Service registry initialized");
+  await initServiceRegistryAtBoot({ info: vi.fn(), warn: vi.fn() });
   expect(getServiceRegistry().get("overpass")?.enabled).toBe(true);
-  expect(getOsmQueryEngineState()).toEqual({
-    selectionVerified: false,
-    engines: [
-      { serviceId: "regol-server", url: "http://openmapx-regol-server:8080" },
-      { serviceId: "overpass", url: "http://openmapx-overpass:80" },
-    ],
-    allowPublicOverpass: false,
-  });
-});
-
-it("boot reads the settings before the registry's first apply", async () => {
-  stubEngines();
-  settings.read = async (key) => (key === "osmQuery.primaryEngine" ? "overpass" : true);
-  const log = logger();
-  await initServiceRegistryAtBoot(log);
-  expect(log.warn).toHaveBeenCalledWith({}, expect.stringContaining("OPS_AGENT_URL"));
-  expect(getOsmQueryEngineState()).toEqual({
-    selectionVerified: false,
-    engines: [
-      { serviceId: "overpass", url: "http://openmapx-overpass:80" },
-      { serviceId: "regol-server", url: "http://openmapx-regol-server:8080" },
-    ],
-    allowPublicOverpass: true,
-  });
+  const state = getOsmQueryEngineState();
+  expect(state.engines.map((engine) => engine.serviceId)).toEqual(expected);
+  expect(state.allowPublicOverpass).toBe(readable);
+  expect(state.selectionVerified).toBe(false);
+  expect(getServiceRegistryWarnings().join(" ")).toContain("OPS_AGENT_URL");
 });

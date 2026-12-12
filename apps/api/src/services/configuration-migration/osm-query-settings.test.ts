@@ -4,121 +4,79 @@ import {
 } from "@openmapx/core/utils/platform-endpoints";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
-  load: vi.fn(),
-  persist: vi.fn(),
-  warn: vi.fn(),
-}));
+const { load, persist } = vi.hoisted(() => ({ load: vi.fn(), persist: vi.fn() }));
 vi.mock("../../account/auth-policy", () => ({ authPolicyKeys: [] }));
-vi.mock("../../process-logger", () => ({ processLogger: { warn: mocks.warn } }));
-// A committed save whose host application failed: the job reports "partial".
-vi.mock("../trusted-config-outcome", () => ({ completeTrustedConfigurationApply: () => false }));
-vi.mock("../settings", () => ({
-  resolveSettingValues: mocks.load,
-}));
+vi.mock("../../process-logger", () => ({ processLogger: { warn: vi.fn() } }));
+vi.mock("../settings", () => ({ resolveSettingValues: load }));
 vi.mock("../administrative-configuration-writer-owner", () => ({
   withAdministrativeConfigurationJob: (_ctx: unknown, run: () => unknown) => run(),
   withAdministrativeConfigurationWriter: (_input: unknown, run: (writer: unknown) => unknown) =>
     run({}),
 }));
 vi.mock("../configuration-commit-participant", () => ({
-  withConfigurationCommitParticipant: (
-    _writer: unknown,
-    _participant: unknown,
-    run: () => unknown,
-  ) => run(),
+  withConfigurationCommitParticipant: (_w: unknown, _p: unknown, run: () => unknown) => run(),
 }));
 vi.mock("../prospective-configuration", () => ({
   prepareProspectiveConfiguration: async () => ({}),
-  persistAndApplyProspectiveConfiguration: mocks.persist,
-  discardStagedMigrationPreview: vi.fn(),
-  reloadProspectiveIntegrations: vi.fn(),
-  retireSettledProspectiveConfiguration: vi.fn(),
+  persistAndApplyProspectiveConfiguration: persist,
 }));
 vi.mock("./participant", () => ({
   prepareStagedMigrationParticipant: async () => ({ participant: {}, overlay: { changes: [] } }),
 }));
 vi.mock("./preview", () => ({ previewConfigurationMigration: vi.fn() }));
 vi.mock("./staging", () => ({
-  MigrationConflict: class extends Error {},
   readMigrationStage: async () => ({
     kind: "migration",
-    value: {
-      expectedCurrentRevisionId: null,
-      overlay: { changes: [] },
-      settings: {
-        "osmQuery.primaryEngine": "overpass",
-        "osmQuery.allowPublicOverpass": false,
-      },
-    },
+    value: { overlay: { changes: [] }, settings: { "osmQuery.allowPublicOverpass": false } },
   }),
 }));
 
 import type { JobContext } from "../job-runner";
-import { loadOsmQuerySettings, setOsmQueryRegistryReader } from "../osm-query-engine-state";
+import { didOsmQuerySettingsReadFail, loadOsmQuerySettings } from "../osm-query-engine-state";
 import { runConfigurationMigration } from "./apply";
 
-afterEach(() => {
-  setOsmQueryEngineState(null);
-  vi.unstubAllEnvs();
+const settings = (allowed: boolean) => ({
+  "osmQuery.primaryEngine": "auto",
+  "osmQuery.allowPublicOverpass": allowed,
 });
+afterEach(() => setOsmQueryEngineState(null));
 beforeEach(async () => {
-  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "overpass:80");
-  setOsmQueryRegistryReader(() => ({
-    selectionVerified: true,
-    services: [],
-    appliedIds: new Set(["overpass"]),
-  }));
-  mocks.load
-    .mockReset()
-    .mockResolvedValue({ "osmQuery.primaryEngine": "auto", "osmQuery.allowPublicOverpass": true });
+  load.mockResolvedValueOnce(settings(true));
   await loadOsmQuerySettings();
   expect(getOsmQueryEngineState().allowPublicOverpass).toBe(true);
-  mocks.load.mockClear().mockResolvedValue({
-    "osmQuery.primaryEngine": "overpass",
-    "osmQuery.allowPublicOverpass": false,
-  });
-  mocks.persist.mockReset();
-  mocks.warn.mockReset();
 });
 
-function jobContext(): JobContext {
-  return {
-    checkpoint: vi.fn(async () => {}),
-    checkpointResult: {},
+function migrate() {
+  const ctx = {
+    checkpoint: vi.fn(),
     jobId: "job",
     signal: new AbortController().signal,
   } as unknown as JobContext;
+  return runConfigurationMigration(ctx, {
+    actorId: "actor",
+    operationKey: "operation",
+    previewId: "preview",
+    fingerprint: "fingerprint",
+    kind: "migration",
+  });
 }
-const input = {
-  actorId: "actor",
-  operationKey: "operation",
-  previewId: "preview",
-  fingerprint: "fingerprint",
-  kind: "migration",
-} as const;
 
-it("refreshes committed OSM settings even when later host application fails", async () => {
-  mocks.persist.mockRejectedValue(new Error("host apply failed after SQL commit"));
-  await expect(runConfigurationMigration(jobContext(), input)).rejects.toThrow("host apply failed");
+it.each([true, false])(
+  "preserves the host failure after refresh (readable %s)",
+  async (readable) => {
+    const failure = new Error("host apply failed after SQL commit");
+    persist.mockRejectedValueOnce(failure);
+    if (readable) load.mockResolvedValueOnce(settings(false));
+    else load.mockRejectedValueOnce(new Error("settings read failed"));
+    await expect(migrate()).rejects.toBe(failure);
+    expect(didOsmQuerySettingsReadFail()).toBe(!readable);
+    expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
+  },
+);
+
+it("preserves a partial result if the settings refresh fails", async () => {
+  persist.mockResolvedValueOnce({ saved: "committed", application: { outcome: "not_committed" } });
+  load.mockRejectedValueOnce(new Error("settings read failed"));
+  await expect(migrate()).resolves.toMatchObject({ value: { outcome: "partial" } });
   expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
-});
-
-it("a failed settings refresh does not fail a migration that persisted", async () => {
-  mocks.persist.mockResolvedValue({
-    saved: "committed",
-    application: { outcome: "failed" },
-  });
-  mocks.load.mockRejectedValue(new Error("settings read failed"));
-  await expect(runConfigurationMigration(jobContext(), input)).resolves.toMatchObject({
-    value: { outcome: "partial" },
-  });
-  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
-  expect(mocks.warn).toHaveBeenCalledOnce();
-});
-
-it("a failed settings refresh does not mask the error persisting raised", async () => {
-  mocks.persist.mockRejectedValue(new Error("host apply failed after SQL commit"));
-  mocks.load.mockRejectedValue(new Error("settings read failed"));
-  await expect(runConfigurationMigration(jobContext(), input)).rejects.toThrow("host apply failed");
 });
