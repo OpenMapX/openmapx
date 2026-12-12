@@ -209,3 +209,9 @@ describe("webSdkHost", () => {
       expect(rootImportsIn("x.ts", sample(text)), text).toEqual([]);
   });
 });
+
+it("exposes layer registration on the SDK host only, backed by the map registry", async () => {
+  const { retainInteractiveLayers } = await import("@/integration-api/map/interactiveLayers");
+  expect(webSdkHost.registerInteractiveLayers).toBe(retainInteractiveLayers);
+  expect(await import("./webSdkHooks")).not.toHaveProperty("registerInteractiveLayers");
+});

@@ -62,10 +62,15 @@ import {
   validateArtifactMetadata as validatePortableArtifactMetadata,
 } from "@openmapx/extension-contracts/artifact";
 import { componentIdSchema, isComponentId } from "@openmapx/extension-contracts/identifiers";
+import {
+  HOST_PLATFORM_VERSIONS,
+  type IntegrationProtocols,
+  integrationIncompatibility,
+  PLATFORM_VERSION,
+} from "@openmapx/extension-contracts/platform";
 import z from "zod/v4";
 import { createDeterministicTarGz, deterministicTarSize } from "./deterministic-tar";
 import { validateManifest } from "./manifest";
-import { PLATFORM_VERSION, satisfiesPlatformVersion } from "./platform";
 
 /** Every integration this module installs, validates or packages is a community one. */
 const COMMUNITY = { firstParty: false } as const;
@@ -2895,9 +2900,10 @@ export function integrationBackendBundlePath(directory: string): string {
 }
 
 function assertCompatibleManifestProtocol(manifest: Record<string, unknown>): void {
-  if (typeof manifest.platform !== "string" || !satisfiesPlatformVersion(manifest.platform)) {
+  const problem = integrationIncompatibility(manifest as unknown as IntegrationProtocols);
+  if (problem) {
     throw new Error(
-      `Extension protocol ${String(manifest.platform)} is not compatible with ${PLATFORM_VERSION}`,
+      `Extension ${problem.reason === "webPlatform" ? "web " : ""}protocol ${problem.required} is not compatible with ${HOST_PLATFORM_VERSIONS[problem.reason]}`,
     );
   }
 }

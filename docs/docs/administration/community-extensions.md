@@ -269,12 +269,14 @@ openmapx extensions preview <id> --session-file "$SESSION"
 openmapx extensions update <id> --confirmation <fingerprint> --session-file "$SESSION"
 ```
 
-Without `--confirmation`, an update is queued directly, and its job refuses it,
-before anything changes, when it adds a grant, a host port, a required
-setting or an integration, adds code that runs in the API or in the browser to
-an integration that had none, or comes from a source of another trust level;
-the failure names what was added. With `--confirmation`, the update is checked
-against that review before it is queued. By default an update first takes a
+Without `--confirmation`, an update is queued directly. Before making any changes,
+the job refuses an update that adds a grant, a host port, a required setting,
+a new recipient of an existing secret or an integration. It also refuses an
+update that adds API or browser code to an integration that had none. The failure names what was added, including the
+keys of secrets with new recipients. A change of trust level is a publisher change
+and is refused even with confirmation. With `--confirmation`, the update is checked
+against that review before it is queued. A recipient is a component and field
+or a capability. Check all targets before confirming. By default an update first takes a
 backup named `pre-extension-update-<job id>` of the OpenMapX database and of the
 backup-enabled volumes of the extension's services.
 
@@ -684,6 +686,10 @@ Extension, service and integration ids are lowercase slugs of at most 48
 characters (`^[a-z0-9]+(-[a-z0-9]+)*$`), and a verified entry's `version` is a
 semantic version.
 
+For search, `summary` and `author` are strings and `tags` and `categories` are
+arrays of strings. The store ignores each malformed optional field and keeps
+the rest of the entry.
+
 An entry may also carry:
 
 - `"prerelease": true` marks a pre-release. Whether an entry is a pre-release
@@ -738,7 +744,14 @@ A storage or refresh error is not evidence that the catalog is empty.
   one by semantic-version order. An entry that is pinned anew at the same
   version offers no update, and a version that is not a semantic version on
   either side leaves the comparison unknown. Updating a disabled extension
-  enables it.
+  enables it. The job loads its integrations before committing, unless safe
+  mode is active. If loading fails, the previous version stays disabled.
+  If a version removes a service or integration, uninstall the
+  extension first, then install the new version. Updates must keep the original
+  publisher. For an inline community entry, the full catalog URL identifies
+  that publisher. The default catalog keeps the same publisher across latest,
+  pinned and fallback reads. An override uses its own URL. If another source
+  takes over the same ID, restore the original source before updating. Confirmation cannot override a publisher change.
 - **Settings** of an extension are entered in its install or update review.
   Afterwards, **Settings** on its row under **Installed** opens them; the API
   route is `PUT /api/admin/extensions/<id>/settings` (with an `Idempotency-Key`
@@ -788,6 +801,9 @@ choice.
 | **Remove data** | Deletes all of that: the volumes, the database roles and every schema they were given, the integrations' schemas and bookkeeping, the settings and generated secrets, the stored configuration and credentials, and the name claims. Erasure requests still owed over that data are settled by deleting it. No undo. |
 
 **Keep data** also preserves anonymous volumes created by the container image. **Remove data** and purge delete those the operations agent recorded when removing the extension's containers. Review already detached, unrecorded volumes manually.
+
+A volume with the exact project-qualified name or Compose volume label of
+a built-in service is protected. A shared suffix alone does not block removal.
 
 Neither choice touches backups made earlier, the audit trail or the jobs in
 **Activity**. A backup made before the removal still contains the data.
@@ -847,7 +863,8 @@ uninstalls anything and never deletes data:
 | `removed`                                        | A warning item **… was withdrawn from the catalogue**. The extension keeps running; it can no longer be updated from the catalog.                                                                              |
 
 The instance reads the feed once a day, at a time that varies between
-instances, and applies what it last read at every start. Two settings under
+instances, and applies what it last read at every start and every five minutes.
+Browsing can refresh the stored copy without delaying enforcement. Two settings under
 **Admin → Settings** control this:
 
 - **Disable an installed extension on a critical advisory**

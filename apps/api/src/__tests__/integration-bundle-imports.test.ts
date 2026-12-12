@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
+import { readdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import * as acorn from "acorn";
 import { describe, expect, it, vi } from "vitest";
+import localeFiles from "../../../../packages/integration-framework/src/zod-locale-files.json" with {
+  type: "json",
+};
 import { assertBundleImports } from "../integration-bundle-imports";
 
 vi.mock("acorn", async (importOriginal) => {
@@ -13,6 +19,24 @@ const bundle = (source: string): Uint8Array => Buffer.from(source, "utf8");
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 const check = (bytes: Uint8Array) => assertBundleImports(bytes, sha256(bytes));
+
+const locales = vi.hoisted(() => ({ loaded: false }));
+vi.mock("zod/v4/locales", async (importOriginal) => {
+  locales.loaded = true;
+  return importOriginal();
+});
+
+it("allows installed Zod locale files without loading their implementations", () => {
+  const directory = dirname(fileURLToPath(import.meta.resolve("zod/v4/locales")));
+  const installed = readdirSync(directory)
+    .filter((name) => /\.c?js$/.test(name))
+    .sort();
+  expect(localeFiles).toEqual(installed);
+  for (const file of installed) {
+    check(bundle(`import "zod/v4/locales/${file}";`));
+  }
+  expect(locales.loaded).toBe(false);
+});
 
 const HOST_ALIAS = "@integrations/x";
 const HOST_SOURCE = "file:///app/packages/place-ids/src/index.ts";
@@ -76,6 +100,7 @@ describe("installed backend bundle imports", () => {
     'export { httpError } from "@openmapx/integration-sdk/errors";',
     'import { z } from "zod";',
     'import { z } from "zod/v4";',
+    'import en from "zod/v4/locales/en.js"; import pt from "zod/v4/locales/pt-BR.cjs";',
     'import { createHash } from "node:crypto";',
     'import { readFile } from "fs/promises";',
     'const http = await import("node:http");',
