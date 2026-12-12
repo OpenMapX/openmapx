@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import * as sdk from "../api/saved-sdk";
 import { sessionOwner } from "../auth/sessionOwner";
 import { useSession } from "../auth/useSession";
+import { personalWrite } from "./personalWrite";
 
 export type { ImportPlacesInput, ImportPlacesResult } from "../api/contracts/saved";
 
@@ -81,6 +82,7 @@ export function useCreateList(options: MutationHookOptions = {}) {
   const owner = useSavedOwner();
   return useMutation({
     ...options,
+    ...personalWrite,
     mutationFn: (data: sdk.CreateSavedListInput) =>
       sdk.createSavedList(data).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
@@ -94,8 +96,9 @@ export function useImportPlaces(options: MutationHookOptions = {}) {
   const owner = useSavedOwner();
   return useMutation({
     ...options,
-    mutationFn: (data: ImportPlacesInput) =>
-      sdk.importSavedPlaces(data).then(sdk.unwrapSavedResponse),
+    ...personalWrite,
+    mutationFn: ({ signal, ...data }: ImportPlacesInput & { signal?: AbortSignal }) =>
+      sdk.importSavedPlaces(data, { signal }).then(sdk.unwrapSavedResponse),
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
       void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner, result.listId] });
@@ -109,6 +112,7 @@ export function useUpdateList(options: MutationHookOptions = {}) {
   const owner = useSavedOwner();
   return useMutation({
     ...options,
+    ...personalWrite,
     mutationFn: ({ id, ...data }: sdk.UpdateSavedListInput & { id: string }) =>
       sdk.updateSavedList(id, data).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
@@ -122,6 +126,7 @@ export function useDeleteList(options: MutationHookOptions = {}) {
   const owner = useSavedOwner();
   return useMutation({
     ...options,
+    ...personalWrite,
     mutationFn: (id: string) => sdk.deleteSavedList(id).then(sdk.unwrapSavedResponse),
     onSuccess: async (_data, id) => {
       void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
@@ -139,6 +144,7 @@ export function useSavePlace(options: MutationHookOptions = {}) {
   const owner = useSavedOwner();
   return useMutation({
     ...options,
+    ...personalWrite,
     mutationFn: ({ listId, ...data }: sdk.CreateSavedPlaceInput & { listId: string }) =>
       sdk.createSavedPlace(listId, data).then(sdk.unwrapSavedResponse),
     onSuccess: (_data, vars) => {
@@ -154,6 +160,7 @@ export function useRemovePlace(options: MutationHookOptions = {}) {
   const owner = useSavedOwner();
   return useMutation({
     ...options,
+    ...personalWrite,
     mutationFn: (id: string) => sdk.deleteSavedPlace(id).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
@@ -168,6 +175,7 @@ export function useUpdatePlace(options: MutationHookOptions = {}) {
   const owner = useSavedOwner();
   return useMutation({
     ...options,
+    ...personalWrite,
     mutationFn: ({ id, ...data }: sdk.UpdateSavedPlaceInput & { id: string }) =>
       sdk.updateSavedPlace(id, data).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
@@ -181,6 +189,7 @@ export function useUpdateLabel(options: MutationHookOptions = {}) {
   const owner = useSavedOwner();
   return useMutation({
     ...options,
+    ...personalWrite,
     mutationFn: ({ label, ...data }: sdk.WriteSavedLabelInput & { label: string }) =>
       sdk.writeSavedLabel(label, data).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
@@ -194,6 +203,7 @@ export function useDeleteLabel(options: MutationHookOptions = {}) {
   const owner = useSavedOwner();
   return useMutation({
     ...options,
+    ...personalWrite,
     mutationFn: (label: string) => sdk.deleteSavedLabel(label).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["labeledPlaces", owner] });

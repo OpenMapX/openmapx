@@ -288,3 +288,30 @@ describe("saved query acquisition", () => {
     }
   });
 });
+
+it("rejects offline imports without replay on reconnect", async () => {
+  const fetch = respond(() => ({}));
+  const client = createTestQueryClient();
+  const { result, unmount } = renderHook(() => useImportPlaces(), {
+    wrapper: createQueryWrapper(client),
+  });
+  onlineManager.setOnline(false);
+  try {
+    act(() =>
+      result.current.mutate({
+        target: { name: "Private" },
+        places: [{ name: "Home", lat: 52, lng: 13 }],
+      }),
+    );
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    onlineManager.setOnline(true);
+    await client.resumePausedMutations();
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+    client.clear();
+    onlineManager.setOnline(true);
+  }
+});
+
+import { onlineManager } from "@tanstack/react-query";

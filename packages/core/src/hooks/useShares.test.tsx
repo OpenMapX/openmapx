@@ -152,3 +152,16 @@ it("counts a list as shared while an unexpired link names it", () => {
     ) ?? []),
   ]).toEqual(["open", "later"]);
 });
+
+it("refuses offline share changes without pausing", async () => {
+  const { result } = renderHook(() => useRevokeShare(), { wrapper });
+  onlineManager.setOnline(false);
+  try {
+    act(() => result.current.mutate("share"));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+  } finally {
+    onlineManager.setOnline(true);
+  }
+});
+
+import { onlineManager } from "@tanstack/react-query";

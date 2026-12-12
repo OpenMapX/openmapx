@@ -89,6 +89,7 @@ describe("import dialog", () => {
     expect(screen.queryByText(/empty.gpx/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Skipped 2 saved lists/)).not.toBeInTheDocument();
     expect(state.mutate).toHaveBeenCalledWith({
+      signal: expect.any(AbortSignal),
       target: { name: "Holiday" },
       places: [{ name: "Exact", lat: 52, lng: 13 }],
     });
@@ -330,4 +331,29 @@ describe("import dialog", () => {
     expect(alerts).toHaveLength(2);
     expect(state.mutate).toHaveBeenCalledTimes(1);
   });
+});
+
+it("stops throttled retries and subsequent lists on teardown", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const input = parsed();
+    input.lists.push({
+      name: "Second",
+      source: "Second.csv",
+      places: [{ name: "Other", lat: 50, lng: 8, status: "exact" }],
+    });
+    state.parse.mockResolvedValue(input);
+    state.mutate.mockRejectedValueOnce(new ApiClientError(429, { error: "Too many requests" }, 6));
+    const view = mount();
+    await screen.findByDisplayValue("Trip");
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    await waitFor(() => expect(state.mutate).toHaveBeenCalledTimes(1));
+    const { signal } = nth(state.mutate.mock.calls, 0)[0] as { signal: AbortSignal };
+    view.unmount();
+    expect(signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(state.mutate).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -3,6 +3,7 @@ import * as sdk from "../api/sharing-sdk";
 import { useSession } from "../auth/useSession";
 import type { CreateShareInput, OwnerShare } from "../types/share";
 import type { MutationHookOptions } from "./mutationErrorDisplay";
+import { personalWrite } from "./personalWrite";
 
 /** The root of every owner's share-link list; each owner has an entry under it. */
 export const SHARES_QUERY_KEY = "shares";
@@ -59,6 +60,7 @@ export function useCreateShare(options: MutationHookOptions = {}) {
   const refresh = useRefreshShares();
   return useMutation({
     ...options,
+    ...personalWrite,
     mutationFn: (input: CreateShareInput) => sdk.createShare(input).then(sdk.unwrapSharingResponse),
     onSuccess: refresh,
   });
@@ -68,6 +70,7 @@ export function useRotateShare(options: MutationHookOptions = {}) {
   const refresh = useRefreshShares();
   return useMutation({
     ...options,
+    ...personalWrite,
     mutationFn: (id: string) => sdk.rotateShareToken(id).then(sdk.unwrapSharingResponse),
     onSuccess: refresh,
   });
@@ -77,6 +80,7 @@ export function useRevokeShare(options: MutationHookOptions = {}) {
   const refresh = useRefreshShares();
   return useMutation({
     ...options,
+    ...personalWrite,
     mutationFn: (id: string) => sdk.revokeShare(id).then(sdk.unwrapSharingResponse),
     onSuccess: refresh,
   });

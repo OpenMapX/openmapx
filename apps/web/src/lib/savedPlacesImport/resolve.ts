@@ -9,6 +9,7 @@ import {
 import { captureSavedPlaceContributors } from "@openmapx/core/saved-place-contributors";
 import type { ImportList, ImportPlace } from "./types";
 import { validCoordinates } from "./types";
+import { waitForRetry } from "./waitForRetry";
 
 interface ResolveOptions {
   lang?: string;
@@ -19,21 +20,6 @@ interface ResolveOptions {
 /** A large import outruns the API's per-client geocoding budget; how often one lookup waits for it. */
 const MAX_RATE_LIMIT_WAITS = 5;
 const MAX_RATE_LIMIT_WAIT_SECONDS = 60;
-
-function sleep(seconds: number, signal: AbortSignal | undefined): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(done, seconds * 1000);
-    function done() {
-      signal?.removeEventListener("abort", abort);
-      resolve();
-    }
-    function abort() {
-      clearTimeout(timer);
-      reject(signal?.reason);
-    }
-    signal?.addEventListener("abort", abort, { once: true });
-  });
-}
 
 /**
  * Geocodes one import entry. A 429 waits for the advertised `Retry-After` and
@@ -57,7 +43,7 @@ async function geocodeEntry(
         return [];
       }
       const seconds = Math.min(MAX_RATE_LIMIT_WAIT_SECONDS, error.retryAfterSeconds ?? 1);
-      await sleep(Math.max(1, seconds), signal);
+      await waitForRetry(Math.max(1, seconds), signal);
     }
   }
 }
