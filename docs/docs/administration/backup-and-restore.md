@@ -1190,9 +1190,9 @@ too.
    instance directory, such as `/srv/openmapx/restore`. A downloaded file
    works as well. Restore checks instance backups in order of creation, newest first,
    and uses the newest journal for this instance even if another file in
-   that backup is damaged. An unreadable manifest in any named backup
-   directory prevents ordering the backups. It stops recovery, as does an
-   unusable newer kit. Re-import the affected backup from protected storage
+   that backup is damaged. Recovery stops if any named backup directory has an
+   unreadable manifest, its name differs from the manifest, or a newer kit
+   is unusable. Re-import the affected backup from protected storage
    so erased accounts stay erased.
 
 3. Import each file. The key file must lie inside the instance directory or

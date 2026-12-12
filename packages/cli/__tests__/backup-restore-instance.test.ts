@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -1151,6 +1152,15 @@ describe("step 2", () => {
     });
     await run();
     expect(printed()).not.toContain("other-instance");
+  });
+
+  it("refuses a renamed journal candidate before writing", async () => {
+    await addBackup("b1", { createdAt: new Date(Date.now() - 3 * DAY).toISOString() });
+    const newer = await addBackup("newer-journal");
+    renameSync(newer.directory, `${newer.directory}-copy`);
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain("newer-journal-copy");
+    expectUnfenced();
   });
 
   it.each(["recovery-kit.tar", "manifest.json"])(
