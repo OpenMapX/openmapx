@@ -124,14 +124,15 @@ function reachingNames(paths: readonly string[], read = parseFile): Set<string> 
   for (const path of paths) {
     const source = read(path);
     for (const statement of source.statements) {
-      if (
-        !ts.isExportDeclaration(statement) ||
-        statement.isTypeOnly ||
-        !statement.exportClause ||
-        !ts.isNamedExports(statement.exportClause)
-      )
-        continue;
-      for (const item of statement.exportClause.elements) {
+      const bindings = ts.isImportDeclaration(statement)
+        ? statement.importClause
+        : ts.isExportDeclaration(statement)
+          ? statement
+          : undefined;
+      if (!bindings || bindings.isTypeOnly) continue;
+      const named = ts.isImportClause(bindings) ? bindings.namedBindings : bindings.exportClause;
+      if (!named || !(ts.isNamedImports(named) || ts.isNamedExports(named))) continue;
+      for (const item of named.elements) {
         if (item.isTypeOnly || !item.propertyName) continue;
         const refs = references.get(item.name.text) ?? new Set<string>();
         refs.add(item.propertyName.text);
@@ -685,6 +686,23 @@ it("follows named core re-export aliases through barrels for disclosure and naut
   expect(usesOverpassClient(caller, reaching)).toBe(true);
   expect(callsWithoutLocalOnly(caller, reaching)).not.toEqual([]);
   expect(reaching.has("ignored")).toBe(false);
+});
+
+it.each([
+  "export { requestOsm as queryOsm };",
+  'export function queryOsm() { return requestOsm("q"); }',
+])("traces renamed core imports through %s", (barrel) => {
+  const source = `
+    import { overpassQuery as requestOsm, type overpassQuery as ignored } from "./places";
+    import type { overpassQuery as ignoredClause } from "./places";
+    ${barrel}
+  `;
+  const reaching = reachingNames([source], (text) => parse("barrel.ts", text));
+  const caller = parse("caller.ts", 'import { queryOsm } from "@openmapx/core"; queryOsm()');
+  expect(usesOverpassClient(caller, reaching)).toBe(true);
+  expect(callsWithoutLocalOnly(caller, reaching)).not.toEqual([]);
+  expect(reaching.has("ignored")).toBe(false);
+  expect(reaching.has("ignoredClause")).toBe(false);
 });
 
 it("discovers every way a module can use the client", () => {
