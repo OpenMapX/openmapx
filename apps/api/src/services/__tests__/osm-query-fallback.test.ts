@@ -1,5 +1,8 @@
 import { overpassQuery, setOverpassFallbackReporter } from "@openmapx/core";
-import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
+import {
+  enablePublicOverpassPolicy,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/platform-endpoints";
 import { afterEach, expect, it, vi } from "vitest";
 import { getMetrics, resetMetricsForTests } from "../metrics";
 import { installOsmQueryFallbackReporter } from "../osm-query-fallback";
@@ -13,6 +16,7 @@ afterEach(async () => {
 it("public_hops_logged_and_counted by the API reporter", async () => {
   const log = { warn: vi.fn() };
   installOsmQueryFallbackReporter(log);
+  enablePublicOverpassPolicy();
   setOsmQueryEngineState({
     selectionVerified: true,
     engines: [

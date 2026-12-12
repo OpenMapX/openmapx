@@ -1,6 +1,9 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
+import {
+  enablePublicOverpassPolicy,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/platform-endpoints";
 import { createNoopLogger } from "@openmapx/integration-framework/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHttpClient } from "../integration-clients";
@@ -30,6 +33,7 @@ describe("integration HTTP destinations", () => {
       allowPrivateHosts: ["overpass.kumi.systems", "other.invalid"],
     });
     const target = `http://overpass.kumi.systems:${port}/`;
+    enablePublicOverpassPolicy();
     const allow = (allowPublicOverpass: boolean) =>
       setOsmQueryEngineState({ engines: [], selectionVerified: true, allowPublicOverpass });
     try {

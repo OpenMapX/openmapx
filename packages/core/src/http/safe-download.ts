@@ -6,6 +6,7 @@ import { BlockList, isIP, SocketAddress } from "node:net";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { assertPublicOverpassAllowed } from "../utils/osm-query-state";
 import {
   type FetchConnectionAddress,
   type FetchImplementation,
@@ -374,6 +375,7 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
     opts.url.username = "";
     opts.url.password = "";
   }
+  assertPublicOverpassAllowed(opts.url.href);
   assertAllowedDownloadUrl(opts.url);
   const initialOrigin = opts.url.origin;
   const remainingOperationMs = Math.max(1, operationDeadlineAt - Date.now());
@@ -681,6 +683,7 @@ export async function resolveFetchConnectionAddresses(
   signal?: AbortSignal,
 ): Promise<FetchConnectionAddress[]> {
   signal?.throwIfAborted();
+  assertPublicOverpassAllowed(url);
   const parsed = assertHttpProtocol(url);
   let resolution: Promise<FetchConnectionAddress[]>;
   if (isDeclaredPrivateHost(parsed.hostname, allowPrivateHosts)) {

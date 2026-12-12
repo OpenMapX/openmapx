@@ -18,6 +18,7 @@ import {
 export { ENDPOINT_URL_TEMPLATE, isPlatformEndpointId } from "@openmapx/extension-contracts";
 export {
   assertPublicOverpassAllowed,
+  enablePublicOverpassPolicy,
   getOsmQueryEngineState,
   OSM_QUERY_ENGINES_ENV,
   type OsmQueryEngine,

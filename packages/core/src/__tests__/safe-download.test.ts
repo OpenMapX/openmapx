@@ -1099,6 +1099,25 @@ describe("safeFetchJson", () => {
 });
 
 describe("safeDownload", () => {
+  it("refuses public Overpass archive and feed URLs before preflight DNS in a service", async () => {
+    lookupMock.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
+    await expect(
+      safeDownload({
+        url: new URL("https://overpass-api.de/integration.zip"),
+        destination: join(tmpdir(), "unused-integration.zip"),
+        timeoutMs: 1000,
+        maxBytes: 1024,
+        allowedContentTypes: [],
+        credentialPolicy: "none",
+      }),
+    ).rejects.toThrow("Public Overpass is disabled");
+    await expect(safeFetchJson("https://overpass.kumi.systems/gbfs.json")).rejects.toThrow(
+      "Public Overpass is disabled",
+    );
+    expect(lookupMock).not.toHaveBeenCalled();
+    expect(undiciFetchMock).not.toHaveBeenCalled();
+  });
+
   it("streams a successful response before closing its pinned transport", async () => {
     const directory = await mkdtemp(join(tmpdir(), "openmapx-safe-download-"));
     const destPath = join(directory, "fixture.json");

@@ -1,6 +1,6 @@
 import { createServer, type RequestListener } from "node:http";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { setOsmQueryEngineState } from "../../utils/platform-endpoints";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { enablePublicOverpassPolicy, setOsmQueryEngineState } from "../../utils/platform-endpoints";
 import { overpassPoiSearch } from "../overpass.service";
 import {
   isOverpassRuntimeLimit,
@@ -18,6 +18,11 @@ import {
 } from "./fallback";
 
 const QUERY = "[out:json];node(1);out;";
+
+beforeEach(() => {
+  enablePublicOverpassPolicy();
+  useEngines(true, []);
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();

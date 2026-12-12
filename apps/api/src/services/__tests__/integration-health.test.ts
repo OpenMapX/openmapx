@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { SafeFetchStatusOptions } from "@openmapx/core/server";
 import {
+  enablePublicOverpassPolicy,
   markOsmQueryEngineUnavailable,
   setOsmQueryEngineState,
 } from "@openmapx/core/utils/platform-endpoints";
@@ -388,6 +389,7 @@ describe("configured health-header redirect boundaries", () => {
   });
 
   function setPermission(allowPublicOverpass: boolean) {
+    enablePublicOverpassPolicy();
     setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass });
   }
 
@@ -927,6 +929,8 @@ describe("integration-health ${endpoint:...} placeholders", () => {
   it("probes the public default, as a public host, when nothing is configured", async () => {
     vi.stubEnv("OVERPASS_URL", "");
 
+    enablePublicOverpassPolicy();
+    setOsmQueryEngineState({ engines: [], selectionVerified: true, allowPublicOverpass: true });
     const [status] = await executeIntegrationHealthCheck(manifestIntegration("transit-overpass"));
 
     expect(status?.url).toBe("https://overpass-api.de/api/status");

@@ -1,14 +1,21 @@
+import {
+  enablePublicOverpassPolicy,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/platform-endpoints";
 import { nth } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let mockFetch: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  enablePublicOverpassPolicy();
+  setOsmQueryEngineState({ engines: [], selectionVerified: true, allowPublicOverpass: true });
   mockFetch = vi.fn();
   vi.stubGlobal("fetch", mockFetch);
 });
 
 afterEach(() => {
+  setOsmQueryEngineState(null);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });

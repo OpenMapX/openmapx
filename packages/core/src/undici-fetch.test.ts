@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import {
   getGlobalDispatcher,
   MockAgent,
@@ -25,6 +27,53 @@ afterAll(() => {
 });
 
 describe("standalone Undici fetch runtime", () => {
+  it("denies both public hosts in a fresh service even with an enabling environment", () => {
+    const output = execFileSync(
+      process.execPath,
+      [
+        "--import",
+        createRequire(import.meta.url).resolve("tsx/esm"),
+        "--input-type=module",
+        "-e",
+        `
+        import { fetchWithRedirects } from "./http/fetchWithRedirects.ts";
+        const fetchImplementation = async () => new Response("sent");
+        for (const url of ["https://overpass-api.de", "http://OVERPASS.KUMI.SYSTEMS.:8888", "https://example.org"]) {
+          try {
+            console.log(await (await fetchWithRedirects(url, { fetchImplementation })).text());
+          } catch (error) {
+            console.log(error.message);
+          }
+        }
+      `,
+      ],
+      {
+        cwd: import.meta.dirname,
+        encoding: "utf8",
+        env: { ...process.env, OSM_QUERY_ALLOW_PUBLIC_OVERPASS: "true" },
+      },
+    );
+    expect(output.trim().split("\n")).toEqual([
+      "Public Overpass is disabled",
+      "Public Overpass is disabled",
+      "sent",
+    ]);
+  });
+
+  it("cannot grant public access just by seeding engines outside the API", async () => {
+    const { setOsmQueryEngineState, assertPublicOverpassAllowed } = await import(
+      "./utils/osm-query-state"
+    );
+    setOsmQueryEngineState({ engines: [], selectionVerified: true, allowPublicOverpass: true });
+    try {
+      expect(() => assertPublicOverpassAllowed("https://overpass-api.de")).toThrow(
+        "Public Overpass is disabled",
+      );
+    } finally {
+      setOsmQueryEngineState(null);
+    }
+  });
+
   it("guards native redirect hops without changing unrelated destinations", async () => {
     const mock = new MockAgent();
     mock.disableNetConnect();

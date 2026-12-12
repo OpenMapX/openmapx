@@ -1,4 +1,8 @@
 import { EventEmitter } from "node:events";
+import {
+  enablePublicOverpassPolicy,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/platform-endpoints";
 import Fastify from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -252,6 +256,7 @@ describe("status dependency probe", () => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
     vi.unstubAllEnvs();
+    setOsmQueryEngineState(null);
   });
 
   it("refuses a public Overpass destination for the SMTP probe before opening a socket", async () => {
@@ -270,7 +275,8 @@ describe("status dependency probe", () => {
 
   it("stops SMTP probe address retries if public permission changes on failure", async () => {
     vi.stubEnv("SMTP_HOST", "overpass-api.de");
-    vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", "true");
+    enablePublicOverpassPolicy();
+    setOsmQueryEngineState({ engines: [], selectionVerified: true, allowPublicOverpass: true });
     mocks.lookup.mockResolvedValue([
       { address: "1.1.1.1", family: 4 },
       { address: "1.0.0.1", family: 4 },
@@ -278,7 +284,11 @@ describe("status dependency probe", () => {
     mocks.connect.mockImplementation(() => {
       const socket = Object.assign(new EventEmitter(), { destroy: vi.fn() });
       queueMicrotask(() => {
-        vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", "false");
+        setOsmQueryEngineState({
+          engines: [],
+          selectionVerified: true,
+          allowPublicOverpass: false,
+        });
         socket.emit("error", new Error("failed"));
       });
       return socket;

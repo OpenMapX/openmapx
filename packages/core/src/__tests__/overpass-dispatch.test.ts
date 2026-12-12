@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchWithRedirects } from "../http/fetchWithRedirects";
 import { createPinnedFetchTransport } from "../http/pinned-fetch";
 import { safeFetchStatus } from "../http/safe-download";
-import { setOsmQueryEngineState } from "../utils/platform-endpoints";
+import { enablePublicOverpassPolicy, setOsmQueryEngineState } from "../utils/platform-endpoints";
 
 const addresses = [
   { address: "1.1.1.1", family: 4 as const },
@@ -17,6 +17,7 @@ vi.mock("undici", async (original) => ({
 vi.mock("node:dns/promises", () => ({ lookup: async () => addresses }));
 
 function permission(allowPublicOverpass: boolean) {
+  enablePublicOverpassPolicy();
   setOsmQueryEngineState({ engines: [], selectionVerified: true, allowPublicOverpass });
 }
 
@@ -27,6 +28,7 @@ afterEach(() => {
 
 describe("live public Overpass dispatch policy", () => {
   it("rechecks the status policy after async cleanup before opening the first socket", async () => {
+    permission(true);
     let allowed = true;
     connect.mockImplementation((_options, cb) => cb(new Error("unexpected connection"), null));
     const request = safeFetchStatus(url, {
@@ -42,6 +44,7 @@ describe("live public Overpass dispatch policy", () => {
   });
 
   it("runs the additional status policy again at each connector invocation", async () => {
+    permission(true);
     let allowed = true;
     connect.mockImplementation((_options, cb) => {
       allowed = false;
