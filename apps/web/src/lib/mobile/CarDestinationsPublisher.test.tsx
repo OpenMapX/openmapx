@@ -1,4 +1,4 @@
-import { configureStorage, getStorage, useDirectionsStore } from "@openmapx/core";
+import { configureStorage, getStorage, STORAGE_KEYS, useDirectionsStore } from "@openmapx/core";
 import { act, render } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   scope: vi.fn(() => []),
   places: [{ id: "p", name: "Place", lng: 13, lat: 52 }],
   send: vi.fn(),
+  request: vi.fn(),
   carEnabled: vi.fn(),
   runtime: {
     state: "native-compatible",
@@ -39,7 +40,10 @@ vi.mock("@/stores/recentSearchStore", () => ({
   scopeRecentDestinations: state.scope,
 }));
 vi.mock("./MobileRuntimeProvider", () => ({
-  useMobileRuntimeContext: () => ({ ...state.runtime, client: { send: state.send } }),
+  useMobileRuntimeContext: () => ({
+    ...state.runtime,
+    client: { send: state.send, request: state.request },
+  }),
 }));
 
 import { CarDestinationsPublisher } from "./CarDestinationsPublisher";
@@ -120,7 +124,7 @@ it("leaves recent and saved places untouched on session failure", () => {
   expect(state.scope).not.toHaveBeenCalled();
   expect(state.send).not.toHaveBeenCalled();
 });
-it("defers missing saved data across remounts but clears a replaced account immediately", ({
+it("asks native to retain only a confirmed matching account during loading", ({
   onTestFinished,
 }) => {
   const original = getStorage();
@@ -131,15 +135,58 @@ it("defers missing saved data across remounts but clears a replaced account imme
     remove: (key) => memory.delete(key),
   });
   onTestFinished(() => configureStorage(original));
-  render(<CarDestinationsPublisher />).unmount();
-  state.send.mockClear();
+  memory.set(STORAGE_KEYS.carDestinationsAccount.key, "a");
+  state.runtime.handshake = { capabilities: { carDestinations: true, carDestinationsAck: true } };
+  state.request.mockResolvedValue({ type: "destinations.updated" });
   state.loading = true;
   render(<CarDestinationsPublisher />).unmount();
-  expect(state.send).not.toHaveBeenCalled();
+  expect(state.request).toHaveBeenLastCalledWith(
+    "destinations.update",
+    expect.objectContaining({ account: "a", preserveSaved: true }),
+  );
   state.account = "b";
+  render(<CarDestinationsPublisher />).unmount();
+  expect(state.request).toHaveBeenLastCalledWith(
+    "destinations.update",
+    expect.objectContaining({ account: "b", saved: [], preserveSaved: false }),
+  );
+  state.request.mockReset();
+});
+it("clears unknown ownership on old shells without recording unconfirmed delivery", ({
+  onTestFinished,
+}) => {
+  const original = getStorage();
+  const setString = vi.fn();
+  configureStorage({ getString: () => null, setString, remove: vi.fn() });
+  onTestFinished(() => configureStorage(original));
+  state.loading = true;
   render(<CarDestinationsPublisher />);
   expect(state.send).toHaveBeenCalledWith(
     "destinations.update",
-    expect.objectContaining({ account: "b", saved: [] }),
+    expect.objectContaining({ account: "a", saved: [], recent: [] }),
   );
+  expect(setString).not.toHaveBeenCalled();
+});
+it("retries a failed native write and records only confirmed ownership", async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers();
+  const original = getStorage();
+  const setString = vi.fn();
+  configureStorage({ getString: () => null, setString, remove: vi.fn() });
+  onTestFinished(() => {
+    configureStorage(original);
+    vi.useRealTimers();
+  });
+  state.runtime.handshake = { capabilities: { carDestinations: true, carDestinationsAck: true } };
+  state.request
+    .mockRejectedValueOnce(new Error("write failed"))
+    .mockResolvedValueOnce({ type: "destinations.updated" });
+  const view = render(<CarDestinationsPublisher />);
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  expect(setString).not.toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTimeAsync(2000));
+  expect(state.request).toHaveBeenCalledTimes(2);
+  expect(setString).toHaveBeenCalledWith(STORAGE_KEYS.carDestinationsAccount.key, "a");
+  view.unmount();
 });

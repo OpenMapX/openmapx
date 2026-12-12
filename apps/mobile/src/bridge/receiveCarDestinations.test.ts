@@ -27,7 +27,13 @@ it("persists minimal scoped places, replaces accounts, clears on logout and inst
   try {
     await receiveCarDestinations("https://one.example", payload);
     expect(await readCarDestinations("https://one.example")).toEqual(payload);
-    await receiveCarDestinations("https://one.example", { ...payload, account: "b", saved: [] });
+    await receiveCarDestinations("https://one.example", { ...payload, saved: [] }, true);
+    expect(await readCarDestinations("https://one.example")).toEqual(payload);
+    await receiveCarDestinations(
+      "https://one.example",
+      { ...payload, account: "b", saved: [] },
+      true,
+    );
     expect((await readCarDestinations("https://one.example"))?.saved).toEqual([]);
     await receiveCarDestinations("https://one.example", { ...payload, account: null });
     expect((await readCarDestinations("https://one.example"))?.saved).toEqual([]);

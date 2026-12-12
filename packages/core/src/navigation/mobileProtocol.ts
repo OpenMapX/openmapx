@@ -137,6 +137,7 @@ export const NATIVE_TO_WEB_TYPES = [
   "intake.items",
   "intake.chunk",
   "intake.completed",
+  "destinations.updated",
   "intake.changed",
   "permission.state",
   "session.prepared",
@@ -436,6 +437,7 @@ export const nativeCapabilitiesSchema = z
     speech: z.boolean(),
     nativeIntake: z.boolean().optional(),
     carDestinations: z.boolean().optional(),
+    carDestinationsAck: z.boolean().optional(),
   })
   .strict();
 
@@ -515,7 +517,10 @@ export const webToNativeSchema = z.discriminatedUnion("type", [
     "intake.complete",
     z.object({ id: intakeIdSchema, disposition: z.enum(["opened", "discarded"]) }).strict(),
   ),
-  envelope("destinations.update", carDestinationsSchema),
+  envelope(
+    "destinations.update",
+    carDestinationsSchema.extend({ preserveSaved: z.boolean().optional() }),
+  ),
   envelope("voice.probe", z.object({}).strict()),
   envelope(
     "voice.start",
@@ -672,6 +677,7 @@ export const nativeToWebSchema = z.discriminatedUnion("type", [
   ),
   envelope("intake.chunk", intakeChunkSchema.extend({ forMessageId: boundedId })),
   envelope("intake.completed", z.object({ id: intakeIdSchema, forMessageId: boundedId }).strict()),
+  envelope("destinations.updated", z.object({ forMessageId: boundedId }).strict()),
   envelope("intake.changed", z.object({ pendingCount: z.number().int().min(0).max(10) }).strict()),
   envelope(
     "voice.availability",

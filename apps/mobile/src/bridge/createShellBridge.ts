@@ -59,7 +59,11 @@ export async function describeShell(options: ShellBridgeOptions): Promise<ShellD
     shellBuild: nativeBuildVersion ?? "0",
     platform: Platform.OS === "android" ? "android" : "ios",
     // Only Android Auto reads them; iOS has no car app and must not store saved places.
-    capabilities: { ...capabilities, carDestinations: Platform.OS === "android" },
+    capabilities: {
+      ...capabilities,
+      carDestinations: Platform.OS === "android",
+      carDestinationsAck: Platform.OS === "android",
+    },
     permission: (await options.permission?.()) ?? "not-determined",
     locationDriver: "expo",
     activeSession: (await options.activeSession?.()) ?? null,
@@ -69,6 +73,7 @@ export async function describeShell(options: ShellBridgeOptions): Promise<ShellD
 export function createShellBridge(options: ShellBridgeOptions): ShellBridge {
   const registry = new ChannelRegistry();
   let messageCounter = 0;
+  let destinationWrites = Promise.resolve();
 
   let bridge: NativeBridge;
   bridge = new NativeBridge({
@@ -84,7 +89,16 @@ export function createShellBridge(options: ShellBridgeOptions): ShellBridge {
     inject: options.inject,
     dispatch: async (message) => {
       if (message.type === "destinations.update") {
-        await receiveCarDestinations(options.webOrigin, message.payload);
+        const { preserveSaved, ...payload } = message.payload;
+        // A slow owner check must never finish after a newer account replaces it.
+        const write = destinationWrites.then(() =>
+          receiveCarDestinations(options.webOrigin, payload, preserveSaved),
+        );
+        destinationWrites = write.catch(() => {});
+        await write;
+        if (preserveSaved !== undefined && registry.isCurrent(message.channelNonce)) {
+          bridge.send("destinations.updated", {}, { forMessageId: message.messageId });
+        }
         return;
       }
       if (options.dispatch) {

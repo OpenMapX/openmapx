@@ -11,10 +11,17 @@ import {
 export async function receiveCarDestinations(
   instance: string,
   input: CarDestinations,
+  preserveSaved = false,
 ): Promise<void> {
-  const payload = carDestinationsSchema.parse(input);
+  const value = carDestinationsSchema.parse(input);
   const database = await getDatabase();
-  const value = payload.account === null ? { ...payload, saved: [] } : payload;
+  if (value.account === null) value.saved = [];
+  else if (preserveSaved) {
+    const stored = await readCarDestinations(instance);
+    const matching = stored?.account === value.account ? stored : null;
+    value.saved = matching?.saved ?? [];
+    value.recent = matching?.recent ?? [];
+  }
   await database.runAsync(UPSERT_CAR_DESTINATIONS, [instance, JSON.stringify(value)]);
   await nativeCar()?.destinations(JSON.stringify(value));
 }

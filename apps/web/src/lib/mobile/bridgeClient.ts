@@ -87,6 +87,7 @@ export interface HandshakeResult {
     speech: boolean;
     nativeIntake?: boolean;
     carDestinations?: boolean;
+    carDestinationsAck?: boolean;
   };
   permission: string;
   activeSession: { sessionId: string; revision: number; kind: "ground" | "transit" } | null;
@@ -121,6 +122,7 @@ type RequestOptions = {
 };
 
 const EXPECTED_REPLY: Partial<Record<WebToNativeMessage["type"], NativeToWebMessage["type"]>> = {
+  "destinations.update": "destinations.updated",
   "intake.list": "intake.items",
   "intake.read": "intake.chunk",
   "intake.complete": "intake.completed",

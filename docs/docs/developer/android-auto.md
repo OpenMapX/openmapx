@@ -172,10 +172,14 @@ captured routing/voice preferences. The destinations payload has a 64 KiB ceilin
 Query-only recent searches are not given invented coordinates.
 
 An unanswered session lookup leaves recent history and the car cache alone.
-While saved places are loading or unavailable, the page defers updates for the
-same account. It remembers the last account sent to the shell so it can clear
-the previous account immediately on a confirmed switch, even during loading.
-An explicit empty list still clears the corresponding destinations.
+While saved places are loading or unavailable, the page asks the shell to
+preserve destinations only when the last confirmed web account matches.
+The shell also checks the stored SQLite owner. A missing marker or a mismatch
+clears both lists. With the optional `carDestinationsAck` capability, the page
+sends `preserveSaved` and records the owner only after `destinations.updated`
+confirms persistence and publication. Failed requests retry while current.
+Older shells receive ordinary updates with empty lists during loading and
+cannot advance the marker. Explicit empty lists still replace available data.
 
 Saved places are account-keyed; recent selections are scoped to the current
 account. The shell stores **one current instance/account projection** in SQLite,
