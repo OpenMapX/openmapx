@@ -358,7 +358,8 @@ period, the job ends as interrupted. A later sweep decides whether to try again.
 
 The watchdog allows three restart attempts per service in 60 minutes. An
 attempt the agent explicitly refuses as busy ends immediately and does not
-count. The next sweep clears the notice for that attempt. Other failures count,
+count. A sweep clears the matching notice while the job is within 60 minutes
+of creation. Other failures count,
 including a queued restart that starts but skips the restart because it cannot
 confirm eligibility. The job log explains why it skipped. When
 the service is still unhealthy after the last allowed restart, the critical item
