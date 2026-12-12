@@ -98,6 +98,8 @@ export interface MotisRentalSnapshot {
   providerGroups: SharedMobilityProviderGroup[];
   stations: SharedMobilityStation[];
   vehicles: SharedMobilityVehicle[];
+  /** Reserved or disabled in this snapshot. Only exact direct matches are excluded. */
+  unavailableVehicles?: { systemId: string; nativeId: string }[];
   zones: SharedMobilityZone[];
   completeness: MotisRentalSnapshotCompleteness;
 }

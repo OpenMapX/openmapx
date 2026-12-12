@@ -4,13 +4,17 @@ import type {
   HostIntegrationContext,
   MobilityDataSourceProvider,
 } from "@openmapx/integration-framework";
+import { createSharedMobilityProvider } from "@openmapx/integration-framework/shared-mobility-provider";
 import {
   createMockIntegrationContext,
+  fakeHttpClient,
+  httpStatus,
   nth,
   routeRequest,
 } from "@openmapx/integration-framework/testing";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { setup } from "../index.js";
+import { createBuiltInSharingRuntime } from "../shared-mobility-runtime.js";
 
 const FRESHNESS = { fetchedAt: "2026-10-04T10:00:00.000Z", hasRealtimeData: false, isStale: false };
 const QUERY = { west: "13.3", south: "52.4", east: "13.5", north: "52.6" };
@@ -84,9 +88,9 @@ function route(ctx: ReturnType<typeof ctxWith>, path: string) {
   return registered.handler;
 }
 
-async function search(ctx: ReturnType<typeof ctxWith>) {
+async function search(ctx: ReturnType<typeof ctxWith>, id = "fuel") {
   const res = reply();
-  await route(ctx, "/:id/search")(routeRequest({ query: QUERY, params: { id: "fuel" } }), res);
+  await route(ctx, "/:id/search")(routeRequest({ query: QUERY, params: { id } }), res);
   return res;
 }
 
@@ -115,6 +119,105 @@ describe("data-source search route", () => {
         partial,
       });
       expect(first.header).toHaveBeenCalledWith("Cache-Control", "no-store");
+    },
+  );
+
+  it.each(["deadline", "rejection"] as const)(
+    "retries a sharing adapter after %s, then caches a complete hosted fallback",
+    async (failure) => {
+      const http = fakeHttpClient({
+        "https://local.test/api/v1/rentals": httpStatus(503),
+        "https://hosted.test/api/v1/rentals": JSON.stringify({
+          providers: [],
+          providerGroups: [],
+          stations: [],
+          vehicles: [],
+          zones: [],
+        }),
+      });
+      const owner = createMockIntegrationContext({
+        http,
+        requiredServices: { motis: "https://local.test" },
+        manifest: {
+          id: "bike-sharing",
+          domains: ["data-source"],
+          endpointConfigKeys: { transitous: "hosted" },
+        },
+        config: { hosted: "https://hosted.test" },
+      });
+      const { runtime, dataSources } = createBuiltInSharingRuntime(owner);
+      runtime.enrichEnturMobilityItems = async () => {};
+      const adapter = vi.fn(async () => ({ stations: [], vehicles: [] }));
+      if (failure === "rejection") adapter.mockRejectedValueOnce(new Error("offline"));
+      else adapter.mockReturnValueOnce(new Promise(() => {}));
+      const p = createSharedMobilityProvider({
+        id: "bike-sharing",
+        meta: {
+          minZoom: 12,
+          placeCategory: "Bike",
+          placeCategoryRaw: "bicycle_rental",
+          markerStyle: {
+            variantColors: {},
+            defaultColor: "#fff",
+            inactiveOpacity: 0.5,
+            iconPath: "M0 0",
+          },
+        },
+        formFactors: new Set(["bicycle"]),
+        searchCacheTtl: 120,
+        detailCacheTtl: 120,
+        mapContextCacheTtl: 300,
+        detailStore: { ttlSeconds: 600, maxL1Items: 50 },
+        cache: owner.cache,
+        runtime,
+        dataSources,
+        loadInventory: (bbox) =>
+          runtime.orchestrate(bbox, {
+            category: "bike",
+            motisFormFactors: ["bicycle"],
+            adapters: [
+              { id: "direct", fetch: adapter },
+              {
+                id: "available",
+                fetch: async () => ({
+                  stations: [],
+                  vehicles: [
+                    {
+                      id: "one",
+                      coordinates: [13.4, 52.5],
+                      formFactor: "bicycle",
+                      isReserved: false,
+                      isDisabled: false,
+                      sources: ["gbfs"],
+                      contributors: [{ sourceId: "gbfs", name: "GBFS" }],
+                    },
+                  ],
+                }),
+              },
+            ],
+          }),
+      });
+      const ctx = ctxWith(p);
+      vi.useFakeTimers();
+      try {
+        const first = search(ctx, p.id);
+        await vi.advanceTimersByTimeAsync(15_000);
+        const partial = await first;
+        expect(partial.header).toHaveBeenCalledWith("Cache-Control", "no-store");
+        expect(partial.send.mock.calls[0]?.[0]).toMatchObject({
+          partial: "unavailable",
+          data: [{ id: "v:one" }],
+          attributions: [{ sourceId: "gbfs" }],
+        });
+        const recovered = await search(ctx, p.id);
+        expect(recovered.header).toHaveBeenCalledWith("Cache-Control", "public, max-age=120");
+        expect(recovered.send.mock.calls[0]?.[0]).not.toHaveProperty("partial");
+        await search(ctx, p.id);
+        expect(adapter).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+        runtime.dispose();
+      }
     },
   );
 

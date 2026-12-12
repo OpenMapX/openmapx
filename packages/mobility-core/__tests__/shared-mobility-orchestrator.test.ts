@@ -109,6 +109,88 @@ describe("mergeMotisFirstInventory", () => {
     });
   });
 
+  it("indexes supplements in adapter order, crediting only retained vehicle metadata", () => {
+    const first = vehicle({
+      id: "first",
+      sources: ["first"],
+      servingOrigin: undefined,
+      systemId: "local",
+      providerId: undefined,
+      contributors: [],
+      batteryLevel: 0,
+    });
+    const extra = {
+      ...first,
+      id: "second",
+      sources: ["second"],
+      coordinates: [1, 2] as [number, number],
+      batteryLevel: 90,
+      rangeMeters: 100,
+      contributors: [{ sourceId: "second", name: "Second" }],
+    };
+    const repeated = {
+      ...extra,
+      id: "third",
+      sources: ["third"],
+      contributors: [{ sourceId: "third", name: "Third" }],
+    };
+    const merged = mergeMotisFirstInventory({ stations: [], vehicles: [] }, [
+      { stations: [], vehicles: [first] },
+      { stations: [], vehicles: [extra, { ...extra, id: "other", systemId: "remote" }] },
+      { stations: [], vehicles: [repeated] },
+    ]);
+    expect(merged.vehicles).toMatchObject([
+      {
+        id: "first",
+        coordinates: [10.5, 50.5],
+        batteryLevel: 0,
+        rangeMeters: 100,
+        sources: ["first", "second"],
+        contributors: [{ sourceId: "second", name: "Second" }],
+      },
+      { id: "other", systemId: "remote" },
+    ]);
+    expect(first.rangeMeters).toBeUndefined();
+    expect(first.contributors).toEqual([]);
+  });
+
+  it("does not cross explicit system boundaries even with a common provider and location", () => {
+    const merged = mergeMotisFirstInventory(
+      { stations: [station({ systemId: "north" })], vehicles: [vehicle({ systemId: "north" })] },
+      [
+        {
+          stations: [station({ id: "other", systemId: "south" })],
+          vehicles: [vehicle({ id: "other", systemId: "south" })],
+        },
+      ],
+    );
+    expect(merged.stations.map((s) => s.id)).toEqual(["station", "other"]);
+    expect(merged.vehicles.map((v) => v.id)).toEqual(["vehicle", "other"]);
+  });
+
+  it("keeps MOTIS status authoritative on a spatial station match without a native ID", () => {
+    const cached = station({
+      isActive: false,
+      isRenting: false,
+      isReturning: false,
+      availableVehicles: 0,
+    });
+    const direct = station({
+      id: "nearby",
+      nativeId: undefined,
+      isActive: true,
+      capacity: 8,
+      sources: ["direct"],
+      servingOrigin: undefined,
+    });
+    const merged = mergeMotisFirstInventory({ stations: [cached], vehicles: [] }, [
+      { stations: [direct], vehicles: [] },
+    ]);
+    expect(merged.stations).toMatchObject([
+      { id: "station", isActive: false, availableVehicles: 0, capacity: 8 },
+    ]);
+  });
+
   it("does not merge the same native id across providers", () => {
     const merged = mergeMotisFirstInventory({ stations: [], vehicles: [vehicle()] }, [
       { stations: [], vehicles: [vehicle({ providerId: "competitor", id: "other" })] },

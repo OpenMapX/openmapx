@@ -590,10 +590,15 @@ export function mapMotisRentalSnapshot(
       ),
     )
     .filter((station): station is SharedMobilityStation => station !== null);
-  const vehicles = (response.vehicles ?? [])
-    .filter((vehicle) => !vehicle.isReserved && !vehicle.isDisabled)
-    .filter((vehicle) => !filters || filters.has(mapFormFactor(vehicle.formFactor)))
-    .map((vehicle) =>
+  const vehicles: SharedMobilityVehicle[] = [];
+  const unavailableVehicles: NonNullable<MotisRentalSnapshot["unavailableVehicles"]> = [];
+  for (const vehicle of response.vehicles ?? []) {
+    if (filters && !filters.has(mapFormFactor(vehicle.formFactor))) continue;
+    if (vehicle.isReserved || vehicle.isDisabled) {
+      unavailableVehicles.push({ systemId: vehicle.providerId, nativeId: vehicle.id });
+      continue;
+    }
+    vehicles.push(
       mapVehicle(
         vehicle,
         providerById.get(vehicle.providerId),
@@ -602,6 +607,7 @@ export function mapMotisRentalSnapshot(
         sourceByProvider,
       ),
     );
+  }
   const zones = (response.zones ?? [])
     .flatMap((zone) => {
       const provider = providerById.get(zone.providerId);
@@ -631,6 +637,7 @@ export function mapMotisRentalSnapshot(
     vehicles: vehicles.map((item) =>
       capture({ ...item, sources: sourceIds(item.sources) }, item.sources),
     ),
+    ...(unavailableVehicles.length ? { unavailableVehicles } : {}),
     zones: zones.map((item) => capture(item, [item.sourceId])),
     completeness: {
       providers: true,
