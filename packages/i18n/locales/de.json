@@ -189,7 +189,6 @@
     "rsClear": "Löschen",
     "rsAdd": "Hinzufügen",
     "rsCancel": "Abbrechen",
-    "rsDetour": "+{minutes} Min. Umweg",
     "rsDetourNetwork": "+{minutes} Min. über das Straßennetz",
     "rsDetourApproximate": "Etwa +{minutes} Min. · Luftlinien-Schätzung",
     "rsDetourChecking": "Umweg über das Straßennetz wird geprüft…",

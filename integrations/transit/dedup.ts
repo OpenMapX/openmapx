@@ -97,24 +97,6 @@ export function normalizeShortName(name: string): string {
 // Timestamp normalisation
 
 /**
- * Normalise a departure timestamp to a canonical UTC ISO string for use in dedup keys.
- *
- * Different providers return the same moment in different formats:
- *   DB/HAFAS:   "2024-03-10T13:38:00.000+01:00"  (local time with offset)
- *   Transitous: "2024-03-10T12:38:00Z"            (UTC)
- *
- * String comparison of these would fail even though they represent the same instant.
- * Parsing via Date and re-serialising to ISO produces a canonical "...Z" string for both.
- */
-export function normalizeTimestamp(ts: string): string {
-  try {
-    return new Date(ts).toISOString();
-  } catch {
-    return ts; // if unparseable, fall back to original to avoid dropping the entry
-  }
-}
-
-/**
  * Return two adjacent 2-minute bucket keys for a timestamp.
  * This eliminates boundary issues: 22:41 produces buckets [22:40, 22:42]
  * and 22:42 also produces [22:42, 22:40], so they share the 22:40 bucket
