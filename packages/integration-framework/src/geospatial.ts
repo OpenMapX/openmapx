@@ -150,8 +150,10 @@ export function clampViewportBoundingBox(
     west = -180;
     east = 180;
   } else {
-    west = wrapLongitude(Math.min(rawWest, rawEast));
-    east = wrapLongitude(Math.max(rawWest, rawEast));
+    // West and east are ordered edges. Sorting a canonical crossing such
+    // as 170 to -170 would put the centre on the opposite side of Earth.
+    west = wrapLongitude(rawWest);
+    east = wrapLongitude(rawEast);
     if (west > east) {
       // Antimeridian crossing cannot be expressed as one west<east box; keep
       // the wider side so the dominant part of the viewport is still served.

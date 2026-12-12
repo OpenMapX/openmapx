@@ -108,6 +108,17 @@ describe("clampViewportBoundingBox", () => {
     expect((s + n) / 2).toBeCloseTo(0);
   });
 
+  it.each([
+    [170, -170],
+    [170, -160],
+    [165, -175],
+  ])("treats a crossing from %s to %s like the same unwrapped viewport", (west, east) => {
+    const box = { west, south: 0, east, north: 1 };
+    const clamped = clampViewportBoundingBox(box, limits);
+    expect(clamped).toEqual(clampViewportBoundingBox({ ...box, east: east + 360 }, limits));
+    expect(clamped?.some((value) => Math.abs(value) === 180)).toBe(true);
+  });
+
   it("wraps world-copy longitudes and keeps the wider side of an antimeridian crossing", () => {
     const box = clampViewportBoundingBox({ west: 170, south: -45, east: 200, north: -35 }, limits);
     expect(box).toEqual([-180, -45, -160, -35]);
