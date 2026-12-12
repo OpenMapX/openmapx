@@ -1272,8 +1272,7 @@ update_exit() {
   stop_registry_forwarder
   stop_loopback_registry
   docker rm --force "$registry_name" >/dev/null 2>&1 || true
-  (exit "$status")
-  on_exit
+  on_exit "$status"
 }
 
 update_main() {
@@ -1283,8 +1282,7 @@ update_main() {
     command -v "$tool" >/dev/null || fail "$tool is required"
   done
   docker info >/dev/null 2>&1 || fail "the Docker daemon is not reachable"
-  [[ ! -e "$env_file" ]] || fail "$env_file already exists; this check only runs on a fresh checkout"
-  [[ -z "$(project_containers)" ]] || fail "the compose project '$project' already has containers"
+  require_fresh_project
 
   work="$(mktemp -d)"
   trap update_exit EXIT

@@ -1169,7 +1169,10 @@ describe("install smoke script behaviour", () => {
   }
 
   /** Stubs for the tools the script needs; docker records every call and answers as configured. */
-  function stubs(dir: string, answers: { containers?: string; volumes?: string }): string {
+  function stubs(
+    dir: string,
+    answers: { containers?: string; volumes?: string; failList?: string },
+  ): string {
     const bin = join(dir, "bin");
     mkdirSync(bin);
     const log = join(dir, "docker-calls.log");
@@ -1177,6 +1180,7 @@ describe("install smoke script behaviour", () => {
       join(bin, "docker"),
       `#!/bin/sh
 echo "$*" >> "${log}"
+[ "$1" != "${answers.failList ?? ""}" ] || exit 2
 case "$1 $2" in
   "ps --all") printf '%s' "${answers.containers ?? ""}" ;;
   "volume ls") printf '%s' "${answers.volumes ?? ""}" ;;
@@ -1191,17 +1195,39 @@ exit 0
   }
 
   function runScript(dir: string, bin: string) {
-    return spawnSync("bash", [join(dir, "scripts/ci/install-smoke.sh")], {
-      cwd: dir,
-      encoding: "utf8",
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, INSTALL_SMOKE_SKIP_BUILD: "1" },
-    });
+    // Stop before any trap is armed if the preconditions unexpectedly pass.
+    return spawnSync(
+      "bash",
+      ["-c", "source scripts/ci/install-smoke.sh; mktemp() { exit 9; }; main"],
+      {
+        cwd: dir,
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, INSTALL_SMOKE_SKIP_BUILD: "1" },
+      },
+    );
   }
 
   const dockerCalls = (dir: string) =>
     existsSync(join(dir, "docker-calls.log"))
       ? readFileSync(join(dir, "docker-calls.log"), "utf8").trim().split("\n")
       : [];
+
+  it.each(["backup", "error"])("refuses unsafe ignored inventory (%s) before cleanup", (kind) => {
+    const dir = tree();
+    const bin = stubs(dir, {});
+    if (kind === "backup") {
+      expect(spawnSync("git", ["init", "-q"], { cwd: dir }).status).toBe(0);
+      copyFileSync(join(root, ".gitignore"), join(dir, ".gitignore"));
+      mkdirSync(join(dir, "infra/docker/backups"));
+      writeFileSync(join(dir, "infra/docker/backups/archive"), "keep");
+    }
+    const result = runScript(dir, bin);
+    expect(result.stderr).toContain(
+      kind === "backup" ? "contains ignored files" : "cannot list ignored files",
+    );
+    expect(result.status).toBe(1);
+    expect(dockerCalls(dir).some((call) => call.startsWith("rm "))).toBe(false);
+  });
 
   it("refuses beside an existing .env and removes nothing", () => {
     const dir = tree();
@@ -1224,6 +1250,8 @@ exit 0
   });
 
   it.each([
+    ["failed container listing", { failList: "ps" }, "cannot list containers"],
+    ["failed volume listing", { failList: "volume" }, "cannot list volumes"],
     ["containers", { containers: "abc123" }, "already has containers"],
     ["volumes", { volumes: "openmapx_openmapx-pgdata" }, "already has volumes"],
   ])("refuses when the project already has %s and removes nothing", (_name, answers, message) => {
@@ -1234,8 +1262,8 @@ exit 0
 
     const result = runScript(dir, bin);
 
-    expect(result.status).toBe(1);
     expect(result.stderr).toContain(message);
+    expect(result.status).toBe(1);
     expect(existsSync(join(dir, "infra/docker/state/record"))).toBe(true);
     expect(dockerCalls(dir).filter((call) => /^(rm|network rm|volume rm)\b/.test(call))).toEqual(
       [],

@@ -701,7 +701,7 @@ rehearsal_destroy_old_instance() {
 
   step "Destroy the old instance"
   stop_registry_forwarder
-  reset_project
+  reset_compose_project
   sudo -n rm -rf -- "$old_dir"
   [[ -z "$(project_containers)" ]] || fail "containers of the old instance are left"
 
@@ -1008,7 +1008,7 @@ rehearsal_exit() {
   stop_registry_forwarder
   stop_loopback_registry
   docker rm --force "$registry_name" "$minio_name" >/dev/null 2>&1 || true
-  reset_project
+  reset_compose_project
   sudo -n rm -rf -- "$old_dir" "$new_dir" "$old_launcher" "$new_launcher" 2>/dev/null || true
   sudo -n userdel "$old_user" >/dev/null 2>&1 || true
   [[ -z "$work" ]] || rm -rf "$work"
@@ -1029,8 +1029,7 @@ rehearsal_main() {
     fail "RESTORE_REHEARSAL_EXTENSION_ROLE and RESTORE_REHEARSAL_EXTENSION_SCHEMA must be plain identifiers"
   docker info >/dev/null 2>&1 || fail "the Docker daemon is not reachable"
   sudo -n true || fail "password-less sudo is required"
-  [[ ! -e "$env_file" ]] || fail "$env_file already exists; this rehearsal only runs on a fresh checkout"
-  [[ -z "$(project_containers)" ]] || fail "the compose project '$project' already has containers"
+  require_fresh_project
   [[ ! -e "$old_dir" && ! -e "$new_dir" ]] || fail "$old_dir or $new_dir exists already"
   ! id "$old_user" >/dev/null 2>&1 || fail "the user $old_user exists already"
   [[ "$(id -u)" != "$old_uid" ]] || fail "this user has the old instance's uid $old_uid"

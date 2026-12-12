@@ -31,6 +31,29 @@ const workflow = parse(workflowText) as {
 };
 const script = readFileSync(resolve(root, "scripts/ci/update-smoke.sh"), "utf8");
 
+it("cleans up after an update failure and returns the original status", () => {
+  const result = spawnSync(
+    "bash",
+    [
+      "-c",
+      `
+    source scripts/ci/update-smoke.sh
+    dump_diagnostics() { :; }
+    stop_registry_forwarder() { :; }
+    stop_loopback_registry() { :; }
+    docker() { :; }
+    print_diagnostics() { :; }
+    reset_project() { echo cleaned; }
+    trap update_exit EXIT
+    exit 7
+  `,
+    ],
+    { cwd: root, encoding: "utf8" },
+  );
+  expect(result.status).toBe(7);
+  expect(result.stdout).toContain("cleaned");
+});
+
 const lifecycleCases = [
   "migration",
   "failing_migration",

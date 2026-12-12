@@ -102,7 +102,9 @@ install against images built from your checkout, run
 `scripts/ci/install-smoke.sh` on a Linux host with at least 8 GiB of memory for
 Docker. It builds the five application images, starts the default stack and
 removes the Compose project `openmapx` and the ignored files under `infra/docker`
-afterwards, so it refuses to run beside an existing deployment. CI runs it on
+afterwards. Use a disposable checkout and daemon. Install, update and restore
+checks refuse existing project containers or volumes, ignored files under
+`infra/docker` or incomplete inventory checks before enabling cleanup. CI runs it on
 main, nightly and on pull requests that touch the CLI, service rendering,
 `services/`, `infra/docker`, the operations agent or a Dockerfile. The nightly
 run also installs a store extension and runs the acceptance program its

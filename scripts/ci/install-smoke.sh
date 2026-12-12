@@ -104,20 +104,38 @@ project_containers() {
   docker ps --all --quiet --filter "label=com.docker.compose.project=$project"
 }
 
-# Removes the project's containers, networks and volumes, then the generated
-# files under infra/docker. A file a container created as root needs sudo.
-reset_project() {
+require_fresh_project() {
+  local containers volumes ignored
+  [[ ! -e "$env_file" ]] || fail "$env_file already exists; this check only runs on a fresh checkout"
+  containers="$(project_containers)" || fail "cannot list containers for $project"
+  [[ -z "$containers" ]] || fail "the compose project '$project' already has containers"
+  volumes="$(docker volume ls --quiet --filter "label=com.docker.compose.project=$project")" ||
+    fail "cannot list volumes for $project"
+  [[ -z "$volumes" ]] || fail "the compose project '$project' already has volumes; the check would delete them"
+  ignored="$(ignored_project_files 2>&1)" || fail "cannot list ignored files under $infra"
+  [[ -z "$ignored" ]] || fail "$infra contains ignored files or could not be fully inspected"
+}
+
+ignored_project_files() {
+  git ls-files --others --ignored --exclude-standard --directory -- "$infra"
+}
+
+reset_compose_project() {
   docker rm --force "$blocker" >/dev/null 2>&1 || true
   project_containers | xargs -r docker rm --force --volumes >/dev/null 2>&1 || true
   docker network ls --quiet --filter "label=com.docker.compose.project=$project" |
     xargs -r docker network rm >/dev/null 2>&1 || true
   docker volume ls --quiet --filter "label=com.docker.compose.project=$project" |
     xargs -r docker volume rm >/dev/null 2>&1 || true
+}
+
+reset_project() {
+  reset_compose_project
   local generated
   while IFS= read -r generated; do
     [[ -n "$generated" ]] || continue
     remove_generated "$generated"
-  done < <(git ls-files --others --ignored --exclude-standard --directory -- "$infra")
+  done < <(ignored_project_files)
 }
 
 # A path a container created as root cannot be removed by the deployment user:
@@ -171,7 +189,7 @@ print_diagnostics() {
 }
 
 on_exit() {
-  local status=$?
+  local status="${1:-$?}"
   trap - EXIT
   if ((status != 0)); then
     echo "Install smoke check failed during: $current_step" >&2
@@ -1523,10 +1541,7 @@ main() {
     command -v "$tool" >/dev/null || fail "$tool is required"
   done
   docker info >/dev/null 2>&1 || fail "the Docker daemon is not reachable"
-  [[ ! -e "$env_file" ]] || fail "$env_file already exists; this check only runs on a fresh checkout"
-  [[ -z "$(project_containers)" ]] || fail "the compose project '$project' already has containers"
-  [[ -z "$(docker volume ls --quiet --filter "label=com.docker.compose.project=$project")" ]] ||
-    fail "the compose project '$project' already has volumes; the check would delete them"
+  require_fresh_project
 
   work="$(mktemp -d)"
   trap on_exit EXIT
