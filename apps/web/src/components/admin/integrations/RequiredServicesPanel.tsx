@@ -78,57 +78,6 @@ function ServiceRequireRow({
   );
 }
 
-/**
- * A capability the platform orders across every enabled provider: there is no
- * binding to choose, and several providers are not an unresolved choice.
- */
-function PlatformOrderedRequireRow({ req }: { req: RequireEntry & { capability: string } }) {
-  const t = useTranslations("adminIntegrations");
-  return (
-    <Stack
-      direction={{ xs: "column", md: "row" }}
-      spacing={2}
-      sx={{
-        alignItems: { xs: "stretch", md: "center" },
-      }}
-    >
-      <Typography
-        variant="body2"
-        sx={{
-          fontFamily: "monospace",
-          minWidth: 180,
-        }}
-      >
-        {t("anyCapability", { capability: req.capability })}
-        {req.optional && (
-          <Typography
-            component="span"
-            variant="caption"
-            sx={{
-              color: "text.secondary",
-            }}
-          >
-            {" "}
-            {t("optional")}
-          </Typography>
-        )}
-      </Typography>
-      <Alert severity="info" sx={{ flex: 1, py: 0 }}>
-        <Stack sx={{ alignItems: "flex-start" }}>
-          <span>{t("platformOrderedCapability")}</span>
-          <Button
-            component={Link}
-            href="/admin/settings/map?field=osmQuery.primaryEngine"
-            size="small"
-          >
-            {t("openOsmQuerySettings")}
-          </Button>
-        </Stack>
-      </Alert>
-    </Stack>
-  );
-}
-
 function CapabilityRequireRow({
   req,
   services,
@@ -176,28 +125,45 @@ function CapabilityRequireRow({
           </Typography>
         )}
       </Typography>
-      <CapabilityBindingPicker
-        capability={req.capability}
-        providers={providers}
-        value={currentBinding}
-        onChange={onBind}
-        disabled={disabled}
-      />
-      <Stack>
-        <Typography variant="caption">
-          {t("savedBinding", { binding: currentBinding ?? t("bindingAutomatic") })}
-        </Typography>
-        <Typography variant="caption">
-          {t("activeBinding", { binding: activeServiceId ?? t("bindingUnresolved") })}
-        </Typography>
-        <Button size="small" disabled={disabled} onClick={() => onBind(currentBinding)}>
-          {t("applySavedBinding")}
-        </Button>
-      </Stack>
-      {providers.length === 0 && (
+      {isPlatformOrderedCapability(req.capability) ? (
         <Alert severity="info" sx={{ flex: 1, py: 0 }}>
-          {t("noInstalledServicesProvideThis")}
+          <Stack sx={{ alignItems: "flex-start" }}>
+            <span>{t("platformOrderedCapability")}</span>
+            <Button
+              component={Link}
+              href="/admin/settings/map?field=osmQuery.primaryEngine"
+              size="small"
+            >
+              {t("openOsmQuerySettings")}
+            </Button>
+          </Stack>
         </Alert>
+      ) : (
+        <>
+          <CapabilityBindingPicker
+            capability={req.capability}
+            providers={providers}
+            value={currentBinding}
+            onChange={onBind}
+            disabled={disabled}
+          />
+          <Stack>
+            <Typography variant="caption">
+              {t("savedBinding", { binding: currentBinding ?? t("bindingAutomatic") })}
+            </Typography>
+            <Typography variant="caption">
+              {t("activeBinding", { binding: activeServiceId ?? t("bindingUnresolved") })}
+            </Typography>
+            <Button size="small" disabled={disabled} onClick={() => onBind(currentBinding)}>
+              {t("applySavedBinding")}
+            </Button>
+          </Stack>
+          {providers.length === 0 && (
+            <Alert severity="info" sx={{ flex: 1, py: 0 }}>
+              {t("noInstalledServicesProvideThis")}
+            </Alert>
+          )}
+        </>
       )}
     </Stack>
   );
@@ -340,14 +306,6 @@ export function RequiredServicesPanel({
                   key={key}
                   req={r as RequireEntry & { service: string }}
                   services={services}
-                />
-              );
-            }
-            if (r.capability && isPlatformOrderedCapability(r.capability)) {
-              return (
-                <PlatformOrderedRequireRow
-                  key={key}
-                  req={r as RequireEntry & { capability: string }}
                 />
               );
             }

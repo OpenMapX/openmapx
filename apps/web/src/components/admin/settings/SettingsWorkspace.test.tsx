@@ -20,6 +20,7 @@ import {
   notificationsOverview,
 } from "../../../../e2e/admin-notifications-fixtures.mts";
 import { SettingsWorkspace } from "./SettingsWorkspace";
+import type { ResolvedSetting } from "./SystemSettings";
 
 vi.mock(
   "next/navigation",
@@ -35,6 +36,16 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
+function renderWorkspace(topic: Parameters<typeof SettingsWorkspace>[0]["topic"], locale = "en") {
+  render(
+    <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : de}>
+      <SettingsWorkspace topic={topic} />
+    </NextIntlClientProvider>,
+    { wrapper: createQueryWrapper() },
+  );
+}
+
 const groups = ["auth", "email", "map", "policy", "legal"].map((group) => ({
   id: group,
   label: group,
@@ -61,12 +72,7 @@ it.each([
     "fetch",
     vi.fn(async () => Response.json({ groups })),
   );
-  render(
-    <NextIntlClientProvider locale="en" messages={en}>
-      <SettingsWorkspace topic={topic} />
-    </NextIntlClientProvider>,
-    { wrapper: createQueryWrapper() },
-  );
+  renderWorkspace(topic);
   await screen.findByLabelText(`${group} field`);
   for (const other of groups.filter((entry) => entry.id !== group))
     expect(screen.queryByLabelText(`${other.id} field`)).toBeNull();
@@ -101,12 +107,7 @@ function renderNotifications(state: NotificationState, testStatus = 200) {
         : Response.json({ error: "Not found" }, { status: 404 });
     }),
   );
-  render(
-    <NextIntlClientProvider locale="en" messages={en}>
-      <SettingsWorkspace topic="notifications" />
-    </NextIntlClientProvider>,
-    { wrapper: createQueryWrapper() },
-  );
+  renderWorkspace("notifications");
   return requests;
 }
 
@@ -193,14 +194,39 @@ it("reveals and focuses an addressable setting", async () => {
     vi.fn(async () => Response.json({ groups })),
   );
   adminTestHistory.reset("/admin/settings/email?field=emailField");
-  render(
-    <NextIntlClientProvider locale="en" messages={en}>
-      <SettingsWorkspace topic="email" />
-    </NextIntlClientProvider>,
-    { wrapper: createQueryWrapper() },
-  );
+  renderWorkspace("email");
   await waitFor(() => expect(screen.getByLabelText("email field")).toHaveFocus());
 });
+
+const permission: ResolvedSetting = {
+  group: "map",
+  subgroup: "osmQuery",
+  key: "osmQuery.allowPublicOverpass",
+  label: "Permission",
+  type: "boolean",
+  value: true,
+  source: "default",
+  secret: false,
+  envOverride: false,
+};
+
+function renderOverpassSetting(locale: string, overrides: Partial<ResolvedSetting> = {}) {
+  const writes: unknown[] = [];
+  vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
+    const patch = init?.method === "PATCH";
+    if (patch) writes.push(JSON.parse(String(init.body)));
+    const setting = { ...permission, ...overrides };
+    if (writes.length) delete setting.dispatchSuspended;
+    return Response.json({
+      ...(patch ? { ok: true } : {}),
+      groups: groups.map((group) =>
+        group.id === "map" ? { ...group, settings: [setting, ...group.settings] } : group,
+      ),
+    });
+  });
+  renderWorkspace("map", locale);
+  return writes;
+}
 
 it.each([
   [
@@ -216,26 +242,7 @@ it.each([
 ] as const)(
   "explains public dispatch beside the %s map setting",
   async (locale, label, disclosure) => {
-    const setting = {
-      group: "map",
-      subgroup: "osmQuery",
-      key: "osmQuery.allowPublicOverpass",
-      label: "Server label",
-      type: "boolean",
-      value: true,
-      source: "default",
-      secret: false,
-      envOverride: false,
-    };
-    vi.stubGlobal("fetch", async () =>
-      Response.json({ groups: [{ id: "map", label: "Map", settings: [setting] }] }),
-    );
-    render(
-      <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : de}>
-        <SettingsWorkspace topic="map" />
-      </NextIntlClientProvider>,
-      { wrapper: createQueryWrapper() },
-    );
+    renderOverpassSetting(locale);
     const field = await screen.findByRole("switch", { name: label });
     expect(field).toBeChecked();
     expect(field).toHaveAccessibleDescription(disclosure);
@@ -249,47 +256,11 @@ it.each([
 ] as const)(
   "shows suspension and re-saves only the unchanged permission in %s",
   async (locale, action, warning) => {
-    const key = "osmQuery.allowPublicOverpass";
-    const writes: unknown[] = [];
-    vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
-      const patch = init?.method === "PATCH";
-      if (patch) writes.push(JSON.parse(String(init.body)));
-      const setting = {
-        group: "map",
-        subgroup: "osmQuery",
-        key,
-        label: "Permission",
-        type: "boolean",
-        value: true,
-        source: "database",
-        secret: false,
-        envOverride: false,
-        ...(writes.length ? {} : { dispatchSuspended: true }),
-      };
-      return Response.json({
-        ...(patch ? { ok: true } : {}),
-        groups: [
-          {
-            id: "map",
-            label: "Map",
-            settings: [
-              setting,
-              { ...setting, key: "another", label: "Another", dispatchSuspended: undefined },
-            ],
-          },
-        ],
-      });
-    });
-    render(
-      <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : de}>
-        <SettingsWorkspace topic="map" />
-      </NextIntlClientProvider>,
-      { wrapper: createQueryWrapper() },
-    );
-    expect((await screen.findAllByRole("switch"))[0]).toBeChecked();
+    const writes = renderOverpassSetting(locale, { source: "database", dispatchSuspended: true });
+    expect(await screen.findByRole("switch")).toBeChecked();
     expect(screen.getByText(warning)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: action }));
-    await waitFor(() => expect(writes).toEqual([{ [key]: true }]));
+    await waitFor(() => expect(writes).toEqual([{ [permission.key]: true }]));
     await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
     expect(screen.queryByRole("button", { name: action })).toBeNull();
   },
@@ -303,28 +274,12 @@ it.each([
 ] as const)(
   "explains suspension without a save prompt in %s (locked %s)",
   async (locale, locked, message) => {
-    const setting = {
-      group: "map",
-      subgroup: "osmQuery",
-      key: "osmQuery.allowPublicOverpass",
-      label: "Permission",
-      type: "boolean",
-      value: true,
+    renderOverpassSetting(locale, {
       source: locked ? "env" : "database",
-      secret: false,
       envOverride: locked,
       dispatchSuspended: true,
       ...(locked ? { envVar: "OSM_QUERY_ALLOW_PUBLIC_OVERPASS" } : { dispatchReadFailed: true }),
-    };
-    vi.stubGlobal("fetch", async () =>
-      Response.json({ groups: [{ id: "map", label: "Map", settings: [setting] }] }),
-    );
-    render(
-      <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : de}>
-        <SettingsWorkspace topic="map" />
-      </NextIntlClientProvider>,
-      { wrapper: createQueryWrapper() },
-    );
+    });
     expect(await screen.findByRole("switch")).toBeChecked();
     expect(screen.getByText(message)).toBeVisible();
     expect(screen.queryByText(/save.*again|speichere.*erneut|erneut speichern/i)).toBeNull();

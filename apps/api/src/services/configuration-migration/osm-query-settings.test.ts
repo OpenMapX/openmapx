@@ -100,21 +100,7 @@ const input = {
 
 it("refreshes committed OSM settings even when later host application fails", async () => {
   mocks.persist.mockRejectedValue(new Error("host apply failed after SQL commit"));
-  const ctx = {
-    checkpoint: vi.fn(async () => {}),
-    checkpointResult: {},
-    jobId: "job",
-    signal: new AbortController().signal,
-  } as unknown as JobContext;
-  await expect(
-    runConfigurationMigration(ctx, {
-      actorId: "actor",
-      operationKey: "operation",
-      previewId: "preview",
-      fingerprint: "fingerprint",
-      kind: "migration",
-    }),
-  ).rejects.toThrow("host apply failed");
+  await expect(runConfigurationMigration(jobContext(), input)).rejects.toThrow("host apply failed");
   expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
 });
 
