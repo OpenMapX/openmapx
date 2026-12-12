@@ -57,7 +57,7 @@ const INCIDENT = "test-incident-layer";
 
 const COLOR_EXPR = [
   "case",
-  ["==", ["get", "speed_ratio"], null],
+  ["any", ["==", ["get", "los"], "blocked"], ["==", ["get", "speed_ratio"], null]],
   [
     "match",
     ["get", "los"],

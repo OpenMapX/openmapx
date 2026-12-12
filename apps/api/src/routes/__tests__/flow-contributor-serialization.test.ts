@@ -4,7 +4,7 @@ import type { HostIntegrationContext } from "@openmapx/integration-framework";
 import Fastify, { type HTTPMethods, type RouteHandlerMethod } from "fastify";
 import { expect, it } from "vitest";
 
-it("preserves field receipts through real GeoJSON and projected-route HTTP serialization", async () => {
+it.each(["queuing", "blocked"] as const)("serializes %s flow and receipts", async (los) => {
   const captured = {
     sourceId: "measurement-a",
     name: "Captured publisher",
@@ -29,7 +29,7 @@ it("preserves field receipts through real GeoJSON and projected-route HTTP seria
       id: "s1",
       geometry: { type: "LineString", coordinates: geometry },
       speedRatio: 0.4,
-      los: "queuing",
+      los,
       confidence: "measured",
       direction: "f",
       source: "flow-provider",
@@ -82,6 +82,7 @@ it("preserves field receipts through real GeoJSON and projected-route HTTP seria
     expect(response.statusCode).toBe(200);
     const features = response.json().features;
     expect(features).toHaveLength(2);
+    expect(features[0].properties.los).toBe(los);
     expect(features[0].properties.fieldContributors).toEqual(primaryFields);
     expect(features[1].properties.fieldContributors).toEqual(secondaryFields);
     const route = await app.inject({
@@ -90,7 +91,7 @@ it("preserves field receipts through real GeoJSON and projected-route HTTP seria
       payload: { routes: [{ id: "selected", geometry }] },
     });
     expect(route.statusCode).toBe(200);
-    expect(route.json().routes[0].spans.length).toBeGreaterThan(0);
+    expect(route.json().routes[0].spans).toMatchObject([{ los }]);
     expect(route.json().routes[0].spans[0].fieldContributors).toEqual(primaryFields);
   } finally {
     await app.close();

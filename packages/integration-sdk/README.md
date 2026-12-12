@@ -14,4 +14,6 @@ Use the root entry point for context and registration contracts, domain subpaths
 
 Throw `ProviderDeclinedError` from `@openmapx/integration-sdk/errors` when a provider cannot answer a request. Reasons are `no-coverage` (outside its coverage), `no-data` (inside coverage, but the source publishes none of the requested data), `unsupported` (unsupported mode or option), and `unavailable` (required service missing). The chain tries the next provider. The first three use the observable, non-counted `input` health outcome; `unavailable` counts as a connection failure. Missing measurements are never replaced with fabricated values.
 
+Road conditions providers can return `RoadFlowSegment` from `@openmapx/integration-sdk/road` with `los` set to `free_flow`, `heavy`, `queuing`, `stationary`, `blocked` or `unknown`. Use `blocked` only when the source reports a road closed to traffic. Use `stationary` for a stopped queue. A closure outranks a queue when both cover the same stretch of a route.
+
 Apache-2.0.

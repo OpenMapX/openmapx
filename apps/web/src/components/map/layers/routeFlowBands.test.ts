@@ -395,6 +395,22 @@ describe("indexed route work", () => {
 describe("rendered band contributor snapshots", () => {
   const a = { sourceId: "a", name: "Ratio A" };
   const b = { sourceId: "b", name: "LOS B" };
+  it("credits the closure report even when a speed ratio is present", () => {
+    const band = {
+      ...span(100, 500, "blocked"),
+      speedRatio: 1,
+      fieldContributors: { ratio: [a], los: [b] },
+    };
+    const current = buildCurrentSpanFeatures(
+      { id: "r0", geometry: ROUTE, variant: "active" },
+      [band],
+      250,
+    );
+    expect(nth(current, 0).properties).toMatchObject({
+      los: "blocked",
+      _mapAttributions: JSON.stringify([b]),
+    });
+  });
   it("captures only the color field on static, alternate and current bands", () => {
     const bands = [
       { ...span(100, 500), speedRatio: 0.5, fieldContributors: { ratio: [a], los: [b] } },

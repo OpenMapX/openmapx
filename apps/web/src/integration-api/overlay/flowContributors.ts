@@ -17,7 +17,10 @@ function displayedFields(
 ): string[] {
   const displayed = ["geometry"];
   if (presentation === "color") {
-    displayed.push(present(properties.speed_ratio) ? "ratio" : "los", "confidence");
+    displayed.push(
+      properties.los !== "blocked" && present(properties.speed_ratio) ? "ratio" : "los",
+      "confidence",
+    );
   } else if (presentation === "popup") {
     for (const [property, field] of [
       ["current_kph", "speed"],
