@@ -369,9 +369,21 @@ describe("aggregateRoadFlow", () => {
         flowProvider("p", async () => [
           seg({ id: "1:f", source: "ndw" }),
           seg({ id: "2:f", source: "greyfeed" }),
+          seg({
+            id: "3:f",
+            source: "road-conditions-openconditions",
+            currentSpeedKph: 35,
+            fieldContributors: {
+              geometry: [{ sourceId: "ndw", name: "NDW" }],
+              currentSpeedKph: [
+                { sourceId: "ndw", name: "NDW" },
+                { sourceId: "de-bw-autobahn-flow", name: "Autobahn" },
+              ],
+            },
+          }),
         ]),
       ],
-      { disallowed: ["greyfeed"] },
+      { disallowed: ["greyfeed", "de-bw-autobahn-flow"] },
     );
     const out = await aggregateRoadFlow(ctx, BBOX);
     expect(out.map((s) => s.id)).toEqual(["1:f"]);

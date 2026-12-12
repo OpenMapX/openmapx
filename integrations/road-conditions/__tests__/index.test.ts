@@ -140,6 +140,7 @@ function flowSegment(
  * and per-route failure isolation.
  */
 function flowRouteHarness(opts?: {
+  disallowed?: Set<string>;
   providers?: RoadConditionsProvider[];
   withCache?: <T>(key: string, ttl: number, fn: () => Promise<T>) => Promise<T>;
 }) {
@@ -152,6 +153,7 @@ function flowRouteHarness(opts?: {
     registerRoute(_method: string, path: string, handler: Handler) {
       routes.set(path, handler);
     },
+    getDisallowedSourceIds: async () => opts?.disallowed ?? new Set(),
     cache: {
       withCache:
         opts?.withCache ?? (async <T>(_key: string, _ttl: number, fn: () => Promise<T>) => fn()),
@@ -164,11 +166,11 @@ function flowRouteHarness(opts?: {
   setup(ctx);
 
   return {
-    async post(body: unknown) {
+    async post(body: unknown, path = "/flow-along-route") {
       let status = 200;
       let resBody: unknown;
-      await handlerFor(routes, "/flow-along-route")(
-        { query: {}, body },
+      await handlerFor(routes, path)(
+        { query: { bbox: "7,49,9,51" }, body },
         {
           status: (code) => {
             status = code;
@@ -398,6 +400,54 @@ describe("GET /events reply cap", () => {
   });
 });
 
+it.each(["/flow", "/flow-along-route"])(
+  "applies changed contributor exclusions to cached %s",
+  async (path) => {
+    const disallowed = new Set<string>();
+    const cache = new Map<string, unknown>();
+    const source = "road-conditions-openconditions";
+    const harness = flowRouteHarness({
+      disallowed,
+      providers: [
+        flowProvider(source, async () => [
+          flowSegment({
+            id: "jam",
+            source,
+            currentSpeedKph: 35,
+            fieldContributors: {
+              currentSpeedKph: [{ sourceId: "de-bw-autobahn-flow", name: "Autobahn" }],
+            },
+          }),
+        ]),
+      ],
+      async withCache<T>(key: string, _ttl: number, fn: () => Promise<T>) {
+        if (!cache.has(key)) cache.set(key, await fn());
+        return cache.get(key) as T;
+      },
+    });
+    const request = {
+      routes: [
+        {
+          id: "r0",
+          geometry: [
+            [8, 50],
+            [8, 50.01],
+          ],
+        },
+      ],
+    };
+    const empty =
+      path === "/flow"
+        ? { type: "FeatureCollection", features: [] }
+        : { routes: [{ id: "r0", spans: [] }] };
+    const first = await harness.post(request, path);
+    expect(first.status).toBe(200);
+    expect(first.body).not.toEqual(empty);
+    disallowed.add("de-bw-autobahn-flow");
+    expect((await harness.post(request, path)).body).toEqual(empty);
+  },
+);
+
 describe("POST /flow-along-route", () => {
   it("rejects a malformed body with 400", async () => {
     const harness = flowRouteHarness();
@@ -490,7 +540,7 @@ describe("POST /flow-along-route", () => {
     // Simulate a failure that has nothing to do with any provider (e.g. a
     // cache backend error) for r0's cache key specifically, so a pass on r1
     // in the same request proves the failure is scoped to one route.
-    const failingKey = `conditions:query:flowroute:v2:${routeFingerprint(r0Geometry)}`;
+    const failingKey = `conditions:query:flowroute:v3:[]:${routeFingerprint(r0Geometry)}`;
     let failuresInjected = 0;
     const harness = flowRouteHarness({
       providers: [

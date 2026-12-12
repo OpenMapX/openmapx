@@ -740,6 +740,10 @@ has nothing to gate, so they serve nothing:
   sends when OpenConditions reports incomplete coverage or the read stops at
   its station cap.
 
+For JSON road flow and flow along a route, the host omits a segment if its
+source or any field contributor is excluded. Both caches use the policy
+revision, so a change applies even to a recently requested area or route.
+
 After the first list, a feed record whose source is not listed is left out.
 This also holds for a feed a later refresh drops. Crowd and federated road
 reports are not catalogue feeds and pass. Fuel credits that a record carries
