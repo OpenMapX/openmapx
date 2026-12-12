@@ -27,6 +27,7 @@ import {
   dataSubjectRequestNotification,
   dataSubjectRequestPreservation,
   dataSubjectRequestTask,
+  user,
 } from "../db/schema.js";
 import { isUniqueViolation } from "../db/unique-violation.js";
 import { adminRecipients } from "../services/admin-recipients.js";
@@ -281,10 +282,24 @@ export class PrivacyRequestService {
             return;
           }
         }
+        let preservationUserId: string | null = null;
+        if (
+          !parsed.userId &&
+          locatorType === "user_id" &&
+          parsed.subject?.accountState !== "deleted"
+        ) {
+          const [account] = await tx
+            .select({ id: user.id })
+            .from(user)
+            .where(eq(user.id, locatorValue))
+            .for("key share");
+          preservationUserId = account?.id ?? null;
+        }
         const [created] = await tx
           .insert(dataSubjectRequest)
           .values({
             id: requestId,
+            preservationUserId,
             kind: parsed.kind,
             channel: parsed.channel,
             userId: parsed.userId,

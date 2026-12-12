@@ -193,6 +193,11 @@ logged as `Declared retention prune failed` and retried the next day.
 The API records receipt time, locale, time zone, request type and a response
 deadline. A request creates its case, the operator-held source tasks and
 retention holds that keep matching source rows until the case closes.
+An exact account ID supplied for assisted intake can hold records without giving
+the account access to the case or notifying it. Deleted accounts stay unlinked.
+If an open case names a non-deleted account by ID but has no matching reference,
+pruning conservatively keeps all rows within its source and time limits and
+pauses closed-case cleanup until resolution.
 Short-lived categories, such as sign-in verifications, sessions and rate-limit
 controls, may expire under their own retention between the request and the
 export; the response report names them.

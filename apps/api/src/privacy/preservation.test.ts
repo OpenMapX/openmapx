@@ -66,6 +66,8 @@ describe("privacy preservation", () => {
     expect(query.sql).toContain('source_cutoff_at >= "created_at"');
     expect(query.sql).toContain('user_id = "actor_id"');
     expect(query.sql).toContain('user_id = "target_id"');
+    expect(query.sql).toContain('preservation_request.preservation_user_id = "actor_id"');
+    expect(query.sql).toContain("preservation_request.locator_type = 'user_id'");
     expect(query.params).toEqual(["admin-audit-attribution"]);
   });
 

@@ -83,6 +83,10 @@ export const dataSubjectRequest = pgTable(
     kind: text("kind").$type<RequestKind>().notNull(),
     channel: text("channel").$type<RequestChannel>().notNull(),
     userId: text("user_id"),
+    // Retention only. Never grants account access or selects notification recipients.
+    preservationUserId: text("preservation_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
     actorUserId: text("actor_user_id"),
     /** The acting session's id as recorded text. Backups leave sessions out,
      * so it has no foreign key and outlives the session it names. */

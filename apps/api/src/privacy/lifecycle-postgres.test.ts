@@ -7,8 +7,10 @@ import {
   dataSubjectRequestNotification,
   dataSubjectRequestPreservation,
   dataSubjectRequestTask,
+  shareLink,
   user,
 } from "../db/schema.js";
+import { pruneDeclaredRetention } from "../services/declared-retention.js";
 import { createMigratedPostgresFixture } from "../test/postgres-fixture.js";
 import { SUBJECT_DATA_CATALOGUE } from "./catalogue.js";
 import { runPrivacyDatabaseCleanup } from "./cleanup.js";
@@ -210,6 +212,40 @@ suite("privacy request lifecycle on PostgreSQL", () => {
     });
     expect(request.userId).toBeNull();
     expect(service().subjectUserId(request)).toBe(userId);
+    expect(request.preservationUserId).toBe(userId);
+    expect(await service().listForUser(userId)).toEqual([]);
+    const id = randomUUID();
+    await fixture.db.insert(shareLink).values({
+      id,
+      userId,
+      tokenHash: randomUUID(),
+      targetType: "list",
+      targetId: randomUUID(),
+      mode: "snapshot",
+      label: "Places",
+      snapshot: { name: "Places", icon: null, places: [] },
+      snapshotVersion: 1,
+      createdAt: new Date(0),
+      expiresAt: new Date(1),
+    });
+    const prune = async () => {
+      await pruneDeclaredRetention({
+        database: fixture.db,
+        offlinePrincipalKey: async () => undefined,
+      });
+      return fixture.db.select().from(shareLink).where(eq(shareLink.id, id));
+    };
+    expect(await prune()).toHaveLength(1);
+    await fixture.db
+      .update(dataSubjectRequest)
+      .set({ preservationUserId: null })
+      .where(eq(dataSubjectRequest.id, request.id));
+    expect(await prune()).toHaveLength(1);
+    await fixture.db
+      .update(dataSubjectRequestPreservation)
+      .set({ status: "released", releasedAt: now })
+      .where(eq(dataSubjectRequestPreservation.requestId, request.id));
+    expect(await prune()).toHaveLength(0);
   });
 
   it("keeps a downloaded self-service request in progress until every operator-held source is resolved", async () => {

@@ -1,0 +1,2 @@
+ALTER TABLE "data_subject_request" ADD COLUMN "preservation_user_id" text;--> statement-breakpoint
+ALTER TABLE "data_subject_request" ADD CONSTRAINT "data_subject_request_preservation_user_id_user_id_fk" FOREIGN KEY ("preservation_user_id") REFERENCES "public"."user"("id") ON DELETE set null ON UPDATE no action;
