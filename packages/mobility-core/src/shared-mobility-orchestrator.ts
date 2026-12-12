@@ -1,6 +1,5 @@
-import { contributionState, retainContributions } from "./contribution-merge.js";
 import { withContributors } from "./contributors.js";
-import { dedupStations } from "./dedup.js";
+import { dedupStations, dedupVehicles } from "./dedup.js";
 import type { MotisRentalsClient } from "./motis-rentals.js";
 import type { Attribution } from "./types/attribution.js";
 import type { BoundingBox } from "./types/geometry.js";
@@ -61,79 +60,6 @@ export function getSharedMobilityOperationsState(): {
   };
 }
 
-function canonicalStationIdentity(station: SharedMobilityStation): string | null {
-  const provider = station.providerId ?? station.systemId;
-  const native = station.nativeId;
-  return provider && native ? `${provider}\0${native}` : null;
-}
-
-function canonicalVehicleIdentity(vehicle: SharedMobilityVehicle): string | null {
-  const provider = vehicle.providerId ?? vehicle.systemId;
-  const native = vehicle.nativeId;
-  return provider && native ? `${provider}\0${native}` : null;
-}
-
-const STATION_METADATA_FIELDS = [
-  "capacity",
-  "address",
-  "crossStreet",
-  "branding",
-  "rentalApps",
-  "rentalUris",
-  "website",
-  "vehicleTypeDetails",
-  "vehicleClassNames",
-  "pricingSummary",
-  "pricingDetails",
-] as const;
-const VEHICLE_METADATA_FIELDS = [
-  "batteryLevel",
-  "rangeMeters",
-  "branding",
-  "rentalApps",
-  "rentalUris",
-  "vehicleImageUrl",
-  "vehicleIconUrl",
-  "vehicleIconUrlDark",
-] as const;
-
-function fillStationMetadata(
-  authoritative: SharedMobilityStation,
-  enrichment: SharedMobilityStation,
-): void {
-  const before = contributionState(authoritative, STATION_METADATA_FIELDS);
-  authoritative.capacity ??= enrichment.capacity;
-  authoritative.address ??= enrichment.address;
-  authoritative.crossStreet ??= enrichment.crossStreet;
-  authoritative.branding ??= enrichment.branding;
-  authoritative.rentalApps ??= enrichment.rentalApps;
-  authoritative.rentalUris ??= enrichment.rentalUris;
-  authoritative.website ??= enrichment.website;
-  authoritative.vehicleTypeDetails ??= enrichment.vehicleTypeDetails;
-  authoritative.vehicleClassNames ??= enrichment.vehicleClassNames;
-  authoritative.pricingSummary ??= enrichment.pricingSummary;
-  authoritative.pricingDetails ??= enrichment.pricingDetails;
-  if (contributionState(authoritative, STATION_METADATA_FIELDS) !== before)
-    retainContributions(authoritative, enrichment);
-}
-
-function fillVehicleMetadata(
-  authoritative: SharedMobilityVehicle,
-  enrichment: SharedMobilityVehicle,
-): void {
-  const before = contributionState(authoritative, VEHICLE_METADATA_FIELDS);
-  authoritative.batteryLevel ??= enrichment.batteryLevel;
-  authoritative.rangeMeters ??= enrichment.rangeMeters;
-  authoritative.branding ??= enrichment.branding;
-  authoritative.rentalApps ??= enrichment.rentalApps;
-  authoritative.rentalUris ??= enrichment.rentalUris;
-  authoritative.vehicleImageUrl ??= enrichment.vehicleImageUrl;
-  authoritative.vehicleIconUrl ??= enrichment.vehicleIconUrl;
-  authoritative.vehicleIconUrlDark ??= enrichment.vehicleIconUrlDark;
-  if (contributionState(authoritative, VEHICLE_METADATA_FIELDS) !== before)
-    retainContributions(authoritative, enrichment);
-}
-
 /**
  * Merge direct metadata into MOTIS inventory without allowing stale direct
  * operational state to replace MOTIS coordinates, availability, status,
@@ -143,37 +69,13 @@ export function mergeMotisFirstInventory(
   motis: SharedMobilityInventory,
   supplements: SharedMobilityInventory[],
 ): SharedMobilityInventory {
-  const stations = motis.stations.map((station) => structuredClone(station));
-  const vehicles = motis.vehicles.map((vehicle) => structuredClone(vehicle));
-  const stationByIdentity = new Map(
-    stations
-      .map((station) => [canonicalStationIdentity(station), station] as const)
-      .filter((entry): entry is [string, SharedMobilityStation] => entry[0] !== null),
-  );
-  const vehicleByIdentity = new Map(
-    vehicles
-      .map((vehicle) => [canonicalVehicleIdentity(vehicle), vehicle] as const)
-      .filter((entry): entry is [string, SharedMobilityVehicle] => entry[0] !== null),
-  );
-
-  for (const supplement of supplements) {
-    for (const station of supplement.stations) {
-      const identity = canonicalStationIdentity(station);
-      const match = identity ? stationByIdentity.get(identity) : undefined;
-      if (match) fillStationMetadata(match, station);
-      else stations.push(station);
-    }
-    for (const vehicle of supplement.vehicles) {
-      const identity = canonicalVehicleIdentity(vehicle);
-      const match = identity ? vehicleByIdentity.get(identity) : undefined;
-      if (match) fillVehicleMetadata(match, vehicle);
-      else vehicles.push(vehicle);
-    }
-  }
-
-  // Station spatial fallback remains provider-scoped in dedupStations. Vehicle
-  // merging above is exact identity only and never spatial.
-  return { stations: dedupStations(stations), vehicles };
+  // Both the snapshot and the adapter results can be cache-owned. Deduplication
+  // and subsequent Entur enrichment may write to any retained record.
+  const inventories = [motis, ...supplements];
+  const stations = structuredClone(inventories.flatMap((item) => item.stations));
+  const vehicles = structuredClone(inventories.flatMap((item) => item.vehicles));
+  const authoritative = new Set(stations.slice(0, motis.stations.length));
+  return { stations: dedupStations(stations, authoritative), vehicles: dedupVehicles(vehicles) };
 }
 
 function inventory(snapshot: MotisRentalSnapshot | null): SharedMobilityInventory {

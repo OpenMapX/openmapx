@@ -1,12 +1,6 @@
 import { contributionState, retainContributions } from "./contribution-merge.js";
-/**
- * Coordinate-based deduplication for shared mobility results.
- * Two stations within ~11m are considered duplicates (primary check).
- * A secondary fuzzy check catches near-misses: within 50m + name similarity > 0.6.
- */
-
 import { diceSimilarity, haversineMeters } from "./geo.js";
-import { DEDUP } from "./policy.js";
+import { STATION_DEDUP } from "./policy.js";
 import type {
   PricingDetail,
   SharedMobilityStation,
@@ -14,12 +8,54 @@ import type {
   VehicleTypeDetail,
 } from "./types/shared-mobility.js";
 
-/**
- * Round to 4 decimal places (~11m precision). Matches
- * `DEDUP.STATION_RADIUS_M` (the canonical station-match radius).
- */
-function coordKey(lng: number, lat: number): string {
-  return `${lng.toFixed(4)},${lat.toFixed(4)}`;
+type Rental = SharedMobilityStation | SharedMobilityVehicle;
+
+// MOTIS wraps providerId with its serving origin. The raw systemId is
+// the common namespace with GBFS. Never infer identity from display IDs.
+function rentalScope(record: Rental): string | undefined {
+  const scope = record.systemId || record.providerId;
+  return typeof scope === "string" && scope.trim() ? scope : undefined;
+}
+
+function rentalIdentity(record: Rental): string | undefined {
+  const scope = rentalScope(record);
+  return scope && typeof record.nativeId === "string" && record.nativeId.trim()
+    ? JSON.stringify([scope, record.nativeId])
+    : undefined;
+}
+
+const STATION_METADATA_FIELDS = [
+  "capacity",
+  "address",
+  "crossStreet",
+  "branding",
+  "rentalApps",
+  "rentalUris",
+  "website",
+  "vehicleTypeDetails",
+  "vehicleClassNames",
+  "pricingSummary",
+  "pricingDetails",
+] as const;
+const VEHICLE_METADATA_FIELDS = [
+  "batteryLevel",
+  "rangeMeters",
+  "branding",
+  "rentalApps",
+  "rentalUris",
+  "vehicleImageUrl",
+  "vehicleIconUrl",
+  "vehicleIconUrlDark",
+] as const;
+
+function fillMetadata<T extends Rental>(
+  kept: T,
+  incoming: T,
+  fields: readonly (keyof T & string)[],
+): void {
+  const before = contributionState(kept, fields);
+  for (const field of fields) kept[field] ??= incoming[field];
+  if (contributionState(kept, fields) !== before) retainContributions(kept, incoming);
 }
 
 function mergeUnique<T>(
@@ -182,142 +218,74 @@ function mergeStation(existing: SharedMobilityStation, incoming: SharedMobilityS
   }
 }
 
+/** Legacy station feeds without system or provider IDs can still match within a source. */
+function spatialScope(station: SharedMobilityStation): string {
+  const scope = rentalScope(station);
+  return scope ? `system:${scope}` : `sources:${JSON.stringify([...station.sources].sort())}`;
+}
+
 /**
- * Dedup stations by coordinates, with a secondary fuzzy name+distance check.
- * First-seen wins (priority order in input).
+ * Match exact identities first, then a scoped coordinate grid or a nearby
+ * station with a similar name. Only metadata can supplement a MOTIS station.
  */
-export function dedupStations(stations: SharedMobilityStation[]): SharedMobilityStation[] {
+export function dedupStations(
+  stations: SharedMobilityStation[],
+  authoritative?: ReadonlySet<SharedMobilityStation>,
+): SharedMobilityStation[] {
+  const byScope = new Map<string, SharedMobilityStation[]>();
   const byCoordKey = new Map<string, SharedMobilityStation>();
   const byIdentity = new Map<string, SharedMobilityStation>();
   const result: SharedMobilityStation[] = [];
 
-  for (const s of stations) {
-    const scope = s.systemId ?? s.providerId ?? [...s.sources].sort().join("+");
-    const nativeId = s.nativeId;
-    const identity = nativeId ? `${scope}\0${nativeId}` : undefined;
-    const identityMatch = identity ? byIdentity.get(identity) : undefined;
-    if (identityMatch) {
-      mergeStation(identityMatch, s);
-      continue;
-    }
-    const key = `${scope}\0${coordKey(s.coordinates[0], s.coordinates[1])}`;
-    const exactMatch = byCoordKey.get(key);
-    if (exactMatch) {
-      mergeStation(exactMatch, s);
-      if (identity) byIdentity.set(identity, exactMatch);
-      continue;
-    }
+  for (const station of stations) {
+    const identity = rentalIdentity(station);
+    const scope = spatialScope(station);
+    const candidates = byScope.get(scope) ?? [];
+    const [lng, lat] = station.coordinates;
+    const key = JSON.stringify([
+      scope,
+      lng.toFixed(STATION_DEDUP.GRID_DECIMALS),
+      lat.toFixed(STATION_DEDUP.GRID_DECIMALS),
+    ]);
+    const match =
+      (identity ? byIdentity.get(identity) : undefined) ??
+      byCoordKey.get(key) ??
+      candidates.find((existing) => {
+        const dist = haversineMeters(lat, lng, existing.coordinates[1], existing.coordinates[0]);
+        if (dist > STATION_DEDUP.FUZZY_RADIUS_M) return false;
+        const nameA = station.name.toLowerCase().trim();
+        const nameB = existing.name.toLowerCase().trim();
+        return diceSimilarity(nameA, nameB) > STATION_DEDUP.NAME_SIMILARITY_MIN;
+      });
 
-    const fuzzyMatch = result.find((existing) => {
-      const existingScope =
-        existing.systemId ?? existing.providerId ?? [...existing.sources].sort().join("+");
-      if (existingScope !== scope) return false;
-      const dist = haversineMeters(
-        s.coordinates[1],
-        s.coordinates[0],
-        existing.coordinates[1],
-        existing.coordinates[0],
-      );
-      if (dist > DEDUP.STOP_RADIUS_M) return false;
-      const nameA = s.name.toLowerCase().trim();
-      const nameB = existing.name.toLowerCase().trim();
-      return diceSimilarity(nameA, nameB) > DEDUP.NAME_SIMILARITY_MIN;
-    });
-
-    if (fuzzyMatch) {
-      mergeStation(fuzzyMatch, s);
-      if (identity) byIdentity.set(identity, fuzzyMatch);
-      continue;
+    if (match) {
+      if (authoritative?.has(match)) fillMetadata(match, station, STATION_METADATA_FIELDS);
+      else mergeStation(match, station);
+    } else {
+      candidates.push(station);
+      byScope.set(scope, candidates);
+      byCoordKey.set(key, station);
+      result.push(station);
     }
-
-    byCoordKey.set(key, s);
-    if (identity) byIdentity.set(identity, s);
-    result.push(s);
+    if (identity) byIdentity.set(identity, match ?? station);
   }
 
   return result;
 }
 
-/**
- * Aggregator sources that re-publish GBFS data (Transitous indexes GBFS feeds directly,
- * NRW Mobidrom bundles operator feeds).
- * Vehicles from these sources are dropped when a direct-source vehicle with the same ID exists.
- */
-const AGGREGATOR_SOURCES = new Set(["transitous", "motis", "de-nw-mobidrom-scooter"]);
-
-function isAggregator(vehicle: SharedMobilityVehicle): boolean {
-  if (vehicle.servingOrigin === "motis-local" || vehicle.servingOrigin === "transitous")
-    return true;
-  return vehicle.sources.length > 0 && vehicle.sources.every((s) => AGGREGATOR_SOURCES.has(s));
-}
-
-/**
- * Extract the operator-assigned raw vehicle ID from a namespaced vehicle ID.
- *   "gbfs/dott-berlin/2850b11e-…"  →  "2850b11e-…"
- *   "transitous/dott/vehicle/abc"   →  "abc"
- *   "felyx/abc123"                 →  "abc123"
- */
-function extractRawId(id: string): string {
-  const slashIdx = id.lastIndexOf("/");
-  if (slashIdx >= 0) return id.slice(slashIdx + 1);
-  return id;
-}
-
-function canonicalVehicleIdentity(vehicle: SharedMobilityVehicle): string {
-  const provider = vehicle.systemId ?? vehicle.providerId ?? [...vehicle.sources].sort().join("+");
-  const native = vehicle.nativeId ?? extractRawId(vehicle.id);
-  return `${provider}\0${native}`;
-}
-
-/**
- * Dedup free-floating vehicles across data sources using exact vehicle ID matching.
- *
- * Transitous re-publishes GBFS data and passes through the operator's original vehicle
- * IDs unchanged, so their provider and native ID match the direct feed for the
- * same physical vehicle.
- *
- * Two-pass strategy — dedup is strictly inter-source, never intra-source:
- *
- *   Pass 1 — direct-source vehicles (GBFS, Felyx, …): all kept, indexed by raw ID.
- *   Two GBFS scooters are never compared against each other.
- *
- *   Pass 2 — aggregator vehicles (Transitous/MOTIS): looked up by raw ID against the
- *   direct-source index. On match, the aggregator's sources are merged into the
- *   direct-source vehicle for attribution and the aggregator entry is dropped. With no
- *   match, the aggregator vehicle is kept and indexed so subsequent aggregator vehicles
- *   with the same ID are also deduplicated.
- */
+/** First-seen operational state wins. Every exact match may fill missing metadata. */
 export function dedupVehicles(vehicles: SharedMobilityVehicle[]): SharedMobilityVehicle[] {
+  const byIdentity = new Map<string, SharedMobilityVehicle>();
   const result: SharedMobilityVehicle[] = [];
-  const directById = new Map<string, SharedMobilityVehicle>();
-  const keptAggById = new Map<string, SharedMobilityVehicle>();
-
-  // Pass 1: keep all direct-source vehicles, index by raw ID.
-  for (const v of vehicles) {
-    if (isAggregator(v)) continue;
-    result.push(v);
-    directById.set(canonicalVehicleIdentity(v), v);
-  }
-
-  // Pass 2: merge aggregator vehicles into their direct-source counterpart, or keep them.
-  for (const v of vehicles) {
-    if (!isAggregator(v)) continue;
-    const identity = canonicalVehicleIdentity(v);
-    const directMatch = directById.get(identity);
-    if (directMatch) {
-      if (directMatch.contributors === undefined && v.contributors === undefined)
-        directMatch.sources = mergeUnique(directMatch.sources, v.sources) ?? directMatch.sources;
-      continue;
-    }
-    const aggMatch = keptAggById.get(identity);
-    if (aggMatch) {
-      if (aggMatch.contributors === undefined && v.contributors === undefined)
-        aggMatch.sources = mergeUnique(aggMatch.sources, v.sources) ?? aggMatch.sources;
+  for (const vehicle of vehicles) {
+    const identity = rentalIdentity(vehicle);
+    const match = identity && byIdentity.get(identity);
+    if (match) {
+      fillMetadata(match, vehicle, VEHICLE_METADATA_FIELDS);
     } else {
-      result.push(v);
-      keptAggById.set(identity, v);
+      if (identity) byIdentity.set(identity, vehicle);
+      result.push(vehicle);
     }
   }
-
   return result;
 }
