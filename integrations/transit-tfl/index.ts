@@ -3,10 +3,16 @@ import * as tfl from "./provider.js";
 
 export function setup(ctx: IntegrationContext): void {
   const { attribution, wrap, wrapRT } = defineTransitProvider(ctx);
-  const access: tfl.TflAccess = { http: ctx.http, apiKey: null };
-  ctx.onActivate(() => {
-    const configured = ctx.config.apiKey as string | undefined;
-    access.apiKey = configured && configured.length > 0 ? configured : null;
+  const access = tfl.createTflAccess(ctx);
+  ctx.registerHealthCheck(async () => {
+    if (!access.configured) return { status: "unconfigured", error: "TfL API key not configured" };
+    try {
+      const stops = await tfl.searchByName(access, "victoria", 1);
+      if (stops.some((stop) => /victoria/i.test(stop.name))) return { status: "up" };
+    } catch {
+      // Never disclose a credential-bearing URL in the health response.
+    }
+    return { status: "down", error: "TfL probe unavailable" };
   });
   ctx.registerTransitProvider({
     id: "transit-tfl",
@@ -27,7 +33,7 @@ export function setup(ctx: IntegrationContext): void {
       },
       departures: true,
       arrivals: false,
-      routes: { lookup: false, forStop: false, stops: false, geometry: false },
+      routes: { lookup: false, forStop: false, stops: true, geometry: false },
       planning: false,
       vehiclePositions: false,
       vehicleJourney: false,
@@ -49,6 +55,9 @@ export function setup(ctx: IntegrationContext): void {
     },
     async getAlertsForStop(id) {
       return wrapRT(await tfl.getStopAlerts(access, id));
+    },
+    async getRouteStops(id, hintStopId) {
+      return wrap(await tfl.getRouteStopSequence(access, id, hintStopId));
     },
     async getAlertsForRoute(id) {
       return wrapRT(await tfl.getRouteAlerts(access, id));

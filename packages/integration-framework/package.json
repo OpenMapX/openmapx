@@ -24,6 +24,10 @@
       "types": "./src/shared-mobility/ids.ts",
       "default": "./src/shared-mobility/ids.ts"
     },
+    "./keyed-transit-client": {
+      "types": "./src/keyed-transit-client.ts",
+      "default": "./src/keyed-transit-client.ts"
+    },
     "./installer": {
       "types": "./src/installer.ts",
       "default": "./src/installer.ts"

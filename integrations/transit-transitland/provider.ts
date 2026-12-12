@@ -1,7 +1,7 @@
-import { type BBox, FetchJsonHttpError } from "@openmapx/core";
+import type { BBox } from "@openmapx/core";
 import {
-  type HttpClient,
   ProviderInputError,
+  ProviderPayloadError,
   parseProviderPayload,
   parseProviderRecords,
 } from "@openmapx/integration-framework";
@@ -14,54 +14,28 @@ import type {
 import { GTFS_ROUTE_TYPE_MODE, mapGtfsRouteTypeToMode } from "@openmapx/mobility-formats";
 import { z } from "zod";
 
-const BASE_URL = "https://transit.land/api/v2/rest";
-
-/** The host client and the current generation's key; without a key nothing is asked. */
-export interface TransitlandAccess {
-  http: HttpClient;
-  apiKey: string | null;
-}
-
-/**
- * Fetch a Transitland resource. Failures throw without the keyed request URL;
- * the cause keeps the HTTP status for provider health. `callerKeyed` marks a path built from an
- * identifier the caller supplied: a 404 there means that identifier is
- * unknown, which is bad caller input rather than a provider failure.
- */
-async function tlFetch(
-  access: TransitlandAccess,
-  path: string,
-  params: Record<string, string>,
-  what: string,
-  callerKeyed = false,
-): Promise<unknown> {
-  const key = access.apiKey;
-  if (!key) return null;
-  try {
-    return await access.http.get<unknown>(`${BASE_URL}${path}`, {
-      params: { apikey: key, ...params },
-    });
-  } catch (error) {
-    if (callerKeyed && error instanceof FetchJsonHttpError && error.status === 404)
-      throw new ProviderInputError(`Unknown Transitland ${what} identifier`, { cause: error });
-    throw new Error(`Transitland ${what} unavailable`, { cause: error });
-  }
-}
+import type { TransitlandAccess } from "./client.js";
 
 const optionalText = z.string().nullish();
 const hexColor = optionalText.transform((value) => (value ? value.replace(/^#/, "") : undefined));
 const coordinate = z.number().finite();
 
+const position = z.tuple([coordinate.min(-180).max(180), coordinate.min(-90).max(90)]);
+const line = z.array(position).min(2);
+const routeGeometry = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("LineString"), coordinates: line }),
+  z.object({ type: z.literal("MultiLineString"), coordinates: z.array(line).min(1) }),
+]);
+
+const stopIdSchema = z.string().regex(/^s-[^\s,/:]+$/);
 const stopSchema = z.object({
-  onestop_id: z.string().min(1),
+  onestop_id: stopIdSchema,
   stop_name: optionalText,
   geometry: z.object({
-    coordinates: z
-      .tuple([coordinate.min(-180).max(180), coordinate.min(-90).max(90)])
-      .rest(z.unknown()),
+    coordinates: position.rest(z.unknown()),
   }),
   platform_code: optionalText,
-  parent: z.object({ onestop_id: optionalText }).nullish(),
+  parent: z.object({ onestop_id: stopIdSchema }).nullish().catch(undefined),
   route_stops: z
     .array(z.object({ route: z.object({ route_type: z.number().int().nullish() }).nullish() }))
     .nullish(),
@@ -77,7 +51,7 @@ const routeSchema = z.object({
   route_color: hexColor,
   route_text_color: hexColor,
   agency: z.object({ agency_name: optionalText }).nullish(),
-  geometry: z.unknown().optional(),
+  geometry: routeGeometry.optional().catch(undefined),
 });
 type TransitlandRoute = z.infer<typeof routeSchema>;
 const routesEnvelope = z.object({ routes: z.array(z.unknown()) });
@@ -144,7 +118,7 @@ function normalizeRoute(r: TransitlandRoute): TransitRoute {
     color: r.route_color,
     textColor: r.route_text_color,
     operatorName: r.agency?.agency_name ?? "",
-    geometry: (r.geometry ?? undefined) as TransitRoute["geometry"],
+    geometry: r.geometry,
   };
 }
 
@@ -187,7 +161,7 @@ export async function getStops(
   const [w, s, e, n] = bbox;
   const params: Record<string, string> = {
     bbox: `${w},${s},${e},${n}`,
-    per_page: "100",
+    limit: "100",
   };
   if (modes?.length) {
     // Collect all explicit GTFS route_type values for the requested modes.
@@ -198,15 +172,23 @@ export async function getStops(
       params.served_by_route_types = routeTypes.join(",");
     }
   }
-  const data = await tlFetch(access, "/stops", params, "stops");
+  const data = await access.get("/stops", params, "stops");
   if (data === null) return [];
   const { stops } = parseProviderPayload(stopsEnvelope, data, "Transitland stops");
   return parseProviderRecords(stopSchema, stops, "Transitland stops").map(normalizeStop);
 }
 
+function stopOnestopId(stopId: string) {
+  const id = stopId.startsWith("tl:") ? stopId.slice(3) : stopId;
+  if (!stopIdSchema.safeParse(id).success)
+    throw new ProviderInputError("Invalid Transitland stop identifier");
+  return id;
+}
+
 export async function getStop(access: TransitlandAccess, id: string): Promise<TransitStop | null> {
-  const onestopId = id.startsWith("tl:") ? id.slice(3) : id;
-  const data = await tlFetch(access, "/stops", { onestop_id: onestopId }, "stop");
+  if (!access.configured) return null;
+  const onestopId = stopOnestopId(id);
+  const data = await access.get("/stops", { onestop_id: onestopId }, "stop");
   if (data === null) return null;
   const { stops } = parseProviderPayload(stopsEnvelope, data, "Transitland stop");
   if (stops.length === 0) return null;
@@ -218,10 +200,10 @@ export async function getDepartures(
   stopId: string,
   minutes = 60,
 ): Promise<Departure[]> {
-  const onestopId = stopId.startsWith("tl:") ? stopId.slice(3) : stopId;
+  if (!access.configured) return [];
+  const onestopId = stopOnestopId(stopId);
   // A failed or malformed board throws; it must not read as "no departures".
-  const data = await tlFetch(
-    access,
+  const data = await access.get(
     `/stops/${encodeURIComponent(onestopId)}/departures`,
     { next: String(minutes * 60) },
     "timetable",
@@ -237,23 +219,43 @@ export async function getDepartures(
   );
 }
 
-export async function getRoutes(
+const routePage = z.object({
+  routes: z.array(routeSchema.omit({ geometry: true })),
+  meta: z
+    .object({ after: z.number().int().positive().safe().nullish(), next: z.string().nullish() })
+    .nullish(),
+});
+
+/** Ignore generated links, which can include a key. Only the server's opaque
+ * integer cursor is copied into the next request to the same fixed endpoint.
+ * The orchestrator can fall back to departures if no complete list is available. */
+export async function getRoutesForStop(
   access: TransitlandAccess,
-  opts: { bbox?: BBox; stopId?: string },
+  stopId: string,
 ): Promise<TransitRoute[]> {
-  const params: Record<string, string> = { per_page: "100" };
-  if (opts.bbox) {
-    const [w, s, e, n] = opts.bbox;
-    params.bbox = `${w},${s},${e},${n}`;
+  const id = stopOnestopId(stopId);
+  const params: Record<string, string> = {
+    serves_stop_onestop_id: id,
+    limit: "100",
+    include_geometry: "false",
+  };
+  const results = new Map<string, TransitRoute>();
+  const seen = new Set<number>();
+  for (let page = 0; page < 5; page++) {
+    const data = await access.get("/routes", { ...params }, "routes");
+    if (data === null) return [];
+    const { routes, meta } = parseProviderPayload(routePage, data, "Transitland routes");
+    for (const entry of routes) {
+      if (!results.has(entry.onestop_id)) results.set(entry.onestop_id, normalizeRoute(entry));
+    }
+    const after = meta?.after;
+    if (after == null && !meta?.next) return [...results.values()];
+    if (after == null || seen.has(after))
+      throw new ProviderPayloadError("Invalid Transitland route cursor");
+    seen.add(after);
+    params.after = String(after);
   }
-  if (opts.stopId) {
-    const id = opts.stopId.startsWith("tl:") ? opts.stopId.slice(3) : opts.stopId;
-    params.served_by_stops = id;
-  }
-  const data = await tlFetch(access, "/routes", params, "routes");
-  if (data === null) return [];
-  const { routes } = parseProviderPayload(routesEnvelope, data, "Transitland routes");
-  return parseProviderRecords(routeSchema, routes, "Transitland routes").map(normalizeRoute);
+  throw new ProviderPayloadError("Transitland route page budget exceeded");
 }
 
 export async function getRoute(
@@ -261,8 +263,7 @@ export async function getRoute(
   id: string,
 ): Promise<TransitRoute | null> {
   const onestopId = id.startsWith("tl:") ? id.slice(3) : id;
-  const data = await tlFetch(
-    access,
+  const data = await access.get(
     "/routes",
     { onestop_id: onestopId, include_geometry: "true" },
     "route",

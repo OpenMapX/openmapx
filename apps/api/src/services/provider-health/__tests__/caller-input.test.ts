@@ -7,6 +7,7 @@ import {
   createFallbackChain,
   type HostIntegrationContext,
   ProviderDeclinedError,
+  type UpstreamRuntime,
 } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
@@ -45,14 +46,27 @@ const manifest = JSON.parse(
   ),
 );
 
-function transitWithTransitland(health: ProviderHealth) {
+function transitWithTransitland(
+  health: ProviderHealth,
+  http = fakeHttpClient(() => httpStatus(404)),
+) {
   const integration = createMockIntegrationContext({
     id: "transit-transitland",
     manifest,
     config: { apiKey: "test-key" },
-    http: fakeHttpClient(() => httpStatus(404)),
+    http,
   });
-  setupTransitland(integration);
+  let delayed = false;
+  setupTransitland({
+    ...integration,
+    upstreamRuntime: {
+      admitSharedRequest: async () =>
+        delayed ? { allowed: false, reason: "cooldown" } : { allowed: true },
+      deferSharedRequests: async () => {
+        delayed = true;
+      },
+    } as unknown as UpstreamRuntime,
+  });
   const provider = integration.registered.transit[0];
   return createTransitOrchestrator({
     providerHealth: health,
@@ -97,10 +111,22 @@ describe("caller-supplied identifiers and the provider circuit", () => {
       expect(diagnostics).toEqual(Array(8).fill({ provider: "missing", outcome: "input", reason }));
     },
   );
+  it("guards invalid identifiers and cooldowns through the departures fallback", async () => {
+    const redis = new FakeRedis();
+    const health = await ProviderHealth.init({ redis: redis as unknown as Redis });
+    const http = fakeHttpClient(() => httpStatus(429, { "retry-after": "30" }));
+    const transit = transitWithTransitland(health, http);
+    await transit.getRoutesForStop("tl:..").catch(() => undefined);
+    expect(http.calls).toHaveLength(0);
+    await transit.getRoutesForStop("tl:s-example").catch(() => undefined);
+    expect(http.calls.map((c) => new URL(c.url).pathname)).toEqual(["/api/v2/rest/routes"]);
+    expect(redis.counted).not.toContain("1");
+  });
   it("never counts repeated unknown stop ids, but counts a 404 on a fixed endpoint", async () => {
     const redis = new FakeRedis();
     const health = await ProviderHealth.init({ redis: redis as unknown as Redis });
-    const transit = transitWithTransitland(health);
+    const http = fakeHttpClient(() => httpStatus(404));
+    const transit = transitWithTransitland(health, http);
 
     for (let attempt = 0; attempt < 8; attempt++)
       await transit.getDepartures(`tl:s-bogus-${attempt}`, 30).catch(() => undefined);
@@ -109,5 +135,6 @@ describe("caller-supplied identifiers and the provider circuit", () => {
 
     await transit.getStopsInBbox([13.3, 52.4, 13.5, 52.6]).catch(() => undefined);
     expect(redis.counted.at(-1)).toBe("1");
+    expect(http.calls).toHaveLength(9);
   });
 });

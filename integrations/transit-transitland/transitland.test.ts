@@ -1,9 +1,21 @@
-import { classifyProviderFailure, ProviderPayloadError } from "@openmapx/integration-framework";
-import { fakeHttpClient, httpStatus, nth } from "@openmapx/integration-framework/testing";
+import {
+  classifyProviderFailure,
+  integrationManifestSchema,
+  ProviderPayloadError,
+  type UpstreamRuntime,
+} from "@openmapx/integration-framework";
+import {
+  createMockIntegrationContext,
+  fakeHttpClient,
+  httpStatus,
+  nth,
+} from "@openmapx/integration-framework/testing";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import departuresFixture from "./__fixtures__/departures.json";
 import stopsFixture from "./__fixtures__/stops.json";
-import { getDepartures, getRoute, getStop, getStops, type TransitlandAccess } from "./provider.js";
+import { createTransitlandAccess, type TransitlandAccess } from "./client";
+import manifest from "./manifest.json";
+import { getDepartures, getRoute, getStop, getStops } from "./provider.js";
 
 /** Called with each request URL, query included; answers like fetch. */
 let mockFetch: Mock<(input: unknown) => unknown>;
@@ -13,17 +25,32 @@ function mockOk(data: unknown) {
   return Response.json(data);
 }
 
-beforeEach(() => {
-  mockFetch = vi.fn<(input: unknown) => unknown>();
+function accessFor(apiKey: string) {
   const http = fakeHttpClient(async ({ url, options }) => {
+    expect(options?.headers?.apikey).toBe("test-tl-key");
     const requestUrl = new URL(url);
     for (const [name, value] of Object.entries(options?.params ?? {})) {
       if (value !== undefined) requestUrl.searchParams.set(name, String(value));
     }
     const response = (await mockFetch(requestUrl.toString())) as Response;
-    return response.ok ? response.json() : httpStatus(response.status);
+    return response.ok ? response.text() : httpStatus(response.status);
   });
-  access = { http, apiKey: "test-tl-key" };
+  const ctx = createMockIntegrationContext({
+    id: manifest.id,
+    manifest: integrationManifestSchema.parse(manifest),
+    config: { apiKey },
+    http,
+  });
+  return createTransitlandAccess({
+    ...ctx,
+    upstreamRuntime: {
+      admitSharedRequest: async () => ({ allowed: true }),
+    } as unknown as UpstreamRuntime,
+  });
+}
+beforeEach(() => {
+  mockFetch = vi.fn<(input: unknown) => unknown>();
+  access = accessFor("test-tl-key");
 });
 
 describe("Transitland transit provider", () => {
@@ -57,7 +84,7 @@ describe("Transitland transit provider", () => {
     ]);
 
     const fetchUrl = String(mockFetch.mock.calls[0]?.[0]);
-    expect(fetchUrl).toContain("apikey=test-tl-key");
+    expect(fetchUrl).not.toContain("test-tl-key");
     expect(fetchUrl).toContain("served_by_route_types=3%2C11");
   });
 
@@ -83,7 +110,14 @@ describe("Transitland transit provider", () => {
             route_long_name: "S-Bahn 1",
             route_type: 2,
             agency: { agency_name: "DB" },
-            geometry: { type: "LineString", coordinates: [[13.4, 52.5]] },
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [13.4, 52.5],
+                [13.5, 52.6],
+              ],
+              contributors: [{ sourceId: "other", name: "Other" }],
+            },
           },
         ],
       }),
@@ -92,6 +126,13 @@ describe("Transitland transit provider", () => {
     const stop = await getStop(access, "tl:s-stop1");
     const route = await getRoute(access, "tl:r-line1");
 
+    expect(route?.geometry).toEqual({
+      type: "LineString",
+      coordinates: [
+        [13.4, 52.5],
+        [13.5, 52.6],
+      ],
+    });
     expect(stop?.id).toBe("tl:s-stop1");
     expect(route).toMatchObject({
       id: "tl:r-line1",
@@ -138,7 +179,7 @@ describe("Transitland transit provider", () => {
     const url = new URL(String(mockFetch.mock.calls[0]?.[0]));
     expect(url.pathname).toBe("/api/v2/rest/stops/s-9q9p1bc1td-lakemerritt/departures");
     expect(url.searchParams.get("next")).toBe("1800");
-    expect(url.searchParams.get("apikey")).toBe("test-tl-key");
+    expect(url.searchParams.has("apikey")).toBe(false);
   });
 
   it("takes the first stop's board when the envelope lists several stops", async () => {
@@ -245,7 +286,7 @@ describe("Transitland transit provider", () => {
   });
 
   it("returns no Transitland data without an API key", async () => {
-    access.apiKey = null;
+    access = accessFor("");
 
     const stops = await getStops(access, [0, 0, 1, 1]);
     const stop = await getStop(access, "tl:test");
@@ -262,4 +303,19 @@ describe("Transitland transit provider", () => {
 
     expect((failure as Error).message).toBe("Transitland timetable unavailable");
   });
+});
+
+it("returns only addressable stops and omits malformed parent IDs", async () => {
+  mockFetch.mockResolvedValueOnce(
+    mockOk({
+      stops: ["s-valid", "bad", "s-one,two"].map((onestop_id) => ({
+        onestop_id,
+        parent: { onestop_id: "s-not,valid" },
+        geometry: { coordinates: [1, 1] },
+      })),
+    }),
+  );
+  const stops = await getStops(access, [0, 0, 2, 2]);
+  expect(stops.map((s) => s.id)).toEqual(["tl:s-valid"]);
+  expect(stops[0]?.parentStationId).toBeUndefined();
 });

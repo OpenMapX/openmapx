@@ -36,8 +36,8 @@
     "routes": false
   },
   "healthCheck": {
-    "type": "http",
-    "urlTemplate": "https://api.tfl.gov.uk/StopPoint/search?query=victoria&app_key=${apiKey}",
+    "type": "custom",
+    "name": "TfL Unified API",
     "requiredConfigKeys": ["apiKey"]
   },
   "dataSources": [
