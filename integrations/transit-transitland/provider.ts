@@ -20,14 +20,19 @@ const optionalText = z.string().nullish();
 const hexColor = optionalText.transform((value) => (value ? value.replace(/^#/, "") : undefined));
 const coordinate = z.number().finite();
 
+const position = z.tuple([coordinate.min(-180).max(180), coordinate.min(-90).max(90)]);
+const line = z.array(position).min(2);
+const routeGeometry = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("LineString"), coordinates: line }),
+  z.object({ type: z.literal("MultiLineString"), coordinates: z.array(line).min(1) }),
+]);
+
 const stopIdSchema = z.string().regex(/^s-[^\s,/:]+$/);
 const stopSchema = z.object({
   onestop_id: stopIdSchema,
   stop_name: optionalText,
   geometry: z.object({
-    coordinates: z
-      .tuple([coordinate.min(-180).max(180), coordinate.min(-90).max(90)])
-      .rest(z.unknown()),
+    coordinates: position.rest(z.unknown()),
   }),
   platform_code: optionalText,
   parent: z.object({ onestop_id: stopIdSchema }).nullish().catch(undefined),
@@ -46,7 +51,7 @@ const routeSchema = z.object({
   route_color: hexColor,
   route_text_color: hexColor,
   agency: z.object({ agency_name: optionalText }).nullish(),
-  geometry: z.unknown().optional(),
+  geometry: routeGeometry.optional().catch(undefined),
 });
 type TransitlandRoute = z.infer<typeof routeSchema>;
 const routesEnvelope = z.object({ routes: z.array(z.unknown()) });
@@ -113,7 +118,7 @@ function normalizeRoute(r: TransitlandRoute): TransitRoute {
     color: r.route_color,
     textColor: r.route_text_color,
     operatorName: r.agency?.agency_name ?? "",
-    geometry: (r.geometry ?? undefined) as TransitRoute["geometry"],
+    geometry: r.geometry,
   };
 }
 
@@ -215,7 +220,7 @@ export async function getDepartures(
 }
 
 const routePage = z.object({
-  routes: z.array(routeSchema),
+  routes: z.array(routeSchema.omit({ geometry: true })),
   meta: z
     .object({ after: z.number().int().positive().safe().nullish(), next: z.string().nullish() })
     .nullish(),

@@ -110,7 +110,14 @@ describe("Transitland transit provider", () => {
             route_long_name: "S-Bahn 1",
             route_type: 2,
             agency: { agency_name: "DB" },
-            geometry: { type: "LineString", coordinates: [[13.4, 52.5]] },
+            geometry: {
+              type: "LineString",
+              coordinates: [
+                [13.4, 52.5],
+                [13.5, 52.6],
+              ],
+              contributors: [{ sourceId: "other", name: "Other" }],
+            },
           },
         ],
       }),
@@ -119,6 +126,13 @@ describe("Transitland transit provider", () => {
     const stop = await getStop(access, "tl:s-stop1");
     const route = await getRoute(access, "tl:r-line1");
 
+    expect(route?.geometry).toEqual({
+      type: "LineString",
+      coordinates: [
+        [13.4, 52.5],
+        [13.5, 52.6],
+      ],
+    });
     expect(stop?.id).toBe("tl:s-stop1");
     expect(route).toMatchObject({
       id: "tl:r-line1",

@@ -69,19 +69,27 @@ export function createKeyedTransitClient(
       maxBytes: 8 * 1024 * 1024,
       contentTypes: ["application/json", "application/geo+json"],
       discardErrorBody: true,
-      responseHeaders: ["retry-after"],
+      responseHeaders: ["retry-after", "date"],
       params,
       signal,
       ...("header" in credential ? { headers: { [credential.header]: apiKey } } : {}),
     });
     await checkAllowed(signal);
     if (response.status < 200 || response.status >= 300) {
-      const retryAfterMs = parseRetryAfterMs(response.headers["retry-after"]) ?? undefined;
+      const now = Date.now();
+      const parsed = parseRetryAfterMs(response.headers["retry-after"], {
+        now,
+        serverDate: response.headers.date,
+      });
+      // Redis stores an absolute millisecond deadline. Treat an unrepresentable
+      // value like a malformed throttle header in both cooldown stores.
+      const retryAfterMs =
+        parsed !== null && Number.isSafeInteger(now + parsed) ? parsed : undefined;
       if (response.status === 429 || (response.status === 503 && retryAfterMs !== undefined)) {
         // A missing or interrupted store write must not permit an immediate
         // fallback in this generation, or mask the actual upstream status.
         const delayMs = retryAfterMs ?? 60_000;
-        cooldownUntil = Math.max(cooldownUntil, Date.now() + delayMs);
+        cooldownUntil = Math.max(cooldownUntil, now + delayMs);
         try {
           await ctx.upstreamRuntime?.deferSharedRequests?.({ ...identity, delayMs, signal });
         } catch {

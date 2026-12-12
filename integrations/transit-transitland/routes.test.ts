@@ -39,6 +39,27 @@ function fixture(pages: unknown[], apiKey = "fixture-key", requestBudget?: unkno
   return { provider, calls, denied, admit, read: (id = "tl:s-sample") => routes(id), retire };
 }
 
+it("discards unsolicited geometry and attribution on stop pages", async () => {
+  const f = fixture([
+    {
+      routes: [
+        {
+          ...route,
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [1, 2],
+              [3, 4],
+            ],
+            contributors: [{ sourceId: "other", name: "Other" }],
+          },
+        },
+      ],
+    },
+  ]);
+  expect((await f.read()).data[0]?.geometry).toBeUndefined();
+});
+
 it("uses the registered static stop lookup, following only a cursor on the original keyed service", async () => {
   const f = fixture([first, { routes: [route, { ...route, onestop_id: "r-2" }] }]);
   expect(f.provider.capabilities.routes.forStop).toBe(true);

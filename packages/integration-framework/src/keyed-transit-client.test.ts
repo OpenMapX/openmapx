@@ -122,3 +122,23 @@ it("retains a throttle if the shared cooldown write fails and admission recovers
     clock.mockRestore();
   }
 });
+
+it.each([
+  [
+    { "retry-after": "Wed, 21 Oct 2015 07:28:30 GMT", date: "Wed, 21 Oct 2015 07:28:00 GMT" },
+    30_000,
+  ],
+  [{ "retry-after": "9007199254740" }, 60_000],
+] as const)("uses the server clock and safe cooldowns for %o", async (headers, delayMs) => {
+  const f = fixture();
+  f.request.mockReturnValueOnce(httpStatus(429, headers));
+  await expect(f.client.get("https://example.test/routes")).rejects.toMatchObject({ status: 429 });
+  expect(f.defer).toHaveBeenCalledWith(expect.objectContaining({ delayMs }));
+  expect(f.request).toHaveBeenCalledWith(
+    expect.objectContaining({
+      options: expect.objectContaining({
+        responseHeaders: expect.arrayContaining(["date", "retry-after"]),
+      }),
+    }),
+  );
+});
