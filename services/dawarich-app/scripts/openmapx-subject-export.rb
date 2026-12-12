@@ -765,19 +765,20 @@ module OpenMapxSubjectExport
       end
     end
     if request_model
-      request_scope = if family_ids.any?
-                        request_model.where(family_id: family_ids)
-                                     .or(request_model.where(requester_id: user.id))
-                                     .or(request_model.where(target_user_id: user.id))
-                      else
-                        request_model.where(requester_id: user.id).or(request_model.where(target_user_id: user.id))
-                      end
+      request_scope = request_model.where(requester_id: user.id).or(request_model.where(target_user_id: user.id))
       request_scope.where(created_at: ..cutoff).order(:id).find_each do |request|
+        role = if request.requester_id == user.id
+                 "requester"
+               elsif request.target_user_id == user.id
+                 "target"
+               else
+                 next
+               end
         rows << {
           "kind" => "location-request",
           "idDigest" => Digest::SHA256.hexdigest("openmapx/dawarich/location-request/v1\0#{request.id}"),
           "familyIdDigest" => Digest::SHA256.hexdigest("openmapx/dawarich/family/v1\0#{request.family_id}"),
-          "role" => request.requester_id.to_i == user.id.to_i ? "requester" : "target",
+          "role" => role,
           "status" => normalize_value(request.status),
           "suggestedDuration" => normalize_value(request.suggested_duration),
           "respondedAt" => normalize_value(request.responded_at),
