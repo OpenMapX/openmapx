@@ -1,4 +1,4 @@
-import { readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { ReleaseProgress } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
@@ -184,6 +184,66 @@ it("closes a backup-free apply stopped during verification on the original gener
   await expect(finish()).resolves.toBe("contained");
   expect(coreServices.openReleaseUpdate(open.infraDir)).toBeNull();
   expect(docker.recreates).toEqual([]);
+});
+
+it.each([true, false])(
+  "checks the database after a backup-free interrupted probe (unchanged %s)",
+  async (unchanged) => {
+    open.update = { ...open.update, backupId: null };
+    await coreServices.makeGenerationCurrent(open.infraDir, open.G0, {
+      expectedCurrentRevisionId: open.G1,
+    });
+    rmSync(join(open.infraDir, coreServices.CONFIGURATION_GENERATIONS, open.G1), {
+      recursive: true,
+    });
+    leaveProgress(open, open.apply, {
+      phase: "rendering",
+      outcome: "unknown",
+      committedRevisionId: null,
+    });
+    docker.database = unchanged ? before : atCandidateHead;
+    await expect(finish()).resolves.toBe(unchanged ? "contained" : "unknown");
+    expect(docker.recreates).toEqual([]);
+  },
+);
+
+it("keeps the candidate through a failed resolve launch and interrupted finish publication", async () => {
+  open.update = { ...open.update, backupId: null };
+  leaveProgress(open, open.apply, { phase: "rendering", committedRevisionId: null });
+  const resolve = nextAttempt(open, "resolve");
+  coreServices.writeLauncherOutcome(open.infraDir, {
+    updateId: U,
+    attemptId: resolve.attemptId,
+    outcome: "unknown",
+    message: "launch failed",
+  });
+  const path = coreServices.serviceSelectionPath(open.infraDir);
+  rmSync(path, { force: true });
+  mkdirSync(path);
+  await expect(finish()).resolves.toBe("unknown");
+  expect(readProgress().committedRevisionId).toBe(open.G1);
+  rmSync(path, { recursive: true });
+  await expect(finish()).resolves.toBe("committed");
+});
+
+it("retains the probe checkpoint through unavailable fingerprint and final observation", async () => {
+  open.update = { ...open.update, backupId: null };
+  await coreServices.makeGenerationCurrent(open.infraDir, open.G0, {
+    expectedCurrentRevisionId: open.G1,
+  });
+  rmSync(join(open.infraDir, coreServices.CONFIGURATION_GENERATIONS, open.G1), { recursive: true });
+  leaveProgress(open, open.apply, {
+    phase: "rendering",
+    outcome: "unknown",
+    committedRevisionId: null,
+  });
+  docker.database = atCandidateHead;
+  await expect(finish()).resolves.toBe("unknown");
+  docker.database = before;
+  docker.onCall = (args) => {
+    if (args[0] === "container") throw Error("offline");
+  };
+  await expect(finish()).resolves.toBe("contained");
 });
 
 it("finishes a candidate committed between rendering and recording the revision", async () => {

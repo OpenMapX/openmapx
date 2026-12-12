@@ -265,7 +265,11 @@ export async function beginAttempt(input: {
     restoreOnFailure: true,
   };
   updateStatus(run, null);
-  if (typeof input.phase === "string") run.progress.record({ phase: input.phase });
+  if (typeof input.phase === "string")
+    run.progress.record({
+      phase:
+        (input.seed && !unreadable ? coreServices.preCommitPhase(earlier) : null) ?? input.phase,
+    });
   return { run, earlier, unreadable };
 }
 
@@ -280,7 +284,8 @@ export async function endAttempt(
   try {
     await run.progress.observeServices(run.observed);
   } catch (error) {
-    if (outcome !== "contained" || run.progress.current.phase !== "verifying") final = "unknown";
+    if (outcome !== "contained" || !coreServices.preCommitPhase(run.progress.current))
+      final = "unknown";
     text = messageOf(`The services could not be observed: ${messageOf(error)}`);
   }
   run.progress.record({ outcome: final, message: text });
@@ -333,7 +338,11 @@ export async function pendingServices(
   );
 }
 
-async function renderAndCommit(run: AttemptRun, state: AttemptState): Promise<Decision> {
+async function renderAndCommit(
+  run: AttemptRun,
+  state: AttemptState,
+  engineHolds: coreServices.EngineHold[],
+): Promise<Decision> {
   forward(run);
   run.progress.record({ phase: "rendering" });
   const committed = (revisionId: string) => {
@@ -341,7 +350,6 @@ async function renderAndCommit(run: AttemptRun, state: AttemptState): Promise<De
     run.progress.record({ committedRevisionId: revisionId, phase: "committed" });
   };
   let render: Awaited<ReturnType<typeof renderCandidate>>;
-  const engineHolds = await candidateEngineHolds({ rootDir: run.rootDir, update: run.update });
   try {
     render = await renderCandidate({
       rootDir: run.rootDir,
@@ -477,6 +485,7 @@ async function forwardFrom(
  * replaces and soaks. A failure before the commit ends `contained`.
  */
 export async function continueFromVerify(run: AttemptRun): Promise<ReleaseOutcome> {
+  if (run.progress.current.phase !== "verifying") run.progress.record({ phase: "verifying" });
   try {
     const plan = readPlan(run.infraDir, run.update);
     run.observed = [...plan.recreate];
@@ -492,8 +501,15 @@ export async function continueFromVerify(run: AttemptRun): Promise<ReleaseOutcom
       extensionMigrations: { ...before.extensionMigrations },
     },
   });
+  let engineHolds: coreServices.EngineHold[];
+  try {
+    forward(run);
+    engineHolds = await candidateEngineHolds({ rootDir: run.rootDir, update: run.update });
+  } catch (error) {
+    return endAttempt(run, "contained", messageOf(error));
+  }
   const state: AttemptState = { before, committedRevisionId: null, stoppedApiContainerId: null };
-  return forwardFrom(run, state, () => renderAndCommit(run, state));
+  return forwardFrom(run, state, () => renderAndCommit(run, state, engineHolds));
 }
 
 /**

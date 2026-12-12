@@ -634,6 +634,7 @@ export {
   nextAttemptNumber,
   type OpenReleaseUpdate,
   openReleaseUpdate,
+  preCommitPhase,
   pruneReleaseUpdates,
   ReleaseUpdateUnreadableError,
   type RevertStep,

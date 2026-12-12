@@ -52,28 +52,40 @@ export async function continueFinish(
     try {
       const current = coreServices.currentConfigurationGeneration(run.infraDir);
       const attempts = coreServices.listReleaseAttempts(run.infraDir, run.update.updateId);
-      const apply = attempts[0];
+      const history = attempts.slice(0, -1);
       if (
-        attempts.length === 2 &&
-        apply?.mode === "apply" &&
-        apply.attemptId === earlier.attemptId &&
-        attempts[1]?.attemptId === run.attemptId
+        attempts.at(-1)?.attemptId === run.attemptId &&
+        history[0]?.mode === "apply" &&
+        history.some((attempt) => attempt.attemptId === earlier.attemptId) &&
+        history.slice(1).every((attempt) => attempt.mode === "resolve" || attempt.mode === "finish")
       ) {
+        const retained = new Set(coreServices.retainedRevisionIds(run.infraDir));
         if (
           current === run.update.from.revisionId &&
-          earlier.phase === "verifying" &&
-          recorded === null &&
-          !coreServices
-            .retainedRevisionIds(run.infraDir)
-            .includes(commitRevisionId(run.update.updateId, apply.attemptId))
-        )
+          (earlier.phase === "verifying" || (earlier.phase === "rendering" && recorded)) &&
+          !history.some((attempt) =>
+            retained.has(commitRevisionId(run.update.updateId, attempt.attemptId)),
+          )
+        ) {
+          if (recorded) {
+            const now = await readDecidingFingerprint(run.infraDir, run.update, run.clock);
+            if (!now || !coreServices.sameFingerprint(recorded, now))
+              return endAttempt(
+                run,
+                "unknown",
+                "Check database availability and migration state, then retry openmapx update finish.",
+              );
+          }
           return endAttempt(run, "contained", earlier.message);
+        }
         if (
           current &&
           earlier.phase === "rendering" &&
           unrecordedCommit(run.infraDir, run.update, current)
-        )
+        ) {
           committed = current;
+          run.progress.record({ phase: "committed", committedRevisionId: committed });
+        }
       }
     } catch (error) {
       return endAttempt(run, "unknown", messageOf(error));
@@ -83,7 +95,7 @@ export async function continueFinish(
     return endAttempt(
       run,
       "unknown",
-      "The update committed no configuration generation, so there is nothing to finish",
+      "No safe commit was identified, so there is nothing to finish. Run openmapx update status and check the recorded generation and database before retrying.",
     );
   if (recorded === null)
     return endAttempt(run, "unknown", "The update recorded no database fingerprint");

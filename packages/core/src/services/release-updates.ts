@@ -377,6 +377,14 @@ export function releaseRevertRequired(
   return phase !== null && phase !== "reverting";
 }
 
+/** Keep the checkpoint until recovery proves containment or identifies the committed generation. */
+export function preCommitPhase(progress: Readonly<ReleaseProgress> | null): string | null {
+  return progress?.committedRevisionId === null &&
+    (progress.phase === "verifying" || progress.phase === "rendering")
+    ? progress.phase
+    : null;
+}
+
 /**
  * Write progress.json for an attempt that left no outcome. Keep a recorded
  * revert phase for an unknown outcome and use launcher otherwise. Only an
@@ -411,7 +419,7 @@ export function writeLauncherOutcome(
     updateId,
     attemptId,
     outcome: input.outcome,
-    phase: phase ?? "launcher",
+    phase: phase ?? preCommitPhase(previous) ?? "launcher",
     fingerprintBefore: previous?.fingerprintBefore ?? null,
     committedRevisionId: previous?.committedRevisionId ?? null,
     failedService: previous?.failedService ?? null,
