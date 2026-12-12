@@ -1,14 +1,11 @@
 import { afterEach, expect, it } from "vitest";
+import { orderOsmQueryEngineIds } from "../../utils/osm-query-state";
 import {
   getOsmQueryEngineState,
   resolvePlatformEndpoint,
   setOsmQueryEngineState,
 } from "../../utils/platform-endpoints";
-import {
-  isOsmQueryEngineCandidate,
-  orderOsmQueryEngines,
-  osmQueryEngineStateFor,
-} from "../osm-query-engines";
+import { isOsmQueryEngineCandidate, osmQueryEngineStateFor } from "../osm-query-engines";
 import type { LoadedService } from "../types";
 
 function engine(id: string): LoadedService {
@@ -47,7 +44,7 @@ it.each([
   ["disabled", ["regol-server", "overpass", "a", "z"]],
   ["overpass", ["overpass", "regol-server", "a", "z"]],
 ] as const)("orders enabled providers with primary %s", (primary, expected) => {
-  expect(orderOsmQueryEngines(["z", "overpass", "a", "regol-server"], primary)).toEqual(expected);
+  expect(orderOsmQueryEngineIds(["z", "overpass", "a", "regol-server"], primary)).toEqual(expected);
 });
 
 it("uses valid seeded endpoints in auto order until the registry takes over", () => {

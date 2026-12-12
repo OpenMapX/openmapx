@@ -486,7 +486,6 @@ export {
   extensionOsmQueryEngines,
   extensionOsmQueryGrant,
   isOsmQueryEngineCandidate,
-  orderOsmQueryEngines,
   osmQueryEngineStateFor,
   resolveOsmQuerySettings,
 } from "./osm-query-engines";

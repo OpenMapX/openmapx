@@ -1,28 +1,16 @@
-import { isOsmQueryEngineCoolingDown, publicOverpassHost } from "../places/overpass/fallback";
-
-export {
-  isOsmQueryEngineCoolingDown,
-  markOsmQueryEngineUnavailable,
-  publicOverpassHost,
-} from "../places/overpass/fallback";
-
 import type { PlatformEndpointId } from "@openmapx/extension-contracts";
+import { isOsmQueryEngineCoolingDown, publicOverpassHost } from "../places/overpass/fallback";
 import { PUBLIC_OVERPASS_URLS } from "../places/overpass/public";
-import { serviceNetworkAlias } from "../services/core-service-ids";
-
 import {
   getOsmQueryEngineState,
   osmQueryEngineState,
-  parseOsmQueryEngineSeed,
+  seededOsmQueryEngines,
 } from "./osm-query-state";
 
 export { ENDPOINT_URL_TEMPLATE, isPlatformEndpointId } from "@openmapx/extension-contracts";
+export { markOsmQueryEngineUnavailable, publicOverpassHost } from "../places/overpass/fallback";
 export {
   getOsmQueryEngineState,
-  OSM_QUERY_ENGINES_ENV,
-  type OsmQueryEngine,
-  type OsmQueryEngineState,
-  orderOsmQueryEngines,
   parseOsmQueryEngineSeed,
   setOsmQueryEngineState,
 } from "./osm-query-state";
@@ -159,10 +147,7 @@ export function resolvePlatformEndpoint(
     definition.capability !== undefined &&
     osmQueryEngineState !== null &&
     typeof operatorUrl === "string" &&
-    parseOsmQueryEngineSeed(env).some(
-      ({ serviceId, port }) =>
-        base(operatorUrl) === `http://${serviceNetworkAlias(serviceId)}:${port}`,
-    );
+    seededOsmQueryEngines(env).some(({ url }) => base(operatorUrl) === url);
   const candidates: Array<[unknown, ResolvedPlatformEndpoint["source"]]> = [
     [definition.capability ? null : inputs.selfHostedUrl, "service"],
     [inputs.configuredUrl, "setting"],

@@ -2,11 +2,8 @@ import { snapshotContributors } from "@openmapx/mobility-core/contributors";
 import { readBoundedResponseText } from "../../http/fetchJson";
 import { urlCredentialsAsBasicAuth } from "../../http/url-credentials";
 import { USER_AGENT } from "../../http/userAgent";
-import {
-  getOsmQueryEngineState,
-  type OsmQueryEngineState,
-  resolvePlatformEndpoint,
-} from "../../utils/platform-endpoints";
+import { getOsmQueryEngineState, type OsmQueryEngineState } from "../../utils/osm-query-state";
+import { resolvePlatformEndpoint } from "../../utils/platform-endpoints";
 import { overpassContributors } from "./contributors";
 import {
   isOsmQueryEngineCoolingDown,

@@ -1,13 +1,10 @@
 import { PUBLIC_OVERPASS_URLS } from "../places/overpass/public";
 import {
   type OsmQueryEngineState,
-  orderOsmQueryEngines,
+  osmQueryEnginesFromPorts,
   parseOsmQueryEngineSeed,
 } from "../utils/osm-query-state";
-import { serviceNetworkAlias } from "./core-service-ids";
 import { getProvidedCapabilityNames, type LoadedService } from "./types";
-
-export { orderOsmQueryEngines } from "../utils/osm-query-state";
 
 interface OsmQuerySettings {
   osmQueryPrimaryEngine?: string;
@@ -110,10 +107,7 @@ export function osmQueryEngineStateFor(
     if (port !== undefined) ports.set(id, port);
   }
   return {
-    engines: orderOsmQueryEngines([...ports.keys()], options.primaryEngine).map((serviceId) => ({
-      serviceId,
-      url: `http://${serviceNetworkAlias(serviceId)}:${ports.get(serviceId)}`,
-    })),
+    engines: osmQueryEnginesFromPorts(ports, options.primaryEngine),
     selectionVerified: options.selectionVerified,
     allowPublicOverpass: options.allowPublicOverpass,
   };

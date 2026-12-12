@@ -1,4 +1,5 @@
-import { isPlatformOrderedCapability, orderOsmQueryEngines } from "../utils/platform-endpoints";
+import { orderOsmQueryEngineIds } from "../utils/osm-query-state";
+import { isPlatformOrderedCapability } from "../utils/platform-endpoints";
 import { resolveConsumesDependencies } from "./consumes-dependencies";
 import { isOsmQueryEngineCandidate } from "./osm-query-engines";
 import {
@@ -63,7 +64,7 @@ export function resolveRequirement(
     // without the platform grant, on host networking or without a port is
     // never queried.
     if (isPlatformOrderedCapability(req.capability)) {
-      const [first] = orderOsmQueryEngines(
+      const [first] = orderOsmQueryEngineIds(
         providers.filter(isOsmQueryEngineCandidate).map((provider) => provider.manifest.id),
         "auto",
       );

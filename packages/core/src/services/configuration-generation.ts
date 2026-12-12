@@ -29,7 +29,7 @@ import {
   type TrustedConfigurationPayload,
   trustedConfigurationPayloadSchema,
 } from "../ops/trusted-config";
-import { OSM_QUERY_ENGINES_ENV, parseOsmQueryEngineSeed } from "../utils/platform-endpoints";
+import { OSM_QUERY_ENGINES_ENV, parseOsmQueryEngineSeed } from "../utils/osm-query-state";
 import { ensureTraefikDynamicDirectory } from "./agent-state";
 import { assertRenderableRecipients } from "./backup-encryption";
 import { BACKUP_RECIPIENTS_ENV, parseRecipientList } from "./backup-recipients";

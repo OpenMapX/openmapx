@@ -1,7 +1,8 @@
-import { OSM_QUERY_ENGINES_ENV, PLATFORM_ENDPOINTS } from "../utils/platform-endpoints";
+import { OSM_QUERY_ENGINES_ENV, orderOsmQueryEngineIds } from "../utils/osm-query-state";
+import { PLATFORM_ENDPOINTS } from "../utils/platform-endpoints";
 import { serviceNetworkAlias } from "./core-service-ids";
 import { readExternalProxyNetwork } from "./external-proxy";
-import { isOsmQueryEngineCandidate, orderOsmQueryEngines } from "./osm-query-engines";
+import { isOsmQueryEngineCandidate } from "./osm-query-engines";
 import { buildProducerIndex, selectProducer } from "./producer-index";
 import type { LoadedService } from "./types";
 
@@ -102,7 +103,7 @@ export function buildApiServiceEnv(
 
   const engines = enabledServices.filter(isOsmQueryEngineCandidate);
   const byId = new Map(engines.map((service) => [service.manifest.id, service]));
-  const ordered = orderOsmQueryEngines([...byId.keys()], "auto");
+  const ordered = orderOsmQueryEngineIds([...byId.keys()], "auto");
   next[OSM_QUERY_ENGINES_ENV] = ordered
     .map((id) => `${id}:${byId.get(id)?.manifest.container.expose?.[0]}`)
     .join(",");
