@@ -136,6 +136,13 @@ dbDescribe("retrying the recovery of an extension job on migrated PostgreSQL", (
     );
   });
 
+  it("accepts cancellation while an install has no rollback outcome", async () => {
+    const id = await insertJob({ result: {}, protocol: {} });
+    const { jobRunner } = await import("./job-runner");
+    expect(await jobRunner.requestCancellation(id)).toBe("pending");
+    expect((await read(id)).protocol.cancelRequestedAt).toEqual(expect.any(String));
+  });
+
   it("does not offer the cancellation of a job pending recovery in Activity", async () => {
     const id = await insertJob();
     const other = await insertJob({ type: "service.apply", result: {} });
