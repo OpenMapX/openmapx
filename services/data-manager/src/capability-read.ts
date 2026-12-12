@@ -1,4 +1,5 @@
 import { request as httpRequest, type IncomingMessage } from "node:http";
+import { assertPublicOverpassAllowed } from "@openmapx/core/utils/platform-endpoints";
 import type { z } from "zod";
 import { dataWorkerDeadline, dataWorkerSignal } from "./jobs/execution/worker-scope.js";
 
@@ -91,6 +92,7 @@ function boundedGet(
         limits.idleTimeoutMs,
       );
     };
+    assertPublicOverpassAllowed(url.href);
     const request = httpRequest(
       url,
       { method: "GET", headers, signal: dataWorkerSignal() },

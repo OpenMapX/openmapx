@@ -1,4 +1,5 @@
 import { setTimeout as probeDelay } from "node:timers/promises";
+import { assertPublicOverpassAllowed } from "@openmapx/core/utils/platform-endpoints";
 import { dataWorkerDeadline, dataWorkerSignal } from "../execution/worker-scope.js";
 /**
  * Shared HTTP-probe helpers for the MOTIS staging/primary smoke checks. Both
@@ -124,6 +125,7 @@ export async function fetchWithTimeout(
   let lastError: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
+      assertPublicOverpassAllowed(url);
       return await probeHttp.get(url, timeoutMs, options.headers);
     } catch (error) {
       lastError = error;
