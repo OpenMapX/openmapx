@@ -598,8 +598,8 @@ the PostgreSQL documentation) before you apply again.
 The update fails, with "could not inspect the database volume of
 &lt;service&gt;: &lt;reason&gt;", when the check cannot read a volume: for
 example when the new image lacks the `timeout`, `find` or `head` command the
-check runs, or the check's container fails. The image named in the reason is
-the one to look at.
+check runs, the check's container fails, or a `PG_VERSION` marker is empty or
+unreadable. Check the named volume and image before retrying.
 
 ## 3. Verify the upgrade
 
@@ -640,10 +640,21 @@ the web app shows a maintenance page instead: "Updating to … ; back shortly"
 while the update runs, and "The update to … did not complete. An administrator
 must run `openmapx update status` on the host." once it has stopped.
 
+If Docker stops responding during initial verification, an apply that has
+not started rendering can still end as contained. For an older open attempt,
+`openmapx update finish` can confirm that verification stopped before any
+changes if the original generation is still current and the attempt records
+and retained generations agree. Check status and start a fresh update after
+fixing the cause. If the update changes while a host command waits for
+confirmation or pulls images, check status again before retrying.
+
 If the recovery helper cannot start, the update stays open and both
 configuration generations remain protected. Retry recovery after correcting
 the launch failure. A retry of a revert that recorded a completed database
-restore resumes without restoring the database again. Once the revert has
+restore resumes without restoring the database again. A resumed revert checks
+for stopped services and repeats the health watch for services it started.
+When retrying a pointer switch, finish and revert republish the target service
+selection and routes even if the pointer already moved. Once the revert has
 advanced past `reverting`, both the host and the admin panel refuse to finish
 the update. Continue the revert in **Admin → System → Updates** or run
 `openmapx update revert` on the host.
@@ -714,8 +725,13 @@ generation was pruned (sixteen generations are kept).
 
 A rollback renders nothing and needs no checkout. With `--yes` it first pulls
 every image of the target generation that the host lacks, and stops with the
-image named, before changing anything, when a pull fails. It then makes that
-generation current again, which restores its service selection (so services the
+image named, before changing anything, when a pull fails. Under the rollback
+lease it checks the target engine images against existing volumes. A newer
+PostgreSQL cluster blocks rollback,
+even if an older cluster remains alongside it. Restore a compatible backup or
+fix forward. Rollback never substitutes a different engine image.
+
+After the checks pass, rollback makes the target generation current again, which restores its service selection (so services the
 newer release retired come back) and the Traefik routes it was applied with,
 and leaves your override files as they are. A generation applied before its
 routes were kept leaves the routes as they are, and the command says so. Next it
@@ -728,6 +744,14 @@ rest, and keeps every service claimed: check the containers, settle the
 rollback with the `control resolve` command it prints, then run
 `openmapx compose up` to start what did not start. Do not run rollback again,
 which would look for a release older than the one now current.
+
+If publication fails after the pointer moves, the services stay held.
+Fix the filesystem problem and restore the service selection from
+`infra/docker/state/ops-agent/configuration/current/service-selection.json`
+to `infra/docker/state/ops-agent/service-selection.json` as the deployment user
+unless an environment override controls selection. Resolve the held operation
+as instructed and run `openmapx compose up` to regenerate the routes and start
+the services. Do not repeat rollback.
 
 **Rolling back reverts every configuration change made since that
 configuration was applied:** the release selection, the selected services,
