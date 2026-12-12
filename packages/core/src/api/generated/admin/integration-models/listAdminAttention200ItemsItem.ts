@@ -10,6 +10,7 @@ export type ListAdminAttention200ItemsItem = {
   severity: ListAdminAttention200ItemsItemSeverity;
   source: string;
   title: string;
+  /** @pattern ^[a-z][a-z0-9-]{0,63}$ */
   code?: string;
   params?: ListAdminAttention200ItemsItemParams;
   /** @nullable */

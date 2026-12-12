@@ -10,6 +10,7 @@ export type GetAdminOverview200AttentionItem = {
   severity: GetAdminOverview200AttentionItemSeverity;
   source: string;
   title: string;
+  /** @pattern ^[a-z][a-z0-9-]{0,63}$ */
   code?: string;
   params?: GetAdminOverview200AttentionItemParams;
   /** @nullable */

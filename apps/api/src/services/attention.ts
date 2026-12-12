@@ -45,6 +45,14 @@ export async function raiseAttention(
   const parsed = attentionInputSchema.parse({
     ...rest,
     title: shorten(input.title, ATTENTION_TITLE_MAX_LENGTH),
+    params: input.params
+      ? Object.fromEntries(
+          Object.entries(input.params).map(([key, value]) => [
+            key,
+            typeof value === "string" ? shorten(value, ATTENTION_TITLE_MAX_LENGTH) : value,
+          ]),
+        )
+      : undefined,
     ...(detail ? { detail: shorten(detail, ATTENTION_DETAIL_MAX_LENGTH) } : {}),
   });
   const { text, values } = attentionUpsertStatement(parsed, true);

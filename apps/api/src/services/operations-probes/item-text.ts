@@ -60,7 +60,7 @@ const openNotificationSettings: AttentionAction = {
 export const OPERATIONS_ITEM_TEXT = {
   "ops-agent-unreachable": ({ errorClass }: { errorClass: string }): OperationsItemText => ({
     code: "ops-agent-unreachable",
-    params: {},
+    params: { errorClass },
     title: "The operations agent does not answer or refuses the API",
     detail: `Last error: ${errorClass}`,
     action: { label: "Open Services", href: SERVICES_HREF },

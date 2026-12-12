@@ -15,18 +15,6 @@ import { OPERATIONS_ITEM_TEXT, type OperationsItemText, operationsItem } from ".
 // Every key form the operations items use. These keys and their meanings are
 // stored on installed instances, so a later release must keep reading them.
 const JOB_ID = "0193b4a0-0000-7000-8000-000000000000";
-it("carries a translation key and title parameters for every probe", () => {
-  for (const { key, text, form } of SAMPLES) {
-    expect(attentionInputSchema.parse(operationsItem(key, "warning", text))).toMatchObject({
-      code: form,
-      params: expect.any(Object),
-    });
-  }
-  expect(TEXT["storage-low"]({ filesystem: "data", sharedWith: ["state"] }).params).toEqual({
-    filesystems: "data, state",
-  });
-});
-
 const TEXT = OPERATIONS_ITEM_TEXT;
 const SAMPLES: Array<{
   form: keyof typeof OPERATIONS_ITEM_TEXT;
@@ -114,6 +102,18 @@ const SAMPLES: Array<{
     text: TEXT["notification-delivery-failing"]({ channel: "webhook" }),
   },
 ];
+
+it("carries a translation key and title parameters for every probe", () => {
+  for (const { key, text, form } of SAMPLES) {
+    expect(attentionInputSchema.parse(operationsItem(key, "warning", text))).toMatchObject({
+      code: form,
+      params: expect.any(Object),
+    });
+  }
+  expect(TEXT["storage-low"]({ filesystem: "data", sharedWith: ["state"] }).params).toEqual({
+    filesystems: "data, state",
+  });
+});
 
 const siblingKeys = [
   ...Object.values(UPDATE_ATTENTION_KEYS),

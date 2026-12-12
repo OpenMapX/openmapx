@@ -710,6 +710,20 @@ it.each(["previewAdminStandaloneIntegration", "installAdminStandaloneIntegration
 );
 
 describe("attention list contracts", () => {
+  it("bounds stored translation codes and parameter values", () => {
+    const input = {
+      key: "storage-low",
+      severity: "warning",
+      source: "operations",
+      title: "Disk space low",
+    };
+    for (const code of ["Bad.key", "a".repeat(65)]) {
+      expect(attentionInputSchema.safeParse({ ...input, code }).success).toBe(false);
+    }
+    const params = { filesystems: "x".repeat(201) };
+    expect(attentionInputSchema.safeParse({ ...input, params }).success).toBe(false);
+  });
+
   it("limits an attention action to the admin area", () => {
     const input = {
       key: "extensions.revoked:demo",
