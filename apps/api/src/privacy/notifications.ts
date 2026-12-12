@@ -1,126 +1,10 @@
-import { defaultLocale, locales, resolveLocale } from "@openmapx/i18n";
+import { resolveLocale } from "@openmapx/i18n";
 import { and, asc, eq, gte, lt, lte, or, sql } from "drizzle-orm";
-import z from "zod/v4";
 import { db as defaultDb } from "../db/index.js";
-import {
-  PRIVACY_NOTIFICATION_CHANNELS,
-  PRIVACY_NOTIFICATION_TEMPLATES,
-  type PrivacyNotificationChannel,
-  type PrivacyNotificationStatus,
-  type PrivacyNotificationTemplate,
-} from "../db/privacy-schema.js";
 import { dataSubjectRequestNotification, user } from "../db/schema.js";
 import { sendMail } from "../utils/email.js";
 import { privacyRequestEmail } from "../utils/emailTemplates.js";
 import { errorNameCode } from "./error-name-code.js";
-
-export const privacyNotificationTemplateSchema = z.enum(PRIVACY_NOTIFICATION_TEMPLATES);
-export const privacyNotificationChannelSchema = z.enum(PRIVACY_NOTIFICATION_CHANNELS);
-export const privacyNotificationPayloadSchema = z
-  .record(
-    z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/),
-    z.union([z.string().max(256), z.number(), z.boolean(), z.null()]),
-  )
-  .refine((value) => JSON.stringify(value).length <= 2_048, "notification payload is too large");
-
-export const enqueuePrivacyNotificationSchema = z
-  .object({
-    requestId: z.uuid(),
-    recipientUserId: z.string().min(1).max(256),
-    template: privacyNotificationTemplateSchema,
-    channel: privacyNotificationChannelSchema.default("email"),
-    locale: z.enum(locales).default(defaultLocale),
-    payload: privacyNotificationPayloadSchema.default({}),
-  })
-  .strict();
-export type EnqueuePrivacyNotification = z.infer<typeof enqueuePrivacyNotificationSchema>;
-
-export interface PrivacyNotificationRow {
-  id: string;
-  requestId: string;
-  recipientUserId: string | null;
-  template: PrivacyNotificationTemplate;
-  channel: PrivacyNotificationChannel;
-  locale: string;
-  payload: Record<string, unknown>;
-  status: PrivacyNotificationStatus;
-  attempts: number;
-  nextAttemptAt: Date | null;
-  sentAt: Date | null;
-  lastErrorCode: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-/** Insert an outbox item idempotently.  The unique (request, template,
- * channel, recipient, occurrence) key means retries after a transaction
- * commit cannot produce a second statutory email to the same person for the
- * same occurrence. */
-export async function enqueuePrivacyNotification(
-  input: EnqueuePrivacyNotification,
-  database: typeof defaultDb = defaultDb,
-): Promise<PrivacyNotificationRow | null> {
-  const value = enqueuePrivacyNotificationSchema.parse(input);
-  const [row] = await database
-    .insert(dataSubjectRequestNotification)
-    .values({
-      requestId: value.requestId,
-      recipientUserId: value.recipientUserId,
-      template: value.template,
-      channel: value.channel,
-      locale: value.locale,
-      payload: value.payload,
-      status: "pending",
-      attempts: 0,
-      nextAttemptAt: new Date(),
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .onConflictDoNothing({
-      target: [
-        dataSubjectRequestNotification.requestId,
-        dataSubjectRequestNotification.template,
-        dataSubjectRequestNotification.channel,
-        dataSubjectRequestNotification.recipientUserId,
-        dataSubjectRequestNotification.occurrenceKey,
-      ],
-    })
-    .returning();
-  return (row as PrivacyNotificationRow | undefined) ?? null;
-}
-
-/** Same as enqueuePrivacyNotification, but intended for a request transaction
- * so an acknowledgement can never be promised without a durable outbox row. */
-export async function enqueuePrivacyNotificationInTransaction(
-  transaction: typeof defaultDb,
-  input: EnqueuePrivacyNotification,
-): Promise<void> {
-  const value = enqueuePrivacyNotificationSchema.parse(input);
-  await transaction
-    .insert(dataSubjectRequestNotification)
-    .values({
-      requestId: value.requestId,
-      recipientUserId: value.recipientUserId,
-      template: value.template,
-      channel: value.channel,
-      locale: value.locale,
-      payload: value.payload,
-      status: "pending",
-      attempts: 0,
-      nextAttemptAt: new Date(),
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .onConflictDoNothing({
-      target: [
-        dataSubjectRequestNotification.requestId,
-        dataSubjectRequestNotification.template,
-        dataSubjectRequestNotification.channel,
-        dataSubjectRequestNotification.recipientUserId,
-        dataSubjectRequestNotification.occurrenceKey,
-      ],
-    });
-}
 
 function safeErrorCode(error: unknown): string {
   return errorNameCode(error, "NOTIFICATION_DELIVERY_FAILED");
@@ -368,5 +252,3 @@ export function createPrivacyNotificationWorker(
     },
   };
 }
-
-export type PrivacyNotificationRowType = PrivacyNotificationRow;

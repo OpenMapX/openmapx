@@ -13,19 +13,16 @@ import {
   type PrivacyEventType,
   type SubjectDataRegistration,
 } from "@openmapx/core/privacy";
-import { defaultLocale, resolveLocale } from "@openmapx/i18n";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db as defaultDb } from "../db/index.js";
 import {
   ACTIVE_REQUEST_KIND_KEY,
-  type PrivacyNotificationTemplate,
   REQUEST_EVENT_IDEMPOTENCY_KEY,
   type RequestStatus,
 } from "../db/privacy-schema.js";
 import {
   dataSubjectRequest,
   dataSubjectRequestEvent,
-  dataSubjectRequestNotification,
   dataSubjectRequestPreservation,
   dataSubjectRequestTask,
   user,
@@ -44,6 +41,7 @@ import {
   idempotencyFingerprint,
   PrivacyIdempotencyError,
 } from "./idempotency.js";
+import { queuePrivacyMail } from "./notification-outbox.js";
 import { withPreservationRetentionLock } from "./preservation.js";
 import {
   assertValidRequestTransition,
@@ -66,19 +64,13 @@ type Actor = { kind: PrivacyActorKind; id?: string | null };
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9][A-Za-z0-9._~-]{15,127}$/;
 const REASON_CODE = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 /** Subject templates sent when a request enters a status. */
-const STATUS_TEMPLATES: Partial<Record<RequestStatus, PrivacyNotificationTemplate>> = {
+const STATUS_TEMPLATES: Partial<
+  Record<RequestStatus, "waiting_on_requester" | "completed" | "refused">
+> = {
   waiting_on_requester: "waiting_on_requester",
   completed: "completed",
   refused: "refused",
 };
-const NOTIFICATION_TARGET = [
-  dataSubjectRequestNotification.requestId,
-  dataSubjectRequestNotification.template,
-  dataSubjectRequestNotification.channel,
-  dataSubjectRequestNotification.recipientUserId,
-  dataSubjectRequestNotification.occurrenceKey,
-];
-
 function toDate(value: Date | string | number): Date {
   const result = value instanceof Date ? new Date(value.getTime()) : new Date(value);
   if (Number.isNaN(result.getTime())) throw new PrivacyRequestError("INVALID_DATE", 400);
@@ -100,30 +92,6 @@ function requireIdempotencyKey(value: string | undefined): string {
 function requireReasonCode(value: string): string {
   if (!REASON_CODE.test(value)) throw new PrivacyRequestError("INVALID_REASON", 400);
   return value;
-}
-
-function notificationValues(input: {
-  requestId: string;
-  recipientUserId: string;
-  template: PrivacyNotificationTemplate;
-  locale: string;
-  at: Date;
-  occurrenceKey?: string;
-}) {
-  return {
-    requestId: input.requestId,
-    recipientUserId: input.recipientUserId,
-    template: input.template,
-    channel: "email" as const,
-    locale: resolveLocale(input.locale),
-    payload: {},
-    status: "pending" as const,
-    attempts: 0,
-    nextAttemptAt: input.at,
-    occurrenceKey: input.occurrenceKey ?? "",
-    createdAt: input.at,
-    updatedAt: input.at,
-  };
 }
 
 type StoredLocator = Pick<
@@ -365,37 +333,23 @@ export class PrivacyRequestService {
           createdAt: now,
         });
         if (parsed.userId)
-          await tx
-            .insert(dataSubjectRequestNotification)
-            .values(
-              notificationValues({
-                requestId: id,
-                recipientUserId: parsed.userId,
-                template: "acknowledgement",
-                locale: parsed.locale,
-                at: now,
-              }),
-            )
-            .onConflictDoNothing({ target: NOTIFICATION_TARGET });
+          await queuePrivacyMail(tx, {
+            requestId: id,
+            recipientUserId: parsed.userId,
+            template: "acknowledgement",
+            locale: parsed.locale,
+            at: now,
+          });
         // Every new request alerts each administrator, so an assisted request
         // without a subject account and a self-service download that still
         // waits on operator-held sources are both seen.
         const admins = await privacyAlertRecipients(tx, now);
-        if (admins.length)
-          await tx
-            .insert(dataSubjectRequestNotification)
-            .values(
-              admins.map((recipientUserId) =>
-                notificationValues({
-                  requestId: id,
-                  recipientUserId,
-                  template: "admin_new_request",
-                  locale: defaultLocale,
-                  at: now,
-                }),
-              ),
-            )
-            .onConflictDoNothing({ target: NOTIFICATION_TARGET });
+        await queuePrivacyMail(tx, {
+          requestId: id,
+          template: "admin_new_request",
+          recipients: admins,
+          at: now,
+        });
         for (const registration of applicable) {
           const operatorTask = registration.strategy === "operator_task";
           const publicCode = `${registration.source}-preservation-action-required`;
@@ -548,22 +502,14 @@ export class PrivacyRequestService {
     const template = STATUS_TEMPLATES[input.to];
     // A withdrawal is the subject's own act; it needs no completion email.
     if (template && updated.userId && input.reasonCode !== "withdrawn")
-      await tx
-        .insert(dataSubjectRequestNotification)
-        .values(
-          notificationValues({
-            requestId: current.id,
-            recipientUserId: updated.userId,
-            template,
-            locale: updated.locale,
-            at: now,
-            // A case can enter the same state again (for example wait on the
-            // requester twice); the version this transition produced tells those
-            // emails apart, and a replayed mutation never reaches this insert.
-            occurrenceKey: `version:${updated.version}`,
-          }),
-        )
-        .onConflictDoNothing({ target: NOTIFICATION_TARGET });
+      await queuePrivacyMail(tx, {
+        requestId: current.id,
+        recipientUserId: updated.userId,
+        template,
+        locale: updated.locale,
+        at: now,
+        version: updated.version,
+      });
     if (closing)
       await tx
         .update(dataSubjectRequestPreservation)
@@ -832,19 +778,14 @@ export class PrivacyRequestService {
           createdAt: now,
         });
         if (updated.userId)
-          await tx
-            .insert(dataSubjectRequestNotification)
-            .values(
-              notificationValues({
-                requestId: current.id,
-                recipientUserId: updated.userId,
-                template: "extension",
-                locale: updated.locale,
-                at: now,
-                occurrenceKey: `version:${updated.version}`,
-              }),
-            )
-            .onConflictDoNothing({ target: NOTIFICATION_TARGET });
+          await queuePrivacyMail(tx, {
+            requestId: current.id,
+            recipientUserId: updated.userId,
+            template: "extension",
+            locale: updated.locale,
+            at: now,
+            version: updated.version,
+          });
         return updated;
       },
     );
