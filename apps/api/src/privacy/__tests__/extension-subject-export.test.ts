@@ -1,4 +1,7 @@
-import { Writable } from "node:stream";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable, Writable } from "node:stream";
 import { inflateRawSync } from "node:zlib";
 import { messages } from "@openmapx/i18n";
 import type { LoadedIntegration, SubjectDataHandler } from "@openmapx/integration-framework";
@@ -8,6 +11,7 @@ import { archivePathForLogicalId } from "../archive-writer";
 import { SUBJECT_DATA_CATALOGUE, subjectDataCatalogue } from "../catalogue";
 import { getCatalogueCopy } from "../catalogue-copy";
 import type { CollectorSourcePart } from "../collectors";
+import { EncryptedSourceSpool } from "../encrypted-source-spool";
 import {
   registerSubjectDataHandlerFor,
   setSubjectDataIntegrationSource,
@@ -21,6 +25,7 @@ import { buildPrivacyResponseReport } from "../response-report";
 import { prepareSubjectExport } from "../subject-export";
 
 const collectors = vi.hoisted(() => ({
+  disposeTimeline: undefined as undefined | (() => Promise<void>),
   platformOutcome: "included" as CollectorSourcePart["outcome"],
 }));
 
@@ -66,6 +71,7 @@ vi.mock("../openmapx-collectors.js", () => ({
 
 vi.mock("../collectors/dawarich.js", () => ({
   collectManagedDawarich: async () => ({
+    disposeSources: collectors.disposeTimeline,
     registrationId: "managed-dawarich",
     category: "timeline",
     records: [],
@@ -180,7 +186,12 @@ function databaseListing(listed: string[], schemas: string[] = []) {
 
 async function exportArchive(
   listed: string[] = [],
-  options: { schemas?: string[]; locale?: string; recordLeftOut?: (leftOut: unknown) => void } = {},
+  options: {
+    database?: ReturnType<typeof databaseListing>;
+    schemas?: string[];
+    locale?: string;
+    recordLeftOut?: (leftOut: unknown) => void;
+  } = {},
 ) {
   const prepared = await prepareSubjectExport({
     request: {
@@ -193,7 +204,7 @@ async function exportArchive(
       snapshotAt: new Date("2026-01-01T00:03:00.000Z"),
     },
     subjectUserId: "subject-1",
-    database: databaseListing(listed, options.schemas),
+    database: options.database ?? databaseListing(listed, options.schemas),
     now: () => new Date("2026-01-02T00:00:00.000Z"),
     openmapx: {},
     ...(options.recordLeftOut
@@ -633,6 +644,26 @@ describe("extension export parts", () => {
 });
 
 describe("subject export with extensions", () => {
+  it("removes the managed timeline spool when the extension inventory fails", async () => {
+    const parentDirectory = await mkdtemp(join(tmpdir(), "openmapx-export-test-"));
+    try {
+      const spool = await EncryptedSourceSpool.create({ parentDirectory });
+      await spool.write({
+        logicalId: "timeline",
+        mediaType: "application/json",
+        content: Readable.from([Buffer.from("[]")]),
+      });
+      collectors.disposeTimeline = () => spool.dispose();
+      const database = databaseListing([]);
+      vi.mocked(database.$client).mockRejectedValueOnce(new Error("inventory unavailable"));
+      await expect(exportArchive([], { database })).rejects.toThrow("inventory unavailable");
+      expect(await readdir(parentDirectory)).toEqual([]);
+    } finally {
+      collectors.disposeTimeline = undefined;
+      await rm(parentDirectory, { recursive: true, force: true });
+    }
+  });
+
   it("includes what a loaded extension returns", async () => {
     const overlay = withHandler(integration("acme-overlay", "Acme overlay"), async () => ({
       notes: [{ body: "x" }],
