@@ -435,22 +435,44 @@ describe("LandmarkModelsLayer", () => {
       },
     );
 
-    it("rechecks the current zoom when a previously requested mesh finishes loading", async () => {
-      const id = "landmark-models-open-landmarks:arc";
-      sceneMock.loaded.clear();
-      fake.state.zoom = 16.9;
-      catalogueMock.candidates = [{ asset: wireAsset(id, { minZoom: 16.8 }), receipts: [RECEIPT] }];
-      render(<LandmarkModelsLayer />);
-      await activate();
-      expect(sceneMock.request).toHaveBeenCalledOnce();
-      fake.state.zoom = 16.1;
-      sceneMock.loaded.set(id, loadedModel());
-      act(() => {
-        for (const listener of sceneMock.listeners) listener();
-      });
-      expect(sceneMock.layer.setPlaced).toHaveBeenLastCalledWith([]);
-      expect(replacements()).toEqual([]);
-    });
+    it.each(["stationary", "moving", "waiting for coverage"])(
+      "restores a mesh loaded below minimum zoom when the view returns while %s",
+      async (view) => {
+        follow();
+        const id = "landmark-models-open-landmarks:arc";
+        sceneMock.loaded.clear();
+        fake.state.zoom = 16.9;
+        catalogueMock.candidates = [
+          { asset: wireAsset(id, { minZoom: 16.8 }), receipts: [RECEIPT] },
+        ];
+        render(<LandmarkModelsLayer />);
+        await activate();
+        expect(sceneMock.request).toHaveBeenCalledOnce();
+        fake.state.zoom = 16.1;
+        sceneMock.loaded.set(id, loadedModel());
+        act(() => {
+          for (const listener of sceneMock.listeners) listener();
+        });
+        expect(sceneMock.layer.setPlaced).toHaveBeenLastCalledWith([]);
+        expect(replacements()).toEqual([]);
+        // Continuous jumps back above the threshold, without idle or another load.
+        fake.state.zoom = 16.9;
+        if (view === "waiting for coverage")
+          catalogueMock.read.mockImplementationOnce(() => new Promise(() => {}));
+        await act(async () => {
+          for (let i = 0; i < 42; i++) {
+            move(view === "stationary" ? 0 : 0.00001);
+            await vi.advanceTimersByTimeAsync(50);
+          }
+        });
+        expect(sceneMock.layer.setPlaced).toHaveBeenLastCalledWith([
+          expect.objectContaining({ assetId: id }),
+        ]);
+        expect(replacements().map((r) => r.id)).toEqual([id]);
+        expect(sceneMock.request).toHaveBeenCalledOnce();
+        expect(catalogueMock.read).toHaveBeenCalledTimes(view === "stationary" ? 1 : 2);
+      },
+    );
 
     it("permits a stationary partial view to retry after cooldown and then suppresses duplicates", async () => {
       catalogueMock.complete = false;

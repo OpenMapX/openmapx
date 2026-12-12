@@ -83,26 +83,61 @@ describe("LandmarkCatalogue", () => {
     ]);
   });
 
-  it("distinguishes partial cell answers and retries only missing cells", async () => {
-    const occupied = ["2074/1409", "2075/1409"];
-    const first = `${API}/api/integrations/landmark-models/cells/2074/1409`;
-    const second = `${API}/api/integrations/landmark-models/cells/2075/1409`;
-    const routes = new Map<string, () => unknown>([
-      [COVERAGE_URL, () => coverage("rev", occupied)],
-      [first, () => cell("rev", [asset("near", [2.31, 48.86])])],
-    ]);
-    const fetchImpl = fakeFetch(routes);
-    const catalogue = new LandmarkCatalogue({ apiUrl: API, fetch: fetchImpl as never });
-    const { signal } = new AbortController();
-    const read = () => catalogue.candidates([2.3, 48.85, 2.4, 48.87], 16, signal);
-    expect(await read()).toMatchObject({
-      complete: false,
-      candidates: [{ asset: { id: "near" } }],
+  it.each(["status", "transport", "body"])(
+    "keeps both neighbours around a %s failure and retries only the missing cell",
+    async (failure) => {
+      const occupied = ["2074/1409", "2075/1409", "2076/1409"];
+      const url = (id: string) => `${API}/api/integrations/landmark-models/cells/${id}?r=rev`;
+      const middle = url("2075/1409");
+      let available = false;
+      const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+        if (input === COVERAGE_URL) return Response.json(coverage("rev", occupied));
+        if (input === middle && !available) {
+          if (failure === "transport") throw new TypeError("disconnected");
+          if (failure === "body")
+            return new Response(
+              new ReadableStream({
+                start(controller) {
+                  controller.error(new TypeError("body failed"));
+                },
+              }),
+            );
+          return new Response(null, { status: 503 });
+        }
+        if (input === url("2074/1409"))
+          return Response.json(cell("rev", [asset("A", [2.31, 48.86])]));
+        if (input === middle) return Response.json(cell("rev", [asset("B", [2.4, 48.86])]));
+        if (input === url("2076/1409"))
+          return Response.json(cell("rev", [asset("C", [2.48, 48.86])]));
+        throw new Error("unexpected cell");
+      });
+      const catalogue = new LandmarkCatalogue({ apiUrl: API, fetch: fetchImpl });
+      const { signal } = new AbortController();
+      const read = () => catalogue.candidates([2.3, 48.85, 2.5, 48.87], 16, signal);
+      const partial = await read();
+      expect(partial.complete).toBe(false);
+      expect(partial.candidates.map((c) => c.asset.id).sort()).toEqual(["A", "C"]);
+      available = true;
+      fetchImpl.mockClear();
+      const full = await read();
+      expect(full.complete).toBe(true);
+      expect(full.candidates.map((c) => c.asset.id).sort()).toEqual(["A", "B", "C"]);
+      expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([middle]);
+    },
+  );
+
+  it("propagates cancellation during cell retrieval without continuing to the next cell", async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      if (input === COVERAGE_URL) return Response.json(coverage("rev", ["2074/1409", "2075/1409"]));
+      controller.abort();
+      throw controller.signal.reason;
     });
-    routes.set(second, () => cell("rev", []));
-    fetchImpl.mockClear();
-    expect(await read()).toMatchObject({ complete: true, candidates: [{ asset: { id: "near" } }] });
-    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([`${second}?r=rev`]);
+    const catalogue = new LandmarkCatalogue({ apiUrl: API, fetch: fetchImpl });
+    await expect(
+      catalogue.candidates([2.3, 48.85, 2.4, 48.87], 16, controller.signal),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   it("requests only occupied cells and passes r", async () => {

@@ -39,6 +39,7 @@ export function watchLandmarks(
   map: MapLibreMap,
   catalogue: LandmarkCatalogue,
   publish: (candidates: Candidate[]) => void,
+  restorePlacement: () => void,
 ): () => void {
   let trailing: ReturnType<typeof setTimeout> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -60,6 +61,7 @@ export function watchLandmarks(
 
   const refresh = async () => {
     stopTimers();
+    restorePlacement();
     const view = viewOf(map);
     if (current) {
       const previous = current.view;

@@ -73,6 +73,35 @@ export class LandmarkCatalogue {
       this.cells.delete(this.cells.keys().next().value as string);
   }
 
+  private async readCell(cell: string, revision: string, signal: AbortSignal) {
+    try {
+      const response = await this.fetchImpl(
+        `${this.options.apiUrl}${ROUTE}/cells/${cell}?r=${encodeURIComponent(revision)}`,
+        { signal },
+      );
+      signal.throwIfAborted();
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        return null;
+      }
+      const body = (await response.json()) as CellResponse;
+      signal.throwIfAborted();
+      const receipts = body.receipts.map((receipt) => readCapturedContributors([receipt])?.[0]);
+      const candidates = body.assets.map((asset) => ({
+        asset,
+        receipts: asset.receipts.flatMap((index) => {
+          const receipt = receipts[index];
+          return receipt ? [receipt] : [];
+        }),
+      }));
+      return { revision: body.revision, candidates };
+    } catch {
+      // A broken connection or unreadable cell leaves other cells usable.
+      signal.throwIfAborted();
+      return null;
+    }
+  }
+
   /** Assets inside an area that show at this zoom, nearest to its centre first. */
   async candidates(area: Box, zoom: number, signal: AbortSignal): Promise<CandidateResult> {
     const coverage = await this.ensureCoverage();
@@ -90,29 +119,13 @@ export class LandmarkCatalogue {
     }
     for (const cell of needed) {
       if (answer.has(cell)) continue;
-      const response = await this.fetchImpl(
-        `${this.options.apiUrl}${ROUTE}/cells/${cell}?r=${encodeURIComponent(coverage.revision)}`,
-        { signal },
-      );
+      const result = await this.readCell(cell, coverage.revision, signal);
       signal.throwIfAborted();
-      if (!response.ok) {
-        await response.body?.cancel().catch(() => undefined);
-        signal.throwIfAborted();
-        continue;
-      }
-      const body = (await response.json()) as CellResponse;
-      signal.throwIfAborted();
-      const receipts = body.receipts.map((receipt) => readCapturedContributors([receipt])?.[0]);
-      const candidates = body.assets.map((asset) => ({
-        asset,
-        receipts: asset.receipts.flatMap((index) => {
-          const receipt = receipts[index];
-          return receipt ? [receipt] : [];
-        }),
-      }));
+      if (!result) continue;
+      const { candidates, revision } = result;
       answer.set(cell, candidates);
-      fetched.set(cell, { revision: body.revision, candidates });
-      if (body.revision === coverage.revision) this.remember(cell, candidates);
+      fetched.set(cell, result);
+      if (revision === coverage.revision) this.remember(cell, candidates);
       else stale = true;
     }
     if (stale) {

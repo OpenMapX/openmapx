@@ -270,6 +270,7 @@ export function LandmarkModelsLayer(): null {
     const probe = mapTerrainProbe(map);
     let candidates: Candidate[] = [];
     let detail = new Set<string>();
+    let skippedForView = false;
 
     const wantsDetail = ({ asset }: Candidate, zoom: number) =>
       !reducedRef.current &&
@@ -279,9 +280,13 @@ export function LandmarkModelsLayer(): null {
     const place = () => {
       const { zoom, area } = viewOf(map);
       const placed: PlacedModel[] = [];
+      skippedForView = false;
       for (const candidate of candidates) {
         const { asset } = candidate;
-        if (!eligible(asset, area, zoom)) continue;
+        if (!eligible(asset, area, zoom)) {
+          skippedForView = true;
+          continue;
+        }
         const model = scene.models.best(asset.id, wantsDetail(candidate, zoom) ? "detail" : "low");
         if (!model) continue;
         let ground = groundHeight(asset, footprintOf(candidate, scene, hulls.current), probe);
@@ -306,6 +311,11 @@ export function LandmarkModelsLayer(): null {
       scene.layer.setPlaced(placed);
       publishRef.current(placed.map((model) => model.assetId));
     };
+    // A mesh can finish loading while the camera briefly dips below its
+    // minimum zoom. Returning to the original view needs no new download.
+    const restorePlacement = () => {
+      if (skippedForView) place();
+    };
     const onSourceData = (event: MapSourceDataEvent) => {
       if (event.sourceId === map.getTerrain()?.source) place();
     };
@@ -329,8 +339,10 @@ export function LandmarkModelsLayer(): null {
           (item, i) =>
             item === candidates[i] && upgrades.has(item.asset.id) === detail.has(item.asset.id),
         )
-      )
+      ) {
+        restorePlacement();
         return;
+      }
       for (const { asset } of next) {
         const previous = byId.current.get(asset.id)?.asset;
         if (previous === asset) continue;
@@ -365,7 +377,7 @@ export function LandmarkModelsLayer(): null {
 
     placement.current = { place, updateQuality: () => updateModels(candidates) };
     const stopModels = scene.models.onChange(place);
-    const stopCatalogue = watchLandmarks(map, catalogue, updateModels);
+    const stopCatalogue = watchLandmarks(map, catalogue, updateModels, restorePlacement);
     // Re-ground as terrain tiles arrive; a coarse parent tile is replaced by the exact one.
     map.on("sourcedata", onSourceData);
     map.on("terrain", onTerrain);
