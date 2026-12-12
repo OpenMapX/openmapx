@@ -1039,12 +1039,26 @@ export function readAppliedConfiguration(
   return readGenerationInputs(generation);
 }
 
+type SavedOsmQuerySettings = Pick<
+  ConfigurationInput,
+  "osmQueryPrimaryEngine" | "osmQueryAllowPublicOverpass"
+>;
+
+/** Carry only saved values. Deployment overrides and defaults apply at render time. */
+export function savedOsmQuerySettings({
+  osmQueryPrimaryEngine,
+  osmQueryAllowPublicOverpass,
+}: SavedOsmQuerySettings) {
+  return {
+    ...(osmQueryPrimaryEngine ? { osmQueryPrimaryEngine } : {}),
+    ...(osmQueryAllowPublicOverpass !== undefined ? { osmQueryAllowPublicOverpass } : {}),
+  };
+}
+
 /** The non-secret configuration a generation was rendered from, as it stores it. */
-interface ResolvedConfiguration {
+interface ResolvedConfiguration extends SavedOsmQuerySettings {
   recoveryRelease?: z.infer<typeof recoveryReleaseSchema>;
   domain: string;
-  osmQueryPrimaryEngine?: ConfigurationInput["osmQueryPrimaryEngine"];
-  osmQueryAllowPublicOverpass?: boolean;
   serviceConfigs: ConfigurationInput["serviceConfigs"];
   integrationConfigs: ConfigurationInput["integrationConfigs"];
   platform?: PlatformConfiguration;
@@ -1088,26 +1102,18 @@ function readGenerationInputs(
       serviceSecrets.push({ serviceId, values });
     }
   }
+  const { osmQueryPrimaryEngine, osmQueryAllowPublicOverpass } =
+    trustedConfigurationPayloadSchema.shape;
   return {
     serviceConfigs: resolved.serviceConfigs,
     integrationConfigs: resolved.integrationConfigs,
     serviceSecrets,
-    ...(resolved.osmQueryAllowPublicOverpass !== undefined
-      ? {
-          osmQueryAllowPublicOverpass:
-            trustedConfigurationPayloadSchema.shape.osmQueryAllowPublicOverpass.parse(
-              resolved.osmQueryAllowPublicOverpass,
-            ),
-        }
-      : {}),
-    ...(resolved.osmQueryPrimaryEngine !== undefined
-      ? {
-          osmQueryPrimaryEngine:
-            trustedConfigurationPayloadSchema.shape.osmQueryPrimaryEngine.parse(
-              resolved.osmQueryPrimaryEngine,
-            ),
-        }
-      : {}),
+    ...savedOsmQuerySettings({
+      osmQueryPrimaryEngine: osmQueryPrimaryEngine.parse(resolved.osmQueryPrimaryEngine),
+      osmQueryAllowPublicOverpass: osmQueryAllowPublicOverpass.parse(
+        resolved.osmQueryAllowPublicOverpass,
+      ),
+    }),
     ...(resolved.transitCredentialsRevision
       ? { transitCredentialsRevision: resolved.transitCredentialsRevision }
       : {}),
@@ -2345,12 +2351,7 @@ async function commitOwnedConfigurationFiles(
         version: RESOLVED_CONFIG_VERSION,
         ...(recoveryRelease ? { recoveryRelease } : {}),
         domain: input.domain,
-        ...(input.osmQueryPrimaryEngine
-          ? { osmQueryPrimaryEngine: input.osmQueryPrimaryEngine }
-          : {}),
-        ...(input.osmQueryAllowPublicOverpass !== undefined
-          ? { osmQueryAllowPublicOverpass: input.osmQueryAllowPublicOverpass }
-          : {}),
+        ...savedOsmQuerySettings(input),
         serviceConfigs: input.serviceConfigs,
         integrationConfigs: input.integrationConfigs,
         ...(input.transitCredentialsRevision

@@ -232,6 +232,7 @@ export {
   readRecoveryRelease,
   renderConfiguration,
   retainedRevisionIds,
+  savedOsmQuerySettings,
   withConfigurationGenerationWriter,
 } from "./configuration-generation";
 export {

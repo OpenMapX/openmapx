@@ -159,12 +159,7 @@ export async function renderCandidate(input: {
     input: {
       domain: saved.domain,
       ...(saved.platform ? { platform: saved.platform } : {}),
-      ...(saved.osmQueryPrimaryEngine
-        ? { osmQueryPrimaryEngine: saved.osmQueryPrimaryEngine }
-        : {}),
-      ...(saved.osmQueryAllowPublicOverpass !== undefined
-        ? { osmQueryAllowPublicOverpass: saved.osmQueryAllowPublicOverpass }
-        : {}),
+      ...coreServices.savedOsmQuerySettings(saved),
       ...(saved.transitCredentialsRevision
         ? { transitCredentialsRevision: saved.transitCredentialsRevision }
         : {}),

@@ -106,12 +106,7 @@ export async function buildConfigurationInput(
   );
   return trustedConfigurationPayloadSchema.parse({
     domain: resolvePlatformConfiguration({ saved: platform, env: process.env }).values.domain,
-    ...(context.osmQueryPrimaryEngine
-      ? { osmQueryPrimaryEngine: context.osmQueryPrimaryEngine }
-      : {}),
-    ...(context.osmQueryAllowPublicOverpass !== undefined
-      ? { osmQueryAllowPublicOverpass: context.osmQueryAllowPublicOverpass }
-      : {}),
+    ...coreServices.savedOsmQuerySettings(context),
     ...(platform ? { platform: platformConfigurationSchema.parse(platform) } : {}),
     serviceConfigs: services.map((service) => {
       const envKeys = serviceConfigMap.envKeys.get(service.manifest.id);

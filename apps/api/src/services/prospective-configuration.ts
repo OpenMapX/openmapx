@@ -1286,12 +1286,7 @@ async function sourceFingerprint(context: AdministrativeConfigurationReadContext
     services: context.services.map((service) => service.manifest),
     integrations,
     env: context.env,
-    ...(context.osmQueryPrimaryEngine
-      ? { osmQueryPrimaryEngine: context.osmQueryPrimaryEngine }
-      : {}),
-    ...(context.osmQueryAllowPublicOverpass !== undefined
-      ? { osmQueryAllowPublicOverpass: context.osmQueryAllowPublicOverpass }
-      : {}),
+    ...coreServices.savedOsmQuerySettings(context),
     files: administrativeConfigurationFileObservations(context),
     serviceRows: context.serviceRows,
     bindingRows: context.bindingRows,
@@ -1416,12 +1411,7 @@ async function mergeOverlay(
     services: context.services,
     integrations: context.integrations,
     env: context.env,
-    ...(context.osmQueryPrimaryEngine
-      ? { osmQueryPrimaryEngine: context.osmQueryPrimaryEngine }
-      : {}),
-    ...(context.osmQueryAllowPublicOverpass !== undefined
-      ? { osmQueryAllowPublicOverpass: context.osmQueryAllowPublicOverpass }
-      : {}),
+    ...coreServices.savedOsmQuerySettings(context),
     bindingRows: context.bindingRows,
     bindingRevisionRows: context.bindingRevisionRows,
     integrationBindingSnapshot: Object.fromEntries(

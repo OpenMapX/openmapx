@@ -25,6 +25,7 @@ import {
   currentConfigurationGeneration,
   readAppliedConfiguration,
   readAppliedPlatformConfiguration,
+  savedOsmQuerySettings,
 } from "./configuration-generation";
 import { serviceSelectionPath } from "./deployment";
 import { ensureInstanceId, INSTANCE_ID_FILE, parseInstanceId } from "./instance-id";
@@ -339,12 +340,7 @@ function readRecoveryKitSources(infraDir: string): RecoveryKitSources {
       serviceConfigs: applied.serviceConfigs,
       integrationConfigs: applied.integrationConfigs,
       serviceSecrets: applied.serviceSecrets,
-      ...(applied.osmQueryPrimaryEngine
-        ? { osmQueryPrimaryEngine: applied.osmQueryPrimaryEngine }
-        : {}),
-      ...(applied.osmQueryAllowPublicOverpass !== undefined
-        ? { osmQueryAllowPublicOverpass: applied.osmQueryAllowPublicOverpass }
-        : {}),
+      ...savedOsmQuerySettings(applied),
       ...(applied.transitCredentialsRevision
         ? { transitCredentialsRevision: applied.transitCredentialsRevision }
         : {}),
@@ -410,12 +406,7 @@ export function parseRecoveryKitConfiguration(bytes: Buffer): RecoveryKitConfigu
     serviceConfigs: parsed.data.serviceConfigs,
     integrationConfigs: parsed.data.integrationConfigs,
     serviceSecrets: parsed.data.serviceSecrets,
-    ...(parsed.data.osmQueryPrimaryEngine
-      ? { osmQueryPrimaryEngine: parsed.data.osmQueryPrimaryEngine }
-      : {}),
-    ...(parsed.data.osmQueryAllowPublicOverpass !== undefined
-      ? { osmQueryAllowPublicOverpass: parsed.data.osmQueryAllowPublicOverpass }
-      : {}),
+    ...savedOsmQuerySettings(parsed.data),
     ...(parsed.data.transitCredentialsRevision
       ? { transitCredentialsRevision: parsed.data.transitCredentialsRevision }
       : {}),
