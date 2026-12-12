@@ -526,8 +526,9 @@ lock.
 
 `backup restore-instance <name>` rebuilds the instance on a fresh host from an
 instance backup in the local store, in the backup's release, which it switches
-to through the launcher; run it through the launcher as the instance
-directory's owner. For a custom release repository, verify it independently
+to through the launcher. Run it as the instance directory's owner. For a
+locally built release, use a compatible source checkout instead and run
+`pnpm openmapx backup restore-instance <name> --local-release`. For a custom release repository, verify it independently
 and pass `--release-repository <registry/namespace/release-manifest>` on
 start and resume. The pinned release must support the backed-up database
 migration before the command writes recovery state. Steps 1 to 3 write files only (the progress file

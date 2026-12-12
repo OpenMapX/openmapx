@@ -1157,7 +1157,13 @@ conversion or automatic recovery bypass.
 When the host is lost, `openmapx backup restore-instance` rebuilds the instance
 on a fresh host from one instance backup: its configuration, keys, erasure
 journal, extensions, databases and volumes, in the release that took the
-backup. You need:
+backup. For a backup from a locally built release, use a compatible source
+checkout for both start and resume. Run
+`pnpm openmapx backup restore-instance <name> --local-release` there and add
+`--resume` to continue an interrupted restore. The launcher refuses local
+backups before writing restore state.
+
+You need:
 
 - an instance backup: a copy on the off-host target or a downloaded file;
 - the age key the copy is encrypted to;

@@ -748,6 +748,17 @@ describe("the release switch", () => {
     expect(existsSync(join(infra, RESTORE_INSTANCE_STATE_FILE))).toBe(false);
   });
 
+  it.each([false, true])(
+    "refuses local backup under launcher before writing state (flag %s)",
+    async (localRelease) => {
+      await addBackup("b1", { release: null });
+      await expect(run({ localRelease })).resolves.toBe(1);
+      expect(printed()).toContain("pnpm openmapx backup restore-instance b1 --local-release");
+      expect(existsSync(join(infra, RESTORE_INSTANCE_STATE_FILE))).toBe(false);
+      expectNoKitFiles();
+    },
+  );
+
   it("refuses a local-release backup without the flag and restores it with the flag", async () => {
     delete process.env.OPENMAPX_LAUNCHER_VERSION;
     delete process.env.OPENMAPX_LAUNCHER_RELEASE;
