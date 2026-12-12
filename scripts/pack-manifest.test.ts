@@ -1,9 +1,17 @@
-import { execFileSync, fork } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  watch,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, onTestFinished } from "vitest";
 import { transformPackedManifest } from "./pack-manifest.mjs";
 
 const LEDGER = new Set(["@openmapx/extension-contracts", "@openmapx/integration-sdk"]);
@@ -87,7 +95,7 @@ it("stages a publishable manifest without changing source bytes", () => {
   expect(readFileSync(join(dir, ".publish/dist/index.js"), "utf8")).toContain("value = 1");
   expect(readFileSync(join(dir, ".publish/README.md"), "utf8")).toBe("Install the SDK");
 });
-function packFixture() {
+function packFixture(hold = false) {
   const dir = packageDir("{}");
   writeFileSync(join(dir, "LICENSE"), "License");
   const script = resolve(import.meta.dirname, "pack-manifest.mjs");
@@ -99,7 +107,7 @@ function packFixture() {
       dependencies: { "@openmapx/core": "workspace:^" },
       publishConfig: { directory: ".publish" },
       scripts: {
-        prepack: `node ${JSON.stringify(script)} stage`,
+        prepack: `node ${JSON.stringify(script)} stage${hold ? " && exec node hold.cjs" : ""}`,
       },
     },
     null,
@@ -130,29 +138,41 @@ it("keeps source bytes when pnpm pack fails after staging", () => {
 it.each(["SIGINT", "SIGTERM"] as const)(
   "keeps source bytes when a staged pack receives %s",
   async (signal) => {
-    const { dir, source, env } = packFixture();
-    // Hold the real staging CLI at completion. Signalling the pnpm process
-    // group during the handoff between shell commands can miss the next child.
-    const hold = join(dir, "hold.cjs");
+    const { dir, source, env } = packFixture(true);
+    // Only the holder can confirm the shell has finished handing off prepack.
     writeFileSync(
-      hold,
-      'process.once("beforeExit", () => { process.channel.ref(); process.send("staged"); });',
+      join(dir, "hold.cjs"),
+      `const fs = require("node:fs");
+       setInterval(() => {}, 1000);
+       fs.writeFileSync(".ready.tmp", "");
+       fs.renameSync(".ready.tmp", ".ready");`,
     );
-    const child = fork(resolve(import.meta.dirname, "pack-manifest.mjs"), ["stage"], {
+    const ready = Promise.withResolvers<void>();
+    const watcher = watch(dir, () => {
+      if (existsSync(join(dir, ".ready"))) ready.resolve();
+    });
+    watcher.on("error", ready.reject);
+    const child = spawn("pnpm", ["pack", "--out", join(dir, "out.tgz")], {
       cwd: dir,
       env,
-      execArgv: ["--require", hold],
+      detached: true,
+      stdio: "ignore",
     });
     const closed = once(child, "exit");
-    try {
-      expect(await Promise.race([once(child, "message"), closed])).toContain("staged");
-      expect(existsSync(join(dir, ".publish/package.json"))).toBe(true);
-      child.kill(signal);
-      expect(await closed).toEqual([null, signal]);
-      expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(source);
-      expect(existsSync(join(dir, "package.json.prepack"))).toBe(false);
-    } finally {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-    }
+    onTestFinished(() => {
+      watcher.close();
+      if (child.exitCode === null && child.signalCode === null && child.pid)
+        process.kill(-child.pid, "SIGKILL");
+    });
+    expect(await Promise.race([ready.promise, closed])).toBeUndefined();
+    const staged = readFileSync(join(dir, ".publish/package.json"), "utf8");
+    expect(staged).not.toBe(source);
+    expect(JSON.parse(staged).dependencies).toBeUndefined();
+    if (!child.pid) throw new Error("pack did not start");
+    process.kill(-child.pid, signal);
+    const [code, received] = await closed;
+    expect(received ?? code).toBeOneOf([signal, 1, signal === "SIGINT" ? 130 : 143]);
+    expect(readFileSync(join(dir, "package.json"), "utf8")).toBe(source);
+    expect(existsSync(join(dir, "package.json.prepack"))).toBe(false);
   },
 );
