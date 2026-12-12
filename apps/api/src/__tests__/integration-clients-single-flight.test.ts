@@ -4,6 +4,7 @@ import {
   createMockIntegrationContext,
   createNoopLogger,
   createRecordingReply,
+  fakeHttpClient,
   routeRequest,
 } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -340,6 +341,55 @@ describe("integration cache single-flight", () => {
     expect(sharedValues.get("int:search-suggestions:berlin")).toBe(
       JSON.stringify({ suggestions: ["complete"], partial: false }),
     );
+  });
+
+  it("shares national RIS work only within the same setup and cache epoch", async () => {
+    const { setup } = await import("../../../../integrations/live-transit-db-ris/index.js");
+    const gate = deferred();
+    let posts = 0;
+    const http = fakeHttpClient(async ({ url }) => {
+      const firstPair = ++posts <= 2;
+      if (firstPair) await gate.promise;
+      const west = url.includes("/emulated");
+      return {
+        positions: [
+          {
+            journeyID: firstPair ? "before" : "after",
+            latitude: west ? 50 : 52.52,
+            longitude: west ? 8 : 13.405,
+          },
+        ],
+      };
+    });
+    function positions(clientId: string) {
+      const ctx = createMockIntegrationContext({
+        id: "live-transit-db-ris",
+        config: { clientId, apiKey: "fake" },
+        cache: createCacheClient("live-transit-db-ris"),
+        http,
+      });
+      setup(ctx);
+      const provider = ctx.registered.realtime[0];
+      if (!provider?.getVehiclePositions) throw new Error("Missing RIS provider");
+      return provider.getVehiclePositions.bind(provider);
+    }
+    const get = positions("first");
+    const east = get([13, 52, 14, 53]);
+    const west = get([7, 49, 9, 51]);
+    try {
+      await vi.waitFor(() => expect(posts).toBe(2));
+      await cacheInvalidation.invalidate(["int:overlay-live-transit:*"], async () => {});
+      const fresh = Promise.all([get([13, 52, 14, 53]), positions("second")([13, 52, 14, 53])]);
+      await vi.waitFor(() => expect(posts).toBe(6));
+      expect((await fresh)[0].data).toMatchObject([{ tripId: "ris:after" }]);
+    } finally {
+      gate.resolve();
+    }
+    expect((await east).data).toMatchObject([{ positionKind: "observed", lng: 13.405 }]);
+    expect((await west).data).toMatchObject([{ positionKind: "interpolated", lng: 8 }]);
+    await get([13, 52, 14, 53]);
+    expect(posts).toBe(8);
+    expect(sharedTtls.size).toBe(0);
   });
 
   it("shares a cold marine grid cell and returns each caller's coordinates on cold and warm reads", async () => {
