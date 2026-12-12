@@ -83,3 +83,28 @@ describe("IndexedDB query storage", () => {
     expect(await restore).toBeUndefined();
   });
 });
+
+it("waits for the worker to acknowledge an explicit clear while enabled", async () => {
+  const postMessage = vi.fn();
+  const previous = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
+  Object.defineProperty(navigator, "serviceWorker", {
+    value: { controller: { postMessage } },
+    configurable: true,
+  });
+  try {
+    const finished = vi.fn();
+    const clearing = clearRecentMapDataCache().then(finished);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: true, clear: true }),
+      expect.any(Array),
+    );
+    expect(finished).not.toHaveBeenCalled();
+    postMessage.mock.calls[0]?.[1][0].postMessage({ ok: true });
+    await clearing;
+    expect(finished).toHaveBeenCalledOnce();
+  } finally {
+    if (previous) Object.defineProperty(navigator, "serviceWorker", previous);
+    else Reflect.deleteProperty(navigator, "serviceWorker");
+  }
+});
