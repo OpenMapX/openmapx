@@ -109,6 +109,10 @@ declared directly on the server instance in `app.ts` would be served but
 absent from the document. This is why `/health`, `/api/id-schemes` and
 `/api/transit/registry` live in `routes/meta.ts` rather than inline.
 
+The public integrations plugin also registers `GET /api/integrations/health`
+and `GET /api/integrations/{id}/preview`. These core operations read the
+cached health snapshot and the enabled integration's preview at request time.
+
 Whatever Fastify JSON schema a route declares (`querystring`, `params`, `body`,
 `response`) flows through into the document. Inventory-only operations can describe only the path, method and auth level.
 Adopted contract families also define payloads, statuses and headers. Check the

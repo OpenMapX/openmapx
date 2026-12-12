@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   type ActivationTransactionScope,
@@ -34,10 +34,7 @@ import type {
   BackupTargetProvider,
   SendingHttpClient,
 } from "@openmapx/integration-framework/backup-target";
-import {
-  integrationBackendBundlePath,
-  resolveLayerSelectorPreview,
-} from "@openmapx/integration-framework/installer";
+import { integrationBackendBundlePath } from "@openmapx/integration-framework/installer";
 import { parseLicensing } from "@openmapx/mobility-core/licensing";
 import {
   beginPlaceResolverStaging,
@@ -118,10 +115,7 @@ import {
 } from "./services/backup-targets/registry";
 import { loadAllBindingsByIntegration } from "./services/capability-bindings";
 import { disabledExtensionIntegrationIds } from "./services/installed-extension-state";
-import {
-  executeAllIntegrationHealthChecks,
-  getCachedIntegrationHealthSnapshot,
-} from "./services/integration-health";
+import { executeAllIntegrationHealthChecks } from "./services/integration-health";
 import {
   integrationRuntimeEvidence,
   stageIntegrationRuntimeEvidence,
@@ -2056,67 +2050,6 @@ export async function initIntegrations(
   // supplied their sources during setup, so re-index from the live registry.
   await refreshAttributionFromRegistry();
   await refreshSubjectDataHandlers();
-
-  const warnedPreviewIds = new Set<string>();
-  fastify.get<{ Params: { id: string } }>("/api/integrations/:id/preview", async (req, reply) => {
-    const integration = integrations.get(req.params.id);
-    if (!integration?.enabled) {
-      return reply.status(404).send({ error: "Not found" });
-    }
-
-    let previewPath: string | null;
-    try {
-      previewPath = resolveLayerSelectorPreview(
-        integration.directory,
-        integration.manifest as Record<string, unknown>,
-      );
-    } catch (error) {
-      if (!warnedPreviewIds.has(integration.id)) {
-        warnedPreviewIds.add(integration.id);
-        fastify.log.warn(
-          { integrationId: integration.id, err: error },
-          "Integration layer preview is unavailable",
-        );
-      }
-      return reply.status(404).send({ error: "Not found" });
-    }
-    if (!previewPath) {
-      return reply.status(404).send({ error: "Not found" });
-    }
-
-    const bytes = readIntegrationFile(
-      integration.directory,
-      relative(realpathSync(integration.directory), previewPath),
-    );
-    if (!bytes) {
-      return reply.status(404).send({ error: "Not found" });
-    }
-    const etag = `"${createHash("sha256").update(bytes).digest("hex")}"`;
-    reply.header("Content-Type", "image/svg+xml; charset=utf-8");
-    reply.header("X-Content-Type-Options", "nosniff");
-    reply.header("Cross-Origin-Resource-Policy", "cross-origin");
-    reply.header(
-      "Content-Security-Policy",
-      "default-src 'none'; script-src 'none'; connect-src 'none'; img-src 'none'; style-src 'unsafe-inline'; sandbox",
-    );
-    reply.header("Cache-Control", "public, max-age=0, must-revalidate");
-    reply.header("ETag", etag);
-    if (req.headers["if-none-match"] === etag) {
-      return reply.status(304).send();
-    }
-    return reply.send(bytes);
-  });
-
-  // Public status reads are deliberately cache-only. The background scheduler
-  // below and the authenticated admin sweep are the only full-check callers.
-  fastify.get("/api/integrations/health", () => {
-    const all = Array.from(integrations.values()).filter((i) => i.enabled);
-    const snapshot = getCachedIntegrationHealthSnapshot(all);
-    return {
-      timestamp: new Date(snapshot.updatedAt ?? Date.now()).toISOString(),
-      services: snapshot.results,
-    };
-  });
 
   registerIntegrationRouteDispatcher(fastify, integrations);
 

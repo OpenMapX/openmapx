@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { relative } from "node:path";
 import {
   type EmailDisclosure,
   type IntegrationsResponse,
@@ -6,8 +8,10 @@ import {
   integrationsResponseSchema,
 } from "@openmapx/core/api-contracts";
 import { type LoadedIntegration, toIntegrationMeta } from "@openmapx/integration-framework";
+import { resolveLayerSelectorPreview } from "@openmapx/integration-framework/installer";
 import { sharedStrings } from "@openmapx/integration-framework/strings";
 import type { FastifyPluginAsync } from "fastify";
+import { readIntegrationFile } from "../integration-files";
 import { isSafeModeActive } from "../safe-mode";
 import { declareRouteAuth } from "../utils/route-auth";
 import { runtimeMetadataJsonSchema } from "./runtime-metadata-schemas";
@@ -61,6 +65,70 @@ export const integrationsRoute: FastifyPluginAsync<IntegrationsRouteOptions> = a
   options,
 ) => {
   declareRouteAuth(app, "public");
+  const warnedPreviewIds = new Set<string>();
+  app.get<{ Params: { id: string } }>("/api/integrations/:id/preview", async (req, reply) => {
+    const { getIntegration } = await import("../integration-host");
+    const integration = getIntegration(req.params.id);
+    if (!integration?.enabled) {
+      return reply.status(404).send({ error: "Not found" });
+    }
+
+    let previewPath: string | null;
+    try {
+      previewPath = resolveLayerSelectorPreview(
+        integration.directory,
+        integration.manifest as Record<string, unknown>,
+      );
+    } catch (error) {
+      if (!warnedPreviewIds.has(integration.id)) {
+        warnedPreviewIds.add(integration.id);
+        app.log.warn(
+          { integrationId: integration.id, err: error },
+          "Integration layer preview is unavailable",
+        );
+      }
+      return reply.status(404).send({ error: "Not found" });
+    }
+    if (!previewPath) {
+      return reply.status(404).send({ error: "Not found" });
+    }
+
+    const bytes = readIntegrationFile(
+      integration.directory,
+      relative(realpathSync(integration.directory), previewPath),
+    );
+    if (!bytes) {
+      return reply.status(404).send({ error: "Not found" });
+    }
+    const etag = `"${createHash("sha256").update(bytes).digest("hex")}"`;
+    reply.header("Content-Type", "image/svg+xml; charset=utf-8");
+    reply.header("X-Content-Type-Options", "nosniff");
+    reply.header("Cross-Origin-Resource-Policy", "cross-origin");
+    reply.header(
+      "Content-Security-Policy",
+      "default-src 'none'; script-src 'none'; connect-src 'none'; img-src 'none'; style-src 'unsafe-inline'; sandbox",
+    );
+    reply.header("Cache-Control", "public, max-age=0, must-revalidate");
+    reply.header("ETag", etag);
+    if (req.headers["if-none-match"] === etag) {
+      return reply.status(304).send();
+    }
+    return reply.send(bytes);
+  });
+
+  // Public status reads are cache-only. Only the scheduler and admin sweep run checks.
+  app.get("/api/integrations/health", async () => {
+    const { getCachedIntegrationHealthSnapshot } = await import("../services/integration-health");
+    const getIntegrations =
+      options.getIntegrations ?? (await import("../integration-host")).getAllIntegrations;
+    const all = getIntegrations().filter((i) => i.enabled);
+    const snapshot = getCachedIntegrationHealthSnapshot(all);
+    return {
+      timestamp: new Date(snapshot.updatedAt ?? Date.now()).toISOString(),
+      services: snapshot.results,
+    };
+  });
+
   // Per plugin instance, so routes registered with injected options never share it.
   let memo: { inputs: unknown[]; etag: string; body: IntegrationsResponse } | null = null;
   app.addSchema(runtimeMetadataJsonSchema(integrationsResponseSchema, "IntegrationsResponse"));
