@@ -1,2 +1,2 @@
-export const SIDEBAR_WIDTH = 236;
-export const TOPBAR_HEIGHT = 56;
+export const SIDEBAR_WIDTH = 256;
+export const TOPBAR_HEIGHT = 60;

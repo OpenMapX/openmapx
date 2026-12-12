@@ -209,7 +209,7 @@ export function UpdateCheckSummary({ status }: { status: AdminSystemStatus }) {
         </Typography>
       )}
       {check?.error && (
-        <Typography variant="body2" sx={{ color: "warning.main" }}>
+        <Typography variant="body2" sx={{ color: "var(--mui-palette-Alert-warningColor)" }}>
           {t("lastFailure", { error: check.error })}
         </Typography>
       )}

@@ -69,7 +69,11 @@ export function AdminJobTray() {
               {job.unresolved ? (
                 <Typography
                   variant="caption"
-                  sx={{ color: "warning.main", overflowWrap: "anywhere", flex: 1 }}
+                  sx={{
+                    color: "var(--mui-palette-Alert-warningColor)",
+                    overflowWrap: "anywhere",
+                    flex: 1,
+                  }}
                 >
                   {job.busyTarget !== undefined
                     ? job.busyTarget

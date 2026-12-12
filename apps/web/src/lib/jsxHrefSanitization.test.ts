@@ -28,7 +28,7 @@ const ALLOWED: Record<string, string[]> = {
   // Both are relative in-app deep links built from validated numeric
   // coordinates and enum modes; no third-party value reaches the binding.
   "app/s/[token]/SharedViewClient.tsx": ["placeAppUrl(place)", "openUrl"],
-  "components/admin/AdminSidebar.tsx": ["item.href", "entry.href"],
+  "components/admin/AdminSidebar.tsx": ["entry.href"],
   "components/admin/AdminTopBar.tsx": ["crumb.href"],
   // The sign-in page path with a return target that safeReturnPath reduces to a same-site path.
   "components/auth/freshSignIn.tsx": ["freshSignInHref(returnPath)"],
@@ -41,7 +41,6 @@ const ALLOWED: Record<string, string[]> = {
   ],
   // Registry entries and validated job-return values are internal administration destinations.
   "components/admin/data/DataWorkspace.tsx": ["entry.href"],
-  "components/admin/shared/AdminTopicNavigation.tsx": ["entry.href"],
   "components/admin/activity/JobList.tsx": ["selection.returnTo"],
   // jobOriginPage returns a fixed admin path, encoding a service id and refusing dot segments.
   "components/admin/activity/JobDetail.tsx": ["originPage"],

@@ -1,7 +1,7 @@
 "use client";
 
 import GlobalStyles from "@mui/material/GlobalStyles";
-import { alpha, createTheme, type Theme, ThemeProvider, useTheme } from "@mui/material/styles";
+import { createTheme, type Theme, ThemeProvider, useTheme } from "@mui/material/styles";
 import { type ReactNode, useMemo } from "react";
 
 /**
@@ -16,16 +16,26 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
       createTheme(parentTheme, {
         shape: { borderRadius: 10 },
         typography: {
-          h5: { fontSize: "1.375rem", lineHeight: 1.35, fontWeight: 700 },
+          h5: { fontSize: "1.5rem", letterSpacing: "-0.02em", lineHeight: 1.35, fontWeight: 700 },
           h6: { fontSize: "1.125rem", lineHeight: 1.4, fontWeight: 700 },
-          subtitle1: { fontSize: "0.9375rem", lineHeight: 1.45, fontWeight: 650 },
-          body2: { fontSize: "0.8125rem", lineHeight: 1.5 },
+          subtitle1: { fontSize: "1rem", lineHeight: 1.45, fontWeight: 650 },
+          body2: { fontSize: "0.875rem", lineHeight: 1.5 },
           caption: { fontSize: "0.75rem", lineHeight: 1.45 },
         },
         components: {
           MuiAlert: {
             defaultProps: { variant: "outlined" },
             styleOverrides: { root: { borderRadius: 10 } },
+          },
+          MuiButtonBase: {
+            styleOverrides: {
+              root: {
+                "&.Mui-focusVisible": {
+                  outline: "2px solid var(--mui-palette-primary-main, currentColor)",
+                  outlineOffset: -2,
+                },
+              },
+            },
           },
           MuiButton: {
             defaultProps: { size: "small", disableElevation: true },
@@ -42,7 +52,7 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
             defaultProps: { elevation: 0 },
             styleOverrides: {
               root: ({ theme }: { theme: Theme }) => ({
-                borderColor: alpha(theme.palette.text.primary, 0.12),
+                borderColor: (theme.vars ?? theme).palette.divider,
                 borderRadius: 12,
               }),
             },
@@ -56,6 +66,9 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
             defaultProps: { size: "small" },
             styleOverrides: {
               root: { height: 24, borderRadius: 7, fontWeight: 550 },
+              outlined: {
+                "&.MuiChip-colorWarning": { color: "var(--mui-palette-Alert-warningColor)" },
+              },
               labelSmall: { paddingInline: 8 },
             },
           },
@@ -123,7 +136,7 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
             defaultProps: { elevation: 0 },
             styleOverrides: {
               outlined: ({ theme }: { theme: Theme }) => ({
-                borderColor: alpha(theme.palette.text.primary, 0.12),
+                borderColor: (theme.vars ?? theme).palette.divider,
                 borderRadius: 12,
               }),
             },
@@ -146,12 +159,12 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
             styleOverrides: {
               root: ({ theme }: { theme: Theme }) => ({
                 padding: "9px 12px",
-                borderColor: alpha(theme.palette.text.primary, 0.09),
+                borderColor: (theme.vars ?? theme).palette.divider,
                 fontSize: "0.8125rem",
               }),
               head: ({ theme }: { theme: Theme }) => ({
-                backgroundColor: alpha(theme.palette.text.primary, 0.035),
-                color: theme.palette.text.secondary,
+                backgroundColor: (theme.vars ?? theme).palette.action.hover,
+                color: (theme.vars ?? theme).palette.text.secondary,
                 fontSize: "0.75rem",
                 fontWeight: 700,
                 letterSpacing: "0.015em",
@@ -162,9 +175,18 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
           MuiTablePagination: {
             styleOverrides: {
               root: ({ theme }: { theme: Theme }) => ({
-                borderTop: `1px solid ${alpha(theme.palette.text.primary, 0.09)}`,
+                borderTop: `1px solid ${(theme.vars ?? theme).palette.divider}`,
               }),
-              toolbar: { minHeight: "50px !important", paddingInline: 12 },
+              toolbar: {
+                minHeight: "50px !important",
+                paddingInline: 12,
+                flexWrap: "wrap",
+                justifyContent: "flex-end",
+                rowGap: 4,
+                paddingBlock: 4,
+              },
+              selectRoot: { marginRight: 12 },
+              actions: { marginLeft: 8 },
               selectLabel: { margin: 0 },
               displayedRows: { margin: 0 },
             },
@@ -173,17 +195,18 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
             styleOverrides: {
               root: ({ theme }: { theme: Theme }) => ({
                 "&.MuiTableRow-hover:hover": {
-                  backgroundColor: alpha(theme.palette.primary.main, 0.035),
+                  backgroundColor: (theme.vars ?? theme).palette.action.hover,
                 },
                 "&:last-child td": { borderBottom: 0 },
               }),
             },
           },
           MuiTabs: {
+            defaultProps: { allowScrollButtonsMobile: true },
             styleOverrides: {
               root: ({ theme }: { theme: Theme }) => ({
                 minHeight: 44,
-                borderBottom: `1px solid ${alpha(theme.palette.text.primary, 0.1)}`,
+                borderBottom: `1px solid ${(theme.vars ?? theme).palette.divider}`,
               }),
               indicator: { height: 3, borderRadius: "3px 3px 0 0" },
             },
@@ -192,8 +215,16 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
           MuiToggleButton: {
             defaultProps: { size: "small" },
             styleOverrides: {
-              root: { minHeight: 34, padding: "5px 11px", textTransform: "none" },
+              root: {
+                minHeight: 34,
+                padding: "5px 11px",
+                textTransform: "none",
+                "@media (pointer: coarse)": { minHeight: 44 },
+              },
             },
+          },
+          MuiToggleButtonGroup: {
+            styleOverrides: { root: { maxWidth: "100%", flexWrap: "wrap", rowGap: 4 } },
           },
           MuiToolbar: { styleOverrides: { dense: { minHeight: 48 } } },
           MuiTooltip: { defaultProps: { arrow: true, enterDelay: 450 } },

@@ -30,6 +30,16 @@ function mount(role = "admin") {
     { wrapper: createQueryWrapper() },
   );
 }
+it("keeps the shortcut out of active navigation drawers and confirmation dialogs", () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  mount();
+  render(<div role="dialog" aria-modal="true" aria-label="Confirm" />);
+  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 it("loads metadata only on open and navigates by keyboard without executing an operation", async () => {
   const fetch = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) =>
     String(input).endsWith("/settings")
@@ -123,4 +133,24 @@ it("removes search before requesting metadata after a confirmed role change", as
   expect(screen.queryByRole("button", { name: "Search administration" })).toBeNull();
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("keeps hosted search independent of host inventories and clears a previous query on reopen", async () => {
+  const fetch = vi.fn(async () => Response.json({ error: "unavailable" }, { status: 503 }));
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <NextIntlClientProvider locale="en" messages={en}>
+      <AdminSearch {...{ role: "admin" }} actorId="actor" selfHosted={false} />
+    </NextIntlClientProvider>,
+    { wrapper: createQueryWrapper() },
+  );
+  fireEvent.keyDown(window, { key: "k", metaKey: true });
+  const field = await screen.findByRole("combobox");
+  fireEvent.change(field, { target: { value: "backups" } });
+  await screen.findByText(/Some results are unavailable/);
+  expect(screen.queryByRole("option", { name: /^Backups/ })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  fireEvent.keyDown(window, { key: "k", metaKey: true });
+  fireEvent.keyDown(window, { key: "k", metaKey: true });
+  expect(await screen.findByRole("combobox")).toHaveValue("");
 });

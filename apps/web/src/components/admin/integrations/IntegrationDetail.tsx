@@ -212,7 +212,11 @@ function OverviewTab({ data }: { data: IntegrationDetailData }) {
                   {dep.loaded ? (
                     <CheckCircleIcon
                       fontSize="small"
-                      sx={{ color: dep.enabled ? "success.main" : "warning.main" }}
+                      sx={{
+                        color: dep.enabled
+                          ? "success.main"
+                          : "var(--mui-palette-Alert-warningColor)",
+                      }}
                     />
                   ) : (
                     <ErrorIcon fontSize="small" color="error" />
@@ -299,7 +303,10 @@ function OverviewTab({ data }: { data: IntegrationDetailData }) {
                     gap: 1,
                   }}
                 >
-                  <CheckCircleIcon fontSize="small" sx={{ color: "warning.main" }} />
+                  <CheckCircleIcon
+                    fontSize="small"
+                    sx={{ color: "var(--mui-palette-Alert-warningColor)" }}
+                  />
                   <Typography
                     variant="body2"
                     sx={{

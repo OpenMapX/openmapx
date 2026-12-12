@@ -1,6 +1,12 @@
 import { SCORE_CUTOFF, scoreCommand } from "@openmapx/command-palette";
 import { adminDataOperationHref } from "./adminDataNavigation";
-import { type AdminNavigationAccess, adminDestinations } from "./adminNavigation";
+import {
+  type AdminNavigationAccess,
+  type AdminWorkspace,
+  adminDestinations,
+  SETTINGS_GROUPS,
+  SETTINGS_TOPICS,
+} from "./adminNavigation";
 import type { AdminTranslator } from "./adminTranslator";
 export interface AdminSearchEntry {
   id: string;
@@ -26,21 +32,47 @@ export interface AdminSearchMetadata {
     fields?: readonly { label: string }[];
   }[];
 }
-const SETTINGS_OWNERS: Record<string, string> = {
-  auth: "authentication",
-  email: "email",
-  map: "map",
-  policy: "data-use",
-};
 export function adminSettingHref(setting: { group: string; subgroup?: string; key: string }) {
   if (!/^[a-zA-Z0-9_.-]{1,128}$/.test(setting.key)) return null;
   if (setting.group === "legal")
     return `/admin/privacy-setup?field=${encodeURIComponent(setting.key)}#${setting.subgroup === "retention" || setting.subgroup === "sources" ? "retention" : "operator"}`;
-  const owner = SETTINGS_OWNERS[setting.group];
+  const owner = SETTINGS_TOPICS.find((topic) => SETTINGS_GROUPS[topic] === setting.group);
   return owner ? `/admin/settings/${owner}?field=${encodeURIComponent(setting.key)}` : null;
 }
 /** Controls inside a page that search offers directly; keys name their `adminShared.search` copy. */
 const SHORTCUTS = [
+  {
+    id: "audit-log",
+    href: "/admin/activity?tab=audit",
+    hostOnly: false,
+    titleKey: "auditTitle",
+    descriptionKey: "auditDescription",
+    keywordsKey: "auditKeywords",
+  },
+  {
+    id: "app-logs",
+    href: "/admin/activity?tab=logs",
+    hostOnly: false,
+    titleKey: "logsTitle",
+    descriptionKey: "logsDescription",
+    keywordsKey: "logsKeywords",
+  },
+  {
+    id: "jobs",
+    href: "/admin/activity?tab=jobs",
+    hostOnly: false,
+    titleKey: "jobsTitle",
+    descriptionKey: "jobsDescription",
+    keywordsKey: "jobsKeywords",
+  },
+  {
+    id: "bulk",
+    href: "/admin/integrations/bulk",
+    hostOnly: false,
+    titleKey: "bulkTitle",
+    descriptionKey: "bulkDescription",
+    keywordsKey: "bulkKeywords",
+  },
   {
     id: "email-smtp",
     href: "/admin/settings/email?field=smtp.host",
@@ -78,7 +110,10 @@ type AdminSearchShortcut = (typeof SHORTCUTS)[number];
 
 /** Search copy in the reader's language. */
 export interface AdminSearchCopy {
-  destination(id: string): { title: string; description: string };
+  destination(
+    id: string,
+    workspace?: AdminWorkspace,
+  ): { title: string; description: string; keywords?: string[] };
   shortcut(shortcut: AdminSearchShortcut): {
     title: string;
     description: string;
@@ -97,8 +132,9 @@ export function adminSearchCopy(
   shared: AdminTranslator<"adminShared">,
 ): AdminSearchCopy {
   return {
-    destination: (id) => ({
-      title: navigation(`destinations.${id}.label`),
+    destination: (id, workspace) => ({
+      title: id === "data" ? navigation("dataDirectory") : navigation(`destinations.${id}.label`),
+      keywords: workspace ? [navigation(`primary.${workspace}`)] : [],
       description: navigation(`destinations.${id}.description`),
     }),
     shortcut: (shortcut) => ({
@@ -121,7 +157,7 @@ export function buildAdminSearchEntries(
 ): AdminSearchEntry[] {
   const entries: AdminSearchEntry[] = adminDestinations(access).map((entry) => ({
     id: entry.id,
-    ...copy.destination(entry.id),
+    ...copy.destination(entry.id, entry.workspace),
     href: entry.href,
   }));
   if (access.role !== "admin") return entries;
@@ -130,14 +166,19 @@ export function buildAdminSearchEntries(
       entries.push({ id: shortcut.id, ...copy.shortcut(shortcut), href: shortcut.href });
   for (const setting of metadata.settings ?? []) {
     const href = adminSettingHref(setting);
-    if (href)
+    if (href) {
+      const owner =
+        SETTINGS_TOPICS.find((topic) => SETTINGS_GROUPS[topic] === setting.group) ??
+        "privacy-setup";
+      const topic = copy.destination(owner).title;
       entries.push({
         id: `setting:${setting.key}`,
         title: setting.label,
-        description: setting.description ?? setting.group,
+        description: [topic, setting.description].filter(Boolean).join(" · "),
         href,
         keywords: [setting.key],
       });
+    }
   }
   for (const entry of metadata.integrations ?? [])
     entries.push({

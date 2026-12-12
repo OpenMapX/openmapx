@@ -4832,8 +4832,6 @@
   },
   "adminNavigation": {
     "administration": "Verwaltung",
-    "topic": "Thema",
-    "topics": "{workspace}: Themen",
     "primary": {
       "overview": "Übersicht",
       "integrations": "Integrationen",
@@ -4864,11 +4862,11 @@
       },
       "transit": {
         "label": "Öffentlicher Verkehr",
-        "description": "Pipeline, Katalog und Feed-Zugangsdaten"
+        "description": "Fahrplandaten, Quellen, Zugangsdaten und Verarbeitung"
       },
       "coverage": {
         "label": "Abdeckung & Aktualität",
-        "description": "Verfügbare Daten und ihre Nachweise prüfen"
+        "description": "Verfügbarkeit und Aktualität nach Region prüfen"
       },
       "users": {
         "label": "Benutzer",
@@ -4904,7 +4902,7 @@
       },
       "notifications": {
         "label": "Benachrichtigungen",
-        "description": "Hinweise an Administratoren per E-Mail und Webhook sowie eine Testnachricht"
+        "description": "Warnungen per E-Mail und Webhook sowie automatische Dienstneustarts"
       },
       "services": {
         "label": "Dienste",
@@ -4935,24 +4933,24 @@
         "description": "Konfiguration exportieren, importieren und migrieren"
       },
       "osm": {
-        "label": "OSM",
-        "description": "Extrakte, Builds und OpenStreetMap-Daten"
+        "label": "OpenStreetMap",
+        "description": "OSM-Extrakte herunterladen und Daten für Dienste erstellen"
       },
       "overture": {
         "label": "Overture",
-        "description": "Places-Version, Abgleich und Wiederherstellung"
+        "description": "Ortsdaten synchronisieren, abgleichen und wiederherstellen"
       },
       "search": {
         "label": "Suche & Orte",
-        "description": "Suchindex, Umgebungsdaten und bekannte Orte"
+        "description": "Suchindex erstellen und Orte auf der Karte veröffentlichen"
       },
       "transfers": {
         "label": "Vorbereitete Transfers",
-        "description": "Datenartefakte prüfen, vorbereiten und übertragen"
+        "description": "Daten für den Import und Export zwischen Instanzen vorbereiten"
       },
       "operations": {
         "label": "Erweiterte Aktionen",
-        "description": "Gesamtaktualisierung, Hardlink-Abgleich und Bereinigung"
+        "description": "Alle Daten aktualisieren, Hardlinks abgleichen und Daten löschen"
       }
     },
     "privacyPolicyLink": "Betreiber, rechtliche Angaben und Aufbewahrung → Datenschutz einrichten",
@@ -4962,10 +4960,9 @@
     "searchPlaceholder": "Einstellung, Dienst oder Aufgabe suchen",
     "searchResults": "Verwaltungsziele",
     "retry": "Erneut versuchen",
-    "partialSearch": "Einige Metadaten konnten nicht geladen werden. Die Seitenziele bleiben verfügbar.",
-    "noSearchResults": "Kein passendes Verwaltungsziel.",
+    "partialSearch": "Einige Treffer fehlen. Alle Seiten sind weiterhin verfügbar.",
+    "noSearchResults": "Keine Treffer. Versuchen Sie einen anderen Namen oder eine Aufgabe.",
     "hostUnavailable": "Host-Vorgänge sind bei dieser gehosteten Bereitstellung nicht verfügbar. Cache und Konfigurationsübertragung bleiben verfügbar.",
-    "chooseTopic": "Thema auswählen",
     "authorityChanged": "Der Administratorzugriff hat sich geändert. Lade die Seite neu, um Konto und Berechtigungen zu bestätigen.",
     "reload": "Neu laden",
     "privacyDue": "Frist: {date}",
@@ -4987,7 +4984,8 @@
       "confirm": "Geprüfte Ziele bauen"
     },
     "extractCount": "{count, plural, one {# Extrakt} other {# Extrakte}}",
-    "openToInspect": "Zur Prüfung öffnen"
+    "dataDirectory": "Datenübersicht",
+    "searchShortcut": "Strg / ⌘ K"
   },
   "adminDrafts": {
     "title": "Nicht gespeicherte Verwaltungsänderungen verwerfen?",
@@ -7339,7 +7337,19 @@
       "backupRetentionKeywords": "Aufbewahrung, Sicherung, Ablauf",
       "releaseSelectorTitle": "Versionskanal",
       "releaseSelectorDescription": "Versionsauswahl und Update-Kanal",
-      "releaseSelectorKeywords": "Versionskanal, Version, Kanal, Updates"
+      "releaseSelectorKeywords": "Versionskanal, Version, Kanal, Updates",
+      "auditTitle": "Prüfprotokoll",
+      "auditDescription": "Änderungen und verantwortliche Konten prüfen",
+      "auditKeywords": "Aktivität, Audit, Ereignisse",
+      "logsTitle": "Anwendungsprotokolle",
+      "logsDescription": "Meldungen der Anwendung durchsuchen",
+      "logsKeywords": "Logs, Fehler, Aktivität",
+      "jobsTitle": "Aufträge",
+      "jobsDescription": "Laufende und abgeschlossene Aufgaben prüfen",
+      "jobsKeywords": "Aktivität, Warteschlange, Aufgaben",
+      "bulkTitle": "Mehrere Integrationen konfigurieren",
+      "bulkDescription": "Konfiguration und Zugangsdaten mehrerer Anbieter prüfen",
+      "bulkKeywords": "Anbieter, Umgebungsvariablen"
     },
     "jobLabels": {
       "integrationReload": "{integration} neu laden",

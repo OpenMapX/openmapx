@@ -4832,8 +4832,6 @@
   },
   "adminNavigation": {
     "administration": "Administration",
-    "topic": "Topic",
-    "topics": "{workspace} topics",
     "primary": {
       "overview": "Overview",
       "integrations": "Integrations",
@@ -4864,11 +4862,11 @@
       },
       "transit": {
         "label": "Transit",
-        "description": "Pipeline, catalog and feed credentials"
+        "description": "Manage transit feeds, credentials and processing"
       },
       "coverage": {
         "label": "Coverage & freshness",
-        "description": "Inspect available data and its evidence"
+        "description": "Check data availability and freshness by region"
       },
       "users": {
         "label": "Users",
@@ -4904,7 +4902,7 @@
       },
       "notifications": {
         "label": "Notifications",
-        "description": "Alerts to administrators by email and webhook, and a test message"
+        "description": "Email and webhook alerts and automatic service restarts"
       },
       "services": {
         "label": "Services",
@@ -4935,24 +4933,24 @@
         "description": "Export, import and migrate configuration"
       },
       "osm": {
-        "label": "OSM",
-        "description": "Extracts, builds and OpenStreetMap acquisition"
+        "label": "OpenStreetMap",
+        "description": "Download OSM extracts and build service data"
       },
       "overture": {
         "label": "Overture",
-        "description": "Places release, conflation and recovery"
+        "description": "Sync, match and recover Overture places"
       },
       "search": {
         "label": "Search & places",
-        "description": "Search index, ambient and notable places"
+        "description": "Build the search index and publish places on the map"
       },
       "transfers": {
         "label": "Prepared transfers",
-        "description": "Review, stage and transfer data artifacts"
+        "description": "Prepare data for import and export between instances"
       },
       "operations": {
         "label": "Advanced operations",
-        "description": "Full updates, hardlink sync and destructive cleanup"
+        "description": "Update all data, sync hard links and remove data"
       }
     },
     "privacyPolicyLink": "Operator, legal and retention policy → Privacy setup",
@@ -4962,10 +4960,9 @@
     "searchPlaceholder": "Find a setting, service or task",
     "searchResults": "Administration destinations",
     "retry": "Retry",
-    "partialSearch": "Some metadata could not be loaded. Page destinations are still available.",
-    "noSearchResults": "No matching administration destination.",
+    "partialSearch": "Some results are unavailable. You can still find all pages.",
+    "noSearchResults": "No results. Try a different name or task.",
     "hostUnavailable": "Host operations are unavailable on this hosted deployment. Cache and configuration transfer remain available.",
-    "chooseTopic": "Choose a topic",
     "authorityChanged": "Administrator access changed. Reload to confirm the current account and permissions.",
     "reload": "Reload",
     "privacyDue": "Due: {date}",
@@ -4987,7 +4984,8 @@
       "confirm": "Build reviewed targets"
     },
     "extractCount": "{count, plural, one {# extract} other {# extracts}}",
-    "openToInspect": "Open to inspect"
+    "dataDirectory": "Data overview",
+    "searchShortcut": "Ctrl / ⌘ K"
   },
   "adminDrafts": {
     "title": "Discard unsaved administration changes?",
@@ -7339,7 +7337,19 @@
       "backupRetentionKeywords": "backup expiry, retention",
       "releaseSelectorTitle": "Release channel",
       "releaseSelectorDescription": "Release selector and update channel",
-      "releaseSelectorKeywords": "release channel, version, updates"
+      "releaseSelectorKeywords": "release channel, version, updates",
+      "auditTitle": "Audit log",
+      "auditDescription": "Review changes and who made them",
+      "auditKeywords": "activity, changes, events",
+      "logsTitle": "Application logs",
+      "logsDescription": "Inspect application messages and errors",
+      "logsKeywords": "logs, errors, activity",
+      "jobsTitle": "Jobs",
+      "jobsDescription": "Follow running and completed tasks",
+      "jobsKeywords": "activity, queue, tasks",
+      "bulkTitle": "Bulk configure integrations",
+      "bulkDescription": "Review settings and credentials across providers",
+      "bulkKeywords": "providers, environment variables"
     },
     "jobLabels": {
       "integrationReload": "Reload {integration}",

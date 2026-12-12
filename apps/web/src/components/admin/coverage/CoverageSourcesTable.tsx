@@ -170,7 +170,7 @@ function SourceRow({
         {reasons.length > 0 ? (
           <Typography
             variant="caption"
-            sx={{ color: "warning.main", maxWidth: 180, display: "block" }}
+            sx={{ color: "var(--mui-palette-Alert-warningColor)", maxWidth: 180, display: "block" }}
           >
             {reasons
               .slice(0, 3)

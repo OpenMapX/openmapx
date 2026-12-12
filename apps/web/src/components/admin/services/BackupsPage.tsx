@@ -201,7 +201,7 @@ function BackupCorruptReason({ backup }: { backup: AdminServiceBackup }) {
   const t = useTranslations("adminServices");
   return (
     <>
-      <Typography variant="body2" sx={{ color: "warning.main" }}>
+      <Typography variant="body2" sx={{ color: "var(--mui-palette-Alert-warningColor)" }}>
         {t("backupsPage.table.corruptReason", { reason: backup.corruptReason ?? "" })}
       </Typography>
       <Typography variant="caption" sx={{ display: "block", color: "text.secondary" }}>
