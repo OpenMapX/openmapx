@@ -3,6 +3,7 @@ import { isOsmQueryEngineCoolingDown, publicOverpassHost } from "../places/overp
 export {
   isOsmQueryEngineCoolingDown,
   markOsmQueryEngineUnavailable,
+  publicOverpassHost,
 } from "../places/overpass/fallback";
 
 import type { PlatformEndpointId } from "@openmapx/extension-contracts";

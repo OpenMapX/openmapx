@@ -590,6 +590,8 @@ export interface SafeFetchJsonOptions {
    * should omit this so pinned requests use this package's Undici fetch.
    */
   fetchImplementation?: FetchImplementation;
+  /** Synchronous destination policy evaluated after DNS on every hop. */
+  allowDispatch?: (url: string) => boolean;
   /** Optional allowlist of response media types, compared without parameters. */
   acceptedContentTypes?: string[];
   /** Optional non-empty substrings accepted in the normalized response media type. */
@@ -800,9 +802,13 @@ async function consumeSafeFetchResponse<T>(
       cleanupDeadlineAt: operationDeadlineAt,
       allowedRedirectHosts: opts.allowedRedirectHosts,
       allowedRedirectOrigin: opts.allowedRedirectOrigin,
-      pinnedFetchImplementation: fetchImplementation
-        ? (input, _addresses, init) => fetchImplementation(input, init)
-        : pinnedTransport.fetch,
+      pinnedFetchImplementation: (input, addresses, init) => {
+        if (opts.allowDispatch && !opts.allowDispatch(input.toString()))
+          throw new Error("Request blocked by destination policy");
+        return fetchImplementation
+          ? fetchImplementation(input, init)
+          : pinnedTransport.fetch(input, addresses, init);
+      },
       releaseResponse: (redirectResponse, options) =>
         pinnedTransport.releaseResponse(redirectResponse, {
           ...options,

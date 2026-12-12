@@ -387,6 +387,76 @@ describe("configured health-header redirect boundaries", () => {
     vi.restoreAllMocks();
   });
 
+  function setPermission(allowPublicOverpass: boolean) {
+    setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass });
+  }
+
+  it("rechecks the interpolated Overpass endpoint after the pinned lookup", async () => {
+    vi.stubEnv("OVERPASS_URL", "");
+    try {
+      setPermission(true);
+      const addresses = [{ address: "93.184.216.34", family: 4 }];
+      const pending = Promise.withResolvers<typeof addresses>();
+      const started = Promise.withResolvers<void>();
+      dnsMocks.lookup.mockResolvedValueOnce(addresses).mockImplementationOnce(() => {
+        started.resolve();
+        return pending.promise;
+      });
+      transport.mockResolvedValue(new Response());
+      const check = executeIntegrationHealthCheck(
+        makeIntegration({
+          type: "http",
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: manifest placeholder
+          urlTemplate: "${endpoint:overpass}/api/status",
+        }),
+      );
+      await started.promise;
+      setPermission(false);
+      pending.resolve(addresses);
+      const [status] = await check;
+      expect(transport).not.toHaveBeenCalled();
+      expect(status?.status).toBe("down");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("blocks a literal public Overpass health URL while disabled", async () => {
+    setPermission(false);
+    transport.mockResolvedValue(new Response());
+    const [status] = await executeIntegrationHealthCheck(
+      makeIntegration({
+        type: "http",
+        url: "https://OVERPASS-API.de.:8443/api/status",
+      }),
+    );
+    expect(transport).not.toHaveBeenCalled();
+    expect(status?.status).toBe("down");
+  });
+
+  it("blocks a redirect from an unrelated probe to Kumi while disabled", async () => {
+    setPermission(false);
+    transport
+      .mockResolvedValueOnce(Response.redirect("https://overpass.kumi.systems/status"))
+      .mockResolvedValue(new Response());
+    const url = "https://status.example.com/health";
+    const [status] = await executeIntegrationHealthCheck(makeIntegration({ type: "http", url }));
+    expect(transport.mock.calls.map(([target]) => target)).toEqual([url]);
+    expect(status?.status).toBe("down");
+  });
+
+  it("blocks TCP health connections to disabled public Overpass hosts", async () => {
+    setPermission(false);
+    const [status] = await executeIntegrationHealthCheck(
+      makeIntegration({
+        type: "tcp",
+        url: "overpass.kumi.systems:443",
+      }),
+    );
+    expect(netMocks.createConnection).not.toHaveBeenCalled();
+    expect(status?.status).toBe("down");
+  });
+
   function credentialCheck(header: string, url = "https://status.example.com/health") {
     const integration = makeIntegration(
       {

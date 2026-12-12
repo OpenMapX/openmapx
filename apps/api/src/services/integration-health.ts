@@ -8,6 +8,10 @@ import {
 } from "@openmapx/core";
 import { resolvePublicConnectionAddresses, safeFetchStatus } from "@openmapx/core/server";
 import {
+  getOsmQueryEngineState,
+  publicOverpassHost,
+} from "@openmapx/core/utils/platform-endpoints";
+import {
   describeThrown,
   type LoadedIntegration,
   resolveIntegrationPlatformEndpoint,
@@ -17,6 +21,10 @@ import { processLogger } from "../process-logger";
 import { getSecretFields } from "../utils/validate-config-body";
 import { recordHealthResult } from "./health-history";
 import { serviceUrl } from "./service-registry";
+
+function allowHealthDispatch(url: string): boolean {
+  return publicOverpassHost(url) === null || getOsmQueryEngineState().allowPublicOverpass;
+}
 
 const TIMEOUT = 5_000;
 const UA = USER_AGENT;
@@ -353,7 +361,9 @@ async function executeSingleHealthCheck(
         cadence: "external",
       };
     }
-    const result = await tcpCheck(address.address, port, remainingMs);
+    const result = allowHealthDispatch(`http://${url.host}`)
+      ? await tcpCheck(address.address, port, remainingMs)
+      : { ok: false, error: "Public Overpass is disabled" };
     return {
       status: {
         id,
@@ -596,6 +606,7 @@ async function executeSingleHealthCheck(
     const start = Date.now();
     try {
       const res = await safeFetchStatus(checkUrl, {
+        allowDispatch: allowHealthDispatch,
         headers: {
           "User-Agent": UA,
           ...interpolatedHeaders,
