@@ -877,21 +877,23 @@ function BackupsView() {
                 size="small"
                 sx={{
                   tableLayout: "fixed",
-                  "& th, & td": { px: 0.75, overflowWrap: "anywhere" },
+                  "& th, & td": { px: 0.75, overflowWrap: "break-word" },
+                  // Only the long generated names may break inside a word.
+                  "& td:first-of-type": { overflowWrap: "anywhere" },
                   "& .MuiChip-root": { height: "auto", maxWidth: "100%" },
                   "& .MuiChip-label": { whiteSpace: "normal" },
                 }}
               >
                 <colgroup>
                   <col style={{ width: "16%" }} />
-                  <col style={{ width: "13%" }} />
-                  <col style={{ width: "10%" }} />
+                  <col style={{ width: "12%" }} />
+                  <col style={{ width: "12%" }} />
                   <col style={{ width: "11%" }} />
-                  <col style={{ width: "7%" }} />
                   <col style={{ width: "8%" }} />
-                  <col style={{ width: "14%" }} />
+                  <col style={{ width: "9%" }} />
+                  <col style={{ width: "13%" }} />
+                  <col style={{ width: "9%" }} />
                   <col style={{ width: "10%" }} />
-                  <col style={{ width: "11%" }} />
                 </colgroup>
                 <TableHead>
                   <TableRow>
@@ -932,10 +934,12 @@ function BackupsView() {
                             </TableCell>
                           </>
                         )}
-                        <TableCell>
+                        <TableCell sx={{ whiteSpace: "nowrap" }}>
                           {backup.corrupt ? "—" : format.bytes(backup.totalBytes)}
                         </TableCell>
-                        <TableCell>{backup.corrupt ? "—" : (backup.release ?? "—")}</TableCell>
+                        <TableCell sx={{ whiteSpace: "nowrap" }}>
+                          {backup.corrupt ? "—" : (backup.release ?? "—")}
+                        </TableCell>
                         <TableCell>
                           {backup.corrupt ? (
                             "—"

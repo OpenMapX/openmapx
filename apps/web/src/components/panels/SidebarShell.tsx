@@ -121,6 +121,8 @@ function DesktopSidebar({
           ...theme.applyStyles("dark", { bgcolor: "background.default" }),
           overflowY: "auto",
           borderRadius: 0,
+          // The panel takes focus only programmatically, as a landing point.
+          "&:focus": { outline: "none" },
           boxShadow: "4px 0 12px var(--omx-shadow-soft)",
           zIndex: 9,
           transform: collapsed ? "translateX(-100%)" : "translateX(0)",
