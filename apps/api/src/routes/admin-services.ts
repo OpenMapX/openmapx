@@ -93,27 +93,19 @@ function hasOnlyBodyKeys(body: unknown, allowed: ReadonlySet<string>): boolean {
  * workflow, then check it again at mutation time. Registration and extension
  * ownership can change between the two. Never cache an authorization decision.
  */
-async function editableCredential({ id, key }: { id: string; key: string }, reply: FastifyReply) {
+async function editableCredential({ id, key }: { id: string; key: string }) {
   const service = getServiceRegistry().get(id);
-  if (!service) {
-    reply.code(404).send({ error: "Service not found" });
-    return;
-  }
-  if (!isValidSecretKey(key)) {
-    reply.code(400).send({ error: "Invalid credential key" });
-    return;
-  }
+  if (!service) return { status: 404, body: { error: "Service not found" } } as const;
+  if (!isValidSecretKey(key))
+    return { status: 400, body: { error: "Invalid credential key" } } as const;
   const refusal = await credentialRefusal(service, key);
-  if (refusal) {
-    reply.code(409).send(refusal);
-    return;
-  }
-  return service;
+  if (refusal) return { status: 409, body: refusal } as const;
+  return { service } as const;
 }
 
 async function beforeCredentialValidation(request: FastifyRequest, reply: FastifyReply) {
-  if (!(await editableCredential(request.params as { id: string; key: string }, reply)))
-    return reply;
+  const result = await editableCredential(request.params as { id: string; key: string });
+  if (!result.service) return reply.code(result.status).send(result.body);
 }
 
 async function applyCredentialChange(
@@ -748,8 +740,9 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     app,
     "setAdminServiceCredential",
     async (req, reply) => {
-      const svc = await editableCredential(req.params, reply);
-      if (!svc) return reply;
+      const result = await editableCredential(req.params);
+      if (!result.service) return reply.code(result.status).send(result.body);
+      const svc = result.service;
       const keyProblem = secretsKeyProblem();
       if (keyProblem) {
         reply.status(400);
@@ -777,8 +770,9 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     app,
     "deleteAdminServiceCredential",
     async (req, reply) => {
-      const svc = await editableCredential(req.params, reply);
-      if (!svc) return reply;
+      const result = await editableCredential(req.params);
+      if (!result.service) return reply.code(result.status).send(result.body);
+      const svc = result.service;
       // Mirror the PUT handler's declared-field check. A stored key can
       // legitimately outlive its declaration (the service's manifest changed
       // after the operator set it). Allow removal of retained vault rows

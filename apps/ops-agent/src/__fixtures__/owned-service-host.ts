@@ -42,7 +42,7 @@ export async function ownedServiceHost(options: { configurationReleaseMetadata?:
   const withCoordinator = options.withHardlinks || options.withCoordinator;
   // Compose labels use the canonical -f path on every recreation, including
   // hosts where the system temporary directory has a symlinked ancestor.
-  const cleanupRoot = realpathSync(mkdtempSync(join(tmpdir(), "openmapx-owned-")));
+  const cleanupRoot = mkdtempSync(join(realpathSync(tmpdir()), "openmapx-owned-"));
   const root=join(cleanupRoot,...Array.from({length:options.nestedRootSegments??0},(_,index)=>`${index}${"x".repeat(79)}`));
   mkdirSync(root,{recursive:true,mode:0o755});
   chmodSync(root, 0o755);
