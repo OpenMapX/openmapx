@@ -1,14 +1,4 @@
-import {
-  handlePreparedArtifactExportJob,
-  handlePreparedArtifactImportJob,
-  handlePreparedArtifactValidationJob,
-} from "./services/admin-artifact-validation";
-import { handleBackupPruneJob } from "./services/admin-backup-maintenance";
-import { handleComposeRenderJob } from "./services/admin-compose-render";
-import { handleImageStageJob } from "./services/admin-image-staging";
-import { handleReleaseClearJob } from "./services/admin-release-controls";
-import { installOsmQueryFallbackReporter } from "./services/osm-query-fallback";
-import "@openmapx/core/undici-fetch";
+import "./server-http";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import cors from "@fastify/cors";
@@ -93,6 +83,14 @@ import {
   pruneExpiredVerifications,
 } from "./services/activity-retention";
 import {
+  handlePreparedArtifactExportJob,
+  handlePreparedArtifactImportJob,
+  handlePreparedArtifactValidationJob,
+} from "./services/admin-artifact-validation";
+import { handleBackupPruneJob } from "./services/admin-backup-maintenance";
+import { handleComposeRenderJob } from "./services/admin-compose-render";
+import { handleImageStageJob } from "./services/admin-image-staging";
+import {
   handleBackupOperationJob,
   handleBackupScheduleJob,
   handleBackupVerifyJob,
@@ -101,6 +99,7 @@ import {
 } from "./services/admin-job-handlers";
 import { validateAdminOperationCatalog } from "./services/admin-operation-catalog";
 import { serviceApply, serviceRestart, serviceStart, serviceStop } from "./services/admin-ops";
+import { handleReleaseClearJob } from "./services/admin-release-controls";
 import { readLoadableIntegrations } from "./services/agent-integrations";
 import { handleBackupCopyJob } from "./services/backup-targets/copy";
 import { registerBackupsTargetRetention } from "./services/backup-targets/retention";
@@ -153,6 +152,7 @@ import {
   stopAdminJobReconciliation,
 } from "./services/job-reconciliation";
 import { jobRunner } from "./services/job-runner";
+import { installOsmQueryFallbackReporter } from "./services/osm-query-fallback";
 import { retentionDays } from "./services/retention-settings";
 import { startPeriodicTasks, stopPeriodicTasks } from "./services/scheduler";
 import { initServiceRegistryAtBoot } from "./services/service-registry";

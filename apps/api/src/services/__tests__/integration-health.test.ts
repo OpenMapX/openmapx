@@ -445,6 +445,33 @@ describe("configured health-header redirect boundaries", () => {
     expect(status?.status).toBe("down");
   });
 
+  it.each(["literal", "config", "intermediate"])(
+    "never follows a public Overpass status redirect (%s)",
+    async (kind) => {
+      setPermission(true);
+      const statusUrl = "https://OVERPASS-API.DE./api/status";
+      const start = "https://status.example.com/health";
+      if (kind === "intermediate") transport.mockResolvedValueOnce(Response.redirect(statusUrl));
+      transport
+        .mockResolvedValueOnce(Response.redirect("https://elsewhere.test/"))
+        .mockResolvedValue(new Response());
+      const integration = makeIntegration({
+        type: "http",
+        ...(kind === "config"
+          ? // biome-ignore lint/suspicious/noTemplateCurlyInString: manifest placeholder
+            { urlTemplate: "${base}/api/status" }
+          : { url: kind === "literal" ? statusUrl : start }),
+      });
+      integration.config = { base: "https://OVERPASS-API.DE." };
+      const [status] = await executeIntegrationHealthCheck(integration);
+      expect(transport.mock.calls.map(([url]) => new URL(url).href)).toEqual([
+        ...(kind === "intermediate" ? [start] : []),
+        new URL(statusUrl).href,
+      ]);
+      expect(status?.status).toBe("down");
+    },
+  );
+
   it("blocks TCP health connections to disabled public Overpass hosts", async () => {
     setPermission(false);
     const [status] = await executeIntegrationHealthCheck(

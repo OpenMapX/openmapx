@@ -607,6 +607,7 @@ async function executeSingleHealthCheck(
     try {
       const res = await safeFetchStatus(checkUrl, {
         allowDispatch: allowHealthDispatch,
+        allowRedirectFrom: (url) => publicOverpassHost(url.href) === null,
         headers: {
           "User-Agent": UA,
           ...interpolatedHeaders,
