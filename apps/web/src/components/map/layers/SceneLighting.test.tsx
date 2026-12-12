@@ -146,6 +146,19 @@ describe("SceneLighting", () => {
     expect(useSceneLightStore.getState().light).toEqual(NEUTRAL_SCENE_LIGHT);
   });
 
+  it("observes existing renders only for the lifetime of the 3D selection", () => {
+    const { unmount } = render(<SceneLighting />);
+    const renders = () => fake.state.handlers.get("render")?.size ?? 0;
+    expect(renders()).toBe(0);
+    setThreeD(true);
+    expect(renders()).toBe(1);
+    setThreeD(false);
+    expect(renders()).toBe(0);
+    setThreeD(true);
+    unmount();
+    expect(renders()).toBe(0);
+  });
+
   it("runs no timer in the plain 2D map", () => {
     render(<SceneLighting />);
     expect(intervals()).toBe(0);
