@@ -317,6 +317,17 @@ describe("backup import", () => {
     rmSync(backupDir(NAME), { recursive: true, force: true });
   });
 
+  it("refuses plaintext when given an identity", async () => {
+    await expect(
+      importBackup({
+        infraDir,
+        file: fixture("fixture-backup.omxbackup"),
+        identityFile: fixture("fixture-identity.txt"),
+        now: FIXTURE_NOW,
+      }),
+    ).rejects.toThrow(/plaintext/);
+  });
+
   it("imports the stock-age fixture with its identity", async () => {
     const file = fixture("fixture-backup.omxbackup.age");
     await expect(

@@ -889,6 +889,21 @@ host: without them, you cannot fetch a copy after losing the host.
 
 ### Download, export and import
 
+Protect backup storage against writes by others. Use Object Lock or write-once
+storage where available. Recovery restores archive contents as supplied,
+including secrets and settings. Encryption protects confidentiality and the
+digests detect damage. Neither authenticates who created a replacement archive
+and sidecar. Supplying `--identity` requires encrypted input.
+
+The launcher takes code with host authority only from the trusted release
+repository. It checks the recorded release digest. The default repository is
+`ghcr.io/openmapx/release-manifest`. If the kit names a different repository,
+verify the namespace independently and pass
+`--release-repository registry/namespace/release-manifest` to
+`restore-instance`, including on resume. The CLI can also take
+`OPENMAPX_RELEASE_MANIFEST_REPOSITORY` from its initial process environment.
+The launcher does not forward arbitrary shell variables.
+
 **Download backup** on a backup's row streams its portable file. It needs a
 sign-in from the last ten minutes, sending an older session to sign in again
 first, and is refused to an impersonated session. Each download is recorded in
@@ -1140,9 +1155,10 @@ too.
    `rclone ls <remote>:<bucket>/<prefix>`, and fetch both objects of each
    backup with `aws s3 cp` or `rclone copy` into a directory inside the
    instance directory, such as `/srv/openmapx/restore`. A downloaded file
-   works as well. The restore uses the erasure journal of the newest instance
-   backup in the store, so that accounts erased after the restored backup stay
-   erased.
+   works as well. Restore checks instance backups in order of creation, newest first,
+   and uses the newest journal for this instance even if another file in
+   that backup is damaged. An unusable newer kit stops recovery. Recover
+   it from protected storage so erased accounts stay erased.
 
 3. Import each file. The key file must lie inside the instance directory or
    the current directory; put it there for the import only and remove it

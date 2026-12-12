@@ -25,7 +25,6 @@ import { releaseProvenance } from "../../core/src/services/__fixtures__/release-
 import {
   backupReleaseSelector,
   dependentClosure,
-  journalSourceBackup,
   type RestoreInstanceDeps,
   type RestoreInstanceInput,
   reexecuteInBackupRelease,
@@ -480,6 +479,12 @@ async function addBackup(name: string, options: BackupOptions = {}) {
   mkdirSync(source, { recursive: true });
   writeFileSync(join(source, ".env"), options.env ?? KIT_ENV, { mode: 0o600 });
   const keys = writeRecoveryKitSources(source, options.keys);
+  mkdirSync(join(source, "state"), { recursive: true });
+  writeFileSync(
+    join(source, coreServices.INSTANCE_ID_FILE),
+    "11111111-1111-4111-8111-111111111111",
+    { mode: 0o600 },
+  );
   if (options.selection) {
     const selection = coreServices.serviceSelectionPath(source);
     mkdirSync(dirname(selection), { recursive: true, mode: 0o700 });
@@ -653,21 +658,26 @@ function ustar(entries: ReadonlyArray<{ path: string; mode: number; bytes: Buffe
 }
 
 describe("the release switch", () => {
-  it("re-executes by registry digest with the kit's manifest repository and passes its exit code through", async () => {
+  it("re-executes by registry digest only with an explicitly trusted custom repository and passes its exit code through", async () => {
     process.env.OPENMAPX_LAUNCHER_RELEASE = `sha256:${"b".repeat(64)}`;
     await addBackup("b1", {
       env: `${KIT_ENV}OPENMAPX_RELEASE_MANIFEST_REPOSITORY=registry.example/ns/release-manifest\n`,
     });
-    const reexecute = vi.fn(async () => {
-      expect(process.env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY).toBe(
-        "registry.example/ns/release-manifest",
-      );
-      return 3;
-    });
-    await expect(run({ reexecute })).resolves.toBe(3);
-    expect(reexecute).toHaveBeenCalledWith(`sha256:${OCI_DIGEST}`, ARGV, {
-      manifestDigest: `sha256:${MANIFEST_DIGEST}`,
-    });
+    const reexecute = vi.fn(async () => 3);
+    await expect(run({ reexecute })).resolves.toBe(1);
+    expect(printed()).toContain("--release-repository");
+    expect(reexecute).not.toHaveBeenCalled();
+    const releaseRepository = "registry.example/ns/release-manifest";
+    await expect(run({ reexecute, releaseRepository })).resolves.toBe(3);
+    expect(process.env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY).toBeUndefined();
+    expect(reexecute).toHaveBeenCalledWith(
+      `sha256:${OCI_DIGEST}`,
+      [...ARGV, "--release-repository", releaseRepository],
+      {
+        repository: releaseRepository,
+        manifestDigest: `sha256:${MANIFEST_DIGEST}`,
+      },
+    );
     expect(existsSync(join(infra, RESTORE_INSTANCE_STATE_FILE))).toBe(false);
     expect(printed()).not.toContain("kit-database-password");
   });
@@ -689,6 +699,7 @@ describe("the release switch", () => {
     const reexecute = vi.fn(async () => 0);
     await run({ reexecute });
     expect(reexecute).toHaveBeenCalledWith("v1.0.0", ARGV, {
+      repository: coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
       manifestDigest: `sha256:${MANIFEST_DIGEST}`,
     });
     expect(() => backupReleaseSelector({ release: "main-0123abc", ociDigest: null })).toThrow(
@@ -1108,6 +1119,7 @@ describe("step 2", () => {
     });
     const journal = (source: string) =>
       readFileSync(join(source, "data", "erasure", "journal.jsonl"));
+    rmSync(join(newer.directory, "postgis__openmapx-pgdata.dump"));
     expect(journal(newer.source)).not.toEqual(journal(older.source));
     const ask = vi.fn(async () => true);
     await run({ name: "older-restored", ask });
@@ -1117,10 +1129,30 @@ describe("step 2", () => {
       journal(newer.source),
     );
     expect(printed()).toContain("newer-journal");
-    expect(journalSourceBackup(infra)).toEqual({
-      name: "newer-journal",
-      createdAt: expect.any(String),
+  });
+
+  it("skips a newer journal of a different instance", async () => {
+    await addBackup("b1", { createdAt: new Date(Date.now() - 3 * DAY).toISOString() });
+    await addBackup("other-instance", {
+      prepare: async (source) => {
+        writeFileSync(
+          join(source, coreServices.INSTANCE_ID_FILE),
+          "22222222-2222-4222-8222-222222222222",
+        );
+      },
     });
+    await run();
+    expect(printed()).not.toContain("other-instance");
+  });
+
+  it("refuses a missing newest journal kit before writing", async () => {
+    await addBackup("b1", { createdAt: new Date(Date.now() - 3 * DAY).toISOString() });
+    const newer = await addBackup("newer-journal");
+    rmSync(join(newer.directory, "recovery-kit.tar"));
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain("newer-journal");
+    expect(printed()).toContain("recovery-kit.tar");
+    expectUnfenced();
   });
 
   it("refuses a newer backup of another key set as the journal's source before writing", async () => {
@@ -1990,14 +2022,17 @@ describe("reexecuteInBackupRelease", () => {
     return { docker, calls };
   }
 
-  it("resolves in the manifest repository the process names and runs the verified image", async () => {
+  it("resolves in the manifest repository the operator names and runs the verified image", async () => {
     process.env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY = "registry.example.org/fork/release-manifest";
     const manifest = releaseManifest("registry.example.org/fork");
     const { docker, calls } = registry(manifest);
     const pull = vi.fn(async () => undefined);
     const runImage = vi.fn(async () => 7);
     const injected = { docker, pull, run: runImage };
-    const options = { manifestDigest: canonical(manifest) };
+    const options = {
+      manifestDigest: canonical(manifest),
+      repository: "registry.example.org/fork/release-manifest",
+    };
     await expect(reexecuteInBackupRelease(sha("1"), ARGV, options, injected)).resolves.toBe(7);
     expect(calls[0]).toEqual([
       "image",
@@ -2044,6 +2079,7 @@ describe("registerRestoreInstanceCommand", () => {
     const command = backup.commands.find((entry) => entry.name() === "restore-instance");
     expect(command?.registeredArguments.map((argument) => argument.name())).toEqual(["name"]);
     expect(command?.options.map((option) => option.long)).toEqual([
+      "--release-repository",
       "--resume",
       "--yes",
       "--local-release",

@@ -100,7 +100,7 @@ type RestoreInstanceStepRecord = coreServices.RestoreInstanceStepRecord;
 export type RestoreInstanceReexecute = (
   selector: string,
   argv: readonly string[],
-  options?: { manifestDigest?: string },
+  options?: { manifestDigest?: string; repository?: string },
 ) => Promise<number>;
 
 export interface RestoreInstanceInput {
@@ -109,6 +109,7 @@ export interface RestoreInstanceInput {
   resume: boolean;
   yes: boolean;
   localRelease: boolean;
+  releaseRepository?: string;
   /** Exits with {@link STOP_AFTER_SWAP_EXIT_CODE} once the platform database was swapped in; only with `yes`. */
   stopAfterSwap: boolean;
   ask: (question: string) => Promise<boolean>;
@@ -135,7 +136,10 @@ export interface RestoreInstanceDeps {
   /** The lease the running effect holds. */
   currentHostLease(): { leaseId: string; owner: { operationKey: string } } | undefined;
   takeOverDeadHostAttempt: typeof takeOverDeadHostAttempt;
-  resolveRelease(selector: string): Promise<coreServices.ResolvedReleaseManifest>;
+  resolveRelease(
+    selector: string,
+    repository: string,
+  ): Promise<coreServices.ResolvedReleaseManifest>;
   /** The registered services, read when called. */
   registry(): Promise<Pick<coreServices.ServiceRegistry, "list">>;
   render(options: RenderRepoOptions): Promise<{ enabledServiceIds: string[] }>;
@@ -227,9 +231,9 @@ export function defaultDeps(rootDir: string): RestoreInstanceDeps {
     withHostTargets: (input, run) => withHostTargets(input, run),
     currentHostLease: () => currentHostLease(),
     takeOverDeadHostAttempt: (input) => takeOverDeadHostAttempt(input),
-    resolveRelease: (selector) =>
+    resolveRelease: (selector, repository) =>
       coreServices.resolveReleaseManifest(selector, {
-        repository: process.env[coreServices.RELEASE_REPOSITORY_ENV] || undefined,
+        repository,
         docker: releaseResolutionDocker(),
       }),
     registry: async () => {
@@ -364,34 +368,17 @@ function pathExists(path: string): boolean {
   }
 }
 
-/** Whether every file a manifest lists is a regular file of the listed size. */
-function filesPresent(directory: string, manifest: BackupManifest): boolean {
-  return [...manifest.components, ...manifest.foreignComponents].every((component) => {
-    try {
-      const stats = lstatSync(join(directory, component.file));
-      return stats.isFile() && stats.size === component.sizeBytes;
-    } catch {
-      return false;
-    }
-  });
-}
-
-/**
- * The newest instance backup in the local store that is not corrupt: a
- * readable manifest naming its own directory, a recovery kit, and every file
- * it lists present at its size. A fresh host takes its erasure journal from
- * it. Null when the store holds none.
- */
-export function journalSourceBackup(infraDir: string): { name: string; createdAt: string } | null {
+/** Only the kit identifies the instance. Check candidates newest first, independently of other files. */
+function journalCandidates(infraDir: string): Array<{ name: string; createdAt: string }> {
   const store = join(infraDir, "backups");
   let names: string[];
   try {
     names = readdirSync(store);
   } catch (error) {
-    if (errorCode(error) === "ENOENT") return null;
+    if (errorCode(error) === "ENOENT") return [];
     throw error;
   }
-  let newest: { name: string; createdAt: string; time: number } | null = null;
+  const candidates: Array<{ name: string; createdAt: string }> = [];
   for (const name of names) {
     if (!isValidBackupName(name)) continue;
     const directory = join(store, name);
@@ -403,14 +390,13 @@ export function journalSourceBackup(infraDir: string): { name: string; createdAt
       continue;
     }
     if (manifest.name !== name || manifest.scope !== "instance") continue;
-    if (!manifest.components.some((component) => component.kind === "recovery-kit")) continue;
-    if (!filesPresent(directory, manifest)) continue;
-    const time = Date.parse(manifest.createdAt);
-    if (newest === null || time > newest.time || (time === newest.time && name > newest.name)) {
-      newest = { name, createdAt: manifest.createdAt, time };
-    }
+    candidates.push({ name, createdAt: manifest.createdAt });
   }
-  return newest === null ? null : { name: newest.name, createdAt: newest.createdAt };
+  return candidates.sort(
+    (a, b) =>
+      Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
+      (a.name < b.name ? 1 : a.name > b.name ? -1 : 0),
+  );
 }
 
 interface StoredBackup {
@@ -463,6 +449,18 @@ async function switchToBackupRelease(
   deps: RestoreInstanceDeps,
   backup: StoredBackup,
 ): Promise<number | null> {
+  if (backup.manifest.scope === "instance") {
+    const problem = await componentFileProblem(backup.directory, kitComponent(backup));
+    if (problem) throw new Error(`Backup ${backup.name} does not match its manifest: ${problem}`);
+    const env = parseEnv(
+      kitBytes(await readKit(backup), coreServices.RECOVERY_KIT_PATHS.env).toString("utf8"),
+    );
+    const named = env[coreServices.RELEASE_REPOSITORY_ENV];
+    if (named && named !== input.releaseRepository)
+      throw new Error(
+        "The recovery kit names a different release repository. Verify it independently and pass --release-repository <registry/namespace/release-manifest> to trust it.",
+      );
+  }
   const release = backup.manifest.release;
   if (release === null) {
     if (!input.localRelease) throw new Error(LOCAL_RELEASE_REFUSAL);
@@ -475,14 +473,15 @@ async function switchToBackupRelease(
   }
   if (process.env.OPENMAPX_LAUNCHER_VERSION === undefined) throw new Error(NO_LAUNCHER_REFUSAL);
   const selector = backupReleaseSelector(release);
-  // The launcher passes only its own variables, and this host has no `.env`
-  // yet: the backup's manifest repository comes from its kit.
-  const env = parseEnv(
-    kitBytes(await readKit(backup), coreServices.RECOVERY_KIT_PATHS.env).toString("utf8"),
-  );
-  const repository = env[coreServices.RELEASE_REPOSITORY_ENV];
-  if (repository) process.env[coreServices.RELEASE_REPOSITORY_ENV] = repository;
-  return input.reexecute(selector, input.argv ?? process.argv.slice(2), {
+  const argv = input.argv ?? process.argv.slice(2);
+  const forwarded =
+    input.releaseRepository &&
+    input.releaseRepository !== coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY &&
+    !argv.some((arg) => arg === "--release-repository" || arg.startsWith("--release-repository="))
+      ? [...argv, "--release-repository", input.releaseRepository]
+      : argv;
+  return input.reexecute(selector, forwarded, {
+    repository: input.releaseRepository,
     manifestDigest: canonical,
   });
 }
@@ -683,46 +682,57 @@ export function rewriteEnvAssignments(
  * not the restored backup: same key set, intact, and not newer coverage than
  * the restored backup's age.
  */
-async function readJournalSourceKit(run: KitContext, sourceName: string): Promise<RecoveryKit> {
+async function readJournalSourceKit(
+  run: KitContext,
+  sourceName: string,
+): Promise<RecoveryKit | null> {
   const restored = run.backup;
   const source = readStoredBackup(run.infraDir, sourceName);
-  if (
-    source.manifest.keys.secretsKey !== restored.manifest.keys.secretsKey ||
-    source.manifest.keys.erasureJournalKey !== restored.manifest.keys.erasureJournalKey
-  ) {
-    throw new Error(
-      `The newest instance backup ${source.name}, whose erasure journal a restore uses, belongs to another key set than ${restored.name}`,
-    );
-  }
   const problem = await componentFileProblem(source.directory, kitComponent(source));
   if (problem) throw new Error(`Backup ${source.name} does not match its manifest: ${problem}`);
-  return readKit(source);
+  const kit = await readKit(source);
+  if (kit.instanceId !== run.kit.instanceId) return null;
+  for (const key of ["secretsKey", "erasureJournalKey"] as const) {
+    const path = coreServices.RECOVERY_KIT_PATHS[key];
+    if (
+      source.manifest.keys[key] !== restored.manifest.keys[key] ||
+      !kitBytes(kit, path).equals(kitBytes(run.kit, path))
+    ) {
+      throw new Error(
+        `The newest instance backup ${source.name}, whose erasure journal a restore uses, belongs to another key set than ${restored.name}`,
+      );
+    }
+  }
+  return kit;
 }
 
 /** The question about the journal: whether the newest backup in the store is the newest anywhere. */
 async function chooseJournalKit(run: KitContext): Promise<RecoveryKit | null> {
   const { input, deps } = run;
-  const source = journalSourceBackup(run.infraDir);
-  if (source === null || source.name === run.backup.name) return run.kit;
-  deps.print(
-    `The newest instance backup in the store is ${source.name}, created ${source.createdAt}; this restore uses its erasure journal.`,
-  );
-  if (input.yes) deps.print(`${JOURNAL_QUESTION} Yes (--yes)`);
-  else if (!(await input.ask(JOURNAL_QUESTION))) {
-    deps.error(
-      input.resume
-        ? "The erasure journal's backup was not confirmed; no kit file was written. Import the newest backup from your targets and run restore-instance --resume again, or pass --resume --yes."
-        : "The erasure journal's backup was not confirmed; nothing was written. Import the newest backup from your targets and run restore-instance again, or pass --yes.",
+  for (const source of journalCandidates(run.infraDir)) {
+    if (source.name === run.backup.name) return run.kit;
+    const kit = await readJournalSourceKit(run, source.name);
+    if (!kit) continue;
+    deps.print(
+      `The newest instance backup in the store is ${source.name}, created ${source.createdAt}; this restore uses its erasure journal.`,
     );
-    return null;
+    if (input.yes) deps.print(`${JOURNAL_QUESTION} Yes (--yes)`);
+    else if (!(await input.ask(JOURNAL_QUESTION))) {
+      deps.error(
+        input.resume
+          ? "The erasure journal's backup was not confirmed; no kit file was written. Import the newest backup from your targets and run restore-instance --resume again, or pass --resume --yes."
+          : "The erasure journal's backup was not confirmed; nothing was written. Import the newest backup from your targets and run restore-instance again, or pass --yes.",
+      );
+      return null;
+    }
+    if (Date.parse(run.backup.manifest.createdAt) < Date.parse(kit.journal.coverageStartedAt)) {
+      throw new Error(
+        `Backup ${run.backup.name} predates the erasure journal coverage of ${source.name} and cannot be restored safely`,
+      );
+    }
+    return kit;
   }
-  const kit = await readJournalSourceKit(run, source.name);
-  if (Date.parse(run.backup.manifest.createdAt) < Date.parse(kit.journal.coverageStartedAt)) {
-    throw new Error(
-      `Backup ${run.backup.name} predates the erasure journal coverage of ${source.name} and cannot be restored safely`,
-    );
-  }
-  return kit;
+  throw new Error("Cannot establish the newest erasure journal in the backup store");
 }
 
 /** The kit's retention, from its saved platform settings and its `.env`. */
@@ -1072,7 +1082,10 @@ async function backupRelease(run: LeasedRun): Promise<coreServices.ReleaseManife
     return null;
   }
   const selector = backupReleaseSelector(recorded);
-  const resolved = await run.deps.resolveRelease(selector);
+  const resolved = await run.deps.resolveRelease(
+    selector,
+    run.input.releaseRepository ?? coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
+  );
   const expected = `sha256:${recorded.manifestDigest}`;
   if (resolved.manifestDigest !== expected) {
     throw new Error(
@@ -1520,7 +1533,11 @@ export async function restoreInstance(
     if (input.stopAfterSwap && !input.yes) {
       throw new Error("--stop-after-swap is accepted only with --yes");
     }
-    // The manifest is read first, and nothing else, so the backup's release runs every step.
+    input = {
+      ...input,
+      releaseRepository:
+        input.releaseRepository ?? coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
+    };
     const backup = readStoredBackup(infraDir, input.name);
     const switched = await switchToBackupRelease(input, deps, backup);
     if (switched !== null) return switched;
@@ -1571,15 +1588,10 @@ async function askOnTerminal(question: string): Promise<boolean> {
   }
 }
 
-/**
- * Re-executes in the backup's release, resolving it in the manifest
- * repository this process names, which a run on a fresh host took from the
- * backup's kit; there is no `.env` to read it from yet.
- */
 export function reexecuteInBackupRelease(
   selector: string,
   argv: readonly string[],
-  options: { manifestDigest?: string } = {},
+  options: { manifestDigest?: string; repository?: string } = {},
   injected: {
     docker?: coreServices.ReleaseResolutionDocker;
     pull?: (reference: string) => Promise<void>;
@@ -1590,7 +1602,7 @@ export function reexecuteInBackupRelease(
     ...options,
     resolve: (named) =>
       coreServices.resolveReleaseManifest(named, {
-        repository: process.env[coreServices.RELEASE_REPOSITORY_ENV] || undefined,
+        repository: options.repository ?? coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
         docker: injected.docker ?? releaseResolutionDocker(),
       }),
     ...(injected.pull ? { pull: injected.pull } : {}),
@@ -1599,10 +1611,18 @@ export function reexecuteInBackupRelease(
 }
 
 export function registerRestoreInstanceCommand(backup: Command): void {
+  // Capture the shell setting before the CLI loads a previously restored .env.
+  const hostRepository =
+    process.env[coreServices.RELEASE_REPOSITORY_ENV] ||
+    coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY;
   backup
     .command("restore-instance <name>")
     .description(
       "Rebuild this instance on a fresh host from an instance backup in the local store, in the backup's release",
+    )
+    .option(
+      "--release-repository <repository>",
+      "Trusted registry/namespace/release-manifest for recovery",
     )
     .option("--resume", "Continue the open run from the step that did not finish")
     .option("--yes", "Answer yes when asked whether the newest backup here is the newest anywhere")
@@ -1617,6 +1637,7 @@ export function registerRestoreInstanceCommand(backup: Command): void {
       async (
         name: string,
         options: {
+          releaseRepository?: string;
           resume?: boolean;
           yes?: boolean;
           localRelease?: boolean;
@@ -1626,6 +1647,7 @@ export function registerRestoreInstanceCommand(backup: Command): void {
         const code = await restoreInstance({
           infraDir: repoPaths().infraDir,
           name,
+          releaseRepository: options.releaseRepository ?? hostRepository,
           resume: Boolean(options.resume),
           yes: Boolean(options.yes),
           localRelease: Boolean(options.localRelease),

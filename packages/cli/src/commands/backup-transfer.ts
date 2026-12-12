@@ -347,6 +347,8 @@ export async function importBackup(input: {
     const head = Buffer.alloc(AGE_HEADER_LENGTH);
     const { bytesRead } = await handle.read(head, 0, head.length, 0);
     const encrypted = coreServices.isAgeEncrypted(head.subarray(0, bytesRead));
+    if (!encrypted && identityFile !== undefined)
+      throw new Error("This backup is plaintext but --identity requires an encrypted file");
     if (encrypted && identityFile === undefined)
       throw new Error(ENCRYPTED_WITHOUT_IDENTITY_MESSAGE);
     const identity =
