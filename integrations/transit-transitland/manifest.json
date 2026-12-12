@@ -24,11 +24,19 @@
             "Go to the Transitland sign-up page and create (or sign in to) an Interline account.",
             "Pick a plan — the free 'Transitland Explorer' plan or a paid plan — and press Order.",
             "Sign in to your Interline account at any time to retrieve your API key.",
-            "Add the key to requests via the api_key query parameter or header."
+            "Paste the key into the Transitland API Key field. OpenMapX sends it in the apikey header."
           ],
-          "cost": "Free 'Transitland Explorer' tier (10,000 REST queries/month). Professional plan is $200/month (annual).",
+          "cost": "Choose a plan that permits your use. Explorer excludes commercial use. Check https://www.transit.land/plans-pricing for current terms.",
           "notes": "Direct sign-up: app.interline.io/products/tlv2_api/orders/new. The GraphQL API is paid-tier only."
         }
+      },
+      "requestBudget": {
+        "type": "integer",
+        "title": "REST requests per 31 days",
+        "description": "OpenMapX allowance for this key, including health checks and additional result pages. Account billing dates and external use may differ.",
+        "default": 5000,
+        "minimum": 1,
+        "maximum": 100000000
       }
     }
   },
@@ -36,8 +44,8 @@
     "routes": false
   },
   "healthCheck": {
-    "type": "http",
-    "urlTemplate": "https://transit.land/api/v2/rest/feeds?limit=1&api_key=${apiKey}",
+    "type": "custom",
+    "name": "Transitland REST API",
     "requiredConfigKeys": ["apiKey"]
   },
   "dataSources": [
@@ -45,7 +53,7 @@
       "sourceId": "transitland",
       "name": "Transitland (Interline)",
       "url": "https://transit.land/",
-      "commercialUse": "yes",
+      "commercialUse": "conditional",
       "providerCountry": "US",
       "providerPrivacyUrl": "https://www.interline.io/legal/privacy/",
       "endUserExposure": "server-only",

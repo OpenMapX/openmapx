@@ -1,12 +1,21 @@
 import { defineTransitProvider, type IntegrationContext } from "@openmapx/integration-framework";
+import { createTransitlandAccess } from "./client.js";
 import * as transitland from "./provider.js";
 
 export function setup(ctx: IntegrationContext): void {
   const { attribution, wrap, wrapRT } = defineTransitProvider(ctx);
-  const access: transitland.TransitlandAccess = { http: ctx.http, apiKey: null };
-  ctx.onActivate(() => {
-    const configured = ctx.config.apiKey as string | undefined;
-    access.apiKey = configured && configured.length > 0 ? configured : null;
+  const access = createTransitlandAccess(ctx);
+  ctx.registerHealthCheck(async () => {
+    if (!access.configured)
+      return { status: "unconfigured", error: "Transitland API key not configured" };
+    try {
+      const probe = await access.get("/feeds", { limit: "1" }, "probe");
+      if (probe && typeof probe === "object" && "feeds" in probe && Array.isArray(probe.feeds))
+        return { status: "up" };
+    } catch {
+      /* Return a fixed, credential-free failure below. */
+    }
+    return { status: "down", error: "Transitland probe unavailable" };
   });
   ctx.registerTransitProvider({
     id: "transit-transitland",
@@ -27,7 +36,7 @@ export function setup(ctx: IntegrationContext): void {
       },
       departures: true,
       arrivals: false,
-      routes: { lookup: true, forStop: false, stops: false, geometry: false },
+      routes: { lookup: true, forStop: true, stops: false, geometry: false },
       planning: false,
       vehiclePositions: false,
       vehicleJourney: false,
@@ -43,6 +52,9 @@ export function setup(ctx: IntegrationContext): void {
     },
     async getDepartures(id, min) {
       return wrapRT(await transitland.getDepartures(access, id, min));
+    },
+    async getRoutesForStop(id) {
+      return wrap(await transitland.getRoutesForStop(access, id));
     },
     async getRoute(id) {
       return wrap(await transitland.getRoute(access, id));
