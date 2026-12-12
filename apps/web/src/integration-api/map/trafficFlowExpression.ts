@@ -23,7 +23,7 @@ export function flowColorExpression(
 
   return [
     "case",
-    ["==", ["get", ratioProperty], null],
+    ["any", ["==", ["get", losProperty], "blocked"], ["==", ["get", ratioProperty], null]],
     losMatch,
     interpolate,
   ] as unknown as maplibregl.ExpressionSpecification;

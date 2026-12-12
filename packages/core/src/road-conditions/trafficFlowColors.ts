@@ -7,6 +7,7 @@ import { TRAFFIC_BAND_COLORS } from "./trafficSeverity";
  * the road and another where the route runs along that same road.
  *
  * `speedRatio` (current ÷ free flow) drives the colour where it was measured.
+ * A reported closure always uses the blocked colour, even with a speed reading.
  * A segment with no measured ratio is coloured by its declared level instead of
  * defaulting to green, so a DATEX-declared jam still reads as a jam.
  */
@@ -31,7 +32,7 @@ export const FLOW_FALLBACK_COLOR = TRAFFIC_BAND_COLORS.freeFlow;
 
 /** The ramp evaluated in plain JS — for tests, legends and any non-MapLibre consumer. */
 export function flowColorFor(los: string, speedRatio?: number | null): string {
-  if (speedRatio == null || !Number.isFinite(speedRatio)) {
+  if (los === "blocked" || speedRatio == null || !Number.isFinite(speedRatio)) {
     return FLOW_LOS_COLORS[los] ?? FLOW_FALLBACK_COLOR;
   }
   const ratio = Math.min(1, Math.max(0, speedRatio));
