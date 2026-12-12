@@ -14,8 +14,8 @@
   },
   "container": {
     "image": "ghcr.io/openmapx/regol-server",
-    "tag": "0.1.0",
-    "digest": "sha256:f7cc337c882879c59ba978bc23edf97ba2bbbe049572f808d8f715df79b890c0",
+    "tag": "0.1.1",
+    "digest": "sha256:31e6af4f9fd532118477376751b32bb70950e904ec724efe510c8a160307d867",
     "expose": [8080],
     "user": "${UID:?UID must be set, run openmapx compose render}:${GID:?GID must be set, run openmapx compose render}",
     "environment": {
