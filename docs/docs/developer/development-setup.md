@@ -379,7 +379,9 @@ The API's migrations in `apps/api/src/db/migrations` are two files:
   `apps/api/src/db/custom-migration.test.ts` refuses any other statement kind.
 
 `released-migrations.json`, beside them, lists every migration a release
-ships: its tag, its journal `when` and the SHA-256 of its `.sql` file. Release
+ships, with its tag, journal `when` and the SHA-256 of its `.sql` file.
+The first two entries were frozen ahead of release because a test installation
+already runs them. Keep those entries unchanged and add incremental migrations. Release
 preparation (`node scripts/prepare-product-release.mjs`) appends every
 migration the journal holds that the lock does not list yet, and the
 preparation PR commits the result. `pnpm check-drizzle-drift` then fails when a
@@ -394,7 +396,7 @@ installation predates the baseline. The journal must then hold exactly the two
 baseline files, and a schema change regenerates both from an empty folder
 instead of adding a migration. Once the lock lists migrations, every installed
 database must stay upgradeable: a schema change adds an incremental migration
-with `pnpm db:generate` from `apps/api`, which writes the next `0002_*` file,
+with `pnpm db:generate` from `apps/api`, which writes the next numbered file,
 and listed migrations are never edited or regenerated again.
 
 To regenerate the baseline while the lock is empty, from `apps/api`:
