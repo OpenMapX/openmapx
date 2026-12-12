@@ -168,6 +168,16 @@ and tiles. A resumable navigation session can include route geometry and
 maneuvers. The mobile client stores an active navigation session and location
 events in its SQLite database until termination or expiry.
 
+Personal Timeline reads and connection changes send the expected account ID.
+The API refuses a request if the session now belongs to another account.
+Opening a saved label keeps the place and its camera position out of automatic
+map links while selected. Changing sessions clears that selection, its search
+text and place details. Deliberate share links remain available.
+
+Account deletion asks the active worker to disable recent map storage and drain
+pending writes. A failed worker acknowledgement or an aborted IndexedDB clear
+counts as incomplete device cleanup even when server deletion succeeded.
+
 Even public map tiles can reveal a user's area of interest when observed or
 recovered together. Cache policy must therefore be based on data flow, not just
 whether a response is publicly obtainable.

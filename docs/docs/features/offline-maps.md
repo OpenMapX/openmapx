@@ -56,8 +56,10 @@ Cached responses do not provide fresh searches, traffic, or guaranteed coverage.
 Only walking and cycling directions without closure avoidance are eligible for
 recent map storage. The cache excludes pending edits and imports. Turn the
 setting off to clear retained responses, or use **Clear recent map data** in
-Storage. When a service worker is active, clearing waits up to 30 seconds for
-it to finish outstanding writes and confirm deletion. If an older worker
+Storage. Clearing invalidates older snapshots across tabs, including tabs that
+resume later. When a service worker is active, clearing waits up to 30 seconds
+for it to finish outstanding writes and confirm deletion of responses and
+their URL expiration records. If an older worker
 doesn't respond, close all OpenMapX tabs, reopen the app and clear again.
 If the browser blocks worker registration, you can still change the setting
 and clear local storage for recent map data. Removing an offline area is a
