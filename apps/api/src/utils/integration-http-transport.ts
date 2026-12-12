@@ -4,7 +4,10 @@ import {
   resolveFetchConnectionAddresses,
 } from "@openmapx/core/http/safe-download";
 import { HttpDestinationError } from "@openmapx/core/http/safe-fetch-error";
-import { assertPublicOverpassAllowed } from "@openmapx/core/utils/platform-endpoints";
+import {
+  assertPublicOverpassAllowed,
+  publicOverpassHost,
+} from "@openmapx/core/utils/platform-endpoints";
 import type { ResponseOptions } from "@openmapx/integration-framework";
 
 const DEFAULT_MAX_REDIRECTS = 8;
@@ -98,6 +101,10 @@ export async function fetchIntegrationResponse(
         allowedRedirectHosts: explicitRedirect ? [...explicitRedirect.allowedHosts] : undefined,
         follow203Redirect: explicitRedirect?.follow203,
         validateRedirectUrl(next, previous) {
+          if (publicOverpassHost(previous.href) || publicOverpassHost(next.href)) {
+            assertPublicOverpassAllowed(next.href);
+            throw new HttpDestinationError();
+          }
           if (redirect === "error") throw new Error("integration HTTP redirect refused");
           if (++redirects > maxRedirects) {
             throw new Error("integration HTTP redirect limit exceeded");

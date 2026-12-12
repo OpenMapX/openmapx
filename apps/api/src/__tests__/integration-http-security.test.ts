@@ -39,12 +39,19 @@ describe("integration HTTP destinations", () => {
     try {
       allow(true);
       await client.get(target);
+      await expect(client.get(`http://other.invalid:${port}/redirect`)).rejects.toMatchObject({
+        code: "HTTP_DESTINATION_REFUSED",
+      });
       allow(false);
       await expect(client.get(target)).rejects.toThrow("Public Overpass is disabled");
       await expect(client.get(`http://other.invalid:${port}/redirect`)).rejects.toThrow(
         "Public Overpass is disabled",
       );
-      expect(seen).toEqual([`overpass.kumi.systems:${port}`, `other.invalid:${port}`]);
+      expect(seen).toEqual([
+        `overpass.kumi.systems:${port}`,
+        `other.invalid:${port}`,
+        `other.invalid:${port}`,
+      ]);
     } finally {
       setOsmQueryEngineState(null);
       await client.dispose();

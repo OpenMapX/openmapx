@@ -1,10 +1,17 @@
+import "../../../apps/api/src/test/integration-http";
 import { readFileSync } from "node:fs";
+import {
+  enablePublicOverpassPolicy,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/platform-endpoints";
 import type { IntegrationManifest } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
+  createNoopLogger,
   fakeHttpClient,
 } from "@openmapx/integration-framework/testing";
 import { describe, expect, it, vi } from "vitest";
+import { createHttpClient } from "../../../apps/api/src/integration-clients";
 import { setup } from "../index.js";
 import { allowQuota } from "./helpers.js";
 
@@ -32,6 +39,36 @@ function candidate(key: string, endpoint?: string) {
 }
 
 describe("Swiss detached setup", () => {
+  it("stops a configured public Overpass OJP probe redirect even with permission on", async () => {
+    const start = "https://overpass-api.de/ojp";
+    const first = candidate("key", start);
+    const http = createHttpClient(createNoopLogger());
+    Object.assign(first.ctx.config, { fallbackEndpoint: start });
+    Object.assign(first.ctx, { http });
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce(Response.redirect("https://api.opentransportdata.swiss/ojp", 307))
+      .mockResolvedValue(
+        new Response("<OJP/>", { headers: { "content-type": "application/xml" } }),
+      );
+    vi.stubGlobal("fetch", send);
+    enablePublicOverpassPolicy();
+    setOsmQueryEngineState({ engines: [], selectionVerified: true, allowPublicOverpass: true });
+    try {
+      setup(first.ctx);
+      expect(await first.ctx.registered.healthChecks[0]?.()).toEqual({
+        status: "down",
+        error: "Swiss OJP probe failed",
+      });
+      expect(send.mock.calls.map(([url]) => String(url))).toEqual([start]);
+    } finally {
+      setOsmQueryEngineState(null);
+      vi.unstubAllGlobals();
+      await first.dispose();
+      await http.dispose();
+    }
+  });
+
   it("initializes isolated attribution and configuration before activation", async () => {
     const first = candidate("A");
     setup(first.ctx);
