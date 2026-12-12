@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { Socket } from "node:net";
 import {
   Agent,
   buildConnector,
@@ -50,6 +52,81 @@ function checkDestination(
     throw new Error("Request blocked by destination policy");
 }
 
+// Undici's fetch omits the signal from DispatchOptions, and a pooled connector
+// gets only the origin. Carry it with the initiating call, never on the pool.
+export const connectionSignal = new AsyncLocalStorage<AbortSignal | undefined>();
+
+function connectChecked(
+  connector: buildConnector.connector,
+  options: buildConnector.Options,
+  callback: buildConnector.Callback,
+  checked: FetchConnectionAddress[],
+  signal: AbortSignal,
+  check: () => void,
+) {
+  const remaining = [...checked];
+  let pending = 0;
+  let settled = false;
+  let fallback: NodeJS.Timeout | undefined;
+  const sockets = new Set<Socket>();
+  const finish = (...result: Parameters<buildConnector.Callback>) => {
+    if (settled) {
+      result[1]?.destroy();
+      return;
+    }
+    settled = true;
+    clearTimeout(fallback);
+    signal.removeEventListener("abort", abort);
+    for (const socket of sockets) if (socket !== result[1]) socket.destroy();
+    callback(...result);
+  };
+  const abort = () =>
+    finish(signal.reason instanceof Error ? signal.reason : new Error("Request aborted"), null);
+  const attempt = (index = 0) => {
+    if (settled) return;
+    const [address] = remaining.splice(index, 1);
+    if (!address) {
+      finish(new Error("No validated addresses available for connection"), null);
+      return;
+    }
+    try {
+      check();
+      signal.throwIfAborted();
+      pending++;
+      // Undici returns the connecting socket, though its callback type only
+      // promises void. Also close late successes if a connector returns none.
+      const connecting: unknown = connector(
+        {
+          ...options,
+          hostname: address.address,
+          servername: options.servername ?? options.hostname,
+        },
+        (error, socket) => {
+          pending--;
+          if (!error) return finish(null, socket);
+          if (settled) return;
+          if (remaining.length) attempt();
+          else if (!pending) finish(error, null);
+        },
+      );
+      if (connecting instanceof Socket && !settled) sockets.add(connecting);
+    } catch (error) {
+      finish(error instanceof Error ? error : new Error("Connection failed"), null);
+    }
+  };
+  signal.addEventListener("abort", abort, { once: true });
+  // Give the other address family a chance before a stalled handshake times out.
+  // At most two attempts can be in flight, both individually policy checked.
+  const firstFamily = remaining[0]?.family;
+  if (remaining.some(({ family }) => family !== firstFamily)) {
+    fallback = setTimeout(() => {
+      const index = remaining.findIndex(({ family }) => family !== firstFamily);
+      if (index >= 0) attempt(index);
+    }, 250);
+  }
+  attempt();
+}
+
 export function createPinnedDispatcher(
   addresses: FetchConnectionAddress[],
   resolveAddresses?: PinnedFetchTransportOptions["resolveConnectionAddresses"],
@@ -66,42 +143,15 @@ export function createPinnedDispatcher(
           ? `[${options.hostname}]`
           : options.hostname;
       const origin = new URL(`${options.protocol}//${hostname}:${options.port}`);
-      const connect = (checked: FetchConnectionAddress[]) => {
-        let nextAddress = 0;
-        const connectNext = (): void => {
-          const address = checked[nextAddress++];
-          if (!address) {
-            callback(new Error("No validated addresses available for connection"), null);
-            return;
-          }
-          try {
-            checkDestination(origin.href, allowDispatch);
-          } catch (error) {
-            callback(error instanceof Error ? error : new Error("Destination refused"), null);
-            return;
-          }
-          connector(
-            {
-              ...options,
-              hostname: address.address,
-              // Preserve the requested hostname for TLS certificate verification and SNI.
-              servername: options.servername ?? options.hostname,
-            },
-            (error, socket) => {
-              if (error) {
-                if (nextAddress < checked.length) {
-                  connectNext();
-                  return;
-                }
-                callback(error, null);
-                return;
-              }
-              callback(null, socket);
-            },
-          );
-        };
-        connectNext();
-      };
+      const requestSignal = connectionSignal.getStore();
+      const signal = AbortSignal.any([
+        ...(lifetimeSignal ? [lifetimeSignal] : []),
+        ...(requestSignal ? [requestSignal] : []),
+      ]);
+      const connect = (checked: FetchConnectionAddress[]) =>
+        connectChecked(connector, options, callback, checked, signal, () =>
+          checkDestination(origin.href, allowDispatch),
+        );
       if (!resolveAddresses) {
         connect(addresses);
         return;
@@ -111,15 +161,12 @@ export function createPinnedDispatcher(
         () => deadline.abort(new DOMException("Connection resolution timed out", "TimeoutError")),
         10_000,
       );
-      const signal = AbortSignal.any([
-        lifetimeSignal ?? new AbortController().signal,
-        deadline.signal,
-      ]);
-      void resolveAddresses(origin, signal)
+      const resolutionSignal = AbortSignal.any([signal, deadline.signal]);
+      void resolveAddresses(origin, resolutionSignal)
         .finally(() => clearTimeout(deadlineTimer))
         .then(
           (checked) => {
-            if (signal.aborted) callback(signal.reason, null);
+            if (resolutionSignal.aborted) callback(resolutionSignal.reason, null);
             else connect(checked);
           },
           (error) =>
@@ -259,7 +306,9 @@ export function createPinnedFetchTransport(
       dispatchers.add(dispatcher);
       try {
         checkDestination(input.toString(), options.allowDispatch);
-        const response = await fetchImplementation(input, { ...init, dispatcher });
+        const response = await connectionSignal.run(init.signal ?? undefined, () =>
+          fetchImplementation(input, { ...init, dispatcher }),
+        );
         responseDispatchers.set(response, dispatcher);
         return response;
       } catch (error) {

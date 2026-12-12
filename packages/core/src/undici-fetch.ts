@@ -8,7 +8,7 @@ import {
   fetch as undiciFetch,
 } from "undici";
 
-import { createPinnedDispatcher } from "./http/pinned-fetch";
+import { connectionSignal, createPinnedDispatcher } from "./http/pinned-fetch";
 import { resolvePublicConnectionAddresses } from "./http/safe-download";
 import { publicOverpassHost } from "./places/overpass/fallback";
 import { assertPublicOverpassAllowed } from "./utils/osm-query-state";
@@ -21,7 +21,12 @@ setGlobalDispatcher(
     const origin = String(options.origin);
     if (!publicOverpassHost(origin)) return dispatch(options, handler);
     assertPublicOverpassAllowed(origin);
-    return publicDispatcher.dispatch(options, handler);
+    // undici.request includes its signal here. Fetch supplies it at entry below.
+    const signal =
+      "signal" in options && options.signal instanceof AbortSignal
+        ? options.signal
+        : connectionSignal.getStore();
+    return connectionSignal.run(signal, () => publicDispatcher.dispatch(options, handler));
   }),
 );
 
@@ -29,7 +34,11 @@ setGlobalDispatcher(
 // socket while its HTTP/1 parser is paused. Keep fetch and the related classes
 // on the fixed standalone implementation because Requests from the bundled and
 // standalone implementations are not interchangeable.
-globalThis.fetch = undiciFetch as unknown as typeof globalThis.fetch;
+const standaloneFetch = undiciFetch as unknown as typeof globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+  return connectionSignal.run(signal, () => standaloneFetch(input, init));
+};
 globalThis.FormData = UndiciFormData as unknown as typeof globalThis.FormData;
 globalThis.Headers = UndiciHeaders as unknown as typeof globalThis.Headers;
 globalThis.Request = UndiciRequest as unknown as typeof globalThis.Request;

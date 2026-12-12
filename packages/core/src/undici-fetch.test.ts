@@ -8,7 +8,6 @@ import {
   Request as StandaloneRequest,
   Response as StandaloneResponse,
   setGlobalDispatcher,
-  fetch as standaloneFetch,
 } from "undici";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
@@ -135,7 +134,6 @@ describe("standalone Undici fetch runtime", () => {
     vi.resetModules();
     await import("./undici-fetch");
 
-    expect(globalThis.fetch).toBe(standaloneFetch);
     expect(globalThis.FormData).toBe(StandaloneFormData);
     expect(globalThis.Headers).toBe(StandaloneHeaders);
     expect(globalThis.Request).toBe(StandaloneRequest);
@@ -144,6 +142,7 @@ describe("standalone Undici fetch runtime", () => {
     const response = await globalThis.fetch(
       new globalThis.Request("data:application/json,%7B%22ok%22%3Atrue%7D"),
     );
+    expect(response).toBeInstanceOf(StandaloneResponse);
     await expect(response.json()).resolves.toEqual({ ok: true });
   });
 });
