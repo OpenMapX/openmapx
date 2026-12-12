@@ -487,5 +487,6 @@ are preserved, and only explicitly listed deletion IDs are removed. Applying a
 managed transfer requires both import and transit-credential purposes from one
 fresh sign-in. The encrypted preview expires after ten minutes; changing choices
 invalidates its prior confirmation. After confirmation the import job stays
-until cleanup removes its encrypted preview once the operation has settled. Passphrases are cleared after each request
-and when the dialog closes.
+until cleanup removes its encrypted preview once the operation has settled.
+The upgrade removes consumed previews whose jobs no longer exist. Passphrases
+are cleared after each request and when the dialog closes.

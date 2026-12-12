@@ -380,8 +380,9 @@ The migration history in `apps/api/src/db/migrations` starts with two files.
 
 `released-migrations.json`, beside them, lists every migration a release
 ships, with its tag, journal `when` and the SHA-256 of its `.sql` file.
-The first two entries were frozen ahead of release because a test installation
-already runs them. Keep those entries unchanged and add incremental migrations. Release
+The first two entries are frozen for the first production installation.
+Recreate any test database built from an older baseline. Keep the frozen
+entries unchanged and add incremental migrations. Release
 preparation (`node scripts/prepare-product-release.mjs`) appends every
 migration the journal holds that the lock does not list yet, and the
 preparation PR commits the result. `pnpm check-drizzle-drift` then fails when a
@@ -424,9 +425,7 @@ change them:
    `auth-schema.ts` empty; restore it with `git checkout` and try again.
 3. From the repository root, run
    `pnpm exec biome check --write apps/api/src/db/auth-schema.ts`.
-4. Regenerate the migrations as described above, or, once a release containing
-   the baseline is installed, add an incremental migration with
-   `pnpm db:generate`.
+4. Run `pnpm db:generate` from `apps/api` to append an incremental migration.
 
 Every timestamp column in the app's own tables is `timestamp with time zone`:
 declare it as `timestamp("…", { withTimezone: true })`. Better Auth's columns stay
