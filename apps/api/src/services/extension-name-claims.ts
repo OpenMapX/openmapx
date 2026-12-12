@@ -63,11 +63,19 @@ function assertClaimIds(extensionId: string, claims: readonly NameClaim[]): void
  * Who publishes a community extension's integrations: the host and first two
  * path segments of its manifest's address (an owner and a repository on the
  * hosts extensions are published from), or `local` without an address. A
- * verified extension's publisher is the catalogue.
+ * verified extension's publisher is the catalogue. Inline community entries
+ * are bound to the entire catalogue URL, even within a shared directory.
  */
-export function publisherKey(sourceTrust: ExtensionTrust, sourceUrl: string | undefined): string {
+export function publisherKey(
+  sourceTrust: ExtensionTrust,
+  sourceUrl: string | undefined,
+  inlineCatalog = false,
+): string {
   if (sourceTrust !== "community") return VERIFIED_SOURCE;
+  if (inlineCatalog && !sourceUrl)
+    throw new ExtensionPreflightError("The inline catalog source is missing");
   if (!sourceUrl) return "local";
+  if (inlineCatalog) return `catalog:${new URL(sourceUrl).href}`;
   const url = new URL(sourceUrl);
   const segments = url.pathname.split("/").filter((segment) => segment !== "");
   return [`${url.protocol}//${url.host}`, ...segments.slice(0, 2)].join("/");
@@ -80,22 +88,29 @@ function claimOrder(left: NameClaim, right: NameClaim): number {
 
 /** The claims an extension makes: its components, and the roles and schemas its services request. Sorted by kind, then name. */
 export function extensionNameClaims(
-  opts: { manifest: ExtensionManifest; sourceUrl?: string; sourceTrust: ExtensionTrust },
+  opts: {
+    manifest: ExtensionManifest;
+    sourceUrl?: string;
+    inlineCatalog?: boolean;
+    sourceTrust: ExtensionTrust;
+  },
   services: ReadonlyMap<string, ServiceManifest>,
 ): NameClaim[] {
   const community = opts.sourceTrust === "community";
+  const publisher = publisherKey(opts.sourceTrust, opts.sourceUrl, opts.inlineCatalog);
   const repositoryOf = new Map(
     (opts.manifest.services ?? []).map((component) => [
       component.service,
-      community ? assertAllowedGitUrl(component.repo).canonical : VERIFIED_SOURCE,
+      community
+        ? `${opts.inlineCatalog ? `${publisher} ` : ""}${assertAllowedGitUrl(component.repo).canonical}`
+        : VERIFIED_SOURCE,
     ]),
   );
   const claims: NameClaim[] = [];
   for (const [serviceId, source] of repositoryOf)
     claims.push({ kind: "service", name: serviceId, source });
-  const integrationSource = publisherKey(opts.sourceTrust, opts.sourceUrl);
   for (const integration of opts.manifest.integrations ?? [])
-    claims.push({ kind: "integration", name: integration.id, source: integrationSource });
+    claims.push({ kind: "integration", name: integration.id, source: publisher });
 
   const requesting = [...repositoryOf.keys()]
     .map((serviceId) => services.get(serviceId))

@@ -9,9 +9,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { packageIntegration } from "@openmapx/integration-framework/installer";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkInstallArchive } from "../commands/check-install";
+import { validateAuthoringInput } from "../commands/validate";
 
 let root: string;
 beforeEach(() => {
@@ -19,7 +21,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-async function archive(code: string) {
+async function archive(code: string, web = false) {
   const source = join(root, "source");
   mkdirSync(join(source, "dist/backend"), { recursive: true });
   writeFileSync(
@@ -28,6 +30,9 @@ async function archive(code: string) {
       id: "install-check-demo",
       version: "1.0.0",
       platform: "1.0",
+      ...(web
+        ? { webPlatform: "1.0", frontend: { entry: "dist/web/index.mjs", mapLayer: true } }
+        : {}),
       author: "Example",
       license: "MIT",
       domains: ["weather"],
@@ -35,6 +40,10 @@ async function archive(code: string) {
     }),
   );
   writeFileSync(join(source, "dist/backend/index.mjs"), code);
+  if (web) {
+    mkdirSync(join(source, "dist/web"));
+    writeFileSync(join(source, "dist/web/index.mjs"), "export default {};");
+  }
   const path = join(root, "demo.tar.gz");
   await packageIntegration({ rootDir: root, source, outFile: path });
   return path;
@@ -114,4 +123,22 @@ describe("archive install check", () => {
     expect(readdirSync(root)).toEqual(before);
     expect(readFileSync(path)).toEqual(original);
   });
+});
+
+it("rejects newer web protocols in source and archived overlays", async () => {
+  const path = await archive("export function setup() {}", true);
+  const source = join(root, "source");
+  const file = join(source, "manifest.json");
+  const manifest = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...manifest, webPlatform: "1.1" }));
+  expect.soft((await validateAuthoringInput(source)).errors.join()).toMatch(/web.*protocol/i);
+  await expect
+    .soft(packageIntegration({ rootDir: root, source, outFile: `${path}.new` }))
+    .rejects.toThrow(/web.*protocol/i);
+  const tar = gunzipSync(readFileSync(path));
+  const offset = tar.indexOf("1.0", tar.indexOf('"webPlatform"'));
+  expect(offset).toBeGreaterThan(0);
+  tar.write("1.1", offset);
+  writeFileSync(path, gzipSync(tar));
+  await expect(checkInstallArchive(path, () => {}, root)).rejects.toThrow(/web.*protocol/i);
 });

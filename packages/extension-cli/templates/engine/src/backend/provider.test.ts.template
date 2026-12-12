@@ -61,3 +61,23 @@ describe("__ID__ engine adapter", () => {
     expect(http.calls).toHaveLength(1);
   });
 });
+
+it("declines unsupported constraints and intermediate stops before contacting the engine", async () => {
+  const http = fakeHttpClient({ "__ID__-engine:8080/route": FIXTURE });
+  const ctx = createMockIntegrationContext({
+    id: "__ID__",
+    http,
+    requiredServices: { "__ID__-engine": "http://__ID__-engine:8080" },
+  });
+  setup(ctx);
+  const provider = ctx.registered.routing[0];
+  if (!provider) throw new Error("Missing routing provider");
+  const unsupported = { name: "ProviderDeclinedError", reason: "unsupported" };
+  await expect(
+    provider.getRoute([[0, 0], [1, 1]], "driving", { avoidTolls: true }),
+  ).rejects.toMatchObject(unsupported);
+  await expect(
+    provider.getRoute([[0, 0], [1, 1], [2, 2]], "driving"),
+  ).rejects.toMatchObject(unsupported);
+  expect(http.calls).toHaveLength(0);
+});

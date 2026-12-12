@@ -168,8 +168,8 @@ Data-manager reads live traffic from whichever installed service provides the
 capability `road-conditions-feed`, at the address the platform renders into
 its `OPENMAPX_CAPABILITY_ENDPOINTS` (always set, `{}` without a provider; a
 malformed value stops data-manager at start). It no longer reads
-`OPENCONDITIONS_URL` or `OPENCONDITIONS_OPERATOR_TOKEN`; the API's built-in
-`openconditions` integration still does. Data-manager treats the feed as
+`OPENCONDITIONS_URL` or `OPENCONDITIONS_OPERATOR_TOKEN`. The API no longer
+includes the OpenConditions integrations. Data-manager treats the feed as
 untrusted input: it follows no redirect, stops a read that stalls or exceeds
 32 MiB (64 MiB for profiles), and refuses a document of another shape or with
 more than 10,000 conditions or 65,536 profiles. Without a provider its traffic
@@ -177,12 +177,12 @@ crons do not start. With several, it reads the one whose service id sorts
 first; the install review of an extension providing a capability another
 installed extension already provides warns about it.
 
-### No OpenConditions release is installable yet
+### OpenConditions
 
-The published OpenConditions releases rely on the removed bridges and request
-none of the grants that replace them. Between this release and an
-OpenConditions release that requests its grants (0.9.0), no OpenConditions
-release can be installed on, or keeps working on, this version of OpenMapX.
+Install OpenConditions `0.9.0` from the extension store. This is the first
+version that requests the required grants. Follow the
+[OpenConditions installation instructions](../docs/docs/administration/community-extensions.md#installing-openconditions)
+for a fresh setup and the settings to keep or remove.
 
 ### Other changes
 
@@ -272,8 +272,8 @@ service API; developers with a local database.
 
 - Operators: review each install and update in the new review and supply its
   fingerprint and required settings; replace `--host-port-confirmation` with
-  `--confirmation`. Do not install OpenConditions on this version until an
-  OpenConditions release that requests its grants is published. Change
+  `--confirmation`. For OpenConditions, install `0.9.0` from the store as
+  described above. Change
   `OPENMAPX_EXTENSIONS_SUBNET` only when `10.231.0.0/24` collides with a
   network the host uses; the next configuration apply recreates the network
   and its containers. A community repository placed by hand is no longer
