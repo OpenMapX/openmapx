@@ -160,14 +160,16 @@ function setup(
     ),
   };
   const log = { warn: vi.fn() };
+  const eraseLog = { warn: vi.fn() };
   const subjectData = createExtensionSubjectData({
     store,
     integrations: () => registry,
     attention,
     log,
+    eraseLog,
     safeModeReason: () => safeModeReason,
   });
-  return { ...subjectData, attention, log, items };
+  return { ...subjectData, attention, log, eraseLog, items };
 }
 
 afterEach(() => {
@@ -283,10 +285,16 @@ describe("pending erasures", () => {
       throw new Error("private@example.test https://private.test/token");
     });
     const store = memoryStore({ handlers: ["a"], pending: [["a", "u1"]] });
-    const { runPendingErasures, attention } = setup(store, [a]);
+    const { runPendingErasures, attention, log, eraseLog } = setup(store, [a]);
 
     expect(await runPendingErasures()).toEqual({ erased: 0, failed: 1 });
 
+    expect(log.warn).not.toHaveBeenCalled();
+    expect(eraseLog.warn).toHaveBeenCalledWith(
+      { integrationId: "a", code: "erase_failed", errorClass: "Error" },
+      expect.any(String),
+    );
+    expect(JSON.stringify(eraseLog.warn.mock.calls)).not.toContain("private");
     expect(attention.raise).toHaveBeenCalledWith({
       key: "subject-erasure-pending:a",
       code: "subject-erasure-pending",
@@ -390,7 +398,7 @@ describe("pending erasures", () => {
         ["a", "u2"],
       ],
     });
-    const { runPendingErasures, attention } = setup(store, [a]);
+    const { runPendingErasures, attention, eraseLog } = setup(store, [a]);
 
     const run = runPendingErasures();
     await vi.advanceTimersByTimeAsync(ERASE_DEADLINE_MS - 1);
@@ -417,6 +425,10 @@ describe("pending erasures", () => {
       ["u2", 0],
     ]);
     expect(store.pendingRows("a")[0]?.last_error).toBe("erase_stalled");
+    expect(eraseLog.warn.mock.calls.map(([fields]) => fields)).toEqual([
+      { integrationId: "a", code: "erase_timeout", errorClass: "TimeoutError" },
+      { integrationId: "a", code: "erase_stalled", errorClass: "TimeoutError" },
+    ]);
     expect(attention.raise).toHaveBeenLastCalledWith(
       expect.objectContaining({
         detail: expect.stringContaining("erasing has failed up to 2 times per account"),

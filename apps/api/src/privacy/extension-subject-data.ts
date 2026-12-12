@@ -6,9 +6,10 @@ import {
 } from "@openmapx/integration-framework";
 import { db } from "../db";
 import { runInIntegrationScope } from "../integration-scope";
-import { processLogger } from "../process-logger";
+import { processLogger, stdoutLogger } from "../process-logger";
 import { getSafeMode, type SafeModeState } from "../safe-mode";
 import { listAttentionKeys, raiseAttention, resolveAttention } from "../services/attention";
+import { safeErrorClass } from "../utils/safe-log-fields";
 import type { CollectorSourcePart } from "./collectors";
 import {
   EXTENSION_LOGICAL_ID_PREFIX,
@@ -48,7 +49,7 @@ const SCHEMA_AHEAD_ATTENTION_PREFIX = schemaAheadAttentionKey("");
 
 type RegisteredHandler = RegisteredSubjectDataHandler;
 
-type HandlerCall<T> = { ok: true; value: T } | { ok: false; error: string; timedOut: boolean };
+type HandlerCall<T> = { ok: true; value: T } | { ok: false; error: unknown; timedOut: boolean };
 
 /**
  * The calls of one handler method that passed their deadline and have not
@@ -65,7 +66,7 @@ const hungExports: HungCalls = new WeakMap();
 /**
  * Calls one method of a handler in its integration's scope and settles by
  * `deadlineMs` at the latest. It never rejects: whatever the handler throws
- * or rejects with becomes a description. A call still running at the
+ * or rejects with becomes the failure value. A call still running at the
  * deadline is marked in `hung` until it settles.
  */
 function callHandler<T>(
@@ -112,7 +113,7 @@ function callHandler<T>(
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        resolve({ ok: false, error: describeThrown(error), timedOut: false });
+        resolve({ ok: false, error, timedOut: false });
       },
     );
   });
@@ -176,8 +177,10 @@ function erasureNextStep(
   return "Update the extension, or remove its data.";
 }
 
+type ErasureFailure = "erase_failed" | "erase_timeout" | "erase_stalled";
+
 /** The outcome of one `erase` call, as the store records it. */
-export type ErasureAttempt = { ok: true } | { ok: false; error: string; timedOut: boolean };
+export type ErasureAttempt = { ok: true } | { ok: false; error: ErasureFailure; timedOut: boolean };
 
 /** Per integration: how many erasures are pending and the most attempts one of them took. */
 export type PendingErasureSummary = ReadonlyMap<string, { count: number; attempts: number }>;
@@ -208,7 +211,7 @@ export interface SubjectErasureStore {
     erase: () => Promise<ErasureAttempt>,
   ): Promise<ErasureAttempt | null>;
   /** Counts a failed attempt for an erase whose call has still not settled. */
-  recordStalled(integrationId: string, subjectId: string, error: string): Promise<void>;
+  recordStalled(integrationId: string, subjectId: string, error: ErasureFailure): Promise<void>;
   pendingSummary(): Promise<PendingErasureSummary>;
   count(integrationIds: readonly string[]): Promise<number>;
   /** Those of `integrationIds` that have migrations recorded in `extension_migration`. */
@@ -310,6 +313,7 @@ export interface ExtensionSubjectDataDependencies {
     openKeys: (prefix: string) => Promise<readonly string[]>;
   };
   log: SubjectDataLog;
+  eraseLog?: SubjectDataLog;
   /** `ERASE_DEADLINE_MS` unless a test shortens it. */
   eraseDeadlineMs?: number;
   /** Why safe mode is on, for the texts of what it holds back; the process's own unless given. */
@@ -318,6 +322,7 @@ export interface ExtensionSubjectDataDependencies {
 
 export function createExtensionSubjectData(dependencies: ExtensionSubjectDataDependencies) {
   const { store, attention, log } = dependencies;
+  const eraseLog = dependencies.eraseLog ?? stdoutLogger;
   const eraseDeadlineMs = dependencies.eraseDeadlineMs ?? ERASE_DEADLINE_MS;
   const safeModeReason = dependencies.safeModeReason ?? (() => getSafeMode().reason);
 
@@ -413,12 +418,16 @@ export function createExtensionSubjectData(dependencies: ExtensionSubjectDataDep
     integration: LoadedIntegration,
     registered: RegisteredHandler,
     counts: ErasureCounts,
-  ): Promise<string | null> {
+  ): Promise<ErasureFailure | null> {
     const stalled = hungErasures.get(integration);
     if (stalled) {
       // The call that overran has not settled; calling the handler again
       // would pile up calls. The run counts as one more failed attempt.
       const error = "erase_stalled";
+      eraseLog.warn(
+        { integrationId: integration.id, code: error, errorClass: "TimeoutError" },
+        "Extension erasure still pending",
+      );
       try {
         await store.recordStalled(integration.id, stalled.subjectId, error);
       } catch (cause) {
@@ -440,7 +449,7 @@ export function createExtensionSubjectData(dependencies: ExtensionSubjectDataDep
       );
       return null;
     }
-    let failure: string | null = null;
+    let failure: ErasureFailure | null = null;
     for (const subjectId of subjects) {
       let attempt: ErasureAttempt | null;
       try {
@@ -451,13 +460,17 @@ export function createExtensionSubjectData(dependencies: ExtensionSubjectDataDep
             (handler) => handler.erase(subjectId),
             { deadlineMs: eraseDeadlineMs, label: "Erase", hung: hungErasures, subjectId },
           );
-          return call.ok
-            ? { ok: true }
-            : {
-                ok: false,
-                error: call.timedOut ? "erase_timeout" : "erase_failed",
-                timedOut: call.timedOut,
-              };
+          if (call.ok) return { ok: true };
+          const code = call.timedOut ? "erase_timeout" : "erase_failed";
+          eraseLog.warn(
+            {
+              integrationId: integration.id,
+              code,
+              errorClass: call.timedOut ? "TimeoutError" : safeErrorClass(call.error),
+            },
+            "Extension erasure failed",
+          );
+          return { ok: false, error: code, timedOut: call.timedOut };
         });
       } catch (error) {
         log.warn(
@@ -487,7 +500,7 @@ export function createExtensionSubjectData(dependencies: ExtensionSubjectDataDep
   async function updateAttention(
     registry: readonly LoadedIntegration[],
     ids: ReadonlySet<string> | null,
-    failures: ReadonlyMap<string, string>,
+    failures: ReadonlyMap<string, ErasureFailure>,
     processed: ReadonlySet<string>,
   ): Promise<void> {
     let summary: PendingErasureSummary;
@@ -552,7 +565,7 @@ export function createExtensionSubjectData(dependencies: ExtensionSubjectDataDep
       log.warn({ err: loggableThrown(error) }, "Could not list integrations for pending erasures");
       return counts;
     }
-    const failures = new Map<string, string>();
+    const failures = new Map<string, ErasureFailure>();
     const processed = new Set<string>();
     for (const integration of registry ?? []) {
       if (ids && !ids.has(integration.id)) continue;
@@ -872,7 +885,7 @@ export async function collectExtensionParts(input: {
         subjectId: userId,
       },
     );
-    if (!call.ok) return failed("extension-handler-failed", call.error, "failed");
+    if (!call.ok) return failed("extension-handler-failed", describeThrown(call.error), "failed");
     let json: string | null;
     try {
       // `toJSON` and getters are the integration's code too.
