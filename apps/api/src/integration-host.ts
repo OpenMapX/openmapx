@@ -2524,15 +2524,6 @@ async function doReloadIntegrations(
     // No awaits in this block: request handlers see the entire old graph or the
     // entire new graph, never a mixture of registry/routes/resolver/event generations.
     activationScope.activate();
-    // Static integrations can share credits, but runtime IDs must have one owner.
-    for (const { id, manifest } of next.values()) {
-      if (!manifest.runtimeDataSources) continue;
-      for (const { sourceId } of manifest.dataSources ?? []) {
-        const owner = otherDeclarer(id, sourceId, next.values());
-        if (owner)
-          throw new Error(`Runtime source ${sourceId} declared by both ${id} and ${owner}`);
-      }
-    }
     integrations.clear();
     for (const [id, integration] of next) integrations.set(id, integration);
     retainDescribedFileSets(integrations.values());
