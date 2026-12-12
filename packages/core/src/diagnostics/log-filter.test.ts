@@ -379,11 +379,55 @@ describe("personal data scrubbing", () => {
     );
   });
 
+  it.each([
+    '{"event":"ops.operation","kind":"stack.start","caller":"api"}',
+    '{"ops.kind":"backup.schedule.run","file":"report-v1.json"}',
+    "job-failed:data-manager:transit.sync",
+    "operation release.inspect failed",
+    "system.update service.restart service.build lease.read backup.schedule.run",
+    "Loading config.yaml report-v1.json README.md deploy.sh util.py lib.rs job.pl",
+    "at Server.listen (server.js:12:34)",
+    "Mu\u0308nchen हिन्दी 👩‍💻",
+  ])("keeps diagnostic text intact: %s", (line) => {
+    expect(removeLinks(filterText(line, {}))).toBe(line);
+  });
+
+  it("removes a bare link without losing the surrounding JSON fields", () => {
+    expect(removeLinks('{"kind":"stack.start","host":"evil.photography/path"}')).toBe(
+      '{"kind":"stack.start","host":"[link removed]"}',
+    );
+    expect(removeLinks("redirect/evil.org")).not.toContain("evil.org");
+    expect(removeLinks("backup.museum evil.run evil.sh/path")).toBe(
+      "[link removed] [link removed] [link removed]",
+    );
+  });
+
+  it("filters disguised credentials, database details and labeled IPv6 addresses", () => {
+    expect(filterText("pass\u0301word=private", {})).not.toContain("private");
+    expect(filterText("pass\u0001word=private", {})).not.toContain("private");
+    expect(filterText("DE\u00adTAIL: private", {})).toBe("");
+    expect(filterText("G\u0301ET /private", {})).toBe("");
+    expect(filterText("udp:addr:2001:db8::1", {})).toBe("udp:addr:<ip>");
+  });
+
   it("removes bare and protocol-relative links from titles", () => {
+    expect(removeLinks("evil.museum evil.photography evil.pl/x")).toBe(
+      "[link removed] [link removed] [link removed]",
+    );
     expect(removeLinks("see evil.example/x and //host/x and evil.example now")).toBe(
       "see [link removed] and [link removed] and [link removed] now",
     );
     expect(removeLinks("see (evil.example/x) now")).toBe("see [link removed] now");
+  });
+
+  it("removes a whole mail address, not only its domain", () => {
+    expect(removeLinks("mail erika.m+ops@example.net now")).toBe("mail [link removed] now");
+  });
+
+  it("removes hosts under private network suffixes", () => {
+    expect(removeLinks("nas.internal nas.local router.lan box.localdomain pc.home")).toBe(
+      "[link removed] [link removed] [link removed] [link removed] [link removed]",
+    );
   });
 
   it("scrubs configured domains followed by sentence punctuation", () => {

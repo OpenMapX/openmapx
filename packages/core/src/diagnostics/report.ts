@@ -585,7 +585,10 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
     if (id === "") continue;
     const tail = bounded(`logs.services.${id}`, rawLines, REPORT_SERVICE_LOG_LINES, "last");
     const { lines, dropped } = filterServiceLogLines(rawId, tail, context);
-    if (dropped > 0) omitted.push(`logs.services.${id}: ${dropped} lines dropped by the filter`);
+    if (dropped > 0) {
+      const unit = dropped === 1 ? "line" : "lines";
+      omitted.push(`logs.services.${id}: ${dropped} ${unit} dropped by the filter`);
+    }
     serviceLogs[id] = lines.map(removeLinks);
   }
 
@@ -605,7 +608,8 @@ export function buildDiagnosticsReport(input: ReportInput): DiagnosticsReport {
     });
   }
   if (droppedApiEntries > 0) {
-    omitted.push(`logs.api: ${droppedApiEntries} entries dropped by the filter`);
+    const unit = droppedApiEntries === 1 ? "entry" : "entries";
+    omitted.push(`logs.api: ${droppedApiEntries} ${unit} dropped by the filter`);
   }
 
   const fullServiceCounts = Object.fromEntries(

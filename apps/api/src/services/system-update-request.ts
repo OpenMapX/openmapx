@@ -54,8 +54,9 @@ export function matchSystemUpdateRequest(
 /** The job an earlier request with this administrator and key started, if any. */
 export async function findSystemUpdateRequest(
   request: SystemUpdateRequest,
+  database: Pick<typeof db, "select"> = db,
 ): Promise<string | null> {
-  const rows = await db
+  const rows = await database
     .select({ id: adminJob.id, type: adminJob.type, protocol: adminJob.protocol })
     .from(adminJob)
     .where(

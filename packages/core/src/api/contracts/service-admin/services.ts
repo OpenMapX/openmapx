@@ -121,6 +121,7 @@ export const adminServicesSchema = z.strictObject({
   summary: z.strictObject({
     running: adminCountSchema,
     stopped: adminCountSchema,
+    unverified: adminCountSchema.optional(),
     unknown: adminCountSchema,
     total: adminCountSchema,
   }),

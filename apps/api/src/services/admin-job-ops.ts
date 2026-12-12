@@ -1012,7 +1012,7 @@ export async function cancelAdminJobOperations(
       : AbortSignal.timeout(2_000);
   for (const operation of pending) {
     if (operation.phase === "refused") {
-      outcomes.push("already_terminal");
+      outcomes.push(operation.canceledBeforeAdmission ? "contained" : "already_terminal");
       continue;
     }
     if (operation.terminal && operation.receiptDelivery) {
@@ -1071,6 +1071,7 @@ export async function cancelAdminJobOperations(
         operation.phase = "refused";
         operation.terminal = true;
         operation.errorClass = "expired";
+        operation.canceledBeforeAdmission = true;
         delete operation.outcome;
         if (!options.context) return "pending";
         try {

@@ -72,6 +72,16 @@ const SAMPLES: Array<{
     text: TEXT["job-recovery-required"]({ type: "x", jobId: JOB_ID, source: "application" }),
   },
   {
+    form: "integration-load-failed",
+    key: "integration-load-failed:x",
+    text: TEXT["integration-load-failed"]({ integrationId: "x" }),
+  },
+  {
+    form: "geocoding-empty",
+    key: "geocoding-empty",
+    text: TEXT["geocoding-empty"](),
+  },
+  {
     form: "integration-unhealthy",
     key: "integration-unhealthy:x",
     text: TEXT["integration-unhealthy"]({ integrationId: "x" }),

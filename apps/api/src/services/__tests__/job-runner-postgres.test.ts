@@ -149,6 +149,20 @@ describe.skipIf(
     return found;
   };
 
+  it("serializes retained update keys even after the first job leaves the active slot", async () => {
+    const admissionMarker = randomUUID();
+    const payload = { operation: "check", admissionMarker };
+    const protocol = {
+      updateRequest: { actorId: randomUUID(), key: randomUUID(), digest: "a".repeat(64) },
+    };
+    const enqueue = () => jobRunner.enqueue("system.update", payload, null, undefined, protocol);
+    const id = await enqueue();
+    await state.db.update(adminJob).set({ status: "succeeded" }).where(eq(adminJob.id, id));
+    const { ActiveMaintenanceConflict } = await import("../active-maintenance-conflict");
+    await expect(enqueue()).rejects.toBeInstanceOf(ActiveMaintenanceConflict);
+    expect(await jobsMarked(admissionMarker)).toHaveLength(1);
+  });
+
   it.each(["system.update", "system.diagnostics.collect"] as const)(
     "two concurrent %s requests create exactly one job",
     async (type) => {

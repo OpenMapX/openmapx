@@ -1050,11 +1050,11 @@ export function createDockerRuntime(options: DockerRuntimeOptions): OpsRuntime {
       const ids = selected();
       if (ids.length === 0) throw Error("No enabled services to start");
       if (!ids.some(kept)) return [[...composePrefix(), "up", "-d", "--no-deps", ...ids]];
-      // Start the entire frozen closure without replacing anything, then let
-      // Compose replace the other services whose configuration diverged.
+      // Start only the protected containers as-is. Starting an ordinary
+      // stopped container here could run its old image before replacement.
       const ordinary = ids.filter((id) => !kept(id));
       return [
-        [...composePrefix(), "up", "-d", "--no-recreate", "--no-deps", ...ids],
+        [...composePrefix(), "up", "-d", "--no-recreate", "--no-deps", ...ids.filter(kept)],
         ...(ordinary.length ? [[...composePrefix(), "up", "-d", "--no-deps", ...ordinary]] : []),
       ];
     });
