@@ -2,6 +2,7 @@ import type { CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GlobeSkyLayer, type GlobeSkyOptions } from "./GlobeSkyLayer";
 import { MILKY_WAY_URL, NIGHT_LIGHTS_URL } from "./globeTextures";
+import { MercatorHorizon } from "./MercatorHorizon";
 import { STAR_COUNT } from "./starCatalog";
 
 function createContext() {
@@ -22,6 +23,7 @@ function createContext() {
     VERTEX_SHADER: 35633,
     FRAGMENT_SHADER: 35632,
     TRIANGLES: 4,
+    TRIANGLE_STRIP: 5,
     POINTS: 0,
     TEXTURE0: 0x84c0,
     TEXTURE_2D: 0x0de1,
@@ -332,5 +334,46 @@ describe("GlobeSkyLayer textures and credits", () => {
       context as unknown as WebGL2RenderingContext,
     );
     expect(onUnavailable).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Mercator horizon in MapLibre’s 2D custom layer pass", () => {
+  it("uses a single strip, leaves depth, blend and buffers alone, and releases old programs on reload", () => {
+    const context = createContext();
+    const gl = context as unknown as WebGL2RenderingContext;
+    const map = { ...createMap(16), getPitch: () => 60 } as unknown as MapLibreMap;
+    const layer = new MercatorHorizon();
+    layer.setColor([0.75, 0.81, 0.92]);
+    layer.onAdd(map, gl);
+    layer.render(gl);
+    expect(context.drawArrays.mock.calls).toEqual([[context.TRIANGLE_STRIP, 0, 4]]);
+    expect(context.uniforms.get("u_horizon")).toEqual([0.75, 0.81, 0.92]);
+    expect(context.uniforms.get("u_opacity")?.[0]).toBeGreaterThan(0);
+    expect(context.uniforms.get("u_opacity")?.[0]).toBeLessThan(0.5);
+    expect(context.depthMask).not.toHaveBeenCalled();
+    expect(context.disable).not.toHaveBeenCalled();
+    expect(context.blendFunc).not.toHaveBeenCalled();
+    expect(context.createBuffer).not.toHaveBeenCalled();
+    expect(map.triggerRepaint).not.toHaveBeenCalled();
+    layer.onAdd(map, gl);
+    expect(context.deleteProgram).toHaveBeenCalledWith(context.resources.programs[0]);
+    layer.onRemove();
+    layer.onRemove();
+    expect(context.deleteProgram).toHaveBeenCalledTimes(2);
+    layer.render(gl);
+    expect(context.drawArrays).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves MapLibre’s sky alone when the optional shader fails", () => {
+    const context = createContext();
+    context.getProgramParameter.mockReturnValue(false);
+    const gl = context as unknown as WebGL2RenderingContext;
+    const layer = new MercatorHorizon();
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    layer.onAdd(createMap(14) as unknown as MapLibreMap, gl);
+    layer.render(gl);
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(context.deleteProgram).toHaveBeenCalledTimes(1);
+    expect(context.drawArrays).not.toHaveBeenCalled();
   });
 });

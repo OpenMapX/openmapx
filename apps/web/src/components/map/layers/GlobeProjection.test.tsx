@@ -8,7 +8,11 @@ import {
 } from "@openmapx/core";
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { layerRegistrations } from "@/integration-api/map/layerStack";
+import {
+  addLayerInSlot,
+  layerRegistrations,
+  unregisterLayerSlot,
+} from "@/integration-api/map/layerStack";
 import {
   NEUTRAL_SCENE_LIGHT,
   NIGHT_SCENE_LIGHT,
@@ -29,6 +33,7 @@ const setProjection = vi.fn((value: unknown) => {
 const setSky = vi.fn((value: unknown) => {
   sky = value as typeof sky;
 });
+const HORIZON = "openmapx-mercator-horizon";
 const SKY_ID = "openmapx-globe-sky";
 
 const scheme = vi.hoisted(() => ({ mode: "dark" as "light" | "dark" }));
@@ -211,7 +216,8 @@ describe("GlobeProjection sky lifecycle", () => {
     });
   });
 
-  it("leaves the mercator sky alone", () => {
+  it("leaves a flat Mercator stylesheet's own sky untouched", () => {
+    sky = { "sky-color": "#113355" };
     useLayerStore.setState({ globeView: false, activeLayer: "default" });
     render(<GlobeProjection />);
     act(() =>
@@ -220,7 +226,80 @@ describe("GlobeProjection sky lifecycle", () => {
         sky: { skyColor: "#5d6fa8", horizonColor: "#e3b4a6", fogColor: "#c9c1d3" },
       }),
     );
-    expect(setSky).toHaveBeenLastCalledWith({ "atmosphere-blend": 0 });
+    expect(sky).toEqual({ "sky-color": "#113355" });
+    expect(fake.map.getLayer(HORIZON)).toBeUndefined();
+  });
+
+  it("places the Mercator horizon below guidance and labels only while steeply tilted", () => {
+    useLayerStore.setState({ globeView: false, activeLayer: "default" });
+    const original = { "atmosphere-blend": 0, "sky-color": "navy" };
+    sky = original;
+    addLayerInSlot(fake.map, { id: "route", type: "line", source: "route" }, "route-active");
+    const { unmount } = render(<GlobeProjection />);
+    try {
+      fake.state.pitch = 60;
+      act(() => fake.emit("pitch"));
+      expect(fake.map.getLayersOrder()).toEqual([HORIZON, "route", "labels"]);
+      expect(sky).toMatchObject({ "sky-color": "#0a0a1a", "horizon-color": "#101828" });
+      expect(container.style.backgroundColor).toBe("red");
+      expect(skies).toHaveLength(0);
+      setSky.mockClear();
+      act(() => {
+        fake.emit("pitch");
+        fake.emit("styledata");
+      });
+      expect(setSky).not.toHaveBeenCalled();
+      fake.state.pitch = 20;
+      act(() => fake.emit("pitch"));
+      expect(sky).toEqual(original);
+      expect(fake.map.getLayer(HORIZON)).toBeUndefined();
+      expect(layerRegistrations().some((r) => r.id === HORIZON)).toBe(false);
+    } finally {
+      unmount();
+      unregisterLayerSlot("route");
+    }
+    expect(fake.state.handlers.get("pitch")?.size).toBe(0);
+  });
+
+  it("reuses the horizon through daylight changes and restores the replacement style on unmount", () => {
+    useLayerStore.setState({ globeView: false, activeLayer: "terrain" });
+    scheme.mode = "light";
+    useSceneLightStore.setState({ light: NEUTRAL_SCENE_LIGHT });
+    fake.state.pitch = 57;
+    const { unmount } = render(<GlobeProjection />);
+    expect(sky).toMatchObject({ "sky-color": "#88c6fc", "horizon-color": "#d6e8f7" });
+    act(() =>
+      useSceneLightStore.getState().publish({
+        ...NEUTRAL_SCENE_LIGHT,
+        preset: "golden",
+        sky: { skyColor: "#9cc1e6", horizonColor: "#ffd8ad", fogColor: "#ffe9d2" },
+      }),
+    );
+    expect(sky).toMatchObject({ "horizon-color": "#ffd8ad", "fog-color": "#ffe9d2" });
+    expect(fake.state.counts.addLayer.get(HORIZON)).toBe(1);
+    sky = { "fog-ground-blend": 0.8 };
+    act(() => {
+      fake.map.setStyle(null);
+    });
+    expect(fake.map.getLayer(HORIZON)).toBeDefined();
+    expect(sky).toMatchObject({ "sky-color": "#9cc1e6" });
+    unmount();
+    expect(sky).toEqual({ "fog-ground-blend": 0.8 });
+    expect(fake.map.getLayer(HORIZON)).toBeUndefined();
+  });
+
+  it("hands sky ownership to the globe and gives satellite its unmodified Mercator view", () => {
+    useLayerStore.setState({ globeView: false, activeLayer: "default" });
+    fake.state.pitch = 60;
+    const { unmount } = render(<GlobeProjection />);
+    expect(fake.map.getLayer(HORIZON)).toBeDefined();
+    act(() => useLayerStore.getState().setGlobeView(true));
+    expect(fake.map.getLayer(HORIZON)).toBeUndefined();
+    expect(fake.map.getLayer(SKY_ID)).toBeDefined();
+    act(() => useLayerStore.setState({ globeView: false, activeLayer: "satellite" }));
+    expect(fake.map.getLayer(HORIZON)).toBeUndefined();
+    expect(sky).toEqual({});
+    unmount();
   });
 
   it("leaves the satellite sky alone", () => {
