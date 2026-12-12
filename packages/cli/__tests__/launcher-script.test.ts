@@ -20,6 +20,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { launcherScriptFor, registerLauncherCommands } from "../src/commands/launcher";
 import { type LauncherContext, launcherContext, launcherRunArgs } from "../src/lib/launcher-reexec";
 import { LAUNCHER_SCRIPT } from "../src/lib/launcher-script";
+import { assertReleaseClearable } from "../src/lib/release";
+import { commitGeneration, emptyInstance, releaseWith } from "./helpers/release-helper-instance";
 
 const SCRIPT = resolve(import.meta.dirname, "../launcher/openmapx");
 const IMG = `ghcr.io/openmapx/ops-agent@sha256:${"a".repeat(64)}`;
@@ -435,6 +437,29 @@ describe("launcher interface version 1", () => {
   });
 
   // Frozen once released: a change here is a launcher interface change.
+  it("still dispatches the pinned CLI after a refused clear", async () => {
+    const dir = emptyInstance();
+    try {
+      const release = releaseWith();
+      await commitGeneration(dir, release);
+      vi.stubEnv("OPENMAPX_LAUNCHER_VERSION", "1");
+      await expect(
+        assertReleaseClearable({
+          infraDir: join(dir, "infra/docker"),
+          docker: async () => ({ stdout: "", stderr: "", exitCode: 0 }),
+        }),
+      ).rejects.toThrow("source checkout");
+      const result = runLauncher(["compose", "release", "--status"], {
+        cwd: dir,
+        callerUid: ownerOf(dir),
+      });
+      expect(result.status).toBe(0);
+      expect(dockerArgv()).toContain(release.images["ops-agent"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("falls back to the working directory as instance and uses BOOTSTRAP_IMAGE before any generation exists", () => {
     writeFileSync(launcher, launcherScriptFor(BOOTSTRAP_IMG));
     const uid = ownerOf(emptyDir);

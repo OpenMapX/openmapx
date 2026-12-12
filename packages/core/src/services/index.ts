@@ -494,6 +494,7 @@ export {
   type PlatformConfigurationPreview,
 } from "./platform-preview";
 export {
+  assertRollbackEngineMajors,
   type DockerRunner,
   type EngineHold,
   EngineImageUnreadableError,
@@ -630,6 +631,7 @@ export {
   serviceFileReferences,
 } from "./release-service-files";
 export {
+  assertCurrentReleaseAttempt,
   earlierRevertStep,
   listReleaseAttempts,
   listReleaseUpdates,
@@ -637,6 +639,7 @@ export {
   nextAttemptNumber,
   type OpenReleaseUpdate,
   openReleaseUpdate,
+  preCommitPhase,
   pruneReleaseUpdates,
   ReleaseUpdateUnreadableError,
   type RevertStep,
@@ -655,8 +658,10 @@ export {
   requiredRevertBackup,
   revertPhaseOf,
   type UpdateSummary,
+  updateStatusPath,
   writeLauncherOutcome,
   writeReleaseRecordAtomically,
+  writeUpdateStatus,
 } from "./release-updates";
 export {
   detectConsumesCycle,

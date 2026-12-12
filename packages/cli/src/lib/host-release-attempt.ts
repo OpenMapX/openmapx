@@ -5,9 +5,11 @@
  * registered service, with an attempt file that names this launcher
  * container, so a later command can tell that a killed attempt is gone.
  */
+
 import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { isDeepStrictEqual } from "node:util";
 import {
   leaseStoreDirectory,
   openLeaseStore,
@@ -551,6 +553,7 @@ export async function runHostReleaseAttempt(
     return outcome;
   }
   const { update, progress } = open;
+  const previous = services.newestReleaseAttempt(infraDir, updateId);
   if (mode === "finish" && services.releaseRevertRequired(infraDir, updateId, progress)) {
     throw new Error(
       `A revert of ${updateId} was interrupted; run openmapx update revert to continue it.`,
@@ -584,6 +587,19 @@ export async function runHostReleaseAttempt(
     async () => {
       const held = currentHostLease();
       if (!held) throw new Error("The host attempt holds no lease");
+      const current = services.openReleaseUpdate(infraDir, {
+        helperRunning: await helperRunning(),
+      });
+      if (
+        !current ||
+        !isDeepStrictEqual(current, open) ||
+        !isDeepStrictEqual(services.newestReleaseAttempt(infraDir, updateId), previous) ||
+        (mode === "finish" && services.releaseRevertRequired(infraDir, updateId, current.progress))
+      ) {
+        throw new Error(
+          "The update changed during preparation. Run openmapx update status before retrying.",
+        );
+      }
       const attempt: ReleaseAttemptRecord = {
         version: 1,
         updateId,
@@ -812,9 +828,8 @@ export async function describeOpenUpdate(
       ? "The operations agent container exists."
       : "No operations agent container exists; update finish and update revert start it from the current configuration.",
   );
-  lines.push(
-    "Finish the update: openmapx update finish",
-    `Return to ${update.from.releaseId}: openmapx update revert`,
-  );
+  lines.push("Finish the update: openmapx update finish");
+  if (update.backupId !== null)
+    lines.push(`Return to ${update.from.releaseId}: openmapx update revert`);
   return lines;
 }

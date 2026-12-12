@@ -69,7 +69,7 @@ export interface RecoveryHost extends ReleaseHost {
  */
 export async function recoveryHost(
   outcome: Extract<ReleaseOutcome, "partial" | "committed" | "unknown"> = "partial",
-  options: { linksFail?: boolean } = {},
+  options: { linksFail?: boolean; noBackup?: boolean } = {},
 ): Promise<RecoveryHost> {
   const host = await releaseHost();
   const signal = () => AbortSignal.timeout(5000);
@@ -77,6 +77,7 @@ export async function recoveryHost(
     host.generation.plans[helperRevision] = [{ source: "osm", target: "planet" }];
     host.links.fail = true;
   }
+  if (!options.noBackup) host.backups[`pre-update-${apiJobId}`] = { "openmapx.job": apiJobId };
   await host.maintenance.applySteps(maintenanceId, apiJobId, signal());
   host.helperExits({ outcome, committedRevisionId: helperRevision });
   await host.maintenance.tick(signal());

@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   beginControlEffect,
@@ -64,8 +64,10 @@ describe("the release helper's launcher", () => {
   afterEach(() => host.close());
 
   it("writes update.json once and the attempt, and delegates a step and a nested helper child before running the helper", async () => {
+    let checkpoint: unknown;
     let childrenAtRun: unknown[] = [];
     host.docker.onRun = () => {
+      checkpoint = services.readReleaseProgress(host.infraDir, host.updateId());
       childrenAtRun = host.leases.readSync(host.leaseId)?.children ?? [];
     };
     const launched = await launchApply();
@@ -105,6 +107,11 @@ describe("the release helper's launcher", () => {
     ]);
     // The children were recorded before the container existed.
     expect(childrenAtRun).toHaveLength(2);
+    expect(checkpoint).toMatchObject({
+      attemptId: launched.attemptId,
+      phase: "verifying",
+      outcome: null,
+    });
     const reservation = host.file.plan.reservations.find(
       (value) => value.phase === "release-handoff",
     );
@@ -419,10 +426,31 @@ describe("observing the attempts a finish or revert launched", () => {
     expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
   });
 
+  it("repairs stale public status before settling terminal progress on restart", async () => {
+    recovery = await recoveryHost();
+    const { root } = await launch("release.revert");
+    recovery.helperExits({ outcome: "unknown", phase: "revert-restored" });
+    const web = join(recovery.infraDir, "state/web");
+    mkdirSync(web, { recursive: true });
+    const status = join(web, "update-status.json");
+    writeFileSync(status, JSON.stringify({ state: "updating" }));
+    await observe();
+    expect(JSON.parse(readFileSync(status, "utf8"))).toMatchObject({
+      state: "failed",
+      outcome: "unknown",
+      updatedAt: progress()?.updatedAt,
+    });
+    expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
   it("keeps the restore checkpoint when the resolve cannot start", async () => {
     recovery = await recoveryHost();
     await launch("release.revert");
     recovery.helperExits({ outcome: null, phase: "revert-restored" });
+    const web = join(recovery.infraDir, "state/web");
+    mkdirSync(web, { recursive: true });
+    const status = join(web, "update-status.json");
+    writeFileSync(status, JSON.stringify({ state: "updating" }));
     recovery.docker.failRun = true;
     await observe();
     expect(attempts().at(-1)?.mode).toBe("resolve");
@@ -430,6 +458,10 @@ describe("observing the attempts a finish or revert launched", () => {
       attemptId: attempts().at(-1)?.attemptId,
       outcome: "unknown",
       phase: "revert-restored",
+    });
+    expect(JSON.parse(readFileSync(status, "utf8"))).toMatchObject({
+      state: "failed",
+      outcome: "unknown",
     });
   });
 
@@ -449,6 +481,62 @@ describe("observing the attempts a finish or revert launched", () => {
     expect(attempts()).toHaveLength(2);
     expect(progress()).toMatchObject({ attemptId, outcome: "unknown" });
     expect(recovery.leases.readSync(root.leaseId)).toBeUndefined();
+  });
+
+  it.each(["finish", "revert"] as const)(
+    "repairs a terminal host %s after restart without settling its lease",
+    async (mode) => {
+      recovery = await recoveryHost();
+      const owner: ExecutionRef = {
+        ...recovery.file.plan.prepare,
+        executor: "host-cli",
+        principal: "host-cli",
+        executionId: crypto.randomUUID(),
+      };
+      const lease = await recovery.leases.acquire({
+        owner,
+        ownerKind: `release.${mode}`,
+        targets: recovery.file.plan.serviceIds,
+      });
+      recovery.writeAttempt({ mode, launchedBy: "host-cli", leaseId: lease.leaseId });
+      const outcome = mode === "finish" ? "committed" : "reverted";
+      recovery.helperExits({ outcome });
+      const path = services.updateStatusPath(recovery.infraDir);
+      writeFileSync(path, JSON.stringify({ state: "updating" }));
+      recovery.restart();
+      recovery.docker.calls.length = 0;
+      await observe();
+      expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({
+        state: "none",
+        outcome,
+        updatedAt: progress()?.updatedAt,
+      });
+      expect(recovery.leases.readSync(lease.leaseId)).toEqual(lease);
+      expect(recovery.docker.calls).toEqual([]);
+    },
+  );
+
+  it("defers host repair while a new attempt has admission but no record", async () => {
+    recovery = await recoveryHost();
+    recovery.writeAttempt({ mode: "finish" });
+    recovery.helperExits({ outcome: "unknown" });
+    const path = services.updateStatusPath(recovery.infraDir);
+    writeFileSync(path, JSON.stringify({ state: "updating" }));
+    const root = await recovery.admitRoot("release.finish");
+    recovery.activeOperations.add(root.execution.operationKey);
+    await observe();
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ state: "updating" });
+  });
+
+  it("leaves the newer host attempt's updating status intact", async () => {
+    recovery = await recoveryHost();
+    recovery.writeAttempt({ mode: "finish" });
+    recovery.helperExits({ outcome: "unknown" });
+    recovery.writeAttempt({ mode: "finish" });
+    const path = services.updateStatusPath(recovery.infraDir);
+    writeFileSync(path, JSON.stringify({ state: "updating" }));
+    await observe();
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ state: "updating" });
   });
 
   it("leaves host-CLI attempts alone", async () => {

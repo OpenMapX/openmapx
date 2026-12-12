@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   closeSync,
   constants,
   fstatSync,
@@ -13,7 +14,6 @@ import { basename, dirname, join } from "node:path";
 import {
   encodeReleaseRecord,
   parseReleaseProgress,
-  RELEASE_HELPER_INTERFACE_VERSIONS,
   RELEASE_PROGRESS_MESSAGE_BYTES,
   type ReleaseAttemptRecord,
   type ReleaseOutcome,
@@ -24,6 +24,7 @@ import {
   releasePlanRecordSchema,
   releaseProgressSchema,
   releaseUpdateRecordSchema,
+  updateStatusFileSchema,
 } from "../ops/release-helper-records";
 import { atomicWrite, fsyncDirectory } from "../release-files";
 
@@ -376,9 +377,27 @@ export function releaseRevertRequired(
   return phase !== null && phase !== "reverting";
 }
 
+/** Keep the checkpoint until recovery proves containment or identifies the committed generation. */
+export function preCommitPhase(progress: Readonly<ReleaseProgress> | null): string | null {
+  return progress?.committedRevisionId === null &&
+    (progress.phase === "verifying" || progress.phase === "rendering")
+    ? progress.phase
+    : null;
+}
+
+export function assertCurrentReleaseAttempt(infraDir: string, updateId: string, attemptId: string) {
+  const { updates, unreadable } = scanReleaseUpdates(infraDir);
+  if (unreadable.length) throw new ReleaseUpdateUnreadableError(unreadable);
+  const update = updates[0];
+  const attempt = newestReleaseAttempt(infraDir, updateId);
+  if (update?.updateId !== updateId || attempt?.attemptId !== attemptId)
+    throw Error("Only the newest release attempt can publish its outcome");
+  return { update, attempt };
+}
+
 /**
  * Write progress.json for an attempt that left no outcome. Keep a recorded
- * revert phase for an unknown outcome and use launcher otherwise. Only an
+ * revert phase for an unknown outcome and preserve any precommit checkpoint. Only an
  * apply known to have changed nothing is contained.
  */
 export function writeLauncherOutcome(
@@ -391,18 +410,7 @@ export function writeLauncherOutcome(
   },
 ): void {
   const { updateId, attemptId } = input;
-  let attemptVersion: number | undefined;
-  for (const number of attemptNumbers(infraDir, updateId).reverse()) {
-    try {
-      const attempt = readAttempt(infraDir, updateId, number);
-      if (attempt.attemptId === attemptId) {
-        attemptVersion = attempt.version;
-        break;
-      }
-    } catch {
-      // An unreadable attempt names no version; the launcher's own applies.
-    }
-  }
+  const { update, attempt } = assertCurrentReleaseAttempt(infraDir, updateId, attemptId);
   let previous: ReleaseProgress | null = null;
   try {
     previous = readReleaseProgress(infraDir, updateId);
@@ -412,12 +420,11 @@ export function writeLauncherOutcome(
   // The new attempt owns this record. Disambiguate a soak before changing its owner.
   const phase = input.outcome === "unknown" ? revertPhaseOf(infraDir, updateId, previous) : null;
   const progress: ReleaseProgress = {
-    version: (attemptVersion ??
-      Math.max(...RELEASE_HELPER_INTERFACE_VERSIONS)) as ReleaseProgress["version"],
+    version: attempt.version,
     updateId,
     attemptId,
     outcome: input.outcome,
-    phase: phase ?? "launcher",
+    phase: phase ?? preCommitPhase(previous) ?? "launcher",
     fingerprintBefore: previous?.fingerprintBefore ?? null,
     committedRevisionId: previous?.committedRevisionId ?? null,
     failedService: previous?.failedService ?? null,
@@ -429,6 +436,60 @@ export function writeLauncherOutcome(
     join(releaseUpdateDirectory(infraDir, updateId), "progress.json"),
     progress,
   );
+  writeUpdateStatus(infraDir, update, input.outcome, progress.updatedAt);
+}
+
+export function updateStatusPath(infraDir: string): string {
+  return join(infraDir, "state", "web", "update-status.json");
+}
+
+/** Publish only the public status fields, readable by the web service under any umask. */
+export function writeUpdateStatus(
+  infraDir: string,
+  update: ReleaseUpdateRecord,
+  outcome: ReleaseOutcome | null,
+  updatedAt: string,
+): void {
+  const path = updateStatusPath(infraDir);
+  mkdirSync(dirname(path), { recursive: true });
+  chmodSync(dirname(path), 0o755);
+  const contents = encodeReleaseRecord(updateStatusFileSchema, {
+    version: 1,
+    state:
+      outcome === null
+        ? "updating"
+        : outcome === "partial" || outcome === "unknown"
+          ? "failed"
+          : "none",
+    fromRelease: update.from.releaseId,
+    toRelease: update.to.releaseId,
+    outcome,
+    updatedAt,
+  });
+  // An observer may revisit the same terminal record on every tick.
+  if (outcome !== null && statusMatches(path, contents)) return;
+  atomicWrite(path, contents, 0o644);
+}
+
+function statusMatches(path: string, contents: string): boolean {
+  try {
+    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const file = fstatSync(fd);
+      if (
+        !file.isFile() ||
+        (file.mode & 0o777) !== 0o644 ||
+        file.size !== Buffer.byteLength(contents)
+      )
+        return false;
+      const bytes = Buffer.alloc(file.size);
+      return readSync(fd, bytes) === file.size && bytes.toString("utf8") === contents;
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return false;
+  }
 }
 
 export interface OpenReleaseUpdate {

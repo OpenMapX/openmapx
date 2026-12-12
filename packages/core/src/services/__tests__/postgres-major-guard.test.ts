@@ -283,26 +283,39 @@ describe("reading the majors", () => {
     await expect(probeVolume(other)).rejects.toThrow(/unreadable PG_VERSION/);
   });
 
-  it("reads each PG_VERSION on a line of its own, so files without a final newline do not join into one major", async () => {
-    // The probe's own script, run by a shell over a directory standing in for the volume.
-    const volume = mkdtempSync(join(tmpdir(), "openmapx-pg-guard-volume-"));
-    roots.push(volume);
-    mkdirSync(join(volume, "18", "docker"), { recursive: true });
-    mkdirSync(join(volume, "19", "docker"), { recursive: true });
-    writeFileSync(join(volume, "18", "docker", "PG_VERSION"), "18");
-    writeFileSync(join(volume, "19", "docker", "PG_VERSION"), "19");
-    const shell = fakeDocker();
-    noLeftovers(shell);
-    const viaShell: FakeDocker = Object.assign(
-      async (args: string[]) => {
-        if (args[0] !== "run") return shell(args);
-        const script = (args.at(-1) ?? "").replace(" /data ", ` ${volume} `);
-        return execFileSync("sh", ["-c", script], { encoding: "utf8" });
-      },
-      { calls: shell.calls, respondWhen: shell.respondWhen },
-    );
-    await expect(probeVolume(viaShell)).resolves.toEqual([18, 19]);
-  });
+  it.each(["valid", "empty", "unreadable"])(
+    "probes separate PG_VERSION lines with a %s marker",
+    async (kind) => {
+      // The probe's own script, run by a shell over a directory standing in for the volume.
+      const volume = mkdtempSync(join(tmpdir(), "openmapx-pg-guard-volume-"));
+      roots.push(volume);
+      mkdirSync(join(volume, "18", "docker"), { recursive: true });
+      mkdirSync(join(volume, "19", "docker"), { recursive: true });
+      writeFileSync(join(volume, "18", "docker", "PG_VERSION"), "18");
+      writeFileSync(join(volume, "19", "docker", "PG_VERSION"), "19");
+      const shell = fakeDocker();
+      noLeftovers(shell);
+      const viaShell: FakeDocker = Object.assign(
+        async (args: string[]) => {
+          if (args[0] !== "run") return shell(args);
+          const script = (args.at(-1) ?? "").replace(" /data ", ` ${volume} `);
+          return execFileSync("sh", ["-c", script], { encoding: "utf8" });
+        },
+        { calls: shell.calls, respondWhen: shell.respondWhen },
+      );
+      const marker = join(volume, "19", "docker", "PG_VERSION");
+      if (kind === "valid") {
+        await expect(probeVolume(viaShell)).resolves.toEqual([18, 19]);
+        return;
+      }
+      if (kind === "empty") writeFileSync(marker, "");
+      else {
+        rmSync(marker);
+        symlinkSync("missing", marker);
+      }
+      await expect(probeVolume(viaShell)).rejects.toThrow("unreadable PG_VERSION");
+    },
+  );
 
   it("reads PG_MAJOR from the image's configuration, and null when the configuration sets none", async () => {
     run.respondWhen(isInspectOf(candidate), env(19));

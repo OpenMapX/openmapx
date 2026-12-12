@@ -13,7 +13,9 @@ import {
   type ControlChildReservation,
   controlDigest,
   type LocalLeaseBackend,
+  leaseStoreDirectory,
   negotiateHelperInterface,
+  openLeaseStore,
   parseHelperInterfaceVersions,
   type ReleaseHelperLaunchFacts,
   type ReleaseRootKind,
@@ -33,6 +35,7 @@ import {
   RELEASE_HELPER_CONTAINER_LABEL,
   RELEASE_HELPER_IMAGE_LABEL,
   RELEASE_HELPER_STOP_GRACE_MS,
+  RELEASE_ROOT_KINDS,
   type ReleaseAttemptRecord,
   type ReleaseMaintenance,
   type ReleaseOutcome,
@@ -256,7 +259,7 @@ export async function launchReleaseAttempt(
     }
   }
   const attemptFile = join(directory, `attempt-${attemptNumber}.json`);
-  services.writeReleaseRecordAtomically(attemptFile, {
+  writeAttempt(deps, attemptFile, attemptNumber, {
     version,
     updateId,
     attemptId,
@@ -328,17 +331,60 @@ function launchNeverStarts(
   );
 }
 
+/** No helper can run until its attempt is visible. A restart with only
+ * update.json (or its initial checkpoint) can safely retry that first launch. */
+function writeAttempt(
+  deps: Pick<ReleaseLauncherDeps, "infraDir" | "now">,
+  path: string,
+  number: number,
+  attempt: ReleaseAttemptRecord,
+): void {
+  if (number === 1 && attempt.mode === "apply") {
+    const { version, updateId, attemptId } = attempt;
+    // Refuse unreadable evidence even when no attempt has been published.
+    const previous = services.readReleaseProgress(deps.infraDir, updateId);
+    if (
+      previous &&
+      (previous.phase !== "verifying" ||
+        previous.outcome !== null ||
+        previous.committedRevisionId ||
+        previous.fingerprintBefore ||
+        previous.failedService ||
+        previous.services.length)
+    )
+      throw Error(
+        "Unexpected progress before the first attempt. Check openmapx update status and restore the update records.",
+      );
+    services.writeReleaseRecordAtomically(join(dirname(path), "progress.json"), {
+      version,
+      updateId,
+      attemptId,
+      phase: "verifying",
+      outcome: null,
+      fingerprintBefore: null,
+      committedRevisionId: null,
+      failedService: null,
+      message: null,
+      services: [],
+      updatedAt: new Date(deps.now()).toISOString(),
+    } satisfies ReleaseProgress);
+  }
+  services.writeReleaseRecordAtomically(path, attempt);
+}
+
 /** Writes the first attempt of an update whose helper can never start, with no
  * lease child, so the launcher records its outcome and the update closes. */
 function unstartedFirstAttempt(
-  deps: Pick<ReleaseLauncherDeps, "infraDir">,
+  deps: Pick<ReleaseLauncherDeps, "infraDir" | "now">,
   update: ReleaseUpdateRecord,
   attemptId: string,
   mode: ReleaseAttemptRecord["mode"],
   root: ReleaseRoot,
 ): Omit<LaunchedReleaseAttempt, "containerId"> {
-  services.writeReleaseRecordAtomically(
+  writeAttempt(
+    deps,
     join(services.releaseUpdateDirectory(deps.infraDir, update.updateId), "attempt-1.json"),
+    1,
     {
       version: update.version,
       updateId: update.updateId,
@@ -414,9 +460,16 @@ export async function observeReleaseAttempt(
     // An unreadable progress file names no outcome; the resolve attempt keeps it.
     progress = null;
   }
-  return progress?.attemptId === attempt.attemptId && progress.outcome !== null
-    ? { state: "exited", progress }
-    : { state: "exited-without-outcome" };
+  if (progress?.attemptId !== attempt.attemptId || progress.outcome === null)
+    return { state: "exited-without-outcome" };
+  // The writer may have exited between progress.json and the public status file.
+  const { update } = services.assertCurrentReleaseAttempt(
+    deps.infraDir,
+    updateId,
+    attempt.attemptId,
+  );
+  services.writeUpdateStatus(deps.infraDir, update, progress.outcome, progress.updatedAt);
+  return { state: "exited", progress };
 }
 
 /**
@@ -944,7 +997,7 @@ async function applyOwedFinishLinks(
 async function settleOrphanRoots(deps: AgentReleaseObserverDeps, signal: AbortSignal) {
   forgetReleasedRoots(deps);
   for (const lease of deps.leases.listSync()) {
-    if (!AGENT_ROOT_KINDS.has(lease.ownerKind)) continue;
+    if (lease.owner.executor !== "ops-agent" || !AGENT_ROOT_KINDS.has(lease.ownerKind)) continue;
     signal.throwIfAborted();
     try {
       const owner = executionRefSchema.parse(lease.owner);
@@ -1053,6 +1106,7 @@ async function concludeAgentAttempt(
  * agent runs, including one the attempt recreated. It looks at the newest
  * attempt of the newest update only, and only when the agent launched it
  * under a root that is not a release maintenance's (those observe their own).
+ * For a host attempt it only repairs the public status from a terminal record.
  * It watches the helper and stops it once overdue; an attempt that ended
  * without an outcome is continued by one `resolve` under the same root, and
  * is otherwise `unknown`. Once the outcome is known, the attempt's children,
@@ -1080,7 +1134,33 @@ export async function observeAgentReleaseAttempts(
     return;
   }
   const attempt = attempts.at(-1);
-  if (attempt?.launchedBy !== "ops-agent" || attempt.mode === "apply") return;
+  if (!attempt) return;
+  if (attempt.launchedBy === "host-cli") {
+    const { infraDir } = deps;
+    const { updateId, attemptId } = attempt;
+    const progress = services.readReleaseProgress(infraDir, updateId);
+    if (progress?.attemptId !== attemptId || !progress.outcome) return;
+    // The host may already have released its root. Serialize with admission
+    // and defer to a newer holder even before it publishes its attempt file.
+    const store = openLeaseStore({
+      directory: leaseStoreDirectory(infraDir),
+      purpose: "release-status",
+    });
+    await store.update((leases) => {
+      if (
+        leases.some(
+          (lease) =>
+            lease.leaseId !== attempt.leaseId &&
+            (RELEASE_ROOT_KINDS as readonly string[]).includes(lease.ownerKind),
+        )
+      )
+        return;
+      const { update } = services.assertCurrentReleaseAttempt(infraDir, updateId, attemptId);
+      services.writeUpdateStatus(infraDir, update, progress.outcome, progress.updatedAt);
+    });
+    return;
+  }
+  if (attempt.mode === "apply") return;
   let maintenanceLeases: ReadonlySet<string>;
   try {
     maintenanceLeases = deps.maintenanceLeaseIds();

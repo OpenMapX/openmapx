@@ -409,21 +409,22 @@ System status lists the five services whose images the release pins: `api`,
 `web`, `data-manager`, `ops-agent` and `transitous-runner`.
 
 The applied configuration generation holds the release's image pins, so
-restarting or re-rendering the stack keeps the digest-pinned release. Clear the
-pins with `openmapx compose release --clear` only when intentionally running
-images without a release.
+restarting or re-rendering the stack keeps the digest-pinned release. The checkout-free launcher requires pins and refuses to clear them. Before the first render, run `openmapx compose release`.
+If the launcher reports an image mismatch on a pinned installation, repeat the
+render or start without `--release`. The current generation selects its own CLI
+even when the channel has advanced or the manifest cache is empty.
 Forks and mirrored registries select their own channel with
 `OPENMAPX_RELEASE` and `OPENMAPX_RELEASE_MANIFEST_REPOSITORY` (see [Configuration](./configuration.md)).
 `services update` keeps the applied release pins and stops before container
 recreation if pulling that pinned release fails. Use System → Updates or the authenticated `update apply` workflow
 when deliberately applying a newer release.
 
-For local-image workflows, explicit `OPENMAPX_RELEASE=local` disables automatic
+From a source checkout, explicit `OPENMAPX_RELEASE=local` disables automatic
 release resolution. It does not remove the pins of the applied configuration.
 Clear them explicitly:
 
 ```bash
-openmapx compose release --clear
+pnpm openmapx compose release --clear
 ```
 
 This renders the applied configuration again as a new generation without pins;
@@ -580,7 +581,7 @@ goes on. **Admin → System → Updates** then says "&lt;service&gt; stays on
 &lt;image&gt;: its volume holds PostgreSQL &lt;found&gt;, and the new image
 needs PostgreSQL &lt;major&gt;." A fresh, empty volume is never held.
 
-Host renders and admin actions, including clearing a release pin, check the
+Host renders and admin configuration changes check the
 engine version and keep the same holds. If the check cannot determine whether a change is safe,
 the host refuses to commit the new generation. When you re-enable a database,
 OpenMapX checks its retained volumes too. The host and agent pull a missing candidate
@@ -600,8 +601,8 @@ the PostgreSQL documentation) before you apply again.
 The update fails, with "could not inspect the database volume of
 &lt;service&gt;: &lt;reason&gt;", when the check cannot read a volume: for
 example when the new image lacks the `timeout`, `find` or `head` command the
-check runs, or the check's container fails. The image named in the reason is
-the one to look at.
+check runs, the check's container fails, or a `PG_VERSION` marker is empty or
+unreadable. Check the named volume and image before retrying.
 
 ## 3. Verify the upgrade
 
@@ -641,11 +642,29 @@ update** and **Return to** the previous release. When the API does not answer,
 the web app shows a maintenance page instead: "Updating to … ; back shortly"
 while the update runs, and "The update to … did not complete. An administrator
 must run `openmapx update status` on the host." once it has stopped.
+If publication stops between the attempt record and the public status file,
+the agent republishes the latest outcome, including a host finish or revert.
+It leaves the host lease for the host CLI to settle.
+
+If the helper stops during launch, verification or the engine volume check,
+the update can end as contained before the committing render. Once Docker
+is available, run `openmapx update status`. For an open attempt,
+`openmapx update finish` checks the original pointer, service and generation
+history, and any recorded database fingerprint before confirming that no
+changes took effect. A saved candidate directory alone does not mean the
+pointer switched. Finish checks its release manifest against the update.
+If the database cannot be read, restore access and retry
+finish. After containment, fix the cause and start a fresh update. If the
+update changes while a host command waits for confirmation or pulls images,
+check status again before retrying.
 
 If the recovery helper cannot start, the update stays open and both
 configuration generations remain protected. Retry recovery after correcting
 the launch failure. A retry of a revert that recorded a completed database
-restore resumes without restoring the database again. Once the revert has
+restore resumes without restoring the database again. A resumed revert checks
+for stopped services and repeats the health watch for services it started.
+Automatic recovery, finish and revert republish the target service selection
+and routes even if the pointer already moved. Once the revert has
 advanced past `reverting`, both the host and the admin panel refuse to finish
 the update. Continue the revert in **Admin → System → Updates** or run
 `openmapx update revert` on the host.
@@ -673,7 +692,8 @@ the services; it asks first, naming the backup's time and any change to
 `.env` since that configuration, unless you pass `--yes`. Everything written to
 the database after the backup is lost, and every user is signed out, because
 backups hold no sessions. An update applied without a backup
-cannot be reverted. See the [CLI reference](../developer/cli-reference.md#update)
+cannot be reverted. The admin API refuses the revert before queuing it.
+Run `openmapx update finish` to recover that update. See the [CLI reference](../developer/cli-reference.md#update)
 for how both commands wait for other work on the update and take over one that
 was killed. When the operations agent is not running, for example after a
 reboot, both start it first, so that it releases what it holds for the update.
@@ -716,8 +736,16 @@ generation was pruned (sixteen generations are kept).
 
 A rollback renders nothing and needs no checkout. With `--yes` it first pulls
 every image of the target generation that the host lacks, and stops with the
-image named, before changing anything, when a pull fails. It then makes that
-generation current again, which restores its service selection (so services the
+image named, before changing anything, when a pull fails. Under the rollback
+lease it checks the target engine images against existing volumes. Before
+moving the pointer it checks again for an open update and reads the live
+database migration state again. If an update is open, run
+`openmapx update status` and finish or revert it before retrying rollback.
+A newer PostgreSQL cluster blocks rollback even if an older cluster remains
+alongside it. Restore a compatible backup or
+fix forward. Rollback never substitutes a different engine image.
+
+After the checks pass, rollback makes the target generation current again, which restores its service selection (so services the
 newer release retired come back) and the Traefik routes it was applied with,
 and leaves your override files as they are. A generation applied before its
 routes were kept leaves the routes as they are, and the command says so. Next it
@@ -730,6 +758,14 @@ rest, and keeps every service claimed: check the containers, settle the
 rollback with the `control resolve` command it prints, then run
 `openmapx compose up` to start what did not start. Do not run rollback again,
 which would look for a release older than the one now current.
+
+If publication fails after the pointer moves, the services stay held.
+Fix the filesystem problem and restore the service selection from
+`infra/docker/state/ops-agent/configuration/current/service-selection.json`
+to `infra/docker/state/ops-agent/service-selection.json` as the deployment user
+unless an environment override controls selection. Resolve the held operation
+as instructed and run `openmapx compose up` to regenerate the routes and start
+the services. Do not repeat rollback.
 
 **Rolling back reverts every configuration change made since that
 configuration was applied:** the release selection, the selected services,

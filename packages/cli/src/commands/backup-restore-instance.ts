@@ -472,6 +472,10 @@ async function switchToBackupRelease(
   }
   const release = backup.manifest.release;
   if (release === null) {
+    if (process.env.OPENMAPX_LAUNCHER_VERSION !== undefined)
+      throw new Error(
+        `This local backup needs a compatible source checkout. Run pnpm openmapx backup restore-instance ${backup.name} --local-release${input.resume ? " --resume" : ""} there with the same restore options.`,
+      );
     if (!input.localRelease) throw new Error(LOCAL_RELEASE_REFUSAL);
     return null;
   }

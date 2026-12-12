@@ -1358,7 +1358,7 @@ describe("a release maintenance", () => {
     expect(services.openReleaseUpdate(release.infraDir)).toBeNull();
     expect(services.readReleaseProgress(release.infraDir, release.updateId())).toMatchObject({
       outcome: "contained",
-      phase: "launcher",
+      phase: "verifying",
     });
     expect(release.leases.readSync(release.leaseId)).toBeUndefined();
     expect(pendingHandoffs(release.installation).has(releaseId)).toBe(false);
@@ -1423,6 +1423,22 @@ describe("a release maintenance", () => {
     });
     expect(release.order).toEqual(["fence_settled:applied", "release_lease"]);
     expect(services.openReleaseUpdate(release.infraDir)).toBeNull();
+  });
+
+  it("keeps verification when apply dies before its first write and resolve cannot launch", async () => {
+    await apply();
+    const updateId = release.updateId();
+    release.docker.containers.clear();
+    release.docker.failRun = true;
+    await tick();
+    const attempts = services.listReleaseAttempts(release.infraDir, updateId);
+    expect(attempts.map(({ mode }) => mode)).toEqual(["apply", "resolve"]);
+    expect(services.openReleaseUpdate(release.infraDir)?.progress).toMatchObject({
+      attemptId: attempts.at(-1)?.attemptId,
+      outcome: "unknown",
+      phase: "verifying",
+    });
+    expect(release.leases.readSync(release.leaseId)).toBeUndefined();
   });
 
   it("launches exactly one resolve attempt after a helper that exited without an outcome", async () => {

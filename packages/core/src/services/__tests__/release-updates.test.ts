@@ -258,6 +258,21 @@ describe("open release update", () => {
     expect(openReleaseUpdate(infraDir, { helperRunning: () => false })?.reason).toBe("no-outcome");
   });
 
+  it("refuses a stale launcher outcome after a newer attempt", () => {
+    writeUpdate(u1, progress("partial"));
+    writeAttemptFile(u1, 2, { attemptId: a2 });
+    expect(() =>
+      writeLauncherOutcome(infraDir, {
+        updateId: u1,
+        attemptId: a1,
+        outcome: "unknown",
+        message: "stale",
+      }),
+    ).toThrow(/newest/);
+    expect(readReleaseProgress(infraDir, u1)?.outcome).toBe("partial");
+    expect(existsSync(join(infraDir, "state/web/update-status.json"))).toBe(false);
+  });
+
   it("closes an update whose launch failed after writeLauncherOutcome(contained)", () => {
     writeUpdate(u1, null);
     writeLauncherOutcome(infraDir, {
