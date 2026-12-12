@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { services } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { registerComposeCommands } from "../src/commands/compose";
+import { registerComposeCommands, renderComposeForRepo } from "../src/commands/compose";
 import { dockerComposeStream, engineDocker, pulledImageIds } from "../src/lib/docker";
 import { ensureComposeImages, pullComposeImages } from "../src/lib/image-acquisition";
 
@@ -19,6 +19,7 @@ vi.mock("../src/lib/docker", async (original) => ({
     return 0;
   }),
   engineDocker: vi.fn(),
+  localImageIds: vi.fn(async () => ({})),
   pulledImageIds: vi.fn(async () => ({})),
 }));
 vi.mock("../src/lib/hardlinks", async (original) => ({
@@ -171,4 +172,34 @@ it("compose pull exits 1 when an image cannot be pulled", async () => {
     ),
   );
   await expect(compose("pull", "alpha")).rejects.toThrow("exit:1");
+});
+
+it("acquires a missing non-database image before the service start render inspects it", async () => {
+  const infraDir = join(root, "infra/docker");
+  await renderComposeForRepo({ services: ["beta"] });
+  writeFileSync(
+    join(root, "services/alpha/service.json"),
+    JSON.stringify({
+      id: "alpha",
+      name: "alpha",
+      version: "1.0.0",
+      quality: "built-in",
+      container: { image: "fixture/alpha", tag: "1" },
+      volumes: [{ name: "openmapx-data", mountAt: "/data" }],
+    }),
+  );
+  let present = false;
+  vi.mocked(pulledImageIds).mockImplementation(async (refs) => {
+    present = refs.alpha === "fixture/alpha:1";
+    return {};
+  });
+  vi.mocked(engineDocker).mockImplementation(async (args) => {
+    if (args[0] === "volume") return "openmapx_openmapx-data";
+    if (args[0] === "image" && present) return "[]";
+    throw Error("missing image or unexpected probe");
+  });
+  const result = await renderComposeForRepo({ services: ["alpha", "beta"] });
+  expect(services.currentConfigurationGeneration(infraDir)).toBe(result.revisionId);
+  expect(result.enabledServiceIds).toContain("alpha");
+  expect(present).toBe(true);
 });

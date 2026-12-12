@@ -455,11 +455,9 @@ export async function renderComposeWithWriter(
   const engines = await coreServices.holdEngineServices(
     { ...configuration, infraDir: paths.infraDir },
     engineDocker,
-    opts.pullMissingImages
-      ? async (id, image) => {
-          await acquire({ [id]: image });
-        }
-      : undefined,
+    async (id, image) => {
+      await acquire({ [id]: image });
+    },
   );
   const committed = await writer.commit({
     ...configuration,

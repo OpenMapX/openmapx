@@ -581,7 +581,7 @@ needs PostgreSQL &lt;major&gt;." A fresh, empty volume is never held.
 Host renders and admin actions, including clearing a release pin, check the
 engine version and keep the same holds. If the check cannot determine whether a change is safe,
 the host refuses to commit the new generation. When you re-enable a database,
-OpenMapX checks its retained volumes too. The agent pulls a missing candidate
+OpenMapX checks its retained volumes too. The host and agent pull a missing candidate
 image before checking it. After a subset render or a disable, OpenMapX can
 reuse the newest retained image it can verify locally against the cluster.
 If the volumes contain only another major and no compatible image can be
