@@ -172,9 +172,9 @@ export function countWatchdogRestarts(rows: ReadonlyArray<{ id: string; protocol
  * The watchdog's restarts of a service created in the last 60 minutes that a
  * runner slot has started, whatever their outcome. One still queued does not
  * count; it holds `restart-active` instead. One the agent refused as busy does
- * not count and is returned in `busyJobIds`. One that found the service no
- * longer running and restarted nothing still counts, which errs towards fewer
- * restarts.
+ * not count and is returned in `busyJobIds`. A queued job that starts but skips
+ * the restart because it cannot confirm eligibility still counts toward the
+ * hourly budget. The job logs why it skipped.
  */
 export async function watchdogRestarts(
   serviceId: string,

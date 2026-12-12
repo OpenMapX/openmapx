@@ -348,9 +348,10 @@ fresh unhealthy readings. Before dispatch, the job checks the setting, pauses
 and leases again and requires a fresh inspection showing the same running,
 unhealthy container. If it cannot confirm eligibility, it skips the restart.
 
-A service is restarted at most three times in 60 minutes. A restart the agent
-refused as busy does not count; every other failure does, and so does a queued
-restart that finds the service no longer running and restarts nothing. When
+The watchdog allows three restart attempts per service in 60 minutes. An
+attempt refused as busy by the agent does not count. Other failures count,
+including a queued restart that starts but skips the restart because it cannot
+confirm eligibility. The job log explains why it skipped. When
 the service is still unhealthy after the last allowed restart, the critical item
 `service-watchdog-exhausted:<id>` is raised and the watchdog leaves the service
 alone until it has been healthy for ten readings, the watchdog is switched off,
