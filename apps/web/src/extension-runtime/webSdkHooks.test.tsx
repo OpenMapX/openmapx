@@ -145,3 +145,28 @@ describe("web SDK hooks", () => {
     );
   });
 });
+
+it("keeps layers interactive until both SDK owners and the arbiter release them", async () => {
+  const { registerMapOverlayInteraction } = await import(
+    "@/integration-api/map/mapInteractionArbiter"
+  );
+  const map = { on: vi.fn(), off: vi.fn() } as unknown as Parameters<
+    typeof registerMapOverlayInteraction
+  >[0];
+  const id = "ext:acme:shared";
+  const first = registerInteractiveLayers([id, id]);
+  const second = registerInteractiveLayers([id]);
+  const last = registerMapOverlayInteraction(map, {
+    id: "owner",
+    layerIds: [id],
+    priority: 1,
+    onClick: vi.fn(),
+  });
+  first();
+  first();
+  expect.soft(INTERACTIVE_LAYER_IDS.has(id)).toBe(true);
+  second();
+  expect.soft(INTERACTIVE_LAYER_IDS.has(id)).toBe(true);
+  last();
+  expect(INTERACTIVE_LAYER_IDS.has(id)).toBe(false);
+});

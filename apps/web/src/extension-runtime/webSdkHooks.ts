@@ -18,7 +18,7 @@ import type {
 import type * as maplibregl from "maplibre-gl";
 import { useCallback, useContext, useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
+
 import { useMap } from "@/integration-api/map/MapContext";
 import type { MapLayerGroup } from "@/integration-api/map/mapLayerGroup";
 import { useMapLayerGroup as useHostMapLayerGroup } from "@/integration-api/map/useMapLayerGroup";
@@ -230,17 +230,7 @@ export function useSelectedPlace(): SelectedPlace | null {
   return usePlaceStore((s) => s.selectedPlace);
 }
 
-/** Layers whose ids were already interactive stay so when the registration is removed. */
-export function registerInteractiveLayers(ids: readonly string[]): () => void {
-  const added = ids.filter((id) => !INTERACTIVE_LAYER_IDS.has(id));
-  for (const id of added) INTERACTIVE_LAYER_IDS.add(id);
-  let active = true;
-  return () => {
-    if (!active) return;
-    active = false;
-    for (const id of added) INTERACTIVE_LAYER_IDS.delete(id);
-  };
-}
+export { retainInteractiveLayers as registerInteractiveLayers } from "@/integration-api/map/interactiveLayers";
 
 export function useNavigationActive(): boolean {
   return useNavigationStore((s) => s.status !== "idle");
