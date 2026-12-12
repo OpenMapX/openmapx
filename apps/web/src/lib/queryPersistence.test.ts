@@ -1,3 +1,4 @@
+import "fake-indexeddb/auto";
 import { PERSONAL_TIMELINE_QUERY_KEY, STORAGE_KEYS } from "@openmapx/core";
 import {
   MangroveProvider,
@@ -31,7 +32,7 @@ vi.mock("./idbStore", () => ({ idbDelete: vi.fn(async () => {}), idbGet: vi.fn()
 
 const cleanups: Array<() => void> = [];
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   localStorage.setItem(RECENT_MAP_DATA_CACHE_ENABLED_KEY, "true");
 });
 afterEach(() => {

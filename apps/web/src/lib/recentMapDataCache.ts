@@ -87,11 +87,11 @@ export function subscribeRecentMapDataCacheChanges(
 }
 
 async function postRecentMapDataCachePreference(enabled: boolean, clear = false): Promise<void> {
-  if (typeof navigator === "undefined" || !navigator.serviceWorker) return;
+  const serviceWorker = typeof navigator === "undefined" ? undefined : navigator.serviceWorker;
   const generation = cacheGeneration;
   const worker =
-    navigator.serviceWorker.controller ??
-    (await navigator.serviceWorker.getRegistration().catch(() => undefined))?.active;
+    serviceWorker?.controller ??
+    (await serviceWorker?.getRegistration().catch(() => undefined))?.active;
   if (generation !== cacheGeneration) {
     if (!clear) return;
     // A delayed clear must never re-enable retention after a newer disable.
@@ -100,13 +100,22 @@ async function postRecentMapDataCachePreference(enabled: boolean, clear = false)
   if (!worker) {
     // Registration can follow the page's startup effect. There are no active
     // writes to drain yet, and ready may never resolve on an unsupported page.
-    void navigator.serviceWorker.ready
+    void serviceWorker?.ready
       .then(({ active }) => {
         if (generation === cacheGeneration && enabled === isRecentMapDataCacheEnabled()) {
-          active?.postMessage({ type: SERVICE_WORKER_MESSAGE_TYPE, enabled });
+          active?.postMessage({ type: SERVICE_WORKER_MESSAGE_TYPE, enabled, clear });
         }
       })
       .catch(() => {});
+    if (clear) {
+      // A previous worker may have left URL timestamps even after unregistration.
+      const { CacheExpiration } = await import("serwist");
+      await Promise.all(
+        RECENT_MAP_DATA_CACHE_NAMES.map((name) =>
+          new CacheExpiration(name, { maxEntries: 1 }).delete(),
+        ),
+      );
+    }
     return;
   }
   const message = { type: SERVICE_WORKER_MESSAGE_TYPE, enabled, clear };

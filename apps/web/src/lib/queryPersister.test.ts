@@ -1,6 +1,10 @@
+import "fake-indexeddb/auto";
 import { STORAGE_KEYS } from "@openmapx/core";
+import { CACHE_STORAGE_NAMES } from "@openmapx/core/storage-keys";
 import type { PersistedClient } from "@tanstack/react-query-persist-client";
+import { CacheExpiration } from "serwist";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearPrivateDeviceData } from "./accountDeletionCleanup";
 import { idbDelete, idbSet } from "./idbStore";
 import { createIdbPersister } from "./queryPersister";
 import {
@@ -164,3 +168,38 @@ it("rejects a stored snapshot from before another tab cleared data", async () =>
   expect(vi.mocked(idbSet).mock.calls[0]?.[2]?.()).toBe(false);
   expect(await persister.restoreClient()).toBeUndefined();
 });
+
+it.each(["clear", "delete account"])(
+  "removes expiration URLs without an active worker on %s",
+  async (action) => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
+    Object.defineProperty(navigator, "serviceWorker", {
+      value: {
+        controller: null,
+        getRegistration: vi.fn().mockRejectedValue(new DOMException("blocked", "SecurityError")),
+        ready: new Promise(() => {}),
+      },
+      configurable: true,
+    });
+    try {
+      const metadata = new CacheExpiration(CACHE_STORAGE_NAMES.apiGeodata, { maxAgeSeconds: 3600 });
+      const url = "https://example.test/geocode?q=private";
+      await metadata.updateTimestamp(url);
+      expect(await metadata.isURLExpired(url)).toBe(false);
+      if (action === "clear") await clearRecentMapDataCache();
+      else
+        expect(
+          await clearPrivateDeviceData({
+            queryClient: { clear: vi.fn() },
+            clearIdb: async () => {},
+            clearOfflinePackages: async () => {},
+            clearExtensionDatabases: async () => {},
+          }),
+        ).toEqual({ failures: 0 });
+      expect(await metadata.isURLExpired(url)).toBe(true);
+    } finally {
+      if (previous) Object.defineProperty(navigator, "serviceWorker", previous);
+      else Reflect.deleteProperty(navigator, "serviceWorker");
+    }
+  },
+);

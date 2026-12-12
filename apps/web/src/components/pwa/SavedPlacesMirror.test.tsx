@@ -1,3 +1,4 @@
+import "fake-indexeddb/auto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -509,7 +510,7 @@ it.each([true, false])(
 it.each(["before event", "after event", "during write"])(
   "prevents a second tab restoring deleted labels %s",
   async (timing) => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     storage.get.mockResolvedValue(u1Mirror());
     const client = new QueryClient();
     const view = render(tree(client));
