@@ -145,13 +145,17 @@ export const AUDIT_ACTIONS = {
 } as const satisfies Record<string, { targetType: AuditTargetType | null }>;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;
+/** Existing rows remain searchable after the last writer has retired.
+ * Pin clearing moved to the checkout. The API always refuses that request. */
+export const HISTORICAL_AUDIT_ACTIONS = ["release.clear"] as const satisfies readonly AuditAction[];
+export type WritableAuditAction = Exclude<AuditAction, (typeof HISTORICAL_AUDIT_ACTIONS)[number]>;
 export const AUDIT_ACTION_NAMES = Object.keys(AUDIT_ACTIONS) as [AuditAction, ...AuditAction[]];
 
 /** The grammar every audit action follows. */
 export const AUDIT_ACTION_PATTERN = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,2}$/;
 
 /** The action and the target type it records, for a row of the audit log. */
-export function auditEntry<A extends AuditAction>(
+export function auditEntry<A extends WritableAuditAction>(
   action: A,
 ): { action: A; targetType: (typeof AUDIT_ACTIONS)[A]["targetType"] } {
   return { action, targetType: AUDIT_ACTIONS[action].targetType };
