@@ -124,6 +124,7 @@ const FORMAT_ONE_FIXTURE = join(
 function backupManifest(fields: Record<string, unknown>): string {
   return JSON.stringify({
     formatVersion: 1,
+    instanceId: "4c1f3a52-8d0e-4b7a-9e21-6f5d8c3b2a10",
     ...(typeof fields.createdAt === "string"
       ? { expiresAt: coreServices.backupRetentionExpiry(fields.createdAt, 36500) }
       : {}),
@@ -1004,18 +1005,49 @@ describe("administrative backup runtime", () => {
       });
       const list = (page: { cursor?: string; limit?: number } = {}) =>
         dispatchOpsOperation(runtime, { kind: "backup.list", ...page }, context("backup.list"));
+      const digest = (id: string) =>
+        coreServices.backupManifestWithoutExpirySha256(
+          JSON.parse(readFileSync(join(backupsRoot, id, "manifest.json"), "utf8")),
+        );
       const verify = (
         backupId: string,
         level: "integrity" | "restore" = "integrity",
         signal = new AbortController().signal,
+        selected = digest(backupId),
       ) =>
         dispatchOpsOperation(
           runtime,
-          { kind: "backup.verify", backupId, level },
+          {
+            kind: "backup.verify",
+            backupId,
+            level,
+            ...(level === "restore" ? { manifestWithoutExpirySha256: selected } : {}),
+          },
           { ...context("backup.verify"), signal },
         );
-      return { rootDir, infraDir, backupsRoot, list, verify };
+      return { rootDir, infraDir, backupsRoot, list, verify, digest };
     }
+
+    it.runIf(process.platform === "linux")("classifies imports after configuration", async () => {
+      const { list, infraDir, backupsRoot } = await store();
+      const secrets = join(infraDir, "secrets");
+      mkdirSync(secrets, { recursive: true });
+      const path = join(backupsRoot, "b1", "manifest.json");
+      const manifest = JSON.parse(readFileSync(path, "utf8"));
+      manifest.instanceId = coreServices.readInstanceId(infraDir);
+      manifest.keys.secretsKey = createHash("sha256").update("first").digest("hex");
+      manifest.keys.erasureJournalKey = createHash("sha256").update("second").digest("hex");
+      chmodSync(path, 0o600);
+      writeFileSync(path, JSON.stringify(manifest));
+      await expect(list()).resolves.toMatchObject({
+        backups: [{ foreign: false, incompatibleKeys: true }, { foreign: true }],
+      });
+      writeFileSync(join(secrets, "secrets-key"), "first");
+      writeFileSync(join(secrets, "erasure-journal-key"), "second");
+      await expect(list()).resolves.toMatchObject({
+        backups: [{ foreign: false, incompatibleKeys: false }, { foreign: true }],
+      });
+    });
 
     it.runIf(process.platform === "linux")("lists without reading file contents", async () => {
       const { list } = await store();
@@ -1097,6 +1129,7 @@ describe("administrative backup runtime", () => {
           backupId: "b1",
           scope: "instance",
           labels: { "openmapx.purpose": "scheduled" },
+          manifestWithoutExpirySha256: expect.stringMatching(/^[a-f0-9]{64}$/),
           checks: { integrity: { at: "2026-12-02T04:30:00.000Z", ok: true }, restoreTest: null },
           // This dump and volume alone do not form a finished instance.
           restorable: false,
@@ -1332,6 +1365,27 @@ describe("administrative backup runtime", () => {
       expect(parseOpsResult("backup.list", after)).toEqual(after);
     });
 
+    it("finishes an excluded manual test without publishing it as local history", async () => {
+      const { infraDir, verify, list } = await store({
+        runFixedCli: async () => {
+          await coreServices.updateBackupChecks(infraDir, (record) => {
+            record.lastExcludedRestoreTest = {
+              backup: "b2",
+              at: new Date().toISOString(),
+              ok: true,
+              durationMs: 9,
+              skipped: null,
+              message: null,
+            };
+          });
+        },
+      });
+      await expect(verify("b2", "restore")).resolves.toMatchObject({
+        restoreTest: { ok: true, durationMs: 9 },
+      });
+      expect((await list()).restoreTests).toEqual([]);
+    });
+
     it("fails a restore test the CLI did not record", async () => {
       const run = vi.fn(async () => {
         throw new OpsExecutionFailure("runtime", {});
@@ -1413,6 +1467,29 @@ describe("administrative backup runtime", () => {
         held.restore();
       }
     });
+
+    it.each([true, false])(
+      "interrupts a replaced restore test before integrity (damaged %s)",
+      async (damaged) => {
+        const run = vi.fn();
+        const { backupsRoot, infraDir, verify, digest } = await store({ runFixedCli: run });
+        const selected = digest("b2");
+        const path = join(backupsRoot, "b2", "manifest.json");
+        const manifest = JSON.parse(readFileSync(path, "utf8"));
+        chmodSync(path, 0o600);
+        writeFileSync(
+          path,
+          JSON.stringify({ ...manifest, instanceId: "22222222-2222-4222-8222-222222222222" }),
+        );
+        chmodSync(path, 0o400);
+        if (damaged) rmSync(join(backupsRoot, "b2", ARCHIVE));
+        const result = await verify("b2", "restore", undefined, selected);
+        expect(result).toEqual({ integrity: null, restoreTestCancelled: "replacement" });
+        expect(parseOpsResult("backup.verify", result)).toEqual(result);
+        expect(coreServices.readBackupChecks(infraDir).backups.b2).toBeUndefined();
+        expect(run).not.toHaveBeenCalled();
+      },
+    );
 
     it("runs no restore test of a backup that fails its integrity check", async () => {
       const run = vi.fn();

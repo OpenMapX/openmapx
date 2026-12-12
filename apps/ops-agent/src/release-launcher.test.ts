@@ -154,6 +154,7 @@ describe("the release helper's launcher", () => {
         join(directory, "manifest.json"),
         JSON.stringify({
           formatVersion: 1,
+          instanceId: "4c1f3a52-8d0e-4b7a-9e21-6f5d8c3b2a10",
           name: backupId,
           createdAt: "2026-12-08T10:00:00.000Z",
           expiresAt: "2027-01-07T10:00:00.000Z",

@@ -23,6 +23,7 @@ import { BackupStreamTransportError } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
 import { assertValidBackupName } from "../admin-cli";
 import { activeBackupInterruption, backupStreamCutBy } from "../backup-interruption";
+import type { BackupInventory } from "../backup-inventory";
 import { readBackupInventory, readBackupSettings } from "../backup-status";
 import { type OpenedBackupStream, openBackupStream } from "../backup-streams";
 import {
@@ -34,6 +35,7 @@ import {
 import type { JobContext } from "../job-runner";
 import {
   invalidateTargetListing,
+  matchesCopy,
   payloadProblem,
   readSidecar,
   rememberCheckFailure,
@@ -126,6 +128,10 @@ async function copyBackup(
   const naming = targetNaming(inventory);
   if ("refused" in naming) throw new Error(naming.refused);
   const { instanceId, retentionDays } = naming;
+  const local = inventory.backups.find((entry) => entry.backupId === name);
+  if (!local) throw new Error(INTERRUPTED_BY_DELETION);
+  if (local.incompatibleKeys) throw new Error(`Backup ${name} requires another key set`);
+  if (local.foreign) throw new Error(`Backup ${name} belongs to another instance`);
   const signal = ctx.signal;
 
   let lifecycleRule: "present" | "unchecked";
@@ -141,15 +147,14 @@ async function copyBackup(
   const sidecarName = services.sidecarObjectName(instanceId, name);
   const object = objects.find((o) => o.name === sidecarName);
   const uploaded = !object;
-  if (!object) await upload(ctx, target, instanceId, name);
+  if (!object) await upload(ctx, target, instanceId, local);
   else {
     const parsed = await readSidecar(provider, object, signal);
     if (!parsed?.ok)
       throw new Error(`Cannot verify the sidecar for ${name}: ${parsed?.reason ?? "missing"}`);
     const problem = payloadProblem(parsed.sidecar, new Map(objects.map((o) => [o.name, o.size])));
     if (problem) throw new Error(`Incomplete copy of ${name}: ${problem}`);
-    const local = inventory.backups.find((entry) => entry.backupId === name);
-    if (local?.manifestDigest !== parsed.sidecar.manifestSha256)
+    if (!matchesCopy(local, parsed.sidecar))
       throw new Error(
         `The copy of ${name} on ${target.id} has a different manifest. Check both backups before removing either copy.`,
       );
@@ -170,8 +175,9 @@ async function upload(
   ctx: JobContext,
   target: NonNullable<ReturnType<typeof activeBackupTarget>>,
   instanceId: string,
-  name: string,
+  local: BackupInventory["backups"][number],
 ): Promise<void> {
+  const { backupId: name, manifestDigest, manifestWithoutExpirySha256 } = local;
   const { provider } = target;
   const signal = ctx.signal;
   const hash = createHash("sha256");
@@ -183,6 +189,8 @@ async function upload(
     opened = await openBackupStream(name, signal);
     if (opened.manifest.name !== name)
       throw new Error(`The agent opened ${opened.manifest.name} for ${name}`);
+    if (!manifestWithoutExpirySha256 || opened.manifestSha256 !== manifestDigest)
+      throw new Error(`Backup ${name} changed before copying`);
     const expected = opened.contentLength;
     const file = services.payloadObjectName(instanceId, name, opened.encrypted);
     payloadName = file;
@@ -245,6 +253,7 @@ async function upload(
     instance: instanceId,
     manifest: opened.manifest,
     manifestSha256: opened.manifestSha256,
+    manifestWithoutExpirySha256,
     payload: {
       file: payloadName,
       sizeBytes: expected,

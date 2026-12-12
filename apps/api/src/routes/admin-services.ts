@@ -200,6 +200,10 @@ function presentBackupInventory(inventory: BackupInventory, target: TargetView |
           }
         : {}),
       ...(backup.checks !== undefined ? { checks: backup.checks } : {}),
+      ...(backup.foreign !== undefined ? { foreign: backup.foreign } : {}),
+      ...(backup.incompatibleKeys !== undefined
+        ? { incompatibleKeys: backup.incompatibleKeys }
+        : {}),
       ...(backup.restorable !== undefined ? { restorable: backup.restorable } : {}),
       ...(backup.extensions !== undefined ? { extensions: backup.extensions } : {}),
       serviceCount: backup.serviceCount,
@@ -1383,6 +1387,15 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
       };
     }
 
+    if (backup.foreign || backup.incompatibleKeys) {
+      reply.status(409);
+      return {
+        error: backup.foreign
+          ? `Backup ${name} belongs to another instance`
+          : `Backup ${name} requires another key set`,
+      };
+    }
+
     let jobId: string;
     try {
       jobId = await jobRunner.enqueueMaintenance(
@@ -1473,9 +1486,16 @@ export async function adminServicesRoute(app: FastifyInstance): Promise<void> {
     try {
       jobId = await jobRunner.enqueueMaintenance(
         "backup.verify.run",
-        payload,
+        level === "restore"
+          ? {
+              ...payload,
+              manifestWithoutExpirySha256: backup.manifestWithoutExpirySha256,
+              ...(backup.foreign || backup.incompatibleKeys ? { excludeFromHealth: true } : {}),
+            }
+          : payload,
         adminSession.user.id,
         key,
+        payload,
       );
     } catch (error) {
       // Queued by another request since the check above: one long job at a time.

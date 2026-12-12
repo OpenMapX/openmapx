@@ -36,13 +36,13 @@ const fixtures = join(import.meta.dirname, "fixtures", "portable");
 // stock `age` CLI (v1.4.0) encrypted to the X25519 recipient of
 // `fixture-identity.txt`. Never regenerate or edit either; a change here is a
 // new encryption format.
-const ENCRYPTED_FIXTURE_SHA256 = "a8a597472b20c6a668133fbcb5867d5c5da005e2a153137b946273c3ec76426f";
+const ENCRYPTED_FIXTURE_SHA256 = "42bfa97c8fa8a7b86dfa4be9b717466a4eb43c9a2841e22e204411c47b1ef998";
 // Frozen the same way: the stock `age` CLI (v1.4.0) encrypted the portable
 // fixture to the post-quantum hybrid recipient of `fixture-identity-pq.txt`
 // (plain `age-keygen`). Never regenerate or edit either.
 const HYBRID_ENCRYPTED_FIXTURE_SHA256 =
-  "555f08fb30762a569fad69bf6e1919fb135be9174b3d8246f054325a35ffb577";
-const PORTABLE_FIXTURE_SHA256 = "025d7f4f3ce4054b4f342f41e8cfce97409c68803ffdf971cb2145c946268cc2";
+  "a2bbd73b1847e8b6b3ce078bfc66d62a1f01f5e823d38cd8bcdf386bebc1bd85";
+const PORTABLE_FIXTURE_SHA256 = "9a3feb0af912f3606f2ef6bff790fd43e97b66e6f6a0da7282a680b8374e7dd0";
 
 const VALID = "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz";
 const OTHER = "age14g25eupeta6p0dk329dnvv9r0ayez2w78w49czy6w52vk2t2juzse76ye9";

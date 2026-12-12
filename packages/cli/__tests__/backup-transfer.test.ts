@@ -276,11 +276,19 @@ describe("backup import", () => {
   }
 
   /** The fixture backup with its manifest changed by `change`, as a portable file. */
-  async function portableOf(change: Record<string, unknown>): Promise<string> {
+  async function portableOf(change: Record<string, unknown>, kit?: Buffer): Promise<string> {
     const source = join(cwd, "source");
     rmSync(source, { recursive: true, force: true });
     cpSync(join(FIXTURES, "fixture-backup"), source, { recursive: true });
     const manifest = JSON.parse(readFileSync(join(source, "manifest.json"), "utf8"));
+    if (kit) {
+      writeFileSync(join(source, coreServices.RECOVERY_KIT_FILE), kit);
+      const entry = manifest.components.find(
+        (item: { kind: string }) => item.kind === "recovery-kit",
+      );
+      entry.sizeBytes = kit.length;
+      entry.sha256 = createHash("sha256").update(kit).digest("hex");
+    }
     writeFileSync(join(source, "manifest.json"), JSON.stringify({ ...manifest, ...change }));
     const out = join(cwd, `${String(change.name ?? NAME)}.omxbackup`);
     writeFileSync(
@@ -374,6 +382,40 @@ describe("backup import", () => {
   function writeSidecarBeside(file: string, sidecar: unknown): void {
     writeFileSync(`${file.replace(/\.age$/, "")}.json`, JSON.stringify(sidecar));
   }
+
+  it("accepts a foreign kit only under its own instance id", async () => {
+    const wrong = await portableOf({ instanceId: coreServices.ensureInstanceId(infraDir) });
+    await expect(importBackup({ infraDir, file: wrong, now: FIXTURE_NOW })).rejects.toThrow(
+      /different instances/,
+    );
+    const file = fixture("fixture-backup.omxbackup");
+    await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).resolves.toMatchObject({
+      name: NAME,
+    });
+  });
+
+  it.each(["secretsKey", "erasureJournalKey"])(
+    "rejects a kit with a different %s before rename",
+    async (key) => {
+      const { keys } = JSON.parse(
+        readFileSync(join(FIXTURES, "fixture-backup", "manifest.json"), "utf8"),
+      );
+      const file = await portableOf({ keys: { ...keys, [key]: "0".repeat(64) } });
+      await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).rejects.toThrow(
+        /key fingerprints/,
+      );
+      expect(existsSync(backupDir(NAME))).toBe(false);
+      expect(leftovers()).toEqual([]);
+    },
+  );
+
+  it("refuses a declared instance identity that the kit cannot confirm", async () => {
+    const file = await portableOf({}, Buffer.from("invalid kit"));
+    await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).rejects.toThrow(
+      /recovery kit/i,
+    );
+    expect(existsSync(backupDir(NAME))).toBe(false);
+  });
 
   it("checks the frozen encrypted fixture against its sidecar", async () => {
     const file = fixture("fixture-backup.omxbackup.age");
@@ -611,7 +653,7 @@ describe("backup import", () => {
     [
       "a file without its manifest first",
       // The manifest member: extended header, its records, the ustar header
-      // and 2,199 bytes of manifest padded to 2,560.
+      // and the manifest padded to 2,560 bytes.
       (bytes: Buffer) => bytes.subarray(3 * 512 + 2560),
       "The portable backup file must begin with manifest.json",
     ],

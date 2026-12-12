@@ -729,11 +729,17 @@ export const opsOperationSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("backup.delete"), backupId: backupIdSchema }),
   z.strictObject({ kind: z.literal("backup.prune.preview") }),
   z.strictObject({ kind: z.literal("backup.prune"), proof: backupPruneProofSchema }),
-  z.strictObject({
-    kind: z.literal("backup.verify"),
-    backupId: backupIdSchema,
-    level: z.enum(["integrity", "restore"]),
-  }),
+  z
+    .strictObject({
+      kind: z.literal("backup.verify"),
+      backupId: backupIdSchema,
+      level: z.enum(["integrity", "restore"]),
+      manifestWithoutExpirySha256: sha256Schema.optional(),
+    })
+    .refine(
+      (operation) =>
+        (operation.level === "restore") === (operation.manifestWithoutExpirySha256 !== undefined),
+    ),
   // Opens a backup's portable file for one read on the agent's stream route.
   z.strictObject({ kind: z.literal("backup.export.open"), backupId: backupIdSchema }),
   kindOnly("system.diagnostics"),
@@ -1216,7 +1222,7 @@ const backupRestoreTestCheck = z.strictObject({
   durationMs: z.number().int().min(0).safe(),
   skipped: receivedBackupRestoreTestSkipSchema,
 });
-/** One recorded restore test, of whichever backup it tested. */
+/** One recorded local restore test. */
 const backupRestoreTestResult = z.strictObject({
   at: backupTimestampSchema,
   backup: backupIdSchema,
@@ -1260,6 +1266,7 @@ const backupInventoryEntry = z
     release: stableIdSchema.nullable().optional(),
     /** Present when the agent could authenticate the exact manifest bytes. */
     manifestDigest: backupSha256.optional(),
+    manifestWithoutExpirySha256: backupSha256.optional(),
     formatVersion: z.literal(BACKUP_FORMAT_VERSION).optional(),
     scope: z
       .string()
@@ -1301,6 +1308,8 @@ const backupInventoryEntry = z
       .optional(),
     /** Whether this release can restore the whole backup. */
     restorable: z.boolean().optional(),
+    foreign: z.boolean().optional(),
+    incompatibleKeys: z.boolean().optional(),
     serviceCount: z.number().int().min(0).max(256),
     volumeCount: z.number().int().min(0).max(4_096),
     totalBytes: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
@@ -1315,12 +1324,15 @@ const backupInventoryEntry = z
       entry.formatVersion !== BACKUP_FORMAT_VERSION ||
       entry.release === undefined ||
       entry.manifestDigest === undefined ||
+      entry.manifestWithoutExpirySha256 === undefined ||
       entry.scope === undefined ||
       entry.labels === undefined ||
       entry.components === undefined ||
       entry.extensions === undefined ||
       entry.checks === undefined ||
       entry.restorable === undefined ||
+      entry.foreign === undefined ||
+      entry.incompatibleKeys === undefined ||
       entry.corruptReason !== undefined
     ) {
       context.addIssue({
@@ -1818,7 +1830,7 @@ export const OPS_RESULT_SCHEMAS = {
   "backup.prune": backupPruneResultSchema,
   /**
    * A restore-level verification checks integrity first. When a restore,
-   * the backup's deletion or a prepared update cancels its restore test, it
+   * deletion, replacement or a prepared update cancels its restore test, it
    * records no test and names the reason in `restoreTestCancelled`;
    * `integrity` is then the check it completed, else the last one recorded,
    * else null: the run was cancelled before any integrity was read. A null
@@ -1829,7 +1841,7 @@ export const OPS_RESULT_SCHEMAS = {
     .strictObject({
       integrity: backupIntegrityCheck.nullable(),
       restoreTest: backupRestoreTestCheck.optional(),
-      restoreTestCancelled: z.enum(["update", "restore", "deletion"]).optional(),
+      restoreTestCancelled: z.enum(["update", "restore", "deletion", "replacement"]).optional(),
     })
     .refine(
       (result) =>

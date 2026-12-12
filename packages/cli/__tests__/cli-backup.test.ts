@@ -642,6 +642,7 @@ describe("readBackupManifest", () => {
     mkdirSync(dir, { recursive: true });
     const manifest: BackupManifest = {
       formatVersion: 1,
+      instanceId: "4c1f3a52-8d0e-4b7a-9e21-6f5d8c3b2a10",
       name: "atomic",
       createdAt: "2026-04-19T00:00:00.000Z",
       expiresAt: "2026-05-19T00:00:00.000Z",
@@ -772,6 +773,7 @@ describe("readBackupManifest", () => {
   it("accepts a complete portable manifest and drops what it does not know", () => {
     const manifest: BackupManifest = {
       formatVersion: 1,
+      instanceId: "4c1f3a52-8d0e-4b7a-9e21-6f5d8c3b2a10",
       name: "complete",
       createdAt: "2026-04-19T00:00:00Z",
       expiresAt: "2026-05-19T00:00:00Z",

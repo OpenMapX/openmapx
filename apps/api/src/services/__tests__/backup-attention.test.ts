@@ -9,6 +9,8 @@ import {
   BACKUPS_ACTION,
   type BackupAttentionInput,
   evaluateBackupAttention,
+  newestRestorableInstance,
+  readBackupStaleness,
 } from "../backup-attention";
 
 const NOW = new Date("2026-12-10T12:00:00.000Z");
@@ -710,6 +712,29 @@ describe("evaluateBackupAttention", () => {
     ).toBeDefined();
   });
 
+  it("keeps the last good timestamp and stale warning after a failed integrity check", () => {
+    const good = instance({ ageHours: 96 });
+    const damaged = {
+      ...instance({ ageHours: 1 }),
+      checks: { integrity: { at: hoursAgo(0), ok: false }, restoreTest: null },
+    };
+    const backups = [damaged, good];
+    expect(newestRestorableInstance(backups)?.createdAt).toBe(hoursAgo(96));
+    expect(
+      readBackupStaleness({
+        now: NOW,
+        scheduleEnabled: true,
+        scheduledRuns: [],
+        inventory: { backups },
+      }),
+    ).toEqual({
+      stale: true,
+      severity: "warning",
+      since: hoursAgo(96),
+      newestBackupId: good.backupId,
+    });
+  });
+
   it("ignores corrupt and unrestorable entries when judging stale and expiring", () => {
     expect(
       raised(
@@ -721,6 +746,7 @@ describe("evaluateBackupAttention", () => {
       raised(
         evaluate({
           backups: [
+            { ...instance({ ageHours: 1 }), foreign: true },
             corrupt({ ageHours: 1 }),
             services({ ageHours: 1 }),
             instance({ ageHours: 49 }),

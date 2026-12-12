@@ -234,6 +234,7 @@ export async function readRestoreVerifyRunsSince(since: Date): Promise<
       and(
         eq(adminJob.type, "backup.verify.run"),
         sql`${adminJob.payload}->>'level' = 'restore'`,
+        sql`${adminJob.payload}->>'excludeFromHealth' IS DISTINCT FROM 'true'`,
         inArray(adminJob.status, [...FINISHED]),
         gte(adminJob.finishedAt, since),
       ),

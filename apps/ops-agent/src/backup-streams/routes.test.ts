@@ -61,6 +61,7 @@ function writeBackup(name: string, options: { scope?: string; dumpBytes?: Buffer
     `${JSON.stringify(
       {
         formatVersion: 1,
+        instanceId: "4c1f3a52-8d0e-4b7a-9e21-6f5d8c3b2a10",
         name,
         createdAt: "2026-12-01T04:00:00.000Z",
         expiresAt: "2026-12-31T04:00:00.000Z",

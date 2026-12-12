@@ -393,7 +393,12 @@ function journalCandidates(infraDir: string): Array<{ name: string; createdAt: s
         { cause },
       );
     }
-    if (manifest.name !== name || manifest.scope !== "instance") continue;
+    if (manifest.name !== name) {
+      throw new Error(
+        `Backup directory ${name} does not match manifest.json. Restore the original directory name or re-import the backup before recovery.`,
+      );
+    }
+    if (manifest.scope !== "instance") continue;
     candidates.push({ name, createdAt: manifest.createdAt });
   }
   return candidates.sort(

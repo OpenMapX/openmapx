@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -507,7 +508,7 @@ async function addBackup(name: string, options: BackupOptions = {}) {
   const directory = join(infra, "backups", name);
   mkdirSync(directory, { mode: 0o700 });
   const kitFile = join(directory, "recovery-kit.tar");
-  const { journal } = await coreServices.writeRecoveryKit(source, kitFile);
+  const { journal, instanceId } = await coreServices.writeRecoveryKit(source, kitFile);
   if (options.kitPlatform !== undefined || options.kitConfiguration !== undefined) {
     const { entries } = await coreServices.readRecoveryKit(kitFile);
     const replaced = [...entries.values()]
@@ -568,6 +569,7 @@ async function addBackup(name: string, options: BackupOptions = {}) {
   });
   const manifest = {
     formatVersion: 1,
+    instanceId,
     name,
     createdAt,
     expiresAt: options.expiresAt ?? coreServices.backupRetentionExpiry(createdAt, 36500),
@@ -935,6 +937,20 @@ describe("step 2", () => {
       join(infra, "backups", "b1", "recovery-kit.tar"),
     );
     expect(coreServices.readInstanceId(infra)).toBe(kit.instanceId);
+    const rebuilt = coreServices.parseBackupManifest(
+      JSON.parse(readFileSync(join(infra, "backups/b1/manifest.json"), "utf8")),
+      "b1",
+    );
+    expect(
+      coreServices.backupOwnership(
+        rebuilt,
+        coreServices.readInstanceId(infra),
+        coreServices.readBackupKeyFingerprints(infra),
+      ),
+    ).toEqual({
+      foreign: false,
+      incompatibleKeys: false,
+    });
 
     const owner = statSync(join(root, "instance"));
     expect(envOf()).toMatchObject({
@@ -1151,6 +1167,15 @@ describe("step 2", () => {
     });
     await run();
     expect(printed()).not.toContain("other-instance");
+  });
+
+  it("refuses a renamed journal candidate before writing", async () => {
+    await addBackup("b1", { createdAt: new Date(Date.now() - 3 * DAY).toISOString() });
+    const newer = await addBackup("newer-journal");
+    renameSync(newer.directory, `${newer.directory}-copy`);
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain("newer-journal-copy");
+    expectUnfenced();
   });
 
   it.each(["recovery-kit.tar", "manifest.json"])(

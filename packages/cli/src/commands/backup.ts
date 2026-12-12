@@ -24,6 +24,7 @@ import { type Command, Option } from "commander";
 import kleur from "kleur";
 import { runsInAgent } from "../lib/agent-integrations";
 import {
+  assertRecoveryKitMatches,
   assertValidBackupName,
   type BackupComponent,
   type BackupDatabaseMigration,
@@ -499,6 +500,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
   const createdAt = new Date().toISOString();
   const components: BackupComponent[] = [];
   const manifest: BackupManifest = {
+    instanceId: coreServices.ensureInstanceId(infraDir),
     formatVersion: BACKUP_FORMAT_VERSION,
     name,
     createdAt,
@@ -761,6 +763,7 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
       const out = join(backupDir, file);
       log.dim(`  recovery kit → ${file}`);
       const kit = await coreServices.writeRecoveryKit(infraDir, out);
+      assertRecoveryKitMatches(manifest, kit);
       assertForward();
       components.push({
         kind: "recovery-kit",

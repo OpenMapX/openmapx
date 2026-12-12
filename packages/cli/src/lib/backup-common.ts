@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, createReadStream, fstatSync, openSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { OPS_MAX_BACKUP_ID_LENGTH } from "@openmapx/core/ops";
 import { services as coreServices } from "@openmapx/core/server";
 import { execa } from "execa";
@@ -17,6 +17,20 @@ export type BackupDatabaseComponent = coreServices.BackupDatabaseComponent;
 export type BackupVolumeComponent = coreServices.BackupVolumeComponent;
 export type BackupRelease = coreServices.BackupRelease;
 export type BackupDatabaseMigration = coreServices.BackupDatabaseMigration;
+
+export function assertRecoveryKitMatches(
+  manifest: BackupManifest,
+  kit: Pick<coreServices.RecoveryKit, "instanceId" | "keys">,
+): void {
+  const { foreign, incompatibleKeys } = coreServices.backupOwnership(
+    manifest,
+    kit.instanceId,
+    kit.keys,
+  );
+  if (foreign) throw new Error("The recovery kit and manifest identify different instances");
+  if (incompatibleKeys)
+    throw new Error("The recovery kit and manifest have different key fingerprints");
+}
 
 /** A component that belongs to one service: its database dump or a volume archive. */
 export type BackupServiceComponent = BackupDatabaseComponent | BackupVolumeComponent;
@@ -108,15 +122,7 @@ export function readBackupManifest(filePath: string): BackupManifest {
  * The keys themselves never reach the manifest or a log.
  */
 export function readKeyFingerprints(rootDir?: string): BackupManifest["keys"] {
-  const secrets = join(repoPaths(rootDir).infraDir, "secrets");
-  const fingerprint = (file: string) => {
-    const { bytes } = coreServices.readKeyFile(join(secrets, file), `The key file secrets/${file}`);
-    return createHash("sha256").update(bytes).digest("hex");
-  };
-  return {
-    secretsKey: fingerprint("secrets-key"),
-    erasureJournalKey: fingerprint("erasure-journal-key"),
-  };
+  return coreServices.readBackupKeyFingerprints(repoPaths(rootDir).infraDir);
 }
 
 /**

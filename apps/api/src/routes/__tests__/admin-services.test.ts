@@ -1063,6 +1063,7 @@ describe("backup administration", () => {
           release: null,
         },
         manifestSha256: "a".repeat(64),
+        manifestWithoutExpirySha256: "d".repeat(64),
         payload: {
           file: coreServices.payloadObjectName(INSTANCE, name, true),
           sizeBytes: 99,
@@ -1215,6 +1216,20 @@ describe("backup administration", () => {
       expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
     });
 
+    it.each(["foreign", "incompatibleKeys"])(
+      "shows %s in inventory and refuses the copy before enqueueing",
+      async (marker) => {
+        enableTarget();
+        const inventory = listing(local("nightly", { [marker]: true }));
+        mockExecuteAndWait.mockResolvedValueOnce(inventory).mockResolvedValueOnce(inventory);
+        const body = (await app.inject({ method: "GET", url: "/admin/services/backups" })).json();
+        expect.soft(body.backups[0][marker]).toBe(true);
+        const response = await app.inject(copyRequest());
+        expect.soft(response.statusCode).toBe(409);
+        expect(mockJobRunnerEnqueue).not.toHaveBeenCalled();
+      },
+    );
+
     it("refuses a copy body with fields", async () => {
       enableTarget();
       const response = await app.inject({ ...copyRequest(), payload: { force: true } });
@@ -1340,6 +1355,9 @@ describe("backup administration", () => {
   describe("verification on demand", () => {
     const backup = (backupId: string, extra: Record<string, unknown> = {}) => ({
       backupId,
+      manifestWithoutExpirySha256: "c".repeat(64),
+      foreign: false,
+      incompatibleKeys: false,
       createdAt: "2026-12-09T04:23:00.000Z",
       scope: "instance",
       serviceCount: 1,
@@ -1372,9 +1390,14 @@ describe("backup administration", () => {
         expect(response.json()).toEqual({ ok: true, jobId: "job-123" });
         expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
           "backup.verify.run",
-          { name: "nightly", level },
+          {
+            name: "nightly",
+            level,
+            ...(level === "restore" ? { manifestWithoutExpirySha256: "c".repeat(64) } : {}),
+          },
           fakeSession.user.id,
           "route-retained-mutation-fixture-0201",
+          { name: "nightly", level },
         );
         expect(mockWriteAuditLog).toHaveBeenCalledTimes(1);
         expect(callArg(mockWriteAuditLog, 0, 0)).toMatchObject({
@@ -1385,6 +1408,23 @@ describe("backup administration", () => {
         });
       },
     );
+
+    it("retains a foreign test outside the local failure count with the original request intent", async () => {
+      mockExecuteAndWait.mockResolvedValueOnce(listing([backup("nightly", { foreign: true })]));
+      expect((await app.inject(verifyRequest())).statusCode).toBe(200);
+      expect(mockJobRunnerEnqueue).toHaveBeenCalledWith(
+        "backup.verify.run",
+        {
+          name: "nightly",
+          level: "restore",
+          manifestWithoutExpirySha256: "c".repeat(64),
+          excludeFromHealth: true,
+        },
+        fakeSession.user.id,
+        "route-retained-mutation-fixture-0201",
+        { name: "nightly", level: "restore" },
+      );
+    });
 
     it("answers a retried request with its job, even while a test runs", async () => {
       mockLookupMaintenanceJob.mockResolvedValueOnce("job-retained");

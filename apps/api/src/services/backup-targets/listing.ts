@@ -5,12 +5,14 @@
  * read from (`parseBackupSidecarObject`), so an instance never acts on a
  * neighbour's objects or on a sidecar that names another object.
  */
+import { isDeepStrictEqual } from "node:util";
 import { services } from "@openmapx/core/server";
 import {
   BackupTargetError,
   type BackupTargetObject,
   type BackupTargetProvider,
 } from "@openmapx/integration-framework/backup-target";
+import type { BackupInventory } from "../backup-inventory";
 import { readBackupInventory } from "../backup-status";
 import { activeBackupTarget } from "./registry";
 
@@ -31,6 +33,29 @@ export interface TargetListing {
   /** Why the last check refused the bucket as unsafe, when it did; the expiry rule then reads as unchecked. */
   refusal: string | null;
   listedAt: string;
+}
+
+/** A shorter local ceiling does not invalidate an otherwise identical off-host copy. */
+export function matchesCopy(
+  local: BackupInventory["backups"][number],
+  remote: services.BackupSidecar,
+): boolean {
+  if (
+    !local.manifestWithoutExpirySha256 ||
+    remote.manifestBindingSha256 !==
+      services.backupManifestBinding(remote, local.manifestWithoutExpirySha256)
+  )
+    return false;
+  if (local.manifestDigest === remote.manifestSha256)
+    return !local.expiresAt || Date.parse(local.expiresAt) === Date.parse(remote.expiresAt);
+  return (
+    local.expiresAt !== undefined &&
+    Date.parse(local.expiresAt) < Date.parse(remote.expiresAt) &&
+    Date.parse(local.createdAt) === Date.parse(remote.createdAt) &&
+    local.scope === remote.scope &&
+    local.release === (remote.release?.release ?? null) &&
+    isDeepStrictEqual(local.labels, remote.labels)
+  );
 }
 
 /** Only a payload of the recorded size completes a listed copy. */

@@ -170,11 +170,14 @@ function runFailed(run: BackupAttentionInput["scheduledRuns"][number]): boolean 
   return null;
 }
 
-/** An inventory entry with `scope: "instance"`, not corrupt and restorable, with a readable creation time. */
+/** A local, restorable instance with a readable creation time and no known damage. */
 function restorableInstance(entry: BackupEntry): boolean {
   return (
     entry.scope === "instance" &&
+    entry.foreign !== true &&
+    entry.incompatibleKeys !== true &&
     entry.corrupt !== true &&
+    entry.checks?.integrity?.ok !== false &&
     entry.restorable === true &&
     !Number.isNaN(Date.parse(entry.createdAt))
   );

@@ -71,6 +71,7 @@ function sidecar(
       release: null,
     },
     manifestSha256: "a".repeat(64),
+    manifestWithoutExpirySha256: "d".repeat(64),
     payload: {
       file: services.payloadObjectName(instance, name, encrypted),
       sizeBytes: 10,
@@ -266,21 +267,22 @@ describe("planTargetRetention", () => {
   });
 });
 
+const store = (target: ReturnType<typeof fakeBackupTarget>, value: services.BackupSidecar) => {
+  target.objects.set(services.sidecarObjectName(value.instance, value.name), {
+    bytes: new TextEncoder().encode(JSON.stringify(value)),
+    lastModified: value.createdAt,
+  });
+  target.objects.set(value.payload.file, {
+    bytes: new Uint8Array(10),
+    lastModified: value.createdAt,
+  });
+};
+
 describe("applyTargetRetention", () => {
   beforeEach(() => {
     stored.runs = [];
   });
 
-  const store = (target: ReturnType<typeof fakeBackupTarget>, value: services.BackupSidecar) => {
-    target.objects.set(services.sidecarObjectName(value.instance, value.name), {
-      bytes: new TextEncoder().encode(JSON.stringify(value)),
-      lastModified: value.createdAt,
-    });
-    target.objects.set(value.payload.file, {
-      bytes: new Uint8Array(10),
-      lastModified: value.createdAt,
-    });
-  };
   const input = { instanceId: ME, retentionDays: 30, keepOffHost: 1, now: DAY(4) };
 
   it("lists only this instance's names, deletes sidecars before payloads and stores the run", async () => {
@@ -378,6 +380,25 @@ describe("registerBackupsTargetRetention", () => {
     await registeredRun()({ signal: new AbortController().signal });
     expect(target.calls()).toEqual(["list"]);
     expect(stored.runs).toEqual([{ targetId: "fake", ok: true, error: null }]);
+  });
+
+  it("expires an unchanged remote pair under the current shorter policy", async () => {
+    const target = fakeBackupTarget();
+    periodic.target = { id: "fake", provider: target };
+    const pair = sidecar(ME, "older", 0);
+    store(target, pair);
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(DAY(8));
+      const run = registeredRun();
+      await run({ signal: new AbortController().signal });
+      expect(target.objects.size).toBe(2);
+      periodic.inventory.retentionDays = 7;
+      await run({ signal: new AbortController().signal });
+      expect(target.objects.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("leaves a target that is not set up alone and stores no run", async () => {

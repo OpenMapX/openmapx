@@ -230,6 +230,7 @@ export function writeBackup(
     join(directory, "manifest.json"),
     JSON.stringify({
       formatVersion: coreServices.BACKUP_FORMAT_VERSION,
+      instanceId: "4c1f3a52-8d0e-4b7a-9e21-6f5d8c3b2a10",
       name: BACKUP_ID,
       createdAt,
       expiresAt: manifest.expiresAt ?? coreServices.backupRetentionExpiry(createdAt, 36500),
