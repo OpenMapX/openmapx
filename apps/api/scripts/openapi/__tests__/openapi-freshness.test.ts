@@ -55,6 +55,9 @@ describe("apps/api/openapi.json", () => {
       paths: Record<string, Record<string, { "x-openmapx-auth"?: string }>>;
     };
 
+    for (const path of ["/api/integrations/health", "/api/integrations/{id}/preview"]) {
+      expect(document.paths[path]?.get?.["x-openmapx-auth"], path).toBe("public");
+    }
     const unclassified: string[] = [];
     for (const [path, operations] of Object.entries(document.paths)) {
       for (const [method, operation] of Object.entries(operations)) {

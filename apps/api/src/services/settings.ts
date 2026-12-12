@@ -191,7 +191,9 @@ export class SecretSettingUnreadableError extends Error {
 }
 
 /** The secret settings that have a stored value. Nothing is decrypted. */
-export async function storedSecretSettingKeys(database: typeof db = db): Promise<Set<string>> {
+export async function storedSecretSettingKeys(
+  database: Pick<typeof db, "select"> = db,
+): Promise<Set<string>> {
   const rows = await database.select({ key: systemSecret.key }).from(systemSecret);
   return new Set(rows.map((row) => row.key).filter(isSecretSetting));
 }
@@ -207,7 +209,7 @@ export async function storedSecretSettingKeys(database: typeof db = db): Promise
  */
 export async function resolveSettingValues(
   keys: readonly string[],
-  options: { database?: typeof db | null } = {},
+  options: { database?: Pick<typeof db, "select"> | null } = {},
 ): Promise<Record<string, unknown>> {
   const database = options.database === undefined ? db : options.database;
   const defs = keys.map(settingDefinition);
@@ -259,7 +261,7 @@ export async function resolveSettingValues(
 /** The value of one setting; see `resolveSettingValues`. */
 export async function resolveSetting(
   key: string,
-  options: { database?: typeof db | null } = {},
+  options: { database?: Pick<typeof db, "select"> | null } = {},
 ): Promise<unknown> {
   return (await resolveSettingValues([key], options))[key];
 }

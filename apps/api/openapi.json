@@ -216060,6 +216060,20 @@
         "x-openmapx-source": "integrations/geocoding/index.ts"
       }
     },
+    "/api/integrations/health": {
+      "get": {
+        "operationId": "getApiIntegrationsHealth",
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "integrations"
+        ],
+        "x-openmapx-auth": "public"
+      }
+    },
     "/api/integrations/hotels/config": {
       "get": {
         "operationId": "getApiIntegrationsHotelsConfig",
@@ -219193,6 +219207,30 @@
         "x-openmapx-auth": "public",
         "x-openmapx-integration": "weather",
         "x-openmapx-source": "integrations/weather/index.ts"
+      }
+    },
+    "/api/integrations/{id}/preview": {
+      "get": {
+        "operationId": "getApiIntegrationsIdPreview",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        },
+        "tags": [
+          "integrations"
+        ],
+        "x-openmapx-auth": "public"
       }
     },
     "/api/internal/metrics": {

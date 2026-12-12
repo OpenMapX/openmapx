@@ -305,13 +305,13 @@ dbDescribe("secret settings encrypted at rest", () => {
     const { loadEmailConfig, getEmailDisclosure } = await import("../utils/email");
 
     // Without an override, the send fails with the reason.
-    await expect(loadEmailConfig("smtp")).rejects.toThrow(
+    await expect(loadEmailConfig()).rejects.toThrow(
       /secret setting smtp\.password cannot be read: A stored secret cannot be decrypted/,
     );
 
     // With SMTP_PASSWORD set, the stored rows are not touched and mail works.
     vi.stubEnv("SMTP_PASSWORD", "from-the-environment");
-    const config = await loadEmailConfig("smtp");
+    const config = await loadEmailConfig();
     expect(config.provider).toBe("smtp");
     expect(config.smtp).toMatchObject({ host: "mail.example.test", pass: "from-the-environment" });
     // The privacy disclosure needs only which provider is configured.

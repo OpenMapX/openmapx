@@ -1,9 +1,11 @@
 import { Writable } from "node:stream";
+import { drizzle } from "drizzle-orm/pg-proxy";
 import pino from "pino";
 import { assert, describe, expect, it, vi } from "vitest";
+import type { db } from "../db";
 import * as safeLogFields from "../utils/safe-log-fields.js";
 import { createSafePinoOptions } from "../utils/safe-log-fields.js";
-import { type AppLogEntry, AppLogger } from "./app-logger.js";
+import { type AppLogEntry, AppLogger, listStoredAppLogs } from "./app-logger.js";
 
 const PRIVATE_URL =
   "https://fixture-user:fixture-pass@logs.example.test/private/share?token=fixture-token#fixture-fragment";
@@ -339,3 +341,19 @@ describe("AppLogger persistence queue", () => {
     expect(logger.getEntries({ limit: 20 }).total).toBe(11);
   });
 });
+
+it.each([
+  [253402300800000, "010000-01-01T00:00:00.000Z"],
+  [8640000000000000, "275760-09-13T00:00:00.000Z"],
+] as const)(
+  "binds an unsigned PostgreSQL year for stored logs since %s",
+  async (since, timestamp) => {
+    const bindings: unknown[][] = [];
+    const database = drizzle(async (_sql, params) => {
+      bindings.push(params);
+      return { rows: [] };
+    });
+    await listStoredAppLogs({ since, limit: 1, offset: 0 }, database as unknown as typeof db);
+    expect(bindings.flat()).toContain(timestamp);
+  },
+);

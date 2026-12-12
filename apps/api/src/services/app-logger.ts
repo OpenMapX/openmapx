@@ -271,10 +271,11 @@ export async function listStoredAppLogs(
   const conditions: SQL[] = [inArray(appLog.level, [...levels])];
   if (query.source && query.source !== "all") conditions.push(eq(appLog.source, query.source));
   if (query.search) conditions.push(ilike(appLog.message, literalLikePattern(query.search)));
-  if (query.since !== undefined && Number.isFinite(query.since))
-    conditions.push(
-      gte(appLog.createdAt, sql`${new Date(query.since).toISOString()}::timestamptz`),
-    );
+  if (query.since !== undefined && Number.isFinite(query.since)) {
+    // PostgreSQL parses a leading plus on an extended ISO year as a time zone.
+    const since = new Date(query.since).toISOString().replace(/^\+/, "");
+    conditions.push(gte(appLog.createdAt, sql`${since}::timestamptz`));
+  }
   const where = and(...conditions);
   const limit = Math.max(0, Math.min(Math.trunc(query.limit), STORED_PAGE_MAX));
   const offset = Math.max(0, Math.trunc(query.offset));

@@ -1,6 +1,7 @@
 import { contactDomain } from "@openmapx/core";
 import type { EmailDisclosure, TransferSafeguard } from "@openmapx/integration-framework";
 import { createTransport } from "nodemailer";
+import { db } from "../db";
 import { recordDataDisclosureBestEffort } from "../privacy/disclosures.js";
 import { redis } from "../redis";
 import { appLogger } from "../services/app-logger.js";
@@ -87,11 +88,11 @@ export function smtpTransportSecurity(security: SmtpSecurity): {
  * > SMTP. A secret counts as configured when its environment variable is set
  * or a value is stored; nothing is decrypted to decide.
  */
-export async function activeProvider(): Promise<Provider> {
-  const storedSecrets = await storedSecretSettingKeys();
+export async function activeProvider(database: Pick<typeof db, "select"> = db): Promise<Provider> {
+  const storedSecrets = await storedSecretSettingKeys(database);
   const configured = (key: string) =>
     storedSecrets.has(key) || settingFromEnvironment(settingDefinition(key)) !== undefined;
-  const smtpAccount = (await resolveSetting("emaillabs.smtpAccount")) as string;
+  const smtpAccount = (await resolveSetting("emaillabs.smtpAccount", { database })) as string;
   if (configured("emaillabs.appKey") && configured("emaillabs.secretKey") && smtpAccount)
     return "emaillabs";
   if (configured("lettermint.apiToken")) return "lettermint";
@@ -113,34 +114,44 @@ export async function mailConfigured(): Promise<boolean> {
  * SecretSettingUnreadableError when a needed value cannot be decrypted.
  * Re-evaluated on every send so admin edits apply without a server restart.
  */
-async function loadEmailConfig(provider: Provider): Promise<EmailConfig> {
-  const values = await resolveSettingValues([
-    "email.fromAddress",
-    "emaillabs.smtpAccount",
-    "smtp.host",
-    "smtp.port",
-    "smtp.user",
-    "smtp.security",
-    ...PROVIDER_SECRETS[provider],
-  ]);
-  const text = (key: string) => (values[key] as string | undefined) ?? "";
-  return {
-    provider,
-    from: text("email.fromAddress") || `OpenMapX <noreply@${contactDomain()}>`,
-    smtp: {
-      host: text("smtp.host").trim(),
-      port: values["smtp.port"] as number,
-      security: values["smtp.security"] as SmtpSecurity,
-      user: text("smtp.user"),
-      pass: text("smtp.password"),
+function loadEmailConfig(onProviderSelected?: (provider: Provider) => void): Promise<EmailConfig> {
+  return db.transaction(
+    async (database) => {
+      const provider = await activeProvider(database);
+      onProviderSelected?.(provider);
+      const values = await resolveSettingValues(
+        [
+          "email.fromAddress",
+          "emaillabs.smtpAccount",
+          "smtp.host",
+          "smtp.port",
+          "smtp.user",
+          "smtp.security",
+          ...PROVIDER_SECRETS[provider],
+        ],
+        { database },
+      );
+      const text = (key: string) => (values[key] as string | undefined) ?? "";
+      return {
+        provider,
+        from: text("email.fromAddress") || `OpenMapX <noreply@${contactDomain()}>`,
+        smtp: {
+          host: text("smtp.host").trim(),
+          port: values["smtp.port"] as number,
+          security: values["smtp.security"] as SmtpSecurity,
+          user: text("smtp.user"),
+          pass: text("smtp.password"),
+        },
+        emaillabs: {
+          appKey: text("emaillabs.appKey"),
+          secretKey: text("emaillabs.secretKey"),
+          smtpAccount: text("emaillabs.smtpAccount"),
+        },
+        lettermint: { apiToken: text("lettermint.apiToken") },
+      };
     },
-    emaillabs: {
-      appKey: text("emaillabs.appKey"),
-      secretKey: text("emaillabs.secretKey"),
-      smtpAccount: text("emaillabs.smtpAccount"),
-    },
-    lettermint: { apiToken: text("lettermint.apiToken") },
-  };
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 }
 
 /** Parse "Name <addr>" or plain "addr" into { name, address }. */
@@ -226,11 +237,10 @@ async function sendViaSmtp(opts: MailOptions, config: EmailConfig): Promise<void
 }
 
 export async function sendMail(opts: MailOptions): Promise<void> {
-  await deliverMail(opts, await activeProvider());
+  await deliverMail(opts, await loadEmailConfig());
 }
 
-async function deliverMail(opts: MailOptions, provider: Provider): Promise<void> {
-  const config = await loadEmailConfig(provider);
+async function deliverMail(opts: MailOptions, config: EmailConfig): Promise<void> {
   const { disclosure, ...message } = opts;
   switch (config.provider) {
     case "emaillabs":
@@ -280,8 +290,10 @@ async function deliverAuthMail(opts: MailOptions): Promise<void> {
   let provider: Provider | undefined;
   try {
     if (!(await recipientLimit.admit(opts.to))) return;
-    provider = await activeProvider();
-    await deliverMail(opts, provider);
+    const config = await loadEmailConfig((selected) => {
+      provider = selected;
+    });
+    await deliverMail(opts, config);
   } catch (error) {
     const detail = error as { responseCode?: unknown; code?: unknown } | null;
     const name = error instanceof Error ? error.name : "";

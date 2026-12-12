@@ -40,6 +40,7 @@ let generation = 0;
 let inFlight: Promise<void> | null = null;
 let refreshTimer: ReturnType<typeof setInterval> | null = null;
 const CACHE_TTL_MS = 30_000;
+const RETRY_MS = 1_000;
 const EMPTY: Set<string> = new Set();
 
 /**
@@ -157,7 +158,8 @@ export async function refreshDataUsePolicy(): Promise<void> {
 }
 
 async function ensureFresh(): Promise<PolicyCache> {
-  if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache;
+  if (cache && Date.now() - cache.at < (cache.authoritative ? CACHE_TTL_MS : RETRY_MS))
+    return cache;
   await refreshDataUsePolicy();
   return cache as PolicyCache;
 }
@@ -186,14 +188,23 @@ export function stopDataUsePolicyRefresh(): void {
   refreshTimer = null;
 }
 
-/** Apply the current policy to newly published manifests before the DB reread. */
-export function invalidateDataUsePolicy(): void {
+/** Apply committed restrictions immediately. Only a successful read may relax them. */
+export function invalidateDataUsePolicy(
+  committed: readonly { key: string; value: unknown }[] = [],
+): void {
   generation++;
   inFlight = null;
   if (!cache) return;
-  const gatedSources = computeGatedSources(cache.value);
+  const value = { ...cache.value };
+  for (const { key, value: allowed } of committed) {
+    if (allowed !== false) continue;
+    if (key === NON_COMMERCIAL_SETTING) value.allowNonCommercial = false;
+    if (key === GREY_AREA_SETTING) value.allowGreyArea = false;
+  }
+  const gatedSources = computeGatedSources(value);
   cache = {
-    ...cache,
+    value,
+    authoritative: false,
     at: 0,
     gatedSources,
     gatedIntegrations: computeGatedIntegrations(gatedSources),

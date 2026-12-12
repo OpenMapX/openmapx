@@ -7,7 +7,7 @@ import {
   aggregateRoadConditions,
   aggregateRoadFlow,
   collectProviders,
-  flowPolicy,
+  roadConditionsPolicy,
 } from "./orchestrator.js";
 import { isSeverityLabel, SEVERITY_RANK } from "./severity.js";
 import type { RoadConditionEvent } from "./types.js";
@@ -141,19 +141,22 @@ export function setup(ctx: HostIntegrationContext): void {
       return;
     }
 
-    // Namespaced by the contract version: a cache entry written in an older
-    // shape must not be served against the new one.
-    const key = `conditions:query:roads:situations-contributors-v3:${bboxKey(bbox)}:${kinds.join("+")}:${excludeKinds.join("+")}:${types.join("+")}:${minSeverity ?? ""}:${horizonDays ?? ""}`;
-
     try {
+      const policy = await roadConditionsPolicy(ctx);
+      const key = `conditions:query:roads:situations-contributors-v4:${policy.revision}:${bboxKey(bbox)}:${kinds.join("+")}:${excludeKinds.join("+")}:${types.join("+")}:${minSeverity ?? ""}:${horizonDays ?? ""}`;
       const fc = await ctx.cache.withCache(key, ROAD_EVENT_CACHE_MAX_AGE_S, async () => {
-        const events = await aggregateRoadConditions(ctx, bbox, {
-          ...(kinds.length > 0 ? { kinds } : {}),
-          ...(excludeKinds.length > 0 ? { excludeKinds } : {}),
-          ...(types.length > 0 ? { types } : {}),
-          ...(minSeverity ? { minSeverity } : {}),
-          ...(horizonDays !== undefined ? { horizonDays } : {}),
-        });
+        const events = await aggregateRoadConditions(
+          ctx,
+          bbox,
+          {
+            ...(kinds.length > 0 ? { kinds } : {}),
+            ...(excludeKinds.length > 0 ? { excludeKinds } : {}),
+            ...(types.length > 0 ? { types } : {}),
+            ...(minSeverity ? { minSeverity } : {}),
+            ...(horizonDays !== undefined ? { horizonDays } : {}),
+          },
+          policy.excluded,
+        );
         const kept = mostSevere(events, MAX_EVENTS_PER_REPLY);
         const fc = eventsToFeatureCollection(kept);
         return kept.length < events.length ? { ...fc, truncated: true as const } : fc;
@@ -191,7 +194,7 @@ export function setup(ctx: HostIntegrationContext): void {
     }
 
     try {
-      const policy = await flowPolicy(ctx);
+      const policy = await roadConditionsPolicy(ctx);
       const key = `conditions:query:flow:${policy.revision}:${bboxKey(bbox)}`;
       const fc = await ctx.cache.withCache(key, 60, async () => {
         const segments = await aggregateRoadFlow(ctx, bbox, undefined, policy.excluded);

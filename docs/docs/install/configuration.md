@@ -623,6 +623,8 @@ Used for email verification, password reset, and email-change flows. The provide
 auto-detected by priority: **EmailLabs > Lettermint > SMTP**. These are also
 settable in `/admin/settings/email`; env always wins. Passwords, keys and tokens
 saved there are stored encrypted with the API's secrets key, never in clear.
+Each send, including a test email, selects the provider and reads its settings
+from one database snapshot. Save related changes together in one request.
 
 Authentication mail that anyone can trigger for any address (sign-up
 verification, verification resends, password reset and email-change codes) is
@@ -636,6 +638,10 @@ neither counted nor limited, and neither is the administrator test email. When
 Valkey cannot answer within a second, the message is sent uncounted and a
 warning is logged, so a Valkey outage does not silently stop account recovery;
 the per-IP authentication limits still apply.
+
+If the API cannot decrypt a stored credential for deferred authentication mail,
+the warning names the selected provider and error class. It omits the recipient,
+message contents, credentials and error text.
 
 | Variable                           | Description                                                                                                                                                             | Required / Default           |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |

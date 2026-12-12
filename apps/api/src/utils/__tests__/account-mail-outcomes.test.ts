@@ -4,6 +4,9 @@ import { MailDeliveryRefusedError } from "../mail-outcome";
 const mocks = vi.hoisted(() => ({ fetch: vi.fn(), smtp: vi.fn() }));
 vi.mock("../../db", () => ({
   db: {
+    transaction(run: (tx: unknown) => Promise<unknown>) {
+      return run(this);
+    },
     select: () => ({
       from: () => ({
         where: async () => [],

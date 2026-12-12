@@ -13,13 +13,14 @@ const {
   writeAuditLog: mockWriteAuditLog,
 } = installAdminRouteMocks();
 
-// Data-use policy — the PATCH handler calls invalidateDataUsePolicy() then
-// awaits refreshDataUsePolicy(); both must be mocked or the route 500s.
-const mockInvalidateDataUsePolicy = vi.fn();
-const mockRefreshDataUsePolicy = vi.fn().mockResolvedValue(undefined);
-vi.mock("../../services/data-use-policy.js", () => ({
-  invalidateDataUsePolicy: (...args: unknown[]) => mockInvalidateDataUsePolicy(...args),
-  refreshDataUsePolicy: (...args: unknown[]) => mockRefreshDataUsePolicy(...args),
+vi.mock("../../integration-host.js", () => ({
+  getAllIntegrations: () => [
+    {
+      id: "grey",
+      manifest: { dataSources: [{ sourceId: "grey-source", commercialUse: "unknown" }] },
+    },
+    { id: "nc", manifest: { dataSources: [{ sourceId: "nc-source", commercialUse: "no" }] } },
+  ],
 }));
 
 // App logger (used by GET /admin/logs)
@@ -44,7 +45,6 @@ const mockSendViaLettermint = vi.fn().mockResolvedValue(undefined);
 const mockSendViaSmtp = vi.fn().mockResolvedValue(undefined);
 const mockMailConfigured = vi.fn().mockResolvedValue(true);
 vi.mock("../../utils/email.js", () => ({
-  activeProvider: async () => "smtp",
   mailConfigured: (...args: unknown[]) => mockMailConfigured(...args),
   loadEmailConfig: (...args: unknown[]) => mockLoadEmailConfig(...args),
   sendViaEmailLabs: (...args: unknown[]) => mockSendViaEmailLabs(...args),
@@ -99,6 +99,7 @@ vi.mock("../../db/index.js", () => ({
     insert: (...args: unknown[]) => mockDbInsert(...args),
     transaction: async (run: (tx: unknown) => Promise<unknown>) =>
       run({
+        select: (...args: unknown[]) => mockDbSelect(...args),
         insert: (...args: unknown[]) => mockDbInsert(...args),
         delete: (...args: unknown[]) => mockDbDelete(...args),
       }),
@@ -344,7 +345,45 @@ describe("GET /admin/settings", () => {
 });
 
 describe("PATCH /admin/settings", () => {
-  it("writes allowed keys to DB, calls invalidateDataUsePolicy, returns updated groups", async () => {
+  it("enforces new and previous restrictions when the post-commit read fails but the settings view succeeds", async () => {
+    const policy = await import("../../services/data-use-policy.js");
+    selectResolveWith = [{ key: "dataUse.allowNonCommercial", value: false }];
+    await policy.refreshDataUsePolicy();
+    expect([...policy.getGatedSourceIdsSync()]).toEqual(["nc-source"]);
+    mockDbSelect.mockImplementationOnce(() => {
+      throw Error("temporary failure");
+    });
+    selectResolveWith = [{ key: "dataUse.allowGreyArea", value: false }];
+    const res = await app.inject({
+      method: "PATCH",
+      url: "/admin/settings",
+      payload: { "dataUse.allowGreyArea": false, "dataUse.allowNonCommercial": true },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({
+      ok: true,
+      groups: expect.arrayContaining([
+        expect.objectContaining({
+          id: "policy",
+          settings: expect.arrayContaining([
+            expect.objectContaining({ key: "dataUse.allowGreyArea", value: false }),
+          ]),
+        }),
+      ]),
+    });
+    expect([...policy.getGatedSourceIdsSync()].sort()).toEqual(["grey-source", "nc-source"]);
+    expect((await policy.getRoadConditionsPolicySnapshot()).authoritative).toBe(false);
+    vi.useFakeTimers();
+    try {
+      vi.advanceTimersByTime(1500);
+      expect((await policy.getRoadConditionsPolicySnapshot()).authoritative).toBe(true);
+      expect([...policy.getGatedSourceIdsSync()]).toEqual(["grey-source"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("writes allowed keys to DB, returns updated groups", async () => {
     const res = await app.inject({
       method: "PATCH",
       url: "/admin/settings",
@@ -356,8 +395,6 @@ describe("PATCH /admin/settings", () => {
     expect(body.ok).toBe(true);
     expect(Array.isArray(body.groups)).toBe(true);
     expect(mockDbInsert).toHaveBeenCalled();
-    expect(mockInvalidateDataUsePolicy).toHaveBeenCalled();
-    expect(mockRefreshDataUsePolicy).toHaveBeenCalled();
     expect(mockWriteAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({ action: "setting.update", actorId: fakeSession.user.id }),
     );
@@ -559,6 +596,20 @@ describe("GET /admin/logs", () => {
       offset: 10,
     });
     expect(mockGetEntries).not.toHaveBeenCalled();
+  });
+
+  it.each(["memory", "stored"])("checks the Date limit before reading %s logs", async (store) => {
+    const url = `/admin/logs?store=${store}&since=`;
+    const invalid = await app.inject(`${url}8640000000000001`);
+    expect(invalid.statusCode).toBe(400);
+    expect(mockGetEntries).not.toHaveBeenCalled();
+    expect(mockListStoredAppLogs).not.toHaveBeenCalled();
+
+    const valid = await app.inject(`${url}8640000000000000`);
+    expect(valid.statusCode).toBe(200);
+    expect(store === "stored" ? mockListStoredAppLogs : mockGetEntries).toHaveBeenCalledWith(
+      expect.objectContaining({ since: 8640000000000000 }),
+    );
   });
 
   it("refuses an unknown store", async () => {

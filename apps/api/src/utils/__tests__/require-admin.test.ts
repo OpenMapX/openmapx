@@ -34,8 +34,12 @@ describe("requireAdmin admits only an administrator session", () => {
     ["passkey", true, 403, "other"],
     ["federated", true, 403, "admin1"],
     ["federated", false, 200, "admin1"],
+    // A session from before the second factor was enrolled.
+    ["password", true, 403, "admin1"],
+    ["password", false, 200, "admin1"],
     ["passkey", true, 200, "admin1"],
     ["password_totp", true, 200, "admin1"],
+    ["password_recovery", true, 200, "admin1"],
   ] as const)(
     "checks %s sign-in with second factor enabled=%s expecting %i for assurance owner %s",
     async (method, twoFactorEnabled, status, userId) => {
