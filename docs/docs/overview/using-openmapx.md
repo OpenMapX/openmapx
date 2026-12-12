@@ -1,76 +1,38 @@
 ---
 title: Use the map
-description: Find a place, get directions, and choose which OpenMapX features to use.
-sidebar_position: 2
+sidebar_label: Your first trip
+description: Find a destination, plan a trip and keep a place for later.
 ---
 
 # Use the map
 
-Open your OpenMapX instance in a browser. You can explore the map, search for
-places, and plan routes without creating an account. Available providers and
-coverage depend on the instance you are using.
+Open your instance in a browser. You can explore the map and plan a trip without an account. If you have no instance yet, [open the public map](https://openmapx.com).
 
 ## Find a place
 
-1. Enter a place name, address, or coordinates in the search field.
-2. Select a suggestion to move the map and open the place panel.
-3. Use the panel to check the address, opening hours, photos, or other available
-   details. Missing fields usually mean the source has no data for that place.
+Type a destination in the search bar and select a suggestion. Check the address in the place panel, especially if several places share a name. You can also click a point on the map or press and hold on a phone to drop a pin.
 
-You can also select a place directly on the map. See [Search](../features/search.md)
-for supported query formats and [Places](../features/places.md) for the detail
-panel and category search.
+Try entering `52.5163, 13.3777` to see the Brandenburg Gate in Berlin. The browser can locate coordinates even when [name search](../features/search.md) is unavailable. The [place details](../features/places.md) depend on the sources available for that location.
 
 ## Get directions
 
-1. Open a place and choose **Directions**, or open the directions panel.
-2. Set the start and destination. Using your current location requires browser
-   permission; entering a start manually works without it.
-3. Choose a travel mode and review the suggested route or journey.
+1. Choose **Directions** in the place panel.
+2. Enter a starting point or allow the browser to use your current location.
+3. Choose a travel mode. Compare the distance, travel time and warnings on the suggested routes.
+4. To follow the route, choose **Start** and allow location access.
 
-Read [Directions and navigation](../features/directions.md) for ground travel and
-EV planning, or [Public transit](../features/public-transit.md) for stops,
-departures, and journeys. Live information is available only where a configured
-provider supplies it. Check the displayed times and source information when a
-decision depends on freshness.
+See [Directions and navigation](../features/directions.md) for stops and charging, or [Public transit](../features/public-transit.md) for departures and transfers. If nothing appears, [check coverage and travel options](./troubleshooting.md).
 
 ## Change the map
 
-Use the map's layer controls to show additional information, such as transit,
-weather, or street-level imagery. A layer can have limited coverage or require
-an integration that the instance operator has not enabled.
-
-[Map layers](../features/map-layers.md) describes the available overlays.
-[Map framing and street alignment](../features/map-framing.md) explains how the
-map adjusts around panels and how to rotate it to a street grid. Display and
-navigation preferences are available from **Settings** in the main menu.
+Open **Layers** to switch base maps or show [traffic, weather and transit](../features/map-layers.md). Read the legend for the source and status. Use the compass to return to north.
 
 ## Keep places and journeys
 
-Sign in to keep [saved places](../features/saved-places.md), organize them into
-lists, and synchronize them across devices. Open **Saved** in the main menu to
-manage lists, import existing bookmarks, or export a list. Share links can make
-a list readable by anyone who has the link; review its contents before sharing.
+Sign in to [save a place](../features/saved-places.md) and open **Saved** in the main menu to organize lists. Anyone with a public share link can read the items it shares. Check [what the server stores](../features/accounts-and-privacy.md) before saving personal locations.
 
-Other optional features have separate storage and setup requirements:
-
-- [Vehicles and parking](../features/vehicles-and-parking.md) can remember your
-  vehicles and current parked locations. Signed-out data stays in the browser;
-  signed-in data synchronizes with your account.
-- [Personal timeline](../features/personal-timeline.md) reads an existing Dawarich
-  account after you connect it. OpenMapX does not collect location history for you.
-- [Offline maps](../features/offline-maps.md) downloads selected coverage to this
-  device. Download it while online and check that it is ready before relying on it.
-  Offline support does not include planning a new route.
-
-For sign-in, recovery, data copies, and account deletion, see
-[Accounts and your data](../features/accounts-and-privacy.md).
+You can also [mark where you parked](../features/vehicles-and-parking.md) or [connect an existing Dawarich timeline](../features/personal-timeline.md). OpenMapX reads that timeline from Dawarich.
 
 ## Install the web app
 
-If your browser offers installation, use the install entry in the main menu or
-the browser's own installation control. Installation opens OpenMapX as an app;
-downloaded map coverage still needs to be prepared separately.
-
-If a feature is unavailable, see [Troubleshooting and help](./troubleshooting.md)
-before changing browser storage or reconnecting accounts.
+If your browser offers installation, use its install control or the install entry in the main menu. To use the map without a connection, [download an area](../features/offline-maps.md) separately. Plan your route while online.

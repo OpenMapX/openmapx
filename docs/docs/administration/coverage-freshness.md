@@ -1,155 +1,36 @@
 ---
-title: Coverage & freshness
-description: Read-only, evidence-backed coverage and freshness reporting for full administrators.
-sidebar_position: 2
+title: Check regional coverage
+description: Find out why a place, departure or live reading is missing and how recent the available data is.
 ---
 
-# Coverage & freshness
+# Check regional coverage
 
-Open `/admin/data/coverage` with a full administrator account to check publication,
-freshness, runtime and source-rights evidence for a region. The report is
-read-only. It cannot certify geographic completeness or the legal position of
-your deployment.
+Open **Admin → Data → Coverage & freshness** (`/admin/data/coverage`) and select the affected region. Choose a cell for addresses, places, transit, charging, parking, fuel, cameras or traffic. Open the source and check the reason beside the capability. The report reads existing observations without running a provider test.
 
-## Reading the page
+| State       | What to check                                                                                                              |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Operational | Try the exact place, route or service date. A regional result cannot guarantee coverage at every point.                    |
+| Limited     | Look for partial geographic overlap, stale data or degraded service.                                                       |
+| Unavailable | Check whether the provider is enabled, in scope, allowed by policy and within its validity period.                         |
+| Unknown     | Look for missing observations, inaccessible services or an unverified relationship between the source and the active data. |
 
-The region matrix always shows eight domain columns:
+Use **Attention** to narrow the source list. Review capability blockers separately. A successful response with no matching records is a valid result.
 
-- Addresses: forward address search and reverse geocoding.
-- POIs: POI search and the optional Overture enrichment stream.
-- Transit: stops, departures, journey planning, and realtime.
-- EV: charger discovery, charger availability, and EV route planning.
-- Parking: facility discovery and occupancy.
-- Fuel: station discovery and prices.
-- Cameras: camera discovery and live camera images.
-- Traffic: flow, road conditions, and confirmed traffic-graph application.
+## Check the time and place
 
-Select a region or a domain cell to open the selected-region view. The source
-table is paginated and can be filtered by domain, enabled state, attention, and
-usage assessment. The selected source is preserved in the URL while its report
-revision is valid, so browser refreshes and back/forward navigation do not
-silently mix pages from different evidence collections.
+**Last attempt** can describe a failed refresh. **Last published** identifies the active version. **Last successful check** shows when that version was verified. **Upstream as-of** can be much older than any of these. Collection time is when OpenMapX assembled the report. Times use the browser's time zone.
 
-Capability status is the result of several independent observations:
+Compare the region with the source's extract or published bounds. A provider's declared worldwide coverage or an overlapping bounding box cannot confirm local availability. If the report refreshes while you inspect it, check the selected version again. Reports expire after about 30 seconds.
 
-| Status      | Meaning                                                                                                                             |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Operational | A registered operation has the required evidence, regional relation, usable freshness, runtime observation, and dependency binding. |
-| Limited     | It can be used with a qualification such as stale data, degraded runtime, or a partial regional overlap.                            |
-| Unavailable | A required provider is disabled, unsupported, outside the selected region, expired for a live operation, or excluded by policy.     |
-| Unknown     | A required fact has not been observed, is invalid, or cannot be joined to a qualified source.                                       |
+## Investigate a gap
 
-The **Attention** filter includes stale or expired streams, failed attempts,
-unverified region/version associations, and rights requiring attention under
-the selected usage assessment. Capability blockers appear in the separate
-capability table. It does not turn an empty result into a
-failure: a successful empty observation is shown as a valid empty result.
+- **Search**. Check [the published index](../install/preparing-data.md#search-index-and-overture-places) and its active region. An Overture import and the matching of places to OpenStreetMap have separate timestamps.
+- **Transit**. Check the [active MOTIS dataset](./motis-operations-profiles.md), timetable validity on the date of travel and live updates separately.
+- **Charging, parking, fuel and cameras**. Check that the supplying extension or provider is installed, enabled and publishing in your region. A station listing can remain available while occupancy or prices are stale.
+- **Traffic**. Flow, road conditions and [application to the routing graph](./monitoring.md#the-applied-set) have separate checks. A stored record of an earlier graph update cannot establish which closures a running router uses.
 
-## Timestamp meanings
-
-Dates are rendered with the browser's timezone and a timezone abbreviation.
-They are not interchangeable:
-
-| Clock                        | Meaning                                                                                                                               |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Collection time              | When the bounded evidence collector assembled the report. It says nothing about the age of the underlying data.                       |
-| Last attempt                 | The latest fetch, validation, import, or write attempt, including failures and skips. It never proves publication.                    |
-| Last successful check        | When the active version was successfully checked. A version/hash association is required for a source to become current.              |
-| Last published               | When the currently recorded artifact or cache snapshot was made active. A later failed attempt does not erase it.                     |
-| Upstream as-of               | The source's own content clock, when supplied. A successful poll can still contain old upstream observations.                         |
-| Expires / freshness deadline | The next validity boundary derived from the source policy or actual live TTL. At the boundary, `now >= deadline` is stale or expired. |
-
-Static and live streams are shown independently. For example, a successful
-static snapshot can remain current when the following live poll fails.
-
-## Geographic evidence
-
-The report uses matching extract/country keys first, then declared or published
-bounds. Different keys do not prove disjointness: extracts can nest or overlap.
-Declared coverage alone qualifies an otherwise usable capability as limited.
-Relations are **exact**, **contains**, **partial overlap**, **outside**, or
-**unknown**. A provider declaration such as “worldwide” is not
-treated as publication evidence. A bounding box that overlaps a small part of a
-region does not prove full-region or local-count coverage, and sources without a
-verified association appear in the unassigned count.
-
-Search and Overture are singleton active regions. The collector reads stored
-publication fingerprints and timestamps; it does not hash a large PBF from a
-GET request. Overture's Places publication timestamp is independent of later
-OSM conflation. The Places publication marker is created atomically with the active schema.
-
-When an extension such as
-[OpenConditions](./community-extensions.md#example-openconditions) is
-installed, it supplies the EV, parking, fuel, camera and road-condition feed
-observations: each of its providers reports, per feed, the last poll outcome,
-the last published snapshot, and the regions the feed covers, and the page shows
-those as the stream's attempt, publication, and region. Without such an
-extension installed, those feed streams are unavailable; other passive provider
-or capability observations must still be assessed separately.
-
-Transit evidence comes from the active MOTIS slot and manifest. Historical feed
-rows do not count as active coverage, and an import timestamp is not a claim
-that the schedule is valid for a particular service date. Traffic keeps flow,
-conditions, and graph application as separate observations. A conditions feed
-can be present while traffic-aware routing remains unverified until a graph
-write is observed and associated with the active graph. The coverage sidecar does not establish the graph/serving-process association required for traffic-aware routing, so that capability remains unverified in this report. Runtime route proofs have a separate contract, described in [Monitoring](./monitoring.md#the-applied-set). The historical sidecar survives a restart but never restores
-the runtime set of applied condition IDs.
+Follow the source link to [Integrations](./integrations-administration.md) or the relevant data job, then check a new report after the change.
 
 ## Usage rights and provenance
 
-The usage selector is view-only. It assesses commercial use, source-data
-redistribution, and derived-data redistribution from qualified
-`integrationId:sourceId` records. Missing, conditional, conflicting, or
-ambiguous rights stay visible as **Review required** or **Conditions apply**;
-the page never infers unrestricted permission from a provider display name.
-Terms and licence links are limited to credential-free HTTP(S) URLs. Usage
-conditions and a review timestamp are shown in the source drawer when the
-manifest provides them.
-
-Runtime status is passive. The page reads the existing scheduled health result
-and circuit observation without probing the provider or changing cooldown
-state. A provider that has not been observed recently is unknown even if it is
-enabled, and an unavailable health store is reported as a partial authority.
-
-## Collection and revision behavior
-
-Data Manager exposes one bounded, immutable evidence snapshot. The API reads
-that snapshot with a short timeout and bounded pages, then evaluates it at the
-response time. A partial authority is labeled; total evidence loss returns an
-unavailable response. Reports and source details are private and `no-store`,
-and every endpoint requires a full-admin session.
-
-Snapshots expire after roughly 30 seconds. If a later page or a source drawer
-requests an expired revision, the API returns code `SNAPSHOT_EXPIRED` and the page
-starts a new report. The attention view also pins its membership: if a source
-crosses a freshness or health deadline and the set of attention rows would
-change, the current revision is rejected rather than returning a mixed list.
-The page polls only while visible and schedules a refresh at the nearest known
-validity deadline.
-
-## Troubleshooting
-
-Start with the reason text and the authority row, then follow the corrective
-link in the source drawer:
-
-- **No publication evidence / unknown**: inspect the relevant data workflow
-  and wait for a successful active publication. Timestamp/hash columns without
-  the new publication marker do not establish freshness.
-- **Failed attempt with an older publication**: repair the upstream feed or
-  credentials in the installed extension, Transit, or the owning integration. The older
-  publication is intentionally still shown until a replacement is committed.
-- **Region unknown or partial**: check the active extract, published region,
-  source declaration, or provider mapping. Do not use the count as a claim of
-  local completeness.
-- **Traffic conditions present but routing unverified**: inspect the
-  data-manager traffic cycle and graph-application counts. Conditions alone do
-  not clear the router's fallback path.
-- **Rights review required**: add or correct the source's manifest metadata,
-  including the qualified source ID and terms/licence URLs. This page does not
-  certify a deployment's legal position.
-- **Collector partial or unavailable**: inspect the Data Manager and Postgres
-  authorities. A corrupt local inventory is reported as corruption rather than
-  a valid empty deployment; fixing the underlying workflow lets a later read
-  replace the diagnostic.
-
-Use the linked Transit, integration or data-workflow screens to make changes, then confirm that a later report contains the expected publication evidence.
+The usage selector lets you inspect commercial use, source redistribution and derived-data redistribution. It leaves the running policy unchanged. Open the source for terms, attribution and restrictions. For **Review required** or **Conditions apply**, check the provider's actual terms before using or redistributing the data.

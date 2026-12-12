@@ -1,129 +1,60 @@
 ---
-title: Writing documentation
-description: Where to put documentation, how to write a useful guide, and how to check the site.
+title: Write and check documentation
+description: Choose where a change belongs, edit a guide and verify links, examples and the rendered site.
 ---
 
-# Writing documentation
+# Write and check documentation
 
-The documentation site lives in `docs/` and is a separate pnpm workspace.
-Published articles are Markdown files under `docs/docs/`. The repository
-README introduces the project; it should link to detailed instructions instead
-of repeating them.
+Start with the task that changed. Find it from the [homepage](../overview/introduction.md) or search for the control, command or error. Update the existing answer and link to it from related tasks. Add a page only when the reader has a different goal or needs a separate reference.
 
-## Choose the reader and task
+## Choose a home
 
-Place a page according to what the reader needs to do:
+| Reader's goal                                        | Source                                                                                                      |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Decide whether to use OpenMapX                       | Root README and `overview/`                                                                                 |
+| Use a control or interpret a result                  | `features/`                                                                                                 |
+| Install the first map or look up a setting           | `install/`                                                                                                  |
+| Choose and test a provider                           | `guides/`                                                                                                   |
+| Maintain or recover an instance                      | `administration/`                                                                                           |
+| Use an API, build an extension or change the project | `developer/`                                                                                                |
+| Check a version-specific change                      | [Release fragments](https://github.com/OpenMapX/openmapx/blob/main/release-notes/README.md) and `releases/` |
 
-| Content                                                            | Location                    |
-| ------------------------------------------------------------------ | --------------------------- |
-| First use, concepts, and help                                      | `docs/docs/overview/`       |
-| Using an application feature                                       | `docs/docs/features/`       |
-| Installing, configuring, or upgrading an instance                  | `docs/docs/install/`        |
-| Choosing and operating an optional backend                         | `docs/docs/guides/`         |
-| Routine administration and recovery                                | `docs/docs/administration/` |
-| Code architecture, interfaces, development, and release procedures | `docs/docs/developer/`      |
-| Version-specific product release notes                             | `docs/docs/releases/`       |
+Keep contributor policy in [CONTRIBUTING.md](https://github.com/OpenMapX/openmapx/blob/main/CONTRIBUTING.md). Put fixture instructions and test or measurement records beside the owning tool. Keep package-specific usage in the shipped README. Link to the [OpenAPI document](./using-the-api.md) for wire formats.
 
-Start a feature guide with how to use the feature and what must be enabled.
-Keep internal schemas, cache algorithms, and implementation walkthroughs in
-developer references. Link to the reference when a user needs the detail.
+### Integration directory
 
-Document current behavior, supported workflows and operating requirements.
-Omit development diaries, implementation dates, commit histories, task-completion
-reports and historical test counts. Store machine-consumed validation metadata
-with the tooling that owns it. Never replace a pending runtime check with a
-claim based only on source review or unit tests.
+The [directory](../guides/integration-directory.mdx) reads a snapshot because the documentation image builds from `docs/` alone. Edit `integrations/<id>/manifest.json` and the matching `strings/en.json` source disclosures. Update the other locales with the product change. Run `pnpm -C docs directory` from the repository root and review the generated `docs/src/integrations.json` diff. CI repeats the comparison with `--check`.
 
-## Write instructions someone can follow
+Write a guide for decisions the directory cannot make, such as when a fallback sends a query off-site. Include prerequisites, a representative request, what success looks like and the most useful failure check. Avoid copying provider pricing or the entire schema.
 
-Use a short introduction that explains the outcome and any significant limit.
-Put prerequisites before the first step: required access, enabled services,
-credentials, source data, and the directory from which to run commands.
+## Write for the next action
 
-Use numbered steps when order matters. Show complete commands, then explain
-what the reader should see and how to check the result. Mark placeholders and
-optional steps explicitly. Before a destructive step, state what it deletes
-and what backup or recovery path is needed.
+Use the visible control names and sentence-case headings. Keep each paragraph on one line in Markdown. Describe the current behavior. Leave dates, past milestones and test counts out of instructions.
 
-Use the application's visible labels for controls. Explain whether a setting
-belongs in the admin panel, the deployment environment, or an individual app's
-development environment. Do not assume that a host process can resolve Docker
-service names or reach private container ports.
+State the required access, platform and working directory before a command. Give a complete example and explain placeholders. Put the expected result and recovery step beside the command. Warn before a step loses data or sends it elsewhere. Distinguish an optional integration from a default, and an accepted job from a finished one.
 
-For reference pages, use tables for settings, defaults, and alternatives.
-Include units and the scope of each limit. Examples must use actual supported
-fields, types, commands, and response shapes.
+## Keep links working
 
-## Keep the prose direct
-
-Use plain technical English, active verbs, and sentence-case headings. Explain
-an unfamiliar term when it first matters. Keep each paragraph about one idea.
-
-Describe behavior precisely. Replace claims such as "works everywhere" or
-"fully private" with the actual coverage or trust boundary. Preserve warnings
-and distinctions that affect a decision, including server-readable data,
-provider licences, optional features, and unsupported operations.
-
-Remove introductions that repeat the heading, conclusions that repeat the
-paragraph, decorative emphasis, and accounts of how the documentation was
-written. Use bold for visible UI labels or a warning that needs emphasis.
-Avoid making every list item a bold label followed by a colon.
-
-## Links and presentation
-
-Give each article a descriptive frontmatter `title` and `description`. A short
-page needs fewer headings than a contract reference. Use admonitions for a
-specific caution or prerequisite, close to the action they affect.
-
-Use relative Markdown links between articles. For source files outside the
-published article tree, link to the file on GitHub rather than a relative path
-that the site cannot serve. Keep existing paths when reorganizing the sidebar. If you rename a heading, update inbound links or
-retain an explicit heading ID with the MDX comment syntax used by this site:
+Use relative Markdown links. Give each article a short `title` and `description`. Order it in `docs/sidebars.ts` without changing the URL just to move it in the menu. If you merge pages, update incoming links in the repository and register the former path in `docs/scripts/redirects.mjs`. Preserve a linked heading with an explicit ID.
 
 ```markdown
-## Configure the provider {/* #provider-configuration */}
+## Choose a geocoder {/* #provider-configuration */}
 ```
 
-The sidebar is defined in `docs/sidebars.ts`; add a new page to its appropriate
-group. Reorganizing navigation does not require moving source files. Images
-belong in `docs/static/img/` and need useful alternative text. Diagrams should
-explain a relationship that would be harder to follow in prose. Keep each
-diagram focused, supply Mermaid `accTitle` and `accDescr` text for assistive
-technology, and inspect its labels at a narrow width. Wrap a wide diagram in a focusable `docs-diagram` region, give it an accessible
-label, and set `--diagram-min-width` to a width where its labels remain readable.
-The region supports horizontal keyboard scrolling; see the
-[architecture examples](./architecture.md#runtime-topology).
+Include useful alternative text for images. Use Mermaid for relationships that are hard to describe in prose. Provide `accTitle` and `accDescr` and put wide diagrams in a focusable, labeled `docs-diagram` region. See [the request path](../overview/how-it-works.md#a-deployment-at-a-glance).
 
 ## Verify a change
 
-From the repository root, install both locked dependency sets:
+From the repository root, install both locked workspaces, format the changed Markdown and check the production site. Substitute your own file in the formatting command.
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm -C docs install --frozen-lockfile
-```
-
-Check only the Markdown files you changed with the root Prettier installation,
-then check and build the site:
-
-```bash
 pnpm exec prettier --check docs/docs/developer/documentation.md
+pnpm -C docs directory --check
 pnpm -C docs typecheck
 pnpm -C docs build
 pnpm -C docs serve --host 127.0.0.1 --port 3005 --no-open
 ```
 
-Open `http://127.0.0.1:3005`. Inspect changed navigation, tables, code blocks,
-and diagrams. For presentation changes, check a narrow screen and both light
-and dark themes. The production build rejects broken internal links and
-anchors; it cannot prove that a command works or a privacy claim matches the
-implementation.
-
-Compare technical claims with the code that owns them: CLI help and command
-definitions, service manifests, environment examples, exported types, runtime
-guards, and workflow jobs. Run an example in a disposable environment when its
-behavior matters. Report checks that could not be performed, particularly
-database restores, deployment rehearsals, live provider calls, or native-device
-steps. Documentation changes usually need formatting and a docs build; use the
-[contribution quality bar](https://github.com/OpenMapX/openmapx/blob/main/CONTRIBUTING.md#quality-bar)
-for changes that also affect code or tooling.
+Open `http://127.0.0.1:3005`. Test navigation from a fresh page, keyboard search and incoming links. Check narrow screens, both themes, tables and code. The build rejects broken internal links and anchors. Test examples against the owning code or a disposable environment. Report which commands, devices or recovery steps you could only review statically. Follow the [quality bar](https://github.com/OpenMapX/openmapx/blob/main/CONTRIBUTING.md#quality-bar) before pushing.
