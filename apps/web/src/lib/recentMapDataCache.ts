@@ -1,7 +1,8 @@
 "use client";
 
-import { CACHE_STORAGE_NAMES, configureOfflineQueryRetention, STORAGE_KEYS } from "@openmapx/core";
+import { configureOfflineQueryRetention, STORAGE_KEYS } from "@openmapx/core";
 import { idbDelete, idbGet } from "./idbStore";
+import { clearRecentMapExpirations, RECENT_MAP_DATA_CACHE_NAMES } from "./recentMapExpirations";
 import { localStorageAdapter } from "./storage";
 import { canRememberDirections } from "./swCaches";
 
@@ -13,16 +14,6 @@ export const QUERY_CACHE_KEY = STORAGE_KEYS.queryCache.key;
  */
 export const QUERY_CACHE_SCHEMA_VERSION = 2;
 export const QUERY_CACHE_BUSTER = String(QUERY_CACHE_SCHEMA_VERSION);
-
-export const RECENT_MAP_DATA_CACHE_NAMES = [
-  CACHE_STORAGE_NAMES.apiGeodata,
-  CACHE_STORAGE_NAMES.apiCategorySearch,
-  CACHE_STORAGE_NAMES.apiAutocomplete,
-  CACHE_STORAGE_NAMES.apiWeather,
-  CACHE_STORAGE_NAMES.apiPhotos,
-  CACHE_STORAGE_NAMES.apiLandmarkCells,
-  CACHE_STORAGE_NAMES.apiLandmarkModels,
-] as const;
 
 const RECENT_MAP_DATA_QUERY_KEY_ROOTS = new Set([
   "place",
@@ -109,12 +100,7 @@ async function postRecentMapDataCachePreference(enabled: boolean, clear = false)
       .catch(() => {});
     if (clear) {
       // A previous worker may have left URL timestamps even after unregistration.
-      const { CacheExpiration } = await import("serwist");
-      await Promise.all(
-        RECENT_MAP_DATA_CACHE_NAMES.map((name) =>
-          new CacheExpiration(name, { maxEntries: 1 }).delete(),
-        ),
-      );
+      await clearRecentMapExpirations();
     }
     return;
   }

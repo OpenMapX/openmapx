@@ -14,7 +14,6 @@
 import { CACHE_STORAGE_NAMES } from "@openmapx/core/storage-keys";
 import { defaultCache } from "@serwist/next/worker";
 import {
-  CacheExpiration,
   CacheFirst,
   ExpirationPlugin,
   NetworkFirst,
@@ -25,6 +24,7 @@ import {
   StaleWhileRevalidate,
   type Strategy,
 } from "serwist";
+import { clearRecentMapExpirations, RECENT_MAP_DATA_CACHE_NAMES } from "./lib/recentMapExpirations";
 import { createNavigationRuntimeRoute } from "./lib/serviceWorkerNavigation";
 import {
   APP_SHELL_CACHE_PREFIX,
@@ -83,15 +83,6 @@ const MAPLIBRE_RUNTIME_ASSETS = [
 ] as const;
 const OPTIONAL_BUNDLED_MAP_ASSETS = ["/styles/sprite@2x.json", "/styles/sprite@2x.png"] as const;
 const APP_SHELL_URLS = [OFFLINE_URL, "/manifest.webmanifest", ...BUNDLED_MAP_ASSETS];
-const RECENT_MAP_DATA_CACHE_NAMES = [
-  CACHE_STORAGE_NAMES.apiGeodata,
-  CACHE_STORAGE_NAMES.apiCategorySearch,
-  CACHE_STORAGE_NAMES.apiAutocomplete,
-  CACHE_STORAGE_NAMES.apiWeather,
-  CACHE_STORAGE_NAMES.apiPhotos,
-  CACHE_STORAGE_NAMES.apiLandmarkCells,
-  CACHE_STORAGE_NAMES.apiLandmarkModels,
-] as const;
 
 /** Keep only responses the server allows to be stored (`no-store` answers stay out). */
 const storableOnly = {
@@ -127,12 +118,10 @@ function writeRecentMapDataCachePreference(enabled: boolean, clear: boolean): Pr
     if (!enabled) await caches.delete(RECENT_MAP_DATA_CACHE_PREFERENCE_CACHE);
     if (clear || !enabled) {
       await Promise.allSettled(pendingWrites);
-      await Promise.all(
-        RECENT_MAP_DATA_CACHE_NAMES.flatMap((name) => [
-          caches.delete(name),
-          new CacheExpiration(name, { maxEntries: 1 }).delete(),
-        ]),
-      );
+      await Promise.all([
+        clearRecentMapExpirations(),
+        ...RECENT_MAP_DATA_CACHE_NAMES.map((name) => caches.delete(name)),
+      ]);
     }
     if (enabled) {
       const cache = await caches.open(RECENT_MAP_DATA_CACHE_PREFERENCE_CACHE);

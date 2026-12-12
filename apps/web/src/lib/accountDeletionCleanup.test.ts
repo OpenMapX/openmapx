@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import "fake-indexeddb/auto";
-import { CACHE_STORAGE_NAMES, configureStorage, STORAGE_KEYS } from "@openmapx/core";
+import { configureStorage, STORAGE_KEYS } from "@openmapx/core";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
 import { clearPrivateDeviceData, deleteExtensionDatabases } from "./accountDeletionCleanup";
@@ -119,8 +119,7 @@ function fakeFactory({ databases }: { databases: { name: string }[] | undefined 
     open: backing.open.bind(backing),
     deleted,
     deleteDatabase(name: string) {
-      // Serwist removes its legacy per-cache database during schema creation.
-      if (name !== CACHE_STORAGE_NAMES.apiGeodata) deleted.push(name);
+      deleted.push(name);
       return backing.deleteDatabase(name);
     },
     ...(databases ? { databases: async () => databases } : {}),

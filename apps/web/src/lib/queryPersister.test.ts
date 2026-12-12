@@ -184,6 +184,8 @@ it.each(["clear", "delete account"])(
     try {
       const metadata = new CacheExpiration(CACHE_STORAGE_NAMES.apiGeodata, { maxAgeSeconds: 3600 });
       const url = "https://example.test/geocode?q=private";
+      const unrelated = new CacheExpiration(CACHE_STORAGE_NAMES.mapTiles, { maxAgeSeconds: 3600 });
+      await unrelated.updateTimestamp(url);
       await metadata.updateTimestamp(url);
       expect(await metadata.isURLExpired(url)).toBe(false);
       if (action === "clear") await clearRecentMapDataCache();
@@ -197,6 +199,7 @@ it.each(["clear", "delete account"])(
           }),
         ).toEqual({ failures: 0 });
       expect(await metadata.isURLExpired(url)).toBe(true);
+      expect(await unrelated.isURLExpired(url)).toBe(false);
     } finally {
       if (previous) Object.defineProperty(navigator, "serviceWorker", previous);
       else Reflect.deleteProperty(navigator, "serviceWorker");

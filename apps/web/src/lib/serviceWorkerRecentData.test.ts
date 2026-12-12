@@ -1,7 +1,10 @@
 import "fake-indexeddb/auto";
 import { CACHE_STORAGE_NAMES } from "@openmapx/core/storage-keys";
+import { IDBFactory } from "fake-indexeddb";
 import { CacheExpiration, StaleWhileRevalidate } from "serwist";
 import { afterEach, expect, it, vi } from "vitest";
+import { clearPrivateDeviceData } from "./accountDeletionCleanup";
+import { clearRecentMapDataCache } from "./recentMapDataCache";
 
 const worker = vi.hoisted(() => ({
   routes: [] as {
@@ -23,12 +26,59 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-it.each([true, false])(
-  "drains delayed revalidation before clearing (enabled %s)",
-  async (enabled) => {
+function abortAfterLastCursorResult() {
+  const open = IDBIndex.prototype.openCursor;
+  vi.spyOn(IDBIndex.prototype, "openCursor").mockImplementation(function (this: IDBIndex, ...args) {
+    const request = open.apply(this, args);
+    let sawEntry = false;
+    request.addEventListener("success", () => {
+      if (request.result) sawEntry = true;
+      else if (sawEntry) this.objectStore.transaction.abort();
+    });
+    return request;
+  });
+}
+
+it("leaves a missing expiration database for Serwist to create", async () => {
+  const factory = new IDBFactory();
+  vi.stubGlobal("indexedDB", factory);
+  await clearRecentMapDataCache();
+  expect(await factory.databases()).not.toContainEqual(
+    expect.objectContaining({ name: "serwist-expiration" }),
+  );
+});
+
+it.each(["clear", "delete account"])(
+  "reports a late expiration abort without a worker on %s",
+  async (action) => {
+    const metadata = new CacheExpiration(CACHE_STORAGE_NAMES.apiGeodata, { maxAgeSeconds: 3600 });
+    const url = "https://example.test/geocode?q=private";
+    await metadata.updateTimestamp(url);
+    abortAfterLastCursorResult();
+    if (action === "clear") await expect(clearRecentMapDataCache()).rejects.toThrow();
+    else {
+      const result = await clearPrivateDeviceData({
+        queryClient: { clear: vi.fn() },
+        clearIdb: async () => {},
+        clearOfflinePackages: async () => {},
+        clearExtensionDatabases: async () => {},
+      });
+      expect(result.failures).toBe(1);
+    }
+    expect(await metadata.isURLExpired(url)).toBe(false);
+  },
+);
+
+it.each([
+  { enabled: true, abort: false },
+  { enabled: false, abort: false },
+  { enabled: false, abort: true },
+])(
+  "drains delayed revalidation and reports committed cleanup (enabled $enabled, abort $abort)",
+  async ({ enabled, abort }) => {
     vi.stubGlobal("__SW_BUILD_ID__", "test");
     vi.stubGlobal("__MAPLIBRE_VERSION__", "test");
-    const entries = new Set<string>();
+    const entries = new Set<string>([CACHE_STORAGE_NAMES.apiCategorySearch]);
     let resolveRead!: (response: Response) => void;
     const pendingRead = new Promise<Response>((resolve) => {
       resolveRead = resolve;
@@ -87,13 +137,14 @@ it.each([true, false])(
       done,
     ]);
     expect(await (await route?.handler({ request }))?.text()).toBe("cached");
+    if (abort) abortAfterLastCursorResult();
     const clearing = send(enabled, true);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(reply).not.toHaveBeenCalled();
     release();
     await clearing;
-    expect(await metadata.isURLExpired(url)).toBe(true);
+    expect(await metadata.isURLExpired(url)).toBe(!abort);
     expect(entries.size).toBe(0);
-    expect(reply).toHaveBeenCalledWith({ ok: true });
+    expect(reply).toHaveBeenCalledWith({ ok: !abort });
   },
 );
