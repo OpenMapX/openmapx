@@ -12,6 +12,11 @@ on:
         required: false
         type: string
         default: ""
+      acceptance_sha256:
+        description: Trusted lowercase SHA-256 of openmapx-acceptance.mjs (required for a direct manifest URL)
+        required: false
+        type: string
+        default: ""
       store_extension_settings:
         description: Space-separated key=value settings for the store-extension case (defaults to instanceId=smoke.example.org, which suits extensions with an instanceId setting; other extensions need this input)
         required: false
@@ -76,5 +81,6 @@ jobs:
           INSTALL_SMOKE_LIFECYCLE_EXTENSION: ""
           INSTALL_SMOKE_OPERATIONS: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '' }}
           INSTALL_SMOKE_STORE_EXTENSION: ${{ github.event_name == 'schedule' && 'openconditions' || github.event_name == 'workflow_dispatch' && inputs.store_extension || '' }}
+          INSTALL_SMOKE_ACCEPTANCE_SHA256: ${{ inputs.acceptance_sha256 }}
           INSTALL_SMOKE_STORE_EXTENSION_SETTINGS: ${{ inputs.store_extension_settings || 'instanceId=smoke.example.org' }}
         run: bash scripts/ci/install-smoke.sh

@@ -511,15 +511,10 @@ assert_adopted_configuration() {
 # as its own database role.
 rehearsal_install_extension() {
   step "Collect the settings of $rehearsal_extension"
-  local manifest_url acceptance_url program output line key value index=0 seen=" "
+  local program output line key value index=0 seen=" "
   local pairs=("instanceId=rehearsal.example.org") args=()
-  manifest_url="$(resolve_store_extension_manifest_url "$rehearsal_extension")"
-  acceptance_url="$(acceptance_url_for_manifest "$manifest_url")"
   program="$work/acceptance/openmapx-acceptance.mjs"
-  mkdir -p "$work/acceptance"
-  curl --silent --show-error --fail --location --proto '=https' --proto-redir '=https' \
-    --max-filesize 5000000 --max-time 120 --output "$program" "$acceptance_url" ||
-    fail "could not download the acceptance program of $rehearsal_extension"
+  download_acceptance_program "$rehearsal_extension" "$program"
   output="$(node "$program" --settings)" || fail "the acceptance program printed no settings"
   while IFS= read -r line; do
     line="${line%$'\r'}"
@@ -701,7 +696,7 @@ rehearsal_destroy_old_instance() {
 
   step "Destroy the old instance"
   stop_registry_forwarder
-  reset_project
+  reset_compose_project
   sudo -n rm -rf -- "$old_dir"
   [[ -z "$(project_containers)" ]] || fail "containers of the old instance are left"
 
@@ -1008,7 +1003,7 @@ rehearsal_exit() {
   stop_registry_forwarder
   stop_loopback_registry
   docker rm --force "$registry_name" "$minio_name" >/dev/null 2>&1 || true
-  reset_project
+  reset_compose_project
   sudo -n rm -rf -- "$old_dir" "$new_dir" "$old_launcher" "$new_launcher" 2>/dev/null || true
   sudo -n userdel "$old_user" >/dev/null 2>&1 || true
   [[ -z "$work" ]] || rm -rf "$work"
@@ -1029,8 +1024,7 @@ rehearsal_main() {
     fail "RESTORE_REHEARSAL_EXTENSION_ROLE and RESTORE_REHEARSAL_EXTENSION_SCHEMA must be plain identifiers"
   docker info >/dev/null 2>&1 || fail "the Docker daemon is not reachable"
   sudo -n true || fail "password-less sudo is required"
-  [[ ! -e "$env_file" ]] || fail "$env_file already exists; this rehearsal only runs on a fresh checkout"
-  [[ -z "$(project_containers)" ]] || fail "the compose project '$project' already has containers"
+  require_fresh_project
   [[ ! -e "$old_dir" && ! -e "$new_dir" ]] || fail "$old_dir or $new_dir exists already"
   ! id "$old_user" >/dev/null 2>&1 || fail "the user $old_user exists already"
   [[ "$(id -u)" != "$old_uid" ]] || fail "this user has the old instance's uid $old_uid"

@@ -79,3 +79,45 @@ export function incompatibleRequirements(
   }
   return found;
 }
+
+/**
+ * Why this release cannot run an installed integration, or null when it can.
+ * Passed as it is to the integration loader's compatibility resolver. The web
+ * protocol is compared only for an integration that ships web code; one that
+ * states no protocol needs one this release cannot satisfy.
+ */
+export function integrationIncompatibility(manifest: IntegrationProtocols): Incompatibility | null {
+  return incompatibleRequirements([integrationRequirement(manifest)])[0] ?? null;
+}
+
+export interface IntegrationProtocols {
+  id: string;
+  platform?: string;
+  webPlatform?: string;
+  frontend?: { entry?: string };
+}
+
+export function integrationRequirement(manifest: IntegrationProtocols): ComponentRequirement {
+  return {
+    kind: "integration",
+    id: manifest.id,
+    platform: manifest.platform ?? "",
+    ...(manifest.frontend?.entry ? { webPlatform: manifest.webPlatform ?? "" } : {}),
+  };
+}
+
+/**
+ * What an extension's own `extension.json` requires: its `platform`, and its
+ * `webPlatform` only when it declares one. A manifest that states no platform
+ * requires one no release provides.
+ */
+export function extensionManifestRequirement(id: string, manifest: unknown): ComponentRequirement {
+  const declared =
+    manifest && typeof manifest === "object" ? (manifest as Record<string, unknown>) : {};
+  return {
+    kind: "extension",
+    id,
+    platform: typeof declared.platform === "string" ? declared.platform : "",
+    ...(typeof declared.webPlatform === "string" ? { webPlatform: declared.webPlatform } : {}),
+  };
+}

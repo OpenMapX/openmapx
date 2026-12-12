@@ -24,6 +24,9 @@ const REQUIRED_DOCKERIGNORE_RULES = [
   "apps/mobile/android/",
   "apps/mobile/.expo/",
   "apps/mobile/.gradle/",
+  "infra/docker/data",
+  "infra/docker/control-private/",
+  "infra/docker/overrides",
   "infra/docker/state/",
   "infra/docker/backups/",
   "infra/docker/.maintenance/",
@@ -176,6 +179,18 @@ describe("Docker build-context secret policy", () => {
 
 describe("Docker ignore policies, whatever builds them", () => {
   const complete = [...REQUIRED_DOCKERIGNORE_RULES, ...RETAINED_RULES, "scratch/"];
+  it.each([
+    "infra/docker/overrides/services/traefik/config/dynamic/auth.yml",
+    "infra/docker/state/ops-agent/leases.json",
+    "infra/docker/backups/nightly/archive.tar",
+    "infra/docker/backups/custom/part-*",
+    "**/state/**/private.*",
+  ])("rejects private exceptions on a clean checkout: %s", (pattern) => {
+    configureSyntheticRepository();
+    write("Dockerfile.dockerignore", [...complete, `!${pattern}`].join("\n"));
+    expect(violations().join("\n")).toContain("Dockerfile.dockerignore");
+  });
+
   const withoutKeyRule = complete.filter((rule) => rule !== "**/*.key");
 
   /** A repository with a complete root policy and no workflow or Dockerfile. */
