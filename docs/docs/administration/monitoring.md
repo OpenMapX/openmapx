@@ -990,8 +990,8 @@ The server writes the trail independently of the client. Its operational limits 
 The **Jobs** tab lists running and recently finished background operations with their logs.
 Only queued and running application jobs can offer cancellation. An extension
 install with an unfinished rollback requires recovery instead. An integration
-reload can be cancelled only while queued. Once it starts, cancellation
-returns HTTP 409. At startup or after an abandoned claim expires, the API
+reload can be cancelled only while queued. When it starts, live Activity
+receives a new snapshot with `cancelable: false`. Cancellation returns HTTP 409. At startup or after an abandoned claim expires, the API
 marks the reload interrupted without replaying it.
 A successful cancellation request records intent. A running job can remain
 `cancel_pending` until the API confirms its operations have stopped. A direct

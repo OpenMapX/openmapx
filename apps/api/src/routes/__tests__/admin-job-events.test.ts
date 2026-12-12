@@ -91,6 +91,51 @@ beforeEach(() => {
 });
 
 describe("GET /admin/jobs/:id/events", () => {
+  it.each(["live", "reconnect"])(
+    "sends a non-cancelable snapshot when a reload starts (%s)",
+    async (mode) => {
+      const id = nextJobId();
+      const startedAt = "2026-09-06T08:01:00.000Z";
+      const running = { type: "status" as const, status: "running" as const, startedAt };
+      const queued = jobRow({
+        id,
+        type: "integration.reload",
+        status: "queued",
+        startedAt: null,
+        progress: 0,
+        payload: {},
+      });
+      const active = { ...queued, status: "running", startedAt, cancelable: false };
+      if (mode === "reconnect") {
+        jobEventBus.publish(id, { type: "status", status: "queued" });
+        jobEventBus.publish(id, running);
+        mockGetActivityJob.mockResolvedValue(active);
+      } else mockGetActivityJob.mockResolvedValue(queued);
+      const timer = setTimeout(() => {
+        if (mode === "live") jobEventBus.publish(id, running);
+        jobEventBus.publish(id, logEvent(0));
+        jobEventBus.publish(id, { type: "status", status: "succeeded" });
+      }, 30);
+      try {
+        const response = await app.inject({
+          url: `/admin/jobs/${id}/events`,
+          ...(mode === "reconnect" ? { headers: { "last-event-id": "1" } } : {}),
+        });
+        const frames = parseSse(response.body);
+        if (mode === "live")
+          expect(frames.shift()).toMatchObject({ event: "snapshot", data: { job: queued } });
+        expect(frames[0]).toMatchObject({
+          id: mode === "live" ? 1 : 2,
+          event: "snapshot",
+          data: { job: active },
+        });
+        expect(frames.slice(1).map((frame) => frame.event)).toEqual(["log", "status", "end"]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  );
+
   it.each(["snapshot", "live", "replay"])(
     "observes cancel_pending via %s until terminal completion",
     async (mode) => {

@@ -210,8 +210,9 @@ deadline lies ahead.
 
 **Activity.** Cancellation before admission now closes direct stops, restarts
 (including core services) and data operations. Bulk stops and restarts can
-also be cancelled before the first service reservation. A running integration reload
-refuses cancellation with HTTP 409. Abandoned reloads end as interrupted
+also be cancelled before the first service reservation. Live Activity removes
+the cancellation option when an integration reload starts. Requests to cancel
+a running reload return HTTP 409. Abandoned reloads end as interrupted
 without replay. Recovered bulk stops and restarts require a successful receipt
 for each requested service. A late cancellation preserves the failed batch’s
 completed, failed and remaining service IDs. Check the remaining services before
