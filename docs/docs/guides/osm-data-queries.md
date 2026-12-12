@@ -200,20 +200,29 @@ tshark -n -l -i any -f 'tcp dst port 8080' -d tcp.port==8080,http \
   -T fields -e http.request.method -e http.request.uri -e http.host
 ```
 
-Run the application query in another terminal with your instance URL.
+The fallback warning is logged at `warn`, so make sure the API's `LOG_LEVEL`
+is `warn` or more verbose. In a second terminal, follow new API log lines
+before you send the query:
+
+```bash
+openmapx services logs api --tail 0 --follow
+```
+
+Then run the application query in a third terminal with your instance URL.
 
 ```bash
 curl -fsS https://maps.example.org/api/integrations/routing/navigation/landmarks \
   -H 'Content-Type: application/json' --data '{"points":[{"lat":52.5203,"lon":13.4051}]}' |
   jq -e '.results[0] | (.unavailable != true) and (.candidates | type == "array")'
-openmapx services logs api --tail 100
 ```
 
 Require all three signals together. TShark shows `POST /api/interpreter` on
-`openmapx-regol-server:8080`, jq prints `true`, and the API logs show no
-`osm query fell back` for the request. A cached answer can pass the jq check
-without reaching either engine. If there is no matching POST, retry with a
-different point and check the API selection.
+`openmapx-regol-server:8080`, jq prints `true`, and the followed API log shows
+no `osm query fell back` line while the query runs. Any fallback line means
+regol did not answer, even if jq passed because Overpass did. If you scrape
+metrics, `openmapx_osm_query_fallback_total` must not change during the check.
+A cached answer can pass the jq check without reaching either engine. If there
+is no matching POST, retry with a different point and check the API selection.
 
 ## Enabling Overpass
 
