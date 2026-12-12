@@ -75,8 +75,8 @@ openmapx-ext lint .
 openmapx-ext lint . --backend-entry src/backend/index.ts --strict
 ```
 
-- Checks the backend module graph for raw `fetch`, credentialed `fetchJson`, null-island defaults (`provider-http`), and direct `cache.set` calls outside `captureCacheWriter` / `withCache` (`cache-write`).
-- Checks TypeScript source files under `src/` for deprecated SDK imports and member references (`deprecated-api`, warnings by default or errors with `--strict`).
+- Checks the backend module graph for raw `fetch`, direct HTTP library imports, credentialed `fetchJson`, null-island defaults (`provider-http`), and direct `cache.set` calls outside `captureCacheWriter` / `withCache` (`cache-write`).
+- Checks TypeScript and JSX source files under `src/` for deprecated SDK imports and member references (`deprecated-api`, warnings by default or errors with `--strict`). With no backend entry, only SDK deprecation checks apply.
 - Documented exceptions live in `openmapx-lint.json` at the project root, keyed by `providerHttp` (`raw-fetch`, `credentialed-fetch-json`, `null-island`) and `cacheWrites`, each with a positive integer `count` and a non-empty `reason`. Stale or mismatched exception counts fail the lint run.
 
 ### build

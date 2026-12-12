@@ -837,7 +837,7 @@ async function consumeSafeFetchResponse<T>(
       signal: operationSignal,
       cancelBody: () => cancelUnconsumedBody(operationDeadlineAt),
       openBodyReader: () => {
-        if (!response?.body) throw new Error(`Empty response body for ${finalUrl}`);
+        if (!response?.body) throw new Error(`Empty response body from ${finalHostname}`);
         if (reader) throw new Error("Response body reader already acquired");
         reader = response.body.getReader();
         return reader;
@@ -1011,7 +1011,7 @@ export async function safeFetchJsonResponse<T = unknown>(
           (!accepted.includes(contentType) &&
             !acceptedSubstrings.some((value) => contentType.includes(value)))
         ) {
-          throw new Error(`Unexpected response content type for ${finalUrl}`);
+          throw new Error(`Unexpected response content type from ${new URL(finalUrl).hostname}`);
         }
       }
 
@@ -1056,7 +1056,7 @@ export async function safeFetchJsonResponse<T = unknown>(
           finalUrl,
         };
       } catch {
-        throw new Error(`Invalid JSON response from ${finalUrl}`);
+        throw new Error(`Invalid JSON response from ${new URL(finalUrl).hostname}`);
       }
     },
   );

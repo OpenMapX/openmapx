@@ -3052,7 +3052,7 @@ function buildArtifactLicenses(
   try {
     notices = scanLicenses({
       rootPackageJsonPaths: [pkgJsonPath],
-      skipNamePrefixes: ["@openmapx/"],
+      skipSubtreeNamePrefixes: ["@openmapx/"],
       includeLocalPackages: true,
     });
   } catch (err) {

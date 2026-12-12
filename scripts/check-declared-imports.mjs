@@ -4,6 +4,7 @@ import { builtinModules } from "node:module";
 import { join, posix, resolve } from "node:path";
 import ts from "typescript";
 import {
+  bundledWorkspaceInputs,
   lockfileDocuments,
   publicPackages,
   resolveDependencyTree,
@@ -215,7 +216,8 @@ function subpathImportTargets(manifest, specifier) {
  * In a public package's own directory any installed dependency is accepted,
  * because its whole importer is part of the tree. In a workspace package the
  * CLI bundles, runtime imports must be production or optional dependencies, or
- * peers provided by a devDependency (which the tree follows).
+ * peers provided by a devDependency, or workspace inputs the linked public
+ * package itself bundles. The release tree follows each of these.
  */
 export function declaredImportViolations({
   cwd = process.cwd(),
@@ -351,6 +353,7 @@ export function declaredImportViolations({
     const production = new Set([
       ...names("dependencies"),
       ...names("optionalDependencies"),
+      ...bundledWorkspaceInputs(items, directory, manifest),
       ...[...peers].filter((name) => development.has(name)),
     ]);
     const checkPackage = (where, specifier, typeOnly) => {

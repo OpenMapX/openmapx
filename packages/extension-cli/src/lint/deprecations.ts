@@ -66,7 +66,7 @@ export function formatDeprecationMessage(use: DeprecatedUse): string {
   return `${use.symbol} is deprecated since ${since}; it can be removed from ${removableFrom}, not before ${removableAfter}. ${note}`;
 }
 
-export function listSrcTypeScriptFiles(absSource: string): string[] {
+export function listSdkSources(absSource: string): string[] {
   const srcDir = join(absSource, "src");
   if (!existsSync(srcDir)) return [];
   const results: string[] = [];
@@ -77,7 +77,7 @@ export function listSrcTypeScriptFiles(absSource: string): string[] {
         if (!SKIPPED_DIRS.has(entry.name)) walk(fullPath);
       } else if (
         entry.isFile() &&
-        (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) &&
+        /\.(?:tsx?|jsx)$/.test(entry.name) &&
         !entry.name.endsWith(".d.ts")
       ) {
         results.push(toPosixPath(relative(absSource, fullPath)));
@@ -465,7 +465,7 @@ export function findDeprecatedUse(options: {
       };
       const parsed = ts.getParsedCommandLineOfConfigFile(
         tsconfigPath,
-        { noEmit: true, skipLibCheck: true },
+        { noEmit: true, skipLibCheck: true, allowJs: true },
         parseConfigHost,
       );
       if (parsed) {

@@ -140,7 +140,7 @@ function assertRedirectAllowed(
   }
 
   if (options.validateRedirectUrl && !options.validateRedirectUrl(nextUrl, previousUrl)) {
-    throw new Error(`Redirect target rejected: ${nextUrl.toString()}`);
+    throw new Error(`Redirect target rejected: ${nextUrl.hostname}`);
   }
 }
 
@@ -357,7 +357,7 @@ export async function fetchWithRedirects(
       nextUrl = new URL(location, currentUrl);
       assertRedirectAllowed(nextUrl, previousUrl, currentInit);
       if (i === maxRedirects) {
-        throw new Error(`Too many redirects while fetching ${currentUrl}`);
+        throw new Error(`Too many redirects while fetching from ${previousUrl.hostname}`);
       }
     } catch (error) {
       await releaseRedirectResponse(
@@ -378,5 +378,5 @@ export async function fetchWithRedirects(
     currentInit = nextRequestInit(currentInit, response);
   }
 
-  throw new Error(`Too many redirects while fetching ${currentUrl}`);
+  throw new Error(`Too many redirects while fetching from ${new URL(currentUrl).hostname}`);
 }

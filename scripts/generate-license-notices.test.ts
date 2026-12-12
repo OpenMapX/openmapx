@@ -46,6 +46,8 @@ it("generates the data-manager dependency and Foursquare data-source license not
     );
     expect(glyphComposite?.licenseText).toContain("BSD 2-Clause License");
     expect(protocolBuffers).toBeDefined();
+    expect(payload.notices.some(({ name }) => name === "@simplewebauthn/browser")).toBe(true);
+    expect(payload.notices.some(({ name }) => name === "@better-auth/passkey")).toBe(false);
     const foursquare = payload.notices.find((notice) => notice.name === "Foursquare OS Places");
 
     expect(foursquare).toEqual(

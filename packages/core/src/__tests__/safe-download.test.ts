@@ -447,7 +447,7 @@ describe("safeFetchStatus", () => {
     expect(undiciFetchMock).toHaveBeenCalledOnce();
   });
 
-  it("reports a canonical URL after exhausting redirects", async () => {
+  it("reports only the host after exhausting redirects with an encoded query key", async () => {
     lookupMock.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
     stubFetchSequence(
       makeResponse({
@@ -464,7 +464,7 @@ describe("safeFetchStatus", () => {
       safeFetchStatus("https://status.test/health?appid=fixture'secret", {
         maxRedirects: 1,
       }),
-    ).rejects.toThrow("fixture%27secret");
+    ).rejects.toThrow(/^Too many redirects while fetching from status\.test$/);
   });
 
   it("blocks DNS rebinding before the connection opens", async () => {
@@ -726,6 +726,14 @@ describe("safeFetchJson", () => {
     },
   );
 
+  it("reports only the host for an empty response body", async () => {
+    lookupMock.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
+    stubFetchSequence(new Response(null));
+    await expect(safeFetchJsonResponse("https://ex.test/error?key=fixture")).rejects.toThrow(
+      /^Empty response body from ex\.test$/,
+    );
+  });
+
   it("rejects an unexpected HTML content type before buffering it", async () => {
     lookupMock.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
     stubFetchSequence(
@@ -736,7 +744,7 @@ describe("safeFetchJson", () => {
       safeFetchJsonResponse("https://ex.test/error", {
         acceptedContentTypes: ["application/json"],
       }),
-    ).rejects.toThrow(/content type/i);
+    ).rejects.toThrow(/^Unexpected response content type from ex\.test$/);
     expect(undiciLifecycle.close).toHaveBeenCalledOnce();
   });
 
@@ -767,7 +775,7 @@ describe("safeFetchJson", () => {
 
     let caught: Error | undefined;
     try {
-      await safeFetchJsonResponse("https://ex.test/me");
+      await safeFetchJsonResponse("https://ex.test/me?key=fixture");
     } catch (error) {
       caught = error as Error;
     }
@@ -777,7 +785,7 @@ describe("safeFetchJson", () => {
       retryAfterSeconds: null,
       finalUrl: "https://ex.test/me",
     });
-    expect(caught?.message).not.toMatch(/upstream diagnostic/i);
+    expect(caught?.message).not.toMatch(/upstream diagnostic|fixture|\/me/i);
   });
 
   it("reports a 429 retry delay as a typed safe HTTP error", async () => {
