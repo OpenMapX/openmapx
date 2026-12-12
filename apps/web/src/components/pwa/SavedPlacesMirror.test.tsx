@@ -300,8 +300,10 @@ describe("saved-data ownership across sessions", () => {
     client.setQueryData(["savedLists", "u1"], u1Mirror().lists);
     const view = render(tree(client));
     await flush();
+    window.history.replaceState(null, "", "/?panel=place&placeName=Home");
     auth.current = signedOut();
     await rerender(view, client);
+    expect(window.location.search).toBe("");
     expectNoSavedData(client);
     expect(storage.remove).toHaveBeenCalledWith(SAVED_PLACES_MIRROR_KEY);
     view.unmount();
@@ -371,8 +373,10 @@ describe("saved-data ownership across sessions", () => {
     await flush();
     // A pending lookup is unknown, so the offline copy is shown meanwhile.
     expect(client.getQueryData(["labeledPlaces", false])).toEqual(u1Mirror().labels);
+    window.history.replaceState(null, "", "/?panel=place&placeName=Home");
     auth.current = signedOut();
     await rerender(view, client);
+    expect(window.location.search).toBe("");
     expectNoSavedData(client);
     expect(storage.remove).toHaveBeenCalledWith(SAVED_PLACES_MIRROR_KEY);
     view.unmount();

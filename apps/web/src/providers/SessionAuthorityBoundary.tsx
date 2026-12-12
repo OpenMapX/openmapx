@@ -15,7 +15,14 @@ import {
   useSession,
   useSidebarStore,
 } from "@openmapx/core";
-import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { paramsWithoutDeepLink } from "@/lib/deepLink";
 import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
 import { useStopSearchStore } from "@/stores/stopSearchStore";
@@ -24,9 +31,16 @@ type SettledSessionAuthority = {
   authorityKey: string | null;
   data: Session | null;
   isPending: boolean;
+  markMirrorAvailable?: () => void;
 };
 
 const SessionAuthorityContext = createContext<SettledSessionAuthority | null>(null);
+
+export function useMarkMirrorAvailable() {
+  return useContext(SessionAuthorityContext)?.markMirrorAvailable;
+}
+
+const initialLookup = Symbol("initial lookup");
 
 /** A collision-free identity for one exact authenticated session. */
 function sessionAuthorityKey(session: Session | null | undefined): string | null {
@@ -50,20 +64,19 @@ export function SessionAuthorityBoundary({ children }: { children: ReactNode }) 
   const authorityKey = signedIn ? sessionAuthorityKey(session) : null;
 
   const authority = sessionOwner(state) === undefined ? undefined : authorityKey;
-  const [previousAuthority, setPreviousAuthority] = useState(() =>
-    isPending ? usePlaceStore.getState().selectionRevision : authority,
-  );
+  const [previousAuthority, setPreviousAuthority] = useState<
+    typeof authority | typeof initialLookup
+  >(isPending && !signedIn ? initialLookup : authority);
+  // A cold lookup can expose saved data before the server replies. Only then
+  // does settling it replace an existing authority instead of opening a link.
+  const markMirrorAvailable = useCallback(() => {
+    setPreviousAuthority((previous) => (previous === initialLookup ? undefined : previous));
+  }, []);
   const changing = !isPending && previousAuthority !== authority;
   useLayoutEffect(() => {
     if (!changing) return;
     setPreviousAuthority(authority);
-    // Initial resolution is not an account switch. Keep incoming links and the
-    // remembered view unless the pending tree already opened a place or route.
-    if (
-      previousAuthority === usePlaceStore.getState().selectionRevision &&
-      !useDirectionsStore.getState().isOpen
-    )
-      return;
+    if (previousAuthority === initialLookup) return;
     closeSettings();
     useSidebarStore.getState().closeAll();
     usePlaceStore.getState().setSelectedPlace(null);
@@ -90,7 +103,7 @@ export function SessionAuthorityBoundary({ children }: { children: ReactNode }) 
 
   const value: SettledSessionAuthority = signedIn
     ? { authorityKey, data: session ?? null, isPending: false }
-    : { authorityKey: null, data: null, isPending };
+    : { authorityKey: null, data: null, isPending, markMirrorAvailable };
 
   return (
     <SessionAuthorityContext.Provider key={authorityKey ?? "anonymous"} value={value}>

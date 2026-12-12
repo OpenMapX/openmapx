@@ -6,6 +6,7 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { idbDelete, idbGet, idbSet } from "@/lib/idbStore";
 import { localStorageAdapter } from "@/lib/storage";
+import { useMarkMirrorAvailable } from "@/providers/SessionAuthorityBoundary";
 
 export const SAVED_PLACES_MIRROR_KEY = STORAGE_KEYS.savedPlacesMirror.key;
 /** Version of the stored mirror record; a record of any other version is dropped. */
@@ -73,6 +74,7 @@ function dropSavedCaches(queryClient: QueryClient): Promise<void> {
 export function SavedPlacesMirror(): null {
   const queryClient = useQueryClient();
   const owner = useSavedOwner();
+  const markMirrorAvailable = useMarkMirrorAvailable();
   const prevOwnerRef = useRef<string | null | false | undefined>(undefined);
 
   useEffect(() => {
@@ -142,6 +144,7 @@ export function SavedPlacesMirror(): null {
         await dropSavedCaches(queryClient);
         return;
       }
+      if (owner === false) markMirrorAvailable?.();
       // Network results may have arrived while IndexedDB was reading. Preserve
       // current cache data before merging/seeding the older stored snapshot.
       const lists =
@@ -215,7 +218,7 @@ export function SavedPlacesMirror(): null {
       // IndexedDB copy (kept offline for the same user, dropped otherwise).
       if (owner !== null) removeSavedQueries(queryClient, owner);
     };
-  }, [queryClient, owner]);
+  }, [queryClient, owner, markMirrorAvailable]);
 
   return null;
 }

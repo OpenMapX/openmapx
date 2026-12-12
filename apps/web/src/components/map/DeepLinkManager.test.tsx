@@ -48,9 +48,13 @@ vi.mock("@/integration-api/map/MapContext", () => ({
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
-const session = vi.hoisted(() => ({ data: null as unknown, error: null as unknown }));
+const session = vi.hoisted(() => ({
+  data: null as unknown,
+  error: null as unknown,
+  isPending: false,
+}));
 vi.mock("../../../../../packages/core/src/auth/useSession", () => ({
-  useSession: () => ({ data: session.data, isPending: false, error: session.error }),
+  useSession: () => ({ data: session.data, isPending: session.isPending, error: session.error }),
 }));
 
 import { DirectionsPanelContent } from "@/components/panels/directions/DirectionsPanelContent";
@@ -703,6 +707,7 @@ describe("session map state", () => {
     writeLastMapView({ center, zoom });
   };
   afterEach(() => {
+    session.isPending = false;
     session.data = null;
     session.error = null;
     useDirectionsStore.getState().close();
@@ -711,6 +716,17 @@ describe("session map state", () => {
     useSearchStore.getState().reset();
     vi.unstubAllGlobals();
   });
+  it("keeps a shared place opened while the initial session lookup is pending", () => {
+    window.history.replaceState(null, "", `/?panel=place&${grotesquePlace}`);
+    session.isPending = true;
+    const view = render(tree());
+    expect(usePlaceStore.getState().selectedPlace?.name).toBe("Grotesque");
+    session.isPending = false;
+    view.rerender(tree());
+    expect(usePlaceStore.getState().selectedPlace?.name).toBe("Grotesque");
+    expect(window.location.search).toContain("placeName=Grotesque");
+  });
+
   it.each([
     "autocomplete",
     "empty search",
