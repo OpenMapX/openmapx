@@ -1055,8 +1055,15 @@ describe("installExtension", () => {
       sourceTrust: "community" as const,
     };
     await expect(
-      installExtension(makeCtx(), { ...opts, confirmation: undefined }),
-    ).rejects.toBeInstanceOf(ExtensionReviewRequiredError);
+      installExtension(makeCtx(), {
+        ...opts,
+        manifest: { ...opts.manifest, integrations: [INTEGRATION] },
+        confirmation: undefined,
+      }),
+    ).rejects.toThrow(/integrations: intg-one.*secret recipients: token/);
+    await expect(installExtension(makeCtx(), { ...opts, confirmation: undefined })).rejects.toThrow(
+      "secret recipients: token",
+    );
     expect(stageExtensionSettings).not.toHaveBeenCalled();
     expect(publishMock).not.toHaveBeenCalled();
     const confirmation = await confirmationFor(opts);

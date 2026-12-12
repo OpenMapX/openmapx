@@ -694,12 +694,8 @@ async function installExtensionNow(
     // changed yet; a refusal here leaves the deployment as it was.
     step = "review";
     await extensionStep(workflow, "review", opts, async () => {
-      const review = await reviewExtensionInstall(
-        opts,
-        inspections,
-        integrationInspections,
-        await readReviewState(manifest),
-      );
+      const state = await readReviewState(manifest);
+      const review = await reviewExtensionInstall(opts, inspections, integrationInspections, state);
       if (review.problems.length > 0) throw new ExtensionPreflightError(review.problems.join("; "));
       if (opts.confirmation !== undefined || !installedBefore) {
         if (opts.confirmation !== review.confirmation)
@@ -707,7 +703,7 @@ async function installExtensionNow(
             "This extension needs a fresh review and explicit confirmation",
           );
       } else if (review.changes?.reviewRequired) {
-        throw new ExtensionReviewRequiredError(review.changes);
+        throw new ExtensionReviewRequiredError(review.changes, state.secretRecipientKeys);
       }
       const supplied = opts.settings ?? [];
       const entries = new Map((manifest.config ?? []).map((entry) => [entry.key, entry]));

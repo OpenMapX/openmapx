@@ -80,7 +80,10 @@ export type ExtensionInstallChanges = NonNullable<ExtensionInstallPreview["chang
 
 const { MAX_COMMUNITY_SERVICES } = coreServices;
 
-function changesSummary(changes: ExtensionInstallChanges): string {
+function changesSummary(
+  changes: ExtensionInstallChanges,
+  secretRecipientKeys: readonly string[],
+): string {
   const code = [
     ...(changes.addedCode.backend ? ["code that runs in the API"] : []),
     ...(changes.addedCode.web ? ["code that runs in the browser"] : []),
@@ -99,8 +102,9 @@ function changesSummary(changes: ExtensionInstallChanges): string {
       ? [`integrations: ${changes.addedIntegrations.join(", ")}`]
       : []),
     ...(code.length > 0 ? [code.join(" and ")] : []),
+    ...(secretRecipientKeys.length ? [`secret recipients: ${secretRecipientKeys.join(", ")}`] : []),
   ];
-  return parts.length ? parts.join("; ") : "new secret recipients";
+  return parts.join("; ");
 }
 
 /**
@@ -120,9 +124,12 @@ function fingerprintJson(value: unknown): string {
 
 /** An update that asks for more than was approved, submitted without a fresh review. */
 export class ExtensionReviewRequiredError extends ExtensionPreflightError {
-  constructor(readonly changes: ExtensionInstallChanges) {
+  constructor(
+    readonly changes: ExtensionInstallChanges,
+    secretRecipientKeys: readonly string[],
+  ) {
     super(
-      `This update asks for more than was approved and needs a fresh review and explicit confirmation (${changesSummary(changes)})`,
+      `This update asks for more than was approved and needs a fresh review and explicit confirmation (${changesSummary(changes, secretRecipientKeys)})`,
     );
   }
 }
@@ -139,6 +146,7 @@ export interface IntegrationInspection {
 /** The instance state a review is compared against. */
 export interface ReviewState {
   installed: boolean;
+  secretRecipientKeys: string[];
   /** The manifest of the installed version; null for a first install. */
   installedManifest: ExtensionManifest | null;
   /** Whether each integration of the installed version runs code in the API or the browser. */
@@ -438,6 +446,15 @@ export async function readReviewState(manifest: ExtensionManifest): Promise<Revi
   }
   return {
     installed: installedManifest !== null,
+    secretRecipientKeys: (manifest.config ?? [])
+      .filter((setting) => {
+        if (!setting.secret) return false;
+        const previous = installedManifest?.config?.find((entry) => entry.key === setting.key);
+        if (!previous?.secret) return false;
+        const recipients = new Set(previous.targets.map(fingerprintJson));
+        return setting.targets.some((target) => !recipients.has(fingerprintJson(target)));
+      })
+      .map((setting) => setting.key),
     installedManifest,
     installedIntegrationCode,
     registered: (manifest.services ?? []).length > 0 ? getServiceRegistry().list() : [],
@@ -489,13 +506,6 @@ function reviewChanges(
   const addedRequiredSettings = settings
     .filter((setting) => setting.required && !setting.hasValue)
     .map((setting) => setting.key);
-  const addsSecretRecipient = (opts.manifest.config ?? []).some((setting) => {
-    if (!setting.secret) return false;
-    const previous = state.installedManifest?.config?.find((entry) => entry.key === setting.key);
-    if (!previous?.secret) return false;
-    const recipients = new Set(previous.targets.map(fingerprintJson));
-    return setting.targets.some((target) => !recipients.has(fingerprintJson(target)));
-  });
   const installedIntegrations = new Set(
     (state.installedManifest?.integrations ?? []).map(({ id }) => id),
   );
@@ -524,7 +534,7 @@ function reviewChanges(
       grants.some((entry) => entry.added.length > 0) ||
       addedHostPorts.length > 0 ||
       addedRequiredSettings.length > 0 ||
-      addsSecretRecipient ||
+      state.secretRecipientKeys.length > 0 ||
       addedIntegrations.length > 0 ||
       addedCode.backend ||
       addedCode.web,
