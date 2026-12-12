@@ -18,17 +18,21 @@ import { dirname } from "node:path";
 
 /** Sync a real directory, rejecting a symlink at the final path component. */
 export function fsyncDirectory(path: string): void {
-  syncDirectory(path, constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  syncAndClose(
+    openSync(
+      path,
+      constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    ),
+  );
 }
 
 /** Flush an operator-controlled directory after rename or unlink. Unlike
  * release state, backup and restore paths can be symlinks to other volumes. */
 export function fsyncTrustedDirectory(path: string): void {
-  syncDirectory(path, 0);
+  syncAndClose(openSync(path, constants.O_RDONLY | constants.O_DIRECTORY));
 }
 
-function syncDirectory(path: string, flags: number): void {
-  const descriptor = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | flags);
+function syncAndClose(descriptor: number): void {
   try {
     fsyncSync(descriptor);
   } catch (error) {
