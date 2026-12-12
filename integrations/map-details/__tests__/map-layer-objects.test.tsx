@@ -406,6 +406,53 @@ describe("objects wiring", () => {
     ]);
   });
 
+  it("keeps partial objects through failed retries and stops requesting a recovered cell", async () => {
+    render(<MapDetailsLayer />);
+    await activate();
+    const first = worker.queries.slice();
+    first[0]?.resolve(Object.assign(instances(0), { partial: true }));
+    first[1]?.resolve([]);
+    await flush();
+    const kinds = () =>
+      [...(lastSelection()?.near ?? []), ...(lastSelection()?.far ?? [])].map((s) => s.kind).sort();
+    const rebuild = async () => {
+      act(() => fake.emit("moveend"));
+      await advance(160);
+    };
+    await rebuild();
+    expect(worker.queries).toHaveLength(first.length);
+    await advance(1000);
+    expect(kinds()).toEqual(["broadleaf"]);
+    expect(worker.queries).toHaveLength(first.length);
+    await rebuild();
+    expect(worker.queries.slice(first.length).map(({ query }) => query)).toEqual([first[0]?.query]);
+    expect(kinds()).toEqual(["broadleaf"]);
+    worker.queries.at(-1)?.reject(new Error("disconnected"));
+    await flush();
+    await rebuild();
+    await rebuild();
+    expect(worker.queries).toHaveLength(first.length + 1);
+    expect(kinds()).toEqual(["broadleaf"]);
+
+    // A long outage must still allow recovery within a bounded interval.
+    for (let attempt = 0; attempt < 9; attempt++) {
+      await advance(30_000);
+      await rebuild();
+      expect(worker.queries).toHaveLength(first.length + attempt + 2);
+      worker.queries.at(-1)?.resolve(Object.assign(instances(0), { partial: true }));
+      await flush();
+    }
+    await advance(30_000);
+    await rebuild();
+    const recovered = worker.queries.length;
+    worker.queries.at(-1)?.resolve([...instances(0), ...instances(1)]);
+    await flush();
+    await advance(30_000);
+    await rebuild();
+    expect(kinds()).toEqual(["broadleaf", "lamp_arm"]);
+    expect(worker.queries).toHaveLength(recovered);
+  });
+
   it("reselects during a long move even when the cells stay the same", async () => {
     render(<MapDetailsLayer />);
     await activate();

@@ -261,6 +261,52 @@ describe("worker tile acquisition", () => {
 });
 
 describe("worker core objects", () => {
+  it.each([
+    { source: "street", streetTemplate: TEMPLATE, basemapTemplates: [] },
+    { source: "forest", streetTemplate: null, basemapTemplates: [BASEMAP] },
+    { source: "street and forest", streetTemplate: TEMPLATE, basemapTemplates: [BASEMAP] },
+  ])(
+    "returns an error when all configured sources fail ($source)",
+    async ({ streetTemplate, basemapTemplates }) => {
+      const fetchImpl = vi.fn(async () => new Response(null, { status: 503 }));
+      const core = coreWith(fetchImpl);
+      const request = { ...objects, streetTemplate, basemapTemplates };
+      expect((await core.handle(request)).response).toMatchObject({
+        error: expect.stringContaining("503"),
+      });
+      fetchImpl.mockImplementation(async () => new Response(null, { status: 404 }));
+      expect((await core.handle(request)).response).toEqual({
+        id: objects.id,
+        kind: "objects",
+        instances: [],
+      });
+      const calls = fetchImpl.mock.calls.length;
+      await core.handle(request);
+      expect(fetchImpl).toHaveBeenCalledTimes(calls);
+    },
+  );
+
+  it("retries the unavailable street source even when the forest tile was empty", async () => {
+    const street = vi.fn(async () => new Response(fixtureBytes(ALEXANDERPLATZ)));
+    street.mockRejectedValueOnce(new Error("disconnected"));
+    const fetchImpl = fakeFetch({ [STREET_URL]: street });
+    const core = coreWith(fetchImpl);
+    const request = { ...objects, basemapTemplates: [BASEMAP] };
+    expect((await core.handle(request)).response).toMatchObject({
+      kind: "objects",
+      instances: [],
+      partial: true,
+    });
+    const { response } = await core.handle(request);
+    expect(response).toMatchObject({
+      kind: "objects",
+      instances: expect.arrayContaining([expect.objectContaining({ kind: "signal" })]),
+    });
+    expect(response).not.toHaveProperty("partial");
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    expect(fetchImpl.mock.calls.at(-1)?.[0]).toBe(STREET_URL);
+  });
+
   it("serves paint and objects for one tile from a single street fetch", async () => {
     const fetchImpl = fakeFetch();
     const core = coreWith(fetchImpl);
@@ -312,7 +358,7 @@ describe("worker core objects with a failing basemap", () => {
       basemapTemplates: [BASEMAP],
       basemapMaxzoom: 14,
     });
-    expect("kind" in response && response.kind).toBe("objects");
+    expect(response).toMatchObject({ kind: "objects", partial: true });
     const instances = "kind" in response && response.kind === "objects" ? response.instances : [];
     expect(instances.reduce((sum, set) => sum + set.count, 0)).toBeGreaterThan(10);
   });

@@ -39,6 +39,32 @@ describe("inline fallback", () => {
     client.dispose();
   });
 
+  it("distinguishes partial object cells from failed and complete empty cells", async () => {
+    vi.stubGlobal("Worker", undefined);
+    let connected = false;
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL) =>
+        new Response(null, {
+          status: !connected && String(input).includes("/street/") ? 503 : 404,
+        }),
+    );
+    const client = createMapDetailsWorker();
+    const query = {
+      cellX: 1,
+      cellY: 2,
+      streetTemplate: TEMPLATE,
+      basemapTemplates: [],
+      basemapMaxzoom: 14,
+    };
+    await expect(client.objects(query)).rejects.toThrow("503");
+    const mixed = { ...query, basemapTemplates: ["https://tiles.example/{z}/{x}/{y}.pbf"] };
+    expect(await client.objects(mixed)).toHaveProperty("partial", true);
+    connected = true;
+    expect(await client.objects(mixed)).toEqual([]);
+    client.dispose();
+  });
+
   it("answers lane-highlight requests inline and null after disposal", async () => {
     vi.stubGlobal("Worker", undefined);
     vi.stubGlobal(

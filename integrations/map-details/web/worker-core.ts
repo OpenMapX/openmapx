@@ -49,7 +49,7 @@ export type WorkerRequest =
 
 export type WorkerResponse =
   | { id: number; kind: "paint"; bytes: ArrayBuffer | null }
-  | { id: number; kind: "objects"; instances: Instances[] }
+  | { id: number; kind: "objects"; instances: Instances[]; partial?: boolean }
   | { id: number; kind: "lane-highlight"; answer: LaneHighlightAnswer }
   | { id: number; error: string };
 
@@ -256,11 +256,10 @@ export function createWorkerCore(fetchImpl: typeof fetch): WorkerCore {
       request.basemapMaxzoom,
     ].join("|");
     const cached = cells.get(key);
-    if (cached) return cached;
+    if (cached) return { instances: cached, partial: false };
     const cell = { x: request.cellX, y: request.cellY };
     // Forests and street objects come from different servers: one failing must not hide the other.
     const forest = async (): Promise<Instances[]> => {
-      if (request.basemapTemplates.length === 0) return [];
       const z = Math.max(0, Math.min(16, Math.floor(request.basemapMaxzoom)));
       const shift = 2 ** (16 - z);
       const bx = Math.floor(cell.x / shift);
@@ -272,27 +271,26 @@ export function createWorkerCore(fetchImpl: typeof fetch): WorkerCore {
       signal.throwIfAborted();
       return basemap ? plantForest(basemap, { z, x: bx, y: by }, cell) : [];
     };
-    const street = async (): Promise<Instances[]> => {
-      if (!request.streetTemplate) return [];
-      const tile = await decodedTile(
-        expand(request.streetTemplate, 16, cell.x, cell.y),
-        STREET_LAYERS,
-        signal,
-      );
+    const street = async (template: string): Promise<Instances[]> => {
+      const tile = await decodedTile(expand(template, 16, cell.x, cell.y), STREET_LAYERS, signal);
       signal.throwIfAborted();
       const [lng, lat] = tileCentre(16, cell.x, cell.y);
       return tile ? streetObjects(tile, cell, isLeftHandTraffic(lng, lat)) : [];
     };
-    const parts = await Promise.allSettled([forest(), street()]);
+    // A disabled source cannot turn a failed request into an empty success.
+    const sources: Promise<Instances[]>[] = [];
+    if (request.basemapTemplates.length) sources.push(forest());
+    if (request.streetTemplate) sources.push(street(request.streetTemplate));
+    const parts = await Promise.allSettled(sources);
     signal.throwIfAborted();
     const failed = parts.filter((part) => part.status === "rejected");
-    if (failed.length === parts.length) throw (failed[0] as PromiseRejectedResult).reason;
+    if (failed[0] && failed.length === parts.length) throw failed[0].reason;
     // A partial cell is drawn but not kept, so the failed part is asked for again later.
     const instances = mergeInstances(
       parts.flatMap((part) => (part.status === "fulfilled" ? part.value : [])),
     );
     if (!failed.length) cells.set(key, instances);
-    return instances;
+    return { instances, partial: failed.length > 0 };
   };
 
   return {
@@ -365,7 +363,7 @@ export function createWorkerCore(fetchImpl: typeof fetch): WorkerCore {
           });
           return { response: { id, kind: "lane-highlight", answer }, transfer: [] };
         }
-        const instances = await objectsOf(request, signal);
+        const { instances, partial } = await objectsOf(request, signal);
         signal.throwIfAborted();
         // Send copies: the cached arrays must never be transferred (and detached).
         const copies = instances.map((set) => ({
@@ -374,7 +372,7 @@ export function createWorkerCore(fetchImpl: typeof fetch): WorkerCore {
           ...(set.signalNodes ? { signalNodes: set.signalNodes.slice() } : {}),
         }));
         return {
-          response: { id, kind: "objects", instances: copies },
+          response: { id, kind: "objects", instances: copies, ...(partial ? { partial } : {}) },
           transfer: copies.flatMap((set) =>
             set.signalNodes ? [set.data.buffer, set.signalNodes.buffer] : [set.data.buffer],
           ),

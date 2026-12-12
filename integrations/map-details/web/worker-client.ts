@@ -4,6 +4,8 @@ import type { WorkerCore, WorkerRequest, WorkerResponse } from "./worker-core";
 
 /** What the objects layer asks the worker for one z16 cell. */
 export type ObjectsQuery = Omit<Extract<WorkerRequest, { kind: "objects" }>, "id" | "kind">;
+/** A partial result is drawable, but the next rebuild may need the missing source. */
+export type ObjectInstances = Instances[] & { partial?: boolean };
 export type LaneHighlightQuery = Omit<
   Extract<WorkerRequest, { kind: "lane-highlight" }>,
   "id" | "kind"
@@ -19,7 +21,7 @@ export interface MapDetailsWorkerClient {
     signal?: AbortSignal,
   ): Promise<ArrayBuffer | null>;
   /** Instances of a cell, or null when superseded. */
-  objects(query: ObjectsQuery, signal?: AbortSignal): Promise<Instances[] | null>;
+  objects(query: ObjectsQuery, signal?: AbortSignal): Promise<ObjectInstances | null>;
   /** The recommended lanes as polygons on the road, or null when superseded or disposed. */
   laneHighlight(
     query: LaneHighlightQuery,
@@ -179,7 +181,12 @@ export function createMapDetailsWorker(): MapDetailsWorkerClient {
         },
         signal,
       );
-      return unwrap(response, (r) => ("kind" in r && r.kind === "objects" ? r.instances : []));
+      return unwrap(response, (r) => {
+        if (!("kind" in r) || r.kind !== "objects") return null;
+        const instances: ObjectInstances = r.instances;
+        if (r.partial) instances.partial = true;
+        return instances;
+      });
     },
     async laneHighlight(query, signal) {
       const response = await request(

@@ -43,6 +43,8 @@ const RELEASE_AFTER_MS = 30_000;
 const MOVE_DEBOUNCE_MS = 150;
 const MOVE_REBUILD_M = 150;
 const SELECT_THROTTLE_MS = 250;
+const INITIAL_RETRY_MS = 250;
+const MAX_RETRY_MS = 30_000;
 export const MIN_ZOOM = 16;
 const TERRAIN_GRID = 9;
 const CELL_ZOOM = 16;
@@ -85,6 +87,11 @@ function deviceTier() {
 }
 
 type ForestSource = ReturnType<typeof findForestSource>;
+
+interface CachedCell {
+  instances: Instances[] | undefined;
+  retry?: { at: number; delay: number };
+}
 
 /** The live source may acquire templates only after its TileJSON arrives. */
 export function useForestSource(map: MaplibreMap | null, enabled: boolean): ForestSource {
@@ -154,7 +161,7 @@ export function useMapDetailsObjects({
     active &&
     !unsupported &&
     (!!forest || (!!streetTemplate && (!navigation || zoom >= FURNITURE_MIN_ZOOM)));
-  const cells = useRef(new LRU<string, Instances[]>(CELL_CACHE_SIZE));
+  const cells = useRef(new LRU<string, CachedCell>(CELL_CACHE_SIZE));
   const budget = useMemo(() => TIER_BUDGETS[deviceTier()], []);
 
   // Reuse loaded cells and in-flight requests across changes in detail.
@@ -267,7 +274,7 @@ export function useMapDetailsObjects({
       if (zoom >= MIN_ZOOM)
         for (const cell of viewCells()) {
           const key = cellKey(cell.x, cell.y);
-          const instances = cells.current.get(`${sourceKey}|${key}`);
+          const instances = cells.current.get(`${sourceKey}|${key}`)?.instances;
           if (!instances) continue;
           chosen.set(
             key,
@@ -319,8 +326,19 @@ export function useMapDetailsObjects({
         pending.delete(key);
         request.abort();
       }
+      const now = Date.now();
       for (const [key, cell] of wanted) {
-        if (pending.has(key) || cells.current.has(key)) continue;
+        if (pending.has(key)) continue;
+        const cached = cells.current.peek(key);
+        if (cached && (!cached.retry || cached.retry.at > now)) continue;
+        // Retry only on rebuilds. Keep any usable half on screen through the
+        // next attempt, backing off per cell during a sustained outage.
+        const retryLater = (instances: Instances[] | undefined) => {
+          const delay = cached?.retry
+            ? Math.min(MAX_RETRY_MS, cached.retry.delay * 2)
+            : INITIAL_RETRY_MS;
+          cells.current.set(key, { instances, retry: { at: Date.now() + delay, delay } });
+        };
         const request = new AbortController();
         pending.set(key, request);
         client
@@ -336,10 +354,13 @@ export function useMapDetailsObjects({
           )
           .then((instances) => {
             if (!instances || request.signal.aborted) return;
-            cells.current.set(key, instances);
+            if (instances.partial) retryLater(instances);
+            else cells.current.set(key, { instances });
             scheduleSelect();
           })
-          .catch(() => undefined)
+          .catch(() => {
+            if (!request.signal.aborted) retryLater(cached?.instances);
+          })
           .finally(() => {
             if (pending.get(key) === request) pending.delete(key);
           });

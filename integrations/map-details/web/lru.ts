@@ -12,6 +12,11 @@ export class LRU<K, V> {
     return this.entries.has(key);
   }
 
+  /** Inspect an entry without changing its eviction order. */
+  peek(key: K): V | undefined {
+    return this.entries.get(key);
+  }
+
   get(key: K): V | undefined {
     if (!this.entries.has(key)) return undefined;
     const value = this.entries.get(key) as V;
