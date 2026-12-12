@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { findRepoRoot, services } from "@openmapx/core/server";
 import { parseOsmQueryEngineSeed } from "@openmapx/core/utils/platform-endpoints";
+import { setPhotonServices } from "@openmapx/integration-framework";
 import { readCommunityServices } from "./community-service-inventory";
 import { createApiOpsClient } from "./ops-client";
 import {
@@ -218,6 +219,7 @@ class ApiServiceRegistry extends ServiceRegistry {
     const ids = new Set(enabledIds);
     appliedIds = ids;
     super.applyEnabledIds(ids);
+    setPhotonServices({ photon: serviceUrl("photon"), tachyon: serviceUrl("tachyon") });
     recomputeOsmQueryEngineState();
   }
 }

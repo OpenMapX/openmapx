@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { getOsmQueryEngineState } from "@openmapx/core";
-import type { HostIntegrationContext } from "@openmapx/integration-framework";
+import {
+  type HostIntegrationContext,
+  resolvePhotonEndpoints,
+} from "@openmapx/integration-framework";
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -28,6 +31,10 @@ export function geocodingCacheIdentity(ctx: HostIntegrationContext): string {
       id: integration.id,
       config: integration.config,
       services: integration.resolvedServices,
+      photon:
+        integration.id === "geocoding-photon"
+          ? resolvePhotonEndpoints(integration.config, (id) => integration.resolvedServices?.[id])
+          : undefined,
       version: integration.manifest?.version,
       sources: integration.manifest?.dataSources,
     }))

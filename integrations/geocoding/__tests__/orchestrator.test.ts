@@ -3,6 +3,7 @@ import {
   effectiveProviderOrder,
   type HostIntegrationContext,
   type LoadedIntegration,
+  setPhotonServices,
 } from "@openmapx/integration-framework";
 import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
 import { licensingFromDeclaration } from "@openmapx/mobility-core/licensing";
@@ -232,6 +233,23 @@ describe("served geocoding chain, fingerprint, admin list and cache identity", (
     ctx.getIntegrationsByDomain = (domain) => (domain === "geocoding" ? integrations : []);
     return { ctx, integrations };
   }
+
+  it("changes cache identity when a hosted Photon alternate changes", () => {
+    const { ctx } = hostLike(["geocoding-photon"]);
+    vi.stubEnv("PHOTON_URL", "https://geo.test");
+    setPhotonServices({ photon: null, tachyon: "http://tachyon:8789" });
+    try {
+      const first = geocodingCacheIdentity(ctx);
+      vi.stubEnv("PHOTON_URL", "");
+      const local = geocodingCacheIdentity(ctx);
+      expect(local).not.toBe(first);
+      setPhotonServices({ photon: "http://photon:2322", tachyon: "http://tachyon:8789" });
+      expect(geocodingCacheIdentity(ctx)).not.toBe(local);
+    } finally {
+      setPhotonServices(null);
+      vi.unstubAllEnvs();
+    }
+  });
 
   it("agree on the selected geocoders, in order", async () => {
     const { ctx, integrations } = hostLike(["geocoding-photon", "ghost", "geocoding-acme"]);

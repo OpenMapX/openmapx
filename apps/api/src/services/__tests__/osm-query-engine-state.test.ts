@@ -4,6 +4,10 @@ import {
   resolvePlatformEndpoint,
   setOsmQueryEngineState,
 } from "@openmapx/core/utils/platform-endpoints";
+import {
+  resolveIntegrationPlatformEndpoint,
+  setPhotonServices,
+} from "@openmapx/integration-framework";
 import { afterEach, expect, it, vi } from "vitest";
 
 const read = vi.hoisted(() => vi.fn());
@@ -14,6 +18,7 @@ import { getServiceRegistry, initServiceRegistry } from "../service-registry";
 
 afterEach(() => {
   setOsmQueryEngineState(null);
+  setPhotonServices(null);
   vi.unstubAllEnvs();
 });
 
@@ -55,4 +60,24 @@ it("forwards the OSM query overrides into the API container", () => {
   );
   for (const key of ["OSM_QUERY_PRIMARY_ENGINE", "OSM_QUERY_ALLOW_PUBLIC_OVERPASS"])
     expect(manifest.container.environment[key]).toBe(`\${${key}:-}`);
+});
+
+it("updates the Photon integration probe on apply despite stale activation requirements", async () => {
+  vi.stubEnv("OPS_AGENT_URL", "");
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api");
+  vi.stubEnv("PHOTON_URL", "https://geo.test");
+  await initServiceRegistry();
+  const probe = () =>
+    resolveIntegrationPlatformEndpoint(
+      { manifest: { id: "geocoding-photon" }, config: { primaryEngine: "tachyon" } },
+      () => ({ enabled: true, url: "http://stale" }),
+      "photon",
+    )?.url;
+  const registry = getServiceRegistry();
+  registry.applyEnabledIds(new Set(["photon", "tachyon"]));
+  expect(probe()).toBe("http://openmapx-tachyon:8789");
+  registry.applyEnabledIds(new Set(["photon"]));
+  expect(probe()).toBe("http://openmapx-photon:2322");
+  registry.applyEnabledIds(new Set());
+  expect(probe()).toBe("https://geo.test");
 });
