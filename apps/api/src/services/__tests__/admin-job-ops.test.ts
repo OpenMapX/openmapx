@@ -1854,7 +1854,7 @@ it.each(["found", "missing", "grace", "unknown"])(
       result: { changed: true },
     };
     const client = {
-      execute: vi.fn().mockRejectedValue(new OpsClientError("expired")),
+      execute: vi.fn().mockRejectedValue(new OpsClientError("timeout")),
       lookup:
         state === "found"
           ? vi.fn().mockResolvedValue(receipt)
