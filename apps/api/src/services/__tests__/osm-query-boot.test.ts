@@ -23,11 +23,12 @@ function logger() {
 
 // Distinguishable orders: auto puts regol-server first, primary overpass puts overpass first.
 function stubEngines() {
+  vi.stubEnv("OPS_AGENT_URL", "");
   vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
   vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "regol-server:8080");
 }
 
-it("an unreadable OSM query setting at boot keeps the defaults and still starts the registry", async () => {
+it("an unreadable OSM query setting at boot blocks public dispatch and still starts the registry", async () => {
   stubEngines();
   settings.read = async (key) => {
     if (key === "osmQuery.primaryEngine") throw new Error("invalid stored value");
@@ -35,7 +36,10 @@ it("an unreadable OSM query setting at boot keeps the defaults and still starts 
   };
   const log = logger();
   await initServiceRegistryAtBoot(log);
-  expect(log.warn).toHaveBeenCalledOnce();
+  expect(log.warn).toHaveBeenCalledWith(
+    expect.any(Error),
+    expect.stringContaining("Public Overpass is disabled"),
+  );
   expect(log.info).toHaveBeenCalledWith("Service registry initialized");
   expect(getServiceRegistry().get("overpass")?.enabled).toBe(true);
   expect(getOsmQueryEngineState()).toEqual({
@@ -53,7 +57,7 @@ it("boot reads the settings before the registry's first apply", async () => {
   settings.read = async (key) => (key === "osmQuery.primaryEngine" ? "overpass" : true);
   const log = logger();
   await initServiceRegistryAtBoot(log);
-  expect(log.warn).not.toHaveBeenCalled();
+  expect(log.warn).toHaveBeenCalledWith({}, expect.stringContaining("OPS_AGENT_URL"));
   expect(getOsmQueryEngineState()).toEqual({
     selectionVerified: false,
     engines: [

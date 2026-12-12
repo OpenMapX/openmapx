@@ -115,6 +115,24 @@ describe("community services in the API registry", () => {
     expect(registry.communityServiceRepository("svc-two")).toBe("2".repeat(16));
   });
 
+  it("does not overwrite a newer registry with a late retry snapshot", async () => {
+    process.env.OPS_AGENT_URL = "http://ops-agent:8787";
+    const registry = await loadRegistry();
+    readMock.mockRejectedValueOnce(new Error("agent unavailable"));
+    await registry.initServiceRegistry();
+    const delayed = Promise.withResolvers<Awaited<ReturnType<typeof readCommunityServices>>>();
+    readMock.mockReturnValueOnce(delayed.promise);
+    await vi.advanceTimersByTimeAsync(60_000);
+    readMock.mockResolvedValueOnce(snapshot([communityService("svc-new", "2".repeat(16))]));
+    await registry.initServiceRegistry({ strict: true });
+    registry.getServiceRegistry().applyEnabledIds(new Set(["svc-new"]));
+    delayed.resolve(snapshot([communityService("svc-old", "1".repeat(16))]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(registry.getServiceRegistry().get("svc-new")?.enabled).toBe(true);
+    expect(registry.communityServiceRepository("svc-new")).toBe("2".repeat(16));
+    expect(registry.getServiceRegistry().get("svc-old")).toBeUndefined();
+  });
+
   it("fails a strict read instead of using the last reported services", async () => {
     process.env.OPS_AGENT_URL = "http://ops-agent:8787";
     readMock.mockResolvedValueOnce(snapshot([communityService("svc-one", "1".repeat(16))]));

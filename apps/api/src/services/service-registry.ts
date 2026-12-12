@@ -1,10 +1,6 @@
 import { join } from "node:path";
 import { findRepoRoot, services } from "@openmapx/core/server";
-import {
-  getOsmQueryEngineState,
-  parseOsmQueryEngineSeed,
-  setOsmQueryEngineState,
-} from "@openmapx/core/utils/platform-endpoints";
+import { parseOsmQueryEngineSeed } from "@openmapx/core/utils/platform-endpoints";
 import { readCommunityServices } from "./community-service-inventory";
 import { createApiOpsClient } from "./ops-client";
 import {
@@ -78,12 +74,30 @@ interface CommunityServices {
 /** The last community services the operations agent reported. */
 let lastCommunityServices: CommunityServices | null = null;
 let communityRetry: NodeJS.Timeout | null = null;
+let registryGeneration = 0;
+let retryWarning: string | undefined;
+let selectionWarning: string | undefined;
+let logWarning: ((message: string) => void) | undefined;
+
+function retryRegistry(message: string): void {
+  if (retryWarning !== message) logWarning?.(message);
+  retryWarning = message;
+  scheduleCommunityRetry();
+}
 
 function scheduleCommunityRetry(): void {
   if (communityRetry) return;
   communityRetry = setTimeout(() => {
     communityRetry = null;
-    refreshCommunityServices().catch(() => {});
+    const missing = !registry;
+    const recovery = missing ? initServiceRegistry() : refreshCommunityServices();
+    recovery.catch(() => {
+      retryRegistry(
+        missing
+          ? "Service recovery has no registry. Retrying initialization in 60 seconds."
+          : "Service registry refresh failed. Retrying in 60 seconds.",
+      );
+    });
   }, COMMUNITY_RETRY_MS);
   communityRetry.unref();
 }
@@ -96,12 +110,16 @@ function scheduleCommunityRetry(): void {
  * host without an agent configured (development) returns null and reads the
  * agent's repository records from the checkout instead.
  */
-async function readAgentCommunityServices(strict: boolean): Promise<CommunityServices | null> {
+async function readAgentCommunityServices(
+  strict: boolean,
+  generation: number,
+): Promise<CommunityServices | null> {
   if (!process.env.OPS_AGENT_URL?.trim()) return null;
   try {
     const snapshot = await readCommunityServices({
       signal: AbortSignal.timeout(COMMUNITY_READ_TIMEOUT_MS),
     });
+    if (generation !== registryGeneration) return null;
     for (let index = warnings.length - 1; index >= 0; index -= 1) {
       if (warnings[index]?.startsWith(AGENT_UNREACHABLE)) warnings.splice(index, 1);
     }
@@ -126,6 +144,7 @@ async function readAgentCommunityServices(strict: boolean): Promise<CommunitySer
     };
   } catch (error) {
     if (strict) throw error;
+    if (generation !== registryGeneration) return null;
     warnings.push(
       lastCommunityServices
         ? `${AGENT_UNREACHABLE}; community services are shown as last reported.`
@@ -148,15 +167,17 @@ function hasCommittedSelection(): boolean {
 
 /** The protected API container survives selection applies. Its env may be
  * older than the active generation even after a process restart. */
-async function restoreAppliedSelection(): Promise<void> {
-  const warning = warnings.indexOf(SELECTION_UNAVAILABLE);
-  if (warning !== -1) warnings.splice(warning, 1);
-  if (
-    hasCommittedSelection() ||
-    !process.env.OPS_AGENT_URL?.trim() ||
-    !parseServiceIdList(process.env[APPLIED_SERVICES_ENV])
-  )
+async function restoreAppliedSelection(generation: number): Promise<void> {
+  if (hasCommittedSelection() || !parseServiceIdList(process.env[APPLIED_SERVICES_ENV])) {
+    selectionWarning = undefined;
     return;
+  }
+  if (!process.env.OPS_AGENT_URL?.trim()) {
+    selectionWarning =
+      "Container selection unverified because OPS_AGENT_URL is unset. Configure the operations agent and restart the API.";
+    logWarning?.(selectionWarning);
+    return;
+  }
   try {
     const result = await createApiOpsClient().execute(
       { kind: "configuration.inspect", includeServiceSelection: true },
@@ -165,13 +186,15 @@ async function restoreAppliedSelection(): Promise<void> {
     if (result.execution !== "sync" || !result.value.revisionId || !result.value.serviceSelection)
       throw new Error("Missing committed selection");
     // A concurrent apply while we waited is newer than this observation.
-    if (hasCommittedSelection()) return;
+    if (generation !== registryGeneration || hasCommittedSelection()) return;
     appliedIds = new Set(result.value.serviceSelection.enabledServiceIds);
     engineSeed = result.value.serviceSelection.osmQueryEngines;
     selectionSource = "committed";
+    selectionWarning = undefined;
   } catch {
-    if (hasCommittedSelection()) return;
-    warnings.push(SELECTION_UNAVAILABLE);
+    if (generation !== registryGeneration || hasCommittedSelection()) return;
+    if (selectionWarning !== SELECTION_UNAVAILABLE) logWarning?.(SELECTION_UNAVAILABLE);
+    selectionWarning = SELECTION_UNAVAILABLE;
     scheduleCommunityRetry();
   }
 }
@@ -180,6 +203,7 @@ class ApiServiceRegistry extends ServiceRegistry {
   override applyEnabledIds(enabledIds: Set<string>): void {
     appliedIds = new Set(enabledIds);
     selectionSource = "committed";
+    selectionWarning = undefined;
     super.applyEnabledIds(enabledIds);
     recomputeOsmQueryEngineState();
   }
@@ -210,8 +234,13 @@ async function loadRegistry(community: CommunityServices | null): Promise<ApiSer
 export async function initServiceRegistry(options: { strict?: boolean } = {}): Promise<void> {
   // Reset warnings on each init so a hot-reload path doesn't accumulate stale entries.
   warnings.length = 0;
-  const next = await loadRegistry(await readAgentCommunityServices(options.strict === true));
-  await restoreAppliedSelection();
+  const generation = ++registryGeneration;
+  const next = await loadRegistry(
+    await readAgentCommunityServices(options.strict === true, generation),
+  );
+  if (generation !== registryGeneration) return;
+  await restoreAppliedSelection(generation);
+  if (generation !== registryGeneration) return;
   const baked = parseServiceIdList(process.env[APPLIED_SERVICES_ENV]);
   // Compute the applied set before installing `next`, so a failure here keeps
   // the previous registry. The apply recomputes the OSM query engine state,
@@ -226,30 +255,32 @@ export async function initServiceRegistry(options: { strict?: boolean } = {}): P
   else if (!hasCommittedSelection()) selectionSource = "seed";
   registry = next;
   next.applyInitialEnabledIds(enabledIds);
+  retryWarning = undefined;
 }
 
 /**
  * Boot: read the OSM query settings first, so the first apply already orders
  * the engines, then load the registry. An unreadable setting (a stored value
- * that no longer validates, a database error) keeps the defaults and never
+ * that no longer validates, a database error) blocks public dispatch and never
  * keeps the registry from starting; a registry failure is logged too.
  */
 export async function initServiceRegistryAtBoot(log: {
   info(message: string): void;
   warn(error: unknown, message: string): void;
 }): Promise<void> {
-  // Even a failure loading the registry itself must leave public queries closed.
-  if (!registry) setOsmQueryEngineState({ ...getOsmQueryEngineState(), selectionVerified: false });
+  logWarning = (message) => log.warn({}, message);
   try {
     await loadOsmQuerySettings();
   } catch (error) {
-    log.warn(error, "OSM query settings could not be read; using the defaults");
+    log.warn(error, "OSM query settings could not be read. Public Overpass is disabled.");
   }
   try {
     await initServiceRegistry();
     log.info("Service registry initialized");
   } catch (error) {
-    log.warn(error, "Service registry initialization failed (non-fatal)");
+    retryWarning = "Service registry initialization failed. Retrying in 60 seconds.";
+    log.warn(error, retryWarning);
+    scheduleCommunityRetry();
   }
 }
 
@@ -259,11 +290,17 @@ export async function initServiceRegistryAtBoot(log: {
  * startup. That set can name community services the registry only now loads.
  */
 async function refreshCommunityServices(): Promise<void> {
-  const next = await loadRegistry(await readAgentCommunityServices(false));
-  if (!registry) return;
-  await restoreAppliedSelection();
+  // An explicit reload supersedes this retry, including its repository map.
+  const generation = registryGeneration;
+  const community = await readAgentCommunityServices(false, generation);
+  if (generation !== registryGeneration) return;
+  const next = await loadRegistry(community);
+  if (generation !== registryGeneration) return;
+  await restoreAppliedSelection(generation);
+  if (generation !== registryGeneration) return;
   registry = next;
   next.applyInitialEnabledIds(new Set(appliedIds));
+  retryWarning = undefined;
 }
 
 /** The repository a community service was installed from, as the operations agent reports it. */
@@ -277,7 +314,10 @@ export function getServiceRegistry(): InstanceType<typeof ServiceRegistry> {
 }
 
 export function getServiceRegistryWarnings(): string[] {
-  return [...warnings];
+  return [
+    ...warnings,
+    ...[selectionWarning, retryWarning].filter((message): message is string => !!message),
+  ];
 }
 
 /**
@@ -347,8 +387,7 @@ export function resolveRequiresForIntegration(
   return out;
 }
 
-// Before the registry exists (a settings save at boot, a failed init) there is
-// nothing to read; the engine state keeps the seed or its last value.
+// Before the registry exists or after a failed init, settings still apply to the render-time seed.
 setOsmQueryRegistryReader(() =>
   registry
     ? {

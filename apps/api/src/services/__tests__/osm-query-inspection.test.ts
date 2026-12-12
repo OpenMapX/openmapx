@@ -85,3 +85,60 @@ it("allows public dispatch with the switch on before and after a committed apply
   expect(dispatch.mock.calls.map(([url]) => url)).toEqual([local, publicUrl, publicUrl]);
   expect(inspect).toHaveBeenCalledTimes(1);
 });
+
+it("reports a baked selection without an agent URL and does not poll a missing agent", async () => {
+  vi.stubEnv("OPS_AGENT_URL", "");
+  const registry = await import("../service-registry");
+  await registry.initServiceRegistryAtBoot({ info: vi.fn(), warn: vi.fn() });
+  expect(registry.getServiceRegistryWarnings().join(" ")).toMatch(/OPS_AGENT_URL/);
+  await vi.advanceTimersByTimeAsync(120_000);
+  expect(inspect).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("retries initialization without a registry, even if the first recovery also fails", async () => {
+  const { services } = await import("@openmapx/core/server");
+  const registry = await import("../service-registry");
+  const { getOsmQueryEngineState } = await import("@openmapx/core");
+  vi.spyOn(services.ServiceRegistry.prototype, "load")
+    .mockRejectedValueOnce(new Error("boot failure"))
+    .mockRejectedValueOnce(new Error("recovery failure"));
+  inspect.mockResolvedValue({
+    execution: "sync",
+    value: {
+      revisionId: "current",
+      serviceSelection: { enabledServiceIds: ["overpass"], osmQueryEngines: [] },
+    },
+  });
+  await registry.initServiceRegistryAtBoot({ info: vi.fn(), warn: vi.fn() });
+  expect(getOsmQueryEngineState().allowPublicOverpass).toBe(false);
+  expect(registry.getServiceRegistryWarnings().join(" ")).toMatch(/initialization failed/i);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(registry.getServiceRegistryWarnings().join(" ")).toMatch(/no registry/i);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(registry.getServiceRegistry().get("overpass")?.enabled).toBe(true);
+  expect(getOsmQueryEngineState().selectionVerified).toBe(true);
+  expect(registry.getServiceRegistryWarnings()).toEqual([]);
+});
+
+it("retries a failed registry refresh after a transient inspection failure", async () => {
+  const { services } = await import("@openmapx/core/server");
+  const registry = await import("../service-registry");
+  await registry.initServiceRegistryAtBoot({ info: vi.fn(), warn: vi.fn() });
+  expect(registry.getServiceRegistryWarnings().join(" ")).toMatch(/selection unavailable/i);
+  vi.spyOn(services.ServiceRegistry.prototype, "load").mockRejectedValueOnce(
+    new Error("refresh failure"),
+  );
+  inspect.mockResolvedValue({
+    execution: "sync",
+    value: {
+      revisionId: "current",
+      serviceSelection: { enabledServiceIds: ["overpass"], osmQueryEngines: [] },
+    },
+  });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(registry.getServiceRegistryWarnings().join(" ")).toMatch(/refresh failed/i);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(registry.getServiceRegistry().get("overpass")?.enabled).toBe(true);
+  expect(registry.getServiceRegistryWarnings()).toEqual([]);
+});
