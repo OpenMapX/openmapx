@@ -133,7 +133,10 @@ volume.
 
 An instance backup must contain exactly one dump of the `openmapx` database
 on `postgis`, its migration metadata, one recovery kit and one extension-state
-archive. Creation, import and full restore refuse incomplete instances and
+archive. Before publishing an instance backup, creation and import check the
+kit's instance UUID and both key fingerprints against the manifest. A kit
+from another host is accepted when it matches its own manifest.
+Creation, import and full restore refuse incomplete instances and
 duplicate restore targets. Unknown component kinds remain available for
 inspection and prevent full restore.
 

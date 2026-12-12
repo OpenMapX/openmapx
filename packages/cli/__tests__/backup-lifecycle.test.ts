@@ -773,6 +773,18 @@ it("puts one recovery kit, last, in an instance backup and records its digest an
   );
 });
 
+it("refuses publication if the secrets key changes during the dump", async () => {
+  dumpAndTwoTarServices();
+  vi.mocked(pgDumpToFile).mockImplementationOnce(async (_ctx, _id, _user, _db, output) => {
+    writeFileSync(output, "synthetic SQL");
+    writeRecoveryKitSources(infraDir(), { secretsKey: Buffer.alloc(32, 99).toString("base64url") });
+  });
+  await expect(createBackup({ rootDir: root, name: "changed-key" })).rejects.toThrow(
+    /key fingerprints/,
+  );
+  expect(existsSync(join(backupsRoot(), "changed-key"))).toBe(false);
+});
+
 it("puts no recovery kit in a services backup", async () => {
   dumpAndTwoTarServices();
   const result = await createBackup({ rootDir: root, name: "no-kit", serviceIds: ["postgis"] });

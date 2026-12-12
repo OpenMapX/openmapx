@@ -20,7 +20,11 @@ import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { services as coreServices } from "@openmapx/core/server";
 import type { Command } from "commander";
 import kleur from "kleur";
-import { assertValidBackupName, resolveBackupDir } from "../lib/backup-common";
+import {
+  assertRecoveryKitMatches,
+  assertValidBackupName,
+  resolveBackupDir,
+} from "../lib/backup-common";
 import { log } from "../lib/output";
 import { repoPaths, resolveInvocationPath } from "../lib/paths";
 
@@ -425,10 +429,9 @@ async function extractIntoStore(
       const kit = await coreServices
         .readRecoveryKit(join(staging, coreServices.RECOVERY_KIT_FILE))
         .catch((cause) => {
-          throw new Error("Cannot verify the recovery kit instance id", { cause });
+          throw new Error("Cannot verify the recovery kit", { cause });
         });
-      if (kit.instanceId !== manifest.instanceId)
-        throw new Error("The recovery kit and manifest identify different instances");
+      assertRecoveryKitMatches(manifest, kit);
     }
     assertValidBackupName(manifest.name);
     const expiresAt = coreServices.backupRetentionExpiry(

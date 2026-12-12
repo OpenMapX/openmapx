@@ -97,6 +97,7 @@ export interface RecoveryKit {
   /** Parsed as JSON only; `restore-instance` applies the platform schema itself. */
   platform: Record<string, unknown> & { version: 1 };
   instanceId: string;
+  keys: ReturnType<typeof backupKeyFingerprints>;
   journal: { coverageStartedAt: string; requests: number };
 }
 
@@ -160,16 +161,18 @@ export function readKeyFile(path: string, label: string): { bytes: Buffer; mode:
   }
 }
 
-export function readBackupKeyFingerprints(infraDir: string) {
-  const secrets = join(infraDir, "secrets");
-  const fingerprint = (file: string) => {
-    const { bytes } = readKeyFile(join(secrets, file), `The key file secrets/${file}`);
-    return createHash("sha256").update(bytes).digest("hex");
-  };
+function backupKeyFingerprints(bytesOf: (path: string) => Buffer) {
+  const fingerprint = (path: string) => createHash("sha256").update(bytesOf(path)).digest("hex");
   return {
-    secretsKey: fingerprint("secrets-key"),
-    erasureJournalKey: fingerprint("erasure-journal-key"),
+    secretsKey: fingerprint(RECOVERY_KIT_PATHS.secretsKey),
+    erasureJournalKey: fingerprint(RECOVERY_KIT_PATHS.erasureJournalKey),
   };
+}
+
+export function readBackupKeyFingerprints(infraDir: string) {
+  return backupKeyFingerprints(
+    (path) => readKeyFile(join(infraDir, path), `The key file ${path}`).bytes,
+  );
 }
 
 function readOptionalFile(path: string, label: string, maxBytes: number) {
@@ -414,7 +417,7 @@ export async function writeRecoveryKit(
   infraDir: string,
   outFile: string,
   options: { readAttempts?: number } = {},
-): Promise<{ journal: RecoveryKitJournalSummary; instanceId: string }> {
+): Promise<Pick<RecoveryKit, "instanceId" | "keys" | "journal">> {
   const attempts = options.readAttempts ?? 3;
   // The files may have changed since `checkRecoveryKitSources`, so they are read again.
   const { entries, optional, erasureKey, instanceId } = readRecoveryKitSources(infraDir);
@@ -424,9 +427,12 @@ export async function writeRecoveryKit(
   const journal = parseErasureJournal(journalBytes, erasureKey);
   entries.push({ path: RECOVERY_KIT_PATHS.journal, mode: 0o600, bytes: journalBytes });
 
+  const files = new Map(entries.map(({ path, bytes }) => [path, bytes]));
+  const bytesOf = (path: string) => files.get(path) as Buffer;
   writeNewFile(outFile, await packEntries([...entries, ...optional]), 0o600);
   return {
     instanceId,
+    keys: backupKeyFingerprints(bytesOf),
     journal: {
       coverageStartedAt: journal.coverageStartedAt.toISOString(),
       requests: journal.requests.length,
@@ -552,6 +558,7 @@ export async function readRecoveryKit(file: string): Promise<RecoveryKit> {
     unknownPaths,
     platform: platform as Record<string, unknown> & { version: 1 },
     instanceId,
+    keys: backupKeyFingerprints(bytesOf),
     journal: {
       coverageStartedAt: journal.coverageStartedAt.toISOString(),
       requests: journal.requests.length,

@@ -390,15 +390,36 @@ describe("backup import", () => {
     const path = join(cwd, "other.tar");
     const { instanceId } = await coreServices.writeRecoveryKit(other, path);
     const kit = readFileSync(path);
-    const wrong = await portableOf({ instanceId: coreServices.ensureInstanceId(infraDir) }, kit);
+    const keys = coreServices.readBackupKeyFingerprints(other);
+    const wrong = await portableOf(
+      { instanceId: coreServices.ensureInstanceId(infraDir), keys },
+      kit,
+    );
     await expect(importBackup({ infraDir, file: wrong, now: FIXTURE_NOW })).rejects.toThrow(
       /different instances/,
     );
-    const file = await portableOf({ instanceId }, kit);
+    const file = await portableOf({ instanceId, keys }, kit);
     await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).resolves.toMatchObject({
       name: NAME,
     });
   });
+
+  it.each(["secretsKey", "erasureJournalKey"])(
+    "rejects a kit with a different %s before rename",
+    async (key) => {
+      const other = join(cwd, "other");
+      writeRecoveryKitSources(other);
+      const path = join(cwd, "other.tar");
+      const { instanceId } = await coreServices.writeRecoveryKit(other, path);
+      const keys = { ...coreServices.readBackupKeyFingerprints(other), [key]: "0".repeat(64) };
+      const file = await portableOf({ instanceId, keys }, readFileSync(path));
+      await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).rejects.toThrow(
+        /key fingerprints/,
+      );
+      expect(existsSync(backupDir(NAME))).toBe(false);
+      expect(leftovers()).toEqual([]);
+    },
+  );
 
   it("refuses a declared instance identity that the kit cannot confirm", async () => {
     const file = await portableOf({ instanceId: "11111111-1111-4111-8111-111111111111" });
