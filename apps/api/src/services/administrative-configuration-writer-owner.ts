@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { isComponentId } from "@openmapx/core/component-id";
-import { eq, getTableColumns, sql as query } from "drizzle-orm";
+import { getTableColumns, inArray, sql as query } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { db, sql } from "../db";
 import * as schema from "../db/schema";
@@ -163,12 +163,19 @@ async function capture(
       })
       .from(schema.integrationSecret);
     const extensionSettingRows = await readCurrentExtensionSettingRows(tx);
-    // Capture the stored preference in this transaction. The renderer layers
-    // the deployment's current environment over it, including on CLI rerenders.
-    const [primary] = await tx
-      .select({ value: schema.systemSetting.value })
+    // Keep saved values separate so a later CLI render can apply current overrides.
+    const settings = await tx
+      .select({ key: schema.systemSetting.key, value: schema.systemSetting.value })
       .from(schema.systemSetting)
-      .where(eq(schema.systemSetting.key, "osmQuery.primaryEngine"));
+      .where(
+        inArray(schema.systemSetting.key, [
+          "osmQuery.primaryEngine",
+          "osmQuery.allowPublicOverpass",
+        ]),
+      );
+    const primary = settings.find((row) => row.key === "osmQuery.primaryEngine")?.value;
+    const allowPublic = settings.find((row) => row.key === "osmQuery.allowPublicOverpass")?.value;
+    if (allowPublic !== undefined && typeof allowPublic !== "boolean") throw unavailable();
     const bindingRows = await tx
       .select({
         ...getTableColumns(schema.capabilityBinding),
@@ -182,8 +189,9 @@ async function capture(
       })
       .from(schema.integrationBindingRevision);
     const context = openAdministrativeConfigurationRead({
-      ...(primary?.value === "overpass" || primary?.value === "regol-server"
-        ? { osmQueryPrimaryEngine: primary.value }
+      ...(allowPublic !== undefined ? { osmQueryAllowPublicOverpass: allowPublic } : {}),
+      ...(primary === "overpass" || primary === "regol-server"
+        ? { osmQueryPrimaryEngine: primary }
         : {}),
       bindingRows,
       bindingRevisionRows,

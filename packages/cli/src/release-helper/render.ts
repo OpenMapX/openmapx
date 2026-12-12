@@ -162,6 +162,9 @@ export async function renderCandidate(input: {
       ...(saved.osmQueryPrimaryEngine
         ? { osmQueryPrimaryEngine: saved.osmQueryPrimaryEngine }
         : {}),
+      ...(saved.osmQueryAllowPublicOverpass !== undefined
+        ? { osmQueryAllowPublicOverpass: saved.osmQueryAllowPublicOverpass }
+        : {}),
       ...(saved.transitCredentialsRevision
         ? { transitCredentialsRevision: saved.transitCredentialsRevision }
         : {}),

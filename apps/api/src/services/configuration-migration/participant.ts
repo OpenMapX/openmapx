@@ -380,11 +380,16 @@ export function stagedMigrationHasPlatform(writer: AdministrativeConfigurationWr
 }
 
 /** The generation is rendered before the migration saves its system settings. */
-export function stagedMigrationOsmPrimary(writer: AdministrativeConfigurationWriter) {
+export function stagedMigrationOsmSettings(writer: AdministrativeConfigurationWriter) {
   const { stage } = stateFor(writer);
-  return stage.kind === "migration"
-    ? (stage.value as MigrationPlan).settings["osmQuery.primaryEngine"]
-    : undefined;
+  if (stage.kind !== "migration") return {};
+  const { settings } = stage.value as MigrationPlan;
+  const primary = settings["osmQuery.primaryEngine"];
+  const allowPublic = settings["osmQuery.allowPublicOverpass"];
+  return {
+    ...(primary === undefined ? {} : { osmQueryPrimaryEngine: primary }),
+    ...(allowPublic === undefined ? {} : { osmQueryAllowPublicOverpass: allowPublic }),
+  };
 }
 
 export function retainedStagedMigrationSource(writer: AdministrativeConfigurationWriter) {

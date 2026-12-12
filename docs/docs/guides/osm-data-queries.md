@@ -226,41 +226,13 @@ is no matching POST, retry with a different point and check the API selection.
 
 ## OpenConditions
 
-The existing `platform-service:overpass` grant connects each ingest service
-to **one local engine**. With both enabled, `auto` chooses regol-server.
-With only one enabled, that engine wins regardless of the preference.
+The `platform-service:overpass` grant connects each ingest worker to every enabled built-in engine. OpenMapX sets `OVERPASS_URLS` to their base URLs in the configured order, then appends `https://overpass-api.de` and `https://overpass.kumi.systems` if **Allow public Overpass API** is on. The grant overrides service settings. It excludes community engines and the API's custom URL.
 
-| Selected built-in | Ingest `OVERPASS_URL`               | Docker network added by the grant |
-| ----------------- | ----------------------------------- | --------------------------------- |
-| regol-server      | `http://openmapx-regol-server:8080` | `openmapx-ext-regol-server`       |
-| Overpass          | `http://openmapx-overpass:80`       | `openmapx-ext-overpass`           |
-| Neither           | `http://127.0.0.1:1` (disabled)     | None                              |
+OpenConditions tries the next URL on connection errors, timeouts, HTTP 429 or 5xx. Public requests can include grid cells, import bounds or sensor coordinates. With no local engine and public access off, the only URL is `http://127.0.0.1:1`, which prevents older images from using their public default.
 
-This replaces the service setting and any
-`SERVICE_OPENCONDITIONS_INGEST_OVERPASS_URL` override, including the equivalent
-for the heavy worker. The grant never sends ingest to a public host, an API
-override or a community engine. **Allow public Overpass API** controls the API
-only. An unavailable engine causes the ingest query to fail locally.
-Standalone OpenConditions and containers still running with the old
-configuration can use the public default at overpass-api.de.
+After changing the engine selection, order or public switch, use **Apply changes** on `openconditions-ingest` and, if enabled, `openconditions-ingest-heavy` to pick up the change. A restart keeps the previous list and networks. The CLI uses the last applied settings with overrides from `infra/docker/.env`.
 
-After upgrading or changing the primary engine or selection:
-
-1. Save the settings and apply the deployment in the admin panel. Apply
-   changes to an existing regol-server container so it joins its new network.
-   Wait for the selected engine to become ready.
-2. With older ingest images (including 0.9.0), add the selected hostname
-   (`openmapx-regol-server` or `openmapx-overpass`) to
-   `OPENCONDITIONS_EGRESS_ALLOWED_HOSTS` on each ingest service. This trusts
-   the host for all feeds. Remove that entry once the image supports
-   `OPENMAPX_OSM_QUERY_ENGINE` and direct interpreter requests.
-3. Use **Apply changes** on `openconditions-ingest` and, if enabled,
-   `openconditions-ingest-heavy`. A restart keeps the old URL and network.
-   Verify a feed such as `osm-parking` inside the extract and check ingest logs.
-
-The CLI uses the primary from the last admin configuration apply, or `auto`
-for older configurations. `OSM_QUERY_PRIMARY_ENGINE` in `infra/docker/.env`
-takes precedence.
+On upgrade, apply changes to existing regol-server containers so they join their engine network. OpenConditions 0.9.0 reads only the first entry via `OVERPASS_URL`. For a local first entry, add its hostname (`openmapx-regol-server` or `openmapx-overpass`) to each worker's `OPENCONDITIONS_EGRESS_ALLOWED_HOSTS`. This trusts the host for all feeds. Remove the entry when the image supports the grant. Verify a feed such as `osm-parking` inside the extract.
 
 ## Enabling Overpass
 

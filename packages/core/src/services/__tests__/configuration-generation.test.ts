@@ -168,7 +168,11 @@ describe("configuration generations", () => {
     await commitConfigurationGeneration({
       infraDir,
       services,
-      input: input({ transitCredentialsRevision: revision, osmQueryPrimaryEngine: "overpass" }),
+      input: input({
+        transitCredentialsRevision: revision,
+        osmQueryPrimaryEngine: "overpass",
+        osmQueryAllowPublicOverpass: false,
+      }),
     });
     expect(readAppliedConfiguration(infraDir)).toHaveProperty(
       "transitCredentialsRevision",
@@ -180,13 +184,21 @@ describe("configuration generations", () => {
       input: input(readAppliedConfiguration(infraDir)),
     });
     expect(readAppliedConfiguration(infraDir).osmQueryPrimaryEngine).toBe("overpass");
-    writeFileSync(join(infraDir, ".env"), "OSM_QUERY_PRIMARY_ENGINE=regol-server\n", {
-      mode: 0o600,
-    });
-    expect(
-      renderConfiguration({ infraDir, services, input: input(readAppliedConfiguration(infraDir)) })
-        .context.osmQueryPrimaryEngine,
-    ).toBe("regol-server");
+    const saved = input(readAppliedConfiguration(infraDir));
+    expect.soft(saved.osmQueryAllowPublicOverpass).toBe(false);
+    for (const override of ["regol-server # first choice", '"regol-server" # quoted']) {
+      writeFileSync(
+        join(infraDir, ".env"),
+        `OSM_QUERY_PRIMARY_ENGINE=${override}\nOSM_QUERY_ALLOW_PUBLIC_OVERPASS='true' # public\n`,
+        {
+          mode: 0o600,
+        },
+      );
+      expect.soft(renderConfiguration({ infraDir, services, input: saved }).context).toMatchObject({
+        osmQueryPrimaryEngine: "regol-server",
+        osmQueryAllowPublicOverpass: true,
+      });
+    }
     expect(readAppliedConfiguration(infraDir)).toHaveProperty(
       "transitCredentialsRevision",
       revision,

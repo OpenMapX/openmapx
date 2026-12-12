@@ -1,21 +1,21 @@
 ---
-impacts: [migration]
+impacts: [breaking, migration, operator-action]
 ---
 
 ## What changes
 
-OpenMapX tries enabled OSM query engines in the order set by `osmQuery.primaryEngine`. **Allow public Overpass API** (`osmQuery.allowPublicOverpass`) is on by default. When no engine is enabled or can answer, queries may send map areas and search terms to overpass-api.de and overpass.kumi.systems. The regenerated baseline accepts both setting keys.
+OpenMapX tries enabled OSM engines in the order set by `osmQuery.primaryEngine`. **Allow public Overpass API** (`osmQuery.allowPublicOverpass`) defaults to on. If local engines are absent or unavailable, queries can reach overpass-api.de and then overpass.kumi.systems. The regenerated API baseline accepts both settings.
 
 ## Who is affected
 
-Public access remains available by default on installations without a local engine. Operators with a self-hosted engine can now also reach the public services during outages. No API migration has been released yet.
+The `platform-service:overpass` grant overrides saved and environment URLs on both OpenConditions ingest services. It supplies enabled built-in engines and, when allowed, public fallback. Public requests can include map areas, search terms, import bounds or sensor coordinates. Without any permitted destination, ingest queries fail locally. OpenConditions 0.9.0 uses only the first URL.
 
-The existing `platform-service:overpass` grant now sets the service's `OVERPASS_URL` to the preferred local built-in, overriding saved and environment values. This affects both OpenConditions ingest services. Without a local engine, their OSM queries fail locally even when the API can query public hosts.
+The built-in service reserves the ID `regol-server`. Extensions using that ID must rename it.
 
 ## Required action
 
-To block both public hosts, turn off **Allow public Overpass API** under **Settings → Map → OSM queries** or set `OSM_QUERY_ALLOW_PUBLIC_OVERPASS=false`. Without a local engine, a non-public `OVERPASS_URL` still works. Otherwise OSM queries become unavailable.
+To block both public hosts, turn off **Allow public Overpass API** under **Settings → Map → OSM queries** or set `OSM_QUERY_ALLOW_PUBLIC_OVERPASS=false`. Apply changes to existing regol-server containers and both enabled ingest workers. Reapply ingest after changing engines or public access. Until then workers keep their previous destinations.
 
-Recreate development databases created from an earlier baseline.
+For OpenConditions 0.9.0, allow the first local hostname (`openmapx-regol-server` or `openmapx-overpass`) in each worker's `OPENCONDITIONS_EGRESS_ALLOWED_HOSTS` and verify a feed. Remove the allowance after upgrading to a grant-aware image.
 
-Apply changes to existing regol-server and ingest containers. For OpenConditions 0.9.0, allow the chosen hostname (`openmapx-regol-server` or `openmapx-overpass`) in each ingest service's `OPENCONDITIONS_EGRESS_ALLOWED_HOSTS` first. Reapply ingest whenever you switch engines and verify a feed in your coverage area.
+Recreate development databases built from the earlier, unreleased baseline.

@@ -130,6 +130,11 @@ export async function serviceOwnershipSnapshot(
     vault = await resolveServiceVaultSecretsStrict(serviceId, context),
     properties = definitions(service.manifest.configSchema),
     managed = managedSettingTargets(context.extensionSettingRows ?? []);
+  const grant = coreServices.extensionOsmQueryGrant(
+    service,
+    context.services,
+    coreServices.resolveOsmQuerySettings(context, context.env),
+  );
   const ownership: Record<string, ConfigurationOwnership> = {};
   for (const [key, definition] of Object.entries(properties)) {
     if (["type", "properties"].includes(key)) continue;
@@ -137,6 +142,20 @@ export async function serviceOwnershipSnapshot(
       host = source.services
         .find((s) => s.serviceId === serviceId)
         ?.fields.find((field) => field.key === key);
+    if (
+      grant &&
+      (key === "OVERPASS_URL" || key === "OVERPASS_URLS" || key === "OPENMAPX_OSM_QUERY_ENGINE")
+    ) {
+      resolved[key] = { value: grant.environment[key], source: "env" };
+      ownership[key] = {
+        source: "env",
+        secret,
+        writable: false,
+        adoption: "host_action_required",
+        reason: "managed_workflow",
+      };
+      continue;
+    }
     if (secret && Object.hasOwn(vault, key) && resolved[key]?.source !== "env")
       resolved[key] = {
         value: vault[key],

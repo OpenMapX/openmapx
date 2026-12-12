@@ -15,6 +15,7 @@ import {
   publicOverpassHost,
   reportOverpassFallback,
 } from "./fallback";
+import { PUBLIC_OVERPASS_URLS } from "./public";
 import type { OverpassResponse } from "./types";
 
 export { setOverpassFallbackReporter } from "./fallback";
@@ -282,10 +283,11 @@ interface OverpassHop {
   skippedEngines?: string[];
 }
 
-const PUBLIC_HOPS: readonly OverpassHop[] = [
-  { id: "overpass-api.de", url: "https://overpass-api.de", local: false },
-  { id: "overpass.kumi.systems", url: "https://overpass.kumi.systems", local: false },
-];
+const PUBLIC_HOPS: readonly OverpassHop[] = PUBLIC_OVERPASS_URLS.map((url) => ({
+  id: new URL(url).hostname,
+  url,
+  local: false,
+}));
 
 /**
  * Where a query goes, in order. With self-hosted engines: those not cooling

@@ -5333,7 +5333,7 @@
     "grantPrivileged": "Privilegiert laufen, mit voller Kontrolle über den Host",
     "grantLogging": "Seine Logs an ein selbst gewähltes Ziel senden",
     "grantPlatformService": "Sich mit dem Plattformdienst {subject} verbinden",
-    "grantOsmQueryEngine": "Sich mit dem ausgewählten lokalen Dienst für OSM-Abfragen verbinden (regol-server oder Overpass)",
+    "grantOsmQueryEngine": "Aktivierte lokale OSM-Dienste (regol-server oder Overpass) und, falls erlaubt, öffentliche Overpass-Server nutzen",
     "grantReachableByPlatform": "Von OpenMapX aufgerufen werden und die internen Endpunkte der API und von data-manager aufrufen",
     "grantPeerServices": "Sich mit den anderen Diensten dieser Erweiterung verbinden",
     "grantDatabaseRole": "Eine Datenbankanmeldung namens {subject} in der Plattformdatenbank erhalten",
@@ -6866,7 +6866,7 @@
       },
       "osmQuery": {
         "label": "OSM-Abfragen",
-        "description": "Lege die Reihenfolge der lokalen Engines fest und entscheide, ob Abfragen die öffentliche Overpass-API erreichen dürfen."
+        "description": "Lege die Reihenfolge der lokalen Engines fest und entscheide, ob Abfragen die öffentliche Overpass-API erreichen dürfen. Wende nach einer Änderung die Konfiguration der OpenConditions-Ingest-Dienste erneut an, damit die Änderung dort wirksam wird."
       }
     },
     "transfer": {
@@ -7272,7 +7272,7 @@
     "configurationSaved": "Konfiguration gespeichert.",
     "configurationSavedApplyWhenReady": "Konfiguration gespeichert. Wenden Sie die gespeicherte Konfiguration an, wenn Sie bereit sind.",
     "configurationSavedRuntimePending": "Konfiguration gespeichert. Die Anwendung zur Laufzeit steht noch aus.",
-    "hostEnvVarsAlwaysWin": "Umgebungsvariablen des Hosts haben immer Vorrang. Überschreiben Sie jedes Feld unten, indem Sie <code>{pattern}</code> in der Host-Umgebung setzen.",
+    "hostEnvVarsAlwaysWin": "Überschreiben Sie bearbeitbare Felder, indem Sie <code>{pattern}</code> in der Host-Umgebung setzen.",
     "currentlySourcedFrom": "Aktuelle Quelle: {sourceLabel}",
     "configSource": "{source, select, default {Standard} database {Datenbank} extension {Erweiterung} vault {Tresor} config_json {config.json} env {Umgebung} missing {fehlt} other {{source}}}",
     "hostFile": "Host-Datei",
@@ -7281,6 +7281,7 @@
     "extensionSettingChip": "Erweiterungseinstellung",
     "managedByExtensionSetting": "Wird über eine Einstellung der Erweiterung gesetzt, nicht in diesem Formular: Der Wert wird beim Installieren oder Aktualisieren der Erweiterung festgelegt.",
     "controlledByTheHostConfig": "Wird durch die Host-Konfigurationsdatei gesteuert. Entfernen Sie die Überschreibung auf dem Host, aktualisieren Sie und speichern Sie dann.",
+    "controlledByOsmGrant": "Die Overpass-Freigabe legt diesen Wert fest. Ändere ihn unter Einstellungen → Karte → OSM-Abfragen und wende die Dienstkonfiguration erneut an.",
     "controlledByTheHostEnvironment": "Wird durch die Host-Umgebung gesteuert. Entfernen Sie die Überschreibung, aktualisieren Sie und speichern Sie dann.",
     "controlledByHostVariable": "Wird durch die Host-Umgebung gesteuert ({envVar}). Entfernen Sie die Überschreibung, aktualisieren Sie und speichern Sie dann.",
     "json": "JSON",

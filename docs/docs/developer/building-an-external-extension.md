@@ -583,9 +583,9 @@ data-manager and other granted extensions: those extensions can reach one anothe
 `platform-service:<id>` joins the selected built-in's `openmapx-ext-<service-id>`
 network. Other extensions granted that target share it too, so its own
 authentication remains essential. Request `postgis` for PostgreSQL or
-`overpass` for the preferred local OSM interpreter (regol-server or Overpass).
-The latter grant sets `OVERPASS_URL` and `OPENMAPX_OSM_QUERY_ENGINE` on your
-service. Skip queries when the engine is `none`.
+`overpass` for all enabled built-in OSM engines. The latter grant sets
+`OVERPASS_URLS` in query order, including public hosts when allowed, and
+`OVERPASS_URL` for clients that use only the first entry.
 `peer-services` joins `openmapx-peers-<extensionId>`.
 See [grants and networks](./service-manifest.md#grants-and-networks) for the
 trade-offs, limits and host-network proxy implications.

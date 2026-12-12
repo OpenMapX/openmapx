@@ -75,6 +75,7 @@ import {
 } from "./deployment";
 import { EXTENSIONS_SUBNET_ENV } from "./extension-networks";
 import { readExternalProxyNetwork } from "./external-proxy";
+import { resolveOsmQuerySettings } from "./osm-query-engines";
 import {
   type PlatformConfiguration,
   platformConfigurationSchema,
@@ -253,7 +254,7 @@ export interface CommitConfigurationOptions {
    * (`OPENMAPX_PROXY_NETWORK`, `RETENTION_BACKUP_DAYS`), for a process whose
    * own environment is not the deployment's, such as the release helper.
    * Omitted, they are read from this process's environment, except
-   * `BACKUP_RECIPIENTS`, the OSM query primary and the extensions subnet,
+   * `BACKUP_RECIPIENTS`, both OSM query settings and the extensions subnet,
    * which read `infra/docker/.env` because Compose interpolates them from there.
    */
   env?: Readonly<Record<string, string | undefined>>;
@@ -1041,6 +1042,7 @@ export function readAppliedConfiguration(
 interface ResolvedConfiguration {
   domain: string;
   osmQueryPrimaryEngine?: ConfigurationInput["osmQueryPrimaryEngine"];
+  osmQueryAllowPublicOverpass?: boolean;
   serviceConfigs: ConfigurationInput["serviceConfigs"];
   integrationConfigs: ConfigurationInput["integrationConfigs"];
   platform?: PlatformConfiguration;
@@ -1088,6 +1090,14 @@ function readGenerationInputs(
     serviceConfigs: resolved.serviceConfigs,
     integrationConfigs: resolved.integrationConfigs,
     serviceSecrets,
+    ...(resolved.osmQueryAllowPublicOverpass !== undefined
+      ? {
+          osmQueryAllowPublicOverpass:
+            trustedConfigurationPayloadSchema.shape.osmQueryAllowPublicOverpass.parse(
+              resolved.osmQueryAllowPublicOverpass,
+            ),
+        }
+      : {}),
     ...(resolved.osmQueryPrimaryEngine !== undefined
       ? {
           osmQueryPrimaryEngine:
@@ -1881,6 +1891,7 @@ export type RenderConfigurationOptions = Pick<
   extensionsSubnet?: string;
   /** The API preview sees its rendered override, or an empty string when unset. */
   osmQueryPrimaryEngineOverride?: string;
+  osmQueryAllowPublicOverpassOverride?: string;
 };
 
 /**
@@ -1978,11 +1989,15 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
   // network and the API's proxy exclusion must come from this one render.
   const extensionsSubnet =
     options.extensionsSubnet ?? readDeploymentSetting(infraDir, EXTENSIONS_SUBNET_ENV);
-  const primaryEngine =
-    options.osmQueryPrimaryEngineOverride ??
-    (options.env === undefined
-      ? readDeploymentSetting(infraDir, "OSM_QUERY_PRIMARY_ENGINE")
-      : options.env.OSM_QUERY_PRIMARY_ENGINE);
+  const deploymentSetting = (key: string) =>
+    options.env === undefined ? readDeploymentSetting(infraDir, key) : options.env[key];
+  const osmSettings = resolveOsmQuerySettings(input, {
+    OSM_QUERY_PRIMARY_ENGINE:
+      options.osmQueryPrimaryEngineOverride ?? deploymentSetting("OSM_QUERY_PRIMARY_ENGINE"),
+    OSM_QUERY_ALLOW_PUBLIC_OVERPASS:
+      options.osmQueryAllowPublicOverpassOverride ??
+      deploymentSetting("OSM_QUERY_ALLOW_PUBLIC_OVERPASS"),
+  });
   // The agent receives the operator's own recipient list unchecked through
   // Compose interpolation, so a malformed list, a known-kind key that does
   // not decode or a mix of the known kinds refuses the render. A key of a
@@ -2007,7 +2022,7 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
         }
       : {}),
     domain: input.domain,
-    osmQueryPrimaryEngine: primaryEngine?.trim() || input.osmQueryPrimaryEngine || "auto",
+    ...osmSettings,
     ...(input.platform
       ? {
           platform: input.platform,
@@ -2275,6 +2290,9 @@ async function commitOwnedConfigurationFiles(
         domain: input.domain,
         ...(input.osmQueryPrimaryEngine
           ? { osmQueryPrimaryEngine: input.osmQueryPrimaryEngine }
+          : {}),
+        ...(input.osmQueryAllowPublicOverpass !== undefined
+          ? { osmQueryAllowPublicOverpass: input.osmQueryAllowPublicOverpass }
           : {}),
         serviceConfigs: input.serviceConfigs,
         integrationConfigs: input.integrationConfigs,

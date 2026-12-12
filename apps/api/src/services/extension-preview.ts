@@ -757,7 +757,7 @@ function reviewWarnings(
   for (const [id, { manifest }] of services) {
     for (const platformService of manifest.requests?.platformServices ?? []) {
       if (platformService === "overpass") {
-        if (!coreServices.extensionOsmQueryEngine(state.registered))
+        if (!coreServices.extensionOsmQueryEngines(state.registered).length)
           warn(
             "noOsmQueryEngine",
             { service: id },

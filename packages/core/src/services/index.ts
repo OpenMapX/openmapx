@@ -476,10 +476,12 @@ export {
   validateServiceManifest,
 } from "./manifest-schema";
 export {
-  extensionOsmQueryEngine,
+  extensionOsmQueryEngines,
+  extensionOsmQueryGrant,
   isOsmQueryEngineCandidate,
   orderOsmQueryEngines,
   osmQueryEngineStateFor,
+  resolveOsmQuerySettings,
 } from "./osm-query-engines";
 export {
   type PlatformConfiguration,

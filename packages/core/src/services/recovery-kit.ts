@@ -69,7 +69,7 @@ type RecoveryKitOptionalPath = (typeof RECOVERY_KIT_OPTIONAL_PATHS)[number];
  * as the host.
  *
  * `{ "version": 1, "serviceConfigs", "integrationConfigs", "serviceSecrets",
- * "osmQueryPrimaryEngine"?, "transitCredentialsRevision"? }`, each field as the trusted configuration
+ * "osmQueryPrimaryEngine"?, "osmQueryAllowPublicOverpass"?, "transitCredentialsRevision"? }`, each field as the trusted configuration
  * payload holds it. A reader ignores other top-level fields.
  */
 export const RECOVERY_KIT_CONFIGURATION_PATH = "configuration.json";
@@ -82,6 +82,7 @@ export type RecoveryKitConfiguration = Pick<
   | "serviceSecrets"
   | "transitCredentialsRevision"
   | "osmQueryPrimaryEngine"
+  | "osmQueryAllowPublicOverpass"
 >;
 
 const CONFIGURATION_VERSION = 1;
@@ -324,6 +325,9 @@ function readRecoveryKitSources(infraDir: string): RecoveryKitSources {
       ...(applied.osmQueryPrimaryEngine
         ? { osmQueryPrimaryEngine: applied.osmQueryPrimaryEngine }
         : {}),
+      ...(applied.osmQueryAllowPublicOverpass !== undefined
+        ? { osmQueryAllowPublicOverpass: applied.osmQueryAllowPublicOverpass }
+        : {}),
       ...(applied.transitCredentialsRevision
         ? { transitCredentialsRevision: applied.transitCredentialsRevision }
         : {}),
@@ -373,9 +377,11 @@ export function parseRecoveryKitConfiguration(bytes: Buffer): RecoveryKitConfigu
     serviceSecrets,
     transitCredentialsRevision,
     osmQueryPrimaryEngine,
+    osmQueryAllowPublicOverpass,
   } = value as Record<string, unknown>;
   const parsed = trustedConfigurationPayloadSchema.safeParse({
     domain: "restore.invalid",
+    ...(osmQueryAllowPublicOverpass === undefined ? {} : { osmQueryAllowPublicOverpass }),
     ...(osmQueryPrimaryEngine === undefined ? {} : { osmQueryPrimaryEngine }),
     serviceConfigs,
     integrationConfigs,
@@ -389,6 +395,9 @@ export function parseRecoveryKitConfiguration(bytes: Buffer): RecoveryKitConfigu
     serviceSecrets: parsed.data.serviceSecrets,
     ...(parsed.data.osmQueryPrimaryEngine
       ? { osmQueryPrimaryEngine: parsed.data.osmQueryPrimaryEngine }
+      : {}),
+    ...(parsed.data.osmQueryAllowPublicOverpass !== undefined
+      ? { osmQueryAllowPublicOverpass: parsed.data.osmQueryAllowPublicOverpass }
       : {}),
     ...(parsed.data.transitCredentialsRevision
       ? { transitCredentialsRevision: parsed.data.transitCredentialsRevision }

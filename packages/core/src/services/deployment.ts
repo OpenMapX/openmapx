@@ -13,6 +13,7 @@ import {
   rmSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { parseEnv } from "node:util";
 import { atomicWrite } from "../release-files";
 import { DEFAULT_SELECTED_SERVICE_IDS } from "./core-service-ids";
 import { normalizeServiceIds, parseServiceIdList, SERVICE_SELECTION_ENV } from "./selection";
@@ -216,13 +217,7 @@ export function readDeploymentUserAssignments(infraDir: string): {
 export function readDeploymentSetting(infraDir: string, name: string): string | undefined {
   const bytes = readOwnedStateFile(join(infraDir, ".env"), 1024 * 1024);
   if (bytes === null) return undefined;
-  let found: string | undefined;
-  for (const line of bytes.toString("utf8").split(/\r?\n/)) {
-    const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
-    if (match?.[1] !== name) continue;
-    found = (match[2] ?? "").replace(/^(["'])(.*)\1$/, "$2");
-  }
-  return found;
+  return parseEnv(bytes.toString("utf8"))[name];
 }
 
 /**

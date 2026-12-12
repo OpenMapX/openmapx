@@ -37,7 +37,7 @@ import {
   PROXY_ENTRYPOINT_LABEL_VALUE,
   readExternalProxyNetwork,
 } from "./external-proxy";
-import { extensionOsmQueryEngine } from "./osm-query-engines";
+import { extensionOsmQueryGrant } from "./osm-query-engines";
 import {
   buildProducerIndex,
   type ProducerEntry,
@@ -174,7 +174,7 @@ function communityServiceNetworks(
   service: LoadedService,
   ctx: RenderContext,
   uniqueAlias: string,
-  osmEngineId: string | undefined,
+  osmGrant: ReturnType<typeof extensionOsmQueryGrant>,
 ): Record<string, { aliases: string[] }> {
   const m = service.manifest;
   const approved = new Set<string>(service.extension?.approvedGrants ?? []);
@@ -193,8 +193,9 @@ function communityServiceNetworks(
       );
     }
     if (id === "overpass") {
-      if (osmEngineId) networks[platformServiceNetworkName(osmEngineId)] = own();
-      else
+      for (const engine of osmGrant?.engines ?? [])
+        networks[platformServiceNetworkName(engine.serviceId)] = own();
+      if (!osmGrant?.engines.length && ctx.osmQueryAllowPublicOverpass === false)
         ctx.warnings?.push(
           `service "${m.id}": platform service "overpass" is unavailable. Enable regol-server or Overpass and apply "${m.id}" again`,
         );
@@ -292,8 +293,9 @@ function hardlinkTargetDir(consumerId: string, c: ServiceConsumes): string {
 }
 
 export interface RenderContext {
-  /** Deployment override or saved preference. Never conveys public API permission. */
+  /** Effective map settings for the Overpass service grant. */
   osmQueryPrimaryEngine?: string;
+  osmQueryAllowPublicOverpass?: boolean;
   /** The release a generation pins: the image of each pinned built-in service. */
   releasePins?: {
     images: Readonly<Record<string, string>>;
@@ -987,20 +989,14 @@ export function renderServiceSnippet(
   // the bare service ID, but a service that joins an operator's shared proxy
   // network could resolve a bare ID there to another project's container.
   const uniqueAlias = serviceNetworkAlias(m.id);
-  const grantsOverpass =
-    !service.isBuiltIn &&
-    m.requests?.platformServices?.includes("overpass") &&
-    service.extension?.approvedGrants.includes("platform-service:overpass");
-  const osmEngine = grantsOverpass
-    ? extensionOsmQueryEngine(ctx.allServices ?? [], ctx.osmQueryPrimaryEngine)
-    : undefined;
+  const osmGrant = extensionOsmQueryGrant(service, ctx.allServices ?? [], ctx);
   const aliasesWith = (declared: readonly string[]) => ({
     aliases: [...new Set([uniqueAlias, ...declared])],
   });
   if (c.networkMode === "host") {
     snippet.network_mode = "host";
   } else if (!service.isBuiltIn) {
-    snippet.networks = communityServiceNetworks(service, ctx, uniqueAlias, osmEngine?.serviceId);
+    snippet.networks = communityServiceNetworks(service, ctx, uniqueAlias, osmGrant);
   } else {
     const allServices = ctx.allServices ?? [service];
     const networks = [
@@ -1171,15 +1167,8 @@ export function renderServiceSnippet(
     snippet.security_opt = ["no-new-privileges:true"];
   }
   writeServiceConfigEnvReferences(snippet, m, ctx.serviceConfigEnvKeys?.get(m.id) ?? []);
-  if (grantsOverpass) {
-    // Both slots belong to the grant, including over SERVICE_* references.
-    // An empty value would activate public defaults in existing images.
-    snippet.environment = {
-      ...snippet.environment,
-      OPENMAPX_OSM_QUERY_ENGINE: osmEngine?.serviceId ?? "none",
-      OVERPASS_URL: osmEngine?.url ?? "http://127.0.0.1:1",
-    };
-  }
+  // The grant takes precedence over manifest defaults and SERVICE_* references.
+  if (osmGrant) snippet.environment = { ...snippet.environment, ...osmGrant.environment };
 
   return snippet;
 }

@@ -382,6 +382,11 @@ export function SchemaConfigForm({
           source === "config.json" ||
           extensionManaged ||
           ownership?.[field.key]?.writable === false;
+        const osmGrant =
+          source === "env" &&
+          ownership?.[field.key]?.reason === "managed_workflow" &&
+          ["OVERPASS_URL", "OVERPASS_URLS", "OPENMAPX_OSM_QUERY_ENGINE"].includes(field.key);
+        const label = osmGrant ? "platform-service:overpass" : sourceLabel(source);
         const envVar = ownership?.[field.key]?.envVar;
         const displayValue = isEnvOverridden ? toFormValue(field, entry?.value) : values[field.key];
 
@@ -391,9 +396,9 @@ export function SchemaConfigForm({
               <Typography variant="body2" sx={{ fontWeight: 600 }}>
                 {field.title}
               </Typography>
-              <Tooltip title={t("currentlySourcedFrom", { sourceLabel: sourceLabel(source) })}>
+              <Tooltip title={t("currentlySourcedFrom", { sourceLabel: label })}>
                 <Chip
-                  label={sourceLabel(source)}
+                  label={label}
                   size="small"
                   color={SOURCE_COLOR[source] ?? "default"}
                   variant="outlined"
@@ -403,7 +408,8 @@ export function SchemaConfigForm({
               {extensionManaged ? (
                 <ExtensionManagedChip />
               ) : (
-                isEnvOverridden && (
+                isEnvOverridden &&
+                !osmGrant && (
                   <Chip
                     label={
                       source === "config.json"
@@ -419,13 +425,18 @@ export function SchemaConfigForm({
                 )
               )}
             </Stack>
-            {field.description && (
+            {field.description && !osmGrant && (
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
                 {field.description}
               </Typography>
             )}
             {extensionManaged && <ExtensionManagedNote />}
-            {isEnvOverridden && !extensionManaged && (
+            {osmGrant && (
+              <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                {t("controlledByOsmGrant")}
+              </Typography>
+            )}
+            {isEnvOverridden && !extensionManaged && !osmGrant && (
               <Typography variant="caption" sx={{ color: "text.secondary" }}>
                 {source === "config.json"
                   ? t("controlledByTheHostConfig")
@@ -435,7 +446,15 @@ export function SchemaConfigForm({
               </Typography>
             )}
             {field.setup && <CredentialSetupGuide setup={field.setup} />}
-            {field.type === "boolean" ? (
+            {osmGrant ? (
+              <Typography
+                component="code"
+                variant="body2"
+                sx={{ fontFamily: "monospace", overflowWrap: "anywhere" }}
+              >
+                {String(displayValue)}
+              </Typography>
+            ) : field.type === "boolean" ? (
               <FormControlLabel
                 control={
                   <Switch

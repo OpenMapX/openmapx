@@ -63,6 +63,7 @@ export async function registerAdminComposeRoutes(
       // The API cannot read `.env`; the subnet it was rendered with is the
       // network's current one.
       extensionsSubnet: services.readExtensionsSubnet(process.env),
+      osmQueryAllowPublicOverpassOverride: process.env.OSM_QUERY_ALLOW_PUBLIC_OVERPASS ?? "",
       osmQueryPrimaryEngineOverride: process.env.OSM_QUERY_PRIMARY_ENGINE ?? "",
       services: registry.list(),
       integrationSchemas: integrationSchemas(),

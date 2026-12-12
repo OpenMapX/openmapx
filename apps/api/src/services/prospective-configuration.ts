@@ -93,7 +93,7 @@ import {
   retainedStagedMigration,
   retainedStagedMigrationSource,
   stagedMigrationHasPlatform,
-  stagedMigrationOsmPrimary,
+  stagedMigrationOsmSettings,
   stagedMigrationPatch,
 } from "./configuration-migration/participant";
 import {
@@ -1297,6 +1297,9 @@ async function sourceFingerprint(context: AdministrativeConfigurationReadContext
     ...(context.osmQueryPrimaryEngine
       ? { osmQueryPrimaryEngine: context.osmQueryPrimaryEngine }
       : {}),
+    ...(context.osmQueryAllowPublicOverpass !== undefined
+      ? { osmQueryAllowPublicOverpass: context.osmQueryAllowPublicOverpass }
+      : {}),
     files: administrativeConfigurationFileObservations(context),
     serviceRows: context.serviceRows,
     bindingRows: context.bindingRows,
@@ -1423,6 +1426,9 @@ async function mergeOverlay(
     env: context.env,
     ...(context.osmQueryPrimaryEngine
       ? { osmQueryPrimaryEngine: context.osmQueryPrimaryEngine }
+      : {}),
+    ...(context.osmQueryAllowPublicOverpass !== undefined
+      ? { osmQueryAllowPublicOverpass: context.osmQueryAllowPublicOverpass }
       : {}),
     bindingRows: context.bindingRows,
     bindingRevisionRows: context.bindingRevisionRows,
@@ -1657,13 +1663,11 @@ export async function prepareProspectiveConfiguration(input: {
       try {
         const { buildConfigurationInput } = await import("./configuration-input");
         const selection = overlay.changes.find((change) => change.kind === "selection");
-        const primary =
-          overlay.purpose === "migration" ? stagedMigrationOsmPrimary(writer) : undefined;
         const payload = trustedConfigurationPayloadSchema.parse({
           ...(await withAdministrativeConfigurationReadScope(read, () =>
             buildConfigurationInput(read, platformIntent?.configuration ?? source.platform),
           )),
-          ...(primary === undefined ? {} : { osmQueryPrimaryEngine: primary }),
+          ...(overlay.purpose === "migration" ? stagedMigrationOsmSettings(writer) : {}),
           ...(selection?.kind === "selection"
             ? {
                 selectedRoots: selection.selectedRoots,

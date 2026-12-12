@@ -109,6 +109,9 @@ export async function buildConfigurationInput(
     ...(context.osmQueryPrimaryEngine
       ? { osmQueryPrimaryEngine: context.osmQueryPrimaryEngine }
       : {}),
+    ...(context.osmQueryAllowPublicOverpass !== undefined
+      ? { osmQueryAllowPublicOverpass: context.osmQueryAllowPublicOverpass }
+      : {}),
     ...(platform ? { platform: platformConfigurationSchema.parse(platform) } : {}),
     serviceConfigs: services.map((service) => {
       const envKeys = serviceConfigMap.envKeys.get(service.manifest.id);
