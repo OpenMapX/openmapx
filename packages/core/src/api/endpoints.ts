@@ -15,7 +15,6 @@ export const API_ENDPOINTS = {
   navigationLandmarks: "/api/integrations/routing/navigation/landmarks",
   roadConditions: "/api/integrations/road-conditions/events",
   roadConditionsFlowRoute: "/api/integrations/road-conditions/flow-along-route",
-  roadConditionBindings: "/api/integrations/road-conditions/bindings",
   flights: "/api/integrations/flights", // used as `${base}/${provider}/open`
   flightProviders: "/api/integrations/flights/providers",
   rideHailing: "/api/integrations/ride-hailing", // used as `${base}/${provider}/open`
@@ -27,7 +26,6 @@ export const API_ENDPOINTS = {
   foodDeliveryResolve: "/api/integrations/food-delivery/resolve",
   restaurantMenu: "/api/integrations/restaurants/menu",
   hotels: "/api/integrations/hotels", // used as `${base}/${provider}/open`
-  hotelProviders: "/api/integrations/hotels/providers",
   hotelOfficial: "/api/integrations/hotels/official",
   hotelOffers: "/api/integrations/hotels/offers",
   hotelConfig: "/api/integrations/hotels/config",
@@ -36,7 +34,6 @@ export const API_ENDPOINTS = {
   isochrone: "/api/isochrone",
   places: "/api/places",
   neighborhoods: "/api/neighborhoods",
-  traffic: "/api/traffic",
   categorySearch: "/api/integrations/poi-search/search",
   textSearch: "/api/integrations/poi-search/text",
   presetSuggest: "/api/integrations/poi-search/preset-suggest",
@@ -73,12 +70,10 @@ export const API_ENDPOINTS = {
   transitPlanChain: "/api/integrations/transit/plan/chain",
   transitPlanRefresh: "/api/integrations/transit/plan/refresh",
   transitPlanningCapabilities: "/api/integrations/transit/planning-capabilities",
-  transitReachabilityCapabilities: "/api/integrations/transit/reachability/capabilities",
   transitReachabilitySurface: "/api/integrations/transit/reachability/surface",
   transitReachabilityCheck: "/api/integrations/transit/reachability/check",
   transitReachabilityIsochrone: "/api/integrations/transit/reachability/isochrone",
   transitLegGeometry: "/api/integrations/transit/leg-geometry",
-  transitAlerts: "/api/integrations/transit/alerts",
   transitVehicles: "/api/integrations/transit/vehicles",
   transitVehicleJourney: "/api/integrations/transit/vehicles/:id",
   dataSources: "/api/integrations/data-source",
