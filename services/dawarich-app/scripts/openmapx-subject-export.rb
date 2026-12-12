@@ -181,7 +181,11 @@ module OpenMapxSubjectExport
     value = JSON.parse(line)
     keys = value.is_a?(Hash) ? value.keys.map(&:to_s).sort : []
     expected = %w[cutoff expectedDawarichUserId openmapxSubjectId requestId rights version]
-    fail_code("schema_mismatch") unless keys == expected
+    if value.is_a?(Hash) && value.key?("verifiedEmailDigest")
+      expected << "verifiedEmailDigest"
+      fail_code("schema_mismatch") unless value["verifiedEmailDigest"].is_a?(String) && value["verifiedEmailDigest"].match?(/\A[a-f0-9]{64}\z/)
+    end
+    fail_code("schema_mismatch") unless keys == expected.sort
     fail_code("schema_mismatch") unless value["version"] == 1 && value["requestId"].to_s.match?(/\A[0-9a-f-]{36}\z/i)
     fail_code("schema_mismatch") unless value["openmapxSubjectId"].to_s.match?(/\A[^\x00-\x1f\x7f\r\n]{1,256}\z/)
     begin
@@ -720,7 +724,7 @@ module OpenMapxSubjectExport
     fail_code("collector_failed")
   end
 
-  def family_descriptor(user, cutoff)
+  def family_descriptor(user, cutoff, request)
     membership_model = model_for("FamilyMembership")
     family_model = model_for("Family")
     invitation_model = model_for("FamilyInvitation")
@@ -759,7 +763,8 @@ module OpenMapxSubjectExport
     if invitation_model
       invitation_scope = invitation_model.where(invited_by_id: user.id)
       address = user.email.to_s
-      if !address.empty? && (!user.respond_to?(:confirmed?) || user.confirmed?)
+      digest = Digest::SHA256.hexdigest("#{request['requestId']}:#{address.downcase}")
+      if !address.empty? && request["verifiedEmailDigest"] == digest
         invitation_scope = invitation_scope.or(invitation_model.where("LOWER(email) = LOWER(?)", address))
       end
       invitation_scope.where(created_at: ..cutoff).order(:id).find_each do |invitation|
@@ -928,7 +933,7 @@ module OpenMapxSubjectExport
       attachment_metadata, attachment_files = attachments_projection(user, cutoff)
       source_entries << attachment_metadata if attachment_metadata
       source_entries.concat(attachment_files)
-      source_entries << family_descriptor(user, cutoff)
+      source_entries << family_descriptor(user, cutoff, request)
 
       # Pending imports are temporary but still subject data. Merge them into
       # the regular imports member so the protocol remains a fixed namespace.

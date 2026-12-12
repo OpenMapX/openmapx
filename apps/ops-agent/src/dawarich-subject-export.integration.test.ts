@@ -426,6 +426,9 @@ describe.skipIf(!runExactImage)("managed Dawarich exact-image export", () => {
         version: 1,
         requestId: "00000000-0000-4000-8000-000000000001",
         openmapxSubjectId: subject,
+        verifiedEmailDigest: createHash("sha256")
+          .update(`00000000-0000-4000-8000-000000000001:${subject.toLowerCase()}@example.test`)
+          .digest("hex"),
         expectedDawarichUserId: 1,
         cutoff: "2026-09-04T10:00:00.000Z",
         rights: ["access", "portability"],
