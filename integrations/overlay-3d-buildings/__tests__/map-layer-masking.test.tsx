@@ -143,6 +143,45 @@ describe("BuildingExtrusionLayer masking", () => {
     expect(fake.state.refreshedTiles).toEqual([]);
   });
 
+  it("reloads corrected feature IDs and outlines within the same bounds, once per revision", () => {
+    vi.useFakeTimers();
+    addBaseStyle(TILES);
+    render(<BuildingExtrusionLayer />);
+    const publish = (featureId: number, tip: number) => {
+      const [west, south, east, north] = eiffel.bbox;
+      act(() => {
+        const { setReplacements } = useBuildingReplacementStore.getState();
+        // The replacement model becomes ready before the removal debounce expires.
+        setReplacements("landmarks", []);
+        setReplacements("landmarks", [
+          {
+            ...eiffel,
+            featureIds: [featureId],
+            footprint: {
+              type: "MultiPolygon",
+              coordinates: [
+                [
+                  [
+                    [west, south],
+                    [east, south],
+                    [tip, north],
+                    [west, south],
+                  ],
+                ],
+              ],
+            },
+          },
+        ]);
+        vi.advanceTimersByTime(150);
+      });
+      return fake.state.sources.get(MASKED_SOURCE_ID)?.setTilesCalls;
+    };
+    expect(publish(2264135082, 2.2944)).toBe(1);
+    expect(publish(2264135092, 2.2944)).toBe(2);
+    expect(publish(2264135092, 2.2946)).toBe(3);
+    expect(publish(2264135092, 2.2946)).toBe(3);
+  });
+
   it("does not reload when the replacements are unchanged", () => {
     vi.useFakeTimers();
     addBaseStyle(TILES);

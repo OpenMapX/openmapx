@@ -149,8 +149,8 @@ function drivesIn3d(mode: string): boolean {
   return mode === "driving" || mode === "motorcycle";
 }
 
-const replacementKey = (replacement: BuildingReplacement) =>
-  `${replacement.id}|${replacement.bbox.join(",")}`;
+const replacementKey = ({ id, bbox, featureIds, footprint }: BuildingReplacement) =>
+  JSON.stringify([id, bbox, featureIds, footprint?.coordinates]);
 
 export function BuildingExtrusionLayer() {
   const { mapRef, mapReady, styleVersion } = useMap();
