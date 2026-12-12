@@ -192,6 +192,9 @@ describe("Entur receipt acquisition", () => {
         resolveContributors: () => [next],
       },
     );
+    expect(second?.geojson.features[0]?.properties?.contextId).toBe(
+      first?.geojson.features[0]?.properties?.contextId,
+    );
     expect(JSON.parse(String(first?.geojson.features[0]?.properties?._mapAttributions))).toEqual([
       old,
     ]);

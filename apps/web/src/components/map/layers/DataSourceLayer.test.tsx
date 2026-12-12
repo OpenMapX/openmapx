@@ -20,6 +20,7 @@ const firstResult = {
   id: "one",
   name: "One",
   source: "sample",
+  mapContext: { systemIds: ["sample"] },
   summary: { $t: "summary" },
   branding: undefined as { logoUrl: string } | undefined,
   availability: undefined as { available: number; total: number } | undefined,
@@ -351,6 +352,7 @@ it("selects a branded result once when overlapping layers receive the same click
 
 it("gives a click on a result drawn over a context zone to the result", () => {
   useDataSourceStore.setState({ activeSource: "sample", filters: {}, viewportZoom: 12 });
+  results.push({ ...firstResult, id: "zone-station" });
   const zone = {
     type: "Feature" as const,
     properties: { contextKind: "station_area", stationId: "zone-station" },
@@ -369,6 +371,7 @@ it("gives a click on a result drawn over a context zone to the result", () => {
   context = { geojson: { type: "FeatureCollection", features: [zone] } };
   const select = vi.spyOn(useDataSourceStore.getState(), "selectItem");
   const view = render(<DataSourceLayer />);
+  expect(fake.map.getLayer("ds-sample-map-context-fill")).toBeDefined();
   fake.state.renderedFeatures.set("ds-sample-map-context-fill", [zone as never]);
   fake.state.renderedFeatures.set("ds-sample-markers", [
     {
@@ -387,6 +390,7 @@ it("gives a click on a result drawn over a context zone to the result", () => {
   expect(select).toHaveBeenCalledTimes(1);
   expect(select).toHaveBeenCalledWith("sample", "one");
   view.unmount();
+  results.pop();
   select.mockRestore();
   fake.state.renderedFeatures.clear();
   context = undefined;
@@ -818,4 +822,85 @@ it("does not credit an unused status field on a track without status", async () 
   };
   const feature = nth(buildTrackGeoJson([result] as never).features, 0);
   expect(JSON.parse(feature.properties._mapTrackAttributions ?? "null")).toEqual(track);
+});
+
+it("leaves a view-wide return rule off the map and only draws real edges of clipped zones", () => {
+  fake.state.bounds = { west: 6, south: 50, east: 7, north: 51 };
+  fake.state.zoom = 14;
+  useDataSourceStore.getState().setActiveSource("sample");
+  const box = [
+    [6, 50],
+    [7, 50],
+    [7, 51],
+    [6, 51],
+    [6, 50],
+  ];
+  const area = (id: string, coordinates: number[][][]) => ({
+    type: "Feature" as const,
+    geometry: { type: "MultiPolygon" as const, coordinates: [coordinates] },
+    properties: {
+      contextKind: "restriction_zone",
+      contextId: id,
+      zoneClass: "parking_hub",
+      _mapAttributions: JSON.stringify([{ sourceId: "rule", name: "Operator" }]),
+    },
+  });
+  const wide = area("wide", [box]);
+  context = { geojson: { type: "FeatureCollection", features: [wide] } };
+  const view = render(<DataSourceLayer />);
+  expect(fake.map.getSource("ds-sample-map-context")).toBeUndefined();
+  expect(view.container.querySelector("aside")).toBeNull();
+
+  const local = area("local", [
+    [
+      [6, 50.2],
+      [6.4, 50.3],
+      [6, 50.6],
+      [6, 50.2],
+    ],
+  ]);
+  const hole = [
+    [6.2, 50.1],
+    [6.3, 50.2],
+    [6.2, 50.3],
+    [6.2, 50.1],
+  ];
+  context = {
+    geojson: { type: "FeatureCollection", features: [wide, local, area("hole", [box, hole])] },
+  };
+  view.rerender(<DataSourceLayer />);
+  const data = fake.state.sources.get("ds-sample-map-context")?.data as GeoJSON.FeatureCollection;
+  expect(data.features.map((f) => f.geometry)).toEqual([
+    {
+      type: "MultiLineString",
+      coordinates: [
+        [
+          [6, 50.2],
+          [6.4, 50.3],
+          [6, 50.6],
+        ],
+      ],
+    },
+    { type: "MultiLineString", coordinates: [hole] },
+  ]);
+  expect(data.features[0]?.properties?._mapAttributions).toContain("Operator");
+  fake.setRenderedFeatures("ds-sample-map-context-outline", [nth(data.features, 0) as never]);
+  act(() =>
+    fake.emit("click", {
+      originalEvent: new MouseEvent("click"),
+      point: { x: 1, y: 2 },
+      lngLat: { lng: 6.4, lat: 50.3 },
+    }),
+  );
+  expect(useDataSourceStore.getState().inspectedArea?.id).toBe("local");
+  act(() => useDataSourceStore.getState().setAreasVisible(false));
+  expect(fake.map.getSource("ds-sample-map-context")).toBeUndefined();
+  expect(fake.map.getSource("ds-sample")).toBeDefined();
+  act(() => useDataSourceStore.getState().setActiveSource(null));
+  expect(useDataSourceStore.getState().inspectedArea).toBeNull();
+  expect(useDataSourceStore.getState().areasVisible).toBe(true);
+  view.unmount();
+  fake.state.bounds = { west: -180, south: -90, east: 180, north: 90 };
+  fake.state.renderedFeatures.clear();
+  context = undefined;
 });

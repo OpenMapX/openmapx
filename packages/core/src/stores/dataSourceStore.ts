@@ -4,6 +4,8 @@ import type { BoundingBox } from "../types/geometry";
 interface DataSourceState {
   activeSource: string | null;
   filters: Record<string, unknown>;
+  areasVisible: boolean;
+  inspectedArea: { id: string; fromMap: boolean } | null;
   selectedItem: { sourceId: string; itemId: string } | null;
   viewportBbox: BoundingBox | null;
   viewportZoom: number;
@@ -17,6 +19,8 @@ interface DataSourceState {
   toggleSource: (id: string) => void;
   setFilter: (filterId: string, value: unknown) => void;
   clearFilters: () => void;
+  setAreasVisible: (visible: boolean) => void;
+  inspectArea: (id: string | null, fromMap?: boolean) => void;
   selectItem: (sourceId: string, itemId: string) => void;
   clearSelection: () => void;
   setViewport: (bbox: BoundingBox, zoom: number) => void;
@@ -25,49 +29,33 @@ interface DataSourceState {
   setHoveredItemId: (id: string | null) => void;
 }
 
-export const useDataSourceStore = create<DataSourceState>((set) => ({
-  activeSource: null,
+const sourceDefaults = {
   filters: {},
   selectedItem: null,
-  viewportBbox: null,
-  viewportZoom: 0,
   searchBbox: null,
   mapMoved: false,
   hoveredItemId: null,
+  areasVisible: true,
+  inspectedArea: null,
+};
 
-  setActiveSource: (id) =>
-    set({
-      activeSource: id,
-      filters: {},
-      selectedItem: null,
-      searchBbox: null,
-      mapMoved: false,
-      hoveredItemId: null,
-    }),
+export const useDataSourceStore = create<DataSourceState>((set) => ({
+  ...sourceDefaults,
+  activeSource: null,
+  viewportBbox: null,
+  viewportZoom: 0,
+
+  setActiveSource: (id) => set({ ...sourceDefaults, activeSource: id }),
   toggleSource: (id) =>
-    set((state) =>
-      state.activeSource === id
-        ? {
-            activeSource: null,
-            filters: {},
-            selectedItem: null,
-            searchBbox: null,
-            mapMoved: false,
-            hoveredItemId: null,
-          }
-        : {
-            activeSource: id,
-            filters: {},
-            selectedItem: null,
-            searchBbox: null,
-            mapMoved: false,
-            hoveredItemId: null,
-          },
-    ),
+    set((state) => ({ ...sourceDefaults, activeSource: state.activeSource === id ? null : id })),
+  setAreasVisible: (areasVisible) =>
+    set(areasVisible ? { areasVisible } : { areasVisible, inspectedArea: null }),
+  inspectArea: (id, fromMap = false) => set({ inspectedArea: id ? { id, fromMap } : null }),
   setFilter: (filterId, value) =>
-    set((state) => ({ filters: { ...state.filters, [filterId]: value } })),
-  clearFilters: () => set({ filters: {} }),
-  selectItem: (sourceId, itemId) => set({ selectedItem: { sourceId, itemId } }),
+    set((state) => ({ filters: { ...state.filters, [filterId]: value }, inspectedArea: null })),
+  clearFilters: () => set({ filters: {}, inspectedArea: null }),
+  selectItem: (sourceId, itemId) =>
+    set({ selectedItem: { sourceId, itemId }, inspectedArea: null }),
   clearSelection: () => set({ selectedItem: null }),
   setViewport: (bbox, zoom) => set({ viewportBbox: bbox, viewportZoom: zoom }),
   setSearchBbox: (searchBbox) => set({ searchBbox }),

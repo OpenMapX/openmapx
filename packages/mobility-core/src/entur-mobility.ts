@@ -981,7 +981,8 @@ export async function buildEnturGeofencingMapContext(
           contextId: `entur:${hashParts([
             systemId ?? "unknown",
             feature.properties?.name ?? "unnamed",
-            JSON.stringify(clippedGeometry),
+            JSON.stringify(feature.geometry),
+            JSON.stringify(feature.properties?.rules ?? []),
           ])}`,
           systemId,
           providerId: null,
@@ -996,7 +997,9 @@ export async function buildEnturGeofencingMapContext(
           maximumSpeedKph: zone.maximumSpeedKph ?? null,
           rideStartAllowed: rules.every((rule) => rule.rideStartAllowed),
           rideEndAllowed: rules.every((rule) => rule.rideEndAllowed),
-          rideThroughAllowed: rules.every((rule) => rule.rideThroughAllowed),
+          rideThroughAllowed: rules.every(
+            (rule) => rule.rideThroughAllowed && rule.maximumSpeedKph !== 0,
+          ),
           stationParking: rules.some((rule) => rule.stationParking === true),
         },
       };
