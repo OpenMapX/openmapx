@@ -337,7 +337,9 @@ Manager, PostGIS or Redis, a service that is leased (or depends on a leased
 one), or a service whose restart is already queued or running. It does
 nothing while monitoring is paused, an update is open, or an update, converge,
 revert or scheduled backup is queued or running. Each restart needs three
-fresh unhealthy readings.
+fresh unhealthy readings. Before dispatch, the job checks the setting, pauses
+and leases again and requires a fresh inspection showing the same running,
+unhealthy container. If it cannot confirm eligibility, it skips the restart.
 
 A service is restarted at most three times in 60 minutes. A restart the agent
 refused as busy does not count; every other failure does, and so does a queued
