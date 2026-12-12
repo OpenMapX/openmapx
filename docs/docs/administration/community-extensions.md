@@ -272,8 +272,7 @@ openmapx extensions update <id> --confirmation <fingerprint> --session-file "$SE
 Without `--confirmation`, an update is queued directly, and its job refuses it,
 before anything changes, when it adds a grant, a host port, a required
 setting or an integration, adds code that runs in the API or in the browser to
-an integration that had none, or comes from a source of another trust level;
-the failure names what was added. With `--confirmation`, the update is checked
+an integration that had none, or changes trust level. With `--confirmation`, the update is checked
 against that review before it is queued. By default an update first takes a
 backup named `pre-extension-update-<job id>` of the OpenMapX database and of the
 backup-enabled volumes of the extension's services.
@@ -739,7 +738,10 @@ A storage or refresh error is not evidence that the catalog is empty.
   version offers no update, and a version that is not a semantic version on
   either side leaves the comparison unknown. Updating a disabled extension
   enables it. If a version removes a service or integration, uninstall the
-  extension first, then install the new version.
+  extension first, then install the new version. Updates must keep the original
+  publisher. For an inline community entry, the full catalog URL identifies
+  that publisher. If another source takes over the same ID, restore the original
+  source before updating. Confirmation cannot override a publisher change.
 - **Settings** of an extension are entered in its install or update review.
   Afterwards, **Settings** on its row under **Installed** opens them; the API
   route is `PUT /api/admin/extensions/<id>/settings` (with an `Idempotency-Key`

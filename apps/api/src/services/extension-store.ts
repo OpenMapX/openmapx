@@ -79,6 +79,8 @@ export interface ExtensionCatalogEntry {
   lastUpdated?: string;
   /** URL of the authoritative extension.json (the components to install). */
   manifest?: string;
+  /** Canonical document that supplied inline components, assigned only by the store. */
+  catalogUrl?: string;
   /** Inline components (alternative to a separate manifest file). */
   services?: ExtensionManifest["services"];
   integrations?: ExtensionManifest["integrations"];
@@ -262,6 +264,7 @@ function normalizedHttpsLink(value: unknown): string | null {
 
 function normalizeCatalogEntry(entry: ExtensionCatalogEntry): ExtensionCatalogEntry {
   const normalized: ExtensionCatalogEntry = { ...entry };
+  delete normalized.catalogUrl;
   // A changelog is display data; a link the store would not render is dropped
   // rather than refusing the entry. Clients get the parsed form, never the raw text.
   const changelog = normalizedHttpsLink(entry.changelog);
@@ -516,6 +519,7 @@ async function buildCatalog(
       const resolved = resolveEntryTrust(source, entry);
       entries.push({
         ...entry,
+        ...(!entry.manifest ? { catalogUrl: normalizeExtensionLocator(source.url) } : {}),
         trust: resolved.trust,
         // A verified entry's authorized version and digest come from the
         // catalog entry that pins the manifest, not from whatever the

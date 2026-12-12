@@ -35,6 +35,7 @@ import {
   assertNamesClaimable,
   assertNoForeignConfigurationRows,
   extensionNameClaims,
+  publisherKey,
   serviceClaimsOfOtherExtensions,
 } from "./extension-name-claims";
 import {
@@ -42,7 +43,7 @@ import {
   type ExtensionSettingValue,
   extensionSettingProblems,
   installedExtensionManifest,
-  installedExtensionTrust,
+  installedExtensionSource,
   readExtensionSettingRows,
 } from "./extension-settings";
 import { assertCommitPinnedServices, getKillSwitch } from "./extension-store";
@@ -60,6 +61,7 @@ export interface InstallExtensionOptions {
   manifest: ExtensionManifest;
   /** Catalog/source URL the bundle came from (null for raw install-by-manifest). */
   sourceUrl?: string;
+  inlineCatalog?: boolean;
   sourceTrust: ExtensionTrust;
   actorId?: string;
   /** The `confirmation` of the review the administrator confirmed. */
@@ -157,6 +159,7 @@ export function normalizedInstallOptions(opts: InstallExtensionOptions): Install
   return normalizeExtensionInstallPayload({
     manifest: opts.manifest,
     sourceUrl: opts.sourceUrl,
+    inlineCatalog: opts.inlineCatalog,
     sourceTrust: opts.sourceTrust,
     actorId: opts.actorId,
     confirmation: opts.confirmation,
@@ -262,6 +265,16 @@ export async function preflightExtensionInstall(
   }
   const installed = await installedExtensionManifest(manifest.id);
   if (installed) {
+    const source = await installedExtensionSource(manifest.id);
+    if (
+      source &&
+      publisherKey(source.trust, source.url, opts.inlineCatalog) !==
+        publisherKey(opts.sourceTrust, opts.sourceUrl, opts.inlineCatalog)
+    ) {
+      throw new ExtensionPreflightError(
+        "This update changes the extension publisher. Install an update from the original publisher.",
+      );
+    }
     for (const { kind, id } of coreServices.extensionComponentSummary(installed)) {
       if (!seen.has(`${kind}:${id}`)) {
         throw new ExtensionPreflightError(
@@ -443,7 +456,9 @@ export async function readReviewState(manifest: ExtensionManifest): Promise<Revi
   return {
     installed: installedManifest !== null,
     installedManifest,
-    installedTrust: installedManifest ? await installedExtensionTrust(manifest.id) : null,
+    installedTrust: installedManifest
+      ? ((await installedExtensionSource(manifest.id))?.trust ?? null)
+      : null,
     installedIntegrationCode,
     registered: (manifest.services ?? []).length > 0 ? getServiceRegistry().list() : [],
     // A value stored sealed for an entry that is now plain, or the other way
@@ -859,6 +874,7 @@ export async function reviewExtensionInstall(
         manifest: opts.manifest,
         sourceTrust: opts.sourceTrust,
         sourceUrl,
+        inlineCatalog: opts.inlineCatalog,
         code,
         integrations: integrationList,
         services,

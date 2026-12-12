@@ -571,17 +571,19 @@ export async function installedExtensionManifest(
   return parsed.success && parsed.data.id === extensionId ? parsed.data : null;
 }
 
-/** The trust of the source an installed extension came from, or null when it is not installed. */
-export async function installedExtensionTrust(
+/** The identity of the source an installed extension came from, or null when it is not installed. */
+export async function installedExtensionSource(
   extensionId: string,
-): Promise<"built-in" | "verified" | "community" | null> {
+): Promise<{ trust: "built-in" | "verified" | "community"; url?: string } | null> {
   const [row] = await db
-    .select({ sourceTrust: installedExtension.sourceTrust })
+    .select({ sourceTrust: installedExtension.sourceTrust, url: installedExtension.sourceUrl })
     .from(installedExtension)
     .where(eq(installedExtension.id, extensionId))
     .limit(1);
   const trust = row?.sourceTrust;
-  return trust === "built-in" || trust === "verified" || trust === "community" ? trust : null;
+  return trust === "built-in" || trust === "verified" || trust === "community"
+    ? { trust, url: row?.url ?? undefined }
+    : null;
 }
 
 /** "service:<id>:<key>" or "integration:<id>:<key>" to the extension setting that manages it. */

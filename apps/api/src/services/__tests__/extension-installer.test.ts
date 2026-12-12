@@ -93,7 +93,7 @@ const installedState = vi.hoisted(() => ({
 vi.mock("../extension-settings", async (actual) => ({
   ...(await actual<typeof import("../extension-settings")>()),
   installedExtensionManifest: vi.fn(async () => installedState.manifest),
-  installedExtensionTrust: vi.fn(async () => null),
+  installedExtensionSource: vi.fn(async () => null),
   readExtensionSettingRows: vi.fn(async () => installedState.storedKeys.map((key) => ({ key }))),
   stageExtensionSettings: vi.fn(async () => []),
   deleteExtensionSettings: vi.fn(async () => undefined),
@@ -218,7 +218,7 @@ import { recoverInterruptedExtensionChanges, withExtensionChangeLock } from "../
 import { findExtensionJobPendingRecovery } from "../extension-rollback-retry";
 import {
   deleteExtensionSettings,
-  installedExtensionTrust,
+  installedExtensionSource,
   stageExtensionSettings,
 } from "../extension-settings";
 import type { JobContext } from "../job-runner.js";
@@ -813,18 +813,15 @@ describe("installExtension", () => {
     expect(executeAdminJobOperation).not.toHaveBeenCalled();
   });
 
-  it("stops an update whose source's trust changed without a review, before any mutation", async () => {
+  it("stops an update whose publisher changed, before any mutation", async () => {
     installedState.manifest = MANIFEST;
-    vi.mocked(installedExtensionTrust)
-      .mockResolvedValueOnce("verified")
-      .mockResolvedValueOnce("verified");
+    vi.mocked(installedExtensionSource).mockResolvedValueOnce({ trust: "verified" });
     const error = await installExtension(makeCtx(), {
       manifest: MANIFEST,
       sourceTrust: "community",
       confirmation: undefined,
     }).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(ExtensionReviewRequiredError);
-    expect((error as Error).message).toContain("trust: verified to community");
+    expect((error as Error).message).toContain("publisher");
     expect(publishMock).not.toHaveBeenCalled();
     expect(stageExtensionSettings).not.toHaveBeenCalled();
   });

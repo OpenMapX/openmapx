@@ -69,7 +69,10 @@ vi.mock("../service-registry", () => ({
 vi.mock("../extension-settings", async (actual) => ({
   ...(await actual<typeof import("../extension-settings")>()),
   installedExtensionManifest: async () => state.installed,
-  installedExtensionTrust: async () => state.installedTrust,
+  installedExtensionSource: async () =>
+    state.installedTrust
+      ? { trust: state.installedTrust, url: "https://example.test/team/releases/a.json" }
+      : null,
   readExtensionSettingRows: async () =>
     state.storedKeys.map((key) => ({
       key,
@@ -331,13 +334,22 @@ describe("previewExtensionInstall", () => {
       ).toBe(false);
     });
 
-    it("needs a review when the source's trust changes", async () => {
+    it("refuses a change of inline publisher even within a shared directory", async () => {
+      registered("demo", allGrants);
+      state.installedTrust = "community";
+      await expect(
+        previewExtensionInstall({
+          ...options(),
+          inlineCatalog: true,
+          sourceUrl: "https://example.test/team/releases/b.json",
+        }),
+      ).rejects.toThrow(/publisher/i);
+    });
+
+    it("refuses a change of publisher when the source's trust changes", async () => {
       registered("demo", allGrants);
       state.installedTrust = "verified";
-      expect((await previewExtensionInstall(options())).changes).toMatchObject({
-        trustChange: { from: "verified", to: "community" },
-        reviewRequired: true,
-      });
+      await expect(previewExtensionInstall(options())).rejects.toThrow(/publisher/i);
     });
   });
 

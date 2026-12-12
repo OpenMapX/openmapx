@@ -65,7 +65,12 @@ const catalogKey = "extstore:catalog";
 const extraUrl = "https://extra.example.test/catalog.json";
 const entry = { id: "extra", name: "Extra" };
 /** `entry` as the store lists it from an operator's source. */
-const listedEntry = { ...entry, trust: "community", prereleaseAvailable: false };
+const listedEntry = {
+  ...entry,
+  catalogUrl: extraUrl,
+  trust: "community",
+  prereleaseAvailable: false,
+};
 /** A catalog document in the format this host reads. */
 const doc = (body: Record<string, unknown>) => ({ schemaVersion: 1, ...body });
 const listing = (extensions: unknown[]) => doc({ extensions });
@@ -153,6 +158,18 @@ describe("extension source and catalog coherence", () => {
       vi.unstubAllEnvs();
       vi.resetModules();
     }
+  });
+
+  it("keeps the winning inline catalog URL across cache hits and source loss", async () => {
+    const first = "https://extra.example.test/team/releases/a.json";
+    const second = "https://extra.example.test/team/releases/b.json";
+    operatorSources.push({ url: first, label: "A" }, { url: second, label: "B" });
+    const offer = () => listing([{ ...entry, catalogUrl: "https://spoof.example.test/" }]);
+    serve({ [first]: offer, [second]: offer });
+    expect((await getExtensionCatalog(true))[0]?.catalogUrl).toBe(first);
+    serve({ [first]: status(503), [second]: offer });
+    expect((await getExtensionCatalog())[0]?.catalogUrl).toBe(first);
+    expect((await getExtensionCatalog(true))[0]?.catalogUrl).toBe(second);
   });
 
   it("normalizes partial catalog components without losing metadata or requiring a version", async () => {
@@ -692,7 +709,12 @@ describe("extension source and catalog coherence", () => {
         inert: { nested: [1, false, null, { arbitrary: "value" }] },
       };
       ports.fetch.mockResolvedValue(doc({ extensions: [item], editorial: { arbitrary: true } }));
-      const listed = { ...item, trust: "community", prereleaseAvailable: false };
+      const listed = {
+        ...item,
+        catalogUrl: PINNED_CATALOG_URL,
+        trust: "community",
+        prereleaseAvailable: false,
+      };
       expect(await getExtensionCatalog(true)).toEqual([listed]);
       expect(await getExtensionCatalog()).toEqual([listed]);
     });
