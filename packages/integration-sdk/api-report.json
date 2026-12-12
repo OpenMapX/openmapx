@@ -2843,7 +2843,56 @@
             "signature": "number | undefined"
           }
         },
-        "signature": ""
+        "signature": "extends SafeFetchRequestOptions"
+      },
+      "SafeFetchTextOptions": {
+        "kind": "interface",
+        "members": {
+          "acceptedContentTypeSubstrings?": {
+            "signature": "string[] | undefined"
+          },
+          "acceptedContentTypes?": {
+            "signature": "string[] | undefined"
+          },
+          "allowPrivateHosts?": {
+            "signature": "string[] | undefined"
+          },
+          "allowedRedirectHosts?": {
+            "signature": "string[] | undefined"
+          },
+          "allowedRedirectOrigin?": {
+            "signature": "string | undefined"
+          },
+          "body?": {
+            "signature": "string | undefined"
+          },
+          "headers?": {
+            "signature": "Record<string, string> | undefined"
+          },
+          "maxBytes?": {
+            "signature": "number | undefined"
+          },
+          "maxRedirects?": {
+            "signature": "number | undefined"
+          },
+          "method?": {
+            "signature": "string | undefined"
+          },
+          "signal?": {
+            "signature": "AbortSignal | undefined"
+          },
+          "timeoutMs?": {
+            "signature": "number | undefined"
+          },
+          "truncate?": {
+            "signature": "boolean | undefined"
+          }
+        },
+        "signature": "extends SafeFetchRequestOptions"
+      },
+      "SafeTextResponse": {
+        "kind": "type",
+        "signature": "{ headers: Headers; status: number; text: string; finalUrl: string; }"
       },
       "USER_AGENT": {
         "kind": "const",
@@ -2899,7 +2948,7 @@
       },
       "safeFetchJson": {
         "kind": "function",
-        "signature": "<T = unknown>(url: string, opts?: SafeFetchRequestOptions): Promise<T>"
+        "signature": "<T = unknown>(url: string, opts?: SafeFetchJsonOptions): Promise<T>"
       },
       "safeFetchText": {
         "kind": "function",
@@ -11961,9 +12010,47 @@
       "kind": "type",
       "signature": "\"unsupported-exclusions\""
     },
-    "SafeFetchTextOptions": {
-      "kind": "type",
-      "signature": "SafeFetchRequestOptions & { truncate?: boolean | undefined; }"
+    "SafeFetchRequestOptions": {
+      "kind": "interface",
+      "members": {
+        "acceptedContentTypeSubstrings?": {
+          "signature": "string[] | undefined"
+        },
+        "acceptedContentTypes?": {
+          "signature": "string[] | undefined"
+        },
+        "allowPrivateHosts?": {
+          "signature": "string[] | undefined"
+        },
+        "allowedRedirectHosts?": {
+          "signature": "string[] | undefined"
+        },
+        "allowedRedirectOrigin?": {
+          "signature": "string | undefined"
+        },
+        "body?": {
+          "signature": "string | undefined"
+        },
+        "headers?": {
+          "signature": "Record<string, string> | undefined"
+        },
+        "maxBytes?": {
+          "signature": "number | undefined"
+        },
+        "maxRedirects?": {
+          "signature": "number | undefined"
+        },
+        "method?": {
+          "signature": "string | undefined"
+        },
+        "signal?": {
+          "signature": "AbortSignal | undefined"
+        },
+        "timeoutMs?": {
+          "signature": "number | undefined"
+        }
+      },
+      "signature": ""
     },
     "SafeJsonResponse": {
       "kind": "interface",
@@ -11985,10 +12072,6 @@
         }
       },
       "signature": "<T>"
-    },
-    "SafeTextResponse": {
-      "kind": "type",
-      "signature": "{ headers: Headers; status: number; text: string; finalUrl: string; }"
     },
     "ScheduleViolation": {
       "kind": "type",

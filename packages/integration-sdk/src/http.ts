@@ -4,7 +4,7 @@ import {
   safeFetchJson as readJson,
   safeFetchText as readText,
   safeFetchTextResponse as readTextResponse,
-  type SafeFetchRequestOptions as SafeFetchJsonOptions,
+  type SafeFetchRequestOptions,
   type SafeTextResponse,
 } from "@openmapx/core/http/safe-download";
 
@@ -21,9 +21,13 @@ export {
 } from "@openmapx/integration-framework/provider-execution";
 export { captureCacheWriter } from "@openmapx/mobility-core/cache-writer";
 
-export type { SafeFetchJsonOptions };
+export type { SafeFetchJsonOptions, SafeFetchTextOptions, SafeTextResponse };
 
-type SafeFetchTextOptions = SafeFetchJsonOptions & { truncate?: boolean };
+interface SafeFetchJsonOptions extends SafeFetchRequestOptions {}
+
+interface SafeFetchTextOptions extends SafeFetchRequestOptions {
+  truncate?: boolean;
+}
 
 function pinnedOptions(opts: SafeFetchTextOptions) {
   const options = { ...opts };

@@ -192,6 +192,20 @@ describe("integration SDK surface", () => {
     expect(offending).toEqual([]);
   });
 
+  it("names importable options and response types in safe-fetch signatures", () => {
+    const report = JSON.parse(readFileSync(join(sdkDirectory, "api-report.json"), "utf8"));
+    const http = report.entries["./http"];
+    for (const [helper, options] of [
+      ["safeFetchJson", "SafeFetchJsonOptions"],
+      ["safeFetchText", "SafeFetchTextOptions"],
+      ["safeFetchTextResponse", "SafeFetchTextOptions"],
+    ] as const) {
+      expect(http[helper].signature).toContain(`opts?: ${options}`);
+      expect(http).toHaveProperty(options);
+    }
+    expect(http).toHaveProperty("SafeTextResponse");
+  });
+
   it("lists every exported type in the file the external consumer check imports them from", () => {
     const listed = JSON.parse(
       readFileSync(join(sdkDirectory, "scripts/surface-types.json"), "utf8"),

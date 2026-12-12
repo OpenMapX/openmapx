@@ -104,7 +104,7 @@
     "NaturalHazard",
     "NaturalHazardType"
   ],
-  "./http": ["SafeFetchJsonOptions"],
+  "./http": ["SafeFetchJsonOptions", "SafeFetchTextOptions", "SafeTextResponse"],
   "./knowledge": ["KnowledgeContext", "KnowledgeProvider", "KnowledgeResult", "PlaceFact"],
   "./media": [
     "BboxPhotoProviderConfig",
