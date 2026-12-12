@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { publishMapObstruction } from "@/lib/mapObstructions";
 import { createFakeMap, expectStyleSwapIsLossless, nth } from "@/test";
+import { drawnRoutes } from "./RouteLayer.test-support";
 import { routePillAnchors } from "./routePillAnchors";
 
 /** A pill's anchor; a missing coordinate is NaN, which fails every comparison below. */
@@ -20,8 +21,8 @@ const fake = createFakeMap({
   baseLayers: [{ id: "place-labels", type: "symbol" }],
 });
 const selectRoute = vi.fn();
-const drawn = {
-  routes: [
+const pillRoutes = () =>
+  drawnRoutes([
     {
       geometry: [
         [0.4, 0],
@@ -40,14 +41,8 @@ const drawn = {
       distance: 2100,
       duration: 1500,
     },
-  ],
-  activeRouteIndex: 0,
-  provider: "routing-valhalla",
-  mode: "driving",
-  isEvMode: false,
-  evStops: [],
-  navigating: false,
-};
+  ]);
+let drawn = pillRoutes();
 let locale = "en";
 
 vi.mock("@/integration-api/map/MapContext", () => ({
@@ -76,24 +71,8 @@ vi.mock("next-intl", () => ({
     return key;
   },
 }));
-vi.mock("maplibre-gl", () => ({
-  Marker: class {
-    private element: HTMLElement;
-    constructor(options: { element: HTMLElement }) {
-      this.element = options.element;
-    }
-    setLngLat(coords: [number, number]) {
-      this.element.dataset.lngLat = coords.join(",");
-      return this;
-    }
-    addTo() {
-      document.body.appendChild(this.element);
-      return this;
-    }
-    remove() {
-      this.element.remove();
-    }
-  },
+vi.mock("maplibre-gl", async () => ({
+  Marker: (await import("./RouteLayer.test-support")).routeMarker(() => document.body),
 }));
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -109,29 +88,7 @@ import { RouteLayer } from "./RouteLayer";
 afterEach(() => {
   cleanup();
   publishMapObstruction("task24-test", "left", null);
-  drawn.activeRouteIndex = 0;
-  drawn.navigating = false;
-  drawn.mode = "driving";
-  drawn.routes = [
-    {
-      geometry: [
-        [0.4, 0],
-        [0.6, 0.2],
-        [1, 0.2],
-      ],
-      distance: 2000,
-      duration: 1200,
-    },
-    {
-      geometry: [
-        [0.4, 0],
-        [0.6, 0.45],
-        [1, 0.45],
-      ],
-      distance: 2100,
-      duration: 1500,
-    },
-  ];
+  drawn = pillRoutes();
   locale = "en";
   selectRoute.mockClear();
 });
@@ -231,35 +188,15 @@ describe("RouteLayer map pills", () => {
   });
 
   it("suppresses a near-overlapping alternative while keeping a distinct one selectable", async () => {
-    drawn.routes = [
-      {
-        geometry: [
-          [0.4, 0],
-          [0.6, 0.2],
-          [1, 0.2],
-        ],
-        distance: 2000,
-        duration: 1200,
-      },
-      {
-        geometry: [
-          [0.4, 0.01],
-          [0.6, 0.21],
-          [1, 0.21],
-        ],
-        distance: 2050,
-        duration: 1260,
-      },
-      {
-        geometry: [
-          [0.4, 0],
-          [0.6, 0.45],
-          [1, 0.45],
-        ],
-        distance: 2100,
-        duration: 1500,
-      },
-    ];
+    drawn.routes.splice(1, 0, {
+      geometry: [
+        [0.4, 0.01],
+        [0.6, 0.21],
+        [1, 0.21],
+      ],
+      distance: 2050,
+      duration: 1260,
+    });
     render(<RouteLayer />);
     expect(await screen.findByText("20 min")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Select route, +1 min" })).not.toBeInTheDocument();

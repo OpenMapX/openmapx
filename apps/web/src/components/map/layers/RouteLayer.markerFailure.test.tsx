@@ -1,6 +1,7 @@
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFakeMap } from "@/test";
+import { drawnRoutes } from "./RouteLayer.test-support";
 
 const fake = createFakeMap({
   styleLoaded: true,
@@ -11,8 +12,8 @@ vi.mock("@/integration-api/map/MapContext", () => ({
   useMap: () => ({ mapRef: { current: fake.map }, mapReady: true, fitBounds: vi.fn() }),
 }));
 vi.mock("@/integration-api/map/useDrawnDirectionsRoutes", () => ({
-  useDrawnDirectionsRoutes: () => ({
-    routes: [
+  useDrawnDirectionsRoutes: () =>
+    drawnRoutes([
       {
         geometry: [
           [0, 0],
@@ -21,14 +22,7 @@ vi.mock("@/integration-api/map/useDrawnDirectionsRoutes", () => ({
         duration: 1200,
         distance: 2000,
       },
-    ],
-    activeRouteIndex: 0,
-    provider: "routing-valhalla",
-    mode: "driving",
-    isEvMode: false,
-    evStops: [],
-    navigating: false,
-  }),
+    ]),
 }));
 vi.mock("@/integration-api/overlay/useMapAttributions", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

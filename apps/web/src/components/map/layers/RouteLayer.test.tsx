@@ -1,49 +1,18 @@
-import { type EvChargeStop, useParkingStore } from "@openmapx/core";
+import { useParkingStore } from "@openmapx/core";
 import { act, fireEvent, render } from "@testing-library/react";
 import type { MapGeoJSONFeature } from "maplibre-gl";
 import { describe, expect, it, vi } from "vitest";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
 import { getMapClickOwner } from "@/integration-api/map/mapClickOwnership";
 import { useMapAttributionStore } from "@/integration-api/overlay/mapAttributionStore";
-import { createFakeMap, nth } from "@/test";
+import { nth } from "@/test";
+import {
+  alternativeClick,
+  createChargeStop,
+  createRouteLayerFixture,
+} from "./RouteLayer.test-support";
 
-const fake = createFakeMap({
-  styleLoaded: true,
-  project: (coordinate) => ({
-    x: 100 + (coordinate[0] - 8) * 20000,
-    y: 100 + (coordinate[1] - 50) * 20000,
-  }),
-  baseLayers: [{ id: "place-labels", type: "symbol" }],
-});
-
-const drawn = {
-  routes: [
-    {
-      geometry: [
-        [8, 50],
-        [8, 50.02],
-      ],
-      distance: 2000,
-      duration: 100,
-      contributors: [{ sourceId: "a", name: "A", attributionText: "A notice" }],
-    },
-    {
-      geometry: [
-        [8, 50],
-        [8.02, 50],
-      ],
-      distance: 2000,
-      duration: 120,
-      contributors: [{ sourceId: "b", name: "B", attributionText: "B notice" }],
-    },
-  ],
-  activeRouteIndex: 0,
-  provider: "routing-valhalla",
-  mode: "driving",
-  isEvMode: false,
-  evStops: [] as EvChargeStop[],
-  navigating: false,
-};
+const { fake, drawn } = createRouteLayerFixture();
 const activateRoute = vi.hoisted(() => vi.fn());
 const openCharger = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/openChargerPlace", () => ({
@@ -67,20 +36,8 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, string>) =>
     values?.difference ?? values?.duration ?? key,
 }));
-vi.mock("maplibre-gl", () => ({
-  Marker: class {
-    constructor(private options: { element: HTMLElement }) {}
-    setLngLat() {
-      return this;
-    }
-    addTo() {
-      fake.map.getCanvasContainer().append(this.options.element);
-      return this;
-    }
-    remove() {
-      this.options.element.remove();
-    }
-  },
+vi.mock("maplibre-gl", async () => ({
+  Marker: (await import("./RouteLayer.test-support")).routeMarker(),
 }));
 vi.mock("@/integration-api/overlay/useMapAttributions", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -147,13 +104,16 @@ it("publishes each alternate route's captured suppliers into its geometry", () =
     features: { properties: { routeIndex: number; _mapAttributions: string } }[];
   };
   expect(
-    data.features.map((feature) => feature.properties.routeIndex).sort((a, b) => a - b),
-  ).toEqual([0, 1]);
-  for (const feature of data.features) {
-    expect(JSON.parse(feature.properties._mapAttributions)).toEqual(
-      nth(drawn.routes, feature.properties.routeIndex).contributors,
-    );
-  }
+    data.features
+      .map(({ properties }) => ({
+        route: properties.routeIndex,
+        credits: JSON.parse(properties._mapAttributions),
+      }))
+      .sort((a, b) => a.route - b.route),
+  ).toEqual([
+    { route: 0, credits: [{ sourceId: "a", name: "A", attributionText: "A notice" }] },
+    { route: 1, credits: [{ sourceId: "b", name: "B", attributionText: "B notice" }] },
+  ]);
   view.unmount();
 });
 
@@ -203,29 +163,7 @@ it("credits only charge-pin geometry and status, retaining separate preview fiel
   const hidden = { sourceId: "model", name: "Hidden model" };
   const oldStops = drawn.evStops;
   const oldEv = drawn.isEvMode;
-  const stop: EvChargeStop = {
-    station: {
-      id: "charger",
-      name: "Charger",
-      coordinates: [8, 50],
-      contributors: [position],
-      fieldContributors: { id: [position], name: [position], coordinates: [position] },
-    },
-    connector: "ccs2",
-    powerKw: 150,
-    arriveSocPct: 20,
-    departSocPct: 80,
-    chargeSeconds: 100,
-    addedKwh: 40,
-    availability: { available: 1, total: 1 },
-    attributions: [],
-    contributors: [position, status, hidden],
-    fieldContributors: {
-      "station.coordinates": [position],
-      availability: [status],
-      chargeSeconds: [hidden],
-    },
-  };
+  const stop = createChargeStop();
   let view: ReturnType<typeof render> | undefined;
   try {
     drawn.isEvMode = true;
@@ -312,13 +250,7 @@ it("credits only queried chunks of a composed route, independently of total-dura
 });
 
 describe("alternative route taps", () => {
-  const tapAlternative = () =>
-    fake.emit("click", {
-      point: { x: 100, y: 100 },
-      lngLat: { lng: 8.01, lat: 50 },
-      originalEvent: new MouseEvent("click"),
-      features: [{ properties: { routeIndex: 1 } }],
-    });
+  const tapAlternative = () => fake.emit("click", alternativeClick());
 
   it("selects an alternative through an area fill and yields to a pin above it", async () => {
     activateRoute.mockClear();

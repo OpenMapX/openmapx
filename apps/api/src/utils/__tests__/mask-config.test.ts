@@ -1,8 +1,11 @@
 // @vitest-environment node
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  manifestPaths,
+  repositoryRoot,
+} from "../../../../../scripts/fixtures/shipped-manifests.js";
 import {
   maskSecretConfigRecord,
   maskSecretConfigValues,
@@ -10,36 +13,6 @@ import {
 } from "../mask-config.js";
 
 const PLACEHOLDER = "placeholder-not-a-real-value";
-
-function repoRoot(): string {
-  let dir = dirname(fileURLToPath(import.meta.url));
-  for (let i = 0; i < 12; i++) {
-    if (existsSync(join(dir, "integrations")) && existsSync(join(dir, "services"))) return dir;
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  throw new Error("Could not locate repo root (no dir with integrations/ + services/)");
-}
-
-function manifestPaths(): string[] {
-  const root = repoRoot();
-  const out: string[] = [];
-  for (const [base, file] of [
-    ["integrations", "manifest.json"],
-    ["services", "service.json"],
-  ] as const) {
-    const baseDir = join(root, base);
-    if (!existsSync(baseDir)) continue;
-    for (const entry of readdirSync(baseDir, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name.startsWith("_") || entry.name.startsWith("."))
-        continue;
-      const p = join(baseDir, entry.name, file);
-      if (existsSync(p)) out.push(p);
-    }
-  }
-  return out;
-}
 
 function configSchemaFromManifest(path: string): Record<string, unknown> | undefined {
   const manifest = JSON.parse(readFileSync(path, "utf-8")) as {
@@ -152,7 +125,12 @@ describe("repo-wide declared-secret masking guard", () => {
   });
 
   it("masks a real clientId field that the name regex does not match", () => {
-    const manifestPath = join(repoRoot(), "integrations", "live-transit-db-ris", "manifest.json");
+    const manifestPath = join(
+      repositoryRoot,
+      "integrations",
+      "live-transit-db-ris",
+      "manifest.json",
+    );
     const configSchema = configSchemaFromManifest(manifestPath);
 
     expect(SENSITIVE_KEY_NAME_RE.test("clientId")).toBe(false);
