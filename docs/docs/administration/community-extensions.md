@@ -203,6 +203,9 @@ of catalog availability. A directory without an owner record shows its source as
 unknown; to manage it from the admin panel, install it again with **Install
 integration** so its provenance is recorded.
 
+After a rollback, an integration that requires a newer protocol stays disabled.
+You can still inspect its digest and remove it if its files and ownership pass validation.
+
 **Remove** requires confirmation of the reviewed content digest. The agent keeps
 the original directory in quarantine until reload and ownership bookkeeping
 complete. If CLI already removed the files, removal verifies their absence under

@@ -227,6 +227,23 @@ describe("parseDeprecation", () => {
 });
 
 describe("compareReports", () => {
+  it("allows a minor backend protocol bump after the SDK freezes", () => {
+    const base: ReturnType<typeof buildReport> = JSON.parse(
+      readFileSync(
+        resolve(import.meta.dirname, "../packages/integration-sdk/api-report.json"),
+        "utf8",
+      ),
+    );
+    base.frozen = true;
+    const head = structuredClone(base);
+    const [major, minor] = base.version.split(".");
+    head.version = `${major}.${Number(minor) + 1}`;
+    const version = required(head.entries["."]?.PLATFORM_VERSION);
+    if (version.signature === JSON.stringify(base.version))
+      version.signature = JSON.stringify(head.version);
+    expect(compareReports({ base, head, today: "2027-07-01" })).toEqual([]);
+  });
+
   const baseline = {
     schemaVersion: 1,
     package: "@fixture/frozen",

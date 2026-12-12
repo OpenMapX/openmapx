@@ -26,8 +26,15 @@
     {
       "idx": 3,
       "version": "7",
-      "when": 1797066317196,
-      "tag": "0003_extension_publisher",
+      "when": 1797067962344,
+      "tag": "0003_privacy_case_integrity",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797071026990,
+      "tag": "0004_extension_publisher",
       "breakpoints": true
     }
   ]

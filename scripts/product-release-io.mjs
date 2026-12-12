@@ -178,9 +178,9 @@ export function createReleasePorts() {
       );
       assert(
         review?.prevent_self_review === false &&
-          review.reviewers?.some(
-            (item) => item.type === "User" && item.reviewer?.id === 37375186,
-          ) &&
+          review.reviewers?.length === 1 &&
+          review.reviewers[0].type === "User" &&
+          review.reviewers[0].reviewer?.id === 37375186 &&
           environment.deployment_branch_policy?.custom_branch_policies === true &&
           environment.deployment_branch_policy?.protected_branches === false &&
           policies.branch_policies?.length === 1 &&

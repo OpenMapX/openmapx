@@ -142,6 +142,17 @@ describe.skipIf(skipDatabase)("user erasure constraints with PostgreSQL", () => 
       .insert(dataSubjectRequest)
       .values([
         { ...requestBase, status: "completed" },
+        {
+          ...requestBase,
+          status: "open",
+          channel: "post",
+          userId: null,
+          preservationUserId: userId,
+          accountState: "inaccessible",
+          identityMethod: null,
+          identityVerifiedAt: null,
+          updatedAt: new Date(0),
+        },
         { ...requestBase, kind: "portability", status: "in_progress" },
       ])
       .returning({ id: dataSubjectRequest.id });
@@ -155,15 +166,21 @@ describe.skipIf(skipDatabase)("user erasure constraints with PostgreSQL", () => 
           accountState: dataSubjectRequest.accountState,
           userId: dataSubjectRequest.userId,
           version: dataSubjectRequest.version,
+          preservationUserId: dataSubjectRequest.preservationUserId,
+          updatedAt: dataSubjectRequest.updatedAt,
         })
         .from(dataSubjectRequest)
         .where(inArray(dataSubjectRequest.id, ids));
-      expect(after).toEqual(
-        expect.arrayContaining([
-          { status: "completed", accountState: "deleted", userId: null, version: 2 },
-          { status: "in_progress", accountState: "deleted", userId: null, version: 2 },
-        ]),
-      );
+      expect(after.find((row) => row.status === "open")?.updatedAt.getTime()).toBeGreaterThan(0);
+      expect(after.map((row) => row.status).sort()).toEqual(["completed", "in_progress", "open"]);
+      for (const row of after) {
+        expect(row).toMatchObject({
+          accountState: "deleted",
+          userId: null,
+          preservationUserId: null,
+          version: 2,
+        });
+      }
     } finally {
       await db.delete(dataSubjectRequest).where(inArray(dataSubjectRequest.id, ids));
       await db.delete(user).where(eq(user.id, userId));

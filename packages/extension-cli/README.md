@@ -64,7 +64,7 @@ Scaffold a `service.json` for a new community service:
 openmapx-ext scaffold service my-data-service --out ./services/my-data-service
 ```
 
-Creates `service.json` with the id and owned-schema name substituted and `"platform": "1.0"`, version `1.0.0` and `quality: "community"` declared. Fill in the service definition, validate it as a community service, then reference it from an extension bundle. Scaffolding does not install or register the service in a running host.
+Creates `service.json` with the id substituted and `"platform": "1.0"`, version `1.0.0` and `quality: "community"` declared. If your service owns a database schema, add `ownsSchema` yourself. Fill in the service definition, validate it as a community service, then reference it from an extension bundle. Scaffolding does not install or register the service in a running host.
 
 ### lint
 
@@ -76,7 +76,7 @@ openmapx-ext lint . --backend-entry src/backend/index.ts --strict
 ```
 
 - Checks the backend module graph for raw `fetch`, direct HTTP library imports, credentialed `fetchJson`, null-island defaults (`provider-http`), and direct `cache.set` calls outside `captureCacheWriter` / `withCache` (`cache-write`).
-- Checks TypeScript and JSX source files under `src/` for deprecated SDK imports and member references (`deprecated-api`, warnings by default or errors with `--strict`). With no backend entry, only SDK deprecation checks apply.
+- Checks TypeScript and JSX source files under `src/` for deprecated SDK imports and member references (`deprecated-api`, warnings by default or errors with `--strict`). An installed SDK missing its API report also triggers a warning or an error with `--strict`. With no backend entry, only SDK deprecation checks apply.
 - Documented exceptions live in `openmapx-lint.json` at the project root, keyed by `providerHttp` (`raw-fetch`, `credentialed-fetch-json`, `null-island`) and `cacheWrites`, each with a positive integer `count` and a non-empty `reason`. Stale or mismatched exception counts fail the lint run.
 
 ### build

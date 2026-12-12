@@ -139,6 +139,7 @@ export async function prepareSubjectExport(
           ...(options.dawarich ?? {}),
         }),
       );
+    for (const part of parts) if (part.disposeSources) disposers.add(part.disposeSources);
     // Extensions are asked last; what one cannot give is listed in the
     // archive instead of refusing the whole export.
     const extensionParts = await collectExtensionSubjectData({
@@ -146,8 +147,8 @@ export async function prepareSubjectExport(
       userId: subjectUserId,
       database,
     });
+    for (const part of extensionParts) if (part.disposeSources) disposers.add(part.disposeSources);
     parts.push(...extensionParts);
-    for (const part of parts) if (part.disposeSources) disposers.add(part.disposeSources);
     // A platform source that should have answered but did not makes the
     // export incomplete; refuse it rather than deliver a silent gap.
     if (

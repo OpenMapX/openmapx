@@ -1,5 +1,5 @@
 {
-  "id": "437c1d8d-a523-4346-932f-32fc879da61e",
+  "id": "e35d8362-2128-4fa7-81cf-34455f46aa43",
   "prevId": "7b554a5d-6ee4-4288-aa71-7e8e6cc6dcde",
   "version": "7",
   "dialect": "postgresql",
@@ -3278,6 +3278,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "legacy_link_digest": {
+          "name": "legacy_link_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "actor_user_id": {
           "name": "actor_user_id",
           "type": "text",
@@ -4520,7 +4526,7 @@
       "checkConstraints": {
         "extension_name_claim_kind_check": {
           "name": "extension_name_claim_kind_check",
-          "value": "\"extension_name_claim\".\"kind\" in ('extension', 'service', 'integration', 'database-role', 'database-schema')"
+          "value": "\"extension_name_claim\".\"kind\" in ('service', 'integration', 'database-role', 'database-schema')"
         }
       },
       "isRLSEnabled": false

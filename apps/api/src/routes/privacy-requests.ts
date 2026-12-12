@@ -106,7 +106,7 @@ export const privacyRequestsRoute: FastifyPluginAsync<PrivacyRequestsRouteOption
   fastify.post<{ Body: unknown }>("/privacy/export", async (request, reply) => {
     const service = serviceForRequest();
     let requestId: string | undefined;
-    let prepared: PreparedSubjectExport;
+    let prepared: PreparedSubjectExport | undefined;
     let userId: string;
     let slot: RollingStreamBudgetLease | undefined;
     try {
@@ -151,7 +151,9 @@ export const privacyRequestsRoute: FastifyPluginAsync<PrivacyRequestsRouteOption
       } finally {
         disconnect.dispose();
       }
+      await database.transaction((tx) => service.assertExportDelivery(tx, row.id));
     } catch (error) {
+      await prepared?.dispose().catch(() => undefined);
       if (requestId)
         await service
           .recordExportFailure(requestId, "export-preparation-failed")

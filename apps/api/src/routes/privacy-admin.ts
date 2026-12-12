@@ -73,7 +73,7 @@ function eventProjection(row: {
 }
 
 /** Why an assisted case's subject cannot be exported, if anything. An
- * unreadable locator keeps the case readable but names the failure. */
+ * unreadable or conflicting locator keeps the case readable but names the failure. */
 function subjectExportReason(
   service: PrivacyRequestService,
   row: Parameters<PrivacyRequestService["subjectUserId"]>[0],
@@ -81,6 +81,8 @@ function subjectExportReason(
   try {
     return service.subjectUserId(row) === null ? "subject-account-unknown" : undefined;
   } catch (error) {
+    if (error instanceof PrivacyRequestError && error.code === "SUBJECT_LOCATOR_CONFLICT")
+      return "subject-locator-conflict";
     if (error instanceof PrivacyRequestError && error.code === "SUBJECT_LOCATOR_UNREADABLE")
       return "subject-locator-unreadable";
     throw error;
@@ -351,7 +353,10 @@ export const privacyAdminRoute: FastifyPluginAsync<PrivacyAdminRouteOptions> = a
           recordExtensionsLeftOut: (leftOut) => service.recordExtensionsLeftOut(row.id, leftOut),
           ...(options.exportSources ?? {}),
         });
-        await database.transaction((tx) => new AdminActionReauthentication(tx).consume(proof, tx));
+        await database.transaction(async (tx) => {
+          await service.assertExportDelivery(tx, row.id);
+          await new AdminActionReauthentication(tx).consume(proof, tx);
+        });
       } catch (error) {
         await prepared?.dispose();
         if (started)
