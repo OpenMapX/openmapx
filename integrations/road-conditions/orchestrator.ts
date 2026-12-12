@@ -202,8 +202,8 @@ export async function flowPolicy(ctx: HostIntegrationContext) {
 export async function aggregateRoadFlow(
   ctx: HostIntegrationContext,
   bbox: BBox,
-  opts?: RoadFlowQuery,
-  excluded?: ReadonlySet<string>,
+  opts: RoadFlowQuery | undefined,
+  disallowed: ReadonlySet<string>,
 ): Promise<RoadFlowSegmentWithProvider[]> {
   const providers = collectProviders(ctx).filter(
     (p): p is FlowCapableProvider =>
@@ -222,7 +222,6 @@ export async function aggregateRoadFlow(
   }
   rejectWhenEveryProviderFailed(settled, "road flow");
 
-  const disallowed = excluded ?? (await flowPolicy(ctx)).excluded;
   return disallowed.size > 0
     ? merged.filter(
         (s) =>

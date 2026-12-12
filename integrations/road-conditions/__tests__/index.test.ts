@@ -169,6 +169,7 @@ function flowRouteHarness(opts?: {
     async post(body: unknown, path = "/flow-along-route") {
       let status = 200;
       let resBody: unknown;
+      const headers: Record<string, string> = {};
       await handlerFor(routes, path)(
         { query: { bbox: "7,49,9,51" }, body },
         {
@@ -176,11 +177,13 @@ function flowRouteHarness(opts?: {
             status = code;
             return { send: (b: unknown) => (resBody = b) };
           },
-          header: () => {},
+          header: (key, value) => {
+            headers[key] = value;
+          },
           send: (b: unknown) => (resBody = b),
         },
       );
-      return { status, body: resBody };
+      return { status, body: resBody, headers };
     },
   };
 }
@@ -442,6 +445,7 @@ it.each(["/flow", "/flow-along-route"])(
         : { routes: [{ id: "r0", spans: [] }] };
     const first = await harness.post(request, path);
     expect(first.status).toBe(200);
+    if (path === "/flow") expect(first.headers["Cache-Control"]).toBe("public, max-age=60");
     expect(first.body).not.toEqual(empty);
     disallowed.add("de-bw-autobahn-flow");
     expect((await harness.post(request, path)).body).toEqual(empty);

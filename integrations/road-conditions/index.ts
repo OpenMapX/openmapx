@@ -197,7 +197,7 @@ export function setup(ctx: HostIntegrationContext): void {
         const segments = await aggregateRoadFlow(ctx, bbox, undefined, policy.excluded);
         return flowToFeatureCollection(segments);
       });
-      reply.header("Cache-Control", "no-cache");
+      reply.header("Cache-Control", "public, max-age=60");
       reply.send(fc);
     } catch (err) {
       // Unknown traffic is not free-flowing traffic.

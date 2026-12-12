@@ -741,8 +741,9 @@ has nothing to gate, so they serve nothing:
   its station cap.
 
 For JSON road flow and flow along a route, the host omits a segment if its
-source or any field contributor is excluded. Both caches use the policy
-revision, so a change applies even to a recently requested area or route.
+source or any field contributor is excluded. Both server caches use the policy
+revision, so the next request to the server sees the change. Browsers can
+reuse a successful `/flow` response for up to 60 seconds.
 
 After the first list, a feed record whose source is not listed is left out.
 This also holds for a feed a later refresh drops. Crowd and federated road

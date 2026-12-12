@@ -163,6 +163,8 @@ describe("aggregateRoadConditions", () => {
           }),
         ]),
         BBOX,
+        undefined,
+        new Set<string>(),
       ),
     ).rejects.toThrow("every road flow provider failed");
   });
@@ -358,34 +360,36 @@ describe("aggregateRoadFlow", () => {
       flowProvider("flow-provider", async () => [seg({ id: "1:f" }), seg({ id: "2:f" })]),
       provider("no-flow-provider", async () => []),
     ]);
-    const out = await aggregateRoadFlow(ctx, BBOX);
+    const out = await aggregateRoadFlow(ctx, BBOX, undefined, new Set<string>());
     expect(out.map((s) => s.id).sort()).toEqual(["1:f", "2:f"]);
     expect(out.every((s) => s.provider === "flow-provider")).toBe(true);
   });
 
   it("filters out segments whose source is disallowed by the data-use policy", async () => {
-    const ctx = ctxWith(
-      [
-        flowProvider("p", async () => [
-          seg({ id: "1:f", source: "ndw" }),
-          seg({ id: "2:f", source: "greyfeed" }),
-          seg({
-            id: "3:f",
-            source: "road-conditions-openconditions",
-            currentSpeedKph: 35,
-            fieldContributors: {
-              geometry: [{ sourceId: "ndw", name: "NDW" }],
-              currentSpeedKph: [
-                { sourceId: "ndw", name: "NDW" },
-                { sourceId: "de-bw-autobahn-flow", name: "Autobahn" },
-              ],
-            },
-          }),
-        ]),
-      ],
-      { disallowed: ["greyfeed", "de-bw-autobahn-flow"] },
+    const ctx = ctxWith([
+      flowProvider("p", async () => [
+        seg({ id: "1:f", source: "ndw" }),
+        seg({ id: "2:f", source: "greyfeed" }),
+        seg({
+          id: "3:f",
+          source: "road-conditions-openconditions",
+          currentSpeedKph: 35,
+          fieldContributors: {
+            geometry: [{ sourceId: "ndw", name: "NDW" }],
+            currentSpeedKph: [
+              { sourceId: "ndw", name: "NDW" },
+              { sourceId: "de-bw-autobahn-flow", name: "Autobahn" },
+            ],
+          },
+        }),
+      ]),
+    ]);
+    const out = await aggregateRoadFlow(
+      ctx,
+      BBOX,
+      undefined,
+      new Set(["greyfeed", "de-bw-autobahn-flow"]),
     );
-    const out = await aggregateRoadFlow(ctx, BBOX);
     expect(out.map((s) => s.id)).toEqual(["1:f"]);
   });
 });
