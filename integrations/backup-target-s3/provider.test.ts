@@ -15,6 +15,7 @@ import {
   isPrivateEndpointHost,
   readS3TargetSettings,
 } from "./provider.js";
+import { readLifecycleRules } from "./s3-xml.js";
 import { EMPTY_PAYLOAD_SHA256, multipartPartSize } from "./sigv4.js";
 
 const ID = "0b9d6c58-63c6-4b52-9a8e-7d39d1b4f8a1";
@@ -332,6 +333,7 @@ const s3 = {
       tag?: boolean;
       legacy?: boolean;
       noncurrentDays?: number;
+      newerNoncurrentVersions?: number;
     }[],
   ): Script {
     const ruleXml = rules
@@ -349,7 +351,7 @@ const s3 = {
         const noncurrent =
           rule.noncurrentDays === undefined
             ? ""
-            : `<NoncurrentVersionExpiration><NoncurrentDays>${rule.noncurrentDays}</NoncurrentDays></NoncurrentVersionExpiration>`;
+            : `<NoncurrentVersionExpiration><NoncurrentDays>${rule.noncurrentDays}</NoncurrentDays>${rule.newerNoncurrentVersions === undefined ? "" : `<NewerNoncurrentVersions>${rule.newerNoncurrentVersions}</NewerNoncurrentVersions>`}</NoncurrentVersionExpiration>`;
         return `<Rule><ID>r</ID>${filter}<Status>${rule.status ?? "Enabled"}</Status>${expiration}${noncurrent}</Rule>`;
       })
       .join("");
@@ -925,6 +927,13 @@ describe("get and delete", () => {
   });
 });
 
+it("treats even an empty noncurrent count as a retention restriction", () => {
+  const rules = readLifecycleRules(
+    "<LifecycleConfiguration><Rule><NoncurrentVersionExpiration><NewerNoncurrentVersions/></NoncurrentVersionExpiration></Rule></LifecycleConfiguration>",
+  );
+  expect(rules[0]?.retainsNoncurrentVersions).toBe(true);
+});
+
 describe("check", () => {
   const LOCKED = "Locked buckets keep deleted backups; use a bucket without Object Lock";
   const VERSIONED =
@@ -942,6 +951,13 @@ describe("check", () => {
     [
       "suspended versioning and only a current-version rule",
       versionedBucket("Suspended").and(s3.lifecycle([{ prefix: "omx/", days: 31 }])),
+      VERSIONED,
+    ],
+    [
+      "versioning with a retained noncurrent version",
+      versionedBucket().and(
+        s3.lifecycle([{ prefix: "omx/", days: 31, noncurrentDays: 1, newerNoncurrentVersions: 1 }]),
+      ),
       VERSIONED,
     ],
     [
@@ -1060,7 +1076,7 @@ describe("check", () => {
     record(
       versionedBucket("Suspended").and(
         s3.lifecycle([
-          { prefix: "", days: 31 },
+          { prefix: "", days: 31, noncurrentDays: 1, newerNoncurrentVersions: 1 },
           { prefix: "omx/", noncurrentDays: 31 },
         ]),
       ),

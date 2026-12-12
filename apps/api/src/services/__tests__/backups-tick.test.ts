@@ -82,7 +82,7 @@ let state: {
   nextId: number;
   targetId: string | null;
   targetNotSetUp: boolean;
-  sidecarObjects: Set<string> | null;
+  sidecarObjects: Map<string, string> | null;
   targetRuns: Array<{
     targetId: string;
     finishedAt: string;
@@ -324,7 +324,7 @@ beforeEach(() => {
     nextId: 0,
     targetId: null,
     targetNotSetUp: false,
-    sidecarObjects: new Set(),
+    sidecarObjects: new Map(),
     targetRuns: [],
     raisedCopyFailureKeys: [],
   };
@@ -959,6 +959,22 @@ describe("runBackupsTick, copy step", () => {
     ]);
   });
 
+  it("excludes failed integrity checks from count retention and copying", async () => {
+    settings({ keepLocal: 1 });
+    state.inventory = {
+      ...inventoryOf([
+        backupEntry("good", "scheduled", 9),
+        backupEntry("broken", "scheduled", 10, {
+          checks: { integrity: { ok: false, at: "2026-12-10T05:00:00.000Z" }, restoreTest: null },
+        }),
+      ]),
+      instanceId: ME,
+    };
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.operation.run")).toEqual([]);
+    expect(enqueueCalls("backup.copy.run")).toEqual([["backup.copy.run", { name: "good" }, null]]);
+  });
+
   it("enqueues one copy of the newest instance backup and none after two failures", async () => {
     await runBackupsTick(deps, signal);
     await runBackupsTick(deps, signal);
@@ -988,12 +1004,18 @@ describe("runBackupsTick, copy step", () => {
     },
   );
 
+  it("does not skip a same-name copy with a different manifest", async () => {
+    state.sidecarObjects = new Map([[sidecarOf("scheduled-10"), "b".repeat(64)]]);
+    await runBackupsTick(deps, signal);
+    expect(enqueueCalls("backup.copy.run")).toHaveLength(1);
+  });
+
   it("enqueues nothing once this instance's sidecar of the newest backup exists", async () => {
-    state.sidecarObjects = new Set([sidecarOf("scheduled-10")]);
+    state.sidecarObjects = new Map([[sidecarOf("scheduled-10"), "a".repeat(64)]]);
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.copy.run")).toEqual([]);
-    state.sidecarObjects = new Set([
-      `22222222-2222-4222-8222-222222222222.scheduled-10.omxbackup.json`,
+    state.sidecarObjects = new Map([
+      [`22222222-2222-4222-8222-222222222222.scheduled-10.omxbackup.json`, "a".repeat(64)],
     ]);
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.copy.run")).toHaveLength(1);
@@ -1022,7 +1044,7 @@ describe("runBackupsTick, copy step", () => {
     state.targetId = TARGET;
     state.sidecarObjects = null;
     await runBackupsTick(deps, signal);
-    state.sidecarObjects = new Set();
+    state.sidecarObjects = new Map();
     state.inventory = { ...(state.inventory as BackupInventory), instanceId: null };
     await runBackupsTick(deps, signal);
     expect(enqueueCalls("backup.copy.run")).toEqual([]);
@@ -1030,7 +1052,7 @@ describe("runBackupsTick, copy step", () => {
 
   it("raises the copy failure and the unencrypted warning from stored state", async () => {
     state.inventory = { ...(state.inventory as BackupInventory), recipients: [] };
-    state.sidecarObjects = new Set([sidecarOf("scheduled-10")]);
+    state.sidecarObjects = new Map([[sidecarOf("scheduled-10"), "a".repeat(64)]]);
     state.targetRuns = [
       {
         targetId: TARGET,
@@ -1255,6 +1277,17 @@ describe("runBackupsTick, verify step", () => {
       await tickAt("2026-12-10T12:00:00.000Z");
       expect(verifyFailedRaise()).toBeUndefined();
     }
+
+    // An integrity failure does not erase the evidence of when the instance existed.
+    if (state.inventory instanceof Error) throw state.inventory;
+    state.inventory.backups.push(
+      backupEntry("broken", "scheduled", 1, {
+        createdAt: "2026-11-19T10:00:00.000Z",
+        checks: { integrity: { ok: false, at: "2026-12-10T05:00:00.000Z" }, restoreTest: null },
+      }),
+    );
+    await tickAt("2026-12-10T12:00:00.000Z");
+    expect(verifyFailedRaise()).toMatchObject({ occurrenceRef: "2026-W49" });
   });
 
   it("raises the failed test from the record", async () => {

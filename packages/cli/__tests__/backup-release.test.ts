@@ -53,6 +53,7 @@ function writeBackup(name: string, databaseMigration: { tag: string | null; when
     join(dir, "manifest.json"),
     JSON.stringify(
       formatOneManifest({
+        scope: "services",
         name,
         createdAt: "2026-04-19T00:00:00Z",
         release: { release: "release-1", manifestDigest: "c".repeat(64), ociDigest: null },

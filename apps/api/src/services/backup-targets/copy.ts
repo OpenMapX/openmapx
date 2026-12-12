@@ -3,8 +3,7 @@
  * on the target. The API hands the agent's stream to the provider while
  * hashing and counting it, and never parses it: with recipients set it is
  * ciphertext. Every manifest field the sidecar carries comes from
- * `backup.export.open`. The sidecar is written last, so a copy exists on the
- * target exactly when its sidecar does.
+ * `backup.export.open`. The sidecar is written last. A retry checks the listed pair against the local manifest.
  *
  * A copy whose stream cannot be opened or read, or whose upload fails, while
  * an update is active (a release-mode prepare closes every stream) fails with
@@ -33,7 +32,13 @@ import {
   INTERRUPTED_BY_UPDATE,
 } from "../job-interruption";
 import type { JobContext } from "../job-runner";
-import { invalidateTargetListing, rememberCheckFailure, rememberLifecycleRule } from "./listing";
+import {
+  invalidateTargetListing,
+  payloadProblem,
+  readSidecar,
+  rememberCheckFailure,
+  rememberLifecycleRule,
+} from "./listing";
 import { activeBackupTarget, NO_BACKUP_TARGET_MESSAGE, targetNotSetUp } from "./registry";
 import { applyTargetRetention, targetNaming } from "./retention";
 
@@ -133,12 +138,23 @@ async function copyBackup(
   }
   rememberLifecycleRule(provider, lifecycleRule);
   const { objects } = await provider.list(`${instanceId}.`, signal);
-  // Existence decides, not readability: an unreadable sidecar of this name
-  // still marks the copy as made, and retention removes it at its expiry.
   const sidecarName = services.sidecarObjectName(instanceId, name);
-  const uploaded = !objects.some((object) => object.name === sidecarName);
-  if (uploaded) await upload(ctx, target, instanceId, name);
-  else await ctx.log(`${name} is on ${target.id} already`);
+  const object = objects.find((o) => o.name === sidecarName);
+  const uploaded = !object;
+  if (!object) await upload(ctx, target, instanceId, name);
+  else {
+    const parsed = await readSidecar(provider, object, signal);
+    if (!parsed?.ok)
+      throw new Error(`Cannot verify the sidecar for ${name}: ${parsed?.reason ?? "missing"}`);
+    const problem = payloadProblem(parsed.sidecar, new Map(objects.map((o) => [o.name, o.size])));
+    if (problem) throw new Error(`Incomplete copy of ${name}: ${problem}`);
+    const local = inventory.backups.find((entry) => entry.backupId === name);
+    if (local?.manifestDigest !== parsed.sidecar.manifestSha256)
+      throw new Error(
+        `The copy of ${name} on ${target.id} has a different manifest. Check both backups before removing either copy.`,
+      );
+    await ctx.log(`${name} is on ${target.id} already`);
+  }
 
   const plan = await applyTargetRetention(
     target,

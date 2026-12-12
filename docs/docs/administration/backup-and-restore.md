@@ -86,10 +86,14 @@ write the recovery kit or the extension state back. A backup of named services
 
 ### How a backup runs
 
-Database dumps stream while the database stays running. Services whose volumes
-are archived stop **one at a time**: each is stopped, archived and started again
-before the next one stops, under its own lease. When another operation holds a
-service, the backup waits up to ten minutes for it. Plan for each service's
+Before dumping or stopping services, an instance backup checks that only
+`postgis` supplies the `openmapx` database and that all required components
+are planned. Database dumps stream while the database stays running. Services
+whose volumes are archived stop **one at a time**. Each starts again
+before the next one stops, under its own lease. The backup checks container state
+inside the lease. Backup and restore leave exited, created and dead containers
+stopped and treat all other states, including restarting, as active.
+When another operation holds a service, the backup waits up to ten minutes for it. Plan for each service's
 interruption. Separate services are captured in sequence; this is not a
 transactionally consistent snapshot of the whole stack.
 
@@ -126,6 +130,12 @@ of the format it knows and refuses those of a newer one. On another host
 or Compose project, verify that these targets match the deployment you intend to
 restore. A recorded volume name is not an automatic migration to a newly named
 volume.
+
+An instance backup must contain exactly one dump of the `openmapx` database
+on `postgis`, its migration metadata, one recovery kit and one extension-state
+archive. Creation, import and full restore refuse incomplete instances and
+duplicate restore targets. Unknown component kinds remain available for
+inspection and prevent full restore.
 
 ### Rebuildable data the database dump leaves out
 
@@ -621,6 +631,10 @@ by count, oldest first, per purpose:
 - backups before an extension update: the newest 2 of each extension;
 - manual backups: never by count, only when they expire.
 
+A failed integrity check excludes a backup from local count retention
+and scheduled copying. The API checks the count again before executing
+a queued deletion. Expiry still applies.
+
 Count retention never deletes a corrupt entry, an entry whose creation time
 cannot be read, or the backup an open update would revert to. It pauses while a
 backup, a restore, an update or an extension install runs. A deletion that
@@ -797,7 +811,9 @@ expires objects one day after the backup retention (31 days with the
 default of 30) and aborts incomplete multipart uploads after one day. The target section
 shows the exact rule. On a versioned bucket, and Backblaze B2 reports every
 bucket as versioned, the same rule must also expire noncurrent versions within
-that time, or deleted copies would linger as old versions.
+that time, or deleted copies would linger as old versions. A noncurrent
+expiration with `NewerNoncurrentVersions` keeps a number of old versions.
+Remove that restriction or add a separate covering expiry without it.
 
 A copy must finish within 24 hours: after that, the bucket rule and the
 target's own cleanup abort the unfinished upload. As a rough guide, an uplink
@@ -848,8 +864,12 @@ while it runs.
 Several instances may share a bucket and a prefix. Each copy is two objects
 named after the instance id: `<instance id>.<name>.omxbackup.age` (or
 `.omxbackup`) and, written last, its plaintext sidecar
-`<instance id>.<name>.omxbackup.json`. A copy exists exactly when its sidecar
-does. The sidecar holds the instance id, the backup's name, times, scope,
+`<instance id>.<name>.omxbackup.json`. Only a readable sidecar with a listed payload of the
+recorded size counts toward retention. The listing reports incomplete pairs.
+A retry skips a complete copy only if its manifest digest matches the local
+backup. An incomplete pair or a conflicting manifest stops the copy before
+pruning. Check both versions and secure a good copy before removing the
+damaged pair or choosing a new backup name. The sidecar holds the instance id, the backup's name, times, scope,
 labels, release, size, checksums and the recipients' public keys, so you can
 choose a backup without the key; it holds no personal data. An instance lists,
 expires and cleans up only objects with its own instance id.
@@ -894,6 +914,21 @@ host: without them, you cannot fetch a copy after losing the host.
 
 ### Download, export and import
 
+Protect backup storage against writes by others. Restrict write access on
+the active target. For independently retained copies, use Object Lock or
+write-once storage where available within your retention period. The managed
+S3 target requires deletion for expiry and refuses locked buckets. Recovery restores archive contents as supplied,
+including secrets and settings. Encryption protects confidentiality and the
+digests detect damage. Neither authenticates who created a replacement archive
+and sidecar. Supplying `--identity` requires encrypted input.
+
+The launcher takes code with host authority only from the trusted release
+repository. It checks the recorded release digest. The default repository is
+`ghcr.io/openmapx/release-manifest`. If the kit names a different repository,
+verify the namespace independently and pass
+`--release-repository registry/namespace/release-manifest` to
+`restore-instance`, including on resume.
+
 **Download backup** on a backup's row streams its portable file. It needs a
 sign-in from the last ten minutes, sending an older session to sign in again
 first, and is refused to an impersonated session. Each download is recorded in
@@ -903,7 +938,10 @@ On the host, `openmapx backup export <name> --out <file>` writes the same
 bytes, and `openmapx backup import <file> --identity <key file>` adds a
 portable file to the store, decrypting it with your age key. When the sidecar
 of a copy lies beside the file under the same name with `.json` in place of
-`.age`, import also checks the file against it. See the
+`.age`, import checks both the file and manifest digests against it and
+reports the result. A present but unreadable, invalid or unsupported
+sidecar stops import. Standalone exports can be imported without a sidecar.
+The CLI then reports that it skipped pair validation. See the
 [CLI reference](../developer/cli-reference.md#backup) for both.
 
 :::caution[A host export blocks scheduled backups]
@@ -945,7 +983,12 @@ newer than the newest one the database recorded, so an older API would start
 against a newer schema without complaint. A restore is refused when the
 snapshot's recorded migration is newer than the running release's
 `databaseMigrationHead` (the rule rollback applies), and the message names the
-snapshot's release: apply that release first, then restore. When the
+snapshot's release. Apply a release that supports the recorded migration
+before restoring. After a rollback the database can be ahead of the pinned
+release. Backups continue with a warning. In that case `restore-instance`
+refuses before writing recovery state or settings. Apply a compatible release
+on the source host and take a new backup, or recover the dump manually
+using a compatible release. When the
 configuration pins no release, the API migration journal of the code it runs
 stands in for the release: a development checkout's, or for a backup or restore the
 operations agent runs, the one its CLI was built with. If a targeted tar-volume service is running, or if a client of the
@@ -1145,9 +1188,12 @@ too.
    `rclone ls <remote>:<bucket>/<prefix>`, and fetch both objects of each
    backup with `aws s3 cp` or `rclone copy` into a directory inside the
    instance directory, such as `/srv/openmapx/restore`. A downloaded file
-   works as well. The restore uses the erasure journal of the newest instance
-   backup in the store, so that accounts erased after the restored backup stay
-   erased.
+   works as well. Restore checks instance backups in order of creation, newest first,
+   and uses the newest journal for this instance even if another file in
+   that backup is damaged. An unreadable manifest in any named backup
+   directory prevents ordering the backups. It stops recovery, as does an
+   unusable newer kit. Re-import the affected backup from protected storage
+   so erased accounts stay erased.
 
 3. Import each file. The key file must lie inside the instance directory or
    the current directory; put it there for the import only and remove it
@@ -1158,8 +1204,10 @@ too.
      --identity openmapx-backup-key.txt
    ```
 
-   Each import checks the file against the sidecar beside it and prints the
-   backup's name, creation time and release.
+   Each import prints the backup's name, creation time and release.
+   For an off-host pair, confirm that it also reports `Sidecar verified`.
+   If it reports a missing sidecar, fetch the matching sidecar and check
+   the pair before proceeding.
 
 4. Restore the instance, through the launcher, as the instance directory's
    owner:

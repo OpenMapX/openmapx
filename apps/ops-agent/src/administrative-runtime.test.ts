@@ -1098,7 +1098,8 @@ describe("administrative backup runtime", () => {
           scope: "instance",
           labels: { "openmapx.purpose": "scheduled" },
           checks: { integrity: { at: "2026-12-02T04:30:00.000Z", ok: true }, restoreTest: null },
-          restorable: true,
+          // This dump and volume alone do not form a finished instance.
+          restorable: false,
           extensions: [],
         });
         expect(backups[1]).toMatchObject({

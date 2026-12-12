@@ -58,7 +58,7 @@ vi.mock("./registry", async (importActual) => ({
 }));
 vi.mock("../backup-status", () => ({
   readBackupInventory: async () => ({
-    backups: state.local.map((backupId) => ({ backupId })),
+    backups: state.local.map((backupId) => ({ backupId, manifestDigest: sha256(manifestBytes) })),
     ...state.inventory,
   }),
   readBackupSettings: async () => ({ keepOffHost: 14 }),
@@ -391,7 +391,22 @@ describe("handleBackupCopyJob", () => {
     expect(checkCount()).toBe(checks);
   });
 
-  it("skips the upload when this instance's sidecar exists, not when another instance's does", async () => {
+  it("refuses a name collision and an incomplete pair without pruning", async () => {
+    await handleBackupCopyJob(ctx({ name: "b1" }));
+    expect((await handleBackupCopyJob(ctx({ name: "b1" }))).uploaded).toBe(false);
+    const sidecar = sidecarWritten("b1");
+    const object = target().objects.get(services.sidecarObjectName(ID, "b1"));
+    if (!object) throw new Error("Missing test sidecar");
+    object.bytes = new TextEncoder().encode(
+      JSON.stringify({ ...sidecar, manifestSha256: "b".repeat(64) }),
+    );
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/different manifest/);
+    target().objects.delete(sidecar.payload.file);
+    await expect(handleBackupCopyJob(ctx({ name: "b1" }))).rejects.toThrow(/payload/);
+    expect(state.runs).toHaveLength(2);
+  });
+
+  it("refuses unreadable sidecars and ignores other instances", async () => {
     target().objects.set(`${OTHER}.b1.omxbackup.json`, {
       bytes: new TextEncoder().encode("{}"),
       lastModified: new Date().toISOString(),
@@ -400,7 +415,7 @@ describe("handleBackupCopyJob", () => {
       bytes: new TextEncoder().encode("not json"),
       lastModified: new Date().toISOString(),
     });
-    expect((await handleBackupCopyJob(ctx({ name: "b2" }))).uploaded).toBe(false);
+    await expect(handleBackupCopyJob(ctx({ name: "b2" }))).rejects.toThrow(/sidecar/);
     expect(state.opened).toBe(0);
     expect((await handleBackupCopyJob(ctx({ name: "b1" }))).uploaded).toBe(true);
     expect(target().objects.has(`${OTHER}.b1.omxbackup.json`)).toBe(true);

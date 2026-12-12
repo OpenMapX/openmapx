@@ -328,7 +328,8 @@ exec "$(cat "$fixture/real-docker")" "$@"
         cli = observe(
           fork(
             resolve(import.meta.dirname, "../src/index.ts"),
-            ["backup", "create", "--name", name],
+            // A service backup: an instance backup also needs the platform database.
+            ["backup", "create", "--name", name, "--services", "postgis"],
             {
               execArgv: ["--import", loader],
               detached: true,
@@ -415,7 +416,7 @@ exec "$(cat "$fixture/real-docker")" "$@"
   );
 
   it("restores the confirmed archive without changing the manifest format", async () => {
-    const result = await createBackup({ rootDir: root, name: "normal" });
+    const result = await createBackup({ rootDir: root, name: "normal", serviceIds: ["postgis"] });
     const volume = result.manifest.components[0];
     if (!volume) throw Error("Missing fixture backup");
     expect(result.manifest.formatVersion).toBe(1);

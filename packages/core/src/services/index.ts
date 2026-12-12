@@ -62,6 +62,7 @@ export {
   type BackupVolumeComponent,
   EXTENSION_STATE_FILE,
   type ForeignBackupComponent,
+  finishedInstanceProblem,
   fullRestoreRefusal,
   parseBackupManifest,
   RECOVERY_KIT_FILE,

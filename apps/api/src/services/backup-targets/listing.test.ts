@@ -75,13 +75,29 @@ describe("readTargetListing", () => {
     expect(await readTargetListing()).toBeNull();
   });
 
+  it("reports incomplete pairs without listing them as available", async () => {
+    for (const name of ["missing", "short"])
+      put(
+        services.sidecarObjectName(ME, name),
+        JSON.stringify(sidecar(ME, name, "2026-12-01T04:00:00.000Z")),
+      );
+    put(services.payloadObjectName(ME, "short", false), "");
+    const listing = await readTargetListing();
+    expect(listing?.sidecars).toEqual([]);
+    expect(listing?.unreadable.map((entry) => entry.reason)).toEqual([
+      expect.stringMatching(/payload/),
+      expect.stringMatching(/payload/),
+    ]);
+  });
+
   it("lists this instance's sidecars newest first and the unreadable ones with their reasons", async () => {
     put(`${ME}.a.omxbackup.json`, JSON.stringify(sidecar(ME, "a", "2026-12-01T04:00:00.000Z")));
     put(`${ME}.b.omxbackup.json`, JSON.stringify(sidecar(ME, "b", "2026-12-02T04:00:00.000Z")));
     put(`${ME}.c.omxbackup.json`, "not json");
     put(`${ME}.d.omxbackup.json`, JSON.stringify(sidecar(THEM, "d", "2026-12-02T04:00:00.000Z")));
     put(`${ME}.e.omxbackup.json`, "x".repeat(TARGET_SIDECAR_MAX_BYTES + 1));
-    put(`${ME}.b.omxbackup`, "payload");
+    put(`${ME}.a.omxbackup`, "a");
+    put(`${ME}.b.omxbackup`, "b");
     put(`${THEM}.f.omxbackup.json`, JSON.stringify(sidecar(THEM, "f", "2026-12-02T04:00:00.000Z")));
     const listing = await readTargetListing();
     expect(listing?.targetId).toBe("fake-target");
