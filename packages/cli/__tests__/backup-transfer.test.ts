@@ -481,17 +481,32 @@ describe("backup import", () => {
     expect(readdirSync(backupsRoot)).not.toContain(NAME);
   });
 
-  it("checks nothing against a sidecar it cannot read", async () => {
-    const file = await portableOf({});
-    writeSidecarBeside(file, { ...fixtureSidecar(), version: 2, manifestSha256: "0".repeat(64) });
-    await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).resolves.toMatchObject({
-      name: NAME,
-    });
-    rmSync(backupDir(NAME), { recursive: true, force: true });
-    writeFileSync(`${file}.json`, "{ not json");
-    await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).resolves.toMatchObject({
-      name: NAME,
-    });
+  it.each(["unsupported", "invalid JSON", "oversized", "directory"])(
+    "refuses a present %s sidecar",
+    async (kind) => {
+      const file = await portableOf({});
+      const path = `${file}.json`;
+      if (kind === "directory") mkdirSync(path);
+      else if (kind === "unsupported")
+        writeSidecarBeside(file, { ...fixtureSidecar(), version: 2 });
+      else writeFileSync(path, kind === "oversized" ? "x".repeat(256 * 1024 + 1) : "{");
+      await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).rejects.toThrow(/sidecar/);
+      expect(existsSync(backupDir(NAME))).toBe(false);
+    },
+  );
+
+  it("reports a verified pair on import", async () => {
+    const { file, sidecar } = await completeEncrypted();
+    writeSidecarBeside(file, sidecar);
+    const result = await runCli([
+      "backup",
+      "import",
+      file,
+      "--identity",
+      fixture("fixture-identity.txt"),
+    ]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("Sidecar verified");
   });
 
   it("refuses an encrypted file without an identity before writing", async () => {
@@ -741,6 +756,7 @@ describe("backup import", () => {
     expect(result.stdout).toContain(NAME);
     expect(result.stdout).toContain("2026-12-01T04:23:00.000Z");
     expect(result.stdout).toContain("v1.0.0");
+    expect(result.stdout).toContain("No sidecar");
     expect(readdirSync(backupsRoot)).toContain(NAME);
   });
 

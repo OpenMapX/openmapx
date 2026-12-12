@@ -88,7 +88,9 @@ write the recovery kit or the extension state back. A backup of named services
 
 Database dumps stream while the database stays running. Services whose volumes
 are archived stop **one at a time**: each is stopped, archived and started again
-before the next one stops, under its own lease. When another operation holds a
+before the next one stops, under its own lease. The backup checks running
+state inside the lease and archives an already stopped service without
+starting it. When another operation holds a
 service, the backup waits up to ten minutes for it. Plan for each service's
 interruption. Separate services are captured in sequence; this is not a
 transactionally consistent snapshot of the whole stack.
@@ -931,7 +933,10 @@ On the host, `openmapx backup export <name> --out <file>` writes the same
 bytes, and `openmapx backup import <file> --identity <key file>` adds a
 portable file to the store, decrypting it with your age key. When the sidecar
 of a copy lies beside the file under the same name with `.json` in place of
-`.age`, import also checks the file against it. See the
+`.age`, import checks both the file and manifest digests against it and
+reports the result. A present but unreadable, invalid or unsupported
+sidecar stops import. Standalone exports can be imported without a sidecar.
+The CLI then reports that it skipped pair validation. See the
 [CLI reference](../developer/cli-reference.md#backup) for both.
 
 :::caution[A host export blocks scheduled backups]
@@ -1192,8 +1197,10 @@ too.
      --identity openmapx-backup-key.txt
    ```
 
-   Each import checks the file against the sidecar beside it and prints the
-   backup's name, creation time and release.
+   Each import prints the backup's name, creation time and release.
+   For an off-host pair, confirm that it also reports `Sidecar verified`.
+   If it reports a missing sidecar, fetch the matching sidecar and check
+   the pair before proceeding.
 
 4. Restore the instance, through the launcher, as the instance directory's
    owner:

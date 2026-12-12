@@ -153,6 +153,7 @@ export interface ImportBackupResult {
   release: string | null;
   /** SHA-256 of the file's bytes as they were read, encrypted or not. */
   fileSha256: string;
+  sidecarVerified: boolean;
 }
 
 export const ENCRYPTED_WITHOUT_IDENTITY_MESSAGE =
@@ -281,17 +282,19 @@ interface SidecarDigests {
 /**
  * The digests the sidecar lying beside the file records, as a copy's download
  * leaves it: the file's name without `.age`, plus `.json`. Null when there is
- * no such file or it holds no sidecar this release reads; nothing is checked
- * then. Only digests are compared, so a downloaded pair keeps its check when
+ * no such file. Only digests are compared, so a downloaded pair keeps its check when
  * the operator renames it; it is not bound to a target object name.
  */
 async function readSidecarBeside(file: string): Promise<SidecarDigests | null> {
   const path = `${file.replace(/\.age$/, "")}.json`;
   let handle: FileHandle;
   try {
+    if (!exists(path)) return null;
     handle = await openRegularFile(path);
-  } catch {
-    return null;
+  } catch (cause) {
+    throw new Error(`Cannot open backup sidecar ${path}; check its type and permissions`, {
+      cause,
+    });
   }
   try {
     const buffer = Buffer.alloc(SIDECAR_MAX_BYTES + 1);
@@ -300,16 +303,18 @@ async function readSidecarBeside(file: string): Promise<SidecarDigests | null> {
       const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
       if (bytesRead === 0) break;
       length += bytesRead;
-      if (length > SIDECAR_MAX_BYTES) return null;
+      if (length > SIDECAR_MAX_BYTES) throw new Error("Oversized sidecar");
     }
     const parsed = coreServices.parseBackupSidecar(
       JSON.parse(buffer.subarray(0, length).toString("utf8")),
     );
-    return parsed.ok
-      ? { sha256: parsed.sidecar.payload.sha256, manifestSha256: parsed.sidecar.manifestSha256 }
-      : null;
-  } catch {
-    return null;
+    if (!parsed.ok) throw new Error(parsed.reason);
+    return { sha256: parsed.sidecar.payload.sha256, manifestSha256: parsed.sidecar.manifestSha256 };
+  } catch (cause) {
+    throw new Error(
+      `Cannot read backup sidecar ${path}; expected valid version 1 JSON of at most ${SIDECAR_MAX_BYTES} bytes`,
+      { cause },
+    );
   } finally {
     await handle.close();
   }
@@ -327,7 +332,7 @@ function removeImportLeftovers(backupsRoot: string): void {
  * every member checked against the manifest, and renamed to the backup's name
  * only when it is complete, not expired and not already in the store. The
  * store lock is held throughout, and earlier import leftovers are removed
- * under it. When a sidecar lies beside the file and this release reads it,
+ * under it. When a sidecar lies beside the file, it must be readable and
  * the file's SHA-256 and its manifest's must match the sidecar's. On any
  * refusal the store is left as it was.
  */
@@ -444,6 +449,7 @@ async function extractIntoStore(
     createdAt: manifest.createdAt,
     release: manifest.release?.release ?? null,
     fileSha256,
+    sidecarVerified: options.sidecar !== null,
   };
 }
 
@@ -502,6 +508,11 @@ export function registerBackupTransferCommands(backup: Command): void {
         process.off("SIGINT", onSignal);
         process.off("SIGTERM", onSignal);
       }
+      log.info(
+        result.sidecarVerified
+          ? "Sidecar verified against the file and manifest"
+          : "No sidecar found. Pair validation skipped.",
+      );
       log.ok(
         `Imported ${kleur.bold(result.name)}, created ${result.createdAt}, release ${result.release ?? "not recorded"}`,
       );

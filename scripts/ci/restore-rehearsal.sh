@@ -820,7 +820,7 @@ restored_compose() {
 rehearsal_restore_instance() {
   step "Restore S and stop right after the database swap"
   local status=0 pending lease service container deadline
-  logged swap openmapx backup restore-instance "$scheduled_backup" --yes --stop-after-swap || status=$?
+  logged swap openmapx backup restore-instance "$scheduled_backup" --release-repository "$registry/release-manifest" --yes --stop-after-swap || status=$?
   ((status == 75)) || fail "restore-instance --stop-after-swap exited with $status, not 75"
   grep -F "Running restore-instance in release" "$work/swap.log" | grep -F "(sha256:$r1_digest)" >/dev/null ||
     fail "restore-instance did not run in R1 (sha256:$r1_digest)"
@@ -862,7 +862,7 @@ rehearsal_restore_instance() {
   ' || fail "the lease store no longer holds the lease $lease of the interrupted run"
 
   step "Resume the restore"
-  logged resume openmapx backup restore-instance "$scheduled_backup" --resume --yes ||
+  logged resume openmapx backup restore-instance "$scheduled_backup" --release-repository "$registry/release-manifest" --resume --yes ||
     fail "restore-instance --resume failed"
   grep -F "Took over the lease of the interrupted run" "$work/resume.log" >/dev/null ||
     fail "the resumed run did not take over the interrupted run's lease"
