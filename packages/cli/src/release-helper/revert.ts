@@ -357,18 +357,15 @@ export async function continueRevert(
     phase = next;
     progress.record({ phase });
   };
-  const started: string[] = [];
   try {
     if (fromStep <= 1) {
       enter("reverting");
       const current = coreServices.currentConfigurationGeneration(infraDir);
-      if (current !== originalRevisionId) {
-        lease.restoring();
-        await coreServices.makeGenerationCurrent(infraDir, originalRevisionId, {
-          expectedCurrentRevisionId: current,
-          env: readInfraEnv(run.rootDir),
-        });
-      }
+      lease.restoring();
+      await coreServices.makeGenerationCurrent(infraDir, originalRevisionId, {
+        expectedCurrentRevisionId: current,
+        env: readInfraEnv(run.rootDir),
+      });
     }
     if (fromStep <= 2) {
       enter("revert-engines");
@@ -418,39 +415,36 @@ export async function continueRevert(
       if (!recreated) throw Error("a service could not be recreated from the original generation");
     }
     const enabled = coreServices.readAppliedComposeServiceIds(infraDir, originalRevisionId);
-    if (fromStep <= 5) {
-      enter("revert-start");
-      const running = await runningServiceIds();
-      const stopped = enabled.filter((id) => !running.has(id));
-      if (stopped.length > 0) {
-        lease.restoring();
-        await helperDocker([
-          ...coreServices.stackComposeArgs({
+    // A service started before an interrupted soak may have stopped again.
+    enter("revert-start");
+    const running = await runningServiceIds();
+    const stopped = enabled.filter((id) => !running.has(id));
+    if (stopped.length > 0) {
+      lease.restoring();
+      for (const id of stopped) progress.recordService(id, "revert_started");
+      await helperDocker([
+        ...coreServices.stackComposeArgs({
+          infraDir,
+          composePath: coreServices.configurationGenerationComposeFile(
             infraDir,
-            composePath: coreServices.configurationGenerationComposeFile(
-              infraDir,
-              originalRevisionId,
-            ),
-          }),
-          "up",
-          "-d",
-          "--no-deps",
-          "--pull",
-          "never",
-          ...stopped,
-        ]);
-        started.push(...stopped);
-      }
+            originalRevisionId,
+          ),
+        }),
+        "up",
+        "-d",
+        "--no-deps",
+        "--pull",
+        "never",
+        ...stopped,
+      ]);
     }
     if (run.signal.aborted) throw Error("The revert was stopped");
     phase = "soaking";
     const original = new Set(enabled);
-    const recreated = progress.current.services
-      .filter((service) => service.phase === "rolled_back")
+    const restored = progress.current.services
+      .filter((service) => service.phase === "rolled_back" || service.phase === "revert_started")
       .map((service) => service.id);
-    const soaked = [...new Set([...PINNED, ...recreated, ...started])].filter((id) =>
-      original.has(id),
-    );
+    const soaked = [...new Set([...PINNED, ...restored])].filter((id) => original.has(id));
     observe(run, soaked);
     const verified = await observeVerified(soaked, clock);
     const soak = await soakServices({

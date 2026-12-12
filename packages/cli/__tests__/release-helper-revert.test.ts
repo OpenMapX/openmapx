@@ -421,6 +421,14 @@ it("reverts when a container it listed is removed before Docker inspects it", as
   expect(docker.ups).toEqual([["martin"]]);
 });
 
+it("republishes the selection when revert already points to the original", async () => {
+  await pointerAtG0();
+  interruptedRevert("reverting");
+  coreServices.writeServiceSelectionFile(open.infraDir, ["obsolete"]);
+  await expect(revert()).resolves.toBe("reverted");
+  expect(coreServices.readServiceSelectionFile(open.infraDir)).toContain("martin");
+});
+
 it("makes the original generation current with the deployment's settings from .env", async () => {
   await revert();
   const [, revisionId, options] = vi.mocked(coreServices.makeGenerationCurrent).mock.calls[0] ?? [];
@@ -429,6 +437,23 @@ it("makes the original generation current with the deployment's settings from .e
     expectedCurrentRevisionId: open.G1,
     env: { DOMAIN: "maps.example.org" },
   });
+});
+
+it("watches an unchanged engine again after it exits during revert soak", async () => {
+  restores.clients.push("redis");
+  docker.onCall = () => {
+    if (!docker.ups.length || readProgress().phase !== "soaking") return;
+    const redis = docker.containers.find((container) => container.serviceId === "redis");
+    if (redis) redis.running = false;
+  };
+  await expect(revert()).resolves.toBe("unknown");
+  expect(readProgress().failedService).toBe("redis");
+  await expect(revert()).resolves.toBe("unknown");
+  expect(docker.ups.at(-1)).toEqual(["redis"]);
+  expect(restoreCalls()).toHaveLength(1);
+  docker.onCall = undefined;
+  await expect(revert()).resolves.toBe("reverted");
+  expect(restoreCalls()).toHaveLength(1);
 });
 
 it("continues at the restore when run again after it failed there", async () => {

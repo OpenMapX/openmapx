@@ -94,14 +94,12 @@ export async function continueFinish(
   let leftovers: boolean;
   try {
     const current = coreServices.currentConfigurationGeneration(run.infraDir);
-    if (current !== committed) {
-      run.lease.forward();
-      run.signal.throwIfAborted();
-      await coreServices.makeGenerationCurrent(run.infraDir, committed, {
-        expectedCurrentRevisionId: current,
-        env: readInfraEnv(run.rootDir),
-      });
-    }
+    run.lease.forward();
+    run.signal.throwIfAborted();
+    await coreServices.makeGenerationCurrent(run.infraDir, committed, {
+      expectedCurrentRevisionId: current,
+      env: readInfraEnv(run.rootDir),
+    });
     run.progress.record({
       phase: "committed",
       committedRevisionId: committed,

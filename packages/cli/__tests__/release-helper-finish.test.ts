@@ -84,6 +84,13 @@ const readProgress = (): ReleaseProgress =>
     ),
   );
 
+it("republishes the selection when finish already points to the candidate", async () => {
+  await state({ outcome: "partial", pointer: "G1" });
+  coreServices.writeServiceSelectionFile(open.infraDir, ["obsolete"]);
+  await expect(finish()).resolves.toBe("committed");
+  expect(coreServices.readServiceSelectionFile(open.infraDir)).toContain("api");
+});
+
 it("finishes a partial update when the failure was transient", async () => {
   await state({ outcome: "partial", pointer: "G1" });
   await expect(finish()).resolves.toBe("committed");
