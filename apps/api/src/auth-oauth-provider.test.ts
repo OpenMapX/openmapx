@@ -188,6 +188,36 @@ describe("managed OAuth provider policy", () => {
     await expect(Promise.resolve(reference({}))).resolves.toBe(undefined);
   });
 
+  it.each([
+    ["federated", false],
+    ["passkey", true],
+  ] as const)(
+    "checks %s assurance for two-factor administrators managing clients",
+    async (method, allowed) => {
+      const { managedOAuthProviderOptions } = await import("./managed-oauth-provider");
+      const assurance = await import("./privacy/session-assurance");
+      const { user, session } = policyIdentity("admin", "admin");
+      const read = vi.spyOn(assurance, "getSessionAuthAssurance").mockResolvedValue({
+        sessionId: session.id,
+        userId: user.id,
+        method,
+        authenticatedAt: new Date(),
+      });
+      try {
+        await expect(
+          managedOAuthProviderOptions.clientPrivileges({
+            headers: new Headers(),
+            action: "update",
+            user: { ...user, twoFactorEnabled: true },
+            session,
+          }),
+        ).resolves.toBe(allowed);
+      } finally {
+        read.mockRestore();
+      }
+    },
+  );
+
   it("denies every client action unless the current session is an administrator", async () => {
     const { managedOAuthProviderOptions } = await import("./managed-oauth-provider");
     const privileges = managedOAuthProviderOptions.clientPrivileges;
