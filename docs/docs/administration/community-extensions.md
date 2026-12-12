@@ -533,10 +533,10 @@ subnet. The services granted `reachable-by-platform` share the
 (default `10.231.0.0/24`) has room for its addresses less the network,
 broadcast and gateway addresses, `api` and `data-manager`: 251 in a `/24`, 11
 in a `/28`. The review refuses an install or update that would pass either
-limit and names it. The platform also drops the `NET_RAW` capability,
-which Docker grants by default, so a container on a network shared with other
-extensions cannot forge packets to intercept their traffic; a service that
-needs raw sockets requests the grant `capability:NET_RAW`. Operator configuration belongs in
+limit and names it. Community containers start with all Linux capabilities
+dropped by default. Review each requested capability individually. For example,
+`capability:NET_RAW` allows raw sockets and can expose traffic on shared
+networks. Operator configuration belongs in
 `configSchema`; secret fields are delivered as `/run/secrets/<KEY>` with
 `<KEY>_FILE` set. A community Git URL must also be `https://` on a short
 allowlist of public hosts (`github.com`, `gitlab.com`, `codeberg.org`,

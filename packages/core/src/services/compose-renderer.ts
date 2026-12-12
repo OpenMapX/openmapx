@@ -964,7 +964,7 @@ export function renderServiceSnippet(
   if (c.user) snippet.user = c.user;
   if (c.shmSize) snippet.shm_size = c.shmSize;
   if (c.capAdd?.length) snippet.cap_add = c.capAdd;
-  if (c.capDrop?.length) snippet.cap_drop = c.capDrop;
+  if (service.isBuiltIn && c.capDrop?.length) snippet.cap_drop = c.capDrop;
   if (c.devices?.length) snippet.devices = c.devices;
   if (c.privileged) snippet.privileged = true;
 
@@ -1143,18 +1143,8 @@ export function renderServiceSnippet(
     resources.limits = { ...resources.limits, pids: COMMUNITY_PIDS_LIMIT };
     snippet.deploy = { ...snippet.deploy, resources };
     snippet.security_opt = ["no-new-privileges:true"];
-    // Docker grants raw sockets by default. On a network shared with other
-    // extensions they would let one forge ARP replies and intercept another's
-    // database login or the tokens platform services send it, so a service
-    // keeps them only through the approved `capability:NET_RAW` grant.
-    const dropped = c.capDrop ?? [];
-    if (
-      !c.capAdd?.includes("NET_RAW") &&
-      !dropped.includes("ALL") &&
-      !dropped.includes("NET_RAW")
-    ) {
-      snippet.cap_drop = [...dropped, "NET_RAW"];
-    }
+    // Only the named cap_add entries checked by assertRenderSandbox are added back.
+    snippet.cap_drop = ["ALL"];
     deepEscapeCommunitySnippet(snippet);
   } else if (!BUILT_IN_SERVICES_WITHOUT_PRIVILEGE_LOCK.has(m.id)) {
     snippet.security_opt = ["no-new-privileges:true"];

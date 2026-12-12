@@ -188,8 +188,8 @@ community service's image must therefore be publicly pullable.
 | `memory`          | string                 | Memory limit, e.g. `"16g"`, `"512m"`. **Required for third-party services**, as a literal size of at least `6m` with a `k`, `m` or `g` unit (Docker refuses less): a Compose reference such as `${MEMORY:-512m}` is rejected, because community values are never interpolated.                                                                                                              |
 | `restart`         | enum                   | `no`, `on-failure`, `always`, or `unless-stopped`.                                                                                                                                                                                                                                                                                                                                          |
 | `stopGracePeriod` | string                 | How long Docker waits for the container to stop before killing it (`stop_grace_period`), as a duration such as `30s`, `5m` or `1m30s`. Docker's default is 10 seconds; a service that must flush state on shutdown (a database writing its buffers at its shutdown checkpoint) needs longer, or every restart is a crash it recovers from.                                                  |
-| `capAdd`          | string[]               | Linux capabilities to add, from a fixed allowlist; unknown strings are rejected. For a third-party service each entry is a grant `capability:<NAME>` the administrator approves at install; escape-class caps (`SYS_ADMIN`, `SYS_PTRACE`, `SYS_TIME`, `SYS_CHROOT`, `NET_ADMIN`, `MKNOD`, `DAC_READ_SEARCH`, `IPC_LOCK`, `AUDIT_WRITE`, …) are host-risk grants.                            |
-| `capDrop`         | string[]               | Capabilities to drop. Accepts allowlisted names plus the special `"ALL"`.                                                                                                                                                                                                                                                                                                                   |
+| `capAdd`          | string[]               | Linux capabilities to add, from a fixed allowlist; unknown strings are rejected. For a third-party service each entry is a grant `capability:<NAME>` the administrator approves at install; escape-class caps (`SYS_ADMIN`, `SYS_PTRACE`, `SYS_TIME`, `SYS_CHROOT`, `NET_ADMIN`, `MKNOD`, `DAC_READ_SEARCH`, `IPC_LOCK`, `AUDIT_WRITE`, …) are host-risk grants. `"ALL"` is refused.        |
+| `capDrop`         | string[]               | Capabilities to drop. Accepts allowlisted names plus the special `"ALL"`. Honoured for built-in services only: a third-party service always drops `ALL` and gets back only its `capAdd` grants.                                                                                                                                                                                             |
 | `devices`         | string[]               | Host devices to pass through. Each entry is a normalized `/dev/<path>` of letters, digits, `_`, `-` and `/`, at most 255 characters, without `//` or a trailing `/` (`/dev//sda` is refused). For a third-party service each entry is a grant `device:<path>`.                                                                                                                              |
 | `gpu`             | object                 | Device reservation with `driver` (default `nvidia`), `count` (positive integer or `"all"`, default `"all"`) and `capabilities` (default `["gpu"]`). Requires a host and container runtime configured for that device driver. For a third-party service this is the grant `gpu`.                                                                                                             |
 | `privileged`      | boolean                | Run privileged. For a third-party service this is the grant `privileged`.                                                                                                                                                                                                                                                                                                                   |
@@ -262,13 +262,13 @@ An approved grant renders as follows:
 
 | Grant                   | Compose output                                                                                                                                                                                                                     |
 | :---------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| none                    | the community network, a process limit of 512, `no-new-privileges` and `NET_RAW` in `cap_drop`                                                                                                                                     |
+| none                    | the community network, a process limit of 512, `no-new-privileges` and `cap_drop: ["ALL"]`                                                                                                                                         |
 | `host-path:<source>:ro` | a bind mount in the long syntax with `read_only: true`                                                                                                                                                                             |
 | `host-path:<source>:rw` | a bind mount in the long syntax with `read_only: false`                                                                                                                                                                            |
 | `host-network`          | `network_mode: host`, and no network; the container reaches the API from the `openmapx` bridge gateway, which `TRUST_PROXY_RANGES=uniquelocal` trusts, so it counts as a trusted proxy and can set the client address the API sees |
 | `device:<path>`         | `devices`                                                                                                                                                                                                                          |
 | `gpu`                   | a device reservation under `deploy.resources.reservations`                                                                                                                                                                         |
-| `capability:<NAME>`     | `cap_add`; `capability:NET_RAW` also keeps `NET_RAW` out of `cap_drop`                                                                                                                                                             |
+| `capability:<NAME>`     | the approved name in `cap_add`, with `cap_drop: ["ALL"]` still in effect                                                                                                                                                           |
 | `privileged`            | `privileged: true`                                                                                                                                                                                                                 |
 | `logging`               | `logging`                                                                                                                                                                                                                          |
 | `platform-service:<id>` | the network `openmapx-ext-<id>`, while that built-in is enabled                                                                                                                                                                    |
@@ -990,15 +990,13 @@ service:
   refuses a service-level `pids_limit` next to `deploy` limits, so the cap lives
   there. The value is the platform's and has no manifest field.
 - The renderer sets `security_opt: ["no-new-privileges:true"]`, so a process
-  cannot gain privileges through a setuid binary or file capability. An image
-  that starts as root and drops to its own user, for example with `gosu`, still
-  works; an image that relies on `sudo` or a setuid helper does not.
-- The renderer adds `NET_RAW` to `cap_drop`, after any capabilities the
-  manifest drops itself, unless `capAdd` holds `NET_RAW` (the grant
-  `capability:NET_RAW`) or `capDrop` already holds `ALL`. Docker grants raw
-  sockets by default; on a network shared with other extensions they would let
-  one container forge ARP replies and intercept another's database login or the
-  tokens platform services send it.
+  cannot gain privileges through a setuid binary or file capability.
+- Every community service gets `cap_drop: ["ALL"]`. A shorter `capDrop` list
+  cannot weaken this default. Only names requested in `capAdd` and approved
+  individually appear in `cap_add`. Requesting `ALL` fails with
+  `cap_add_all_forbidden`. For example, raw sockets require `capability:NET_RAW`.
+  Set file ownership at build time and use a non-root `USER` where possible.
+  Switching users at startup can require `SETUID` and `SETGID`.
 
 First-party services keep whatever memory and process limits their manifests
 declare; the renderer adds no process limit to them. It does give them the same

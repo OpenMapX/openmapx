@@ -524,7 +524,13 @@ task tests; these unit fakes do not establish host/browser integration behavior.
 ## Services
 
 Services run in containers with their own network, a required literal memory
-limit, 512-process limit, `no-new-privileges` and `NET_RAW` dropped by default.
+limit, a 512-process limit, `no-new-privileges` and no Linux capabilities by default.
+Set file ownership when building the image and start as a non-root user.
+If a capability is essential, request it by name in `container.capAdd`, for
+example `["CHOWN"]`. The install review lists each name and the security rating
+reflects its risk. `ALL` is forbidden in `capAdd`. Compose keeps
+`cap_drop: ["ALL"]` even when it adds approved names back through `cap_add`.
+
 Every access beyond the default requires an administrator-approved grant:
 
 | Request                         | Grant identifier                                   |
