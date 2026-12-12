@@ -50,6 +50,8 @@ Read `ctx.getRequiredService(key)` after declaring `requires`. A resolved entry 
 
 Call `ctx.resolvePlatformEndpoint(id)` for a backend that may be local, operator-configured or public. The usual precedence is an enabled required service, the integration's own URL setting mapped in `endpointConfigKeys`, the operator's environment and then a public default where one exists. The result is `{ url, source }` or `null`. A health check using `${endpoint:<id>}` follows the same selection.
 
+The built-in `geocoding-photon` provider uses `resolvePhotonEndpoints` for [Photon and Tachyon](../guides/geocoders.md#choosing-between-photon-and-tachyon). The health probe checks the first endpoint. Only the provider retries the lookup on an error or empty result. Include the resolved order in the cache identity and credit the engine that supplied the result.
+
 For Overpass, disclose both public hosts if your feature can use them. Respect **Allow public Overpass API** even for manually configured URLs. Add new callers to `scripts/overpass-disclosure.test.ts`. See [OSM query engines](../guides/osm-data-queries.md) for provider order and failure handling.
 
 ## Data sources

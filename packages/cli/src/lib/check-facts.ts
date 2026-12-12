@@ -54,6 +54,7 @@ export const DEEP_PROBES: Record<string, { port: number; path: string; expect?: 
   motis: { port: 8080, path: "/api/v1/geocode?text=test", expect: "name" },
   otp: { port: 8080, path: "/otp/routers" },
   nominatim: { port: 8080, path: "/status" },
+  tachyon: { port: 8789, path: "/health", expect: "index" },
   photon: { port: 2322, path: "/api?q=test", expect: "features" },
   // The same string every time, as Docker's healthcheck has too: the bundled
   // service sets OVERPASS_ALLOW_DUPLICATE_QUERIES=yes, without which the

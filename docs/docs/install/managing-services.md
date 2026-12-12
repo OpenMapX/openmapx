@@ -19,14 +19,14 @@ openmapx services selected
 openmapx services status
 ```
 
-To add Photon, for example, check its [index and memory requirements](../guides/geocoders.md) and configure its region **before first start**. Use **Services and root controls → Enable** or add it from the host.
+To add Photon, for example, check its [index and memory requirements](../guides/geocoders.md#photon) and configure its region **before first start**. Use **Services and root controls → Enable** or add it from the host.
 
 ```bash
 openmapx services enable photon
 openmapx services selected
 ```
 
-Enabling adds the root and its dependencies. Saving a selection leaves running containers unchanged. Review the selection and [prepare any required data](./preparing-data.md) before starting a new service. Photon downloads its own index at startup.
+Enabling adds the root and its dependencies. Saving a selection leaves running containers unchanged. Review the selection and [prepare any required data](./preparing-data.md) before starting a new service. Photon downloads its own index at startup. [Tachyon](../guides/geocoders.md#tachyon) needs a country index before you start it.
 
 ```bash
 openmapx services start photon

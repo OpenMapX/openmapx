@@ -1390,7 +1390,7 @@
   {
     "id": "geocoding-photon",
     "name": "Photon Geocoding",
-    "description": "Forward and reverse geocoding",
+    "description": "Forward and reverse geocoding with Photon or Tachyon",
     "domains": [
       "geocoding"
     ],
@@ -1401,6 +1401,10 @@
     "requires": [
       {
         "name": "photon",
+        "optional": true
+      },
+      {
+        "name": "tachyon",
         "optional": true
       }
     ],
@@ -1419,6 +1423,25 @@
         "exposure": "server-only",
         "commercial": "yes",
         "privacy": "https://github.com/komoot/photon",
+        "terms": null
+      },
+      {
+        "name": "Tachyon",
+        "licenses": [
+          {
+            "text": "MIT (software)",
+            "url": "https://github.com/marselnenaj/tachyon/blob/v0.1.29/LICENSE"
+          },
+          {
+            "text": "ODbL-1.0 (OSM data)",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ],
+        "credit": "© OpenStreetMap contributors",
+        "sent": "Search text or coordinates, optional map center and zoom, location bias, result limit and language",
+        "exposure": "server-only",
+        "commercial": "yes",
+        "privacy": "https://github.com/marselnenaj/tachyon",
         "terms": null
       },
       {

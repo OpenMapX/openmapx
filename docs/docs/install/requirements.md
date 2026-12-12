@@ -51,6 +51,7 @@ Choose the smallest region covering the routes and searches you need. Start larg
 | OSRM              | 8 GiB runtime            | Extract, graph, and preprocessing working files                                              |
 | Local AI          | 8 GiB                    | Model files and model-dependent inference memory                                             |
 | Elasticsearch     | 4 GiB                    | Pelias also needs its API, Placeholder, PIP, and build workspace                             |
+| Tachyon           | 2 GiB runtime            | Country dump, separate build, active index and replacement during reload                     |
 | BRouter           | 2 GiB                    | Selected `.rd5` segments plus a replacement generation                                       |
 | TileServer GL     | 2 GiB runtime            | Separate Planetiler build, MBTiles (base map and street detail), glyphs, and temporary files |
 | Managed Dawarich  | 8.5 GiB total            | App 4 GiB, worker 2 GiB, database 2 GiB, queue 512 MiB                                       |

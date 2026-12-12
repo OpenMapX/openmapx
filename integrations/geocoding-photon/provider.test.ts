@@ -1,5 +1,12 @@
+import { createMockIntegrationContext } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { photonService, photonSourceIds, setPhotonUrl } from "./provider.js";
+import { setup } from "./index.js";
+
+const requiredServices = { photon: "https://photon.test" };
+const photonService = registered(requiredServices);
+function setPhotonUrl(url: string) {
+  requiredServices.photon = url;
+}
 
 let mockFetch: ReturnType<typeof vi.fn>;
 
@@ -19,19 +26,21 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  setPhotonUrl("https://photon.komoot.io");
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-describe("photonSourceIds", () => {
-  it("credits Komoot only when its public instance answers", () => {
-    expect(photonSourceIds()).toEqual(["photon"]);
-    setPhotonUrl("https://photon.komoot.io");
-    expect(photonSourceIds()).toEqual(["komoot"]);
-    setPhotonUrl("http://photon:2322");
-    expect(photonSourceIds()).toEqual(["photon"]);
-  });
+it("credits Komoot only when its public instance answers", async () => {
+  mockFetch.mockImplementation(() => mockOk({ features: [{ properties: { name: "Berlin" } }] }));
+  for (const [url, source] of [
+    ["https://photon.test", "photon"],
+    ["https://photon.komoot.io", "komoot"],
+    ["https://photon.komoot.io.", "komoot"],
+    ["http://photon:2322", "photon"],
+  ] as const) {
+    setPhotonUrl(url);
+    expect((await photonService.reverseGeocode(52, 13))?.sourceIds).toEqual([source]);
+  }
 });
 
 describe("Photon geocoding provider", () => {
@@ -314,7 +323,7 @@ describe("Photon geocoding provider", () => {
     expect(result).toEqual({
       address: "Bahnhofsvorplatz 1, Köln, Germany",
       city: "Köln, North Rhine-Westphalia",
-      sourceIds: photonSourceIds(),
+      sourceIds: ["photon"],
     });
     expect(String(mockFetch.mock.calls[0]?.[0])).toContain("/reverse");
   });
@@ -416,5 +425,95 @@ describe("Photon features that cannot be shown", () => {
 
     mockFetch.mockResolvedValueOnce(mockOk({ features: [feature([200, 52.5], "Far")] }));
     await expect(photonService.geocode("cafe")).rejects.toThrow(/no usable records/);
+  });
+});
+
+function registered(
+  requiredServices: Record<string, string>,
+  config: Record<string, unknown> = {},
+) {
+  const ctx = createMockIntegrationContext({ id: "geocoding-photon", requiredServices, config });
+  setup(ctx);
+  const provider = ctx.registered.geocoding[0];
+  if (!provider) throw new Error("Missing Photon provider");
+  return provider;
+}
+
+describe("Photon-compatible engines", () => {
+  const both = { photon: "http://photon:2322", tachyon: "http://tachyon:8789" };
+  const house = {
+    geometry: { coordinates: [13.39783, 52.51721] },
+    properties: {
+      osm_key: "place",
+      osm_value: "house",
+      street: "Unter den Linden",
+      housenumber: "1",
+    },
+  };
+  const calls = () => mockFetch.mock.calls.map(([url]) => new URL(url));
+
+  it("falls through a Photon miss and keeps an id-less Tachyon address", async () => {
+    mockFetch
+      .mockResolvedValueOnce(mockOk({ features: [] }))
+      .mockResolvedValueOnce(mockOk({ features: [house] }));
+    expect(await registered(both).geocode("Unter den Linden 1", "de-AT")).toMatchObject([
+      { id: "coordinate:52.517210,13.397830", type: "address", sourceIds: ["tachyon"] },
+    ]);
+    expect(calls().map((url) => [url.hostname, url.searchParams.get("lang")])).toEqual([
+      ["photon", "de-AT"],
+      ["tachyon", "de"],
+    ]);
+  });
+
+  it("retries both biases and the native name with the answering Photon", async () => {
+    const city = (name: string) =>
+      mockOk({
+        features: [
+          {
+            geometry: house.geometry,
+            properties: { osm_type: "R", osm_id: 1, osm_key: "place", osm_value: "city", name },
+          },
+        ],
+      });
+    mockFetch
+      .mockResolvedValueOnce(new Response("", { status: 503 }))
+      .mockResolvedValueOnce(new Response("", { status: 503 }))
+      .mockResolvedValueOnce(city("Cologne"))
+      .mockResolvedValueOnce(city("Cologne"))
+      .mockResolvedValueOnce(city("Köln"));
+    const result = await registered(both, { primaryEngine: "tachyon" }).autocomplete("Köln", "en", {
+      proximity: [7, 51],
+    });
+    expect(result).toMatchObject([{ sourceIds: ["photon"], searchMatch: { value: "Köln" } }]);
+    expect(calls().map((url) => url.hostname)).toEqual([
+      "tachyon",
+      "tachyon",
+      "photon",
+      "photon",
+      "photon",
+    ]);
+  });
+
+  it("allows an explicit hosted alternate but never promotes public Photon", async () => {
+    const local = { tachyon: both.tachyon };
+    mockFetch.mockImplementation(() => mockOk({ features: [] }));
+    for (const endpoint of [undefined, "https://photon.komoot.io.", "https://geo.test/"]) {
+      expect(await registered(local, { endpoint }).reverseGeocode(52, 13, "ja")).toBeNull();
+    }
+    expect(calls().map((url) => [url.hostname, url.searchParams.get("lang")])).toEqual([
+      ["tachyon", "default"],
+      ["tachyon", "default"],
+      ["tachyon", "default"],
+      ["geo.test", null],
+    ]);
+    expect(mockFetch.mock.calls[3]?.[1].redirect).toBe("error");
+  });
+
+  it("does not turn a failure followed by a miss into a cacheable negative", async () => {
+    mockFetch
+      .mockResolvedValueOnce(new Response("", { status: 503 }))
+      .mockResolvedValueOnce(mockOk({ features: [] }));
+    await expect(registered(both).geocode("missing")).rejects.toThrow(/503/);
+    expect(calls()).toHaveLength(2);
   });
 });

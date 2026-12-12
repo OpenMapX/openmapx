@@ -29,7 +29,13 @@ function makeBerlinFeature(overrides: Record<string, unknown> = {}) {
 
 async function loadModule() {
   vi.resetModules();
-  return import("@integrations/geocoding-photon/provider.js");
+  const { setup } = await import("@integrations/geocoding-photon/index.js");
+  const { createMockIntegrationContext } = await import("@openmapx/integration-framework/testing");
+  const ctx = createMockIntegrationContext({ id: "geocoding-photon" });
+  setup(ctx);
+  const photonService = ctx.registered.geocoding[0];
+  if (!photonService) throw new Error("Missing Photon provider");
+  return { photonService };
 }
 
 // geocode

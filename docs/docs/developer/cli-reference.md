@@ -68,7 +68,7 @@ See [Manage services](../install/managing-services.md) for selection, dependenci
 | `services logs <id>`        | Stream service logs. Flags: `--tail <n>` (default `100`), `--follow`.                                                                                                                                                                                                                                                                                                      |
 | `services capabilities`     | Inventory the capability and data-type vocabulary across the registry. Flag: `--unrecognised`.                                                                                                                                                                                                                                                                             |
 
-`services enable` / `disable` refuse to edit the selection file when `OPENMAPX_ENABLED_SERVICES` is set, so the source of truth stays unambiguous. `--preset` expands a named bundle (`app`, `proxy`, `dev`, `routing`, `transit`, `pelias`, `nominatim`, `photon`, `overpass`, `regol-server`, `tiles`, `martin`); presets compose and mix freely with explicit ids — see the [preset table](../install/managing-services.md#presets).
+`services enable` and `services disable` refuse to edit the selection file when `OPENMAPX_ENABLED_SERVICES` is set. Use `openmapx services start --help` to list [presets](../install/managing-services.md#presets) for your version. You can combine preset names with explicit service IDs.
 
 ## `compose`
 

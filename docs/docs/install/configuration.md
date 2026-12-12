@@ -34,7 +34,7 @@ openmapx services status
 
 ### Per-integration and per-service overrides
 
-Use **Integrations → Bulk Configure → Environment Variables** to get exact names for installed integrations. Pin only the fields you need. For example, `INTEGRATION_GEOCODING_PROVIDER_ORDER=geocoding-photon` selects only Photon. You still need a working [Photon service](../guides/geocoders.md).
+Use **Integrations → Bulk Configure → Environment Variables** to get exact names for installed integrations. Pin only the fields you need. For example, `INTEGRATION_GEOCODING_PROVIDER_ORDER=geocoding-photon` selects the Photon Geocoding integration. Check [which engine receives the query](../guides/geocoders.md#choosing-between-photon-and-tachyon) before relying on local search.
 
 Service settings use `SERVICE_<ID>_<KEY>`, for example `SERVICE_VALHALLA_BUILD_ELEVATION=false`. Check the service's **Configuration** for which changes require a rebuild. `OPENMAPX_ENABLED_SERVICES` pins the [service selection](./managing-services.md#service-selection) over the panel and CLI.
 

@@ -15,10 +15,17 @@
         "type": "boolean",
         "default": true
       },
+      "primaryEngine": {
+        "type": "string",
+        "title": "Preferred local geocoder",
+        "enum": ["photon", "tachyon"],
+        "default": "photon",
+        "description": "With both services enabled, try this engine first, then the other on errors or empty results. A single local engine always goes first."
+      },
       "endpoint": {
         "type": "string",
         "title": "Photon endpoint URL",
-        "description": "Base URL of the Photon server. Leave blank to use the public Komoot instance or a self-hosted service resolved via the `photon` capability.",
+        "description": "Local Photon takes priority over this URL. With Tachyon alone, an explicit non-Komoot Photon URL can receive searches as a fallback. With neither service, OpenMapX uses this URL, then PHOTON_URL, or Komoot by default.",
         "format": "url"
       }
     }
@@ -74,6 +81,51 @@
       }
     },
     {
+      "sourceId": "tachyon",
+      "name": "Tachyon",
+      "url": "https://github.com/marselnenaj/tachyon",
+      "attribution": "© <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>",
+      "notes": "Local Tachyon service using OSM data from a GraphHopper Photon dump. The dump publisher receives no searches.",
+      "commercialUse": "yes",
+      "providerCountry": "XX",
+      "providerPrivacyUrl": "https://github.com/marselnenaj/tachyon",
+      "endUserExposure": "server-only",
+      "personalData": false,
+      "cookies": false,
+      "dpaAvailable": false,
+      "licensing": {
+        "version": 1,
+        "bindings": [
+          {
+            "scope": "software",
+            "subject": "Tachyon engine",
+            "license": {
+              "kind": "spdx",
+              "expression": "MIT"
+            }
+          },
+          {
+            "scope": "data",
+            "subject": "OSM geocoding material",
+            "license": {
+              "kind": "spdx",
+              "expression": "ODbL-1.0"
+            }
+          }
+        ],
+        "declarations": [
+          {
+            "text": "MIT (software)",
+            "url": "https://github.com/marselnenaj/tachyon/blob/v0.1.29/LICENSE"
+          },
+          {
+            "text": "ODbL-1.0 (OSM data)",
+            "url": "https://www.openstreetmap.org/copyright"
+          }
+        ]
+      }
+    },
+    {
       "sourceId": "komoot",
       "name": "Photon (Komoot)",
       "url": "https://photon.komoot.io/",
@@ -118,6 +170,10 @@
   "requires": [
     {
       "service": "photon",
+      "optional": true
+    },
+    {
+      "service": "tachyon",
       "optional": true
     }
   ]

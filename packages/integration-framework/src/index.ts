@@ -392,9 +392,12 @@ export {
   WEB_PLATFORM_VERSION,
 } from "./platform";
 export {
+  type PhotonEndpoint,
   type PlatformEndpointIntegration,
   type RequiredServiceLookup,
   resolveIntegrationPlatformEndpoint,
+  resolvePhotonEndpoints,
+  setPhotonServices,
 } from "./platform-endpoints";
 export {
   classifyProviderFailure,

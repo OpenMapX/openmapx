@@ -1,46 +1,18 @@
-/**
- * Photon geocoding client (by Komoot).
- * Backed by OSM data. No API key required.
- * Override with PHOTON_URL for a self-hosted instance.
- * https://photon.komoot.io
- */
-
+/** Photon-compatible forward, autocomplete and reverse geocoding. */
 import type {
   AutocompleteResult,
   LngLat,
   ReverseGeocodingResult,
   SearchResult,
 } from "@openmapx/core";
-import { fetchJson, normalizeSearchTerm, resolvePoiIconPath } from "@openmapx/core";
+import { coordinateId, fetchJson, normalizeSearchTerm, resolvePoiIconPath } from "@openmapx/core";
+import type { PhotonEndpoint } from "@openmapx/integration-framework";
 import {
   type GeocodingBias,
   type GeocodingProvider as GeocodingProviderImpl,
   lngLatOrNull,
   usableGeocoderRecords,
 } from "@openmapx/provider-kit/geocoding";
-
-// Populated by setup(ctx); see setPhotonUrl.
-const DEFAULT_PHOTON_URL = "https://photon.komoot.io";
-let PHOTON_URL = DEFAULT_PHOTON_URL;
-
-/** The instance to query; undefined restores the default. */
-export function setPhotonUrl(url: string | undefined): void {
-  PHOTON_URL = url ?? DEFAULT_PHOTON_URL;
-}
-
-/**
- * Manifest sourceId of the endpoint that answers, so a result credits Komoot
- * only when Komoot's public instance served it.
- */
-export function photonSourceIds(endpoint = PHOTON_URL): string[] {
-  try {
-    const host = new URL(endpoint).hostname.toLowerCase();
-    if (host === "komoot.io" || host.endsWith(".komoot.io")) return ["komoot"];
-  } catch {
-    // An unparsable endpoint is not Komoot's.
-  }
-  return ["photon"];
-}
 
 // A search box needs both nearby places and famous far ones, and no single
 // Photon bias returns both. Photon's location bias is a radius, set by a map
@@ -71,8 +43,8 @@ function biasParams(
 }
 
 interface PhotonProperties {
-  osm_id: number;
-  osm_type: string;
+  osm_id?: number;
+  osm_type?: string;
   osm_key: string;
   osm_value: string;
   name?: string;
@@ -93,7 +65,11 @@ interface PhotonResponse {
   features: PhotonFeature[];
 }
 
-function mapType(key: string): SearchResult["type"] {
+function mapType(
+  { osm_key: key, osm_value }: PhotonProperties,
+  endpoint: PhotonEndpoint,
+): SearchResult["type"] {
+  if (endpoint.sourceId === "tachyon" && key === "place" && osm_value === "house") return "address";
   if (key === "highway") return "street";
   if (key === "addr" || key === "building") return "address";
   if (key === "boundary" || key === "place" || key === "natural" || key === "landuse")
@@ -108,7 +84,11 @@ function mapType(key: string): SearchResult["type"] {
  */
 const OSM_TYPE_EXPANSIONS: Record<string, string> = { n: "node", w: "way", r: "relation" };
 
-function makeId(p: PhotonProperties): string {
+function makeId({ properties: p, geometry }: PhotonFeature, endpoint: PhotonEndpoint): string {
+  if (!p.osm_type || p.osm_id == null) {
+    if (endpoint.sourceId === "tachyon") return `coordinate:${coordinateId(geometry.coordinates)}`;
+    throw new Error("Missing Photon OSM identity");
+  }
   const short = p.osm_type.toLowerCase();
   const full = OSM_TYPE_EXPANSIONS[short] ?? short;
   return `osm:${full}/${p.osm_id}`;
@@ -138,36 +118,74 @@ function buildLabel(p: PhotonProperties): string {
 
 async function fetchPhoton(
   params: Record<string, string>,
-  path = "/api",
-  lang?: string,
-  endpoint = PHOTON_URL,
+  path: string,
+  lang: string,
+  endpoint: PhotonEndpoint,
 ): Promise<PhotonResponse> {
-  const url = new URL(`${endpoint}${path}`);
+  const url = new URL(`${endpoint.url}${path}`);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 
   return fetchJson<PhotonResponse>(url.toString(), {
     timeoutMs: 4_000,
+    init: endpoint.rejectRedirects ? { redirect: "error" } : undefined,
     userAgent: null,
-    headers: { "Accept-Language": lang ?? "en" },
+    headers: { "Accept-Language": lang },
     errorMessage: ({ status }) => `Photon error ${status}`,
   });
 }
 
-export const photonService: GeocodingProviderImpl = {
-  async geocode(query: string, lang?: string, proximity?: LngLat): Promise<SearchResult[]> {
-    const endpoint = PHOTON_URL;
-    const params: Record<string, string> = { q: query, limit: "10", lang: lang ?? "en" };
+function language(endpoint: PhotonEndpoint, lang?: string): string {
+  if (endpoint.sourceId !== "tachyon") return lang ?? "en";
+  const base = (lang ?? "en").toLowerCase().split(/[-_]/)[0];
+  return base && ["local", "en", "de", "fr", "it"].includes(base) ? base : NATIVE_LANG;
+}
+
+// Capture the ordered pair once. Each attempt owns both biases and native-name evidence.
+export function createPhotonService(
+  endpoints: () => readonly PhotonEndpoint[],
+): GeocodingProviderImpl {
+  async function first<T>(attempt: (endpoint: PhotonEndpoint) => Promise<T>, empty: T): Promise<T> {
+    let failure: { error: unknown } | undefined;
+    for (const endpoint of endpoints()) {
+      try {
+        const answer = await attempt(endpoint);
+        if (Array.isArray(answer) ? answer.length > 0 : answer !== null) return answer;
+      } catch (error) {
+        failure = { error };
+      }
+    }
+    if (failure) throw failure.error;
+    return empty;
+  }
+  return {
+    geocode: (q, lang, proximity) =>
+      first((e) => single.geocode(e, q, language(e, lang), proximity), []),
+    reverseGeocode: (lat, lng, lang) =>
+      first((e) => single.reverseGeocode(e, lat, lng, language(e, lang)), null),
+    autocomplete: (q, lang, bias) =>
+      first((e) => single.autocomplete(e, q, language(e, lang), bias), []),
+  };
+}
+
+const single = {
+  async geocode(
+    endpoint: PhotonEndpoint,
+    query: string,
+    lang: string,
+    proximity?: LngLat,
+  ): Promise<SearchResult[]> {
+    const params: Record<string, string> = { q: query, limit: "10", lang };
     if (proximity) {
       params.lat = String(proximity[1]);
       params.lon = String(proximity[0]);
     }
     const data = await fetchPhoton(params, "/api", lang, endpoint);
-    const sourceIds = photonSourceIds(endpoint);
+    const sourceIds = [endpoint.sourceId];
     return usable(data.features).map(({ record: f, coordinates }) => ({
-      id: makeId(f.properties),
+      id: makeId(f, endpoint),
       label: buildLabel(f.properties),
       coordinates,
-      type: mapType(f.properties.osm_key),
+      type: mapType(f.properties, endpoint),
       confidence: 1,
       rawCategory: `${f.properties.osm_key}/${f.properties.osm_value}`,
       sourceIds,
@@ -175,13 +193,18 @@ export const photonService: GeocodingProviderImpl = {
   },
 
   async reverseGeocode(
+    endpoint: PhotonEndpoint,
     lat: number,
     lng: number,
-    lang?: string,
+    lang: string,
   ): Promise<ReverseGeocodingResult | null> {
-    const endpoint = PHOTON_URL;
     const data = await fetchPhoton(
-      { lat: String(lat), lon: String(lng), limit: "1" },
+      {
+        lat: String(lat),
+        lon: String(lng),
+        limit: "1",
+        ...(endpoint.sourceId === "tachyon" ? { lang } : {}),
+      },
       "/reverse",
       lang,
       endpoint,
@@ -191,16 +214,16 @@ export const photonService: GeocodingProviderImpl = {
 
     const p = f.properties;
     const city = [p.city, p.state].filter(Boolean).join(", ");
-    return { address: buildLabel(p), city, sourceIds: photonSourceIds(endpoint) };
+    return { address: buildLabel(p), city, sourceIds: [endpoint.sourceId] };
   },
 
   async autocomplete(
+    endpoint: PhotonEndpoint,
     query: string,
-    lang?: string,
+    lang: string,
     bias?: GeocodingBias,
   ): Promise<AutocompleteResult[]> {
-    const endpoint = PHOTON_URL;
-    const base = { q: query, lang: lang ?? "en" };
+    const base = { q: query, lang };
     let features: PhotonFeature[];
     if (bias) {
       const lookups = await Promise.allSettled([
@@ -212,21 +235,21 @@ export const photonService: GeocodingProviderImpl = {
       );
       // One lookup failing still leaves a useful answer; only both failing is an error.
       if (answered.length === 0 && lookups[0].status === "rejected") throw lookups[0].reason;
-      const seen = new Set<string>();
-      features = answered
-        .flatMap((data) => data.features)
-        .filter((f) => {
-          const id = makeId(f.properties);
-          if (seen.has(id)) return false;
-          seen.add(id);
-          return true;
-        });
+      features = answered.flatMap((data) => data.features);
     } else {
       features = (await fetchPhoton({ ...base, limit: UNBIASED_LIMIT }, "/api", lang, endpoint))
         .features;
     }
+    const seen = new Set<string>();
+    const rows = usable(features).filter(({ record }) => {
+      if (!bias) return true;
+      const id = makeId(record, endpoint);
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
     const nativeNames = await nativeNamesFor(
-      features,
+      rows.map(({ record }) => record),
       query,
       {
         ...base,
@@ -234,17 +257,18 @@ export const photonService: GeocodingProviderImpl = {
       },
       endpoint,
     );
-    const sourceIds = photonSourceIds(endpoint);
-    return usable(features).map(({ record: f, coordinates }) => {
+    const sourceIds = [endpoint.sourceId];
+    return rows.map(({ record: f, coordinates }) => {
       const short = f.properties.name ?? buildLabel(f.properties);
       const full = buildLabel(f.properties);
-      const native = nativeNames.get(makeId(f.properties));
+      const id = makeId(f, endpoint);
+      const native = nativeNames.get(id);
       return {
-        id: makeId(f.properties),
+        id,
         label: short,
         sublabel: short !== full ? full : undefined,
         coordinates,
-        type: mapType(f.properties.osm_key),
+        type: mapType(f.properties, endpoint),
         iconPath: resolvePoiIconPath(f.properties.osm_value),
         rawCategory: `${f.properties.osm_key}/${f.properties.osm_value}`,
         sourceIds,
@@ -277,7 +301,7 @@ async function nativeNamesFor(
   features: readonly PhotonFeature[],
   query: string,
   params: Record<string, string>,
-  endpoint: string,
+  endpoint: PhotonEndpoint,
 ): Promise<Map<string, string>> {
   const names = new Map<string, string>();
   if (params.lang === NATIVE_LANG) return names;
@@ -291,7 +315,7 @@ async function nativeNamesFor(
     );
     for (const f of native.features) {
       if (f.properties.name && nameStartsWith(f.properties.name, query)) {
-        names.set(makeId(f.properties), f.properties.name);
+        names.set(makeId(f, endpoint), f.properties.name);
       }
     }
   } catch {
