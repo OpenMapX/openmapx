@@ -1,4 +1,4 @@
-import { CACHE_STORAGE_NAMES } from "@openmapx/core/storage-keys";
+import { CACHE_STORAGE_NAMES, SERWIST_EXPIRATION_DATABASE } from "@openmapx/core/storage-keys";
 
 export const RECENT_MAP_DATA_CACHE_NAMES = [
   CACHE_STORAGE_NAMES.apiGeodata,
@@ -14,7 +14,7 @@ export const RECENT_MAP_DATA_CACHE_NAMES = [
 // IndexedDB commits. Use its cacheName index and wait for the whole transaction.
 export function clearRecentMapExpirations(): Promise<void> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("serwist-expiration");
+    const request = indexedDB.open(SERWIST_EXPIRATION_DATABASE);
     let missing = false;
     request.onupgradeneeded = () => {
       // Leave creation of the database and its schema to Serwist.

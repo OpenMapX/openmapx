@@ -205,6 +205,9 @@ export const INDEXED_DB_DATABASES = {
 
 export type IndexedDbDatabaseName = keyof typeof INDEXED_DB_DATABASES;
 
+/** Serwist's own expiration database, named here so clearing recent data can reach it. */
+export const SERWIST_EXPIRATION_DATABASE = "serwist-expiration";
+
 /** Runtime Cache Storage names. Build- or version-scoped names end with `-`. */
 export const CACHE_STORAGE_NAMES = {
   appShellPrefix: "openmapx:app-shell-",
