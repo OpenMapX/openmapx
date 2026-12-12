@@ -4,9 +4,8 @@ import ts from "typescript";
 import { expect, it } from "vitest";
 
 /**
- * Every feature that can send a query to public Overpass (with no self-hosted
- * engine, or through the opt-in public fallback) must declare both public
- * instances, so `/privacy` lists them whenever the feature is enabled.
+ * Every feature that can reach public Overpass when the operator allows it
+ * must declare both instances, so /privacy lists them whenever the feature is enabled.
  */
 const REPO = resolve(import.meta.dirname, "..");
 const INTEGRATIONS = join(REPO, "integrations");
@@ -32,17 +31,36 @@ function sourceFiles(dir: string): string[] {
 }
 
 function parse(fileName: string, text: string): ts.SourceFile {
-  return ts.createSourceFile(
+  const source = ts.createSourceFile(
     fileName,
     text,
-    ts.ScriptTarget.Latest,
-    true,
+    { languageVersion: ts.ScriptTarget.Latest, jsDocParsingMode: ts.JSDocParsingMode.ParseNone },
+    // The core reachability pass only walks down the tree.
+    !fileName.startsWith(`${CORE_SRC}/`),
     fileName.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
+  // createSourceFile recovers from syntax errors. Never certify a partial AST.
+  const [diagnostic] = (source as ts.SourceFile & { parseDiagnostics: readonly ts.Diagnostic[] })
+    .parseDiagnostics;
+  if (diagnostic) {
+    const { line, character } = source.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
+    throw new Error(
+      `${fileName}:${line + 1}:${character + 1}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")}`,
+    );
+  }
+  return source;
 }
 
+// Most modules are scanned once. Bound the cache so a scan does not retain
+// every syntax tree in core, the integrations and the API simultaneously.
+const parsed = new Map<string, ts.SourceFile>();
 function parseFile(path: string): ts.SourceFile {
-  return parse(path, readFileSync(path, "utf8"));
+  const cached = parsed.get(path);
+  if (cached) return cached;
+  const source = parse(path, readFileSync(path, "utf8"));
+  if (parsed.size >= 64) parsed.delete(parsed.keys().next().value ?? "");
+  parsed.set(path, source);
+  return source;
 }
 
 /** Every identifier and property name under `node`. */
@@ -68,11 +86,8 @@ function identifiersIn(node: ts.Node): Set<string> {
 /** The top-level functions, classes and initialised constants a module declares, with their bodies. */
 function topLevelDeclarations(source: ts.SourceFile): Array<[string, ts.Node]> {
   return source.statements.flatMap((statement): Array<[string, ts.Node]> => {
-    if (
-      (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) &&
-      statement.name
-    ) {
-      return [[statement.name.text, statement]];
+    if (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) {
+      return [[statement.name?.text ?? "default", statement]];
     }
     if (ts.isVariableStatement(statement)) {
       return statement.declarationList.declarations.flatMap(
@@ -93,10 +108,10 @@ function topLevelDeclarations(source: ts.SourceFile): Array<[string, ts.Node]> {
  * `overpassPoiSearch` → `overpassQuery`). A name declared in several modules
  * counts if any of them reaches the client.
  */
-function reachingNames(sources: readonly ts.SourceFile[]): Set<string> {
+function reachingNames(paths: readonly string[]): Set<string> {
   const references = new Map<string, Set<string>>();
-  for (const source of sources) {
-    for (const [name, body] of topLevelDeclarations(source)) {
+  for (const path of paths) {
+    for (const [name, body] of topLevelDeclarations(parseFile(path))) {
       const known = references.get(name) ?? new Set<string>();
       for (const identifier of identifiersIn(body)) if (identifier !== name) known.add(identifier);
       references.set(name, known);
@@ -116,7 +131,7 @@ function reachingNames(sources: readonly ts.SourceFile[]): Set<string> {
   return reaching;
 }
 
-const CORE_REACHING = reachingNames(sourceFiles(CORE_SRC).map(parseFile));
+const CORE_REACHING = reachingNames(sourceFiles(CORE_SRC));
 
 const CORE_EXPORTS = JSON.parse(readFileSync(join(REPO, "packages/core/package.json"), "utf8"))
   .exports as Record<string, string | { default?: string }>;
@@ -159,10 +174,15 @@ function coreFileExposesClient(path: string, seen = new Set<string>()): boolean 
  * of it) brings the client along. A subpath the package does not export
  * counts, to be safe.
  */
+const moduleExposure = new Map<string, boolean>();
 function coreModuleExposesClient(specifier: string): boolean {
+  const cached = moduleExposure.get(specifier);
+  if (cached !== undefined) return cached;
   const entry = CORE_EXPORTS[`.${specifier.slice("@openmapx/core".length)}`];
   const target = typeof entry === "string" ? entry : entry?.default;
-  return target ? coreFileExposesClient(join(REPO, "packages/core", target)) : true;
+  const exposed = target ? coreFileExposesClient(join(REPO, "packages/core", target)) : true;
+  moduleExposure.set(specifier, exposed);
+  return exposed;
 }
 
 type ModuleExports = ReadonlyMap<string, ReadonlySet<string>>;
@@ -173,6 +193,7 @@ function integrationExports(
   from: string,
   specifier: string,
   modules: ModuleExports,
+  dependency?: (path: string) => void,
 ): ReadonlySet<string> {
   const alias = /^(?:@integrations\/|@openmapx\/integration-)(.+)$/.exec(specifier)?.[1];
   if (!alias && !specifier.startsWith(".")) return EMPTY;
@@ -180,69 +201,110 @@ function integrationExports(
     /\.js$/,
     "",
   );
-  return (
-    modules.get(base) ??
-    modules.get(`${base}.ts`) ??
-    modules.get(`${base}.tsx`) ??
-    modules.get(join(base, "index.ts")) ??
-    modules.get(join(base, "index.tsx")) ??
-    EMPTY
-  );
+  for (const path of [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    join(base, "index.ts"),
+    join(base, "index.tsx"),
+  ]) {
+    const names = modules.get(path);
+    if (names) {
+      dependency?.(path);
+      return names;
+    }
+  }
+  return EMPTY;
 }
 
-/** Keep a named namespace local when all its uses select unrelated exports. */
-function namespaceReachesClient(binding: ts.Identifier, names: ReadonlySet<string>): boolean {
-  const visit = (node: ts.Node): boolean | undefined => {
+/** A named binding, a direct property use, or an opaque reference to a reaching module. */
+interface ClientUse {
+  node: ts.Node;
+  imported?: string;
+  alias?: string;
+}
+
+function selectedProperty(node: ts.Node, names: ReadonlySet<string>): ClientUse[] {
+  const imported = ts.isPropertyAccessExpression(node)
+    ? node.name.text
+    : ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)
+      ? node.argumentExpression.text
+      : undefined;
+  if (!imported) return [{ node }];
+  return names.has(imported) ? [{ node, imported }] : [];
+}
+
+function namespaceUses(binding: ts.Identifier, names: ReadonlySet<string>): ClientUse[] {
+  const uses: ClientUse[] = [];
+  const visit = (node: ts.Node): void => {
     if (ts.isTypeNode(node)) return;
     if (ts.isIdentifier(node) && node !== binding && node.text === binding.text) {
       const parent = node.parent;
-      if (ts.isPropertyAccessExpression(parent) && parent.expression === node)
-        return names.has(parent.name.text) || undefined;
-      if (ts.isElementAccessExpression(parent) && ts.isStringLiteralLike(parent.argumentExpression))
-        return names.has(parent.argumentExpression.text) || undefined;
-      return true;
+      if (
+        (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent)) &&
+        parent.expression === node
+      )
+        uses.push(...selectedProperty(parent, names));
+      else uses.push({ node });
     }
-    return ts.forEachChild(node, visit);
+    ts.forEachChild(node, visit);
   };
-  return visit(binding.getSourceFile()) === true;
+  visit(binding.getSourceFile());
+  return uses;
 }
 
-/** Narrow a literal import to a direct property or destructured bindings when possible. */
-function dynamicBindings(node: ts.CallExpression, names: ReadonlySet<string>): string[] {
+function dynamicBindings(node: ts.CallExpression, names: ReadonlySet<string>): ClientUse[] {
   let parent = node.parent;
   let awaited = false;
   while (ts.isAwaitExpression(parent) || ts.isParenthesizedExpression(parent)) {
     if (ts.isAwaitExpression(parent)) awaited = true;
     parent = parent.parent;
   }
-  // import(...).then(...) reads the promise, not a module export called "then".
-  if (awaited && ts.isPropertyAccessExpression(parent))
-    return names.has(parent.name.text) ? [parent.name.text] : [];
+  // An import promise can escape through .then, storage or a return value.
+  // Its properties are not the module's exports.
+  if (!awaited) return [{ node }];
+  if (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent))
+    return selectedProperty(parent, names);
   if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name))
-    return namespaceReachesClient(parent.name, names) ? [parent.name.text] : [];
+    return namespaceUses(parent.name, names);
   if (ts.isVariableDeclaration(parent) && ts.isObjectBindingPattern(parent.name)) {
-    return parent.name.elements.flatMap((element) => {
+    return parent.name.elements.flatMap((element): ClientUse[] => {
       const key = element.propertyName ?? element.name;
-      if (element.dotDotDotToken || ts.isComputedPropertyName(key)) return [element.name.getText()];
+      if (
+        element.dotDotDotToken ||
+        !ts.isIdentifier(element.name) ||
+        ts.isComputedPropertyName(key)
+      )
+        return [{ node: element }];
       return (ts.isIdentifier(key) || ts.isStringLiteral(key)) && names.has(key.text)
-        ? [element.name.getText()]
+        ? [{ node: element.name, imported: key.text, alias: element.name.text }]
         : [];
     });
   }
-  // An opaque namespace can expose any of the module's reaching exports.
-  return ["*"];
+  return [{ node }];
 }
 
 /**
  * Trace runtime bindings within one module. Only exported names propagate
  * to its consumers: a Nominatim helper can share a file with an OSM lookup.
  */
-function moduleUsage(source: ts.SourceFile, reaching: ReadonlySet<string>, modules: ModuleExports) {
+function moduleUsage(
+  source: ts.SourceFile,
+  reaching: ReadonlySet<string>,
+  modules: ModuleExports,
+  dependency?: (path: string) => void,
+) {
+  const uses: ClientUse[] = [];
+  const record = (specifier: string, use: ClientUse) => {
+    // A wrapper exported by another integration cannot promise to forward
+    // the client's options, even if its binding has the same spelling.
+    uses.push(CORE_MODULE.test(specifier) ? use : { node: use.node });
+  };
   const local = new Set<string>();
   const exported = new Set<string>();
   const namesFrom = (specifier: string, namespace = false) => {
     if (!CORE_MODULE.test(specifier))
-      return integrationExports(source.fileName, specifier, modules);
+      return integrationExports(source.fileName, specifier, modules, dependency);
     return namespace && !coreModuleExposesClient(specifier) ? EMPTY : reaching;
   };
   for (const statement of source.statements) {
@@ -254,13 +316,23 @@ function moduleUsage(source: ts.SourceFile, reaching: ReadonlySet<string>, modul
         statement.moduleSpecifier.text,
         !!bindings && ts.isNamespaceImport(bindings),
       );
-      if (clause.name && names.has("default")) local.add(clause.name.text);
+      const specifier = statement.moduleSpecifier.text;
+      if (clause.name && names.has("default")) {
+        local.add(clause.name.text);
+        record(specifier, { node: clause.name });
+      }
       if (bindings && ts.isNamespaceImport(bindings)) {
-        if (names.size) local.add(bindings.name.text);
+        if (names.size) {
+          local.add(bindings.name.text);
+          for (const use of namespaceUses(bindings.name, names)) record(specifier, use);
+        }
       } else {
         for (const item of bindings?.elements ?? []) {
-          if (!item.isTypeOnly && names.has((item.propertyName ?? item.name).text))
+          const imported = (item.propertyName ?? item.name).text;
+          if (!item.isTypeOnly && names.has(imported)) {
             local.add(item.name.text);
+            record(specifier, { node: item.name, imported, alias: item.name.text });
+          }
         }
       }
     } else if (
@@ -269,6 +341,7 @@ function moduleUsage(source: ts.SourceFile, reaching: ReadonlySet<string>, modul
       statement.moduleSpecifier &&
       ts.isStringLiteral(statement.moduleSpecifier)
     ) {
+      const before = exported.size;
       const clause = statement.exportClause;
       const names = namesFrom(
         statement.moduleSpecifier.text,
@@ -284,10 +357,13 @@ function moduleUsage(source: ts.SourceFile, reaching: ReadonlySet<string>, modul
             exported.add(item.name.text);
         }
       }
+      if (exported.size > before) uses.push({ node: statement });
     }
   }
 
-  const declarations = topLevelDeclarations(source);
+  // Only runtime calls and dynamic imports need declaration bodies.
+  const dynamic = /\bimport\s*[(/]/.test(source.text);
+  const declarations = local.size || dynamic ? topLevelDeclarations(source) : [];
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
       const specifier = node.arguments[0];
@@ -300,11 +376,16 @@ function moduleUsage(source: ts.SourceFile, reaching: ReadonlySet<string>, modul
         ([, body]) => body.pos <= node.pos && body.end >= node.end,
       );
       if (enclosing) local.add(enclosing[0]);
-      else for (const name of bindings) local.add(name);
+      for (const binding of bindings) {
+        record(specifier.text, binding);
+        if (!enclosing) local.add(binding.alias ?? binding.imported ?? "*");
+      }
     }
     ts.forEachChild(node, visit);
   };
-  visit(source);
+  // Most files contain only static declarations. Include comments between
+  // the import keyword and the opening parenthesis.
+  if (dynamic) visit(source);
 
   if (local.size) {
     const references = declarations.map(([name, body]) => [name, identifiersIn(body)] as const);
@@ -348,7 +429,7 @@ function moduleUsage(source: ts.SourceFile, reaching: ReadonlySet<string>, modul
       }
     }
   }
-  return { uses: local.size > 0 || exported.size > 0, exported };
+  return { uses: local.size > 0 || exported.size > 0, exported, bindings: uses };
 }
 
 function usesOverpassClient(
@@ -380,26 +461,35 @@ function integrationIds(): string[] {
     .map((entry) => entry.name);
 }
 
-/** Propagate named exports across barrels and cycles until no module gains another name. */
-function integrationCallers(sources: readonly ts.SourceFile[]) {
+/** When an export changes, only its importers need another pass. */
+function integrationCallers(sources: readonly (string | ts.SourceFile)[]) {
   const users = new Set<string>();
   const modules = new Map<string, ReadonlySet<string>>();
-  let changed: boolean;
-  do {
-    changed = false;
-    for (const source of sources) {
-      const { uses, exported } = moduleUsage(source, CORE_REACHING, modules);
-      if (uses) users.add(relative(INTEGRATIONS, source.fileName).split("/")[0] ?? "");
-      if (exported.size > (modules.get(source.fileName)?.size ?? 0)) {
-        modules.set(source.fileName, exported);
-        changed = true;
-      }
-    }
-  } while (changed);
+  const importers = new Map<string, Set<string>>();
+  const fixtures = new Map<string, ts.SourceFile>();
+  for (const source of sources) {
+    const path = typeof source === "string" ? source : source.fileName;
+    if (typeof source !== "string") fixtures.set(path, source);
+    modules.set(path, EMPTY);
+  }
+  const pending = new Set(modules.keys());
+  for (const path of pending) {
+    pending.delete(path);
+    const source = fixtures.get(path) ?? parseFile(path);
+    const { uses, exported } = moduleUsage(source, CORE_REACHING, modules, (target) => {
+      const consumers = importers.get(target) ?? new Set<string>();
+      consumers.add(path);
+      importers.set(target, consumers);
+    });
+    if (uses) users.add(relative(INTEGRATIONS, path).split("/")[0] ?? "");
+    if (exported.size <= (modules.get(path)?.size ?? 0)) continue;
+    modules.set(path, exported);
+    for (const consumer of importers.get(path) ?? []) pending.add(consumer);
+  }
   return { users, modules };
 }
 const { users: INTEGRATION_CALLERS, modules: INTEGRATION_EXPORTS } = integrationCallers(
-  integrationIds().flatMap((id) => sourceFiles(join(INTEGRATIONS, id)).map(parseFile)),
+  integrationIds().flatMap((id) => sourceFiles(join(INTEGRATIONS, id))),
 );
 
 function queriesOverpass(integration: string): boolean {
@@ -449,55 +539,62 @@ function undeclared(users: Map<string, string>, manifest: (id: string) => Manife
  * call (passing the function on) counts too, and so does a core helper that
  * reaches the client without taking the option.
  */
-function callsWithoutLocalOnly(source: ts.SourceFile, reaching: ReadonlySet<string>): string[] {
-  const optionsIndex: Record<string, number> = { overpassQuery: 1, overpassQuerySafe: 2 };
-  /** Local name → the client entry point it stands for. */
+function passesLocalOnly(options: ts.Expression | undefined): boolean {
+  if (!options || !ts.isObjectLiteralExpression(options)) return false;
+  // Object literals are last-write-wins. A later spread or computed key
+  // could replace an earlier true, while an explicit final true wins.
+  for (const property of [...options.properties].reverse()) {
+    if (ts.isSpreadAssignment(property) || ts.isComputedPropertyName(property.name)) return false;
+    if (
+      (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
+      property.name.text === "localOnly"
+    )
+      return (
+        ts.isPropertyAssignment(property) && property.initializer.kind === ts.SyntaxKind.TrueKeyword
+      );
+  }
+  return false;
+}
+
+function callsWithoutLocalOnly(
+  source: ts.SourceFile,
+  reaching: ReadonlySet<string>,
+  modules: ModuleExports = INTEGRATION_EXPORTS,
+): string[] {
+  const { bindings } = moduleUsage(source, reaching, modules);
   const aliases = new Map<string, string>();
+  const declarations = new Set<ts.Node>();
   const offenders: string[] = [];
   const line = (node: ts.Node) => source.getLineAndCharacterOfPosition(node.getStart()).line + 1;
-  for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
-      continue;
-    }
-    if (statement.importClause?.isTypeOnly || !CORE_MODULE.test(statement.moduleSpecifier.text))
-      continue;
-    const bindings = statement.importClause?.namedBindings;
-    if (!bindings || ts.isNamespaceImport(bindings)) {
-      if (bindings) offenders.push(`line ${line(statement)}: namespace import of core`);
-      continue;
-    }
-    for (const element of bindings.elements) {
-      if (element.isTypeOnly) continue;
-      const imported = (element.propertyName ?? element.name).text;
-      if (imported in optionsIndex) aliases.set(element.name.text, imported);
-      else if (reaching.has(imported)) {
-        offenders.push(`line ${line(element)}: ${imported} cannot pass localOnly`);
-      }
-    }
+  function check(node: ts.Node, entry: string) {
+    const call = node.parent;
+    if (!ts.isCallExpression(call) || call.expression !== node)
+      offenders.push(`line ${line(node)}: ${entry} used without a call`);
+    else if (
+      call.arguments.some(ts.isSpreadElement) ||
+      !passesLocalOnly(call.arguments[entry === "overpassQuerySafe" ? 2 : 1])
+    )
+      offenders.push(`line ${line(node)}: ${entry} without localOnly: true`);
   }
-  const passesLocalOnly = (options: ts.Expression | undefined): boolean =>
-    options !== undefined &&
-    ts.isObjectLiteralExpression(options) &&
-    options.properties.some(
-      (property) =>
-        ts.isPropertyAssignment(property) &&
-        (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
-        property.name.text === "localOnly" &&
-        property.initializer.kind === ts.SyntaxKind.TrueKeyword,
-    );
+  for (const { node, imported, alias } of bindings) {
+    if (imported !== "overpassQuery" && imported !== "overpassQuerySafe") {
+      offenders.push(
+        `line ${line(node)}: ${imported ?? "indirect Overpass reference"} cannot pass localOnly`,
+      );
+    } else if (alias) {
+      aliases.set(alias, imported);
+      declarations.add(node);
+    } else check(node, imported);
+  }
   const visit = (node: ts.Node): void => {
-    if (ts.isIdentifier(node) && aliases.has(node.text) && !ts.isImportSpecifier(node.parent)) {
-      const entry = aliases.get(node.text) ?? "";
-      const call = node.parent;
-      if (!ts.isCallExpression(call) || call.expression !== node) {
-        offenders.push(`line ${line(node)}: ${entry} used without a call`);
-      } else if (!passesLocalOnly(call.arguments[optionsIndex[entry] ?? 1])) {
-        offenders.push(`line ${line(node)}: ${entry} without localOnly: true`);
-      }
+    if (ts.isTypeNode(node) || ts.isImportDeclaration(node)) return;
+    if (ts.isIdentifier(node) && !declarations.has(node)) {
+      const entry = aliases.get(node.text);
+      if (entry) check(node, entry);
     }
     ts.forEachChild(node, visit);
   };
-  visit(source);
+  if (aliases.size) visit(source);
   return offenders;
 }
 
@@ -708,5 +805,51 @@ it.each([
   const source = parse(join(INTEGRATIONS, "sample/index.ts"), text);
   expect(usesOverpassClient(source, CORE_REACHING)).toBe(false);
   expect([...integrationCallers([source]).users]).toEqual([]);
+  expect(callsWithoutLocalOnly(source, CORE_REACHING)).toEqual([]);
+});
+
+it("rejects malformed source with the path and one-based location", () => {
+  expect(() => parse("broken/index.ts", "\nconst value = ;")).toThrow(/broken\/index\.ts:2:15/);
+});
+
+it("follows a stored import promise to its consumer", () => {
+  const source = parse(
+    "promise.ts",
+    'const p = import("@openmapx/core"); p.then(c => c.overpassQuery("q"));',
+  );
+  expect(usesOverpassClient(source, CORE_REACHING)).toBe(true);
+});
+
+it("propagates anonymous default functions and checks their consumers for local-only use", () => {
+  const caller = parse(
+    join(INTEGRATIONS, "overlay-nautical/index.ts"),
+    'import run from "../helper"; run("q", {localOnly:true});',
+  );
+  const helper = parse(
+    join(INTEGRATIONS, "helper/index.ts"),
+    'import {overpassQuery} from "@openmapx/core"; export default function () {return overpassQuery("q")}',
+  );
+  const { users, modules } = integrationCallers([caller, helper]);
+  expect(users.has("overlay-nautical")).toBe(true);
+  expect(callsWithoutLocalOnly(caller, CORE_REACHING, modules)).not.toEqual([]);
+});
+
+it.each([
+  'import {overpassQuery as run} from "@openmapx/core"; run(...args,{localOnly:true});',
+  'const {overpassQuery: run} = await import("@openmapx/core"); run(q);',
+  '(await import("@openmapx/core")).overpassQuery(q);',
+  'const p = import("@openmapx/core"); p.then(c => c.overpassQuery(q));',
+  'import {overpassQuery as run} from "@openmapx/core"; run(q,{localOnly:true,...options});',
+  'import {overpassQuerySafe as run} from "@openmapx/core"; run(q,null,{localOnly:true,[flag]:false});',
+  'import {overpassQuery as run} from "@openmapx/core"; run(q,{localOnly:true,localOnly:false});',
+])("rejects an unproven nautical call: %s", (text) => {
+  expect(callsWithoutLocalOnly(parse("nautical.ts", text), CORE_REACHING)).not.toEqual([]);
+});
+
+it("accepts dynamic calls whose last effective option forces localOnly", () => {
+  const source = parse(
+    "nautical.ts",
+    'const {overpassQuery: run} = await import("@openmapx/core"); run(q,{...options,localOnly:true}); (await import("@openmapx/core")).overpassQuerySafe(q,null,{localOnly:true});',
+  );
   expect(callsWithoutLocalOnly(source, CORE_REACHING)).toEqual([]);
 });
