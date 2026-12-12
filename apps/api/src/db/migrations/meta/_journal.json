@@ -22,6 +22,13 @@
       "when": 1797045627165,
       "tag": "0002_privacy_retention",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797066270549,
+      "tag": "0003_assisted_account_link",
+      "breakpoints": true
     }
   ]
 }

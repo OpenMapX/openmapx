@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { uuidv7 } from "@openmapx/core/ids/uuidv7";
 import {
   ACTIVE_REQUEST_STATUSES,
@@ -202,10 +203,21 @@ export class PrivacyRequestService {
 
   /** The exact account whose data an export contains, or null when an
    * assisted case names someone only by email or another reference. */
-  subjectUserId(request: Pick<RequestRow, "id" | "userId" | "locatorType"> & StoredLocator) {
-    if (request.userId) return request.userId;
-    if (request.locatorType !== "user_id" || request.locatorCiphertext === null) return null;
-    return decodeLocator(request.id, request);
+  subjectUserId(
+    request: Pick<RequestRow, "id" | "userId" | "locatorType" | "legacyLinkDigest"> & StoredLocator,
+  ) {
+    if (request.locatorType !== "user_id" || request.locatorCiphertext === null)
+      return request.userId;
+    const locator = decodeLocator(request.id, request);
+    // Deletion clears the link. Older links may disagree with the sealed locator.
+    if (
+      (request.userId !== null && request.userId !== locator) ||
+      (request.legacyLinkDigest &&
+        request.legacyLinkDigest !==
+          createHash("sha256").update(`${request.id}:${locator}`).digest("hex"))
+    )
+      throw new PrivacyRequestError("SUBJECT_LOCATOR_UNREADABLE", 503);
+    return locator;
   }
 
   private async activeRequestFor(userId: string, kind: RequestRow["kind"]) {
@@ -871,6 +883,8 @@ export class PrivacyRequestService {
       locale: input.locale,
       timeZone: input.timeZone,
     });
+    if (this.subjectUserId(request) !== input.userId)
+      throw new PrivacyRequestError("SUBJECT_LOCATOR_UNREADABLE", 503);
     if (!acceptsSelfServiceExport(request.status))
       throw new PrivacyRequestError("REQUEST_NOT_ACTIVE", 409);
     if (request.status !== "in_progress") {

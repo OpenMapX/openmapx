@@ -57,3 +57,27 @@ it("authenticates the original assisted locator before replaying a creation key"
   request.locatorTag = "broken";
   await expect(replay(locator)).rejects.toMatchObject({ code: "SUBJECT_LOCATOR_UNREADABLE" });
 });
+
+it("blocks a conflicting assisted locator without blocking matching or email links", () => {
+  vi.stubEnv("OPENMAPX_SECRETS_KEY", Buffer.alloc(32, 7).toString("base64url"));
+  const id = "linked";
+  const sealed = encrypt(JSON.stringify({ value: "B" }), secretAad.dataSubjectRequestLocator(id));
+  const row = {
+    id,
+    userId: "A",
+    locatorType: "user_id",
+    locatorCiphertext: sealed.ciphertext,
+    locatorIv: sealed.iv,
+    locatorTag: sealed.tag,
+    locatorKeyVersion: sealed.keyVersion,
+    legacyLinkDigest: null,
+  };
+  const service = new PrivacyRequestService();
+  expect(() => service.subjectUserId(row)).toThrow("SUBJECT_LOCATOR_UNREADABLE");
+  expect(service.subjectUserId({ ...row, userId: "B" })).toBe("B");
+  expect(service.subjectUserId({ ...row, locatorType: "email" })).toBe("A");
+  expect(service.subjectUserId({ ...row, userId: null })).toBe("B");
+  expect(() =>
+    service.subjectUserId({ ...row, userId: null, legacyLinkDigest: "mismatch" }),
+  ).toThrow("SUBJECT_LOCATOR_UNREADABLE");
+});
