@@ -274,6 +274,22 @@ jobs:
 
       - run: pnpm exec vitest run --project node scripts/ops-agent-image.test.ts
 
+      - name: Validate the OSM query corpus on the pinned regol-server image
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          if ! git diff --quiet "$BASE" HEAD -- scripts/osm-query-corpus.json services/regol-server/service.json; then
+            IMAGE="$(jq -r '.container | "\(.image):\(.tag)@\(.digest)"' services/regol-server/service.json)"
+            for i in 1 2 3; do
+              docker pull "$IMAGE" && break
+              if [ "$i" = 3 ]; then exit 1; fi
+              sleep $((i * 10))
+            done
+            docker run --rm -v "$PWD/scripts/osm-query-corpus.json:/corpus.json:ro" "$IMAGE" corpus /corpus.json
+          fi
+
   # The agent, core and data-manager suites as a deployment whose operator is
   # not uid 1000 sees them: a non-root uid 1001 in a Debian Node container,
   # under the Debian and Ubuntu default umask 002, which leaves checkouts and
