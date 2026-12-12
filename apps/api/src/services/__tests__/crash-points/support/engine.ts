@@ -165,6 +165,7 @@ const DATABASE_SERVICE = "postgis";
 
 export const ROLE_SERVICES = new Set(["api", "data-manager", "ops-agent"]);
 const PROJECT = "openmapx";
+const COMPOSE_VERSION = "2.40.3";
 
 function hex(seed: string, length = 64): string {
   let out = "";
@@ -1221,7 +1222,10 @@ export class FakeDockerEngine {
     const sub = args[index];
     const rest = args.slice(index + 1);
     if (sub === "config") return this.realCompose([...global, "config", ...rest], request);
-    if (sub === "version") return { code: 0, stdout: "Docker Compose version v2.40.3\n" };
+    if (sub === "version") {
+      const prefix = rest.includes("--short") ? "" : "Docker Compose version v";
+      return { code: 0, stdout: `${prefix}${COMPOSE_VERSION}\n` };
+    }
     if (sub === "exec") return this.composeExec(global, rest, request);
     // A one-off container runs for as long as its command does; it holds up
     // no other caller's Compose command meanwhile.
@@ -1315,7 +1319,7 @@ export class FakeDockerEngine {
         "com.docker.compose.project.working_dir": directory,
         "com.docker.compose.project.config_files": files.join(","),
         "com.docker.compose.image": imageId,
-        "com.docker.compose.version": "2.40.3",
+        "com.docker.compose.version": COMPOSE_VERSION,
         ...labels,
       },
       env: Object.entries(spec.environment ?? {}).map(([key, value]) =>
@@ -1736,7 +1740,7 @@ export class FakeDockerEngine {
           "com.docker.compose.project.config_files": files.join(","),
           "com.docker.compose.config-hash": configHash,
           "com.docker.compose.image": imageId,
-          "com.docker.compose.version": "2.40.3",
+          "com.docker.compose.version": COMPOSE_VERSION,
         },
         env: Object.entries(spec.environment ?? {}).map(([key, value]) =>
           value === null ? key : `${key}=${value}`,

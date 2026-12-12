@@ -414,6 +414,16 @@ describe("crash-point engine database reads and release plans", () => {
     }
   }
 
+  it("reports the Compose version without the banner for hash comparisons", async () => {
+    await withEngine(true, async ({ invoke }) => {
+      const short = await invoke(["compose", "version", "--short"]);
+      expect(short.code).toBe(0);
+      expect(short.stdout?.trim()).toMatch(/^\d+\.\d+\.\d+$/);
+      const full = await invoke(["compose", "version"]);
+      expect(full.stdout?.trim()).toBe(`Docker Compose version v${short.stdout?.trim()}`);
+    });
+  });
+
   it("answers the agent's fingerprint read from the database, in UTC", async () => {
     await withEngine(true, async ({ invoke, queries }) => {
       const fingerprint = await services.readDatabaseFingerprint(infraDir, {

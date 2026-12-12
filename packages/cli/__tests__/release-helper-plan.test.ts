@@ -39,6 +39,7 @@ const docker = vi.hoisted(() => {
       serviceId: string;
       image: string;
       hash: string;
+      version: string;
       file: string;
     }[],
     /** The `PG_MAJOR` each local image sets, the volumes Docker has and what the volume probe lists. */
@@ -64,6 +65,7 @@ vi.mock("execa", async (original) => ({
     if (name !== "docker") throw Error("Unexpected external process");
     docker.calls().push({ args, env: { ...options?.env } });
     const hashAt = args.indexOf("--hash");
+    if (args.join(" ") === "compose version --short") return { stdout: "v5.7.2" };
     if (args[0] === "compose" && hashAt > 0) {
       const file = args[args.indexOf("-f") + 1] ?? "";
       const ids = (args[hashAt + 1] ?? "").split(",");
@@ -93,6 +95,7 @@ vi.mock("execa", async (original) => ({
                 "com.docker.compose.project": "openmapx",
                 "com.docker.compose.service": container.serviceId,
                 "com.docker.compose.config-hash": container.hash,
+                "com.docker.compose.version": container.version,
                 "com.docker.compose.project.config_files": container.file,
               },
             }),
@@ -141,6 +144,7 @@ async function installed(): Promise<void> {
       serviceId,
       image: recordedIds[serviceId] ?? imageIdOf(serviceId),
       hash: serviceHash(file, serviceId),
+      version: "5.7.2",
       file,
     }),
   );
@@ -312,6 +316,15 @@ it("a plan render of an unchanged candidate reports only the release-pinned serv
     "transitous-runner",
     "web",
   ]);
+});
+
+it("treats even an equal hash from another Compose version as unread in the plan", async () => {
+  const redis = docker.containers.find((container) => container.serviceId === "redis");
+  if (!redis) throw Error("redis is not enabled");
+  redis.version = "5.7.1";
+  const plan = await runPlanMode({ rootDir, attempt: planAttempt(candidateOf(current)) });
+  expect(plan.recreate).toContain("redis");
+  expect(plan.recreate).not.toContain("traefik");
 });
 
 it("adds a service whose container drifted from the current generation", async () => {

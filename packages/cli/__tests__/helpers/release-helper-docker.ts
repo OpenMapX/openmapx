@@ -264,6 +264,7 @@ function composeRecreate(args: string[]): { stdout: string } {
       "com.docker.compose.service": serviceId,
       "com.docker.compose.oneoff": "False",
       "com.docker.compose.project.config_files": composeFile,
+      "com.docker.compose.version": "5.7.2",
       "com.docker.compose.config-hash": serviceHash(composeFile, serviceId),
     },
     ...(healthcheck ? { health: unhealthy ? "unhealthy" : "healthy" } : {}),
@@ -297,6 +298,7 @@ function composeStart(args: string[]): { stdout: string } {
         "com.docker.compose.service": serviceId,
         "com.docker.compose.oneoff": "False",
         "com.docker.compose.project.config_files": composeFile,
+        "com.docker.compose.version": "5.7.2",
         "com.docker.compose.config-hash": serviceHash(composeFile, serviceId),
       },
       ...(definition.healthcheck !== undefined ? { health: "healthy" } : {}),
@@ -390,6 +392,7 @@ export async function fakeExeca(
   if (args[0] === "ps" && args.includes("--filter")) return { stdout: "" };
   if (args[0] === "run" && args.includes("--network")) return { stdout: docker.engines.listing };
   if (args[0] === "compose") {
+    if (args.join(" ") === "compose version --short") return { stdout: "5.7.2\n" };
     const command = subcommand(args);
     if (command === "exec") return { stdout: `${readFingerprint()}\n` };
     if (command === "run") return composeRun(args);
@@ -497,6 +500,7 @@ export function generationContainers(composeFile: string): FakeContainer[] {
     image: imageIdOf(String(definition.image)),
     labels: {
       ...serviceContainer(serviceId, composeFile).labels,
+      "com.docker.compose.version": "5.7.2",
       "com.docker.compose.config-hash": serviceHash(composeFile, serviceId),
     },
     ...(definition.healthcheck !== undefined ? { health: "healthy" } : {}),

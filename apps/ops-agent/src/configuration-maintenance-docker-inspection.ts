@@ -122,6 +122,7 @@ export async function inspectMaintenanceDockerRuntime(options: {
     services.currentConfigurationGeneration(options.stack.infraDir) !== inspectedRevision
   )
     throw Error("Original inspected generation changed");
+  const readLabelHash = services.composeLabelHashReader(run);
   const args = services.stackComposeArgs(options.stack),
     expected = compose.parse(JSON.parse(await run([...args, "config", "--format", "json"])));
   for (const id of ids) {
@@ -177,7 +178,9 @@ export async function inspectMaintenanceDockerRuntime(options: {
           (await run(["container", "inspect", "--format", "{{json .}}", owned.containerId])).trim(),
         ),
       ),
-      hashLine = (await run([...args, "config", "--hash", id])).trim().split(/\s+/),
+      actualConfigHash = await readLabelHash(observed.Config.Labels);
+    if (!actualConfigHash) throw Error("Original applied Compose hash unavailable");
+    const hashLine = (await run([...args, "config", "--hash", id])).trim().split(/\s+/),
       hash = hashLine.at(-1);
     if (
       hashLine.length !== 2 ||
@@ -185,7 +188,7 @@ export async function inspectMaintenanceDockerRuntime(options: {
       !hash ||
       !/^[a-f0-9]{64}$/.test(hash) ||
       observed.Id !== owned.containerId ||
-      observed.Config.Labels["com.docker.compose.config-hash"] !== hash ||
+      actualConfigHash !== hash ||
       observed.Config.Image !== spec.image
     )
       throw Error("Original applied runtime configuration differs");
@@ -215,7 +218,7 @@ export async function inspectMaintenanceDockerRuntime(options: {
     details.push({
       containerId: owned.containerId,
       expectedConfigHash: hash,
-      actualConfigHash: observed.Config.Labels["com.docker.compose.config-hash"],
+      actualConfigHash,
       resources,
       expectedEnvironmentDigest: keyed(canonicalJson(expectedEnv)),
       actualEnvironmentDigest: keyed(

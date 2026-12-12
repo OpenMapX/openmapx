@@ -27,7 +27,7 @@ export interface DriftContainer {
   serviceId: string;
   containerId: string | null;
   imageId: string | null;
-  /** The container's `com.docker.compose.config-hash` label. */
+  /** The container's config hash, null when unreadable or from another Compose version. */
   configHash: string | null;
   /**
    * The generation whose compose file created the container, as its Compose
@@ -75,6 +75,23 @@ export type ServiceDriftSource =
 const MAX_COMPOSE_BYTES = 2 * 1024 * 1024;
 const MAX_HASH_OUTPUT_BYTES = 1024 * 1024;
 const HASH_LINE = /^(\S+) ([a-f0-9]{64})$/;
+
+/** A checkout CLI or an earlier release may have used a different Compose
+ * hash algorithm. Probe the reader once per inventory, using its Docker runner. */
+export function composeLabelHashReader(run: (args: string[]) => Promise<string>) {
+  let version: Promise<string | null> | undefined;
+  const normalize = (value: unknown) =>
+    typeof value === "string" ? /^v?(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)$/.exec(value)?.[1] : undefined;
+  return async (labels: Record<string, unknown>): Promise<string | null> => {
+    const hash = labels["com.docker.compose.config-hash"];
+    const writer = normalize(labels["com.docker.compose.version"]);
+    if (!writer || typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash)) return null;
+    version ??= run(["compose", "version", "--short"])
+      .then((output) => normalize(output.trim()) ?? null)
+      .catch(() => null);
+    return writer === (await version) ? hash : null;
+  };
+}
 
 async function runDocker(args: readonly string[]): Promise<string> {
   const { stdout } = await promisify(execFile)("docker", [...args], {
@@ -289,12 +306,11 @@ export async function serviceDrift(
     const hash = hashes[serviceId];
     if (!hash) continue;
     const recordedImage = imageIds[serviceId];
-    drift[serviceId] =
-      container.configHash !== hash
-        ? "definition"
-        : recordedImage !== undefined && container.imageId !== recordedImage
-          ? "image"
-          : "current";
+    if (container.configHash !== null && container.configHash !== hash)
+      drift[serviceId] = "definition";
+    else if (recordedImage !== undefined && container.imageId !== recordedImage)
+      drift[serviceId] = "image";
+    else if (container.configHash !== null) drift[serviceId] = "current";
   }
   return drift;
 }
