@@ -10,8 +10,9 @@ import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, nth, render, screen, userEvent, waitFor } from "@/test";
 
+const session = vi.hoisted(() => ({ pending: false }));
 vi.mock("../../../../../../packages/core/src/auth/useSession", () => ({
-  useSession: () => ({ data: { user: { id: "u1" } } }),
+  useSession: () => (session.pending ? { isPending: true } : { data: { user: { id: "u1" } } }),
 }));
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
@@ -41,6 +42,7 @@ const clients: QueryClient[] = [];
 // refetches as it does. Unmount it and drop its queries while the fetch mock is
 // still in place, so no late request reaches the real fetch.
 afterEach(() => {
+  session.pending = false;
   cleanup();
   clients.splice(0).forEach((c) => {
     c.clear();
@@ -182,6 +184,22 @@ function setup(initial = false, savedPlace = place) {
   };
 }
 describe("saved-place membership intent", () => {
+  it("invalidates only pending membership when saving a mirrored list fails", async () => {
+    session.pending = true;
+    const { client, lists } = setup();
+    const key = ["savedCheck", false, place.id];
+    const signedOut = ["savedCheck", null, place.id];
+    act(() => {
+      client.setQueryData(["savedLists", false], lists);
+      client.setQueryData(key, []);
+      client.setQueryData(signedOut, []);
+    });
+    await userEvent.click(await screen.findByText("Trip"));
+    await screen.findByRole("alert");
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(signedOut)?.isInvalidated).toBe(false);
+  });
+
   it("recognises a saved map-click place, which stores no id, by its coordinates", async () => {
     const clicked = createPlace({
       primaryScheme: "coordinate",
@@ -220,6 +238,9 @@ describe("saved-place membership intent", () => {
     await userEvent.click(screen.getByText("Trip"));
     await waitFor(() => expect(fixture.remove).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(fixture.rows).toHaveLength(0));
+    for (const [, init] of vi.mocked(fetch).mock.calls) {
+      expect(new Headers(init?.headers).get("x-openmapx-expected-user")).toBe("u1");
+    }
   });
 
   it("accepts later server membership changes after a save finishes", async () => {

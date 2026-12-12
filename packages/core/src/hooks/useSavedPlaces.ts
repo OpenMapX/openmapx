@@ -15,7 +15,7 @@ import type { MutationHookOptions } from "./mutationErrorDisplay";
  * to fetch. Cached data (the offline mirror seeds it) is still served while the
  * queries are disabled.
  */
-function useSavedOwner() {
+export function useSavedOwner() {
   const owner = sessionOwner(useSession());
   // Undefined array elements hash like null. Keep unresolved reads distinct from sign-out.
   return owner === undefined ? false : owner;

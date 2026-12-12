@@ -200,6 +200,7 @@ export {
   useRemovePlace,
   useSavedListPlaces,
   useSavedLists,
+  useSavedOwner,
   useSavePlace,
   useUpdateLabel,
   useUpdateList,

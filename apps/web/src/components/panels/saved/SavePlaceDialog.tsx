@@ -13,16 +13,16 @@ import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
 import {
   CALLER_SHOWS_ERRORS,
+  expectedOwner,
   persistablePlaceId,
   savedPlaceKey,
   savedRowKey,
-  sessionOwner,
   useCreateList,
   useIsSaved,
   useRemovePlace,
   useSavedLists,
+  useSavedOwner,
   useSavePlace,
-  useSession,
 } from "@openmapx/core";
 import { captureSavedPlaceContributors } from "@openmapx/core/saved-place-contributors";
 import { listSavedListPlaces, unwrapSavedResponse } from "@openmapx/core/saved-places-sdk";
@@ -45,7 +45,7 @@ interface Props {
 export function SavePlaceDialog({ open, onClose, place }: Props) {
   const t = useTranslations("saved");
 
-  const owner = sessionOwner(useSession());
+  const owner = useSavedOwner();
   const resolveListName = useSavedListName();
 
   const { data: lists, isLoading: listsLoading } = useSavedLists();
@@ -148,7 +148,9 @@ export function SavePlaceDialog({ open, onClose, place }: Props) {
                 current.present = true;
               } else {
                 if (!current.savedId) {
-                  const response = unwrapSavedResponse(await listSavedListPlaces(listId));
+                  const response = unwrapSavedResponse(
+                    await listSavedListPlaces(listId, expectedOwner(owner)),
+                  );
                   current.savedId =
                     response.places.find((p) => savedRowKey(p) === capturedKey)?.id ?? null;
                   if (!current.savedId) {

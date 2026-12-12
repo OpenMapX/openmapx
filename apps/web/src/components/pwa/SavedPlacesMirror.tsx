@@ -1,7 +1,7 @@
 "use client";
 
 import type { LabeledPlace, SavedList, SavedPlace } from "@openmapx/core";
-import { STORAGE_KEYS, sessionOwner, useSession } from "@openmapx/core";
+import { STORAGE_KEYS, useSavedOwner } from "@openmapx/core";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { idbDelete, idbGet, idbSet } from "@/lib/idbStore";
@@ -55,8 +55,7 @@ function dropSavedCaches(queryClient: QueryClient): Promise<void> {
  */
 export function SavedPlacesMirror(): null {
   const queryClient = useQueryClient();
-  const session = sessionOwner(useSession());
-  const owner = session === undefined ? false : session;
+  const owner = useSavedOwner();
   const prevOwnerRef = useRef<string | null | false | undefined>(undefined);
 
   useEffect(() => {
