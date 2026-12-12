@@ -19,6 +19,7 @@ import {
   writeLocalVehicles,
 } from "../vehicles";
 import type { MutationHookOptions } from "./mutationErrorDisplay";
+import { personalWrite } from "./personalWrite";
 
 export const GARAGE_QUERY_KEY = "garage";
 
@@ -81,6 +82,7 @@ export function useVehicles() {
   return useQuery({
     queryKey: [GARAGE_QUERY_KEY, "vehicles", identity],
     enabled: identity !== undefined,
+    networkMode: identity === "local" ? "always" : "online",
     queryFn: ({ signal }) =>
       identity === "local"
         ? Promise.resolve(readLocalVehicles())
@@ -104,6 +106,7 @@ export function useParkedLocations() {
   return useQuery({
     queryKey: [GARAGE_QUERY_KEY, "parked", identity],
     enabled: identity !== undefined,
+    networkMode: identity === "local" ? "always" : "online",
     queryFn: ({ signal }) =>
       identity === "local"
         ? Promise.resolve(readLocalParked())
@@ -113,6 +116,10 @@ export function useParkedLocations() {
             .then((r) => r.parked),
     staleTime: 30_000,
   });
+}
+
+function garageWrite(identity: string | undefined) {
+  return identity === "local" ? ({ networkMode: "always", retry: false } as const) : personalWrite;
 }
 
 function useInvalidateGarage() {
@@ -125,6 +132,7 @@ export function useCreateVehicle(options: MutationHookOptions = {}) {
   const invalidate = useInvalidateGarage();
   return useMutation({
     ...options,
+    ...garageWrite(identity),
     mutationFn: async (draft: VehicleDraft) => {
       if ((await writeIdentity(identity)) !== "local") {
         return sdk.createGarageVehicle(draft).then(sdk.unwrapGarageResponse);
@@ -152,6 +160,7 @@ export function useUpdateVehicle(options: MutationHookOptions = {}) {
   const invalidate = useInvalidateGarage();
   return useMutation({
     ...options,
+    ...garageWrite(identity),
     mutationFn: async ({ id, ...patch }: Partial<VehicleDraft> & { id: string }) => {
       if ((await writeIdentity(identity)) !== "local") {
         return sdk.updateGarageVehicle(id, patch).then(sdk.unwrapGarageResponse);
@@ -176,6 +185,7 @@ export function useDeleteVehicle(options: MutationHookOptions = {}) {
   const invalidate = useInvalidateGarage();
   return useMutation({
     ...options,
+    ...garageWrite(identity),
     mutationFn: async (id: string) => {
       if ((await writeIdentity(identity)) !== "local") {
         return sdk.deleteGarageVehicle(id).then(sdk.unwrapGarageResponse);
@@ -201,6 +211,7 @@ export function useSaveParkedLocation(options: MutationHookOptions = {}) {
   const invalidate = useInvalidateGarage();
   return useMutation({
     ...options,
+    ...garageWrite(identity),
     mutationFn: async (draft: ParkedDraft) => {
       if ((await writeIdentity(identity)) !== "local") {
         return sdk.saveGarageParking(draft).then(sdk.unwrapGarageResponse);
@@ -226,6 +237,7 @@ export function useUpdateParkedLocation(options: MutationHookOptions = {}) {
   const invalidate = useInvalidateGarage();
   return useMutation({
     ...options,
+    ...garageWrite(identity),
     mutationFn: async ({
       id,
       ...patch
@@ -253,6 +265,7 @@ export function useClearParkedLocation(options: MutationHookOptions = {}) {
   const invalidate = useInvalidateGarage();
   return useMutation({
     ...options,
+    ...garageWrite(identity),
     mutationFn: async (id: string) => {
       if ((await writeIdentity(identity)) !== "local") {
         return sdk.deleteGarageParking(id).then(sdk.unwrapGarageResponse);

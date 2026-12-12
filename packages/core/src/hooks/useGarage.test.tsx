@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiClient, configureApiClient } from "../api/client";
@@ -19,6 +19,7 @@ vi.mock("../auth/client", () => ({ authClient: { getSession: auth.getSession } }
 
 import {
   useDefaultVehicle,
+  useParkedLocations,
   useSaveParkedLocation,
   useUpdateParkedLocation,
   useVehicles,
@@ -165,6 +166,38 @@ describe("useSaveParkedLocation", () => {
     source: "manual" as const,
     accuracyMeters: null,
   };
+
+  it.each(["local", "account", "unknown"])("settles %s parking while offline", async (identity) => {
+    storage.map.set(LOCAL_VEHICLES_KEY, JSON.stringify([LOCAL_ROW]));
+    if (identity === "account") session.value = { user: { id: "a" } };
+    if (identity === "unknown") session.isPending = true;
+    onlineManager.setOnline(false);
+    const queryClient = client();
+    const { result, unmount } = renderHook(
+      () => ({
+        vehicles: useVehicles(),
+        parked: useParkedLocations(),
+        save: useSaveParkedLocation(),
+      }),
+      { wrapper: wrapper(queryClient) },
+    );
+    try {
+      act(() => result.current.save.mutate(DRAFT));
+      await waitFor(() =>
+        expect(result.current.save.status).toBe(identity === "local" ? "success" : "error"),
+      );
+      if (identity === "local") {
+        await waitFor(() => expect(result.current.parked.data?.[0]?.lat).toBe(DRAFT.lat));
+        expect(result.current.vehicles.data?.[0]?.name).toBe("Local Car");
+      } else expect(storage.map.get("openmapx:garage:parked")).toBeUndefined();
+      expect(auth.getSession).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+      queryClient.clear();
+      onlineManager.setOnline(true);
+    }
+  });
 
   it("writes to local storage when signed out", async () => {
     const { result } = renderHook(() => useSaveParkedLocation(), { wrapper: wrapper(client()) });
