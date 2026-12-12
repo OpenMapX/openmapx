@@ -18,7 +18,7 @@ vi.mock("../../services/activity-jobs", () => ({
   cancelDataManagerActivityJob: (...args: unknown[]) => cancelData(...args),
 }));
 vi.mock("../../services/job-runner", () => ({
-  jobRunner: { cancel: (...args: unknown[]) => cancel(...args) },
+  jobRunner: { requestCancellation: (...args: unknown[]) => cancel(...args) },
 }));
 const retryRecovery = vi.fn();
 const pendingRecovery = vi.fn();

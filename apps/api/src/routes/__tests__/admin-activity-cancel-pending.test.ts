@@ -18,7 +18,7 @@ afterAll(() => {
   if (authSecret.previous === undefined) delete process.env.BETTER_AUTH_SECRET;
   else process.env.BETTER_AUTH_SECRET = authSecret.previous;
 });
-installAdminRouteMocks();
+const mocks = installAdminRouteMocks();
 const cancelOperations = vi.fn();
 vi.mock("../../services/admin-job-ops", () => ({
   cancelAdminJobOperations: (...args: unknown[]) => cancelOperations(...args),
@@ -62,6 +62,7 @@ it("keeps the real runner's durable pending outcome observable through Fastify a
         rows: [Object.keys(getTableColumns(adminJob)).map((key) => row[key as keyof typeof row])],
       };
     }
+    if (sql.startsWith('select "id" from "admin_job"')) return { rows: [] };
     if (sql.startsWith('select "status", "result"')) return { rows: [[row.status, row.result]] };
     if (sql.includes("union all")) {
       const included = !sql.includes('"admin_job"."status" in') || params.includes(row.status);
@@ -103,7 +104,7 @@ it("keeps the real runner's durable pending outcome observable through Fastify a
     throw new Error(`Unexpected query: ${sql}`);
   });
   vi.doMock("../../db", () => ({ db: database }));
-  const { jobRunner } = await import("../../services/job-runner");
+
   const { jobEventBus } = await import("../../services/job-events");
   const { adminActivityRoute } = await import("../admin-activity");
   const app = Fastify();
@@ -114,7 +115,15 @@ it("keeps the real runner's durable pending outcome observable through Fastify a
   const unsubscribe = jobEventBus.subscribe(row.id, (stored) => events.push(stored.event));
   try {
     cancelOperations.mockResolvedValue("pending");
-    await expect(jobRunner.cancel(row.id)).resolves.toBe(false);
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/admin/jobs/${row.id}/cancel?source=application`,
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ ok: true });
+    expect(mocks.writeAuditLog).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "job.cancel", targetId: row.id }),
+    );
     expect(row.status).toBe("cancel_pending");
     expect(events).toEqual([{ type: "status", status: "cancel_pending" }]);
     expect.soft(adminJobStreamEventSchemas.status.safeParse(events[0]).success).toBe(true);

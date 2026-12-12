@@ -116,6 +116,21 @@ function firstJsonParam(query: { params: unknown[] }) {
 }
 
 describe("admin job cancellation", () => {
+  it.each(["service.stop", "service.restart"])(
+    "settles %s cancelled before the first admission",
+    async (type) => {
+      database.row = {
+        id: "job-1",
+        type,
+        status: "running",
+        result: {},
+        protocol: database.protocol,
+      };
+      cancelOperations.mockResolvedValue("pending");
+      expect(await jobRunner.cancel("job-1")).toBe(true);
+      expect(database.row.status).toBe("cancelled");
+    },
+  );
   it("cancels through the persisted agent projection before reporting canceled", async () => {
     cancelOperations.mockResolvedValue("canceled");
 

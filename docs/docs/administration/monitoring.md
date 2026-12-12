@@ -968,7 +968,13 @@ The server writes the trail independently of the client. Its operational limits 
   removes it from the entries that name it, with the IP address and browser of
   its own actions.
 
-The **Jobs** tab lists running and recently finished background operations with their logs. A daily prune deletes finished admin jobs after the admin-job retention (`RETENTION_ADMIN_JOB_DAYS`,
+The **Jobs** tab lists running and recently finished background operations with their logs. A successful cancellation request records intent. A running job can remain
+`cancel_pending` until the API confirms its operations have stopped. A direct
+stop or restart cancelled before admission ends without dispatch. If the
+database was unavailable when diagnostics, backup copy or verification ended,
+the runner marks the abandoned job interrupted after its lease expires.
+
+A daily prune deletes finished admin jobs after the admin-job retention (`RETENTION_ADMIN_JOB_DAYS`,
 default 30). Finished data-manager jobs, with their stages and the account that started
 them, are deleted 90 days after they finished; this period is fixed and matches
 the privacy catalogue. A finished job that the Data Manager has not yet cleared
