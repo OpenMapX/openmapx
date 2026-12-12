@@ -189,3 +189,17 @@ it.each(["v2", undefined])(
     );
   },
 );
+
+it.each(["provider", "engine", "overlay"] as const)(
+  "installs the unpublished SDK dependencies together in the %s instructions",
+  (shape) => {
+    const source = scaffoldExtension({ shape, id: "demo-example", domain: "weather", outDir: dir });
+    const readme = readFileSync(join(source, "README.md"), "utf8");
+    const install = readme
+      .split("\n")
+      .find(
+        (line) => line.startsWith("npm install ") && line.includes("./tools/integration-sdk.tgz"),
+      );
+    expect(install?.split(" ")).toContain("./tools/extension-contracts.tgz");
+  },
+);

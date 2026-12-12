@@ -62,7 +62,9 @@ openmapx-ext scaffold overlay my-overlay --out ./extensions
 ```
 
 The provider scaffold contains a backend adapter and fixture test; the engine
-adds `service/service.json`; the overlay adds browser slots, messages, a migration
+adds `service/service.json`. Its sample protocol returns a single leg and supports
+alternatives. The adapter declines intermediate stops and unsupported routing
+constraints so another provider can handle them. The overlay adds browser slots, messages, a migration
 and a scheduled task. Each generated project includes its own `package.json`,
 TypeScript configuration and validation workflow. Install its development
 dependencies before running the scripts.
@@ -695,7 +697,8 @@ openmapx-ext validate extension.json --kind extension
 Set `integrations[].artifact` to the immutable release asset URL,
 `integrations[].sha256` to the computed 64-character hash and
 `integrations[].id` to the manifest id. Set the release version and commit-pin
-each service. `bundle --input` validates the complete document, including
+each service. Services from the same repository must all use the same ref.
+Mixing a pinned ref with an omitted ref also fails validation. `bundle --input` validates the complete document, including
 configuration, and cannot be mixed with metadata/component flags; it does not
 hash or upload the archive. Invalid input leaves existing output untouched.
 Repackaging unchanged input produces the same artifact bytes; verify the hash
@@ -781,6 +784,11 @@ updates. See [publishing a revocation](../administration/community-extensions.md
 
 `platform` covers manifests and the backend SDK; `webPlatform` additionally
 covers the web SDK and shared-library majors when a web entry is declared.
+The CLI checks an extension document's `webPlatform` whenever it is present.
+It checks each integration's web requirement separately when the integration
+ships a frontend entry. Backend imports must use a Zod entry point the host
+exports, including the file extension for individual locales such as
+`zod/v4/locales/de.js`.
 Requirements use `major.minor`: the same major, with host minor at least the
 required minor. Read the [compatibility promise](./extension-compatibility.md)
 before depending on or changing SDK exports.
