@@ -59,7 +59,6 @@ export interface ShellDescription {
     speech: boolean;
     nativeIntake?: boolean;
     carDestinations?: boolean;
-    carDestinationsAck?: boolean;
   };
   permission: "not-determined" | "foreground" | "background" | "denied" | "limited";
   locationDriver: "expo" | "native";

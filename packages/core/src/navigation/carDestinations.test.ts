@@ -45,6 +45,21 @@ describe("car destinations boundary", () => {
       carDestinationsSchema.safeParse({ ...payload, recent: Array(21).fill(place) }).success,
     ).toBe(false);
   });
+  it("requires an explicit retention decision on destination writes", () => {
+    const parse = (body: unknown) =>
+      parseMobileBridgeMessage(
+        JSON.stringify({
+          protocolVersion: MOBILE_PROTOCOL_MAX,
+          type: "destinations.update",
+          messageId: "m",
+          channelNonce: "c",
+          sentAtMs: 1,
+          payload: body,
+        }),
+      ).ok;
+    expect(parse({ ...payload, preserveSaved: false })).toBe(true);
+    expect(parse(payload)).toBe(false);
+  });
   it("bounds serialized UTF-8 bytes before dispatch", () => {
     const large = {
       ...payload,
@@ -61,7 +76,7 @@ describe("car destinations boundary", () => {
         messageId: "m",
         channelNonce: "c",
         sentAtMs: 1,
-        payload: large,
+        payload: { ...large, preserveSaved: false },
       }),
     );
     // UTF-16 character bounds and the independent byte ceiling both apply.

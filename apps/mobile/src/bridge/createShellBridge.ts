@@ -62,7 +62,6 @@ export async function describeShell(options: ShellBridgeOptions): Promise<ShellD
     capabilities: {
       ...capabilities,
       carDestinations: Platform.OS === "android",
-      carDestinationsAck: Platform.OS === "android",
     },
     permission: (await options.permission?.()) ?? "not-determined",
     locationDriver: "expo",
@@ -96,7 +95,7 @@ export function createShellBridge(options: ShellBridgeOptions): ShellBridge {
         );
         destinationWrites = write.catch(() => {});
         await write;
-        if (preserveSaved !== undefined && registry.isCurrent(message.channelNonce)) {
+        if (registry.isCurrent(message.channelNonce)) {
           bridge.send("destinations.updated", {}, { forMessageId: message.messageId });
         }
         return;

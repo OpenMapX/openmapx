@@ -437,7 +437,6 @@ export const nativeCapabilitiesSchema = z
     speech: z.boolean(),
     nativeIntake: z.boolean().optional(),
     carDestinations: z.boolean().optional(),
-    carDestinationsAck: z.boolean().optional(),
   })
   .strict();
 
@@ -517,10 +516,7 @@ export const webToNativeSchema = z.discriminatedUnion("type", [
     "intake.complete",
     z.object({ id: intakeIdSchema, disposition: z.enum(["opened", "discarded"]) }).strict(),
   ),
-  envelope(
-    "destinations.update",
-    carDestinationsSchema.extend({ preserveSaved: z.boolean().optional() }),
-  ),
+  envelope("destinations.update", carDestinationsSchema.extend({ preserveSaved: z.boolean() })),
   envelope("voice.probe", z.object({}).strict()),
   envelope(
     "voice.start",

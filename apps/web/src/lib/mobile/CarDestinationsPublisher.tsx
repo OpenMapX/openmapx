@@ -55,7 +55,6 @@ export function CarDestinationsPublisher() {
     // The session boundary remounts this component, and recent history may
     // already be scoped to the new user before the bridge negotiates.
     const key = STORAGE_KEYS.carDestinationsAccount.key;
-    const acknowledged = runtime.handshake.capabilities.carDestinationsAck;
     const pending = !!account && labels === undefined;
     const preserveSaved = pending && getStorage().getString(key) === account;
     const saved = account
@@ -84,16 +83,11 @@ export function CarDestinationsPublisher() {
       keepScreenOn: navigation.keepScreenOn,
       voiceTiming: settings.voiceGuidanceTiming,
     });
-    const json = JSON.stringify([payload, preserveSaved, acknowledged]);
+    const json = JSON.stringify([payload, preserveSaved]);
     if (delivery.current?.client === client && delivery.current.json === json) return;
     clearTimeout(delivery.current?.timer);
     const current: NonNullable<typeof delivery.current> = { client, json };
     delivery.current = current;
-    if (!acknowledged) {
-      // A legacy shell cannot attest to the owner of its saved data.
-      client.send("destinations.update", payload);
-      return;
-    }
     const publish = async () => {
       try {
         await client.request("destinations.update", { ...payload, preserveSaved });

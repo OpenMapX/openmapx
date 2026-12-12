@@ -87,7 +87,6 @@ export interface HandshakeResult {
     speech: boolean;
     nativeIntake?: boolean;
     carDestinations?: boolean;
-    carDestinationsAck?: boolean;
   };
   permission: string;
   activeSession: { sessionId: string; revision: number; kind: "ground" | "transit" } | null;

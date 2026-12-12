@@ -8,7 +8,6 @@ const state = vi.hoisted(() => ({
   loading: false,
   scope: vi.fn(() => []),
   places: [{ id: "p", name: "Place", lng: 13, lat: 52 }],
-  send: vi.fn(),
   request: vi.fn(),
   carEnabled: vi.fn(),
   runtime: {
@@ -42,7 +41,7 @@ vi.mock("@/stores/recentSearchStore", () => ({
 vi.mock("./MobileRuntimeProvider", () => ({
   useMobileRuntimeContext: () => ({
     ...state.runtime,
-    client: { send: state.send, request: state.request },
+    client: { request: state.request },
   }),
 }));
 
@@ -53,7 +52,7 @@ beforeEach(() => {
   state.loading = false;
   state.error = null;
   state.scope.mockClear();
-  state.send.mockClear();
+  state.request.mockReset().mockResolvedValue({ type: "destinations.updated" });
   state.carEnabled.mockClear();
   state.runtime = {
     state: "native-compatible",
@@ -62,7 +61,7 @@ beforeEach(() => {
 });
 it("publishes only bounded coordinates and settings, and explicitly clears on sign-out", () => {
   const view = render(<CarDestinationsPublisher />);
-  expect(state.send).toHaveBeenLastCalledWith(
+  expect(state.request).toHaveBeenLastCalledWith(
     "destinations.update",
     expect.objectContaining({
       account: "a",
@@ -73,9 +72,9 @@ it("publishes only bounded coordinates and settings, and explicitly clears on si
   );
   state.account = null;
   view.rerender(<CarDestinationsPublisher />);
-  expect(state.send).toHaveBeenLastCalledWith(
+  expect(state.request).toHaveBeenLastCalledWith(
     "destinations.update",
-    expect.objectContaining({ account: null, saved: [], recent: [] }),
+    expect.objectContaining({ account: null, saved: [], recent: [], preserveSaved: false }),
   );
 });
 
@@ -84,7 +83,7 @@ it("never fetches saved places for car destinations in an ordinary browser", () 
   render(<CarDestinationsPublisher />);
   expect(state.carEnabled).toHaveBeenCalledWith(false);
   expect(state.carEnabled).not.toHaveBeenCalledWith(true);
-  expect(state.send).not.toHaveBeenCalled();
+  expect(state.request).not.toHaveBeenCalled();
 });
 
 it("publishes saved defaults to the car even while viewing a shared route", ({
@@ -106,12 +105,12 @@ it("publishes saved defaults to the car even while viewing a shared route", ({
   store.setAvoidTolls(true);
   store.applyLinkedRoutePrefs({ avoidTolls: false, avoidHighways: true });
   render(<CarDestinationsPublisher />);
-  expect(state.send).toHaveBeenLastCalledWith(
+  expect(state.request).toHaveBeenLastCalledWith(
     "destinations.update",
     expect.objectContaining({ avoidTolls: true, avoidHighways: store.avoidHighways }),
   );
   act(() => store.setAvoidTolls(false));
-  expect(state.send).toHaveBeenLastCalledWith(
+  expect(state.request).toHaveBeenLastCalledWith(
     "destinations.update",
     expect.objectContaining({ avoidTolls: false }),
   );
@@ -122,7 +121,7 @@ it("leaves recent and saved places untouched on session failure", () => {
   state.error = new TypeError("offline");
   render(<CarDestinationsPublisher />);
   expect(state.scope).not.toHaveBeenCalled();
-  expect(state.send).not.toHaveBeenCalled();
+  expect(state.request).not.toHaveBeenCalled();
 });
 it("asks native to retain only a confirmed matching account during loading", ({
   onTestFinished,
@@ -136,8 +135,6 @@ it("asks native to retain only a confirmed matching account during loading", ({
   });
   onTestFinished(() => configureStorage(original));
   memory.set(STORAGE_KEYS.carDestinationsAccount.key, "a");
-  state.runtime.handshake = { capabilities: { carDestinations: true, carDestinationsAck: true } };
-  state.request.mockResolvedValue({ type: "destinations.updated" });
   state.loading = true;
   render(<CarDestinationsPublisher />).unmount();
   expect(state.request).toHaveBeenLastCalledWith(
@@ -150,20 +147,18 @@ it("asks native to retain only a confirmed matching account during loading", ({
     "destinations.update",
     expect.objectContaining({ account: "b", saved: [], preserveSaved: false }),
   );
-  state.request.mockReset();
 });
-it("clears unknown ownership on old shells without recording unconfirmed delivery", ({
-  onTestFinished,
-}) => {
+it("clears unknown ownership before recording confirmed delivery", ({ onTestFinished }) => {
   const original = getStorage();
   const setString = vi.fn();
   configureStorage({ getString: () => null, setString, remove: vi.fn() });
   onTestFinished(() => configureStorage(original));
   state.loading = true;
+  state.request.mockReturnValueOnce(new Promise(() => {}));
   render(<CarDestinationsPublisher />);
-  expect(state.send).toHaveBeenCalledWith(
+  expect(state.request).toHaveBeenCalledWith(
     "destinations.update",
-    expect.objectContaining({ account: "a", saved: [], recent: [] }),
+    expect.objectContaining({ account: "a", saved: [], recent: [], preserveSaved: false }),
   );
   expect(setString).not.toHaveBeenCalled();
 });
@@ -178,7 +173,6 @@ it("retries a failed native write and records only confirmed ownership", async (
     configureStorage(original);
     vi.useRealTimers();
   });
-  state.runtime.handshake = { capabilities: { carDestinations: true, carDestinationsAck: true } };
   state.request
     .mockRejectedValueOnce(new Error("write failed"))
     .mockResolvedValueOnce({ type: "destinations.updated" });

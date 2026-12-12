@@ -698,10 +698,9 @@ it("correlates a negotiated destination acknowledgement with its write", async (
     capabilities: {
       ...helloReply("id").payload.capabilities,
       carDestinations: true,
-      carDestinationsAck: true,
     },
   });
-  expect((await ready).capabilities.carDestinationsAck).toBe(true);
+  expect((await ready).capabilities.carDestinations).toBe(true);
   const write = h.client.request("destinations.update", {
     account: "b",
     saved: [],
