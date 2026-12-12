@@ -338,7 +338,8 @@ async function refuseUnlessOpen(
     if (action !== "finished" || !status.revertRequired) return null;
     reply.status(409);
     return {
-      error: "A revert was interrupted. Continue it with openmapx update revert on the host.",
+      error:
+        "A revert was interrupted. Continue the revert in Admin → System → Updates or run openmapx update revert on the host.",
     };
   }
   reply.status(409);

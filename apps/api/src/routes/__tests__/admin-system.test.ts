@@ -1064,6 +1064,7 @@ describe("admin system routes", () => {
       readReleaseStatus.mockResolvedValue({ ...openRelease, revertRequired: true });
       const response = await post("finish", { updateId });
       expect(response.statusCode).toBe(409);
+      expect(response.json().error).toContain("Admin → System → Updates");
       expect(response.json().error).toContain("openmapx update revert");
       expect(enqueue).not.toHaveBeenCalled();
     });

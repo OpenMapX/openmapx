@@ -319,7 +319,6 @@ const REVERT_STEPS: Readonly<Record<string, RevertStep>> = {
   "revert-release-services": 4,
   "revert-start": 5,
   soaking: 6,
-  "revert-soaking": 6,
 };
 
 /** The first revert step not yet done after a revert recorded `phase`; null for any other phase. */
@@ -374,7 +373,11 @@ export function releaseRevertRequired(
   return phase !== null && phase !== "reverting";
 }
 
-/** Only an apply known to have changed nothing is contained. Recovery stays open. */
+/**
+ * Write progress.json for an attempt that left no outcome. Keep a recorded
+ * revert phase for an unknown outcome and use launcher otherwise. Only an
+ * apply known to have changed nothing is contained.
+ */
 export function writeLauncherOutcome(
   infraDir: string,
   input: {
@@ -411,7 +414,7 @@ export function writeLauncherOutcome(
     updateId,
     attemptId,
     outcome: input.outcome,
-    phase: phase === "soaking" ? "revert-soaking" : (phase ?? "launcher"),
+    phase: phase ?? "launcher",
     fingerprintBefore: previous?.fingerprintBefore ?? null,
     committedRevisionId: previous?.committedRevisionId ?? null,
     failedService: previous?.failedService ?? null,

@@ -257,7 +257,7 @@ async function releasePlatform(deps: ReleaseRecoveryDeps, signal: AbortSignal): 
  * `busy` while a helper of that update runs, with `conflict` when it is not
  * the open update, and as needing recovery when the update records cannot be
  * read. A launch that wrote its attempt and started no helper ends that
- * attempt `unknown` so the earlier update stays open; the observer then releases the root.
+ * attempt `unknown` so the update stays open; the observer then releases the root.
  */
 export async function startReleaseRecovery(
   deps: ReleaseRecoveryDeps,

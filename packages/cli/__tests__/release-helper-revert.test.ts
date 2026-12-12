@@ -520,6 +520,7 @@ it.each(["revert-restored", "revert-start", "soaking"])(
       outcome: "unknown",
       message: "Resolve could not start",
     });
+    expect(readProgress().phase).toBe(phase);
     expireBackup();
     await expect(revert()).resolves.toBe("reverted");
     expect(restoreCalls()).toEqual([]);
