@@ -41,15 +41,33 @@ export function absoluteTemplate(template: string, base: string): string {
   return new URL(tokens, base).href.replace(/__map_details_([zxy])__/g, "{$1}");
 }
 
-function inlineSend(): Send {
-  let core: Promise<WorkerCore> | undefined;
-  return async (request) => {
-    core ??= import("./worker-core").then(({ createWorkerCore }) =>
-      createWorkerCore((...args) => fetch(...args)),
-    );
-    const result = await (await core).handle(request);
-    return result?.response ?? null;
+function inlineWorker() {
+  let loading: Promise<WorkerCore> | undefined;
+  let core: WorkerCore | undefined;
+  const active = new Set<number>();
+  const cancel = (target: number) => {
+    if (active.delete(target)) void core?.handle({ kind: "cancel", id: 0, target });
   };
+  const send: Send = async (request) => {
+    if (request.kind === "cancel") {
+      cancel(request.target);
+      return null;
+    }
+    active.add(request.id);
+    try {
+      loading ??= import("./worker-core").then(({ createWorkerCore }) =>
+        createWorkerCore((...args) => fetch(...args)),
+      );
+      core = await loading;
+      // Superseded while the lazy chunk was loading.
+      if (!active.has(request.id)) return null;
+      const result = await core.handle(request);
+      return active.has(request.id) ? (result?.response ?? null) : null;
+    } finally {
+      active.delete(request.id);
+    }
+  };
+  return { send, dispose: () => active.forEach(cancel) };
 }
 
 /** One module worker for all derivation, with an inline fallback where workers are unavailable. */
@@ -58,7 +76,8 @@ export function createMapDetailsWorker(): MapDetailsWorkerClient {
   let sequence = 0;
   let disposed = false;
   let worker: Worker | null = null;
-  let send: Send = inlineSend();
+  const inline = inlineWorker();
+  let send: Send = inline.send;
   const pending = new Map<number, (response: WorkerResponse | null) => void>();
 
   if (typeof Worker !== "undefined") {
@@ -73,7 +92,7 @@ export function createMapDetailsWorker(): MapDetailsWorkerClient {
         // A broken worker falls back to deriving in this thread from now on.
         worker?.terminate();
         worker = null;
-        send = inlineSend();
+        send = inline.send;
         for (const resolve of pending.values()) resolve(null);
         pending.clear();
       };
@@ -180,6 +199,7 @@ export function createMapDetailsWorker(): MapDetailsWorkerClient {
     },
     dispose() {
       disposed = true;
+      inline.dispose();
       worker?.terminate();
       worker = null;
       for (const resolve of pending.values()) resolve(null);

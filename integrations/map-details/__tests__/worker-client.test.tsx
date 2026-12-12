@@ -24,7 +24,9 @@ describe("inline fallback", () => {
     vi.stubGlobal("fetch", fetchMock);
     const client = createMapDetailsWorker();
     expect(await client.paint(16, 1, 2, TEMPLATE)).toBeNull();
-    expect(fetchMock).toHaveBeenCalledWith("https://maps.example/street/16/1/2.pbf");
+    expect(fetchMock).toHaveBeenCalledWith("https://maps.example/street/16/1/2.pbf", {
+      signal: expect.any(AbortSignal),
+    });
     expect(
       await client.objects({
         cellX: 1,
@@ -69,8 +71,28 @@ describe("inline fallback", () => {
     const pending = client.paint(16, 1, 2, TEMPLATE, controller.signal);
     controller.abort();
     expect(await pending).toBeNull();
-    // The inline work still finishes in the background; let it before fetch is unstubbed.
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await client.paint(16, 3, 4, TEMPLATE);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    client.dispose();
+  });
+
+  it("aborts inline downloads on disposal even without a caller signal", async () => {
+    vi.stubGlobal("Worker", undefined);
+    let resolve: (response: Response) => void = () => {};
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Promise<Response>((done) => {
+          resolve = done;
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createMapDetailsWorker();
+    const pending = client.paint(16, 1, 2, TEMPLATE);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    client.dispose();
+    expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+    resolve(new Response(null, { status: 503 }));
+    expect(await pending).toBeNull();
   });
 });
 
