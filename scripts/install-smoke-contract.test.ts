@@ -317,7 +317,7 @@ describe("extension cases behind their switches", () => {
     // trap included: the real one removes generated files under infra/docker.
     const stubs = `case_install() { echo install; }; case_retry_after_failed_start() { echo retry; };
        case_extension_lifecycle() { echo lifecycle; }; build_images() { :; }; pull_third_party_images() { :; };
-       docker() { :; }; trap() { :; }; env_file=/nonexistent/.env; main; rm -rf "$work"`;
+       docker() { :; }; trap() { :; }; ignored_project_files() { :; }; env_file=/nonexistent/.env; main; rm -rf "$work"`;
     const install = sourced(stubs, { INSTALL_SMOKE_LIFECYCLE_EXTENSION: "" });
     expect(install.stdout).toContain("Install smoke check passed");
     expect(install.stdout).not.toContain("lifecycle");
@@ -508,7 +508,7 @@ describe("store extension smoke case", () => {
     const stubs = `case_install() { echo install; }; case_store_extension() { echo store; };
        case_extension_lifecycle() { echo lifecycle; }; case_retry_after_failed_start() { echo retry; };
        build_images() { :; }; pull_third_party_images() { :; };
-       docker() { :; }; trap() { :; }; env_file=/nonexistent/.env; main; rm -rf "$work"`;
+       docker() { :; }; trap() { :; }; ignored_project_files() { :; }; env_file=/nonexistent/.env; main; rm -rf "$work"`;
     const skipped = sourced(stubs, {
       INSTALL_SMOKE_STORE_EXTENSION: "",
       INSTALL_SMOKE_LIFECYCLE_EXTENSION: "",
@@ -1600,7 +1600,7 @@ describe("operations case", () => {
        case_store_extension() { echo store; }; case_extension_lifecycle() { echo lifecycle; };
        case_operations() { echo operations; }; case_retry_after_failed_start() { echo retry; };
        build_images() { :; }; pull_third_party_images() { :; };
-       docker() { :; }; trap() { :; }; env_file=/nonexistent/.env; main; rm -rf "$work"`;
+       docker() { :; }; trap() { :; }; ignored_project_files() { :; }; env_file=/nonexistent/.env; main; rm -rf "$work"`;
     const off = sourced(stubs, {
       INSTALL_SMOKE_OPERATIONS: "",
       INSTALL_SMOKE_STORE_EXTENSION: "",
