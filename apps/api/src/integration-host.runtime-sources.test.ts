@@ -298,6 +298,35 @@ describe("ctx.setDataSources", () => {
 });
 
 describe("runtime data sources across a reload", () => {
+  it("allows a retiring owner to transfer a source during reload", async () => {
+    rmSync(join(parent, "static-probe"), { recursive: true });
+    probe.__runtimeSources = [source("xx-static-events")];
+    await reloadIntegrations();
+    expect(await servedSources("runtime-probe")).toEqual(["xx-static-events"]);
+  });
+
+  it("reserves incoming static sources and accepts a new runtime source only once", async () => {
+    writeIntegration(
+      parent,
+      "second-probe",
+      { domains: ["road-conditions"], runtimeDataSources: true },
+      "__staticCtx",
+    );
+    writeIntegration(
+      parent,
+      "third-probe",
+      { domains: ["road-conditions"], dataSources: [source("xx-reserved")] },
+      "__staticCtx",
+    );
+    probe.__runtimeSources = [source("xx-reserved"), source("xx-shared")];
+    await reloadIntegrations();
+    expect([
+      ...(await servedSources("runtime-probe")),
+      ...(await servedSources("second-probe")),
+    ]).toEqual(["xx-shared"]);
+    expect(await servedSources("third-probe")).toEqual(["xx-reserved"]);
+  });
+
   it("gates the new generation before attribution reload starts", async () => {
     probe.__runtimeSources = [source("xx-nc-events", { commercialUse: "no" })];
     let gated = false;
