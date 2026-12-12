@@ -215,7 +215,6 @@ export async function assertNotRevoked(
  * revocation decision is made before the first mutation.
  */
 export interface ExtensionInstallPreflight {
-  readonly disabledBefore: boolean;
   readonly manifest: ExtensionManifest;
   readonly components: readonly coreServices.ExtensionComponentRef[];
 }
@@ -266,7 +265,7 @@ export async function preflightExtensionInstall(
     }
   }
   await assertComponentOwnership(manifest.id, components);
-  return { manifest, components, disabledBefore: installed?.enabled === false };
+  return { manifest, components };
 }
 
 /**

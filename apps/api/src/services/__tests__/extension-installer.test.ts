@@ -585,7 +585,11 @@ beforeEach(() => {
     checkedAtMs: null,
   });
   // Re-prime implementations cleared history relies on but that must persist.
-  reloadMock.mockResolvedValue({ message: "ok", reloaded: 1, enabled: 1 });
+  reloadMock.mockImplementation(async (_context, _id, commit) => {
+    const result = { message: "ok", reloaded: 1, enabled: 1 };
+    await commit?.(result);
+    return result;
+  });
   composeMock.mockResolvedValue({ exitCode: 0, stdout: "", stderr: "" });
   inspectMock.mockImplementation(async ({ url }) => inspection(url) as never);
   publishMock.mockImplementation(async (request) => {
@@ -2504,11 +2508,33 @@ describe("installExtension", () => {
     for (const order of writeOrders) expect(order).toBeGreaterThan(txOrder);
   });
 
+  it("keeps the validated generation when a second setup would fail", async () => {
+    installedState.manifest = INTEGRATION_ONLY;
+    let failed = false;
+    reloadMock
+      .mockImplementationOnce(async (_context, _id, commit) => {
+        const result = { message: "ok", reloaded: 1, enabled: 1 };
+        await commit?.(result);
+        return result;
+      })
+      .mockImplementationOnce(async () => {
+        failed = true;
+        return { message: "ok", reloaded: 1, enabled: 0 };
+      });
+    try {
+      await installExtension(makeCtx(), { manifest: INTEGRATION_ONLY, sourceTrust: "community" });
+      expect(failed).toBe(false);
+      expect(bookkeepingWrites()).toBe(1);
+    } finally {
+      reloadMock.mockReset();
+    }
+  });
+
   it("leaves an updated extension enabled and resolves its incompatibility once the record is committed", async () => {
     // The installed copy was disabled; an update is how it comes back.
     installedState.manifest = MANIFEST;
     await installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
-    expect(reloadMock).toHaveBeenCalledWith(undefined, "bundle-x");
+    expect(reloadMock).toHaveBeenCalledWith(undefined, "bundle-x", expect.any(Function));
     const parentIndex = dbMock.db.insert.mock.calls.findIndex(
       ([table]) => table === installedExtension,
     );
@@ -2525,8 +2551,7 @@ describe("installExtension", () => {
       ...dbMock.db.insert.mock.invocationCallOrder,
       ...dbMock.db.delete.mock.invocationCallOrder,
     );
-    expect(reloadMock.mock.calls).toEqual([[undefined, "bundle-x"], []]);
-    expect(reloadMock.mock.invocationCallOrder[1]).toBeGreaterThan(lastBookkeepingWrite);
+    expect(reloadMock).toHaveBeenCalledTimes(1);
     expect(vi.mocked(resolveAttention).mock.invocationCallOrder[0]).toBeGreaterThan(
       lastBookkeepingWrite,
     );
@@ -3209,7 +3234,7 @@ describe("installExtension", () => {
     expect(settleIntegrationMock.mock.calls.map(([request]) => request)).toEqual([
       { integrationId: "intg-one", transactionId: INTEGRATION_TRANSACTION, outcome: "rollback" },
     ]);
-    expect(reloadMock.mock.calls).toEqual([[undefined, "bundle-x"], []]);
+    expect(reloadMock.mock.calls).toEqual([[undefined, "bundle-x", expect.any(Function)], []]);
     // Pipeline reload + rollback reload, so the restored files are what runs.
     expect(reloadMock).toHaveBeenCalledTimes(2);
     expect(reloadMock.mock.invocationCallOrder[1]).toBeGreaterThan(

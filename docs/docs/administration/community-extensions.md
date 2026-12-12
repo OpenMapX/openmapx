@@ -745,7 +745,7 @@ A storage or refresh error is not evidence that the catalog is empty.
   version offers no update, and a version that is not a semantic version on
   either side leaves the comparison unknown. Updating a disabled extension
   enables it. The job loads its integrations before committing, unless safe
-  mode is active. If loading fails, the previous version stays disabled.
+  mode is active. Other reloads wait for that commit. If loading fails, the previous version stays disabled.
   If a version removes a service or integration, uninstall the
   extension first, then install the new version. Updates must keep the original
   publisher. For an inline community entry, the full catalog URL identifies
