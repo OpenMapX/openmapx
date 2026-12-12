@@ -53,10 +53,11 @@ text and precise map coordinates. Most entries expire within minutes to 24
 hours; photo lookup caches can last up to seven days.
 
 Cached responses do not provide fresh searches, traffic, or guaranteed coverage.
-Routes are always requested from the network first; a remembered route is used
-only when the network is unavailable, and car routes planned with live traffic
-are never remembered. Turn the setting off to clear its retained response data, or use **Clear recent
-map data** in Storage. Removing an offline area and clearing recent data are
+Only walking and cycling directions without closure avoidance are eligible for
+recent map storage. The cache excludes pending edits and imports. Turn the
+setting off to clear retained responses, or use **Clear recent map data** in
+Storage. Clearing waits for the service worker to finish outstanding cache
+writes and delete the responses. Removing an offline area and clearing recent data are
 separate actions.
 
 ### Use several areas {/* #rendering-one-or-many-areas */}

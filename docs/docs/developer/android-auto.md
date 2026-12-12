@@ -171,6 +171,12 @@ labels up to 160, finite WGS84 `[longitude, latitude]` coordinates, locale/units
 captured routing/voice preferences. The destinations payload has a 64 KiB ceiling.
 Query-only recent searches are not given invented coordinates.
 
+An unanswered session lookup leaves recent history and the car cache alone.
+While saved places are loading or unavailable, the page defers updates for the
+same account. It remembers the last account sent to the shell so it can clear
+the previous account immediately on a confirmed switch, even during loading.
+An explicit empty list still clears the corresponding destinations.
+
 Saved places are account-keyed; recent selections are scoped to the current
 account. The shell stores **one current instance/account projection** in SQLite,
 not a multi-account history. New updates replace the row, explicit empty lists
