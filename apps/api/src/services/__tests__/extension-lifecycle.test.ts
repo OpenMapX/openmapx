@@ -608,6 +608,20 @@ describe("disableExtension", () => {
 });
 
 describe("handleExtensionDisableJob", () => {
+  it.each(["enabled", "removed"])("skips a queued retry after the owner was %s", async (change) => {
+    if (change === "removed") state.extensions.delete("wx");
+    await expect(
+      handleExtensionDisableJob({
+        ...ctx,
+        payload: { id: "wx", actorId: null, reason: "admin", resumeOnly: true },
+      } as JobContext),
+    ).resolves.toMatchObject({ id: "wx", skipped: true });
+    expect(withExtensionChangeLock).toHaveBeenCalled();
+    expect(setExtensionEnabled).not.toHaveBeenCalled();
+    expect(reloadIntegrations).not.toHaveBeenCalled();
+    expect(writeAuditLog).not.toHaveBeenCalled();
+  });
+
   it("disables the extension its payload names", async () => {
     await expect(
       handleExtensionDisableJob({

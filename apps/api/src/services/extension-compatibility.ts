@@ -316,11 +316,22 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
       for (const service of inspection.result.services)
         if (service.containerId) leftContainers.add(service.serviceId);
     } else result.retry = true;
-    const disable = (id: string, reason: ExtensionDisabledReason, advisoryKey?: string) =>
+    const disable = (
+      id: string,
+      reason: ExtensionDisabledReason,
+      advisoryKey?: string,
+      resumeOnly = false,
+    ) =>
       attempt(`The disable of extension ${id} could not be queued`, () =>
         jobRunner.enqueue(
           "extension.disable",
-          { id, actorId: null, reason, ...(advisoryKey ? { advisoryKey } : {}) },
+          {
+            id,
+            actorId: null,
+            reason,
+            ...(advisoryKey ? { advisoryKey } : {}),
+            ...(resumeOnly ? { resumeOnly } : {}),
+          },
           null,
         ),
       );
@@ -390,7 +401,8 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
             }
           }
         }
-        if (await disable(id, reason, advisoryKey)) result.resumed.push(id);
+        if ((await activeExtensionJobIds()).has(id)) continue;
+        if (await disable(id, reason, advisoryKey, true)) result.resumed.push(id);
       }
     }
     if (selection)

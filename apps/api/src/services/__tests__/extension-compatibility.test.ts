@@ -653,9 +653,20 @@ describe("reconcileExtensionState", () => {
     });
     expect(enqueue).toHaveBeenCalledWith(
       "extension.disable",
-      { id: "maps", actorId: null, reason: "admin" },
+      { id: "maps", actorId: null, resumeOnly: true, reason: "admin" },
       null,
     );
+  });
+
+  it("skips a retry when enable is admitted during assessment", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
+    selectionRoots(["maps-tiles"]);
+    resolveAttention.mockImplementation(async (key: string) => {
+      if (key === "extension-incompatible:maps")
+        activeExtensionJobIds.mockResolvedValue(new Set(["maps"]));
+    });
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [] });
+    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it("resumes a deselected service only while its owned container remains", async () => {
@@ -724,7 +735,7 @@ describe("reconcileExtensionState", () => {
     });
     expect(enqueue).toHaveBeenCalledWith(
       "extension.disable",
-      { id: "maps", actorId: null, reason: "advisory", advisoryKey: key },
+      { id: "maps", actorId: null, resumeOnly: true, reason: "advisory", advisoryKey: key },
       null,
     );
   });
@@ -744,7 +755,7 @@ describe("reconcileExtensionState", () => {
     });
     expect(enqueue).toHaveBeenCalledWith(
       "extension.disable",
-      { id: "maps", actorId: null, reason: "admin" },
+      { id: "maps", actorId: null, resumeOnly: true, reason: "admin" },
       null,
     );
   });
@@ -756,7 +767,7 @@ describe("reconcileExtensionState", () => {
     await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
     expect(enqueue).toHaveBeenCalledWith(
       "extension.disable",
-      { id: "maps", actorId: null, reason: "incompatible" },
+      { id: "maps", actorId: null, resumeOnly: true, reason: "incompatible" },
       null,
     );
   });

@@ -64,6 +64,7 @@ export interface ExtensionDisablePayload {
   actorId: string | null;
   reason: ExtensionDisabledReason;
   advisoryKey?: string;
+  resumeOnly?: boolean;
 }
 
 /**
@@ -89,15 +90,18 @@ function operationFailure(service: string, error: unknown): Error {
 export function disableExtension(
   ctx: JobContext,
   payload: ExtensionDisablePayload,
-): Promise<{ id: string; services: number; integrations: number }> {
+): Promise<{ id: string; services: number; integrations: number; skipped?: true }> {
   return withExtensionChangeLock(() => disableExtensionNow(ctx, payload));
 }
 
 async function disableExtensionNow(
   ctx: JobContext,
   payload: ExtensionDisablePayload,
-): Promise<{ id: string; services: number; integrations: number }> {
+): Promise<{ id: string; services: number; integrations: number; skipped?: true }> {
   const { id } = payload;
+  // A queued retry must not reverse an enable that won the change lock.
+  if (payload.resumeOnly && (await installedExtensionRecord(id))?.enabled !== false)
+    return { id, services: 0, integrations: 0, skipped: true };
   const workflow = await openExtensionWorkflow(ctx, payload);
   const { dockerComposeAction, renderAndPersistCompose } = extensionEffects(workflow, ctx);
   // Kept with the job, so a resumed run compares with what the consumers had
@@ -233,6 +237,7 @@ function disablePayload(value: unknown): ExtensionDisablePayload {
     id: payload.id,
     actorId: typeof payload.actorId === "string" ? payload.actorId : null,
     reason: payload.reason as ExtensionDisabledReason,
+    ...(payload.resumeOnly === true ? { resumeOnly: true } : {}),
     ...(typeof payload.advisoryKey === "string" ? { advisoryKey: payload.advisoryKey } : {}),
   };
 }
@@ -242,7 +247,7 @@ export async function handleExtensionDisableJob(ctx: JobContext): Promise<Record
   const result = await disableExtension(ctx, payload);
   // An administrator's disable is recorded by the route that queued it; one
   // the reconciliation or the revocation check started is recorded here.
-  if (payload.actorId === null)
+  if (!result.skipped && payload.actorId === null)
     await writeAuditLog({
       actorId: null,
       action: "extension.disable",
