@@ -619,6 +619,6 @@ describe("the daily revocation check", () => {
     expect(runTimes).toHaveLength(2);
     const [firstRun, secondRun] = runTimes;
     expect((secondRun ?? 0) - (firstRun ?? 0)).toBeGreaterThanOrEqual(86_400_000);
-    expect(reconcileExtensionState).toHaveBeenCalledTimes(2);
+    expect(reconcileExtensionState).toHaveBeenCalledTimes(576);
   });
 });

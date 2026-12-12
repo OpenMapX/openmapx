@@ -205,6 +205,10 @@ export async function runRevocationCheck(): Promise<void> {
   } catch (err) {
     logFailure("The revocation feed could not be read", err);
   }
+  await enforceAndReconcile();
+}
+
+async function enforceAndReconcile(): Promise<void> {
   await applyStoredRevocations();
   try {
     await reconcileExtensionState();
@@ -261,7 +265,7 @@ export function registerExtensionRevocationCheck(
       }
       if (now < revocationCheckDueAtMs({ startedAtMs, lastAttemptAtMs: lastAttempt, random })) {
         // Browsing can postpone the network request, never enforcement or retries.
-        await applyStoredRevocations();
+        await enforceAndReconcile();
         return;
       }
       lastRunAtMs = now;

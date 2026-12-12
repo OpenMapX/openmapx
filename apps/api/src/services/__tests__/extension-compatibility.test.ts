@@ -53,7 +53,7 @@ vi.mock("../community-service-inventory", () => ({ readCommunityServices }));
 vi.mock("../../integration-host", () => ({
   getIntegration: (id: string) => {
     const manifest = loadedIntegrations.get(id);
-    return manifest ? { manifest } : undefined;
+    return manifest ? { manifest, loadState: "loaded" } : undefined;
   },
 }));
 vi.mock("../attention", () => ({ raiseAttention, resolveAttention }));
@@ -640,6 +640,18 @@ describe("reconcileExtensionState", () => {
       { id: "maps", actorId: null, reason: "admin" },
       null,
     );
+  });
+
+  it("resumes a disabled extension whose previous integration generation is still live", async () => {
+    installed([{ id: "maps", name: "Maps", enabled: false }]);
+    requirements("maps", [{ kind: "integration", id: "layer", platform: "1.0" }]);
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
+    activeExtensionJobIds.mockResolvedValue(new Set(["maps"]));
+    await reconcileExtensionState();
+    activeExtensionJobIds.mockResolvedValue(new Set());
+    loadedIntegrations.clear();
+    await reconcileExtensionState();
+    expect(enqueue).toHaveBeenCalledTimes(1);
   });
 
   it("resumes an advisory-covered disabled extension with reason advisory and its advisoryKey", async () => {

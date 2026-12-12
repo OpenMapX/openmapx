@@ -340,10 +340,10 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
       // Disabled, yet something of it still runs or is still selected. With
       // nothing left, no job is queued, so a disable that failed for good is
       // not queued again on every run.
-      const unfinished = extension.components.some(
-        (component) =>
-          component.kind === "service" &&
-          (roots.has(component.componentId) || leftContainers.has(component.componentId)),
+      const unfinished = extension.components.some(({ kind, componentId }) =>
+        kind === "integration"
+          ? getIntegration(componentId)?.loadState === "loaded"
+          : roots.has(componentId) || leftContainers.has(componentId),
       );
       if (unfinished) {
         let reason: ExtensionDisabledReason = problem ? "incompatible" : "admin";
@@ -380,7 +380,7 @@ let reconciliationGeneration = 0;
 
 /**
  * Reconciles once now and again every five minutes for as long as a run could
- * not finish its work; the daily revocation check runs it from then on.
+ * not finish its work; the periodic revocation check runs it from then on.
  */
 export function startExtensionReconciliation(): void {
   if (reconciliationStarted) return;
