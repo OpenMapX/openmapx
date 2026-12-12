@@ -19,7 +19,11 @@ class FakeRedis implements UpstreamRedisClient {
     return this.values.delete(key) ? 1 : 0;
   }
 
-  async eval(): Promise<unknown> {
+  async eval(script: string, count: number, ...args: string[]): Promise<unknown> {
+    const [key, observed] = args;
+    if (script === RELEASE_LEASE_SCRIPT && count === 1 && key) {
+      return this.values.get(key) === observed ? this.del(key) : 0;
+    }
     throw new Error("Cache fixture must not execute lease or quota behavior");
   }
 }
@@ -59,6 +63,27 @@ describe("RedisUpstreamRuntime", () => {
     now = 1_301;
     expect(await runtime.read("provider:cell")).toEqual({ state: "miss" });
   });
+
+  it.each(["expired", "{", "{}"])(
+    "preserves a concurrent refresh after reading %s",
+    async (observed) => {
+      const redis = new FakeRedis();
+      const runtime = createRedisUpstreamRuntime(redis, {
+        namespace: "test",
+        integrationId: "air-quality",
+        now: () => 100,
+      });
+      const ttl = { softMs: 1, hardMs: 2, staleIfErrorMs: 3 };
+      await runtime.write("cell", "old", ttl);
+      const key = [...redis.values.keys()][0];
+      assert(key);
+      if (observed !== "expired") redis.values.set(key, observed);
+      const read = runtime.read("cell", 104);
+      await runtime.write("cell", "new", ttl);
+      expect((await read).state).toBe("miss");
+      expect(await runtime.read("cell")).toMatchObject({ state: "fresh", value: "new" });
+    },
+  );
 
   it("sends refresh lease acquisition and exact owner-token release to Redis", async () => {
     const redis = {

@@ -84,21 +84,21 @@ export function createRedisUpstreamRuntime(
       } catch {
         return { state: "miss", diagnostic: "store_unavailable" };
       }
-      if (!raw) return { state: "miss" };
+      if (raw === null) return { state: "miss" };
       let parsed: unknown;
       try {
         parsed = JSON.parse(raw);
       } catch {
-        await redis.del(redisKey).catch(() => 0);
-        return { state: "miss", diagnostic: "invalid_record" };
+        parsed = null;
       }
       if (!isCacheRecord(parsed)) {
-        await redis.del(redisKey).catch(() => 0);
+        // The lease script atomically deletes only the value we observed.
+        await redis.eval(RELEASE_LEASE_SCRIPT, 1, redisKey, raw).catch(() => 0);
         return { state: "miss", diagnostic: "invalid_record" };
       }
       const record = parsed as CacheRecord<T>;
       if (at >= record.staleIfErrorUntil) {
-        await redis.del(redisKey).catch(() => 0);
+        // Redis PX will expire this record unless a writer has replaced it.
         return { state: "miss" };
       }
       return {
