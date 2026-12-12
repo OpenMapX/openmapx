@@ -541,6 +541,8 @@ export function createExtensionSubjectData(dependencies: ExtensionSubjectDataDep
           key,
           severity: "warning",
           source: "privacy",
+          code: "subject-erasure-pending",
+          params: { name },
           title: `Erasure pending in ${name}`,
           detail,
         }),

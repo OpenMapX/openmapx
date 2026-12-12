@@ -1463,6 +1463,8 @@ describe("installExtension", () => {
       expect(raiseAttention).toHaveBeenCalledWith(
         expect.objectContaining({
           key: `extension-rollback:${JOB_ID}`,
+          code: "extension-rollback",
+          params: { operation: "install", extensionId: expect.any(String) },
           severity: "critical",
           source: "extensions",
           action: {

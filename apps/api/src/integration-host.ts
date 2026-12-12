@@ -1566,6 +1566,8 @@ async function migrateIntegration(integration: LoadedIntegration): Promise<void>
         key,
         severity: "warning",
         source: "extensions",
+        code: "integration-schema-ahead",
+        params: { name: integration.manifest.name || integration.id },
         title: `${integration.manifest.name || integration.id} runs against a newer database schema`,
         detail:
           "A later version of this extension migrated its tables, and the files were rolled back. Install a fixed version.",

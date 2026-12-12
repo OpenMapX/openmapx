@@ -246,6 +246,8 @@ describe("backupRestoredInput", () => {
       backupRestoredInput({ backup: "b1", restoredAtIso: ISO, createdAt: T, extensionDrift: [] }),
     ).toEqual({
       key: "backup-restored",
+      code: "backup-restored",
+      params: { backup: "b1" },
       severity: "info",
       source: "backups",
       clearance: "acknowledge",
@@ -325,7 +327,7 @@ describe("replayAndClose", () => {
       if (args.includes(RESTORE_REPLAY_MARKER_QUERY))
         return {
           exitCode: 0,
-          stdout: `${JSON.stringify({ backup: "b1", restoredAt: ISO })}\n`,
+          stdout: `${JSON.stringify({ backup: "b1", restoredAt: ISO, translated: true })}\n`,
           stderr: "",
         };
       if (args.includes(RESTORED_USERS_QUERY))
@@ -386,6 +388,18 @@ describe("replayAndClose", () => {
     ]);
     for (const call of calls)
       expect(call.args).toEqual(expect.arrayContaining(["-v", "ON_ERROR_STOP=1"]));
+  });
+
+  it("keeps the original eight bindings on a restored schema without translation columns", async () => {
+    const answer = answers;
+    answers = (args, stdin) =>
+      args.includes(RESTORE_REPLAY_MARKER_QUERY)
+        ? { exitCode: 0, stdout: JSON.stringify({ backup: "b1", restoredAt: ISO }), stderr: "" }
+        : answer(args, stdin);
+    await replayAndClose(ctx, input());
+    const script = psqlCalls().at(-1)?.input ?? "";
+    expect(script).toContain("INSERT INTO attention_item");
+    expect(script).not.toContain("$9");
   });
 
   it("refuses when no restore is waiting for replay", async () => {

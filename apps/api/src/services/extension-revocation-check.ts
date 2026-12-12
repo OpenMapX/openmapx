@@ -118,6 +118,8 @@ export async function enforceRevocations(
           key: withdrawnKey,
           severity: "warning",
           source: "extensions",
+          code: "extension-withdrawn",
+          params: { name },
           title: `${name} was withdrawn from the catalogue`,
           detail: advisoryText(reason),
           action: EXTENSIONS_ACTION,
@@ -139,6 +141,8 @@ export async function enforceRevocations(
             key: advisoryAttentionKey,
             severity: "warning",
             source: "extensions",
+            code: "extension-advisory",
+            params: { name },
             title: `Security advisory for ${name}`,
             detail: extension.enabled
               ? `${detail} Re-enabled by an administrator.`
@@ -156,6 +160,8 @@ export async function enforceRevocations(
             key: advisoryAttentionKey,
             severity: "critical",
             source: "extensions",
+            code: "extension-advisory",
+            params: { name },
             title: `Security advisory for ${name}`,
             detail: `${detail}${state}`,
             action: EXTENSIONS_ACTION,

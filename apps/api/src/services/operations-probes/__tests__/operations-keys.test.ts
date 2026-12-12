@@ -134,9 +134,24 @@ const siblingKeys = [
   "extension-advisory:",
   "integration-schema-ahead:",
   "account-deletion-blocked:",
+  "subject-erasure-pending:",
+  "extension-selection-retired",
+  "extension-incompatible:",
+  "extension-rollback:",
+  "capability-consumer-apply:",
 ];
 
 describe("operations attention keys", () => {
+  it("has a title in both catalogues for every sibling key form", async () => {
+    const { default: en } = await import("@openmapx/i18n/locales/en.json");
+    const { default: de } = await import("@openmapx/i18n/locales/de.json");
+    for (const key of siblingKeys) {
+      const code = key.split(":")[0] ?? "";
+      for (const locale of [en, de])
+        expect(locale.adminOverview.attentionTitles).toHaveProperty(code);
+    }
+  });
+
   it("covers every key form with stored text", () => {
     expect(SAMPLES.map((sample) => sample.form).sort()).toEqual(
       Object.keys(OPERATIONS_ITEM_TEXT).sort(),

@@ -173,12 +173,14 @@ function item(
   severity: AttentionInput["severity"],
   title: string,
   detail: string | null,
-  extra: Partial<Pick<AttentionInput, "clearance" | "occurrenceRef" | "action">> = {},
+  extra: Partial<Pick<AttentionInput, "clearance" | "occurrenceRef" | "action" | "params">> = {},
 ): AttentionInput {
   return {
     key,
     severity,
     source: SOURCE,
+    code: key.split(":", 1)[0],
+    params: extra.params ?? {},
     title,
     ...(detail ? { detail } : {}),
     action: extra.action ?? UPDATES_ACTION,
@@ -212,6 +214,7 @@ function availableItem(inspection: ReceivedOpsResultFor<"release.inspect">): Att
     security
       ? "It includes security fixes. Open Updates to read its release notes and apply it."
       : "Open Updates to read its release notes and apply it.",
+    { params: { kind: version ? "version" : "release", version: version ?? "" } },
   );
 }
 
@@ -356,6 +359,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
       plan.raise.push(
         item(K.failed, "warning", `The update to ${to} did not change anything`, banner(outcome), {
           clearance: "acknowledge",
+          params: { to },
           occurrenceRef: update.updateId,
         }),
       );
@@ -363,6 +367,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
       plan.raise.push(
         item(K.rolledBack, "warning", `The update to ${to} was rolled back`, banner(outcome), {
           clearance: "acknowledge",
+          params: { to },
           occurrenceRef: update.updateId,
         }),
       );
@@ -378,7 +383,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
         "critical",
         `The update to ${to} stopped after the database migration`,
         banner(outcome),
-        { occurrenceRef: update.updateId },
+        { occurrenceRef: update.updateId, params: { to } },
       ),
     );
   else if (!update || outcome === "committed" || outcome === "reverted")
@@ -391,7 +396,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
         "critical",
         `The outcome of the update to ${to} is unknown`,
         banner("unknown"),
-        { occurrenceRef: update.updateId },
+        { occurrenceRef: update.updateId, params: { kind: "release", to } },
       ),
     );
   else if (input.recoveryJobs.length > 0) {
@@ -403,7 +408,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
           "critical",
           RECOVERY_JOB_TITLE[job.type],
           "The job lost track of what the operations agent did. Run `openmapx update status` and `openmapx control status` on the host to see what it left behind.",
-          { occurrenceRef: job.id },
+          { occurrenceRef: job.id, params: { kind: job.type.slice("system.".length) } },
         ),
       );
   } else if (!open) plan.resolve.push(K.recovery);
@@ -421,7 +426,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
         "warning",
         `The data links of the update to ${to} are not applied`,
         `${CONVERGE_COMMAND} to apply them.`,
-        { occurrenceRef: update.updateId },
+        { occurrenceRef: update.updateId, params: { to } },
       ),
     );
   else plan.resolve.push(K.linksOwed);
@@ -462,6 +467,7 @@ export function planUpdateAttention(input: UpdateAttentionInput): UpdateAttentio
         `It keeps running ${hold.heldImage}; the release brings PostgreSQL ${hold.imageMajor}. Its data is not moved to the new version automatically, so the service stays on the older image until its volume holds a PostgreSQL ${hold.imageMajor} cluster.`,
         {
           action: SERVICES_ACTION,
+          params: { serviceId: hold.serviceId, versions: hold.foundMajors.join(", ") },
           occurrenceRef: shortDigest(
             JSON.stringify([hold.imageMajor, hold.foundMajors, hold.heldImage]),
           ),

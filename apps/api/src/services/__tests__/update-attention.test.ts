@@ -584,6 +584,8 @@ describe("planUpdateAttention", () => {
     for (const entry of raised) {
       expect(attentionInputSchema.safeParse(entry).success).toBe(true);
       expect(entry.source).toBe("updates");
+      expect(entry.code).toBe(entry.key.split(":")[0]);
+      expect(entry.params).toEqual(expect.any(Object));
     }
   });
 });

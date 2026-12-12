@@ -149,11 +149,14 @@ function item(
   severity: AttentionSeverity,
   title: string,
   detail?: string,
+  params: Record<string, string | number> = {},
 ): AttentionInput {
   return {
     key,
     severity,
     source: BACKUP_ATTENTION_SOURCE,
+    code: key.split(":", 1)[0],
+    params,
     title,
     ...(detail ? { detail } : {}),
     action: { ...BACKUPS_ACTION },
@@ -277,6 +280,7 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
           "warning",
           `A backup ${operation} failed`,
           run.jobId ? `Job ${run.jobId} failed.` : undefined,
+          { operation },
         ),
       );
     else resolve.push(key);
@@ -286,18 +290,20 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
   const newestAgeMs = newest ? now - Date.parse(newest.createdAt) : null;
 
   const staleness = readBackupStaleness(input);
-  if (staleness?.stale)
+  if (staleness?.stale) {
+    const age = days(now - Date.parse(staleness.since));
     raise.push(
       item(
         K.stale,
         staleness.severity,
-        `No backup for ${days(now - Date.parse(staleness.since))} days`,
+        `No backup for ${age} days`,
         staleness.newestBackupId === null
           ? "No restorable instance backup exists."
           : `The newest restorable instance backup is ${staleness.newestBackupId}.`,
+        { days: age },
       ),
     );
-  else if (staleness) resolve.push(K.stale);
+  } else if (staleness) resolve.push(K.stale);
 
   const retentionDays = input.inventory.retentionDays;
   const windowMs = Math.min(
@@ -313,12 +319,14 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
     expiresAt - now <= windowMs &&
     newestAgeMs > RECENT_BACKUP_MS
   ) {
+    const date = new Date(expiresAt).toISOString().slice(0, 10);
     raise.push(
       item(
         K.expiring,
         "critical",
-        `The newest backup expires on ${new Date(expiresAt).toISOString().slice(0, 10)} and nothing newer exists`,
+        `The newest backup expires on ${date} and nothing newer exists`,
         `${newest.backupId} is the newest restorable instance backup.`,
+        { date },
       ),
     );
   } else {
@@ -356,9 +364,14 @@ export function evaluateBackupAttention(input: BackupAttentionInput): {
   return { raise, resolve };
 }
 
-function verifyFailedItem(title: string, detail: string, occurrenceRef: string): AttentionInput {
+function verifyFailedItem(
+  reason: "failed" | "twice" | "overdue",
+  title: string,
+  detail: string,
+  occurrenceRef: string,
+): AttentionInput {
   return {
-    ...item(K.verifyFailed, "critical", title, detail),
+    ...item(K.verifyFailed, "critical", title, detail, { reason }),
     clearance: "acknowledge",
     occurrenceRef,
   };
@@ -411,6 +424,7 @@ function evaluateRestoreTests(
     candidates.push({
       at: Date.parse(newest.at),
       item: verifyFailedItem(
+        "failed",
         "A restore test failed",
         `The restore test of ${newest.backup} that started at ${newest.at} failed${cause ? `: ${cause}` : ""}.`,
         newest.at,
@@ -426,6 +440,7 @@ function evaluateRestoreTests(
     candidates.push({
       at: secondAt,
       item: verifyFailedItem(
+        "twice",
         "Restore tests failed twice this week",
         `${failed.length} restore test jobs failed this week before a result was recorded${latest?.name ? `, the latest for ${latest.name}` : ""}. No further test runs until next week; the jobs say why.`,
         isoWeekKey(input.now),
@@ -455,6 +470,7 @@ function evaluateRestoreTests(
       candidates.push({
         at: thisWeek,
         item: verifyFailedItem(
+          "overdue",
           "No restore test passed for two weeks",
           newest
             ? `No restore test passed in ${weeks}. The newest test, of ${newest.backup}, ${newestSaid}.`

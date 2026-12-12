@@ -65,6 +65,34 @@ it("keeps the operation key placeholder literal in recovery instructions", async
   expect(await screen.findByText(/resolve --op <key> --as committed/)).toBeVisible();
 });
 
+it("translates backup titles in German and falls back for future codes", async () => {
+  const intl = await import("next-intl");
+  const { default: de } = await import("@openmapx/i18n/locales/de.json");
+  const locale = vi.spyOn(intl, "useLocale").mockReturnValue("de");
+  const messages = vi.spyOn(intl, "useMessages").mockReturnValue(de);
+  try {
+    mount([
+      item({ key: "backup-stale", code: "backup-stale", params: { days: 3 } }),
+      item({ key: "future", code: "future", title: "Future title" }),
+    ]);
+    expect(screen.getByText("Seit 3 Tagen keine Sicherung")).toBeVisible();
+    expect(screen.getByText("Future title")).toBeVisible();
+  } finally {
+    locale.mockRestore();
+    messages.mockRestore();
+  }
+});
+
+it.each([
+  ["backup-stale", "/admin/system/backups", "Open Backups"],
+  ["platform-update-failed", "/admin/system/updates", "Open Updates"],
+  ["extension-incompatible", "/admin/extensions", "Open extensions"],
+  ["safe-mode", "/admin/integrations", "Leave safe mode"],
+])("localizes the action for %s", (code, href, label) => {
+  mount([item({ code, action: { href, label: "Stored label" } })]);
+  expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", href);
+});
+
 it("translates coded titles and falls back for future codes", () => {
   mount([
     item({ code: "service-unhealthy", params: { serviceId: "api" } }),
@@ -94,6 +122,8 @@ it.each([
   ["backups", "Source: Backups", "Quelle: Sicherungen"],
   ["updates", "Source: Updates", "Quelle: Aktualisierungen"],
   ["extensions", "Source: Extensions", "Quelle: Erweiterungen"],
+  ["privacy", "Source: Privacy", "Quelle: Datenschutz"],
+  ["safe-mode", "Source: Safe mode", "Quelle: Abgesicherter Modus"],
   ["demo-extension", "Source: demo-extension", "Quelle: demo-extension"],
 ])("names the source %s in English and German", async (source, english, german) => {
   mount([item({ source })]);
@@ -101,9 +131,11 @@ it.each([
   const { createTranslator } = await vi.importActual<typeof import("next-intl")>("next-intl");
   const { default: de } = await import("@openmapx/i18n/locales/de.json");
   const t = createTranslator({ locale: "de", messages: de, namespace: "adminOverview" as never });
-  expect((t as (key: string, values: object) => string)("attentionSource", { source })).toBe(
-    german,
-  );
+  expect(
+    (t as (key: string, values: object) => string)("attentionSource", {
+      source: source === "safe-mode" ? "safeMode" : source,
+    }),
+  ).toBe(german);
 });
 
 it("collapses acknowledged condition items separately and hides cleared notices", async () => {
