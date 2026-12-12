@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -9,7 +9,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const PROBE_TIMEOUT_MS = 2_000;
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
-const REPOSITORY_ROOT = resolve(dirname(SCRIPT_PATH), "..");
 const require = createRequire(import.meta.url);
 
 function fixtureBytes(name) {
@@ -36,41 +35,6 @@ function fixtureBytes(name) {
     default:
       throw new Error(`Unknown fixture: ${name}`);
   }
-}
-
-function packageDirectory(storeDirectory, lockfilePath, version) {
-  const lockfile = readFileSync(lockfilePath, "utf8");
-  const escapedVersion = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const patchHashes = new Set(
-    Array.from(
-      lockfile.matchAll(
-        new RegExp(`image-size@${escapedVersion}\\(patch_hash=([a-f0-9]+)\\)`, "g"),
-      ),
-      (match) => match[1],
-    ),
-  );
-  if (patchHashes.size > 1) {
-    throw new Error(`Lockfile ${lockfilePath} contains multiple image-size@${version} patches`);
-  }
-  const [patchHash] = patchHashes;
-  const exactEntryName = patchHash
-    ? `image-size@${version}_patch_hash=${patchHash}`
-    : `image-size@${version}`;
-  const matches = readdirSync(storeDirectory, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && entry.name === exactEntryName)
-    .map((entry) => join(storeDirectory, entry.name, "node_modules/image-size"))
-    .filter((directory) => {
-      if (!existsSync(directory)) return false;
-      const manifest = JSON.parse(readFileSync(join(directory, "package.json"), "utf8"));
-      return manifest.name === "image-size" && manifest.version === version;
-    });
-
-  if (matches.length !== 1) {
-    throw new Error(
-      `Expected exactly one installed image-size@${version} below ${storeDirectory}, found ${matches.length}`,
-    );
-  }
-  return matches[0];
 }
 
 function parserFromModule(module, payload) {
@@ -110,7 +74,12 @@ async function runWorker(payload) {
       ? await import(`${pathToFileURL(payload.entryPath).href}?dos-probe=${process.pid}`)
       : require(payload.entryPath);
   const parser = parserFromModule(module, payload);
-  const input = fixtureBytes(payload.fixture);
+  let input = fixtureBytes(payload.fixture);
+  if (payload.entryKind === "type" || payload.entryKind === "types-index") {
+    const viewPath = join(dirname(payload.entryPath), "view.js");
+    const { View } = await import(pathToFileURL(viewPath).href);
+    input = View.from(input);
+  }
 
   if (payload.fixturePath) {
     writeFileSync(payload.fixturePath, input, { mode: 0o600 });
@@ -237,17 +206,19 @@ function probesFor(packageRoot, version) {
 }
 
 async function main() {
-  const docsPackage = packageDirectory(
-    join(REPOSITORY_ROOT, "docs/node_modules/.pnpm"),
-    join(REPOSITORY_ROOT, "docs/pnpm-lock.yaml"),
-    "2.0.4",
-  );
-  const probes = probesFor(docsPackage, "2.0.4");
+  const docs = createRequire(new URL("../docs/package.json", import.meta.url));
+  const core = createRequire(docs.resolve("@docusaurus/core/package.json"));
+  const loader = createRequire(core.resolve("@docusaurus/mdx-loader"));
+  const packageRoot = resolve(dirname(loader.resolve("image-size")), "../..");
+  const { version } = JSON.parse(readFileSync(join(packageRoot, "package.json"), "utf8"));
+  const probes = probesFor(packageRoot, version);
 
   for (const probe of probes) {
     await runProbe(probe);
   }
-  console.log(`✓ image-size DoS probes terminated safely (${probes.length} entry/fixture cases)`);
+  console.log(
+    `✓ image-size@${version} DoS probes terminated safely (${probes.length} entry/fixture cases)`,
+  );
 }
 
 if (process.argv[2] === "--worker") {
