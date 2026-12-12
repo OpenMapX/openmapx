@@ -780,8 +780,11 @@ container remains, or the agent can remove a directly selected service from
 the selection. A queued retry skips extensions you have enabled or removed.
 Integration teardown can retry even if service inventory or selection is
 unavailable. The agent checks ownership before removal and treats an absent
-container as already removed, so a failed container status check does not
-block cleanup of known services.
+container as already removed. Cleanup of known containers does not depend on
+a successful status check or a readable service selection. If the agent refuses
+one removal, the job attempts the others and reports the first refusal in
+**Activity**. A refusal or an unreadable selection stops the job before it
+changes the selection or renders the configuration.
 
 The admin overview names selected services that still require a disabled
 service. Remove those dependent services from the selection to prevent them

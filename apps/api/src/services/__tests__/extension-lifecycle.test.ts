@@ -231,6 +231,7 @@ import {
 } from "../../integration-host";
 import { writeAuditLog } from "../../utils/audit-log";
 import { dockerComposeAction } from "../../utils/docker-compose";
+import { getServiceSelectionSummary } from "../admin-cli";
 import { JobObservationPending } from "../admin-job-failure";
 import { renderAndPersistCompose, serviceStart } from "../admin-ops";
 import { resolveAttention } from "../attention";
@@ -591,6 +592,50 @@ describe("disableExtension", () => {
       disableExtension(ctx, { id: "local-1", actorId: "u1", reason: "admin" }),
     ).rejects.toThrow();
     expect(state.order).not.toContain("setExtensionEnabled");
+  });
+
+  it("removes a verified sibling after a refusal and reports the first diagnostic", async () => {
+    selection.selectedRoots = ["api", "web"];
+    vi.mocked(dockerComposeAction).mockRejectedValueOnce(
+      new ApiOpsError("runtime", {
+        diagnostics: {
+          tail: [{ stream: "stderr", message: "Verify maps-tiles on the host" }],
+          truncated: false,
+        },
+      }),
+    );
+    await expect(
+      disableExtension(ctx, { id: "maps", actorId: null, reason: "admin" }),
+    ).rejects.toThrow("Verify maps-tiles on the host");
+    expect(dockerComposeAction).toHaveBeenNthCalledWith(
+      2,
+      "maps-geocoder",
+      "remove",
+      expect.anything(),
+    );
+    expect(getServiceSelectionSummary).not.toHaveBeenCalled();
+    expect(renderAndPersistCompose).not.toHaveBeenCalled();
+  });
+
+  it.each([new JobObservationPending("transport"), new ApiOpsError("recovery_required")])(
+    "stops removal immediately for an unsettled operation (%s)",
+    async (error) => {
+      vi.mocked(dockerComposeAction).mockRejectedValueOnce(error);
+      await expect(
+        disableExtension(ctx, { id: "maps", actorId: null, reason: "admin" }),
+      ).rejects.toBe(error);
+      expect(dockerComposeAction).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("removes known containers before a failed selection read without writing roots", async () => {
+    vi.mocked(getServiceSelectionSummary).mockRejectedValueOnce(new Error("selection unreadable"));
+    await expect(
+      disableExtension(ctx, { id: "maps", actorId: null, reason: "admin" }),
+    ).rejects.toThrow("selection unreadable");
+    expect(dockerComposeAction).toHaveBeenCalledTimes(2);
+    expect(state.appliedRoots).toEqual([]);
+    expect(renderAndPersistCompose).not.toHaveBeenCalled();
   });
 
   it("fails with the host instruction when the agent cannot verify a container it would remove", async () => {
