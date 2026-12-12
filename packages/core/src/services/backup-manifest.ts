@@ -88,7 +88,7 @@ export interface BackupDatabaseMigration {
 }
 
 export interface BackupManifest {
-  instanceId?: string;
+  instanceId: string;
   formatVersion: typeof BACKUP_FORMAT_VERSION;
   name: string;
   createdAt: string;
@@ -117,7 +117,7 @@ export function backupOwnership(
   keys: BackupManifest["keys"] | null,
 ) {
   return {
-    foreign: !instanceId || manifest.instanceId !== instanceId,
+    foreign: manifest.instanceId !== instanceId,
     incompatibleKeys:
       !keys ||
       keys.secretsKey !== manifest.keys.secretsKey ||
@@ -454,10 +454,7 @@ export function parseBackupManifest(raw: unknown, context: string): BackupManife
     throw new Error(`Malformed backup format version in ${context}`);
   }
   const instanceId = field(raw, "instanceId");
-  if (
-    instanceId !== undefined &&
-    (typeof instanceId !== "string" || !INSTANCE_ID_PATTERN.test(instanceId))
-  )
+  if (typeof instanceId !== "string" || !INSTANCE_ID_PATTERN.test(instanceId))
     throw new Error(`Malformed backup instance id in ${context}`);
   const name = field(raw, "name");
   if (!matches(name, NAME_REGEX, NAME_MAX_LENGTH)) {
@@ -497,7 +494,7 @@ export function parseBackupManifest(raw: unknown, context: string): BackupManife
   }
   return {
     formatVersion: BACKUP_FORMAT_VERSION,
-    ...(instanceId === undefined ? {} : { instanceId }),
+    instanceId,
     name: name as string,
     createdAt,
     expiresAt,

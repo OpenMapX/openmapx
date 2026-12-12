@@ -5,7 +5,7 @@ impacts: [security, operator-action]
 ## What changes
 
 Recovery stops if a backup directory name disagrees with its manifest.
-Creation and import refuse instance backups whose recovery kit disagrees with the manifest on the instance UUID or either key fingerprint.
+Every format 1 manifest requires an instance UUID. Creation and import refuse instance backups whose recovery kit disagrees with the manifest on the instance UUID or either key fingerprint.
 Foreign backups and those with incompatible keys remain available for manual recovery and no longer count
 as local protection or qualify for managed off-host copies. The admin API flags them and refuses copy requests before queuing a job. A backup with a
 failed integrity check no longer clears a stale-backup warning or satisfies a scheduled slot. Copy retries

@@ -122,8 +122,8 @@ versions and one entry per file in `components`: a `database` dump, a
 installed extensions and their versions), each with its size and SHA-256
 digest. It also records `scope`
 (`"instance"` for a full backup or `"services"` for a service subset), `labels`
-(a map of namespaced metadata tags, empty when none were attached), `expiresAt`
-and the SHA-256 fingerprints of the secrets key and the erasure journal key,
+(a map of namespaced metadata tags, empty when none were attached), `expiresAt`,
+the originating instance UUID (`instanceId`) and the SHA-256 fingerprints of the secrets key and the erasure journal key,
 never the keys themselves. Volume archives retain the resolved Docker volume
 name; database dumps retain the database/user target. A release reads manifests
 of the format it knows and refuses those of a newer one. On another host
@@ -349,8 +349,8 @@ If release update history is unreadable, local expiry pruning stops to protect
 recovery backups and expired copies can remain until you repair the records
 and rerun pruning.
 Imported backups remain available for manual recovery. The inventory treats
-a missing or different instance UUID as foreign. New manifests record the
-host UUID, and import checks it against the recovery kit for instance backups.
+a different instance UUID as foreign. Format 1 requires the originating UUID
+for both instance and services backups.
 Backups with incompatible or unreadable live keys are also excluded from
 automatic use. The admin inventory exposes both flags and the copy action
 refuses these backups before queuing a job. These backups use disk space and still expire,

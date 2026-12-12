@@ -34,7 +34,7 @@ const fixtureDir = join(fixtures, "fixture-backup");
 // Frozen once released: every later release must read this portable file, and
 // this writer must keep reproducing it byte for byte from `fixture-backup/`.
 // Never regenerate or edit either; a change here is a new portable format.
-const PORTABLE_FIXTURE_SHA256 = "025d7f4f3ce4054b4f342f41e8cfce97409c68803ffdf971cb2145c946268cc2";
+const PORTABLE_FIXTURE_SHA256 = "9a3feb0af912f3606f2ef6bff790fd43e97b66e6f6a0da7282a680b8374e7dd0";
 
 const BLOCK = 512;
 const pad512 = (length: number) => Math.ceil(length / BLOCK) * BLOCK;

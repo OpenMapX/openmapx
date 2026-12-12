@@ -17,7 +17,6 @@ import { Command } from "commander";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerBackupCommands } from "../src/commands/backup";
 import { BackupImportInterruptedError, importBackup } from "../src/commands/backup-transfer";
-import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 /** Every store lock the export takes, and whether the file was written while one was held. */
 const storeLock = vi.hoisted(() => ({ calls: 0, depth: 0 }));
@@ -385,20 +384,11 @@ describe("backup import", () => {
   }
 
   it("accepts a foreign kit only under its own instance id", async () => {
-    const other = join(cwd, "other");
-    writeRecoveryKitSources(other);
-    const path = join(cwd, "other.tar");
-    const { instanceId } = await coreServices.writeRecoveryKit(other, path);
-    const kit = readFileSync(path);
-    const keys = coreServices.readBackupKeyFingerprints(other);
-    const wrong = await portableOf(
-      { instanceId: coreServices.ensureInstanceId(infraDir), keys },
-      kit,
-    );
+    const wrong = await portableOf({ instanceId: coreServices.ensureInstanceId(infraDir) });
     await expect(importBackup({ infraDir, file: wrong, now: FIXTURE_NOW })).rejects.toThrow(
       /different instances/,
     );
-    const file = await portableOf({ instanceId, keys }, kit);
+    const file = fixture("fixture-backup.omxbackup");
     await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).resolves.toMatchObject({
       name: NAME,
     });
@@ -407,12 +397,10 @@ describe("backup import", () => {
   it.each(["secretsKey", "erasureJournalKey"])(
     "rejects a kit with a different %s before rename",
     async (key) => {
-      const other = join(cwd, "other");
-      writeRecoveryKitSources(other);
-      const path = join(cwd, "other.tar");
-      const { instanceId } = await coreServices.writeRecoveryKit(other, path);
-      const keys = { ...coreServices.readBackupKeyFingerprints(other), [key]: "0".repeat(64) };
-      const file = await portableOf({ instanceId, keys }, readFileSync(path));
+      const { keys } = JSON.parse(
+        readFileSync(join(FIXTURES, "fixture-backup", "manifest.json"), "utf8"),
+      );
+      const file = await portableOf({ keys: { ...keys, [key]: "0".repeat(64) } });
       await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).rejects.toThrow(
         /key fingerprints/,
       );
@@ -422,7 +410,7 @@ describe("backup import", () => {
   );
 
   it("refuses a declared instance identity that the kit cannot confirm", async () => {
-    const file = await portableOf({ instanceId: "11111111-1111-4111-8111-111111111111" });
+    const file = await portableOf({}, Buffer.from("invalid kit"));
     await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).rejects.toThrow(
       /recovery kit/i,
     );
@@ -665,7 +653,7 @@ describe("backup import", () => {
     [
       "a file without its manifest first",
       // The manifest member: extended header, its records, the ustar header
-      // and 2,199 bytes of manifest padded to 2,560.
+      // and the manifest padded to 2,560 bytes.
       (bytes: Buffer) => bytes.subarray(3 * 512 + 2560),
       "The portable backup file must begin with manifest.json",
     ],

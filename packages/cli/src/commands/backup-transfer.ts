@@ -425,7 +425,7 @@ async function extractIntoStore(
       throw new Error(SIDECAR_MISMATCH_MESSAGE);
     const problem = coreServices.finishedInstanceProblem(manifest);
     if (problem) throw new Error(problem);
-    if (manifest.scope === "instance" && manifest.instanceId) {
+    if (manifest.scope === "instance") {
       const kit = await coreServices
         .readRecoveryKit(join(staging, coreServices.RECOVERY_KIT_FILE))
         .catch((cause) => {

@@ -508,7 +508,7 @@ async function addBackup(name: string, options: BackupOptions = {}) {
   const directory = join(infra, "backups", name);
   mkdirSync(directory, { mode: 0o700 });
   const kitFile = join(directory, "recovery-kit.tar");
-  const { journal } = await coreServices.writeRecoveryKit(source, kitFile);
+  const { journal, instanceId } = await coreServices.writeRecoveryKit(source, kitFile);
   if (options.kitPlatform !== undefined || options.kitConfiguration !== undefined) {
     const { entries } = await coreServices.readRecoveryKit(kitFile);
     const replaced = [...entries.values()]
@@ -569,6 +569,7 @@ async function addBackup(name: string, options: BackupOptions = {}) {
   });
   const manifest = {
     formatVersion: 1,
+    instanceId,
     name,
     createdAt,
     expiresAt: options.expiresAt ?? coreServices.backupRetentionExpiry(createdAt, 36500),
@@ -936,6 +937,20 @@ describe("step 2", () => {
       join(infra, "backups", "b1", "recovery-kit.tar"),
     );
     expect(coreServices.readInstanceId(infra)).toBe(kit.instanceId);
+    const rebuilt = coreServices.parseBackupManifest(
+      JSON.parse(readFileSync(join(infra, "backups/b1/manifest.json"), "utf8")),
+      "b1",
+    );
+    expect(
+      coreServices.backupOwnership(
+        rebuilt,
+        coreServices.readInstanceId(infra),
+        coreServices.readBackupKeyFingerprints(infra),
+      ),
+    ).toEqual({
+      foreign: false,
+      incompatibleKeys: false,
+    });
 
     const owner = statSync(join(root, "instance"));
     expect(envOf()).toMatchObject({

@@ -124,6 +124,7 @@ const FORMAT_ONE_FIXTURE = join(
 function backupManifest(fields: Record<string, unknown>): string {
   return JSON.stringify({
     formatVersion: 1,
+    instanceId: "4c1f3a52-8d0e-4b7a-9e21-6f5d8c3b2a10",
     ...(typeof fields.createdAt === "string"
       ? { expiresAt: coreServices.backupRetentionExpiry(fields.createdAt, 36500) }
       : {}),

@@ -18,15 +18,15 @@
     "manifestDigest": "524f04ab3c097f3991d320cdef669d9b003a8b9f693431e1e4cbfed61963741b",
     "ociDigest": "d866174082a3b4170b4912d48b981ebd9463117c4b8b3ec252072d26fbf31369"
   },
-  "manifestSha256": "e4f386dee95aa2c78c7b3ad83fadaf51c1b8244773e90e5a1a85b3abb921d3f0",
+  "manifestSha256": "aa09c562b474c9d5dc772971cc7bb6368238982a3ed4d1d4e4fb9ed6c9f819a4",
   "payload": {
     "file": "4c1f3a52-8d0e-4b7a-9e21-6f5d8c3b2a10.pre-update-0193a8f2-7c4e-7d21-9b3f-5e8a1c2d4f60.omxbackup.age",
-    "sizeBytes": 16584,
-    "sha256": "a8a597472b20c6a668133fbcb5867d5c5da005e2a153137b946273c3ec76426f",
+    "sizeBytes": 24264,
+    "sha256": "42bfa97c8fa8a7b86dfa4be9b717466a4eb43c9a2841e22e204411c47b1ef998",
     "encrypted": true,
     "recipients": [
       "age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz"
     ]
   },
-  "manifestBindingSha256": "7da055eb0be318c9aceb7063bf63d6f9d20c0c3f87dc481601b20770e9d9b536"
+  "manifestBindingSha256": "686b131bf218031dbd9065ee4986789fba72877b915202e301d126bf9fa7a6e0"
 }

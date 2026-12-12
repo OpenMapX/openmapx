@@ -1332,6 +1332,7 @@ const backupInventoryEntry = z
       entry.checks === undefined ||
       entry.restorable === undefined ||
       entry.foreign === undefined ||
+      entry.incompatibleKeys === undefined ||
       entry.corruptReason !== undefined
     ) {
       context.addIssue({

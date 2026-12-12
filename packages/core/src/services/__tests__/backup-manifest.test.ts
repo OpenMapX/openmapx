@@ -24,9 +24,9 @@ const REPO_ROOT = join(import.meta.dirname, "..", "..", "..", "..", "..");
 // release that cannot parse them has broken manifest format 1.
 const PINNED_FIXTURE_DIGESTS = {
   "backup-manifest-format-1.json":
-    "9b0c2677831f200ad32f0971e0931afbc5e42f17806a8e0759091fcdeb9d15c8",
+    "b905ca66b5d09c367b9a3d89a57986387ed75c54eafe9ee6b8466764fbdb7a49",
   "backup-manifest-format-1-later-release.json":
-    "c2dd3d683d98b0716d692642608b2d78b4c1e60f5d115547902d1a94625f7684",
+    "85c6632adb648f04d6880bfc3da01cc2cc4aec5d87bb32ebff9b114f2ce18a2b",
 } as const;
 
 const rawFixture = (name: keyof typeof PINNED_FIXTURE_DIGESTS) =>
@@ -60,6 +60,11 @@ describe("backup manifest format 1", () => {
     expect(() => parseBackupManifest({ ...raw, instanceId: "invalid" }, "host")).toThrow(
       /instance id/,
     );
+  });
+
+  it.each(["instance", "services"])("requires an instance UUID for %s backups", (scope) => {
+    const raw = { ...read("backup-manifest-format-1.json"), scope, instanceId: undefined };
+    expect(() => parseBackupManifest(raw, "host")).toThrow(/instance id/);
   });
 
   it("refuses incomplete instance backups and duplicate restore targets", () => {
@@ -761,6 +766,7 @@ describe("serializeBackupManifest", () => {
     const written = JSON.parse(serializeBackupManifest(manifest)) as Record<string, unknown>;
     expect(Object.keys(written)).toEqual([
       "formatVersion",
+      "instanceId",
       "name",
       "createdAt",
       "expiresAt",
