@@ -103,6 +103,72 @@ describe("winter sports overpass", () => {
     });
   });
 
+  it("stitches empty roles only in multipolygons, never runs and lifts in a piste site", async () => {
+    const members = [0, 1, 2].map((i) => ({
+      type: "way",
+      ref: i,
+      role: "",
+      geometry: ring.slice(i, i + 2),
+    }));
+    const result = await features(
+      [],
+      [
+        { type: "relation", id: 1, tags: { type: "site", site: "piste" }, members },
+        {
+          type: "relation",
+          id: 2,
+          tags: { type: "multipolygon", landuse: "winter_sports" },
+          members,
+        },
+      ],
+    );
+    expect(result.areas.map(({ id, geometry }) => [id, geometry.coordinates])).toEqual([
+      ["osm:relation/2", [[ringCoordinates]]],
+    ]);
+  });
+
+  it("backtracks from B–X before joining B–C and C–A", async () => {
+    const geometry = await relationGeometry([
+      { type: "way", ref: 1, role: "outer", geometry: line },
+      { type: "way", ref: 2, role: "outer", geometry: [line[1], { lon: 6.72, lat: 51.22 }] },
+      { type: "way", ref: 3, role: "outer", geometry: ring.slice(1, 3) },
+      { type: "way", ref: 4, role: "outer", geometry: ring.slice(2) },
+    ]);
+    expect(geometry).toEqual({ type: "MultiPolygon", coordinates: [[ringCoordinates]] });
+  });
+
+  it("assigns a hole touching a vertex to the innermost containing outer", async () => {
+    const outside = [
+      [0, 0],
+      [10, 0],
+      [10, 10],
+      [0, 10],
+      [0, 0],
+    ];
+    const island = [
+      [3, 3],
+      [7, 3],
+      [7, 7],
+      [3, 7],
+      [3, 3],
+    ];
+    const hole = [
+      [3, 3],
+      [4, 5],
+      [5, 4],
+      [3, 3],
+    ];
+    const geometry = await relationGeometry(
+      [outside, island, hole].map((points, ref) => ({
+        type: "way",
+        ref,
+        role: ref === 2 ? "inner" : "outer",
+        geometry: points.map(([lon, lat]) => ({ lon, lat })),
+      })),
+    );
+    expect(geometry?.coordinates).toEqual([[outside], [island, hole]]);
+  });
+
   it("joins a split outer across unordered ways including a reversed way", async () => {
     const geometry = await relationGeometry([
       { type: "way", ref: 1, role: "outer", geometry: line },

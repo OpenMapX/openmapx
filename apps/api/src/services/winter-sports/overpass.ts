@@ -161,6 +161,30 @@ function assembleRings(ways: LngLat[][]): LngLat[][] {
   return rings;
 }
 
+function onBoundary([x, y]: LngLat, ring: LngLat[]): boolean {
+  return ring.some(([ax, ay], index) => {
+    const next = ring[index + 1];
+    if (!next) return false;
+    const [bx, by] = next;
+    return (
+      x >= Math.min(ax, bx) &&
+      x <= Math.max(ax, bx) &&
+      y >= Math.min(ay, by) &&
+      y <= Math.max(ay, by) &&
+      (x - ax) * (by - ay) === (y - ay) * (bx - ax)
+    );
+  });
+}
+
+function twiceArea(ring: LngLat[]): number {
+  let sum = 0;
+  for (const [index, [x, y]] of ring.entries()) {
+    const next = ring[index + 1];
+    if (next) sum += x * next[1] - y * next[0];
+  }
+  return Math.abs(sum);
+}
+
 function relationPolygons(relation: OverpassRelation): MultiPolygonGeometry["coordinates"] {
   const outer: LngLat[][] = [];
   const inner: LngLat[][] = [];
@@ -170,17 +194,29 @@ function relationPolygons(relation: OverpassRelation): MultiPolygonGeometry["coo
     if (member.role === "inner") inner.push(coordinates(member.geometry));
   }
 
+  // Empty roles on a piste site can be independent runs and lifts.
+  if (relation.tags?.type !== "multipolygon") {
+    return outer
+      .filter((way) => way.length >= 4 && String(way[0]) === String(way.at(-1)))
+      .map((way) => [way]);
+  }
+
   const polygons = assembleRings(outer).map((ring) => [ring]);
+  // Probe each candidate separately. A hole can touch one shell at a vertex,
+  // and an island's shell can lie inside a larger outer.
+  const candidates = polygons
+    .map((polygon) => ({ polygon, area: twiceArea(polygon[0] ?? []) }))
+    .sort((a, b) => a.area - b.area);
   for (const hole of assembleRings(inner)) {
-    const point = hole[0];
-    if (!point) continue;
-    const owner = polygons.find(
-      ([ring]) =>
-        ring &&
-        !ring.some(([x, y]) => x === point[0] && y === point[1]) &&
-        pointInIsochroneGeometry(point, { type: "Polygon", coordinates: [ring] }),
-    );
-    owner?.push(hole);
+    for (const { polygon } of candidates) {
+      const ring = polygon[0];
+      if (!ring) continue;
+      const point = hole.find((vertex) => !onBoundary(vertex, ring));
+      if (point && pointInIsochroneGeometry(point, { type: "Polygon", coordinates: [ring] })) {
+        polygon.push(hole);
+        break;
+      }
+    }
   }
   return polygons;
 }
