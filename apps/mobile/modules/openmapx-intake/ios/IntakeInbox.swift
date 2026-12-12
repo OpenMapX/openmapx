@@ -51,12 +51,14 @@ final class IntakeInbox {
         let entry = try JSONDecoder().decode(IntakeEntry.self, from: data)
         let allowed = Set(["id", "createdAtMs", "kind", "name", "byteLength"] + (entry.kind == "file" ? ["format"] : entry.kind == "error" ? ["errorCode"] : []))
         guard let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any], Set(raw.keys) == allowed,
-          entry.id == dir.lastPathComponent, entry.createdAtMs >= 0, now() - entry.createdAtMs < IntakePolicy.ttlMs,
+          entry.id == dir.lastPathComponent, (0...9_007_199_254_740_991).contains(entry.createdAtMs),
+          (0..<IntakePolicy.ttlMs).contains(now() - entry.createdAtMs),
           entry.name == IntakePolicy.name(entry.name) else { throw IntakeFailure.expired }
         if entry.kind == "error" {
-          guard entry.byteLength == 0, IntakeFailure(rawValue: entry.errorCode ?? "") != nil else { throw IntakeFailure.invalidData }
+          guard entry.name == "OpenMapX", entry.byteLength == 0, IntakeFailure(rawValue: entry.errorCode ?? "") != nil else { throw IntakeFailure.invalidData }
         } else {
-          guard ["text", "file"].contains(entry.kind), entry.byteLength > 0,
+          guard entry.kind == "file" || (entry.kind == "text" && entry.name == "Shared location"),
+            entry.byteLength > 0,
             entry.byteLength <= (entry.kind == "text" ? IntakePolicy.textBytes : IntakePolicy.fileBytes) else { throw IntakeFailure.invalidData }
           let file = dir.appendingPathComponent("data")
           let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])

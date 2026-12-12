@@ -5,11 +5,23 @@ jest.mock("expo-speech-recognition", () => ({
 import { MOBILE_PROTOCOL_MAX } from "@openmapx/core/navigation";
 import { act, fireEvent, render } from "@testing-library/react-native";
 import { StrictMode } from "react";
-import { AccessibilityInfo, Alert, AppState, BackHandler, Linking, Platform } from "react-native";
+import {
+  AccessibilityInfo,
+  Alert,
+  AppState,
+  BackHandler,
+  Linking,
+  Platform,
+  Share,
+} from "react-native";
 import { App } from "./App";
 import { resetRuntimeConfigCache } from "./config/runtimeConfig";
 import { IntakeController } from "./intake/IntakeController";
 import * as intakeModule from "./intake/nativeIntakeModule";
+import * as storage from "./storage/database";
+import { migrateSessionSchema } from "./storage/migrations";
+import { SessionRepository } from "./storage/SessionRepository";
+import { openTestDatabase } from "./storage/testing/nodeSqliteDatabase";
 import { groundSessionFixture } from "./storage/testing/sessionFixture";
 import { VoiceInputController } from "./voice/VoiceInputController";
 
@@ -1181,4 +1193,119 @@ it("cancels voice on document replacement, load failure, visibility and teardown
   expect(cancel).toHaveBeenCalledTimes(4);
   await view.unmount();
   expect(cancel).toHaveBeenCalledTimes(5);
+});
+
+describe("native diagnostic sharing", () => {
+  async function showRecovery() {
+    const view = await renderApp();
+    expect(view.queryByTestId("shell-action-review-diagnostics")).toBeNull();
+    await act(async () => (mockWebViewProps.onError as () => void)());
+    return view;
+  }
+
+  it.each([true, false])(
+    "Back closes a report before reaching the page or system (history %s)",
+    async (canGoBack) => {
+      jest.replaceProperty(Platform, "OS", "android");
+      const handlers = new Set<() => boolean | null | undefined>();
+      jest.spyOn(BackHandler, "addEventListener").mockImplementation((_event, handler) => {
+        const callback = () => handler({} as never);
+        handlers.add(callback);
+        return {
+          remove: () => {
+            handlers.delete(callback);
+          },
+        };
+      });
+      const back = () => [...handlers].reverse().some((handler) => handler());
+      const db = openTestDatabase();
+      try {
+        await migrateSessionSchema(db, 1000);
+        jest.spyOn(storage, "getDatabase").mockResolvedValue(db);
+        const view = await showRecovery();
+        await act(async () => {
+          (mockWebViewProps.onNavigationStateChange as (state: { canGoBack: boolean }) => void)({
+            canGoBack,
+          });
+        });
+        await fireEvent.press(view.getByTestId("shell-action-review-diagnostics"));
+        expect(view.getByTestId("diagnostics-preview")).toBeTruthy();
+        await act(async () => {
+          expect(back()).toBe(true);
+        });
+        expect(view.queryByTestId("diagnostics-preview")).toBeNull();
+        expect(mockInjectedScripts).not.toContain("<goBack>");
+        expect(back()).toBe(canGoBack);
+        expect(mockInjectedScripts.includes("<goBack>")).toBe(canGoBack);
+      } finally {
+        await db.closeAsync();
+      }
+    },
+  );
+
+  it.each([Share.dismissedAction, Share.sharedAction])(
+    "hands only the exact reviewed text to the OS (%s)",
+    async (action) => {
+      const db = openTestDatabase();
+      try {
+        await migrateSessionSchema(db, 1_000);
+        const repository = new SessionRepository(db);
+        await repository.recordDiagnostic(
+          "typed.error",
+          { scope: "location-batch", type: "private token" },
+          1_000,
+        );
+        const read = jest.spyOn(storage, "getDatabase").mockResolvedValue(db);
+        const share = jest.spyOn(Share, "share").mockResolvedValue({ action });
+        const view = await showRecovery();
+        const scriptsBeforeReview = [...mockInjectedScripts];
+        expect(read).not.toHaveBeenCalled();
+        expect(share).not.toHaveBeenCalled();
+        await fireEvent.press(view.getByTestId("shell-action-review-diagnostics"));
+        const message: string = view.getByTestId("diagnostics-preview").props.children;
+        expect(JSON.parse(message)).toMatchObject({
+          screen: "load-error",
+          errorsByScope: { "location-batch": 1 },
+        });
+        expect(message).not.toMatch(/private token|https|sessionId|file:/);
+        expect(share).not.toHaveBeenCalled();
+        await repository.recordDiagnostic("typed.error", { scope: "location-batch" }, 2_000);
+        await fireEvent.press(view.getByTestId("diagnostics-share"));
+        expect(share.mock.calls).toEqual([[{ message }]]);
+        expect(view.queryByTestId("diagnostics-preview")).toBeNull();
+        expect(mockInjectedScripts).toEqual(scriptsBeforeReview);
+      } finally {
+        await db.closeAsync();
+      }
+    },
+  );
+
+  it("can close the preview without sharing and recover from read and share failures", async () => {
+    const db = openTestDatabase();
+    try {
+      await migrateSessionSchema(db, 1_000);
+      const failure = new Error("/private/secret");
+      jest.spyOn(storage, "getDatabase").mockRejectedValueOnce(failure).mockResolvedValue(db);
+      const share = jest.spyOn(Share, "share").mockRejectedValue(failure);
+      const view = await showRecovery();
+      const review = () => fireEvent.press(view.getByTestId("shell-action-review-diagnostics"));
+      await review();
+      expect(view.getByTestId("diagnostics-error")).toBeTruthy();
+      expect(view.queryByTestId("diagnostics-share")).toBeNull();
+      expect(JSON.stringify(view.toJSON())).not.toContain("/private/secret");
+      await review();
+      await fireEvent.press(view.getByTestId("diagnostics-close"));
+      expect(share).not.toHaveBeenCalled();
+      expect(view.queryByTestId("diagnostics-preview")).toBeNull();
+      await review();
+      await fireEvent.press(view.getByTestId("diagnostics-share"));
+      expect(view.getByTestId("diagnostics-error")).toBeTruthy();
+      expect(view.queryByTestId("diagnostics-preview")).toBeNull();
+      expect(JSON.stringify(view.toJSON())).not.toContain("/private/secret");
+      await fireEvent.press(view.getByTestId("shell-action-retry"));
+      expect(view.queryByTestId("shell-action-review-diagnostics")).toBeNull();
+    } finally {
+      await db.closeAsync();
+    }
+  });
 });

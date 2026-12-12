@@ -117,9 +117,14 @@ a clean failure; the session helper itself returns `failed` for a mismatched URL
 
 ### Storage hygiene
 
-- [ ] After a completed sign-in, export native diagnostics. Confirm no cookie,
-      session token, one-time token, callback code, or verifier appears.
-- [ ] Inspect the app's SQLite database. Confirm the same.
+- [ ] After sign-in, trigger a WebView load failure and tap **Review diagnostics**.
+      Confirm no cookie, session token, one-time token, callback code, verifier,
+      coordinates or session identifier appears. Close the report and confirm no
+      share sheet appeared.
+- [ ] Reopen the preview, tap **Share report** and cancel at the system chooser.
+      Repeat with a controlled local recipient. Compare the received text with
+      the preview and verify that neither path created an export file.
+- [ ] Inspect the app's SQLite database for auth cookies, tokens, callback codes and verifiers. Confirm none persisted. Navigation records can contain trip IDs and coordinates while active.
 - [ ] Confirm the command-dedupe table contains no `auth.open` entry:
       an auth attempt is memory-only and must not survive a restart.
 

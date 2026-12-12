@@ -1,3 +1,4 @@
+import type { DiagnosticType } from "../diagnostics/DiagnosticRepository";
 import type { SessionEffect } from "../storage/SessionRepository";
 
 /**
@@ -31,6 +32,10 @@ const ORDER: Record<SessionEffect["kind"], number> = {
   "publish-snapshot": 11,
 };
 
+export function isEffectKind(value: unknown): value is SessionEffect["kind"] {
+  return typeof value === "string" && Object.hasOwn(ORDER, value);
+}
+
 export interface LocationDriverPort {
   start(permissionMode: "background" | "foreground-only"): Promise<void>;
   stop(): Promise<void>;
@@ -60,7 +65,7 @@ export interface RemoteWorkPort {
 }
 
 export interface DiagnosticSink {
-  record(type: string, fields: Record<string, unknown>): void;
+  record(type: DiagnosticType, fields: Record<string, unknown>): void;
 }
 
 export interface EffectPorts {

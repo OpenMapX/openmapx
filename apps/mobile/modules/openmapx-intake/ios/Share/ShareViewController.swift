@@ -68,8 +68,8 @@ final class ShareViewController: UIViewController {
     switch selection {
       case .files(let files):
         for file in files {
-          let name = IntakePolicy.name(providers[file.index].suggestedName ?? copy("Geographic file", "Geodatei"))
-          summary.addArrangedSubview(text(name, style: .headline))
+          let name = IntakePolicy.name(providers[file.index].suggestedName ?? "")
+          summary.addArrangedSubview(text(name.isEmpty ? copy("Geographic file", "Geodatei") : name, style: .headline))
         }
         summary.addArrangedSubview(text(files.map { $0.type == "com.topografix.gpx" ? "GPX" : $0.type == "public.geojson" ? "GeoJSON" : "KML" }.joined(separator: " · "), style: .subheadline, secondary: true))
       default:

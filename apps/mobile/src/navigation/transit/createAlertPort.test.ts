@@ -66,7 +66,7 @@ async function harness() {
   const held = new Map<string, Notifications.NotificationRequestInput>();
   const clock = { value: NOW };
   const now = () => clock.value;
-  const grant = { available: true };
+  const grant = { available: true, running: true };
   const snapshots: unknown[] = [];
   const publish = createPublishPort({
     repository,
@@ -105,6 +105,7 @@ async function harness() {
       scheduler: new ExpoNotificationScheduler(now),
       now,
       isAvailable: () => grant.available,
+      canSchedule: () => grant.running,
     });
   const port = create();
   const reconcile = () => port.reconcile("session-t1");
@@ -128,6 +129,137 @@ async function harness() {
 }
 
 describe("alighting alerts through the Expo scheduler", () => {
+  it("repairs a late cancellation after another runtime re-enabled the alarm", async () => {
+    const c = await harness();
+    await c.repository.createPreparing(riding());
+    await c.reconcile();
+    const row = nth(await c.rows(), 0);
+    const enable = (enabled: boolean) =>
+      c.update((s) => {
+        s.payload.startPackage.settings.alightAlertsEnabled = enabled;
+      });
+    await enable(false);
+    cancel.mockImplementationOnce(async (id) => {
+      await enable(true);
+      await c.create().reconcile("session-t1");
+      c.held.delete(id);
+    });
+    await c.reconcile();
+    expect(c.held.has(row.alertId)).toBe(true);
+    expect(await c.rows()).toEqual([row]);
+  });
+
+  it("converges when an intervening live update also races the repair", async () => {
+    const c = await harness();
+    await c.repository.createPreparing(riding());
+    const latest = ARRIVAL_MS + 300_000;
+    const race =
+      (at: number): Parameters<typeof schedule.mockImplementationOnce>[0] =>
+      async (request) => {
+        await c.shift(at);
+        await c.create().reconcile("session-t1");
+        const id = request.identifier ?? "anonymous";
+        c.held.set(id, request);
+        return id;
+      };
+    schedule
+      .mockImplementationOnce(race(ARRIVAL_MS + 120_000))
+      .mockImplementationOnce(async (request) => {
+        const id = request.identifier ?? "anonymous";
+        c.held.set(id, request);
+        return id;
+      })
+      .mockImplementationOnce(race(latest));
+    await c.reconcile();
+    const row = nth(await c.rows(), 0);
+    expect(row.triggerAtMs).toBe(latest);
+    expect(c.held.get(row.alertId)?.trigger).toMatchObject({ date: new Date(latest) });
+  });
+
+  it("withdraws a late schedule if recovery suspended without a revision change", async () => {
+    const c = await harness();
+    await c.repository.createPreparing(riding());
+    schedule.mockImplementationOnce(async (request) => {
+      c.grant.running = false;
+      const id = request.identifier ?? "anonymous";
+      c.held.set(id, request);
+      return id;
+    });
+    await c.reconcile();
+    expect(c.held.size).toBe(0);
+    expect(await c.rows()).toEqual([]);
+  });
+
+  it("withdraws availability if updates prevent confirmation, then recovers", async () => {
+    const c = await harness();
+    await c.repository.createPreparing(riding());
+    await c.reconcile();
+    const before = nth(await c.rows(), 0);
+    c.held.clear();
+    schedule.mockImplementation(async (request) => {
+      await c.update(() => {});
+      return request.identifier ?? "anonymous";
+    });
+    await expect(c.reconcile()).rejects.toThrow("ownership changed");
+    expect(await c.rows()).toEqual([]);
+    schedule.mockImplementation(async (request) => {
+      const id = request.identifier ?? "anonymous";
+      c.held.set(id, request);
+      return id;
+    });
+    await c.reconcile();
+    expect(await c.rows()).toEqual([before]);
+  });
+
+  it("removes a delayed platform write when another runtime stopped the trip", async () => {
+    const c = await harness();
+    await c.repository.createPreparing(riding());
+    schedule.mockImplementationOnce(async (request) => {
+      await c.repository.terminate("session-t1", "stopped", NOW);
+      await c.create().cancelSession("session-t1");
+      const id = request.identifier ?? "anonymous";
+      c.held.set(id, request);
+      return id;
+    });
+    await c.reconcile();
+    expect(c.held.size).toBe(0);
+    expect(await c.rows()).toEqual([]);
+  });
+
+  it("repairs a late write after a newer revision has already set the alarm", async () => {
+    const c = await harness();
+    await c.repository.createPreparing(riding());
+    const delayed = ARRIVAL_MS + 180_000;
+    schedule.mockImplementationOnce(async (request) => {
+      await c.shift(delayed);
+      await c.create().reconcile("session-t1");
+      const id = request.identifier ?? "anonymous";
+      c.held.set(id, request);
+      return id;
+    });
+    await c.reconcile();
+    const row = nth(await c.rows(), 0);
+    expect(row.triggerAtMs).toBe(delayed);
+    expect(c.held.get(row.alertId)?.trigger).toMatchObject({ date: new Date(delayed) });
+  });
+
+  it("does not cancel the successor's alarm after a delayed native write", async () => {
+    const c = await harness();
+    await c.repository.createPreparing(riding());
+    schedule.mockImplementationOnce(async (request) => {
+      await c.repository.terminate("session-t1", "stopped", NOW);
+      await c.repository.createPreparing({ ...riding(), sessionId: "session-t2" });
+      await c.create().reconcile("session-t2");
+      const id = request.identifier ?? "anonymous";
+      c.held.set(id, request);
+      return id;
+    });
+    await c.reconcile();
+    expect(await c.rows()).toEqual([]);
+    const current = nth(await c.repository.listScheduledAlerts("session-t2"), 0);
+    expect([...c.held.keys()]).toEqual([current.alertId]);
+  });
+
   it("replaces a delayed stop under the same ID and publishes only acknowledged availability", async () => {
     const context = await harness();
     await context.repository.createPreparing(riding());
@@ -179,7 +311,7 @@ describe("alighting alerts through the Expo scheduler", () => {
     context.held.set(first.alertId, { identifier: first.alertId, content: {}, trigger: null });
     await context.reconcile();
     expect(schedule).toHaveBeenCalledTimes(3);
-    await context.repository.replaceScheduledAlerts("session-t1", [], NOW);
+    await context.repository.replaceScheduledAlerts(riding(), [], NOW);
     await context.create().reconcile("session-t1");
     expect(schedule).toHaveBeenCalledTimes(3);
     expect(await context.rows()).toEqual([first]);

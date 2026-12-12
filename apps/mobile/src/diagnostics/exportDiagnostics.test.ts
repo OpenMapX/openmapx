@@ -1,195 +1,111 @@
-import type { DiagnosticRow } from "../storage/SessionRepository";
-import { nth } from "../testing/nth";
-import {
-  buildDiagnosticExport,
-  DIAGNOSTIC_EXPORT_SCHEMA_VERSION,
-  type ExportEnvironment,
-  type ExportPorts,
-  exportDiagnostics,
-} from "./exportDiagnostics";
+import { migrateSessionSchema } from "../storage/migrations";
+import { type DiagnosticRow, SessionRepository } from "../storage/SessionRepository";
+import { INSERT_DIAGNOSTIC } from "../storage/sql";
+import { openTestDatabase } from "../storage/testing/nodeSqliteDatabase";
+import { DiagnosticRepository } from "./DiagnosticRepository";
+import { buildDiagnosticExport } from "./exportDiagnostics";
 
-const NOW = 1_700_000_100_000;
-
-const ENVIRONMENT: ExportEnvironment = {
+const environment = {
   appVersion: "1.0.0",
-  buildNumber: "42",
-  shellProtocolMin: 1,
-  shellProtocolMax: 1,
-  platform: "ios",
-  osVersion: "18.2",
-  deviceModelBucket: "iPhone",
+  platform: "ios" as const,
+  screen: "permission-lost" as const,
 };
-
-function row(overrides: Partial<DiagnosticRow> = {}): DiagnosticRow {
-  return {
-    id: 1,
-    createdAtMs: NOW,
-    type: "location.batch",
-    fields: { accepted: 3, rejected: 1 },
-    ...overrides,
-  };
+function row(type: string, fields: Record<string, unknown>): DiagnosticRow {
+  return { id: 123456789, createdAtMs: 1_700_000_100_000, type, fields };
 }
 
-function ports(overrides: Partial<ExportPorts> = {}) {
-  const written: Array<{ name: string; contents: string }> = [];
-  const deleted: string[] = [];
-  const shared: string[] = [];
-
-  const base: ExportPorts = {
-    read: async () => [row()],
-    environment: () => ENVIRONMENT,
-    now: () => NOW,
-    randomId: () => "abc123",
-    writeTempFile: async (name, contents) => {
-      written.push({ name, contents });
-      return `file:///cache/${name}`;
-    },
-    deleteTempFile: async (uri) => {
-      deleted.push(uri);
-    },
-    share: async (uri) => {
-      shared.push(uri);
-    },
-    isSharingAvailable: async () => true,
-    ...overrides,
-  };
-
-  return { ports: base, written, deleted, shared };
-}
-
-describe("buildDiagnosticExport", () => {
-  it("carries the versions a report needs to be interpretable", () => {
-    const document = buildDiagnosticExport([row()], ENVIRONMENT, "abc123", NOW);
-
-    expect(document.schemaVersion).toBe(DIAGNOSTIC_EXPORT_SCHEMA_VERSION);
-    expect(document.environment).toEqual(ENVIRONMENT);
-    expect(document.createdAtMs).toBe(NOW);
-
-    expect(document.exportId).toBe("abc123");
-    const serialised = JSON.stringify(document);
-    for (const forbidden of [
-      "deviceId",
-      "installId",
-      "sessionId",
-      "advertisingId",
-      "udid",
-      "openmapx-navigation.db",
-      "/var/",
-      "/data/",
-      "file://",
-    ])
-      expect(serialised).not.toContain(forbidden);
+describe("native diagnostic summary", () => {
+  it("exports counters only, with no row IDs, event sequence, timestamps or raw field values", () => {
+    const rows = [
+      row("location.batch", { accepted: 0, rejected: 0, errorCode: "private legacy data" }),
+      row("location.batch", { accepted: 356, rejected: 2 }),
+      row("location.batch", { accepted: 0, rejected: 0, failed: true }),
+      row("typed.error", { scope: "command", type: "settings.open" }),
+      row("typed.error", { scope: "command" }),
+      row("typed.error", { scope: "effect", kind: "request-reroute" }),
+      row("audio.result", { result: "failed" }),
+      row("network.transition", { from: "online", to: "offline", confirmed: true }),
+    ];
+    expect(buildDiagnosticExport(rows, environment)).toEqual({
+      schemaVersion: 2,
+      appVersion: "1.0.0",
+      platform: "ios",
+      screen: "permission-lost",
+      locationBatches: { received: 2, withRejectedFixes: 1, failed: 1 },
+      audio: { spoken: 0, skipped: 0, failed: 1 },
+      offlineTransitions: 1,
+      errorsByScope: { command: 2, effect: 1 },
+    });
   });
 
-  it("drops a row whose type is no longer declared", () => {
-    const document = buildDiagnosticExport(
-      [row(), row({ id: 2, type: "route.exported", fields: { geometry: [[8.68, 50.11]] } })],
-      ENVIRONMENT,
-      "abc123",
-      NOW,
+  it("does not reveal which error occurred first", () => {
+    const rows = [
+      row("typed.error", { scope: "reroute" }),
+      row("typed.error", { scope: "effect" }),
+    ];
+    const report = JSON.stringify(buildDiagnosticExport(rows, environment));
+    expect(JSON.stringify(buildDiagnosticExport([...rows].reverse(), environment))).toBe(report);
+  });
+
+  it("filters both corrupt and obsolete SQLite data while retaining useful neighbours", async () => {
+    const database = openTestDatabase();
+    try {
+      await migrateSessionSchema(database, 1_000);
+      const repository = new SessionRepository(database);
+      const diagnostics = new DiagnosticRepository(repository);
+      await diagnostics.record("audio.result", { result: "spoken" });
+      for (const raw of ["null", "[]", "42", '"secret"', '{"result":"failed"']) {
+        await database.runAsync(INSERT_DIAGNOSTIC, [2_000, "audio.result", raw]);
+      }
+      for (const type of ["__proto__", "constructor", "retired"]) {
+        await repository.recordDiagnostic(type, { result: "failed" }, 2_000);
+      }
+      await repository.recordDiagnostic(
+        "location.batch",
+        { accepted: 50.11, rejected: "tok_secret", errorCode: "secret" },
+        2_000,
+      );
+      await repository.recordDiagnostic(
+        "network.transition",
+        { to: "offline", confirmed: "true" },
+        2_000,
+      );
+      await repository.recordDiagnostic(
+        "typed.error",
+        { scope: ["command"], droppedFieldCount: { token: "secret" } },
+        2_000,
+      );
+      await repository.recordDiagnostic("typed.error", { scope: "__proto__" }, 2_000);
+      await repository.recordDiagnostic("audio.result", { result: "constructor" }, 2_000);
+      await repository.recordDiagnostic(
+        "audio.result",
+        { result: "failed", droppedFieldCount: "secret", coords: [8.68, 50.11] },
+        2_000,
+      );
+      const report = buildDiagnosticExport(await diagnostics.list(), environment);
+      expect(report.audio).toEqual({ spoken: 1, skipped: 0, failed: 1 });
+      expect(report.errorsByScope).toEqual({});
+      expect(report.locationBatches.received).toBe(0);
+      expect(report.offlineTransitions).toBe(0);
+      expect(JSON.stringify(report)).not.toMatch(/secret|coords|8\.68|50\.11|constructor|proto/);
+    } finally {
+      await database.closeAsync();
+    }
+  });
+
+  it("does not copy arbitrary environment data or grow with the number of records", () => {
+    const rows = Array.from({ length: 5_000 }, () =>
+      row("typed.error", { scope: "location-batch" }),
     );
-
-    expect(document.events).toHaveLength(1);
-    expect(document.droppedRowCount).toBe(1);
-    expect(JSON.stringify(document)).not.toContain("50.11");
-  });
-
-  it("filters a field that a previous version stored but no longer declares", () => {
-    const document = buildDiagnosticExport(
-      [row({ fields: { accepted: 1, coords: [8.68, 50.11], token: "tok_secret" } })],
-      ENVIRONMENT,
-      "abc123",
-      NOW,
-    );
-
-    expect(document.events[0]?.fields).toEqual({ accepted: 1 });
-    const serialised = JSON.stringify(document);
-    expect(serialised).not.toContain("50.11");
-    expect(serialised).not.toContain("tok_secret");
-  });
-
-  it("keeps the record that fields were dropped", () => {
-    const document = buildDiagnosticExport(
-      [row({ fields: { accepted: 1, droppedFieldCount: 2 } })],
-      ENVIRONMENT,
-      "abc123",
-      NOW,
-    );
-
-    expect(document.events[0]?.fields).toEqual({ accepted: 1, droppedFieldCount: 2 });
-  });
-});
-
-describe("exportDiagnostics", () => {
-  it("writes a temporary file and shares it", async () => {
-    const { ports: p, written, shared, deleted } = ports();
-
-    const result = await exportDiagnostics(p);
-
-    expect(result).toEqual({ ok: true, eventCount: 1 });
-    const file = nth(written, 0);
-    expect(file.name).toBe("openmapx-diagnostics-abc123.json");
-    expect(shared).toEqual(["file:///cache/openmapx-diagnostics-abc123.json"]);
-
-    expect(deleted).toEqual(shared);
-    expect(file.contents).toContain("\n");
-    expect(JSON.parse(file.contents)).toMatchObject({
-      exportId: "abc123",
-      events: [{ type: "location.batch", fields: { accepted: 3, rejected: 1 } }],
-    });
-  });
-
-  it("deletes the temporary file after a cancelled or failed share", async () => {
-    const { ports: p, deleted } = ports({
-      share: async () => {
-        throw new Error("user cancelled");
-      },
-    });
-
-    const result = await exportDiagnostics(p);
-
-    expect(result).toEqual({ ok: false, reason: "share-failed" });
-    expect(deleted).toHaveLength(1);
-  });
-
-  it("does nothing when the platform cannot share", async () => {
-    const { ports: p, written, shared } = ports({ isSharingAvailable: async () => false });
-
-    const result = await exportDiagnostics(p);
-
-    expect(result).toEqual({ ok: false, reason: "sharing-unavailable" });
-    expect(written).toEqual([]);
-    expect(shared).toEqual([]);
-  });
-
-  it("reports a failed write without sharing anything", async () => {
-    const { ports: p, shared } = ports({
-      writeTempFile: async () => {
-        throw new Error("no space");
-      },
-    });
-
-    const result = await exportDiagnostics(p);
-
-    expect(result).toEqual({ ok: false, reason: "write-failed" });
-    expect(shared).toEqual([]);
-  });
-
-  it("uses a different identifier for every export", async () => {
-    let counter = 0;
-    const { ports: p, written } = ports({
-      randomId: () => {
-        counter += 1;
-        return `id${counter}`;
-      },
-    });
-
-    await exportDiagnostics(p);
-    await exportDiagnostics(p);
-
-    const [first, second] = [nth(written, 0), nth(written, 1)];
-    expect(first.name).not.toBe(second.name);
-    // Two exports from one device cannot be linked by their contents.
-    expect(JSON.parse(first.contents).exportId).not.toBe(JSON.parse(second.contents).exportId);
+    const report = buildDiagnosticExport(rows, {
+      appVersion: "1.2.3-secret",
+      platform: "secret",
+      screen: "secret",
+      deviceId: "secret",
+      token: "secret",
+    } as unknown as typeof environment);
+    expect(report.errorsByScope).toEqual({ "location-batch": 5_000 });
+    expect(JSON.stringify(report)).not.toMatch(/secret|deviceId|token/);
+    expect(JSON.stringify(report, null, 2).length).toBeLessThan(1_024);
   });
 });

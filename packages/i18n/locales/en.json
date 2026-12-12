@@ -3674,6 +3674,12 @@
     "errorGeneric": "Something went wrong. Your input is kept."
   },
   "mobileShell": {
+    "reviewDiagnostics": "Review diagnostics",
+    "diagnosticsExplanation": "This report shows the current screen, app version, platform and navigation event counts. It contains no locations or routes. If you share it, you choose the recipient.",
+    "shareDiagnostics": "Share report",
+    "closeDiagnostics": "Close report",
+    "diagnosticsReadError": "Could not read diagnostics. Try again.",
+    "diagnosticsShareError": "Could not open sharing. Try again.",
     "loading": "Loading OpenMapX…",
     "loadErrorTitle": "OpenMapX could not be loaded",
     "loadErrorBody": "Check your internet connection and try again.",

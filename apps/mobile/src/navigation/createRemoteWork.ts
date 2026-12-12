@@ -1,6 +1,6 @@
 import { routeFingerprint } from "@openmapx/core/navigation";
 import type { SessionRepository } from "../storage/SessionRepository";
-import type { RemoteWorkPort } from "./effects";
+import type { DiagnosticSink, RemoteWorkPort } from "./effects";
 import type { ReferenceOutcome } from "./ground/GroundReferenceService";
 import type { RerouteOutcome } from "./ground/GroundRerouteService";
 import type { RefreshOutcome, TransitRefreshService } from "./transit/TransitRefreshService";
@@ -43,7 +43,7 @@ export interface RemoteWorkDeps {
   references?: ReferenceClient;
   applyReferences?(outcome: ReferenceOutcome): Promise<void>;
   now(): number;
-  diagnostics: { record(type: string, fields: Record<string, unknown>): void };
+  diagnostics: DiagnosticSink;
   /**
    * Told about each request started, so whoever must not finish while one is
    * in flight (the background task) can wait for it.

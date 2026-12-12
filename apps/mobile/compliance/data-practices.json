@@ -369,7 +369,7 @@
       "dataType": "Bounded native diagnostic records",
       "source": "derived",
       "leavesDevice": false,
-      "purpose": "Native diagnostic components record bounded, allowlisted scalar fields locally and support deliberate export through a share sheet. There is no automatic upload path in these components. Export availability and the exact binary dependency inventory require verification.",
+      "purpose": "The local diagnostic buffer accepts only known event fields and values. Recovery screens can show a summary of the app version, platform, recovery screen and event counts. OpenMapX neither uploads the report nor writes an export file.",
       "linkedToAccount": false,
       "retention": {
         "kind": "bounded",
@@ -377,7 +377,7 @@
         "note": "The repository trims diagnostics by row count and bytes and exposes explicit clearing. A 24-hour age purge is not implemented here; the retained numeric budget is a proposal pending review."
       },
       "shared": "none",
-      "userControl": "The export component requires an explicit sharing action. Verify that the candidate exposes the intended export/clear controls and review any recipient handling separately.",
+      "userControl": "Users choose Review diagnostics and then Share report to hand the displayed text to the system share sheet. A chosen recipient may transmit or retain a copy. Review the recipient and candidate binary separately.",
       "appleLabel": {
         "collected": false,
         "category": "Diagnostics",

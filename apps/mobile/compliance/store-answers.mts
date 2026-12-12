@@ -293,9 +293,11 @@ and the server stores an account-linked handoff row. Its two-minute redemption
 window does not establish memory-only handling or an approved exemption.
 
 Local navigation processing, captured stops, alert schedules and diagnostics
-components have separate transmission boundaries. Diagnostic export can share a
-file deliberately; cookies accompany authenticated requests. Local storage alone
-does not establish that the underlying data stays on the device.
+components have separate transmission boundaries. On a recovery screen the user
+can review a summary and choose to share that text with another app. OpenMapX
+creates no export file and performs no upload. Recipient handling is separate.
+Cookies accompany authenticated requests. Local storage alone does not establish
+that the underlying data stays on the device.
 
 ## Retention, sharing and identity review
 

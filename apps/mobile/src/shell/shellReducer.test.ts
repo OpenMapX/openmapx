@@ -20,7 +20,7 @@ describe("shellReducer", () => {
     const { state } = drive([{ type: "document-load-failed", offline: false }]);
 
     expect(state).toEqual({ kind: "load-error", offline: false });
-    expect(actionsFor(state)).toEqual(["retry"]);
+    expect(actionsFor(state)).toEqual(["retry", "review-diagnostics"]);
   });
 
   it("records that a failure was caused by being offline", () => {
@@ -37,7 +37,12 @@ describe("shellReducer", () => {
     ]);
 
     expect(state).toEqual({ kind: "offline-navigating" });
-    expect(actionsFor(state)).toEqual(["retry", "open-network-settings", "end"]);
+    expect(actionsFor(state)).toEqual([
+      "retry",
+      "open-network-settings",
+      "end",
+      "review-diagnostics",
+    ]);
   });
 
   it("keeps explaining during the reload that follows the failure", () => {
@@ -113,25 +118,25 @@ describe("shellReducer", () => {
     });
   });
 
-  it("offers only settings and end after permission loss", () => {
+  it("offers settings, end and diagnostics after permission loss", () => {
     const { state, context } = drive([
       ...LOADED,
       { type: "session-started" },
       { type: "permission-lost" },
     ]);
 
-    expect(actionsFor(state)).toEqual(["open-app-settings", "end"]);
+    expect(actionsFor(state)).toEqual(["open-app-settings", "end", "review-diagnostics"]);
     // Re-prompting is the one thing this state must never do.
     expect(actionsFor(state)).not.toContain("retry");
 
     expect(context.navigating).toBe(false);
   });
 
-  it("offers resume or end after a force-stop, and nothing else", () => {
+  it("offers resume, end and diagnostics after a force-stop", () => {
     const { state } = drive([...LOADED, { type: "resume-required" }]);
 
     expect(state).toEqual({ kind: "resume-offer" });
-    expect(actionsFor(state)).toEqual(["resume", "end"]);
+    expect(actionsFor(state)).toEqual(["resume", "end", "review-diagnostics"]);
   });
 
   it("returns to the page when the user resumes", () => {

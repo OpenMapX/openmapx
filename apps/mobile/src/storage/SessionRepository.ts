@@ -338,13 +338,16 @@ export class SessionRepository {
 
   /* -------------------------------------------------------------- alerts --- */
 
-  /** Replaces a session's scheduled alerts with exactly the given set. */
+  /** Commit the native acknowledgement only to the trip revision that requested it. */
   async replaceScheduledAlerts(
-    sessionId: string,
+    { sessionId, revision }: Pick<MobileNavigationSession, "sessionId" | "revision">,
     alerts: readonly ScheduledAlertInput[],
     nowMs: number,
-  ): Promise<void> {
+  ): Promise<boolean> {
+    let committed = false;
     await this.database.withExclusiveTransactionAsync(async (tx) => {
+      const current = await tx.getFirstAsync<ActiveRow>(SELECT_ACTIVE);
+      if (current?.session_id !== sessionId || current.revision !== revision) return;
       await tx.runAsync(DELETE_SESSION_ALERTS, [sessionId]);
       for (const alert of alerts) {
         await tx.runAsync(INSERT_SCHEDULED_ALERT, [
@@ -355,7 +358,14 @@ export class SessionRepository {
           nowMs,
         ]);
       }
+      committed = true;
     });
+    return committed;
+  }
+
+  /** A contended native write leaves this trip's receipts untrustworthy. */
+  async invalidateScheduledAlerts(sessionId: string) {
+    await this.database.runAsync(DELETE_SESSION_ALERTS, [sessionId]);
   }
 
   async listScheduledAlerts(sessionId: string) {
@@ -409,12 +419,25 @@ export class SessionRepository {
       type: string;
       fields_json: string;
     }>(SELECT_DIAGNOSTICS);
-    return rows.map((row) => ({
-      id: row.id,
-      createdAtMs: row.created_at_ms,
-      type: row.type,
-      fields: JSON.parse(row.fields_json) as Record<string, unknown>,
-    }));
+    const diagnostics: DiagnosticRow[] = [];
+    for (const row of rows) {
+      // A damaged record must neither block the whole report nor cause a
+      // fallback that returns the original JSON. The exporter checks values.
+      let fields: unknown;
+      try {
+        fields = JSON.parse(row.fields_json);
+      } catch {
+        continue;
+      }
+      if (!fields || typeof fields !== "object" || Array.isArray(fields)) continue;
+      diagnostics.push({
+        id: row.id,
+        createdAtMs: row.created_at_ms,
+        type: row.type,
+        fields: fields as Record<string, unknown>,
+      });
+    }
+    return diagnostics;
   }
 
   async clearDiagnostics(): Promise<void> {

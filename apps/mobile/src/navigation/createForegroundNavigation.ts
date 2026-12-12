@@ -238,8 +238,8 @@ export async function createForegroundNavigation(
   let coordinatorRef: NavigationCoordinator | null = null;
   let repositoryRef: Awaited<ReturnType<typeof createCoordinator>>["repository"] | null = null;
   let diagnosticsRef: DiagnosticRepository | null = null;
-  const record = (type: string, fields: Record<string, unknown>) => {
-    diagnosticsRef?.recordAsync(type as DiagnosticType, fields);
+  const record = (type: DiagnosticType, fields: Record<string, unknown>) => {
+    diagnosticsRef?.recordAsync(type, fields);
   };
 
   /**
@@ -404,8 +404,7 @@ export async function createForegroundNavigation(
           // A refresh may finish after recovery paused guidance. It can update
           // journey data but only resuming tracking may arm a new request.
           if (disposed) return;
-          if (heldByRecovery) await alerts.verify(sessionId);
-          else await alerts.reconcile(sessionId);
+          await alerts.reconcile(sessionId);
         },
         cancelSession: (sessionId) => alerts.cancelSession(sessionId),
       },
@@ -444,6 +443,7 @@ export async function createForegroundNavigation(
     scheduler,
     now,
     isAvailable: () => notificationsGranted,
+    canSchedule: () => !disposed && !heldByRecovery,
   });
   const publish = createPublishPort({
     repository,
@@ -494,8 +494,7 @@ export async function createForegroundNavigation(
     recoverAlerts: async (sessionId, running) => {
       heldByRecovery = !running;
       await refreshNotificationGrant();
-      if (running) await alerts.reconcile(sessionId);
-      else await alerts.verify(sessionId);
+      await alerts.reconcile(sessionId);
     },
     isAppActive: options.isAppActive,
     now,

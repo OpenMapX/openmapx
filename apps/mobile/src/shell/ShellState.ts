@@ -9,6 +9,7 @@
  */
 
 export type ShellAction =
+  | "review-diagnostics"
   | "retry"
   | "open-network-settings"
   | "resume"
@@ -37,15 +38,14 @@ export type ShellState =
 export const SHELL_ACTIONS: Record<ShellState["kind"], readonly ShellAction[]> = {
   loading: [],
   web: [],
-  // Retrying is the only thing that can help, and it is safe: no session exists.
-  "load-error": ["retry"],
+  "load-error": ["retry", "review-diagnostics"],
   // Guidance is running, so ending it must be reachable even though the page is
   // not. Network settings help; a retry is offered because the page may recover.
-  "offline-navigating": ["retry", "open-network-settings", "end"],
-  "corrupt-session": ["dismiss"],
+  "offline-navigating": ["retry", "open-network-settings", "end", "review-diagnostics"],
+  "corrupt-session": ["dismiss", "review-diagnostics"],
   // Re-prompting is exactly what must not happen; system settings is the route.
-  "permission-lost": ["open-app-settings", "end"],
-  "resume-offer": ["resume", "end"],
+  "permission-lost": ["open-app-settings", "end", "review-diagnostics"],
+  "resume-offer": ["resume", "end", "review-diagnostics"],
   // Deliberately empty: offering a button that cannot work would be a lie.
   "fatal-config": [],
 };

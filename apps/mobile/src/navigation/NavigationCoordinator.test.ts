@@ -640,7 +640,7 @@ describe("NavigationCoordinator location batches", () => {
     await context.repository.terminate(sessionId, "stopped", NOW);
     await context.repository.createPreparing(stale as MobileNavigationSession);
     await context.repository.replaceScheduledAlerts(
-      sessionId,
+      stale,
       [{ alertId: "expired-alert", legIndex: 0, triggerAtMs: NOW + 1000 }],
       NOW,
     );
@@ -772,8 +772,10 @@ describe("NavigationCoordinator storage cleanup", () => {
       const context = await harness();
       const { sessionId } = await running(context);
       await context.coordinator.handleLocationBatch({ locations: [fix(NOW)] });
+      const current = await context.repository.loadActive(NOW);
+      if (!current) throw new Error("Missing session");
       await context.repository.replaceScheduledAlerts(
-        sessionId,
+        current,
         [{ alertId: "a1", legIndex: 0, triggerAtMs: NOW }],
         NOW,
       );
