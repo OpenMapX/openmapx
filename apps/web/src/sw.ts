@@ -14,6 +14,7 @@
 import { CACHE_STORAGE_NAMES } from "@openmapx/core/storage-keys";
 import { defaultCache } from "@serwist/next/worker";
 import {
+  CacheExpiration,
   CacheFirst,
   ExpirationPlugin,
   NetworkFirst,
@@ -126,7 +127,12 @@ function writeRecentMapDataCachePreference(enabled: boolean, clear: boolean): Pr
     if (!enabled) await caches.delete(RECENT_MAP_DATA_CACHE_PREFERENCE_CACHE);
     if (clear || !enabled) {
       await Promise.allSettled(pendingWrites);
-      await Promise.all(RECENT_MAP_DATA_CACHE_NAMES.map((name) => caches.delete(name)));
+      await Promise.all(
+        RECENT_MAP_DATA_CACHE_NAMES.flatMap((name) => [
+          caches.delete(name),
+          new CacheExpiration(name, { maxEntries: 1 }).delete(),
+        ]),
+      );
     }
     if (enabled) {
       const cache = await caches.open(RECENT_MAP_DATA_CACHE_PREFERENCE_CACHE);

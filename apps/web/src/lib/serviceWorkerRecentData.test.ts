@@ -1,5 +1,6 @@
+import "fake-indexeddb/auto";
 import { CACHE_STORAGE_NAMES } from "@openmapx/core/storage-keys";
-import { StaleWhileRevalidate } from "serwist";
+import { CacheExpiration, StaleWhileRevalidate } from "serwist";
 import { afterEach, expect, it, vi } from "vitest";
 
 const worker = vi.hoisted(() => ({
@@ -64,6 +65,12 @@ it.each([true, false])(
       "fetch",
       vi.fn(async () => new Response("network")),
     );
+    const metadata = new CacheExpiration(CACHE_STORAGE_NAMES.apiCategorySearch, {
+      maxAgeSeconds: 3600,
+    });
+    const url = request.url + "?q=private";
+    await metadata.updateTimestamp(url);
+    expect(await metadata.isURLExpired(url)).toBe(false);
     const stale = route?.handler({ request });
     await send(true);
     resolveRead(new Response("false"));
@@ -85,6 +92,7 @@ it.each([true, false])(
     expect(reply).not.toHaveBeenCalled();
     release();
     await clearing;
+    expect(await metadata.isURLExpired(url)).toBe(true);
     expect(entries.size).toBe(0);
     expect(reply).toHaveBeenCalledWith({ ok: true });
   },
