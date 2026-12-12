@@ -64,7 +64,7 @@ Scaffold a `service.json` for a new community service:
 openmapx-ext scaffold service my-data-service --out ./services/my-data-service
 ```
 
-Creates `service.json` with the id and owned-schema name substituted and `"platform": "1.0"`, version `1.0.0` and `quality: "community"` declared. Fill in the service definition, validate it as a community service, then reference it from an extension bundle. Scaffolding does not install or register the service in a running host.
+Creates `service.json` with the id substituted and `"platform": "1.0"`, version `1.0.0` and `quality: "community"` declared. If your service owns a database schema, add `ownsSchema` yourself. Fill in the service definition, validate it as a community service, then reference it from an extension bundle. Scaffolding does not install or register the service in a running host.
 
 ### lint
 

@@ -40,8 +40,9 @@ The committed reports are `packages/integration-sdk/api-report.json` and
 `packages/web-sdk/api-report.json`. They describe the exported declarations and
 deprecation metadata, and ship in the packages so the author CLI can inspect the
 installed version. If an installed SDK lacks its report, `openmapx-ext lint --strict`
-fails. Ordinary lint and `openmapx-ext build` warn that deprecation checks for
-that SDK were skipped. Uninstalled SDKs are ignored, so backend-only projects
+fails. Ordinary lint warns that deprecation checks for that SDK were skipped, and
+so does `openmapx-ext build` when it scans TypeScript or JSX sources under `src/`.
+Uninstalled SDKs are ignored, so backend-only projects
 do not need to install the web SDK.
 
 After changing any SDK export, run `pnpm api-report:generate` and inspect the
