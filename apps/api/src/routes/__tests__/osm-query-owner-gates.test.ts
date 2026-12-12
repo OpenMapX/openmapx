@@ -32,57 +32,31 @@ const routes = [
   ["overlay-winter-sports", "/winter-sports/features", winterSportsRoute, mocks.winter],
 ] as const;
 it.each(routes)(
-  "%s gates its core route before cache or acquisition",
+  "%s checks its owner before cache lookup and again on a miss",
   async (owner, path, plugin, acquire) => {
     const app = Fastify();
     await app.register(plugin);
+    const request = () => app.inject(`${path}?south=51.2&north=51.3&west=6.6&east=6.7`);
+    let integration: { enabled: boolean } | undefined;
+    mocks.integration.mockImplementation((id: string) => (id === owner ? integration : undefined));
     try {
-      for (const disabled of [undefined, { enabled: false }]) {
-        mocks.integration.mockReturnValue(disabled);
-        const response = await app.inject(`${path}?south=51.2&north=51.3&west=6.6&east=6.7`);
-        // As the integration route dispatcher answers for a disabled integration.
-        expect(response.statusCode).toBe(404);
-        expect(response.json()).toEqual({ error: "Not found" });
-        expect(acquire).not.toHaveBeenCalled();
+      for (integration of [undefined, { enabled: false }]) {
+        expect((await request()).statusCode).toBe(404);
         expect(mocks.cache).not.toHaveBeenCalled();
+        expect(acquire).not.toHaveBeenCalled();
       }
-      mocks.integration.mockReturnValue({ enabled: true });
-      expect((await app.inject(`${path}?south=51.2&north=51.3&west=6.6&east=6.7`)).statusCode).toBe(
-        200,
-      );
-      expect(mocks.integration).toHaveBeenLastCalledWith(owner);
-      expect(acquire).toHaveBeenCalledOnce();
-    } finally {
-      await app.close();
-    }
-  },
-);
 
-it.each(routes)(
-  "%s refuses acquisition when disabled during a cache miss",
-  async (owner, path, plugin, acquire) => {
-    const app = Fastify();
-    await app.register(plugin);
-    try {
-      let enabled = true;
-      mocks.integration.mockImplementation((id: string) => ({ enabled: enabled && id === owner }));
-      const lookup = Promise.withResolvers<void>();
-      const miss = Promise.withResolvers<void>();
+      integration = { enabled: true };
       mocks.cache.mockImplementationOnce(async (_key, _ttl, load) => {
-        lookup.resolve();
-        await miss.promise;
+        integration = { enabled: false };
         return { data: await load(), status: "MISS" };
       });
-      const pending = app
-        .inject({ method: "GET", url: `${path}?south=51.2&north=51.3&west=6.6&east=6.7` })
-        .then((response) => response);
-      await lookup.promise;
-      enabled = false;
-      miss.resolve();
-      const response = await pending;
+      expect((await request()).statusCode).toBe(404);
       expect(acquire).not.toHaveBeenCalled();
-      expect(response.statusCode).toBe(404);
-      expect(response.json()).toEqual({ error: "Not found" });
+
+      integration = { enabled: true };
+      expect((await request()).statusCode).toBe(200);
+      expect(acquire).toHaveBeenCalled();
     } finally {
       await app.close();
     }

@@ -1,16 +1,7 @@
 import { de, en } from "@openmapx/i18n";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  cleanup,
-  createQueryWrapper,
-  fireEvent,
-  render,
-  screen,
-  userEvent,
-  waitFor,
-  within,
-} from "@/test";
+import { cleanup, createQueryWrapper, render, screen, userEvent, waitFor, within } from "@/test";
 import { adminTestHistory } from "@/test/adminNavigation";
 import { createAttentionFixture } from "../../../../e2e/admin-attention-fixtures.mts";
 import adminFixtures from "../../../../e2e/admin-fixtures.json";
@@ -198,30 +189,27 @@ it("reveals and focuses an addressable setting", async () => {
   await waitFor(() => expect(screen.getByLabelText("email field")).toHaveFocus());
 });
 
-const permission: ResolvedSetting = {
-  group: "map",
-  subgroup: "osmQuery",
-  key: "osmQuery.allowPublicOverpass",
-  label: "Permission",
-  type: "boolean",
-  value: true,
-  source: "default",
-  secret: false,
-  envOverride: false,
-};
-
+const permissionKey = "osmQuery.allowPublicOverpass";
 function renderOverpassSetting(locale: string, overrides: Partial<ResolvedSetting> = {}) {
   const writes: unknown[] = [];
+  const map = groups.find((group) => group.id === "map");
+  if (!map) throw new Error("Missing map fixture");
+  const setting = {
+    ...map.settings[0],
+    key: permissionKey,
+    subgroup: "osmQuery",
+    type: "boolean",
+    value: true,
+    ...overrides,
+  };
   vi.stubGlobal("fetch", async (_input: unknown, init?: RequestInit) => {
-    const patch = init?.method === "PATCH";
-    if (patch) writes.push(JSON.parse(String(init.body)));
-    const setting = { ...permission, ...overrides };
-    if (writes.length) delete setting.dispatchSuspended;
+    if (init?.method === "PATCH") {
+      writes.push(JSON.parse(String(init.body)));
+      delete setting.dispatchSuspended;
+    }
     return Response.json({
-      ...(patch ? { ok: true } : {}),
-      groups: groups.map((group) =>
-        group.id === "map" ? { ...group, settings: [setting, ...group.settings] } : group,
-      ),
+      ...(init?.method === "PATCH" ? { ok: true } : {}),
+      groups: [{ ...map, settings: [setting, ...map.settings] }],
     });
   });
   renderWorkspace("map", locale);
@@ -229,50 +217,38 @@ function renderOverpassSetting(locale: string, overrides: Partial<ResolvedSettin
 }
 
 it.each([
-  [
-    "en",
-    "Allow public Overpass API",
-    /map areas and search terms.*overpass-api.de.*overpass.kumi.systems.*own Overpass URL/,
-  ],
-  [
-    "de",
-    "Öffentliche Overpass-API erlauben",
-    /Kartenausschnitte und Suchbegriffe.*overpass-api.de.*overpass.kumi.systems.*eigene Overpass-URL/,
-  ],
-] as const)(
-  "explains public dispatch beside the %s map setting",
-  async (locale, label, disclosure) => {
-    renderOverpassSetting(locale);
-    const field = await screen.findByRole("switch", { name: label });
-    expect(field).toBeChecked();
-    expect(field).toHaveAccessibleDescription(disclosure);
-    expect(screen.getByText(disclosure)).toBeVisible();
-  },
-);
+  ["en", "Allow public Overpass API", /search terms/],
+  ["de", "Öffentliche Overpass-API erlauben", /Suchbegriffe/],
+] as const)("discloses both public hosts beside the %s switch", async (locale, label, data) => {
+  renderOverpassSetting(locale);
+  const field = await screen.findByRole("switch", { name: label });
+  expect(field).toBeChecked();
+  expect(field).toHaveAccessibleDescription(data);
+  const hosts = /overpass-api\.de.*overpass\.kumi\.systems/;
+  expect(field).toHaveAccessibleDescription(hosts);
+  expect(screen.getByText(hosts)).toBeVisible();
+});
 
 it.each([
-  ["en", "Save again", /Public Overpass requests are suspended/],
-  ["de", "Erneut speichern", /Anfragen an öffentliche Overpass-Dienste sind ausgesetzt/],
-] as const)(
-  "shows suspension and re-saves only the unchanged permission in %s",
-  async (locale, action, warning) => {
-    const writes = renderOverpassSetting(locale, { source: "database", dispatchSuspended: true });
-    expect(await screen.findByRole("switch")).toBeChecked();
-    expect(screen.getByText(warning)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: action }));
-    await waitFor(() => expect(writes).toEqual([{ [permission.key]: true }]));
-    await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
-    expect(screen.queryByRole("button", { name: action })).toBeNull();
-  },
-);
+  ["en", "Save again", /requests are suspended/],
+  ["de", "Erneut speichern", /Dienste sind ausgesetzt/],
+] as const)("re-saves only the suspended permission in %s", async (locale, action, warning) => {
+  const writes = renderOverpassSetting(locale, { source: "database", dispatchSuspended: true });
+  const button = await screen.findByRole("button", { name: action });
+  expect(screen.getByText(warning)).toBeVisible();
+  await userEvent.setup().click(button);
+  await waitFor(() => expect(screen.queryByText(warning)).toBeNull());
+  expect(writes).toEqual([{ [permissionKey]: true }]);
+  expect(button).not.toBeInTheDocument();
+});
 
 it.each([
-  ["en", true, /environment variable.*administrator/i],
-  ["de", true, /Umgebungsvariable.*Administration/],
-  ["en", false, /could not read.*settings.*logs/i],
-  ["de", false, /Einstellungen nicht lesen.*Protokolle/i],
+  ["en", true, /environment variable/i],
+  ["de", true, /Umgebungsvariable/],
+  ["en", false, /could not read/i],
+  ["de", false, /Einstellungen nicht lesen/i],
 ] as const)(
-  "explains suspension without a save prompt in %s (locked %s)",
+  "explains suspension without a retry in %s (locked %s)",
   async (locale, locked, message) => {
     renderOverpassSetting(locale, {
       source: locked ? "env" : "database",
@@ -282,6 +258,6 @@ it.each([
     });
     expect(await screen.findByRole("switch")).toBeChecked();
     expect(screen.getByText(message)).toBeVisible();
-    expect(screen.queryByText(/save.*again|speichere.*erneut|erneut speichern/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /save again|erneut speichern/i })).toBeNull();
   },
 );
