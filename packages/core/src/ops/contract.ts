@@ -1717,7 +1717,7 @@ export const OPS_RESULT_SCHEMAS = {
     currentImagesBytes: z.number().int().nonnegative().safe().optional(),
     ...availableExtensionCompatibilityShape,
   }),
-  "release.clear": z.never(),
+  "release.clear": z.strictObject({ releaseId: stableIdSchema, cleared: z.literal(true) }),
   "release.status": z.strictObject({
     /** The update's record without the candidate's manifest; null when no update was recorded. */
     update: releaseUpdateStatusSchema.nullable(),

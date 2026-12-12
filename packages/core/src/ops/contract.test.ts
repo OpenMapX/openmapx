@@ -2595,10 +2595,9 @@ describe("ops contract", () => {
         .map((issue) => issue.path.join("."));
     }
 
-    it("ignores a key a later release added, at the top and inside a nested object, for every operation with a result", () => {
+    it("ignores a key a later release added, at the top and inside a nested object, for every operation", () => {
       let withNested = 0;
       for (const kind of OPS_OPERATION_KINDS) {
-        if (kind === "release.clear") continue; // Refusal only.
         const { value, nested } = withLaterKeys(OPS_RESULT_SCHEMAS[kind]);
         const expected = nested ? ["", nested.join(".")] : [""];
         if (nested) withNested += 1;
@@ -2837,8 +2836,7 @@ describe("reading what an agent of a later release sends", () => {
     }
     // The walk does find them where they are kept: the agent's own checks.
     for (const [name, schema] of Object.entries(strict)) {
-      if (name === "release.clear") expect(schema.type).toBe("never");
-      else expect(strictObjects(schema), name).toBeGreaterThan(0);
+      expect(strictObjects(schema), name).toBeGreaterThan(0);
     }
   });
 
@@ -3355,10 +3353,4 @@ describe("diagnostic checks", () => {
       checks,
     );
   });
-});
-
-it("rejects a successful pin clear from the agent", () => {
-  const result = { releaseId: "checked-release", cleared: true };
-  expect(() => parseOpsResult("release.clear", result)).toThrow();
-  expect(() => parseReceivedOpsResult("release.clear", result)).toThrow();
 });

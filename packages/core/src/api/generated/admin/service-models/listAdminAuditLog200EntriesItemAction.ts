@@ -56,6 +56,7 @@ export const ListAdminAuditLog200EntriesItemAction = {
   jobrecoveryretry: "job.recovery.retry",
   platformconfigurationsave: "platform.configuration.save",
   providerreset: "provider.reset",
+  releaseclear: "release.clear",
   safe_modeleave: "safe_mode.leave",
   serviceapply: "service.apply",
   servicebuild: "service.build",

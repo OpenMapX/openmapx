@@ -20,6 +20,7 @@ export const ExportAdminAuditLogTargetType = {
   personal_timeline_connection: "personal_timeline_connection",
   platform: "platform",
   provider: "provider",
+  release: "release",
   service: "service",
   setting: "setting",
   system: "system",

@@ -109,7 +109,7 @@ dbDescribe("retained finite maintenance requests", () => {
     await state.fixture?.stop();
     if (root) await rm(root, { recursive: true, force: true });
   });
-  const body = { serviceIds: ["motis"] };
+  const body = { expectedReleaseId: "checked-pin", confirmation: "CLEAR RELEASE PIN" };
   it.each([false, true, "cancel"] as const)(
     "validates uploaded bundle bytes through actual SDK, queued SQL job and production agent (result loss=%s)",
     async (loseImportResult) => {
@@ -764,7 +764,7 @@ dbDescribe("retained finite maintenance requests", () => {
     }
   }, 60000);
   it.each([
-    "service.image.pull",
+    "release.clear",
     "service.start",
     "service.stop",
     "service.restart",
@@ -782,21 +782,26 @@ dbDescribe("retained finite maintenance requests", () => {
     acceptedIds.push(id);
     await state.fixture.db
       .update(adminJob)
-      .set({ status: "succeeded", result: { completed: true }, finishedAt: new Date() })
+      .set({ status: "succeeded", result: { cleared: true }, finishedAt: new Date() })
       .where(eq(adminJob.id, id));
     expect(await retainMaintenanceJob(type, body, actor, key)).toBe(id);
     const [row] = await state.fixture.db.select().from(adminJob).where(eq(adminJob.id, id));
     expect(row?.status).toBe("succeeded");
-    expect(row?.result).toEqual({ completed: true });
+    expect(row?.result).toEqual({ cleared: true });
     await expect(
-      retainMaintenanceJob(type, { serviceIds: ["martin"] }, actor, key),
+      retainMaintenanceJob(type, { ...body, expectedReleaseId: "changed-pin" }, actor, key),
     ).rejects.toBeInstanceOf(MaintenanceRequestConflict);
   });
   it("allows only one changed-intent winner and scopes equal keys to the original actor", async () => {
-    const key = "competing-stage-intent-002",
+    const key = "competing-release-intent-002",
       results = await Promise.allSettled([
-        retainMaintenanceJob("service.image.pull", body, actor, key),
-        retainMaintenanceJob("service.image.pull", { serviceIds: ["martin"] }, actor, key),
+        retainMaintenanceJob("release.clear", body, actor, key),
+        retainMaintenanceJob(
+          "release.clear",
+          { ...body, expectedReleaseId: "other-pin" },
+          actor,
+          key,
+        ),
       ]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
@@ -808,13 +813,13 @@ dbDescribe("retained finite maintenance requests", () => {
       role: "admin",
     });
     for (const result of results) if (result.status === "fulfilled") acceptedIds.push(result.value);
-    const otherId = await retainMaintenanceJob("service.image.pull", body, other, key);
+    const otherId = await retainMaintenanceJob("release.clear", body, other, key);
     acceptedIds.push(otherId);
     expect(
       results.some((result) => result.status === "fulfilled" && result.value === otherId),
     ).toBe(false);
   });
-  it("refuses repeated admin pin clears without retaining a job or contacting the agent", async () => {
+  it("runs the real queued route and worker through the production agent, retaining the same job after success", async () => {
     await state.fixture.db
       .update(adminJob)
       .set({ status: "failed" })
@@ -863,7 +868,10 @@ dbDescribe("retained finite maintenance requests", () => {
     const agentUrl = await agent.listen({ host: "127.0.0.1", port: 0 });
     vi.stubEnv("OPS_AGENT_URL", agentUrl);
     vi.stubEnv("OPS_AGENT_TOKEN_FILE", tokenFile);
-    const { adminReleaseControlsRoute } = await import("../../routes/admin-release-controls");
+    const { jobRunner } = await import("../job-runner"),
+      { handleReleaseClearJob } = await import("../admin-release-controls"),
+      { adminReleaseControlsRoute } = await import("../../routes/admin-release-controls");
+    jobRunner.register("release.clear", handleReleaseClearJob);
     const api = await createAdminTestApp(adminReleaseControlsRoute, { prefix: "/api" });
     const url = await api.listen({ host: "127.0.0.1", port: 0 }),
       options = { client: createApiClient({ baseUrl: url }) };
@@ -871,26 +879,60 @@ dbDescribe("retained finite maintenance requests", () => {
       key = { "idempotency-key": "actual-clear-request-003" };
     assert.exists(pointer, "no configuration generation is applied");
     try {
-      const jobs = () =>
-        state.fixture.db.select({ id: adminJob.id }).from(adminJob).orderBy(adminJob.id);
-      const before = await jobs();
-      for (let request = 0; request < 2; request++) {
-        const refused = await clearAdminReleaseSelection(
-          { expectedReleaseId: "checked-pin", confirmation: "CLEAR RELEASE PIN" },
-          key,
-          options,
-        );
-        expect(refused.status).toBe(409);
-        expect(refused.data).toMatchObject({
-          error: expect.stringContaining("pnpm openmapx compose release --clear"),
-        });
-      }
-      expect(await jobs()).toEqual(before);
-      expect(journal.records()).toHaveLength(0);
-      expect(services.currentConfigurationGeneration(host.infraDir)).toBe(pointer);
-      expect(services.readAppliedRelease(host.infraDir)?.manifest).toEqual(manifest);
+      const accepted = await clearAdminReleaseSelection(
+        { expectedReleaseId: "checked-pin", confirmation: "CLEAR RELEASE PIN" },
+        key,
+        options,
+      );
+      expect(accepted.status).toBe(202);
+      if (accepted.status !== 202) throw Error("Clear was not accepted");
+      const id = accepted.data.jobId;
+      await vi.waitFor(
+        async () => {
+          const [row] = await state.fixture.db.select().from(adminJob).where(eq(adminJob.id, id));
+          expect(row?.status).toBe("succeeded");
+        },
+        { timeout: 20000, interval: 100 },
+      );
+      // Clearing renders the applied configuration again without the pin.
+      expect(services.readAppliedRelease(host.infraDir)).toBeNull();
+      expect(services.currentConfigurationGeneration(host.infraDir)).not.toBe(pointer);
+      expect(services.readGenerationRelease(host.infraDir, pointer)?.manifest.release).toBe(
+        "checked-pin",
+      );
+      expect(
+        journal.records().filter((row) => row.operation.kind === "release.clear"),
+      ).toHaveLength(1);
+      const duplicate = await clearAdminReleaseSelection(
+        { expectedReleaseId: "checked-pin", confirmation: "CLEAR RELEASE PIN" },
+        key,
+        options,
+      );
+      expect(duplicate.status).toBe(202);
+      expect(duplicate.data).toEqual({ ok: true, jobId: id });
+      expect(
+        journal.records().filter((row) => row.operation.kind === "release.clear"),
+      ).toHaveLength(1);
+      expect(
+        host.calls.some(
+          (args) =>
+            args[0] === "pull" ||
+            (args[0] === "image" && args[1] === "pull") ||
+            args[0] === "run" ||
+            args.includes("up") ||
+            args.includes("restart"),
+        ),
+      ).toBe(false);
     } finally {
       await api.close();
+      // The real runner schedules its final queue scan in a timer. Drain this
+      // fixture's worker before closing its disposable SQL connection.
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      const worker = jobRunner as unknown as { active: Map<string, unknown>; pumping: boolean };
+      await vi.waitFor(() => {
+        expect(worker.active.size).toBe(0);
+        expect(worker.pumping).toBe(false);
+      });
       await agent.close();
       closeControlInstallation(installation);
       state.services = [];

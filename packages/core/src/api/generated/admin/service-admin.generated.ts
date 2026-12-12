@@ -140,6 +140,7 @@ import type {
   ClearAdminCache429,
   ClearAdminCache500,
   ClearAdminCacheBody,
+  ClearAdminReleaseSelection202,
   ClearAdminReleaseSelection400,
   ClearAdminReleaseSelection401,
   ClearAdminReleaseSelection403,
@@ -148,6 +149,7 @@ import type {
   ClearAdminReleaseSelection415,
   ClearAdminReleaseSelection429,
   ClearAdminReleaseSelection500,
+  ClearAdminReleaseSelection503,
   ClearAdminReleaseSelectionBody,
   ClearAdminReleaseSelectionHeaders,
   ConvergeAdminSystem200,
@@ -8028,6 +8030,11 @@ export const getDownloadAdminDiagnosticsReportTarget = (
     options,
   );
 
+export type clearAdminReleaseSelectionResponse202 = {
+  data: ClearAdminReleaseSelection202;
+  status: 202;
+};
+
 export type clearAdminReleaseSelectionResponse400 = {
   data: ClearAdminReleaseSelection400;
   status: 400;
@@ -8067,6 +8074,15 @@ export type clearAdminReleaseSelectionResponse500 = {
   data: ClearAdminReleaseSelection500;
   status: 500;
 };
+
+export type clearAdminReleaseSelectionResponse503 = {
+  data: ClearAdminReleaseSelection503;
+  status: 503;
+};
+
+export type clearAdminReleaseSelectionResponseSuccess = clearAdminReleaseSelectionResponse202 & {
+  headers: Headers;
+};
 export type clearAdminReleaseSelectionResponseError = (
   | clearAdminReleaseSelectionResponse400
   | clearAdminReleaseSelectionResponse401
@@ -8076,11 +8092,14 @@ export type clearAdminReleaseSelectionResponseError = (
   | clearAdminReleaseSelectionResponse415
   | clearAdminReleaseSelectionResponse429
   | clearAdminReleaseSelectionResponse500
+  | clearAdminReleaseSelectionResponse503
 ) & {
   headers: Headers;
 };
 
-export type clearAdminReleaseSelectionResponse = clearAdminReleaseSelectionResponseError;
+export type clearAdminReleaseSelectionResponse =
+  | clearAdminReleaseSelectionResponseSuccess
+  | clearAdminReleaseSelectionResponseError;
 
 export const getClearAdminReleaseSelectionUrl = () => {
   return `/api/admin/system/release/clear`;

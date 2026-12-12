@@ -15,6 +15,7 @@ import {
 // added to the finite retainedMaintenanceJob handler-replay routing list.
 export type RetainedMaintenanceJobType = Extract<
   AdminJobType,
+  | "release.clear"
   | "service.image.pull"
   | "backup.prune"
   | "compose.render"

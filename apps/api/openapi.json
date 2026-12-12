@@ -47861,6 +47861,7 @@
                 "job.recovery.retry",
                 "platform.configuration.save",
                 "provider.reset",
+                "release.clear",
                 "safe_mode.leave",
                 "service.apply",
                 "service.build",
@@ -47939,6 +47940,7 @@
                 "personal_timeline_connection",
                 "platform",
                 "provider",
+                "release",
                 "service",
                 "setting",
                 "system",
@@ -48037,6 +48039,7 @@
                                   "personal_timeline_connection",
                                   "platform",
                                   "provider",
+                                  "release",
                                   "service",
                                   "setting",
                                   "system",
@@ -48105,6 +48108,7 @@
                               "job.recovery.retry",
                               "platform.configuration.save",
                               "provider.reset",
+                              "release.clear",
                               "safe_mode.leave",
                               "service.apply",
                               "service.build",
@@ -48988,6 +48992,7 @@
                 "job.recovery.retry",
                 "platform.configuration.save",
                 "provider.reset",
+                "release.clear",
                 "safe_mode.leave",
                 "service.apply",
                 "service.build",
@@ -49066,6 +49071,7 @@
                 "personal_timeline_connection",
                 "platform",
                 "provider",
+                "release",
                 "service",
                 "setting",
                 "system",
@@ -176572,6 +176578,33 @@
           }
         },
         "responses": {
+          "202": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "jobId": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "jobId"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "400": {
             "description": "Response",
             "content": {
@@ -177266,6 +177299,25 @@
                       "additionalProperties": false
                     }
                   ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }

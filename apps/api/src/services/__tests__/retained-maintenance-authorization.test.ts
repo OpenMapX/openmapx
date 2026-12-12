@@ -1,13 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { publicAdminJobPayload } from "../admin-job-failure";
 import type { JobContext } from "../job-runner";
-import {
-  assertRetainedMaintenanceJob,
-  retainedMaintenanceJob,
-} from "../retained-maintenance-authorization";
 
-const body = { serviceIds: ["motis"] };
+const effect = vi.hoisted(() => vi.fn(async () => ({ cleared: true, releaseId: "checked" })));
+vi.mock("../admin-job-ops", () => ({ executeAdminJobOperation: effect }));
+vi.mock("../administrative-configuration-writer", () => ({
+  withAdministrativeConfigurationJob: (_ctx: unknown, run: () => unknown) => run(),
+  withAdministrativeConfigurationWriter: (_ctx: unknown, run: () => unknown) => run(),
+}));
+const { handleReleaseClearJob } = await import("../admin-release-controls");
+const body = { expectedReleaseId: "checked", confirmation: "CLEAR RELEASE PIN" };
+beforeEach(() => {
+  effect.mockClear();
+});
 function context(
   request: unknown = {
     actorId: "admin-a",
@@ -17,13 +23,14 @@ function context(
 ) {
   return {
     jobId: randomUUID(),
-    jobType: "service.image.pull",
+    jobType: "release.clear",
     payload: { ...body, _maintenanceRequest: request },
     signal: new AbortController().signal,
   } as unknown as JobContext;
 }
-it("authorizes a retained image staging request", () => {
-  expect(() => assertRetainedMaintenanceJob(context())).not.toThrow();
+it("runs a queued maintenance request through its typed operation", async () => {
+  await handleReleaseClearJob(context());
+  expect(effect).toHaveBeenCalledTimes(1);
 });
 it.each([
   ["no request record", null],
@@ -32,13 +39,10 @@ it.each([
     "a malformed digest",
     { actorId: "admin-a", key: "retained-maintenance-source-key-001", digest: "x" },
   ],
-])("refuses a job with %s before any operation", (_name, request) => {
-  expect(() => assertRetainedMaintenanceJob(context(request))).toThrow();
+])("refuses a job with %s before any operation", async (_name, request) => {
+  await expect(handleReleaseClearJob(context(request))).rejects.toThrow();
+  expect(effect).not.toHaveBeenCalled();
 });
 it("omits the maintenance request record from public Activity payloads", () => {
-  expect(publicAdminJobPayload("service.image.pull", context().payload)).toEqual(body);
-});
-
-it("does not replay a release pin clear as a retained job", () => {
-  expect(retainedMaintenanceJob({ type: "release.clear", payload: context().payload })).toBe(false);
+  expect(publicAdminJobPayload("release.clear", context().payload)).toEqual(body);
 });
