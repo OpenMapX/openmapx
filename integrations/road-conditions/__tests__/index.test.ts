@@ -406,7 +406,14 @@ describe("POST /flow-along-route", () => {
   });
 
   it("returns one entry per submitted route when no provider has flow", async () => {
-    const harness = flowRouteHarness();
+    let cacheReads = 0;
+    const harness = flowRouteHarness({
+      providers: [eventsProvider("events", async () => [])],
+      withCache: async (_key, _ttl, fn) => {
+        cacheReads++;
+        return fn();
+      },
+    });
     const { body } = await harness.post({
       routes: [
         {
@@ -431,6 +438,7 @@ describe("POST /flow-along-route", () => {
         { id: "r1", spans: [] },
       ],
     });
+    expect(cacheReads).toBe(0);
   });
 
   it("drops a free-flow span and an unknown span, keeping neither on the wire", async () => {

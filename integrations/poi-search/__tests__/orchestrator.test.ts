@@ -90,6 +90,25 @@ describe("orchestrator searchByFilter", () => {
 });
 
 describe("orchestrator searchByFilter progressive relaxation", () => {
+  it.each(["shrink", "relax"])(
+    "does not start another %s attempt after the last caller leaves",
+    async (mode) => {
+      const controller = new AbortController();
+      const searchByFilter = vi.fn(async () => {
+        controller.abort();
+        if (mode === "shrink") throw new OverpassTimeoutError();
+        return [];
+      });
+      const orch = createPoiSearchOrchestrator(
+        makeCtx({ id: "test", categories: [], search: vi.fn(), searchByFilter }),
+      );
+      await expect(
+        orch.searchByFilter(filterWithRequire([WIFI]), bbox, { signal: controller.signal }),
+      ).rejects.toBe(controller.signal.reason);
+      expect(searchByFilter).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("does not relax when the strict filter already returns enough results", async () => {
     const provider = makeCountingProvider(() => 8);
     const orch = createPoiSearchOrchestrator(makeCtx(provider));

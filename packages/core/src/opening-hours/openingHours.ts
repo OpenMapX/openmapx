@@ -194,39 +194,45 @@ export function parseOpeningHours(
   if (!raw) return null;
 
   try {
-    const oh = new opening_hours(raw, buildNominatim(location));
-    const now = placeNow(location);
-    const isOpen = oh.getState(now);
-    const isUnknown = oh.getUnknown(now);
-    const comment = oh.getComment(now);
-    const nextChange = nextChangeWithin(oh, now);
-
-    // When the current state is unknown (ambiguous hours like "by appointment",
-    // cinema showtimes, etc.), don't state a definitive "Open" or "Closed"
-    if (isUnknown) {
-      return {
-        isOpen: false,
-        isUnknown: true,
-        text: comment || raw,
-        comment: comment ?? undefined,
-        isWeekStable: oh.isWeekStable(),
-      };
-    }
-
-    return {
-      isOpen,
-      // Absent when nothing changes within a year: always open, or always closed.
-      nextChange: nextChange ? describeChange(nextChange, now, isOpen) : undefined,
-      weekSchedule: buildWeekSchedule(oh, now),
-      comment: comment ?? undefined,
-      isWeekStable: oh.isWeekStable(),
-    };
+    return evaluateStatus(
+      new opening_hours(raw, buildNominatim(location)),
+      placeNow(location),
+      raw,
+    );
   } catch {
     // Unevaluable opening_hours value — malformed syntax, or a selector we
     // can't resolve here (a `PH` rule needs a country code we may not have).
     // Show the raw value rather than a definite "Closed" we can't stand behind.
     return { isOpen: false, isUnknown: true, text: raw };
   }
+}
+
+function evaluateStatus(oh: opening_hours, now: Date, raw: string): OpeningHoursStatus {
+  const isOpen = oh.getState(now);
+  const isUnknown = oh.getUnknown(now);
+  const comment = oh.getComment(now);
+  const nextChange = nextChangeWithin(oh, now);
+
+  // When the current state is unknown (ambiguous hours like "by appointment",
+  // cinema showtimes, etc.), don't state a definitive "Open" or "Closed"
+  if (isUnknown) {
+    return {
+      isOpen: false,
+      isUnknown: true,
+      text: comment || raw,
+      comment: comment ?? undefined,
+      isWeekStable: oh.isWeekStable(),
+    };
+  }
+
+  return {
+    isOpen,
+    // Absent when nothing changes within a year: always open, or always closed.
+    nextChange: nextChange ? describeChange(nextChange, now, isOpen) : undefined,
+    weekSchedule: buildWeekSchedule(oh, now),
+    comment: comment ?? undefined,
+    isWeekStable: oh.isWeekStable(),
+  };
 }
 
 /**
@@ -336,16 +342,21 @@ export function buildOpeningHoursInfo(
   location?: LocationContext,
 ): OpeningHoursInfo | undefined {
   if (!raw) return undefined;
-  const status = parseOpeningHours(raw, location);
-  let always = false;
+  let status: OpeningHoursStatus = { isOpen: false, isUnknown: true, text: raw };
   let weekBitmap = "";
   try {
     const oh = new opening_hours(raw, buildNominatim(location));
     const now = placeNow(location);
-    always = alwaysOpen(oh, now);
+    try {
+      status = evaluateStatus(oh, now, raw);
+    } catch {
+      // A failed interval or next-change calculation need not invalidate
+      // every independently evaluated hour in the forward week.
+    }
     weekBitmap = buildWeekBitmap(oh, now);
   } catch {
-    // Leave defaults — status already reflects the parse failure.
+    // Invalid schedule or missing jurisdiction. Keep the raw hours visible.
   }
-  return { status, isAlwaysOpen: always, weekBitmap };
+  // The status already checked for a change over the same one-year horizon.
+  return { status, isAlwaysOpen: status.isOpen && !status.nextChange, weekBitmap };
 }

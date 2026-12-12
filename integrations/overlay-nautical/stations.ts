@@ -333,18 +333,24 @@ export function dedupTideStations(stations: MergedTideStation[], maxKm = 0.5): M
   const sorted = [...stations].sort((a, b) => NETWORK_RANK[a.network] - NETWORK_RANK[b.network]);
   const seenIds = new Set<string>();
   const kept: MergedTideStation[] = [];
+  // A degree of latitude spans over 110 km. Any match must be in the
+  // same or an adjacent band. Longitude stays unrestricted, even at the
+  // poles and the antimeridian. Only the exact distance decides a match.
+  const bandHeight = Math.max(maxKm / 100, 0.001);
+  const bands = new Map<number, MergedTideStation[]>();
   for (const s of sorted) {
     const key = `${s.network}:${s.id}`;
     if (seenIds.has(key)) continue;
     seenIds.add(key);
-    let dropped = false;
-    for (const k of kept) {
-      if (haversineKm(s.lat, s.lng, k.lat, k.lng) <= maxKm) {
-        dropped = true;
-        break;
-      }
-    }
-    if (!dropped) kept.push(s);
+    const band = Math.floor(s.lat / bandHeight);
+    const overlaps = [band - 1, band, band + 1].some((index) =>
+      bands.get(index)?.some((k) => haversineKm(s.lat, s.lng, k.lat, k.lng) <= maxKm),
+    );
+    if (overlaps) continue;
+    kept.push(s);
+    const nearby = bands.get(band);
+    if (nearby) nearby.push(s);
+    else bands.set(band, [s]);
   }
   return kept;
 }

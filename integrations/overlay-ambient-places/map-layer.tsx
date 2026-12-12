@@ -61,7 +61,7 @@ export function AmbientPlacesLayer() {
   const matchedBasemap = useRef(new Map<string, AmbientPlace>());
   const manifest = useAmbientPublication(env.apiUrl);
   const selected = usePlaceStore((s) => s.selectedPlace);
-  const { filtered } = useActivePlaceResults(locale);
+  const { filtered } = useActivePlaceResults();
   const occupied = useMemo(
     () =>
       new Set([

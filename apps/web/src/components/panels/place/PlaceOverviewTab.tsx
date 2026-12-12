@@ -284,6 +284,57 @@ function ExpandableSection({
   );
 }
 
+// Mount inside the group so even the availability probes wait for expansion.
+// Harbors and other ungrouped places still discover their rows immediately.
+function WaterConditions({ place }: { place: Place }) {
+  const tTides = useTranslations("tides");
+  const tMarine = useTranslations("marineWeather");
+  const { data: tidesData } = useTides(place.coordinates[1], place.coordinates[0]);
+  const { data: marineData } = useMarineWeather(place.coordinates[1], place.coordinates[0]);
+  return (
+    <>
+      {/* Tides (expandable) — hidden when no tide station is within range. */}
+      {tidesData && (
+        <ExpandableSection
+          icon={<WavesIcon sx={{ fontSize: 22 }} />}
+          label={
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.primary",
+              }}
+            >
+              {tTides("section")}
+            </Typography>
+          }
+        >
+          <PlaceTidesContent data={tidesData} />
+        </ExpandableSection>
+      )}
+
+      {/* Marine weather (expandable) — hidden for inland points (204). A boat,
+        so it doesn't repeat the waves of the Tides row above it. */}
+      {marineData && (
+        <ExpandableSection
+          icon={<SailingOutlinedIcon sx={{ fontSize: 22 }} />}
+          label={
+            <Typography
+              variant="body2"
+              sx={{
+                color: "text.primary",
+              }}
+            >
+              {tMarine("section")}
+            </Typography>
+          }
+        >
+          <PlaceMarineWeatherContent data={marineData} />
+        </ExpandableSection>
+      )}
+    </>
+  );
+}
+
 export function PlaceOverviewTab({
   place,
   isLoading,
@@ -300,8 +351,6 @@ export function PlaceOverviewTab({
   const tSaved = useTranslations("saved");
   const tWeather = useTranslations("weather");
   const tSun = useTranslations("sunTimes");
-  const tTides = useTranslations("tides");
-  const tMarine = useTranslations("marineWeather");
   const tAirQuality = useTranslations("airQuality");
   const { inSheet } = useMobileSheet();
   const ohText = useOpeningHoursText();
@@ -338,13 +387,6 @@ export function PlaceOverviewTab({
   const shortCode = shortenPlusCode(plusCode);
   const city = place.city ?? null;
   const shortCodeDisplay = city ? `${shortCode} ${city}` : null;
-  // Fetch unconditionally — the route 204s for inland users (most users),
-  // which is cheap, and lets us hide the row entirely instead of rendering
-  // a "Tides" row that expands to nothing.
-  const { data: tidesData } = useTides(place.coordinates[1], place.coordinates[0]);
-  // Same shape — Open-Meteo Marine returns 204 for inland points so the row
-  // self-hides for everyone except coastal/at-sea places.
-  const { data: marineData } = useMarineWeather(place.coordinates[1], place.coordinates[0]);
   const [savedExpanded, setSavedExpanded] = useState(false);
   const [labelDialogOpen, setLabelDialogOpen] = useState(false);
   const [labelName, setLabelName] = useState("");
@@ -553,44 +595,7 @@ export function PlaceOverviewTab({
         <PlaceSunTimes lat={place.coordinates[1]} lng={place.coordinates[0]} />
       </ExpandableSection>
 
-      {/* Tides (expandable) — hidden when no NOAA tide station is within range. */}
-      {tidesData && (
-        <ExpandableSection
-          icon={<WavesIcon sx={{ fontSize: 22 }} />}
-          label={
-            <Typography
-              variant="body2"
-              sx={{
-                color: "text.primary",
-              }}
-            >
-              {tTides("section")}
-            </Typography>
-          }
-        >
-          <PlaceTidesContent data={tidesData} />
-        </ExpandableSection>
-      )}
-
-      {/* Marine weather (expandable) — hidden for inland points (204). A boat,
-        so it doesn't repeat the waves of the Tides row above it. */}
-      {marineData && (
-        <ExpandableSection
-          icon={<SailingOutlinedIcon sx={{ fontSize: 22 }} />}
-          label={
-            <Typography
-              variant="body2"
-              sx={{
-                color: "text.primary",
-              }}
-            >
-              {tMarine("section")}
-            </Typography>
-          }
-        >
-          <PlaceMarineWeatherContent data={marineData} />
-        </ExpandableSection>
-      )}
+      <WaterConditions place={place} />
     </>
   );
 

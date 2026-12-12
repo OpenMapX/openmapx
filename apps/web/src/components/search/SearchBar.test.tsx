@@ -32,6 +32,7 @@ const useGeocodingMock = vi.fn();
 const useNlpSearchMock = vi.fn();
 const useSearchSuggestionsMock = vi.fn();
 const useBrandSuggestMock = vi.fn();
+const useCountryMock = vi.fn();
 const useBrandLogoAttributionMock = vi.fn();
 const usePresetSuggestMock = vi.fn();
 const useChipTranslationsMock = vi.fn();
@@ -79,9 +80,7 @@ vi.mock("@openmapx/core", async (importOriginal) => {
     usePresetSuggest: (...a: unknown[]) => usePresetSuggestMock(...a),
     useChipTranslations: (...a: unknown[]) => useChipTranslationsMock(...a),
     useDataSources: () => useDataSourcesMock(),
-    // A focused box looks up the viewport's country to rank brand matches; no
-    // test here depends on a resolved country.
-    useCountryFromCoordinates: () => ({ data: null }),
+    useCountryFromCoordinates: (...a: unknown[]) => useCountryMock(...a),
     useLabeledPlaces: () => useLabeledPlacesMock(),
     // The mobile empty state only needs a signed-out session. Keep the real
     // Better Auth client (and its delayed browser lifecycle) out of this test.
@@ -174,6 +173,7 @@ beforeEach(() => {
   useGeocodingMock.mockReset().mockReturnValue({ data: [] });
   useNlpSearchMock.mockReset().mockReturnValue({ data: undefined, isFetching: false });
   useSearchSuggestionsMock.mockReset().mockReturnValue({ data: undefined, isFetching: false });
+  useCountryMock.mockReset().mockReturnValue({ data: null });
   useBrandSuggestMock.mockReset().mockReturnValue({ data: undefined });
   useBrandLogoAttributionMock.mockReset().mockReturnValue({ data: undefined });
   usePresetSuggestMock.mockReset().mockReturnValue({ data: undefined });
@@ -293,6 +293,71 @@ describe("SearchBar", () => {
       vi.useRealTimers();
     }
   });
+
+  it("uses a fast country answer during debounce to send one ranked brand lookup", async () => {
+    const core = await vi.importActual<typeof import("@openmapx/core")>("@openmapx/core");
+    useCountryMock.mockImplementation(core.useCountryFromCoordinates);
+    useBrandSuggestMock.mockImplementation(core.useBrandSuggest);
+    const get = vi
+      .spyOn(apiClient, "get")
+      .mockImplementation(async (path) =>
+        path === core.API_ENDPOINTS.geocodeCountry
+          ? { countryCode: "de" }
+          : new Promise<never>(() => {}),
+      );
+    vi.useFakeTimers();
+    const client = createTestQueryClient();
+    const view = renderBar([], client);
+    try {
+      act(() => useSearchStore.setState({ query: "Aldi", isFocused: true }));
+      await act(async () => vi.advanceTimersByTimeAsync(80));
+      await act(async () => vi.advanceTimersByTimeAsync(250));
+      await act(async () => vi.advanceTimersByTimeAsync(10));
+      act(() => useSearchStore.setState({ query: "A" }));
+      act(() => useSearchStore.setState({ query: "Ax" }));
+      await act(async () => vi.advanceTimersByTimeAsync(250));
+      const brands = get.mock.calls.filter(([path]) => path === core.API_ENDPOINTS.brandSuggest);
+      expect(brands.map(([, params]) => params)).toMatchObject([
+        { q: "Aldi", country: "de" },
+        { q: "Ax", country: "de" },
+      ]);
+    } finally {
+      view.unmount();
+      client.clear();
+      get.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["coordinates", "nearby"])(
+    "keeps %s searches local even after debounce",
+    async (mode) => {
+      vi.useFakeTimers();
+      try {
+        if (mode === "nearby") {
+          useCategorySearchStore.setState({
+            anchor: { id: "anchor", name: "Anchor", coordinates: [1, 1] } as Place,
+          });
+        }
+        const query = mode === "nearby" ? "pizza" : "52.52, 13.405";
+        useSearchStore.setState({ query, isFocused: true });
+        renderBar();
+        await act(async () => vi.advanceTimersByTime(600));
+        expect(screen.getAllByRole("option").length).toBeGreaterThan(0);
+        for (const hook of [
+          useAutocompleteMock,
+          useSearchSuggestionsMock,
+          usePresetSuggestMock,
+          useBrandSuggestMock,
+          useGeocodingMock,
+        ]) {
+          expect(hook.mock.calls.some(([text]) => text)).toBe(false);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("shows a shared integration and POI category only once", async () => {
     const registry = new IntegrationRegistry([

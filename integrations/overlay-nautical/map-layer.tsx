@@ -717,7 +717,7 @@ export function NauticalLayer() {
     };
   }, [mapReady, mapRef, layerVisible, showHarbors, fetchHarbors]);
 
-  // Refetch stations on viewport change + on initial layer open
+  // The URL includes the filter. One effect owns all station requests.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !layerVisible || !showTideStations) return;
@@ -728,16 +728,9 @@ export function NauticalLayer() {
     map.on("moveend", onMoveEnd);
     return () => {
       map.off("moveend", onMoveEnd);
+      stationsFetchKeyRef.current = null;
     };
   }, [mapReady, mapRef, layerVisible, showTideStations, fetchStations]);
-
-  // Refetch when the type filter changes (force-bust the cache key)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the filter is the trigger for this refetch, even though `fetchStations` also changes with it
-  useEffect(() => {
-    if (!layerVisible || !showTideStations) return;
-    stationsFetchKeyRef.current = null;
-    void fetchStations();
-  }, [tideStationFilter, layerVisible, showTideStations, fetchStations]);
 
   // Click handling — open place panel for clicked harbor
   useMapOverlayInteraction({

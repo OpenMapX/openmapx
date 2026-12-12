@@ -513,6 +513,11 @@ not add a provider reading. Do not derive dry weather, calm wind or clear skies
 from missing measurements unless the source explicitly defines absence that way.
 These rules also apply through `@openmapx/integration-sdk/weather`.
 
+POI search methods receive an optional `options.signal` for the shared search.
+Pass it to the HTTP client to stop a discarded search. The host keeps an
+acquisition alive while another caller still needs it. Keep the signal out
+of upstream request data and cache keys.
+
 The same shape holds for `registerGeocodingProvider`, `registerRoutingProvider`,
 `registerKnowledgeProvider`, `registerPhotoProvider`, and the rest. The typed
 registrars enforce the contract at compile time, so the orchestrator dispatches
