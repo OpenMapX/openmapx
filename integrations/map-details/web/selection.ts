@@ -7,7 +7,7 @@ const CELL_ZOOM = 16;
 export const MAX_CELLS = 400;
 /** Cell caches (worker and layer) hold more than one view's cells, so none in view is evicted. */
 export const CELL_CACHE_SIZE = 512;
-const FURNITURE_MIN_ZOOM = 17;
+export const FURNITURE_MIN_ZOOM = 17;
 const TREE_KINDS = new Set<ModelKind>(["broadleaf", "conifer"]);
 
 export const cellKey = (x: number, y: number) => `${x}/${y}`;
@@ -133,9 +133,14 @@ export function selectInstances(
     const [level, kind] = group.split("|") as ["near" | "far", ModelKind];
     const data = new Float32Array(list.length * INSTANCE_STRIDE);
     const cell = new Uint16Array(list.length);
+    const signalNodes =
+      kind === "signal" ? new Float32Array(list.length * 2).fill(Number.NaN) : undefined;
     list.forEach((candidate, i) => {
       const at = candidate.index * INSTANCE_STRIDE;
       data.set(candidate.set.data.subarray(at, at + INSTANCE_STRIDE), i * INSTANCE_STRIDE);
+      const nodes = candidate.set.signalNodes;
+      if (nodes && signalNodes)
+        signalNodes.set(nodes.subarray(2 * candidate.index, 2 * candidate.index + 2), 2 * i);
       let mapped = remap.get(candidate.cell);
       if (mapped === undefined) {
         mapped = cellsOut.length;
@@ -144,7 +149,7 @@ export function selectInstances(
       }
       cell[i] = mapped;
     });
-    selection[level].push({ kind, count: list.length, data, cell });
+    selection[level].push({ kind, count: list.length, data, cell, signalNodes });
   }
   return selection;
 }

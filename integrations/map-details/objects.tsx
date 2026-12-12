@@ -23,7 +23,13 @@ import { findForestSource } from "./web/basemap-source";
 import type { Instances, ModelKind } from "./web/derive/forest";
 import { LRU } from "./web/lru";
 import type { MapDetailsObjectsLayer, ObjectLighting } from "./web/objects-layer";
-import { CELL_CACHE_SIZE, cellKey, selectInstances, visibleCells } from "./web/selection";
+import {
+  CELL_CACHE_SIZE,
+  cellKey,
+  FURNITURE_MIN_ZOOM,
+  selectInstances,
+  visibleCells,
+} from "./web/selection";
 import { detectTier, TIER_BUDGETS } from "./web/tiers";
 import type { MapDetailsWorkerClient } from "./web/worker-client";
 
@@ -86,6 +92,7 @@ export function useMapDetailsObjects({
   map,
   active,
   mode = "full",
+  zoom,
   client,
   streetTemplate,
   satellite,
@@ -93,6 +100,7 @@ export function useMapDetailsObjects({
 }: {
   map: MaplibreMap | null;
   active: boolean;
+  zoom: number;
   /** `navigation`: no forests or furniture, only the street signs a driver uses. */
   mode?: "full" | "navigation";
   client: MapDetailsWorkerClient | null;
@@ -105,7 +113,7 @@ export function useMapDetailsObjects({
   const light = useSceneLight((l) => l);
   const slot = useSceneSlot();
   const navigation = mode === "navigation";
-  const objectsActive = active && !unsupported;
+  const objectsActive = active && !unsupported && (!navigation || zoom >= FURNITURE_MIN_ZOOM);
   const cells = useRef(new LRU<string, Instances[]>(CELL_CACHE_SIZE));
   const budget = useMemo(() => TIER_BUDGETS[deviceTier()], []);
 
@@ -167,6 +175,16 @@ export function useMapDetailsObjects({
   useEffect(() => {
     scene?.layer.setSatellite(satellite);
   }, [scene, satellite]);
+
+  useEffect(() => {
+    if (!scene || !objectsActive || !navigation || !streetTemplate) return;
+    const { setDrawnSignals } = useNavigationSceneStore.getState();
+    scene.layer.setSignalReporter(setDrawnSignals);
+    return () => {
+      scene.layer.setSignalReporter(undefined);
+      setDrawnSignals(new Set());
+    };
+  }, [scene, objectsActive, navigation, streetTemplate]);
 
   // Fill the cells around the view and select what to draw.
   useEffect(() => {

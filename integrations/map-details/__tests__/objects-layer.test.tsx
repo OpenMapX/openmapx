@@ -2,7 +2,7 @@ import { Color, type InstancedMesh } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { INSTANCE_STRIDE, type ModelKind } from "../web/derive/forest";
 import { EARTH_CIRCUMFERENCE_M, tileCentreLat } from "../web/derive/units";
-import type { Selection } from "../web/selection";
+import { type Selection, selectInstances } from "../web/selection";
 
 const fake = vi.hoisted(() => {
   const state = { fail: false, renderers: [] as FakeRenderer[], calls: [] as string[] };
@@ -68,6 +68,7 @@ function selection(...near: Selection["near"]): Selection {
 
 function fakeMap() {
   return {
+    getZoom: () => 17,
     getCanvas: () => ({ clientWidth: 800, clientHeight: 600 }) as HTMLCanvasElement,
     triggerRepaint: vi.fn(),
   };
@@ -204,6 +205,43 @@ describe("MapDetailsObjectsLayer", () => {
     expect(layer.drewMapped()).toBe(true);
     layer.setTerrain(CELL.key, "pending");
     expect(layer.drewMapped()).toBe(false);
+  });
+
+  it("reports selected, grounded signal nodes once after drawing and restores fallback when detached", () => {
+    const { layer, gl, map } = setup();
+    const report = vi.fn();
+    layer.setSignalReporter(report);
+    const signals = selected("signal", [
+      [10, 10, 1],
+      [SIZE / 2 + 3, SIZE / 2, 1],
+    ]);
+    const chosen = selectInstances(
+      new Map([
+        [CELL.key, [{ ...signals, signalNodes: new Float32Array([10, 10, SIZE / 2, SIZE / 2]) }]],
+      ]),
+      { lng: ORIGIN[0], lat: ORIGIN[1] },
+      { trees: 0, furniture: 1 },
+      17,
+    );
+    layer.setInstances(chosen, ORIGIN);
+    layer.setTerrain(CELL.key, "pending");
+    layer.render(gl, renderArgs());
+    expect(report.mock.calls.every(([keys]) => !keys.size)).toBe(true);
+    layer.setTerrain(CELL.key, new Float32Array(81).fill(60));
+    expect(report.mock.calls.every(([keys]) => !keys.size)).toBe(true);
+    layer.render(gl, renderArgs());
+    const centreKey = ORIGIN.map((v) => v.toFixed(5)).join(",");
+    expect(report).toHaveBeenLastCalledWith(new Set([centreKey]));
+    const count = report.mock.calls.length;
+    layer.render(gl, renderArgs());
+    expect(report).toHaveBeenCalledTimes(count);
+    layer.onRemove();
+    expect(report).toHaveBeenLastCalledWith(new Set());
+    layer.onAdd(map as never, gl);
+    layer.render(gl, renderArgs());
+    expect(report).toHaveBeenLastCalledWith(new Set([centreKey]));
+    layer.dispose();
+    expect(report).toHaveBeenLastCalledWith(new Set());
   });
 
   it("switches to the night palette with an ambient floor", () => {

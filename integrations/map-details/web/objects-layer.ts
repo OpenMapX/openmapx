@@ -4,6 +4,7 @@ import {
   instanceMatrix,
   type MercatorOrigin,
   mercatorOrigin,
+  signalCoordKey,
 } from "@openmapx/core";
 import type {
   CustomLayerInterface,
@@ -32,7 +33,7 @@ import {
   contactShadowMaterial,
   type Palette,
 } from "./models";
-import type { Selection } from "./selection";
+import { FURNITURE_MIN_ZOOM, type Selection } from "./selection";
 
 export const OBJECTS_LAYER_ID = "openmapx-map-details-objects";
 
@@ -85,6 +86,9 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
   private satellite = false;
   private palette: Palette = "day";
   private mappedDrawn = false;
+  private reportSignals?: (keys: ReadonlySet<string>) => void;
+  private signals = new Set<string>();
+  private reportedSignals: ReadonlySet<string> | undefined;
 
   constructor(private readonly options: { lighting: ObjectLighting; onUnsupported(): void }) {
     this.scene.add(this.ambient, this.sun);
@@ -108,6 +112,16 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
   /** Whether the current instances include an OpenStreetMap object (not only planted trees). */
   drewMapped(): boolean {
     return this.mappedDrawn;
+  }
+
+  setSignalReporter(report?: (keys: ReadonlySet<string>) => void): void {
+    this.reportSignals = report;
+    this.reportedSignals = undefined;
+  }
+
+  private clearSignalReport(): void {
+    if (this.reportedSignals?.size) this.reportSignals?.(new Set());
+    this.reportedSignals = undefined;
   }
 
   /** New instances around `origin` ([lng, lat]); repaints. */
@@ -213,6 +227,7 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
     for (const mesh of this.meshes.values()) mesh.count = 0;
     this.shadows.count = 0;
     this.mappedDrawn = false;
+    this.signals = new Set();
     const { selection, origin } = this;
     if (!selection || !origin) return;
     const matrix = new Float32Array(16);
@@ -227,6 +242,7 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
         1 / (EARTH_CIRCUMFERENCE_M * Math.cos((lat * Math.PI) / 180)) / origin.metersToUnits;
       return {
         size,
+        corner,
         k,
         east: (corner.x - origin.x) / origin.metersToUnits,
         north: -(corner.y - origin.y) / origin.metersToUnits,
@@ -269,6 +285,19 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
           const shade = 1 + (jitter as number);
           mesh.setColorAt(n, tint.setRGB(shade, shade, shade));
           if (mapped === 1) this.mappedDrawn = true;
+          if (set.kind === "signal" && set.signalNodes && this.reportSignals) {
+            // Match on the road node. The same node can have two kerbside poles.
+            const mx = cell.corner.x + (set.signalNodes[2 * i] as number) / cell.size / 2 ** 16;
+            const my = cell.corner.y - (set.signalNodes[2 * i + 1] as number) / cell.size / 2 ** 16;
+            if (Number.isFinite(mx) && Number.isFinite(my)) {
+              this.signals.add(
+                signalCoordKey([
+                  mx * 360 - 180,
+                  (Math.atan(Math.sinh(Math.PI * (1 - 2 * my))) * 180) / Math.PI,
+                ]),
+              );
+            }
+          }
           if (tree) shadowRows.push([px, py, pz, (crown as number) * SHADOW_PER_CROWN * cell.k]);
           n++;
         }
@@ -294,6 +323,7 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
   onAdd(map: MaplibreMap, gl: WebGL2RenderingContext): void {
     this.map = map;
     if (this.renderer?.getContext() === gl) return;
+    this.clearSignalReport();
     this.disposeRenderer();
     try {
       const renderer = new WebGLRenderer({ canvas: map.getCanvas(), context: gl });
@@ -310,20 +340,34 @@ export class MapDetailsObjectsLayer implements CustomLayerInterface {
 
   render(_gl: WebGL2RenderingContext, args: CustomRenderMethodInput): void {
     const renderer = this.renderer;
-    if (!renderer || !this.origin) return;
+    if (!renderer || !this.origin || !this.map) return;
     const projection = args.defaultProjectionData;
-    if (projection.projectionTransition >= GLOBE_TRANSITION_LIMIT) return;
+    if (projection.projectionTransition >= GLOBE_TRANSITION_LIMIT || _gl.isContextLost?.()) {
+      this.clearSignalReport();
+      return;
+    }
     this.camera.projectionMatrix.fromArray(cameraMatrix(projection.mainMatrix, this.origin));
     this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
     renderer.resetState();
     renderer.render(this.scene, this.camera);
     renderer.resetState();
+    if (!this.reportSignals) return;
+    if (this.map.getZoom() < FURNITURE_MIN_ZOOM) this.clearSignalReport();
+    else if (this.reportedSignals !== this.signals) {
+      this.reportedSignals = this.signals;
+      this.reportSignals(this.signals);
+    }
   }
 
   /** Off the map: keep the renderer for this GL context and the instances for a re-add. */
-  onRemove(): void {}
+  onRemove(): void {
+    this.map = undefined;
+    this.clearSignalReport();
+  }
 
   dispose(): void {
+    this.onRemove();
+    this.reportSignals = undefined;
     for (const mesh of this.meshes.values()) mesh.dispose();
     this.meshes.clear();
     for (const geometry of this.geometries.values()) geometry.dispose();

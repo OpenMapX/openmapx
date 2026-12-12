@@ -124,6 +124,15 @@ describe("street lamps", () => {
 });
 
 describe("traffic signals", () => {
+  it("keeps the matched road node for both offset poles", () => {
+    const [set] = streetObjects(
+      tile({ roads: [ROAD], furniture: [point({ kind: "signals" }, [100, 200])] }),
+      CELL,
+      false,
+    );
+    expect(set?.signalNodes).toEqual(new Float32Array([100, 200, 100, 200]));
+  });
+
   it("stands a pole at each carriageway edge of a mid-way signal, facing its traffic", () => {
     const poles = objects({ roads: [ROAD], furniture: [point({ kind: "signals" }, [100, 200])] });
     expect(poles).toHaveLength(2);

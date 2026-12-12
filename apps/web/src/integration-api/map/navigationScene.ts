@@ -58,28 +58,37 @@ export interface NavigationSceneState {
    * transparent there, or its 35% tint would turn the white arrow blue.
    */
   arrowSpan: { fromAlong: number; toAlong: number } | null;
-  /** Map details draw traffic signals in the scene, so the flat signal icons step aside. */
-  streetObjectsDrawn: boolean;
+  /** Road-node coordinate keys with a grounded pole in the last rendered scene. */
+  drawnSignals: ReadonlySet<string>;
   setActive(active: boolean): void;
   setHighlightSpan(span: HighlightSpan | null): void;
   setArrowSpan(span: { fromAlong: number; toAlong: number } | null): void;
-  setStreetObjectsDrawn(drawn: boolean): void;
+  setDrawnSignals(keys: ReadonlySet<string>): void;
 }
 
 export const useNavigationSceneStore = create<NavigationSceneState>((set) => ({
   active: false,
   highlightSpan: null,
   arrowSpan: null,
-  streetObjectsDrawn: false,
+  drawnSignals: new Set<string>(),
   setActive: (active) =>
     set(
       active
         ? { active }
-        : { active, highlightSpan: null, arrowSpan: null, streetObjectsDrawn: false },
+        : { active, highlightSpan: null, arrowSpan: null, drawnSignals: new Set<string>() },
     ),
   setHighlightSpan: (highlightSpan) => set({ highlightSpan }),
   setArrowSpan: (arrowSpan) => set({ arrowSpan }),
-  setStreetObjectsDrawn: (streetObjectsDrawn) => set({ streetObjectsDrawn }),
+  setDrawnSignals: (drawnSignals) =>
+    set((state) => {
+      if (!state.active) return state;
+      if (
+        state.drawnSignals.size === drawnSignals.size &&
+        [...drawnSignals].every((key) => state.drawnSignals.has(key))
+      )
+        return state;
+      return { drawnSignals };
+    }),
 }));
 
 export type SceneSlot = "scene-3d" | "area-overlays";

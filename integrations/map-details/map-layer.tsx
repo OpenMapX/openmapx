@@ -7,7 +7,6 @@ import type * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addLayerInSlot } from "@/integration-api/map/layerStack";
 import { useMap } from "@/integration-api/map/MapContext";
-import { useNavigationSceneStore } from "@/integration-api/map/navigationScene";
 import { useOfflinePackageActive } from "@/integration-api/map/offlinePackage";
 import { useSceneLight } from "@/integration-api/map/sceneLight";
 import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
@@ -174,14 +173,6 @@ export function MapDetailsLayer() {
     if (map?.getLayer(PAINT_LAYER_ID)) map.setFilter(PAINT_LAYER_ID, paintFilter);
   }, [map, paintFilter]);
 
-  // In 3D navigation the street objects draw the traffic signals, so the flat
-  // signal icons step aside — but only where street objects can draw at all.
-  const streetObjectsDrawn = active && mode === "navigation" && hasSource && zoom >= 16;
-  useEffect(() => {
-    useNavigationSceneStore.getState().setStreetObjectsDrawn(streetObjectsDrawn);
-  }, [streetObjectsDrawn]);
-  useEffect(() => () => useNavigationSceneStore.getState().setStreetObjectsDrawn(false), []);
-
   useEffect(() => {
     if (map?.getLayer(PAINT_LAYER_ID))
       map.setPaintProperty(PAINT_LAYER_ID, "fill-color", paintColour(scheme));
@@ -221,6 +212,7 @@ export function MapDetailsLayer() {
     map,
     active,
     mode,
+    zoom,
     client,
     streetTemplate: hasSource ? template : null,
     satellite,

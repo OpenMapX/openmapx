@@ -66,6 +66,7 @@ export function streetObjects(
   const toScene = ([px, py]: Pt): Pt => [px * mpu, (extent - py) * mpu];
   const inCell = ([x, y]: Pt) => x >= 0 && x < size && y >= 0 && y < size;
   const writer = new InstanceWriter();
+  const signalNodes: number[] = [];
   const place = (
     kind: ModelKind,
     at: Pt,
@@ -73,9 +74,11 @@ export function streetObjects(
     height: number,
     crown: number,
     h: number,
+    signalNode?: Pt,
   ) => {
-    if (inCell(at))
-      writer.push(kind, [at[0], at[1], heading, height, crown, Math.floor(unit(h, 7) * 4), 0, 1]);
+    if (!inCell(at)) return;
+    if (kind === "signal") signalNodes.push(...(signalNode ?? at));
+    writer.push(kind, [at[0], at[1], heading, height, crown, Math.floor(unit(h, 7) * 4), 0, 1]);
   };
 
   const roads: SceneRoad[] = (street.layers.roads ?? [])
@@ -337,6 +340,7 @@ export function streetObjects(
         SIGNAL_HEIGHT_M,
         SIGNAL_HEIGHT_M,
         h,
+        at,
       );
     if (!road.oneway && which !== "forward")
       place(
@@ -346,8 +350,12 @@ export function streetObjects(
         SIGNAL_HEIGHT_M,
         SIGNAL_HEIGHT_M,
         hash2(h, 1),
+        at,
       );
   }
 
-  return writer.finish();
+  const result = writer.finish();
+  const signals = result.find((set) => set.kind === "signal");
+  if (signals) signals.signalNodes = new Float32Array(signalNodes);
+  return result;
 }

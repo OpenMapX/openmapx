@@ -93,6 +93,7 @@ vi.mock("../web/scene", () => ({
       setLighting: vi.fn(),
       setSatellite: vi.fn(),
       setTerrain: vi.fn(),
+      setSignalReporter: vi.fn(),
       drewMapped: vi.fn(() => sceneMock.mapped),
       dispose: vi.fn(),
     };
@@ -401,11 +402,36 @@ describe("objects wiring", () => {
       expect([...kinds].sort()).toEqual(["give_way", "signal", "stop"]);
     });
 
-    it("publishes that street objects draw signals at zoom 16 and above", async () => {
+    it("keeps the flat fallback at z16.612 and hands off only after a live draw at z17", async () => {
+      fake.state.zoom = 16.612;
       enter3dNavigation();
-      render(<MapDetailsLayer />);
+      const { unmount } = render(<MapDetailsLayer />);
       await activate();
-      expect(useNavigationSceneStore.getState().streetObjectsDrawn).toBe(true);
+      const state = () => useNavigationSceneStore.getState();
+      expect(state().drawnSignals.size).toBe(0);
+      fake.state.zoom = 17;
+      act(() => fake.emit("moveend"));
+      await advance(300);
+      expect(worker.queries.length).toBeGreaterThan(0);
+      expect(state().drawnSignals.size).toBe(0);
+      const report = (sceneMock.layer.setSignalReporter as ReturnType<typeof vi.fn>).mock.calls.at(
+        -1,
+      )?.[0];
+      act(() => report(new Set(["13.41000,52.52000"])));
+      expect(state().drawnSignals.size).toBe(1);
+      fake.state.zoom = 16.99;
+      act(() => fake.emit("moveend"));
+      expect(state().drawnSignals.size).toBe(0);
+      fake.state.zoom = 17;
+      act(() => fake.emit("moveend"));
+      await advance(300);
+      expect(state().drawnSignals.size).toBe(0);
+      const next = (sceneMock.layer.setSignalReporter as ReturnType<typeof vi.fn>).mock.calls.at(
+        -1,
+      )?.[0];
+      act(() => next(new Set(["13.41000,52.52000"])));
+      unmount();
+      expect(state().drawnSignals.size).toBe(0);
     });
 
     it("navigation mode without street detail keeps buildings and landmarks", async () => {
@@ -416,7 +442,7 @@ describe("objects wiring", () => {
       // The objects scene still runs (activation does not need street detail),
       // but no street objects stand in for the flat signal icons.
       expect(sceneMock.created).toBe(1);
-      expect(useNavigationSceneStore.getState().streetObjectsDrawn).toBe(false);
+      expect(useNavigationSceneStore.getState().drawnSignals.size).toBe(0);
     });
   });
 
