@@ -18,7 +18,9 @@ OpenMapX queues verification, password-reset and email-code messages in memory.
 A successful request does not confirm delivery. If the server restarts before
 delivery, request another message. If mail still does not arrive, check spam folders and
 contact the instance operator. Account support and email delivery are managed by
-that instance.
+that instance. Operators can check the application log for the mail provider,
+error class and available status codes. The failure entry omits message content
+and recipient addresses.
 
 ## Manage sign-in and recovery
 

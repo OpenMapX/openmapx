@@ -27,6 +27,9 @@ vi.mock("../../db", () => ({
     }),
   },
 }));
+
+import { appLogger } from "../../services/app-logger.js";
+
 vi.mock("../../redis", () => ({ redis: mocks.store }));
 vi.mock("../../privacy/disclosures.js", () => ({
   recordDataDisclosureBestEffort: mocks.disclosure,
@@ -43,7 +46,10 @@ beforeEach(() => {
   vi.stubEnv("EMAILLABS_APP_KEY", "");
   vi.stubEnv("LETTERMINT_API_TOKEN", "");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
 
 const message = (to: string) => ({
   to,
@@ -108,4 +114,30 @@ it("delivers auth mail uncounted when the shared store cannot answer", async () 
   mocks.store.eval.mockRejectedValueOnce(new Error("connection refused"));
   await sendAuthMail(message("person@example.test"));
   await vi.waitFor(() => expect(mocks.smtp).toHaveBeenCalledOnce(), { timeout: 5000 });
+});
+
+it("logs only diagnostic fields for rejected authentication mail", async () => {
+  const log = vi.spyOn(appLogger, "add").mockImplementation(() => {});
+  mocks.smtp.mockRejectedValueOnce(
+    Object.assign(new Error("synthetic mail"), {
+      command: "AUTH LOGIN",
+      responseCode: 535,
+      code: "EAUTH",
+      response: "person@example.test",
+    }),
+  );
+  await sendAuthMail(message("person@example.test"));
+  await vi.waitFor(() => expect(log).toHaveBeenCalledOnce());
+  expect(log.mock.calls[0]?.[0]).toEqual({
+    level: "warn",
+    source: "mail",
+    time: expect.any(Number),
+    message: "Authentication mail delivery failed",
+    metadata: {
+      provider: "smtp",
+      errorClass: "MailDeliveryRefusedError",
+      responseCode: 535,
+      code: "EAUTH",
+    },
+  });
 });
