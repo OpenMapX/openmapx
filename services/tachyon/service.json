@@ -1,0 +1,63 @@
+{
+  "id": "tachyon",
+  "name": "Tachyon",
+  "version": "1.0.0",
+  "description": "Photon-compatible OSM geocoder. Prepare at least one country index in data/tachyon before enabling.",
+  "license": "MIT",
+  "quality": "built-in",
+  "homepage": "https://github.com/marselnenaj/tachyon",
+  "subjectData": {
+    "storesPersonalData": false,
+    "strategy": "not_personal",
+    "registrationIds": [],
+    "operatorInstructions": null
+  },
+  "container": {
+    "image": "ghcr.io/marselnenaj/tachyon",
+    "tag": "0.1.29",
+    "digest": "sha256:793a4223b1f2f142f994b7e2e0c27fa5222a5650da5e7e27d2aa2d8624f89a2a",
+    "expose": [8789],
+    "memory": "2g",
+    "restart": "unless-stopped",
+    "capDrop": ["ALL"]
+  },
+  "provides": ["geocoder"],
+  "bindMounts": [
+    {
+      "source": "@infra:data/tachyon",
+      "target": "/data",
+      "readOnly": true
+    }
+  ],
+  "exposure": {
+    "hostPorts": [
+      {
+        "container": 8789,
+        "host": 8789,
+        "bindAddress": "127.0.0.1"
+      }
+    ]
+  },
+  "ui": {
+    "category": "geocoding"
+  },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "OPENMAPX_MEMORY_MIB": {
+        "type": "integer",
+        "title": "Container memory limit (MiB)",
+        "minimum": 16,
+        "maximum": 1048576,
+        "description": "Optional Docker resource limit. Unset preserves the image manifest limit. Clear the field to restore the manifest limit."
+      },
+      "OPENMAPX_CPU_LIMIT": {
+        "type": "number",
+        "title": "Container CPU limit",
+        "minimum": 0.125,
+        "maximum": 256,
+        "description": "Optional Docker resource limit. Unset preserves the image manifest limit. Clear the field to restore the manifest limit."
+      }
+    }
+  }
+}

@@ -7,7 +7,7 @@ import {
 } from "./scrub";
 
 export const PINO_SERVICE_IDS = ["api", "data-manager"] as const;
-export const GEOCODER_SERVICE_PATTERN = /^(?:nominatim|photon|pelias.*)$/i;
+export const GEOCODER_SERVICE_PATTERN = /^(?:nominatim|photon|tachyon|pelias.*)$/i;
 const PRIVATE_SERVICE_PATTERN = /^(?:dawarich(?:-.*)?|local-ai)$/i;
 const REQUEST_LINE = new RegExp(
   String.raw`\b(?:${["GET", "POST", "PUT", "DELETE", "HEAD", "PATCH", "OPTIONS"]

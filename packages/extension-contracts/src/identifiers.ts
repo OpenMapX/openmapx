@@ -133,6 +133,7 @@ const reservedIds = new Set([
   "search-suggestions",
   "street-level-imagery-mapillary",
   "street-level-imagery-panoramax",
+  "tachyon",
   "tileserver",
   "traefik",
   "transit",

@@ -19,6 +19,7 @@ export const PRESETS: Record<string, readonly string[]> = {
   pelias: ["pelias", "pelias-pip", "pelias-placeholder", "elasticsearch"],
   nominatim: ["nominatim"],
   photon: ["photon"],
+  tachyon: ["tachyon"],
   overpass: ["overpass"],
   "regol-server": ["regol-server"],
   tiles: ["tileserver"],
