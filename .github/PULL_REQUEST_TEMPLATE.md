@@ -7,6 +7,8 @@ Keep this concise; combine or omit sections that add nothing for a small change.
 <!-- Explain the problem and what someone can do or observe after this change.
 A concrete before/after example often helps. Include relevant scope or trade-offs. -->
 
+<!-- Does this change leave any instructions inaccurate, incomplete or duplicated? Update the existing guide and remove obsolete steps. -->
+
 <!-- For changes that visibly affect the OpenMapX application UI, put real, inspected
 screenshots beside the explanation: labeled comparable before/after views for existing
 behavior, or contextual after views for a new surface. Cover affected states/viewports.

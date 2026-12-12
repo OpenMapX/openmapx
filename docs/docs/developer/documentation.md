@@ -7,6 +7,8 @@ description: Choose where a change belongs, edit a guide and verify links, examp
 
 Start with the task that changed. Find it from the [homepage](../overview/introduction.md) or search for the control, command or error. Update the existing answer and link to it from related tasks. Add a page only when the reader has a different goal or needs a separate reference.
 
+For example, the [address search guide](../guides/geocoders.md#choosing-between-photon-and-tachyon) compares Photon and Tachyon in one place. Readers can choose an engine, set it up and check where a search goes if it fails. When that behavior changes, correct the guide and remove outdated examples elsewhere in the same PR.
+
 ## Choose a home
 
 | Reader's goal                                        | Source                                                                                                      |
@@ -29,7 +31,7 @@ Write a guide for decisions the directory cannot make, such as when a fallback s
 
 ## Write for the next action
 
-Use the visible control names and sentence-case headings. Keep each paragraph on one line in Markdown. Describe the current behavior. Leave dates, past milestones and test counts out of instructions.
+Use the visible control names and sentence-case headings. Keep each paragraph on one line in Markdown. Describe what readers can do now. Cut promotional claims, repeated summaries and implementation history. Include a date or version only when it changes what the reader should do.
 
 State the required access, platform and working directory before a command. Give a complete example and explain placeholders. Put the expected result and recovery step beside the command. Warn before a step loses data or sends it elsewhere. Distinguish an optional integration from a default, and an accepted job from a finished one.
 
