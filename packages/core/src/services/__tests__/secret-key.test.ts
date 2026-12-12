@@ -1,39 +1,8 @@
 // @vitest-environment node
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { manifestPaths } from "../../../../../scripts/fixtures/shipped-manifests";
 import { assertValidSecretKey, isValidSecretKey } from "../secret-key";
-
-function repoRoot(): string {
-  let dir = dirname(fileURLToPath(import.meta.url));
-  for (let i = 0; i < 12; i++) {
-    if (existsSync(join(dir, "integrations")) && existsSync(join(dir, "services"))) return dir;
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  throw new Error("Could not locate repo root (no dir with integrations/ + services/)");
-}
-
-function manifestPaths(): string[] {
-  const root = repoRoot();
-  const out: string[] = [];
-  for (const [base, file] of [
-    ["integrations", "manifest.json"],
-    ["services", "service.json"],
-  ] as const) {
-    const baseDir = join(root, base);
-    if (!existsSync(baseDir)) continue;
-    for (const entry of readdirSync(baseDir, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name.startsWith("_") || entry.name.startsWith("."))
-        continue;
-      const p = join(baseDir, entry.name, file);
-      if (existsSync(p)) out.push(p);
-    }
-  }
-  return out;
-}
 
 function findInvalidKeys(): string[] {
   const invalid: string[] = [];

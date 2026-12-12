@@ -39,7 +39,6 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
   IntegrationDataSource,
-  IntegrationManifest,
   IntegrationStrings,
   LoadedIntegrationMeta,
 } from "@openmapx/integration-framework";
@@ -53,6 +52,7 @@ import {
   type PrivacyServiceRow,
 } from "../apps/web/src/app/(legal)/generateLegalSections.ts";
 import { parsePrivacyNotice } from "../apps/web/src/app/(legal)/privacy/privacyNotice.ts";
+import { type DiscoveredManifest, discoverIntegrationManifests } from "./integration-manifests.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -93,11 +93,8 @@ const ATTRIBUTION_COLUMNS: { key: keyof AttributionRow; label: string; field: st
   { key: "licensing", label: "License", field: "manifest dataSources[].licensing" },
 ];
 
-export interface DiscoveredIntegration {
-  id: string;
-  manifest: IntegrationManifest;
+export interface DiscoveredIntegration extends DiscoveredManifest {
   strings: IntegrationStrings;
-  dir: string;
 }
 
 /** One row that has at least one empty cell, with the columns that are blank. */
@@ -128,27 +125,6 @@ function loadStrings(dir: string): IntegrationStrings {
     }
   }
   return strings;
-}
-
-/** Discover every integration with a parseable manifest, mirroring the API host's loader. */
-function discoverIntegrations(baseDir: string): DiscoveredIntegration[] {
-  if (!existsSync(baseDir)) return [];
-  const out: DiscoveredIntegration[] = [];
-  for (const entry of readdirSync(baseDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    if (entry.name.startsWith("_")) continue; // _placeholder and friends
-    const dir = join(baseDir, entry.name);
-    const manifestPath = join(dir, "manifest.json");
-    if (!existsSync(manifestPath)) continue;
-    let manifest: IntegrationManifest;
-    try {
-      manifest = JSON.parse(readFileSync(manifestPath, "utf-8")) as IntegrationManifest;
-    } catch {
-      continue; // invalid JSON is caught by other tooling, not this check
-    }
-    out.push({ id: manifest.id ?? entry.name, manifest, strings: loadStrings(dir), dir });
-  }
-  return out;
 }
 
 /**
@@ -388,7 +364,10 @@ export interface LegalTableProblems {
 }
 
 export function collectLegalTableProblems(integrationsDir: string): LegalTableProblems {
-  const integrations = discoverIntegrations(integrationsDir);
+  const integrations = discoverIntegrationManifests(integrationsDir).map((it) => ({
+    ...it,
+    strings: loadStrings(it.dir),
+  }));
   const runtime = integrations.filter(isRuntime);
   const contributing = integrations.filter(
     (it) => !isRuntime(it) && it.manifest.dataSources?.length,

@@ -586,6 +586,23 @@ describe("openmapx-ext lint", () => {
     expect(res.skipped).toContain("tsconfig.json");
   });
 
+  it("limits SDK namespace shadowing to the declaration's scope", () => {
+    const source = project({
+      "src/backend/index.ts": [
+        'import * as sdk from "@openmapx/integration-sdk";',
+        "function local({ nested: [sdk] }) { sdk.oldHelper(); }",
+        "function hoisted() { if (ready) { var sdk = localSdk; } sdk.oldHelper(); }",
+        "{ class sdk { static oldHelper() {} } sdk.oldHelper(); }",
+        "for (const { sdk } of contexts) sdk.oldHelper();",
+        "try {} catch ({ sdk }) { sdk.oldHelper(); }",
+        "sdk.oldHelper();",
+      ].join("\n"),
+      ...sdk(TYPES, REPORT),
+    });
+    const { uses } = findDeprecatedUse({ source, files: ["src/backend/index.ts"], members: false });
+    expect(uses.map(({ line, symbol }) => [line, symbol])).toEqual([[7, "oldHelper"]]);
+  });
+
   it("checks SDK instance members when a local variable shadows a namespace import", async () => {
     const source = project({
       "tsconfig.json":

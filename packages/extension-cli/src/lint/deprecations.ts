@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import ts from "typescript";
+import { isShadowedAt, scopeOfDeclaration } from "../lexical-scope.ts";
 
 export interface Deprecation {
   since: string;
@@ -229,42 +230,6 @@ function ownerSdkForFile(fileName: string, sdks: readonly LoadedSdk[]): LoadedSd
   return null;
 }
 
-function isBlockScope(node: ts.Node): boolean {
-  return (
-    ts.isSourceFile(node) ||
-    ts.isBlock(node) ||
-    ts.isModuleBlock(node) ||
-    ts.isCaseBlock(node) ||
-    ts.isCatchClause(node) ||
-    ts.isForStatement(node) ||
-    ts.isForInStatement(node) ||
-    ts.isForOfStatement(node) ||
-    ts.isFunctionLike(node)
-  );
-}
-
-function scopeOfLocalDeclaration(declaration: ts.Node): ts.Node | undefined {
-  let node: ts.Node = declaration;
-  while (
-    ts.isBindingElement(node) ||
-    ts.isObjectBindingPattern(node) ||
-    ts.isArrayBindingPattern(node)
-  ) {
-    node = node.parent;
-  }
-  if (ts.isParameter(node)) return node.parent;
-  const functionScoped =
-    ts.isVariableDeclaration(node) &&
-    ts.isVariableDeclarationList(node.parent) &&
-    (node.parent.flags & ts.NodeFlags.BlockScoped) === 0;
-  for (let scope: ts.Node | undefined = node.parent; scope; scope = scope.parent) {
-    if (functionScoped ? ts.isFunctionLike(scope) || ts.isSourceFile(scope) : isBlockScope(scope)) {
-      return scope;
-    }
-  }
-  return undefined;
-}
-
 function collectShadowingScopes(
   sourceFile: ts.SourceFile,
   names: ReadonlySet<string>,
@@ -290,25 +255,12 @@ function collectShadowingScopes(
       ts.isIdentifier(node.name) &&
       names.has(node.name.text)
     ) {
-      add(node.name.text, scopeOfLocalDeclaration(node));
+      add(node.name.text, scopeOfDeclaration(node));
     }
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
   return shadowed;
-}
-
-function isNameShadowedAt(
-  node: ts.Node,
-  name: string,
-  shadowed: ReadonlyMap<string, ReadonlySet<ts.Node>>,
-): boolean {
-  const scopes = shadowed.get(name);
-  if (!scopes) return false;
-  for (let cur: ts.Node | undefined = node.parent; cur; cur = cur.parent) {
-    if (scopes.has(cur)) return true;
-  }
-  return false;
 }
 
 export function findDeprecatedUse(options: {
@@ -415,7 +367,7 @@ export function findDeprecatedUse(options: {
       const visitNamespace = (node: ts.Node): void => {
         if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
           const bound = namespaces.get(node.expression.text);
-          if (bound && !isNameShadowedAt(node.expression, node.expression.text, shadowed)) {
+          if (bound && !isShadowedAt(node.expression, shadowed.get(node.expression.text))) {
             const memberName = node.name.text;
             const dep = bound.sdk.report.entries[bound.subpath]?.[memberName]?.deprecated;
             if (dep) {

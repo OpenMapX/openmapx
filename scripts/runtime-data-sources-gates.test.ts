@@ -70,6 +70,16 @@ afterEach(() => {
 });
 
 describe("check-feed-ids", () => {
+  it("uses manifest ids or directory names and skips placeholders and broken manifests", () => {
+    writeManifest("first", { id: "renamed", runtimeDataSources: true });
+    writeManifest("fallback", { id: undefined, runtimeDataSources: true });
+    writeManifest("_example", { runtimeDataSources: true });
+    writeManifest("broken", { runtimeDataSources: true });
+    writeFileSync(join(root, "integrations", "broken", "manifest.json"), "{");
+    mkdirSync(join(root, "integrations", "empty"));
+    expect(runtimeDataSourceIntegrations(root)).toEqual(["fallback", "renamed"]);
+  });
+
   it("lists a runtime integration with the reason its sources are not checked", () => {
     writeManifest("runtime-probe", { runtimeDataSources: true });
     writeManifest("static-probe", {});

@@ -9,27 +9,16 @@
  *   pnpm pin:gbfs-catalog [--yes]
  */
 
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import {
   decodeGbfsCatalogLock,
   type GbfsCatalogLock,
 } from "../packages/transitous-core/src/catalog-pins";
 import { parseMobilityDataGbfsCsv } from "../packages/transitous-core/src/gbfs-catalog";
-
-/** Plain console output: maintainer scripts run from the repository root, without the CLI's packages. */
-const log = {
-  info: (message: string) => console.log(message),
-  ok: (message: string) => console.log(`✓ ${message}`),
-  warn: (message: string) => console.error(`⚠ ${message}`),
-  err: (message: string) => console.error(`✗ ${message}`),
-  dim: (message: string) => console.log(message),
-};
+import { pinLog as log, promptConfirm, resolveLockedBy } from "./pin-cli.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const MOBILITYDATA_REPO_API = "https://api.github.com/repos/MobilityData/gbfs/commits/master";
@@ -128,31 +117,6 @@ export function writeGbfsCatalogPin(
   }
 }
 
-async function promptConfirm(question: string): Promise<boolean> {
-  if (!process.stdin.isTTY) {
-    log.err("Refusing to pin non-interactively. Re-run with --yes to skip confirmation.");
-    return false;
-  }
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const answer = (await rl.question(`${question} `)).trim().toLowerCase();
-    return answer === "y" || answer === "yes";
-  } finally {
-    rl.close();
-  }
-}
-
-async function resolveLockedBy(): Promise<string> {
-  try {
-    const { stdout } = await promisify(execFile)("git", ["config", "user.email"]);
-    const email = stdout.trim();
-    if (email) return email;
-  } catch {
-    // Fall through to the environment fallback.
-  }
-  return process.env.USER ?? "unknown";
-}
-
 export async function main(argv: readonly string[]): Promise<void> {
   let candidate: Awaited<ReturnType<typeof resolveGbfsCandidate>>;
   try {
@@ -177,7 +141,7 @@ export async function main(argv: readonly string[]): Promise<void> {
     `  GBFS systems: ${[...counts.values()].reduce((sum, count) => sum + count, 0)} across ${counts.size} countries; DACH DE=${counts.get("de") ?? 0}, AT=${counts.get("at") ?? 0}, CH=${counts.get("ch") ?? 0}`,
   );
   if (!argv.includes("--yes")) {
-    const ok = await promptConfirm("Write this GBFS registry pin? [y/N]");
+    const ok = await promptConfirm("Write this GBFS registry pin? [y/N]", "pin");
     if (!ok) {
       log.info("Aborted — no pin files changed.");
       return;

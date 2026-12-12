@@ -4,40 +4,13 @@
 // on the admin **Credentials** tab; everything else renders on **Config**. A
 // credential field missing the marker leaks into the Config form (plaintext) and
 // never appears under Credentials — the exact bug this test prevents.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
-function repoRoot(): string {
-  let dir = dirname(fileURLToPath(import.meta.url));
-  for (let i = 0; i < 12; i++) {
-    if (existsSync(join(dir, "integrations")) && existsSync(join(dir, "services"))) return dir;
-    const parent = dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  throw new Error("Could not locate repo root (no dir with integrations/ + services/)");
-}
-
-function manifestPaths(): string[] {
-  const root = repoRoot();
-  const out: string[] = [];
-  for (const [base, file] of [
-    ["integrations", "manifest.json"],
-    ["services", "service.json"],
-  ] as const) {
-    const baseDir = join(root, base);
-    if (!existsSync(baseDir)) continue;
-    for (const entry of readdirSync(baseDir, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name.startsWith("_") || entry.name.startsWith("."))
-        continue;
-      const p = join(baseDir, entry.name, file);
-      if (existsSync(p)) out.push(p);
-    }
-  }
-  return out;
-}
+import {
+  manifestPaths,
+  repositoryRoot,
+} from "../../../../../scripts/fixtures/shipped-manifests.js";
 
 interface FieldDef {
   format?: string;
@@ -81,6 +54,11 @@ describe("configSchema credential classification", () => {
   });
 
   it("actually scans manifests (guards against a broken path)", () => {
-    expect(manifestPaths().length).toBeGreaterThan(20);
+    const paths = manifestPaths();
+    expect(paths.length).toBeGreaterThan(20);
+    expect(paths).toContain(join(repositoryRoot, "services", "postgis", "service.json"));
+    expect(paths).toContain(
+      join(repositoryRoot, "integrations", "live-transit-db-ris", "manifest.json"),
+    );
   });
 });

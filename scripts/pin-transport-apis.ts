@@ -8,21 +8,10 @@
  *   pnpm pin:transport-apis [--yes] [--branch <name>]
  */
 
-import { execFile } from "node:child_process";
 import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
-
-/** Plain console output: maintainer scripts run from the repository root, without the CLI's packages. */
-const log = {
-  info: (message: string) => console.log(message),
-  ok: (message: string) => console.log(`✓ ${message}`),
-  warn: (message: string) => console.error(`⚠ ${message}`),
-  err: (message: string) => console.error(`✗ ${message}`),
-  dim: (message: string) => console.log(message),
-};
+import { pinLog as log, promptConfirm, resolveLockedBy } from "./pin-cli.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -404,31 +393,6 @@ export async function resolveTransportApisCandidate(
   };
 }
 
-async function promptConfirm(question: string): Promise<boolean> {
-  if (!process.stdin.isTTY) {
-    log.err("Refusing to bump non-interactively. Re-run with --yes to skip confirmation.");
-    return false;
-  }
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const answer = (await rl.question(`${question} `)).trim().toLowerCase();
-    return answer === "y" || answer === "yes";
-  } finally {
-    rl.close();
-  }
-}
-
-async function resolveLockedBy(): Promise<string> {
-  try {
-    const { stdout } = await promisify(execFile)("git", ["config", "user.email"]);
-    const email = stdout.trim();
-    if (email) return email;
-  } catch {
-    // Fall through to the environment fallback.
-  }
-  return process.env.USER ?? "unknown";
-}
-
 function readExistingLock(repoRoot: string): TransportApisLock | null {
   const lockPath = join(repoRoot, "infra", "docker", "transport-apis.lock.json");
   if (!existsSync(lockPath)) return null;
@@ -519,7 +483,7 @@ export async function main(argv: readonly string[]): Promise<void> {
 
   printCandidateSummary(candidate, existing);
   if (!yes) {
-    const ok = await promptConfirm("Write this transport-apis pin? [y/N]");
+    const ok = await promptConfirm("Write this transport-apis pin? [y/N]", "bump");
     if (!ok) {
       log.info("Aborted — no pin files changed.");
       return;

@@ -1,47 +1,15 @@
-import type { EvChargeStop } from "@openmapx/core";
 import { act, render } from "@testing-library/react";
 import type { MapGeoJSONFeature } from "maplibre-gl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { INTERACTIVE_LAYER_IDS } from "@/integration-api/map/interactiveLayers";
-import { createFakeMap, nth } from "@/test";
+import { nth } from "@/test";
+import {
+  alternativeClick,
+  createChargeStop,
+  createRouteLayerFixture,
+} from "./RouteLayer.test-support";
 
-const fake = createFakeMap({
-  styleLoaded: true,
-  project: (coordinate) => ({
-    x: 100 + (coordinate[0] - 8) * 20000,
-    y: 100 + (coordinate[1] - 50) * 20000,
-  }),
-  baseLayers: [{ id: "place-labels", type: "symbol" }],
-});
-
-const drawn = {
-  routes: [
-    {
-      geometry: [
-        [8, 50],
-        [8, 50.02],
-      ],
-      distance: 2000,
-      duration: 100,
-      contributors: [{ sourceId: "a", name: "A", attributionText: "A notice" }],
-    },
-    {
-      geometry: [
-        [8, 50],
-        [8.02, 50],
-      ],
-      distance: 2000,
-      duration: 120,
-      contributors: [{ sourceId: "b", name: "B", attributionText: "B notice" }],
-    },
-  ],
-  activeRouteIndex: 0,
-  provider: "routing-valhalla",
-  mode: "driving",
-  isEvMode: false,
-  evStops: [] as EvChargeStop[],
-  navigating: false,
-};
+const { fake, drawn } = createRouteLayerFixture();
 const activateRoute = vi.hoisted(() => vi.fn());
 const openCharger = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/openChargerPlace", () => ({
@@ -74,20 +42,8 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, string>) =>
     values?.difference ?? values?.duration ?? key,
 }));
-vi.mock("maplibre-gl", () => ({
-  Marker: class {
-    constructor(private options: { element: HTMLElement }) {}
-    setLngLat() {
-      return this;
-    }
-    addTo() {
-      fake.map.getCanvasContainer().append(this.options.element);
-      return this;
-    }
-    remove() {
-      this.options.element.remove();
-    }
-  },
+vi.mock("maplibre-gl", async () => ({
+  Marker: (await import("./RouteLayer.test-support")).routeMarker(),
 }));
 vi.mock("@/integration-api/overlay/useMapAttributions", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -114,40 +70,6 @@ vi.mock("@openmapx/core", async (importOriginal) => ({
 }));
 
 import { RouteLayer } from "./RouteLayer";
-
-const position = { sourceId: "position", name: "Pin position" };
-const status = { sourceId: "status", name: "Pin status" };
-const hidden = { sourceId: "model", name: "Hidden model" };
-const stop: EvChargeStop = {
-  station: {
-    id: "charger",
-    name: "Charger",
-    coordinates: [8, 50],
-    contributors: [position],
-    fieldContributors: { id: [position], name: [position], coordinates: [position] },
-  },
-  connector: "ccs2",
-  powerKw: 150,
-  arriveSocPct: 20,
-  departSocPct: 80,
-  chargeSeconds: 100,
-  addedKwh: 40,
-  availability: { available: 1, total: 1 },
-  attributions: [],
-  contributors: [position, status, hidden],
-  fieldContributors: {
-    "station.coordinates": [position],
-    availability: [status],
-    chargeSeconds: [hidden],
-  },
-};
-
-const altClick = () => ({
-  point: { x: 100, y: 100 },
-  lngLat: { lng: 8.01, lat: 50 },
-  originalEvent: new MouseEvent("click"),
-  features: [{ properties: { routeIndex: 1 } }],
-});
 
 // Mirrors MapCanvas: the map is assigned after async work, then readiness
 // is published, which re-renders every useMap() consumer.
@@ -193,7 +115,7 @@ describe("RouteLayer map click binding", () => {
       const bound = calls("on", "click", "route-alt-line");
       expect(bound).toHaveLength(1);
       const { handler } = nth(bound, 0);
-      act(() => handler(altClick()));
+      act(() => handler(alternativeClick()));
       expect(activateRoute).toHaveBeenCalledWith(1);
       view.unmount();
       expect(calls("off", "click", "route-alt-line").some((c) => c.handler === handler)).toBe(true);
@@ -204,7 +126,7 @@ describe("RouteLayer map click binding", () => {
 
   it("binds the EV charge-stop pin handlers once the map becomes ready", async () => {
     drawn.isEvMode = true;
-    drawn.evStops = [stop];
+    drawn.evStops = [createChargeStop()];
     const view = render(<RouteLayer />);
     try {
       await act(async () => {});
@@ -243,16 +165,16 @@ describe("RouteLayer map click binding", () => {
 
   it("an alternative still selects after registering itself, but yields to an EV pin drawn over it", async () => {
     drawn.isEvMode = true;
-    drawn.evStops = [stop];
+    drawn.evStops = [createChargeStop()];
     const view = render(<RouteLayer />);
     try {
       await makeMapReady(view);
       const { handler } = nth(calls("on", "click", "route-alt-line"), 0);
-      act(() => handler(altClick()));
+      act(() => handler(alternativeClick()));
       expect(activateRoute).toHaveBeenCalledWith(1);
       activateRoute.mockClear();
       showEvStopUnderPointer();
-      act(() => handler(altClick()));
+      act(() => handler(alternativeClick()));
       expect(activateRoute).not.toHaveBeenCalled();
     } finally {
       view.unmount();

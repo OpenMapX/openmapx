@@ -16,11 +16,11 @@
  *
  * Run on demand with `pnpm check-feed-ids`.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { feedIdSchema } from "@openmapx/core/feed-id";
-import type { IntegrationManifest } from "@openmapx/integration-framework";
+import { discoverIntegrationManifests } from "./integration-manifests.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const INTEGRATIONS_DIR = join(REPO_ROOT, "integrations");
@@ -29,35 +29,9 @@ const LOCALES = ["en", "de"] as const;
 /** Integrations whose manifest/strings alignment we re-assert here. */
 const STRINGS_ALIGNED_INTEGRATIONS = ["fuel"] as const;
 
-interface DiscoveredIntegration {
-  id: string;
-  manifest: IntegrationManifest;
-  dir: string;
-}
-
-function discoverIntegrations(baseDir: string): DiscoveredIntegration[] {
-  if (!existsSync(baseDir)) return [];
-  const out: DiscoveredIntegration[] = [];
-  for (const entry of readdirSync(baseDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    if (entry.name.startsWith("_")) continue;
-    const dir = join(baseDir, entry.name);
-    const manifestPath = join(dir, "manifest.json");
-    if (!existsSync(manifestPath)) continue;
-    let manifest: IntegrationManifest;
-    try {
-      manifest = JSON.parse(readFileSync(manifestPath, "utf-8")) as IntegrationManifest;
-    } catch {
-      continue; // invalid JSON is caught by other tooling, not this check
-    }
-    out.push({ id: manifest.id ?? entry.name, manifest, dir });
-  }
-  return out;
-}
-
 /** Ids of the integrations under `repoRoot` that supply their sources at runtime. */
 export function runtimeDataSourceIntegrations(repoRoot: string): string[] {
-  return discoverIntegrations(join(repoRoot, "integrations"))
+  return discoverIntegrationManifests(join(repoRoot, "integrations"))
     .filter((it) => it.manifest.runtimeDataSources === true)
     .map((it) => it.id)
     .sort();
@@ -83,7 +57,7 @@ function loadDataSourceStringKeys(dir: string, locale: string): Set<string> | un
 export function collectFeedIdViolations(repoRoot: string): string[] {
   const violations: string[] = [];
   const integrationsDir = join(repoRoot, "integrations");
-  const integrations = discoverIntegrations(integrationsDir);
+  const integrations = discoverIntegrationManifests(integrationsDir);
   const byId = new Map(integrations.map((it) => [it.id, it]));
 
   // Check 1: every manifest sourceId is a valid feed id.
@@ -139,7 +113,7 @@ function main(): void {
   }
 
   if (violations.length === 0) {
-    const integrations = discoverIntegrations(INTEGRATIONS_DIR);
+    const integrations = discoverIntegrationManifests(INTEGRATIONS_DIR);
     const manifestSourceIdCount = integrations.reduce(
       (sum, it) => sum + (it.manifest.dataSources?.length ?? 0),
       0,

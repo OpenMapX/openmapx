@@ -248,6 +248,20 @@ Candidate code never executes in the privileged metadata workflow. Code pushes a
 base retargets still validate code; no protection or bypass changes are needed.
 Main's obsolete validation can be superseded independently of atomic publication.
 
+When replacing a workflow, trace the old implementation through runtime registration,
+tests, manifests, operator documentation and translations. Move regression coverage to
+the active composition before removing the old path. Run `pnpm check-dead-code` on a
+frozen installation for the existing dependency and service checks.
+
+For a broader, advisory review, run `pnpm report-production-usage`. This asks Knip
+for internal exports and types outside its production graph and highlights unreachable
+files with a matching test filename. Matching names alone cannot prove that the test
+imports that file or that the file is obsolete. Check the source, public and native
+consumers, runtime discovery and operator entry points before removal. Register
+real deployment roots in `knip.jsonc` with the production suffix. Keep test-only
+tools out of that graph. Compare translation warnings on the same base and head.
+Dotted metadata keys are hints and do not participate in the missing-key gate.
+
 The duplicate-code audit reports new clone regions against each PR's base commit
 in the workflow summary, with detailed reports attached as an artifact. PR reports
 are advisory and do not block merging; the full weekly audit remains enabled.

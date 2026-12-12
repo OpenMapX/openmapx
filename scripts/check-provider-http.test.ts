@@ -50,6 +50,15 @@ describe("raw fetch", () => {
     expect(lines('import type { fetch } from "undici";\nfetch(url);', "raw-fetch")).toEqual([2]);
   });
 
+  it("honors a value import named fetch without hiding explicit global calls", () => {
+    const source = [
+      'import { send as fetch } from "./client";',
+      "fetch(url);",
+      "globalThis.fetch(url);",
+    ].join("\n");
+    expect(lines(source, "raw-fetch")).toEqual([3]);
+  });
+
   it("finds literal HTTP builtins loaded through process", () => {
     const source = [
       'process.getBuiltinModule("node:https");',
