@@ -2,7 +2,7 @@ import { isBuiltin } from "node:module";
 import { type Node, parse } from "acorn";
 
 import zodPackage from "zod/package.json" with { type: "json" };
-import * as locales from "zod/v4/locales";
+import localeFiles from "./zod-locale-files.json" with { type: "json" };
 
 const SDK_PACKAGE = "@openmapx/integration-sdk";
 
@@ -17,19 +17,15 @@ export function integrationSdkSpecifiers(
   );
 }
 
-// The CLI bundles Zod, so derive the same entries without relying on a
-// node_modules directory at runtime. Locale aliases like ptBR name pt-BR.js.
+// Zod exports locales through a wildcard. Bundle the filenames so the standalone
+// CLI needs neither the locale implementations nor a runtime Zod installation.
 const zodSpecifiers = new Set(
   Object.keys(zodPackage.exports)
     .filter((key) => !key.includes("*"))
     .map((key) => `zod${key.slice(1)}`),
 );
 if ("./v4/locales/*" in zodPackage.exports) {
-  for (const locale of ["index", ...Object.keys(locales)]) {
-    const file = locale.replace(/([A-Z]{2})$/, "-$1");
-    zodSpecifiers.add(`zod/v4/locales/${file}.js`);
-    zodSpecifiers.add(`zod/v4/locales/${file}.cjs`);
-  }
+  for (const file of localeFiles) zodSpecifiers.add(`zod/v4/locales/${file}`);
 }
 
 export function isAllowedSpecifier(specifier: string, sdkSpecifiers: ReadonlySet<string>): boolean {
