@@ -565,8 +565,8 @@ it("every Overpass-using integration declares both public sources", () => {
         expect(strings.dataSources?.[source], `${id}/${locale}/${source}`).toMatchObject({
           purpose: expect.stringContaining(
             locale === "en"
-              ? "Used only when no self-hosted OSM query engine is enabled"
-              : "Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist",
+              ? "Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer."
+              : "Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
           ),
           dataSent: expect.stringMatching(/\S/),
           dataReceived: expect.stringMatching(/\S/),

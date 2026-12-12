@@ -3,12 +3,12 @@
   "description": "Vorwarts-/Ruckwarts-Geocodierung und Autovervollstandigung",
   "dataSources": {
     "overpass": {
-      "purpose": "Abgleich einer Station oder eines Ortes aus einer anderen Datenquelle mit dem passenden OpenStreetMap-Element und Auflisten der Stadtteile einer Stadt in den Ortsdetails. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
+      "purpose": "Abgleich einer Station oder eines Ortes aus einer anderen Datenquelle mit dem passenden OpenStreetMap-Element und Auflisten der Stadtteile einer Stadt in den Ortsdetails. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
       "dataSent": "Overpass-QL-Abfragen mit OSM-Tag-Filtern und einem Begrenzungsrahmen von etwa 440 m um den Ort oder dem Begrenzungsrahmen der in den Ortsdetails gezeigten Stadt. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Knoten, -Wege und -Relationen mit Namen, Tags und Koordinaten"
     },
     "overpass-kumi": {
-      "purpose": "Overpass-Mirror als Fallback bei Ratenbegrenzung (Kumi Systems e.U., Österreich) für den Ortsabgleich und die Stadtteile; wird nur gefragt, wenn overpass-api.de ratenbegrenzt oder nicht verfügbar ist. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
+      "purpose": "Overpass-Mirror (Kumi Systems e.U., Österreich) für den Ortsabgleich und die Stadtteile. Standardmäßig wird dieser Mirror angefragt, wenn overpass-api.de ratenbegrenzt oder nicht verfügbar ist. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
       "dataSent": "Overpass-QL-Abfragen mit OSM-Tag-Filtern und einem Begrenzungsrahmen von etwa 440 m um den Ort oder dem Begrenzungsrahmen der in den Ortsdetails gezeigten Stadt. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Knoten, -Wege und -Relationen mit Namen, Tags und Koordinaten"
     }

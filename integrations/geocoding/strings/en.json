@@ -3,12 +3,12 @@
   "description": "Forward/reverse geocoding and autocomplete",
   "dataSources": {
     "overpass": {
-      "purpose": "Matching a station or place from another data source to its OpenStreetMap element, and listing a city's neighbourhoods in the place panel. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "purpose": "Matching a station or place from another data source to its OpenStreetMap element, and listing a city's neighbourhoods in the place panel. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "Overpass QL queries with OSM tag filters and a bounding box of about 440 m around the location, or the bounding box of the city shown in the place panel. Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "OSM nodes, ways and relations with names, tags and coordinates"
     },
     "overpass-kumi": {
-      "purpose": "Rate-limit fallback Overpass mirror (Kumi Systems e.U., Austria) for place matching and neighbourhoods, asked only when overpass-api.de is rate-limited or unavailable. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "purpose": "Overpass mirror (Kumi Systems e.U., Austria) for place matching and neighbourhoods. By default, this mirror is used when overpass-api.de is rate-limited or unavailable. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "Overpass QL queries with OSM tag filters and a bounding box of about 440 m around the location, or the bounding box of the city shown in the place panel. Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "OSM nodes, ways and relations with names, tags and coordinates"
     }

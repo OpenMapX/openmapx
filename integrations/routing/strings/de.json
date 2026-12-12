@@ -3,12 +3,12 @@
   "description": "Punkt-zu-Punkt-Routenplanung und Wegbeschreibungen",
   "dataSources": {
     "overpass": {
-      "purpose": "OpenStreetMap-Straßen- und Ortsdaten für die Navigation: Annäherungswarnungen (Blitzer, Stopp- und Vorfahrtsschilder, Überwege), Spurführung an Autobahnknoten und Orientierungspunkte in Sprachansagen. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
+      "purpose": "OpenStreetMap-Straßen- und Ortsdaten für die Navigation: Annäherungswarnungen (Blitzer, Stopp- und Vorfahrtsschilder, Überwege), Spurführung an Autobahnknoten und Orientierungspunkte in Sprachansagen. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
       "dataSent": "Aus der Route gebildete Overpass-QL-Abfragen: Begrenzungsrahmen entlang der Route für Warnungen, kurze Routenabschnitte an Autobahn-Entscheidungspunkten für die Spurführung und Manöverpunkte für Orientierungspunkte. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Knoten und -Wege mit Tags und Koordinaten (Verkehrszeichen, Überwege, Spur-Tags, Tankstellen, Gotteshäuser, Apotheken, Supermärkte, Fast-Food-Marken)"
     },
     "overpass-kumi": {
-      "purpose": "Overpass-Mirror als Fallback bei Ratenbegrenzung (Kumi Systems e.U., Österreich) für Navigationswarnungen, Spurführung und Orientierungspunkte; wird nur gefragt, wenn overpass-api.de ratenbegrenzt oder nicht verfügbar ist. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
+      "purpose": "Overpass-Mirror (Kumi Systems e.U., Österreich) für Navigationswarnungen, Spurführung und Orientierungspunkte. Standardmäßig wird dieser Mirror angefragt, wenn overpass-api.de ratenbegrenzt oder nicht verfügbar ist. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
       "dataSent": "Aus der Route gebildete Overpass-QL-Abfragen: Begrenzungsrahmen entlang der Route für Warnungen, kurze Routenabschnitte an Autobahn-Entscheidungspunkten für die Spurführung und Manöverpunkte für Orientierungspunkte. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Knoten und -Wege mit Tags und Koordinaten"
     }

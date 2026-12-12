@@ -112,12 +112,12 @@
   },
   "dataSources": {
     "overpass": {
-      "purpose": "Abgleich von Fahrradverleihstationen mit nahegelegenen OpenStreetMap-Objekten. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
+      "purpose": "Abgleich von Fahrradverleihstationen mit nahegelegenen OpenStreetMap-Objekten. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
       "dataSent": "Overpass-QL-Abfragen zu Fahrradverleihstationen mit einem Begrenzungsrahmen um den gewählten Ort (±0,002° Breite und Länge) und OSM-Filtern für amenity (bicycle_rental). Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Knoten und -Wege in der Nähe mit Tags und Koordinaten oder Mittelpunkten."
     },
     "overpass-kumi": {
-      "purpose": "Abgleich von Fahrradverleihstationen mit nahegelegenen OpenStreetMap-Objekten. Kumi Systems wird nur angefragt, wenn overpass-api.de die Anfragen begrenzt oder nicht verfügbar ist. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
+      "purpose": "Abgleich von Fahrradverleihstationen mit nahegelegenen OpenStreetMap-Objekten. Standardmäßig wird Kumi Systems angefragt, wenn overpass-api.de die Anfragen begrenzt oder nicht verfügbar ist. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
       "dataSent": "Overpass-QL-Abfragen zu Fahrradverleihstationen mit einem Begrenzungsrahmen um den gewählten Ort (±0,002° Breite und Länge) und OSM-Filtern für amenity (bicycle_rental). Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "OSM-Knoten und -Wege in der Nähe mit Tags und Koordinaten oder Mittelpunkten."
     },

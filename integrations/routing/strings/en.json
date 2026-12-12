@@ -3,12 +3,12 @@
   "description": "Point-to-point routing and directions",
   "dataSources": {
     "overpass": {
-      "purpose": "OpenStreetMap road and place data for turn-by-turn navigation: approach alerts (speed cameras, stop and give-way signs, crossings), lane guidance at motorway junctions, and landmarks named in voice prompts. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "purpose": "OpenStreetMap road and place data for turn-by-turn navigation: approach alerts (speed cameras, stop and give-way signs, crossings), lane guidance at motorway junctions, and landmarks named in voice prompts. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "Overpass QL queries built from the route: bounding boxes along the route for alerts, short route traces near motorway decision points for lane guidance, and manoeuvre points for landmarks. Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "OSM nodes and ways with their tags and coordinates (traffic signs, crossings, lane tags, fuel stations, places of worship, pharmacies, supermarkets, fast-food brands)"
     },
     "overpass-kumi": {
-      "purpose": "Rate-limit fallback Overpass mirror (Kumi Systems e.U., Austria) for the navigation alerts, lane guidance and landmark lookups, asked only when overpass-api.de is rate-limited or unavailable. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "purpose": "Overpass mirror (Kumi Systems e.U., Austria) for the navigation alerts, lane guidance and landmark lookups. By default, this mirror is used when overpass-api.de is rate-limited or unavailable. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "Overpass QL queries built from the route: bounding boxes along the route for alerts, short route traces near motorway decision points for lane guidance, and manoeuvre points for landmarks. Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "OSM nodes and ways with their tags and coordinates"
     }

@@ -18,12 +18,12 @@
       "dataReceived": "Relationsmitglieder mit Inline-Geometrie, Weg-Tags (sac_scale, surface, highway)"
     },
     "overpass": {
-      "purpose": "Vollständige Geometrie eines ausgewählten Wanderwegs mit SAC-Schwierigkeitsgrad pro Abschnitt. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
+      "purpose": "Vollständige Geometrie eines ausgewählten Wanderwegs mit SAC-Schwierigkeitsgrad pro Abschnitt. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
       "dataSent": "Die Overpass-QL-Abfrage mit der OSM-Relations-ID des ausgewählten Wegs. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "Relationsmitglieder mit Inline-Geometrie, Weg-Tags (sac_scale, surface, highway)"
     },
     "overpass-kumi": {
-      "purpose": "Overpass-Mirror als Fallback bei Ratenbegrenzung (Kumi Systems e.U., Österreich) für die Weggeometrie; wird nur gefragt, wenn overpass-api.de ratenbegrenzt oder nicht verfügbar ist. Wird nur verwendet, wenn keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder wenn der Betreiber den öffentlichen Fallback aktiviert hat und keine selbst gehostete Engine antworten konnte.",
+      "purpose": "Overpass-Mirror (Kumi Systems e.U., Österreich) für die Weggeometrie. Standardmäßig wird dieser Mirror angefragt, wenn overpass-api.de ratenbegrenzt oder nicht verfügbar ist. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
       "dataSent": "Die Overpass-QL-Abfrage mit der OSM-Relations-ID des ausgewählten Wegs. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
       "dataReceived": "Relationsmitglieder mit Inline-Geometrie, Weg-Tags (sac_scale, surface, highway)"
     }

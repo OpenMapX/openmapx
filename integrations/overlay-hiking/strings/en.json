@@ -18,12 +18,12 @@
       "dataReceived": "Relation members with inline geometry, way tags (sac_scale, surface, highway)"
     },
     "overpass": {
-      "purpose": "Full geometry of a selected hiking trail with per-segment SAC difficulty grading. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "purpose": "Full geometry of a selected hiking trail with per-segment SAC difficulty grading. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "The Overpass QL query with the OSM relation ID of the selected trail. Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "Relation members with inline geometry, way tags (sac_scale, surface, highway)"
     },
     "overpass-kumi": {
-      "purpose": "Rate-limit fallback Overpass mirror (Kumi Systems e.U., Austria) for the trail geometry, asked only when overpass-api.de is rate-limited or unavailable. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "purpose": "Overpass mirror (Kumi Systems e.U., Austria) for the trail geometry. By default, this mirror is used when overpass-api.de is rate-limited or unavailable. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "The Overpass QL query with the OSM relation ID of the selected trail. Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "Relation members with inline geometry, way tags (sac_scale, surface, highway)"
     }

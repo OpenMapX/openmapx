@@ -3,12 +3,12 @@
   "description": "Transit stop locations from OpenStreetMap as fallback",
   "dataSources": {
     "overpass": {
-      "purpose": "Fallback transit stop discovery using OpenStreetMap when no other provider covers the area. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "purpose": "Fallback transit stop discovery using OpenStreetMap when no other provider covers the area. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "The Overpass QL query containing the map-viewport bounding box. Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "OSM nodes with name, ref, transport mode tags (train, tram, bus, subway, ferry, etc.)"
     },
     "overpass-kumi": {
-      "purpose": "Rate-limit fallback Overpass mirror (Kumi Systems e.U., Austria) for the stop discovery, asked only when overpass-api.de is rate-limited or unavailable. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "purpose": "Overpass mirror (Kumi Systems e.U., Austria) for the stop discovery. By default, this mirror is used when overpass-api.de is rate-limited or unavailable. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "The Overpass QL query containing the map-viewport bounding box. Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "OSM nodes with name, ref, transport mode tags (train, tram, bus, subway, ferry, etc.)"
     }

@@ -112,12 +112,12 @@
   },
   "dataSources": {
     "overpass": {
-      "purpose": "Matching bike-sharing stations to nearby OpenStreetMap features. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "purpose": "Matching bike-sharing stations to nearby OpenStreetMap features. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "Overpass QL queries for bike-sharing stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (bicycle_rental). Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "Nearby OSM nodes and ways with tags and coordinates or centre points."
     },
     "overpass-kumi": {
-      "purpose": "Matching bike-sharing stations to nearby OpenStreetMap features. Kumi Systems is asked only when overpass-api.de is rate-limited or unavailable. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "purpose": "Matching bike-sharing stations to nearby OpenStreetMap features. By default, Kumi Systems is asked when overpass-api.de is rate-limited or unavailable. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "Overpass QL queries for bike-sharing stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (bicycle_rental). Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "Nearby OSM nodes and ways with tags and coordinates or centre points."
     },

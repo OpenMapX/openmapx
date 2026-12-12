@@ -3,12 +3,12 @@
   "description": "Public transit stops, departures, and trip planning",
   "dataSources": {
     "overpass": {
-      "purpose": "The platforms, stop positions and stop area of a transit stop, shown in the stop panel. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "purpose": "The platforms, stop positions and stop area of a transit stop, shown in the stop panel. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "The Overpass QL query with the stop's coordinates and a search radius (150 m, 300 m for rail). Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "OSM platforms, stop positions, stations and stop-area relations with tags and geometry"
     },
     "overpass-kumi": {
-      "purpose": "Rate-limit fallback Overpass mirror (Kumi Systems e.U., Austria) for the stop area lookup, asked only when overpass-api.de is rate-limited or unavailable. Used only when no self-hosted OSM query engine is enabled, or when the operator enabled the public fallback and no self-hosted engine could answer.",
+      "purpose": "Overpass mirror (Kumi Systems e.U., Austria) for the stop area lookup. By default, this mirror is used when overpass-api.de is rate-limited or unavailable. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
       "dataSent": "The Overpass QL query with the stop's coordinates and a search radius (150 m, 300 m for rail). Sent from the OpenMapX server without any user identifier.",
       "dataReceived": "OSM platforms, stop positions, stations and stop-area relations with tags and geometry"
     }
