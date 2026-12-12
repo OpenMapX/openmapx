@@ -266,11 +266,22 @@ results from the others and reports `partial`. The category must propagate that
 reason, as the fuel example does, so the host does not cache an incomplete answer. Each
 merged site carries the credits of every feed it drew from, and
 `siteAttributions` returns the full list so the credit set covers all
-contributors. For
-sharing categories that read GBFS, the
-`@openmapx/mobility-core` GBFS client and `gbfs-provider-base` handle feed
-discovery, fetching, and station-status normalization: build on those rather
-than parsing GBFS by hand.
+contributors.
+
+For bike, car and scooter sharing, each built-in calls `createBuiltInSharingRuntime(ctx)`
+from `@openmapx/integration-data-source/shared-mobility-runtime` during setup.
+The runtime uses that integration's endpoints, cache and contributor catalogue
+and disposes its cache subscription on shutdown. The GBFS client and
+`gbfs-provider-base` in `@openmapx/mobility-core` handle feed discovery, fetching
+and station-status normalization.
+
+The MOTIS snapshot has priority, followed by adapters in registration order.
+Provide the raw `systemId` and `nativeId` for exact matches. The merge uses
+`providerId` when the system ID is absent. Vehicles require that exact match.
+Stations also support a coordinate grid and nearby name matching within the
+same system, provider or legacy source. A match can fill missing metadata
+without replacing MOTIS availability, location or return rules. Only retained
+fields add contributor receipts.
 
 :::tip[Large datasets belong in an external ingest extension]
 When an upstream returns a whole national registry in one request, do not fetch

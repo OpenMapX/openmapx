@@ -11,6 +11,10 @@
       "types": "./index.ts",
       "default": "./index.ts"
     },
+    "./shared-mobility-runtime": {
+      "types": "./shared-mobility-runtime.ts",
+      "default": "./shared-mobility-runtime.ts"
+    },
     "./resolver": {
       "types": "./resolver.ts",
       "default": "./resolver.ts"
@@ -20,6 +24,7 @@
     "@openmapx/core": "workspace:^",
     "@openmapx/integration-framework": "workspace:^",
     "@openmapx/integration-geocoding": "workspace:^",
+    "@openmapx/mobility-core": "workspace:^",
     "@openmapx/place-ids": "workspace:^"
   }
 }
