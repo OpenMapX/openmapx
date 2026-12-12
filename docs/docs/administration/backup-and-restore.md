@@ -332,6 +332,9 @@ backup is refused even if its directory was copied back. The one exception
 is the local backup needed to [resume an interrupted release revert](../install/upgrading.md#when-an-update-did-not-complete).
 Expiry pruning keeps it during `revert-engines` and `revert-restore`. Only
 that revert can restore it after expiry, with erasure coverage still required.
+If release update history is unreadable, local expiry pruning stops to protect
+recovery backups and expired copies can remain until you repair the records
+and rerun pruning.
 New snapshots also carry a portable `expiresAt` ceiling. Increasing retention
 applies to new snapshots; it cannot make an old snapshot restorable again.
 Before a UI-managed policy change, legacy manifests acquire their existing expiry
