@@ -10,7 +10,6 @@ export function expectedOwner(owner: string | false | null | undefined) {
 // A reconnect may carry different session cookies.
 export const personalWrite = {
   networkMode: "always",
-  retry: false,
   onMutate: () => {
     if (!onlineManager.isOnline()) throw new Error("Saving account data requires a connection");
   },

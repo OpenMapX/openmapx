@@ -13,17 +13,16 @@ export function RecentMapDataQueryProvider({
   client,
   children,
   persistOptions,
-  onSuccess,
   onError,
-}: PersistQueryClientProviderProps) {
+}: Omit<PersistQueryClientProviderProps, "onSuccess">) {
   const [restoredClient, setRestoredClient] = useState<QueryClient | null>(null);
   const activeClient = useRef<QueryClient | null>(null);
   const restore = useRef<{ client: QueryClient; promise: Promise<void> } | null>(null);
-  const callbacks = useRef({ persistOptions, onSuccess, onError });
+  const callbacks = useRef({ persistOptions, onError });
   const isRestoring = restoredClient !== client;
 
   useEffect(() => {
-    callbacks.current = { persistOptions, onSuccess, onError };
+    callbacks.current = { persistOptions, onError };
   });
 
   useEffect(() => {
@@ -44,10 +43,6 @@ export function RecentMapDataQueryProvider({
             },
           },
         })
-          .then(() => {
-            if (activeClient.current === client) return callbacks.current.onSuccess?.();
-            return undefined;
-          })
           .catch(() => {
             if (activeClient.current === client) return callbacks.current.onError?.();
             return undefined;

@@ -123,7 +123,7 @@ export function useParkedLocations() {
 }
 
 function garageWrite(identity: string | undefined) {
-  return identity === "local" ? ({ networkMode: "always", retry: false } as const) : personalWrite;
+  return identity === "local" ? ({ networkMode: "always" } as const) : personalWrite;
 }
 
 function useInvalidateGarage() {

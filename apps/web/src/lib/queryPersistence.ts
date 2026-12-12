@@ -25,7 +25,11 @@ export function subscribeRecentMapDataPersistence(
       timer = undefined;
       if (!isRecentMapDataCacheEnabled()) return;
       // Storage is best effort; a failed save must not interrupt query updates.
-      void persistQueryClientSave(options).catch(() => {});
+      void persistQueryClientSave({
+        ...options,
+        // A shared map snapshot must never include paused writes or their inputs.
+        dehydrateOptions: { ...options.dehydrateOptions, shouldDehydrateMutation: () => false },
+      }).catch(() => {});
     }, 1000);
   };
   const isCacheChange = (type: string) =>
