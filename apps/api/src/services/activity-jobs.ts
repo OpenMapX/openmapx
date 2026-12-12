@@ -18,6 +18,7 @@ import { readDataManagerToken } from "@openmapx/core/service-secret-files";
 import { and, count, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { db } from "../db";
+import { adminJobStatusIn } from "../db/admin-job-schema";
 import {
   adminJob,
   adminJobLog,
@@ -68,6 +69,8 @@ interface ActivityJobRow {
   finishedAt: Date | null;
   cancelable: boolean;
 }
+
+const CANCELABLE_APPLICATION_STATUSES = ["queued", "running"] as const;
 
 const APPLICATION_STATUSES: Record<ActivityJobFilter, JobStatus[]> = {
   active: [...ACTIVE_JOB_STATUSES],
@@ -167,9 +170,10 @@ function applicationSelect(filter?: ActivityJobFilter, type?: string) {
       createdAt: adminJob.createdAt,
       startedAt: adminJob.startedAt,
       finishedAt: adminJob.finishedAt,
-      cancelable: sql<boolean>`NOT coalesce(${extensionJobPendingRecovery()}, false)`.as(
-        "cancelable",
-      ),
+      cancelable:
+        sql<boolean>`${adminJobStatusIn(adminJob.status, CANCELABLE_APPLICATION_STATUSES)} AND NOT ${extensionJobPendingRecovery()}`.as(
+          "cancelable",
+        ),
     })
     .from(adminJob)
     .where(applicationWhere(filter, type));
@@ -405,7 +409,8 @@ export async function getActivityJob(id: string, source: ActivityJobSource) {
       actorLabel: applicationActor(createdBy, initiator).label,
       // A job finishing its rollback is recovered, never cancelled.
       cancelable:
-        (job.status === "queued" || job.status === "running") && !isPendingRecoveryRow(job),
+        CANCELABLE_APPLICATION_STATUSES.some((status) => status === job.status) &&
+        !isPendingRecoveryRow(job),
       logs,
       stages: [],
     };
