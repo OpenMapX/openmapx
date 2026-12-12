@@ -237,10 +237,6 @@ if [ -n "${POSTGRES_PASSWORD:-}" ]; then
 fi
 
 APP_DB="${POSTGRES_DB:-$PG_USER}"
-DATA_MANAGER_DDL="'CREATE SCHEMA', 'ALTER SCHEMA', 'DROP SCHEMA',
-      'CREATE TABLE', 'CREATE TABLE AS', 'ALTER TABLE', 'DROP TABLE',
-      'CREATE INDEX', 'ALTER INDEX', 'DROP INDEX',
-      'CREATE SEQUENCE', 'ALTER SEQUENCE', 'DROP SEQUENCE'"
 run_sql "$APP_DB" <<SQL
 SELECT 'CREATE ROLE ${API_ROLE}' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${API_ROLE}')
 \gexec
@@ -336,7 +332,12 @@ CREATE OR REPLACE FUNCTION openmapx_guard.refuse_code()
   SET search_path = pg_catalog
 AS \$\$
 BEGIN
-  IF (current_user = '${DATA_MANAGER_ROLE}' AND tg_tag NOT IN (${DATA_MANAGER_DDL}))
+  -- The same list guards each command inside a CREATE SCHEMA in check_ddl.
+  IF (current_user = '${DATA_MANAGER_ROLE}' AND tg_tag NOT IN (
+      'CREATE SCHEMA', 'ALTER SCHEMA', 'DROP SCHEMA',
+      'CREATE TABLE', 'CREATE TABLE AS', 'ALTER TABLE', 'DROP TABLE',
+      'CREATE INDEX', 'ALTER INDEX', 'DROP INDEX',
+      'CREATE SEQUENCE', 'ALTER SEQUENCE', 'DROP SEQUENCE'))
     OR (current_user = '${API_ROLE}' AND tg_tag IN ('CREATE EXTENSION', 'ALTER EXTENSION'))
     OR (tg_tag IN ('CREATE EXTENSION', 'ALTER EXTENSION') AND pg_catalog.shobj_description(
           (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user), 'pg_authid') LIKE 'openmapx:extension=%')
@@ -359,7 +360,12 @@ DECLARE
 BEGIN
   FOR command IN SELECT object_type, object_identity, command_tag FROM pg_event_trigger_ddl_commands() LOOP
     -- CREATE SCHEMA can include commands that share its top-level trigger tag.
-    IF current_user = '${DATA_MANAGER_ROLE}' AND command.command_tag NOT IN (${DATA_MANAGER_DDL}) THEN
+    -- The same list as refuse_code's.
+    IF current_user = '${DATA_MANAGER_ROLE}' AND command.command_tag NOT IN (
+        'CREATE SCHEMA', 'ALTER SCHEMA', 'DROP SCHEMA',
+        'CREATE TABLE', 'CREATE TABLE AS', 'ALTER TABLE', 'DROP TABLE',
+        'CREATE INDEX', 'ALTER INDEX', 'DROP INDEX',
+        'CREATE SEQUENCE', 'ALTER SEQUENCE', 'DROP SEQUENCE') THEN
       RAISE EXCEPTION '% may not run %', current_user, command.command_tag USING ERRCODE = 'insufficient_privilege';
     END IF;
     -- Each role creates only the schemas it needs, so neither can take a name

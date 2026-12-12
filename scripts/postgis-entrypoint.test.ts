@@ -832,3 +832,17 @@ describe("the extension role helper", () => {
     expect([...listed].sort()).toEqual([...roleShaped].sort());
   });
 });
+
+describe("data-manager DDL guard", () => {
+  it("allows the same commands at the top level and inside CREATE SCHEMA", () => {
+    const script = readFileSync(resolve("services/postgis/scripts/sync-password.sh"), "utf8");
+    const lists = [
+      ...script.matchAll(
+        /'\$\{DATA_MANAGER_ROLE\}' AND (?:tg_tag|command\.command_tag) NOT IN \(([^)]*)\)/g,
+      ),
+    ].map((match) => (match[1] ?? "").replace(/\s+/g, " ").trim());
+    expect(lists).toHaveLength(2);
+    expect(lists[0]).toContain("'CREATE TABLE'");
+    expect(lists[1]).toBe(lists[0]);
+  });
+});
