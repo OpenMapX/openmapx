@@ -38,15 +38,21 @@ cleared.
 
 ## Required action
 
-1. Set the instance up from scratch for this release (no in-place migration
-   from the built-in integrations or previous `openconditions` schema is
-   provided).
+If you installed the `0.9.0` store extension, keep your database, instance ID
+and secrets. When [updating to 0.10.0](https://github.com/OpenConditions/openconditions/releases/tag/v0.10.0),
+approve the new `openconditions_federation` database role. Start the updated
+ingest service and let it apply the migrations before enabling federation.
+
+If you are moving from the built-in integrations, follow these steps.
+
+1. Set the instance up from scratch. There is no in-place migration from the
+   built-in integrations or their database schema.
 2. Remove `OPENCONDITIONS_URL`, `OPENCONDITIONS_OPERATOR_TOKEN`,
    `OPENCONDITIONS_CONTRIBUTIONS_URL` and `OPENCONDITIONS_RELAY_TOKEN` from
    `infra/docker/.env`. Do not delete `SERVICE_OPENCONDITIONS_INGEST_<KEY>`
    entries blindly: review them and keep any deployment overrides you still
    want applied to the installed `openconditions-ingest` service.
-3. Install OpenConditions `0.9.0` from the extension store (Admin ->
+3. Install OpenConditions `0.10.0` from the extension store (Admin ->
    Extensions, or via the CLI preview and `--confirmation` flow in
    [Installing OpenConditions](../docs/docs/administration/community-extensions.md#installing-openconditions)),
    review and confirm its requested grants, and enter only the required
