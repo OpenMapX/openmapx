@@ -68,10 +68,15 @@ In **Photon Geocoding → Configuration**, set **Preferred local geocoder**
 
 With Tachyon alone, check **Photon endpoint URL** and the API's `PHOTON_URL`
 before enabling it. An explicit alternate can receive your searches and
-coordinates. Leave both unset for local-only behavior within this provider.
-OpenMapX never adds public Photon as an alternate. The next provider in
+coordinates. Leave both unset to skip that alternate. The next provider in
 `providerOrder` can still receive the request. The integration checks the first
 engine's `/status`. A healthy alternate can answer while that check fails.
+
+OpenMapX never adds public Photon as an alternate. The table uses the selection
+the API sees. If the operations agent is unavailable at API startup, the API can
+temporarily use an older selection from its container. If that selection has
+neither local service and no URL is configured, searches can reach public Photon
+until the API recovers the applied selection.
 
 Geocoding calls are proxied through the API server. The upstream receives the
 query and server address; review its request-data handling before using it.
@@ -195,7 +200,8 @@ new selection to the API after checking readiness. This can briefly restart the 
 ```bash
 openmapx services enable tachyon
 openmapx services start tachyon
-curl -fsS http://127.0.0.1:8789/health
+curl -fsS --retry 30 --retry-connrefused --retry-delay 2 --max-time 5 \
+  http://127.0.0.1:8789/health
 openmapx services start api
 ```
 
