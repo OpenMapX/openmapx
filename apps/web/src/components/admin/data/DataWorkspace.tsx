@@ -1,6 +1,8 @@
 "use client";
+import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import Alert from "@mui/material/Alert";
 import Button from "@mui/material/Button";
+import ListItemButton from "@mui/material/ListItemButton";
 import Paper from "@mui/material/Paper";
 import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
@@ -103,32 +105,43 @@ function DataDirectory() {
           {ta("inventorySummaryIsUnavailableOpen")}
         </Alert>
       )}
-      {adminDestinations(access)
-        .filter((entry) => entry.workspace === "data" && entry.id !== "data")
-        .map((entry) => (
-          <Paper variant="outlined" key={entry.id} sx={{ p: 2 }}>
-            <Stack
-              direction={{ xs: "column", sm: "row" }}
-              sx={{ gap: 1, alignItems: { sm: "center" } }}
+      <Paper
+        variant="outlined"
+        component="nav"
+        aria-label={t("dataDirectory")}
+        sx={{ maxWidth: 960, overflow: "hidden" }}
+      >
+        {adminDestinations(access)
+          .filter((entry) => entry.workspace === "data" && entry.id !== "data")
+          .map((entry) => (
+            <ListItemButton
+              component={Link}
+              href={entry.href}
+              key={entry.id}
+              sx={{
+                gap: 1.5,
+                py: 1.75,
+                px: 2,
+                "&:not(:last-child)": { borderBottom: 1, borderColor: "divider" },
+              }}
             >
-              <Stack sx={{ flex: 1 }}>
-                <Typography component={Link} href={entry.href} sx={{ fontWeight: 650 }}>
-                  {t(`destinations.${entry.id}.label`)}
-                </Typography>
+              <Stack sx={{ flex: 1, minWidth: 0, gap: 0.25 }}>
+                <Typography variant="subtitle1">{t(`destinations.${entry.id}.label`)}</Typography>
                 <Typography variant="body2" sx={{ color: "text.secondary" }}>
                   {t(`destinations.${entry.id}.description`)}
                 </Typography>
+                {entry.id === "osm" && query.data && (
+                  <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                    {query.data.osm.unavailable
+                      ? ta("inventoryUnavailable")
+                      : t("extractCount", { count: query.data.osm.total })}
+                  </Typography>
+                )}
               </Stack>
-              <Typography variant="caption" sx={{ color: "text.secondary" }}>
-                {entry.id === "osm" && query.data
-                  ? query.data.osm.unavailable
-                    ? ta("inventoryUnavailable")
-                    : t("extractCount", { count: query.data.osm.total })
-                  : t("openToInspect")}
-              </Typography>
-            </Stack>
-          </Paper>
-        ))}
+              <ChevronRightIcon fontSize="small" color="action" />
+            </ListItemButton>
+          ))}
+      </Paper>
     </Stack>
   );
 }

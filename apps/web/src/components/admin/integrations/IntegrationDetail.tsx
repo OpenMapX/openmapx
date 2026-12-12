@@ -51,9 +51,11 @@ import {
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useAdminTab } from "@/lib/admin/useAdminQueryState";
 import { AdminJobLink } from "../activity/AdminJobLink";
+import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { useAdminToast } from "../shared/AdminToast";
 import { useConfigSourceLabel } from "../shared/configSourceLabel";
+import { ErrorState } from "../shared/ErrorState";
 import { ExtensionManagedNote, isExtensionManaged } from "../shared/ExtensionManaged";
 import { MetaRow } from "../shared/MetaRow";
 import { useClientPagination } from "../shared/tableHooks";
@@ -212,7 +214,11 @@ function OverviewTab({ data }: { data: IntegrationDetailData }) {
                   {dep.loaded ? (
                     <CheckCircleIcon
                       fontSize="small"
-                      sx={{ color: dep.enabled ? "success.main" : "warning.main" }}
+                      sx={{
+                        color: dep.enabled
+                          ? "success.main"
+                          : "var(--mui-palette-Alert-warningColor)",
+                      }}
                     />
                   ) : (
                     <ErrorIcon fontSize="small" color="error" />
@@ -299,7 +305,10 @@ function OverviewTab({ data }: { data: IntegrationDetailData }) {
                     gap: 1,
                   }}
                 >
-                  <CheckCircleIcon fontSize="small" sx={{ color: "warning.main" }} />
+                  <CheckCircleIcon
+                    fontSize="small"
+                    sx={{ color: "var(--mui-palette-Alert-warningColor)" }}
+                  />
                   <Typography
                     variant="body2"
                     sx={{
@@ -1205,7 +1214,7 @@ export function IntegrationDetail({ id }: IntegrationDetailProps) {
   ]);
   const showToast = useAdminToast();
 
-  const { data, isLoading, isError } = useQuery(admin.queries.detail(id));
+  const { data, isLoading, isError, refetch } = useQuery(admin.queries.detail(id));
 
   const owner = useAdminMutationOwner(admin.client, id);
   const toggleMutation = useMutation({
@@ -1226,22 +1235,24 @@ export function IntegrationDetail({ id }: IntegrationDetailProps) {
   const reloadMutation = useIntegrationReload(id);
   const [reloadJobId, setReloadJobId] = useState<string | null>(null);
 
-  if (isLoading) {
+  if (isLoading || isError || !data) {
     return (
-      <Box
-        sx={{
-          display: "flex",
-          justifyContent: "center",
-          py: 8,
-        }}
-      >
-        <CircularProgress />
-      </Box>
+      <Stack sx={{ gap: 2 }}>
+        <AdminPageHeader
+          title={t("integrations")}
+          backHref="/admin/integrations"
+          backLabel={t("backToIntegrations")}
+        />
+        {isLoading ? (
+          <CircularProgress size={24} />
+        ) : (
+          <ErrorState
+            message={t("failedToLoadIntegrationDetails")}
+            onRetry={() => void refetch()}
+          />
+        )}
+      </Stack>
     );
-  }
-
-  if (isError || !data) {
-    return <Alert severity="error">{t("failedToLoadIntegrationDetails")}</Alert>;
   }
 
   const isBusy = toggleMutation.isPending || reloadMutation.isPending;
@@ -1258,106 +1269,70 @@ export function IntegrationDetail({ id }: IntegrationDetailProps) {
         gap: 3,
       }}
     >
-      <Stack sx={{ gap: 1 }}>
-        <Stack
-          direction="row"
-          sx={{
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: 1.5,
-          }}
-        >
-          <Stack
-            direction="row"
-            sx={{
-              alignItems: "center",
-              gap: 1.5,
-              flexWrap: "wrap",
-              minWidth: 0,
-              flexGrow: 1,
-            }}
-          >
+      <AdminPageHeader
+        title={data.name}
+        subtitle={data.description}
+        backHref="/admin/integrations"
+        backLabel={t("backToIntegrations")}
+        badges={
+          <>
             <IntegrationStatusDot status={data.status} size={14} />
-            <Typography
-              component="h1"
-              variant="h5"
-              sx={{
-                fontWeight: 700,
-              }}
-            >
-              {data.name}
-            </Typography>
-            <StatusBadge quality={data.quality} />
-            <Stack direction="row" sx={{ gap: 0.5, flexWrap: "wrap" }}>
-              {data.domains.map((d) => (
-                <DomainChip key={d} domain={d} />
-              ))}
-            </Stack>
-          </Stack>
-          <Stack
-            direction="row"
-            sx={{
-              gap: 1,
-              flexWrap: "wrap",
-              alignItems: "center",
-              flexShrink: 0,
-            }}
-          >
-            {/* A failed integration is still switched on: Reload retries it, Disable stops it. */}
-            {offersSwitch && (
-              <Button
-                size="small"
-                variant={switchedOn ? "outlined" : "contained"}
-                color={switchedOn ? "error" : "success"}
-                startIcon={isBusy ? <CircularProgress size={14} /> : <PowerSettingsNewIcon />}
-                onClick={() => toggleMutation.mutate(!switchedOn)}
-                disabled={isBusy}
-              >
-                {switchedOn ? t("disable") : t("enable")}
-              </Button>
-            )}
-            {offersReload && (
-              <Button
-                size="small"
-                variant="outlined"
-                startIcon={isBusy ? <CircularProgress size={14} /> : <RefreshIcon />}
-                onClick={() =>
-                  reloadMutation.mutate(undefined, {
-                    onSuccess: (result) => {
-                      if (!owner.active) return;
-                      setReloadJobId(result.jobId);
-                      showToast(t("reloadJobQueuedCheckActivity"), "info");
-                    },
-                    onError: () => {
-                      if (owner.active) showToast(t("failedToQueueReloadJob"), "error");
-                    },
-                  })
-                }
-                disabled={isBusy}
-              >
-                {t("reload")}
-              </Button>
-            )}
-          </Stack>
-        </Stack>
-        {data.description && (
-          <Typography
-            variant="body2"
-            sx={{
-              color: "text.secondary",
-            }}
-          >
-            {data.description}
-          </Typography>
-        )}
-      </Stack>
+            <StatusBadge quality={data.isBuiltIn ? "built-in" : "community"} />
+            {data.domains.map((d) => (
+              <DomainChip key={d} domain={d} />
+            ))}
+          </>
+        }
+        actions={
+          offersSwitch || offersReload ? (
+            <>
+              {" "}
+              {/* A failed integration is still switched on: Reload retries it, Disable stops it. */}
+              {offersSwitch && (
+                <Button
+                  size="small"
+                  variant={switchedOn ? "outlined" : "contained"}
+                  color={switchedOn ? "error" : "success"}
+                  startIcon={isBusy ? <CircularProgress size={14} /> : <PowerSettingsNewIcon />}
+                  onClick={() => toggleMutation.mutate(!switchedOn)}
+                  disabled={isBusy}
+                >
+                  {switchedOn ? t("disable") : t("enable")}
+                </Button>
+              )}
+              {offersReload && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={isBusy ? <CircularProgress size={14} /> : <RefreshIcon />}
+                  onClick={() =>
+                    reloadMutation.mutate(undefined, {
+                      onSuccess: (result) => {
+                        if (!owner.active) return;
+                        setReloadJobId(result.jobId);
+                        showToast(t("reloadJobQueuedCheckActivity"), "info");
+                      },
+                      onError: () => {
+                        if (owner.active) showToast(t("failedToQueueReloadJob"), "error");
+                      },
+                    })
+                  }
+                  disabled={isBusy}
+                >
+                  {t("reload")}
+                </Button>
+              )}
+            </>
+          ) : undefined
+        }
+      />
       {data.status === "failed" && <LoadFailureNotice data={data} />}
       <HeldBackNotice data={data} />
       {reloadJobId && <AdminJobLink id={reloadJobId} source="application" />}
       <Divider />
       <Box>
         <Tabs
+          aria-label={data.name}
           value={tab}
           onChange={(_, v) => setTab(v)}
           sx={{ borderBottom: 1, borderColor: "divider", mb: 3 }}

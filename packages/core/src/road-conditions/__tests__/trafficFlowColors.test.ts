@@ -7,6 +7,11 @@ describe("flowColorFor", () => {
     expect(flowColorFor("free_flow", 1)).toBe("#2ecc40");
   });
 
+  it("keeps a reported closure dark red even with a free-flow speed reading", () => {
+    expect(flowColorFor("blocked")).toBe("#7e0023");
+    expect(flowColorFor("blocked", 1)).toBe("#7e0023");
+  });
+
   it("interpolates between ramp stops", () => {
     expect(flowColorFor("heavy", 0.5)).toBe("#ff8c00");
     // 0.5 is itself a declared stop, so it exercises no blending at all. 0.6

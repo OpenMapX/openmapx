@@ -24,6 +24,13 @@ it("addresses the owning legal section without creating a duplicate policy edito
   ).toBe("/admin/privacy-setup?field=legal.controller.name#operator");
 });
 it.each([
+  ["system services", "/admin/system/services"],
+  ["email settings", "/admin/settings/email"],
+  ["data overview", "/admin/data"],
+  ["audit log", "/admin/activity?tab=audit"],
+  ["application logs", "/admin/activity?tab=logs"],
+  ["jobs", "/admin/activity?tab=jobs"],
+  ["bulk configure", "/admin/integrations/bulk"],
   ["SMTP", "/admin/settings/email?field=smtp.host"],
   ["GTFS", "/admin/data/transit?tab=sources"],
   ["backup expiry", "/admin/system/backups#backup-retention"],
@@ -92,4 +99,22 @@ it("does not offer an ops-agent catalog action on hosted instances", () => {
       operations: [{ id: "download-osm", title: "Download OSM", description: "Download" }],
     }).some((entry) => entry.id === "operation:download-osm"),
   ).toBe(false);
+});
+
+it("indexes notification fields under their owning topic and skips unknown groups", () => {
+  const entries = buildAdminSearchEntries(access, copy, {
+    settings: [
+      {
+        key: "operations.notifyWebhookUrl",
+        group: "operations",
+        label: "Notification webhook URL",
+      },
+      { key: "operations.other", group: "other", label: "Unknown setting" },
+    ],
+  });
+  expect(searchAdminEntries(entries, "webhook")[0]).toMatchObject({
+    href: "/admin/settings/notifications?field=operations.notifyWebhookUrl",
+    description: "Notifications",
+  });
+  expect(entries.some((entry) => entry.id === "setting:operations.other")).toBe(false);
 });

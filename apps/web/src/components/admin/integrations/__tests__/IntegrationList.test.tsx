@@ -60,6 +60,17 @@ describe("IntegrationList pagination", () => {
     await screen.findByText(/of 60/);
   });
 
+  it("names the catalog, filters and each provider switch even without visible column labels", async () => {
+    render(<IntegrationList />, { wrapper: createQueryWrapper() });
+    await screen.findByRole("table", { name: "Integrations" });
+    expect(screen.getByRole("textbox", { name: "Search integrations" })).toBeVisible();
+    for (const name of ["Domains", "Status", "Origin"]) {
+      expect(screen.getByRole("combobox", { name })).toBeVisible();
+    }
+    expect(screen.getByRole("switch", { name: "Provider 000" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Provider 001" })).not.toBeChecked();
+  });
+
   it("resets to the first page when a filter changes", async () => {
     const user = userEvent.setup();
     render(<IntegrationList />, { wrapper: createQueryWrapper() });
@@ -74,7 +85,7 @@ describe("IntegrationList pagination", () => {
 
     // Typing in search filters AND resets to page 1: the matching subset starts
     // from the first page again.
-    const searchBox = screen.getByPlaceholderText("Search by name, id, domain…");
+    const searchBox = screen.getByPlaceholderText("Name, ID or domain");
     await user.type(searchBox, "provider-0");
 
     // After the filter, page must be back to 0, so the first matching row is
@@ -84,6 +95,12 @@ describe("IntegrationList pagination", () => {
 });
 
 describe("IntegrationList load state", () => {
+  it("derives origin from installation even when manifest quality defaults to built-in", async () => {
+    serveList(makeIntegrations(1).map((row) => ({ ...row, isBuiltIn: false })));
+    render(<IntegrationList />, { wrapper: createQueryWrapper() });
+    expect(await screen.findByText("Community")).toBeVisible();
+  });
+
   it("marks an integration whose code failed to load", async () => {
     const [loaded, failed] = makeIntegrations(2);
     fetchMock.mockImplementation(() =>
@@ -159,6 +176,35 @@ describe("IntegrationList load state", () => {
     );
   }
 
+  it("matches the localized domain shown on the row as well as its raw identifier", async () => {
+    const [first, second] = makeIntegrations(2);
+    serveList([
+      first as IntegrationSummary,
+      { ...(second as IntegrationSummary), domains: ["street-level-imagery"] },
+    ]);
+    const user = userEvent.setup();
+    render(<IntegrationList />, { wrapper: createQueryWrapper() });
+    await screen.findByText("Provider 001");
+    await user.click(screen.getByRole("combobox", { name: "Domains" }));
+    await user.click(await screen.findByRole("option", { name: "Street-level imagery" }));
+    expect(screen.queryByText("Provider 000")).toBeNull();
+    expect(screen.getByText("No health check")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    const search = screen.getByRole("textbox", { name: "Search integrations" });
+    for (const query of ["street-level imagery", "street-level-imagery"]) {
+      await user.clear(search);
+      await user.type(search, query);
+      expect(screen.queryByText("Provider 000")).toBeNull();
+      expect(screen.getByText("Provider 001")).toBeVisible();
+    }
+  });
+
+  it("derives origin from installation even when manifest quality defaults to built-in", async () => {
+    serveList(makeIntegrations(1).map((row) => ({ ...row, isBuiltIn: false })));
+    render(<IntegrationList />, { wrapper: createQueryWrapper() });
+    expect(await screen.findByText("Community")).toBeVisible();
+  });
+
   it("marks an integration this release cannot run as incompatible, not failed", async () => {
     const [loaded, old] = makeIntegrations(2);
     serveList([
@@ -224,6 +270,12 @@ describe("IntegrationList load state", () => {
       [true, false],
       [true, false],
     ]);
+  });
+
+  it("derives origin from installation even when manifest quality defaults to built-in", async () => {
+    serveList(makeIntegrations(1).map((row) => ({ ...row, isBuiltIn: false })));
+    render(<IntegrationList />, { wrapper: createQueryWrapper() });
+    expect(await screen.findByText("Community")).toBeVisible();
   });
 
   it("marks an integration whose extension is disabled and offers no switch that would not help", async () => {

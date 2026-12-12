@@ -5531,7 +5531,7 @@
             "signature": "string"
           },
           "los": {
-            "signature": "\"free_flow\" | \"heavy\" | \"queuing\" | \"stationary\" | \"unknown\""
+            "signature": "\"blocked\" | \"free_flow\" | \"heavy\" | \"queuing\" | \"stationary\" | \"unknown\""
           },
           "observedAt?": {
             "signature": "string | undefined"

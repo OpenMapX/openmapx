@@ -164,7 +164,7 @@ export function ServiceBulkActions({
         )}
         <Typography
           variant="caption"
-          sx={{ color: reason ? "warning.main" : "text.secondary" }}
+          sx={{ color: reason ? "var(--mui-palette-Alert-warningColor)" : "text.secondary" }}
           role="status"
         >
           {reason ?? ta("targetsIdsTheseAreAction", { ids: targets.join(", ") })}

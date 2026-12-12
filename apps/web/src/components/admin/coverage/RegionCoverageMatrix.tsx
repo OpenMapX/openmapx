@@ -147,7 +147,12 @@ export function RegionCoverageMatrix({
                     <Typography
                       component="span"
                       variant="body2"
-                      sx={{ color: row.attentionCount > 0 ? "warning.main" : "text.secondary" }}
+                      sx={{
+                        color:
+                          row.attentionCount > 0
+                            ? "var(--mui-palette-Alert-warningColor)"
+                            : "text.secondary",
+                      }}
                       aria-label={t("matrix.attentionCount", { count: row.attentionCount })}
                     >
                       {format.number(row.attentionCount)}
@@ -249,7 +254,12 @@ export function RegionCoverageMatrix({
                 </Typography>
                 <Typography
                   variant="caption"
-                  sx={{ color: row.attentionCount > 0 ? "warning.main" : "text.secondary" }}
+                  sx={{
+                    color:
+                      row.attentionCount > 0
+                        ? "var(--mui-palette-Alert-warningColor)"
+                        : "text.secondary",
+                  }}
                 >
                   {t("matrix.attentionTotal", { count: row.attentionCount })}
                 </Typography>

@@ -262,7 +262,12 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
         <Box role="status">
           <Typography
             variant="subtitle2"
-            sx={{ color: batch.data.outcome === "success" ? "success.main" : "warning.main" }}
+            sx={{
+              color:
+                batch.data.outcome === "success"
+                  ? "success.main"
+                  : "var(--mui-palette-Alert-warningColor)",
+            }}
           >
             {batch.data.outcome === "partial"
               ? t("partiallyCompleted")
@@ -294,7 +299,11 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
         <JobRecoveryRetry jobId={data.id} recovery={recovery} />
       ) : (
         observation.success && (
-          <Typography role="status" variant="body2" sx={{ color: "warning.main" }}>
+          <Typography
+            role="status"
+            variant="body2"
+            sx={{ color: "var(--mui-palette-Alert-warningColor)" }}
+          >
             {observation.data.reason === "busy"
               ? holder
                 ? t("waitingForHolder", holder)

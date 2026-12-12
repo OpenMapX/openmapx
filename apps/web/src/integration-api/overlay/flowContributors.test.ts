@@ -31,6 +31,13 @@ describe("FLOW display contribution projection", () => {
       confidence,
     ]);
   });
+  it("credits the closure report over a measured ratio for color", () => {
+    expect(flowFeatureContributors({ ...p, los: "blocked" }, "color")).toEqual([
+      geometry,
+      b,
+      confidence,
+    ]);
+  });
   it("credits all actually present popup fields, not absent fields", () => {
     expect(flowFeatureContributors(p, "popup")).toEqual([geometry, a, b, confidence]);
     expect(

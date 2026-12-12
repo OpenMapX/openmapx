@@ -1,51 +1,50 @@
 "use client";
 
-import FilterListIcon from "@mui/icons-material/FilterList";
 import HealthAndSafetyIcon from "@mui/icons-material/HealthAndSafety";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import TuneIcon from "@mui/icons-material/Tune";
-import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
-import FormControl from "@mui/material/FormControl";
 import MenuItem from "@mui/material/MenuItem";
-import Select from "@mui/material/Select";
 import Skeleton from "@mui/material/Skeleton";
 import Stack from "@mui/material/Stack";
 import Switch from "@mui/material/Switch";
-import Table from "@mui/material/Table";
-import TableBody from "@mui/material/TableBody";
-import TableCell from "@mui/material/TableCell";
-import TableContainer from "@mui/material/TableContainer";
-import TableHead from "@mui/material/TableHead";
-import TableRow from "@mui/material/TableRow";
+import TextField from "@mui/material/TextField";
 import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { useAdminFormat } from "@/lib/admin/adminFormat";
 import { useIntegrationAdmin, useIntegrationReload } from "@/lib/admin/integrationAdmin";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
+import { VISUALLY_HIDDEN } from "@/lib/visuallyHidden";
+import {
+  AdminCatalogIdentity,
+  AdminCatalogRow,
+  AdminCatalogTable,
+} from "../shared/AdminCatalogTable";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
 import { AdminTablePagination } from "../shared/AdminTablePagination";
 import { AdminTableSurface } from "../shared/AdminTableSurface";
 import { useAdminToast } from "../shared/AdminToast";
+import { useCatalogFilters } from "../shared/CatalogFilterState";
+import { CatalogFilters } from "../shared/CatalogFilters";
+import { CompactAlert } from "../shared/CompactAlert";
 import { TableEmptyState } from "../shared/TableEmptyState";
-import { TableSearchField, TableToolbar } from "../shared/TableToolbar";
-import { DomainChip } from "./DomainChip";
+import { useClientPagination } from "../shared/tableHooks";
+import { DomainChip, useDomainLabel } from "./DomainChip";
 import { IntegrationStatusDot, isSwitchedOn, isUnhealthyStatus } from "./IntegrationStatusDot";
 import { LoadStateChip } from "./LoadStateChip";
 import { SafeModeNotice } from "./SafeModeNotice";
-import { StatusBadge } from "./StatusBadge";
 
 export type IntegrationSummary = import("@openmapx/core/api-contracts").AdminIntegrationSummary;
 
 type StatusFilter = "all" | "enabled" | "disabled" | "unhealthy" | "unconfigured";
-type QualityFilter = "all" | "built-in" | "community";
+type OriginFilter = "all" | "built-in" | "community";
 
 function HealthCell({ integration }: { integration: IntegrationSummary }) {
   const t = useTranslations("adminIntegrations");
@@ -55,10 +54,10 @@ function HealthCell({ integration }: { integration: IntegrationSummary }) {
       <Typography
         variant="body2"
         sx={{
-          color: "text.disabled",
+          color: "text.secondary",
         }}
       >
-        {t("notApplicable")}
+        {t("noHealthCheck")}
       </Typography>
     );
   }
@@ -67,10 +66,10 @@ function HealthCell({ integration }: { integration: IntegrationSummary }) {
       <Typography
         variant="body2"
         sx={{
-          color: "text.disabled",
+          color: "text.secondary",
         }}
       >
-        —
+        {t("notChecked")}
       </Typography>
     );
   }
@@ -93,7 +92,7 @@ function HealthCell({ integration }: { integration: IntegrationSummary }) {
       }}
     >
       {integration.health.responseTime != null
-        ? format.duration(integration.health.responseTime)
+        ? `${t("up")} · ${format.duration(integration.health.responseTime)}`
         : t("up")}
     </Typography>
   );
@@ -102,22 +101,21 @@ function HealthCell({ integration }: { integration: IntegrationSummary }) {
 export function IntegrationList() {
   const t = useTranslations("adminIntegrations");
   const tCommon = useTranslations("common");
+  const tShared = useTranslations("adminShared");
+  const domainLabel = useDomainLabel();
+  const locale = useLocale();
   const admin = useIntegrationAdmin();
   const owner = useAdminMutationOwner(admin.client);
 
-  const [search, setSearch] = useState("");
-  const [domainFilter, setDomainFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [qualityFilter, setQualityFilter] = useState<QualityFilter>("all");
-  const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(25);
+  const { filters, updateFilters, resetFilters } = useCatalogFilters();
+  const { search, domain: domainFilter, status: statusFilter, origin: originFilter } = filters;
   const showToast = useAdminToast();
   const [togglingIds, setTogglingIds] = useState<Set<string>>(new Set());
   useEffect(() => {
     if (owner.active) setTogglingIds(new Set());
   }, [owner]);
 
-  const { data: integrations = [], isLoading, isError } = useQuery(admin.queries.list());
+  const { data: integrations = [], isLoading, isError, refetch } = useQuery(admin.queries.list());
 
   async function toggleIntegration(integrationId: string, enable: boolean) {
     setTogglingIds((prev) => new Set(prev).add(integrationId));
@@ -155,24 +153,30 @@ export function IntegrationList() {
   });
 
   const allDomains = useMemo(
-    () => Array.from(new Set(integrations.flatMap((i) => i.domains))).sort(),
-    [integrations],
+    () =>
+      Array.from(new Set(integrations.flatMap((i) => i.domains)), (id) => ({
+        id,
+        label: domainLabel(id),
+      })).sort((a, b) => a.label.localeCompare(b.label, locale)),
+    [integrations, domainLabel, locale],
   );
 
   const filtered = useMemo(() => {
-    const q = search.toLowerCase();
+    const q = search.trim().toLowerCase();
     return integrations.filter((i) => {
       if (
         q &&
         !i.name.toLowerCase().includes(q) &&
         !i.id.toLowerCase().includes(q) &&
-        !i.domains.some((d) => d.includes(q))
+        !i.domains.some(
+          (d) => d.toLowerCase().includes(q) || domainLabel(d).toLowerCase().includes(q),
+        )
       )
         return false;
       if (domainFilter !== "all" && !i.domains.includes(domainFilter)) return false;
-      if (qualityFilter !== "all") {
-        if (qualityFilter === "built-in" && !i.isBuiltIn) return false;
-        if (qualityFilter === "community" && i.isBuiltIn) return false;
+      if (originFilter !== "all") {
+        if (originFilter === "built-in" && !i.isBuiltIn) return false;
+        if (originFilter === "community" && i.isBuiltIn) return false;
       }
       if (statusFilter !== "all") {
         if (statusFilter === "enabled" && !isSwitchedOn(i.status)) return false;
@@ -182,12 +186,9 @@ export function IntegrationList() {
       }
       return true;
     });
-  }, [integrations, search, domainFilter, statusFilter, qualityFilter]);
+  }, [integrations, search, domainFilter, domainLabel, statusFilter, originFilter]);
 
-  const paged = useMemo(
-    () => filtered.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage),
-    [filtered, page, rowsPerPage],
-  );
+  const { paged, setPage, paginationProps } = useClientPagination(filtered);
 
   const counts = useMemo(() => {
     const enabled = integrations.filter((i) => isSwitchedOn(i.status)).length;
@@ -204,7 +205,7 @@ export function IntegrationList() {
           gap: 2,
         }}
       >
-        <Skeleton variant="text" width={200} height={40} />
+        <AdminPageHeader title={t("integrations")} />
         <Stack
           direction="row"
           sx={{
@@ -224,7 +225,21 @@ export function IntegrationList() {
   }
 
   if (isError) {
-    return <Alert severity="error">{t("failedToLoadIntegrations")}</Alert>;
+    return (
+      <Stack sx={{ gap: 2 }}>
+        <AdminPageHeader title={t("integrations")} />
+        <CompactAlert
+          severity="error"
+          action={
+            <Button size="small" color="inherit" onClick={() => void refetch()}>
+              {tCommon("retry")}
+            </Button>
+          }
+        >
+          {t("failedToLoadIntegrations")}
+        </CompactAlert>
+      </Stack>
+    );
   }
 
   return (
@@ -235,313 +250,203 @@ export function IntegrationList() {
     >
       <AdminPageHeader
         title={t("integrations")}
-        subtitle={t("providersCredentialsHealth")}
-        actions={
-          <Stack
-            direction="row"
-            sx={{
-              gap: 0.75,
-              flexWrap: "wrap",
-            }}
-          >
-            <Chip
-              label={t("totalCount", { count: integrations.length })}
-              size="small"
-              variant="outlined"
-            />
-            <Chip
-              label={t("enabledCount", { count: counts.enabled })}
-              size="small"
-              color="success"
-              variant="outlined"
-            />
-            <Chip
-              label={t("disabledCount", { count: counts.disabled })}
-              size="small"
-              variant="outlined"
-            />
+        subtitle={
+          <Box component="span" sx={{ display: "flex", gap: 1.25, flexWrap: "wrap", rowGap: 0.25 }}>
+            <span>{t("totalCount", { count: integrations.length })}</span>
+            <span>{t("enabledCount", { count: counts.enabled })}</span>
+            <span>{t("disabledCount", { count: counts.disabled })}</span>
             {counts.unhealthy > 0 && (
-              <Chip
-                label={t("unhealthyCount", { count: counts.unhealthy })}
-                size="small"
-                color="error"
-                variant="outlined"
-              />
+              <Box component="span" sx={{ color: "error.main", fontWeight: 600 }}>
+                {t("unhealthyCount", { count: counts.unhealthy })}
+              </Box>
             )}
             {counts.unconfigured > 0 && (
-              <Chip
-                label={t("unconfiguredCount", { count: counts.unconfigured })}
-                size="small"
-                color="warning"
-                variant="outlined"
-              />
+              <Box component="span" sx={{ fontWeight: 600 }}>
+                {t("unconfiguredCount", { count: counts.unconfigured })}
+              </Box>
             )}
-          </Stack>
+          </Box>
+        }
+        actions={
+          <>
+            <Button
+              component={Link}
+              href="/admin/integrations/bulk"
+              variant="outlined"
+              size="small"
+              startIcon={<TuneIcon />}
+            >
+              {t("bulkConfigure")}
+            </Button>
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={
+                healthMutation.isPending ? <CircularProgress size={14} /> : <HealthAndSafetyIcon />
+              }
+              onClick={() => healthMutation.mutate()}
+              disabled={healthMutation.isPending || reloadMutation.isPending}
+            >
+              {t("runHealthChecks")}
+            </Button>
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={
+                reloadMutation.isPending ? <CircularProgress size={14} /> : <RefreshIcon />
+              }
+              onClick={() =>
+                reloadMutation.mutate(undefined, {
+                  onSuccess: () =>
+                    owner.active && showToast(t("reloadJobQueuedCheckActivity"), "info"),
+                  onError: () => {
+                    if (owner.active) showToast(t("reloadFailed"), "error");
+                  },
+                })
+              }
+              disabled={reloadMutation.isPending || healthMutation.isPending}
+            >
+              {t("reloadAll")}
+            </Button>
+          </>
         }
       />
       <SafeModeNotice />
       <AdminTableSurface
         toolbar={
-          <TableToolbar>
-            <TableSearchField
-              placeholder={t("searchByNameIdDomain")}
-              value={search}
-              onChange={(value) => {
-                setSearch(value);
-                setPage(0);
-              }}
-              minWidth={260}
-            />
-
-            <FormControl size="small" sx={{ minWidth: 140 }}>
-              <Select
-                value={domainFilter}
-                onChange={(e) => {
-                  setDomainFilter(e.target.value);
-                  setPage(0);
-                }}
-                displayEmpty
-                startAdornment={
-                  <FilterListIcon fontSize="small" sx={{ mr: 0.5, color: "text.secondary" }} />
-                }
-              >
-                <MenuItem value="all">{t("allDomains")}</MenuItem>
-                {allDomains.map((d) => (
-                  <MenuItem key={d} value={d}>
-                    {d}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-
-            <FormControl size="small" sx={{ minWidth: 140 }}>
-              <Select
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value as StatusFilter);
-                  setPage(0);
-                }}
-              >
-                <MenuItem value="all">{t("allStatuses")}</MenuItem>
-                <MenuItem value="enabled">{t("enabled")}</MenuItem>
-                <MenuItem value="disabled">{t("disabled")}</MenuItem>
-                <MenuItem value="unhealthy">{t("unhealthy")}</MenuItem>
-                <MenuItem value="unconfigured">{t("unconfigured")}</MenuItem>
-              </Select>
-            </FormControl>
-
-            <FormControl size="small" sx={{ minWidth: 130 }}>
-              <Select
-                value={qualityFilter}
-                onChange={(e) => {
-                  setQualityFilter(e.target.value as QualityFilter);
-                  setPage(0);
-                }}
-              >
-                <MenuItem value="all">{t("allTypes")}</MenuItem>
-                <MenuItem value="built-in">{t("builtIn")}</MenuItem>
-                <MenuItem value="community">{t("community")}</MenuItem>
-              </Select>
-            </FormControl>
-
-            {(search ||
-              domainFilter !== "all" ||
-              statusFilter !== "all" ||
-              qualityFilter !== "all") && (
-              <Button
-                size="small"
-                variant="text"
-                onClick={() => {
-                  setSearch("");
-                  setDomainFilter("all");
-                  setStatusFilter("all");
-                  setQualityFilter("all");
-                  setPage(0);
-                }}
-              >
-                {tCommon("clear")}
-              </Button>
-            )}
-
-            <Stack
-              direction="row"
-              sx={{
-                gap: 1.5,
-                flexWrap: "wrap",
-                ml: { sm: "auto" },
-              }}
-            >
-              <Button
-                component={Link}
-                href="/admin/integrations/bulk"
-                variant="outlined"
-                size="small"
-                startIcon={<TuneIcon />}
-              >
-                {t("bulkConfigure")}
-              </Button>
-              <Button
-                variant="outlined"
-                size="small"
-                startIcon={
-                  healthMutation.isPending ? (
-                    <CircularProgress size={14} />
-                  ) : (
-                    <HealthAndSafetyIcon />
-                  )
-                }
-                onClick={() => healthMutation.mutate()}
-                disabled={healthMutation.isPending || reloadMutation.isPending}
-              >
-                {t("runHealthChecks")}
-              </Button>
-              <Button
-                variant="outlined"
-                size="small"
-                startIcon={
-                  reloadMutation.isPending ? <CircularProgress size={14} /> : <RefreshIcon />
-                }
-                onClick={() =>
-                  reloadMutation.mutate(undefined, {
-                    onSuccess: () =>
-                      owner.active && showToast(t("reloadJobQueuedCheckActivity"), "info"),
-                    onError: () => {
-                      if (owner.active) showToast(t("reloadFailed"), "error");
-                    },
-                  })
-                }
-                disabled={reloadMutation.isPending || healthMutation.isPending}
-              >
-                {t("reloadAll")}
-              </Button>
-            </Stack>
-          </TableToolbar>
-        }
-        pagination={
-          <AdminTablePagination
-            count={filtered.length}
-            page={page}
-            rowsPerPage={rowsPerPage}
-            onPageChange={(_, nextPage) => setPage(nextPage)}
-            onRowsPerPageChange={(event) => {
-              setRowsPerPage(Number(event.target.value));
+          <CatalogFilters
+            label={t("searchIntegrations")}
+            placeholder={t("searchByNameIdDomain")}
+            value={search}
+            onChange={(value) => {
+              updateFilters({ search: value });
               setPage(0);
             }}
-          />
-        }
-      >
-        <TableContainer>
-          <Table size="small">
-            <TableHead>
-              <TableRow>
-                <TableCell sx={{ width: 32 }} />
-                <TableCell>{t("name")}</TableCell>
-                <TableCell>{t("domains")}</TableCell>
-                <TableCell>{t("version")}</TableCell>
-                <TableCell>{t("quality")}</TableCell>
-                <TableCell>{t("health")}</TableCell>
-                <TableCell>{t("enabled")}</TableCell>
-              </TableRow>
-            </TableHead>
-            <TableBody>
-              {filtered.length === 0 && (
-                <TableEmptyState colSpan={7} message={t("noIntegrationsMatchYourFilters")} />
-              )}
-              {paged.map((integration) => (
-                <TableRow key={integration.id} hover>
-                  <TableCell>
-                    <IntegrationStatusDot status={integration.status} />
-                  </TableCell>
-                  <TableCell>
-                    <Stack
-                      sx={{
-                        gap: 0.25,
-                      }}
-                    >
-                      <Typography
-                        component={Link}
-                        href={`/admin/integrations/${integration.id}`}
-                        variant="body2"
-                        sx={{
-                          fontWeight: 600,
-                          lineHeight: 1.2,
-                          textDecoration: "none",
-                          color: "primary.main",
-                        }}
-                      >
-                        {integration.name}
-                      </Typography>
-                      <Typography
-                        variant="caption"
-                        sx={{
-                          color: "text.secondary",
-                        }}
-                      >
-                        {integration.id}
-                      </Typography>
-                      {/* Beside the name, so it stays in view where the table scrolls sideways. */}
-                      <Box sx={{ mt: 0.5, "&:empty": { display: "none" } }}>
-                        <LoadStateChip integration={integration} />
-                      </Box>
-                    </Stack>
-                  </TableCell>
-                  <TableCell>
-                    <Stack
-                      direction="row"
-                      sx={{
-                        gap: 0.5,
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      {integration.domains.map((d) => (
-                        <DomainChip key={d} domain={d} />
-                      ))}
-                    </Stack>
-                  </TableCell>
-                  <TableCell>
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        color: "text.secondary",
-                      }}
-                    >
-                      {integration.version ?? "—"}
-                    </Typography>
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge quality={integration.quality} />
-                  </TableCell>
-                  <TableCell>
-                    <HealthCell integration={integration} />
-                  </TableCell>
-                  <TableCell>
-                    {/* Switching the integration on cannot load it while its extension is disabled. */}
-                    <Tooltip
-                      title={
-                        integration.loadState === "disabled"
-                          ? t("extensionDisabledChipDetail")
-                          : isSwitchedOn(integration.status)
-                            ? t("disableIntegration")
-                            : t("enableIntegration")
-                      }
-                    >
-                      <span>
-                        <Switch
-                          size="small"
-                          checked={isSwitchedOn(integration.status)}
-                          disabled={
-                            togglingIds.has(integration.id) || integration.loadState === "disabled"
-                          }
-                          onChange={(e) => toggleIntegration(integration.id, e.target.checked)}
-                        />
-                      </span>
-                    </Tooltip>
-                  </TableCell>
-                </TableRow>
+            filtered={
+              !!search || domainFilter !== "all" || statusFilter !== "all" || originFilter !== "all"
+            }
+            onClear={() => {
+              resetFilters();
+              setPage(0);
+            }}
+          >
+            <TextField
+              select
+              label={t("domains")}
+              value={domainFilter}
+              onChange={(event) => {
+                updateFilters({ domain: event.target.value });
+                setPage(0);
+              }}
+            >
+              <MenuItem value="all">{t("allDomains")}</MenuItem>
+              {allDomains.map(({ id, label }) => (
+                <MenuItem key={id} value={id}>
+                  {label}
+                </MenuItem>
               ))}
-            </TableBody>
-          </Table>
-        </TableContainer>
+            </TextField>
+            <TextField
+              select
+              label={tShared("status")}
+              value={statusFilter}
+              onChange={(event) => {
+                updateFilters({ status: event.target.value as StatusFilter });
+                setPage(0);
+              }}
+            >
+              <MenuItem value="all">{t("allStatuses")}</MenuItem>
+              <MenuItem value="enabled">{t("enabled")}</MenuItem>
+              <MenuItem value="disabled">{t("disabled")}</MenuItem>
+              <MenuItem value="unhealthy">{t("unhealthy")}</MenuItem>
+              <MenuItem value="unconfigured">{t("unconfigured")}</MenuItem>
+            </TextField>
+            <TextField
+              select
+              label={t("origin")}
+              value={originFilter}
+              onChange={(event) => {
+                updateFilters({ origin: event.target.value as OriginFilter });
+                setPage(0);
+              }}
+            >
+              <MenuItem value="all">{t("allOrigins")}</MenuItem>
+              <MenuItem value="built-in">{t("builtIn")}</MenuItem>
+              <MenuItem value="community">{t("community")}</MenuItem>
+            </TextField>
+          </CatalogFilters>
+        }
+        pagination={<AdminTablePagination {...paginationProps} />}
+      >
+        <AdminCatalogTable
+          label={t("integrations")}
+          columns={{
+            leading: (
+              <Box component="span" sx={VISUALLY_HIDDEN}>
+                {tShared("status")}
+              </Box>
+            ),
+            name: t("name"),
+            status: t("health"),
+            details: t("domains"),
+            meta: t("origin"),
+            trailing: t("enabled"),
+          }}
+        >
+          {filtered.length === 0 && (
+            <TableEmptyState colSpan={6} message={t("noIntegrationsMatchYourFilters")} />
+          )}
+          {paged.map((integration) => (
+            <AdminCatalogRow
+              key={integration.id}
+              leading={<IntegrationStatusDot status={integration.status} />}
+              name={
+                <AdminCatalogIdentity
+                  id={integration.id}
+                  version={integration.version}
+                  badge={<LoadStateChip integration={integration} />}
+                >
+                  <Link href={`/admin/integrations/${integration.id}`}>{integration.name}</Link>
+                </AdminCatalogIdentity>
+              }
+              status={<HealthCell integration={integration} />}
+              details={
+                <Stack direction="row" sx={{ gap: 0.5, flexWrap: "wrap" }}>
+                  {integration.domains.map((domain) => (
+                    <DomainChip key={domain} domain={domain} />
+                  ))}
+                </Stack>
+              }
+              meta={
+                <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                  {integration.isBuiltIn ? t("builtIn") : t("community")}
+                </Typography>
+              }
+              trailing={
+                <Tooltip
+                  title={
+                    integration.loadState === "disabled"
+                      ? t("extensionDisabledChipDetail")
+                      : isSwitchedOn(integration.status)
+                        ? t("disableIntegration")
+                        : t("enableIntegration")
+                  }
+                >
+                  <span>
+                    <Switch
+                      slotProps={{ input: { "aria-label": integration.name } }}
+                      checked={isSwitchedOn(integration.status)}
+                      disabled={
+                        togglingIds.has(integration.id) || integration.loadState === "disabled"
+                      }
+                      onChange={(e) => toggleIntegration(integration.id, e.target.checked)}
+                    />
+                  </span>
+                </Tooltip>
+              }
+            />
+          ))}
+        </AdminCatalogTable>
       </AdminTableSurface>
     </Stack>
   );

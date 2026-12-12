@@ -108,13 +108,13 @@ describe("ServiceDetail runtime facts", () => {
     runtime = {};
   });
 
-  async function mount() {
+  async function mount(id = "redis") {
     const { ServiceDetail } = await import("./ServiceDetail");
     const qc = createTestQueryClient();
     caches.push(qc);
     render(
       <QueryClientProvider client={qc}>
-        <ServiceDetail id="redis" />
+        <ServiceDetail id={id} />
       </QueryClientProvider>,
     );
   }
@@ -126,6 +126,21 @@ describe("ServiceDetail runtime facts", () => {
       at: new Date().toISOString(),
       ...overrides,
     });
+
+  it("links back to the catalog and keeps Updates specific to control-plane services", async () => {
+    await mount("api");
+    expect(screen.getByRole("link", { name: "Back to services" })).toHaveAttribute(
+      "href",
+      "/admin/system/services",
+    );
+    expect(screen.getByRole("link", { name: "Updates" })).toHaveAttribute(
+      "href",
+      "/admin/system/updates",
+    );
+    cleanup();
+    await mount();
+    expect(screen.queryByRole("link", { name: "Updates" })).toBeNull();
+  });
 
   it("fetches statistics when the Overview opens and again on Refresh", async () => {
     statsAnswers = [stats(), stats({ cpuPercent: 40, memoryLimitBytes: null })];

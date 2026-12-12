@@ -204,7 +204,9 @@ function bandReceiptProperties(span: RouteFlowSpan): Record<string, string> {
   if (span.fieldContributors === undefined) return {};
   return {
     _mapAttributions: serializeContributors(
-      contributorsForFields(span.fieldContributors, [span.speedRatio == null ? "los" : "ratio"]),
+      contributorsForFields(span.fieldContributors, [
+        span.los === "blocked" || span.speedRatio == null ? "los" : "ratio",
+      ]),
     ),
   };
 }

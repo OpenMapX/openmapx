@@ -39,7 +39,7 @@ it.each([false, null])("guards direct host-topic entry for deployment %s", (self
     { wrapper: createQueryWrapper() },
   );
   if (selfHosted === false) {
-    expect(screen.getByRole("combobox", { name: "Topic" })).toHaveTextContent("Choose a topic");
+    expect(screen.queryByRole("link", { name: "Deployment", hidden: true })).toBeNull();
     expect(screen.queryByRole("button", { name: "Host mutation" })).toBeNull();
     expect(screen.getAllByRole("link", { name: "Cache" }).length).toBeGreaterThan(0);
   } else expect(screen.getByRole("button", { name: "Host mutation" })).toBeInTheDocument();
@@ -81,7 +81,7 @@ it("retires the admin view and navigation after a confirmed authority change", a
   );
   fireEvent.click(await screen.findByRole("button", { name: "Change authority" }));
   expect(screen.queryByRole("button", { name: "Change authority" })).toBeNull();
-  expect(screen.queryByRole("link", { name: "System" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "System" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Administration jobs" })).toBeNull();
   expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
 });
@@ -120,9 +120,6 @@ it("keeps the desktop sidebar preference independent of mobile drawer navigation
   });
   fireEvent.click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "true");
-  // jsdom lays CSS out at a fixed 1024px viewport, where the phone drawer
-  // (`display: { md: "none" }`) is hidden whatever matchMedia reports, so
-  // reach its link through the hidden tree.
   const drawer = document.querySelector<HTMLElement>(".MuiDrawer-modal") as HTMLElement;
   const link = within(drawer).getByRole("link", { name: "Overview", hidden: true });
   document.addEventListener("click", (event) => event.preventDefault(), { once: true });
@@ -178,11 +175,49 @@ it("links hosted Data operators to available Data topics", () => {
     { wrapper: createQueryWrapper() },
   );
   expect(screen.queryByRole("button", { name: "Host mutation" })).toBeNull();
-  // The topic link list only shows from `lg` up; at jsdom's fixed 1024px
-  // viewport the topic select stands in for it, so count hidden links too.
-  expect(screen.queryByRole("link", { name: "Cache", hidden: true })).toBeNull();
+  expect(screen.queryByRole("button", { name: "System", expanded: true })).toBeNull();
   for (const name of ["Transit", "Coverage & freshness"]) {
-    expect(screen.getAllByRole("link", { name, hidden: true })).toHaveLength(2);
-    expect(screen.getByRole("link", { name })).toBeVisible();
+    expect(screen.getAllByRole("link", { name })).toHaveLength(2);
   }
+});
+
+it("follows deep links and reveals the new group on client navigation without loading a default topic", () => {
+  adminTestHistory.reset("/admin/system/services/api");
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  render(
+    <NextIntlClientProvider locale="en" messages={en}>
+      <AdminLayout
+        user={{ id: "admin", name: "Example", email: "admin@example.test", role: "admin" }}
+        selfHosted
+      >
+        <div>Page</div>
+      </AdminLayout>
+    </NextIntlClientProvider>,
+    { wrapper: createQueryWrapper() },
+  );
+  const nav = () => within(screen.getByRole("navigation", { name: "Administration" }));
+  expect(nav().getByRole("link", { current: "page" })).toHaveAttribute(
+    "href",
+    "/admin/system/services",
+  );
+  fireEvent.click(nav().getByRole("button", { name: "Settings" }));
+  expect(nav().getByRole("link", { name: "Email" })).toHaveAttribute(
+    "href",
+    "/admin/settings/email",
+  );
+  expect(adminTestHistory.read()).toBe("/admin/system/services/api");
+  act(() => adminTestHistory.push("/admin/data/transit"));
+  expect(nav().getByRole("link", { current: "page" })).toHaveAttribute(
+    "href",
+    "/admin/data/transit",
+  );
+  act(() => adminTestHistory.back());
+  expect(nav().getByRole("link", { current: "page" })).toHaveAttribute(
+    "href",
+    "/admin/system/services",
+  );
 });

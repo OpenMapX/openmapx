@@ -4,7 +4,6 @@ import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import MailOutlineIcon from "@mui/icons-material/MailOutlined";
 import NotificationsOutlinedIcon from "@mui/icons-material/NotificationsOutlined";
 import SaveIcon from "@mui/icons-material/Save";
-import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import Accordion from "@mui/material/Accordion";
 import AccordionDetails from "@mui/material/AccordionDetails";
 import AccordionSummary from "@mui/material/AccordionSummary";
@@ -18,13 +17,13 @@ import FormControlLabel from "@mui/material/FormControlLabel";
 import FormHelperText from "@mui/material/FormHelperText";
 import InputLabel from "@mui/material/InputLabel";
 import MenuItem from "@mui/material/MenuItem";
+import Paper from "@mui/material/Paper";
 import Select from "@mui/material/Select";
 import Skeleton from "@mui/material/Skeleton";
 import Snackbar from "@mui/material/Snackbar";
 import Stack from "@mui/material/Stack";
 import Switch from "@mui/material/Switch";
 import TextField from "@mui/material/TextField";
-import Tooltip from "@mui/material/Tooltip";
 import Typography from "@mui/material/Typography";
 import {
   getAdminSettings,
@@ -43,6 +42,7 @@ import { useAdminDraft } from "@/lib/admin/useAdminDraft";
 import { useAdminMutationOwner } from "@/lib/admin/useAdminMutationOwner";
 import { useActivityClient } from "../activity/activityQueries";
 import { AdminPageHeader } from "../shared/AdminPageHeader";
+import { ErrorState } from "../shared/ErrorState";
 import { AuthPolicySettings } from "./AuthPolicySettings";
 import { ConfigurationMigrationPanel } from "./ConfigurationMigrationPanel";
 import {
@@ -128,19 +128,22 @@ function useDefaultEditorText(): SettingsEditorText {
   );
 }
 
-// Subgroup display metadata. Keys must match the `subgroup` field on the
-// matching SettingDef in apps/api/src/services/setting-defs.ts.
+// Email and OSM query groups follow the server's subgroup IDs. The two
+// operations groups below apply only to presentation.
 const SUBGROUP_IDS = ["common", "emaillabs", "lettermint", "smtp", "osmQuery"] as const;
 function useDefaultSubgroupMeta(): Record<string, { label: string; description?: string }> {
   const t = useTranslations("adminSettings");
   return useMemo(
-    () =>
-      Object.fromEntries(
+    () => ({
+      ...Object.fromEntries(
         SUBGROUP_IDS.map((id) => [
           id,
           { label: t(`subgroups.${id}.label`), description: t(`subgroups.${id}.description`) },
         ]),
       ),
+      delivery: { label: t("notifications.delivery") },
+      recovery: { label: t("notifications.recovery") },
+    }),
     [t],
   );
 }
@@ -148,29 +151,22 @@ function useDefaultSubgroupMeta(): Record<string, { label: string; description?:
 function groupBySubgroup(settings: ResolvedSetting[]): SettingsSection[] {
   const sections: SettingsSection[] = [];
   for (const s of settings) {
-    const last = sections[sections.length - 1];
-    if (last && last.subgroup === s.subgroup) {
-      last.settings.push(s);
+    // Keep a single save boundary for operations, but make the restart policy
+    // distinct from the channels used to report problems.
+    const subgroup =
+      s.group === "operations"
+        ? s.key === "operations.watchdog"
+          ? "recovery"
+          : "delivery"
+        : s.subgroup;
+    const section = sections.find((entry) => entry.subgroup === subgroup);
+    if (section) {
+      section.settings.push(s);
     } else {
-      sections.push({ subgroup: s.subgroup, settings: [s] });
+      sections.push({ subgroup, settings: [s] });
     }
   }
   return sections;
-}
-
-function EnvOverrideBadge({ envVar, text }: { envVar: string; text: SettingsEditorText }) {
-  return (
-    <Tooltip title={text.envOverrideHelp(envVar)}>
-      <Chip
-        icon={<WarningAmberIcon sx={{ fontSize: "12px !important" }} />}
-        label={envVar}
-        size="small"
-        color="warning"
-        variant="outlined"
-        sx={{ fontFamily: "monospace", fontSize: 11, height: 22 }}
-      />
-    </Tooltip>
-  );
 }
 
 function SettingField({
@@ -198,63 +194,62 @@ function SettingField({
   // does not accept, until a replacement is entered.
   const isUnreadable = setting.unreadable === true && value === setting.value;
   const unreadableText = setting.secret ? text.unreadableSecret : text.invalidStoredValue;
+  const help = isUnreadable ? unreadableText : setting.description;
+  const helpId = help ? `setting-help-${setting.key}` : undefined;
 
   if (setting.type === "boolean") {
-    const disclosure = setting.key === "osmQuery.allowPublicOverpass" && setting.description;
-    const descriptionId =
-      disclosure || isUnreadable ? `setting-${setting.key}-description` : undefined;
-    const control = (
-      <FormControlLabel
-        control={
-          <Switch
-            checked={Boolean(value)}
-            onChange={(e) => onChange(e.target.checked)}
-            disabled={disabled}
-            slotProps={{ input: { "aria-describedby": descriptionId } }}
-            size="small"
-          />
-        }
-        label={setting.label}
-      />
-    );
-    return descriptionId ? (
-      <Stack>
-        {control}
-        <Stack id={descriptionId}>
-          {isUnreadable && <FormHelperText error>{unreadableText}</FormHelperText>}
-          {disclosure && <FormHelperText>{disclosure}</FormHelperText>}
-        </Stack>
-      </Stack>
-    ) : (
-      control
+    return (
+      <FormControl fullWidth error={isUnreadable}>
+        <FormControlLabel
+          sx={{ m: 0, gap: 1, justifyContent: "space-between" }}
+          labelPlacement="start"
+          control={
+            <Switch
+              checked={Boolean(value)}
+              onChange={(e) => onChange(e.target.checked)}
+              disabled={disabled}
+              slotProps={{ input: { "aria-describedby": helpId } }}
+            />
+          }
+          label={setting.label}
+          slotProps={{ typography: { variant: "subtitle1" } }}
+        />
+        {help && (
+          <FormHelperText id={helpId} sx={{ mx: 0 }}>
+            {isUnreadable && unreadableText}
+            {isUnreadable && setting.description && " "}
+            {setting.description}
+          </FormHelperText>
+        )}
+      </FormControl>
     );
   }
 
   if (setting.type === "select" && setting.options) {
     return (
-      <FormControl
-        size="small"
-        sx={{ width: "100%", maxWidth: 420 }}
-        disabled={disabled}
-        error={isUnreadable}
-      >
-        <InputLabel>{setting.label}</InputLabel>
+      <FormControl size="small" fullWidth disabled={disabled} error={isUnreadable}>
+        <InputLabel id={`setting-label-${setting.key}`}>{setting.label}</InputLabel>
         <Select
+          labelId={`setting-label-${setting.key}`}
+          aria-describedby={helpId}
           value={String(value ?? "")}
           label={setting.label}
+          sx={{
+            "& .MuiSelect-select.MuiInputBase-input": {
+              height: "auto",
+              whiteSpace: "normal",
+              overflowWrap: "anywhere",
+            },
+          }}
           onChange={(e) => onChange(e.target.value)}
         >
           {setting.options.map((opt) => (
-            <MenuItem key={opt} value={opt}>
+            <MenuItem key={opt} value={opt} sx={{ whiteSpace: "normal" }}>
               {optionLabel(opt)}
             </MenuItem>
           ))}
         </Select>
-        {isUnreadable ? (
-          <FormHelperText>{unreadableText}</FormHelperText>
-        ) : (
-          setting.description && <FormHelperText>{setting.description}</FormHelperText>
-        )}
+        {help && <FormHelperText id={helpId}>{help}</FormHelperText>}
       </FormControl>
     );
   }
@@ -355,13 +350,21 @@ function SettingField({
         onChange(setting.type === "number" ? Number(e.target.value) : e.target.value)
       }
       slotProps={{
+        // An empty secret still has a reveal button. Keep the label out of its way.
+        inputLabel: setting.secret ? { shrink: true } : undefined,
         input:
           setting.secret && !disabled
             ? {
                 endAdornment: (
                   <Button
                     size="small"
-                    sx={{ fontSize: 11, minWidth: "auto", px: 1 }}
+                    sx={{
+                      fontSize: 12,
+                      flexShrink: 0,
+                      minWidth: "auto",
+                      px: 1,
+                      whiteSpace: "nowrap",
+                    }}
                     onClick={() => setShowSecret((v) => !v)}
                   >
                     {showSecret ? text.hideSecret : text.showSecret}
@@ -370,7 +373,7 @@ function SettingField({
               }
             : undefined,
       }}
-      sx={{ width: "100%", maxWidth: 420 }}
+      fullWidth
     />
   );
 }
@@ -474,17 +477,25 @@ function SettingsGroupPanel({
   );
   const [secretValues, setSecretValues] = useState<Record<string, unknown>>({});
   const [invalidKeys, setInvalidKeys] = useState<Set<string>>(() => new Set());
+  const [resetVersion, setResetVersion] = useState(0);
   const [expanded, setExpanded] = useState(defaultExpanded ?? group.id === "general");
+  const hasFocusKey = group.settings.some((setting) => setting.key === focusKey);
   useEffect(() => {
-    if (!focusKey || !group.settings.some((setting) => setting.key === focusKey)) return;
+    if (!focusKey || !hasFocusKey) return;
     setExpanded(true);
     const timer = setTimeout(() => {
       const element = document.getElementById(`setting-${focusKey}`);
-      element?.scrollIntoView?.({ block: "center" });
-      element?.querySelector<HTMLElement>("input, textarea, button, [role=combobox]")?.focus();
+      if (!element) return;
+      element.scrollIntoView?.({ block: "center" });
+      // Environment-managed inputs are disabled. Focus their explanation instead.
+      element
+        .querySelector<HTMLElement>(
+          "input:enabled, textarea:enabled, button:enabled, [role=combobox]:not([aria-disabled=true]), [role=note]",
+        )
+        ?.focus();
     }, 0);
     return () => clearTimeout(timer);
-  }, [focusKey, group.settings]);
+  }, [focusKey, hasFocusKey]);
   const renderedValues = { ...serverValues, ...draft.values, ...secretValues };
   const dirtyKeys = group.settings
     .filter(
@@ -550,6 +561,10 @@ function SettingsGroupPanel({
   const emailGroup = group.settings.some((setting) => setting.group === "email");
   const emailProvider = savedEmailProvider(serverValues);
   const visibleSettings = group.settings.filter((s) => isVisible(s, renderedValues));
+  const sections = groupBySubgroup(visibleSettings);
+  const firstProvider =
+    emailGroup &&
+    sections.find(({ subgroup }) => subgroup && Object.hasOwn(EMAIL_PROVIDER_NAMES, subgroup));
   // Reflect only the settings the operator can actually see: a setting hidden
   // by its showWhen predicate (e.g. the MapTiler key while the provider is
   // self-hosted) must not flag the whole panel as env-overridden, or the badge
@@ -557,11 +572,11 @@ function SettingsGroupPanel({
   const hasEnvOverrides = visibleSettings.some((s) => s.envOverride);
 
   const contents = (
-    <>
+    <Stack sx={{ gap: 2.5, minWidth: 0, overflowWrap: "anywhere" }}>
       {group.notices?.includes("mail-not-configured") && (
         <Alert
           severity="info"
-          sx={{ mb: 2 }}
+          sx={{ flexWrap: "wrap", "& .MuiAlert-action": { ml: "auto" } }}
           action={
             <Button component={Link} href="/admin/settings/email" color="inherit" size="small">
               {t("notifications.openEmailSettings")}
@@ -575,99 +590,77 @@ function SettingsGroupPanel({
         group.settings.some(
           (setting) => setting.key === focusKey && !isVisible(setting, renderedValues),
         ) && <Alert severity="info">{t("hiddenSetting")}</Alert>}
-      <Stack
-        sx={{
-          gap: 2.5,
-        }}
-      >
-        {conflicts.length > 0 && (
-          <Alert
-            severity="warning"
-            action={
-              <Button
-                onClick={() => draft.keepEdits(group.settings.map((setting) => setting.key))}
-                disabled={save.isPending}
-              >
-                {tShared("keepMyEdits")}
-              </Button>
-            }
-          >
-            {tShared("savedValuesChangedForConflicts", {
-              settingLabels: conflicts
-                .map((key) => group.settings.find((setting) => setting.key === key)?.label ?? key)
-                .join(", "),
-            })}
-          </Alert>
-        )}
-        {emailGroup && (
-          <Typography variant="body2" sx={{ color: "text.secondary" }}>
-            {t("savedEmailProvider", { provider: EMAIL_PROVIDER_NAMES[emailProvider] })}
-          </Typography>
-        )}
-        {groupBySubgroup(visibleSettings).map((section) => (
-          <EmailSettingsSection
-            key={section.subgroup ?? "__"}
-            provider={emailGroup ? section.subgroup : undefined}
-            label={section.subgroup ? subgroupMeta[section.subgroup]?.label : undefined}
-            description={section.subgroup ? subgroupMeta[section.subgroup]?.description : undefined}
-            focused={section.settings.some((setting) => setting.key === focusKey)}
-            selected={emailGroup && section.subgroup === emailProvider}
-            configured={configuredEmailProvider(section.subgroup, serverValues)}
-          >
-            {(!emailGroup ||
-              !["emaillabs", "lettermint", "smtp"].includes(section.subgroup ?? "")) &&
-              section.subgroup &&
-              subgroupMeta[section.subgroup] && (
-                <Stack
-                  sx={{
-                    gap: 0.25,
-                  }}
-                >
-                  <Typography
-                    variant="overline"
-                    sx={{
-                      color: "text.secondary",
-                      lineHeight: 1.2,
-                    }}
-                  >
-                    {subgroupMeta[section.subgroup]?.label}
-                  </Typography>
-                  {subgroupMeta[section.subgroup]?.description && (
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        color: "text.secondary",
-                      }}
-                    >
-                      {subgroupMeta[section.subgroup]?.description}
-                    </Typography>
-                  )}
-                </Stack>
-              )}
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(280px, 420px))" },
-                gap: 2,
-                alignItems: "start",
-              }}
+      {conflicts.length > 0 && (
+        <Alert
+          severity="warning"
+          action={
+            <Button
+              onClick={() => draft.keepEdits(group.settings.map((setting) => setting.key))}
+              disabled={save.isPending}
             >
-              {section.settings.map((s) => (
-                <Stack
-                  id={`setting-${s.key}`}
-                  key={s.key}
-                  sx={{ gap: 0.5, minWidth: 0, scrollMarginTop: 80 }}
-                >
+              {tShared("keepMyEdits")}
+            </Button>
+          }
+        >
+          {tShared("savedValuesChangedForConflicts", {
+            settingLabels: conflicts
+              .map((key) => group.settings.find((setting) => setting.key === key)?.label ?? key)
+              .join(", "),
+          })}
+        </Alert>
+      )}
+      <Stack sx={{ gap: emailGroup ? 0 : 2.5 }}>
+        {sections.map((section) => (
+          <Stack key={section.subgroup ?? "__"} sx={{ minWidth: 0 }}>
+            {section === firstProvider && (
+              <Stack sx={{ gap: 0.5, mb: 1.5 }}>
+                <Typography component="h2" variant="subtitle1">
+                  {t("providers")}
+                </Typography>
+                <Typography variant="body2" sx={{ color: "text.secondary" }}>
+                  {configuredEmailProvider(emailProvider, serverValues)
+                    ? t("savedEmailProvider", { provider: EMAIL_PROVIDER_NAMES[emailProvider] })
+                    : t("noEmailProvider")}
+                </Typography>
+              </Stack>
+            )}
+            <EmailSettingsSection
+              provider={emailGroup ? section.subgroup : undefined}
+              label={section.subgroup ? subgroupMeta[section.subgroup]?.label : undefined}
+              description={
+                section.subgroup ? subgroupMeta[section.subgroup]?.description : undefined
+              }
+              focusKey={section.settings.find((setting) => setting.key === focusKey)?.key}
+              selected={emailGroup && section.subgroup === emailProvider}
+              configured={configuredEmailProvider(section.subgroup, serverValues)}
+              dirty={section.settings.some((setting) => dirtyKeys.includes(setting.key))}
+            >
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 18rem), 1fr))",
+                  gap: 2,
+                  alignItems: "start",
+                }}
+              >
+                {section.settings.map((s) => (
                   <Stack
-                    direction="row"
+                    id={`setting-${s.key}`}
+                    key={s.key}
                     sx={{
-                      alignItems: "center",
-                      gap: 1,
-                      flexWrap: "wrap",
+                      gap: 0.5,
+                      minWidth: 0,
+                      scrollMarginTop: 80,
+                      gridColumn:
+                        s.type === "object" ||
+                        s.key === "operations.notifyWebhookUrl" ||
+                        s.group === "policy"
+                          ? "1 / -1"
+                          : undefined,
                     }}
                   >
                     <SettingField
-                      key={s.key}
+                      key={s.type === "object" || s.secret ? resetVersion : undefined}
                       setting={s}
                       value={renderedValues[s.key]}
                       onChange={(v) =>
@@ -685,63 +678,67 @@ function SettingsGroupPanel({
                       }
                       text={text}
                     />
-                    {s.envOverride && s.envVar && (
-                      <EnvOverrideBadge envVar={s.envVar} text={text} />
+                    {s.envOverride && s.envVar ? (
+                      <Typography
+                        role="note"
+                        tabIndex={-1}
+                        variant="caption"
+                        sx={{ color: "text.secondary" }}
+                      >
+                        {text.envOverrideHelp(s.envVar)}
+                      </Typography>
+                    ) : dirtyKeys.includes(s.key) || invalidKeys.has(s.key) ? (
+                      <Typography variant="caption" sx={{ color: "primary.main", fontWeight: 600 }}>
+                        {t("editor.unsaved")}
+                      </Typography>
+                    ) : (
+                      s.source === "database" &&
+                      !s.envOverride && (
+                        <Typography variant="caption" sx={{ color: "text.secondary" }}>
+                          {text.databaseSource}
+                        </Typography>
+                      )
+                    )}
+                    {s.dispatchSuspended && (
+                      <Alert severity="warning">
+                        {s.envOverride
+                          ? t("editor.overpassSuspendedLocked")
+                          : s.dispatchReadFailed || s.unreadable
+                            ? t("editor.overpassSuspendedReadFailed")
+                            : t("editor.overpassSuspended")}
+                        {!s.envOverride &&
+                          !s.dispatchReadFailed &&
+                          !s.unreadable &&
+                          !dirtyKeys.includes(s.key) && (
+                            <Box>
+                              <Button
+                                size="small"
+                                color="inherit"
+                                variant="outlined"
+                                sx={{ mt: 1 }}
+                                disabled={save.isPending || conflicts.includes(s.key)}
+                                onClick={() => save.mutate(s.key)}
+                              >
+                                {t("editor.saveAgain")}
+                              </Button>
+                            </Box>
+                          )}
+                      </Alert>
                     )}
                   </Stack>
-                  {s.dispatchSuspended && (
-                    <Alert severity="warning">
-                      {s.envOverride
-                        ? t("editor.overpassSuspendedLocked")
-                        : s.dispatchReadFailed || s.unreadable
-                          ? t("editor.overpassSuspendedReadFailed")
-                          : t("editor.overpassSuspended")}
-                      {!s.envOverride &&
-                        !s.dispatchReadFailed &&
-                        !s.unreadable &&
-                        !dirtyKeys.includes(s.key) && (
-                          <Box>
-                            <Button
-                              size="small"
-                              color="inherit"
-                              variant="outlined"
-                              sx={{ mt: 1 }}
-                              disabled={save.isPending || conflicts.includes(s.key)}
-                              onClick={() => save.mutate(s.key)}
-                            >
-                              {t("editor.saveAgain")}
-                            </Button>
-                          </Box>
-                        )}
-                    </Alert>
-                  )}
-                  {s.source === "database" && !s.envOverride && (
-                    <Typography
-                      variant="caption"
-                      sx={{
-                        color: "text.secondary",
-                        pl: 0.5,
-                      }}
-                    >
-                      {text.databaseSource}
-                    </Typography>
-                  )}
-                </Stack>
-              ))}
-            </Box>
-          </EmailSettingsSection>
+                ))}
+              </Box>
+            </EmailSettingsSection>
+          </Stack>
         ))}
+      </Stack>
 
-        <Stack
-          direction="row"
-          sx={{
-            alignItems: "center",
-            gap: 1,
-            flexWrap: "wrap",
-          }}
-        >
+      <Stack sx={{ gap: 1.5, borderTop: 1, borderColor: "divider", pt: 2 }}>
+        {save.isError && <Alert severity="error">{text.saveFailed}</Alert>}
+        <Stack direction="row" sx={{ alignItems: "center", gap: 1, flexWrap: "wrap" }}>
           <Button
             variant="contained"
+            aria-busy={save.isPending}
             size="small"
             startIcon={
               save.isPending ? <CircularProgress size={14} color="inherit" /> : <SaveIcon />
@@ -755,9 +752,9 @@ function SettingsGroupPanel({
               visibleSettings.every((s) => s.envOverride)
             }
           >
-            {text.save(group.label)}
+            {flat ? t("editor.saveChanges") : text.save(group.label)}
           </Button>
-          {dirtyKeys.length > 0 && (
+          {(dirtyKeys.length > 0 || invalidKeys.size > 0) && (
             <Button
               size="small"
               disabled={save.isPending}
@@ -765,26 +762,30 @@ function SettingsGroupPanel({
                 draft.discard(group.settings.map((setting) => setting.key));
                 setSecretValues({});
                 setInvalidKeys(new Set());
+                // An invalid JSON draft may have no corresponding parsed value.
+                setResetVersion((version) => version + 1);
+                save.reset();
               }}
             >
               {tShared("discard")}
             </Button>
           )}
-          {extra}
-          {save.isError && (
-            <Typography variant="caption" color="error">
-              {text.saveFailed}
-            </Typography>
-          )}
         </Stack>
+        {extra}
       </Stack>
-    </>
+    </Stack>
   );
   if (flat)
     return (
-      <Box component="section" id={anchorId} sx={{ maxWidth: 760 }}>
+      <Paper
+        variant="outlined"
+        component="section"
+        id={anchorId}
+        aria-label={group.label}
+        sx={{ p: { xs: 2, sm: 2.5 }, minWidth: 0 }}
+      >
         {contents}
-      </Box>
+      </Paper>
     );
   return (
     <Accordion
@@ -842,6 +843,7 @@ function TestEmailSection({
   onMsg: (msg: string, sev?: "success" | "error") => void;
   text: SettingsEditorText;
 }) {
+  const t = useTranslations("adminSettings");
   const { client } = useActivityClient();
   const send = useMutation({
     mutationFn: async () => unwrapAdminResponse(await sendAdminTestEmail({ client })),
@@ -850,15 +852,26 @@ function TestEmailSection({
   });
 
   return (
-    <Button
-      variant="outlined"
-      size="small"
-      startIcon={send.isPending ? <CircularProgress size={14} /> : <MailOutlineIcon />}
-      onClick={() => send.mutate()}
-      disabled={send.isPending}
-    >
-      {text.sendTestEmail}
-    </Button>
+    <Stack direction="row" sx={{ alignItems: "center", flexWrap: "wrap", gap: 1.5 }}>
+      <Button
+        aria-describedby="test-email-help"
+        aria-busy={send.isPending}
+        variant="outlined"
+        size="small"
+        startIcon={send.isPending ? <CircularProgress size={14} /> : <MailOutlineIcon />}
+        onClick={() => send.mutate()}
+        disabled={send.isPending}
+      >
+        {text.sendTestEmail}
+      </Button>
+      <Typography
+        id="test-email-help"
+        variant="body2"
+        sx={{ color: "text.secondary", flex: "1 1 16rem" }}
+      >
+        {t("editor.testEmailHelp")}
+      </Typography>
+    </Stack>
   );
 }
 
@@ -881,17 +894,29 @@ function TestNotificationSection() {
       ]),
   });
   return (
-    <Stack sx={{ gap: 1, flexBasis: "100%" }}>
-      <Button
-        variant="outlined"
-        size="small"
-        sx={{ alignSelf: "flex-start" }}
-        startIcon={send.isPending ? <CircularProgress size={14} /> : <NotificationsOutlinedIcon />}
-        onClick={() => send.mutate()}
-        disabled={send.isPending}
-      >
-        {t("notifications.sendTest")}
-      </Button>
+    <Stack sx={{ gap: 1 }}>
+      <Stack direction="row" sx={{ alignItems: "center", flexWrap: "wrap", gap: 1.5 }}>
+        <Button
+          aria-describedby="test-notification-help"
+          aria-busy={send.isPending}
+          variant="outlined"
+          size="small"
+          startIcon={
+            send.isPending ? <CircularProgress size={14} /> : <NotificationsOutlinedIcon />
+          }
+          onClick={() => send.mutate()}
+          disabled={send.isPending}
+        >
+          {t("notifications.sendTest")}
+        </Button>
+        <Typography
+          id="test-notification-help"
+          variant="body2"
+          sx={{ color: "text.secondary", flex: "1 1 16rem" }}
+        >
+          {t("notifications.testHelp")}
+        </Typography>
+      </Stack>
       {/* Mounted before any result, so screen readers announce what appears in it. */}
       <Stack
         role="status"
@@ -950,7 +975,7 @@ export function SystemSettings({
   const draftStore = useContext(AdminDraftContext);
   const [toast, setToast] = useState<{ msg: string; sev: "success" | "error" } | null>(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, refetch } = useQuery({
     queryKey: ["admin", "settings", apiUrl, draftStore?.scopeKey ?? "isolated"],
     enabled: !draftStore || draftStore.scopeKey !== null,
     queryFn: async ({ signal }) => unwrapAdminResponse(await getAdminSettings({ client, signal })),
@@ -1015,6 +1040,9 @@ export function SystemSettings({
   if (isLoading) {
     return (
       <Stack
+        role="status"
+        aria-label={t("editor.loading")}
+        aria-busy="true"
         sx={{
           gap: 2,
         }}
@@ -1035,10 +1063,13 @@ export function SystemSettings({
         {t("accessChanged")}
       </Alert>
     ) : (
-      <Alert severity="error">{text.loadFailed}</Alert>
+      <ErrorState message={text.loadFailed} onRetry={() => void refetch()} />
     );
   }
 
+  const showAuthPolicy =
+    (!sections || sections.some((section) => section.groupId === "auth")) &&
+    data.groups.some((group) => group.id === "auth");
   return (
     <Stack
       sx={{
@@ -1046,10 +1077,15 @@ export function SystemSettings({
       }}
     >
       {showHeader && <AdminPageHeader title={t("title")} subtitle={t("subtitle")} />}
-      {(!sections || sections.some((section) => section.groupId === "auth")) &&
-        data.groups.some((group) => group.id === "auth") && (
-          <AuthPolicySettings focusKey={focusKey} />
-        )}
+      {showAuthPolicy && <AuthPolicySettings focusKey={focusKey} />}
+      {!showAuthPolicy && panels.length === 0 && (
+        <Alert
+          severity="info"
+          action={<Button onClick={() => void refetch()}>{t("reload")}</Button>}
+        >
+          {t("editor.empty")}
+        </Alert>
+      )}
       {panels.map(({ group, section }) => (
         <SettingsGroupPanel
           key={section?.id ?? group.id}

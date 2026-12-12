@@ -6,6 +6,14 @@ export const SETTINGS_TOPICS = [
   "notifications",
 ] as const;
 
+export const SETTINGS_GROUPS = {
+  authentication: "auth",
+  email: "email",
+  map: "map",
+  "data-use": "policy",
+  notifications: "operations",
+} as const satisfies Record<(typeof SETTINGS_TOPICS)[number], string>;
+
 export type AdminWorkspace =
   | "overview"
   | "integrations"
@@ -68,24 +76,22 @@ export function adminDestinations({ role = "admin", selfHosted = null }: AdminNa
     (entry) => role === "admin" && (!entry.hostOnly || selfHosted !== false),
   );
 }
-export function adminPrimaryNavigation(access: AdminNavigationAccess) {
+// Order the same destinations for daily operations, map features and administration.
+// A group has no implicit URL. Opening it must not load its first editor.
+const NAVIGATION_SECTIONS = [
+  ["overview", "activity", "system"],
+  ["data", "integrations", "extensions"],
+  ["users", "privacy", "settings"],
+] as const satisfies readonly (readonly AdminWorkspace[])[];
+
+export function adminNavigationSections(access: AdminNavigationAccess) {
   const visible = adminDestinations(access);
-  return (
-    [
-      "overview",
-      "integrations",
-      "extensions",
-      "data",
-      "users",
-      "privacy",
-      "activity",
-      "settings",
-      "system",
-    ] as const
-  ).flatMap((workspace) => {
-    const entry = visible.find((item) => item.workspace === workspace);
-    return entry ? [{ ...entry, id: workspace }] : [];
-  });
+  return NAVIGATION_SECTIONS.map((section) =>
+    section.flatMap((workspace) => {
+      const entries = visible.filter((entry) => entry.workspace === workspace);
+      return entries.length ? [{ workspace, entries }] : [];
+    }),
+  ).filter((section) => section.length);
 }
 export function adminWorkspaceForPath(path: string): AdminWorkspace | null {
   return adminDestinationForPath(path)?.workspace ?? null;

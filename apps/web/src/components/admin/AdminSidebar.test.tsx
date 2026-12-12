@@ -1,7 +1,7 @@
 import { en } from "@openmapx/i18n";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@/test";
+import { cleanup, fireEvent, render, screen, within } from "@/test";
 import { AdminSidebar } from "./AdminSidebar";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/admin/system/services" }));
@@ -35,7 +35,7 @@ it.each([true, null])(
         <AdminSidebar open={true} onClose={() => {}} selfHosted={selfHosted} />
       </NextIntlClientProvider>,
     );
-    expect(screen.getAllByRole("link", { name: "System" })[0]).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Services", current: "page" })).toHaveAttribute(
       "href",
       "/admin/system/services",
     );
@@ -48,7 +48,7 @@ it("does not expose host navigation for an explicitly hosted administrator", () 
     </NextIntlClientProvider>,
   );
   expect(document.querySelector('a[href="/admin/system/services"]')).toBeNull();
-  expect(screen.getAllByRole("link", { name: "System" })[0]).toHaveAttribute(
+  expect(screen.getByRole("link", { name: "Cache" })).toHaveAttribute(
     "href",
     "/admin/system/cache",
   );
@@ -60,7 +60,10 @@ it("shows privacy casework to full administrators", () => {
       <AdminSidebar open={true} onClose={() => {}} {...{ role: "admin" }} />
     </NextIntlClientProvider>,
   );
-  expect(screen.getAllByRole("link", { name: "Privacy" })[0]).toHaveAttribute(
+  expect(screen.queryByRole("link", { name: "Privacy requests" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Privacy", expanded: false }));
+  expect(screen.getByRole("button", { name: "Privacy" })).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("link", { name: "Privacy requests" })).toHaveAttribute(
     "href",
     "/admin/privacy",
   );
@@ -85,9 +88,12 @@ it("closes mobile navigation on an ordinary destination selection", () => {
     </NextIntlClientProvider>,
   );
   document.addEventListener("click", (event) => event.preventDefault(), { once: true });
-  // The phone drawer is open, but its `display: { md: "none" }` still applies
-  // at jsdom's 1024px layout viewport, so reach the link through the hidden tree.
-  const drawer = document.querySelector<HTMLElement>(".MuiDrawer-modal") as HTMLElement;
-  within(drawer).getByRole("link", { name: "System", hidden: true }).click();
+  const dialog = screen.getByRole("dialog", { name: "Administration" });
+  const drawer = within(dialog).getByRole("navigation", { name: "Administration" });
+  const link = within(drawer).getByRole("link", { name: "Backups" });
+  fireEvent.click(link, { ctrlKey: true });
+  expect(close).not.toHaveBeenCalled();
+  document.addEventListener("click", (event) => event.preventDefault(), { once: true });
+  fireEvent.click(link);
   expect(close).toHaveBeenCalledTimes(1);
 });

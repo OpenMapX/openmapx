@@ -763,6 +763,12 @@ source or any field contributor is excluded. Both server caches use the policy
 revision, so the next request to the server sees the change. Browsers can
 reuse a successful `/flow` response for up to 60 seconds.
 
+For road flow, `RoadFlowSegment.los` accepts `free_flow`, `heavy`, `queuing`,
+`stationary`, `blocked` and `unknown`. Use `blocked` for a reported road closure.
+A stopped queue is `stationary`, even at zero speed. Where observations overlap,
+a closure takes precedence on the route. Both the overlay and route bands show
+it in dark red even when a speed reading is present.
+
 After the first list, a feed record whose source is not listed is left out.
 This also holds for a feed a later refresh drops. Crowd and federated road
 reports are not catalogue feeds and pass. Fuel credits that a record carries

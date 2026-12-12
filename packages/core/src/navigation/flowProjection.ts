@@ -54,8 +54,8 @@ const LOS_RANK: Record<string, number> = {
   unknown: 0,
   heavy: 2,
   queuing: 3,
-  blocked: 4,
   stationary: 4,
+  blocked: 5,
 };
 
 /**

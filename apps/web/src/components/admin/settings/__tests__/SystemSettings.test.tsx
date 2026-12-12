@@ -99,9 +99,11 @@ describe("SystemSettings env-override handling", () => {
       },
     ]);
 
-    render(<SystemSettings />, { wrapper: createQueryWrapper() });
-
-    const input = (await screen.findByLabelText("Instance URL")) as HTMLInputElement;
+    render(<SystemSettings focusKey="instanceUrl" />, { wrapper: createQueryWrapper() });
+    const managed = await screen.findByRole("note");
+    await waitFor(() => expect(managed).toHaveFocus());
+    expect(managed).toHaveTextContent(/PUBLIC_URL/);
+    const input = screen.getByLabelText("Instance URL") as HTMLInputElement;
     expect(input.value).toBe("https://maps.example.com");
     expect(input.disabled).toBe(true);
   });
@@ -224,6 +226,9 @@ describe("SystemSettings focused sections", () => {
 
     expect(screen.getByText("Enter valid JSON.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save Legal" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.queryByText("Enter valid JSON.")).toBeNull();
+    expect(screen.getByLabelText("Privacy sources")).toHaveValue("[]");
   });
 
   it("keeps the editor visible and reports a failed save", async () => {
