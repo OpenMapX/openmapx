@@ -6,6 +6,7 @@ impacts: [breaking, security, operator-action]
 
 Extension updates must keep every installed service and integration and come from the original publisher. Inline community entries are bound to their catalog URL.
 Adding a recipient for an existing secret requires fresh confirmation.
+Updating a disabled extension loads its compatible integrations unless safe mode is active.
 Stored advisories are applied every five minutes even when scheduled downloads are off.
 
 ## Who is affected

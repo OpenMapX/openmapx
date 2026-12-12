@@ -1100,7 +1100,9 @@ async function installExtensionNow(
     if (integrationComponents.length > 0) {
       step = "integration.reload";
       await ctx.log("Reloading integrations...");
-      const r = await reloadIntegrations();
+      const r = installedBefore
+        ? await reloadIntegrations(undefined, manifest.id)
+        : await reloadIntegrations();
       await ctx.log(`Reload complete: ${r.reloaded} reloaded, ${r.enabled} enabled`);
       // The reload leaves out an installed integration whose code fails, or
       // that this release cannot run, instead of failing; this change
@@ -1109,7 +1111,10 @@ async function installExtensionNow(
       const ids = integrationComponents.map(({ id }) => id);
       const [failed] = failedIntegrationLoads(ids);
       if (failed) throw new Error(`Integration ${failed.id} failed to load: ${failed.message}`);
-      for (const held of heldBackIntegrationLoads(ids)) await ctx.log(held.message);
+      for (const held of heldBackIntegrationLoads(ids)) {
+        if (held.loadState === "disabled") throw new Error(held.message);
+        await ctx.log(held.message);
+      }
     }
     await ctx.setProgress(90);
 
@@ -1626,7 +1631,14 @@ async function rollbackInstall(
           },
         ),
     );
-  if (ledger.publishedIntegrations.length > 0) await reloadIntegrations().catch(() => {});
+  if (ledger.publishedIntegrations.length > 0) {
+    // Always use the committed owner state here, including on a recovery retry.
+    try {
+      await reloadIntegrations();
+    } catch {
+      throw new RollbackIncomplete(["integration reload", ...remaining]);
+    }
+  }
   stopIfBlocked();
 
   for (const svc of ledger.enabledServiceIds)

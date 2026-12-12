@@ -2491,6 +2491,7 @@ describe("installExtension", () => {
     // The installed copy was disabled; an update is how it comes back.
     installedState.manifest = MANIFEST;
     await installExtension(makeCtx(), { manifest: MANIFEST, sourceTrust: "community" });
+    expect(reloadMock).toHaveBeenCalledWith(undefined, "bundle-x");
     const parentIndex = dbMock.db.insert.mock.calls.findIndex(
       ([table]) => table === installedExtension,
     );
@@ -3161,7 +3162,21 @@ describe("installExtension", () => {
     expect(dbMock.db.insert).not.toHaveBeenCalled();
   });
 
+  it("keeps rollback pending if the old integration state cannot be reloaded", async () => {
+    installedState.manifest = INTEGRATION_ONLY;
+    reloadMock
+      .mockRejectedValueOnce(new Error("load failed"))
+      .mockRejectedValueOnce(new Error("restore failed"));
+    await expect(
+      installExtension(makeCtx(), {
+        manifest: INTEGRATION_ONLY,
+        sourceTrust: "community",
+      }),
+    ).rejects.toMatchObject({ reason: "recovery_required" });
+  });
+
   it("fails and rolls back when the reload leaves the installed integration out", async () => {
+    installedState.manifest = INTEGRATION_ONLY;
     const failedLoadsMock = vi.mocked(failedIntegrationLoads);
     failedLoadsMock.mockReturnValueOnce([
       { id: "intg-one", phase: "setup", message: "setup exploded" },
@@ -3175,6 +3190,7 @@ describe("installExtension", () => {
     expect(settleIntegrationMock.mock.calls.map(([request]) => request)).toEqual([
       { integrationId: "intg-one", transactionId: INTEGRATION_TRANSACTION, outcome: "rollback" },
     ]);
+    expect(reloadMock.mock.calls).toEqual([[undefined, "bundle-x"], []]);
     // Pipeline reload + rollback reload, so the restored files are what runs.
     expect(reloadMock).toHaveBeenCalledTimes(2);
     expect(reloadMock.mock.invocationCallOrder[1]).toBeGreaterThan(

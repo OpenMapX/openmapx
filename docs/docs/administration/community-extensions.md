@@ -738,7 +738,9 @@ A storage or refresh error is not evidence that the catalog is empty.
   one by semantic-version order. An entry that is pinned anew at the same
   version offers no update, and a version that is not a semantic version on
   either side leaves the comparison unknown. Updating a disabled extension
-  enables it. If a version removes a service or integration, uninstall the
+  enables it. The job loads its integrations before committing, unless safe
+  mode is active. If loading fails, the previous version stays disabled.
+  If a version removes a service or integration, uninstall the
   extension first, then install the new version. Updates must keep the original
   publisher. For an inline community entry, the full catalog URL identifies
   that publisher. If another source takes over the same ID, restore the original
