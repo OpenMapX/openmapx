@@ -124,43 +124,6 @@ export function createGeoJsonSourceDataBridge(): GeoJsonSourceDataBridge {
   };
 }
 
-/**
- * Upsert a GeoJSON source: if it already exists, call `setData`; otherwise
- * `addSource` with `{ type: "geojson", data }`. Returns the resolved
- * `GeoJSONSource`. Does NOT add any layers — callers keep their own
- * `addLayer` calls (some gate them on the source not having existed).
- */
-export function upsertGeoJsonSource(
-  map: maplibregl.Map,
-  sourceId: string,
-  data: GeoJsonSourceData,
-): GeoJSONSource {
-  const existing = map.getSource(sourceId) as GeoJSONSource | undefined;
-  if (existing) {
-    void existing.setData(data);
-    return existing;
-  }
-  map.addSource(sourceId, { type: "geojson", data });
-  return map.getSource(sourceId) as GeoJSONSource;
-}
-
-/** Opt-in per-owner publisher. Source identity fences style replacements. */
-export function createGeoJsonSourcePublisher(): typeof upsertGeoJsonSource {
-  const applied = new WeakMap<GeoJSONSource, GeoJsonSourceData>();
-  return (map, sourceId, data) => {
-    const existing = map.getSource(sourceId) as GeoJSONSource | undefined;
-    if (existing && applied.get(existing) === data) return existing;
-    const source = upsertGeoJsonSource(map, sourceId, data);
-    applied.set(source, data);
-    return source;
-  };
-}
-
-export function getFirstSymbolLayerId(map: maplibregl.Map): string | undefined {
-  const layers = map.getStyle().layers;
-  return layers?.find((layer) => layer.type === "symbol")?.id;
-}
-
 export function findVectorLineReference(
   map: maplibregl.Map,
   sourceHints: readonly RegExp[],

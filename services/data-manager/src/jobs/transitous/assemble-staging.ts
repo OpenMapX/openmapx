@@ -26,7 +26,7 @@ import type { StageFn, StageResult } from "./types.js";
  * import from, populated from the Transitous build output (`ctx.outDir`, aka
  * `out/` — a symlink to `data/gtfs`).
  *
- * Why this stage exists: `gen-motis-config` writes `config.yml` (+ `scripts/`,
+ * Why this stage exists: `gen-full-config` writes `config.yml` (+ `scripts/`,
  * `license.json`) into `out/`, and `fetch` drops the GTFS archives there too,
  * but nothing previously copied that into the dir the `motis-staging` container
  * actually mounts. The container imports its working dir in place and writes the
@@ -93,7 +93,7 @@ export const run: StageFn = async (ctx) => {
     const outDir = ctx.outDir;
     const configSrc = join(outDir, "config.yml");
     if (!existsSync(configSrc)) {
-      // gen-motis-config didn't produce a config (older catalog / fixture). The
+      // gen-full-config didn't produce a config (older catalog / fixture). The
       // downstream motis-import stage skips on a missing config too.
       return finish("skipped", `no config.yml at ${configSrc}; nothing to assemble`);
     }

@@ -189,7 +189,6 @@
     "rsClear": "Clear",
     "rsAdd": "Add",
     "rsCancel": "Cancel",
-    "rsDetour": "+{minutes} min detour",
     "rsDetourNetwork": "+{minutes} min by road",
     "rsDetourApproximate": "About +{minutes} min · straight-line estimate",
     "rsDetourChecking": "Checking road detour…",

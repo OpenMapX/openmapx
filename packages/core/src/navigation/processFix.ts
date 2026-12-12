@@ -1,6 +1,7 @@
 import type { LngLat } from "../types/geometry";
 import type { Route, RouteStep } from "../types/routing";
 import { haversineDistance } from "../utils/coordinates";
+import { angularDifference, bearingBetween, routeBearingAt } from "./bearing";
 import { eta } from "./eta";
 import { maneuverStartMeters } from "./maneuverPosition";
 import { navigationSpeed } from "./navigationSpeed";
@@ -10,33 +11,6 @@ import { type PreparedRouteMatcher, routeMatcherFor, snapWithProgress } from "./
 import { advanceStepGate } from "./stepGate";
 import type { FixInput, NavTickOptions, NavTickResult, NavTickState } from "./types";
 import { nextVoiceCue } from "./voiceCue";
-
-const toRad = (d: number): number => (d * Math.PI) / 180;
-
-/** Initial great-circle bearing a→b, degrees clockwise from north. */
-function bearingBetween(a: LngLat, b: LngLat): number {
-  const dLng = toRad(b[0] - a[0]);
-  const y = Math.sin(dLng) * Math.cos(toRad(b[1]));
-  const x =
-    Math.cos(toRad(a[1])) * Math.sin(toRad(b[1])) -
-    Math.sin(toRad(a[1])) * Math.cos(toRad(b[1])) * Math.cos(dLng);
-  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-}
-
-/** Initial bearing (deg clockwise from north) of the route segment at `segmentIndex`. */
-function bearingAt(geometry: LngLat[], segmentIndex: number): number {
-  if (geometry.length < 2) return 0;
-  const i = Math.max(0, Math.min(segmentIndex, geometry.length - 2));
-  const from = geometry[i];
-  const to = geometry[i + 1];
-  return from && to ? bearingBetween(from, to) : 0;
-}
-
-/** Smallest absolute angle (deg, 0–180) between two bearings. */
-function angularDiff(a: number, b: number): number {
-  const d = Math.abs(a - b) % 360;
-  return d > 180 ? 360 - d : d;
-}
 
 /** Heading-vs-route angle past which the traveller is going the wrong way. */
 const WRONG_DIRECTION_DEG = 90;
@@ -104,7 +78,7 @@ function snapFix(
     const forward =
       delta >= 0 &&
       heading !== null &&
-      angularDiff(heading, bearingAt(matcher.geometry, segment)) < WRONG_DIRECTION_DEG;
+      angularDifference(heading, routeBearingAt(matcher.geometry, segment)) < WRONG_DIRECTION_DEG;
     return forward ? Math.abs(delta - travel) : Math.abs(delta) + travel;
   });
 }
@@ -181,9 +155,9 @@ export function processFix(
 
   // Compare the travel heading to the route's heading here to spot wrong-way
   // travel and U-turns, which escalate / force a reroute ahead of the score.
-  const routeBearing = bearingAt(route.geometry, snap.segmentIndex);
+  const routeBearing = routeBearingAt(route.geometry, snap.segmentIndex);
   const heading = motionBearing(fix, state.lastRaw, moving);
-  const bearingOff = heading === null ? null : angularDiff(heading, routeBearing);
+  const bearingOff = heading === null ? null : angularDifference(heading, routeBearing);
   const wrongDirection = offRoute && bearingOff !== null && bearingOff > WRONG_DIRECTION_DEG;
   const uTurnNow = bearingOff !== null && bearingOff > U_TURN_DEG;
   const uTurnSinceMs = uTurnNow ? (state.uTurnSinceMs ?? fix.timestampMs) : null;

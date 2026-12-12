@@ -1,4 +1,5 @@
 import type { LngLat } from "../types/geometry";
+import { bearingBetween } from "./bearing";
 import type { FixInput } from "./types";
 
 interface SimulateOptions {
@@ -53,16 +54,6 @@ function haversine(a: LngLat, b: LngLat): number {
   return 2 * EARTH * Math.asin(Math.sqrt(h));
 }
 
-/** Initial great-circle bearing a→b, degrees clockwise from north. */
-function segmentBearing(a: LngLat, b: LngLat): number {
-  const dLng = toRad(b[0] - a[0]);
-  const y = Math.sin(dLng) * Math.cos(toRad(b[1]));
-  const x =
-    Math.cos(toRad(a[1])) * Math.sin(toRad(b[1])) -
-    Math.sin(toRad(a[1])) * Math.cos(toRad(b[1])) * Math.cos(dLng);
-  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
-}
-
 function lerp(a: LngLat, b: LngLat, t: number): LngLat {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 }
@@ -92,7 +83,7 @@ export function simulatePositions(geometry: LngLat[], options: SimulateOptions =
     if (!a) continue;
     const segLen = haversine(a, b);
     if (segLen === 0) continue;
-    const heading = segmentBearing(a, b);
+    const heading = bearingBetween(a, b);
     for (let d = 0; d < segLen; d += stepMeters) {
       const p = lerp(a, b, d / segLen);
       fixes.push({
@@ -108,7 +99,7 @@ export function simulatePositions(geometry: LngLat[], options: SimulateOptions =
   const last = geometry.at(-1);
   if (!last) return fixes;
   const prev = geometry.at(-2) ?? last;
-  const lastHeading = segmentBearing(prev, last);
+  const lastHeading = bearingBetween(prev, last);
   fixes.push({
     coords: applyPerpOffset(last, lastHeading, offsetMeters),
     accuracy,

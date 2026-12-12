@@ -433,19 +433,11 @@ export function extractOrderUrl(html: string, base: string): string | null {
 }
 
 /**
- * Resolve a restaurant's menu URL from its own website. Fetches the homepage
+ * Resolve a restaurant's ordering links and menu URL from its own website. Fetches the homepage
  * (robots.txt permitting), reads schema.org `hasMenu` first, then falls back to
  * scoring menu-like anchor links. We only ever return a LINK — never rehosted
  * menu content.
  */
-export async function resolveMenuUrl(
-  websiteUrl: string,
-  log: Logger,
-  signal?: AbortSignal,
-): Promise<MenuResult | null> {
-  return (await resolveRestaurantLinks(websiteUrl, log, signal)).menu;
-}
-
 export async function resolveRestaurantLinks(
   websiteUrl: string,
   log: Logger,

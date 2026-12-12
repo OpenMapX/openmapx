@@ -485,10 +485,6 @@ function canonicalBusinessOrganisationKey(
   );
 }
 
-export function hasSwissRealtimeOccupancy(record: SwissFlatCsvRecord): boolean {
-  return parseBooleanFlag(record.placesAvailable) === true;
-}
-
 export interface SwissDatasetsOptions {
   http: HttpClient;
   cache: CacheClient;

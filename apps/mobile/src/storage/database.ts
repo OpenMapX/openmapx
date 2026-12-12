@@ -100,8 +100,3 @@ export function getDatabase(): Promise<Database> {
   });
   return opening;
 }
-
-/** Test seam: drops the memoised connection so a suite can supply its own. */
-export function resetDatabaseCache(): void {
-  opening = null;
-}
