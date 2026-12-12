@@ -1,4 +1,5 @@
 import type { HttpClient } from "@openmapx/integration-sdk";
+import { ProviderDeclinedError } from "@openmapx/integration-sdk/errors";
 import type { LngLat } from "@openmapx/integration-sdk/geo";
 import type {
   DirectionsResult,
@@ -76,8 +77,30 @@ export function createEngineRoutingProvider(options: {
     async getRoute(
       waypoints: LngLat[],
       mode: TravelMode,
-      routingOptions?: RoutingOptions,
+      routingOptions: RoutingOptions = {},
     ): Promise<DirectionsResult> {
+      // This engine returns one leg and only understands alternatives.
+      // Language, display units and live traffic are host preferences.
+      if (
+        waypoints.length !== 2 ||
+        routingOptions.avoidTolls ||
+        routingOptions.avoidHighways ||
+        routingOptions.avoidFerries ||
+        routingOptions.departAt ||
+        routingOptions.arriveBy ||
+        routingOptions.excludeLocations?.length ||
+        routingOptions.excludePolygons?.length ||
+        routingOptions.directedExclusions?.length ||
+        routingOptions.localAccess ||
+        routingOptions.dwellSeconds?.some((seconds) => seconds) ||
+        (routingOptions.bikeProfile && routingOptions.bikeProfile !== "trekking") ||
+        (routingOptions.bikeHillPreference && routingOptions.bikeHillPreference !== "default") ||
+        routingOptions.bikePreferQuietRoads ||
+        routingOptions.bikePreferSmoothSurfaces ||
+        routingOptions.bikeSpeedKmh !== undefined
+      ) {
+        throw new ProviderDeclinedError("unsupported");
+      }
       const baseUrl = resolveBaseUrl();
       if (!baseUrl) {
         throw new Error("__ID__-engine service is not running or not reachable.");
@@ -85,7 +108,7 @@ export function createEngineRoutingProvider(options: {
       const payload = await http.post<EngineRouteResponse>(`${baseUrl.replace(/\/$/, "")}/route`, {
         waypoints,
         mode,
-        alternatives: routingOptions?.alternatives ?? false,
+        alternatives: routingOptions.alternatives ?? false,
       });
       return mapDirectionsResult(payload, waypoints, mode);
     },

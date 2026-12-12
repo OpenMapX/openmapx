@@ -186,6 +186,25 @@ afterEach(async () => {
 });
 
 describe("real resolver through extension routes and final SDK", () => {
+  it("passes the inline catalog URL to inspection and the update job", async () => {
+    catalog({
+      manifest: undefined,
+      minPlatform: manifest.platform,
+      catalogUrl: LATEST_CATALOG_URL,
+    });
+    const opts = options();
+    expect((await sdk.previewAdminExtensionInstall({ id: manifest.id }, opts)).status).toBe(200);
+    expect(ports.preview).toHaveBeenCalledWith(
+      expect.objectContaining({ sourceUrl: LATEST_CATALOG_URL, inlineCatalog: true }),
+    );
+    expect((await sdk.updateAdminExtension(manifest.id, undefined, opts)).status).toBe(202);
+    expect(ports.enqueue).toHaveBeenCalledWith(
+      "extension.install",
+      expect.objectContaining({ sourceUrl: LATEST_CATALOG_URL, inlineCatalog: true }),
+      expect.any(String),
+    );
+  });
+
   it("resolves an ordinary direct manifest by actual identity with community trust", async () => {
     const opts = options();
     expect(await sdk.previewAdminExtensionInstall({ manifestUrl: url }, opts)).toMatchObject({

@@ -71,7 +71,6 @@ vi.mock("../agent-integrations", () => ({
 vi.mock("../extension-settings", async (actual) => ({
   ...(await actual<typeof import("../extension-settings")>()),
   installedExtensionManifest: vi.fn(async () => null),
-  installedExtensionTrust: vi.fn(async () => null),
   readExtensionSettingRows: vi.fn(async () => []),
   stageExtensionSettings: vi.fn(async () => []),
   deleteExtensionSettings: vi.fn(async () => undefined),

@@ -2732,6 +2732,22 @@ describe("initIntegrations — loader", () => {
         expect(getDisabledExtensionMocks().disabledExtensionIntegrationIds).not.toHaveBeenCalled();
       });
 
+      it("activates only the updating owner and restores the disabled state on rollback", async () => {
+        writeInstalled("demo", recording("updated integration"));
+        writeInstalled("off", recording("another disabled owner"));
+        setDisabledExtensionResolver(
+          async (activating?: string) =>
+            new Set(activating === "bundle" ? ["off"] : ["demo", "off"]),
+        );
+        await initIntegrations(makeApp(), [installed()]);
+        expect(getIntegration("demo")?.loadState).toBe("disabled");
+        await reloadIntegrations(undefined, "bundle");
+        expect(getIntegration("demo")?.loadState).toBe("loaded");
+        expect(getIntegration("off")?.loadState).toBe("disabled");
+        await reloadIntegrations();
+        expect(getIntegration("demo")?.loadState).toBe("disabled");
+      });
+
       it("loads an integration again once its extension is enabled and the host reloads", async () => {
         writeInstalled(
           "demo",

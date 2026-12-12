@@ -279,9 +279,17 @@ function approvedGrantIds(preview: Review["preview"]) {
   );
 }
 
+function catalogSource(entry: ExtensionCatalogEntry) {
+  if (entry.manifest) return { sourceUrl: normalizeExtensionLocator(entry.manifest) };
+  if (!entry.catalogUrl)
+    throw new ExtensionInstallRequestError("The inline catalog source is missing");
+  return { sourceUrl: normalizeExtensionLocator(entry.catalogUrl), inlineCatalog: true };
+}
+
 async function resolveInstallRequest(body: AdminExtensionPreviewRequest): Promise<{
   manifest: coreServices.ExtensionManifest;
   sourceUrl?: string;
+  inlineCatalog?: boolean;
   sourceTrust: "verified" | "community";
   catalogChangelog?: string;
 }> {
@@ -292,7 +300,7 @@ async function resolveInstallRequest(body: AdminExtensionPreviewRequest): Promis
     assertAdmission(entry, kill);
     return {
       manifest: await resolveExtensionManifest(entry),
-      sourceUrl: entry.manifest ? normalizeExtensionLocator(entry.manifest) : undefined,
+      ...catalogSource(entry),
       sourceTrust: entry.trust === "verified" ? "verified" : "community",
       ...(entry.changelog ? { catalogChangelog: entry.changelog } : {}),
     };
@@ -404,7 +412,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     });
 
     return {
-      entries: entries.map((e) => {
+      entries: entries.map(({ catalogUrl: _catalogUrl, ...e }) => {
         const inst = installedMap.get(e.id);
         return {
           ...e,
@@ -455,8 +463,9 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       );
     }
 
+    const { catalogUrl: _catalogUrl, ...detail } = entry;
     return {
-      ...entry,
+      ...detail,
       componentList: components,
       compatible: isExtensionCompatible(entry),
       platformVersion: PLATFORM_VERSION,
@@ -591,6 +600,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
         normalizeExtensionInstallPayload({
           manifest,
           sourceUrl,
+          inlineCatalog: resolved.inlineCatalog,
           sourceTrust,
           actorId: adminSession.user.id,
           confirmation: body.confirmation,
@@ -650,7 +660,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
         assertAdmission(entry, await getKillSwitch(ADMISSION_READ));
         resolved = {
           manifest: await resolveExtensionManifest(entry),
-          sourceUrl: entry.manifest ? normalizeExtensionLocator(entry.manifest) : undefined,
+          ...catalogSource(entry),
           sourceTrust: entry.trust === "verified" ? "verified" : "community",
           ...(entry.changelog ? { catalogChangelog: entry.changelog } : {}),
         };
@@ -698,6 +708,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
         normalizeExtensionInstallPayload({
           manifest,
           sourceUrl,
+          inlineCatalog: resolved.inlineCatalog,
           sourceTrust,
           actorId: adminSession.user.id,
           ...(body.confirmation === undefined ? {} : { confirmation: body.confirmation }),

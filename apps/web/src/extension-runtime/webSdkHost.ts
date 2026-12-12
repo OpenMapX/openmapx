@@ -35,6 +35,7 @@ import Dialog from "@/integration-api/components/Dialog";
 import { LocationMinimap } from "@/integration-api/components/LocationMinimap";
 import { MapControlButton } from "@/integration-api/components/MapControlButton";
 import { createHeatmapPaint } from "@/integration-api/map/heatmapLayer";
+import { retainInteractiveLayers } from "@/integration-api/map/interactiveLayers";
 import {
   addLayerInSlot,
   MAP_LAYER_SLOTS,
@@ -99,7 +100,6 @@ import { registerInstalledMapClickMode } from "./mapClickModeScope";
 import { PanelHeader } from "./PanelHeader";
 import {
   defineWebIntegration,
-  registerInteractiveLayers,
   useApiBase,
   useAssetUrl,
   useCurrentLocation,
@@ -201,7 +201,7 @@ export const webSdkHost = Object.freeze({
   registerMapClickMode: registerInstalledMapClickMode,
   getMapClickOwner,
   registerCustomMapHitTester,
-  registerInteractiveLayers,
+  registerInteractiveLayers: retainInteractiveLayers,
   buildPopupCard,
   buildPopupCreditsHtml,
   usePopupCreditOptions,

@@ -572,3 +572,17 @@ describe("build backend", () => {
     expect(firstCode).toBe(readFileSync(join(second, "dist/backend/index.mjs"), "utf8"));
   });
 });
+
+it.each(["zod/lib", "zod/v4/locales/missing.js", "zod/v4/locales/en"])(
+  "refuses unavailable host imports of %s during bundling and admission",
+  async (specifier) => {
+    const code = `import "${specifier}"; export function setup() {}`;
+    const source = project({ "src/backend/index.ts": code });
+    expect
+      .soft(() =>
+        assertBundleImports(Buffer.from(code), createHash("sha256").update(code).digest("hex")),
+      )
+      .toThrow(specifier);
+    await expect(runBuild({ source })).rejects.toThrow(specifier);
+  },
+);

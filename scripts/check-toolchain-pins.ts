@@ -107,16 +107,25 @@ export function collectToolchainPinViolations(
     "docs/Dockerfile",
     "services/data-manager/Dockerfile",
   ]) {
-    const nodeImages = read(rel).match(/^FROM node:([^@\s]+)/gm) ?? [];
-    if (nodeImages.length === 0) {
-      errors.push(`${rel}: no Node base image found`);
-      continue;
-    }
-    for (const image of nodeImages) {
-      if (!image.startsWith(`FROM node:${nodeVersion}-`)) {
-        errors.push(`${rel}: Node base "${image}" does not match .nvmrc ${nodeVersion}`);
+    const stages = new Set<string>();
+    let hasNode = false;
+    const from = /^[ \t]*FROM[ \t]+(?:--platform=\S+[ \t]+)?(\S+)(?:[ \t]+AS[ \t]+(\S+))?/gim;
+    for (const match of read(rel)
+      .replaceAll(/\\\r?\n/g, " ")
+      .matchAll(from)) {
+      const image = match[1] ?? "";
+      const external = image.toLowerCase() !== "scratch" && !stages.has(image.toLowerCase());
+      if (match[2]) stages.add(match[2].toLowerCase());
+      if (!external) continue;
+      if (!/^[^@]+@sha256:[a-f0-9]{64}$/.test(image))
+        errors.push(`${rel}: external base "${image}" requires a complete sha256 digest`);
+      if (image.startsWith("node:")) {
+        hasNode = true;
+        if (!image.startsWith(`node:${nodeVersion}-`))
+          errors.push(`${rel}: Node base "${image}" does not match .nvmrc ${nodeVersion}`);
       }
     }
+    if (!hasNode) errors.push(`${rel}: no Node base image found`);
   }
 
   // Service drift compares Compose config hashes, which another Compose version

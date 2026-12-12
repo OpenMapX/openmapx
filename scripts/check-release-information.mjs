@@ -4,7 +4,11 @@ import { matchesGlob, posix, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { parseAllDocuments, parseDocument } from "yaml";
 import { canonicalPackageVersion } from "./canonical-package-version.mjs";
-import { productImpacts } from "./product-release-config.mjs";
+import {
+  productImpacts,
+  productVersionPattern,
+  stableVersionPattern,
+} from "./product-release-config.mjs";
 
 export const importantImpacts = productImpacts;
 const globalInputs = new Set([
@@ -355,7 +359,12 @@ export function readDisposition(body) {
     throw new Error(
       "Product impact must be none, ordinary, or a comma-separated list of breaking, migration, security, operator-action",
     );
-  return { reason: meaningful(reason, 24) ? reason : null, impacts, version };
+  const reconciled = new Set();
+  for (const [, path, explanation] of text.matchAll(
+    /^Reconcile fragment:[ \t]+(\S+)[ \t]+(.+)$/gim,
+  ))
+    if (meaningful(explanation.trim(), 24)) reconciled.add(path);
+  return { reason: meaningful(reason, 24) ? reason : null, impacts, version, reconciled };
 }
 export function publicPackages(state) {
   const config = state.json("scripts/public-packages.json");
@@ -550,9 +559,37 @@ export function contributionCheck({ before, after, changed, body }) {
   if (changed.some((path) => /^apps\/api\/src\/db\/migrations\/.*\.sql$/.test(path)))
     required.add("migration");
   const covered = new Set();
-  for (const path of changed.filter(fragmentPath)) {
+  const fragments = changed.filter(fragmentPath);
+  const added = fragments.filter((path) => !before.entries.has(path));
+  const renamed = new Set();
+  for (const path of fragments) {
+    if (after.entries.has(path) || disposition.reconciled.has(path)) continue;
+    const original = before.read(path);
+    const rename = added.find(
+      (candidate) => !renamed.has(candidate) && after.read(candidate)?.equals(original),
+    );
+    if (rename) {
+      renamed.add(rename);
+      continue;
+    }
+    const release = after.json("scripts/product-release.json");
+    const page = release?.notesPath;
+    if (
+      !(
+        productVersionPattern.test(release?.version) || stableVersionPattern.test(release?.version)
+      ) ||
+      page !== `docs/docs/releases/${release.version}.md` ||
+      !changed.includes(page) ||
+      !after.read(page)?.toString().trim() ||
+      after.read(page).equals(before.read(page) ?? Buffer.alloc(0))
+    )
+      errors.push(
+        `${path}: pending fragment removed without updating its release page, preserving its contents in a rename or declaring Reconcile fragment: with a reason`,
+      );
+  }
+  for (const path of fragments) {
     const contents = after.read(path);
-    if (!contents) continue;
+    if (!contents || renamed.has(path)) continue;
     const { impacts, body: details } = parseReleaseNoteFragment(contents.toString(), path);
     for (const title of ["What changes", "Who is affected", "Required action"])
       if (!meaningful(section(details, title)))
