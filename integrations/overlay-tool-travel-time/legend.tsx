@@ -47,8 +47,12 @@ function formatPresetLabel(minutes: number): string {
 }
 
 export function TravelTimeToolbar() {
+  const active = useTravelTimeStore((s) => s.isActive);
+  return active ? <TravelTimeControls /> : null;
+}
+
+function TravelTimeControls() {
   const t = useTranslations("travelTime");
-  const isActive = useTravelTimeStore((s) => s.isActive);
   const origin = useTravelTimeStore((s) => s.origin);
   const mode = useTravelTimeStore((s) => s.mode);
   const selectedMinutes = useTravelTimeStore((s) => s.selectedMinutes);
@@ -75,7 +79,7 @@ export function TravelTimeToolbar() {
     origin,
     mode: backend.kind === "street-isochrone" ? backend.mode : "walking",
     contourMinutes: selectedMinutes,
-    enabled: isActive && !isTransit,
+    enabled: !isTransit,
   });
   const transitRequest = useMemo<TransitReachabilitySurfaceRequest | null>(() => {
     if (!origin || !queryTime || !isTransit || selectedMinutes.length === 0) return null;
@@ -89,7 +93,7 @@ export function TravelTimeToolbar() {
   }, [isTransit, origin, queryTime, selectedMinutes]);
   const { data: transitSurface, isFetching: reachFetching } = useTransitReachability(
     transitRequest,
-    isActive && isTransit,
+    isTransit,
   );
   const showPolygons = isTransit && transitSurfaceKind === "polygons";
   // Mirrors the map layer's request so react-query serves both from one fetch.
@@ -109,12 +113,10 @@ export function TravelTimeToolbar() {
     data: transitIsochrone,
     isFetching: isochroneSampling,
     error: isochroneError,
-  } = useTransitIsochrone(isochroneRequest, isActive && showPolygons);
+  } = useTransitIsochrone(isochroneRequest, showPolygons);
 
   const isFetching = isTransit ? reachFetching : isochroneFetching;
   const polygonsSupported = transitSurface?.capabilities.exportableIsochrones === true;
-
-  if (!isActive) return null;
 
   const presets = TRAVEL_TIME_PRESETS[mode];
 
