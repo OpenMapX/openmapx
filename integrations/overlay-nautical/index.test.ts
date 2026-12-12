@@ -410,6 +410,17 @@ describe("/harbor/:id", () => {
     findNearestStation.mockReset().mockReturnValue(null);
   });
 
+  it("leaves an unverified empty selection uncached until absence is confirmed", async () => {
+    const { cache, read } = harborReader();
+    setOsmQueryEngineState({ selectionVerified: false, engines: [], allowPublicOverpass: true });
+    expect(await read()).toMatchObject({ facilities: [] });
+    expect(cache.values.size).toBe(0);
+    setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
+    expect(await read()).toMatchObject({ facilities: [] });
+    expect(cache.ttls.get(surroundingsKey)).toBe(24 * 60 * 60);
+    expect(overpassQuery).not.toHaveBeenCalled();
+  });
+
   it("does not cache surroundings after an Overpass failure, and serves recovered facilities next", async () => {
     overpassQuery.mockResolvedValueOnce(null);
     overpassQuery.mockResolvedValueOnce({

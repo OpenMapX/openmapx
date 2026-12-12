@@ -13,6 +13,8 @@ const MAX_BBOX_SPAN = 1.5;
 
 export const neighborhoodsRoute: FastifyPluginAsync = async (fastify) => {
   declareRouteAuth(fastify, "public");
+  const ownerEnabled = () => getIntegration("geocoding")?.enabled;
+  const ownerDisabled = new Error("Integration disabled during cache lookup");
 
   fastify.get<{
     Querystring: { south: string; west: string; north: string; east: string; lang?: string };
@@ -33,7 +35,7 @@ export const neighborhoodsRoute: FastifyPluginAsync = async (fastify) => {
     handler: async (req, reply) => {
       // Geocoding owns this feature and discloses its Overpass sources; without
       // it the route is absent, as a disabled integration's own routes are.
-      if (!getIntegration("geocoding")?.enabled) {
+      if (!ownerEnabled()) {
         return reply.status(404).send({ error: "Not found" });
       }
       const south = Number(req.query.south);
@@ -57,13 +59,15 @@ export const neighborhoodsRoute: FastifyPluginAsync = async (fastify) => {
       const cacheKey = `cache:neighborhoods-v2-contributors:${rs},${rw},${rn},${re}:${lang ?? "en"}`;
 
       try {
-        const { data, status } = await withCacheStatus(cacheKey, TTL.winterSports, () =>
-          fetchNeighborhoods(rs, rw, rn, re, lang),
-        );
+        const { data, status } = await withCacheStatus(cacheKey, TTL.winterSports, () => {
+          if (!ownerEnabled()) throw ownerDisabled;
+          return fetchNeighborhoods(rs, rw, rn, re, lang);
+        });
         reply.header("Cache-Control", "public, max-age=86400");
         reply.header("X-Cache", status);
         return data;
       } catch (error) {
+        if (error === ownerDisabled) return reply.status(404).send({ error: "Not found" });
         // Overpass hiccups shouldn't surface as a panel error — degrade to empty.
         if (error instanceof OverpassRateLimitError || error instanceof OverpassTimeoutError) {
           return { neighborhoods: [] };

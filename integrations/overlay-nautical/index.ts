@@ -283,7 +283,9 @@ async function fetchHarborFacilities(
   lat: number,
   lng: number,
 ): Promise<HarborDetail["facilities"] | null> {
-  if (getOsmQueryEngineState().engines.length === 0) return [];
+  const { engines, selectionVerified } = getOsmQueryEngineState();
+  // Only confirmed absence is a complete answer worth caching for a day.
+  if (engines.length === 0) return selectionVerified ? [] : null;
   const query = buildHarborFacilitiesQuery(lat, lng);
   let data: OverpassResponse;
   try {
