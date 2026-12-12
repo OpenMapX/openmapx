@@ -222,10 +222,10 @@ function wrapModel(key: string, scene: Group): LoadedModel {
 export class ModelStore {
   private readonly options: Required<Omit<ModelStoreOptions, "fetch">> & { fetch: typeof fetch };
   private readonly loader = new GLTFLoader(embeddedOnlyManager());
-  private readonly resident = new Map<string, LoadedModel>();
+  private readonly resident = new Map<string, LoadedModel & { path: string }>();
   private readonly touched = new Map<string, number>();
   private readonly queue = new Map<string, Request>();
-  private readonly inFlight = new Map<string, AbortController>();
+  private readonly inFlight = new Map<string, { controller: AbortController; path: string }>();
   /** Keyed by model path: a new release's file is not blocked by the old one's failure. */
   private readonly failures = new Map<string, Failure>();
   /** The latest request priority (lower is nearer) of each wanted asset. */
@@ -245,8 +245,27 @@ export class ModelStore {
     };
   }
 
+  /** A provider may publish another file under a stable landmark ID.
+   * Check both levels, even if a deferred detail mesh is only a fallback. */
+  discardSuperseded(assetId: string, lod: Lod, path: string | undefined): void {
+    const key = keyOf(assetId, lod);
+    const resident = this.resident.get(key);
+    if (resident && resident.path !== path) {
+      this.resident.delete(key);
+      this.touched.delete(key);
+      resident.dispose();
+    }
+    const active = this.inFlight.get(key);
+    if (active && active.path !== path) {
+      this.inFlight.delete(key);
+      active.controller.abort();
+    }
+    if (this.queue.get(key)?.path !== path) this.queue.delete(key);
+  }
+
   request(assetId: string, lod: Lod, path: string, priority: number): void {
     const key = keyOf(assetId, lod);
+    this.discardSuperseded(assetId, lod, path);
     this.priorities.set(assetId, priority);
     if (this.disposed || this.resident.has(key)) {
       this.touch(assetId);
@@ -255,7 +274,7 @@ export class ModelStore {
     const failure = this.failures.get(path);
     if (failure?.state === "skipped") return;
     const queued = this.queue.get(key);
-    if (queued?.path === path) queued.priority = priority;
+    if (queued) queued.priority = priority;
     else if (!this.inFlight.has(key)) this.queue.set(key, { assetId, lod, path, priority });
     this.pump();
   }
@@ -284,7 +303,7 @@ export class ModelStore {
       if (!wanted.has(assetId)) this.priorities.delete(assetId);
     for (const [key, request] of this.queue)
       if (!keep(request.assetId, request.lod)) this.queue.delete(key);
-    for (const [key, controller] of this.inFlight) {
+    for (const [key, { controller }] of this.inFlight) {
       const split = key.lastIndexOf("|");
       if (!keep(key.slice(0, split), key.slice(split + 1))) {
         controller.abort();
@@ -305,7 +324,7 @@ export class ModelStore {
 
   dispose(): void {
     this.disposed = true;
-    for (const controller of this.inFlight.values()) controller.abort();
+    for (const { controller } of this.inFlight.values()) controller.abort();
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
     for (const model of this.resident.values()) model.dispose();
@@ -358,7 +377,7 @@ export class ModelStore {
 
   private async load(key: string, request: Request): Promise<void> {
     const controller = new AbortController();
-    this.inFlight.set(key, controller);
+    this.inFlight.set(key, { controller, path: request.path });
     try {
       const response = await this.options.fetch(`${this.options.apiUrl}${request.path}`, {
         signal: controller.signal,
@@ -388,7 +407,7 @@ export class ModelStore {
       if (this.disposed || controller.signal.aborted) return;
       const model = wrapModel(key, gltf.scene);
       this.failures.delete(request.path);
-      this.resident.set(key, model);
+      this.resident.set(key, { ...model, path: request.path });
       this.clock += 1;
       this.touched.set(key, this.clock);
       this.evict(key);
@@ -397,7 +416,7 @@ export class ModelStore {
       if (controller.signal.aborted || this.disposed) return;
       this.retry(request, "error", OTHER_ERROR_RETRY_MS);
     } finally {
-      if (this.inFlight.get(key) === controller) this.inFlight.delete(key);
+      if (this.inFlight.get(key)?.controller === controller) this.inFlight.delete(key);
       this.pump();
     }
   }

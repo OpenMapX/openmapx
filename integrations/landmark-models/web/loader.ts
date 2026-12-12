@@ -1,7 +1,7 @@
 import type { Attribution } from "@openmapx/integration-framework";
 import { readCapturedContributors } from "@openmapx/mobility-core/contributors";
 import type { CellResponse, CoverageResponse, WireAsset } from "../wire";
-import { cellsInArea } from "./area";
+import { cellsInArea, eligible } from "./area";
 
 type Box = [number, number, number, number];
 
@@ -12,11 +12,13 @@ export interface Candidate {
 
 const ROUTE = "/api/integrations/landmark-models";
 const COVERAGE_MAX_AGE_MS = 5 * 60_000;
-// Hold two maximum-size areas instead of the full journey.
+// Hold two maximum-size areas for the journey.
 const MAX_CACHED_CELLS = 128;
 
-const intersects = (a: Readonly<Box>, b: Readonly<Box>) =>
-  a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+export interface CandidateResult {
+  candidates: Candidate[];
+  complete: boolean;
+}
 
 /**
  * The browser's view of the merged landmark catalogue: coverage, then the
@@ -72,7 +74,7 @@ export class LandmarkCatalogue {
   }
 
   /** Assets inside an area that show at this zoom, nearest to its centre first. */
-  async candidates(area: Box, zoom: number, signal: AbortSignal): Promise<Candidate[]> {
+  async candidates(area: Box, zoom: number, signal: AbortSignal): Promise<CandidateResult> {
     const coverage = await this.ensureCoverage();
     signal.throwIfAborted();
     const needed = cellsInArea(area, new Set(coverage.occupied));
@@ -93,7 +95,11 @@ export class LandmarkCatalogue {
         { signal },
       );
       signal.throwIfAborted();
-      if (!response.ok) continue;
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
+        signal.throwIfAborted();
+        continue;
+      }
       const body = (await response.json()) as CellResponse;
       signal.throwIfAborted();
       const receipts = body.receipts.map((receipt) => readCapturedContributors([receipt])?.[0]);
@@ -122,13 +128,15 @@ export class LandmarkCatalogue {
     const byId = new Map<string, Candidate>();
     for (const cell of needed) {
       for (const candidate of answer.get(cell) ?? []) {
-        if (candidate.asset.minZoom > zoom) continue;
-        if (!intersects(candidate.asset.bounds, area)) continue;
+        if (!eligible(candidate.asset, area, zoom)) continue;
         byId.set(candidate.asset.id, candidate);
       }
     }
     const distance = (asset: WireAsset) =>
       Math.hypot(asset.anchor[0] - center[0], asset.anchor[1] - center[1]);
-    return [...byId.values()].sort((a, b) => distance(a.asset) - distance(b.asset));
+    return {
+      candidates: [...byId.values()].sort((a, b) => distance(a.asset) - distance(b.asset)),
+      complete: coverage.complete && !stale && answer.size === needed.length,
+    };
   }
 }

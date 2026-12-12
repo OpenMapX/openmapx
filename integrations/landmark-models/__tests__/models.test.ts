@@ -93,6 +93,49 @@ describe("ModelStore", () => {
     store.dispose();
   });
 
+  it("replaces an active asset path and ignores its late completion", async () => {
+    const { fetchImpl, pending } = controlledFetch();
+    const store = new ModelStore({ apiUrl: "", fetch: fetchImpl as never, maxInFlight: 1 });
+    store.request("a", "low", "/old.glb", 0);
+    store.request("a", "low", "/new.glb", 0);
+    expect(pending[0]?.signal?.aborted).toBe(true);
+    expect(pending[1]?.url).toBe("/new.glb");
+    pending[1]?.resolve(glbResponse({ size: 11 }));
+    await settle();
+    const current = store.get("a", "low");
+    expect(current).toBeDefined();
+    pending[0]?.resolve(glbResponse({ size: 5 }));
+    await settle();
+    expect(store.get("a", "low")).toBe(current);
+    store.dispose();
+  });
+
+  it("disposes superseded resident files per level including a deferred detail fallback", async () => {
+    const { fetchImpl, pending } = controlledFetch();
+    const store = new ModelStore({ apiUrl: "", fetch: fetchImpl as never });
+    store.request("a", "low", "/old.glb", 0);
+    store.request("a", "detail", "/detail.glb", 0);
+    pending[0]?.resolve(glbResponse());
+    pending[1]?.resolve(glbResponse());
+    await settle();
+    const low = store.get("a", "low");
+    const detail = store.get("a", "detail");
+    const disposed = vi.fn();
+    firstMesh(store, "a").geometry.addEventListener("dispose", disposed);
+    store.request("a", "low", "/new.glb", 0);
+    expect(disposed).toHaveBeenCalledOnce();
+    expect(store.get("a", "low")).toBeUndefined();
+    expect(store.get("a", "detail")).toBe(detail);
+    store.discardSuperseded("a", "detail", undefined);
+    expect(store.best("a", "low")).toBeUndefined();
+    expect(pending[2]?.url).toBe("/new.glb");
+    pending[2]?.resolve(glbResponse());
+    await settle();
+    expect(store.get("a", "low")).toBeDefined();
+    expect(store.get("a", "low")).not.toBe(low);
+    store.dispose();
+  });
+
   it("replaces a queued stale model retry when a new release changes the asset path", async () => {
     const { fetchImpl, pending } = controlledFetch();
     const store = new ModelStore({ apiUrl: "", fetch: fetchImpl as never });

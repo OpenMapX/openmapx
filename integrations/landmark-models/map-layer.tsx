@@ -36,10 +36,11 @@ import { useMapOverlayInteraction } from "@/integration-api/map/useMapOverlayInt
 import { useOverlayLayerVisible } from "@/integration-api/overlay/useOverlayStoreState";
 import { useRenderedMapAttributions } from "@/integration-api/overlay/useRenderedMapAttributions";
 import { useEnv } from "@/integration-api/runtime/EnvProvider";
+import { eligible } from "./web/area";
 import { acceptableHull, derivedHull, toReplacement } from "./web/footprint";
 import { groundHeight } from "./web/grounding";
 import { type Candidate, LandmarkCatalogue } from "./web/loader";
-import { watchLandmarks } from "./web/refresh";
+import { viewOf, watchLandmarks } from "./web/refresh";
 import type { LandmarkScene, ModelLighting, PlacedModel } from "./web/scene";
 
 const OWNER = "landmark-models";
@@ -134,7 +135,7 @@ export function LandmarkModelsLayer(): null {
   const grounds = useRef(new Map<string, number>());
   const hulls = useRef(new Map<string, Polygonal | null>());
   const drawn = useRef<readonly string[]>([]);
-  const publishedKey = useRef("");
+  const publishedKey = useRef<string | null>("");
   const placement = useRef<{ place(): void; updateQuality(): void } | null>(null);
   const map = mapRef.current;
 
@@ -276,10 +277,11 @@ export function LandmarkModelsLayer(): null {
       zoom >= (asset.detailZoom ?? DEFAULT_DETAIL_ZOOM);
 
     const place = () => {
-      const zoom = map.getZoom();
+      const { zoom, area } = viewOf(map);
       const placed: PlacedModel[] = [];
       for (const candidate of candidates) {
         const { asset } = candidate;
+        if (!eligible(asset, area, zoom)) continue;
         const model = scene.models.best(asset.id, wantsDetail(candidate, zoom) ? "detail" : "low");
         if (!model) continue;
         let ground = groundHeight(asset, footprintOf(candidate, scene, hulls.current), probe);
@@ -313,8 +315,9 @@ export function LandmarkModelsLayer(): null {
       place();
     };
 
-    const updateModels = (next: Candidate[]) => {
-      const zoom = map.getZoom();
+    const updateModels = (found: Candidate[]) => {
+      const { zoom, area } = viewOf(map);
+      const next = found.filter(({ asset }) => eligible(asset, area, zoom));
       const upgrades = new Set(
         next.filter((candidate) => wantsDetail(candidate, zoom)).map(({ asset }) => asset.id),
       );
@@ -328,7 +331,21 @@ export function LandmarkModelsLayer(): null {
         )
       )
         return;
-      byId.current = new Map(next.map((candidate) => [candidate.asset.id, candidate]));
+      for (const { asset } of next) {
+        const previous = byId.current.get(asset.id)?.asset;
+        if (previous === asset) continue;
+        scene.models.discardSuperseded(asset.id, "low", asset.models.low);
+        scene.models.discardSuperseded(asset.id, "detail", asset.models.detail);
+        if (previous) {
+          grounds.current.delete(asset.id);
+          hulls.current.delete(asset.id);
+          publishedKey.current = null;
+        }
+      }
+      // A frame drawn before the catalogue changed still belongs to the old files.
+      const current = new Map(next.map((candidate) => [candidate.asset.id, candidate]));
+      drawn.current = drawn.current.filter((id) => current.get(id) === byId.current.get(id));
+      byId.current = current;
       for (const id of grounds.current.keys())
         if (!byId.current.has(id)) grounds.current.delete(id);
       for (const id of hulls.current.keys()) if (!byId.current.has(id)) hulls.current.delete(id);

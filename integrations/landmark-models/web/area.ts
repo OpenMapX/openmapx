@@ -1,4 +1,5 @@
 import { cellsForBounds } from "../cells";
+import type { WireAsset } from "../wire";
 
 type Box = [number, number, number, number];
 
@@ -33,4 +34,16 @@ export function areaOfInterest(
 /** Occupied z12 cells (`x/y`) inside an area. */
 export function cellsInArea(area: Box, occupied: ReadonlySet<string>): string[] {
   return cellsForBounds(area, MAX_AREA_CELLS).filter((cell) => occupied.has(cell));
+}
+
+/** Apply the same coverage rule at catalogue, model request and placement time. */
+export function eligible(asset: WireAsset, area: Box, zoom: number): boolean {
+  const [west, south, east, north] = asset.bounds;
+  return (
+    asset.minZoom <= zoom &&
+    west <= area[2] &&
+    east >= area[0] &&
+    south <= area[3] &&
+    north >= area[1]
+  );
 }

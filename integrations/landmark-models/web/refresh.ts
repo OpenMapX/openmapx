@@ -1,12 +1,13 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { useNavigationSceneStore } from "@/integration-api/map/navigationScene";
 import { areaOfInterest } from "./area";
-import type { Candidate, LandmarkCatalogue } from "./loader";
+import type { Candidate, CandidateResult, LandmarkCatalogue } from "./loader";
 
 const MOVE_DEBOUNCE_MS = 150;
 const FOLLOW_MAX_WAIT_MS = 2_000;
+const PARTIAL_RETRY_MS = 30_000;
 
-function viewOf(map: MapLibreMap) {
+export function viewOf(map: MapLibreMap) {
   const bounds = map.getBounds();
   const { lng, lat } = map.getCenter();
   const area = areaOfInterest({
@@ -17,6 +18,10 @@ function viewOf(map: MapLibreMap) {
 }
 
 type View = ReturnType<typeof viewOf>;
+
+function sameView(previous: View, next: View): boolean {
+  return previous.zoom === next.zoom && previous.area.every((n, i) => n === next.area[i]);
+}
 
 function covers(previous: View, next: View): boolean {
   const [west, south, east, north] = previous.area;
@@ -38,7 +43,13 @@ export function watchLandmarks(
   let trailing: ReturnType<typeof setTimeout> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
   let current:
-    | { view: View; controller: AbortController; loading: boolean; catchUp: boolean }
+    | {
+        view: View;
+        controller: AbortController;
+        loading: boolean;
+        catchUp: boolean;
+        retryAt: number;
+      }
     | undefined;
 
   const stopTimers = () => {
@@ -52,7 +63,7 @@ export function watchLandmarks(
     const view = viewOf(map);
     if (current) {
       const previous = current.view;
-      if (previous.zoom === view.zoom && previous.area.every((n, i) => n === view.area[i])) return;
+      if (sameView(previous, view) && Date.now() < current.retryAt) return;
       if (current.loading) {
         if (covers(previous, view)) {
           current.catchUp = true;
@@ -62,9 +73,15 @@ export function watchLandmarks(
       }
     }
 
-    const query = { view, controller: new AbortController(), loading: true, catchUp: false };
+    const query = {
+      view,
+      controller: new AbortController(),
+      loading: true,
+      catchUp: false,
+      retryAt: Infinity,
+    };
     current = query;
-    let found: Candidate[];
+    let found: CandidateResult;
     try {
       // candidates() shares the coverage lookup across queries.
       found = await catalogue.candidates(view.area, view.zoom, query.controller.signal);
@@ -76,8 +93,11 @@ export function watchLandmarks(
     }
     if (current !== query) return;
     query.loading = false;
-    if (covers(view, viewOf(map))) publish(found);
-    else current = undefined;
+    if (!found.complete) query.retryAt = Date.now() + PARTIAL_RETRY_MS;
+    const latest = viewOf(map);
+    // A useful overlap can supply a subset, never a complete replacement for the new view.
+    if (!sameView(view, latest)) current = undefined;
+    if (covers(view, latest)) publish(found.candidates);
     if (query.catchUp) void refresh();
   };
 

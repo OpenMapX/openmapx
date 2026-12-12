@@ -102,6 +102,7 @@ vi.mock("../web/scene", () => ({
       layer: sceneMock.layer,
       models: {
         request: sceneMock.request,
+        discardSuperseded: vi.fn(),
         best: sceneMock.best,
         get: (id: string, lod: string) =>
           lod === "low" && sceneMock.lowMissing.has(id) ? undefined : sceneMock.loaded.get(id),
@@ -121,6 +122,7 @@ vi.mock("../web/scene", () => ({
 
 const catalogueMock = vi.hoisted(() => ({
   candidates: [] as Candidate[],
+  complete: true,
   read: vi.fn<(area: number[], zoom: number, signal: AbortSignal) => Promise<Candidate[]>>(),
 }));
 vi.mock("../web/loader", () => ({
@@ -128,7 +130,12 @@ vi.mock("../web/loader", () => ({
     async ensureCoverage() {
       return { revision: "r", occupied: [] };
     }
-    candidates = catalogueMock.read;
+    async candidates(area: number[], zoom: number, signal: AbortSignal) {
+      return {
+        candidates: await catalogueMock.read(area, zoom, signal),
+        complete: catalogueMock.complete,
+      };
+    }
   },
 }));
 
@@ -217,6 +224,7 @@ beforeEach(() => {
     bounds: { west: 2.28, south: 48.85, east: 2.31, north: 48.87 },
   });
   mapRef = { current: fake.map };
+  catalogueMock.complete = true;
   hooks.reduced = false;
   sceneMock.created = 0;
   sceneMock.request.mockClear();
@@ -398,6 +406,94 @@ describe("LandmarkModelsLayer", () => {
       await act(async () => finish(catalogueMock.candidates));
       expect(sceneMock.request).not.toHaveBeenCalled();
       expect(replacements()).toEqual([]);
+    });
+
+    it.each(["zoom", "bounds"])(
+      "does not request or mask late results outside the current %s",
+      async (change) => {
+        fake.state.zoom = 16.9;
+        let finish: (found: Candidate[]) => void = () => {};
+        catalogueMock.read.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finish = resolve;
+            }),
+        );
+        render(<LandmarkModelsLayer />);
+        await activate();
+        // The centre is still inside the previous query and both zooms round down to 16.
+        if (change === "zoom") fake.state.zoom = 16.1;
+        else {
+          fake.state.center.lng = 2.31;
+          fake.state.bounds.west = 2.305;
+          fake.state.bounds.east = 2.315;
+        }
+        const asset = wireAsset("landmark-models-open-landmarks:arc", { minZoom: 16.8 });
+        await act(async () => finish([{ asset, receipts: [RECEIPT] }]));
+        expect(sceneMock.request).not.toHaveBeenCalled();
+        expect(replacements()).toEqual([]);
+      },
+    );
+
+    it("rechecks the current zoom when a previously requested mesh finishes loading", async () => {
+      const id = "landmark-models-open-landmarks:arc";
+      sceneMock.loaded.clear();
+      fake.state.zoom = 16.9;
+      catalogueMock.candidates = [{ asset: wireAsset(id, { minZoom: 16.8 }), receipts: [RECEIPT] }];
+      render(<LandmarkModelsLayer />);
+      await activate();
+      expect(sceneMock.request).toHaveBeenCalledOnce();
+      fake.state.zoom = 16.1;
+      sceneMock.loaded.set(id, loadedModel());
+      act(() => {
+        for (const listener of sceneMock.listeners) listener();
+      });
+      expect(sceneMock.layer.setPlaced).toHaveBeenLastCalledWith([]);
+      expect(replacements()).toEqual([]);
+    });
+
+    it("permits a stationary partial view to retry after cooldown and then suppresses duplicates", async () => {
+      catalogueMock.complete = false;
+      render(<LandmarkModelsLayer />);
+      await activate();
+      expect(replacements()).toHaveLength(1);
+      await act(async () => {
+        move(0);
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(catalogueMock.read).toHaveBeenCalledOnce();
+      catalogueMock.complete = true;
+      for (let i = 0; i < 2; i++)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(30_000);
+          move(0);
+          await vi.advanceTimersByTimeAsync(200);
+        });
+      expect(catalogueMock.read).toHaveBeenCalledTimes(2);
+    });
+
+    it("rebuilds the derived footprint when the same asset ID receives a new low model", async () => {
+      const id = "landmark-models-open-landmarks:arc";
+      const asset = wireAsset(id, { footprint: undefined, derivedFootprintAllowed: true });
+      sceneMock.loaded.set(id, loadedModel(boxPositions()));
+      catalogueMock.candidates = [{ asset, receipts: [RECEIPT] }];
+      render(<LandmarkModelsLayer />);
+      await activate();
+      const previous = replacements()[0]?.footprint;
+      expect(previous).toBeDefined();
+      sceneMock.options?.onFrame([id]);
+      const receipts = [{ ...RECEIPT, name: "New release" }];
+      catalogueMock.candidates = [{ asset: { ...asset, models: { low: "/new.glb" } }, receipts }];
+      sceneMock.loaded.set(id, loadedModel(boxPositions().map((v) => v / 2)));
+      await act(async () => {
+        move(0.001);
+        await vi.advanceTimersByTimeAsync(150);
+      });
+      expect(replacements()[0]?.footprint).toBeDefined();
+      expect(replacements()[0]?.footprint).not.toEqual(previous);
+      expect(hooks.attributionOptions?.resolveCustomContributors?.()).toEqual([]);
+      sceneMock.options?.onFrame([id]);
+      expect(hooks.attributionOptions?.resolveCustomContributors?.()).toEqual(receipts);
     });
 
     it("holds detail under pressure, upgrades on recovery and keeps the same low mesh and footprint", async () => {

@@ -83,6 +83,28 @@ describe("LandmarkCatalogue", () => {
     ]);
   });
 
+  it("distinguishes partial cell answers and retries only missing cells", async () => {
+    const occupied = ["2074/1409", "2075/1409"];
+    const first = `${API}/api/integrations/landmark-models/cells/2074/1409`;
+    const second = `${API}/api/integrations/landmark-models/cells/2075/1409`;
+    const routes = new Map<string, () => unknown>([
+      [COVERAGE_URL, () => coverage("rev", occupied)],
+      [first, () => cell("rev", [asset("near", [2.31, 48.86])])],
+    ]);
+    const fetchImpl = fakeFetch(routes);
+    const catalogue = new LandmarkCatalogue({ apiUrl: API, fetch: fetchImpl as never });
+    const { signal } = new AbortController();
+    const read = () => catalogue.candidates([2.3, 48.85, 2.4, 48.87], 16, signal);
+    expect(await read()).toMatchObject({
+      complete: false,
+      candidates: [{ asset: { id: "near" } }],
+    });
+    routes.set(second, () => cell("rev", []));
+    fetchImpl.mockClear();
+    expect(await read()).toMatchObject({ complete: true, candidates: [{ asset: { id: "near" } }] });
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([`${second}?r=rev`]);
+  });
+
   it("requests only occupied cells and passes r", async () => {
     const routes = new Map<string, () => unknown>([
       [COVERAGE_URL, () => coverage("rev1")],
@@ -112,7 +134,11 @@ describe("LandmarkCatalogue", () => {
     ]);
     const catalogue = new LandmarkCatalogue({ apiUrl: API, fetch: fakeFetch(routes) as never });
     await catalogue.ensureCoverage();
-    const found = await catalogue.candidates(PARIS, 16, new AbortController().signal);
+    const { candidates: found } = await catalogue.candidates(
+      PARIS,
+      16,
+      new AbortController().signal,
+    );
     expect(found.map((c) => c.asset.id)).toEqual(["near", "far"]);
     expect(found[0]?.receipts).toEqual([{ sourceId: "src", name: "Source" }]);
   });
@@ -150,7 +176,11 @@ describe("LandmarkCatalogue", () => {
     await catalogue.candidates(west, 16, new AbortController().signal);
     // The API moves to a new release; the next new cell reveals it.
     revision = "rev2";
-    const found = await catalogue.candidates(both, 16, new AbortController().signal);
+    const { candidates: found } = await catalogue.candidates(
+      both,
+      16,
+      new AbortController().signal,
+    );
     expect(found.map((c) => c.asset.id).sort()).toEqual(["x", "y"]);
     fetchImpl.mockClear();
     await catalogue.candidates(both, 16, new AbortController().signal);
