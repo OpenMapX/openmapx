@@ -995,7 +995,8 @@ marks the reload interrupted without replaying it.
 A successful cancellation request records intent. A running job can remain
 `cancel_pending` until the API confirms its operations have stopped. A direct
 stop, restart (including a core service) or data operation cancelled before
-admission ends without dispatch. If the
+admission ends without dispatch. This also applies to a bulk stop or restart
+cancelled before its first service reservation. If the
 database was unavailable when diagnostics, backup copy or verification ended,
 the runner marks the abandoned job interrupted after its lease expires.
 

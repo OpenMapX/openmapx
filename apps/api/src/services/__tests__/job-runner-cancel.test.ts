@@ -134,6 +134,21 @@ describe("admin job cancellation", () => {
       expect(database.row.status).toBe("cancelled");
     },
   );
+  it.each(["stop", "restart"])("cancels bulk %s before the first reservation", async (action) => {
+    database.row = {
+      id: "job-1",
+      type: "service.batch.run",
+      status: "running",
+      payload: { action, serviceIds: ["osrm"] },
+      result: {},
+      protocol: database.protocol,
+    };
+    cancelOperations.mockResolvedValue("pending");
+    expect(await jobRunner.cancel("job-1")).toBe(true);
+    expect(database.row.status).toBe("cancelled");
+    expect(cancelOperations).not.toHaveBeenCalled();
+  });
+
   it("cancels a core restart during configuration inspection without dispatch", async () => {
     jobRunner.stopPumping();
     const ops = await import("../ops-client");

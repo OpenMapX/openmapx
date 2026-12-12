@@ -101,10 +101,12 @@ export interface JobContext {
   protocol?: AdminJobProtocol;
 }
 
-// These handlers reserve their only operation under the running row lock
+// These handlers reserve every operation under the running row lock
 // before dispatch. The cancel_pending write fences any later reservation.
 function directJobBeforeDispatch(job: typeof adminJob.$inferSelect): boolean {
+  const action = (job.payload as { action?: unknown } | null)?.action;
   if (
+    !(job.type === "service.batch.run" && (action === "stop" || action === "restart")) &&
     !["service.stop", "service.restart", "service.core.restart", "data.operation.run"].includes(
       job.type,
     )

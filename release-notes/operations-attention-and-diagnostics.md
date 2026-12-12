@@ -209,7 +209,8 @@ build) and every service that depends on it are not judged while the lease's
 deadline lies ahead.
 
 **Activity.** Cancellation before admission now closes direct stops, restarts
-(including core services) and data operations. A running integration reload
+(including core services) and data operations. Bulk stops and restarts can
+also be cancelled before the first service reservation. A running integration reload
 refuses cancellation with HTTP 409. Abandoned reloads end as interrupted
 without replay. Recovered bulk stops and restarts require a successful receipt
 for each requested service. Check the listed remaining services before

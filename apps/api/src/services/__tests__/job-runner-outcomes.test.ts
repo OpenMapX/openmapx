@@ -1253,9 +1253,10 @@ it("fails a cancel_pending diagnostics job on the observe path when cancellation
 async function recoverWithoutOperation(
   payload: Record<string, unknown>,
   type = "backup.operation.run",
+  status = "running",
 ) {
   const protocol = { execution };
-  store.rows = [{ id: jobId, type, status: "running", result: {}, protocol }];
+  store.rows = [{ id: jobId, type, payload, status, result: {}, protocol }];
   const events: Array<{ status?: string; error?: string | null }> = [];
   const stop = jobEventBus.subscribe(jobId, ({ event }) => {
     if (event.type === "status") events.push(event);
@@ -1318,3 +1319,18 @@ it("interrupts a reclaimed watchdog inspection before reservation", async () => 
     expect.objectContaining({ status: "failed", error: "interrupted by restart" }),
   );
 });
+
+it.each(["stop", "restart"])(
+  "closes a reclaimed bulk %s cancellation before reservation",
+  async (action) => {
+    const execute = vi.fn();
+    store.opsClient = { execute };
+    const events = await recoverWithoutOperation(
+      { action, serviceIds: ["osrm"] },
+      "service.batch.run",
+      "cancel_pending",
+    );
+    expect(events).toContainEqual(expect.objectContaining({ status: "cancelled" }));
+    expect(execute).not.toHaveBeenCalled();
+  },
+);
