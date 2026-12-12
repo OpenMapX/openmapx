@@ -44,6 +44,7 @@ const mockSendViaLettermint = vi.fn().mockResolvedValue(undefined);
 const mockSendViaSmtp = vi.fn().mockResolvedValue(undefined);
 const mockMailConfigured = vi.fn().mockResolvedValue(true);
 vi.mock("../../utils/email.js", () => ({
+  activeProvider: async () => "smtp",
   mailConfigured: (...args: unknown[]) => mockMailConfigured(...args),
   loadEmailConfig: (...args: unknown[]) => mockLoadEmailConfig(...args),
   sendViaEmailLabs: (...args: unknown[]) => mockSendViaEmailLabs(...args),
