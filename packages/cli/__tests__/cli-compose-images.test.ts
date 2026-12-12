@@ -5,7 +5,7 @@ import { services } from "@openmapx/core/server";
 import { Command } from "commander";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { registerComposeCommands } from "../src/commands/compose";
-import { dockerComposeStream } from "../src/lib/docker";
+import { dockerComposeStream, engineDocker, pulledImageIds } from "../src/lib/docker";
 import { ensureComposeImages, pullComposeImages } from "../src/lib/image-acquisition";
 
 vi.setConfig({ testTimeout: 60000 });
@@ -18,6 +18,7 @@ vi.mock("../src/lib/docker", async (original) => ({
     order.push(`compose ${args.join(" ")}`);
     return 0;
   }),
+  engineDocker: vi.fn(),
   pulledImageIds: vi.fn(async () => ({})),
 }));
 vi.mock("../src/lib/hardlinks", async (original) => ({
@@ -91,6 +92,50 @@ it("compose up makes every enabled image and its dependencies' present before Co
     [["alpha", "beta"], { withDependencies: true }],
   ]);
   expect(order).toEqual(["ensure alpha beta", "compose up -d alpha beta"]);
+});
+
+it("compose up retains the compatible engine and refuses an undecidable transition", async () => {
+  const infraDir = join(root, "infra/docker");
+  const database = (tag: string) =>
+    writeFileSync(
+      join(root, "services/alpha/service.json"),
+      JSON.stringify({
+        id: "alpha",
+        name: "alpha",
+        version: "1.0.0",
+        quality: "built-in",
+        container: { image: "fixture/alpha", tag },
+        volumes: [{ name: "openmapx-pgdata", mountAt: "/var/lib/postgresql" }],
+      }),
+    );
+  database("18");
+  await expect(compose("up")).rejects.toThrow("exit:0");
+  database("19");
+  let acquired = false;
+  vi.mocked(pulledImageIds).mockImplementation(async (refs) => {
+    if (refs.alpha === "fixture/alpha:19") acquired = true;
+    return {};
+  });
+  vi.mocked(engineDocker).mockImplementation(async (args) => {
+    if (args[0] === "volume") return "openmapx_openmapx-pgdata";
+    if (args[0] === "run") return "18";
+    if (args[0] === "ps") return "";
+    if (!acquired) throw Error("missing image");
+    return JSON.stringify([args.at(-1) === "fixture/alpha:19" ? "PG_MAJOR=19" : "PG_MAJOR=18"]);
+  });
+  await expect(compose("up")).rejects.toThrow("exit:0");
+  const revision = services.currentConfigurationGeneration(infraDir) as string;
+  expect(services.readEngineHolds(infraDir)).toEqual([
+    { serviceId: "alpha", imageMajor: 19, foundMajors: [18], heldImage: "fixture/alpha:18" },
+  ]);
+  expect(services.readGenerationServiceVolumes(infraDir, revision).alpha?.image).toBe(
+    "fixture/alpha:18",
+  );
+  vi.mocked(engineDocker).mockRejectedValue(Error("inspect failed"));
+  vi.mocked(dockerComposeStream).mockClear();
+  await expect(compose("up")).rejects.toThrow("exit:1");
+  expect(services.currentConfigurationGeneration(infraDir)).toBe(revision);
+  expect(dockerComposeStream).not.toHaveBeenCalled();
 });
 
 it("compose up starts nothing and exits 1 when an image cannot be pulled", async () => {

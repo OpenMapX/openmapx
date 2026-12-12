@@ -570,6 +570,13 @@ goes on. **Admin → System → Updates** then says "&lt;service&gt; stays on
 &lt;image&gt;: its volume holds PostgreSQL &lt;found&gt;, and the new image
 needs PostgreSQL &lt;major&gt;." A fresh, empty volume is never held.
 
+Host renders, including `openmapx compose up`, check the engine version and
+keep the same holds. If the check cannot determine whether a change is safe,
+the host refuses to commit the new generation. When you re-enable a database,
+OpenMapX checks its retained volumes too. If they contain only another major
+and there is no current image to keep, back up and migrate the cluster before
+enabling the service. Missing and empty volumes remain eligible.
+
 A held service is released at the first update or **Apply** after its volume
 holds a cluster of the new major. OpenMapX does not move a cluster between
 majors itself: take a full backup, then upgrade the cluster by hand (a dump of

@@ -7,7 +7,7 @@ import { type Command, Option } from "commander";
 import { runsInAgent } from "../lib/agent-integrations";
 import { containerBindMounts } from "../lib/container-mounts";
 import { assertCliDeploymentSecrets } from "../lib/deployment-secret-policy";
-import { dockerComposeStream, localImageIds, pulledImageIds } from "../lib/docker";
+import { dockerComposeStream, engineDocker, localImageIds, pulledImageIds } from "../lib/docker";
 import { assertCliExecutionAvailable } from "../lib/execution-deadline";
 import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
 import { leasedHostEffect } from "../lib/host-effect";
@@ -418,15 +418,8 @@ export async function renderComposeWithWriter(
     );
   }
   assertCliExecutionAvailable();
-  const committed = await writer.commit({
+  const configuration = {
     release,
-    imageIds: opts.pullMissingImages
-      ? (references) =>
-          pulledImageIds(references, registry.list(), {
-            infraDir: paths.infraDir,
-            warn: log.warn,
-          })
-      : localImageIds,
     ...(mounts ? { containerBindMounts: mounts } : {}),
     ...(selected && selected !== "none" ? { releaseServiceFiles: selected.files } : {}),
     services,
@@ -456,6 +449,23 @@ export async function renderComposeWithWriter(
     ...(opts.restoreInstanceRunId === undefined
       ? {}
       : { restoreInstanceRunId: opts.restoreInstanceRunId }),
+  };
+  const acquire = (references: Readonly<Record<string, string>>) =>
+    pulledImageIds(references, services, { infraDir: paths.infraDir, warn: log.warn });
+  const engines = await coreServices.holdEngineServices(
+    { ...configuration, infraDir: paths.infraDir },
+    engineDocker,
+    opts.pullMissingImages
+      ? async (id, image) => {
+          await acquire({ [id]: image });
+        }
+      : undefined,
+  );
+  const committed = await writer.commit({
+    ...configuration,
+    services: engines.services,
+    engineHolds: engines.holds,
+    imageIds: opts.pullMissingImages ? acquire : localImageIds,
   });
   for (const problem of committed.stackFileProblems) log.warn(problem);
   for (const { level, message } of committed.serviceFileReport) log[level](message);

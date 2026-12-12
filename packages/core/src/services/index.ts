@@ -190,6 +190,7 @@ export {
   type ConfigurationGenerationWriter,
   type ConfigurationInput,
   commitConfigurationGeneration,
+  composeServiceVolumes,
   configurationGenerationComposeFile,
   configurationGenerationWriterCommit,
   currentConfigurationGeneration,

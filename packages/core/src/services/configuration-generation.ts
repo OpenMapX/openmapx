@@ -1314,7 +1314,14 @@ export function readGenerationServiceVolumes(
   revisionId: string,
 ): Record<string, { image: string | null; volumes: string[] }> {
   const file = configurationGenerationComposeFile(infraDir, revisionId);
-  const parsed = loadYaml(readOwnGenerationFile(file, [0o400n, 0o600n]), {
+  return composeServiceVolumes(readOwnGenerationFile(file, [0o400n, 0o600n]));
+}
+
+/** Docker volume identities from either a candidate or a retained Compose render. */
+export function composeServiceVolumes(
+  yaml: string,
+): Record<string, { image: string | null; volumes: string[] }> {
+  const parsed = loadYaml(yaml, {
     schema: JSON_SCHEMA,
   }) as
     | {

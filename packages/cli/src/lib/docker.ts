@@ -5,6 +5,10 @@ import { cliProcessOptions } from "./execution-deadline";
 import { imagePullEnvironmentFor, imagePullRunner } from "./image-acquisition";
 import { repoPaths } from "./paths";
 
+/** Docker reads and read-only volume probes for the PostgreSQL major guard. */
+export const engineDocker: coreServices.DockerRunner = async (args) =>
+  (await execa("docker", args, cliProcessOptions(60_000))).stdout;
+
 export async function dockerCompose(
   args: string[],
   rootDir?: string,
