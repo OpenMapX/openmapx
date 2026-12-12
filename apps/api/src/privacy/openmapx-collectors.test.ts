@@ -1,3 +1,5 @@
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it, vi } from "vitest";
 import {
   listSnapshotFrom,
@@ -51,10 +53,33 @@ describe("OpenMapX subject collectors", () => {
     });
   });
 
-  it("exports minted list and route snapshots by version without foreign identifiers", async () => {
+  it.each([undefined, "current"])(
+    "includes assisted cases in the subject export (request %s)",
+    async (requestId) => {
+      const where = (filter: SQL) => {
+        const query = new PgDialect().sqlToQuery(filter);
+        expect(query.sql).toContain('"preservation_user_id" = $2');
+        expect(query.params.slice(0, 2)).toEqual(["u1", "u1"]);
+        throw projectionReached;
+      };
+      const records = streamOpenMapxRegistrationRecords("privacy-case-records", {
+        database: { select: () => ({ from: () => ({ where }) }) } as never,
+        userId: "u1",
+        cutoffAt: new Date(),
+        requestId,
+      });
+      await expect(records.next()).rejects.toBe(projectionReached);
+    },
+  );
+
+  it("exports minted list and route snapshots by version without exposing target IDs", async () => {
     const place = { name: "Harbour", address: "Port", lat: 52, lng: 13, note: "Meet here" };
     const list = listSnapshotFrom({ name: "Day trip", icon: null }, [
-      { ...place, placeId: "osm:node/123" },
+      {
+        ...place,
+        placeId: "osm:node/123",
+        fieldContributors: { name: [{ sourceId: "osm", name: "OpenStreetMap" }] },
+      },
     ]);
     const route = validateRouteShare({
       mode: "cycling",
@@ -91,11 +116,7 @@ describe("OpenMapX subject collectors", () => {
       cutoffAt: new Date(),
     }))
       records.push(record.data);
-    expect(records.map((row) => row.snapshot)).toEqual([
-      { name: "Day trip", icon: null, places: [place] },
-      route,
-      null,
-    ]);
+    expect(records.map((row) => row.snapshot)).toEqual([list, route, null]);
     expect(JSON.stringify(records)).not.toContain("foreign-");
     expect(select).toHaveBeenCalledWith(
       expect.objectContaining({ snapshotVersion: expect.anything() }),

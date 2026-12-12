@@ -174,19 +174,7 @@ function safeShareSnapshot(targetType: unknown, version: unknown, value: unknown
   if (typeof targetType !== "string" || typeof version !== "number") return null;
   const parsed = parseStoredSnapshot(targetType, version, value);
   if (!parsed) return null;
-  // The route parser reconstructs each waypoint, preference and schedule.
-  if (parsed.targetType === "route") return parsed.route;
-  return {
-    name: parsed.list.name,
-    icon: parsed.list.icon,
-    places: parsed.list.places.map(({ name, address, lat, lng, note }) => ({
-      name,
-      address,
-      lat,
-      lng,
-      note,
-    })),
-  };
+  return parsed.targetType === "route" ? parsed.route : parsed.list;
 }
 function safeAuditDetails(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -1127,12 +1115,11 @@ export async function* streamOpenMapxRegistrationRecords(
       );
       return;
     case "privacy-case-records": {
-      const requestOwnership = context.requestId
-        ? or(
-            eq(dataSubjectRequest.userId, context.userId),
-            eq(dataSubjectRequest.id, context.requestId),
-          )
-        : eq(dataSubjectRequest.userId, context.userId);
+      const requestOwnership = or(
+        eq(dataSubjectRequest.userId, context.userId),
+        eq(dataSubjectRequest.preservationUserId, context.userId),
+        context.requestId ? eq(dataSubjectRequest.id, context.requestId) : undefined,
+      );
       yield* emit(
         database
           .select({

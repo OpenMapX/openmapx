@@ -51,15 +51,6 @@ function blockingStatusCondition(statuses: readonly PreservationBlockingStatus[]
   return sql.raw(literals.length === 1 ? `= ${literals[0]}` : `in (${literals.join(", ")})`);
 }
 
-// An older assisted case can lack the separate reference. Until it closes,
-// keep candidates in scope rather than guessing which account it names.
-export function unresolvedAccount(alias: "preservation_request" | "active" | "handler_request") {
-  const request = sql.raw(alias);
-  return sql`(${request}.user_id is null and ${request}.preservation_user_id is null
-    and ${request}.locator_type = 'user_id' and ${request}.locator_ciphertext is not null
-    and ${request}.account_state <> 'deleted')`;
-}
-
 /**
  * SQL guard for a source retention DELETE. Keeping the hold check in the same
  * statement as the delete prevents a capture/release worker from creating a
@@ -101,7 +92,7 @@ export function preservationAllowsDeletion(input: {
       and preservation.status ${blockingStatusCondition(blockingStatuses)}
       and preservation.released_at is null
       and preservation.source_cutoff_at >= ${input.candidateTimestamp}
-      and (${subjectMatch} or ${unresolvedAccount("preservation_request")})
+      and (${subjectMatch})
   )`;
 }
 

@@ -4,7 +4,7 @@ import { db as defaultDb } from "../db/index.js";
 import { PRIVACY_ADMIN_NOTIFICATION_TEMPLATES } from "../db/privacy-schema.js";
 import { dataSubjectRequest } from "../db/schema.js";
 import { retentionDays } from "../services/retention-settings.js";
-import { unresolvedAccount, withPreservationRetentionLock } from "./preservation.js";
+import { withPreservationRetentionLock } from "./preservation.js";
 
 /**
  * Delete closed case records once the configured case retention has passed.
@@ -32,11 +32,11 @@ export async function runPrivacyDatabaseCleanup(input: {
           sql`not exists (select 1 from data_subject_request active where active.id <> ${dataSubjectRequest.id} and active.status in (${sql.join(
             ACTIVE_REQUEST_STATUSES.map((status) => sql`${status}`),
             sql`, `,
-          )}) and (${unresolvedAccount("active")} or coalesce(active.user_id, active.preservation_user_id) = coalesce(${dataSubjectRequest.userId}, ${dataSubjectRequest.preservationUserId})))`,
+          )}) and coalesce(active.user_id, active.preservation_user_id) = coalesce(${dataSubjectRequest.userId}, ${dataSubjectRequest.preservationUserId}))`,
           sql`not exists (select 1 from data_subject_request handler_request where handler_request.status in (${sql.join(
             ACTIVE_REQUEST_STATUSES.map((status) => sql`${status}`),
             sql`, `,
-          )}) and (${unresolvedAccount("handler_request")} or exists (select 1 from data_subject_request_event handled where handled.request_id = ${dataSubjectRequest.id} and handled.actor_kind = 'admin' and handled.actor_user_id = coalesce(handler_request.user_id, handler_request.preservation_user_id)) or exists (select 1 from data_subject_request_notification alert where alert.request_id = ${dataSubjectRequest.id} and alert.template in (${sql.join(
+          )}) and (exists (select 1 from data_subject_request_event handled where handled.request_id = ${dataSubjectRequest.id} and handled.actor_kind = 'admin' and handled.actor_user_id = coalesce(handler_request.user_id, handler_request.preservation_user_id)) or exists (select 1 from data_subject_request_notification alert where alert.request_id = ${dataSubjectRequest.id} and alert.template in (${sql.join(
             PRIVACY_ADMIN_NOTIFICATION_TEMPLATES.map((template) => sql`${template}`),
             sql`, `,
           )}) and alert.recipient_user_id = coalesce(handler_request.user_id, handler_request.preservation_user_id))))`,

@@ -254,7 +254,9 @@ suite("privacy request lifecycle on PostgreSQL", () => {
       .update(dataSubjectRequest)
       .set({ preservationUserId: null })
       .where(eq(dataSubjectRequest.id, request.id));
-    expect(await prune()).toHaveLength(1);
+    expect(await prune()).toHaveLength(0);
+    await runPrivacyDatabaseCleanup({ database: fixture.db, now: later });
+    expect(await service().listForUser(userId)).toEqual([]);
     await service().recordDecision({
       requestId: request.id,
       version: request.version,
@@ -263,9 +265,6 @@ suite("privacy request lifecycle on PostgreSQL", () => {
       actorId: ADMINS[0],
       idempotencyKey: `refuse-${request.id}`,
     });
-    expect(await prune()).toHaveLength(0);
-    await runPrivacyDatabaseCleanup({ database: fixture.db, now: later });
-    expect(await service().listForUser(userId)).toEqual([]);
   });
 
   it("keeps a downloaded self-service request in progress until every operator-held source is resolved", async () => {
