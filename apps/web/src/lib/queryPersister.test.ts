@@ -1,9 +1,15 @@
+import "fake-indexeddb/auto";
+import { STORAGE_KEYS } from "@openmapx/core";
+import { CACHE_STORAGE_NAMES } from "@openmapx/core/storage-keys";
 import type { PersistedClient } from "@tanstack/react-query-persist-client";
+import { CacheExpiration } from "serwist";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearPrivateDeviceData } from "./accountDeletionCleanup";
 import { idbDelete, idbSet } from "./idbStore";
 import { createIdbPersister } from "./queryPersister";
 import {
   clearRecentMapDataCache,
+  QUERY_CACHE_BUSTER,
   RECENT_MAP_DATA_CACHE_ENABLED_KEY,
   setRecentMapDataCacheEnabled,
 } from "./recentMapDataCache";
@@ -16,7 +22,7 @@ vi.mock("./idbStore", () => ({
 }));
 const snapshot: PersistedClient = {
   timestamp: Date.now(),
-  buster: "test",
+  buster: QUERY_CACHE_BUSTER,
   clientState: { queries: [], mutations: [] },
 };
 beforeEach(() => {
@@ -32,7 +38,7 @@ describe("IndexedDB query storage", () => {
   it("writes the already-coalesced snapshot without a second pending timer", async () => {
     const persister = createIdbPersister("test-cache");
     await persister.persistClient(snapshot);
-    expect(idbSet).toHaveBeenCalledWith("test-cache", snapshot);
+    expect(idbSet).toHaveBeenCalledWith("test-cache", snapshot, expect.any(Function));
   });
   it("does not read or write while opted out", async () => {
     localStorage.removeItem(RECENT_MAP_DATA_CACHE_ENABLED_KEY);
@@ -61,7 +67,7 @@ describe("IndexedDB query storage", () => {
   it("restores the opted-in stored cache and supports explicit removal", async () => {
     getMock.mockResolvedValue(snapshot);
     const persister = createIdbPersister("test-cache");
-    expect(await persister.restoreClient()).toBe(snapshot);
+    expect(await persister.restoreClient()).toEqual(snapshot);
     await persister.removeClient();
     expect(idbDelete).toHaveBeenCalledWith("test-cache");
   });
@@ -153,3 +159,50 @@ it("allows enabling and clearing when worker registration is blocked", async () 
     else Reflect.deleteProperty(navigator, "serviceWorker");
   }
 });
+
+it("rejects a stored snapshot from before another tab cleared data", async () => {
+  const persister = createIdbPersister("test-cache");
+  await persister.persistClient(snapshot);
+  getMock.mockResolvedValue(vi.mocked(idbSet).mock.calls[0]?.[1]);
+  localStorage.setItem(STORAGE_KEYS.recentMapDataGeneration.key, "new");
+  expect(vi.mocked(idbSet).mock.calls[0]?.[2]?.()).toBe(false);
+  expect(await persister.restoreClient()).toBeUndefined();
+});
+
+it.each(["clear", "delete account"])(
+  "removes expiration URLs without an active worker on %s",
+  async (action) => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
+    Object.defineProperty(navigator, "serviceWorker", {
+      value: {
+        controller: null,
+        getRegistration: vi.fn().mockRejectedValue(new DOMException("blocked", "SecurityError")),
+        ready: new Promise(() => {}),
+      },
+      configurable: true,
+    });
+    try {
+      const metadata = new CacheExpiration(CACHE_STORAGE_NAMES.apiGeodata, { maxAgeSeconds: 3600 });
+      const url = "https://example.test/geocode?q=private";
+      const unrelated = new CacheExpiration(CACHE_STORAGE_NAMES.mapTiles, { maxAgeSeconds: 3600 });
+      await unrelated.updateTimestamp(url);
+      await metadata.updateTimestamp(url);
+      expect(await metadata.isURLExpired(url)).toBe(false);
+      if (action === "clear") await clearRecentMapDataCache();
+      else
+        expect(
+          await clearPrivateDeviceData({
+            queryClient: { clear: vi.fn() },
+            clearIdb: async () => {},
+            clearOfflinePackages: async () => {},
+            clearExtensionDatabases: async () => {},
+          }),
+        ).toEqual({ failures: 0 });
+      expect(await metadata.isURLExpired(url)).toBe(true);
+      expect(await unrelated.isURLExpired(url)).toBe(false);
+    } finally {
+      if (previous) Object.defineProperty(navigator, "serviceWorker", previous);
+      else Reflect.deleteProperty(navigator, "serviceWorker");
+    }
+  },
+);

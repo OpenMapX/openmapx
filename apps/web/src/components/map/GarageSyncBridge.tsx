@@ -34,7 +34,11 @@ export function GarageSyncBridge() {
 
     const local = takeLocalGarage();
     if (local.vehicles.length === 0 && local.parked.length === 0) {
-      markGarageImported(userId);
+      try {
+        markGarageImported(userId);
+      } catch {
+        // An empty garage can retry the optional marker on the next mount.
+      }
       return;
     }
 

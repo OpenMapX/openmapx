@@ -35,8 +35,10 @@ async function runCarRuntime(): Promise<void> {
   const config = getRuntimeConfig();
   const { repository } = await getSharedCoordinatorCore();
   if (!(await native.isConnected())) return;
-  const preferences = await readCarDestinations(config.webOrigin);
-  if (preferences) await native.destinations(JSON.stringify(preferences));
+  const preferences = readCarDestinations(config.webOrigin);
+  await native.destinations(
+    JSON.stringify(preferences ?? { account: null, saved: [], recent: [] }),
+  );
   const session = await repository.loadActive(Date.now());
   const locale = session?.locale ?? preferences?.locale ?? deviceMobileLocale();
   await native.configure(

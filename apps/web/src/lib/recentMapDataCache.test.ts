@@ -1,6 +1,6 @@
 import { configureStorage, directionsQueryKey, getStorage, useSettingsStore } from "@openmapx/core";
 import { describe, expect, it, vi } from "vitest";
-import { scopeRecentDestinations } from "@/stores/recentSearchStore";
+import { scopeRecentDestinations, scopeRecentHistory } from "@/stores/recentSearchStore";
 import { isRecentMapDataCacheEnabled, isRecentMapDataQueryKey } from "./recentMapDataCache";
 import { localStorageAdapter } from "./storage";
 
@@ -50,6 +50,7 @@ it.each(["getter", "method"])("defaults startup reads when the storage %s throws
     }
     expect(() => useSettingsStore.getState().hydrate()).not.toThrow();
     expect(isRecentMapDataCacheEnabled()).toBe(false);
+    expect(() => scopeRecentHistory("a")).not.toThrow();
     expect(scopeRecentDestinations("a")).toEqual([]);
     expect(() => localStorageAdapter.setString("garage", "data")).toThrow("blocked");
   } finally {

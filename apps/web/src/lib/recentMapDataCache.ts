@@ -1,7 +1,8 @@
 "use client";
 
-import { CACHE_STORAGE_NAMES, configureOfflineQueryRetention, STORAGE_KEYS } from "@openmapx/core";
+import { configureOfflineQueryRetention, STORAGE_KEYS } from "@openmapx/core";
 import { idbDelete, idbGet } from "./idbStore";
+import { clearRecentMapExpirations, RECENT_MAP_DATA_CACHE_NAMES } from "./recentMapExpirations";
 import { localStorageAdapter } from "./storage";
 import { canRememberDirections } from "./swCaches";
 
@@ -13,16 +14,6 @@ export const QUERY_CACHE_KEY = STORAGE_KEYS.queryCache.key;
  */
 export const QUERY_CACHE_SCHEMA_VERSION = 2;
 export const QUERY_CACHE_BUSTER = String(QUERY_CACHE_SCHEMA_VERSION);
-
-export const RECENT_MAP_DATA_CACHE_NAMES = [
-  CACHE_STORAGE_NAMES.apiGeodata,
-  CACHE_STORAGE_NAMES.apiCategorySearch,
-  CACHE_STORAGE_NAMES.apiAutocomplete,
-  CACHE_STORAGE_NAMES.apiWeather,
-  CACHE_STORAGE_NAMES.apiPhotos,
-  CACHE_STORAGE_NAMES.apiLandmarkCells,
-  CACHE_STORAGE_NAMES.apiLandmarkModels,
-] as const;
 
 const RECENT_MAP_DATA_QUERY_KEY_ROOTS = new Set([
   "place",
@@ -36,6 +27,12 @@ const SERVICE_WORKER_MESSAGE_TYPE = "SET_RECENT_MAP_DATA_CACHE_ENABLED";
 const CACHE_CHANGE_EVENT = "openmapx:recent-map-data-cache-change";
 type CacheChangeReason = "preference" | "clear";
 let cacheGeneration = 0;
+const generationKey = STORAGE_KEYS.recentMapDataGeneration.key;
+
+export function currentQueryCacheBuster(): string {
+  const generation = localStorageAdapter.getString(generationKey);
+  return generation ? `${QUERY_CACHE_BUSTER}:${generation}` : QUERY_CACHE_BUSTER;
+}
 
 export function getRecentMapDataCacheGeneration(): number {
   return cacheGeneration;
@@ -61,7 +58,13 @@ export function subscribeRecentMapDataCacheChanges(
     } catch {
       // Re-read through the guarded adapter to disable retention.
     }
-    if (event.key !== null && event.key !== RECENT_MAP_DATA_CACHE_ENABLED_KEY) return;
+    if (event.key === generationKey || event.key === null) {
+      cacheGeneration += 1;
+      configureOfflineQueryRetention(isRecentMapDataCacheEnabled());
+      listener("clear");
+      return;
+    }
+    if (event.key !== RECENT_MAP_DATA_CACHE_ENABLED_KEY) return;
     cacheGeneration += 1;
     configureOfflineQueryRetention(isRecentMapDataCacheEnabled());
     listener("preference");
@@ -75,22 +78,30 @@ export function subscribeRecentMapDataCacheChanges(
 }
 
 async function postRecentMapDataCachePreference(enabled: boolean, clear = false): Promise<void> {
-  if (typeof navigator === "undefined" || !navigator.serviceWorker) return;
+  const serviceWorker = typeof navigator === "undefined" ? undefined : navigator.serviceWorker;
   const generation = cacheGeneration;
   const worker =
-    navigator.serviceWorker.controller ??
-    (await navigator.serviceWorker.getRegistration().catch(() => undefined))?.active;
-  if (generation !== cacheGeneration) return;
+    serviceWorker?.controller ??
+    (await serviceWorker?.getRegistration().catch(() => undefined))?.active;
+  if (generation !== cacheGeneration) {
+    if (!clear) return;
+    // A delayed clear must never re-enable retention after a newer disable.
+    enabled = enabled && isRecentMapDataCacheEnabled();
+  }
   if (!worker) {
     // Registration can follow the page's startup effect. There are no active
     // writes to drain yet, and ready may never resolve on an unsupported page.
-    void navigator.serviceWorker.ready
+    void serviceWorker?.ready
       .then(({ active }) => {
         if (generation === cacheGeneration && enabled === isRecentMapDataCacheEnabled()) {
-          active?.postMessage({ type: SERVICE_WORKER_MESSAGE_TYPE, enabled });
+          active?.postMessage({ type: SERVICE_WORKER_MESSAGE_TYPE, enabled, clear });
         }
       })
       .catch(() => {});
+    if (clear) {
+      // A previous worker may have left URL timestamps even after unregistration.
+      await clearRecentMapExpirations();
+    }
     return;
   }
   const message = { type: SERVICE_WORKER_MESSAGE_TYPE, enabled, clear };
@@ -118,6 +129,12 @@ export function isRecentMapDataCacheEnabled(): boolean {
   return localStorageAdapter.getString(RECENT_MAP_DATA_CACHE_ENABLED_KEY) === "true";
 }
 
+export function disableRecentMapDataAfterDeletion(): Promise<void> {
+  configureOfflineQueryRetention(false);
+  notifyCacheChange("clear");
+  return postRecentMapDataCachePreference(false, true);
+}
+
 export function syncRecentMapDataCachePreference(): void {
   void postRecentMapDataCachePreference(isRecentMapDataCacheEnabled()).catch(() => {});
 }
@@ -130,6 +147,14 @@ export function isRecentMapDataQueryKey(queryKey: readonly unknown[]): boolean {
 }
 
 export async function clearRecentMapDataCache(): Promise<void> {
+  try {
+    localStorageAdapter.setString(generationKey, crypto.randomUUID());
+  } finally {
+    await clearStoredMapData();
+  }
+}
+
+async function clearStoredMapData(): Promise<void> {
   // Invalidate pending snapshots and reads before asynchronous storage deletion.
   notifyCacheChange("clear");
   await Promise.all([
@@ -165,7 +190,7 @@ export async function enforceRecentMapDataCachePreference(): Promise<void> {
   configureOfflineQueryRetention(enabled);
   // Startup enforcement is best effort when browser storage is restricted.
   if (enabled) syncRecentMapDataCachePreference();
-  else await clearRecentMapDataCache().catch(() => {});
+  else await clearStoredMapData().catch(() => {});
 }
 
 export async function getStoredQueryCacheBytes(): Promise<number> {

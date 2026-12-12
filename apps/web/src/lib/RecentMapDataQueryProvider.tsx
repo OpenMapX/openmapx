@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query-persist-client";
 import { useEffect, useRef, useState } from "react";
 import { subscribeRecentMapDataPersistence } from "./queryPersistence";
+import { currentQueryCacheBuster } from "./recentMapDataCache";
 
 /** Keep TanStack restoration/gating while coalescing saves before dehydration. */
 export function RecentMapDataQueryProvider({
@@ -17,7 +18,9 @@ export function RecentMapDataQueryProvider({
 }: Omit<PersistQueryClientProviderProps, "onSuccess">) {
   const [restoredClient, setRestoredClient] = useState<QueryClient | null>(null);
   const activeClient = useRef<QueryClient | null>(null);
-  const restore = useRef<{ client: QueryClient; promise: Promise<void> } | null>(null);
+  const restore = useRef<{ client: QueryClient; buster: string; promise: Promise<void> } | null>(
+    null,
+  );
   const callbacks = useRef({ persistOptions, onError });
   const isRestoring = restoredClient !== client;
 
@@ -32,6 +35,7 @@ export function RecentMapDataQueryProvider({
     let unsubscribe: (() => void) | undefined;
     if (isRestoring) {
       if (restore.current?.client !== client) {
+        const buster = currentQueryCacheBuster();
         const promise = persistQueryClientRestore({
           ...options,
           persister: {
@@ -48,13 +52,13 @@ export function RecentMapDataQueryProvider({
             return undefined;
           })
           .then(() => {});
-        restore.current = { client, promise };
+        restore.current = { client, buster, promise };
       }
       void restore.current.promise.finally(() => {
         if (active) setRestoredClient(client);
       });
     } else {
-      unsubscribe = subscribeRecentMapDataPersistence(options);
+      unsubscribe = subscribeRecentMapDataPersistence(options, restore.current?.buster);
     }
     return () => {
       active = false;

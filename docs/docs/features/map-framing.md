@@ -22,8 +22,9 @@ A shared link or a reload opens on the view in its address instead. When the
 last view is restored, your current location only places the location marker
 and does not move the map. The last view is saved in this browser only. Turn off
 **Remember map view** in Settings to open on your location (when location access
-is already granted) or the world view instead; turning it off deletes the saved
-view.
+is already granted) or the world view instead. Turning it off deletes the saved
+view. Signing out or changing accounts also resets the map and clears the view
+from the current address. Earlier links in browser history remain available.
 
 ## Place labels and local scripts
 

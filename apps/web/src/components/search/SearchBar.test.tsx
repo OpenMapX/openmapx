@@ -136,8 +136,11 @@ import type {
 } from "@openmapx/core";
 import {
   apiClient,
+  configureStorage,
   createPlace,
+  getStorage,
   PANEL,
+  STORAGE_KEYS,
   useCategorySearchStore,
   useDirectionsStore,
   useMapStore,
@@ -151,6 +154,8 @@ import {
 import type { Disclosure } from "@openmapx/core/api-contracts";
 import type { TransitStop } from "@openmapx/mobility-core/transit";
 import { IntegrationDisclosuresProvider } from "@/lib/integrationDisclosuresContext";
+import { localStorageAdapter } from "@/lib/storage";
+import { SessionAuthorityBoundary } from "@/providers/SessionAuthorityBoundary";
 import { useRecentSearchStore } from "@/stores/recentSearchStore";
 import { SearchBar } from "./SearchBar";
 
@@ -3265,4 +3270,56 @@ it("keeps an address house number in selection and both history records", async 
   expect(usePlaceStore.getState().selectedPlace?.addressEvidence).toEqual(row.addressEvidence);
   expect(useRecentSearchStore.getState().entries[0]).toBe(row.label);
   expect(nth(useRecentSearchStore.getState().destinations, 0).label).toBe(row.label);
+});
+
+it.each([null, "b"])("clears clicked custom labels before releasing account %s", async (next) => {
+  const previous = getStorage();
+  configureStorage(localStorageAdapter);
+  try {
+    const session = (id: string | null) => ({
+      data: id ? { user: { id }, session: { id } } : null,
+      isPending: false,
+    });
+    useSessionMock.mockReturnValue(session("a"));
+    useLabeledPlacesMock.mockReturnValue({
+      data: [
+        {
+          id: "p",
+          label: "Private studio",
+          name: "Studio",
+          address: "Jakobstraße 45",
+          lat: 50,
+          lng: 6,
+          placeId: "osm:node/5",
+          icon: null,
+        },
+      ],
+    });
+    const tree = () => (
+      <SessionAuthorityBoundary>
+        <IntegrationDisclosuresProvider value={[]}>
+          <SearchBar />
+        </IntegrationDisclosuresProvider>
+      </SessionAuthorityBoundary>
+    );
+    const view = render(tree(), { wrapper: createQueryWrapper() });
+    const input = screen.getByLabelText("search.ariaLabel");
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "Jakob" } });
+    fireEvent.click(await screen.findByRole("option", { name: /Private studio/ }));
+    expect(useRecentSearchStore.getState().entries).toEqual(["Private studio"]);
+    expect(localStorage.getItem(STORAGE_KEYS.recentSearches.key)).toContain("Private studio");
+
+    useSessionMock.mockReturnValue(session(next));
+    useLabeledPlacesMock.mockReturnValue({ data: [] });
+    view.rerender(tree());
+    expect.soft(useRecentSearchStore.getState().entries).toEqual([]);
+    expect.soft(localStorage.getItem(STORAGE_KEYS.recentSearches.key)).toBeNull();
+    expect.soft(localStorage.getItem(STORAGE_KEYS.recentDestinations.key)).toBeNull();
+    act(() => useRecentSearchStore.getState().hydrate());
+    fireEvent.focus(screen.getByLabelText("search.ariaLabel"));
+    expect(screen.queryByText("Private studio")).toBeNull();
+  } finally {
+    configureStorage(previous);
+  }
 });

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
+import "fake-indexeddb/auto";
 import { configureStorage, STORAGE_KEYS } from "@openmapx/core";
-import { IDBFactory } from "fake-indexeddb";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { describe, expect, it, vi } from "vitest";
 import { clearPrivateDeviceData, deleteExtensionDatabases } from "./accountDeletionCleanup";
 import { recordIntegrationStorageOwner } from "./integrationStorageOwners";
@@ -113,13 +114,13 @@ describe("clearPrivateDeviceData", () => {
 /** Records each delete and lists the given databases, when it can list at all. */
 function fakeFactory({ databases }: { databases: { name: string }[] | undefined }) {
   const deleted: string[] = [];
+  const backing = new IDBFactory();
   const factory = {
+    open: backing.open.bind(backing),
     deleted,
     deleteDatabase(name: string) {
       deleted.push(name);
-      const request = {} as IDBOpenDBRequest;
-      queueMicrotask(() => request.onsuccess?.call(request, new Event("success")));
-      return request;
+      return backing.deleteDatabase(name);
     },
     ...(databases ? { databases: async () => databases } : {}),
   };
@@ -216,4 +217,62 @@ describe("deleteExtensionDatabases", () => {
     expect([...factory.deleted].sort()).toEqual(["openmapx:ext:acme", "openmapx:ext:disabled"]);
     expect(localStorage.getItem(STORAGE_KEYS.integrationStorageOwners.key)).toBeNull();
   });
+});
+
+it("waits for worker disable and counts refusal even when local storage fails", async ({
+  onTestFinished,
+}) => {
+  const postMessage = vi.fn((_message: unknown, ports: MessagePort[]) =>
+    ports[0]?.postMessage({ ok: false }),
+  );
+  const previous = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
+  Object.defineProperty(navigator, "serviceWorker", {
+    value: { controller: { postMessage } },
+    configurable: true,
+  });
+  const clear = vi.spyOn(Storage.prototype, "clear").mockImplementationOnce(() => {
+    throw new DOMException("blocked", "SecurityError");
+  });
+  onTestFinished(() => {
+    clear.mockRestore();
+    if (previous) Object.defineProperty(navigator, "serviceWorker", previous);
+    else Reflect.deleteProperty(navigator, "serviceWorker");
+  });
+  const result = await clearPrivateDeviceData({
+    queryClient: { clear: vi.fn() },
+    clearIdb: async () => {},
+    clearOfflinePackages: async () => {},
+    clearExtensionDatabases: async () => {},
+  });
+  expect(postMessage).toHaveBeenCalledWith(
+    { type: "SET_RECENT_MAP_DATA_CACHE_ENABLED", enabled: false, clear: true },
+    expect.any(Array),
+  );
+  expect(result.failures).toBe(2);
+});
+
+it("counts an aborted saved mirror clear through the default adapter", async ({
+  onTestFinished,
+}) => {
+  const factory = new IDBFactory();
+  vi.stubGlobal("indexedDB", factory);
+  const original = IDBObjectStore.prototype.clear;
+  const clear = vi.spyOn(IDBObjectStore.prototype, "clear").mockImplementation(function (
+    this: IDBObjectStore,
+  ) {
+    const request = original.call(this);
+    this.transaction.abort();
+    return request;
+  });
+  onTestFinished(() => {
+    clear.mockRestore();
+    vi.unstubAllGlobals();
+  });
+  const result = await clearPrivateDeviceData({
+    queryClient: { clear: vi.fn() },
+    clearOfflinePackages: async () => {},
+    clearExtensionDatabases: async () => {},
+  });
+  expect(clear).toHaveBeenCalledOnce();
+  expect(result.failures).toBe(1);
 });

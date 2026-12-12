@@ -76,23 +76,26 @@ export async function getTimelineConnection(
 
 export async function connectTimeline(
   request: ConnectPersonalTimelineRequest,
+  options: ApiRequestOptions = {},
 ): Promise<TimelineConnectionView> {
   return timelineRequest(
-    () => apiClient.put<unknown>(API_ENDPOINTS.timelineConnection, request),
+    () => apiClient.put<unknown>(API_ENDPOINTS.timelineConnection, request, options),
     timelineConnectionViewSchema,
   );
 }
 
-export async function testTimelineConnection(): Promise<TimelineConnectionView> {
+export async function testTimelineConnection(
+  options: ApiRequestOptions = {},
+): Promise<TimelineConnectionView> {
   return timelineRequest(
-    () => apiClient.post<unknown>(API_ENDPOINTS.timelineConnectionTest, {}),
+    () => apiClient.post<unknown>(API_ENDPOINTS.timelineConnectionTest, {}, options),
     timelineConnectionViewSchema,
   );
 }
 
-export async function disconnectTimeline(): Promise<{ ok: true }> {
+export async function disconnectTimeline(options: ApiRequestOptions = {}): Promise<{ ok: true }> {
   return timelineRequest(
-    () => apiClient.delete<unknown>(API_ENDPOINTS.timelineConnection),
+    () => apiClient.delete<unknown>(API_ENDPOINTS.timelineConnection, options),
     personalTimelineDisconnectSchema,
   );
 }

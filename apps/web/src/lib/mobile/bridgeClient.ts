@@ -121,6 +121,7 @@ type RequestOptions = {
 };
 
 const EXPECTED_REPLY: Partial<Record<WebToNativeMessage["type"], NativeToWebMessage["type"]>> = {
+  "destinations.update": "destinations.updated",
   "intake.list": "intake.items",
   "intake.read": "intake.chunk",
   "intake.complete": "intake.completed",

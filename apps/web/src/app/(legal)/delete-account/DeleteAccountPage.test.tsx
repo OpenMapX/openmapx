@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as device from "@/lib/accountDeletionCleanup";
+import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
 import { nth } from "@/test";
 
 const sessionState: { data: unknown; isPending: boolean } = { data: null, isPending: false };
@@ -12,12 +14,7 @@ let deleteResult: { error?: unknown } = {};
 vi.mock("@openmapx/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@openmapx/core")>();
   return {
-    // The device cleanup after a deletion names browser storage through these.
-    INDEXED_DB_DATABASES: actual.INDEXED_DB_DATABASES,
-    STORAGE_KEYS: actual.STORAGE_KEYS,
-    EXTENSION_STORAGE_PREFIX: actual.EXTENSION_STORAGE_PREFIX,
-    integrationDatabaseName: actual.integrationDatabaseName,
-    getStorage: actual.getStorage,
+    ...actual,
     FRESH_SIGN_IN_REQUIRED: "FRESH_SIGN_IN_REQUIRED",
     IMPERSONATION_NOT_ALLOWED: "IMPERSONATION_NOT_ALLOWED",
     useSession: () => sessionState,
@@ -38,6 +35,7 @@ vi.mock("next-intl/server", async () =>
 );
 
 beforeEach(() => {
+  useAccountSettingsStore.getState().setCleanupIncomplete(false);
   sessionState.data = { user: { id: "user-A" } };
   sessionState.isPending = false;
   deleteCalls.length = 0;
@@ -79,6 +77,27 @@ describe("DeleteAccountActions", () => {
 
     await waitFor(() => expect(deleteCalls).toEqual([{}]));
     await view.findByRole("status");
+  });
+
+  it("reports incomplete cleanup even when sign-out has unmounted the page", async ({
+    onTestFinished,
+  }) => {
+    let finish!: (value: { failures: number }) => void;
+    const pending = new Promise<{ failures: number }>((resolve) => {
+      finish = resolve;
+    });
+    const clear = vi.spyOn(device, "clearPrivateDeviceData").mockReturnValueOnce(pending);
+    onTestFinished(() => {
+      clear.mockRestore();
+      useAccountSettingsStore.getState().setCleanupIncomplete(false);
+    });
+    const view = renderActions();
+    fireEvent.click(view.getByRole("button", { name: en.legal.deleteAccountButton }));
+    fireEvent.click(nth(view.getAllByRole("button", { name: en.legal.deleteAccountButton }), -1));
+    await waitFor(() => expect(clear).toHaveBeenCalledOnce());
+    view.unmount();
+    finish({ failures: 1 });
+    await waitFor(() => expect(useAccountSettingsStore.getState().cleanupIncomplete).toBe(true));
   });
 
   it("asks for a new sign-in when the last one is too old, without retrying", async () => {
