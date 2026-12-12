@@ -71,8 +71,10 @@ export function AdminJobTray() {
                   variant="caption"
                   sx={{ color: "warning.main", overflowWrap: "anywhere", flex: 1 }}
                 >
-                  {job.heldBy !== undefined
-                    ? t("waitingForHolder", { holder: job.heldBy }).trim()
+                  {job.busyTarget !== undefined
+                    ? job.busyTarget
+                      ? t("waitingForTarget", { target: job.busyTarget })
+                      : t("waitingForLease")
                     : t("outcomeUnknown")}
                 </Typography>
               ) : (

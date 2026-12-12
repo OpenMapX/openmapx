@@ -220,7 +220,13 @@ it("bounds the visible tray without dropping any of nine unresolved observers", 
                   observation: {
                     state: "unknown",
                     reason: "busy",
-                    heldBy: "demo",
+                    heldBy: {
+                      target: "api",
+                      executor: "data-manager",
+                      operationKey: "opk1_abcdefghijklmnop",
+                      ownerKind: "job:demo",
+                      state: "running",
+                    },
                     nextCheckAt: timestamp,
                   },
                 }
@@ -276,7 +282,7 @@ it("bounds the visible tray without dropping any of nine unresolved observers", 
     "/admin/activity?tab=jobs",
   );
   expect(await screen.findByText("Outcome unknown")).toBeInTheDocument();
-  expect(await screen.findByText("Waiting for the lease holder. demo")).toBeInTheDocument();
+  expect(await screen.findByText("Waiting for api to become available.")).toBeInTheDocument();
 });
 it("does not observe broad application jobs when the administration role disables registration", async () => {
   const fetcher = vi.fn();

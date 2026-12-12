@@ -540,14 +540,29 @@ it("names the holder while waiting for a busy lease", async () => {
       job({
         status: "running",
         result: {
-          observation: { state: "unknown", reason: "busy", heldBy: "demo", nextCheckAt: timestamp },
+          observation: {
+            state: "unknown",
+            reason: "busy",
+            heldBy: {
+              target: "api",
+              executor: "data-manager",
+              operationKey: "opk1_abcdefghijklmnop",
+              ownerKind: "job:demo",
+              state: "running",
+            },
+            nextCheckAt: timestamp,
+          },
         },
         logs: [],
       }),
     ),
   );
   mount(<JobDetail jobId="job-1" source="application" />);
-  expect(await screen.findByText("Waiting for the lease holder. demo")).toBeInTheDocument();
+  expect(
+    await screen.findByText(
+      "Waiting for api, held by data-manager operation opk1_abcdefghijklmnop.",
+    ),
+  ).toBeInTheDocument();
   expect(screen.queryByText(/Outcome unknown/)).toBeNull();
 });
 

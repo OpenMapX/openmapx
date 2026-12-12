@@ -13,6 +13,7 @@ import { cancelAdminActivityJob, unwrapAdminResponse } from "@openmapx/core/api-
 import {
   type AdminActivityJobSource,
   adminJobObservationSchema,
+  jobLeaseHolder,
   serviceBatchResultSchema,
 } from "@openmapx/core/api-contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -162,6 +163,7 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
       : {};
   const batch = serviceBatchResultSchema.safeParse(result.serviceBatch);
   const observation = adminJobObservationSchema.safeParse(result.observation);
+  const holder = observation.success && jobLeaseHolder(observation.data);
   const recovery = data.source === "application" ? pendingRecovery(data) : null;
   const originPage =
     data.source === "application" && data.status === "failed"
@@ -294,9 +296,9 @@ export function JobDetail({ jobId, source }: { jobId: string; source: AdminActiv
         observation.success && (
           <Typography role="status" variant="body2" sx={{ color: "warning.main" }}>
             {observation.data.reason === "busy"
-              ? t("waitingForHolder", {
-                  holder: observation.data.heldBy ?? observation.data.detail ?? "",
-                }).trim()
+              ? holder
+                ? t("waitingForHolder", holder)
+                : t("waitingForLease")
               : t("outcomeUnknownCheckingRetainedOperation")}
           </Typography>
         )
