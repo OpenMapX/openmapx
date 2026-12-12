@@ -658,8 +658,9 @@ describe("subject export with extensions", () => {
         content: Readable.from([Buffer.from("[]")]),
       });
       collectors.disposeTimeline = () => spool.dispose();
-      const database = databaseListing([]);
-      vi.mocked(database.$client).mockRejectedValueOnce(new Error("inventory unavailable"));
+      const database = {
+        $client: vi.fn().mockRejectedValue(new Error("inventory unavailable")),
+      } as unknown as ReturnType<typeof databaseListing>;
       await expect(exportArchive([], { database })).rejects.toThrow("inventory unavailable");
       expect(await readdir(parentDirectory)).toEqual([]);
     } finally {
