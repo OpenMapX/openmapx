@@ -62,11 +62,11 @@ vi.mock("../job-runner", () => ({ jobRunner: { enqueue, findActive } }));
 const inspect = vi.hoisted(() => vi.fn());
 vi.mock("../agent-read-cache", () => ({ readServicesInspect: inspect }));
 vi.mock("../admin-cli", () => ({
-  getServiceSelectionSummary: async () => ({
+  getServiceSelectionSummary: vi.fn(async () => ({
     source: selection.source,
     selectedRoots: [...selection.roots],
     effectiveIds: [...selection.roots, ...selection.dependencies],
-  }),
+  })),
 }));
 vi.mock("../service-registry", () => ({ getServiceRegistry: () => ({}) }));
 vi.mock("../extension-revocations", async (importOriginal) => ({
@@ -731,9 +731,30 @@ describe("reconcileExtensionState", () => {
     );
   });
 
+  it.each(["inventory", "selection"])(
+    "resumes live integrations while %s is unavailable",
+    async (failure) => {
+      installed([{ id: "maps", name: "Maps", enabled: false }]);
+      requirements("maps", [{ kind: "integration", id: "layer", platform: "1.0" }]);
+      if (failure === "inventory")
+        readCommunityServices.mockRejectedValueOnce(new Error("offline"));
+      else
+        vi.mocked((await import("../admin-cli")).getServiceSelectionSummary).mockRejectedValueOnce(
+          new Error("offline"),
+        );
+      await expect(reconcileExtensionState()).resolves.toMatchObject({
+        resumed: ["maps"],
+        retry: true,
+      });
+      loadedIntegrations.clear();
+      await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [], retry: false });
+      expect(enqueue).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("asks to be run again when the agent cannot be asked", async () => {
     installed([{ id: "maps", name: "Maps", enabled: true }]);
-    requirements("maps", [{ kind: "extension", id: "maps", platform: "9.0" }]);
+    requirements("maps", [{ kind: "service", id: "maps-tiles", platform: "9.0" }]);
     readCommunityServices.mockRejectedValue(new Error("unreachable"));
     await expect(reconcileExtensionState()).resolves.toEqual({
       disabled: [],

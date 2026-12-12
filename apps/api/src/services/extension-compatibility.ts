@@ -267,8 +267,6 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
     // report on may be open.
     const release = await readReleaseStatus();
     if ("unavailable" in release || release.open) return notNow;
-    const community = await readCommunityServices();
-    const selection = await getServiceSelectionSummary(getServiceRegistry());
     const result: ExtensionReconciliation = { disabled: [], resumed: [], retry: false };
     const attempt = async (what: string, action: () => Promise<unknown>): Promise<boolean> => {
       try {
@@ -280,20 +278,39 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
         return false;
       }
     };
-    const namedRetired = retiredEnvironmentRoots(selection, community);
-    await attempt("The service selection's attention item could not be updated", () =>
-      reportRetiredEnvironmentSelection(namedRetired),
-    );
+    // A missing service observation cannot tell us whether integrations still serve.
+    const unavailable = (error: unknown) => {
+      result.retry = true;
+      processLogger.warn(
+        { component: "extension-reconciliation", err: error },
+        "Service observation unavailable",
+      );
+      return undefined;
+    };
+    const community = await readCommunityServices().catch(unavailable);
+    const selection = await Promise.resolve()
+      .then(() => getServiceSelectionSummary(getServiceRegistry()))
+      .catch(unavailable);
+    const namedRetired =
+      selection && community ? retiredEnvironmentRoots(selection, community) : [];
+    if (selection && community)
+      await attempt("The service selection's attention item could not be updated", () =>
+        reportRetiredEnvironmentSelection(namedRetired),
+      );
     // Checked again until the operator has edited the variable, so the item
     // clears soon after. An enabled incompatible extension is still disabled
     // once below (committing disabled and removing its container); excluding
     // `namedRetired` from `selected` stops subsequent runs from re-queuing a
     // resuming disable every five minutes while renders remain refused.
     if (namedRetired.length > 0) result.retry = true;
-    const selected = new Set([...selection.selectedRoots, ...selection.effectiveIds]);
+    const selected = new Set(
+      selection ? [...selection.selectedRoots, ...selection.effectiveIds] : [],
+    );
     for (const id of namedRetired) selected.delete(id);
     const leftContainers = new Set(
-      community.incompatible.filter((entry) => entry.hasContainer).map((entry) => entry.serviceId),
+      (community?.incompatible ?? [])
+        .filter((entry) => entry.hasContainer)
+        .map((entry) => entry.serviceId),
     );
     const inspection = await readServicesInspect();
     if (inspection.ok) {
@@ -317,7 +334,7 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
     // still gets its item, but no second disable.
     const disabling = await activeExtensionJobIds({ types: ["extension.disable"] });
     for (const { extension, problems } of await assessInstalledExtensions(
-      community,
+      community ?? { services: [], incompatible: [] },
       await activeExtensionJobIds({
         types: ["extension.install", "extension.remove", "extension.enable", "extension.purge"],
       }),
@@ -325,20 +342,22 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
       const { id } = extension;
       const [problem] = problems;
       const attentionKey = `extension-incompatible:${id}`;
-      await attempt(`The attention item of extension ${id} could not be updated`, () =>
-        problem
-          ? raiseAttention({
-              key: attentionKey,
-              severity: "warning",
-              source: "extensions",
-              code: "extension-incompatible",
-              params: { name: extension.name },
-              title: `${extension.name} is disabled: this OpenMapX version cannot run it`,
-              detail: incompatibilityDetail(problem),
-              action: { label: "Open extensions", href: "/admin/extensions" },
-            })
-          : resolveAttention(attentionKey),
-      );
+      // Keep the previous notice when an unobserved service might still be incompatible.
+      if (problem || community || !extension.components.some(({ kind }) => kind === "service"))
+        await attempt(`The attention item of extension ${id} could not be updated`, () =>
+          problem
+            ? raiseAttention({
+                key: attentionKey,
+                severity: "warning",
+                source: "extensions",
+                code: "extension-incompatible",
+                params: { name: extension.name },
+                title: `${extension.name} is disabled: this OpenMapX version cannot run it`,
+                detail: incompatibilityDetail(problem),
+                action: { label: "Open extensions", href: "/admin/extensions" },
+              })
+            : resolveAttention(attentionKey),
+        );
       if (disabling.has(id)) continue;
       if (extension.enabled) {
         if (problem && (await disable(id, "incompatible"))) result.disabled.push(id);

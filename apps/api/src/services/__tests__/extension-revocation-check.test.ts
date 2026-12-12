@@ -6,6 +6,7 @@ interface Installed {
   name: string;
   installedVersion: string;
   enabled: boolean;
+  components?: Array<{ kind: string; componentId: string }>;
 }
 
 const settings = vi.hoisted(() => new Map<string, boolean>());
@@ -25,6 +26,7 @@ vi.mock("../extension-revocations", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../extension-revocations")>();
   return { advisoryKey: actual.advisoryKey, advisoryText: actual.advisoryText, readRevocations };
 });
+vi.mock("../../integration-host", () => ({ getIntegration: () => ({ loadState: "loaded" }) }));
 vi.mock("../extension-policy", () => ({
   readExtensionPolicy: async () => ({
     catalogSource: "latest",
@@ -41,7 +43,7 @@ vi.mock("../extension-state", () => ({
 // The catalogue is never read: only the feed acts on installed copies.
 vi.mock("../extension-store", () => ({
   listInstalledExtensions: async () =>
-    installedList.value.map((row) => ({ ...row, components: [] })),
+    installedList.value.map((row) => ({ components: [], ...row })),
   getKillSwitch: getCatalogCached,
   getExtensionCatalog: getCatalogCached,
   getCatalogListing: getCatalogCached,
@@ -193,6 +195,24 @@ describe("enforcing the revocation feed on installed copies", () => {
     acks.set("maps", new Set([key]));
     feed({ critical: [["maps", { ...advisory, reason: "credential theft and more" }]] });
     await expect(enforceRevocations()).resolves.toMatchObject({ disabled: ["maps"] });
+  });
+
+  it("warns when disabled code still serves during a pending teardown", async () => {
+    installed([
+      {
+        id: "maps",
+        name: "Maps",
+        installedVersion: "1.2.0",
+        enabled: false,
+        components: [{ kind: "integration", componentId: "layer" }],
+      },
+    ]);
+    await enforceRevocations();
+    expect(raiseAttention).toHaveBeenCalledWith(
+      expect.objectContaining({
+        detail: expect.stringMatching(/still loaded/),
+      }),
+    );
   });
 
   it("raises the item but queues no job for an extension that is already disabled", async () => {

@@ -769,7 +769,7 @@ A storage or refresh error is not evidence that the catalog is empty.
 left out of every load and its service containers are removed. Its data,
 settings, repositories and the access you approved at install stay. The API
 records the disabled state before it asks the operations agent for anything.
-If a reload fails, the previous integrations can still serve requests. At startup
+If a reload fails, the previous integrations can still serve requests. A security advisory then reports the pending disable. Integration teardown can retry even if service inventory or selection is unavailable. At startup
 and every five minutes the API checks for live integrations, selected services
 and owned containers (including those left after a failed enable) and retries unfinished disables.
 
