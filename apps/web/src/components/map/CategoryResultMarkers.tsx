@@ -15,6 +15,8 @@ import {
   resolvePoiCategoryId,
   resolveStopAsPlace,
   useCategorySearchStore,
+  useLayerStore,
+  useNavigationStore,
   usePlaceStore,
   useSidebarStore,
   useTransitStops,
@@ -42,6 +44,7 @@ import { createBrandMarkerSvg, createMarkerSvg } from "@/lib/markerSvg";
 import { useExploreReachResults } from "@/lib/useExploreReachResults";
 import { onHoverPinElement, withinHoverPinBox } from "./hoverPin";
 import { resultMarkerLayers } from "./resultMarkerLayers";
+import { useTiltBand } from "./useTiltBand";
 
 const SOURCE_ID = "category-results-source";
 const LAYER_ID = "category-results-layer";
@@ -355,6 +358,57 @@ function buildTransitGeoJson(stops: TransitStop[]) {
 const RESULT_INTERACTION_PRIORITY = 201;
 const TRANSIT_INTERACTION_PRIORITY = 202;
 
+const LABEL_OPACITY = "openmapx-label-opacity";
+const MAX_PROJECTED_LABELS = 200;
+
+/** Work on the dedicated search source only. Its generated feature ids are
+ * the result indices, bounding MapLibre's state even across many searches.
+ * The actual place id, coordinates, hit targets and attribution stay intact. */
+function useResultLabelDepth(results: readonly CategoryPlace[] | undefined) {
+  const { mapRef, mapReady } = useMap();
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !results?.length) return;
+    let source = map.getSource(SOURCE_ID);
+    let active = new Map<number, number>();
+    const update = () => {
+      const current = map.getSource(SOURCE_ID);
+      if (!current) return;
+      if (source !== current) active.clear();
+      source = current;
+      const next = new Map<number, number>();
+      const { clientHeight: height } = map.getContainer();
+      if (height && map.getZoom() >= 15 && map.getPitch() >= 40) {
+        for (const [id, place] of results.entries()) {
+          if (id >= MAX_PROJECTED_LABELS) break;
+          if (place.osmTags?.wheelchair || place.osmTags?.accessible) continue;
+          const y = map.project(place.coordinates).y / height;
+          if (y < 0 || y >= 0.4) continue;
+          const opacity = y < 0.2 ? 0.68 : 0.84;
+          next.set(id, opacity);
+          if (active.get(id) !== opacity)
+            map.setFeatureState({ source: SOURCE_ID, id }, { [LABEL_OPACITY]: opacity });
+        }
+      }
+      for (const id of active.keys()) {
+        if (!next.has(id)) map.removeFeatureState({ source: SOURCE_ID, id }, LABEL_OPACITY);
+      }
+      active = next;
+    };
+    update();
+    map.on("moveend", update);
+    map.on("style.load", update);
+    return () => {
+      map.off("moveend", update);
+      map.off("style.load", update);
+      if (source && map.getSource(SOURCE_ID) === source) {
+        for (const id of active.keys())
+          map.removeFeatureState({ source: SOURCE_ID, id }, LABEL_OPACITY);
+      }
+    };
+  }, [mapRef, mapReady, results]);
+}
+
 export function CategoryResultMarkers() {
   const { mapRef, styleVersion, flyTo } = useMap();
   useRenderedMapAttributions(
@@ -420,9 +474,20 @@ export function CategoryResultMarkers() {
   // fades out because the pin labels it. Hiding the label through opacity
   // rather than a filter keeps the symbol placed, so it still answers hover
   // queries and the neighbouring labels do not reshuffle.
+  const browsing = useNavigationStore((s) => s.status === "idle");
+  const vector = useLayerStore(
+    (s) => !s.globeView && (s.activeLayer === "default" || s.activeLayer === "terrain"),
+  );
+  const tilted =
+    useTiltBand(browsing && vector && !isTransitCategory && Boolean(results?.length)) !== "flat";
   const hoverLabelOpacity = useMemo<ExpressionSpecification>(
-    () => ["case", ["==", ["get", "id"], hoveredCategoryPlaceId ?? ""], 0, 1],
-    [hoveredCategoryPlaceId],
+    () => [
+      "case",
+      ["==", ["get", "id"], hoveredCategoryPlaceId ?? ""],
+      0,
+      tilted ? ["number", ["feature-state", LABEL_OPACITY], 1] : 1,
+    ],
+    [hoveredCategoryPlaceId, tilted],
   );
 
   const markerImageFor = useMemo(
@@ -575,7 +640,11 @@ export function CategoryResultMarkers() {
           : {}),
       }),
     );
-    return { sources: { [SOURCE_ID]: { type: "geojson", data: categoryData } }, images, layers };
+    return {
+      sources: { [SOURCE_ID]: { type: "geojson", generateId: true, data: categoryData } },
+      images,
+      layers,
+    };
   }, [
     hasContext,
     isTransitCategory,
@@ -594,6 +663,7 @@ export function CategoryResultMarkers() {
     wantedImages.current = new Set(Object.keys(group?.images ?? {}));
   }, [group]);
   useMapLayerGroup(group);
+  useResultLabelDepth(tilted && hasContext ? (results ?? undefined) : undefined);
 
   useMapOverlayInteraction({
     id: "category-results",

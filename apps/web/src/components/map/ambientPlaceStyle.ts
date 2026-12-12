@@ -1,8 +1,10 @@
 import type {
   ExpressionSpecification,
   LayerSpecification,
+  Map as MapLibreMap,
   SymbolLayerSpecification,
 } from "maplibre-gl";
+import { subscribeStyleLoaded } from "@/integration-api/map/styleLoadedSync";
 
 // Publication categories use OSM/Overture names. Rendering alone adapts these
 // to OpenMapTiles classes; canonical identities and published data stay intact.
@@ -228,5 +230,75 @@ export function ambientPlaceStyle(
             "text-halo-blur": 0.5,
           }),
     },
+  };
+}
+
+// Keep MapLibre's native viewport perspective and collision placement. A
+// pitch band changes text contrast only. Badges remain full click targets.
+const SECONDARY_LABELS = new Map([
+  ["house-number", 0.48],
+  ["poi-street-fixtures", 0.62],
+  ["poi-level-3", 0.72],
+  ["poi-neighborhood-business", 0.76],
+  ["ambient-places-labels", 0.8],
+  ["poi-level-2", 0.86],
+]);
+
+export function secondaryLabelOpacity(
+  id: string,
+  opacity: number,
+  steep: boolean,
+): number | ExpressionSpecification {
+  const minimum = SECONDARY_LABELS.get(id);
+  if (minimum === undefined) return opacity;
+  const faded = opacity * (steep ? minimum : (1 + minimum) / 2);
+  if (id === "house-number") return faded;
+  return ["case", ["any", ["has", "wheelchair"], ["has", "accessible"]], opacity, faded];
+}
+
+/** Apply once per owned symbol layer. Late ambient layers and replacement
+ * styles can have new native paint, even if the layer id stays the same. */
+export function applySecondaryLabels(map: MapLibreMap, steep: boolean): () => void {
+  let seen = new WeakSet<object>();
+  const restore = new Map<string, () => void>();
+  const reset = () => {
+    for (const restoreOpacity of restore.values()) restoreOpacity();
+    restore.clear();
+    seen = new WeakSet();
+  };
+  // A diff can keep the layer object but replace its paint. Reset before
+  // the style-load callback captures that new baseline.
+  map.on("style.load", reset);
+  const unsubscribe = subscribeStyleLoaded(map, () => {
+    let ownedStyle: boolean | undefined;
+    for (const id of SECONDARY_LABELS.keys()) {
+      const layer = map.getLayer(id);
+      if (layer?.type !== "symbol" || seen.has(layer)) continue;
+      seen.add(layer);
+      if (id === "ambient-places-labels") {
+        if (layer.source !== "ambient-places-source") continue;
+      } else {
+        if (layer.source !== "openmaptiles") continue;
+        ownedStyle ??= ["OpenMapX Streets", "OpenMapX Dark"].includes(map.getStyle().name ?? "");
+        if (!ownedStyle) continue;
+      }
+      const original = map.getPaintProperty(id, "text-opacity");
+      if (original !== undefined && typeof original !== "number") continue;
+      const applied = secondaryLabelOpacity(id, original ?? 1, steep);
+      map.setPaintProperty(id, "text-opacity", applied);
+      restore.set(id, () => {
+        if (
+          map.getLayer(id) === layer &&
+          JSON.stringify(map.getPaintProperty(id, "text-opacity")) === JSON.stringify(applied)
+        ) {
+          map.setPaintProperty(id, "text-opacity", original);
+        }
+      });
+    }
+  });
+  return () => {
+    unsubscribe();
+    map.off("style.load", reset);
+    reset();
   };
 }

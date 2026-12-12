@@ -5,6 +5,7 @@ import {
   registerOverlayEntry,
   runOverlayTransaction,
   useLayerStore,
+  useNavigationStore,
 } from "@openmapx/core";
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -70,6 +71,11 @@ beforeEach(() => {
   fake = createFakeMap({ styleLoaded: true, baseLayers: [{ id: "labels", type: "symbol" }] });
   container = document.createElement("div");
   container.style.backgroundColor = "red";
+  Object.defineProperties(container, {
+    clientWidth: { value: 1000 },
+    clientHeight: { value: 800 },
+  });
+  useNavigationStore.setState({ status: "idle" });
   projection = { type: "mercator" };
   sky = {};
   Object.assign(fake.map, {
@@ -514,5 +520,137 @@ describe("GlobeProjection sky lifecycle", () => {
     context.styleVersion++;
     rerender(<GlobeProjection />);
     expect(fake.state.cameraTransitions).toHaveLength(1);
+  });
+});
+
+describe("label hierarchy when browsing in 3D", () => {
+  const POI = "poi-level-3";
+  beforeEach(() => {
+    useLayerStore.setState({ globeView: false, activeLayer: "default" });
+    const getStyle = fake.map.getStyle.bind(fake.map);
+    vi.spyOn(fake.map, "getStyle").mockImplementation(() => ({
+      ...getStyle(),
+      name: "OpenMapX Streets",
+    }));
+    fake.state.zoom = 17;
+    fake.state.pitch = 60;
+    fake.map.addSource("openmaptiles", { type: "vector", tiles: [] });
+    for (const id of [
+      POI,
+      "highway-name-major",
+      "poi-level-1",
+      "poi-landmark",
+      "poi-railway",
+      "route-markers",
+    ]) {
+      fake.map.addLayer({
+        id,
+        source: "openmaptiles",
+        "source-layer": "poi",
+        type: "symbol",
+        layout: { "text-field": "{name}", "icon-image": "poi" },
+        paint: { "text-opacity": 0.85 },
+      });
+    }
+  });
+
+  it("keeps major streets and guidance unchanged without any layer scans or restyling on pan", () => {
+    const { unmount } = render(<GlobeProjection />);
+    const steep = fake.map.getPaintProperty(POI, "text-opacity");
+    expect(steep).not.toBe(0.85);
+    for (const id of [
+      "highway-name-major",
+      "poi-level-1",
+      "poi-landmark",
+      "poi-railway",
+      "route-markers",
+    ])
+      expect(fake.map.getPaintProperty(id, "text-opacity")).toBe(0.85);
+    const reads = vi.spyOn(fake.map, "getStyle");
+    reads.mockClear();
+    const writes = vi.spyOn(fake.map, "setPaintProperty");
+    const query = vi.spyOn(fake.map, "queryRenderedFeatures");
+    act(() => {
+      for (let i = 0; i < 60; i++) {
+        fake.state.center.lng = i;
+        fake.emit("render");
+        fake.emit("move");
+        fake.emit("moveend");
+        fake.emit("styledata");
+        fake.emit("idle");
+      }
+    });
+    expect(query).not.toHaveBeenCalled();
+    expect(reads).not.toHaveBeenCalled();
+    expect(writes).not.toHaveBeenCalled();
+    fake.state.pitch = 45;
+    act(() => fake.emit("pitch"));
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).not.toEqual(steep);
+    unmount();
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).toBe(0.85);
+    expect(fake.map.getPaintProperty(POI, "icon-opacity")).toBeUndefined();
+  });
+
+  it("takes a new native baseline when a style diff reuses the same layer", () => {
+    const { unmount } = render(<GlobeProjection />);
+    fake.map.setPaintProperty(POI, "text-opacity", 0.67);
+    act(() => fake.emit("style.load"));
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).not.toBe(0.67);
+    unmount();
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).toBe(0.67);
+  });
+
+  it("respects a hosted style with similarly named layers", () => {
+    const style = fake.map.getStyle();
+    vi.mocked(fake.map.getStyle).mockReturnValue({ ...style, name: "Hosted" });
+    render(<GlobeProjection />);
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).toBe(0.85);
+  });
+
+  it("restores the new style on navigation, respects provider expressions and picks up late ambient labels", () => {
+    const { unmount } = render(<GlobeProjection />);
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).not.toBe(0.85);
+    act(() => {
+      fake.map.setStyle(null);
+    });
+    fake.map.addLayer({
+      id: POI,
+      source: "openmaptiles",
+      "source-layer": "poi",
+      type: "symbol",
+      layout: { "text-field": "{name}", "icon-image": "poi" },
+      paint: {
+        "text-opacity": 0.77,
+        "icon-opacity": ["interpolate", ["linear"], ["zoom"], 15, 0, 18, 1],
+      },
+    });
+    fake.map.addLayer({
+      id: "ambient-places-labels",
+      source: "ambient-places-source",
+      "source-layer": "ambient_places",
+      type: "symbol",
+      layout: { "text-field": "{name}" },
+    });
+    act(() => fake.emit("styledata"));
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).not.toBe(0.77);
+    expect(fake.map.getPaintProperty(POI, "icon-opacity")).toEqual([
+      "interpolate",
+      ["linear"],
+      ["zoom"],
+      15,
+      0,
+      18,
+      1,
+    ]);
+    expect(fake.map.getPaintProperty("ambient-places-labels", "text-opacity")).toBeDefined();
+    act(() => useNavigationStore.setState({ status: "navigating" }));
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).toBe(0.77);
+    expect(fake.map.getPaintProperty("ambient-places-labels", "text-opacity")).toBeUndefined();
+    act(() => useNavigationStore.setState({ status: "idle" }));
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).not.toBe(0.77);
+    fake.state.pitch = 0;
+    act(() => fake.emit("pitch"));
+    expect(fake.map.getPaintProperty(POI, "text-opacity")).toBe(0.77);
+    unmount();
   });
 });

@@ -2,6 +2,8 @@ import {
   categoryPlaceToPlace,
   type Place,
   useCategorySearchStore,
+  useLayerStore,
+  useNavigationStore,
   usePlaceStore,
   useSidebarStore,
 } from "@openmapx/core";
@@ -720,5 +722,77 @@ it("credits only the actually placed marker and label fields, keeping cached rec
     view?.unmount();
     reach.filtered = old;
     vi.useRealTimers();
+  }
+});
+
+it("dims distant category names by projected position without re-uploading results or touching pins", () => {
+  fake.map.setStyle({} as never);
+  fake.map.addImage("category-marker-restaurant", {} as never);
+  fake.state.pitch = 60;
+  fake.state.zoom = 16;
+  useLayerStore.setState({ globeView: false, activeLayer: "default" });
+  useNavigationStore.setState({ status: "idle" });
+  useCategorySearchStore.setState({ activeCategory: "restaurant", hoveredCategoryPlaceId: null });
+  const places = [
+    { id: "near", name: "Near", coordinates: [1, 50] },
+    { id: "far", name: "Far", coordinates: [2, 50] },
+    { id: "accessible", name: "Accessible", coordinates: [3, 50], osmTags: { wheelchair: "yes" } },
+  ];
+  reach.filtered = places;
+  const project = vi
+    .spyOn(fake.map, "project")
+    .mockImplementation(
+      (point) =>
+        ({ x: 200, y: Array.isArray(point) && point[0] === 1 ? 600 : 80 }) as ReturnType<
+          typeof fake.map.project
+        >,
+    );
+  const write = vi.spyOn(fake.map, "setFeatureState");
+  const clear = vi.spyOn(fake.map, "removeFeatureState");
+  const view = render(<CategoryResultMarkers />);
+  try {
+    const target = { source: "category-results-source", id: 1 };
+    expect(fake.state.sources.get(target.source)?.generateId).toBe(true);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith(target, { "openmapx-label-opacity": expect.any(Number) });
+    expect(write.mock.calls[0]?.[1]["openmapx-label-opacity"]).toBeLessThan(1);
+    expect(fake.map.getPaintProperty("category-results-layer", "icon-opacity")).toBeUndefined();
+    const opacity = () => fake.map.getPaintProperty("category-results-labels", "text-opacity");
+    expect(opacity()).toContainEqual(["number", ["feature-state", "openmapx-label-opacity"], 1]);
+    const uploads = fake.state.counts.setData.get(target.source);
+    const changes = fake.state.counts.setPaintProperty.get("category-results-labels");
+    project.mockClear();
+    act(() => {
+      fake.emit("move");
+      fake.emit("render");
+      fake.emit("idle");
+    });
+    expect(project).not.toHaveBeenCalled();
+    act(() => fake.emit("moveend"));
+    expect(write).toHaveBeenCalledTimes(1);
+    project.mockReturnValue({ x: 200, y: 500 } as ReturnType<typeof fake.map.project>);
+    act(() => fake.emit("moveend"));
+    expect(clear).toHaveBeenCalledWith(target, "openmapx-label-opacity");
+    expect(fake.state.counts.setData.get(target.source)).toBe(uploads);
+    expect(fake.state.counts.setPaintProperty.get("category-results-labels")).toBe(changes);
+    project.mockReturnValue({ x: 200, y: 80 } as ReturnType<typeof fake.map.project>);
+    act(() => {
+      fake.map.setStyle({} as never);
+    });
+    expect(write).toHaveBeenCalledTimes(3);
+    act(() => useNavigationStore.setState({ status: "navigating" }));
+    expect(opacity()).toEqual(["case", ["==", ["get", "id"], ""], 0, 1]);
+    project.mockClear();
+    act(() => fake.emit("moveend"));
+    expect(project).not.toHaveBeenCalled();
+  } finally {
+    view.unmount();
+    fake.state.pitch = 0;
+    fake.state.zoom = 10;
+    useNavigationStore.setState({ status: "idle" });
+    reach.filtered = [result];
+    project.mockRestore();
+    write.mockRestore();
+    clear.mockRestore();
   }
 });
