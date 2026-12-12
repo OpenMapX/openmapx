@@ -41,6 +41,7 @@ import {
   findIdempotentCreate,
   findIdempotentEvent,
   idempotencyFingerprint,
+  PrivacyIdempotencyError,
 } from "./idempotency.js";
 import { withPreservationRetentionLock } from "./preservation.js";
 import {
@@ -231,7 +232,7 @@ export class PrivacyRequestService {
     if (selfService && Math.abs(now.getTime() - requestedReceivedAt.getTime()) > 5 * 60_000)
       throw new PrivacyRequestError("RECEIPT_TIME_MUST_BE_CURRENT", 400);
     const receivedAt = selfService ? now : requestedReceivedAt;
-    if (parsed.userId) {
+    if (parsed.userId && (selfService || !parsed.idempotencyKey)) {
       const existing = await this.activeRequestFor(parsed.userId, parsed.kind);
       if (existing) return existing;
     }
@@ -278,6 +279,15 @@ export class PrivacyRequestService {
             operationDigest: createDigest,
           });
           if (previous) {
+            if (!selfService) {
+              const [original] = await tx
+                .select()
+                .from(dataSubjectRequest)
+                .where(eq(dataSubjectRequest.id, previous.requestId))
+                .limit(1);
+              if (!original || decodeLocator(original.id, original) !== locatorValue)
+                throw new PrivacyIdempotencyError();
+            }
             resultId = previous.requestId;
             return;
           }
