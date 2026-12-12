@@ -216,3 +216,32 @@ describe("community services in the API registry", () => {
     });
   });
 });
+
+it("refuses a new extension owner at the same network address", async () => {
+  process.env.OPS_AGENT_URL = "http://ops-agent:8787";
+  process.env.OPENMAPX_ENABLED_SERVICES = "svc-one";
+  const service = communityService("svc-one", "1".repeat(16));
+  const pinned = {
+    ...service,
+    manifest: { ...service.manifest, container: { ...service.manifest.container, expose: [8888] } },
+  };
+  readMock
+    .mockResolvedValueOnce(snapshot([pinned]))
+    .mockResolvedValueOnce(snapshot([{ ...pinned, extensionId: "bundle-y" }]));
+  const registry = await loadRegistry();
+  await registry.initServiceRegistry();
+  const loadedServices = structuredClone(registry.getServiceRegistry().list());
+  const resolve = () =>
+    registry
+      .resolveRequiresForIntegration({
+        manifestId: "example",
+        requires: [{ service: "svc-one" }],
+        loadedServices,
+        bindings: new Map(),
+      })
+      .get("svc-one");
+  expect(resolve()?.url).toMatch(/:8888$/);
+  await registry.initServiceRegistry();
+  expect(registry.getServiceRegistry().get("svc-one")?.extension?.id).toBe("bundle-y");
+  expect(resolve()).toBeUndefined();
+});

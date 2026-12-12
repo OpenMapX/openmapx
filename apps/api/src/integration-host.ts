@@ -4,12 +4,10 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   type ActivationTransactionScope,
-  type CacheClient,
   type CustomHealthCheckFn,
   createActivationTransactionScope,
   describeThrown,
   type HostIntegrationContext,
-  type HttpClient,
   type IntegrationContext,
   type IntegrationDataSource,
   IntegrationEventBus,
@@ -59,6 +57,7 @@ import {
 } from "./integration-config";
 import { createIntegrationDb, integrationDbAccess } from "./integration-db";
 import { readIntegrationFile, setVerifiedIntegrationFiles } from "./integration-files";
+import { publicIntegrationContext } from "./integration-public-context";
 import { createProviderRegistrars, type ProviderRegistrars } from "./integration-registrars";
 import {
   beginIntegrationRouteStaging,
@@ -129,7 +128,11 @@ import {
   setProviderHealth,
 } from "./services/provider-health/registry";
 import { getSecret, secretsKeyProblem } from "./services/secrets";
-import { getServiceRegistry, resolveRequiresForIntegration } from "./services/service-registry";
+import {
+  getServiceRegistry,
+  type ResolveRequiresOptions,
+  resolveRequiresForIntegration,
+} from "./services/service-registry";
 import { createRedisUpstreamRuntime, type UpstreamRedisClient } from "./services/upstream-runtime";
 import { integrationHttpPolicy } from "./utils/integration-http-policy";
 
@@ -923,45 +926,110 @@ async function prepareGenerationConfig(
   return { configOf, orders };
 }
 
+/** One generation owns the dependency and extension-ownership snapshot.
+ * Use that same snapshot for resolution and for private-service HTTP policy. */
+function generationServices(
+  loadedServices: ResolveRequiresOptions["loadedServices"],
+  bindings: ReadonlyMap<string, Map<string, string>>,
+  fastify: NonNullable<typeof _fastify>,
+) {
+  const serviceExtensionIds = new Map<string, string>();
+  for (const service of loadedServices) {
+    if (service.extension) serviceExtensionIds.set(service.manifest.id, service.extension.id);
+  }
+  function resolve(integration: LoadedIntegration) {
+    const { id, manifest } = integration;
+    return resolveRequiresForIntegration({
+      manifestId: id,
+      requires: manifest.requires,
+      loadedServices,
+      bindings: bindings.get(id) ?? new Map(),
+      onUnsatisfied: (requirement, reason) =>
+        fastify.log.warn(
+          { integration: id, requirement, reason },
+          `Integration ${id}: required service unresolved`,
+        ),
+    });
+  }
+  return {
+    serviceExtensionIds,
+    resolve,
+    assertCurrent(integration: LoadedIntegration) {
+      const captured = Object.entries(integration.resolvedServices ?? {});
+      if (!captured.length) return;
+      // Setup may yield while a registry refresh changes the endpoint or
+      // its owner. Reuse resolution's owner checks at the activation boundary.
+      const current = resolve(integration);
+      for (const [key, service] of captured) {
+        const live = current.get(key);
+        if (
+          !live ||
+          live.serviceId !== service.serviceId ||
+          live.url !== service.url ||
+          live.enabled !== service.enabled
+        )
+          throw new Error(`Service binding changed during setup of ${integration.id}: ${key}`);
+      }
+    },
+  };
+}
+
+function prepareIntegration(
+  id: string,
+  manifest: IntegrationManifest,
+  config: Record<string, unknown>,
+  directory: string,
+  isBuiltIn: boolean,
+  fastify: NonNullable<typeof _fastify>,
+) {
+  warnInvalidConfig(manifest, config, id, (msg) => fastify.log.warn(msg));
+  const integration: LoadedIntegration = {
+    id,
+    manifest,
+    config,
+    directory,
+    isBuiltIn,
+    enabled: config.enabled !== false,
+    providers: new Map(),
+    strings: loadStrings(directory),
+    files: describeIntegrationFiles(directory, manifest),
+    customHealthCheck: undefined,
+    loadState: "loaded",
+    shutdownHandlers: [],
+  };
+  return { integration, log: createLogger(id, fastify) };
+}
+
 function buildIntegrationContext(args: {
-  id: string;
-  manifest: IntegrationManifest;
-  config: Record<string, unknown>;
   log: Logger;
-  cache: CacheClient;
-  requiresMap: ReturnType<typeof resolveRequiresForIntegration>;
-  providers: Map<string, unknown[]>;
-  shutdownHandlers: Array<() => Promise<void>>;
   integration: LoadedIntegration;
   extensionId?: string | null;
-  serviceExtensionIds: ReadonlyMap<string, string>;
+  services: ReturnType<typeof generationServices>;
   eventBus: IntegrationEventBus;
   integrationsByDomain: (domain: string) => LoadedIntegration[];
   /** The generation's provider order of each orchestrator integration, by its id. */
   providerOrders: ReadonlyMap<string, readonly string[]>;
   incoming?: ReadonlyMap<string, { manifest: IntegrationManifest }>;
   activationScope: ActivationTransactionScope;
-}): HostIntegrationContext {
+}) {
   const {
-    id,
-    manifest,
-    config,
+    integration,
     log,
-    cache,
-    requiresMap,
-    providers,
-    shutdownHandlers,
     eventBus: contextEventBus,
-    integrationsByDomain,
     providerOrders: generationProviderOrders,
+    integrationsByDomain,
     activationScope,
   } = args;
-  const { integration } = args;
+  const { id, manifest, providers, shutdownHandlers, config } = integration;
+  const resolvers = snapshotPlaceResolvers();
+  const declaredDataSources = manifest.dataSources;
+  const requiresMap = args.services.resolve(integration);
+  const cache = createCacheClient(id);
   const http = createHttpClient(
     log,
     integrationHttpPolicy(integration, requiresMap, process.env, {
       extensionId: args.extensionId,
-      serviceExtensionId: (serviceId) => args.serviceExtensionIds.get(serviceId),
+      serviceExtensionId: (serviceId) => args.services.serviceExtensionIds.get(serviceId),
     }),
   );
   shutdownHandlers.push(() => http.dispose());
@@ -1177,23 +1245,44 @@ function buildIntegrationContext(args: {
     },
   };
   if (integration.isBuiltIn) attachBackupTargetHost(ctx, integration, http, shutdownHandlers, live);
-  contextControls.set(ctx, {
-    releaseActivations() {
+  // The host alone receives these lifecycle transitions. A setup result
+  // cannot be published without closing registration first.
+  return {
+    integration,
+    ctx,
+    scope,
+    completeSetup() {
+      acceptsTasks = false;
+      args.services.assertCurrent(integration);
       const released = pendingActivations ?? [];
       pendingActivations = null;
       for (const { activate, rollback } of released) activationScope.register(activate, rollback);
     },
-    discardActivations() {
-      pendingActivations = null;
-    },
-    unsubscribeAll() {
-      for (const unsubscribe of [...subscriptions]) unsubscribe();
-    },
-    closeTasks() {
+    async discardSetup() {
+      scope.revoked = true;
       acceptsTasks = false;
+      pendingActivations = null;
+      for (const unsubscribe of [...subscriptions]) unsubscribe();
+      integrationScheduler().discard(integration.id);
+      forgetSubjectDataHandler(integration);
+      dropIntegrationRoutes(integration.id);
+      restorePlaceResolvers(resolvers);
+      integration.providers.clear();
+      integration.customHealthCheck = undefined;
+      integration.disclosures = undefined;
+      integration.manifest.dataSources = declaredDataSources;
+      await runShutdownHandlers(
+        integration,
+        integration.shutdownHandlers.splice(0),
+        (shutdownError) => {
+          _fastify?.log.warn(
+            { err: shutdownError, integrationId: integration.id },
+            `A shutdown handler of the left-out integration ${integration.id} failed`,
+          );
+        },
+      );
     },
-  });
-  return ctx;
+  };
 }
 
 /**
@@ -1224,123 +1313,6 @@ function attachBackupTargetHost(
   });
   Object.defineProperty(ctx, "backupTargets", { value: backupTargets, enumerable: true });
   shutdownHandlers.push(async () => unregisterBackupTargetProvider(ctx.id, integration));
-}
-
-/** Host-side controls over a context's registrations that the integration cannot reach. */
-interface IntegrationContextControl {
-  /** Hands the `onActivate` registrations held back during setup to the generation's scope. */
-  releaseActivations(): void;
-  /** Drops the held-back registrations of an integration that is left out. */
-  discardActivations(): void;
-  /** Removes every `ctx.on` subscription the context made. */
-  unsubscribeAll(): void;
-  /**
-   * Ends `setup`'s chance to schedule tasks and register a subject-data
-   * handler; later calls are ignored.
-   */
-  closeTasks(): void;
-}
-
-const contextControls = new WeakMap<HostIntegrationContext, IntegrationContextControl>();
-
-/** Every member of the public `IntegrationContext`; the compiler keeps the list complete. */
-const PUBLIC_CONTEXT_MEMBERS: Readonly<Record<keyof IntegrationContext, true>> = {
-  id: true,
-  manifest: true,
-  config: true,
-  http: true,
-  cache: true,
-  db: true,
-  log: true,
-  secrets: true,
-  upstreamRuntime: true,
-  registerTransitProvider: true,
-  registerRealtimeProvider: true,
-  registerMobilityDataSource: true,
-  registerWeatherProvider: true,
-  registerAirQualityProvider: true,
-  registerGeocodingProvider: true,
-  registerRoutingProvider: true,
-  registerRideProvider: true,
-  registerRoadConditionsProvider: true,
-  registerFuelStationProvider: true,
-  registerParkingSiteProvider: true,
-  registerChargingSiteProvider: true,
-  registerCameraProvider: true,
-  registerMessageSignProvider: true,
-  registerLandmarkModelProvider: true,
-  registerRoadWeatherProvider: true,
-  registerServiceVehicleProvider: true,
-  registerBorderCrossingProvider: true,
-  registerHazardsProvider: true,
-  registerPhotoProvider: true,
-  registerStreetLevelProvider: true,
-  registerReviewProvider: true,
-  registerPoiSearchProvider: true,
-  registerSearchSuggestionProvider: true,
-  registerKnowledgeProvider: true,
-  registerGtfsCatalogProvider: true,
-  registerRoute: true,
-  registerHealthCheck: true,
-  setDataSources: true,
-  onActivate: true,
-  onShutdown: true,
-  schedule: true,
-  registerSubjectDataHandler: true,
-  getRequiredService: true,
-  resolvePlatformEndpoint: true,
-  getDisallowedSourceIds: true,
-};
-
-/**
- * What an installed integration's `setup` receives: the public members of
- * `ctx` and nothing else, so the contract it compiles against is all it is
- * handed; the orchestrators' health, metrics, policy and peer-discovery
- * members stay with the host. Each member reads through to `ctx`, so runtime
- * data sources stay visible. The data-use policy is cut down to the
- * integration's own sources, so it reveals nothing about other integrations.
- */
-/** Every member of the public `HttpClient`; the compiler keeps the list complete. */
-const PUBLIC_HTTP_CLIENT_MEMBERS: Readonly<Record<keyof HttpClient, true>> = {
-  get: true,
-  post: true,
-  getResponse: true,
-  postResponse: true,
-  getBytes: true,
-  getText: true,
-  postText: true,
-  getStream: true,
-};
-
-/**
- * The public members of the host's client, bound to it: the methods built-in
- * backup targets use (`send`) stay with the host.
- */
-function publicHttpClient(client: HttpClient): HttpClient {
-  const view: Record<string, unknown> = {};
-  for (const member of Object.keys(PUBLIC_HTTP_CLIENT_MEMBERS) as (keyof HttpClient)[])
-    view[member] = client[member].bind(client);
-  return Object.freeze(view) as unknown as HttpClient;
-}
-
-function publicIntegrationContext(ctx: HostIntegrationContext): IntegrationContext {
-  const ownDisallowedSourceIds = async (): Promise<ReadonlySet<string>> => {
-    const disallowed = (await ctx.getDisallowedSourceIds?.()) ?? new Set<string>();
-    const own = new Set([ctx.id, ...(ctx.manifest.dataSources ?? []).map((s) => s.sourceId)]);
-    return new Set([...disallowed].filter((sourceId) => own.has(sourceId)));
-  };
-  const http = publicHttpClient(ctx.http);
-  const view = {};
-  for (const member of Object.keys(PUBLIC_CONTEXT_MEMBERS) as (keyof IntegrationContext)[]) {
-    const get =
-      member === "getDisallowedSourceIds"
-        ? () => ownDisallowedSourceIds
-        : member === "http"
-          ? () => http
-          : () => ctx[member];
-    Object.defineProperty(view, member, { enumerable: true, get });
-  }
-  return Object.freeze(view) as IntegrationContext;
 }
 
 let scheduler: IntegrationScheduler | null = null;
@@ -1376,11 +1348,10 @@ export function stopIntegrationTasks(): void {
 const integrationScopes = new WeakMap<LoadedIntegration, IntegrationScope>();
 
 /**
- * Revokes the scope of an installed integration that is left out or whose
- * generation is retired, so the work it scheduled can no longer register.
+ * Stop registrations from leaking across generations, including during
+ * rollback and shutdown. Existing shutdown callbacks can still release resources.
  */
-function revokeInstalledScope(integration: LoadedIntegration): void {
-  if (integration.isBuiltIn) return;
+function revokeIntegrationScope(integration: LoadedIntegration): void {
   const scope = integrationScopes.get(integration);
   if (scope) scope.revoked = true;
 }
@@ -1613,16 +1584,11 @@ async function refreshSubjectDataHandlers(): Promise<void> {
  * left out: it is recorded as failed and disabled, everything it registered is
  * undone, its shutdown handlers run, and the generation goes on without it.
  */
-async function loadIntegrationBackend(args: {
-  integration: LoadedIntegration;
-  ctx: HostIntegrationContext;
-  shutdownHandlers: Array<() => Promise<void>>;
-}): Promise<"loaded" | "left-out"> {
-  const { integration, ctx, shutdownHandlers } = args;
-  const scope = integrationScopes.get(integration);
-  if (!scope) throw new Error(`Integration ${integration.id} has no context`);
+async function loadIntegrationBackend(
+  setupContext: ReturnType<typeof buildIntegrationContext>,
+): Promise<"loaded" | "left-out"> {
+  const { integration, ctx, scope } = setupContext;
   let phase: IntegrationLoadError["phase"] = "import";
-  const control = contextControls.get(ctx);
   if (integration.isBuiltIn) {
     try {
       const entryPoint = resolveBuiltInBackendEntryPoint(integration.directory);
@@ -1638,20 +1604,15 @@ async function loadIntegrationBackend(args: {
         const { setup } = mod;
         if (typeof setup === "function") await runSetup(integration, scope, () => setup(ctx));
       }
-      control?.closeTasks();
+      setupContext.completeSetup();
       return "loaded";
     } catch (error) {
-      control?.closeTasks();
-      integrationScheduler().discard(integration.id);
-      forgetSubjectDataHandler(integration);
       integration.loadState = "failed";
       integration.loadError = { phase, message: errorMessage(error) };
       throw error;
     }
   }
 
-  const resolvers = snapshotPlaceResolvers();
-  const declaredDataSources = integration.manifest.dataSources;
   try {
     const specifier = await installedBackendImportSpecifier(integration);
     phase = "migrate";
@@ -1680,23 +1641,11 @@ async function loadIntegrationBackend(args: {
       }
     }
     phase = "setup";
-    control?.closeTasks();
-    control?.releaseActivations();
+    setupContext.completeSetup();
     return "loaded";
   } catch (error) {
-    scope.revoked = true;
     if (isLoadDeadline(error)) phase = "deadline";
-    control?.closeTasks();
-    control?.discardActivations();
-    control?.unsubscribeAll();
-    integrationScheduler().discard(integration.id);
-    forgetSubjectDataHandler(integration);
-    dropIntegrationRoutes(integration.id);
-    restorePlaceResolvers(resolvers);
-    integration.providers.clear();
-    integration.customHealthCheck = undefined;
-    integration.disclosures = undefined;
-    integration.manifest.dataSources = declaredDataSources;
+    await setupContext.discardSetup();
     integration.enabled = false;
     integration.loadState = "failed";
     integration.loadError = { phase, message: errorMessage(error) };
@@ -1704,12 +1653,6 @@ async function loadIntegrationBackend(args: {
       { err: error, integrationId: integration.id, phase },
       `Leaving out installed integration ${integration.id}: its backend failed to ${LOAD_FAILURE_STEP[phase]}`,
     );
-    await runShutdownHandlers(integration, shutdownHandlers.splice(0), (shutdownError) => {
-      _fastify?.log.warn(
-        { err: shutdownError, integrationId: integration.id },
-        `A shutdown handler of the left-out integration ${integration.id} failed`,
-      );
-    });
     return "left-out";
   }
 }
@@ -1869,11 +1812,9 @@ export async function initIntegrations(
     );
   }
 
-  let registryInstance: ReturnType<typeof getServiceRegistry> | null = null;
   let loadedServices: ReturnType<ReturnType<typeof getServiceRegistry>["list"]> = [];
   try {
-    registryInstance = getServiceRegistry();
-    loadedServices = registryInstance.list();
+    loadedServices = structuredClone(getServiceRegistry().list());
   } catch {
     fastify.log.debug("Service registry unavailable — requires: resolution skipped");
   }
@@ -1927,30 +1868,18 @@ export async function initIntegrations(
   );
   providerOrders = orders;
 
+  const services = generationServices(loadedServices, allBindings, fastify);
   const incoming = incomingManifests(sorted, fastify.log);
   for (const [id, { manifest, directory, isBuiltIn, extensionId }] of incoming) {
     const config = await configOf(manifest, directory);
-    warnInvalidConfig(manifest, config, id, (msg) => fastify.log.warn(msg));
-
-    const log = createLogger(id, fastify);
-    const cache = createCacheClient(id);
-    const shutdownHandlers: Array<() => Promise<void>> = [];
-    const providers = new Map<string, unknown[]>();
-
-    const integration: LoadedIntegration = {
+    const { integration, log } = prepareIntegration(
       id,
       manifest,
       config,
       directory,
       isBuiltIn,
-      enabled: config.enabled !== false,
-      providers,
-      strings: loadStrings(directory),
-      files: describeIntegrationFiles(directory, manifest),
-      customHealthCheck: undefined,
-      loadState: "loaded",
-      shutdownHandlers,
-    };
+      fastify,
+    );
 
     const gate = isBuiltIn ? undefined : gates.get(directory);
     if (gate) {
@@ -1965,36 +1894,13 @@ export async function initIntegrations(
       continue;
     }
 
-    const requiresMap = resolveRequiresForIntegration({
-      manifestId: id,
-      requires: manifest.requires,
-      loadedServices,
-      bindings: allBindings.get(id) ?? new Map(),
-      onUnsatisfied: (requirement, reason) =>
-        fastify.log.warn(
-          { integration: id, requirement, reason },
-          `Integration ${id}: required service unresolved`,
-        ),
-    });
-
     const activationScope = createActivationTransactionScope({ activateOnRegister: true });
-    const ctx = buildIntegrationContext({
-      id,
-      manifest,
-      config,
-      log,
-      cache,
-      requiresMap,
-      providers,
-      shutdownHandlers,
+    const setupContext = buildIntegrationContext({
       integration,
-      eventBus,
+      log,
       extensionId,
-      serviceExtensionIds: new Map(
-        loadedServices.flatMap((service) =>
-          service.extension ? [[service.manifest.id, service.extension.id]] : [],
-        ),
-      ),
+      services,
+      eventBus: eventBus,
       integrationsByDomain: getIntegrationsByDomain,
       incoming,
       providerOrders: orders,
@@ -2002,7 +1908,7 @@ export async function initIntegrations(
     });
 
     try {
-      if ((await loadIntegrationBackend({ integration, ctx, shutdownHandlers })) === "left-out") {
+      if ((await loadIntegrationBackend(setupContext)) === "left-out") {
         for (const rollbackError of activationScope.rollback()) {
           fastify.log.warn(rollbackError, `Failed to roll back activation for integration ${id}`);
         }
@@ -2025,8 +1931,7 @@ export async function initIntegrations(
         fastify.log.warn(rollbackError, `Failed to roll back activation for integration ${id}`);
       }
       fastify.log.error(err, `Failed to load integration ${id}`);
-      integrationScheduler().discard(id);
-      forgetSubjectDataHandler(integration);
+      await setupContext.discardSetup();
       integration.enabled = false;
       if (integration.loadState !== "failed") {
         integration.loadState = "failed";
@@ -2339,12 +2244,10 @@ async function doReloadIntegrations(
       throw Error("Captured integration bindings unavailable");
     }
 
-    let reloadRegistry: ReturnType<typeof getServiceRegistry> | null = null;
     let reloadServices: ReturnType<ReturnType<typeof getServiceRegistry>["list"]> = [];
     try {
-      reloadRegistry = getServiceRegistry();
-      reloadServices = reloadRegistry.list();
-      if (context) reloadServices = [...context.services];
+      const registry = getServiceRegistry();
+      reloadServices = structuredClone(context ? [...context.services] : registry.list());
     } catch {
       if (context) throw Error("Captured service registry unavailable");
       _fastify.log.debug("Service registry unavailable during reload");
@@ -2360,30 +2263,18 @@ async function doReloadIntegrations(
       gates,
     );
 
+    const services = generationServices(reloadServices, reloadBindings, _fastify);
     const incoming = incomingManifests(sorted, _fastify.log, previousIntegrations);
     for (const [id, { manifest, directory, isBuiltIn, extensionId }] of incoming) {
       const config = await configOf(manifest, directory);
-      const log = createLogger(id, _fastify);
-      const cache = createCacheClient(id);
-      const shutdownHandlers: Array<() => Promise<void>> = [];
-      const providers = new Map<string, unknown[]>();
-
-      warnInvalidConfig(manifest, config, id, (msg) => _fastify?.log.warn(msg));
-
-      const integration: LoadedIntegration = {
+      const { integration, log } = prepareIntegration(
         id,
         manifest,
         config,
         directory,
         isBuiltIn,
-        enabled: config.enabled !== false,
-        providers,
-        strings: loadStrings(directory),
-        files: describeIntegrationFiles(directory, manifest),
-        customHealthCheck: undefined,
-        loadState: "loaded",
-        shutdownHandlers,
-      };
+        _fastify,
+      );
 
       const gate = isBuiltIn ? undefined : gates.get(directory);
       if (gate) {
@@ -2397,36 +2288,12 @@ async function doReloadIntegrations(
         continue;
       }
 
-      const fastifyForReload = _fastify;
-      const reloadRequiresMap = resolveRequiresForIntegration({
-        manifestId: id,
-        requires: manifest.requires,
-        loadedServices: reloadServices,
-        bindings: reloadBindings.get(id) ?? new Map(),
-        onUnsatisfied: (requirement, reason) =>
-          fastifyForReload?.log.warn(
-            { integration: id, requirement, reason },
-            `Integration ${id}: required service unresolved`,
-          ),
-      });
-
-      const ctx = buildIntegrationContext({
-        id,
-        manifest,
-        config,
-        log,
-        cache,
-        requiresMap: reloadRequiresMap,
-        providers,
-        shutdownHandlers,
+      const setupContext = buildIntegrationContext({
         integration,
-        eventBus: stagedEventBus,
+        log,
         extensionId,
-        serviceExtensionIds: new Map(
-          reloadServices.flatMap((service) =>
-            service.extension ? [[service.manifest.id, service.extension.id]] : [],
-          ),
-        ),
+        services,
+        eventBus: stagedEventBus,
         integrationsByDomain: (domain) =>
           Array.from(next.values()).filter(
             (candidate) => candidate.enabled && candidate.manifest.domains.includes(domain),
@@ -2438,7 +2305,7 @@ async function doReloadIntegrations(
 
       staged.add(id);
       try {
-        if ((await loadIntegrationBackend({ integration, ctx, shutdownHandlers })) === "left-out") {
+        if ((await loadIntegrationBackend(setupContext)) === "left-out") {
           next.set(id, integration);
           stagedEventBus.emit({
             type: "integration.error",
@@ -2455,14 +2322,16 @@ async function doReloadIntegrations(
       } catch (err) {
         _fastify.log.error(err, `Failed to stage integration ${id}; keeping current generation`);
         next.delete(id);
-        // Best effort cleanup for the partially staged integration.
-        await runShutdownHandlers(integration, shutdownHandlers, () => {});
+        await setupContext.discardSetup();
         throw err;
       }
     }
 
     // No awaits in this block: request handlers see the entire old graph or the
     // entire new graph, never a mixture of registry/routes/resolver/event generations.
+    for (const integration of next.values()) {
+      if (integration.enabled) services.assertCurrent(integration);
+    }
     activationScope.activate();
     integrations.clear();
     for (const [id, integration] of next) integrations.set(id, integration);
@@ -2475,12 +2344,15 @@ async function doReloadIntegrations(
     activationScope.complete();
     // The previous generation stops serving here. Revoking it before the next
     // await keeps its late work out of the registries just committed.
-    for (const integration of previousIntegrations) revokeInstalledScope(integration);
+    for (const integration of previousIntegrations) revokeIntegrationScope(integration);
     // Its tasks stop ticking and their runs are aborted; the new generation's
     // tasks wait for a run that is still going.
     for (const integration of previousIntegrations) integrationScheduler().retire(integration.id);
     integrationScheduler().activate([...next.keys()]);
   } catch (err) {
+    // Revoke the whole abandoned graph synchronously before restoring the
+    // live registries or awaiting the first shutdown handler.
+    for (const integration of next.values()) revokeIntegrationScope(integration);
     for (const rollbackError of activationScope.rollback()) {
       _fastify.log.warn(rollbackError, "Failed to roll back staged integration activation");
     }
@@ -2491,7 +2363,6 @@ async function doReloadIntegrations(
     // The staged generation's sets go; the committed one keeps serving.
     retainDescribedFileSets(integrations.values());
     for (const integration of next.values()) {
-      revokeInstalledScope(integration);
       // Best effort cleanup for resources created by the failed generation.
       await runShutdownHandlers(integration, integration.shutdownHandlers, () => {});
     }
@@ -2556,7 +2427,7 @@ export async function shutdownIntegrations(): Promise<void> {
   const builtIns: LoadedIntegration[] = [];
   for (const integration of integrations.values()) {
     eventBus.emit({ type: "integration.unloaded", integrationId: integration.id });
-    revokeInstalledScope(integration);
+    revokeIntegrationScope(integration);
     if (integration.isBuiltIn) {
       builtIns.push(integration);
       continue;
