@@ -34,7 +34,6 @@ const ALLOWED: Record<string, string[]> = {
   "components/auth/freshSignIn.tsx": ["freshSignInHref(returnPath)"],
   "components/menu/MenuRow.tsx": ["href"],
   "components/admin/shared/AdminPageHeader.tsx": ["backHref"],
-  "components/admin/shared/CompactAlertList.tsx": ["item.href"],
   // Summary links come from the deployment-filtered registry and fixed internal paths.
   "components/admin/overview/InstanceSummary.tsx": [
     'health?.href ?? "/status"',
