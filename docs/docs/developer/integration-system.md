@@ -401,6 +401,12 @@ Update the caller inventory in `scripts/overpass-disclosure.test.ts` when
 adding a caller or a shared query helper.
 See [OSM query engines](../install/configuration.md#osm-query-engines).
 
+For `geocoding-photon`, the [preferred local geocoder](../guides/geocoders.md#choosing-between-photon-and-tachyon)
+can also be Tachyon. The integration and the health probe use the applied
+services. Only the provider retries on an error or empty result. It tries
+the other local engine or, with Tachyon alone, an explicitly configured
+non-Komoot Photon instance. Public Photon remains a default only.
+
 | Id           | Service                          | Operator URL     | Public default                                       |
 | ------------ | -------------------------------- | ---------------- | ---------------------------------------------------- |
 | `overpass`   | First enabled `osm-query` engine | `OVERPASS_URL`   | `https://overpass-api.de`                            |
