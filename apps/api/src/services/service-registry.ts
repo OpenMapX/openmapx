@@ -74,6 +74,9 @@ interface CommunityServices {
 /** The last community services the operations agent reported. */
 let lastCommunityServices: CommunityServices | null = null;
 let communityRetry: NodeJS.Timeout | null = null;
+// A timer hands off its recovery obligation to any superseding init.
+// Only installing a registry discharges it.
+let recoveryPending = false;
 let registryGeneration = 0;
 let retryWarning: string | undefined;
 let selectionWarning: string | undefined;
@@ -89,9 +92,12 @@ function scheduleCommunityRetry(): void {
   if (communityRetry) return;
   communityRetry = setTimeout(() => {
     communityRetry = null;
+    recoveryPending = true;
     const missing = !registry;
     const recovery = missing ? initServiceRegistry() : refreshCommunityServices();
+    const generation = registryGeneration;
     recovery.catch(() => {
+      if (generation !== registryGeneration) return;
       retryRegistry(
         missing
           ? "Service recovery has no registry. Retrying initialization in 60 seconds."
@@ -235,9 +241,16 @@ export async function initServiceRegistry(options: { strict?: boolean } = {}): P
   // Reset warnings on each init so a hot-reload path doesn't accumulate stale entries.
   warnings.length = 0;
   const generation = ++registryGeneration;
-  const next = await loadRegistry(
-    await readAgentCommunityServices(options.strict === true, generation),
-  );
+  try {
+    await initializeRegistry(generation, options.strict === true);
+  } catch (error) {
+    if (generation === registryGeneration && recoveryPending) scheduleCommunityRetry();
+    throw error;
+  }
+}
+
+async function initializeRegistry(generation: number, strict: boolean): Promise<void> {
+  const next = await loadRegistry(await readAgentCommunityServices(strict, generation));
   if (generation !== registryGeneration) return;
   await restoreAppliedSelection(generation);
   if (generation !== registryGeneration) return;
@@ -255,6 +268,7 @@ export async function initServiceRegistry(options: { strict?: boolean } = {}): P
   else if (!hasCommittedSelection()) selectionSource = "seed";
   registry = next;
   next.applyInitialEnabledIds(enabledIds);
+  recoveryPending = false;
   retryWarning = undefined;
 }
 
@@ -300,6 +314,7 @@ async function refreshCommunityServices(): Promise<void> {
   if (generation !== registryGeneration) return;
   registry = next;
   next.applyInitialEnabledIds(new Set(appliedIds));
+  recoveryPending = false;
   retryWarning = undefined;
 }
 
