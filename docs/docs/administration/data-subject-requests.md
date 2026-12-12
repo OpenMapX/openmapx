@@ -194,10 +194,11 @@ The API records receipt time, locale, time zone, request type and a response
 deadline. A request creates its case, the operator-held source tasks and
 retention holds that keep matching source rows until the case closes.
 An exact account ID supplied for assisted intake can hold records without giving
-the account access to the case or notifying it. Deleted accounts stay unlinked.
-If an open case names a non-deleted account by ID but has no matching reference,
-pruning conservatively keeps all rows within its source and time limits and
-pauses closed-case cleanup until resolution.
+the account access to the case or notifying it. Deleted accounts and IDs that do
+not resolve at intake stay unlinked. Cases without an account reference do
+not suspend account retention or closed-case cleanup. Existing cases are
+not backfilled. The subject's own export includes cases matched through
+the preservation reference.
 Short-lived categories, such as sign-in verifications, sessions and rate-limit
 controls, may expire under their own retention between the request and the
 export; the response report names them.
@@ -207,13 +208,15 @@ explicit, ownership-filtered OpenMapX projections and data from a connected
 managed Dawarich instance. Independent controllers, off-host systems and
 operator-held sources are never represented as searched.
 
-Frozen shares include list names, icons and saved place details, or route
-waypoints, preferences and schedules. The export excludes link tokens,
-place identifiers and contributor metadata. A live link has no frozen content.
+Frozen shares include list names, icons and saved place details, including
+place IDs and contributor receipts, or route waypoints, preferences and
+schedules. The export omits link tokens and hashes the target ID. A live
+link has no frozen content.
 Dawarich family location requests appear only for the requester and target.
 If a value exceeds a collector limit, such as 65,536 characters in a string
 or 10,000 elements in an array, collection fails with `limit_exceeded`
-instead of returning shortened data.
+instead of returning shortened data. Track geometry can exceed 10,000
+vertices within the entry byte and record limits.
 
 A staff member's own export lists what they did on other people's privacy
 cases (registering a case, verifying an identity, decisions, extensions, task

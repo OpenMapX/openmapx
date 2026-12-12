@@ -86,6 +86,29 @@ describe("Dawarich app secret-file entrypoint", () => {
 describe.skipIf(spawnSync("ruby", ["--version"]).status !== 0)(
   "Dawarich subject export limits",
   () => {
+    it("exports every vertex of a track longer than 10,000 points", () => {
+      const script = join(__dirname, "scripts", "openmapx-subject-export.rb");
+      const result = spawnSync(
+        "ruby",
+        [
+          "-r",
+          script,
+          "-e",
+          `
+        module ActiveModel
+          class MissingAttributeError < StandardError; end
+        end
+        points = Array.new(10_001) { |i| [i / 1000.0, 52.0] }
+        track = Struct.new(:original_path).new(Struct.new(:coordinates).new(points))
+        line = OpenMapxSubjectExport.serialized_row(track, "Track")
+        abort "changed coordinates" unless JSON.parse(line)["original_path"] == points
+      `,
+        ],
+        { encoding: "utf8" },
+      );
+      expect(result.status, result.stderr).toBe(0);
+    });
+
     it.each([
       ['"é" * 65536', '"é" * 65537'],
       ["Array.new(10000, 1)", "Array.new(10001, 1)"],
