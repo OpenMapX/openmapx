@@ -85,11 +85,8 @@ export async function idbDelete(key: string): Promise<void> {
   }
 }
 
+/** Explicit account deletion must report a failed transaction to the user. */
 export async function idbClear(): Promise<void> {
   if (!idbSupported()) return;
-  try {
-    await withStore("readwrite", (store) => store.clear());
-  } catch {
-    // Best-effort cleanup after the server has already deleted the account.
-  }
+  await withStore("readwrite", (store) => store.clear());
 }

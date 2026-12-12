@@ -92,7 +92,11 @@ async function postRecentMapDataCachePreference(enabled: boolean, clear = false)
   const worker =
     navigator.serviceWorker.controller ??
     (await navigator.serviceWorker.getRegistration().catch(() => undefined))?.active;
-  if (generation !== cacheGeneration) return;
+  if (generation !== cacheGeneration) {
+    if (!clear) return;
+    // A delayed clear must never re-enable retention after a newer disable.
+    enabled = enabled && isRecentMapDataCacheEnabled();
+  }
   if (!worker) {
     // Registration can follow the page's startup effect. There are no active
     // writes to drain yet, and ready may never resolve on an unsupported page.
@@ -128,6 +132,12 @@ async function postRecentMapDataCachePreference(enabled: boolean, clear = false)
 export function isRecentMapDataCacheEnabled(): boolean {
   if (typeof window === "undefined") return false;
   return localStorageAdapter.getString(RECENT_MAP_DATA_CACHE_ENABLED_KEY) === "true";
+}
+
+export function disableRecentMapDataAfterDeletion(): Promise<void> {
+  configureOfflineQueryRetention(false);
+  notifyCacheChange("clear");
+  return postRecentMapDataCachePreference(false, true);
 }
 
 export function syncRecentMapDataCachePreference(): void {
