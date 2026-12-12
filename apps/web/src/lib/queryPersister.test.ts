@@ -108,3 +108,28 @@ it("waits for the worker to acknowledge an explicit clear while enabled", async 
     else Reflect.deleteProperty(navigator, "serviceWorker");
   }
 });
+
+it("delivers consent when the first worker becomes ready and ignores superseded consent", async () => {
+  const postMessage = vi.fn();
+  const previous = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
+  let activate!: (value: unknown) => void;
+  const ready = new Promise((resolve) => {
+    activate = resolve;
+  });
+  Object.defineProperty(navigator, "serviceWorker", {
+    value: { controller: null, getRegistration: async () => undefined, ready },
+    configurable: true,
+  });
+  try {
+    await setRecentMapDataCacheEnabled(true);
+    await setRecentMapDataCacheEnabled(false);
+    await setRecentMapDataCacheEnabled(true);
+    activate({ active: { postMessage } });
+    await ready;
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenCalledWith(expect.objectContaining({ enabled: true }));
+  } finally {
+    if (previous) Object.defineProperty(navigator, "serviceWorker", previous);
+    else Reflect.deleteProperty(navigator, "serviceWorker");
+  }
+});

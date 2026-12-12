@@ -79,7 +79,19 @@ async function postRecentMapDataCachePreference(enabled: boolean, clear = false)
   const generation = cacheGeneration;
   const worker =
     navigator.serviceWorker.controller ?? (await navigator.serviceWorker.getRegistration())?.active;
-  if (!worker || generation !== cacheGeneration) return;
+  if (generation !== cacheGeneration) return;
+  if (!worker) {
+    // Registration can follow the page's startup effect. There are no active
+    // writes to drain yet, and ready may never resolve on an unsupported page.
+    void navigator.serviceWorker.ready
+      .then(({ active }) => {
+        if (generation === cacheGeneration && enabled === isRecentMapDataCacheEnabled()) {
+          active?.postMessage({ type: SERVICE_WORKER_MESSAGE_TYPE, enabled });
+        }
+      })
+      .catch(() => {});
+    return;
+  }
   const message = { type: SERVICE_WORKER_MESSAGE_TYPE, enabled, clear };
   if (!clear) {
     worker.postMessage(message);

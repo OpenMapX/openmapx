@@ -28,7 +28,12 @@ it.each([true, false])(
     vi.stubGlobal("__SW_BUILD_ID__", "test");
     vi.stubGlobal("__MAPLIBRE_VERSION__", "test");
     const entries = new Set<string>();
+    let resolveRead!: (response: Response) => void;
+    const pendingRead = new Promise<Response>((resolve) => {
+      resolveRead = resolve;
+    });
     vi.stubGlobal("caches", {
+      match: () => pendingRead,
       delete: async (name: string) => entries.delete(name),
       open: async () => ({ put: async () => {} }),
     });
@@ -51,7 +56,18 @@ it.each([true, false])(
       });
       return result;
     }
+    const route = worker.routes.find(
+      ({ matcher }) => String(matcher).includes("geocode") && typeof matcher === "function",
+    );
+    const request = new Request("https://example.test/api/integrations/geocoding/geocode");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("network")),
+    );
+    const stale = route?.handler({ request });
     await send(true);
+    resolveRead(new Response("false"));
+    expect(await (await stale)?.text()).toBe("network");
     reply.mockClear();
     let release!: () => void;
     const done = new Promise<void>((resolve) => {
@@ -63,16 +79,7 @@ it.each([true, false])(
       Promise.resolve(new Response("cached")),
       done,
     ]);
-    const route = worker.routes.find(
-      ({ matcher }) => String(matcher).includes("geocode") && typeof matcher === "function",
-    );
-    expect(
-      await (
-        await route?.handler({
-          request: new Request("https://example.test/api/integrations/geocoding/geocode"),
-        })
-      )?.text(),
-    ).toBe("cached");
+    expect(await (await route?.handler({ request }))?.text()).toBe("cached");
     const clearing = send(enabled, true);
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(reply).not.toHaveBeenCalled();
