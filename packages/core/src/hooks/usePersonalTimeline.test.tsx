@@ -45,6 +45,7 @@ describe("personal timeline hooks", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toEqual(response);
     expect(get).toHaveBeenCalledWith(API_ENDPOINTS.timelineConnection, undefined, {
+      headers: { "x-openmapx-expected-user": "user-a" },
       signal: expect.any(AbortSignal),
     });
     expect(
@@ -78,7 +79,11 @@ describe("personal timeline hooks", () => {
     expect(get).toHaveBeenCalledWith(
       `${API_ENDPOINTS.timelineDay}/2026-08-09`,
       undefined,
-      expect.objectContaining({ maxBytes: expect.any(Number), signal: expect.any(AbortSignal) }),
+      expect.objectContaining({
+        maxBytes: expect.any(Number),
+        headers: { "x-openmapx-expected-user": "user-a" },
+        signal: expect.any(AbortSignal),
+      }),
     );
   });
 
@@ -129,6 +134,13 @@ describe("personal timeline hooks", () => {
       await testConnection.result.current.mutateAsync();
     });
 
+    const options = { headers: { "x-openmapx-expected-user": "user-a" } };
+    expect(apiClient.put).toHaveBeenCalledWith(
+      API_ENDPOINTS.timelineConnection,
+      expect.anything(),
+      options,
+    );
+    expect(apiClient.post).toHaveBeenCalledWith(API_ENDPOINTS.timelineConnectionTest, {}, options);
     const ownerRoot = [...PERSONAL_TIMELINE_QUERY_KEY, "user-a"];
     expect(invalidate).toHaveBeenNthCalledWith(1, { queryKey: ownerRoot });
     expect(invalidate).toHaveBeenNthCalledWith(2, { queryKey: ownerRoot });
@@ -160,6 +172,9 @@ describe("personal timeline hooks", () => {
       await result.current.mutateAsync();
     });
 
+    expect(apiClient.delete).toHaveBeenCalledWith(API_ENDPOINTS.timelineConnection, {
+      headers: { "x-openmapx-expected-user": "user-a" },
+    });
     expect(remove).toHaveBeenCalledWith({
       queryKey: [...PERSONAL_TIMELINE_QUERY_KEY, "user-a"],
     });
