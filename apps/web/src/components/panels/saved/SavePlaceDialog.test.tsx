@@ -192,16 +192,18 @@ describe("saved-place membership intent", () => {
     });
     const key = "coordinate:50.123457,8.654321";
     const fixture = setup(false, clicked);
-    await waitFor(() => expect(fixture.client.getQueryData(["savedCheck", key])).toEqual([]));
+    await waitFor(() => expect(fixture.client.getQueryData(["savedCheck", "u1", key])).toEqual([]));
     await userEvent.click(screen.getByText("Trip"));
     await act(async () => fixture.finishPost());
     await waitFor(() => expect(fixture.rows).toHaveLength(1));
     expect(fixture.rows[0]).toMatchObject({ placeId: null, lat: 50.1234567, lng: 8.6543212 });
 
     // A later read, as after reopening the place, finds the row by position.
-    await act(async () => fixture.client.invalidateQueries({ queryKey: ["savedCheck", key] }));
+    await act(async () =>
+      fixture.client.invalidateQueries({ queryKey: ["savedCheck", "u1", key] }),
+    );
     await waitFor(() =>
-      expect(fixture.client.getQueryData(["savedCheck", key])).toEqual([
+      expect(fixture.client.getQueryData(["savedCheck", "u1", key])).toEqual([
         "0193e4a0-0000-7000-8000-000000000001",
       ]),
     );
@@ -222,23 +224,33 @@ describe("saved-place membership intent", () => {
 
   it("accepts later server membership changes after a save finishes", async () => {
     const fixture = setup();
-    await waitFor(() => expect(fixture.client.getQueryData(["savedCheck", place.id])).toEqual([]));
+    await waitFor(() =>
+      expect(fixture.client.getQueryData(["savedCheck", "u1", place.id])).toEqual([]),
+    );
     await userEvent.click(screen.getByText("Trip"));
     // The server commits before the POST acknowledgement arrives. A refetch
     // sees that membership while the local reconciliation is still running.
     fixture.rows.push(row);
-    await act(async () => fixture.client.invalidateQueries({ queryKey: ["savedCheck", place.id] }));
+    await act(async () =>
+      fixture.client.invalidateQueries({ queryKey: ["savedCheck", "u1", place.id] }),
+    );
     await waitFor(() =>
-      expect(fixture.client.getQueryData(["savedCheck", place.id])).toEqual([
+      expect(fixture.client.getQueryData(["savedCheck", "u1", place.id])).toEqual([
         "0193e4a0-0000-7000-8000-000000000001",
       ]),
     );
     await act(async () => fixture.finishPost());
     await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
-    await act(async () => fixture.client.invalidateQueries({ queryKey: ["savedCheck", place.id] }));
+    await act(async () =>
+      fixture.client.invalidateQueries({ queryKey: ["savedCheck", "u1", place.id] }),
+    );
     fixture.rows.splice(0);
-    await act(async () => fixture.client.invalidateQueries({ queryKey: ["savedCheck", place.id] }));
-    await waitFor(() => expect(fixture.client.getQueryData(["savedCheck", place.id])).toEqual([]));
+    await act(async () =>
+      fixture.client.invalidateQueries({ queryKey: ["savedCheck", "u1", place.id] }),
+    );
+    await waitFor(() =>
+      expect(fixture.client.getQueryData(["savedCheck", "u1", place.id])).toEqual([]),
+    );
     await waitFor(() => expect(screen.getByRole("checkbox")).not.toBeChecked());
   });
   it.each([2, 3])(
@@ -247,7 +259,7 @@ describe("saved-place membership intent", () => {
       const fixture = setup();
       await screen.findByText("Trip");
       await waitFor(() =>
-        expect(fixture.client.getQueryData(["savedCheck", place.id])).toEqual([]),
+        expect(fixture.client.getQueryData(["savedCheck", "u1", place.id])).toEqual([]),
       );
       for (let i = 0; i < clicks; i++) await userEvent.click(screen.getByText("Trip"));
       expect(fixture.post).toHaveBeenCalledTimes(1);
@@ -275,7 +287,9 @@ describe("saved-place membership intent", () => {
   it("restores server membership when a save fails", async () => {
     const fixture = setup();
     fixture.post.mockRejectedValue(new Error("offline"));
-    await waitFor(() => expect(fixture.client.getQueryData(["savedCheck", place.id])).toEqual([]));
+    await waitFor(() =>
+      expect(fixture.client.getQueryData(["savedCheck", "u1", place.id])).toEqual([]),
+    );
     await userEvent.click(screen.getByText("Trip"));
     await waitFor(() => expect(fixture.post).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.getByRole("checkbox")).not.toBeChecked());
@@ -283,7 +297,9 @@ describe("saved-place membership intent", () => {
   });
   it("finishes an old place's pending unsave without checking a newly displayed place", async () => {
     const fixture = setup();
-    await waitFor(() => expect(fixture.client.getQueryData(["savedCheck", place.id])).toEqual([]));
+    await waitFor(() =>
+      expect(fixture.client.getQueryData(["savedCheck", "u1", place.id])).toEqual([]),
+    );
     await userEvent.click(screen.getByText("Trip"));
     await userEvent.click(screen.getByText("Trip"));
     const other = createPlace({
@@ -298,14 +314,18 @@ describe("saved-place membership intent", () => {
         <SavePlaceDialog open onClose={() => {}} place={other} />
       </QueryClientProvider>,
     );
-    await waitFor(() => expect(fixture.client.getQueryData(["savedCheck", other.id])).toEqual([]));
+    await waitFor(() =>
+      expect(fixture.client.getQueryData(["savedCheck", "u1", other.id])).toEqual([]),
+    );
     await act(async () => fixture.finishPost());
     await waitFor(() => expect(fixture.rows).toHaveLength(0));
     expect(screen.getByRole("checkbox")).not.toBeChecked();
   });
   it("completes the requested unsave even after the dialog unmounts", async () => {
     const fixture = setup();
-    await waitFor(() => expect(fixture.client.getQueryData(["savedCheck", place.id])).toEqual([]));
+    await waitFor(() =>
+      expect(fixture.client.getQueryData(["savedCheck", "u1", place.id])).toEqual([]),
+    );
     await userEvent.click(screen.getByText("Trip"));
     await userEvent.click(screen.getByText("Trip"));
     fixture.view.unmount();
@@ -368,7 +388,7 @@ describe("saved-place failure and creation reconciliation", () => {
       }
       await waitFor(() => expect(screen.getByRole("checkbox")).toBeChecked());
       expect(fixture.rows).toEqual([row]);
-      expect(fixture.client.getQueryData(["savedCheck", place.id])).toEqual([
+      expect(fixture.client.getQueryData(["savedCheck", "u1", place.id])).toEqual([
         "0193e4a0-0000-7000-8000-000000000001",
       ]);
       if (failure === "lookup") expect(fixture.remove).not.toHaveBeenCalled();
@@ -381,7 +401,7 @@ describe("saved-place failure and creation reconciliation", () => {
     async (outcome) => {
       const fixture = setup();
       await waitFor(() =>
-        expect(fixture.client.getQueryData(["savedCheck", place.id])).toEqual([]),
+        expect(fixture.client.getQueryData(["savedCheck", "u1", place.id])).toEqual([]),
       );
       await startCreation();
       await waitFor(() =>
@@ -399,7 +419,7 @@ describe("saved-place failure and creation reconciliation", () => {
       if (outcome === "switch place") {
         show(fixture, true, other);
         await waitFor(() =>
-          expect(fixture.client.getQueryData(["savedCheck", other.id])).toEqual([]),
+          expect(fixture.client.getQueryData(["savedCheck", "u1", other.id])).toEqual([]),
         );
       }
       await act(async () => fixture.finishCreate());
@@ -414,14 +434,14 @@ describe("saved-place failure and creation reconciliation", () => {
       });
       await screen.findByText("New list");
       await waitFor(() =>
-        expect(fixture.client.getQueryData(["savedCheck", place.id])).toEqual(
+        expect(fixture.client.getQueryData(["savedCheck", "u1", place.id])).toEqual(
           outcome === "save failure" ? [] : ["0193e4a0-0000-7000-8000-000000000002"],
         ),
       );
       expect(fixture.rows).toHaveLength(outcome === "save failure" ? 0 : 1);
       if (outcome === "switch place") {
         expect(nth(fixture.rows, 0).placeId).toBe(place.id);
-        expect(fixture.client.getQueryData(["savedCheck", other.id])).toEqual([]);
+        expect(fixture.client.getQueryData(["savedCheck", "u1", other.id])).toEqual([]);
         expect(
           screen
             .getAllByRole("checkbox")
@@ -438,7 +458,9 @@ describe("saved-place failure and creation reconciliation", () => {
   );
   it("discards a stale membership read captured before the final save", async () => {
     const fixture = setup();
-    await waitFor(() => expect(fixture.client.getQueryData(["savedCheck", place.id])).toEqual([]));
+    await waitFor(() =>
+      expect(fixture.client.getQueryData(["savedCheck", "u1", place.id])).toEqual([]),
+    );
     let finishRead!: () => void;
     const original = fixture.read;
     fixture.get.mockImplementation(
@@ -448,18 +470,18 @@ describe("saved-place failure and creation reconciliation", () => {
         }),
     );
     act(() => {
-      void fixture.client.invalidateQueries({ queryKey: ["savedCheck", place.id] });
+      void fixture.client.invalidateQueries({ queryKey: ["savedCheck", "u1", place.id] });
     });
     await userEvent.click(screen.getByText("Trip"));
     fixture.get.mockImplementation(original);
     await act(async () => fixture.finishPost());
     await waitFor(() =>
-      expect(fixture.client.getQueryData(["savedCheck", place.id])).toEqual([
+      expect(fixture.client.getQueryData(["savedCheck", "u1", place.id])).toEqual([
         "0193e4a0-0000-7000-8000-000000000001",
       ]),
     );
     await act(async () => finishRead());
-    expect(fixture.client.getQueryData(["savedCheck", place.id])).toEqual([
+    expect(fixture.client.getQueryData(["savedCheck", "u1", place.id])).toEqual([
       "0193e4a0-0000-7000-8000-000000000001",
     ]);
     expect(screen.getByRole("checkbox")).toBeChecked();

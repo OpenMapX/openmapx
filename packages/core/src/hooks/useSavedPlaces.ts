@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import * as sdk from "../api/saved-sdk";
+import { sessionOwner } from "../auth/sessionOwner";
 import { useSession } from "../auth/useSession";
 
 export type { ImportPlacesInput, ImportPlacesResult } from "../api/contracts/saved";
@@ -13,179 +14,189 @@ import type { MutationHookOptions } from "./mutationErrorDisplay";
  * to fetch. Cached data (the offline mirror seeds it) is still served while the
  * queries are disabled.
  */
-function useSignedIn(): boolean {
-  const { data: session } = useSession();
-  return Boolean(session?.user);
+function useSavedOwner() {
+  const owner = sessionOwner(useSession());
+  // Undefined array elements hash like null. Keep unresolved reads distinct from sign-out.
+  return owner === undefined ? false : owner;
 }
 
 export function useSavedLists() {
-  const signedIn = useSignedIn();
+  const owner = useSavedOwner();
   return useQuery({
-    queryKey: ["savedLists"],
+    queryKey: ["savedLists", owner],
     queryFn: ({ signal }) =>
       sdk
         .listSavedLists({ signal })
         .then(sdk.unwrapSavedResponse)
         .then((r) => r.lists),
-    enabled: signedIn,
+    enabled: typeof owner === "string",
     staleTime: 60_000,
   });
 }
 
 export function useSavedListPlaces(listId: string | null) {
-  const signedIn = useSignedIn();
+  const owner = useSavedOwner();
   return useQuery({
-    queryKey: ["savedListPlaces", listId],
+    queryKey: ["savedListPlaces", owner, listId],
     queryFn: ({ signal }) =>
       sdk
         .listSavedListPlaces(listId ?? "", { signal })
         .then(sdk.unwrapSavedResponse)
         .then((r) => r.places),
-    enabled: signedIn && listId !== null,
+    enabled: typeof owner === "string" && listId !== null,
     staleTime: 30_000,
   });
 }
 
 export function useLabeledPlaces() {
-  const signedIn = useSignedIn();
+  const owner = useSavedOwner();
   return useQuery({
-    queryKey: ["labeledPlaces"],
+    queryKey: ["labeledPlaces", owner],
     queryFn: ({ signal }) =>
       sdk
         .listSavedLabels({ signal })
         .then(sdk.unwrapSavedResponse)
         .then((r) => r.labels),
-    enabled: signedIn,
+    enabled: typeof owner === "string",
     staleTime: 60_000,
   });
 }
 
 export function useIsSaved(placeId: string | null) {
-  const signedIn = useSignedIn();
+  const owner = useSavedOwner();
   return useQuery({
-    queryKey: ["savedCheck", placeId],
+    queryKey: ["savedCheck", owner, placeId],
     queryFn: ({ signal }) =>
       sdk
         .checkSavedPlace({ placeId: placeId ?? "" }, { signal })
         .then(sdk.unwrapSavedResponse)
         .then((r) => r.listIds),
-    enabled: signedIn && placeId !== null,
+    enabled: typeof owner === "string" && placeId !== null,
     staleTime: 30_000,
   });
 }
 
 export function useCreateList(options: MutationHookOptions = {}) {
   const queryClient = useQueryClient();
+  const owner = useSavedOwner();
   return useMutation({
     ...options,
     mutationFn: (data: sdk.CreateSavedListInput) =>
       sdk.createSavedList(data).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["savedLists"] });
+      void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
     },
   });
 }
 
 export function useImportPlaces(options: MutationHookOptions = {}) {
   const queryClient = useQueryClient();
+  const owner = useSavedOwner();
   return useMutation({
     ...options,
     mutationFn: (data: ImportPlacesInput) =>
       sdk.importSavedPlaces(data).then(sdk.unwrapSavedResponse),
     onSuccess: (result) => {
-      void queryClient.invalidateQueries({ queryKey: ["savedLists"] });
-      void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", result.listId] });
-      void queryClient.invalidateQueries({ queryKey: ["savedCheck"] });
+      void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
+      void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner, result.listId] });
+      void queryClient.invalidateQueries({ queryKey: ["savedCheck", owner] });
     },
   });
 }
 
 export function useUpdateList(options: MutationHookOptions = {}) {
   const queryClient = useQueryClient();
+  const owner = useSavedOwner();
   return useMutation({
     ...options,
     mutationFn: ({ id, ...data }: sdk.UpdateSavedListInput & { id: string }) =>
       sdk.updateSavedList(id, data).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["savedLists"] });
+      void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
     },
   });
 }
 
 export function useDeleteList(options: MutationHookOptions = {}) {
   const queryClient = useQueryClient();
+  const owner = useSavedOwner();
   return useMutation({
     ...options,
     mutationFn: (id: string) => sdk.deleteSavedList(id).then(sdk.unwrapSavedResponse),
     onSuccess: async (_data, id) => {
-      void queryClient.invalidateQueries({ queryKey: ["savedLists"] });
-      queryClient.removeQueries({ queryKey: ["savedListPlaces", id], exact: true });
+      void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
+      queryClient.removeQueries({ queryKey: ["savedListPlaces", owner, id], exact: true });
       // Invalidation can reuse an initial fetch with no cached data. Discard
       // that pre-deletion response before starting the membership refresh.
-      await queryClient.cancelQueries({ queryKey: ["savedCheck"] });
-      void queryClient.invalidateQueries({ queryKey: ["savedCheck"] });
+      await queryClient.cancelQueries({ queryKey: ["savedCheck", owner] });
+      void queryClient.invalidateQueries({ queryKey: ["savedCheck", owner] });
     },
   });
 }
 
 export function useSavePlace(options: MutationHookOptions = {}) {
   const queryClient = useQueryClient();
+  const owner = useSavedOwner();
   return useMutation({
     ...options,
     mutationFn: ({ listId, ...data }: sdk.CreateSavedPlaceInput & { listId: string }) =>
       sdk.createSavedPlace(listId, data).then(sdk.unwrapSavedResponse),
     onSuccess: (_data, vars) => {
-      void queryClient.invalidateQueries({ queryKey: ["savedLists"] });
-      void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", vars.listId] });
-      void queryClient.invalidateQueries({ queryKey: ["savedCheck"] });
+      void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
+      void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner, vars.listId] });
+      void queryClient.invalidateQueries({ queryKey: ["savedCheck", owner] });
     },
   });
 }
 
 export function useRemovePlace(options: MutationHookOptions = {}) {
   const queryClient = useQueryClient();
+  const owner = useSavedOwner();
   return useMutation({
     ...options,
     mutationFn: (id: string) => sdk.deleteSavedPlace(id).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["savedLists"] });
-      void queryClient.invalidateQueries({ queryKey: ["savedListPlaces"] });
-      void queryClient.invalidateQueries({ queryKey: ["savedCheck"] });
+      void queryClient.invalidateQueries({ queryKey: ["savedLists", owner] });
+      void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner] });
+      void queryClient.invalidateQueries({ queryKey: ["savedCheck", owner] });
     },
   });
 }
 
 export function useUpdatePlace(options: MutationHookOptions = {}) {
   const queryClient = useQueryClient();
+  const owner = useSavedOwner();
   return useMutation({
     ...options,
     mutationFn: ({ id, ...data }: sdk.UpdateSavedPlaceInput & { id: string }) =>
       sdk.updateSavedPlace(id, data).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["savedListPlaces"] });
+      void queryClient.invalidateQueries({ queryKey: ["savedListPlaces", owner] });
     },
   });
 }
 
 export function useUpdateLabel(options: MutationHookOptions = {}) {
   const queryClient = useQueryClient();
+  const owner = useSavedOwner();
   return useMutation({
     ...options,
     mutationFn: ({ label, ...data }: sdk.WriteSavedLabelInput & { label: string }) =>
       sdk.writeSavedLabel(label, data).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["labeledPlaces"] });
+      void queryClient.invalidateQueries({ queryKey: ["labeledPlaces", owner] });
     },
   });
 }
 
 export function useDeleteLabel(options: MutationHookOptions = {}) {
   const queryClient = useQueryClient();
+  const owner = useSavedOwner();
   return useMutation({
     ...options,
     mutationFn: (label: string) => sdk.deleteSavedLabel(label).then(sdk.unwrapSavedResponse),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["labeledPlaces"] });
+      void queryClient.invalidateQueries({ queryKey: ["labeledPlaces", owner] });
     },
   });
 }
@@ -204,7 +215,10 @@ export function useCarSavedPlaces(enabled = false) {
       queryClient.getQueryCache().subscribe((event) => {
         if (event.type !== "updated" || event.action.type !== "invalidate") return;
         if (!enabled) return;
-        if (["savedLists", "savedListPlaces"].includes(String(event.query.queryKey[0]))) {
+        if (
+          event.query.queryKey[1] === account &&
+          ["savedLists", "savedListPlaces"].includes(String(event.query.queryKey[0]))
+        ) {
           void queryClient.invalidateQueries({ queryKey: ["carSavedPlaces", account] });
         }
       }),

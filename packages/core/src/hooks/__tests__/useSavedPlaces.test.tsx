@@ -65,9 +65,9 @@ describe("saved query acquisition", () => {
     });
     const client = createTestQueryClient();
     for (const key of [
-      ["savedLists"],
-      ["savedListPlaces", "0193e4a0-0000-7000-8000-000000000001"],
-      ["savedCheck", "p1"],
+      ["savedLists", "u1"],
+      ["savedListPlaces", "u1", "0193e4a0-0000-7000-8000-000000000001"],
+      ["savedCheck", "u1", "p1"],
     ])
       client.setQueryData(key, []);
     const { result, unmount } = renderHook(() => useImportPlaces(), {
@@ -80,9 +80,9 @@ describe("saved query acquisition", () => {
       });
       expect(wire).toEqual(payload);
       for (const key of [
-        ["savedLists"],
-        ["savedListPlaces", "0193e4a0-0000-7000-8000-000000000001"],
-        ["savedCheck", "p1"],
+        ["savedLists", "u1"],
+        ["savedListPlaces", "u1", "0193e4a0-0000-7000-8000-000000000001"],
+        ["savedCheck", "u1", "p1"],
       ])
         expect(client.getQueryState(key)?.isInvalidated).toBe(true);
     } finally {
@@ -144,13 +144,13 @@ describe("saved query acquisition", () => {
         throw new Error("Unexpected saved request");
       });
       const client = createTestQueryClient();
-      client.setQueryDefaults(["savedListPlaces"], { gcTime: Infinity });
+      client.setQueryDefaults(["savedListPlaces", "u1"], { gcTime: Infinity });
       client.setQueryData(
-        ["savedListPlaces", "0193e4a0-0000-7000-8000-000000000001"],
+        ["savedListPlaces", "u1", "0193e4a0-0000-7000-8000-000000000001"],
         [{ id: "deleted-place" }],
       );
       client.setQueryData(
-        ["savedListPlaces", "0193e4a0-0000-7000-8000-000000000002"],
+        ["savedListPlaces", "u1", "0193e4a0-0000-7000-8000-000000000002"],
         [{ id: "retained-place" }],
       );
       const { result, unmount } = renderHook(
@@ -172,10 +172,10 @@ describe("saved query acquisition", () => {
         );
         await waitFor(() => expect(result.current.membership.data).toEqual(remaining));
         expect(
-          client.getQueryData(["savedListPlaces", "0193e4a0-0000-7000-8000-000000000001"]),
+          client.getQueryData(["savedListPlaces", "u1", "0193e4a0-0000-7000-8000-000000000001"]),
         ).toBeUndefined();
         expect(
-          client.getQueryData(["savedListPlaces", "0193e4a0-0000-7000-8000-000000000002"]),
+          client.getQueryData(["savedListPlaces", "u1", "0193e4a0-0000-7000-8000-000000000002"]),
         ).toEqual([{ id: "retained-place" }]);
       } finally {
         unmount();
@@ -281,7 +281,7 @@ describe("saved query acquisition", () => {
     });
     try {
       await waitFor(() => expect(result.current.isError).toBe(true));
-      expect(client.getQueryData(["savedLists"])).toBeUndefined();
+      expect(client.getQueryData(["savedLists", "u1"])).toBeUndefined();
     } finally {
       unmount();
       client.clear();
