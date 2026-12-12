@@ -170,13 +170,18 @@ events in its SQLite database until termination or expiry.
 
 Personal Timeline reads and connection changes send the expected account ID.
 The API refuses a request if the session now belongs to another account.
-Opening a saved label keeps the place and its camera position out of automatic
-map links while selected. Changing sessions clears that selection, its search
-text and place details. Deliberate share links remain available.
+Saved labels behave like other places. A link can include the name, coordinates
+and map view, including when shared. Before a new session takes over, the app
+clears the selection, search, place details, directions and remembered view,
+and replaces the current map URL. This also applies when the server confirms
+sign-out after an offline session. Earlier browser history entries remain.
 
-Account deletion asks the active worker to disable recent map storage and drain
-pending writes. A failed worker acknowledgement or an aborted IndexedDB clear
-counts as incomplete device cleanup even when server deletion succeeded.
+Account deletion revokes pending saved-place writes across tabs. It asks the
+active worker to disable recent map storage and drain pending writes. Without
+an active worker the page deletes the recent URL expiration records directly.
+A failed worker acknowledgement or an aborted IndexedDB clear counts as
+incomplete device cleanup. The warning can appear after sign-out even when
+server deletion succeeded.
 
 Even public map tiles can reveal a user's area of interest when observed or
 recovered together. Cache policy must therefore be based on data flow, not just

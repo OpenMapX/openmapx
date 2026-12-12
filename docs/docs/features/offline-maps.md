@@ -61,9 +61,12 @@ resume later. When a service worker is active, clearing waits up to 30 seconds
 for it to finish outstanding writes and confirm deletion of responses and
 their URL expiration records. If an older worker
 doesn't respond, close all OpenMapX tabs, reopen the app and clear again.
-If the browser blocks worker registration, you can still change the setting
-and clear local storage for recent map data. Removing an offline area is a
-separate action.
+Without an active worker, the page clears recent map data and URL expiration
+records directly. Removing an offline area is a separate action.
+
+Deleting your account also cancels pending saves of offline labels and lists
+in other tabs. If device cleanup fails, the app shows a warning even if you
+have already signed out.
 
 ### Use several areas {/* #rendering-one-or-many-areas */}
 
