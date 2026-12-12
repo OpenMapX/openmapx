@@ -331,10 +331,12 @@ dbDescribe("extension name claims on migrated PostgreSQL", () => {
     expect(payload.serviceConfigs.map((entry) => entry.serviceId)).not.toContain("gone-service");
   });
 
-  it("leaves out an orphan row that no extension owns instead of refusing the apply", async () => {
+  it("leaves out a readable orphan row but refuses one it cannot read", async () => {
+    // The fixture's ciphertext does not decrypt: an unreadable row stays strict.
     await insertServiceSecret("gone-service", "TOKEN", { ownerExtensionId: null });
-    const withSecret = await configurationInput.buildConfigurationInput();
-    expect(JSON.stringify(withSecret)).not.toContain("gone-service");
+    await expect(configurationInput.buildConfigurationInput()).rejects.toThrow(
+      "Configuration acquisition unavailable",
+    );
     await fixture.sql`DELETE FROM service_secret`;
     await fixture.db.insert(schema.serviceConfig).values({ serviceId: "gone-service", config: {} });
     const withConfig = await configurationInput.buildConfigurationInput();
