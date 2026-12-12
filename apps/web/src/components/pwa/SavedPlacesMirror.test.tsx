@@ -15,6 +15,9 @@ const signedInU1 = (): SessionState => ({
   error: null,
 });
 const auth = vi.hoisted(() => ({ current: null as unknown }));
+vi.mock("../../../../../packages/core/src/auth/useSession", () => ({
+  useSession: () => auth.current,
+}));
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   useSession: () => auth.current,
@@ -462,9 +465,6 @@ describe("saved-data ownership across sessions", () => {
   });
 });
 
-vi.mock("../../../../../packages/core/src/auth/useSession", () => ({
-  useSession: () => auth.current,
-}));
 it.each([true, false])(
   "isolates the mounted label observer on account change (pending %s)",
   async (pending) => {

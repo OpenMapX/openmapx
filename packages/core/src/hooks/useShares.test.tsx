@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -166,5 +166,3 @@ it("refuses offline share changes without pausing", async () => {
     onlineManager.setOnline(true);
   }
 });
-
-import { onlineManager } from "@tanstack/react-query";
