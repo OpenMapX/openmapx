@@ -1,5 +1,14 @@
 # OpenMapX coding-agent instructions
 
+## Documentation
+
+Before editing documentation or changing how people use, operate or extend OpenMapX, read [Write and check documentation](docs/docs/developer/documentation.md).
+
+- Find the reader's task. Update the existing guide, remove obsolete steps and link to it from other pages. Add a page, sidebar entry or README section only for a distinct reader need.
+- Describe current supported behavior in plain language. Use the names people see in the product and keep Markdown paragraphs unwrapped. Keep implementation history, milestone dates and test results out of instructions.
+- Link to advanced reference material from introductory guides. Use manifests, schemas and generated references for facts they already cover. When integration metadata or disclosures change, run `pnpm -C docs directory` and review the generated diff.
+- Preserve security, privacy, attribution, licensing and recovery guidance when simplifying. Verify instructions against the implementation, keep incoming links working and inspect the rendered result.
+
 ## Integration changes
 
 Read the [integration system](docs/docs/developer/integration-system.md) for host,
