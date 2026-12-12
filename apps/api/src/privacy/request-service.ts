@@ -216,7 +216,7 @@ export class PrivacyRequestService {
         request.legacyLinkDigest !==
           createHash("sha256").update(`${request.id}:${locator}`).digest("hex"))
     )
-      throw new PrivacyRequestError("SUBJECT_LOCATOR_UNREADABLE", 503);
+      throw new PrivacyRequestError("SUBJECT_LOCATOR_CONFLICT", 409);
     return locator;
   }
 
@@ -874,7 +874,7 @@ export class PrivacyRequestService {
       timeZone: input.timeZone,
     });
     if (this.subjectUserId(request) !== input.userId)
-      throw new PrivacyRequestError("SUBJECT_LOCATOR_UNREADABLE", 503);
+      throw new PrivacyRequestError("SUBJECT_LOCATOR_CONFLICT", 409);
     if (!acceptsSelfServiceExport(request.status))
       throw new PrivacyRequestError("REQUEST_NOT_ACTIVE", 409);
     if (request.status !== "in_progress") {

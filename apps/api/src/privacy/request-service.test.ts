@@ -74,7 +74,8 @@ it("blocks a conflicting assisted locator without blocking matching or email lin
     legacyLinkDigest: null,
   };
   const service = new PrivacyRequestService();
-  expect(() => service.subjectUserId(row)).toThrow("SUBJECT_LOCATOR_UNREADABLE");
+  const conflict = expect.objectContaining({ code: "SUBJECT_LOCATOR_CONFLICT", statusCode: 409 });
+  expect(() => service.subjectUserId(row)).toThrow(conflict);
   expect(service.subjectUserId({ ...row, userId: "B" })).toBe("B");
   expect(service.subjectUserId({ ...row, locatorType: "email" })).toBe("A");
   expect(service.subjectUserId({ ...row, userId: null })).toBe("B");
@@ -83,7 +84,7 @@ it("blocks a conflicting assisted locator without blocking matching or email lin
   expect(service.subjectUserId({ ...row, userId: null, legacyLinkDigest })).toBe("B");
   expect(() =>
     service.subjectUserId({ ...row, userId: null, legacyLinkDigest: "mismatch" }),
-  ).toThrow("SUBJECT_LOCATOR_UNREADABLE");
+  ).toThrow(conflict);
 });
 
 it("keeps the case active when a task appears before the completion lock", async () => {
@@ -111,4 +112,21 @@ it("blocks refused deliveries while allowing completed cases with a complete arc
     code: "REQUEST_NOT_ACTIVE",
   });
   await expect(service.assertExportDelivery(locked.db as never, "case")).resolves.toBeUndefined();
+});
+
+it("refuses a self-service export when the resolved account differs from the session", async () => {
+  const database = createDbMock();
+  database.queueSelect([
+    { id: "case", userId: "other", locatorType: "email", status: "in_progress" },
+  ]);
+  const service = new PrivacyRequestService({ database: database.db as never });
+  await expect(
+    service.beginSelfServiceExport({
+      userId: "subject",
+      sessionId: "session",
+      kind: "access",
+      locale: "en",
+      timeZone: "UTC",
+    }),
+  ).rejects.toMatchObject({ code: "SUBJECT_LOCATOR_CONFLICT", statusCode: 409 });
 });

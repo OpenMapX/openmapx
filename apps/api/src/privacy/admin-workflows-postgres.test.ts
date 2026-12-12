@@ -760,7 +760,20 @@ suite("privacy case administration on PostgreSQL", () => {
     }
   });
 
-  it("reports an unreadable locator as a failure, not as an unknown subject", async () => {
+  it.each([
+    {
+      code: "SUBJECT_LOCATOR_UNREADABLE",
+      reason: "subject-locator-unreadable",
+      statusCode: 503,
+      error: "Service Unavailable",
+    },
+    {
+      code: "SUBJECT_LOCATOR_CONFLICT",
+      reason: "subject-locator-conflict",
+      statusCode: 409,
+      error: "Conflict",
+    },
+  ])("blocks administrator delivery with $code", async ({ code, reason, statusCode, error }) => {
     const subjectId = `locator-subject-${randomUUID()}`;
     const created = await service().create({
       channel: "post",
@@ -777,11 +790,21 @@ suite("privacy case administration on PostgreSQL", () => {
       actorId: ACTOR,
       idempotencyKey: `verify-${created.id}`,
     });
-    // The secrets key changed since the locator was stored.
-    vi.stubEnv("OPENMAPX_SECRETS_KEY", Buffer.alloc(32, 10).toString("base64url"));
+    if (code === "SUBJECT_LOCATOR_CONFLICT") {
+      const linked = randomUUID();
+      await fixture.db
+        .insert(user)
+        .values({ id: linked, name: "Linked", email: `${linked}@example.test` });
+      await fixture.db
+        .update(dataSubjectRequest)
+        .set({ userId: linked })
+        .where(eq(dataSubjectRequest.id, created.id));
+    } else {
+      vi.stubEnv("OPENMAPX_SECRETS_KEY", Buffer.alloc(32, 10).toString("base64url"));
+    }
     const row = await service().getById(created.id);
     expect(() => service().subjectUserId(row)).toThrow(
-      expect.objectContaining({ code: "SUBJECT_LOCATOR_UNREADABLE", statusCode: 503 }),
+      expect.objectContaining({ code, statusCode }),
     );
     const server = await app();
     try {
@@ -792,7 +815,7 @@ suite("privacy case administration on PostgreSQL", () => {
       expect(detail.statusCode).toBe(200);
       expect(detail.json().capabilities).toMatchObject({
         export: false,
-        reasons: { export: "subject-locator-unreadable" },
+        reasons: { export: reason },
       });
       const exported = await server.inject({
         method: "POST",
@@ -800,10 +823,10 @@ suite("privacy case administration on PostgreSQL", () => {
         headers: await exportProof(created.id),
         payload: {},
       });
-      expect(exported.statusCode).toBe(503);
+      expect(exported.statusCode).toBe(statusCode);
       expect(exported.json()).toEqual({
-        error: "Service Unavailable",
-        code: "SUBJECT_LOCATOR_UNREADABLE",
+        error,
+        code,
       });
     } finally {
       await server.close();
