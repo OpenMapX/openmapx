@@ -20,79 +20,18 @@ import { isSourceId } from "../source-id";
 import { useWildfireStore } from "../store";
 import type { NoaaSmokeProperties, WildfireFeatureCollection } from "../types";
 import { type FillPaint, type LinePaint, usePolygonLayerLifecycle } from "./polygon-layer";
+import {
+  isCanonicalIsoUtcTimestamp,
+  isOptionalCanonicalIsoUtcTimestamp,
+  isPolygonGeometry,
+  isRecord,
+} from "./wildfire-geometry";
 
 export const NOAA_SMOKE_SOURCE = "openmapx-wildfires-noaa-smoke-source";
 export const NOAA_SMOKE_FILL = "openmapx-wildfires-noaa-smoke-fill";
 export const NOAA_SMOKE_LINE = "openmapx-wildfires-noaa-smoke-line";
 
 const REFRESH_MS = 600_000;
-const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
-
-type UnknownRecord = Record<string, unknown>;
-
-function isRecord(value: unknown): value is UnknownRecord {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isCanonicalTimestamp(value: unknown): value is string {
-  if (typeof value !== "string" || !TIMESTAMP.test(value)) return false;
-  const milliseconds = Date.parse(value);
-  return Number.isFinite(milliseconds) && new Date(milliseconds).toISOString() === value;
-}
-
-function isOptionalTimestamp(value: unknown): boolean {
-  return value === undefined || isCanonicalTimestamp(value);
-}
-
-function isPosition(value: unknown): value is GeoJSON.Position {
-  if (!Array.isArray(value) || value.length < 2 || !value.every(Number.isFinite)) return false;
-  const [longitude, latitude] = value;
-  return (
-    typeof longitude === "number" &&
-    longitude >= -180 &&
-    longitude <= 180 &&
-    typeof latitude === "number" &&
-    latitude >= -90 &&
-    latitude <= 90
-  );
-}
-
-/** Whether two positions are present and equal; an absent one equals nothing. */
-function positionsEqual(
-  first: GeoJSON.Position | undefined,
-  last: GeoJSON.Position | undefined,
-): boolean {
-  return (
-    first !== undefined &&
-    last !== undefined &&
-    first.length === last.length &&
-    first.every((coordinate, index) => coordinate === last[index])
-  );
-}
-
-function isRing(value: unknown): value is GeoJSON.Position[] {
-  return (
-    Array.isArray(value) &&
-    value.length >= 4 &&
-    value.every(isPosition) &&
-    positionsEqual(value[0], value.at(-1))
-  );
-}
-
-function isPolygonCoordinates(value: unknown): value is GeoJSON.Position[][] {
-  return Array.isArray(value) && value.length > 0 && value.every(isRing);
-}
-
-function isSmokeGeometry(value: unknown): value is GeoJSON.Polygon | GeoJSON.MultiPolygon {
-  if (!isRecord(value)) return false;
-  if (value.type === "Polygon") return isPolygonCoordinates(value.coordinates);
-  return (
-    value.type === "MultiPolygon" &&
-    Array.isArray(value.coordinates) &&
-    value.coordinates.length > 0 &&
-    value.coordinates.every(isPolygonCoordinates)
-  );
-}
 
 function isNoaaSmokeProperties(value: unknown): value is NoaaSmokeProperties {
   if (!isRecord(value)) return false;
@@ -104,8 +43,8 @@ function isNoaaSmokeProperties(value: unknown): value is NoaaSmokeProperties {
     isSourceId(value.provider) &&
     (value.density === "light" || value.density === "medium" || value.density === "heavy") &&
     (value.satellite === undefined || typeof value.satellite === "string") &&
-    isOptionalTimestamp(value.startedAt) &&
-    isOptionalTimestamp(value.endedAt)
+    isOptionalCanonicalIsoUtcTimestamp(value.startedAt) &&
+    isOptionalCanonicalIsoUtcTimestamp(value.endedAt)
   );
 }
 
@@ -113,7 +52,7 @@ function isNoaaSmokeFeature(value: unknown): boolean {
   if (!isRecord(value) || value.type !== "Feature" || !isNoaaSmokeProperties(value.properties)) {
     return false;
   }
-  return value.id === value.properties.id && isSmokeGeometry(value.geometry);
+  return value.id === value.properties.id && isPolygonGeometry(value.geometry);
 }
 
 /** Validates the full cached NOAA provider contract before data reaches MapLibre. */
@@ -122,7 +61,7 @@ export function isNoaaSmokeFeatureCollection(value: unknown): value is WildfireF
   return (
     value.type === "FeatureCollection" &&
     value.source === "noaa-hms" &&
-    isCanonicalTimestamp(value.fetchedAt) &&
+    isCanonicalIsoUtcTimestamp(value.fetchedAt) &&
     typeof value.stale === "boolean" &&
     typeof value.truncated === "boolean" &&
     Array.isArray(value.sources) &&

@@ -109,3 +109,34 @@ describe("isViewportWildfireFeatureCollection timestamps", () => {
     expect(isViewportWildfireFeatureCollection(value, "effis")).toBe(false);
   });
 });
+
+it.each(["nifc", "effis"] as const)("checks closed, finite geographic rings for %s", (source) => {
+  const sample = collection(source, source === "nifc" ? NIFC_PROPERTIES : EFFIS_PROPERTIES);
+  const accepts = (coordinates: number[][][]) =>
+    isViewportWildfireFeatureCollection(
+      {
+        ...sample,
+        features: sample.features.map((feature) => ({
+          ...feature,
+          geometry: { type: "MultiPolygon", coordinates: [coordinates] },
+        })),
+      },
+      source,
+    );
+  const closed = [
+    [180, 89, 1],
+    [-179, 89, 1],
+    [-179, 90, 1],
+    [180, 89, 1],
+  ];
+  expect(accepts([closed])).toBe(true);
+  expect(accepts([])).toBe(false);
+  for (const replacement of [
+    [181, 89, 1],
+    [-179, 91, 1],
+    [-179, 90, Infinity],
+  ]) {
+    expect(accepts([closed.map((p, i) => (i === 1 ? replacement : p))])).toBe(false);
+  }
+  expect(accepts([closed.map((p, i) => (i === 3 ? [180, 89, 2] : p))])).toBe(false);
+});
