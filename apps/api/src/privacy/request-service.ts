@@ -924,6 +924,18 @@ export class PrivacyRequestService {
     return this.recordExportEvent(request, "export_started", { kind: "admin", id: actorId });
   }
 
+  /** A case may complete while collection runs. Only refusal stops delivery. */
+  async assertExportDelivery(tx: Transaction, requestId: string): Promise<void> {
+    const [current] = await tx
+      .select({ status: dataSubjectRequest.status })
+      .from(dataSubjectRequest)
+      .where(eq(dataSubjectRequest.id, requestId))
+      .for("update")
+      .limit(1);
+    if (!current) throw new PrivacyRequestError("REQUEST_NOT_FOUND", 404);
+    if (current.status === "refused") throw new PrivacyRequestError("REQUEST_NOT_ACTIVE", 409);
+  }
+
   /**
    * Record that every byte of an export reached the client. A self-service
    * request completes when no operator-held source is still open; otherwise

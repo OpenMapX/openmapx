@@ -98,3 +98,14 @@ it("keeps the case active when a task appears before the completion lock", async
     version: 2,
   });
 });
+
+it("blocks refused deliveries while allowing completed cases with a complete archive", async () => {
+  const locked = createDbMock();
+  const service = new PrivacyRequestService();
+  locked.queueSelect([{ status: "refused" }]);
+  locked.queueSelect([{ status: "completed" }]);
+  await expect(service.assertExportDelivery(locked.db as never, "case")).rejects.toMatchObject({
+    code: "REQUEST_NOT_ACTIVE",
+  });
+  await expect(service.assertExportDelivery(locked.db as never, "case")).resolves.toBeUndefined();
+});

@@ -10,6 +10,7 @@ import Fastify from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminActionReauthentication } from "../account/admin-reauthentication";
 import {
+  adminActionReauthentication,
   dataSubjectRequest,
   dataSubjectRequestEvent,
   dataSubjectRequestTask,
@@ -629,6 +630,56 @@ suite("privacy case administration on PostgreSQL", () => {
       cookie: `__Host-openmapx-admin-reauth=${ceremony.nonce.toString("base64url")}`,
     };
   }
+
+  it("leaves the proof unspent when a complete export is refused during collection", async () => {
+    const row = await caseIn("in_progress");
+    await fixture.db
+      .update(dataSubjectRequest)
+      .set({ userId: ACTOR })
+      .where(eq(dataSubjectRequest.id, row.id));
+    const headers = await exportProof(row.id);
+    const server = await app();
+    const dispose = vi.fn(async () => {});
+    const prepare = vi
+      .spyOn(await import("./subject-export"), "prepareSubjectExport")
+      .mockImplementationOnce(async () => {
+        await service().recordDecision({
+          requestId: row.id,
+          version: row.version,
+          decision: "refused",
+          reasonCode: "identity-not-confirmed",
+          actorId: ACTOR,
+          idempotencyKey: `refuse-${row.id}`,
+        });
+        return {
+          filename: "test.zip",
+          extensionsLeftOut: [],
+          dispose,
+          write: async (sink) => {
+            sink.end("PK");
+          },
+        };
+      });
+    try {
+      const response = await server.inject({
+        method: "POST",
+        url: `/api/privacy/admin/requests/${row.id}/export`,
+        headers,
+        payload: {},
+      });
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toMatchObject({ code: "REQUEST_NOT_ACTIVE" });
+      expect(dispose).toHaveBeenCalledOnce();
+      const [proof] = await fixture.db
+        .select()
+        .from(adminActionReauthentication)
+        .where(eq(adminActionReauthentication.id, headers["x-admin-reauth-proof"]));
+      expect(proof?.consumedAt).toBeNull();
+    } finally {
+      prepare.mockRestore();
+      await server.close();
+    }
+  });
 
   it("offers the administrator export only for assisted requests", async () => {
     const subjectId = `self-service-subject-${randomUUID()}`;

@@ -351,7 +351,10 @@ export const privacyAdminRoute: FastifyPluginAsync<PrivacyAdminRouteOptions> = a
           recordExtensionsLeftOut: (leftOut) => service.recordExtensionsLeftOut(row.id, leftOut),
           ...(options.exportSources ?? {}),
         });
-        await database.transaction((tx) => new AdminActionReauthentication(tx).consume(proof, tx));
+        await database.transaction(async (tx) => {
+          await service.assertExportDelivery(tx, row.id);
+          await new AdminActionReauthentication(tx).consume(proof, tx);
+        });
       } catch (error) {
         await prepared?.dispose();
         if (started)
