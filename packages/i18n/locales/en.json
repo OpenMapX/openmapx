@@ -5878,6 +5878,8 @@
       "job-failed": "{typeLabel} failed",
       "job-recovery-required": "A job needs recovery: {typeLabel}",
       "integration-unhealthy": "Integration {integrationId} is unreachable",
+      "integration-load-failed": "Integration {integrationId} failed to load",
+      "geocoding-empty": "No selected geocoding provider is available",
       "integration-task-failing": "Task {task} of {integrationId} keeps failing",
       "tls-certificate-expiring": "The TLS certificate expires in {days, plural, one {# day} other {# days}}",
       "tls-certificate-expired": "The TLS certificate has expired",

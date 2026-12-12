@@ -157,6 +157,8 @@ export const OPERATIONS_ITEM_TEXT = {
   "integration-load-failed": ({ integrationId }: { integrationId: string }): OperationsItemText => {
     const id = safeHrefValue(integrationId);
     return {
+      code: "integration-load-failed",
+      params: { integrationId },
       title: `Integration ${integrationId} failed to load`,
       action: {
         label: "Open integration",
@@ -165,6 +167,8 @@ export const OPERATIONS_ITEM_TEXT = {
     };
   },
   "geocoding-empty": (): OperationsItemText => ({
+    code: "geocoding-empty",
+    params: {},
     title: "No selected geocoding provider is available",
     action: { label: "Open geocoding", href: "/admin/integrations/geocoding" },
   }),

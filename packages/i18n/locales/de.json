@@ -5878,6 +5878,8 @@
       "job-failed": "{typeLabel} ist fehlgeschlagen",
       "job-recovery-required": "Ein Auftrag muss wiederhergestellt werden: {typeLabel}",
       "integration-unhealthy": "Integration {integrationId} ist nicht erreichbar",
+      "integration-load-failed": "Integration {integrationId} konnte nicht geladen werden",
+      "geocoding-empty": "Kein ausgewählter Geocoding-Anbieter ist verfügbar",
       "integration-task-failing": "Aufgabe {task} von {integrationId} schlägt wiederholt fehl",
       "tls-certificate-expiring": "Das TLS-Zertifikat läuft in {days, plural, one {# Tag} other {# Tagen}} ab",
       "tls-certificate-expired": "Das TLS-Zertifikat ist abgelaufen",
