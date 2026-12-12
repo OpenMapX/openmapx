@@ -351,6 +351,7 @@ describe("the recovery kit", () => {
         integrationConfigs: [],
         serviceSecrets: [{ serviceId: "ingest", values: { SECRETS_KEY: "generated-value" } }],
         transitCredentialsRevision: "c".repeat(64),
+        osmQueryPrimaryEngine: "overpass",
       },
     });
     const out = join(tmp, "recovery-kit.tar");
@@ -364,6 +365,7 @@ describe("the recovery kit", () => {
       integrationConfigs: [],
       serviceSecrets: [{ serviceId: "ingest", values: { SECRETS_KEY: "generated-value" } }],
       transitCredentialsRevision: "c".repeat(64),
+      osmQueryPrimaryEngine: "overpass",
     });
   });
 

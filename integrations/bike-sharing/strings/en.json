@@ -111,6 +111,16 @@
     "stationArea": "Station area"
   },
   "dataSources": {
+    "overpass": {
+      "purpose": "Matching bike-sharing stations to nearby OpenStreetMap features. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
+      "dataSent": "Overpass QL queries for bike-sharing stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (bicycle_rental). Sent from the OpenMapX server without any user identifier.",
+      "dataReceived": "Nearby OSM nodes and ways with tags and coordinates or centre points."
+    },
+    "overpass-kumi": {
+      "purpose": "Matching bike-sharing stations to nearby OpenStreetMap features. If overpass-api.de is unavailable or rate-limits a request, OpenMapX may switch to Kumi Systems. The operator can also configure this service directly. Used when the operator allows the public Overpass API (the default) and no self-hosted OSM query engine is enabled or can answer.",
+      "dataSent": "Overpass QL queries for bike-sharing stations with a bounding box around the selected location (±0.002° latitude and longitude) and OSM amenity filters (bicycle_rental). Sent from the OpenMapX server without any user identifier.",
+      "dataReceived": "Nearby OSM nodes and ways with tags and coordinates or centre points."
+    },
     "citybikes": {
       "purpose": "Bike-sharing network and station data worldwide",
       "dataSent": "No user data (network index with fields filter); per-network station data by network URL",

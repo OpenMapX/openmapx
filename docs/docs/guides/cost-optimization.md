@@ -120,8 +120,8 @@ preparation to a larger machine. Use the same OpenMapX revision and matching
 runtime image pins, stop consumers, and import a checksummed bundle. See
 [Building on another host](../install/preparing-data.md#building-on-another-host).
 MOTIS is built in place by the transit sync for now, so size the server for its
-import; exporting a managed MOTIS candidate is planned. Valhalla, Nominatim, and
-Overpass have no supported bundle path here.
+import; exporting a managed MOTIS candidate is planned. Valhalla, Nominatim,
+Overpass and regol-server have no supported bundle path here.
 
 Do not budget swap as additional usable container memory. Runtime limits and
 Docker memory/swap configuration can still kill a build; heavy swapping can also

@@ -1,14 +1,17 @@
+import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
 import { nth } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let mockFetch: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  setOsmQueryEngineState({ engines: [], selectionVerified: true, allowPublicOverpass: true });
   mockFetch = vi.fn();
   vi.stubGlobal("fetch", mockFetch);
 });
 
 afterEach(() => {
+  setOsmQueryEngineState(null);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -165,5 +168,5 @@ it("preserves the actual Overpass response supplier on converted transit stops",
   );
   const { getStops } = await loadModule();
   const stops = await getStops([7, 49, 9, 51]);
-  expect(nth(stops, 0).contributors?.map((receipt) => receipt.sourceId)).toContain("openstreetmap");
+  expect(nth(stops, 0).contributors?.map((receipt) => receipt.sourceId)).toEqual(["overpass"]);
 });

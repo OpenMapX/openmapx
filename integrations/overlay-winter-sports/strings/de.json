@@ -6,6 +6,16 @@
       "purpose": "Skipisten-Overlay-Kacheln und interaktive Pisten-/Lift-Vektordaten",
       "dataSent": "Kachelkoordinaten (z/x/y)",
       "dataReceived": "PNG-Pisten-Overlay-Kacheln; OSM-Pisten-/Lift-Features mit Schwierigkeit, Präparierung, Beschneiung, Kapazität"
+    },
+    "overpass": {
+      "purpose": "Skipisten, Lifte und Skigebiete im sichtbaren Kartenausschnitt. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
+      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des sichtbaren Kartenausschnitts. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
+      "dataReceived": "OSM-Pisten- und Liftwege und -Relationen mit Tags (Schwierigkeit, Präparierung, Lifttyp) und Geometrie"
+    },
+    "overpass-kumi": {
+      "purpose": "Overpass-Mirror (Kumi Systems e.U., Österreich) für die Pisten- und Liftdaten. Bei einer Störung oder einem Anfragelimit von overpass-api.de kann OpenMapX auf Kumi Systems ausweichen. Der Betreiber kann diesen Dienst auch direkt konfigurieren. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
+      "dataSent": "Die Overpass-QL-Abfrage mit dem Begrenzungsrahmen des sichtbaren Kartenausschnitts. Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
+      "dataReceived": "OSM-Pisten- und Liftwege und -Relationen mit Tags (Schwierigkeit, Präparierung, Lifttyp) und Geometrie"
     }
   }
 }

@@ -8,6 +8,10 @@ import type {
   TransitStopArea,
   TransitStopAreaShape,
 } from "@openmapx/mobility-core/transit";
+import {
+  isRailMode as isRail,
+  buildStopAreaQuery as stopAreaOverpassQuery,
+} from "./stop-area-query.js";
 
 /**
  * Where a stop physically is, for deciding that a navigating rider reached it.
@@ -38,7 +42,6 @@ export interface StopAreaQuery {
   mode: string;
 }
 
-const RAIL_MODES = new Set(["rail", "subway", "monorail", "funicular"]);
 const MODES = new Set([
   "bus",
   "rail",
@@ -51,8 +54,6 @@ const MODES = new Set([
   "monorail",
 ]);
 
-/** Search radius around the stop: a station's platforms spread much further than a bus stop's. */
-const SEARCH_RADIUS_METERS = { local: 150, rail: 300 } as const;
 /** How far the nearest platform may be from the stop's point and still be its platform. */
 const NEAREST_PLATFORM_METERS = { local: 25, rail: 40 } as const;
 const BUFFER = {
@@ -67,8 +68,6 @@ const BUFFER = {
 /** A stop place wider than this is a mapping error, not a station. */
 const MAX_STATION_SPAN_METERS = 1500;
 const MIN_NAME_SIMILARITY = 0.6;
-
-const isRail = (mode: string) => RAIL_MODES.has(mode);
 
 /** Validates the lookup's query; null when it cannot describe a stop. */
 export function parseStopAreaQuery(
@@ -129,23 +128,7 @@ export function ifoptOf(stopId: string): IfoptId | null {
   };
 }
 
-/** One query: transit features near the stop, their stop places, and those places' members. */
-export function stopAreaOverpassQuery(query: StopAreaQuery): string {
-  const radius = isRail(query.mode) ? SEARCH_RADIUS_METERS.rail : SEARCH_RADIUS_METERS.local;
-  const around = `around:${radius},${query.lat},${query.lng}`;
-  return `[out:json][timeout:20];
-(
-  nwr(${around})["public_transport"~"^(platform|stop_position|station)$"];
-  nwr(${around})["railway"~"^(platform|station|halt|tram_stop|stop)$"];
-  nwr(${around})["highway"~"^(bus_stop|platform)$"];
-  nwr(${around})["amenity"="bus_station"];
-)->.near;
-(rel(bn.near)["public_transport"="stop_area"];rel(bw.near)["public_transport"="stop_area"];rel(br.near)["public_transport"="stop_area"];)->.areas;
-(node(r.areas);way(r.areas);rel(r.areas);)->.members;
-.areas out body;
-(.near; .members;);
-out body geom;`;
-}
+export { buildStopAreaQuery as stopAreaOverpassQuery } from "./stop-area-query.js";
 
 interface GeometryPoint {
   lat: number;
@@ -525,15 +508,19 @@ export async function resolveStopArea(
 ): Promise<ResolvedStopArea> {
   let complete = true;
   let osm: TransitStopArea | null = null;
+  // The instance that answered: a public one under its own source, a
+  // self-hosted engine as OpenStreetMap.
+  let osmAttributions: Attribution[] = [OSM_ATTRIBUTION];
   try {
     const answer = await sources.overpass(stopAreaOverpassQuery(query));
     if (isOverpassRuntimeLimit(answer.remark)) complete = false;
     osm = deriveStopAreaFromOsm(query, answer);
+    if (answer.contributors) osmAttributions = [...answer.contributors];
   } catch {
     complete = false;
   }
   if (osm && osm.station.length > 0) {
-    return { area: osm, attributions: [OSM_ATTRIBUTION], complete };
+    return { area: osm, attributions: osmAttributions, complete };
   }
 
   let feed: TransitStopArea | null = null;
@@ -549,10 +536,10 @@ export async function resolveStopArea(
   if (osm && feed) {
     return {
       area: { ...osm, station: feed.station },
-      attributions: [OSM_ATTRIBUTION, ...feedAttributions],
+      attributions: [...osmAttributions, ...feedAttributions],
       complete,
     };
   }
-  if (osm) return { area: osm, attributions: [OSM_ATTRIBUTION], complete };
+  if (osm) return { area: osm, attributions: osmAttributions, complete };
   return { area: feed, attributions: feed ? feedAttributions : [], complete };
 }

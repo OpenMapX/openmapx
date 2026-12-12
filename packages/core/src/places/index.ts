@@ -27,20 +27,13 @@ export { isFoodPlace, resolveOsmMenuUrl } from "./foodPlace";
 export { isLodging } from "./lodgingPlace";
 export { matchesAnyOperator, normalizeOperator, operatorKeyMatches } from "./normalize-operator";
 export {
-  buildNodeMap,
-  buildWayMap,
   isOverpassRuntimeLimit,
   OverpassRateLimitError,
   OverpassTimeoutError,
   OverpassUnavailableError,
   overpassQuery,
   overpassQuerySafe,
-  reconstructLineString,
-  reconstructMultiLineString,
-  reconstructMultiPolygon,
-  reconstructPolygon,
-  setOverpassContributorResolver,
-  setOverpassUrl,
+  setOverpassFallbackReporter,
 } from "./overpass";
 export type {
   LineStringGeometry,

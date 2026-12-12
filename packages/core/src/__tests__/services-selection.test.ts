@@ -73,6 +73,7 @@ describe("service selection helpers", () => {
     expect(env).toEqual({
       EXISTING: "1",
       OPENMAPX_APPLIED_SERVICES: "api,osrm,valhalla",
+      OPENMAPX_OSM_QUERY_ENGINES: "",
       // Compose resolves these from infra/docker/.env when the stack starts.
       INTEGRATION_PHOTOS_FLICKR_API_KEY: "${INTEGRATION_PHOTOS_FLICKR_API_KEY:-}",
       SERVICE_VALHALLA_BUILD_ELEVATION: "${SERVICE_VALHALLA_BUILD_ELEVATION:-}",
@@ -83,7 +84,10 @@ describe("service selection helpers", () => {
     const env = buildApiServiceEnv(
       [
         svc("api"),
-        svc("overpass", { container: { image: "t/overpass", tag: "latest", expose: [80] } }),
+        svc("overpass", {
+          provides: ["osm-query"],
+          container: { image: "t/overpass", tag: "latest", expose: [80] },
+        }),
         svc("nominatim", {
           container: { image: "t/nominatim", tag: "latest", expose: [8080] },
         }),
@@ -286,4 +290,23 @@ describe("producer selection", () => {
       'Service "router" consumes required data type "osm-pbf" but no unique producer is installed',
     ]);
   });
+});
+
+// biome-ignore-start lint/suspicious/noTemplateCurlyInString: Compose defaults
+it("api env lists engines and sets OVERPASS_URL to the first", () => {
+  const env = buildApiServiceEnv([
+    svc("overpass", { provides: ["osm-query"] }),
+    svc("regol-server", {
+      provides: ["osm-query"],
+      container: { image: "test", tag: "1", expose: [8080] },
+    }),
+  ]);
+  expect(env.OPENMAPX_OSM_QUERY_ENGINES).toBe("regol-server:8080,overpass:80");
+  expect(env.OVERPASS_URL).toBe("${OVERPASS_URL:-http://openmapx-regol-server:8080}");
+});
+// biome-ignore-end lint/suspicious/noTemplateCurlyInString: Compose defaults
+it("api env with none is empty and has no OVERPASS_URL", () => {
+  const env = buildApiServiceEnv([]);
+  expect(env.OPENMAPX_OSM_QUERY_ENGINES).toBe("");
+  expect(env.OVERPASS_URL).toBeUndefined();
 });

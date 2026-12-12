@@ -236,7 +236,14 @@ describe("trusted configuration ownership and outcomes", () => {
       await barrier;
     });
     await bounded(reached);
-    const operation = { kind: "configuration.inspect" as const };
+    // Desired roots can change independently of the applied generation.
+    writeFileSync(coreServices.serviceSelectionPath(f.infraDir), '{"selected":[]}', {
+      mode: 0o600,
+    });
+    const operation = {
+      kind: "configuration.inspect" as const,
+      includeServiceSelection: true as const,
+    };
     let settled = false;
     const observation = dispatchOpsOperation(runtime, operation, {
       execution: testExecution(),
@@ -261,6 +268,7 @@ describe("trusted configuration ownership and outcomes", () => {
     }
     const result = await bounded(observation);
     expect(result.revisionId).toBe(coreServices.currentConfigurationGeneration(f.infraDir));
+    expect(result.serviceSelection).toEqual({ enabledServiceIds: ["alpha"], osmQueryEngines: [] });
     expect(result.integrationConfigDigests).toEqual([
       { integrationId: "demo", digest: expect.stringMatching(/^[a-f0-9]{64}$/) },
     ]);

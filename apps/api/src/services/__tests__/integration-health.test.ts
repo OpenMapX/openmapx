@@ -2,6 +2,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { SafeFetchStatusOptions } from "@openmapx/core/server";
+import {
+  markOsmQueryEngineUnavailable,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/platform-endpoints";
 import type { LoadedIntegration } from "@openmapx/integration-framework";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callArg } from "../../test/mock-calls";
@@ -43,6 +47,15 @@ import {
 } from "../integration-health";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../");
+
+function setEngines(
+  allowPublicOverpass: boolean,
+  ...engines: { serviceId: string; url: string }[]
+) {
+  setOsmQueryEngineState({ selectionVerified: true, engines, allowPublicOverpass });
+}
+
+afterEach(() => setOsmQueryEngineState(null));
 
 beforeEach(() => {
   coreServerMocks.safeFetchStatus
@@ -380,6 +393,35 @@ describe("configured health-header redirect boundaries", () => {
     vi.restoreAllMocks();
   });
 
+  it.each([
+    ["http", "https://OVERPASS-API.de.:8443/api/status"],
+    ["tcp", "overpass.kumi.systems:443"],
+  ])("blocks %s probes to disabled public Overpass hosts", async (type, url) => {
+    setEngines(false);
+    const [status] = await executeIntegrationHealthCheck(makeIntegration({ type, url }));
+    expect(status?.status).toBe("down");
+    expect(transport).not.toHaveBeenCalled();
+    expect(netMocks.createConnection).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { url: "https://OVERPASS-API.DE./api/status" },
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: manifest placeholder
+    { urlTemplate: "${base}/api/status" },
+  ])("stops a public Overpass redirect from %j", async (target) => {
+    setEngines(true);
+    transport
+      .mockResolvedValueOnce(Response.redirect("https://elsewhere.test/"))
+      .mockResolvedValue(new Response());
+    const integration = makeIntegration({ type: "http", ...target });
+    integration.config = { base: "https://OVERPASS-API.DE." };
+    const [status] = await executeIntegrationHealthCheck(integration);
+    expect(transport.mock.calls.map(([url]) => new URL(url).href)).toEqual([
+      "https://overpass-api.de./api/status",
+    ]);
+    expect(status?.status).toBe("down");
+  });
+
   function credentialCheck(header: string, url = "https://status.example.com/health") {
     const integration = makeIntegration(
       {
@@ -651,6 +693,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     ["overlay-hiking", "overlay-hiking:OpenStreetMap Overpass"],
   ])("%s probes the self-hosted Overpass when it is enabled", async (id, statusId) => {
     vi.stubEnv("OVERPASS_URL", "https://overpass.example.org");
+    setEngines(false, { serviceId: "overpass", url: "http://overpass:80" });
 
     const statuses = await executeIntegrationHealthCheck(
       manifestIntegration(id, { overpass: "http://overpass:80" }),
@@ -662,7 +705,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
     });
     expect(coreServerMocks.safeFetchStatus).toHaveBeenCalledWith(
       "http://overpass:80/api/status",
-      expect.objectContaining({ allowPrivateHosts: ["overpass"] }),
+      expect.objectContaining({ allowPrivateHosts: ["overpass"], maxRedirects: 0 }),
     );
     expect(fetchSpy.mock.calls.map((call: unknown[]) => String(call[0]))).not.toContain(
       "https://overpass-api.de/api/status",
@@ -818,6 +861,7 @@ describe("integration-health ${endpoint:...} placeholders", () => {
   it("probes the public default, as a public host, when nothing is configured", async () => {
     vi.stubEnv("OVERPASS_URL", "");
 
+    setEngines(true);
     const [status] = await executeIntegrationHealthCheck(manifestIntegration("transit-overpass"));
 
     expect(status?.url).toBe("https://overpass-api.de/api/status");
@@ -839,6 +883,31 @@ describe("integration-health ${endpoint:...} placeholders", () => {
       url: "geoserver endpoint not configured",
     });
     expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
+  });
+
+  it("does not probe public Overpass hosts when public access is disabled", async () => {
+    setEngines(false);
+    vi.stubEnv("OVERPASS_URL", "http://overpass.kumi.systems:80");
+    const [status] = await executeIntegrationHealthCheck(manifestIntegration("poi-overpass"));
+    expect(status?.status).toBe("unconfigured");
+    expect(coreServerMocks.safeFetchStatus).not.toHaveBeenCalled();
+  });
+
+  it("skips a cooling endpoint unless all engines are down", async () => {
+    const primary = { serviceId: "regol-health", url: "http://openmapx-regol-health:8080" };
+    const secondary = { serviceId: "overpass-health", url: "http://openmapx-overpass-health:80" };
+    const probe = async () => {
+      setEngines(false, primary, secondary);
+      const [status] = await executeIntegrationHealthCheck(manifestIntegration("poi-overpass"));
+      return status?.url;
+    };
+    markOsmQueryEngineUnavailable(primary.serviceId, primary.url);
+    expect(await probe()).toBe(`${secondary.url}/api/status`);
+    primary.url = "http://openmapx-regol-health:8081";
+    expect(await probe()).toBe(`${primary.url}/api/status`);
+    markOsmQueryEngineUnavailable(primary.serviceId, primary.url);
+    markOsmQueryEngineUnavailable(secondary.serviceId, secondary.url);
+    expect(await probe()).toBe(`${primary.url}/api/status`);
   });
 });
 

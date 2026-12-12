@@ -144,7 +144,11 @@ Integrations can require a named service or a capability such as
 capability, choose one with a binding. A requirement for a named service has no
 provider choice.
 
-How a requirement resolves at load time:
+The `osm-query` capability is an exception. All eligible engines share the
+[order set under Settings → Map → OSM queries](../guides/osm-data-queries.md#engine-order-and-public-requests).
+The integration links to those settings instead of offering a binding.
+
+How other requirements resolve at load time:
 
 - **A `service:` requirement** names one specific service. It's satisfied if that
   service is installed and enabled.

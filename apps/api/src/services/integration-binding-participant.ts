@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { COMPONENT_ID_PATTERN } from "@openmapx/core/component-id";
 import { canonicalJson } from "@openmapx/core/ops";
 import { services } from "@openmapx/core/server";
+import { isPlatformOrderedCapability } from "@openmapx/core/utils/platform-endpoints";
 import { and, eq, sql } from "drizzle-orm";
 import z from "zod/v4";
 import {
@@ -94,6 +95,8 @@ export async function prepareIntegrationBindingChange(
   writer: AdministrativeConfigurationWriter,
 ): Promise<IntegrationBindingIntent> {
   const input = integrationBindingInputSchema.parse(raw);
+  if (input.serviceId !== null && isPlatformOrderedCapability(input.capability))
+    throw new IntegrationBindingConflict("BINDING_PLATFORM_ORDERED");
   active(writer);
   if (!writer.integrationIds.includes(input.integrationId))
     throw Error("Binding integration lock unavailable");

@@ -1,6 +1,7 @@
 import { haversineDistance, type LandmarkCandidate } from "@openmapx/core";
-import { parseWgs84Point } from "@openmapx/integration-framework";
+import { type ContributingRecord, parseWgs84Point } from "@openmapx/integration-framework";
 import { hashKey, round } from "./closure-exclusions.js";
+import type { LandmarkPoint } from "./landmarks-query.js";
 
 /**
  * `POST /navigation/landmarks` — fuel stations, places of worship, pharmacies,
@@ -9,18 +10,19 @@ import { hashKey, round } from "./closure-exclusions.js";
  * request share one Overpass query; each point's answer is cached for a week.
  */
 
-export interface LandmarkPoint {
-  lat: number;
-  lon: number;
-}
+export type { LandmarkPoint } from "./landmarks-query.js";
 
-export interface LandmarkPointResult {
+/**
+ * One point's landmarks as cached and sent. `contributors` credits the
+ * Overpass instance that answered; an answer cached before it was recorded
+ * has none (unknown).
+ */
+export interface LandmarkPointResult extends ContributingRecord {
   candidates: LandmarkCandidate[];
   unavailable?: true;
 }
 
 const MAX_POINTS = 40;
-const AROUND_RADIUS_METERS = 150;
 /**
  * A candidate from the shared answer belongs to a point when its node, centre
  * or an outline vertex lies within this. A little wider than the `around`
@@ -55,25 +57,7 @@ export function landmarkCacheKey(point: LandmarkPoint): string {
   return hashKey("cache:nav:landmarks:v1", [point.lon, point.lat]);
 }
 
-/**
- * One query for all points. Nodes come with their position, ways with their
- * outline (the distance rule measures to the nearest edge of a building), and
- * relations with their centre only, since member geometry can be large.
- */
-export function buildLandmarksQuery(points: LandmarkPoint[]): string {
-  const filters = [
-    '["amenity"~"^(fuel|place_of_worship|pharmacy|fast_food)$"]',
-    '["shop"="supermarket"]',
-  ];
-  const statements = points
-    .flatMap((point) =>
-      filters.map(
-        (filter) => `nwr(around:${AROUND_RADIUS_METERS},${point.lat},${point.lon})${filter};`,
-      ),
-    )
-    .join("");
-  return `[out:json][timeout:25];(${statements})->.l;node.l out tags;way.l out tags geom;rel.l out center tags;`;
-}
+export { buildLandmarksQuery } from "./landmarks-query.js";
 
 export interface OverpassLandmarkElement {
   type: string;

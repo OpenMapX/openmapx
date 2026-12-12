@@ -7,9 +7,7 @@ import {
   snapshotContributors,
 } from "@openmapx/mobility-core/contributors";
 import { getPlaceKnowledge } from "../knowledge/index.js";
-
-/** Settlement sub-divisions we surface as "neighbourhoods" in the city panel. */
-const NEIGHBORHOOD_PLACE = "suburb|neighbourhood|quarter|borough|city_block";
+import { buildNeighborhoodsQuery } from "./query.js";
 
 /** Cap on enriched cards returned to the client. */
 const MAX_NEIGHBORHOODS = 12;
@@ -19,17 +17,6 @@ const OSM_REF_PREFIX: Record<string, string> = {
   way: "way",
   relation: "relation",
 };
-
-function buildQuery(south: number, west: number, north: number, east: number): string {
-  const bbox = `${south},${west},${north},${east}`;
-  return (
-    `[out:json][timeout:25];(` +
-    `node["place"~"^(${NEIGHBORHOOD_PLACE})$"](${bbox});` +
-    `way["place"~"^(${NEIGHBORHOOD_PLACE})$"](${bbox});` +
-    `relation["place"~"^(${NEIGHBORHOOD_PLACE})$"](${bbox});` +
-    `);out center tags;`
-  );
-}
 
 interface RawNeighborhood {
   contributors: Attribution[];
@@ -148,7 +135,7 @@ export async function fetchNeighborhoods(
   east: number,
   lang?: string,
 ): Promise<{ neighborhoods: NeighborhoodCard[] }> {
-  const data = await overpassQuery(buildQuery(south, west, north, east));
+  const data = await overpassQuery(buildNeighborhoodsQuery(south, west, north, east));
   const raw = extractRaw(data.elements as OverpassElement[], data.contributors ?? []);
 
   raw.sort((a, b) => {
