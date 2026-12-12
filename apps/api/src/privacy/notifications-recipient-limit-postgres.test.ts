@@ -72,7 +72,9 @@ suite("privacy notification dispatcher against PostgreSQL", () => {
 
     for (let index = 0; index <= MAIL_RECIPIENT_HOURLY_LIMIT; index += 1)
       await sendAuthMail({ to: email, subject: "Reset", text: "synthetic reset code" });
-    expect(mocks.smtp).toHaveBeenCalledTimes(MAIL_RECIPIENT_HOURLY_LIMIT);
+    await vi.waitFor(() => expect(mocks.smtp).toHaveBeenCalledTimes(MAIL_RECIPIENT_HOURLY_LIMIT), {
+      timeout: 5000,
+    });
 
     await enqueuePrivacyNotification(
       {
@@ -89,7 +91,10 @@ suite("privacy notification dispatcher against PostgreSQL", () => {
       sent: 1,
       retried: 0,
     });
-    expect(mocks.smtp).toHaveBeenCalledTimes(MAIL_RECIPIENT_HOURLY_LIMIT + 1);
+    await vi.waitFor(
+      () => expect(mocks.smtp).toHaveBeenCalledTimes(MAIL_RECIPIENT_HOURLY_LIMIT + 1),
+      { timeout: 5000 },
+    );
     expect(mocks.smtp.mock.calls.at(-1)?.[0]).toMatchObject({ to: email });
     const [row] = await fixture.db
       .select({ status: dataSubjectRequestNotification.status })

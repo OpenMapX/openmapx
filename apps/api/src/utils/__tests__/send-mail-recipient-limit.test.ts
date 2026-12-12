@@ -52,29 +52,60 @@ const message = (to: string) => ({
   disclosure: { userId: "user-1", operationCode: "auth.reset-password.email" },
 });
 
+it("returns before anonymous mail delivery and records disclosure only after handoff", async () => {
+  const delivery = Promise.withResolvers<Record<string, never>>();
+  mocks.smtp.mockReturnValueOnce(delivery.promise);
+  let returned = false;
+  const queued = sendAuthMail(message("person@example.test")).then(() => {
+    returned = true;
+  });
+  try {
+    await vi.waitFor(() => expect(mocks.smtp).toHaveBeenCalledOnce());
+    expect(returned).toBe(true);
+    expect(mocks.disclosure).not.toHaveBeenCalled();
+  } finally {
+    delivery.resolve({});
+    await queued;
+    await vi.waitFor(() => expect(mocks.disclosure).toHaveBeenCalledOnce());
+  }
+});
+
 it("stops request-driven auth mail to one mailbox at the hourly limit, silently", async () => {
   for (let index = 0; index < MAIL_RECIPIENT_HOURLY_LIMIT; index += 1)
     await expect(sendAuthMail(message("person@example.test"))).resolves.toBeUndefined();
   await expect(sendAuthMail(message("Person+again@example.test"))).resolves.toBeUndefined();
-  expect(mocks.smtp).toHaveBeenCalledTimes(MAIL_RECIPIENT_HOURLY_LIMIT);
-  expect(mocks.disclosure).toHaveBeenCalledTimes(MAIL_RECIPIENT_HOURLY_LIMIT);
+  await vi.waitFor(() => expect(mocks.smtp).toHaveBeenCalledTimes(MAIL_RECIPIENT_HOURLY_LIMIT), {
+    timeout: 5000,
+  });
+  await vi.waitFor(
+    () => expect(mocks.disclosure).toHaveBeenCalledTimes(MAIL_RECIPIENT_HOURLY_LIMIT),
+    { timeout: 5000 },
+  );
   await sendAuthMail(message("other@example.test"));
-  expect(mocks.smtp).toHaveBeenCalledTimes(MAIL_RECIPIENT_HOURLY_LIMIT + 1);
+  await vi.waitFor(
+    () => expect(mocks.smtp).toHaveBeenCalledTimes(MAIL_RECIPIENT_HOURLY_LIMIT + 1),
+    { timeout: 5000 },
+  );
 });
 
 it("neither counts nor limits privacy and administrator mail", async () => {
   for (let index = 0; index <= MAIL_RECIPIENT_HOURLY_LIMIT; index += 1)
     await sendAuthMail(message("person@example.test"));
-  expect(mocks.smtp).toHaveBeenCalledTimes(MAIL_RECIPIENT_HOURLY_LIMIT);
+  await vi.waitFor(() => expect(mocks.smtp).toHaveBeenCalledTimes(MAIL_RECIPIENT_HOURLY_LIMIT), {
+    timeout: 5000,
+  });
   const countedCalls = mocks.store.eval.mock.calls.length;
 
   await sendMail(message("person@example.test"));
-  expect(mocks.smtp).toHaveBeenCalledTimes(MAIL_RECIPIENT_HOURLY_LIMIT + 1);
+  await vi.waitFor(
+    () => expect(mocks.smtp).toHaveBeenCalledTimes(MAIL_RECIPIENT_HOURLY_LIMIT + 1),
+    { timeout: 5000 },
+  );
   expect(mocks.store.eval.mock.calls).toHaveLength(countedCalls);
 });
 
 it("delivers auth mail uncounted when the shared store cannot answer", async () => {
   mocks.store.eval.mockRejectedValueOnce(new Error("connection refused"));
   await sendAuthMail(message("person@example.test"));
-  expect(mocks.smtp).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(mocks.smtp).toHaveBeenCalledOnce(), { timeout: 5000 });
 });

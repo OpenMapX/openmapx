@@ -256,15 +256,29 @@ export async function sendMail(opts: MailOptions): Promise<void> {
 }
 
 /**
- * Sends authentication mail that an anonymous request can trigger: sign-up
+ * Queue authentication mail that an anonymous request can trigger: sign-up
  * verification, verification resend, password reset and email-code mail.
  * Beyond the recipient's hourly allowance the message is dropped silently, so
  * the response never reveals the limit or whether the address has an account.
  * Administrator-initiated and privacy mail use `sendMail` and are not counted.
  */
 export async function sendAuthMail(opts: MailOptions): Promise<void> {
-  if (!(await recipientLimit.admit(opts.to))) return;
-  await sendMail(opts);
+  // Anonymous OTPs can lack a user and action receipt, both required by the
+  // durable admin outbox. Defer admission and delivery beyond the request.
+  setImmediate(() => {
+    void deliverAuthMail(opts).catch(() => {
+      appLogger.add({
+        level: "warn",
+        source: "mail",
+        message: "Authentication mail delivery failed",
+        time: Date.now(),
+      });
+    });
+  });
+}
+
+async function deliverAuthMail(opts: MailOptions): Promise<void> {
+  if (await recipientLimit.admit(opts.to)) await sendMail(opts);
 }
 
 const TRANSFER_SAFEGUARDS = ["eea", "adequacy", "dpf", "scc", "none"] as const;

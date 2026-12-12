@@ -14,7 +14,9 @@ any email verification requested by the instance. External sign-in providers
 appear only when the operator has configured them; using one redirects your
 browser to that provider.
 
-If verification or password-reset mail does not arrive, check spam folders and
+OpenMapX queues verification, password-reset and email-code messages in memory.
+A successful request does not confirm delivery. If the server restarts before
+delivery, request another message. If mail still does not arrive, check spam folders and
 contact the instance operator. Account support and email delivery are managed by
 that instance.
 
