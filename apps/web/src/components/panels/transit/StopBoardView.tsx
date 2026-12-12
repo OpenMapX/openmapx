@@ -1,11 +1,7 @@
 "use client";
 
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import Box from "@mui/material/Box";
-import IconButton from "@mui/material/IconButton";
 import Skeleton from "@mui/material/Skeleton";
-import ToggleButton from "@mui/material/ToggleButton";
-import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
 import { useArrivals, useDepartures, useStopAlerts } from "@openmapx/core";
 import { contributorsForRecords } from "@openmapx/mobility-core/contributors";
@@ -15,9 +11,9 @@ import { useMemo, useState } from "react";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import type { TransitClockLocation } from "@/lib/transitTime";
 import { useNow } from "@/lib/useNow";
-import { useSearchBarClearance } from "../searchBarClearance";
 import { AlertsBanner } from "./AlertsBanner";
 import { DepartureRow } from "./DepartureRow";
+import { type BoardTab, TransitBoardHeader } from "./TransitBoardHeader";
 import { TransitQueryNotice } from "./TransitDataStatus";
 
 interface StopBoardViewProps {
@@ -47,10 +43,8 @@ export function StopBoardView({
   location,
 }: StopBoardViewProps) {
   const t = useTranslations("transit");
-  const tc = useTranslations("common");
   const now = useNow(30_000);
-  const searchBarClearance = useSearchBarClearance();
-  const [tab, setTab] = useState<"departures" | "arrivals">("departures");
+  const [tab, setTab] = useState<BoardTab>("departures");
   const departuresQuery = useDepartures(stopId);
   const { data: departures, isLoading: departuresLoading } = departuresQuery;
   const arrivalsQuery = useArrivals(stopId);
@@ -73,8 +67,6 @@ export function StopBoardView({
   const items = tab === "departures" ? departures : arrivals;
   const isLoading = tab === "departures" ? departuresLoading : arrivalsLoading;
   const hasArrivals = Boolean(arrivals?.length);
-  // Keep the way back once Arrivals is chosen, even if a refetch empties it.
-  const showTabToggle = hasArrivals || tab === "arrivals";
   const mergedAttributions = contributorsForRecords([...(items ?? []), ...(alerts ?? [])]);
 
   return (
@@ -85,63 +77,14 @@ export function StopBoardView({
         height: { xs: "auto", sm: "100dvh" },
       }}
     >
-      <Box
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          gap: 1,
-          px: 1,
-          pb: 1,
-          pt: searchBarClearance ?? 1,
-          flexShrink: 0,
-          position: { xs: "sticky", sm: "static" },
-          top: { xs: 0, sm: "auto" },
-          bgcolor: "background.paper",
-          zIndex: 1,
-          borderBottom: "1px solid",
-          borderColor: "divider",
-        }}
-      >
-        <IconButton onClick={onBack} size="small" aria-label={tc("back")}>
-          <ArrowBackIcon sx={{ fontSize: 20 }} />
-        </IconButton>
-        <Box>
-          <Typography
-            variant="subtitle2"
-            sx={{
-              fontWeight: 600,
-            }}
-          >
-            {title}
-          </Typography>
-          <Typography
-            variant="caption"
-            sx={{
-              color: "text.secondary",
-            }}
-          >
-            {t(tab)}
-          </Typography>
-        </Box>
-      </Box>
-      {showTabToggle && (
-        <Box sx={{ px: 1.5, pt: 1, pb: 1 }}>
-          <ToggleButtonGroup
-            value={tab}
-            exclusive
-            onChange={(_, value) => value && setTab(value)}
-            size="small"
-            fullWidth
-          >
-            <ToggleButton value="departures" sx={{ textTransform: "none" }}>
-              {t("departures")}
-            </ToggleButton>
-            <ToggleButton value="arrivals" sx={{ textTransform: "none" }}>
-              {t("arrivals")}
-            </ToggleButton>
-          </ToggleButtonGroup>
-        </Box>
-      )}
+      <TransitBoardHeader
+        title={title}
+        caption={t(tab)}
+        tab={tab}
+        onTab={setTab}
+        hasArrivals={hasArrivals}
+        onBack={onBack}
+      />
       <Box sx={{ flex: 1, overflowY: { xs: "visible", sm: "auto" } }}>
         {alerts && alerts.length > 0 && (
           <Box sx={{ px: 1.5, pt: 1, pb: 0.5 }}>

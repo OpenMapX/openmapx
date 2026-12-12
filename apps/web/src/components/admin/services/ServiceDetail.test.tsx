@@ -54,8 +54,7 @@ vi.mock("./ManagedDawarichSetup", () => ({
   ManagedDawarichSetup: () => <section>Managed Dawarich provisioning</section>,
 }));
 vi.mock("./ServiceCredentials", () => ({ ServiceCredentials: () => null }));
-vi.mock("./ServiceLogsDrawer", () => ({
-  ServiceLogsDrawer: () => null,
+vi.mock("./ServiceLogsPanel", () => ({
   ServiceLogsPanel: () => <div>Inline service logs</div>,
 }));
 

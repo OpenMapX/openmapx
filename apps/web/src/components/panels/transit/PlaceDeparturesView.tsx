@@ -1,11 +1,7 @@
 "use client";
 
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import Box from "@mui/material/Box";
-import IconButton from "@mui/material/IconButton";
 import Skeleton from "@mui/material/Skeleton";
-import ToggleButton from "@mui/material/ToggleButton";
-import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Typography from "@mui/material/Typography";
 import type { Place } from "@openmapx/core";
 import {
@@ -19,8 +15,8 @@ import { useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { SectionAttribution } from "@/components/ui/SectionAttribution";
 import { useNow } from "@/lib/useNow";
-import { useSearchBarClearance } from "../searchBarClearance";
 import { DepartureRow } from "./DepartureRow";
+import { type BoardTab, TransitBoardHeader } from "./TransitBoardHeader";
 import { TransitQueryNotice } from "./TransitDataStatus";
 
 const MODE_LABEL_KEYS: Partial<Record<TransportMode, string>> = {
@@ -50,12 +46,10 @@ export function PlaceDeparturesView({
   onDepartureClick,
 }: PlaceDeparturesViewProps) {
   const t = useTranslations("transit");
-  const tc = useTranslations("common");
   const now = useNow(30_000);
-  const searchBarClearance = useSearchBarClearance();
   const departuresQuery = useLinkedTransitDepartures(place);
   const { data: departures, isLoading: depsLoading } = departuresQuery;
-  const [tab, setTab] = useState<"departures" | "arrivals">("departures");
+  const [tab, setTab] = useState<BoardTab>("departures");
   const arrivalsQuery = useLinkedTransitArrivals(place);
   const { data: arrivals, isLoading: arrivalsLoading } = arrivalsQuery;
 
@@ -81,9 +75,7 @@ export function PlaceDeparturesView({
     const key = MODE_LABEL_KEYS[mode];
     return key ? t(key) : mode;
   };
-  const hasArrivals = arrivals && arrivals.length > 0;
-  // Keep the way back once Arrivals is chosen, even if a refetch empties it.
-  const showTabToggle = hasArrivals || tab === "arrivals";
+  const hasArrivals = Boolean(arrivals?.length);
   const displayedAlertIds = new Set((filtered ?? []).map((row) => row.route.id));
   const mergedAttributions = contributorsForRecords([
     ...(filtered ?? []),
@@ -103,66 +95,14 @@ export function PlaceDeparturesView({
         height: { xs: "auto", sm: "100dvh" },
       }}
     >
-      {/* Header with back button — sticky on mobile (Paper scrolls), static on desktop (flex layout) */}
-      <Box
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          gap: 1,
-          px: 1,
-          pb: 1,
-          // Clear the floating search bar via top padding instead of a spacer element
-          pt: searchBarClearance ?? 1,
-          flexShrink: 0,
-          position: { xs: "sticky", sm: "static" },
-          top: { xs: 0, sm: "auto" },
-          bgcolor: "background.paper",
-          zIndex: 1,
-          borderBottom: "1px solid",
-          borderColor: "divider",
-        }}
-      >
-        <IconButton onClick={onBack} size="small" aria-label={tc("back")}>
-          <ArrowBackIcon sx={{ fontSize: 20 }} />
-        </IconButton>
-        <Box>
-          <Typography
-            variant="subtitle2"
-            sx={{
-              fontWeight: 600,
-            }}
-          >
-            {place.name}
-          </Typography>
-          <Typography
-            variant="caption"
-            sx={{
-              color: "text.secondary",
-            }}
-          >
-            {modeFilter ? `${modeLabel(modeFilter)} ${t(tab)}` : t(tab)}
-          </Typography>
-        </Box>
-      </Box>
-      {showTabToggle && (
-        <Box sx={{ px: 1.5, pt: 1, pb: 1 }}>
-          <ToggleButtonGroup
-            value={tab}
-            exclusive
-            onChange={(_, v) => v && setTab(v)}
-            size="small"
-            fullWidth
-          >
-            <ToggleButton value="departures" sx={{ textTransform: "none" }}>
-              {t("departures")}
-            </ToggleButton>
-            <ToggleButton value="arrivals" sx={{ textTransform: "none" }}>
-              {t("arrivals")}
-            </ToggleButton>
-          </ToggleButtonGroup>
-        </Box>
-      )}
-      {/* Scrollable list area — on desktop this is the only thing that scrolls */}
+      <TransitBoardHeader
+        title={place.name}
+        caption={modeFilter ? `${modeLabel(modeFilter)} ${t(tab)}` : t(tab)}
+        tab={tab}
+        onTab={setTab}
+        hasArrivals={hasArrivals}
+        onBack={onBack}
+      />
       <Box sx={{ flex: 1, overflowY: { xs: "visible", sm: "auto" } }}>
         <TransitQueryNotice
           failed={activeQuery.isError}

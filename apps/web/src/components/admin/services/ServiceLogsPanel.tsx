@@ -1,13 +1,10 @@
 "use client";
 
-import CloseIcon from "@mui/icons-material/Close";
 import DownloadIcon from "@mui/icons-material/Download";
 import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
-import Drawer from "@mui/material/Drawer";
-import IconButton from "@mui/material/IconButton";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
@@ -36,75 +33,32 @@ function utcFileTimestamp(at: Date): string {
     .replace(/\.\d{3}Z$/, "Z");
 }
 
-interface ServiceLogsDrawerProps {
-  open: boolean;
-  onClose: () => void;
+interface ServiceLogsPanelProps {
   serviceId: string;
   serviceName: string;
 }
 
-export function ServiceLogsDrawer({
-  open,
-  onClose,
-  serviceId,
-  serviceName,
-}: ServiceLogsDrawerProps) {
-  return (
-    <Drawer
-      anchor="right"
-      open={open}
-      onClose={onClose}
-      slotProps={{
-        paper: {
-          sx: {
-            width: { xs: "100vw", sm: 640, md: 720 },
-            display: "flex",
-            flexDirection: "column",
-          },
-        },
-      }}
-    >
-      <ServiceLogsPanel
-        active={open}
-        serviceId={serviceId}
-        serviceName={serviceName}
-        onClose={onClose}
-      />
-    </Drawer>
-  );
-}
-export function ServiceLogsPanel({
-  active,
-  serviceId,
-  serviceName,
-  onClose,
-}: Omit<ServiceLogsDrawerProps, "open" | "onClose"> & { active: boolean; onClose?: () => void }) {
+/** The tab owns the session. A change of instance or service cancels the
+ * previous stream and clears its buffered output before the next render. */
+export function ServiceLogsPanel(props: ServiceLogsPanelProps) {
   const { client, apiUrl } = useActivityClient();
-  return active ? (
+  return (
     <ServiceLogsSession
-      key={JSON.stringify([apiUrl, serviceId, active])}
-      open={active}
-      onClose={onClose}
-      serviceId={serviceId}
-      serviceName={serviceName}
+      key={JSON.stringify([apiUrl, props.serviceId])}
+      {...props}
       client={client}
     />
-  ) : null;
+  );
 }
 
 function ServiceLogsSession({
-  open,
-  onClose,
   serviceId,
   serviceName,
   client,
-}: Omit<ServiceLogsDrawerProps, "onClose"> & { onClose?: () => void } & Pick<
-    ReturnType<typeof useActivityClient>,
-    "client"
-  >) {
+}: ServiceLogsPanelProps & Pick<ReturnType<typeof useActivityClient>, "client">) {
   const t = useTranslations("adminServices");
   const [output, setOutput] = useState({ lines: [] as string[], truncated: false });
-  const [streaming, setStreaming] = useState(open),
+  const [streaming, setStreaming] = useState(true),
     [error, setError] = useState<string | null>(null),
     [downloadError, setDownloadError] = useState<string | null>(null);
   const [tail, setTail] = useState(200),
@@ -121,7 +75,7 @@ function ServiceLogsSession({
   const outputRef = useRef<HTMLDivElement>(null),
     abortRef = useRef<AbortController | null>(null);
   useEffect(() => {
-    if (!open || paused) return;
+    if (paused) return;
     const controller = new AbortController(),
       buffer = new BoundedServiceLogBuffer();
     abortRef.current = controller;
@@ -164,13 +118,13 @@ function ServiceLogsSession({
       controller.abort();
       if (abortRef.current === controller) abortRef.current = null;
     };
-  }, [open, paused, serviceId, client, request, t]);
+  }, [paused, serviceId, client, request, t]);
 
   useEffect(() => {
-    if (open && lines.length > 0) {
+    if (lines.length > 0) {
       if (outputRef.current) outputRef.current.scrollTop = outputRef.current.scrollHeight;
     }
-  }, [lines, open]);
+  }, [lines]);
 
   async function handleDownload() {
     setDownloading(true);
@@ -198,24 +152,16 @@ function ServiceLogsSession({
     }
   }
 
-  function handleClose() {
-    abortRef.current?.abort();
-    setOutput({ lines: [], truncated: false });
-    setError(null);
-    setStreaming(false);
-    onClose?.();
-  }
-
   return (
     <Box
       sx={{
         display: "flex",
         flexDirection: "column",
         minHeight: 400,
-        height: onClose ? "100%" : "min(70dvh,760px)",
-        border: onClose ? 0 : 1,
+        height: "min(70dvh,760px)",
+        border: 1,
         borderColor: "divider",
-        borderRadius: onClose ? 0 : 2,
+        borderRadius: 2,
         overflow: "hidden",
       }}
     >
@@ -264,16 +210,6 @@ function ServiceLogsSession({
             />
           )}
         </Stack>
-        {onClose && (
-          <IconButton
-            aria-label={t("closeServiceLogs")}
-            size="small"
-            onClick={handleClose}
-            edge="end"
-          >
-            <CloseIcon fontSize="small" />
-          </IconButton>
-        )}
       </Stack>
       <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap", p: 2 }}>
         <TextField
