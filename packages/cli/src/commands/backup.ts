@@ -36,6 +36,7 @@ import {
   dockerCompose,
   formatBytes,
   isValidBackupName,
+  listRunningServices,
   manifestTotalBytes,
   readBackupDatabaseState,
   readBackupManifest,
@@ -666,13 +667,17 @@ export async function createBackup(opts: CreateBackupOptions = {}): Promise<Crea
           let stopRequested = false;
           let failure: { error: unknown } | undefined;
           try {
-            log.dim(`  stopping ${svc.id}…`);
-            // A refused/lost stop acknowledgement may still have stopped it.
-            stopRequested = true;
-            await dockerCompose(ctx, ["stop", svc.id], {
-              signal: controller.signal,
-              killGraceMs: 500,
-            });
+            const running = await listRunningServices(ctx);
+            assertForward();
+            if (running.has(svc.id)) {
+              log.dim(`  stopping ${svc.id}…`);
+              // A refused/lost stop acknowledgement may still have stopped it.
+              stopRequested = true;
+              await dockerCompose(ctx, ["stop", svc.id], {
+                signal: controller.signal,
+                killGraceMs: 500,
+              });
+            }
             for (const v of archives) {
               assertForward();
               const realVol = volumeNames.get(v.volumeName) ?? v.volumeName;

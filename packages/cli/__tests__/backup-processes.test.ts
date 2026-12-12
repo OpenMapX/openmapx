@@ -75,7 +75,7 @@ beforeEach(() => {
       container: {
         image: "synthetic/postgres",
         tag: "fixture",
-        environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "synthetic" },
+        environment: { POSTGRES_USER: "postgres", POSTGRES_DB: "openmapx" },
       },
       volumes: [{ name: "openmapx-pgdata", mountAt: "/db", backup: true, backupMode: "pg_dump" }],
     }),
@@ -92,6 +92,10 @@ const path = require('node:path');
 const file = name => path.join(path.dirname(__dirname), name);
 const mode = fs.readFileSync(file('mode'), 'utf8');
 fs.appendFileSync(file('commands'), JSON.stringify(args) + '\\n');
+if (args[0] === 'compose' && args.includes('ps')) {
+  process.stdout.write(JSON.stringify([{Service:'postgis'}]));
+  process.exit(0);
+}
 if (args[0] === 'compose' && args.includes('config')) {
   process.stdout.write(JSON.stringify({name:'fixture',volumes:{'openmapx-pgdata':{name:'fixture_pgdata'}}}));
   process.exit(0);
@@ -328,7 +332,7 @@ it("writes pg_dump's custom-format archive unchanged after confirmed completion"
   expect(volume).toMatchObject({
     kind: "database",
     postgresUser: "postgres",
-    postgresDb: "synthetic",
+    postgresDb: "openmapx",
   });
   expect(volume?.file).toBe("postgis__openmapx-pgdata.dump");
   expect(readFileSync(join(result.directory, volume.file)).toString()).toBe("SELECT 1;\n");
@@ -381,7 +385,7 @@ it("leaves rebuildable data-manager data out of the platform database's dump onl
       "--exclude-table-data=public.jwks",
       "-U",
       "postgres",
-      "synthetic",
+      "openmapx",
     ],
     ["pg_dump", "--format=custom", "-U", "postgres", "dawarich"],
   ]);

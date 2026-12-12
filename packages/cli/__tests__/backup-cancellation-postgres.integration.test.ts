@@ -415,7 +415,7 @@ exec "$(cat "$fixture/real-docker")" "$@"
   );
 
   it("restores the confirmed archive without changing the manifest format", async () => {
-    const result = await createBackup({ rootDir: root, name: "normal" });
+    const result = await createBackup({ rootDir: root, name: "normal", serviceIds: ["postgis"] });
     const volume = result.manifest.components[0];
     if (!volume) throw Error("Missing fixture backup");
     expect(result.manifest.formatVersion).toBe(1);
