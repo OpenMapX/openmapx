@@ -142,12 +142,6 @@ export function commitRevisionId(updateId: string, attemptId: string): string {
 }
 
 /**
- * The update's attempts, oldest first, from its `attempt-<n>.json` files.
- * Throws when one cannot be read or names another update.
- */
-export const updateAttempts = coreServices.listReleaseAttempts;
-
-/**
  * The attempt the `resolve` attempt `attemptId` continues: the newest attempt
  * of the update before it that is not itself a `resolve`. Throws when there
  * is none.
@@ -157,7 +151,7 @@ export function interruptedAttempt(
   updateId: string,
   attemptId: string,
 ): ReleaseAttemptRecord {
-  const attempts = updateAttempts(infraDir, updateId);
+  const attempts = coreServices.listReleaseAttempts(infraDir, updateId);
   const own = attempts.findIndex((entry) => entry.attemptId === attemptId);
   if (own < 0) throw Error("The resolve attempt is not among the update's attempts");
   const earlier = attempts
@@ -167,9 +161,6 @@ export function interruptedAttempt(
   if (!earlier) throw Error("The update has no interrupted attempt to resolve");
   return earlier;
 }
-
-export type RevertStep = coreServices.RevertStep;
-export const { earlierRevertStep, revertPhaseOf } = coreServices;
 
 export type LoadedAttempt =
   | { kind: "plan"; attempt: ReleasePlanAttempt }

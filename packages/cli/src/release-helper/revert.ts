@@ -41,13 +41,7 @@ import {
 import { restoreBackup } from "../lib/backup-restore";
 import { readInfraEnv } from "../lib/infra-env";
 import { type AttemptRun, beginAttempt, endAttempt, messageOf } from "./apply";
-import {
-  earlierRevertStep,
-  type HelperClock,
-  type RevertStep,
-  revertPhaseOf,
-  systemClock,
-} from "./attempt";
+import { type HelperClock, systemClock } from "./attempt";
 import { stackContainers } from "./plan";
 import { helperDocker, inspectListedContainers } from "./render";
 import { observeVerified, rollbackServices, soakServices } from "./replace";
@@ -97,7 +91,7 @@ export function keptRevertPhase(
   return {
     phase: (earlier) => {
       try {
-        return revertPhaseOf(infraDir, updateId, earlier) ?? "started";
+        return coreServices.revertPhaseOf(infraDir, updateId, earlier) ?? "started";
       } catch {
         unreadable = true;
         return earlier?.phase ?? "started";
@@ -352,7 +346,7 @@ function observe(run: AttemptRun, serviceIds: readonly string[]): void {
  */
 export async function continueRevert(
   run: AttemptRun,
-  fromStep: RevertStep,
+  fromStep: coreServices.RevertStep,
 ): Promise<ReleaseOutcome> {
   const { infraDir, update, lease, progress, clock } = run;
   const originalRevisionId = update.from.revisionId;
@@ -487,7 +481,7 @@ export async function runRevertMode(input: {
   attempt: ReleaseAttemptRecord;
   update: ReleaseUpdateRecord;
   signal: AbortSignal;
-  fromStep?: RevertStep;
+  fromStep?: coreServices.RevertStep;
   clock?: HelperClock;
 }): Promise<ReleaseOutcome> {
   const { update } = input;
@@ -502,9 +496,10 @@ export async function runRevertMode(input: {
   });
   if (unreadable) return endAttempt(run, "unknown", "The update's progress is unreadable");
   if (kept.unreadable()) return endAttempt(run, "unknown", UNREADABLE_ATTEMPTS);
-  let fromStep: RevertStep;
+  let fromStep: coreServices.RevertStep;
   try {
-    fromStep = input.fromStep ?? earlierRevertStep(run.infraDir, update.updateId, earlier);
+    fromStep =
+      input.fromStep ?? coreServices.earlierRevertStep(run.infraDir, update.updateId, earlier);
   } catch (error) {
     return endAttempt(run, "unknown", messageOf(error));
   }
@@ -523,7 +518,7 @@ export async function runRevertMode(input: {
  */
 export async function revertPreflight(
   run: AttemptRun,
-  fromStep: RevertStep,
+  fromStep: coreServices.RevertStep,
 ): Promise<ReleaseOutcome | null> {
   const { infraDir, update } = run;
   const originalRevisionId = update.from.revisionId;

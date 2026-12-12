@@ -26,7 +26,7 @@ import {
 import { services } from "@openmapx/core/server";
 import type { StorageStatus, Unavailable } from "@openmapx/core/storage";
 import { execa } from "execa";
-import { earlierRevertStep, interruptedAttempt } from "../release-helper/attempt";
+import { interruptedAttempt } from "../release-helper/attempt";
 import { runFinishMode } from "../release-helper/finish";
 import { runResolveMode } from "../release-helper/resolve";
 import {
@@ -468,7 +468,7 @@ async function prepareRevert(
   input: { yes: boolean; signal: AbortSignal },
   deps: HostReleaseAttemptDeps,
 ): Promise<void> {
-  const restored = earlierRevertStep(infraDir, update.updateId, progress) >= 4;
+  const restored = services.earlierRevertStep(infraDir, update.updateId, progress) >= 4;
   const missingImages = await pullTargetImages(
     infraDir,
     update.from.revisionId,

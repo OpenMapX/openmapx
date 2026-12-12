@@ -11,7 +11,6 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { readBackupManifest } from "../src/lib/backup-common";
-import type { RevertStep } from "../src/release-helper/attempt";
 import { ProgressWriter } from "../src/release-helper/progress";
 import { runResolveMode } from "../src/release-helper/resolve";
 import {
@@ -178,7 +177,7 @@ function setup(fixture: Fixture) {
   };
 }
 
-const revert = (signal = new AbortController().signal, fromStep?: RevertStep) =>
+const revert = (signal = new AbortController().signal, fromStep?: coreServices.RevertStep) =>
   runRevertMode({
     rootDir: open.rootDir,
     attempt: nextAttempt(open, "revert"),

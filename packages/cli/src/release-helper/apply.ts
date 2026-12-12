@@ -30,7 +30,6 @@ import {
   commitRevisionId,
   type HelperClock,
   systemClock,
-  updateAttempts,
 } from "./attempt";
 import { decideInterruptedMigration, migrateDatabase } from "./migrate";
 import {
@@ -133,9 +132,9 @@ export function unrecordedCommit(
   update: ReleaseUpdateRecord,
   revisionId: string,
 ): boolean {
-  const ownId = updateAttempts(infraDir, update.updateId).some(
-    (attempt) => commitRevisionId(update.updateId, attempt.attemptId) === revisionId,
-  );
+  const ownId = coreServices
+    .listReleaseAttempts(infraDir, update.updateId)
+    .some((attempt) => commitRevisionId(update.updateId, attempt.attemptId) === revisionId);
   if (!ownId) return false;
   try {
     const release = coreServices.readGenerationRelease(infraDir, revisionId);
