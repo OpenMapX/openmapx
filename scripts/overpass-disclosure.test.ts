@@ -6,6 +6,8 @@ import { expect, it } from "vitest";
 /**
  * Every feature that can reach public Overpass when the operator allows it
  * must declare both instances, so /privacy lists them whenever the feature is enabled.
+ * This regression guard covers first-party import and call patterns. It cannot
+ * sandbox deliberately obfuscated code.
  */
 const REPO = resolve(import.meta.dirname, "..");
 const INTEGRATIONS = join(REPO, "integrations");
@@ -229,8 +231,9 @@ function integrationExports(
 }
 
 function relativeCoreFile(from: string, specifier: string): string | null {
-  if (!specifier.startsWith(".") || !resolve(from, "..", specifier).startsWith(`${CORE_SRC}/`))
-    return null;
+  if (!specifier.startsWith(".")) return null;
+  const target = resolve(from, "..", specifier);
+  if (target !== CORE_SRC && !target.startsWith(`${CORE_SRC}/`)) return null;
   return resolveCoreFile(from, specifier);
 }
 
@@ -282,8 +285,11 @@ function dynamicBindings(node: ts.CallExpression, names: ReadonlySet<string>): C
   if (!awaited) return [{ node }];
   if (ts.isPropertyAccessExpression(parent) || ts.isElementAccessExpression(parent))
     return selectedProperty(parent, names);
-  if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name))
+  if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) {
+    // An exported namespace escapes even if this module never reads it.
+    if (ts.getCombinedModifierFlags(parent) & ts.ModifierFlags.Export) return [{ node }];
     return namespaceUses(parent.name, names);
+  }
   if (ts.isVariableDeclaration(parent) && ts.isObjectBindingPattern(parent.name)) {
     return parent.name.elements.flatMap((element): ClientUse[] => {
       const key = element.propertyName ?? element.name;
@@ -917,6 +923,8 @@ it("rejects unresolved runtime imports even for integrations that already disclo
 });
 
 it.each([
+  'import { overpassQuery } from "../../packages/core/src"; overpassQuery("q");',
+  '(await import("../../packages/core/src")).overpassQuery("q");',
   'import { overpassQuery } from "../../packages/core/src/places/overpass/client"; overpassQuery("q");',
   '(await import("../../packages/core/src/places/overpass/client.js")).overpassQuery("q");',
 ])("traces relative imports of the core client in both scans: %s", (text) => {
@@ -938,6 +946,21 @@ it.each([
     `${binding} from "../helper"; run("q");`,
   );
   const { users, modules } = integrationCallers([caller, helper]);
+  expect.soft(users.has("overlay-nautical")).toBe(true);
+  expect(callsWithoutLocalOnly(caller, CORE_REACHING, modules)).not.toEqual([]);
+});
+
+it("propagates an exported awaited namespace even without a local use", () => {
+  const helper = parse(
+    join(INTEGRATIONS, "helper/index.ts"),
+    'export const core = await import("@openmapx/core");',
+  );
+  const caller = parse(
+    join(INTEGRATIONS, "overlay-nautical/index.ts"),
+    'import { core } from "../helper"; core.overpassQuery("q");',
+  );
+  const { users, modules } = integrationCallers([caller, helper]);
+  expect.soft(users.has("helper")).toBe(true);
   expect.soft(users.has("overlay-nautical")).toBe(true);
   expect(callsWithoutLocalOnly(caller, CORE_REACHING, modules)).not.toEqual([]);
 });
