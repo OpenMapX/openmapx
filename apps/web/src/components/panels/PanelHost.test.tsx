@@ -33,6 +33,16 @@ afterEach(() => {
 });
 
 describe("PanelHost desktop place shells", () => {
+  it("keeps the rail mounted and refocuses it when switching panels", () => {
+    useSidebarStore.getState().openSidebar(PANEL.CATEGORY);
+    render(<PanelHost />);
+    const rail = screen.getByRole("region");
+    rail.blur();
+    act(() => useSidebarStore.getState().openSidebar(PANEL.PLACE));
+    expect(screen.getByRole("region")).toBe(rail);
+    expect(rail).toHaveFocus();
+  });
+
   it("renders one full-width docked rail for a standalone place", async () => {
     useSidebarStore.getState().openDetail(PANEL.PLACE_CARD);
     const { container } = render(<PanelHost />);

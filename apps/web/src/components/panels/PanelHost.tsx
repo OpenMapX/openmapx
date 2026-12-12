@@ -78,7 +78,6 @@ export function PanelHost() {
           // on mobile, where only the top one is reachable — so tell the lower
           // one to step aside while a detail panel is open.
           <SidebarShell
-            key={activeSidebarId}
             ariaLabel={t(`sidebarTitles.${activeSidebarId}`)}
             searchBarClearance={sidebarEntry.searchBarClearance}
             detents={sidebarEntry.detents}

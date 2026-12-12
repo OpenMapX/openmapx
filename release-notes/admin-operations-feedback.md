@@ -8,7 +8,7 @@ The initial database schema stores translation keys and parameters alongside Eng
 
 ## Who is affected
 
-Administrators reviewing service health, backups, extensions and updates, and developers using an unreleased database baseline.
+Administrators reviewing service health, backups, extensions and updates, and developers using an unreleased database baseline. Keyboard users can move between map results and place details without returning to the search field.
 
 ## Required action
 

@@ -145,7 +145,12 @@ export function MobileBottomSheet({
   const [host, setHost] = useState<BottomSheetElement | null>(null);
   const sidebar = id === "sidebar";
   const titleId = useId();
-  const onSidebarKeyDown = useSidebarFocus(sidebar && !obscured ? host : null, onDismiss);
+  const onSidebarKeyDown = useSidebarFocus(
+    sidebar || id === "detail" ? host : null,
+    onDismiss,
+    obscured,
+    id === "detail",
+  );
   const [footerOutlet, setFooterOutlet] = useState<HTMLDivElement | null>(null);
   const [peekEl, setPeekEl] = useState<HTMLElement | null>(null);
   const [peekPx, setPeekPx] = useState<number | null>(null);

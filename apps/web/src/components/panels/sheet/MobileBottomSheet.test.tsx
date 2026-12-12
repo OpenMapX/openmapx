@@ -42,6 +42,39 @@ class IntersectionObserverStub {
 globalThis.IntersectionObserver =
   IntersectionObserverStub as unknown as typeof IntersectionObserver;
 
+it("keeps the opener unfocused while a detail covers the results", () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const opener = document.createElement("input");
+  document.body.append(opener);
+  opener.focus();
+  const focus = vi.spyOn(opener, "focus");
+  const sheets = (covered: boolean) => (
+    <>
+      <MobileBottomSheet id="sidebar" zIndex={1} detents={TWO_SNAP} obscured={covered}>
+        <button type="button">Result</button>
+      </MobileBottomSheet>
+      {covered && (
+        <MobileBottomSheet id="detail" zIndex={2} detents={TWO_SNAP} ariaLabel="Details">
+          Place
+        </MobileBottomSheet>
+      )}
+    </>
+  );
+  const view = render(sheets(false));
+  const result = screen.getByText("Result");
+  result.focus();
+  view.rerender(sheets(true));
+  expect(focus).not.toHaveBeenCalled();
+  expect(screen.getByRole("region", { name: "Details" })).toHaveFocus();
+  view.rerender(sheets(false));
+  expect(result).toHaveFocus();
+  expect(focus).not.toHaveBeenCalled();
+  view.unmount();
+  expect(opener).toHaveFocus();
+  opener.remove();
+  vi.unstubAllGlobals();
+});
+
 it("focuses and names the sidebar sheet and restores focus on close", () => {
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
   const opener = document.createElement("button");
