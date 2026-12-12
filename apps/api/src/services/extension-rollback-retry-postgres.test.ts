@@ -136,6 +136,13 @@ dbDescribe("retrying the recovery of an extension job on migrated PostgreSQL", (
     );
   });
 
+  it("accepts cancellation while an install has no rollback outcome", async () => {
+    const id = await insertJob({ result: {}, protocol: {} });
+    const { jobRunner } = await import("./job-runner");
+    expect(await jobRunner.requestCancellation(id)).toBe("pending");
+    expect((await read(id)).protocol.cancelRequestedAt).toEqual(expect.any(String));
+  });
+
   it("does not offer the cancellation of a job pending recovery in Activity", async () => {
     const id = await insertJob();
     const other = await insertJob({ type: "service.apply", result: {} });
@@ -150,6 +157,28 @@ dbDescribe("retrying the recovery of an extension job on migrated PostgreSQL", (
           .map((job) => [job.id, job.cancelable]),
       ),
     ).toEqual({ [id]: false, [other]: true });
+  });
+
+  it("offers cancellation consistently in the application list and detail", async () => {
+    const activity = await import("./activity-jobs");
+    for (const status of [
+      "queued",
+      "running",
+      "cancel_pending",
+      "succeeded",
+      "failed",
+      "cancelled",
+    ]) {
+      const id = await insertJob({ type: "service.restart", status, result: {} });
+      const listed = await activity.listActivityJobs({
+        source: "application",
+        limit: 10,
+        offset: 0,
+      });
+      const expected = status === "queued" || status === "running";
+      expect(listed.jobs.find((job) => job.id === id)?.cancelable, status).toBe(expected);
+      expect((await activity.getActivityJob(id, "application"))?.cancelable, status).toBe(expected);
+    }
   });
 
   it("finds and retries a job a cancellation reached before it was refused", async () => {

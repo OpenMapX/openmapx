@@ -181,6 +181,32 @@ describe.skipIf(
     },
   );
 
+  it("reconciles a direct cancellation before admission but keeps unknown children pending", async () => {
+    const direct = await seed("service.stop", {}, "cancel_pending");
+    const uncertain = await seed(
+      "service.restart",
+      { _dataExecutions: [{ state: "running" }] },
+      "cancel_pending",
+    );
+    await jobRunner.reconcile();
+    expect((await row(direct.id)).status).toBe("cancelled");
+    expect((await row(uncertain.id)).status).toBe("cancel_pending");
+  });
+
+  it("releases diagnostics only after the abandoned claim expires", async () => {
+    const job = await seed("system.diagnostics.collect");
+    const claimed = required(await claimAdminJob(job));
+    await jobRunner.reconcile();
+    expect((await row(job.id)).status).toBe("running");
+    await state.db
+      .update(adminJob)
+      .set({ protocol: { ...claimed.protocol, observationLeaseUntil: "2020-01-01T00:00:00.000Z" } })
+      .where(eq(adminJob.id, job.id));
+    await jobRunner.reconcile();
+    expect((await row(job.id)).status).toBe("failed");
+    expect(await jobRunner.findActive("system.diagnostics.collect")).toBeNull();
+  });
+
   it("serializes diagnostics requests until the active diagnostics job is terminal", async () => {
     const admissionMarker = randomUUID();
     const first = await jobRunner.enqueue("system.diagnostics.collect", { admissionMarker }, null);

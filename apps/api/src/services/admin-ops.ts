@@ -196,7 +196,9 @@ export async function serviceRestart(service: string, ctx: JobContext): Promise<
   if (ctx.payload.initiator === "watchdog") {
     const { watchdogRestartStillWanted } = await import("./operations-watchdog");
     if (!(await watchdogRestartStillWanted(service, ctx))) {
-      await ctx.log(`${service} is no longer running; the watchdog does not restart it.`);
+      await ctx.log(
+        `${service} was skipped because the watchdog could not confirm restart eligibility.`,
+      );
       return;
     }
   }

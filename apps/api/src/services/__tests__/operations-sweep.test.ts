@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { BACKUP_ATTENTION_KEYS } from "../backup-attention";
+import { monitoringPauseOf } from "../monitoring-pause";
 import {
   DuplicateReadingError,
-  monitoringPauseOf,
   OPERATIONS_PROBES,
   OPERATIONS_SWEEP_TASK,
   registerOperationsSweep,

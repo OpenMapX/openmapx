@@ -19,6 +19,18 @@ const status = (filesystems: FilesystemStatus[]): StorageStatus => ({
 });
 
 describe("storageReadings", () => {
+  it("withholds good readings only for the backup disk when inventory is unknown", () => {
+    const disks = status([fs({ sharedWith: ["backups"] }), fs({ id: "state" })]);
+    expect(storageReadings(disks, undefined, new Set()).readings).toMatchObject([
+      { key: "storage-low:state", kind: "good" },
+    ]);
+    expect(storageReadings(disks, null, new Set()).readings).toHaveLength(2);
+    expect(
+      storageReadings(status([fs({ id: "backups", level: "warning" })]), undefined, new Set())
+        .readings,
+    ).toMatchObject([{ kind: "bad" }]);
+  });
+
   it("reads the level, the backups rule and the hysteresis band", () => {
     const out = storageReadings(
       status([

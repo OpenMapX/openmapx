@@ -131,6 +131,10 @@ export class JobEventBus {
     state.listeners.add(listener);
     return () => {
       state.listeners.delete(listener);
+      if (!state.listeners.size && !state.ring.length && this.jobs.get(jobId) === state) {
+        if (state.dropTimer) clearTimeout(state.dropTimer);
+        this.jobs.delete(jobId);
+      }
     };
   }
 
