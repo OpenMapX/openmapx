@@ -6,7 +6,8 @@ import { act, render, screen, userEvent } from "@/test";
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
 const sessionState = { current: { data: null as unknown, isPending: false } };
-vi.mock("@openmapx/core", () => ({
+vi.mock("@openmapx/core", async (original) => ({
+  ...(await original<typeof import("@openmapx/core")>()),
   useSession: () => sessionState.current,
   getInitials: () => "AB",
   proxyImageUrl: (url: string) => url,
