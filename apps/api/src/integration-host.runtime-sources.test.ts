@@ -298,6 +298,38 @@ describe("ctx.setDataSources", () => {
 });
 
 describe("runtime data sources across a reload", () => {
+  it("reserves later static sources during setup and subsequent updates at boot and reload", async () => {
+    await shutdownIntegrations();
+    await app.close();
+    writeIntegration(
+      parent,
+      "static-probe",
+      {
+        dependencies: ["runtime-probe"],
+        domains: ["road-conditions"],
+        dataSources: [source("xx-static-events")],
+      },
+      "__staticCtx",
+    );
+    writeFileSync(
+      join(parent, "static-probe", "index.js"),
+      `
+      export function setup() {
+        globalThis.__runtimeCtx.setDataSources(globalThis.__runtimeSources);
+      }
+    `,
+    );
+    probe.__runtimeSources = [source("xx-static-events"), source("xx-allowed")];
+    app = Fastify({ logger: false });
+    await app.register(integrationsRoute);
+    await initIntegrations(app, [{ directory: parent, isBuiltIn: true }]);
+    expect(await servedSources("runtime-probe")).toEqual(["xx-allowed"]);
+    expect(await servedSources("static-probe")).toEqual(["xx-static-events"]);
+    await reloadIntegrations();
+    expect(await servedSources("runtime-probe")).toEqual(["xx-allowed"]);
+    expect(await servedSources("static-probe")).toEqual(["xx-static-events"]);
+  });
+
   it("allows a retiring owner to transfer a source during reload", async () => {
     rmSync(join(parent, "static-probe"), { recursive: true });
     probe.__runtimeSources = [source("xx-static-events")];

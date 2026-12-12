@@ -691,8 +691,7 @@ function setRuntimeDataSources(
       log.warn(`Dropping runtime data source ${label}: duplicate sourceId`);
       continue;
     }
-    const owners =
-      incoming && integrations.get(integration.id) !== integration ? incoming : integrations;
+    const owners = incoming?.size ? incoming : integrations;
     const declarer = otherDeclarer(integration.id, result.dataSource.sourceId, owners.values());
     if (declarer !== undefined) {
       log.warn(
@@ -1776,6 +1775,49 @@ export function heldBackIntegrationLoads(
   return held;
 }
 
+function incomingManifests(
+  sorted: DiscoveredManifest[],
+  log: FastifyInstance["log"],
+  previousIntegrations: readonly LoadedIntegration[] = [],
+) {
+  // Reserve static sources before any setup. Runtime declarations update these same manifests.
+  const incoming = new Map<
+    string,
+    Omit<DiscoveredManifest, "manifest"> & { manifest: IntegrationManifest }
+  >();
+  for (const item of sorted) {
+    const { manifest: raw, directory, isBuiltIn } = item;
+    const validation = validateManifest(raw, { firstParty: isBuiltIn });
+    if (!validation.valid) {
+      const replacesActiveIntegration = previousIntegrations.some(
+        (integration) => integration.directory === directory,
+      );
+      log[replacesActiveIntegration ? "error" : "warn"](
+        { id: raw.id, errors: validation.errors },
+        `${replacesActiveIntegration ? "Cannot stage" : "Skipping"} integration ${raw.id}: manifest validation failed`,
+      );
+      if (replacesActiveIntegration) {
+        throw new Error(
+          `Integration ${raw.id} manifest validation failed: ${validation.errors.join("; ")}`,
+        );
+      }
+      continue;
+    }
+
+    const manifest = raw as IntegrationManifest;
+    const id = manifest.id;
+
+    if (incoming.has(id)) {
+      log.warn(`Skipping duplicate integration: ${id}`);
+      continue;
+    }
+
+    incoming.set(id, { ...item, manifest });
+  }
+
+  return incoming;
+}
+
 export async function initIntegrations(
   // biome-ignore lint/suspicious/noExplicitAny: accept any Fastify logger variant
   fastify: FastifyInstance<any, any, any, any>,
@@ -1891,24 +1933,8 @@ export async function initIntegrations(
   );
   providerOrders = orders;
 
-  for (const { manifest: raw, directory, isBuiltIn, extensionId } of sorted) {
-    const validation = validateManifest(raw, { firstParty: isBuiltIn });
-    if (!validation.valid) {
-      fastify.log.warn(
-        { id: raw.id, errors: validation.errors },
-        `Skipping integration ${raw.id}: manifest validation failed`,
-      );
-      continue;
-    }
-
-    const manifest = raw as IntegrationManifest;
-    const id = manifest.id;
-
-    if (integrations.has(id)) {
-      fastify.log.warn(`Skipping duplicate integration: ${id}`);
-      continue;
-    }
-
+  const incoming = incomingManifests(sorted, fastify.log);
+  for (const [id, { manifest, directory, isBuiltIn, extensionId }] of incoming) {
     const config = await configOf(manifest, directory);
     warnInvalidConfig(manifest, config, id, (msg) => fastify.log.warn(msg));
 
@@ -1976,6 +2002,7 @@ export async function initIntegrations(
         ),
       ),
       integrationsByDomain: getIntegrationsByDomain,
+      incoming,
       providerOrders: orders,
       activationScope,
     });
@@ -2020,6 +2047,7 @@ export async function initIntegrations(
     }
   }
 
+  incoming.clear();
   retainDescribedFileSets(integrations.values());
   // The integrations that loaded go live now, and their tasks with them.
   integrationScheduler().activate([...integrations.keys()]);
@@ -2392,41 +2420,7 @@ async function doReloadIntegrations(
       gates,
     );
 
-    // Reserve static sources before any setup. Runtime declarations update these same manifests.
-    const incoming = new Map<
-      string,
-      Omit<DiscoveredManifest, "manifest"> & { manifest: IntegrationManifest }
-    >();
-    for (const item of sorted) {
-      const { manifest: raw, directory, isBuiltIn } = item;
-      const validation = validateManifest(raw, { firstParty: isBuiltIn });
-      if (!validation.valid) {
-        const replacesActiveIntegration = previousIntegrations.some(
-          (integration) => integration.directory === directory,
-        );
-        _fastify.log[replacesActiveIntegration ? "error" : "warn"](
-          { id: raw.id, errors: validation.errors },
-          `${replacesActiveIntegration ? "Cannot stage" : "Skipping"} integration ${raw.id}: manifest validation failed`,
-        );
-        if (replacesActiveIntegration) {
-          throw new Error(
-            `Integration ${raw.id} manifest validation failed: ${validation.errors.join("; ")}`,
-          );
-        }
-        continue;
-      }
-
-      const manifest = raw as IntegrationManifest;
-      const id = manifest.id;
-
-      if (incoming.has(id)) {
-        _fastify.log.warn(`Skipping duplicate integration: ${id}`);
-        continue;
-      }
-
-      incoming.set(id, { ...item, manifest });
-    }
-
+    const incoming = incomingManifests(sorted, _fastify.log, previousIntegrations);
     for (const [id, { manifest, directory, isBuiltIn, extensionId }] of incoming) {
       const config = await configOf(manifest, directory);
       const log = createLogger(id, _fastify);
@@ -2532,6 +2526,7 @@ async function doReloadIntegrations(
     activationScope.activate();
     integrations.clear();
     for (const [id, integration] of next) integrations.set(id, integration);
+    incoming.clear();
     retainDescribedFileSets(integrations.values());
     providerOrders = stagedProviderOrders;
     commitIntegrationRouteStaging();

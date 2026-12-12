@@ -647,7 +647,9 @@ runtime source keeps its credit when it carries a key the schema does not name;
 the key is dropped. The host drops an invalid
 source, a repeated `sourceId`, or a `sourceId` another live integration already
 declares, and logs a warning that names it (and, for the last, both
-integrations). It keeps the rest.
+integrations). It keeps the rest. At startup and reload the host reserves static
+IDs from all validated incoming manifests before setup begins, even if a runtime
+source is registered before its static owner loads.
 
 `setDataSources` returns the accepted list. A dropped source is neither
 credited nor gated by the data-use policy, so the integration serves records
