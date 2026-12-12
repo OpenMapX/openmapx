@@ -20,6 +20,7 @@ import {
   isComposeVarReference,
 } from "./service-policy";
 import type { ManifestProvenance, ServiceManifest, ServiceRequests } from "./service-types";
+import { checkSubjectData, subjectDataFields } from "./subject-data";
 
 const IMAGE_REGEX = /^[a-z0-9]([a-z0-9._\-/])*$/;
 const TAG_REGEX = /^[a-zA-Z0-9._-]+$/;
@@ -47,7 +48,6 @@ export const serviceImageReferenceSchema = z
 const VOLUME_NAME_REGEX = /^openmapx-[a-z0-9-]+$/;
 const ABSOLUTE_PATH_REGEX = /^\/[^\s]+$/;
 const PATH_PREFIX_REGEX = /^\/[a-zA-Z0-9._\-/]*$/;
-const REGISTRATION_ID_REGEX = /^[a-z0-9][a-z0-9-]*$/;
 // A DNS-label-shaped name; the renderer prefixes it to `openmapx-private-<name>`.
 const PRIVATE_NETWORK_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 const CONFIG_PROPERTY_KEY_REGEX = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -399,52 +399,11 @@ const uiSchema = z.object({
  */
 export const serviceSubjectDataSchema = z
   .object({
-    storesPersonalData: z.boolean(),
-    strategy: z.enum(["collector", "operator_task", "not_personal"]),
-    registrationIds: z.array(z.string().regex(REGISTRATION_ID_REGEX)).max(64),
-    operatorInstructions: z.string().min(1).max(2_000).nullable(),
+    ...subjectDataFields,
   })
   .strict()
   .superRefine((value, ctx) => {
-    if (value.storesPersonalData && value.strategy === "not_personal") {
-      ctx.addIssue({
-        code: "custom",
-        path: ["strategy"],
-        message: "personal data cannot be not_personal",
-      });
-    }
-    if (
-      value.storesPersonalData &&
-      value.strategy === "collector" &&
-      value.registrationIds.length === 0
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["registrationIds"],
-        message: "collector needs a registration id",
-      });
-    }
-    if (
-      value.storesPersonalData &&
-      value.strategy === "operator_task" &&
-      !value.operatorInstructions
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["operatorInstructions"],
-        message: "operator_task needs instructions",
-      });
-    }
-    if (
-      !value.storesPersonalData &&
-      (value.registrationIds.length > 0 || value.operatorInstructions)
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["registrationIds"],
-        message: "non-personal service cannot declare subject data",
-      });
-    }
+    checkSubjectData(value, ctx, "service");
   });
 export type ServiceSubjectData = z.infer<typeof serviceSubjectDataSchema>;
 

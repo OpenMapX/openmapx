@@ -329,12 +329,14 @@ export function getServiceRegistryWarnings(): string[] {
  * their project-unique name (`openmapx-<id>`) on the stack's internal networks.
  */
 export function serviceUrl(serviceId: string): string | null {
-  if (!registry) return null;
-  const svc = registry.get(serviceId);
+  return resolvedUrl(registry?.get(serviceId));
+}
+
+function resolvedUrl(svc: services.LoadedService | undefined): string | null {
   if (!svc?.enabled) return null;
   const port = svc.manifest.container.expose?.[0];
   if (!port) return null;
-  return `http://${services.serviceNetworkAlias(serviceId)}:${port}`;
+  return `http://${services.serviceNetworkAlias(svc.manifest.id)}:${port}`;
 }
 
 export interface ResolvedRequiredService {
@@ -376,15 +378,24 @@ export function resolveRequiresForIntegration(
     const key = req.service ?? req.capability;
     if (!key) continue;
 
-    const url = serviceUrl(result.match.serviceId);
-    if (!url) continue;
+    const { serviceId } = result.match;
+    const captured = opts.loadedServices.find((service) => service.manifest.id === serviceId);
+    const url = resolvedUrl(captured);
+    if (!captured || !url) continue;
 
-    const svc = registry.get(result.match.serviceId);
-    out.set(key, {
-      serviceId: result.match.serviceId,
-      url,
-      enabled: svc?.enabled ?? false,
-    });
+    // Never combine the pinned extension permission with another generation's
+    // endpoint. A registry refresh may have run between integration setups.
+    const live = registry.get(serviceId);
+    if (
+      !live ||
+      resolvedUrl(live) !== url ||
+      live.isBuiltIn !== captured.isBuiltIn ||
+      live.extension?.id !== captured.extension?.id
+    ) {
+      if (!req.optional) opts.onUnsatisfied?.(req, "service-generation-changed");
+      continue;
+    }
+    out.set(key, { serviceId, url, enabled: captured.enabled });
   }
 
   return out;
