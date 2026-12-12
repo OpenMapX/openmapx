@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import de from "../locales/de.json";
 import en from "../locales/en.json";
-import { extractICUVariables, flattenKeys, translatorNamespaces } from "./check-translations";
+import {
+  extractICUVariables,
+  flattenKeys,
+  translationHints,
+  translatorNamespaces,
+} from "./check-translations";
 
 // Pure helpers from the translation health checker. flattenKeys + extractICUVariables
 // are the primitives every other check composes from (key parity, ICU placeholder
@@ -150,4 +155,23 @@ describe("translatorNamespaces (translator variable → namespace)", () => {
   it("ignores translators without a literal namespace", () => {
     expect(translatorNamespaces("const t = await getTranslations();").size).toBe(0);
   });
+});
+
+it("recognizes dotted metadata keys without matching unrelated namespaces", () => {
+  const hints = translationHints();
+  hints.add('const t = useTranslations("schematicTransit"); t(labelKey)', "overlay-schematic");
+  hints.add('const rows = [{ labelKey: "network.rail" }]', "overlay-schematic");
+  hints.add('const table = [{ labelKey: "airQuality.provenance.computedGround" }]');
+  hints.add(
+    'const t=useTranslations("traffic"); const model={ labelKey: "panel.speed" }',
+    "traffic",
+  );
+  hints.add('const requirements = { window: "airQuality.requirement.daqiWindow" };');
+  expect(hints.has("airQuality.requirement.daqiWindow")).toBe(true);
+  expect(hints.has("unrelated.requirement.daqiWindow")).toBe(false);
+  expect(hints.has("schematicTransit.network.rail")).toBe(true);
+  expect(hints.has("airQuality.provenance.computedGround")).toBe(true);
+  expect(hints.has("traffic.panel.speed")).toBe(true);
+  expect(hints.has("traffic.network.rail")).toBe(false);
+  expect(hints.has("elsewhere.rail")).toBe(false);
 });

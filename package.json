@@ -11,6 +11,7 @@
     "check-types": "turbo run check-types",
     "check-dead-code": "knip --no-progress --reporter compact && pnpm check-unused-exports",
     "check-unused-exports": "knip --no-progress --reporter compact --include exports,types --exclude files,dependencies --preprocessor ./scripts/knip-service-exports.mjs",
+    "report-production-usage": "knip --production --no-exit-code --no-progress --reporter compact --include files,exports,types --exclude dependencies,unlisted,unresolved --preprocessor ./scripts/knip-advisory.mjs",
     "check-duplicates": "jscpd --config .jscpd.json --cross-formats js-ts --no-tips apps packages integrations services scripts",
     "check-infrastructure": "bash scripts/check-infrastructure.sh",
     "test": "vitest run",

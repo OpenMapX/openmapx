@@ -11,8 +11,8 @@
  *  6. Placeholder consistency — ICU variable names that differ between locales
  *
  * Usage:
- *   pnpm -C apps/web exec tsx scripts/check-translations.ts
- *   pnpm -C apps/web exec tsx scripts/check-translations.ts --fix-missing
+ *   pnpm check-translations
+ *   pnpm check-translations --fix-missing
  *
  * Limitations:
  *   Dynamic key references (e.g. t(variable) or t(`prefix.${dynamic}`)) can't be
@@ -21,7 +21,7 @@
  */
 
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -85,6 +85,43 @@ export function translatorNamespaces(source: string): Map<string, string> {
     }
   }
   return varToNs;
+}
+
+/**
+ * Metadata hints never create a hard missing-key error. Integration stores
+ * often declare a label in one file and a namespaced translator in another.
+ * Keep these associations within the same integration.
+ */
+export function translationHints() {
+  const literals = new Set<string>();
+  const full = new Set<string>();
+  const groups = new Map<string, { namespaces: Set<string>; labels: Set<string> }>();
+  return {
+    add(source: string, integration?: string, translators = translatorNamespaces(source)) {
+      for (const [, , value] of source.matchAll(/(["'`])([\w-]+(?:\.[\w-]+)*)\1/g)) {
+        if (!value) continue;
+        if (value.includes(".")) full.add(value);
+        else literals.add(value);
+      }
+      const group = (integration ? groups.get(integration) : undefined) ?? {
+        namespaces: new Set<string>(),
+        labels: new Set<string>(),
+      };
+      if (integration) groups.set(integration, group);
+      for (const ns of translators.values()) group.namespaces.add(ns);
+      for (const [, key] of source.matchAll(
+        /\b(?:labelKey|titleKey|descriptionKey|messageKey)\s*:\s*["']([\w-]+(?:\.[\w-]+)+)["']/g,
+      )) {
+        if (!key) continue;
+        group.labels.add(key);
+      }
+      // A store may be visited before its legend or vice versa.
+      for (const key of group.labels) for (const ns of group.namespaces) full.add(`${ns}.${key}`);
+    },
+    has(key: string) {
+      return full.has(key) || literals.has(key.slice(key.lastIndexOf(".") + 1));
+    },
+  };
 }
 
 export function flattenKeys(obj: Record<string, unknown>, prefix = ""): Map<string, string> {
@@ -326,7 +363,8 @@ function main() {
     );
 
   const usedKeys = new Set<string>();
-  const namespacesWithDynamicCalls = new Set<string>();
+  const hints = translationHints();
+  const integrationsDir = join(REPO_ROOT, "integrations");
   const sliceNamespaces = new Set<string>();
   const dollarPrefixedNames = new Set<string>();
 
@@ -334,18 +372,19 @@ function main() {
     const content = readFileSync(file, "utf-8");
 
     const varToNs = translatorNamespaces(content);
+    const integration = file.startsWith(integrationsDir + sep)
+      ? relative(integrationsDir, file).split(sep)[0]
+      : undefined;
+    // Examples in tests can check a spelling even when the application
+    // stopped using the key. Still validate all explicit translator calls.
+    if (!file.split(sep).includes("__tests__") && !/\.(?:test|spec)\.tsx?$/.test(file))
+      hints.add(content, integration, varToNs);
 
     for (const [varName, ns] of varToNs) {
       // Static calls: varName("literal")
       const staticPattern = new RegExp(`\\b${varName}\\(\\s*["']([^"']+)["']`, "g");
       for (const [, key] of content.matchAll(staticPattern)) {
         usedKeys.add(`${ns}.${key}`);
-      }
-
-      // Dynamic calls: varName(variable) or varName(`template`)
-      const dynamicPattern = new RegExp(`\\b${varName}\\(\\s*(?!["'])([\\w\`])`, "g");
-      if (dynamicPattern.test(content)) {
-        namespacesWithDynamicCalls.add(ns);
       }
 
       // Detect $-prefix convention: varName(expr.slice(1)) or varName(expr.substring(1))
@@ -369,11 +408,6 @@ function main() {
         if (key) usedKeys.add(key);
       }
 
-      // Template literals with expressions: t(`prefix.${expr}`)
-      for (const [, ns] of content.matchAll(/\bt\(`(\w+)\.\$\{/g)) {
-        if (ns) namespacesWithDynamicCalls.add(ns);
-      }
-
       // $-prefix convention in template literals: t(`ns.${expr.slice(1)}`)
       for (const [, ns] of content.matchAll(/\bt\(`(\w+)\.\$\{[^}]*\.(?:slice|substring)\(1\)/g)) {
         if (ns) sliceNamespaces.add(ns);
@@ -389,7 +423,6 @@ function main() {
   }
 
   // Scan integration manifest.json files for labelKey values (used dynamically via t(entry.labelKey))
-  const integrationsDir = join(REPO_ROOT, "integrations");
   try {
     for (const entry of readdirSync(integrationsDir)) {
       const manifestPath = join(integrationsDir, entry, "manifest.json");
@@ -412,9 +445,6 @@ function main() {
     }
   }
 
-  // Gather all source content for string literal matching (catches dynamic labelKey patterns)
-  const allSourceContent = sourceFiles.map((f) => readFileSync(f, "utf-8")).join("\n");
-
   let unusedCount = 0;
   for (const key of referenceKeys.keys()) {
     if (usedKeys.has(key)) continue;
@@ -424,17 +454,7 @@ function main() {
     const isParent = [...usedKeys].some((uk) => uk.startsWith(`${key}.`));
     if (isParent) continue;
 
-    const lastSegment = key.split(".").pop() ?? "";
-
-    // If the key's last segment appears as a string literal somewhere in source,
-    // it's likely used dynamically (e.g. labelKey pattern, mode mapping, etc.)
-    if (
-      allSourceContent.includes(`"${lastSegment}"`) ||
-      allSourceContent.includes(`'${lastSegment}'`) ||
-      allSourceContent.includes(`\`${lastSegment}\``)
-    ) {
-      continue;
-    }
+    if (hints.has(key)) continue;
 
     warn("UNUSED", `"${key}" — not found via static analysis (may be used dynamically)`);
     unusedCount++;
