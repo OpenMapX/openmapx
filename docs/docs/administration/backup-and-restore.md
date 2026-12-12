@@ -348,14 +348,17 @@ that revert can restore it after expiry, with erasure coverage still required.
 If release update history is unreadable, local expiry pruning stops to protect
 recovery backups and expired copies can remain until you repair the records
 and rerun pruning.
-Imported backups remain available for manual recovery. The inventory treats
-a different instance UUID as foreign. Format 1 requires the originating UUID
-for both instance and services backups.
-Backups with incompatible or unreadable live keys are also excluded from
-automatic use. The admin inventory exposes both flags and the copy action
-refuses these backups before queuing a job. These backups use disk space and still expire,
-but do not count toward local replacements, automatic copies, weekly restore
-tests or backup health.
+
+Format 1 requires the originating instance UUID for both instance and services
+backups. The admin inventory sets `foreign` when that UUID differs from this
+host's UUID or the host's UUID is unavailable. It sets `incompatibleKeys`
+when a key fingerprint differs or either host key file is unreadable.
+If the key check is unavailable, check the files and their permissions before
+concluding that the keys have changed.
+
+Backups with either flag still use disk space and expire normally. They remain
+available for manual recovery and do not count toward local replacements,
+weekly restore tests or backup health. They are ineligible for managed copies.
 
 New snapshots also carry a portable `expiresAt` ceiling. Increasing retention
 applies to new snapshots; it cannot make an old snapshot restorable again.
@@ -627,7 +630,7 @@ recent missed slot once when it is back, never several. A slot from before the
 instance was set up (its first account was created, or, before that, from
 before the API started) is not taken, so a new instance's first scheduled
 backup runs at its first slot after setup. If a foreign backup, a backup
-with incompatible keys or one that failed integrity already holds the
+with incompatible or unavailable keys, or one that failed integrity already holds the
 slot's name, the job reports the conflict and leaves the entry untouched.
 
 **While a backup runs**, scheduled or manual, **Run checks** and **Create
@@ -746,7 +749,9 @@ The instance is not touched.
 It takes about as long as a restore, and is skipped when the Docker filesystem would be left short of free space by three times the dump.
 With `backups.verifyWeekly` on, the default, the API runs it once per ISO week on the newest eligible local instance backup.
 A queued manual or weekly test checks the selected manifest before it starts. If another backup has taken the same name, the job is interrupted and does not count toward the weekly failure limit. Shortening the expiry alone does not interrupt the test.
-Manual tests of foreign backups or backups with incompatible keys retain their individual results but do not count toward local backup health or the weekly test, even after deletion or name reuse. They never displace a result from the history of the last 16 local tests.
+You can still test an imported instance backup manually when either inventory flag is set.
+Its individual result stays with the backup and never displaces one of the last 16 local tests.
+Deleting the import or reusing its name does not change local health or the weekly test schedule.
 **System → Backups** shows the last restore test with its result and, for a failed test, its cause, each backup's own result in the **Checks** column, and a **Test restore now** action for an instance backup.
 One copy or restore test runs at a time, and none starts while an update is active.
 A restore test started on the host holds the restore-test lock, and the page then says so and starts none.
@@ -901,13 +906,19 @@ labels, release, size, checksums and the recipients' public keys, so you can
 choose a backup without the key; it holds no personal data. An instance lists,
 expires and cleans up only objects with its own instance id.
 
-**What is copied.** After the scheduled backup, the API copies the newest
-instance backup that has no copy on the target, as a `backup.copy.run` job.
-**Copy off-host now** copies any non-corrupt backup of this instance, and **Also copy
-off-host** on **Create Backup** copies the new one; while a copy or restore
-test runs, the schedule copies the newest instance backup later instead. One
-copy or restore test runs at a time, the scheduled copy waits while an update
-or a configuration change runs, and a scheduled backup runs beside a copy.
+**What is copied.** Managed copies require a non-corrupt backup from this
+instance and readable host keys that match both fingerprints. The API refuses
+**Copy off-host now** before queuing a job if either `foreign` or
+`incompatibleKeys` is set. For independent recovery, use
+[**Download backup** or `openmapx backup export`](#download-export-and-import)
+to save a portable file outside the managed target.
+
+After the scheduled backup, the API selects the newest eligible instance backup
+that has no recorded integrity failure. If it has no matching copy on the target,
+the API queues a `backup.copy.run` job. **Also copy off-host** on **Create Backup**
+requests a copy of the new backup. Only one copy or restore test runs at a time.
+The scheduled copy waits while an update or configuration change runs.
+A scheduled backup can run alongside a copy.
 **Copy off-host now** is recorded in the audit log as `backup.copy`. Each copy
 runs the retention on the target, and so does a
 periodic task every six hours: a copy is deleted when the earlier of its
