@@ -12,4 +12,4 @@ Operators of installations with community extensions.
 
 ## Required action
 
-Reinstall from the original source or purge kept data before switching publishers. Purge permanently deletes that data. No manual retry is required. Check Activity for persistent failures and restore access to the operations agent if necessary.
+Reinstall from the original source or purge kept data before switching publishers. Purge permanently deletes that data. Check the admin overview for selected services that still require disabled services. Remove those dependencies from the selection. Check Activity for persistent failures and restore access to the operations agent if necessary.

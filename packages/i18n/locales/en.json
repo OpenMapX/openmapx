@@ -5905,6 +5905,7 @@
       "integration-schema-ahead": "{name} runs against a newer database schema",
       "account-deletion-blocked": "{name} blocks account deletion",
       "subject-erasure-pending": "Erasure pending in {name}",
+      "extension-selection-dependency": "Selected services require disabled extension services",
       "extension-selection-retired": "{variable} names services this release cannot run",
       "extension-incompatible": "{name} is disabled: this OpenMapX version cannot run it",
       "extension-rollback": "The failed {operation, select, update {update} other {install}} of extension \"{extensionId}\" is not undone yet",

@@ -68,7 +68,18 @@ vi.mock("../admin-cli", () => ({
     effectiveIds: [...selection.roots, ...selection.dependencies],
   })),
 }));
-vi.mock("../service-registry", () => ({ getServiceRegistry: () => ({}) }));
+vi.mock("../service-registry", () => ({
+  getServiceRegistry: () => ({
+    list: () =>
+      [...selection.roots, ...selection.dependencies].map((id) => ({
+        manifest: {
+          id,
+          container: {},
+          selectionDependencies: id === "consumer" ? selection.dependencies : [],
+        },
+      })),
+  }),
+}));
 vi.mock("../extension-revocations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../extension-revocations")>()),
   readRevocations: vi.fn(async () => ({
@@ -660,11 +671,30 @@ describe("reconcileExtensionState", () => {
     expect(enqueue).toHaveBeenCalledTimes(1);
   });
 
-  it("retries removal for a disabled service still selected as a dependency", async () => {
+  it("names the blocking root but retries only when an indirect service has a container", async () => {
     installed([{ id: "maps", name: "Maps", enabled: false, services: ["maps-tiles"] }]);
-    selectionRoots(["api"]);
+    selectionRoots(["api", "consumer"]);
     selection.dependencies = ["maps-tiles"];
+    const running = {
+      ok: true,
+      result: { services: [{ serviceId: "maps-tiles", containerId: "a".repeat(64) }] },
+    };
+    inspect.mockResolvedValueOnce(running);
     await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [] });
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: [] });
+    expect(raiseAttention).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: "extension-selection-dependency",
+        detail: expect.stringMatching(/consumer.*maps-tiles/),
+      }),
+    );
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    inspect.mockResolvedValueOnce(running);
+    await expect(reconcileExtensionState()).resolves.toMatchObject({ resumed: ["maps"] });
+    selection.dependencies = [];
+    await reconcileExtensionState();
+    expect(resolveAttention).toHaveBeenCalledWith("extension-selection-dependency");
   });
 
   it("resumes a disabled extension whose previous integration generation is still live", async () => {

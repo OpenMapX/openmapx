@@ -771,7 +771,7 @@ settings, repositories and the access you approved at install stay. The API
 records the disabled state before it asks the operations agent for anything.
 If a reload fails, the previous integrations can still serve requests. A security advisory then reports the pending disable. Integration teardown can retry even if service inventory or selection is unavailable. At startup
 and every five minutes the API checks for live integrations, selected services
-and owned containers (including those left after a failed enable) and retries unfinished disables.
+and owned containers (including those left after a failed enable) and retries unfinished disables. If another selected service still requires a disabled service, the admin overview names the dependency. Remove the dependent service from the selection to prevent it from restarting the disabled service.
 
 **Enable** starts it again as a job: it selects and starts the extension's
 required services, waits until they are healthy and loads its integrations.

@@ -303,9 +303,8 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
     // `namedRetired` from `selected` stops subsequent runs from re-queuing a
     // resuming disable every five minutes while renders remain refused.
     if (namedRetired.length > 0) result.retry = true;
-    const selected = new Set(
-      selection ? [...selection.selectedRoots, ...selection.effectiveIds] : [],
-    );
+    const selected = new Set(selection?.selectedRoots);
+    const indirect = new Set<string>();
     for (const id of namedRetired) selected.delete(id);
     const leftContainers = new Set(
       (community?.incompatible ?? [])
@@ -363,6 +362,13 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
         if (problem && (await disable(id, "incompatible"))) result.disabled.push(id);
         continue;
       }
+      for (const { kind, componentId } of extension.components)
+        if (
+          kind === "service" &&
+          !selected.has(componentId) &&
+          selection?.effectiveIds.includes(componentId)
+        )
+          indirect.add(componentId);
       // Disabled, yet something of it still runs or is still selected. With
       // nothing left, no job is queued, so a disable that failed for good is
       // not queued again on every run.
@@ -387,6 +393,28 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
         if (await disable(id, reason, advisoryKey)) result.resumed.push(id);
       }
     }
+    if (selection)
+      await attempt("The service dependency notice could not be updated", async () => {
+        const key = "extension-selection-dependency";
+        if (!indirect.size) return resolveAttention(key);
+        const services = getServiceRegistry().list();
+        const blockers: string[] = [];
+        for (const root of selected) {
+          const { enabledIds } = coreServices.expandServiceSelection(services, [root]);
+          const dependencies = [...indirect].filter((id) => enabledIds.has(id));
+          if (dependencies.length) blockers.push(`${root} requires ${dependencies.join(", ")}`);
+        }
+        await raiseAttention({
+          key,
+          code: key,
+          params: {},
+          severity: "warning",
+          source: "extensions",
+          title: "Selected services require disabled extension services",
+          detail: `${blockers.join(". ")}. Remove the dependent services from the selection to keep the disabled services from starting again.`,
+          action: { label: "Open Services", href: "/admin/system/services" },
+        });
+      });
     return result;
   } catch (error) {
     processLogger.warn(
