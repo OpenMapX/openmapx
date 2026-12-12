@@ -186,16 +186,18 @@ function twiceArea(ring: LngLat[]): number {
 }
 
 function relationPolygons(relation: OverpassRelation): MultiPolygonGeometry["coordinates"] {
+  const multipolygon = relation.tags?.type === "multipolygon";
   const outer: LngLat[][] = [];
   const inner: LngLat[][] = [];
   for (const member of relation.members ?? []) {
     if (member.type !== "way") continue;
-    if (member.role === "outer" || member.role === "") outer.push(coordinates(member.geometry));
+    // Even closed, an unlabelled site member may be a run or a lift.
+    if (member.role === "outer" || (multipolygon && member.role === ""))
+      outer.push(coordinates(member.geometry));
     if (member.role === "inner") inner.push(coordinates(member.geometry));
   }
 
-  // Empty roles on a piste site can be independent runs and lifts.
-  if (relation.tags?.type !== "multipolygon") {
+  if (!multipolygon) {
     return outer
       .filter((way) => way.length >= 4 && String(way[0]) === String(way.at(-1)))
       .map((way) => [way]);

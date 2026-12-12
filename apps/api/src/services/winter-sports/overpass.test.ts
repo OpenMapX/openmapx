@@ -87,7 +87,7 @@ describe("winter sports overpass", () => {
         {
           type: "relation",
           id: 4,
-          tags: { site: "piste" },
+          tags: { type: "site", site: "piste" },
           members: [
             { type: "way", ref: 1, role: "outer", geometry: ring },
             { type: "way", ref: 2, role: "", geometry: ring },
@@ -99,8 +99,17 @@ describe("winter sports overpass", () => {
     );
     expect(result.areas[0]?.geometry).toEqual({
       type: "MultiPolygon",
-      coordinates: [[ringCoordinates], [ringCoordinates]],
+      coordinates: [[ringCoordinates]],
     });
+  });
+
+  it("does not fill a closed empty-role run in a piste site", async () => {
+    const run = { type: "way", ref: 1, role: "", geometry: ring };
+    const result = await features(
+      [],
+      [{ type: "relation", id: 5, tags: { type: "site", site: "piste" }, members: [run] }],
+    );
+    expect(result.areas).toEqual([]);
   });
 
   it("stitches empty roles only in multipolygons, never runs and lifts in a piste site", async () => {
