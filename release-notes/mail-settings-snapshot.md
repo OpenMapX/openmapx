@@ -6,7 +6,7 @@ impacts: [security]
 
 Each email uses one consistent set of stored provider settings, including during credential rotation.
 
-The administration API also rejects out-of-range log timestamps with HTTP 400 for both log stores.
+Both log stores accept timestamps through the maximum JavaScript date, including years beyond 9999. The administration API returns HTTP 400 for out-of-range timestamps.
 
 ## Who is affected
 

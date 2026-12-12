@@ -165,6 +165,18 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
       expect(ours).toEqual([jobs, mail]);
     });
 
+    it.each([253402300800000, 8640000000000000])(
+      "returns an empty stored log page for a valid extended year since %s",
+      async (since) => {
+        const source = `!stored-${randomUUID().slice(0, 8)}-future`;
+        await insertStoredLog({ level: "warn", source, message: "present" });
+        expect(await listStoredAppLogs({ source, since, limit: 1, offset: 0 }, db)).toMatchObject({
+          entries: [],
+          total: 0,
+        });
+      },
+    );
+
     it("pages stored entries newest first", async () => {
       const source = `!stored-${randomUUID().slice(0, 8)}-paging`;
       const first = await insertStoredLog({ level: "warn", source, message: "first", daysAgo: 2 });
