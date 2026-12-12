@@ -466,6 +466,48 @@ describe("map layer groups of installed slots", () => {
     expect(fake.state.images.has(ICON)).toBe(false);
   });
 
+  it("releases changed and hidden images and ignores earlier loads of a reused id", async () => {
+    const { useMapLayerGroup } = await import("./webSdkHooks");
+    const finishes: Array<() => void> = [];
+    let change: (id: string | null) => void = () => {};
+    const Layer = () => {
+      const [id, setId] = useState<string | null>(ICON);
+      change = setId;
+      useMapLayerGroup(
+        id
+          ? {
+              sources: {},
+              layers: [],
+              images: {
+                [id]: (map) => {
+                  finishes.push(() => map.addImage(id, {} as ImageData));
+                },
+              },
+            }
+          : null,
+      );
+      return <span>changing icon</span>;
+    };
+    importMock.mockResolvedValue({ default: { mapLayer: Layer } });
+    const view = renderSlot(installed, "mapLayer");
+    await screen.findByText("changing icon");
+    act(() => change(null));
+    act(() => change(ICON));
+    expect(finishes).toHaveLength(2);
+    finishes[0]?.();
+    expect.soft(fake.state.images.has(ICON)).toBe(false);
+    finishes[1]?.();
+    expect(fake.state.images.has(ICON)).toBe(true);
+    const next = "ext:acme:other";
+    act(() => change(next));
+    expect.soft(fake.state.images.has(ICON)).toBe(false);
+    finishes[2]?.();
+    expect(fake.state.images.has(next)).toBe(true);
+    act(() => change(null));
+    expect.soft(fake.state.images.has(next)).toBe(false);
+    view.unmount();
+  });
+
   it("runs the updated bundle's loader for the same image id", async () => {
     const loadV1 = vi.fn((map: { addImage(id: string, image: unknown): void }) =>
       map.addImage(ICON, {}),
