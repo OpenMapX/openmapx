@@ -385,6 +385,9 @@ through one function, in this order:
 3. the operator's environment variable;
 4. the public default.
 
+Extension **containers** use a separate [service grant](./service-manifest.md#grants-and-networks)
+that selects one local built-in interpreter and supplies no public fallback.
+
 For `overpass`, the platform orders eligible enabled [`osm-query` providers](./service-manifest.md#osm-query-engines)
 by `osmQuery.primaryEngine` and ignores per-integration bindings. The endpoint
 names the first engine outside cooldown, or the first engine if all are cooling

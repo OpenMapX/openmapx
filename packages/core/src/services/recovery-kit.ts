@@ -69,7 +69,7 @@ type RecoveryKitOptionalPath = (typeof RECOVERY_KIT_OPTIONAL_PATHS)[number];
  * as the host.
  *
  * `{ "version": 1, "serviceConfigs", "integrationConfigs", "serviceSecrets",
- * "transitCredentialsRevision"? }`, each field as the trusted configuration
+ * "osmQueryPrimaryEngine"?, "transitCredentialsRevision"? }`, each field as the trusted configuration
  * payload holds it. A reader ignores other top-level fields.
  */
 export const RECOVERY_KIT_CONFIGURATION_PATH = "configuration.json";
@@ -77,7 +77,11 @@ export const RECOVERY_KIT_CONFIGURATION_PATH = "configuration.json";
 /** What the kit's `configuration.json` gives the render, in place of an applied generation's. */
 export type RecoveryKitConfiguration = Pick<
   TrustedConfigurationPayload,
-  "serviceConfigs" | "integrationConfigs" | "serviceSecrets" | "transitCredentialsRevision"
+  | "serviceConfigs"
+  | "integrationConfigs"
+  | "serviceSecrets"
+  | "transitCredentialsRevision"
+  | "osmQueryPrimaryEngine"
 >;
 
 const CONFIGURATION_VERSION = 1;
@@ -317,6 +321,9 @@ function readRecoveryKitSources(infraDir: string): RecoveryKitSources {
       serviceConfigs: applied.serviceConfigs,
       integrationConfigs: applied.integrationConfigs,
       serviceSecrets: applied.serviceSecrets,
+      ...(applied.osmQueryPrimaryEngine
+        ? { osmQueryPrimaryEngine: applied.osmQueryPrimaryEngine }
+        : {}),
       ...(applied.transitCredentialsRevision
         ? { transitCredentialsRevision: applied.transitCredentialsRevision }
         : {}),
@@ -360,10 +367,16 @@ export function parseRecoveryKitConfiguration(bytes: Buffer): RecoveryKitConfigu
     (value as { version?: unknown }).version !== CONFIGURATION_VERSION
   )
     throw invalid();
-  const { serviceConfigs, integrationConfigs, serviceSecrets, transitCredentialsRevision } =
-    value as Record<string, unknown>;
+  const {
+    serviceConfigs,
+    integrationConfigs,
+    serviceSecrets,
+    transitCredentialsRevision,
+    osmQueryPrimaryEngine,
+  } = value as Record<string, unknown>;
   const parsed = trustedConfigurationPayloadSchema.safeParse({
     domain: "restore.invalid",
+    ...(osmQueryPrimaryEngine === undefined ? {} : { osmQueryPrimaryEngine }),
     serviceConfigs,
     integrationConfigs,
     serviceSecrets,
@@ -374,6 +387,9 @@ export function parseRecoveryKitConfiguration(bytes: Buffer): RecoveryKitConfigu
     serviceConfigs: parsed.data.serviceConfigs,
     integrationConfigs: parsed.data.integrationConfigs,
     serviceSecrets: parsed.data.serviceSecrets,
+    ...(parsed.data.osmQueryPrimaryEngine
+      ? { osmQueryPrimaryEngine: parsed.data.osmQueryPrimaryEngine }
+      : {}),
     ...(parsed.data.transitCredentialsRevision
       ? { transitCredentialsRevision: parsed.data.transitCredentialsRevision }
       : {}),

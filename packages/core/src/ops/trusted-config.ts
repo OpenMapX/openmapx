@@ -97,6 +97,8 @@ export const trustedConfigurationPayloadSchema = z
   .strictObject({
     domain,
     platform: platformConfigurationSchema.optional(),
+    // The saved preference for extension networks. No public permission crosses processes.
+    osmQueryPrimaryEngine: z.enum(["auto", "regol-server", "overpass"]).optional(),
     // Opaque encrypted-row identity, never a digest of a credential value.
     transitCredentialsRevision: z
       .string()

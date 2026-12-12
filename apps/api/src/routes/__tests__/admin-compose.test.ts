@@ -186,6 +186,7 @@ describe("admin Compose routes", () => {
   it("checks granted host paths in the preview against the host's checkout", async () => {
     vi.stubEnv("OPENMAPX_HOST_DIR", "/opt/openmapx");
     vi.stubEnv("OPENMAPX_EXTENSIONS_SUBNET", "10.99.0.0/24");
+    vi.stubEnv("OSM_QUERY_PRIMARY_ENGINE", "overpass");
     f.inspect.mockResolvedValue({ revisionId: null, integrationConfigDigests: [], platform: null });
     f.build.mockResolvedValue({ domain: "example.test", serviceConfigs: [] });
     f.render.mockReturnValue({ rendered: { composeYaml: "services: {}\n" } });
@@ -196,6 +197,7 @@ describe("admin Compose routes", () => {
         infraDir: "/trusted/infra",
         checkoutInfraDir: "/opt/openmapx/infra/docker",
         extensionsSubnet: "10.99.0.0/24",
+        osmQueryPrimaryEngineOverride: "overpass",
       });
     } finally {
       await a.close();

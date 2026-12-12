@@ -496,8 +496,9 @@ The grant identifiers are:
 
 `reachable-by-platform` shares `openmapx-extensions` with API, data-manager and
 other granted extensions, which can reach each other. A platform-service grant
-shares `openmapx-ext-<platform-service-id>` with that built-in and other
-extensions granted it; do not rely on the network for authentication.
+shares `openmapx-ext-<service-id>` with the selected built-in and other
+extensions granted it. The `overpass` grant selects either regol-server
+or Overpass. Do not rely on the network for authentication.
 `peer-services` uses `openmapx-peers-<extensionId>`. A service cannot claim a
 built-in service's id. Docker socket, secrets-directory and agent-state access
 remain unrequestable. See [the full grant model](../developer/service-manifest.md#grants-and-networks).
@@ -1088,6 +1089,9 @@ self-contained extension installed from the extension store. It ships:
 
 ### How OpenMapX connects to OpenConditions
 
+- Ingest uses the [selected local OSM engine](../guides/osm-data-queries.md#openconditions)
+  through the existing `platform-service:overpass` grant. Check the upgrade
+  steps for older ingest images and reapply ingest after an engine change.
 - The installed `openconditions` and `crowd-reports` integrations reach their
   companion services through the service registry and read their generated
   tokens via `ctx.secrets.get`.
@@ -1107,7 +1111,7 @@ self-contained extension installed from the extension store. It ships:
 A completed install does not verify third-party feed credentials; check each
 service's health and logs in **Admin → Services** after installation.
 OpenConditions' own settings (feed selection, regional graph binding,
-self-hosted Overpass configuration, operator-scope licensing rules, crowd
+standalone Overpass configuration, operator-scope licensing rules, crowd
 reporting and federation) are documented in the
 [OpenConditions repository](https://github.com/OpenConditions/openconditions).
 

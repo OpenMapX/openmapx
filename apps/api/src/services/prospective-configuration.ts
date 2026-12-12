@@ -93,6 +93,7 @@ import {
   retainedStagedMigration,
   retainedStagedMigrationSource,
   stagedMigrationHasPlatform,
+  stagedMigrationOsmPrimary,
   stagedMigrationPatch,
 } from "./configuration-migration/participant";
 import {
@@ -1293,6 +1294,9 @@ async function sourceFingerprint(context: AdministrativeConfigurationReadContext
     services: context.services.map((service) => service.manifest),
     integrations,
     env: context.env,
+    ...(context.osmQueryPrimaryEngine
+      ? { osmQueryPrimaryEngine: context.osmQueryPrimaryEngine }
+      : {}),
     files: administrativeConfigurationFileObservations(context),
     serviceRows: context.serviceRows,
     bindingRows: context.bindingRows,
@@ -1417,6 +1421,9 @@ async function mergeOverlay(
     services: context.services,
     integrations: context.integrations,
     env: context.env,
+    ...(context.osmQueryPrimaryEngine
+      ? { osmQueryPrimaryEngine: context.osmQueryPrimaryEngine }
+      : {}),
     bindingRows: context.bindingRows,
     bindingRevisionRows: context.bindingRevisionRows,
     integrationBindingSnapshot: Object.fromEntries(
@@ -1650,10 +1657,13 @@ export async function prepareProspectiveConfiguration(input: {
       try {
         const { buildConfigurationInput } = await import("./configuration-input");
         const selection = overlay.changes.find((change) => change.kind === "selection");
+        const primary =
+          overlay.purpose === "migration" ? stagedMigrationOsmPrimary(writer) : undefined;
         const payload = trustedConfigurationPayloadSchema.parse({
           ...(await withAdministrativeConfigurationReadScope(read, () =>
             buildConfigurationInput(read, platformIntent?.configuration ?? source.platform),
           )),
+          ...(primary === undefined ? {} : { osmQueryPrimaryEngine: primary }),
           ...(selection?.kind === "selection"
             ? {
                 selectedRoots: selection.selectedRoots,

@@ -13,8 +13,8 @@ import { serviceContainerName, serviceNetworkAlias } from "../services/core-serv
 import { CURRENT_CONFIGURATION } from "../services/deployment";
 import {
   DEFAULT_EXTENSIONS_SUBNET,
+  EXTENSION_NETWORK_TARGETS,
   EXTENSION_PLATFORM_MEMBER_IDS,
-  EXTENSION_REACHABLE_SERVICE_IDS,
   EXTENSIONS_SUBNET_ENV,
   hostPathTouchesCheckout,
   readExtensionsSubnet,
@@ -1550,6 +1550,9 @@ describe("extension networks and grants", () => {
   function render(
     services: LoadedService[],
     options: {
+      osmQueryPrimaryEngine?: string;
+      resolvedServiceConfigs?: Map<string, Record<string, unknown>>;
+      serviceConfigEnvKeys?: Map<string, string[]>;
       warnings?: string[];
       infraDir?: string;
       composeOutDir?: string;
@@ -1815,24 +1818,66 @@ describe("extension networks and grants", () => {
     });
   });
 
-  it("warns and renders when a requested platform service is not enabled", () => {
+  const osmConsumer = community(
+    "demo",
+    {
+      requests: { platformServices: ["overpass"] },
+      configSchema: {
+        type: "object",
+        properties: { OVERPASS_URL: { type: "string", default: "https://overpass-api.de" } },
+      },
+    },
+    { extension: { id: "demo-ext", approvedGrants: ["platform-service:overpass"] } },
+  );
+
+  it.each([
+    ["auto", true, true, "regol-server", "http://openmapx-regol-server:8080"],
+    ["overpass", true, true, "overpass", "http://openmapx-overpass:80"],
+    ["overpass", true, false, "regol-server", "http://openmapx-regol-server:8080"],
+    ["auto", false, true, "overpass", "http://openmapx-overpass:80"],
+  ] as const)(
+    "grants only the first built-in OSM engine (%s, regol %s, Overpass %s)",
+    (primary, regol, overpass, engine, url) => {
+      const doc = render(
+        [
+          builtIn("data-manager"),
+          builtIn("regol-server", { enabled: regol }),
+          builtIn("overpass", { enabled: overpass }),
+          osmConsumer,
+        ],
+        {
+          osmQueryPrimaryEngine: primary,
+          resolvedServiceConfigs: new Map([["demo", { OVERPASS_URL: "https://overpass-api.de" }]]),
+        },
+      );
+      expect.soft(doc.services.demo.environment).toMatchObject({
+        OVERPASS_URL: url,
+        OPENMAPX_OSM_QUERY_ENGINE: engine,
+      });
+      const network = `openmapx-ext-${engine}`;
+      expect(Object.keys(doc.services.demo.networks ?? {})).toEqual([
+        "openmapx-community-demo",
+        network,
+      ]);
+      expect(doc.services[engine]?.networks?.[network]?.aliases).toContain(`openmapx-${engine}`);
+      expect(doc.networks[network]).toEqual({ driver: "bridge" });
+    },
+  );
+
+  it("withholds the public default and env override when neither built-in engine is enabled", () => {
     const warnings: string[] = [];
-    const doc = render(
-      [
-        builtIn("api"),
-        builtIn("overpass", { enabled: false }),
-        community(
-          "demo",
-          { requests: { platformServices: ["overpass"] } },
-          { extension: { id: "demo-ext", approvedGrants: ["platform-service:overpass"] } },
-        ),
-      ],
-      { warnings },
-    );
+    const doc = render([builtIn("api"), builtIn("overpass", { enabled: false }), osmConsumer], {
+      warnings,
+      serviceConfigEnvKeys: new Map([["demo", ["OVERPASS_URL"]]]),
+    });
+    expect(doc.services.demo.environment).toMatchObject({
+      OVERPASS_URL: "http://127.0.0.1:1",
+      OPENMAPX_OSM_QUERY_ENGINE: "none",
+    });
     expect(Object.keys(doc.services.demo.networks ?? {})).toEqual(["openmapx-community-demo"]);
     expect(doc.networks["openmapx-ext-overpass"]).toBeUndefined();
     expect(warnings).toContain(
-      'service "demo": platform service "overpass" is not enabled; the service starts without reach to it. After enabling "overpass", apply "demo" again',
+      'service "demo": platform service "overpass" is unavailable. Enable regol-server or Overpass and apply "demo" again',
     );
   });
 
@@ -1841,7 +1886,9 @@ describe("extension networks and grants", () => {
     const doc = render(
       [
         ...allBuiltInServices().map((service) =>
-          service.manifest.id === "overpass" ? { ...service, enabled: false } : service,
+          ["overpass", "regol-server"].includes(service.manifest.id)
+            ? { ...service, enabled: false }
+            : service,
         ),
         community(
           "demo",
@@ -2013,7 +2060,7 @@ describe("extension networks and grants", () => {
   });
 
   it("names only built-ins that join the stack's bridge networks", () => {
-    for (const id of [...EXTENSION_PLATFORM_MEMBER_IDS, ...EXTENSION_REACHABLE_SERVICE_IDS]) {
+    for (const id of [...EXTENSION_PLATFORM_MEMBER_IDS, ...EXTENSION_NETWORK_TARGETS]) {
       const manifest = JSON.parse(readFileSync(join(servicesDir, id, "service.json"), "utf8"));
       expect(manifest.container.networkMode, id).not.toBe("host");
     }

@@ -580,9 +580,13 @@ registry's rate limit.
 
 `reachable-by-platform` joins `openmapx-extensions`, shared with API,
 data-manager and other granted extensions: those extensions can reach one another.
-`platform-service:<id>` joins `openmapx-ext-<platform-service-id>`: other
-extensions granted that platform service share it too, and its own authentication
-remains essential. `peer-services` joins `openmapx-peers-<extensionId>`.
+`platform-service:<id>` joins the selected built-in's `openmapx-ext-<service-id>`
+network. Other extensions granted that target share it too, so its own
+authentication remains essential. Request `postgis` for PostgreSQL or
+`overpass` for the preferred local OSM interpreter (regol-server or Overpass).
+The latter grant sets `OVERPASS_URL` and `OPENMAPX_OSM_QUERY_ENGINE` on your
+service. Skip queries when the engine is `none`.
+`peer-services` joins `openmapx-peers-<extensionId>`.
 See [grants and networks](./service-manifest.md#grants-and-networks) for the
 trade-offs, limits and host-network proxy implications.
 

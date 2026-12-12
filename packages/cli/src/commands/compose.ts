@@ -439,6 +439,9 @@ export async function renderComposeWithWriter(
         overrides: opts.domain === undefined ? {} : { domain: opts.domain },
       }).values.domain,
       ...(platform ? { platform } : {}),
+      ...(saved.osmQueryPrimaryEngine
+        ? { osmQueryPrimaryEngine: saved.osmQueryPrimaryEngine }
+        : {}),
       ...(saved.transitCredentialsRevision
         ? { transitCredentialsRevision: saved.transitCredentialsRevision }
         : {}),

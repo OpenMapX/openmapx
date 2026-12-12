@@ -525,12 +525,22 @@ describe("previewExtensionInstall", () => {
       sourceTrust: "community",
     });
     expect(preview.warningDetails).toContainEqual({
-      code: "disabledService",
-      params: { service: "demo", target: "overpass" },
+      code: "noOsmQueryEngine",
+      params: { service: "demo" },
     });
     expect(preview.warnings).toContain(
-      'Service "demo" asks to reach "overpass", which is not enabled on this instance',
+      'Service "demo" requests OSM queries, but neither regol-server nor Overpass is enabled',
     );
+    state.registered.push({
+      enabled: true,
+      isBuiltIn: true,
+      manifest: { id: "regol-server", provides: ["osm-query"], container: { expose: [8080] } },
+    });
+    const withRegol = await previewExtensionInstall({
+      manifest: manifest({ config: [] }),
+      sourceTrust: "community",
+    });
+    expect(withRegol.warnings).toEqual([]);
   });
 
   it("lists every host path with the note that it must exist", async () => {

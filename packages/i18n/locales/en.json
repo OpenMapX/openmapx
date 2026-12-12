@@ -5333,6 +5333,7 @@
     "grantPrivileged": "Run privileged, with full control of the host",
     "grantLogging": "Send its logs to a destination it chooses",
     "grantPlatformService": "Connect to the platform service {subject}",
+    "grantOsmQueryEngine": "Connect to the selected local OSM query engine (regol-server or Overpass)",
     "grantReachableByPlatform": "Be called by OpenMapX, and call the internal endpoints of the API and of data-manager",
     "grantPeerServices": "Connect to the other services of this extension",
     "grantDatabaseRole": "Get a database login named {subject} in the platform database",
@@ -5373,6 +5374,7 @@
     },
     "reviewWarnings": {
       "disabledService": "Service {service} requests access to {target}, which is disabled on this instance.",
+      "noOsmQueryEngine": "Service {service} requests OSM queries, but neither regol-server nor Overpass is enabled.",
       "hostPath": "Service {service} mounts {path} on the host ({mode, select, ro {read-only} other {writable}}). Create this directory before installing.",
       "otherProvider": "Service {service} provides {capability}. Extension {extension} already provides it through {provider}. The platform reads just one provider."
     },

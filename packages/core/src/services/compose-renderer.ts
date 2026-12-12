@@ -20,6 +20,7 @@ import { serviceContainerName, serviceNetworkAlias } from "./core-service-ids";
 import { STACK_PROJECT } from "./deployment";
 import {
   EXTENSION_LABEL,
+  EXTENSION_NETWORK_TARGETS,
   EXTENSION_PLATFORM_MEMBER_IDS,
   EXTENSION_REACHABLE_SERVICE_IDS,
   EXTENSIONS_NETWORK,
@@ -36,6 +37,7 @@ import {
   PROXY_ENTRYPOINT_LABEL_VALUE,
   readExternalProxyNetwork,
 } from "./external-proxy";
+import { extensionOsmQueryEngine } from "./osm-query-engines";
 import {
   buildProducerIndex,
   type ProducerEntry,
@@ -159,9 +161,7 @@ function builtInExtensionNetworks(serviceId: string): string[] {
     ...((EXTENSION_PLATFORM_MEMBER_IDS as readonly string[]).includes(serviceId)
       ? [EXTENSIONS_NETWORK]
       : []),
-    ...((EXTENSION_REACHABLE_SERVICE_IDS as readonly string[]).includes(serviceId)
-      ? [platformServiceNetworkName(serviceId)]
-      : []),
+    ...(EXTENSION_NETWORK_TARGETS.has(serviceId) ? [platformServiceNetworkName(serviceId)] : []),
   ];
 }
 
@@ -174,6 +174,7 @@ function communityServiceNetworks(
   service: LoadedService,
   ctx: RenderContext,
   uniqueAlias: string,
+  osmEngineId: string | undefined,
 ): Record<string, { aliases: string[] }> {
   const m = service.manifest;
   const approved = new Set<string>(service.extension?.approvedGrants ?? []);
@@ -190,6 +191,14 @@ function communityServiceNetworks(
       throw new Error(
         `Service "${m.id}" requests platform service "${id}"; extensions may request: ${EXTENSION_REACHABLE_SERVICE_IDS.join(", ")}`,
       );
+    }
+    if (id === "overpass") {
+      if (osmEngineId) networks[platformServiceNetworkName(osmEngineId)] = own();
+      else
+        ctx.warnings?.push(
+          `service "${m.id}": platform service "overpass" is unavailable. Enable regol-server or Overpass and apply "${m.id}" again`,
+        );
+      continue;
     }
     const target = allServices.find((other) => other.isBuiltIn && other.manifest.id === id);
     if (!target?.enabled) {
@@ -283,6 +292,8 @@ function hardlinkTargetDir(consumerId: string, c: ServiceConsumes): string {
 }
 
 export interface RenderContext {
+  /** Deployment override or saved preference. Never conveys public API permission. */
+  osmQueryPrimaryEngine?: string;
   /** The release a generation pins: the image of each pinned built-in service. */
   releasePins?: {
     images: Readonly<Record<string, string>>;
@@ -976,13 +987,20 @@ export function renderServiceSnippet(
   // the bare service ID, but a service that joins an operator's shared proxy
   // network could resolve a bare ID there to another project's container.
   const uniqueAlias = serviceNetworkAlias(m.id);
+  const grantsOverpass =
+    !service.isBuiltIn &&
+    m.requests?.platformServices?.includes("overpass") &&
+    service.extension?.approvedGrants.includes("platform-service:overpass");
+  const osmEngine = grantsOverpass
+    ? extensionOsmQueryEngine(ctx.allServices ?? [], ctx.osmQueryPrimaryEngine)
+    : undefined;
   const aliasesWith = (declared: readonly string[]) => ({
     aliases: [...new Set([uniqueAlias, ...declared])],
   });
   if (c.networkMode === "host") {
     snippet.network_mode = "host";
   } else if (!service.isBuiltIn) {
-    snippet.networks = communityServiceNetworks(service, ctx, uniqueAlias);
+    snippet.networks = communityServiceNetworks(service, ctx, uniqueAlias, osmEngine?.serviceId);
   } else {
     const allServices = ctx.allServices ?? [service];
     const networks = [
@@ -1153,6 +1171,15 @@ export function renderServiceSnippet(
     snippet.security_opt = ["no-new-privileges:true"];
   }
   writeServiceConfigEnvReferences(snippet, m, ctx.serviceConfigEnvKeys?.get(m.id) ?? []);
+  if (grantsOverpass) {
+    // Both slots belong to the grant, including over SERVICE_* references.
+    // An empty value would activate public defaults in existing images.
+    snippet.environment = {
+      ...snippet.environment,
+      OPENMAPX_OSM_QUERY_ENGINE: osmEngine?.serviceId ?? "none",
+      OVERPASS_URL: osmEngine?.url ?? "http://127.0.0.1:1",
+    };
+  }
 
   return snippet;
 }

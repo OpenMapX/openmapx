@@ -5333,6 +5333,7 @@
     "grantPrivileged": "Privilegiert laufen, mit voller Kontrolle über den Host",
     "grantLogging": "Seine Logs an ein selbst gewähltes Ziel senden",
     "grantPlatformService": "Sich mit dem Plattformdienst {subject} verbinden",
+    "grantOsmQueryEngine": "Sich mit dem ausgewählten lokalen Dienst für OSM-Abfragen verbinden (regol-server oder Overpass)",
     "grantReachableByPlatform": "Von OpenMapX aufgerufen werden und die internen Endpunkte der API und von data-manager aufrufen",
     "grantPeerServices": "Sich mit den anderen Diensten dieser Erweiterung verbinden",
     "grantDatabaseRole": "Eine Datenbankanmeldung namens {subject} in der Plattformdatenbank erhalten",
@@ -5373,6 +5374,7 @@
     },
     "reviewWarnings": {
       "disabledService": "Dienst {service} benötigt Zugriff auf {target}. Dieser Dienst ist auf dieser Instanz deaktiviert.",
+      "noOsmQueryEngine": "Dienst {service} benötigt OSM-Abfragen. Weder regol-server noch Overpass ist aktiviert.",
       "hostPath": "Dienst {service} bindet das Hostverzeichnis {path} ein ({mode, select, ro {schreibgeschützt} other {beschreibbar}}). Legen Sie es vor der Installation an.",
       "otherProvider": "Dienst {service} bietet {capability} an. Erweiterung {extension} bietet diese Funktion bereits über {provider} an. Die Plattform liest nur einen Anbieter aus."
     },

@@ -156,7 +156,7 @@ describe("configuration generations", () => {
     await expect(commitConfigurationGeneration(options)).resolves.toBeDefined();
   });
 
-  it("carries opaque managed credential revision through unrelated CLI renders", async () => {
+  it("carries the managed credential revision and saved OSM primary through CLI renders", async () => {
     const { infraDir } = checkout();
     expect(readAppliedServiceIds(infraDir, services)).toBeNull();
     expect(readAppliedConfiguration(infraDir)).toEqual({
@@ -168,7 +168,7 @@ describe("configuration generations", () => {
     await commitConfigurationGeneration({
       infraDir,
       services,
-      input: input({ transitCredentialsRevision: revision } as Partial<ConfigurationInput>),
+      input: input({ transitCredentialsRevision: revision, osmQueryPrimaryEngine: "overpass" }),
     });
     expect(readAppliedConfiguration(infraDir)).toHaveProperty(
       "transitCredentialsRevision",
@@ -179,6 +179,14 @@ describe("configuration generations", () => {
       services,
       input: input(readAppliedConfiguration(infraDir)),
     });
+    expect(readAppliedConfiguration(infraDir).osmQueryPrimaryEngine).toBe("overpass");
+    writeFileSync(join(infraDir, ".env"), "OSM_QUERY_PRIMARY_ENGINE=regol-server\n", {
+      mode: 0o600,
+    });
+    expect(
+      renderConfiguration({ infraDir, services, input: input(readAppliedConfiguration(infraDir)) })
+        .context.osmQueryPrimaryEngine,
+    ).toBe("regol-server");
     expect(readAppliedConfiguration(infraDir)).toHaveProperty(
       "transitCredentialsRevision",
       revision,

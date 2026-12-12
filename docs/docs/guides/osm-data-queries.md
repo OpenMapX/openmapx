@@ -176,8 +176,8 @@ scheduled downloads run for regol.
 3. [Verify an uncached application query](#verify-an-uncached-application-query)
    before retiring Overpass. If verification fails, switch back to `overpass`
    while you investigate.
-4. Keep both engines if you use **OpenConditions**. Its Overpass feeds still
-   use a separate endpoint. Otherwise, stop Overpass before removing its root
+4. If you use [OpenConditions](#openconditions), apply the new selection to
+   ingest and verify a feed before retiring Overpass. Stop Overpass before removing its root
    and saving the selection in the admin panel. With the CLI, run
    `openmapx services stop overpass`, `openmapx services disable overpass`,
    then `openmapx services start api` again. Confirm with
@@ -223,6 +223,44 @@ regol did not answer, even if jq passed because Overpass did. If you scrape
 metrics, `openmapx_osm_query_fallback_total` must not change during the check.
 A cached answer can pass the jq check without reaching either engine. If there
 is no matching POST, retry with a different point and check the API selection.
+
+## OpenConditions
+
+The existing `platform-service:overpass` grant connects each ingest service
+to **one local engine**. With both enabled, `auto` chooses regol-server.
+With only one enabled, that engine wins regardless of the preference.
+
+| Selected built-in | Ingest `OVERPASS_URL`               | Docker network added by the grant |
+| ----------------- | ----------------------------------- | --------------------------------- |
+| regol-server      | `http://openmapx-regol-server:8080` | `openmapx-ext-regol-server`       |
+| Overpass          | `http://openmapx-overpass:80`       | `openmapx-ext-overpass`           |
+| Neither           | `http://127.0.0.1:1` (disabled)     | None                              |
+
+This replaces the service setting and any
+`SERVICE_OPENCONDITIONS_INGEST_OVERPASS_URL` override, including the equivalent
+for the heavy worker. The grant never sends ingest to a public host, an API
+override or a community engine. **Allow public Overpass API** controls the API
+only. An unavailable engine causes the ingest query to fail locally.
+Standalone OpenConditions and containers still running with the old
+configuration can use the public default at overpass-api.de.
+
+After upgrading or changing the primary engine or selection:
+
+1. Save the settings and apply the deployment in the admin panel. Apply
+   changes to an existing regol-server container so it joins its new network.
+   Wait for the selected engine to become ready.
+2. With older ingest images (including 0.9.0), add the selected hostname
+   (`openmapx-regol-server` or `openmapx-overpass`) to
+   `OPENCONDITIONS_EGRESS_ALLOWED_HOSTS` on each ingest service. This trusts
+   the host for all feeds. Remove that entry once the image supports
+   `OPENMAPX_OSM_QUERY_ENGINE` and direct interpreter requests.
+3. Use **Apply changes** on `openconditions-ingest` and, if enabled,
+   `openconditions-ingest-heavy`. A restart keeps the old URL and network.
+   Verify a feed such as `osm-parking` inside the extract and check ingest logs.
+
+The CLI uses the primary from the last admin configuration apply, or `auto`
+for older configurations. `OSM_QUERY_PRIMARY_ENGINE` in `infra/docker/.env`
+takes precedence.
 
 ## Enabling Overpass
 

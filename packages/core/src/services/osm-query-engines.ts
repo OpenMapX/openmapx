@@ -2,11 +2,27 @@ import {
   type OsmQueryEngineState,
   orderOsmQueryEngines,
   parseOsmQueryEngineSeed,
-} from "../utils/platform-endpoints";
+} from "../utils/osm-query-state";
 import { serviceNetworkAlias } from "./core-service-ids";
 import { getProvidedCapabilityNames, type LoadedService } from "./types";
 
-export { orderOsmQueryEngines } from "../utils/platform-endpoints";
+export { orderOsmQueryEngines } from "../utils/osm-query-state";
+
+/** The Overpass service grant reaches one built-in, independent of API fallback or cooldown. */
+export function extensionOsmQueryEngine(services: readonly LoadedService[], primary = "auto") {
+  const targets = services.filter(
+    (service) =>
+      service.isBuiltIn &&
+      service.enabled &&
+      (service.manifest.id === "overpass" || service.manifest.id === "regol-server"),
+  );
+  return osmQueryEngineStateFor(
+    targets,
+    new Set(targets.map((service) => service.manifest.id)),
+    { primaryEngine: primary, allowPublicOverpass: false, selectionVerified: true },
+    [],
+  ).engines[0];
+}
 
 /** Eligibility only: selection is supplied explicitly by each caller. */
 export function isOsmQueryEngineCandidate(service: LoadedService): boolean {

@@ -476,6 +476,7 @@ export {
   validateServiceManifest,
 } from "./manifest-schema";
 export {
+  extensionOsmQueryEngine,
   isOsmQueryEngineCandidate,
   orderOsmQueryEngines,
   osmQueryEngineStateFor,

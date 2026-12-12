@@ -271,7 +271,7 @@ An approved grant renders as follows:
 | `capability:<NAME>`     | the approved name in `cap_add`, with `cap_drop: ["ALL"]` still in effect                                                                                                                                                           |
 | `privileged`            | `privileged: true`                                                                                                                                                                                                                 |
 | `logging`               | `logging`                                                                                                                                                                                                                          |
-| `platform-service:<id>` | the network `openmapx-ext-<id>`, while that built-in is enabled                                                                                                                                                                    |
+| `platform-service:<id>` | the enabled target's `openmapx-ext-<service-id>` network. The `overpass` grant also sets the local query endpoint                                                                                                                  |
 | `reachable-by-platform` | the network `openmapx-extensions`                                                                                                                                                                                                  |
 | `peer-services`         | the network `openmapx-peers-<extensionId>`                                                                                                                                                                                         |
 | `database-role:<name>`  | the Docker secret `<connectionKey>` (default `DATABASE_URL`) and `<connectionKey>_FILE`                                                                                                                                            |
@@ -292,13 +292,14 @@ without `:`.
 
 The networks:
 
-| Network                        | Members                                                                                      |
-| :----------------------------- | :------------------------------------------------------------------------------------------- |
-| `openmapx-community-<id>`      | the community service alone; its declared `networkAliases` live here                         |
-| `openmapx-extensions`          | `api` and `data-manager`, always, and each community service granted `reachable-by-platform` |
-| `openmapx-ext-postgis`         | `postgis`, always, and each community service granted `platform-service:postgis`             |
-| `openmapx-ext-overpass`        | `overpass`, always, and each community service granted `platform-service:overpass`           |
-| `openmapx-peers-<extensionId>` | the services of one extension granted `peer-services`                                        |
+| Network                        | Members                                                                                       |
+| :----------------------------- | :-------------------------------------------------------------------------------------------- |
+| `openmapx-community-<id>`      | the community service alone; its declared `networkAliases` live here                          |
+| `openmapx-extensions`          | `api` and `data-manager`, always, and each community service granted `reachable-by-platform`  |
+| `openmapx-ext-postgis`         | `postgis`, always, and each community service granted `platform-service:postgis`              |
+| `openmapx-ext-overpass`        | `overpass` and services granted `platform-service:overpass` when Overpass is selected         |
+| `openmapx-ext-regol-server`    | `regol-server` and services granted `platform-service:overpass` when regol-server is selected |
+| `openmapx-peers-<extensionId>` | the services of one extension granted `peer-services`                                         |
 
 `postgis` and `overpass` are the only platform services an extension may
 request. The built-ins join their extension network whenever they are rendered,
@@ -318,6 +319,17 @@ The renderer reads the subnet from `infra/docker/.env` on every render and write
 Changing it recreates the network and every container attached to it at the next apply.
 A service granted `reachable-by-platform` must therefore tolerate being recreated, with a new address, whenever an operator moves that subnet: keep no state in the container's writable layer that a restart would lose, and let callers reach it by its `openmapx-<service-id>` name, never by address.
 A requested platform service that is not enabled gives a warning and no network. After enabling it, apply the extension's service again.
+
+`platform-service:overpass` grants the first enabled built-in in
+[OSM query order](../guides/osm-data-queries.md#openconditions). Keep requesting
+`overpass` for either engine. The renderer reserves `OVERPASS_URL` (base URL)
+and `OPENMAPX_OSM_QUERY_ENGINE` (`regol-server`, `overpass` or `none`) for
+this grant, overriding service defaults, saved settings and environment
+overrides. POST to `/api/interpreter` on that base. With neither engine
+enabled, treat `none` as unavailable. The renderer sets a nonempty
+`http://127.0.0.1:1` to prevent older clients from using public defaults.
+The grant supplies no public fallback or access to other providers.
+Recreate the service to pick up a changed engine.
 
 ### `requests`
 
