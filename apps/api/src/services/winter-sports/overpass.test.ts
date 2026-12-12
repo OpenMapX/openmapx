@@ -27,6 +27,21 @@ async function features(main: unknown[], areas: unknown[] = []) {
   return fetchWinterSportsFeatures(51.16, 6.6, 51.24, 6.8);
 }
 
+async function relationGeometry(members: unknown[]) {
+  const result = await features(
+    [],
+    [
+      {
+        type: "relation",
+        id: 9,
+        tags: { type: "multipolygon", landuse: "winter_sports" },
+        members,
+      },
+    ],
+  );
+  return result.areas[0]?.geometry;
+}
+
 describe("winter sports overpass", () => {
   it("piste way geometry from geometry array", async () => {
     const result = await features([
@@ -86,6 +101,65 @@ describe("winter sports overpass", () => {
       type: "MultiPolygon",
       coordinates: [[ringCoordinates], [ringCoordinates]],
     });
+  });
+
+  it("joins a split outer across unordered ways including a reversed way", async () => {
+    const geometry = await relationGeometry([
+      { type: "way", ref: 1, role: "outer", geometry: line },
+      { type: "way", ref: 2, role: "", geometry: ring.slice(2) },
+      { type: "way", ref: 3, role: "outer", geometry: [ring[2], ring[1]] },
+    ]);
+    expect(geometry).toEqual({ type: "MultiPolygon", coordinates: [[ringCoordinates]] });
+  });
+
+  it("assigns a split inner to the outer that contains it", async () => {
+    const a = { lon: 6.72, lat: 51.2 };
+    const b = { lon: 6.76, lat: 51.2 };
+    const c = { lon: 6.76, lat: 51.24 };
+    const d = { lon: 6.72, lat: 51.24 };
+    const p = { lon: 6.73, lat: 51.21 };
+    const q = { lon: 6.74, lat: 51.22 };
+    const r = { lon: 6.74, lat: 51.21 };
+    const geometry = await relationGeometry([
+      { type: "way", ref: 1, role: "outer", geometry: ring },
+      { type: "way", ref: 2, role: "inner", geometry: [p, q, r] },
+      { type: "way", ref: 3, role: "outer", geometry: [a, b, c, d, a] },
+      { type: "way", ref: 4, role: "inner", geometry: [r, p] },
+    ]);
+    expect(geometry).toEqual({
+      type: "MultiPolygon",
+      coordinates: [
+        [ringCoordinates],
+        [
+          [
+            [6.72, 51.2],
+            [6.76, 51.2],
+            [6.76, 51.24],
+            [6.72, 51.24],
+            [6.72, 51.2],
+          ],
+          [
+            [6.73, 51.21],
+            [6.74, 51.22],
+            [6.74, 51.21],
+            [6.73, 51.21],
+          ],
+        ],
+      ],
+    });
+  });
+
+  it("drops an unclosable outer without losing a ring at its endpoint", async () => {
+    const start = { lon: 6.7000001, lat: 51.2 };
+    const open = [start, { lon: 6.69, lat: 51.19 }, { lon: 6.69, lat: 51.2 }, line[0]];
+    const geometry = await relationGeometry([
+      { type: "way", ref: 1, role: "outer", geometry: open },
+      { type: "way", ref: 2, role: "outer" },
+      { type: "way", ref: 3, role: "outer", geometry: [line[0], null, start] },
+      { type: "way", ref: 4, role: "outer", geometry: line },
+      { type: "way", ref: 5, role: "outer", geometry: ring.slice(1) },
+    ]);
+    expect(geometry).toEqual({ type: "MultiPolygon", coordinates: [[ringCoordinates]] });
   });
 
   it("lift from way geometry", async () => {

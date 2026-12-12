@@ -1,11 +1,13 @@
 import type {
   LineStringGeometry,
+  LngLat,
   MultiLineStringGeometry,
   MultiPolygonGeometry,
   OverpassElement,
+  OverpassRelation,
   PolygonGeometry,
 } from "@openmapx/core";
-import { overpassQuery } from "@openmapx/core";
+import { overpassQuery, pointInIsochroneGeometry } from "@openmapx/core";
 import { withContributors } from "@openmapx/mobility-core/contributors";
 import { buildWinterSportsAreaQuery, buildWinterSportsQuery } from "./query";
 import type {
@@ -111,6 +113,78 @@ function extractLifts(elements: OverpassElement[]): WinterSportsLift[] {
   return lifts;
 }
 
+function assembleRings(ways: LngLat[][]): LngLat[][] {
+  // Index both ends without rounding. A way can be traversed in either direction.
+  const byEndpoint = new Map<string, Set<LngLat[]>>();
+  for (const way of ways) {
+    if (way.length < 2) continue;
+    for (const key of [String(way[0]), String(way.at(-1))]) {
+      const adjacent = byEndpoint.get(key) ?? new Set<LngLat[]>();
+      adjacent.add(way);
+      byEndpoint.set(key, adjacent);
+    }
+  }
+
+  const rings: LngLat[][] = [];
+  for (const [start, adjacent] of byEndpoint) {
+    if (!adjacent.size) continue;
+    const path: LngLat[][] = [];
+    const positions = new Map<string, number>();
+    let tail = start;
+    while (true) {
+      const way = byEndpoint.get(tail)?.values().next().value;
+      if (!way) {
+        // Backtrack past a dangling way and try any other ways at its start.
+        const previous = path.pop();
+        if (!previous) break;
+        tail = String(previous[0]);
+        positions.delete(tail);
+        continue;
+      }
+
+      byEndpoint.get(tail)?.delete(way);
+      if (String(way[0]) !== tail) way.reverse();
+      positions.set(tail, path.length);
+      path.push(way);
+      tail = String(way.at(-1));
+      byEndpoint.get(tail)?.delete(way);
+
+      // A repeated endpoint closes only the loop, even if the path started outside it.
+      const from = positions.get(tail);
+      if (from === undefined) continue;
+      const loop = path.splice(from);
+      for (const segment of loop) positions.delete(String(segment[0]));
+      const ring = loop.flatMap((segment, i) => (i === 0 ? segment : segment.slice(1)));
+      if (ring.length >= 4) rings.push(ring);
+    }
+  }
+  return rings;
+}
+
+function relationPolygons(relation: OverpassRelation): MultiPolygonGeometry["coordinates"] {
+  const outer: LngLat[][] = [];
+  const inner: LngLat[][] = [];
+  for (const member of relation.members ?? []) {
+    if (member.type !== "way") continue;
+    if (member.role === "outer" || member.role === "") outer.push(coordinates(member.geometry));
+    if (member.role === "inner") inner.push(coordinates(member.geometry));
+  }
+
+  const polygons = assembleRings(outer).map((ring) => [ring]);
+  for (const hole of assembleRings(inner)) {
+    const point = hole[0];
+    if (!point) continue;
+    const owner = polygons.find(
+      ([ring]) =>
+        ring &&
+        !ring.some(([x, y]) => x === point[0] && y === point[1]) &&
+        pointInIsochroneGeometry(point, { type: "Polygon", coordinates: [ring] }),
+    );
+    owner?.push(hole);
+  }
+  return polygons;
+}
+
 function extractAreas(elements: OverpassElement[]): WinterSportsArea[] {
   const areas: WinterSportsArea[] = [];
 
@@ -124,14 +198,8 @@ function extractAreas(elements: OverpassElement[]): WinterSportsArea[] {
       const ring = coordinates(el.geometry);
       if (ring.length >= 4) geometry = { type: "Polygon", coordinates: [ring] };
     } else if (el.type === "relation") {
-      const rings = (el.members ?? [])
-        .filter(
-          (member) => member.type === "way" && (member.role === "outer" || member.role === ""),
-        )
-        .map((member) => coordinates(member.geometry))
-        .filter((ring) => ring.length >= 4);
-      if (rings.length > 0)
-        geometry = { type: "MultiPolygon", coordinates: rings.map((ring) => [ring]) };
+      const polygons = relationPolygons(el);
+      if (polygons.length > 0) geometry = { type: "MultiPolygon", coordinates: polygons };
     }
 
     if (!geometry) continue;
