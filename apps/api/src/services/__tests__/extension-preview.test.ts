@@ -10,7 +10,6 @@ const state = vi.hoisted(() => ({
     extension?: { id: string; approvedGrants: string[] };
   }>,
   installed: null as Record<string, unknown> | null,
-  installedTrust: null as "verified" | "community" | null,
   installedIntegrations: new Map<string, Record<string, unknown>>(),
   archives: new Map<string, Record<string, unknown>>(),
   storedKeys: [] as string[],
@@ -69,10 +68,6 @@ vi.mock("../service-registry", () => ({
 vi.mock("../extension-settings", async (actual) => ({
   ...(await actual<typeof import("../extension-settings")>()),
   installedExtensionManifest: async () => state.installed,
-  installedExtensionSource: async () =>
-    state.installedTrust
-      ? { trust: state.installedTrust, url: "https://example.test/team/releases/a.json" }
-      : null,
   readExtensionSettingRows: async () =>
     state.storedKeys.map((key) => ({
       key,
@@ -160,7 +155,6 @@ afterEach(() => {
   state.services = new Map([["demo", demoService()]]);
   state.registered = [];
   state.installed = null;
-  state.installedTrust = null;
   state.installedIntegrations = new Map();
   state.archives = new Map();
   state.storedKeys = [];
@@ -336,20 +330,24 @@ describe("previewExtensionInstall", () => {
 
     it("refuses a change of inline publisher even within a shared directory", async () => {
       registered("demo", allGrants);
-      state.installedTrust = "community";
+      state.claimRefusal = "Service id demo was installed from catalog a instead of catalog b";
       await expect(
         previewExtensionInstall({
           ...options(),
           inlineCatalog: true,
           sourceUrl: "https://example.test/team/releases/b.json",
         }),
-      ).rejects.toThrow(/publisher/i);
+      ).resolves.toMatchObject({ problems: [state.claimRefusal], confirmation: null });
     });
 
     it("refuses a change of publisher when the source's trust changes", async () => {
       registered("demo", allGrants);
-      state.installedTrust = "verified";
-      await expect(previewExtensionInstall(options())).rejects.toThrow(/publisher/i);
+      state.claimRefusal = "Service id demo was installed from verified";
+      await expect(previewExtensionInstall(options())).resolves.toMatchObject({
+        problems: [state.claimRefusal],
+        changes: { trustChange: null },
+        confirmation: null,
+      });
     });
   });
 

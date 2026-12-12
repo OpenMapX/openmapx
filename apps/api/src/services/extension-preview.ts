@@ -35,7 +35,6 @@ import {
   assertNamesClaimable,
   assertNoForeignConfigurationRows,
   extensionNameClaims,
-  publisherKey,
   serviceClaimsOfOtherExtensions,
 } from "./extension-name-claims";
 import {
@@ -43,7 +42,6 @@ import {
   type ExtensionSettingValue,
   extensionSettingProblems,
   installedExtensionManifest,
-  installedExtensionSource,
   readExtensionSettingRows,
 } from "./extension-settings";
 import { assertCommitPinnedServices, getKillSwitch } from "./extension-store";
@@ -101,9 +99,6 @@ function changesSummary(changes: ExtensionInstallChanges): string {
       ? [`integrations: ${changes.addedIntegrations.join(", ")}`]
       : []),
     ...(code.length > 0 ? [code.join(" and ")] : []),
-    ...(changes.trustChange
-      ? [`trust: ${changes.trustChange.from} to ${changes.trustChange.to}`]
-      : []),
   ];
   return parts.length ? parts.join("; ") : "new secret recipients";
 }
@@ -146,8 +141,6 @@ export interface ReviewState {
   installed: boolean;
   /** The manifest of the installed version; null for a first install. */
   installedManifest: ExtensionManifest | null;
-  /** The trust of the source the installed version came from. */
-  installedTrust: ExtensionTrust | null;
   /** Whether each integration of the installed version runs code in the API or the browser. */
   installedIntegrationCode: ReadonlyMap<string, { backend: boolean; web: boolean }>;
   registered: readonly LoadedService[];
@@ -265,16 +258,6 @@ export async function preflightExtensionInstall(
   }
   const installed = await installedExtensionManifest(manifest.id);
   if (installed) {
-    const source = await installedExtensionSource(manifest.id);
-    if (
-      source &&
-      publisherKey(source.trust, source.url, opts.inlineCatalog) !==
-        publisherKey(opts.sourceTrust, opts.sourceUrl, opts.inlineCatalog)
-    ) {
-      throw new ExtensionPreflightError(
-        "This update changes the extension publisher. Install an update from the original publisher.",
-      );
-    }
     for (const { kind, id } of coreServices.extensionComponentSummary(installed)) {
       if (!seen.has(`${kind}:${id}`)) {
         throw new ExtensionPreflightError(
@@ -456,9 +439,6 @@ export async function readReviewState(manifest: ExtensionManifest): Promise<Revi
   return {
     installed: installedManifest !== null,
     installedManifest,
-    installedTrust: installedManifest
-      ? ((await installedExtensionSource(manifest.id))?.trust ?? null)
-      : null,
     installedIntegrationCode,
     registered: (manifest.services ?? []).length > 0 ? getServiceRegistry().list() : [],
     // A value stored sealed for an entry that is now plain, or the other way
@@ -532,17 +512,14 @@ function reviewChanges(
       (integration) => integration.web && before(integration.id)?.web !== true,
     ),
   };
-  const trustChange =
-    state.installedTrust && state.installedTrust !== opts.sourceTrust
-      ? { from: state.installedTrust, to: opts.sourceTrust }
-      : null;
   return {
     grants,
     addedHostPorts,
     addedRequiredSettings,
     addedIntegrations,
     addedCode,
-    trustChange,
+    // Store trust changes are refused by name claims. Keep the response field.
+    trustChange: null,
     reviewRequired:
       grants.some((entry) => entry.added.length > 0) ||
       addedHostPorts.length > 0 ||
@@ -550,8 +527,7 @@ function reviewChanges(
       addsSecretRecipient ||
       addedIntegrations.length > 0 ||
       addedCode.backend ||
-      addedCode.web ||
-      trustChange !== null,
+      addedCode.web,
   };
 }
 

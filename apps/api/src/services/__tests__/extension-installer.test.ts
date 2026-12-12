@@ -94,7 +94,6 @@ const installedState = vi.hoisted(() => ({
 vi.mock("../extension-settings", async (actual) => ({
   ...(await actual<typeof import("../extension-settings")>()),
   installedExtensionManifest: vi.fn(async () => installedState.manifest),
-  installedExtensionSource: vi.fn(async () => null),
   readExtensionSettingRows: vi.fn(async () =>
     installedState.storedKeys.map((key) => ({
       key,
@@ -219,14 +218,15 @@ import {
 } from "../extension-data-removal";
 import { ExtensionPreflightError } from "../extension-errors";
 import { waitForExtensionServicesHealthy } from "../extension-health-wait";
-import { claimNames, releaseNameClaims, tagOwnedConfigurationRows } from "../extension-name-claims";
+import {
+  assertNamesClaimable,
+  claimNames,
+  releaseNameClaims,
+  tagOwnedConfigurationRows,
+} from "../extension-name-claims";
 import { recoverInterruptedExtensionChanges, withExtensionChangeLock } from "../extension-recovery";
 import { findExtensionJobPendingRecovery } from "../extension-rollback-retry";
-import {
-  deleteExtensionSettings,
-  installedExtensionSource,
-  stageExtensionSettings,
-} from "../extension-settings";
+import { deleteExtensionSettings, stageExtensionSettings } from "../extension-settings";
 import type { JobContext } from "../job-runner.js";
 import { ApiOpsError } from "../ops-client";
 import {
@@ -822,7 +822,10 @@ describe("installExtension", () => {
 
   it("stops an update whose publisher changed, before any mutation", async () => {
     installedState.manifest = MANIFEST;
-    vi.mocked(installedExtensionSource).mockResolvedValueOnce({ trust: "verified" });
+    const { ExtensionPreflightError } = await import("../extension-errors");
+    vi.mocked(assertNamesClaimable).mockRejectedValueOnce(
+      new ExtensionPreflightError("Service was installed from another publisher"),
+    );
     const error = await installExtension(makeCtx(), {
       manifest: MANIFEST,
       sourceTrust: "community",
