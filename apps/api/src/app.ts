@@ -6,7 +6,6 @@ import {
 import { handleBackupPruneJob } from "./services/admin-backup-maintenance";
 import { handleComposeRenderJob } from "./services/admin-compose-render";
 import { handleImageStageJob } from "./services/admin-image-staging";
-import { handleReleaseClearJob } from "./services/admin-release-controls";
 import "@openmapx/core/undici-fetch";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -613,7 +612,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
   jobRunner.register("backup.verify.run", handleBackupVerifyJob);
   jobRunner.register("backup.copy.run", handleBackupCopyJob);
   jobRunner.register("service.batch.run", handleServiceBulkJob);
-  jobRunner.register("release.clear", handleReleaseClearJob);
   jobRunner.register("service.image.pull", handleImageStageJob);
   jobRunner.register("backup.prune", handleBackupPruneJob);
   jobRunner.register("compose.render", handleComposeRenderJob);

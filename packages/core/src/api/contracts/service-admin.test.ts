@@ -918,3 +918,9 @@ describe("canonical complete service administration contracts", () => {
     expect(response("getAdminDeployment", 200, deployment)).toEqual(deployment);
   });
 });
+
+it("offers no successful admin pin clear", () => {
+  const { responses } = contracts.serviceAdminOperations.clearAdminReleaseSelection;
+  expect(Object.keys(responses).filter((status) => status.startsWith("2"))).toEqual([]);
+  expect(responses[409].schema.safeParse({ error: "Use the checkout" }).success).toBe(true);
+});

@@ -1,10 +1,14 @@
 ---
-impacts: [operator-action]
+impacts: [migration, operator-action]
 ---
 
 ## What changes
 
 The launcher requires a pinned release and matching service definitions. Recovery checks the update again after confirmation and repeats interrupted configuration publication and service checks. The agent repairs interrupted status writes from the latest attempt, including host recovery. Finish can close an interrupted launch or a saved render that never became current. Rollback rechecks open updates and database migrations under the lease and refuses an older PostgreSQL engine on a migrated volume. An empty or unreadable version marker blocks the volume check.
+
+The admin API refuses pin clearing on every installation. No Activity job
+is created. The database migration removes the unused pin-clear job and
+audit codes from the allowed values on fresh installations.
 
 ## Who is affected
 

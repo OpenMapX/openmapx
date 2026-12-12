@@ -575,9 +575,9 @@
       "typedKinds": ["integration.inventory", "integration.inspectOwnership", "integration.remove"]
     },
     {
-      "id": "api.release-pin-selection",
+      "id": "api.release-pin-refusal",
       "callSiteIds": [],
-      "semanticSources": ["apps/api/src/services/admin-release-controls.ts#handleReleaseClearJob"],
+      "semanticSources": ["apps/ops-agent/src/production-runtime.ts#createProductionOpsRuntime"],
       "typedKinds": ["release.clear"]
     },
     {

@@ -1045,8 +1045,13 @@ polling.
 
 ### Configuration-only jobs
 
-Compose generation, image staging, release-pin clearing and backup pruning use
+Compose generation, image staging and backup pruning use
 retained Activity jobs. A lost response should be retried with the same request
 key. Pending observation means the original outcome is still being checked; it
 does not authorize a replacement operation. A generated revision can be committed
 while hardlink application fails, and generation alone does not restart containers.
+
+Clearing a release pin never queues an Activity job. The admin API refuses
+this request on every installation. On a source installation, follow the
+[checkout procedure](./platform-configuration.md#clear-the-release-pin)
+and run `pnpm openmapx compose release --clear` from the checkout.

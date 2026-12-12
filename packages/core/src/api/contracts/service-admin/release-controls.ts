@@ -32,9 +32,7 @@ export const releaseControlAdminOperations = {
     auth: "admin",
     request: { headers: adminServiceIdempotencyHeadersSchema, body: adminReleaseClearInputSchema },
     responses: {
-      202: adminJson(adminServiceAcceptedSchema),
       409: adminJson(z.strictObject({ error: z.string() })),
-      503: adminJson(z.strictObject({ error: z.string() })),
       ...adminCommonResponses,
     },
   },
