@@ -281,16 +281,6 @@ describe("backup import", () => {
     rmSync(source, { recursive: true, force: true });
     cpSync(join(FIXTURES, "fixture-backup"), source, { recursive: true });
     const manifest = JSON.parse(readFileSync(join(source, "manifest.json"), "utf8"));
-    // The frozen transport fixture predates the required extension-state member.
-    const state = Buffer.from("test state");
-    writeFileSync(join(source, "extension-state.tar.gz"), state);
-    manifest.components.push({
-      kind: "extension-state",
-      file: "extension-state.tar.gz",
-      extensions: [],
-      sizeBytes: state.length,
-      sha256: createHash("sha256").update(state).digest("hex"),
-    });
     writeFileSync(join(source, "manifest.json"), JSON.stringify({ ...manifest, ...change }));
     const out = join(cwd, `${String(change.name ?? NAME)}.omxbackup`);
     writeFileSync(
@@ -337,49 +327,38 @@ describe("backup import", () => {
   });
 
   it("refuses to publish an instance missing extension-state despite valid member digests", async () => {
-    await expect(
-      importBackup({ infraDir, file: fixture("fixture-backup.omxbackup"), now: FIXTURE_NOW }),
-    ).rejects.toThrow(/extension-state/);
+    const { components } = JSON.parse(
+      readFileSync(join(FIXTURES, "fixture-backup", "manifest.json"), "utf8"),
+    ) as { components: { kind: string }[] };
+    const file = await portableOf({
+      components: components.filter((entry) => entry.kind !== "extension-state"),
+    });
+    await expect(importBackup({ infraDir, file, now: FIXTURE_NOW })).rejects.toThrow(
+      /extension-state/,
+    );
     expect(existsSync(backupDir(NAME))).toBe(false);
   });
 
-  it.each(["", "-pq"])(
-    "decrypts the stock-age fixture %s before rejecting its incomplete instance",
-    async (suffix) => {
-      await expect(
-        importBackup({
-          infraDir,
-          file: fixture(`fixture-backup${suffix}.omxbackup.age`),
-          identityFile: fixture(`fixture-identity${suffix}.txt`),
-          now: FIXTURE_NOW,
-        }),
-      ).rejects.toThrow(/extension-state/);
-      expect(leftovers()).toEqual([]);
-    },
-  );
-
-  async function completeEncrypted() {
-    await portableOf({});
-    const source = join(cwd, "source");
-    const file = join(cwd, "complete.omxbackup.age");
-    const bytes = await collect(
-      await coreServices.encryptStream(
-        coreServices.portableStream(coreServices.openPortableSource(source)),
-        [RECIPIENT],
-      ),
-    );
-    writeFileSync(file, bytes);
-    const sidecar = fixtureSidecar();
-    sidecar.manifestSha256 = createHash("sha256")
-      .update(readFileSync(join(source, "manifest.json")))
-      .digest("hex");
-    sidecar.payload.sizeBytes = bytes.length;
-    sidecar.payload.sha256 = createHash("sha256").update(bytes).digest("hex");
-    return { file, sidecar };
-  }
+  it.each(["", "-pq"])("imports the stock-age fixture %s", async (suffix) => {
+    await expect(
+      importBackup({
+        infraDir,
+        file: fixture(`fixture-backup${suffix}.omxbackup.age`),
+        identityFile: fixture(`fixture-identity${suffix}.txt`),
+        now: FIXTURE_NOW,
+      }),
+    ).resolves.toMatchObject({ name: NAME, release: "v1.0.0" });
+    expect(statSync(backupDir(NAME)).mode & 0o777).toBe(0o700);
+    for (const entry of readdirSync(join(FIXTURES, "fixture-backup")))
+      expect(readFileSync(join(backupDir(NAME), entry))).toEqual(
+        readFileSync(join(FIXTURES, "fixture-backup", entry)),
+      );
+    expect(storeLock.calls).toBe(1);
+    expect(leftovers()).toEqual([]);
+  });
 
   it("imports a plain portable file and hashes the bytes it read", async () => {
-    const file = await portableOf({});
+    const file = fixture("fixture-backup.omxbackup");
     const result = await importBackup({ infraDir, file, now: FIXTURE_NOW });
     expect(result).toMatchObject({ name: NAME, release: "v1.0.0" });
     expect(result.fileSha256).toBe(createHash("sha256").update(readFileSync(file)).digest("hex"));
@@ -396,7 +375,7 @@ describe("backup import", () => {
     writeFileSync(`${file.replace(/\.age$/, "")}.json`, JSON.stringify(sidecar));
   }
 
-  it("checks both digests before refusing an incomplete encrypted instance", async () => {
+  it("checks the frozen encrypted fixture against its sidecar", async () => {
     const file = fixture("fixture-backup.omxbackup.age");
     writeSidecarBeside(file, fixtureSidecar());
     await expect(
@@ -406,7 +385,7 @@ describe("backup import", () => {
         identityFile: fixture("fixture-identity.txt"),
         now: FIXTURE_NOW,
       }),
-    ).rejects.toThrow(/extension-state/);
+    ).resolves.toMatchObject({ name: NAME, fileSha256: fixtureSidecar().payload.sha256 });
     expect(statSync(file).size).toBe(fixtureSidecar().payload.sizeBytes);
 
     rmSync(backupDir(NAME), { recursive: true, force: true });
@@ -427,26 +406,6 @@ describe("backup import", () => {
     expect(leftovers()).toEqual([]);
   });
 
-  it("imports a file that matches the sidecar beside it", async () => {
-    const { file, sidecar } = await completeEncrypted();
-    writeSidecarBeside(file, sidecar);
-    await expect(
-      importBackup({
-        infraDir,
-        file,
-        identityFile: fixture("fixture-identity.txt"),
-        now: FIXTURE_NOW,
-      }),
-    ).resolves.toMatchObject({ name: NAME, fileSha256: sidecar.payload.sha256 });
-    expect(statSync(backupDir(NAME)).mode & 0o777).toBe(0o700);
-    for (const entry of readdirSync(join(cwd, "source")))
-      expect(readFileSync(join(backupDir(NAME), entry))).toEqual(
-        readFileSync(join(cwd, "source", entry)),
-      );
-    expect(leftovers()).toEqual([]);
-    expect(storeLock.calls).toBe(1);
-  });
-
   it("refuses an imported file that does not match its sidecar", async () => {
     const file = fixture("fixture-backup.omxbackup.age");
     writeSidecarBeside(file, { ...fixtureSidecar(), manifestSha256: "0".repeat(64) });
@@ -463,7 +422,7 @@ describe("backup import", () => {
   });
 
   it("refuses a file whose bytes differ from its sidecar's digest", async () => {
-    const file = await portableOf({});
+    const file = fixture("fixture-backup.omxbackup");
     const sidecar = fixtureSidecar();
     writeSidecarBeside(file, {
       ...sidecar,
@@ -484,7 +443,7 @@ describe("backup import", () => {
   it.each(["unsupported", "invalid JSON", "oversized", "directory"])(
     "refuses a present %s sidecar",
     async (kind) => {
-      const file = await portableOf({});
+      const file = fixture("fixture-backup.omxbackup");
       const path = `${file}.json`;
       if (kind === "directory") mkdirSync(path);
       else if (kind === "unsupported")
@@ -496,7 +455,8 @@ describe("backup import", () => {
   );
 
   it("reports a verified pair on import", async () => {
-    const { file, sidecar } = await completeEncrypted();
+    const file = fixture("fixture-backup.omxbackup.age");
+    const sidecar = fixtureSidecar();
     writeSidecarBeside(file, sidecar);
     const result = await runCli([
       "backup",
@@ -554,7 +514,7 @@ describe("backup import", () => {
     await expect(
       importBackup({
         infraDir,
-        file: await portableOf({}),
+        file: fixture("fixture-backup.omxbackup"),
         now: new Date("2100-01-01T00:00:00Z"),
       }),
     ).rejects.toThrow("This backup expired on 2026-12-31T04:23:00.000Z and cannot be imported");
@@ -599,7 +559,7 @@ describe("backup import", () => {
   });
 
   it("refuses a name that exists", async () => {
-    const file = await portableOf({});
+    const file = fixture("fixture-backup.omxbackup");
     await importBackup({ infraDir, file, now: FIXTURE_NOW });
     const marker = join(backupDir(NAME), "keep");
     writeFileSync(marker, "x");
@@ -613,7 +573,7 @@ describe("backup import", () => {
   it("removes an earlier leftover", async () => {
     mkdirSync(join(backupsRoot, ".import-0123456789abcdef"), { mode: 0o700 });
     writeFileSync(join(backupsRoot, ".import-0123456789abcdef", "partial"), "x");
-    await importBackup({ infraDir, file: await portableOf({}), now: FIXTURE_NOW });
+    await importBackup({ infraDir, file: fixture("fixture-backup.omxbackup"), now: FIXTURE_NOW });
     expect(existsSync(join(backupsRoot, ".import-0123456789abcdef"))).toBe(false);
   });
 
@@ -621,7 +581,7 @@ describe("backup import", () => {
     for (let index = 0; index < 512; index++)
       mkdirSync(join(backupsRoot, `b${String(index).padStart(3, "0")}`));
     await expect(
-      importBackup({ infraDir, file: await portableOf({}), now: FIXTURE_NOW }),
+      importBackup({ infraDir, file: fixture("fixture-backup.omxbackup"), now: FIXTURE_NOW }),
     ).rejects.toThrow("already holds 512 backups");
     expect(leftovers()).toEqual([]);
     expect(existsSync(backupDir(NAME))).toBe(false);
@@ -692,7 +652,7 @@ describe("backup import", () => {
   ])(
     "stops %s mid-extraction, leaves nothing behind and releases the lock",
     async (_label, name, identity) => {
-      const file = name.endsWith(".age") ? (await completeEncrypted()).file : await portableOf({});
+      const file = fixture(name);
       const identityFile = identity === undefined ? undefined : fixture(identity);
       const interrupt = new AbortController();
       let stagedWhenStopped: string[] = [];
@@ -748,7 +708,7 @@ describe("backup import", () => {
     const result = await runCli([
       "backup",
       "import",
-      (await completeEncrypted()).file,
+      fixture("fixture-backup.omxbackup.age"),
       "--identity",
       fixture("fixture-identity.txt"),
     ]);

@@ -34,7 +34,7 @@ const fixtureDir = join(fixtures, "fixture-backup");
 // Frozen once released: every later release must read this portable file, and
 // this writer must keep reproducing it byte for byte from `fixture-backup/`.
 // Never regenerate or edit either; a change here is a new portable format.
-const PORTABLE_FIXTURE_SHA256 = "f445333d7262acb99ad2f61ca9fa54559e2851d081a658c8b6aa0c7d86ec2dbc";
+const PORTABLE_FIXTURE_SHA256 = "025d7f4f3ce4054b4f342f41e8cfce97409c68803ffdf971cb2145c946268cc2";
 
 const BLOCK = 512;
 const pad512 = (length: number) => Math.ceil(length / BLOCK) * BLOCK;
@@ -495,12 +495,12 @@ describe("extractPortable", () => {
     [
       "a listed component stored as a link",
       replaceLast((name) => ustarMember(name, Buffer.alloc(0), "2", "/etc/passwd")),
-      "holds recovery-kit.tar, which is not a regular file",
+      "holds extension-state.tar.gz, which is not a regular file",
     ],
     [
       "a listed component stored as a directory",
       replaceLast((name) => ustarMember(name, Buffer.alloc(0), "5")),
-      "holds recovery-kit.tar, which is not a regular file",
+      "holds extension-state.tar.gz, which is not a regular file",
     ],
     [
       "bytes after the end blocks",

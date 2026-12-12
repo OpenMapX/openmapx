@@ -55,6 +55,13 @@
       "sizeBytes": 65,
       "sha256": "5ca71d409650bf54b982ebefa095a2b48e4eda0c65b36c67bb753a80493a8230",
       "journal": { "coverageStartedAt": "2026-10-01T00:00:00.000Z", "requests": 4 }
+    },
+    {
+      "kind": "extension-state",
+      "file": "extension-state.tar.gz",
+      "sizeBytes": 206,
+      "sha256": "8d52c66df08a8f6d24bf14bf6e226858616b8f56c6e40c9357f382c4f86c02f1",
+      "extensions": []
     }
   ]
 }

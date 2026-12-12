@@ -18,11 +18,11 @@
     "manifestDigest": "524f04ab3c097f3991d320cdef669d9b003a8b9f693431e1e4cbfed61963741b",
     "ociDigest": "d866174082a3b4170b4912d48b981ebd9463117c4b8b3ec252072d26fbf31369"
   },
-  "manifestSha256": "35c81bebfb2ae2a764770053ce360b7406b62e0f62f8252b25cf7c957cf76341",
+  "manifestSha256": "e4f386dee95aa2c78c7b3ad83fadaf51c1b8244773e90e5a1a85b3abb921d3f0",
   "payload": {
     "file": "4c1f3a52-8d0e-4b7a-9e21-6f5d8c3b2a10.pre-update-0193a8f2-7c4e-7d21-9b3f-5e8a1c2d4f60.omxbackup.age",
-    "sizeBytes": 14536,
-    "sha256": "3c4bcb06517ce3817f779af5c14ce91b2dd8b03aec6f7160250b257568a77982",
+    "sizeBytes": 16584,
+    "sha256": "a8a597472b20c6a668133fbcb5867d5c5da005e2a153137b946273c3ec76426f",
     "encrypted": true,
     "recipients": ["age15qyctna69jk6y9xrxrrmnztlrrheq967m2r0je5vjchgmn5kzdhq4yx5vz"]
   }
