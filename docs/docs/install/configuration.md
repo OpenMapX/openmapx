@@ -491,7 +491,7 @@ environment values take precedence over admin values. Direct helpers using
 | `VALHALLA_URL`                      | Valhalla endpoint for elevation and road-snap (bus). The default targets Stadia Maps' hosted Valhalla, which requires `VALHALLA_API_KEY`; a self-hosted Valhalla needs no key. The routing **provider** (directions, isochrones) resolves separately via the co-deployed `valhalla` service, `INTEGRATION_ROUTING_VALHALLA_ENDPOINT`, then this variable; its key is `INTEGRATION_ROUTING_VALHALLA_API_KEY`. | Optional. `https://api.stadiamaps.com`               |
 | `VALHALLA_API_KEY`                  | API key for the hosted Valhalla above (account at [stadiamaps.com](https://stadiamaps.com/)). Leave blank for a self-hosted Valhalla.                                                                                                                                                                                                                                                                        | Optional. Default unset                              |
 | `MOTIS_URL`                         | Self-hosted MOTIS endpoint for transit, live vehicles, stop search, and rentals. Set automatically when the `motis` service is selected; over the internal network MOTIS listens on `8080` (`8081` is only the host-loopback mapping). Leave unset without a self-hosted MOTIS: transit then runs on the public Transitous API directly.                                                                     | Optional. Commented `http://openmapx-motis:8080`     |
-| `OVERPASS_URL`                      | Overpass API base URL (no path) for the core Overpass client (POI fallbacks, navigation alerts, navigation lane lookups). Installed extensions that query Overpass configure it in their own settings. Multi-user deployments should use the self-hosted `overpass`.                                                                                                                                         | Optional. Commented `http://openmapx-overpass:80`    |
+| `OVERPASS_URL`                      | Overpass base URL when no local `osm-query` engine is enabled. An explicit URL has no implicit mirror. Both public hosts require [public access](#osm-query-engines).                                                                                                                                                                                                                                        | API container default `https://overpass-api.de`      |
 | `NOMINATIM_URL`                     | Nominatim endpoint for station reverse-geocoding (bike / scooter / car sharing).                                                                                                                                                                                                                                                                                                                             | Optional. Commented `http://openmapx-nominatim:8080` |
 | `TRANSITOUS_URL`                    | Transitous endpoint for rental POIs used by shared-mobility integrations.                                                                                                                                                                                                                                                                                                                                    | Optional. `https://api.transitous.org`               |
 
@@ -670,9 +670,9 @@ Schedules and tuning for the daily Transitous transit-data sync.
 | `TRANSITOUS_SYNC_CRON`                                                                    | Cron schedule for the daily Transitous sync. Leaving it unset (or empty) uses the built-in `0 3 * * *`; set it to `disabled` (or `off`/`false`) to turn it off (e.g. on a staging host where you trigger manually).                                                                                                                                                                                                                                                                  | Optional. Commented `0 3 * * *`                            |
 | `TRANSITOUS_STALENESS_CHECK_CRON`                                                         | Cron schedule for the staleness sweep that flags feeds that have stopped updating. Set to `disabled` (or `off`/`false`) to turn it off.                                                                                                                                                                                                                                                                                                                                              | Optional. Commented `0 4 * * *`                            |
 | `TRANSITOUS_FEED_PROXY_RELOAD_CRON`                                                       | Cron schedule for the feed-proxy nginx-reload heartbeat; a safety net against a missed reload during sync.                                                                                                                                                                                                                                                                                                                                                                           | Optional. Commented `*/15 * * * *`                         |
-| `TRANSITOUS_AUTO_BUMP_CRON`                                                               | Opt-in cron that advances the pinned Transitous catalog to upstream's latest behind the staging-slot canary; activates the new pin (and promotes) only if the candidate builds and passes the functional probes, otherwise keeps the current pin and alerts. **Unset/empty = disabled** (the pin stays frozen). See [Transit engines](../guides/transit-engines.md).                                                                                                                 | Optional. Default disabled                                 |
+| `TRANSITOUS_AUTO_BUMP_CRON`                                                               | Opt-in schedule for creating a paired Transitous and GBFS proposal. Review, validation and activation require an administrator. **Unset/empty = disabled**. See [Transit engines](../guides/transit-engines.md).                                                                                                                                                                                                                                                                     | Optional. Default disabled                                 |
 | `TRANSITOUS_RUNNER_URL`                                                                   | Base URL of the private Transitous runner; the unprivileged container that executes the upstream catalog scripts. Compose wires this automatically; override it only if you run the runner elsewhere. Unset or empty values in the managed `.env` select the bundled runner through Compose interpolation. An actually empty runtime value outside that interpolation refuses script dispatch; it is not a managed opt-out. Disabling scheduled sync does not block manual dispatch. | Optional. Default `http://openmapx-transitous-runner:4400` |
-| `TRANSITOUS_ALERT_GH_TOKEN` / `TRANSITOUS_ALERT_GH_REPO`                                  | When both are set, sync/auto-bump failures and stale feeds open deduped GitHub issues instead of being log-only. Without them a canary rejection can silently freeze the live dataset for days.                                                                                                                                                                                                                                                                                      | Optional. Default log-only                                 |
+| `TRANSITOUS_ALERT_GH_TOKEN` / `TRANSITOUS_ALERT_GH_REPO`                                  | When both are set, sync failures and stale feeds can open deduplicated GitHub issues. Monitor proposal failures in the data-manager logs.                                                                                                                                                                                                                                                                                                                                            | Optional. Default log-only                                 |
 | `MOTIS_RENTALS_WARMUP_MS` / `MOTIS_RENTALS_POLL_INTERVAL_MS`                              | How long the rentals canary re-polls MOTIS `/rentals` while it enumerates zero providers (GBFS warm-up after a restart) before failing, and the interval between polls.                                                                                                                                                                                                                                                                                                              | Optional. Default `180000` / `5000`                        |
 | `MOTIS_HEALTH_BBOX_MIN_LAT` / `_MIN_LNG` / `_MAX_LAT` / `_MAX_LNG`                        | Bounding box coordinates used by MOTIS health checks to probe local data coverage.                                                                                                                                                                                                                                                                                                                                                                                                   | Optional. Default unset                                    |
 | `MOTIS_HEALTH_PLAN_FROM_LAT` / `_FROM_LNG` / `_TO_LAT` / `_TO_LNG`                        | Endpoints for synthetic routing plan canary queries during health verification.                                                                                                                                                                                                                                                                                                                                                                                                      | Optional. Default unset                                    |
@@ -940,3 +940,45 @@ revision, commits the current desired settings and prepares hardlinks without
 starting services. Use the guarded service Apply/Update or protected **System → Deployment** or **System → Updates**
 workflow when container replacement is required. Host environment overrides retain
 their ownership and cannot be overwritten through this generation action.
+
+### OSM query engines
+
+See [Self-hosting OSM queries](../guides/osm-data-queries.md) for engine
+setup, migration and diagnosis. Configure regol in the service catalog or
+use `SERVICE_REGOL_SERVER_<KEY>` in `infra/docker/.env`, for example
+`SERVICE_REGOL_SERVER_REGOL_SOURCE_POLL_SECONDS=600`. Recreate the service to
+apply changes. The default query timeout cap is 180 seconds, the queue wait
+is 15 seconds and the slot count follows available CPUs. The image listens
+on port 8080. `REGOL_SERVER_HOST_PORT` changes the loopback port from 8084.
+
+`OSM_QUERY_PRIMARY_ENGINE` selects `auto` (default), `overpass` or `regol-server`.
+Auto tries regol-server, then Overpass, then community providers by ID.
+Choosing a disabled engine behaves like `auto`. The setting is also available
+as `osmQuery.primaryEngine` in the map settings.
+
+`OSM_QUERY_ALLOW_PUBLIC_OVERPASS` controls **Allow public Overpass API**
+(`osmQuery.allowPublicOverpass`) under **Settings → Map → OSM queries**.
+It defaults to `true`. A value set through the environment overrides the admin
+setting.
+
+- With local engines enabled, OpenMapX tries them in order. When none can
+  answer, eligible queries may send map areas and search terms to
+  overpass-api.de and then overpass.kumi.systems.
+- Without a local engine, OpenMapX uses `OVERPASS_URL` if set. Otherwise it
+  uses overpass-api.de and can retry at overpass.kumi.systems. The API
+  container normally sets `OVERPASS_URL` to `https://overpass-api.de`, so
+  this path uses just that host.
+- With the switch off, the API's Overpass client skips both public hosts,
+  including either hostname in `OVERPASS_URL`. Overpass health checks skip
+  them too. With no local engine, the client can still use an operator URL
+  at another host. Without one, queries are unavailable. Harbour facilities
+  always require a local engine.
+
+The API loads these settings at startup and reloads them after a save or
+import. If a read fails, the client disables public queries until a successful
+reload. Check the API logs and correct the settings if needed.
+
+The client and Overpass health checks never follow redirects. Use network
+controls for wider outbound restrictions. [OpenConditions ingest workers](../guides/osm-data-queries.md#openconditions)
+use the URLs from their last deployment. Apply changes to those workers after
+changing the switch or engine selection.

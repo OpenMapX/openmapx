@@ -69,6 +69,32 @@ describe("dedupStations", () => {
     expect(result[0]?.sources).toEqual(["gbfs/lime", "gbfs/bolt"]);
   });
 
+  it("keeps legacy source scopes separate from declared systems at the same location", () => {
+    const a = makeStation({
+      id: "a",
+      name: "Alpha",
+      coordinates: [13, 52],
+      systemId: undefined,
+      sources: ["legacy"],
+    });
+    const b = makeStation({
+      id: "b",
+      name: "Alpha",
+      coordinates: [13, 52],
+      systemId: '["legacy"]',
+    });
+    const c = { ...a, id: "c", capacity: 7 };
+    expect(dedupStations([a, b, c])).toMatchObject([{ id: "a", capacity: 7 }, { id: "b" }]);
+  });
+
+  it("keeps nearby stations with unrelated names on opposite sides of a grid boundary", () => {
+    const a = makeStation({ id: "a", name: "Alpha", coordinates: [13.000049, 52] });
+    const b = makeStation({ id: "b", name: "Beta", coordinates: [13.000051, 52] });
+    mockHaversine.mockReturnValue(0.14);
+    mockDice.mockReturnValue(0);
+    expect(dedupStations([a, b])).toHaveLength(2);
+  });
+
   it("deduplicates when within 50m and name similarity > 0.6", () => {
     const a = makeStation({
       id: "s1",
@@ -282,32 +308,6 @@ describe("dedupStations", () => {
   });
 });
 
-function makeVehicle(
-  overrides: Partial<SharedMobilityVehicle> &
-    Pick<SharedMobilityVehicle, "id" | "coordinates" | "sources">,
-): SharedMobilityVehicle {
-  return {
-    formFactor: "scooter_standing",
-    isReserved: false,
-    isDisabled: false,
-    systemId: "shared-test-system",
-    ...overrides,
-  };
-}
-
-function makeTransitousVehicle(
-  nativeId: string,
-  sources: string[] = ["transitous"],
-): SharedMobilityVehicle {
-  return makeVehicle({
-    id: `transitous/shared-test-system/vehicle/${nativeId}`,
-    nativeId,
-    coordinates: [13.41, 52.52],
-    sources,
-    servingOrigin: "transitous",
-  });
-}
-
 describe("dedupStations availability", () => {
   it("keeps a later duplicate's stated availability over an absent one", () => {
     const {
@@ -363,200 +363,64 @@ describe("dedupStations availability", () => {
 });
 
 describe("dedupVehicles", () => {
-  it("returns empty array for empty input", () => {
-    expect(dedupVehicles([])).toEqual([]);
-  });
-
-  it("keeps a single direct-source vehicle", () => {
-    const v = makeVehicle({
-      id: "gbfs/dott-berlin/uuid-1",
-      coordinates: [13.41, 52.52],
-      sources: ["gbfs/dott-berlin"],
-    });
-    expect(dedupVehicles([v])).toHaveLength(1);
-  });
-
-  it("keeps a single aggregator vehicle when there is no direct-source counterpart", () => {
-    const v = makeTransitousVehicle("uuid-1");
-    expect(dedupVehicles([v])).toHaveLength(1);
-  });
-
-  it("merges sources when GBFS and Transitous share the same raw vehicle ID", () => {
-    const gbfs = makeVehicle({
-      id: "gbfs/dott-berlin/uuid-1",
-      coordinates: [13.41, 52.52],
-      sources: ["gbfs/dott-berlin"],
-    });
-    const transitous = makeTransitousVehicle("uuid-1");
-    transitous.coordinates = [13.5, 52.6];
-    // Coordinates deliberately differ — ID match is the only criterion
-
-    const result = dedupVehicles([gbfs, transitous]);
-    expect(result).toHaveLength(1);
-    expect(result[0]?.id).toBe("gbfs/dott-berlin/uuid-1");
-    expect(result[0]?.sources).toEqual(["gbfs/dott-berlin", "transitous"]);
-  });
-
-  it("keeps both when raw IDs differ (genuinely different vehicles)", () => {
-    const gbfs = makeVehicle({
-      id: "gbfs/dott-berlin/uuid-1",
-      coordinates: [13.41, 52.52],
-      sources: ["gbfs/dott-berlin"],
-    });
-    const transitous = makeTransitousVehicle("uuid-2");
-
-    const result = dedupVehicles([gbfs, transitous]);
-    expect(result).toHaveLength(2);
-  });
-
-  it("never deduplicates two direct-source vehicles even if their raw IDs match", () => {
-    // Same UUID appearing in two different GBFS systems would be unusual but must not be deduped
-    const a = makeVehicle({
-      id: "gbfs/dott-berlin/uuid-1",
-      systemId: "dott-berlin",
-      coordinates: [13.41, 52.52],
-      sources: ["gbfs/dott-berlin"],
-    });
-    const b = makeVehicle({
-      id: "gbfs/dott-aachen/uuid-1",
-      systemId: "dott-aachen",
-      coordinates: [13.41, 52.52],
-      sources: ["gbfs/dott-aachen"],
-    });
-
-    const result = dedupVehicles([a, b]);
-    expect(result).toHaveLength(2);
-    expect(result.map((v) => v.id)).toEqual(["gbfs/dott-berlin/uuid-1", "gbfs/dott-aachen/uuid-1"]);
-  });
-
-  it("never merges identical native IDs from competing providers", () => {
-    const direct = makeVehicle({
-      id: "gbfs/operator-a/shared-id",
-      nativeId: "shared-id",
-      systemId: "operator-a",
-      coordinates: [13.41, 52.52],
-      sources: ["gbfs/operator-a"],
-    });
-    const aggregator = makeVehicle({
-      id: "motis-local/operator-b/vehicle/shared-id",
-      nativeId: "shared-id",
-      systemId: "operator-b",
-      servingOrigin: "motis-local",
-      coordinates: [13.41, 52.52],
-      sources: ["mobilitydata:operator-b"],
-    });
-
-    expect(dedupVehicles([direct, aggregator])).toHaveLength(2);
-  });
-
-  it("treats 'motis' source the same as 'transitous'", () => {
-    const gbfs = makeVehicle({
-      id: "gbfs/foo/uuid-1",
-      coordinates: [13.41, 52.52],
-      sources: ["gbfs/foo"],
-    });
-    const motis = makeTransitousVehicle("uuid-1", ["motis"]);
-
-    const result = dedupVehicles([gbfs, motis]);
-    expect(result).toHaveLength(1);
-    expect(result[0]?.id).toBe("gbfs/foo/uuid-1");
-    expect(result[0]?.sources).toEqual(["gbfs/foo", "motis"]);
-  });
-
-  it("treats 'de-nw-mobidrom-scooter' as an aggregator source", () => {
-    const gbfs = makeVehicle({
-      id: "gbfs/voi-berlin/uuid-nrw-1",
-      coordinates: [13.41, 52.52],
-      sources: ["gbfs/voi-berlin"],
-    });
-    const nrw = makeVehicle({
-      id: "de-nw-mobidrom-scooter/source-voi-dortmund/uuid-nrw-1",
-      coordinates: [13.41, 52.52],
-      sources: ["de-nw-mobidrom-scooter"],
-    });
-
-    const result = dedupVehicles([gbfs, nrw]);
-    expect(result).toHaveLength(1);
-    expect(result[0]?.id).toBe("gbfs/voi-berlin/uuid-nrw-1");
-    expect(result[0]?.sources).toEqual(["gbfs/voi-berlin", "de-nw-mobidrom-scooter"]);
-  });
-
-  it("keeps NRW Mobidrom vehicle when no direct-source counterpart exists", () => {
-    const nrw = makeVehicle({
-      id: "de-nw-mobidrom-scooter/source-lime-dortmund/uuid-nrw-only",
-      coordinates: [7.47, 51.51],
-      sources: ["de-nw-mobidrom-scooter"],
-    });
-    const result = dedupVehicles([nrw]);
-    expect(result).toHaveLength(1);
-    expect(result[0]?.id).toBe("de-nw-mobidrom-scooter/source-lime-dortmund/uuid-nrw-only");
-  });
-
-  it("merges sources when two aggregator vehicles share a raw ID and no direct-source exists", () => {
-    const mo1 = makeTransitousVehicle("uuid-1");
-    const mo2 = makeTransitousVehicle("uuid-1", ["motis"]);
-
-    const result = dedupVehicles([mo1, mo2]);
-    expect(result).toHaveLength(1);
-    expect(result[0]?.id).toBe("transitous/shared-test-system/vehicle/uuid-1");
-    expect(result[0]?.sources).toEqual(["transitous", "motis"]);
-  });
-
-  it("keeps non-duplicate aggregator vehicles alongside merged ones", () => {
-    const gbfs = makeVehicle({
-      id: "gbfs/dott/uuid-1",
-      coordinates: [13.41, 52.52],
-      sources: ["gbfs/dott"],
-    });
-    const mo1 = makeTransitousVehicle("uuid-1"); // matches gbfs
-    const mo2 = makeTransitousVehicle("uuid-2"); // no match
-    mo2.coordinates = [13.5, 52.6];
-
-    const result = dedupVehicles([gbfs, mo1, mo2]);
-    expect(result).toHaveLength(2);
-    expect(result[0]?.id).toBe("gbfs/dott/uuid-1");
-    expect(result[0]?.sources).toEqual(["gbfs/dott", "transitous"]);
-    expect(result[1]?.id).toBe("transitous/shared-test-system/vehicle/uuid-2");
-    expect(result[1]?.sources).toEqual(["transitous"]);
-  });
-
-  it("falls back to extracting the last namespaced ID segment", () => {
-    const a = makeVehicle({
-      id: "gbfs/dott-berlin/2850b11e-abc",
-      coordinates: [13.41, 52.52],
-      sources: ["gbfs/dott-berlin"],
-    });
-    const b = makeVehicle({
-      id: "transitous/shared-test-system/vehicle/2850b11e-abc",
-      coordinates: [13.41, 52.52],
-      sources: ["transitous"],
-      servingOrigin: "transitous",
-    });
-
-    const result = dedupVehicles([a, b]);
-    expect(result).toHaveLength(1);
-    expect(result[0]?.id).toBe("gbfs/dott-berlin/2850b11e-abc");
-  });
-});
-
-it("does not credit a captured duplicate vehicle that supplies no retained fields", () => {
-  const first = makeVehicle({
-    id: "gbfs/system/one",
-    coordinates: [13, 52],
-    systemId: "system",
+  const motis: SharedMobilityVehicle = {
+    id: "motis-local/berlin/vehicle/one",
+    systemId: "berlin",
     nativeId: "one",
-    sources: ["gbfs/system"],
-    contributors: [{ sourceId: "gbfs", name: "GBFS" }],
-  });
-  const duplicate = {
-    ...structuredClone(first),
-    id: "transitous/system/one",
-    sources: ["transitous"],
-    contributors: [{ sourceId: "transitous", name: "Transitous" }],
-    servingOrigin: "transitous" as const,
+    servingOrigin: "motis-local",
+    formFactor: "scooter_standing",
+    isReserved: false,
+    isDisabled: false,
+    coordinates: [13, 52],
+    sources: ["motis"],
+    contributors: [{ sourceId: "motis", name: "MOTIS" }],
   };
-  const kept = dedupVehicles([first, duplicate]);
-  expect(kept).toHaveLength(1);
-  expect(kept[0]?.contributors).toEqual([{ sourceId: "gbfs", name: "GBFS" }]);
-  expect(kept[0]?.sources).toEqual(["gbfs/system"]);
+  const direct: SharedMobilityVehicle = {
+    ...motis,
+    id: "gbfs/berlin/one",
+    servingOrigin: undefined,
+    sources: ["gbfs/berlin"],
+    contributors: [{ sourceId: "gbfs", name: "GBFS" }],
+  };
+
+  it("uses input priority and does not credit a discarded duplicate", () => {
+    const other = { ...direct, id: "gbfs/berlin/two", nativeId: "two" };
+    expect(dedupVehicles([{ ...motis }, direct, other])).toMatchObject([
+      {
+        id: "motis-local/berlin/vehicle/one",
+        sources: ["motis"],
+        contributors: [{ sourceId: "motis" }],
+      },
+      { id: "gbfs/berlin/two" },
+    ]);
+    expect(dedupVehicles([{ ...direct }, motis, other])).toMatchObject([
+      { id: "gbfs/berlin/one", sources: ["gbfs/berlin"], contributors: [{ sourceId: "gbfs" }] },
+      { id: "gbfs/berlin/two" },
+    ]);
+  });
+
+  it("keeps malformed upstream IDs separate instead of aborting the inventory", () => {
+    const malformed: SharedMobilityVehicle = JSON.parse(JSON.stringify({ ...direct, nativeId: 1 }));
+    const other: SharedMobilityVehicle = JSON.parse(JSON.stringify({ ...direct, systemId: 1 }));
+    expect(dedupVehicles([motis, malformed, other])).toHaveLength(3);
+  });
+
+  it("requires a scoped native ID, never a path suffix, source label or location", () => {
+    const unscoped = { ...direct, systemId: undefined };
+    const missing = { ...direct, nativeId: undefined };
+    const blank = { ...direct, nativeId: "" };
+    const vehicles = [motis, missing, blank, unscoped, { ...unscoped, id: "unknown/one" }];
+    expect(dedupVehicles(vehicles)).toEqual(vehicles);
+  });
+
+  it("keeps a native ID unique to a system, including for direct-only results", () => {
+    const other = { ...direct, id: "gbfs/aachen/one", systemId: "aachen" };
+    expect(dedupVehicles([direct, other])).toEqual([direct, other]);
+    expect(dedupVehicles([motis, other])).toEqual([motis, other]);
+  });
+
+  it("uses an explicit provider as a fallback when a system ID is absent", () => {
+    const viaProvider = { ...direct, systemId: undefined, providerId: "berlin" };
+    expect(dedupVehicles([motis, viaProvider])).toEqual([motis]);
+  });
 });

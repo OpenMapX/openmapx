@@ -26,7 +26,6 @@ import {
   ctxFromRepo,
   dockerCompose,
   filterManifestServices,
-  formatBytes,
   isServiceComponent,
   listRunningServices,
   readBackupManifest,
@@ -41,7 +40,7 @@ import { readAppliedRelease, runningMigrationHead } from "./backup-release";
 import { databaseClientExec } from "./database-session";
 import { cliProcessOptions } from "./execution-deadline";
 import { ensureHostImages } from "./image-acquisition";
-import { log } from "./output";
+import { formatBytes, log } from "./output";
 import { repoPaths } from "./paths";
 import {
   erasureJournalPaths,

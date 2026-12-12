@@ -158,10 +158,7 @@ describe("ops client", () => {
           ),
       });
       await expect(
-        client.execute(
-          { kind: "release.clear", releaseId: "release-123" },
-          { operationKey: "opk1_hostUpdateRequired" },
-        ),
+        client.execute({ kind: "release.resolve" }, { operationKey: "opk1_hostUpdateRequired" }),
       ).rejects.toMatchObject({
         errorClass: "host_update_required",
         message: "Ops agent request failed",

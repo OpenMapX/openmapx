@@ -1,7 +1,8 @@
 import type { PlaceAddressComponents } from "@openmapx/core";
+import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
 import type { MobilityDataSourceProvider } from "@openmapx/integration-framework";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { createDataSourceResolver } from "../../data-source/resolver.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createAddressOnlyResolver } from "../../data-source/resolver.js";
 import {
   lookupAddressByCoords,
   lookupByCoords,
@@ -35,10 +36,14 @@ function stubResponse(body: unknown) {
 
 describe("reverse address lookup", () => {
   it("retains reverse evidence on an address-only data-source fallback", async () => {
-    stubResponse(detail({ road: "Alexanderstraße", house_number: "1", country_code: "de" }));
+    const fetch = stubResponse(
+      detail({ road: "Alexanderstraße", house_number: "1", country_code: "de" }),
+    );
     const provider = {
       id: "webcam",
       meta: {
+        // Even accidental filters do not enable Overpass for an address-only feature.
+        osmFilters: [{ key: "amenity", value: "fuel" }],
         minZoom: 8,
         showResultsList: true,
         markerStyle: {
@@ -64,7 +69,9 @@ describe("reverse address lookup", () => {
         freshness: { fetchedAt: "2026-10-13T00:00:00Z", hasRealtimeData: false, isStale: false },
       }),
     } satisfies MobilityDataSourceProvider;
-    const place = await createDataSourceResolver(provider)("camera-1", { lat: 52.52, lng: 13.41 });
+    const place = await createAddressOnlyResolver(provider)("camera-1", { lat: 52.52, lng: 13.41 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/reverse"), expect.anything());
     expect(place).toMatchObject({
       address: "Alexanderstraße 1, Germany",
       countryCode: "de",
@@ -214,6 +221,11 @@ describe("local name", () => {
 });
 
 describe("Overpass own address tags", () => {
+  beforeEach(() => {
+    setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
+  });
+  afterEach(() => setOsmQueryEngineState(null));
+
   it.each([
     [
       { "addr:full": "東京都千代田区丸の内1丁目", "addr:country": "JP" },

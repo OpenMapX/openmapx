@@ -7,6 +7,24 @@ import { createIntegrationLogger } from "../utils/integration-logger";
 afterEach(() => vi.restoreAllMocks());
 
 describe("process logger", () => {
+  it("bounds the final record across request children and application fields at both sinks", () => {
+    const written: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
+      written.push(String(chunk));
+      return true;
+    });
+    const add = vi.spyOn(appLogger, "add");
+    let logger = processLogger.child({ correlationId: "first" });
+    for (let i = 0; i < 20; i++) logger = logger.child({ [`field${i}`]: "x".repeat(2048) });
+    logger.info({ extra: "y".repeat(2048) }, "bounded");
+
+    const { level, time, hostname, pid, msg, ...metadata } = JSON.parse(written.join(""));
+    expect({ level, time, hostname, pid, msg }).toMatchObject({ level: 30, msg: "bounded" });
+    expect(metadata.correlationId).toBe("first");
+    expect(Buffer.byteLength(JSON.stringify(metadata))).toBeLessThanOrEqual(16 * 1024);
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ metadata }));
+  });
+
   it("keeps stdout-only warnings out of the admin log", () => {
     const add = vi.spyOn(appLogger, "add");
     const written: string[] = [];

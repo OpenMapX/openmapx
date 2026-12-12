@@ -10,6 +10,7 @@ import {
   type TravelMode,
 } from "@openmapx/core";
 import {
+  type ContributingRecord,
   captureCacheWriter,
   type HostIntegrationContext,
   parseWgs84BoundingBox,
@@ -47,6 +48,7 @@ import {
   type AlertOverpassElement,
   buildNavigationAlertsQuery,
   mapAlertElements,
+  type RawRoadAlert,
 } from "./navigation-alerts.js";
 import {
   buildLandmarksQuery,
@@ -92,6 +94,18 @@ const NAVIGATION_ALERTS_RETRY_SECONDS = 60;
  * incomplete value it reads there.
  */
 const NAVIGATION_ALERTS_HOLD_PREFIX = "cache:nav:alerts-hold:v1";
+
+/**
+ * A box's alerts as cached. `contributors` credits the Overpass instance that
+ * answered; an answer cached before it was recorded has none (unknown).
+ */
+interface NavigationAlertsAnswer extends ContributingRecord {
+  alerts: RawRoadAlert[];
+  complete: boolean;
+}
+
+/** One junction point's answer as cached and sent, credited like an alert box. */
+type JunctionPointAnswer = Omit<JunctionLookupResult, "index"> & ContributingRecord;
 
 function routeMetricValues(result: DirectionsResult): {
   routeCount: number;
@@ -845,7 +859,7 @@ export function setup(ctx: HostIntegrationContext): void {
       const result = await ctx.cache.withCache(
         key,
         NAVIGATION_ALERTS_TTL_SECONDS,
-        async () => {
+        async (): Promise<NavigationAlertsAnswer> => {
           const writer = await captureCacheWriter(ctx.cache);
           const data = await overpassQuerySafe(buildNavigationAlertsQuery(bounds), null);
           // Overpass reports a timeout or memory limit hit mid-query with a 200
@@ -857,7 +871,12 @@ export function setup(ctx: HostIntegrationContext): void {
           // `out geom` adds each way's node coordinates, which the shared
           // Overpass element type does not declare.
           const elements = (data.elements ?? []) as AlertOverpassElement[];
-          return { alerts: mapAlertElements(elements), complete: true };
+          // The Overpass instance that answered, credited with the alerts.
+          return {
+            alerts: mapAlertElements(elements),
+            complete: true,
+            ...(data.contributors ? { contributors: data.contributors } : {}),
+          };
         },
         undefined,
         (value) => value.complete,
@@ -866,7 +885,10 @@ export function setup(ctx: HostIntegrationContext): void {
         "Cache-Control",
         result.complete ? `public, max-age=${NAVIGATION_ALERTS_TTL_SECONDS}` : "no-store",
       );
-      reply.send({ alerts: result.alerts });
+      reply.send({
+        alerts: result.alerts,
+        ...(result.contributors ? { contributors: result.contributors } : {}),
+      });
     } catch {
       reply.header("Cache-Control", "no-store");
       reply.send({ alerts: [] }); // optional layer: never fail navigation over it
@@ -890,7 +912,7 @@ export function setup(ctx: HostIntegrationContext): void {
       reply.status(400).send({ error: "body must be { points: [...] } with 1–40 valid points" });
       return;
     }
-    const unavailable = (): Omit<JunctionLookupResult, "index"> => ({
+    const unavailable = (): JunctionPointAnswer => ({
       approach: [],
       ramps: [],
       onMotorway: false,
@@ -898,13 +920,11 @@ export function setup(ctx: HostIntegrationContext): void {
     });
     try {
       const keys = points.map(junctionCacheKey);
-      const cached = await Promise.all(
-        keys.map((key) => ctx.cache.get<Omit<JunctionLookupResult, "index">>(key)),
-      );
+      const cached = await Promise.all(keys.map((key) => ctx.cache.get<JunctionPointAnswer>(key)));
       const missing = points.flatMap((point, index) =>
         cached[index] ? [] : [{ point, index, key: junctionCacheKey(point) }],
       );
-      const fetched = new Map<number, Omit<JunctionLookupResult, "index">>();
+      const fetched = new Map<number, JunctionPointAnswer>();
       if (missing.length > 0) {
         const writer = await captureCacheWriter(ctx.cache);
         const data = await overpassQuerySafe(
@@ -917,7 +937,10 @@ export function setup(ctx: HostIntegrationContext): void {
         if (data && !data.remark) {
           await Promise.all(
             missing.map(async ({ point, index, key }) => {
-              const result = mapJunctionWays(data.elements ?? [], point);
+              const result: JunctionPointAnswer = {
+                ...mapJunctionWays(data.elements ?? [], point),
+                ...(data.contributors ? { contributors: data.contributors } : {}),
+              };
               fetched.set(index, result);
               await writer.set(key, result, JUNCTION_CACHE_TTL_SECONDS);
             }),
@@ -968,6 +991,7 @@ export function setup(ctx: HostIntegrationContext): void {
             missing.map(async ({ point, index, key }) => {
               const result: LandmarkPointResult = {
                 candidates: mapLandmarkElements(elements, point),
+                ...(data.contributors ? { contributors: data.contributors } : {}),
               };
               fetched.set(index, result);
               await writer.set(key, result, LANDMARK_CACHE_TTL_SECONDS);

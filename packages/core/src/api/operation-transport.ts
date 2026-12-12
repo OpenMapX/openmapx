@@ -1,4 +1,5 @@
 import { readBoundedJsonResponse, readBoundedResponseText } from "../http/fetchJson";
+import { abortable } from "./abortable";
 import { consumeAdminBytes } from "./admin-byte-reader";
 import {
   type ApiClient,
@@ -77,26 +78,6 @@ function validateRequestHeaders(operation: ApiOperation, headers: HeadersInit | 
     !operation.request.headers.safeParse(headerValues(new Headers(headers))).success
   )
     throw new Error("API request headers violate the contract");
-}
-async function abortable<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
-    // The caller can abort while constructing a rejecting callback promise.
-    // Retain that promise even when cancellation already won.
-    void pending.catch(() => {});
-    signal.throwIfAborted();
-  }
-  let abort = () => {};
-  try {
-    return await Promise.race([
-      pending,
-      new Promise<never>((_resolve, reject) => {
-        abort = () => reject(signal.reason);
-        signal.addEventListener("abort", abort, { once: true });
-      }),
-    ]);
-  } finally {
-    signal.removeEventListener("abort", abort);
-  }
 }
 async function consumeTextStream(
   response: Response,

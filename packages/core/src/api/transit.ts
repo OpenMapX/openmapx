@@ -11,7 +11,7 @@ import type { WaypointSchedule } from "../types/routing";
 import type { ChainedTripPlan } from "../types/transitChain";
 import { itineraryMatchesTransitReference } from "../utils/transitTripReference";
 import { type ApiClient, type ApiRequestOptions, apiClient } from "./client";
-import { API_ENDPOINTS } from "./endpoints";
+import { API_ENDPOINTS, transitPath } from "./endpoints";
 
 /**
  * Hook-free transit API calls.
@@ -236,7 +236,7 @@ export function fetchVehicleJourney(
   client: ApiClient = apiClient,
   options: ApiRequestOptions = {},
 ): Promise<MobilityEnvelope<VehicleJourney>> {
-  const url = API_ENDPOINTS.transitVehicleJourney.replace(":id", encodeURIComponent(params.tripId));
+  const url = transitPath(API_ENDPOINTS.transitVehicleJourney, params.tripId);
   // One repeated parameter per id, left unencoded on purpose: the client builds
   // the query with `URLSearchParams`, which encodes each once. Joining would
   // corrupt an id that itself holds the separator.
@@ -265,7 +265,7 @@ export async function fetchTransitStopArea(
   client: ApiClient = apiClient,
   options: ApiRequestOptions = {},
 ): Promise<TransitStopArea | null> {
-  const url = API_ENDPOINTS.transitStopArea.replace(":id", encodeURIComponent(stop.stopId));
+  const url = transitPath(API_ENDPOINTS.transitStopArea, stop.stopId);
   const envelope = await client.getOptional<MobilityEnvelope<TransitStopArea>>(
     url,
     {

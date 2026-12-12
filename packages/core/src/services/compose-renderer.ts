@@ -20,6 +20,7 @@ import { serviceContainerName, serviceNetworkAlias } from "./core-service-ids";
 import { STACK_PROJECT } from "./deployment";
 import {
   EXTENSION_LABEL,
+  EXTENSION_NETWORK_TARGETS,
   EXTENSION_PLATFORM_MEMBER_IDS,
   EXTENSION_REACHABLE_SERVICE_IDS,
   EXTENSIONS_NETWORK,
@@ -36,6 +37,7 @@ import {
   PROXY_ENTRYPOINT_LABEL_VALUE,
   readExternalProxyNetwork,
 } from "./external-proxy";
+import { extensionOsmQueryGrant } from "./osm-query-engines";
 import {
   buildProducerIndex,
   type ProducerEntry,
@@ -159,9 +161,7 @@ function builtInExtensionNetworks(serviceId: string): string[] {
     ...((EXTENSION_PLATFORM_MEMBER_IDS as readonly string[]).includes(serviceId)
       ? [EXTENSIONS_NETWORK]
       : []),
-    ...((EXTENSION_REACHABLE_SERVICE_IDS as readonly string[]).includes(serviceId)
-      ? [platformServiceNetworkName(serviceId)]
-      : []),
+    ...(EXTENSION_NETWORK_TARGETS.has(serviceId) ? [platformServiceNetworkName(serviceId)] : []),
   ];
 }
 
@@ -174,6 +174,7 @@ function communityServiceNetworks(
   service: LoadedService,
   ctx: RenderContext,
   uniqueAlias: string,
+  osmGrant: ReturnType<typeof extensionOsmQueryGrant>,
 ): Record<string, { aliases: string[] }> {
   const m = service.manifest;
   const approved = new Set<string>(service.extension?.approvedGrants ?? []);
@@ -190,6 +191,15 @@ function communityServiceNetworks(
       throw new Error(
         `Service "${m.id}" requests platform service "${id}"; extensions may request: ${EXTENSION_REACHABLE_SERVICE_IDS.join(", ")}`,
       );
+    }
+    if (id === "overpass") {
+      for (const engine of osmGrant?.engines ?? [])
+        networks[platformServiceNetworkName(engine.serviceId)] = own();
+      if (!osmGrant?.engines.length && ctx.osmQueryAllowPublicOverpass === false)
+        ctx.warnings?.push(
+          `service "${m.id}": platform service "overpass" is unavailable. Enable regol-server or Overpass and apply "${m.id}" again`,
+        );
+      continue;
     }
     const target = allServices.find((other) => other.isBuiltIn && other.manifest.id === id);
     if (!target?.enabled) {
@@ -275,11 +285,17 @@ function resolveProducer(
 
 /** Local hardlink target dir used by both consumer mount paths and the plan. */
 function hardlinkTargetDir(consumerId: string, c: ServiceConsumes): string {
-  const base = `data/${consumerId}/${c.type}`;
+  // Keep the PBF outside regol's writable index so the service can only
+  // access the hardlink through its read-only input mount.
+  const root = consumerId === "regol-server" ? "data/.inputs" : "data";
+  const base = `${root}/${consumerId}/${c.type}`;
   return c.instance ? `${base}/${c.instance}` : base;
 }
 
 export interface RenderContext {
+  /** Effective map settings for the Overpass service grant. */
+  osmQueryPrimaryEngine?: string;
+  osmQueryAllowPublicOverpass?: boolean;
   /** The release a generation pins: the image of each pinned built-in service. */
   releasePins?: {
     images: Readonly<Record<string, string>>;
@@ -973,13 +989,14 @@ export function renderServiceSnippet(
   // the bare service ID, but a service that joins an operator's shared proxy
   // network could resolve a bare ID there to another project's container.
   const uniqueAlias = serviceNetworkAlias(m.id);
+  const osmGrant = extensionOsmQueryGrant(service, ctx.allServices ?? [], ctx);
   const aliasesWith = (declared: readonly string[]) => ({
     aliases: [...new Set([uniqueAlias, ...declared])],
   });
   if (c.networkMode === "host") {
     snippet.network_mode = "host";
   } else if (!service.isBuiltIn) {
-    snippet.networks = communityServiceNetworks(service, ctx, uniqueAlias);
+    snippet.networks = communityServiceNetworks(service, ctx, uniqueAlias, osmGrant);
   } else {
     const allServices = ctx.allServices ?? [service];
     const networks = [
@@ -1150,6 +1167,8 @@ export function renderServiceSnippet(
     snippet.security_opt = ["no-new-privileges:true"];
   }
   writeServiceConfigEnvReferences(snippet, m, ctx.serviceConfigEnvKeys?.get(m.id) ?? []);
+  // The grant takes precedence over manifest defaults and SERVICE_* references.
+  if (osmGrant) snippet.environment = { ...snippet.environment, ...osmGrant.environment };
 
   return snippet;
 }

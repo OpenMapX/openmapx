@@ -1,6 +1,7 @@
-import type { OverpassResponse } from "@openmapx/core";
+import { type OverpassResponse, overpassQuery } from "@openmapx/core";
 import { stopAreaDistance } from "@openmapx/core/navigation";
-import { describe, expect, it } from "vitest";
+import { setOsmQueryEngineState } from "@openmapx/core/utils/platform-endpoints";
+import { describe, expect, it, vi } from "vitest";
 import {
   deriveStopAreaFromOsm,
   ifoptOf,
@@ -423,5 +424,32 @@ describe("resolveStopArea", () => {
       siblings: siblings([]),
     });
     expect(resolved).toEqual({ area: null, attributions: [], complete: true });
+  });
+
+  it("credits the Overpass instance that answered: overpass for a public one, OpenStreetMap for a local one", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(response([pole]))),
+    );
+    const sources = { overpass: overpassQuery, siblings: siblings([]) };
+    try {
+      setOsmQueryEngineState({ selectionVerified: true, engines: [], allowPublicOverpass: true });
+      vi.stubEnv("OVERPASS_URL", "");
+      const viaPublic = await resolveStopArea(busStop, sources);
+      expect(viaPublic.area?.source).toBe("osm");
+      expect(viaPublic.attributions.map((a) => a.sourceId)).toEqual(["overpass"]);
+
+      setOsmQueryEngineState({
+        selectionVerified: true,
+        engines: [{ serviceId: "overpass", url: "http://openmapx-overpass:80" }],
+        allowPublicOverpass: false,
+      });
+      const viaLocal = await resolveStopArea(busStop, sources);
+      expect(viaLocal.attributions.map((a) => a.sourceId)).toEqual(["openstreetmap"]);
+    } finally {
+      setOsmQueryEngineState(null);
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -28,17 +28,12 @@ import {
   type BakePredictedResult,
   bakePredicted as bakePredictedDefault,
 } from "./jobs/traffic/bake-predicted.js";
-import {
-  type EnsureTrafficExtractResult,
-  ensureTrafficExtract,
-  isTrafficExtractStale,
-} from "./jobs/traffic/ensure-extract.js";
+import { ensureTrafficExtract, isTrafficExtractStale } from "./jobs/traffic/ensure-extract.js";
 import {
   type RefreshWaysToEdgesResult,
   refreshWaysToEdges as refreshWaysToEdgesDefault,
   defaultOutputPath as waysToEdgesMapPath,
 } from "./jobs/traffic/ways-to-edges.js";
-import type { CatalogBumpCandidate } from "./jobs/transitous/catalog-bump.js";
 import type { MotisOperationsPolicy } from "./jobs/transitous/operations-profile.js";
 import type { SingleFlightController } from "./jobs/transitous/single-flight.js";
 import {
@@ -149,20 +144,8 @@ export interface CronSetupOptions extends TrafficLiveOptions {
   hasOutdatedOverturePlaces?: () => Promise<boolean>;
   /** Override the traffic-extract guard cron schedule (e.g. for tests). */
   trafficExtractCronExpression?: string;
-  /**
-   * Test seam: invoked instead of the real `ensureTrafficExtract` (which
-   * shells out to `docker exec`/`docker restart`).
-   */
-  ensureTrafficExtract?: (deps: {
-    logger?: { info: (msg: string, extra?: Record<string, unknown>) => void };
-    force?: boolean;
-  }) => Promise<EnsureTrafficExtractResult>;
-  /**
-   * Test seam: invoked instead of the real `isTrafficExtractStale`.
-   */
-  isTrafficExtractStale?: (deps: {
-    logger?: { info: (msg: string, extra?: Record<string, unknown>) => void };
-  }) => Promise<boolean>;
+  ensureTrafficExtract?: typeof ensureTrafficExtract;
+  isTrafficExtractStale?: typeof isTrafficExtractStale;
   /**
    * Resolves the set of OSM way ids the live-speed writer currently covers.
    * The entrypoint wires this to `fetchCoveredWayIds` (the same road-conditions
@@ -172,10 +155,6 @@ export interface CronSetupOptions extends TrafficLiveOptions {
    * stays disabled.
    */
   getCoveredWayIds?: () => Promise<Set<number>>;
-  /**
-   * Test seam: invoked instead of the real `refreshWaysToEdges` (which
-   * shells out to `docker exec`).
-   */
   refreshWaysToEdges?: (
     coveredWayIds: Set<number>,
     deps?: { logger?: { info: (msg: string, extra?: Record<string, unknown>) => void } },
@@ -198,8 +177,7 @@ export interface CronSetupOptions extends TrafficLiveOptions {
   /** Override the predicted-traffic bake cron schedule (e.g. for tests). */
   trafficPredictedCronExpression?: string;
   /**
-   * Test seam: invoked instead of the real `bakePredicted` (which shells out
-   * to `docker exec`/`docker restart` and writes CSVs to disk). Gated on
+   * The bake prepares CSVs and asks the operations agent to apply them. Gated on
    * `roadConditionsFeedUrl` exactly like the live-traffic writer above.
    */
   bakePredicted?: (deps: BakePredictedDeps) => Promise<BakePredictedResult>;
@@ -209,11 +187,6 @@ export interface CronSetupOptions extends TrafficLiveOptions {
    * explicitly with `TRANSITOUS_AUTO_BUMP_CRON`.
    */
   autoBumpCronExpression?: string;
-  /** Test seam: resolve the upstream catalog candidate. */
-  resolveBumpCandidate?: (opts: {
-    catalogDir: string;
-    branch: string;
-  }) => Promise<CatalogBumpCandidate>;
 }
 
 /** The scheduled jobs, each `null` when its schedule is disabled. */
@@ -666,7 +639,7 @@ export function setupCron(options: CronSetupOptions): CronHandles {
       "extract-guard",
       async () => {
         try {
-          const stale = await checkExtractStale({ logger: log });
+          const stale = await checkExtractStale();
           if (stale) {
             // A stale extract doesn't fail soft — Valhalla throws mid-request
             // when the traffic tile's directed_edge_count disagrees with the

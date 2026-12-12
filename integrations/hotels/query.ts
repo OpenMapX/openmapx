@@ -1,3 +1,4 @@
+import { parseLatitude, parseLongitude } from "@openmapx/integration-framework";
 import type { HotelQuery } from "./types.js";
 
 const MAX_LEN = 120;
@@ -5,12 +6,6 @@ const CC_RE = /^[A-Za-z]{2}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type ParseResult = { ok: true; query: HotelQuery } | { ok: false; error: string };
-
-function parseCoord(raw: string | undefined, min: number, max: number): number | undefined {
-  const n = Number.parseFloat(raw ?? "");
-  if (!Number.isFinite(n) || n < min || n > max) return undefined;
-  return n;
-}
 
 /** Parse a positive integer, clamped to [min, max]; undefined if absent/invalid. */
 function parseCount(raw: string | undefined, min: number, max: number): number | undefined {
@@ -38,8 +33,8 @@ export function parseHotelQuery(q: Record<string, string>): ParseResult {
   const city = (q.city ?? "").trim().slice(0, MAX_LEN) || undefined;
   const countryRaw = (q.country ?? "").trim();
   const countryCode = CC_RE.test(countryRaw) ? countryRaw.toLowerCase() : undefined;
-  const lat = parseCoord(q.lat, -90, 90);
-  const lng = parseCoord(q.lng, -180, 180);
+  const lat = parseLatitude(q.lat);
+  const lng = parseLongitude(q.lng);
   const address = (q.address ?? "").trim().slice(0, 200) || undefined;
   const checkIn = parseDate(q.checkIn);
   const checkOut = parseDate(q.checkOut);

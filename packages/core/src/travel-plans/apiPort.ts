@@ -5,7 +5,7 @@ import {
 import type { MobilityEnvelope } from "@openmapx/mobility-core/result";
 import type { Departure, TransitStop } from "@openmapx/mobility-core/transit";
 import { type ApiClient, apiClient, isApiClientError } from "../api/client";
-import { API_ENDPOINTS } from "../api/endpoints";
+import { API_ENDPOINTS, transitPath } from "../api/endpoints";
 import { fetchReferencedTransitPlan, fetchTransitPlan, fetchVehicleJourney } from "../api/transit";
 import { haversineDistance } from "../utils/coordinates";
 import { type TravelPlanPort, TravelPlanResolutionError } from "./resolve";
@@ -64,7 +64,7 @@ export function createTravelPlanPort(client: ApiClient = apiClient): TravelPlanP
       try {
         return records(
           await client.get<MobilityEnvelope<Departure[]>>(
-            API_ENDPOINTS.transitDepartures.replace(":id", encodeURIComponent(stopId)),
+            transitPath(API_ENDPOINTS.transitDepartures, stopId),
             { time, minutes: "60" },
             options(signal),
           ),

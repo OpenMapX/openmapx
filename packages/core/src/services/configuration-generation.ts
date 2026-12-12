@@ -29,6 +29,7 @@ import {
   type TrustedConfigurationPayload,
   trustedConfigurationPayloadSchema,
 } from "../ops/trusted-config";
+import { OSM_QUERY_ENGINES_ENV, parseOsmQueryEngineSeed } from "../utils/osm-query-state";
 import { ensureTraefikDynamicDirectory } from "./agent-state";
 import { assertRenderableRecipients } from "./backup-encryption";
 import { BACKUP_RECIPIENTS_ENV, parseRecipientList } from "./backup-recipients";
@@ -74,6 +75,7 @@ import {
 } from "./deployment";
 import { EXTENSIONS_SUBNET_ENV } from "./extension-networks";
 import { readExternalProxyNetwork } from "./external-proxy";
+import { resolveOsmQuerySettings } from "./osm-query-engines";
 import {
   type PlatformConfiguration,
   platformConfigurationSchema,
@@ -253,8 +255,8 @@ export interface CommitConfigurationOptions {
    * (`OPENMAPX_PROXY_NETWORK`, `RETENTION_BACKUP_DAYS`), for a process whose
    * own environment is not the deployment's, such as the release helper.
    * Omitted, they are read from this process's environment, except
-   * `BACKUP_RECIPIENTS`, whose check reads `infra/docker/.env` as the
-   * extensions subnet does, because Compose interpolates it from there.
+   * `BACKUP_RECIPIENTS`, both OSM query settings and the extensions subnet,
+   * which read `infra/docker/.env` because Compose interpolates them from there.
    */
   env?: Readonly<Record<string, string | undefined>>;
   /**
@@ -986,6 +988,10 @@ export function readAppliedComposeServiceIds(
   infraDir: string,
   expectedRevisionId: string,
 ): string[] {
+  return readAppliedComposeSelection(infraDir, expectedRevisionId).enabledServiceIds;
+}
+
+function readAppliedComposeSelection(infraDir: string, expectedRevisionId: string) {
   if (currentConfigurationGeneration(infraDir) !== expectedRevisionId)
     throw Error("Configuration revision changed");
   const file = configurationGenerationComposeFile(infraDir, expectedRevisionId),
@@ -1000,7 +1006,16 @@ export function readAppliedComposeServiceIds(
   const ids = Object.keys(value);
   if (ids.length > 256 || !ids.every(isComponentId))
     throw Error("Invalid generated service closure");
-  return ids;
+  // Only project the generated engine IDs and ports. No arbitrary environment
+  // values or Compose definitions cross the agent boundary.
+  const api = (value as Record<string, { environment?: Record<string, unknown> }>)[
+    CORE_SERVICE_ID.api
+  ];
+  const seed = api?.environment?.[OSM_QUERY_ENGINES_ENV];
+  const osmQueryEngines = parseOsmQueryEngineSeed({
+    [OSM_QUERY_ENGINES_ENV]: typeof seed === "string" ? seed : undefined,
+  }).filter(({ serviceId }) => ids.includes(serviceId));
+  return { enabledServiceIds: ids, osmQueryEngines };
 }
 
 function readOwnGenerationFile(path: string, modes: readonly bigint[]): string {
@@ -1024,8 +1039,24 @@ export function readAppliedConfiguration(
   return readGenerationInputs(generation);
 }
 
+type SavedOsmQuerySettings = Pick<
+  ConfigurationInput,
+  "osmQueryPrimaryEngine" | "osmQueryAllowPublicOverpass"
+>;
+
+/** Carry only saved values. Deployment overrides and defaults apply at render time. */
+export function savedOsmQuerySettings({
+  osmQueryPrimaryEngine,
+  osmQueryAllowPublicOverpass,
+}: SavedOsmQuerySettings) {
+  return {
+    ...(osmQueryPrimaryEngine ? { osmQueryPrimaryEngine } : {}),
+    ...(osmQueryAllowPublicOverpass !== undefined ? { osmQueryAllowPublicOverpass } : {}),
+  };
+}
+
 /** The non-secret configuration a generation was rendered from, as it stores it. */
-interface ResolvedConfiguration {
+interface ResolvedConfiguration extends SavedOsmQuerySettings {
   recoveryRelease?: z.infer<typeof recoveryReleaseSchema>;
   domain: string;
   serviceConfigs: ConfigurationInput["serviceConfigs"];
@@ -1071,10 +1102,18 @@ function readGenerationInputs(
       serviceSecrets.push({ serviceId, values });
     }
   }
+  const { osmQueryPrimaryEngine, osmQueryAllowPublicOverpass } =
+    trustedConfigurationPayloadSchema.shape;
   return {
     serviceConfigs: resolved.serviceConfigs,
     integrationConfigs: resolved.integrationConfigs,
     serviceSecrets,
+    ...savedOsmQuerySettings({
+      osmQueryPrimaryEngine: osmQueryPrimaryEngine.parse(resolved.osmQueryPrimaryEngine),
+      osmQueryAllowPublicOverpass: osmQueryAllowPublicOverpass.parse(
+        resolved.osmQueryAllowPublicOverpass,
+      ),
+    }),
     ...(resolved.transitCredentialsRevision
       ? { transitCredentialsRevision: resolved.transitCredentialsRevision }
       : {}),
@@ -1461,6 +1500,7 @@ export function readGenerationConfiguration(
  */
 export function inspectAppliedConfiguration(
   infraDir: string,
+  options: { includeServiceSelection?: boolean } = {},
 ): OpsResultFor<"configuration.inspect"> {
   const revisionId = currentConfigurationGeneration(infraDir);
   if (revisionId === null) return { revisionId, integrationConfigDigests: [] };
@@ -1478,6 +1518,9 @@ export function inspectAppliedConfiguration(
   });
   return {
     revisionId,
+    ...(options.includeServiceSelection
+      ? { serviceSelection: readAppliedComposeSelection(infraDir, revisionId) }
+      : {}),
     ...(resolved.platform
       ? { platform: platformConfigurationSchema.parse(resolved.platform) }
       : {}),
@@ -1833,7 +1876,17 @@ function writeStackFiles(
   // Traefik watches its dynamic directory, so every file there is replaced,
   // never rewritten in place.
   writeTraefikDynamicDirectory(infraDir, serviceFiles.traefik.dynamic, routes);
-  for (const dir of writableBindDirs) mkdirSync(dir, { recursive: true });
+  const regolIndex = resolve(infraDir, "data/regol-server");
+  for (const dir of writableBindDirs) {
+    if (dir === regolIndex) {
+      // Only the index is private. A recursive 0700 mkdir could also hide
+      // the shared data root from services running under other UIDs.
+      mkdirSync(dirname(dir), { recursive: true });
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+    } else {
+      mkdirSync(dir, { recursive: true });
+    }
+  }
   // Compose would create a missing directory as root, and the release helper,
   // running as the deployment's user, could not write the status into it. The
   // web container reads it as another uid, so it stays readable by all.
@@ -1882,6 +1935,9 @@ export type RenderConfigurationOptions = Pick<
    * from `infraDir/.env` otherwise.
    */
   extensionsSubnet?: string;
+  /** The API preview sees its rendered override, or an empty string when unset. */
+  osmQueryPrimaryEngineOverride?: string;
+  osmQueryAllowPublicOverpassOverride?: string;
 };
 
 /**
@@ -1979,6 +2035,15 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
   // network and the API's proxy exclusion must come from this one render.
   const extensionsSubnet =
     options.extensionsSubnet ?? readDeploymentSetting(infraDir, EXTENSIONS_SUBNET_ENV);
+  const deploymentSetting = (key: string) =>
+    options.env === undefined ? readDeploymentSetting(infraDir, key) : options.env[key];
+  const osmSettings = resolveOsmQuerySettings(input, {
+    OSM_QUERY_PRIMARY_ENGINE:
+      options.osmQueryPrimaryEngineOverride ?? deploymentSetting("OSM_QUERY_PRIMARY_ENGINE"),
+    OSM_QUERY_ALLOW_PUBLIC_OVERPASS:
+      options.osmQueryAllowPublicOverpassOverride ??
+      deploymentSetting("OSM_QUERY_ALLOW_PUBLIC_OVERPASS"),
+  });
   // The agent receives the operator's own recipient list unchecked through
   // Compose interpolation, so a malformed list, a known-kind key that does
   // not decode or a mix of the known kinds refuses the render. A key of a
@@ -2003,6 +2068,7 @@ export function renderConfiguration(options: RenderConfigurationOptions) {
         }
       : {}),
     domain: input.domain,
+    ...osmSettings,
     ...(input.platform
       ? {
           platform: input.platform,
@@ -2285,6 +2351,7 @@ async function commitOwnedConfigurationFiles(
         version: RESOLVED_CONFIG_VERSION,
         ...(recoveryRelease ? { recoveryRelease } : {}),
         domain: input.domain,
+        ...savedOsmQuerySettings(input),
         serviceConfigs: input.serviceConfigs,
         integrationConfigs: input.integrationConfigs,
         ...(input.transitCredentialsRevision

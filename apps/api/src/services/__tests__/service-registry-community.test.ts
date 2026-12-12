@@ -67,6 +67,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
+  readMock.mockReset();
   process.chdir(originalCwd);
   rmSync(tmp, { recursive: true, force: true });
   if (originalAgentUrl === undefined) delete process.env.OPS_AGENT_URL;
@@ -114,6 +115,59 @@ describe("community services in the API registry", () => {
     expect(registry.getServiceRegistry().get("svc-one")).toBeUndefined();
     expect(registry.communityServiceRepository("svc-two")).toBe("2".repeat(16));
   });
+
+  it("does not overwrite a newer registry with a late retry snapshot", async () => {
+    process.env.OPS_AGENT_URL = "http://ops-agent:8787";
+    const registry = await loadRegistry();
+    readMock.mockRejectedValueOnce(new Error("agent unavailable"));
+    await registry.initServiceRegistry();
+    const delayed = Promise.withResolvers<Awaited<ReturnType<typeof readCommunityServices>>>();
+    readMock.mockReturnValueOnce(delayed.promise);
+    await vi.advanceTimersByTimeAsync(60_000);
+    readMock.mockResolvedValueOnce(snapshot([communityService("svc-new", "2".repeat(16))]));
+    await registry.initServiceRegistry({ strict: true });
+    registry.getServiceRegistry().applyEnabledIds(new Set(["svc-new"]));
+    delayed.resolve(snapshot([communityService("svc-old", "1".repeat(16))]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(registry.getServiceRegistry().get("svc-new")?.enabled).toBe(true);
+    expect(registry.communityServiceRepository("svc-new")).toBe("2".repeat(16));
+    expect(registry.getServiceRegistry().get("svc-old")).toBeUndefined();
+  });
+
+  it.each([true, false])(
+    "retries after a failed strict init supersedes recovery (missing registry: %s)",
+    async (missing) => {
+      process.env.OPS_AGENT_URL = "http://ops-agent:8787";
+      const registry = await loadRegistry();
+      if (missing) {
+        const core = await import("@openmapx/core/server");
+        vi.spyOn(core.services.ServiceRegistry.prototype, "load").mockRejectedValueOnce(
+          new Error("boot failure"),
+        );
+        readMock.mockResolvedValueOnce(snapshot([]));
+        await registry.initServiceRegistryAtBoot({ info: vi.fn(), warn: vi.fn() });
+        vi.restoreAllMocks();
+      } else {
+        readMock.mockRejectedValueOnce(new Error("agent unavailable"));
+        await registry.initServiceRegistry();
+      }
+      const delayed = Promise.withResolvers<Awaited<ReturnType<typeof readCommunityServices>>>();
+      readMock.mockReturnValueOnce(delayed.promise);
+      await vi.advanceTimersByTimeAsync(60_000);
+      readMock.mockRejectedValueOnce(new Error("strict failure"));
+      await expect(registry.initServiceRegistry({ strict: true })).rejects.toThrow(
+        "strict failure",
+      );
+      delayed.resolve(snapshot([communityService("svc-old", "1".repeat(16))]));
+      await vi.advanceTimersByTimeAsync(0);
+      readMock.mockResolvedValueOnce(snapshot([communityService("svc-new", "2".repeat(16))]));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(readMock).toHaveBeenCalledTimes(4);
+      expect(registry.getServiceRegistry().get("svc-new")).toBeDefined();
+      expect(registry.communityServiceRepository("svc-old")).toBeUndefined();
+      expect(registry.getServiceRegistryWarnings()).toEqual([]);
+    },
+  );
 
   it("fails a strict read instead of using the last reported services", async () => {
     process.env.OPS_AGENT_URL = "http://ops-agent:8787";
@@ -215,4 +269,33 @@ describe("community services in the API registry", () => {
       extension: { id: "local-ext", approvedGrants: [] },
     });
   });
+});
+
+it("refuses a new extension owner at the same network address", async () => {
+  process.env.OPS_AGENT_URL = "http://ops-agent:8787";
+  process.env.OPENMAPX_ENABLED_SERVICES = "svc-one";
+  const service = communityService("svc-one", "1".repeat(16));
+  const pinned = {
+    ...service,
+    manifest: { ...service.manifest, container: { ...service.manifest.container, expose: [8888] } },
+  };
+  readMock
+    .mockResolvedValueOnce(snapshot([pinned]))
+    .mockResolvedValueOnce(snapshot([{ ...pinned, extensionId: "bundle-y" }]));
+  const registry = await loadRegistry();
+  await registry.initServiceRegistry();
+  const loadedServices = structuredClone(registry.getServiceRegistry().list());
+  const resolve = () =>
+    registry
+      .resolveRequiresForIntegration({
+        manifestId: "example",
+        requires: [{ service: "svc-one" }],
+        loadedServices,
+        bindings: new Map(),
+      })
+      .get("svc-one");
+  expect(resolve()?.url).toMatch(/:8888$/);
+  await registry.initServiceRegistry();
+  expect(registry.getServiceRegistry().get("svc-one")?.extension?.id).toBe("bundle-y");
+  expect(resolve()).toBeUndefined();
 });

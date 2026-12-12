@@ -116,14 +116,24 @@ a reroute, and the background task waits for that request
 (`settleRemoteWork`) before it reports the batch handled. When the visible
 app's composition registers, the headless one is disposed. A transit commit
 in that process reconciles the scheduled get-off alerts there, reading the
-notification grant through the same port.
+notification grant through the same port. The active leg determines the
+desired alert. A live time change of at least five seconds replaces the
+pending request under its stable identifier. Expo stores the absolute
+trigger time with that request, so recovery can reconcile even after a crash
+between scheduling and recording the receipt in SQLite. Snapshots report
+the acknowledged schedule. An existing request may stay pending for up
+to 30 seconds after its trigger to allow for inexact delivery. Suspended
+guidance verifies pending requests without arming new ones. A denied grant
+or ended session clears the alert.
 
 - **Start.** `session.start` runs the `PermissionController`. Its screens are
   native (`PermissionPrompts.tsx`) because the page may be suspended during the
   OS prompts. On Android 11 and later the background step is the system's
   background-location request, which opens the app's own location page with
-  "Allow all the time". The first start also asks once for notification
-  permission, for transit alight alerts.
+  "Allow all the time". After location consent the start flow asks for
+  notification permission if the OS permits another prompt. It covers transit
+  alight alerts and, on Android 13 and later, the tracking notification.
+  Navigation can proceed without alerts.
 - **Location.** expo-location delivers batches to the task registered in
   `defineNavigationTask.ts`. expo-task-manager schedules a persisted job, so the
   app holds `RECEIVE_BOOT_COMPLETED`; without it the first location update
@@ -246,9 +256,10 @@ notification grant through the same port.
   of the composition. It inspects the session on every visibility change, but
   it ends a session only through the coordinator, between its own steps on
   the shared executor. It ends a session past its lifetime and a preparation
-  the page never started. A preparation is left alone for five minutes, because
-  between prepare and start the page may show a system prompt of its own (the
-  heading permission), which takes the app's focus. It never ends an arrival.
+  the page never started. A preparation has a five-minute grace period so a
+  visibility change between prepare and start cannot interrupt the handshake.
+  Native start owns the permission flow. Ground navigation uses course over
+  ground and does not request device orientation. Recovery never ends an arrival.
 - **Keep-awake.** The composition holds the screen only while the app is
   visible, the location stream runs for an active session, and that session's
   keep-screen-on setting is on. It is the only holder of the wake lock. It

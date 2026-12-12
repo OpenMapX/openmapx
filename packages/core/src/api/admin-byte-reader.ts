@@ -1,27 +1,10 @@
+import { abortable } from "./abortable";
 /** Incremental byte consumption: callbacks and their cleanup stay inside request ownership. */
 import { ApiRequestAbortedError } from "./client";
 import { ApiContractError } from "./sdk-transport";
 export interface AdminByteConsumer {
   onByteChunk: (chunk: Uint8Array, signal: AbortSignal) => void | Promise<void>;
   onByteHeaders?: (headers: Headers, signal: AbortSignal) => void | Promise<void>;
-}
-async function readOwned<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
-    void pending.catch(() => {});
-    signal.throwIfAborted();
-  }
-  let abort = () => {};
-  try {
-    return await Promise.race([
-      pending,
-      new Promise<never>((_resolve, reject) => {
-        abort = () => reject(signal.reason);
-        signal.addEventListener("abort", abort, { once: true });
-      }),
-    ]);
-  } finally {
-    signal.removeEventListener("abort", abort);
-  }
 }
 export async function consumeAdminBytes(
   response: Response,
@@ -53,7 +36,7 @@ export async function consumeAdminBytes(
     signal.throwIfAborted();
     touch();
     for (;;) {
-      const { done, value } = await readOwned(reader.read(), signal);
+      const { done, value } = await abortable(reader.read(), signal);
       if (done) break;
       if (value.byteLength > 8 * 1024 * 1024) throw new ApiContractError(response.status);
       bytes += value.byteLength;

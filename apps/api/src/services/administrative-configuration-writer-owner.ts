@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as delay } from "node:timers/promises";
 import { isComponentId } from "@openmapx/core/component-id";
-import { getTableColumns, sql as query } from "drizzle-orm";
+import { getTableColumns, inArray, sql as query } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { db, sql } from "../db";
 import * as schema from "../db/schema";
@@ -163,6 +163,19 @@ async function capture(
       })
       .from(schema.integrationSecret);
     const extensionSettingRows = await readCurrentExtensionSettingRows(tx);
+    // Keep saved values separate so a later CLI render can apply current overrides.
+    const settings = await tx
+      .select({ key: schema.systemSetting.key, value: schema.systemSetting.value })
+      .from(schema.systemSetting)
+      .where(
+        inArray(schema.systemSetting.key, [
+          "osmQuery.primaryEngine",
+          "osmQuery.allowPublicOverpass",
+        ]),
+      );
+    const primary = settings.find((row) => row.key === "osmQuery.primaryEngine")?.value;
+    const allowPublic = settings.find((row) => row.key === "osmQuery.allowPublicOverpass")?.value;
+    if (allowPublic !== undefined && typeof allowPublic !== "boolean") throw unavailable();
     const bindingRows = await tx
       .select({
         ...getTableColumns(schema.capabilityBinding),
@@ -176,6 +189,10 @@ async function capture(
       })
       .from(schema.integrationBindingRevision);
     const context = openAdministrativeConfigurationRead({
+      ...(allowPublic !== undefined ? { osmQueryAllowPublicOverpass: allowPublic } : {}),
+      ...(primary === "overpass" || primary === "regol-server"
+        ? { osmQueryPrimaryEngine: primary }
+        : {}),
       bindingRows,
       bindingRevisionRows,
       services,

@@ -998,6 +998,9 @@ importers:
       '@openmapx/integration-geocoding':
         specifier: workspace:^
         version: link:../geocoding
+      '@openmapx/mobility-core':
+        specifier: workspace:^
+        version: link:../../packages/mobility-core
       '@openmapx/place-ids':
         specifier: workspace:^
         version: link:../../packages/place-ids
@@ -2225,9 +2228,6 @@ importers:
       '@openmapx/integration-framework':
         specifier: workspace:^
         version: link:../../packages/integration-framework
-      '@openmapx/mobility-core':
-        specifier: workspace:^
-        version: link:../../packages/mobility-core
       '@openmapx/provider-kit':
         specifier: workspace:^
         version: link:../../packages/provider-kit

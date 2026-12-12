@@ -2313,6 +2313,23 @@ describe("service credentials", () => {
     });
     afterEach(() => mockManagedSettingFor.mockResolvedValue(null));
 
+    it.each(["PUT", "DELETE"] as const)(
+      "rechecks ownership after %s validation",
+      async (method) => {
+        mockManagedSettingFor.mockResolvedValueOnce(null);
+        const response = await app.inject({
+          method,
+          url: "/admin/services/ingest/credentials/OPENCONDITIONS_RELAY_TOKEN",
+          headers: { "idempotency-key": "route-retained-mutation-fixture-0003" },
+          ...(method === "PUT" ? { payload: { value: "private" } } : {}),
+        });
+        expect(response.statusCode).toBe(409);
+        expect(response.json()).toEqual(refusal);
+        expect(applyTrustedConfiguration).not.toHaveBeenCalled();
+        expect(mockWriteAuditLog).not.toHaveBeenCalled();
+      },
+    );
+
     it("refuses to set or remove it as a credential", async () => {
       const [put, remove] = await Promise.all([
         app.inject({

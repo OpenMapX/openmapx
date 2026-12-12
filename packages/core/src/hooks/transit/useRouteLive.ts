@@ -2,7 +2,7 @@ import type { MobilityEnvelope } from "@openmapx/mobility-core/result";
 import type { RouteLive } from "@openmapx/mobility-core/transit";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "../../api/client";
-import { API_ENDPOINTS } from "../../api/endpoints";
+import { API_ENDPOINTS, transitPath } from "../../api/endpoints";
 import { type MobilityEnvelopeQueryResult, wrapMobilityEnvelope } from "./useMobilityEnvelope";
 
 /** Returns live vehicle positions and active alerts for a route. Refetches every 15s. */
@@ -10,10 +10,7 @@ export function useRouteLive(routeId: string | null): MobilityEnvelopeQueryResul
   const query = useQuery({
     queryKey: ["route-live", routeId],
     queryFn: ({ signal }) => {
-      const url = API_ENDPOINTS.transitRouteLive.replace(
-        ":id",
-        encodeURIComponent(routeId as string),
-      );
+      const url = transitPath(API_ENDPOINTS.transitRouteLive, routeId);
       return apiClient.get<MobilityEnvelope<RouteLive>>(url, undefined, { signal });
     },
     enabled: routeId !== null,

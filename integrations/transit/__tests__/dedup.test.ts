@@ -14,7 +14,13 @@ vi.mock("@openmapx/core", async (importOriginal) => {
   };
 });
 
-import { deduplicateStops, diceSimilarity, haversineMeters, normalizeName } from "../dedup";
+import {
+  bucketTimestamps,
+  deduplicateStops,
+  diceSimilarity,
+  haversineMeters,
+  normalizeName,
+} from "../dedup";
 
 const stop = (id: string, lat: number, lng: number, name = "Central Market", provider = "a") =>
   ({ id, lat, lng, name, provider }) as TransitStop;
@@ -100,4 +106,11 @@ describe("spatial stop clustering", () => {
     ];
     for (const stops of fixtures) expect(deduplicateStops(stops)).toEqual(legacy(stops));
   });
+});
+
+it("finds the same departure across adjacent buckets despite 90 seconds of provider drift", () => {
+  const early = bucketTimestamps("2026-01-01T22:41:15Z");
+  const late = bucketTimestamps("2026-01-01T22:42:45Z");
+  expect(early).toEqual(["2026-01-01T22:40:00.000Z", "2026-01-01T22:42:00.000Z"]);
+  expect(late).toEqual(["2026-01-01T22:42:00.000Z", "2026-01-01T22:40:00.000Z"]);
 });

@@ -97,24 +97,6 @@ export function normalizeShortName(name: string): string {
 // Timestamp normalisation
 
 /**
- * Normalise a departure timestamp to a canonical UTC ISO string for use in dedup keys.
- *
- * Different providers return the same moment in different formats:
- *   DB/HAFAS:   "2024-03-10T13:38:00.000+01:00"  (local time with offset)
- *   Transitous: "2024-03-10T12:38:00Z"            (UTC)
- *
- * String comparison of these would fail even though they represent the same instant.
- * Parsing via Date and re-serialising to ISO produces a canonical "...Z" string for both.
- */
-export function normalizeTimestamp(ts: string): string {
-  try {
-    return new Date(ts).toISOString();
-  } catch {
-    return ts; // if unparseable, fall back to original to avoid dropping the entry
-  }
-}
-
-/**
  * Return two adjacent 2-minute bucket keys for a timestamp.
  * This eliminates boundary issues: 22:41 produces buckets [22:40, 22:42]
  * and 22:42 also produces [22:42, 22:40], so they share the 22:40 bucket
@@ -123,9 +105,7 @@ export function normalizeTimestamp(ts: string): string {
 export function bucketTimestamps(ts: string): [string, string] {
   try {
     const ms = new Date(ts).getTime();
-    // Deliberately wider than `DEDUP.DEPARTURE_BUCKET_SECONDS` (60 s): inter-
-    // provider realtime drift for the same trip routinely spans up to 90 s,
-    // so a 120 s bucket is what keeps dedup honest in practice.
+    // Provider timestamps for the same trip can differ by up to 90 seconds.
     const BUCKET = 120_000; // 2 minutes
     const lower = Math.floor(ms / BUCKET) * BUCKET;
     const upper = lower + BUCKET;
@@ -213,12 +193,8 @@ export function isTripNumber(shortName: string): boolean {
 
 // Deduplication
 //
-// Transit-stop clustering deliberately widens past `DEDUP.STOP_RADIUS_M`
-// (50 m) + `DEDUP.NAME_SIMILARITY_MIN` (0.6) into a 300 m / 0.5 Dice
-// window — platforms of one logical station routinely sit hundreds of
-// metres apart (opposite-direction bus stops, multi-entrance S/U-Bahn
-// stations). Tightening to the policy defaults would drop legitimate
-// same-station dedup.
+// Platforms of one logical station can sit hundreds of metres apart
+// (opposite-direction bus stops or multi-entrance S/U-Bahn stations).
 const MAX_DISTANCE_M = 300;
 const MIN_DICE = 0.5;
 

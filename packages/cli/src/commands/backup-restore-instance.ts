@@ -34,7 +34,7 @@ import { createInterface } from "node:readline/promises";
 import { parseEnv } from "node:util";
 import type { LeaseSettlement } from "@openmapx/core/build-artifacts";
 import { canonicalJson, type ExecutionRef } from "@openmapx/core/ops";
-import { atomicWrite } from "@openmapx/core/release-files";
+import { atomicWrite, fsyncTrustedDirectory } from "@openmapx/core/release-files";
 import { services as coreServices } from "@openmapx/core/server";
 import { type Command, Option } from "commander";
 import { execa } from "execa";
@@ -842,7 +842,7 @@ function removeTemporaryCopies(path: string): void {
     unlinkSync(candidate);
     removed = true;
   }
-  if (removed) fsyncDirectory(directory);
+  if (removed) fsyncTrustedDirectory(directory);
 }
 
 interface KitFile {
@@ -850,15 +850,6 @@ interface KitFile {
   path: string;
   bytes: Buffer;
   mode: number;
-}
-
-function fsyncDirectory(directory: string): void {
-  const fd = openSync(directory, constants.O_RDONLY | constants.O_DIRECTORY);
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
 }
 
 /** Writes `bytes` with `mode`, replacing what is there by a rename; the file and directory synced. */
@@ -890,7 +881,7 @@ function writeFileReplacing(path: string, bytes: Buffer, mode: number): void {
     }
     throw error;
   }
-  fsyncDirectory(directory);
+  fsyncTrustedDirectory(directory);
 }
 
 /** Refuses a kit file whose parent below `infra/docker` exists as something other than a directory. */
@@ -1172,7 +1163,7 @@ function removeRestoredConfiguration(infraDir: string): void {
     if (errorCode(error) === "ENOENT") return;
     throw error;
   }
-  fsyncDirectory(dirname(path));
+  fsyncTrustedDirectory(dirname(path));
 }
 
 /** Step 4: the first render, without the extension services whose roles do not exist yet. */

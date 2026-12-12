@@ -1,0 +1,58 @@
+import { readFileSync } from "node:fs";
+import {
+  getOsmQueryEngineState,
+  resolvePlatformEndpoint,
+  setOsmQueryEngineState,
+} from "@openmapx/core/utils/platform-endpoints";
+import { afterEach, expect, it, vi } from "vitest";
+
+const read = vi.hoisted(() => vi.fn());
+vi.mock("../settings", () => ({ resolveSettingValues: read }));
+
+import { loadOsmQuerySettings } from "../osm-query-engine-state";
+import { getServiceRegistry, initServiceRegistry } from "../service-registry";
+
+afterEach(() => {
+  setOsmQueryEngineState(null);
+  vi.unstubAllEnvs();
+});
+
+it("applies enabled engines synchronously over an empty seed", async () => {
+  vi.stubEnv("OPENMAPX_OSM_QUERY_ENGINES", "");
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "api");
+  vi.stubEnv("OPS_AGENT_URL", "");
+  await initServiceRegistry();
+  getServiceRegistry().applyEnabledIds(new Set(["regol-server"]));
+  expect(resolvePlatformEndpoint("overpass")).toEqual({
+    url: "http://openmapx-regol-server:8080",
+    source: "service",
+  });
+});
+
+it("an older read completing last cannot restore public access or reorder engines", async () => {
+  vi.stubEnv("OPS_AGENT_URL", "");
+  vi.stubEnv("OPENMAPX_APPLIED_SERVICES", "overpass,regol-server");
+  await initServiceRegistry();
+  getServiceRegistry().applyEnabledIds(new Set(["overpass", "regol-server"]));
+  const pending = Promise.withResolvers<unknown>();
+  read.mockReturnValueOnce(pending.promise).mockResolvedValueOnce({
+    "osmQuery.primaryEngine": "overpass",
+    "osmQuery.allowPublicOverpass": false,
+  });
+  const older = loadOsmQuerySettings();
+  await loadOsmQuerySettings();
+  pending.resolve({ "osmQuery.primaryEngine": "auto", "osmQuery.allowPublicOverpass": true });
+  await older;
+  expect(getOsmQueryEngineState()).toMatchObject({
+    engines: [{ serviceId: "overpass" }, { serviceId: "regol-server" }],
+    allowPublicOverpass: false,
+  });
+});
+
+it("forwards the OSM query overrides into the API container", () => {
+  const manifest = JSON.parse(
+    readFileSync(new URL("../../../../../services/api/service.json", import.meta.url), "utf8"),
+  );
+  for (const key of ["OSM_QUERY_PRIMARY_ENGINE", "OSM_QUERY_ALLOW_PUBLIC_OVERPASS"])
+    expect(manifest.container.environment[key]).toBe(`\${${key}:-}`);
+});

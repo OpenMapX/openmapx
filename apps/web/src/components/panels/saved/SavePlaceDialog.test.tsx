@@ -1,10 +1,4 @@
-import {
-  API_ENDPOINTS,
-  createPlace,
-  type SavedList,
-  type SavedPlace,
-  savedRowKey,
-} from "@openmapx/core";
+import { createPlace, type SavedList, type SavedPlace, savedRowKey } from "@openmapx/core";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -70,7 +64,7 @@ function setup(initial = false, savedPlace = place) {
   let finishPost: () => void = () => {};
   let finishDelete: () => void = () => {};
   const post = vi.fn((url: unknown, data: unknown): Promise<unknown> => {
-    if (url === API_ENDPOINTS.savedLists)
+    if (url === "/api/saved/lists")
       return new Promise((resolve, reject) => {
         rejectCreate = reject;
         finishCreate = () => {
@@ -107,14 +101,14 @@ function setup(initial = false, savedPlace = place) {
     return {};
   });
   const read = async (url: unknown, params?: unknown) => {
-    if (url === API_ENDPOINTS.savedLists)
+    if (url === "/api/saved/lists")
       return {
         lists: lists.map((list) => ({
           ...list,
           placeCount: rows.filter((row) => row.listId === list.id).length,
         })),
       };
-    if (url === API_ENDPOINTS.savedCheck)
+    if (url === "/api/saved/check")
       return {
         listIds: rows
           .filter((row) => savedRowKey(row) === (params as { placeId: string }).placeId)
@@ -133,7 +127,7 @@ function setup(initial = false, savedPlace = place) {
           string,
           unknown
         >;
-        if (url.pathname === API_ENDPOINTS.savedLists) {
+        if (url.pathname === "/api/saved/lists") {
           const { id, name, icon, isPrivate } = value;
           return Response.json({ id, name, icon, isPrivate });
         }
@@ -426,7 +420,7 @@ describe("saved-place failure and creation reconciliation", () => {
       );
       await startCreation();
       await waitFor(() =>
-        expect(fixture.post).toHaveBeenCalledWith(API_ENDPOINTS.savedLists, { name: "New list" }),
+        expect(fixture.post).toHaveBeenCalledWith("/api/saved/lists", { name: "New list" }),
       );
       if (outcome === "creation failure") {
         await act(async () => fixture.rejectCreate());
@@ -446,7 +440,7 @@ describe("saved-place failure and creation reconciliation", () => {
       await act(async () => fixture.finishCreate());
       await waitFor(() => expect(fixture.post).toHaveBeenCalledTimes(2));
       expect(fixture.post).toHaveBeenLastCalledWith(
-        `${API_ENDPOINTS.savedLists}/0193e4a0-0000-7000-8000-000000000002/places`,
+        `/api/saved/lists/0193e4a0-0000-7000-8000-000000000002/places`,
         expect.objectContaining({ placeId: place.id, name: place.name, lat: 50, lng: 8 }),
       );
       await act(async () => {

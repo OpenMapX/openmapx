@@ -119,20 +119,6 @@ export function useProviderHealth() {
     refetchInterval: 30_000,
   });
 }
-export type SyncTransitInput = NonNullable<Parameters<typeof sdk.postApiDataManagerTransitSync>[0]>;
-export function useSyncTransit() {
-  const client = useAdminClient();
-  const qc = useQueryClient();
-  return useMutation({
-    retry: false,
-    mutationFn: (input: SyncTransitInput) =>
-      adminOrThrow(sdk.postApiDataManagerTransitSync(input, { client })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["admin", "transit", "state"] });
-      void qc.invalidateQueries({ queryKey: ["admin", "transit", "jobs"] });
-    },
-  });
-}
 export function useRestartMotis() {
   const client = useAdminClient();
   const qc = useQueryClient();
@@ -140,17 +126,6 @@ export function useRestartMotis() {
     mutationFn: () => adminOrThrow(sdk.postApiDataManagerTransitRestartMotis({ client })),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["admin", "transit", "state"] });
-    },
-  });
-}
-export function useBumpTransitous() {
-  const client = useAdminClient();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (branch: string) =>
-      adminOrThrow(sdk.postApiDataManagerTransitBumpTransitousRef({ branch }, { client })),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["admin", "transit"] });
     },
   });
 }

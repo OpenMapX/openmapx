@@ -54,7 +54,6 @@ describe("useStartNavigation.startGround under native authority", () => {
       expect.objectContaining({
         settings: expect.objectContaining({ voiceTiming: "late" }),
       }),
-      undefined,
     );
   });
 

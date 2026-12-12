@@ -28,8 +28,7 @@ it("preserves a schema-valid durable session after an iOS fractional-millisecond
   try {
     await repository.createPreparing(session);
     expect(
-      (await repository.compareAndSwap(session.sessionId, session.revision, () => mutation, now))
-        .ok,
+      (await repository.compareAndSwap(session.sessionId, session.revision, () => mutation)).ok,
     ).toBe(true);
     // The actual next SQLite read must not quarantine the accepted GPS fix.
     expect(await repository.loadActive(now)).toMatchObject({

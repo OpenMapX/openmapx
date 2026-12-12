@@ -172,20 +172,29 @@ describe("admin Compose routes", () => {
     f.render.mockReturnValue({ rendered: { composeYaml: "services: {}\n" } });
     const a = await app();
     try {
+      vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", "  ");
+      vi.stubEnv("OSM_QUERY_PRIMARY_ENGINE", "  ");
       const response = await a.inject("/api/admin/compose/preview");
       expect(response.statusCode).toBe(200);
       expect(response.body).toBe("services: {}\n");
       expect(response.headers["x-openmapx-current-configuration"]).toBe("none");
       expect(f.inspect.mock.calls[0]?.[1]).toEqual({ kind: "configuration.inspect" });
       expect(f.build).toHaveBeenCalledWith(undefined, platform);
+      expect(f.render.mock.calls[0]?.[0]).toMatchObject({
+        osmQueryAllowPublicOverpassOverride: "",
+        osmQueryPrimaryEngineOverride: "",
+      });
       expect(f.start).not.toHaveBeenCalled();
     } finally {
+      vi.unstubAllEnvs();
       await a.close();
     }
   });
   it("checks granted host paths in the preview against the host's checkout", async () => {
     vi.stubEnv("OPENMAPX_HOST_DIR", "/opt/openmapx");
     vi.stubEnv("OPENMAPX_EXTENSIONS_SUBNET", "10.99.0.0/24");
+    vi.stubEnv("OSM_QUERY_ALLOW_PUBLIC_OVERPASS", "false");
+    vi.stubEnv("OSM_QUERY_PRIMARY_ENGINE", "overpass");
     f.inspect.mockResolvedValue({ revisionId: null, integrationConfigDigests: [], platform: null });
     f.build.mockResolvedValue({ domain: "example.test", serviceConfigs: [] });
     f.render.mockReturnValue({ rendered: { composeYaml: "services: {}\n" } });
@@ -196,6 +205,8 @@ describe("admin Compose routes", () => {
         infraDir: "/trusted/infra",
         checkoutInfraDir: "/opt/openmapx/infra/docker",
         extensionsSubnet: "10.99.0.0/24",
+        osmQueryAllowPublicOverpassOverride: "false",
+        osmQueryPrimaryEngineOverride: "overpass",
       });
     } finally {
       await a.close();

@@ -15,7 +15,7 @@ import {
 import { job } from "../activity/__tests__/fixtures";
 import { ComposePreview } from "./ComposePreview";
 import { ManagedDawarichSetup } from "./ManagedDawarichSetup";
-import { ServiceLogsDrawer, ServiceLogsPanel } from "./ServiceLogsDrawer";
+import { ServiceLogsPanel } from "./ServiceLogsPanel";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntlWithCatalog());
 
@@ -100,7 +100,7 @@ function composeFetch(write: (url: string, init: RequestInit) => Promise<Respons
   );
 }
 function logs(id = "service /one", open = true) {
-  return <ServiceLogsDrawer open={open} onClose={() => {}} serviceId={id} serviceName={id} />;
+  return open ? <ServiceLogsPanel serviceId={id} serviceName={id} /> : null;
 }
 beforeEach(() => {
   apiUrl = "http://admin.test";
@@ -235,14 +235,14 @@ describe("generated log sessions", () => {
         { headers: { "content-type": "text/plain" } },
       );
     });
-    const view = mount(<ServiceLogsPanel active serviceId="demo" serviceName="Demo" />);
+    const view = mount(<ServiceLogsPanel serviceId="demo" serviceName="Demo" />);
     await screen.findByText("inline output");
     expect(signals).toHaveLength(1);
     expect(screen.queryByRole("dialog")).toBeNull();
-    view.replace(<ServiceLogsPanel active={false} serviceId="demo" serviceName="Demo" />);
+    view.replace(null);
     await waitFor(() => expect(nth(signals, 0).aborted).toBe(true));
     expect(screen.queryByText("inline output")).toBeNull();
-    view.replace(<ServiceLogsPanel active serviceId="demo" serviceName="Demo" />);
+    view.replace(<ServiceLogsPanel serviceId="demo" serviceName="Demo" />);
     await screen.findByText("inline output");
     expect(signals).toHaveLength(2);
   });
@@ -708,12 +708,11 @@ describe("additional ownership and safe feedback", () => {
     });
     const view = mount(logs());
     await screen.findByText("current-log");
-    fireEvent.click(screen.getByRole("button", { name: "Close service logs" }));
+    view.replace(null);
     await act(async () => {});
     expect(nth(calls, 0).signal?.aborted).toBe(true);
     expect(canceled).toBe(1);
-    expect(document.querySelector("pre")?.textContent).toBe("");
-    view.replace(logs("service /one", false));
+    expect(document.querySelector("pre")).toBeNull();
     view.replace(logs());
     await screen.findByText("current-log");
     expect(calls).toHaveLength(2);
@@ -854,7 +853,7 @@ it("downloads the tail as a file without interrupting the live view", async () =
     if (last) last.name = this.download;
   });
   try {
-    mount(<ServiceLogsPanel active serviceId="demo" serviceName="Demo" />);
+    mount(<ServiceLogsPanel serviceId="demo" serviceName="Demo" />);
     await screen.findByText("live-log");
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
     await waitFor(() => expect(saved).toHaveLength(1));
@@ -893,7 +892,7 @@ it.each([true, false])("keeps the live reader's error when a download succeeds=%
   );
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   try {
-    mount(<ServiceLogsPanel active serviceId="demo" serviceName="Demo" />);
+    mount(<ServiceLogsPanel serviceId="demo" serviceName="Demo" />);
     await screen.findByText(/Live reader unavailable/);
     fireEvent.click(screen.getByRole("button", { name: "Download" }));
     expect(screen.getByText(/Live reader unavailable/)).toBeInTheDocument();

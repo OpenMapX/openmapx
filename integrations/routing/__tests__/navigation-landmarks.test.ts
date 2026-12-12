@@ -62,6 +62,14 @@ describe("parseLandmarkPoints", () => {
 });
 
 describe("buildLandmarksQuery", () => {
+  it("builds a query Overpass can parse", () => {
+    const query = buildLandmarksQuery([{ lat: 51.2, lon: 6.7 }]);
+    expect(query).toMatch(
+      /\)->\.l;node\.l->\.ln;way\.l->\.lw;rel\.l->\.lr;\.ln out body;\.lw out tags geom;\.lr out center tags;$/,
+    );
+    expect(query).not.toContain("node.l out");
+  });
+
   it("builds one around:150 query for all points", () => {
     const query = buildLandmarksQuery([
       { lat: 52.52, lon: 13.405 },
@@ -76,6 +84,15 @@ describe("buildLandmarksQuery", () => {
 });
 
 describe("mapLandmarkElements", () => {
+  it("maps node landmarks from out body elements", () => {
+    expect(
+      mapLandmarkElements(
+        [{ type: "node", id: 1, lat: 51.2, lon: 6.7, tags: { amenity: "fuel" } }],
+        { lat: 51.2, lon: 6.7 },
+      ),
+    ).toEqual([{ category: "fuel", lat: 51.2, lon: 6.7 }]);
+  });
+
   it("returns allowlisted candidates only", () => {
     const candidates = mapLandmarkElements(
       [
@@ -222,6 +239,26 @@ describe("POST /navigation/landmarks", () => {
     expect(overpassQuerySafe).toHaveBeenCalledTimes(1);
     expect(cache.set).toHaveBeenCalledTimes(2);
     expect(nth(cache.set.mock.calls, 0)[2]).toBe(7 * 86_400);
+  });
+
+  it("credits each point's answer to the Overpass instance that answered, also from cache", async () => {
+    const credit = [{ sourceId: "overpass", name: "OpenStreetMap (Overpass)" }];
+    overpassQuerySafe.mockResolvedValue({
+      elements: [node(1, { amenity: "fuel", brand: "Aral" })],
+      contributors: credit,
+    });
+    const { env } = environment();
+    const handler = env.getHandler("/navigation/landmarks");
+    const reply = createRoutingTestReply();
+    await handler({ body: { points: [POINT] }, query: {} }, reply);
+    const cachedReply = createRoutingTestReply();
+    await handler({ body: { points: [POINT] }, query: {} }, cachedReply);
+    for (const answer of [reply, cachedReply]) {
+      expect((answer.body as { results: { contributors?: unknown }[] }).results[0]).toMatchObject({
+        contributors: credit,
+      });
+    }
+    expect(overpassQuerySafe).toHaveBeenCalledTimes(1);
   });
 
   it("a remark answer is unavailable and not cached", async () => {

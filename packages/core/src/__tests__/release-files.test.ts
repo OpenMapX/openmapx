@@ -2,7 +2,12 @@ import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { atomicWrite, durableUnlink, fsyncDirectory } from "../release-files";
+import {
+  atomicWrite,
+  durableUnlink,
+  fsyncDirectory,
+  fsyncTrustedDirectory,
+} from "../release-files";
 
 vi.mock("node:fs", async (original) => {
   const actual = await original<typeof import("node:fs")>();
@@ -252,8 +257,14 @@ describe("release directory syncing", () => {
     const link = join(root, "link");
     real.symlinkSync(root, link);
     expect(() => fsyncDirectory(link)).toThrow();
+    fsyncTrustedDirectory(link);
+    expect(fs.openSync).toHaveBeenCalledWith(
+      link,
+      fs.constants.O_RDONLY | fs.constants.O_DIRECTORY,
+    );
     real.writeFileSync(path, "file");
     expect(() => fsyncDirectory(path)).toThrow();
+    expect(() => fsyncTrustedDirectory(path)).toThrow();
   });
 
   it("preserves directory sync failure if closing its descriptor also fails", () => {

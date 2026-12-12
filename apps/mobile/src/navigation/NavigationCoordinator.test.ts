@@ -712,17 +712,14 @@ describe("NavigationCoordinator serialization", () => {
     const original = context.repository.compareAndSwap.bind(context.repository);
     jest
       .spyOn(context.repository, "compareAndSwap")
-      .mockImplementation(async (id, expected, mutate, nowMs) => {
+      .mockImplementation(async (id, expected, mutate) => {
         if (!intercepted) {
           intercepted = true;
-          await original(
-            id,
-            expected,
-            (session) => ({ session: { ...session, revision: session.revision + 1 } }),
-            nowMs,
-          );
+          await original(id, expected, (session) => ({
+            session: { ...session, revision: session.revision + 1 },
+          }));
         }
-        return original(id, expected, mutate, nowMs);
+        return original(id, expected, mutate);
       });
 
     await context.coordinator.handleLocationBatch({ locations: [fix(NOW)] });
@@ -741,14 +738,11 @@ describe("NavigationCoordinator serialization", () => {
     const original = context.repository.compareAndSwap.bind(context.repository);
     jest
       .spyOn(context.repository, "compareAndSwap")
-      .mockImplementation(async (id, expected, mutate, nowMs) => {
-        await original(
-          id,
-          expected,
-          (session) => ({ session: { ...session, revision: session.revision + 1 } }),
-          nowMs,
-        );
-        return original(id, expected, mutate, nowMs);
+      .mockImplementation(async (id, expected, mutate) => {
+        await original(id, expected, (session) => ({
+          session: { ...session, revision: session.revision + 1 },
+        }));
+        return original(id, expected, mutate);
       });
 
     await context.coordinator.handleLocationBatch({ locations: [fix(NOW)] });
@@ -902,22 +896,17 @@ describe("NavigationCoordinator reroute answers", () => {
     const { sessionId } = await running(context);
     const current = await context.repository.loadActive(NOW);
     if (current?.kind !== "ground") throw new Error("no ground session");
-    await context.repository.compareAndSwap(
-      sessionId,
-      current.revision,
-      (session) => ({
-        session: {
-          ...session,
-          revision: session.revision + 1,
-          payload: {
-            ...(session as typeof current).payload,
-            reroute: { status: "pending", requestId, attempts: 2 },
-          },
-        } as MobileNavigationSession,
-        effects: [],
-      }),
-      NOW,
-    );
+    await context.repository.compareAndSwap(sessionId, current.revision, (session) => ({
+      session: {
+        ...session,
+        revision: session.revision + 1,
+        payload: {
+          ...(session as typeof current).payload,
+          reroute: { status: "pending", requestId, attempts: 2 },
+        },
+      } as MobileNavigationSession,
+      effects: [],
+    }));
     const pending = await context.repository.loadActive(NOW);
     return { sessionId, revision: pending?.revision ?? 0 };
   }
@@ -1445,12 +1434,9 @@ describe("NavigationCoordinator settings changes", () => {
         // Another writer commits progress between the read and the swap.
         const current = await context.repository.loadActive(NOW);
         if (!current) throw new Error("Missing session");
-        await swap(
-          current.sessionId,
-          current.revision,
-          (session) => ({ session: { ...session, revision: session.revision + 1 } }),
-          NOW,
-        );
+        await swap(current.sessionId, current.revision, (session) => ({
+          session: { ...session, revision: session.revision + 1 },
+        }));
       }
       return swap(...args);
     });
@@ -1497,22 +1483,17 @@ describe("NavigationCoordinator voice references", () => {
     const context = await harness({ references: true });
     const { sessionId } = await running(context);
     const before = await groundOf(context);
-    await context.repository.compareAndSwap(
-      sessionId,
-      before.revision,
-      (session) => ({
-        session: {
-          ...session,
-          revision: session.revision + 1,
-          payload: {
-            ...(session as typeof before).payload,
-            reroute: { status: "pending", requestId: "reroute-1", attempts: 0 },
-          },
-        } as MobileNavigationSession,
-        effects: [],
-      }),
-      NOW,
-    );
+    await context.repository.compareAndSwap(sessionId, before.revision, (session) => ({
+      session: {
+        ...session,
+        revision: session.revision + 1,
+        payload: {
+          ...(session as typeof before).payload,
+          reroute: { status: "pending", requestId: "reroute-1", attempts: 0 },
+        },
+      } as MobileNavigationSession,
+      effects: [],
+    }));
     await context.coordinator.applyReroute({
       ok: true,
       requestId: "reroute-1",

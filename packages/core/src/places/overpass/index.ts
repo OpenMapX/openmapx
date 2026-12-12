@@ -5,17 +5,8 @@ export {
   OverpassUnavailableError,
   overpassQuery,
   overpassQuerySafe,
-  setOverpassContributorResolver,
-  setOverpassUrl,
+  setOverpassFallbackReporter,
 } from "./client";
-export {
-  buildNodeMap,
-  buildWayMap,
-  reconstructLineString,
-  reconstructMultiLineString,
-  reconstructMultiPolygon,
-  reconstructPolygon,
-} from "./geometry";
 export type {
   LineStringGeometry,
   MultiLineStringGeometry,

@@ -10,11 +10,13 @@ export async function adminRecipients(
   return database
     .select({ userId: user.id, email: user.email })
     .from(user)
-    .where(
-      and(
-        eq(user.role, "admin"),
-        ne(user.email, ""),
-        or(isNull(user.banned), eq(user.banned, false), lte(user.banExpires, now)),
-      ),
-    );
+    .where(activeAdminRecipient(now));
+}
+
+export function activeAdminRecipient(now: Date) {
+  return and(
+    eq(user.role, "admin"),
+    ne(user.email, ""),
+    or(isNull(user.banned), eq(user.banned, false), lte(user.banExpires, now)),
+  );
 }

@@ -156,7 +156,7 @@ describe("configuration generations", () => {
     await expect(commitConfigurationGeneration(options)).resolves.toBeDefined();
   });
 
-  it("carries opaque managed credential revision through unrelated CLI renders", async () => {
+  it("carries the managed credential revision and saved OSM primary through CLI renders", async () => {
     const { infraDir } = checkout();
     expect(readAppliedServiceIds(infraDir, services)).toBeNull();
     expect(readAppliedConfiguration(infraDir)).toEqual({
@@ -168,7 +168,11 @@ describe("configuration generations", () => {
     await commitConfigurationGeneration({
       infraDir,
       services,
-      input: input({ transitCredentialsRevision: revision } as Partial<ConfigurationInput>),
+      input: input({
+        transitCredentialsRevision: revision,
+        osmQueryPrimaryEngine: "overpass",
+        osmQueryAllowPublicOverpass: false,
+      }),
     });
     expect(readAppliedConfiguration(infraDir)).toHaveProperty(
       "transitCredentialsRevision",
@@ -179,6 +183,22 @@ describe("configuration generations", () => {
       services,
       input: input(readAppliedConfiguration(infraDir)),
     });
+    expect(readAppliedConfiguration(infraDir).osmQueryPrimaryEngine).toBe("overpass");
+    const saved = input(readAppliedConfiguration(infraDir));
+    expect.soft(saved.osmQueryAllowPublicOverpass).toBe(false);
+    for (const override of ["regol-server # first choice", '"regol-server" # quoted']) {
+      writeFileSync(
+        join(infraDir, ".env"),
+        `OSM_QUERY_PRIMARY_ENGINE=${override}\nOSM_QUERY_ALLOW_PUBLIC_OVERPASS='true' # public\n`,
+        {
+          mode: 0o600,
+        },
+      );
+      expect.soft(renderConfiguration({ infraDir, services, input: saved }).context).toMatchObject({
+        osmQueryPrimaryEngine: "regol-server",
+        osmQueryAllowPublicOverpass: true,
+      });
+    }
     expect(readAppliedConfiguration(infraDir)).toHaveProperty(
       "transitCredentialsRevision",
       revision,
@@ -208,6 +228,23 @@ describe("configuration generations", () => {
     expect(existsSync(join(root, "services/traefik/config/dynamic"))).toBe(false);
     // Installed integrations are no longer kept in the checkout.
     expect(existsSync(join(root, "custom_integrations"))).toBe(false);
+  });
+
+  it("creates a private regol index as the deployment user without restricting shared data", async () => {
+    const { infraDir } = checkout();
+    const regol = service("regol-server");
+    regol.manifest.bindMounts = [
+      { source: "@infra:data/regol-server", target: "/var/lib/regol", readOnly: false },
+    ];
+    await commitConfigurationGeneration({
+      infraDir,
+      services: [regol],
+      input: input({ selectedRoots: ["regol-server"] }),
+    });
+    const index = statSync(join(infraDir, "data", "regol-server"));
+    expect(index.uid).toBe(statSync(infraDir).uid);
+    expect(index.mode & 0o777).toBe(0o700);
+    expect(statSync(join(infraDir, "data")).mode & 0o777).toBe(0o777 & ~process.umask());
   });
 
   it("creates the update status directory, readable by every user, once a service mounts it", async () => {

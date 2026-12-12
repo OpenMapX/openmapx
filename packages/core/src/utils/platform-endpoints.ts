@@ -1,6 +1,19 @@
 import type { PlatformEndpointId } from "@openmapx/extension-contracts";
+import { isOsmQueryEngineCoolingDown, publicOverpassHost } from "../places/overpass/fallback";
+import { PUBLIC_OVERPASS_URLS } from "../places/overpass/public";
+import {
+  getOsmQueryEngineState,
+  osmQueryEngineState,
+  seededOsmQueryEngines,
+} from "./osm-query-state";
 
 export { ENDPOINT_URL_TEMPLATE, isPlatformEndpointId } from "@openmapx/extension-contracts";
+export { markOsmQueryEngineUnavailable, publicOverpassHost } from "../places/overpass/fallback";
+export {
+  getOsmQueryEngineState,
+  parseOsmQueryEngineSeed,
+  setOsmQueryEngineState,
+} from "./osm-query-state";
 
 /**
  * A platform backend that API-side clients query wherever the deployment
@@ -10,6 +23,8 @@ export { ENDPOINT_URL_TEMPLATE, isPlatformEndpointId } from "@openmapx/extension
 export interface PlatformEndpointDefinition {
   /** The built-in service that self-hosts it; null when none does. */
   serviceId: string | null;
+  /** Ordered platform providers rather than a single required service. */
+  capability?: string;
   /** The operator's URL for an instance elsewhere. */
   envVar: string;
   /** The public instance used when nothing else is set; null when there is none. */
@@ -22,8 +37,9 @@ export const PLATFORM_ENDPOINTS: Readonly<Record<PlatformEndpointId, PlatformEnd
   {
     overpass: {
       serviceId: "overpass",
+      capability: "osm-query",
       envVar: "OVERPASS_URL",
-      publicDefault: "https://overpass-api.de",
+      publicDefault: PUBLIC_OVERPASS_URLS[0],
       routeSuffix: "/api/interpreter",
     },
     nominatim: {
@@ -81,6 +97,18 @@ export function platformEndpointServiceId(id: PlatformEndpointId): string | null
 }
 
 /**
+ * Whether the platform itself orders every enabled provider of `capability`
+ * (the OSM query engine order in system settings). An integration that
+ * requires such a capability has no binding to choose and no single provider
+ * to resolve.
+ */
+export function isPlatformOrderedCapability(capability: string): boolean {
+  return Object.values(PLATFORM_ENDPOINTS).some(
+    (definition) => definition.capability === capability,
+  );
+}
+
+/**
  * The instance requests for `id` go to: the self-hosted service when it is
  * enabled, then the integration's own URL setting, then the operator's URL,
  * then the public default. Integration clients and health checks both resolve
@@ -100,14 +128,37 @@ export function resolvePlatformEndpoint(
     const suffix = definition.routeSuffix;
     return suffix && trimmed.endsWith(suffix) ? trimmed.slice(0, -suffix.length) : trimmed;
   };
+  const state = definition.capability ? getOsmQueryEngineState(env) : null;
+  if (state) {
+    const { engines } = state;
+    const engine =
+      engines.find((e) => !isOsmQueryEngineCoolingDown(e.serviceId, e.url)) ?? engines[0];
+    if (engine) {
+      if (!state.allowPublicOverpass && publicOverpassHost(engine.url)) return null;
+      return { url: base(engine.url), source: "service" };
+    }
+  }
+  // Once the registry owns the engine list, an operator URL equal to a seed
+  // engine's internal URL is the render-baked first engine (`selection.ts`),
+  // stale after that engine is disabled in-process; the empty list stands
+  // instead. Any other URL, an operator's own container included, is kept.
+  const operatorUrl = env[definition.envVar];
+  const staleInternalUrl =
+    definition.capability !== undefined &&
+    osmQueryEngineState !== null &&
+    typeof operatorUrl === "string" &&
+    seededOsmQueryEngines(env).some(({ url }) => base(operatorUrl) === url);
   const candidates: Array<[unknown, ResolvedPlatformEndpoint["source"]]> = [
-    [inputs.selfHostedUrl, "service"],
+    [definition.capability ? null : inputs.selfHostedUrl, "service"],
     [inputs.configuredUrl, "setting"],
-    [env[definition.envVar], "operator"],
+    [staleInternalUrl ? null : operatorUrl, "operator"],
     [definition.publicDefault, "default"],
   ];
   for (const [value, source] of candidates) {
-    if (typeof value === "string" && value.trim()) return { url: base(value), source };
+    if (typeof value !== "string" || !value.trim()) continue;
+    const url = base(value);
+    if (state && !state.allowPublicOverpass && publicOverpassHost(url)) return null;
+    return { url, source };
   }
   return null;
 }

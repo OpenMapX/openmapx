@@ -8,6 +8,10 @@ import {
 } from "@openmapx/core";
 import { resolvePublicConnectionAddresses, safeFetchStatus } from "@openmapx/core/server";
 import {
+  getOsmQueryEngineState,
+  publicOverpassHost,
+} from "@openmapx/core/utils/platform-endpoints";
+import {
   describeThrown,
   type LoadedIntegration,
   resolveIntegrationPlatformEndpoint,
@@ -17,6 +21,10 @@ import { processLogger } from "../process-logger";
 import { getSecretFields } from "../utils/validate-config-body";
 import { recordHealthResult } from "./health-history";
 import { serviceUrl } from "./service-registry";
+
+function allowHealthProbe(url: string): boolean {
+  return publicOverpassHost(url) === null || getOsmQueryEngineState().allowPublicOverpass;
+}
 
 const TIMEOUT = 5_000;
 const UA = USER_AGENT;
@@ -353,7 +361,9 @@ async function executeSingleHealthCheck(
         cadence: "external",
       };
     }
-    const result = await tcpCheck(address.address, port, remainingMs);
+    const result = allowHealthProbe(`http://${url.host}`)
+      ? await tcpCheck(address.address, port, remainingMs)
+      : { ok: false, error: "Public Overpass is disabled" };
     return {
       status: {
         id,
@@ -383,6 +393,7 @@ async function executeSingleHealthCheck(
   let checkUrl: string;
   let unsatisfiedService: string | null = null;
   let unsatisfiedEndpoint: string | null = null;
+  let overpassProbe = false;
   // `${endpoint:id}` names the deployment's own instance, possibly internal and
   // with the operator's credentials. A manifest may use it only as the whole
   // URL prefix; its credentials never enter the template and go only to that
@@ -397,6 +408,7 @@ async function executeSingleHealthCheck(
   function resolvePlaceholder(key: string, inHeader = false): string {
     if (key.startsWith("endpoint:")) {
       const endpointId = key.slice("endpoint:".length);
+      if (endpointId === "overpass") overpassProbe = true;
       if (inHeader) {
         endpointMisuse = "an endpoint placeholder may not appear in a header";
         return "";
@@ -590,15 +602,18 @@ async function executeSingleHealthCheck(
       ? "keyed"
       : "external";
 
+  if (publicOverpassHost(checkUrl)) overpassProbe = true;
   const runProbe = async (): Promise<RawHttpProbeOutcome> => {
     const start = Date.now();
     try {
+      if (!allowHealthProbe(checkUrl)) throw new Error("Public Overpass is disabled");
       const res = await safeFetchStatus(checkUrl, {
         headers: {
           "User-Agent": UA,
           ...interpolatedHeaders,
         },
         timeoutMs: TIMEOUT,
+        ...(overpassProbe ? { maxRedirects: 0 } : {}),
         allowedRedirectOrigin:
           Object.keys(interpolatedHeaders).length > 0 ? new URL(checkUrl).origin : undefined,
         allowPrivateHosts: hostExempt ? [new URL(checkUrl).hostname] : [],
@@ -616,7 +631,7 @@ async function executeSingleHealthCheck(
     const sortedHeaders = Object.entries(interpolatedHeaders)
       .map(([k, v]) => [k.toLowerCase(), v] as const)
       .sort(([a], [b]) => a.localeCompare(b));
-    const dedupKey = JSON.stringify([checkUrl, sortedHeaders, hostExempt]);
+    const dedupKey = JSON.stringify([checkUrl, sortedHeaders, hostExempt, overpassProbe]);
     let shared = inFlightProbes.get(dedupKey);
     if (!shared) {
       shared = runProbe();

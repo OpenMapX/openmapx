@@ -268,6 +268,30 @@ describe("Activity generated SDK consumers", () => {
     expect(posts).toEqual([`/api/admin/jobs/${jobId}/retry-recovery`]);
   });
 
+  it("withdraws Cancel when a running integration reload snapshot disallows cancellation", async () => {
+    const queued = job({
+      type: "integration.reload",
+      status: "queued",
+      cancelable: true,
+      startedAt: null,
+    });
+    vi.stubGlobal("EventSource", FakeEventSource);
+    vi.stubGlobal("fetch", async () => Response.json(queued));
+    mount(<JobDetail jobId={queued.id} source="application" />);
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
+    const source = FakeEventSource.instances[0];
+    if (!source) throw new Error("Missing native stream");
+    act(() => source.emit("snapshot", { job: queued }));
+    expect(await screen.findByRole("button", { name: "Cancel" })).toBeVisible();
+    act(() =>
+      source.emit("snapshot", {
+        job: { ...queued, status: "running", startedAt: timestamp, cancelable: false },
+      }),
+    );
+    expect(await screen.findByText("running")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+  });
+
   it("offers no Cancel for a job pending recovery, even when a status update calls it cancelable", async () => {
     const jobId = "0193e4a0-0000-7000-8001-000000000002";
     vi.stubGlobal("fetch", async () =>

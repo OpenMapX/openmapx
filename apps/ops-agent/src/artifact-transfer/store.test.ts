@@ -467,3 +467,50 @@ it("keeps production transfer metadata in the agent's own state", async () => {
     join(infraDir, "state", "ops-agent", "artifact-transfers"),
   );
 });
+
+it("finishes a replay tombstone interrupted after removing its empty directory", async () => {
+  let now = Date.now();
+  const { store, root } = await fixture(undefined, () => now);
+  const request = { ...input(), declaredBytes: 1 };
+  const stage = await store.createStage(request);
+  await store.deleteStage({ stageId: stage.stageId, ownerId });
+  now = Date.parse(stage.expiresAt) + 7 * 86400000;
+  await rm(join(root, "data", stage.stageId), { recursive: true });
+  await store.reconcileTransferStages({ signal: new AbortController().signal });
+  expect((await store.createStage(request)).stageId).not.toBe(stage.stageId);
+});
+
+it("retains the tombstone when its directory was replaced, even with an empty directory", async () => {
+  let now = Date.now();
+  const { store, root } = await fixture(undefined, () => now);
+  const stage = await store.createStage({ ...input(), declaredBytes: 1 });
+  await store.deleteStage({ stageId: stage.stageId, ownerId });
+  now = Date.parse(stage.expiresAt) + 7 * 86400000;
+  const path = join(root, "data", stage.stageId);
+  await rename(path, join(root, "original"));
+  await mkdir(path, { mode: 0o700 });
+  await expect(
+    store.reconcileTransferStages({ signal: new AbortController().signal }),
+  ).rejects.toMatchObject({ statusCode: 409 });
+  expect(await readFile(join(root, "private", `${stage.stageId}.json`), "utf8")).toContain(
+    stage.stageId,
+  );
+});
+
+it.each(["data", "private/byte-owners"])(
+  "never discards a tombstone if the %s root disappeared",
+  async (name) => {
+    let now = Date.now();
+    const { store, root } = await fixture(undefined, () => now);
+    const stage = await store.createStage({ ...input(), declaredBytes: 1 });
+    await store.deleteStage({ stageId: stage.stageId, ownerId });
+    now = Date.parse(stage.expiresAt) + 7 * 86400000;
+    await rename(join(root, name), join(root, "moved"));
+    await expect(
+      store.reconcileTransferStages({ signal: new AbortController().signal }),
+    ).rejects.toThrow();
+    expect(await readFile(join(root, "private", `${stage.stageId}.json`), "utf8")).toContain(
+      stage.stageId,
+    );
+  },
+);

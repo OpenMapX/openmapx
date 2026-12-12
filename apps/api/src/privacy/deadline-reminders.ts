@@ -1,8 +1,8 @@
 import { ACTIVE_REQUEST_STATUSES } from "@openmapx/core/privacy";
-import { defaultLocale } from "@openmapx/i18n";
 import { and, inArray, lte } from "drizzle-orm";
 import { db as defaultDb } from "../db/index.js";
-import { dataSubjectRequest, dataSubjectRequestNotification } from "../db/schema.js";
+import { dataSubjectRequest } from "../db/schema.js";
+import { queuePrivacyMail } from "./notification-outbox.js";
 import { privacyAlertRecipients } from "./request-service.js";
 
 /** An active request is due soon once its deadline is this close. */
@@ -34,35 +34,13 @@ export async function schedulePrivacyDeadlineReminders(
   let scheduled = 0;
   for (const request of requests) {
     if (!recipients.length) break;
-    const inserted = await database
-      .insert(dataSubjectRequestNotification)
-      .values(
-        recipients.map((recipientUserId) => ({
-          requestId: request.id,
-          recipientUserId,
-          template: "admin_deadline" as const,
-          channel: "email" as const,
-          locale: defaultLocale,
-          payload: {},
-          status: "pending" as const,
-          attempts: 0,
-          nextAttemptAt: now,
-          occurrenceKey: `deadline:${request.dueAt.toISOString()}`,
-          createdAt: now,
-          updatedAt: now,
-        })),
-      )
-      .onConflictDoNothing({
-        target: [
-          dataSubjectRequestNotification.requestId,
-          dataSubjectRequestNotification.template,
-          dataSubjectRequestNotification.channel,
-          dataSubjectRequestNotification.recipientUserId,
-          dataSubjectRequestNotification.occurrenceKey,
-        ],
-      })
-      .returning({ id: dataSubjectRequestNotification.id });
-    scheduled += inserted.length;
+    scheduled += await queuePrivacyMail(database, {
+      requestId: request.id,
+      recipients,
+      template: "admin_deadline",
+      dueAt: request.dueAt,
+      at: now,
+    });
   }
   return { scheduled, recipients: recipients.length };
 }

@@ -80,8 +80,6 @@ function subscribeWindowResize(listener: () => void) {
 
 const getWindowHeightSnapshot = () => window.innerHeight;
 const getServerWindowHeightSnapshot = () => 0;
-const getWindowWidthSnapshot = () => window.innerWidth;
-const getServerWindowWidthSnapshot = () => 0;
 
 /** Hydration-safe live height of the browser's layout viewport. */
 export function useWindowHeight(): number {
@@ -89,15 +87,6 @@ export function useWindowHeight(): number {
     subscribeWindowResize,
     getWindowHeightSnapshot,
     getServerWindowHeightSnapshot,
-  );
-}
-
-/** Hydration-safe live width of the browser's layout viewport. */
-export function useWindowWidth(): number {
-  return useSyncExternalStore(
-    subscribeWindowResize,
-    getWindowWidthSnapshot,
-    getServerWindowWidthSnapshot,
   );
 }
 

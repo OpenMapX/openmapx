@@ -3,7 +3,6 @@ import type {
   DataSourceDetail,
   DataSourceMapContextSelection,
   DataSourceMeta,
-  DataSourceResult,
 } from "@openmapx/core";
 import type { Attribution } from "@openmapx/mobility-core/attribution";
 import {
@@ -19,11 +18,17 @@ import {
 import { freshnessNow } from "@openmapx/mobility-core/freshness";
 import { type MobilityResult, withAttribution } from "@openmapx/mobility-core/result";
 import type { VehicleFormFactor } from "@openmapx/mobility-core/shared-mobility";
-import type { SharedMobilityInventory } from "@openmapx/mobility-core/shared-mobility-orchestrator";
+import type {
+  SharedMobilityInventory,
+  SharedMobilitySourceDecision,
+} from "@openmapx/mobility-core/shared-mobility-orchestrator";
 import type { SharedMobilityRuntime } from "@openmapx/mobility-core/shared-mobility-runtime";
 import { captureCacheWriter } from "./cache-writer";
 import type { CacheClient } from "./context";
-import type { MobilityDataSourceProvider } from "./contracts/mobility-data-source-provider";
+import type {
+  DataSourceSearchResult,
+  MobilityDataSourceProvider,
+} from "./contracts/mobility-data-source-provider";
 import { createManifestAttribution, type IntegrationDataSource } from "./manifest";
 import { buildSharedMobilityMapContext } from "./shared-mobility/context";
 import {
@@ -57,7 +62,9 @@ export interface SharedMobilityProviderConfig {
   cache: CacheClient;
   dataSources: IntegrationDataSource[];
   runtime: SharedMobilityRuntime;
-  loadInventory(bbox: BoundingBox): Promise<SharedMobilityInventory>;
+  loadInventory(
+    bbox: BoundingBox,
+  ): Promise<SharedMobilityInventory & { decision?: SharedMobilitySourceDecision }>;
 }
 
 export function createSharedMobilityProvider(
@@ -101,7 +108,7 @@ export function createSharedMobilityProvider(
     async getFilters() {
       return [];
     },
-    async search(bbox: BoundingBox): Promise<MobilityResult<DataSourceResult[]>> {
+    async search(bbox: BoundingBox): Promise<DataSourceSearchResult> {
       const writer = await captureCacheWriter(config.cache);
       const inventory = await config.loadInventory(bbox);
 
@@ -135,7 +142,8 @@ export function createSharedMobilityProvider(
         ...stations.map((station) => mapStationToResult(station)),
         ...vehicles.map((vehicle) => mapVehicleToResult(vehicle)),
       ];
-      return wrapRealtime(results, contributorsForRecords(results));
+      const result = wrapRealtime(results, contributorsForRecords(results));
+      return inventory.decision?.partial ? { ...result, partial: "unavailable" } : result;
     },
     async getDetail(itemId: string): Promise<MobilityResult<DataSourceDetail | null>> {
       // The enrichment patch derives from this read, so the fence precedes it.

@@ -70,7 +70,6 @@ describe("TransitNavigationProcessor.replace", () => {
     previous.payload.progress = { currentLegIndex: 1, stale: true };
     previous.payload.refresh = { status: "in-flight", generation: 4, requestId: "r1", attempts: 1 };
     previous.lastAcceptedFix = { coords: [8.7, 50.11], accuracy: 5, timestampMs: NOW };
-    previous.payload.scheduledAlerts = [{ id: "a1", legIndex: 1, triggerAtMs: NOW + 60_000 }];
     const outcome = processor().replace(previous, replacement(), NOW);
     const next = (outcome as { session: TransitMobileSession }).session;
 
@@ -85,7 +84,6 @@ describe("TransitNavigationProcessor.replace", () => {
     expect(next.payload.progress).toBeNull();
     expect(next.payload.refresh).toMatchObject({ generation: 5, status: "ready" });
     expect(Object.hasOwn(next, "lastAcceptedFix")).toBe(false);
-    expect(next.payload.scheduledAlerts).toEqual([]);
   });
 
   it("cancels superseded alerts before scheduling anything new", () => {

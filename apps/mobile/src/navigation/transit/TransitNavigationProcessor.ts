@@ -209,10 +209,6 @@ export class TransitNavigationProcessor implements NavigationProcessor<"transit"
   ): ProcessorMutation | { ok: false; code: string } {
     const mutation = processTransitBatch({ session, fixes: [], nowMs, cache: this.cache, action });
     if (mutation.actionRejected) return { ok: false, code: "invalid-action" };
-    mutation.effects = [
-      ...(mutation.effects ?? []),
-      { kind: "reconcile-alerts", sessionId: session.sessionId },
-    ];
     return mutation;
   }
 
@@ -457,7 +453,6 @@ export function applyTransitReplacement(
         generation: session.payload.refresh.generation + 1,
         attempts: 0,
       },
-      scheduledAlerts: [],
     },
   };
   delete (next as { lastAcceptedFix?: unknown }).lastAcceptedFix;

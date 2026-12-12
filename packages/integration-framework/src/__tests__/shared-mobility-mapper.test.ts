@@ -1,8 +1,10 @@
+import { mapMotisRentalSnapshot } from "@openmapx/mobility-core/motis-rentals";
 import type {
   SharedMobilityStation,
   SharedMobilityVehicle,
 } from "@openmapx/mobility-core/shared-mobility";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { mergeMotisFirstInventory } from "@openmapx/mobility-core/shared-mobility-orchestrator";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import {
   mapStationToDetail,
   mapStationToResult,
@@ -70,6 +72,72 @@ function findSection<T extends { title: unknown }>(
     return t === keyOrTitle;
   });
 }
+
+it("keeps MOTIS booking links and credits GBFS only for a retained platform link", () => {
+  const motis = { sourceId: "primary", name: "Primary" };
+  const gbfs = { sourceId: "gbfs", name: "GBFS" };
+  const snapshot = mapMotisRentalSnapshot(
+    {
+      providers: [],
+      providerGroups: [],
+      vehicles: [],
+      zones: [],
+      stations: [
+        {
+          id: "one",
+          providerId: "test",
+          providerGroupId: "group",
+          name: "Station",
+          lat: 52.52,
+          lon: 13.41,
+          isRenting: true,
+          isReturning: true,
+          numVehiclesAvailable: 1,
+          formFactors: ["BICYCLE"],
+          vehicleTypesAvailable: { bike: 1 },
+          vehicleDocksAvailable: {},
+          bbox: [13.4, 52.5, 13.42, 52.53],
+          rentalUriWeb: "https://primary.test/one",
+        },
+      ],
+    },
+    "motis-local",
+    undefined,
+    [],
+    () => [motis],
+  );
+  const direct = makeStation({
+    id: "gbfs/test/one",
+    systemId: "test",
+    nativeId: "one",
+    rentalUris: {
+      web: "https://direct.test/one",
+      ios: "app://ios/one",
+      android: "app://android/one",
+    },
+    contributors: [gbfs],
+  });
+  const ignored = {
+    ...direct,
+    sources: ["other"],
+    contributors: [{ sourceId: "other", name: "Other" }],
+    rentalUris: { ios: "app://other/one" },
+  };
+  const { stations } = mergeMotisFirstInventory(snapshot, [
+    { stations: [direct, ignored], vehicles: [] },
+  ]);
+  const [station] = stations;
+  assert.isDefined(station);
+  const detail = mapStationToDetail(station);
+  expect(detail.actions?.primaryRental).toMatchObject({
+    web: "https://primary.test/one",
+    ios: "app://ios/one",
+    android: "app://android/one",
+  });
+  expect(detail.contributors).toEqual([motis, gbfs]);
+  expect(detail.sources).toEqual(["test", "gbfs/test"]);
+  expect(snapshot.stations[0]?.rentalUris?.ios).toBeUndefined();
+});
 
 describe("mapStationToResult", () => {
   describe("variant computation", () => {

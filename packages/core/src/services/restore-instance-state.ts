@@ -26,7 +26,7 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import { readBoundedRegularFile } from "../bounded-regular-file";
 import { OPS_MAX_BACKUP_ID_LENGTH } from "../ops/contract";
-import { atomicWrite } from "../release-files";
+import { atomicWrite, fsyncTrustedDirectory } from "../release-files";
 import { BACKUP_DIGEST_PATTERN, BACKUP_NAME_PATTERN } from "./backup-manifest";
 
 /** Relative to `infra/docker`. */
@@ -213,7 +213,7 @@ function removeLeftoverTemporaryFiles(infraDir: string): void {
       removed = true;
     }
   }
-  if (removed) fsyncDirectory(directory);
+  if (removed) fsyncTrustedDirectory(directory);
 }
 
 /**
@@ -252,15 +252,6 @@ function serialize(state: RestoreInstanceState): string {
     throw new Error("The restore-instance progress file exceeds the size limit");
   }
   return text;
-}
-
-function fsyncDirectory(directory: string): void {
-  const fd = openSync(directory, constants.O_RDONLY | constants.O_DIRECTORY);
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
 }
 
 function unlinkIfPresent(path: string): void {
@@ -302,7 +293,7 @@ function createExclusively(path: string, text: string): void {
     throw error;
   }
   unlinkIfPresent(temporary);
-  fsyncDirectory(directory);
+  fsyncTrustedDirectory(directory);
 }
 
 /**
@@ -321,7 +312,7 @@ export function writeRestoreInstanceState(
   // Each new directory's own entry must be durable before the file in it.
   if (created !== undefined) {
     for (let directory = dirname(path); ; directory = dirname(directory)) {
-      fsyncDirectory(dirname(directory));
+      fsyncTrustedDirectory(dirname(directory));
       if (directory === created || directory === dirname(directory)) break;
     }
   }

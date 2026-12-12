@@ -21,4 +21,6 @@ export type GetAdminSettings200GroupsItemSettingsItem = {
   envOverride: boolean;
   showWhen?: GetAdminSettings200GroupsItemSettingsItemShowWhen;
   unreadable?: true;
+  dispatchSuspended?: true;
+  dispatchReadFailed?: true;
 };

@@ -4,7 +4,7 @@ import { MaintenanceRequestConflict } from "../../services/retained-maintenance-
 import { createAdminTestApp, installAdminRouteMocks } from "./admin-test-helpers";
 
 const { requireAdmin, getAdminSession } = installAdminRouteMocks();
-const enqueue = vi.hoisted(() => vi.fn(async () => "job-release-clear"));
+const enqueue = vi.hoisted(() => vi.fn(async () => "job-image-pull"));
 vi.mock("../../services/service-registry", () => ({
   getServiceRegistry: () => ({
     get: (id: string) =>
@@ -13,8 +13,8 @@ vi.mock("../../services/service-registry", () => ({
 }));
 vi.mock("../../services/job-runner", () => ({ jobRunner: { enqueueMaintenance: enqueue } }));
 let app: FastifyInstance;
-const key = { "idempotency-key": "clear-pin-retained-intent-001" },
-  body = { expectedReleaseId: "checked-pin", confirmation: "CLEAR RELEASE PIN" };
+const key = { "idempotency-key": "image-pull-retained-intent-001" },
+  body = { serviceIds: ["motis"] };
 beforeAll(async () => {
   const { adminReleaseControlsRoute } = await import("../admin-release-controls");
   app = await createAdminTestApp(adminReleaseControlsRoute, { prefix: "/api" });
@@ -56,40 +56,9 @@ describe("image-only staging controls", () => {
     expect(response.statusCode).toBe(400);
     expect(enqueue).not.toHaveBeenCalled();
   });
-});
-describe("release selection controls", () => {
-  it("refuses an admin pin clear with the checkout command and no job", async () => {
-    const result = await app.inject({
-      method: "POST",
-      url: "/api/admin/system/release/clear",
-      headers: key,
-      payload: body,
-    });
-    expect(result.statusCode).toBe(409);
-    expect(result.json().error).toContain("pnpm openmapx compose release --clear");
-    expect(enqueue).not.toHaveBeenCalled();
-  });
-  it.each([
-    { ...body, confirmation: "clear" },
-    { ...body, extra: true },
-    { ...body, expectedReleaseId: "../escape" },
-    {},
-  ])("rejects invalid intent %j", async (payload) => {
-    expect(
-      (
-        await app.inject({
-          method: "POST",
-          url: "/api/admin/system/release/clear",
-          headers: key,
-          payload,
-        })
-      ).statusCode,
-    ).toBe(400);
-    expect(enqueue).not.toHaveBeenCalled();
-  });
   it("requires the retained key and full administrator guard", async () => {
     expect(
-      (await app.inject({ method: "POST", url: "/api/admin/system/release/clear", payload: body }))
+      (await app.inject({ method: "POST", url: "/api/admin/services/images/pull", payload: body }))
         .statusCode,
     ).toBe(400);
     requireAdmin.mockRejectedValueOnce(
@@ -99,7 +68,7 @@ describe("release selection controls", () => {
       (
         await app.inject({
           method: "POST",
-          url: "/api/admin/system/release/clear",
+          url: "/api/admin/services/images/pull",
           headers: key,
           payload: body,
         })

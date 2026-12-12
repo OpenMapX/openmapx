@@ -109,6 +109,88 @@ describe("mergeMotisFirstInventory", () => {
     });
   });
 
+  it("indexes supplements in adapter order, crediting only retained vehicle metadata", () => {
+    const first = vehicle({
+      id: "first",
+      sources: ["first"],
+      servingOrigin: undefined,
+      systemId: "local",
+      providerId: undefined,
+      contributors: [],
+      batteryLevel: 0,
+    });
+    const extra = {
+      ...first,
+      id: "second",
+      sources: ["second"],
+      coordinates: [1, 2] as [number, number],
+      batteryLevel: 90,
+      rangeMeters: 100,
+      contributors: [{ sourceId: "second", name: "Second" }],
+    };
+    const repeated = {
+      ...extra,
+      id: "third",
+      sources: ["third"],
+      contributors: [{ sourceId: "third", name: "Third" }],
+    };
+    const merged = mergeMotisFirstInventory({ stations: [], vehicles: [] }, [
+      { stations: [], vehicles: [first] },
+      { stations: [], vehicles: [extra, { ...extra, id: "other", systemId: "remote" }] },
+      { stations: [], vehicles: [repeated] },
+    ]);
+    expect(merged.vehicles).toMatchObject([
+      {
+        id: "first",
+        coordinates: [10.5, 50.5],
+        batteryLevel: 0,
+        rangeMeters: 100,
+        sources: ["first", "second"],
+        contributors: [{ sourceId: "second", name: "Second" }],
+      },
+      { id: "other", systemId: "remote" },
+    ]);
+    expect(first.rangeMeters).toBeUndefined();
+    expect(first.contributors).toEqual([]);
+  });
+
+  it("does not cross explicit system boundaries even with a common provider and location", () => {
+    const merged = mergeMotisFirstInventory(
+      { stations: [station({ systemId: "north" })], vehicles: [vehicle({ systemId: "north" })] },
+      [
+        {
+          stations: [station({ id: "other", systemId: "south" })],
+          vehicles: [vehicle({ id: "other", systemId: "south" })],
+        },
+      ],
+    );
+    expect(merged.stations.map((s) => s.id)).toEqual(["station", "other"]);
+    expect(merged.vehicles.map((v) => v.id)).toEqual(["vehicle", "other"]);
+  });
+
+  it("keeps MOTIS status authoritative on a spatial station match without a native ID", () => {
+    const cached = station({
+      isActive: false,
+      isRenting: false,
+      isReturning: false,
+      availableVehicles: 0,
+    });
+    const direct = station({
+      id: "nearby",
+      nativeId: undefined,
+      isActive: true,
+      capacity: 8,
+      sources: ["direct"],
+      servingOrigin: undefined,
+    });
+    const merged = mergeMotisFirstInventory({ stations: [cached], vehicles: [] }, [
+      { stations: [direct], vehicles: [] },
+    ]);
+    expect(merged.stations).toMatchObject([
+      { id: "station", isActive: false, availableVehicles: 0, capacity: 8 },
+    ]);
+  });
+
   it("does not merge the same native id across providers", () => {
     const merged = mergeMotisFirstInventory({ stations: [], vehicles: [vehicle()] }, [
       { stations: [], vehicles: [vehicle({ providerId: "competitor", id: "other" })] },
@@ -118,6 +200,51 @@ describe("mergeMotisFirstInventory", () => {
 });
 
 describe("orchestrateSharedMobility", () => {
+  it.each(["empty", "rejection", "deadline"] as const)(
+    "reports a supplement %s through the same decision used for provider metrics",
+    async (outcome) => {
+      vi.useFakeTimers();
+      try {
+        const late = Promise.withResolvers<{
+          stations: SharedMobilityStation[];
+          vehicles: SharedMobilityVehicle[];
+        }>();
+        const onDecision = vi.fn();
+        const pending = orchestrateSharedMobility(bbox, {
+          category: "bike",
+          motisFormFactors: ["bicycle"],
+          fetchMotis: async () => snapshot(),
+          onDecision,
+          adapters: [
+            {
+              id: "supplement",
+              fetch: async () => {
+                if (outcome === "rejection") throw new Error("offline");
+                if (outcome === "deadline") return late.promise;
+                return { stations: [], vehicles: [] };
+              },
+            },
+          ],
+        });
+        await vi.advanceTimersByTimeAsync(15_000);
+        const result = await pending;
+        expect(result.stations).toEqual([station()]);
+        expect(result.decision).toEqual({
+          local: "healthy",
+          partial: outcome !== "empty",
+          calledAdapters: ["supplement"],
+        });
+        expect(onDecision).toHaveBeenCalledWith(result.decision);
+        late.resolve({ stations: [station({ id: "late" })], vehicles: [] });
+        await vi.advanceTimersByTimeAsync(1);
+        expect(onDecision).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("queries MOTIS and every adapter even when the local inventory is complete", async () => {
     const fetchMotis = vi.fn().mockResolvedValue(snapshot());
     const direct = vi.fn().mockResolvedValue({ stations: [], vehicles: [] });

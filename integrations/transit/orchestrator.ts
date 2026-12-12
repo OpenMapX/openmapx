@@ -4,6 +4,7 @@ import {
   captureTransitContributors,
   classifyProviderFailure,
   collectOrderedProviders,
+  coverageOverlaps,
   type HostIntegrationContext,
   type MetricsRecorder,
   type ProviderCallContext,
@@ -56,10 +57,6 @@ import {
   TripReferenceUnsupportedError,
 } from "./trip-reference.js";
 
-function bboxesOverlap(a: BBox, b: BBox): boolean {
-  return a[2] > b[0] && b[2] > a[0] && a[3] > b[1] && b[3] > a[1];
-}
-
 const EARTH_RADIUS = 6_371_000;
 
 export class AnchoredDeparturesUnsupported extends Error {}
@@ -92,7 +89,7 @@ function providerHomeContains(p: TransitProvider, point: { lat: number; lng: num
 function providerOverlapsBbox(p: TransitProvider, bbox: BBox): boolean {
   const pBbox = getProviderBbox(p);
   if (!pBbox) return true; // `{ all: true }` matches everywhere
-  return bboxesOverlap(bbox, pBbox);
+  return coverageOverlaps(bbox, pBbox);
 }
 
 function providerRole(

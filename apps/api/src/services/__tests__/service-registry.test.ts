@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { services } from "@openmapx/core/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { getServiceRegistry, initServiceRegistry } from "../service-registry";
+import {
+  getServiceRegistry,
+  initServiceRegistry,
+  resolveRequiresForIntegration,
+} from "../service-registry";
 
 let tmp: string;
 let originalCwd: string;
@@ -182,4 +186,26 @@ describe("initServiceRegistry", () => {
     );
     await expect(initServiceRegistry()).rejects.toThrow();
   });
+});
+
+it("refuses to resolve a captured service against a replacement registry endpoint", async () => {
+  writeManifest("api", { ...baseManifest, id: "api" });
+  process.env.OPENMAPX_ENABLED_SERVICES = "api";
+  await initServiceRegistry();
+  const loadedServices = structuredClone(getServiceRegistry().list());
+  const resolve = () =>
+    resolveRequiresForIntegration({
+      manifestId: "example",
+      requires: [{ service: "api" }],
+      loadedServices,
+      bindings: new Map(),
+    }).get("api");
+  expect(resolve()?.url).toMatch(/:80$/);
+  writeManifest("api", {
+    ...baseManifest,
+    id: "api",
+    container: { ...baseManifest.container, expose: [8000] },
+  });
+  await initServiceRegistry();
+  expect(resolve()).toBeUndefined();
 });

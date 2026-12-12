@@ -57,7 +57,7 @@ import { ManagedDawarichSetup } from "./ManagedDawarichSetup";
 import { ServiceConfigForm } from "./ServiceConfigForm";
 import { ServiceCredentials } from "./ServiceCredentials";
 import { ServiceHealthLabel } from "./ServiceHealthLabel";
-import { ServiceLogsPanel } from "./ServiceLogsDrawer";
+import { ServiceLogsPanel } from "./ServiceLogsPanel";
 import { ServiceDriftChip, ServiceRuntimeCard } from "./ServiceRuntime";
 
 function OverviewTab({ data, actionLabel }: { data: ServiceDetailData; actionLabel: string }) {
@@ -752,7 +752,7 @@ function ServiceDetailView({ id }: ServiceDetailProps) {
             (reason("logs") ? (
               <CompactAlert severity="warning">{reason("logs")}</CompactAlert>
             ) : (
-              <ServiceLogsPanel active serviceId={id} serviceName={manifest.name} />
+              <ServiceLogsPanel serviceId={id} serviceName={manifest.name} />
             ))}
           {tab === 4 && <ManifestTab data={data} />}
         </div>

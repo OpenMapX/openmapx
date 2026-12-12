@@ -39,12 +39,9 @@ describe("searchByOsmTags", () => {
     expect(query).not.toContain('"shop"="*"');
   });
 
-  it("emits an empty union for an empty tag-set (defensive — won't match every node in bbox)", async () => {
-    await searchByOsmTags({}, bbox);
-    const query = sentQuery();
-    expect(query).toMatch(/\(\s*\);/);
-    expect(query).not.toContain("node[");
-    expect(query).not.toContain("way[");
+  it("asks nothing for an empty tag-set, which would otherwise match every element in the area", async () => {
+    await expect(searchByOsmTags({}, bbox)).resolves.toEqual({ results: [], truncated: false });
+    expect(mockOverpassQuery).not.toHaveBeenCalled();
   });
 
   it("includes the bbox in every selector", async () => {

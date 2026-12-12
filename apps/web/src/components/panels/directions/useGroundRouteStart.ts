@@ -7,7 +7,6 @@ import { useSyncExternalStore } from "react";
 import { useMobileRuntimeContext } from "@/lib/mobile/MobileRuntimeProvider";
 import { type StartFailure, useStartNavigation } from "@/lib/mobile/useStartNavigation";
 import { primeSpeechSynthesis } from "@/lib/navigation/useNavigationVoice";
-import { requestHeadingPermission } from "@/lib/useHeading";
 
 const GROUND_MODES = new Set<Route["mode"]>(["driving", "walking", "cycling", "motorcycle"]);
 
@@ -114,41 +113,32 @@ export function useGroundRouteStart({
         bikeSpeedKmh,
       } = useDirectionsStore.getState();
       const avoidIncidents = useSettingsStore.getState().avoidIncidents;
-      const result = await startGround(
-        {
-          route,
-          alternatives,
-          mode: route.mode,
-          destinationWaypoints: coords,
-          routeProvider: provider,
-          routeSelectionIntent: index === 0 ? "automatic" : "userSelected",
-          routeOptions: {
-            avoidHighways: honoursRoadAvoidance(route.mode) && avoidHighways,
-            avoidTolls: honoursRoadAvoidance(route.mode) && avoidTolls,
-            avoidFerries,
-            ...(route.mode === "cycling"
-              ? {
-                  bikeProfile,
-                  bikeHillPreference,
-                  bikePreferQuietRoads,
-                  bikePreferSmoothSurfaces,
-                  bikeSpeedKmh,
-                }
-              : {}),
-            avoidClosures: avoidIncidents,
-          },
-          roadConditionImpact,
-          locale: locale === "de" ? "de" : "en",
-          units,
+      const result = await startGround({
+        route,
+        alternatives,
+        mode: route.mode,
+        destinationWaypoints: coords,
+        routeProvider: provider,
+        routeSelectionIntent: index === 0 ? "automatic" : "userSelected",
+        routeOptions: {
+          avoidHighways: honoursRoadAvoidance(route.mode) && avoidHighways,
+          avoidTolls: honoursRoadAvoidance(route.mode) && avoidTolls,
+          avoidFerries,
+          ...(route.mode === "cycling"
+            ? {
+                bikeProfile,
+                bikeHillPreference,
+                bikePreferQuietRoads,
+                bikePreferSmoothSurfaces,
+                bikeSpeedKmh,
+              }
+            : {}),
+          avoidClosures: avoidIncidents,
         },
-        // Between prepare and start, so the OS prompt is spent on a trip the
-        // shell has already accepted.
-        {
-          onPrepared: async () => {
-            await requestHeadingPermission();
-          },
-        },
-      );
+        roadConditionImpact,
+        locale: locale === "de" ? "de" : "en",
+        units,
+      });
       nextError = result.ok ? null : result.code;
     } finally {
       flight.set({

@@ -12,7 +12,6 @@ import {
   transitCredentialParticipation,
 } from "./transit-feed-credential-participant";
 
-export { persistPreparedFeedCredentialPatch } from "./prospective-configuration";
 export * from "./transit-feed-credential-participant";
 export async function applyFeedCredentialChanges(input: {
   actorId: string;

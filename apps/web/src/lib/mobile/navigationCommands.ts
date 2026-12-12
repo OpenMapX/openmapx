@@ -8,12 +8,8 @@
  * holding a location subscription. Every mutation therefore queues behind the
  * previous one, and a failed mutation does not poison the queue.
  *
- * Second, start is native-first. The page builds a bounded package, asks the
- * shell to prepare it, waits for the permission flow, then starts — and only
- * enters the navigation UI once the shell has answered with an authoritative
- * revision. The alternative (start the browser store optimistically and roll
- * back on failure) means the UI has already told the driver they are navigating
- * when they are not.
+ * Second, the shell prepares and starts the session. The page enters
+ * navigation only after the shell returns an authoritative revision.
  */
 
 import type { BridgeClient } from "./bridgeClient";
@@ -128,14 +124,8 @@ export class NativeNavigationCommands {
     return result;
   }
 
-  /**
-   * Prepares and then starts a session.
-   *
-   * `onPrepared` runs after the shell accepts the package and before start is
-   * requested. Native start can then show its own permission screens, so it has
-   * a separate budget from ordinary reads.
-   */
-  start(startPackage: unknown, onPrepared?: () => Promise<void> | void): Promise<StartedSession> {
+  /** Native start owns its permission screens, so it gets a longer deadline. */
+  start(startPackage: unknown): Promise<StartedSession> {
     return this.serialize(async () => {
       let startRequested = false;
       try {
@@ -145,8 +135,6 @@ export class NativeNavigationCommands {
           { timeoutMs: PREPARE_TIMEOUT_MS },
         );
         if (prepared.type !== "session.prepared") throw new CommandError("rejected");
-
-        await onPrepared?.();
 
         startRequested = true;
         const started = await this.client.request(

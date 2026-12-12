@@ -8,6 +8,10 @@ import {
   mapMotisRentalSnapshot,
 } from "../src/motis-rentals.js";
 import { encodePolyline } from "../src/polyline.js";
+import {
+  mergeMotisFirstInventory,
+  orchestrateSharedMobility,
+} from "../src/shared-mobility-orchestrator.js";
 
 const outer = [
   [13.36, 52.51],
@@ -227,6 +231,125 @@ describe("complete MOTIS rental mapping", () => {
       nativeId: "station:/中央",
     });
   });
+
+  it.each(["motis-local", "transitous"] as const)(
+    "matches %s to raw GBFS system IDs without replacing operational state",
+    (origin) => {
+      const primary = { sourceId: "primary", name: "Primary" };
+      const gbfs = { sourceId: "gbfs", name: "GBFS" };
+      const snapshot = mapMotisRentalSnapshot(fixture(), origin, ["bicycle"], [], () => [primary]);
+      const direct = {
+        systemId: "provider/ä",
+        coordinates: [13, 51] as [number, number],
+        sources: ["gbfs/provider/ä"],
+        contributors: [gbfs],
+      };
+      const merged = mergeMotisFirstInventory(snapshot, [
+        {
+          stations: [
+            {
+              ...direct,
+              id: "gbfs/provider/ä/station:/中央",
+              nativeId: "station:/中央",
+              name: "Direct",
+              isActive: true,
+              availableVehicles: 15,
+              vehicleTypes: ["cargo_bicycle"],
+              vehicleTypeIds: ["local"],
+              pricingSummary: "Free",
+            },
+          ],
+          vehicles: [
+            {
+              ...direct,
+              id: "gbfs/provider/ä/same/native:id",
+              nativeId: "same/native:id",
+              formFactor: "bicycle",
+              isDisabled: true,
+              isReserved: true,
+              batteryLevel: 0,
+              stationId: "stale",
+              returnConstraint: "none",
+            },
+          ],
+        },
+      ]);
+      expect(merged.stations).toMatchObject([
+        {
+          id: snapshot.stations[0]?.id,
+          availableVehicles: 2,
+          vehicleTypes: ["bicycle"],
+          vehicleTypeIds: snapshot.stations[0]?.vehicleTypeIds,
+          pricingSummary: "Free",
+          contributors: [primary, gbfs],
+        },
+      ]);
+      expect(merged.vehicles).toMatchObject([
+        {
+          id: snapshot.vehicles[0]?.id,
+          coordinates: [13.37, 52.526],
+          stationId: snapshot.vehicles[0]?.stationId,
+          returnConstraint: "roundtrip_station",
+          isDisabled: false,
+          isReserved: false,
+          batteryLevel: 0,
+          contributors: [primary, gbfs],
+        },
+      ]);
+      expect(snapshot.vehicles[0]?.batteryLevel).toBeUndefined();
+      expect(snapshot.stations[0]?.pricingSummary).toBeUndefined();
+    },
+  );
+
+  it.each(["isDisabled", "isReserved"] as const)(
+    "prevents a direct feed from reviving a MOTIS vehicle marked %s",
+    async (flag) => {
+      const response = fixture();
+      const [bike] = response.vehicles;
+      if (!bike) throw new Error("Missing bike fixture");
+      bike[flag] = true;
+      const snapshot = mapMotisRentalSnapshot(response, "motis-local", ["bicycle"]);
+      expect(snapshot.vehicles).toEqual([]);
+      const stale = {
+        id: "stale",
+        nativeId: bike.id,
+        systemId: bike.providerId,
+        coordinates: [13.37, 52.526] as [number, number],
+        formFactor: "bicycle" as const,
+        isReserved: false,
+        isDisabled: false,
+        sources: ["gbfs/test"],
+      };
+      const merged = await orchestrateSharedMobility(
+        { west: 13.3, south: 52.4, east: 13.5, north: 52.6 },
+        {
+          category: "bike",
+          motisFormFactors: ["bicycle"],
+          fetchMotis: async () => snapshot,
+          adapters: [
+            {
+              id: "gbfs",
+              fetch: async () => ({
+                stations: [],
+                vehicles: [
+                  stale,
+                  { ...stale, id: "competitor", systemId: "competitor" },
+                  { ...stale, id: "other", nativeId: "other" },
+                  { ...stale, id: "unknown", systemId: undefined },
+                ],
+              }),
+            },
+          ],
+        },
+      );
+      expect(merged.vehicles.map((vehicle) => vehicle.id)).toEqual([
+        "competitor",
+        "other",
+        "unknown",
+      ]);
+      expect(merged.decision.partial).toBe(false);
+    },
+  );
 
   it("preserves zero versus missing docks and independent rent/return state", () => {
     const response = fixture();

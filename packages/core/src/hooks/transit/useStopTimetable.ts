@@ -2,7 +2,7 @@ import type { MobilityEnvelope } from "@openmapx/mobility-core/result";
 import type { Departure } from "@openmapx/mobility-core/transit";
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "../../api/client";
-import { API_ENDPOINTS } from "../../api/endpoints";
+import { API_ENDPOINTS, transitPath } from "../../api/endpoints";
 import { type MobilityEnvelopeQueryResult, wrapMobilityEnvelope } from "./useMobilityEnvelope";
 
 /** Returns all departures for a stop on a given date (YYYY-MM-DD). Defaults to today. */
@@ -13,10 +13,7 @@ export function useStopTimetable(
   const query = useQuery({
     queryKey: ["stop-timetable", stopId, date],
     queryFn: ({ signal }) => {
-      const url = API_ENDPOINTS.transitStopTimetable.replace(
-        ":id",
-        encodeURIComponent(stopId as string),
-      );
+      const url = transitPath(API_ENDPOINTS.transitStopTimetable, stopId);
       const params: Record<string, string> = {};
       if (date) params.date = date;
       return apiClient.get<MobilityEnvelope<Departure[]>>(url, params, { signal });

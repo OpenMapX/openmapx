@@ -40,7 +40,9 @@ import { runContainedProcess } from "../docker-runtime";
 
 export async function ownedServiceHost(options: { configurationReleaseMetadata?:boolean; runningRelease?: services.ReleaseManifest;configurationHelperReleaseInventory?:boolean; configurationHelperLaunchResponseLoss?:boolean; selectedRoots?:string[]; configurationHelperVersion?:string; environment?:Record<string,Record<string,string>>; resources?:Record<string,{memory?:string;cpus?:string}>; capabilities?:Record<string,string[]>; extraServiceIds?:string[]; coordinatorDependency?:boolean; nestedRootSegments?:number; imageReferences?:Record<string,{image:string;tag:string;digest?:string}>; schemas?: Record<string, Record<string, unknown>>; withHardlinks?: boolean; withCoordinator?: boolean; defaultCliEntry?: string; competeAfterDefaultCli?: boolean; actualComposeConfig?: boolean; composeConfigIO?: DockerRuntimeOptions["execFile"]; leases?: Pick<LeaseStore, "list"> } = {}) {
   const withCoordinator = options.withHardlinks || options.withCoordinator;
-  const cleanupRoot = mkdtempSync(join(tmpdir(), "openmapx-owned-"));
+  // Compose labels use the canonical -f path on every recreation, including
+  // hosts where the system temporary directory has a symlinked ancestor.
+  const cleanupRoot = mkdtempSync(join(realpathSync(tmpdir()), "openmapx-owned-"));
   const root=join(cleanupRoot,...Array.from({length:options.nestedRootSegments??0},(_,index)=>`${index}${"x".repeat(79)}`));
   mkdirSync(root,{recursive:true,mode:0o755});
   chmodSync(root, 0o755);

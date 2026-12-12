@@ -57,14 +57,4 @@ export async function adminReleaseControlsRoute(app: FastifyInstance) {
     },
     { preHandler: limit.preHandler() },
   );
-  registerServiceAdminRoute(
-    app,
-    "clearAdminReleaseSelection",
-    async (_request, reply) =>
-      reply.code(409).send({
-        error:
-          "Only a source checkout can clear release pins. Run pnpm openmapx compose release --clear from the checkout.",
-      }),
-    { preHandler: limit.preHandler() },
-  );
 }

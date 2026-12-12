@@ -1,4 +1,16 @@
 {
   "name": "ÖPNV",
-  "description": "Haltestellen, Abfahrten und Reiseplanung im öffentlichen Nahverkehr"
+  "description": "Haltestellen, Abfahrten und Reiseplanung im öffentlichen Nahverkehr",
+  "dataSources": {
+    "overpass": {
+      "purpose": "Die Bahnsteige, Haltepositionen und der Haltestellenbereich einer Haltestelle, angezeigt in der Haltestellenansicht. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
+      "dataSent": "Die Overpass-QL-Abfrage mit den Koordinaten der Haltestelle und einem Suchradius (150 m, 300 m bei Bahnverkehr). Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
+      "dataReceived": "OSM-Bahnsteige, -Haltepositionen, -Stationen und Haltestellenbereichs-Relationen mit Tags und Geometrie"
+    },
+    "overpass-kumi": {
+      "purpose": "Overpass-Mirror (Kumi Systems e.U., Österreich) für die Abfrage der Haltestellenbereiche. Bei einer Störung oder einem Anfragelimit von overpass-api.de kann OpenMapX auf Kumi Systems ausweichen. Der Betreiber kann diesen Dienst auch direkt konfigurieren. Wird verwendet, wenn der Betreiber die öffentliche Overpass-API erlaubt (Standardeinstellung) und keine selbst gehostete OSM-Abfrage-Engine aktiviert ist oder antworten kann.",
+      "dataSent": "Die Overpass-QL-Abfrage mit den Koordinaten der Haltestelle und einem Suchradius (150 m, 300 m bei Bahnverkehr). Vom OpenMapX-Server ohne Nutzerkennung gesendet.",
+      "dataReceived": "OSM-Bahnsteige, -Haltepositionen, -Stationen und Haltestellenbereichs-Relationen mit Tags und Geometrie"
+    }
+  }
 }

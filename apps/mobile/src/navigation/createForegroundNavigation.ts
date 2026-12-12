@@ -32,7 +32,7 @@ import { currentPlatform } from "../platform/currentPlatform";
 import { type Database, getDatabase } from "../storage/database";
 import { createCoordinator } from "./createCoordinator";
 import { createRemoteWork } from "./createRemoteWork";
-import { registerForegroundCoordinator } from "./foregroundCoordinator";
+import { foregroundCoordinator, registerForegroundCoordinator } from "./foregroundCoordinator";
 import { GroundCoastingScheduler } from "./ground/GroundCoastingScheduler";
 import { GroundReferenceService } from "./ground/GroundReferenceService";
 import { GroundRerouteService } from "./ground/GroundRerouteService";
@@ -40,7 +40,6 @@ import type { BridgePort, NavigationCoordinator, SessionEnded } from "./Navigati
 import { createPublishPort } from "./snapshots/createPublishPort";
 import type { NavigationStartContext } from "./startContext";
 import { clearNavigationSurface, reconcileNavigationSurface } from "./surfaces/createSurfacePort";
-import { alightAlertCopy } from "./transit/alightAlertCopy";
 import { createAlertPort } from "./transit/createAlertPort";
 import { TransitRefreshService } from "./transit/TransitRefreshService";
 
@@ -124,13 +123,14 @@ export interface ForegroundDevice {
 const KEEP_AWAKE_TAG = "openmapx-navigation";
 
 function productionDevice(): ForegroundDevice {
+  const clock = () => Date.now();
   return {
     driver: createLocationDriver(),
     readLocationPermission: readLocationPermissionSnapshot,
     audio: getNavigationAudio(),
     speechAvailable: isNavigationAudioAvailable,
     notifications: {
-      scheduler: new ExpoNotificationScheduler(),
+      scheduler: new ExpoNotificationScheduler(clock),
       permission: async () => {
         const current = await Notifications.getPermissionsAsync();
         return { granted: current.granted, canAskAgain: current.canAskAgain };
@@ -145,7 +145,7 @@ function productionDevice(): ForegroundDevice {
       activate: () => activateKeepAwakeAsync(KEEP_AWAKE_TAG),
       deactivate: () => deactivateKeepAwake(KEEP_AWAKE_TAG),
     },
-    clock: () => Date.now(),
+    clock,
     schedule: (callback, delayMs) => {
       const timer = setTimeout(callback, delayMs);
       return () => clearTimeout(timer);
@@ -232,7 +232,7 @@ export async function createForegroundNavigation(
     }
     return notificationsGranted;
   };
-  void refreshNotificationGrant();
+  await refreshNotificationGrant();
 
   // The coordinator is created below, after the ports that need to reach it.
   let coordinatorRef: NavigationCoordinator | null = null;
@@ -327,7 +327,7 @@ export async function createForegroundNavigation(
   let navigating = false;
   let heldByRecovery = false;
   const reportNavigating = (value: boolean) => {
-    if (value === navigating || (value && heldByRecovery)) return;
+    if (disposed || value === navigating || (value && heldByRecovery)) return;
     navigating = value;
     options.onNavigatingChanged(value);
   };
@@ -401,33 +401,17 @@ export async function createForegroundNavigation(
       },
       alerts: {
         reconcile: async (sessionId) => {
-          if (!repositoryRef) return;
-          await scheduler.prepare();
-          await createAlertPort({
-            repository: repositoryRef,
-            scheduler,
-            copy: alightAlertCopy(
-              (await repositoryRef.loadActive(now()))?.locale ?? options.locale,
-            ),
-            now,
-            isAvailable: () => notificationsGranted,
-          }).reconcile(sessionId);
+          // A refresh may finish after recovery paused guidance. It can update
+          // journey data but only resuming tracking may arm a new request.
+          if (disposed) return;
+          if (heldByRecovery) await alerts.verify(sessionId);
+          else await alerts.reconcile(sessionId);
         },
-        cancelSession: async (sessionId) => {
-          if (!repositoryRef) return;
-          await createAlertPort({
-            repository: repositoryRef,
-            scheduler,
-            copy: alightAlertCopy(
-              (await repositoryRef.loadActive(now()))?.locale ?? options.locale,
-            ),
-            now,
-            isAvailable: () => notificationsGranted,
-          }).cancelSession(sessionId);
-        },
+        cancelSession: (sessionId) => alerts.cancelSession(sessionId),
       },
       publish: {
         snapshot: async (immediate) => {
+          if (disposed) return;
           await publish?.port.snapshot(immediate);
           const active = repositoryRef ? await repositoryRef.loadActive(now()) : null;
           // With no row the session ended, which `onSessionEnded` reports.
@@ -455,10 +439,17 @@ export async function createForegroundNavigation(
   });
   repositoryRef = repository;
   diagnosticsRef = new DiagnosticRepository(repository);
+  const alerts = createAlertPort({
+    repository,
+    scheduler,
+    now,
+    isAvailable: () => notificationsGranted,
+  });
   const publish = createPublishPort({
     repository,
     reconcileSurface: () => reconcileNavigationSurface(repository),
     send: (type, payload) => {
+      if (disposed) return false;
       const outcome = options.send(type, payload);
       return outcome === "sent" || outcome === "queued";
     },
@@ -468,7 +459,10 @@ export async function createForegroundNavigation(
     repository,
     reroute: rerouteService,
     transitRefresh: new TransitRefreshService({ apiOrigin: options.apiOrigin, now }),
-    applyTransitRefresh: (outcome) => coordinator.applyTransitRefresh(outcome),
+    // Only the answer carries the replacement token. Hand it to the current
+    // owner on the shared queue, or still commit it if no live ports remain.
+    applyTransitRefresh: (outcome) =>
+      (foregroundCoordinator() ?? coordinator).applyTransitRefresh(outcome),
     applyReroute: (outcome) => coordinatorRef?.applyReroute(outcome) ?? Promise.resolve(),
     references: referenceService,
     applyReferences: (outcome) => coordinatorRef?.applyReferences(outcome) ?? Promise.resolve(),
@@ -492,10 +486,16 @@ export async function createForegroundNavigation(
     stopAudio: () => audio.stop(),
     clearSurface: clearNavigationSurface,
     reconcileSurface: () => reconcileNavigationSurface(repository, options.isAppActive()),
-    // Reconciliation with an empty desired set cancels only identifiers owned
-    // by OpenMapX, including alerts whose rows were removed with their session.
-    clearAlerts: async () => {
-      await scheduler.reconcile([]);
+    clearAlerts: () => {
+      // Set the hold on the executor, before a queued refresh can run.
+      heldByRecovery = true;
+      return alerts.clear();
+    },
+    recoverAlerts: async (sessionId, running) => {
+      heldByRecovery = !running;
+      await refreshNotificationGrant();
+      if (running) await alerts.reconcile(sessionId);
+      else await alerts.verify(sessionId);
     },
     isAppActive: options.isAppActive,
     now,

@@ -517,16 +517,7 @@ describe("setupCron", () => {
 
   describe("auto-bump cron", () => {
     const ACTIVE = "a".repeat(40);
-    const CANDIDATE = "e".repeat(40);
     const ATLAS_OLD = "b".repeat(40);
-    const ATLAS_NEW = "c".repeat(40);
-    const newCandidate = {
-      branch: "main",
-      ref: `main@${CANDIDATE}`,
-      transitousSha: CANDIDATE,
-      transitlandAtlasSha: ATLAS_NEW,
-    };
-
     function seedLocks(): void {
       lockSlots.active = {
         ref: `main@${ACTIVE}`,
@@ -628,7 +619,6 @@ describe("setupCron", () => {
         feedProxyReloadCronExpression: "disabled",
         stalenessCheckCronExpression: "disabled",
         autoBumpCronExpression: "0 0 1 1 *",
-        resolveBumpCandidate: async () => newCandidate,
       });
       try {
         await expect(handles.runAutoBumpNow()).rejects.toThrow(/paired catalog resolver/i);

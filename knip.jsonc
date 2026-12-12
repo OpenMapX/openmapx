@@ -81,7 +81,9 @@
         "scripts/proof/host.mts",
         "scripts/proof/fixture-bundle.mjs",
         // Memory tests spawn these children by path in heap-constrained processes.
-        "src/privacy/__tests__/fixtures/*-memory-child.ts"
+        "src/privacy/__tests__/fixtures/*-memory-child.ts",
+        // The OSM query restart test spawns a fresh API registry process by path.
+        "src/services/__tests__/fixtures/osm-query-restart.mjs"
       ],
       "ignoreFiles": ["src/__tests__/fixtures/**"],
       // Integration adapters are copied into the API image and discovered from

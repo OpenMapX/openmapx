@@ -25,6 +25,13 @@ suite("privacy notification dispatcher against PostgreSQL", () => {
 
   beforeAll(async () => {
     fixture = await createMigratedPostgresFixture();
+    // Demotion and suspension must not bypass the last-admin database trigger.
+    await fixture.db.insert(user).values({
+      id: randomUUID(),
+      role: "admin",
+      name: "Remaining administrator",
+      email: "remaining@example.test",
+    });
     vi.doMock("../db", () => ({ db: fixture.db, sql: fixture.sql }));
     vi.doMock("../db/index.js", () => ({ db: fixture.db, sql: fixture.sql }));
     vi.doMock("../redis", () => ({ redis: mocks.store }));
@@ -45,12 +52,7 @@ suite("privacy notification dispatcher against PostgreSQL", () => {
     }
   });
 
-  it("still sends a privacy notification after the recipient's auth allowance is spent", async () => {
-    const { sendAuthMail } = await import("../utils/email");
-    const { dispatchPrivacyNotifications, enqueuePrivacyNotification } = await import(
-      "./notifications"
-    );
-    const email = "subject@example.test";
+  async function createRows(email: string) {
     const [subject] = await fixture.db
       .insert(user)
       .values({ id: randomUUID(), name: "Data subject", email })
@@ -70,23 +72,110 @@ suite("privacy notification dispatcher against PostgreSQL", () => {
       .returning();
     if (!subject || !request) throw new Error("Fixture rows were not created");
 
+    return { request, subject };
+  }
+
+  it.each(["demoted", "banned", "expired-ban", "active"] as const)(
+    "checks admin eligibility at delivery after %s",
+    async (change) => {
+      const { queuePrivacyMail } = await import("./notification-outbox");
+      const { dispatchPrivacyNotifications } = await import("./notifications");
+      const { subject, request } = await createRows(change + "@example.test");
+      const at = new Date();
+      const update = (values: Partial<typeof user.$inferInsert>) =>
+        fixture.db.update(user).set(values).where(eq(user.id, subject.id));
+      await update({ role: "admin" });
+      await queuePrivacyMail(fixture.db, {
+        requestId: request.id,
+        at,
+        template: "admin_deadline",
+        recipients: [subject.id],
+        dueAt: request.dueAt,
+      });
+      if (change === "demoted") await update({ role: "user" });
+      if (change === "banned") await update({ banned: true });
+      if (change === "expired-ban") await update({ banned: true, banExpires: at });
+      const send = vi.fn(async () => {});
+      await dispatchPrivacyNotifications({ database: fixture.db, send: send as never });
+      const eligible = change === "active" || change === "expired-ban";
+      expect(send).toHaveBeenCalledTimes(eligible ? 1 : 0);
+      const [row] = await fixture.db
+        .select()
+        .from(dataSubjectRequestNotification)
+        .where(eq(dataSubjectRequestNotification.recipientUserId, subject.id));
+      expect(row?.status).toBe(eligible ? "sent" : "canceled");
+    },
+  );
+
+  it("deduplicates each occurrence and rolls back mail with its caller", async () => {
+    const { queuePrivacyMail } = await import("./notification-outbox");
+    const { request, subject } = await createRows("rollback@example.test");
+    const common = { requestId: request.id, at: new Date() };
+    const state = {
+      ...common,
+      template: "waiting_on_requester" as const,
+      recipientUserId: subject.id,
+      locale: "de",
+      version: 3,
+    };
+    const reminder = {
+      ...common,
+      template: "admin_deadline" as const,
+      recipients: [subject.id],
+      dueAt: request.dueAt,
+    };
+    await expect(
+      fixture.db.transaction(async (tx) => {
+        expect(await queuePrivacyMail(tx, state)).toBe(1);
+        expect(await queuePrivacyMail(tx, state)).toBe(0);
+        expect(await queuePrivacyMail(tx, { ...state, version: 5 })).toBe(1);
+        expect(await queuePrivacyMail(tx, reminder)).toBe(1);
+        expect(await queuePrivacyMail(tx, reminder)).toBe(0);
+        expect(
+          await queuePrivacyMail(tx, {
+            ...reminder,
+            dueAt: new Date(request.dueAt.getTime() + 1000),
+          }),
+        ).toBe(1);
+        const rows = await tx
+          .select()
+          .from(dataSubjectRequestNotification)
+          .where(eq(dataSubjectRequestNotification.requestId, request.id));
+        expect(rows).toHaveLength(4);
+        expect(rows).toContainEqual(
+          expect.objectContaining({ locale: "de", occurrenceKey: "version:5", payload: {} }),
+        );
+        throw new Error("cancel request");
+      }),
+    ).rejects.toThrow("cancel request");
+    expect(
+      await fixture.db
+        .select()
+        .from(dataSubjectRequestNotification)
+        .where(eq(dataSubjectRequestNotification.requestId, request.id)),
+    ).toHaveLength(0);
+  });
+
+  it("still sends a privacy notification after the recipient's auth allowance is spent", async () => {
+    const { sendAuthMail } = await import("../utils/email");
+    const { dispatchPrivacyNotifications } = await import("./notifications");
+    const email = "subject@example.test";
+    const { request, subject } = await createRows(email);
+
     for (let index = 0; index <= MAIL_RECIPIENT_HOURLY_LIMIT; index += 1)
       await sendAuthMail({ to: email, subject: "Reset", text: "synthetic reset code" });
     await vi.waitFor(() => expect(mocks.smtp).toHaveBeenCalledTimes(MAIL_RECIPIENT_HOURLY_LIMIT), {
       timeout: 5000,
     });
 
-    await enqueuePrivacyNotification(
-      {
-        requestId: request.id,
-        recipientUserId: subject.id,
-        template: "acknowledgement",
-        channel: "email",
-        locale: "en",
-        payload: {},
-      },
-      fixture.db,
-    );
+    const { queuePrivacyMail } = await import("./notification-outbox");
+    await queuePrivacyMail(fixture.db, {
+      requestId: request.id,
+      recipientUserId: subject.id,
+      template: "acknowledgement",
+      locale: "en",
+      at: new Date(),
+    });
     await expect(dispatchPrivacyNotifications({ database: fixture.db })).resolves.toMatchObject({
       sent: 1,
       retried: 0,

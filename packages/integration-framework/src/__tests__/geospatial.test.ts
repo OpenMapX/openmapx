@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   clampViewportBoundingBox,
+  coverageOverlaps,
   parsePositiveRadius,
+  parseViewportBounds,
   parseWgs84BoundingBox,
   parseWgs84Point,
   parseWgs84PointList,
@@ -106,6 +108,17 @@ describe("clampViewportBoundingBox", () => {
     expect((s + n) / 2).toBeCloseTo(0);
   });
 
+  it.each([
+    [170, -170],
+    [170, -160],
+    [165, -175],
+  ])("treats a crossing from %s to %s like the same unwrapped viewport", (west, east) => {
+    const box = { west, south: 0, east, north: 1 };
+    const clamped = clampViewportBoundingBox(box, limits);
+    expect(clamped).toEqual(clampViewportBoundingBox({ ...box, east: east + 360 }, limits));
+    expect(clamped?.some((value) => Math.abs(value) === 180)).toBe(true);
+  });
+
   it("wraps world-copy longitudes and keeps the wider side of an antimeridian crossing", () => {
     const box = clampViewportBoundingBox({ west: 170, south: -45, east: 200, north: -35 }, limits);
     expect(box).toEqual([-180, -45, -160, -35]);
@@ -126,4 +139,21 @@ describe("clampViewportBoundingBox", () => {
   it("rejects non-finite input only", () => {
     expect(clampViewportBoundingBox({ west: "x", south: 1, east: 2, north: 3 }, limits)).toBeNull();
   });
+});
+
+it("keeps crossing and world-copy viewport longitudes separate from WGS84 points", () => {
+  for (const east of [-170, 190]) {
+    expect(parseViewportBounds({ west: 170, south: 0, east, north: 1 })).toEqual([170, 0, east, 1]);
+  }
+  for (const west of ["", "3km", "0x12", "Infinity"]) {
+    expect(parseViewportBounds({ west, south: 0, east: 1, north: 1 })).toBeNull();
+  }
+  expect(parseWgs84Point(" +1.25e1 ", "-.5")).toEqual([12.5, -0.5]);
+  expect(parseWgs84Point(0, 91, { maxAbsLatitude: 120 })).toBeNull();
+});
+
+it("selects transit providers on overlap but not edge or corner contact", () => {
+  expect(coverageOverlaps([0, 0, 1, 1], [1, 0.5, 2, 2])).toBe(false);
+  expect(coverageOverlaps([0, 0, 1, 1], [1, 1, 2, 2])).toBe(false);
+  expect(coverageOverlaps([0, 0, 1, 1], [-1, -1, 0.1, 0.1])).toBe(true);
 });

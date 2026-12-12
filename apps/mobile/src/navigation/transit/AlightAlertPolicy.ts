@@ -1,5 +1,8 @@
 import type { TransitMobileSession } from "@openmapx/core/navigation";
-import type { ScheduledNotification } from "../../notifications/NotificationScheduler";
+import type {
+  AlertTrigger,
+  ScheduledNotification,
+} from "../../notifications/NotificationScheduler";
 import { notificationIdFor } from "../../notifications/notificationIds";
 import { boundedName } from "./transitCue";
 
@@ -26,6 +29,8 @@ import { boundedName } from "./transitCue";
 export const SCHEDULE_FALLBACK_LEAD_MS = 3 * 60_000;
 /** A trigger closer than this is not worth scheduling; it has effectively passed. */
 export const MIN_LEAD_MS = 5_000;
+/** Allow a pending inexact alarm to finish, without retaining it into the next stop. */
+const DELIVERY_GRACE_MS = 30_000;
 
 export interface AlightAlert extends ScheduledNotification {
   legIndex: number;
@@ -96,6 +101,7 @@ export function computeAlightAlert(
   session: TransitMobileSession,
   nowMs: number,
   copy: AlightAlertCopy,
+  pending: readonly AlertTrigger[] = [],
 ): AlightAlert | null {
   if (!session.payload.startPackage.settings.alightAlertsEnabled) return null;
   if (session.status !== "active" && session.status !== "preparing") return null;
@@ -115,14 +121,11 @@ export function computeAlightAlert(
 
   const trigger = triggerFor(session, leg, legIndex);
   if (!trigger) return null;
-  // A trigger that has effectively passed would fire immediately and mean
-  // nothing; the spoken cue already covers that moment.
-  if (trigger.atMs - nowMs < MIN_LEAD_MS) return null;
-  if (trigger.atMs >= session.expiresAtMs) return null;
+  if (nowMs >= session.expiresAtMs || trigger.atMs >= session.expiresAtMs) return null;
 
   const platform = boundedName(leg.to?.platformCode, 64);
 
-  return {
+  const alert: AlightAlert = {
     // Stable across a live update, so a new expected time replaces the alert
     // rather than adding a second one.
     id: notificationIdFor(
@@ -137,21 +140,31 @@ export function computeAlightAlert(
     title: copy.title(stop),
     body: copy.body(stop, trigger.basis, platform ?? undefined),
   };
+  // Insignificant shifts keep the actual alarm time. A fix may arrive after
+  // the latest estimate, or while Android is still delivering an inexact
+  // alarm. Only an existing matching request qualifies for that grace.
+  const held = pending.find((entry) => !alertHasChanged(entry, alert));
+  if (held?.triggerAtMs !== undefined) {
+    if (held.triggerAtMs + DELIVERY_GRACE_MS <= nowMs || held.triggerAtMs >= session.expiresAtMs)
+      return null;
+    return { ...alert, triggerAtMs: held.triggerAtMs };
+  }
+  return trigger.atMs - nowMs >= MIN_LEAD_MS ? alert : null;
 }
 
 /**
- * Whether a newly computed alert actually differs from what is already held.
+ * Whether a new alert changes the delivery time or identity of what is held.
  *
  * Rescheduling on every tick would cancel and re-add an operating-system request
  * once a second, which some platforms rate-limit and all of them treat as churn.
  */
 export function alertHasChanged(
-  current: { alertId: string; triggerAtMs: number } | undefined,
+  current: AlertTrigger | undefined,
   next: AlightAlert | null,
 ): boolean {
   if (!current && !next) return false;
   if (!current || !next) return true;
-  if (current.alertId !== next.id) return true;
+  if (current.alertId !== next.id || current.triggerAtMs === undefined) return true;
   // A shift smaller than the scheduling floor is not worth a round trip.
   return Math.abs(current.triggerAtMs - next.triggerAtMs) >= MIN_LEAD_MS;
 }

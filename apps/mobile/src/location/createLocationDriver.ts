@@ -77,9 +77,3 @@ const sharedDriver: LocationDriver = withBackgroundSafeProfiles(
 export function createLocationDriver(): LocationDriver {
   return sharedDriver;
 }
-
-/** Test seam: drops the memoised driver so a suite can supply its own. */
-export function resetLocationDriverCache(): void {
-  driver = null;
-  debugDriver = null;
-}

@@ -1095,7 +1095,7 @@ describe("restoreBackup core", () => {
 
   it("refuses an infra directory that is not the instance's", async () => {
     await expect(
-      restoreBackup("/tmp/elsewhere", {
+      restoreBackup(join(rootDir, "elsewhere"), {
         backupId: "x",
         stopRunning: true,
         leaveStopped: false,
