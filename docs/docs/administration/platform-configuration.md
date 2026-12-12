@@ -79,11 +79,9 @@ mount paths, executable options or Docker socket access.
 
 In **System → Updates**, **Current release (pinned)** names the release the
 applied configuration generation pins, which is the release the services run.
-**Clear the release pin** requires the exact
-`CLEAR RELEASE PIN` confirmation and queues an Activity job bound to that pin. A
-changed pin is refused. Clearing renders the applied configuration again as a new
-generation without pins; running containers keep their images until they are next
-recreated, and the configured channel is unchanged. It does not select local
-images: a later start may pin the configured channel again. Finish any pending
-data-manager update first. To return to the configuration applied with the previous release, use
+The launcher needs these pins to select its CLI. The admin action refuses to
+clear them. Only on a source installation, run
+`pnpm openmapx compose release --clear` from the checkout to render without pins.
+Running containers keep their images until recreated. The configured channel
+stays unchanged, so a later start can select it again. To return to the configuration applied with the previous release, use
 `openmapx control rollback` from the host (see [Upgrading](../install/upgrading.md#rolling-back)).

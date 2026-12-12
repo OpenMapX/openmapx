@@ -578,7 +578,7 @@ goes on. **Admin → System → Updates** then says "&lt;service&gt; stays on
 &lt;image&gt;: its volume holds PostgreSQL &lt;found&gt;, and the new image
 needs PostgreSQL &lt;major&gt;." A fresh, empty volume is never held.
 
-Host renders and admin actions, including clearing a release pin, check the
+Host renders and admin configuration changes check the
 engine version and keep the same holds. If the check cannot determine whether a change is safe,
 the host refuses to commit the new generation. When you re-enable a database,
 OpenMapX checks its retained volumes too. The host and agent pull a missing candidate

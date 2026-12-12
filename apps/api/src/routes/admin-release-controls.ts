@@ -60,32 +60,11 @@ export async function adminReleaseControlsRoute(app: FastifyInstance) {
   registerServiceAdminRoute(
     app,
     "clearAdminReleaseSelection",
-    async (request, reply) => {
-      const actor = getAdminSession(request).user.id;
-      try {
-        const jobId = await jobRunner.enqueueMaintenance(
-          "release.clear",
-          request.body,
-          actor,
-          parseDirectOpsIdempotency(request.headers["idempotency-key"]),
-        );
-        await writeAuditLog({
-          actorId: actor,
-          action: "release.clear",
-          targetId: request.body.expectedReleaseId,
-          details: { jobId },
-          request,
-        });
-        return reply.code(202).send({ ok: true, jobId });
-      } catch (error) {
-        if (error instanceof MaintenanceRequestConflict)
-          return reply.code(409).send({ error: "Mutation key belongs to another request" });
-        return reply.code(503).send({
-          error:
-            "Release pin clearing is unavailable; inspect Activity before retrying the same request",
-        });
-      }
-    },
+    async (_request, reply) =>
+      reply.code(409).send({
+        error:
+          "Only a source checkout can clear release pins. Run pnpm openmapx compose release --clear from the checkout.",
+      }),
     { preHandler: limit.preHandler() },
   );
 }
