@@ -348,7 +348,13 @@ nothing while monitoring is paused, an update is open, or an update, converge,
 revert or scheduled backup is queued or running. Each restart needs three
 fresh unhealthy readings. Before dispatch, the job checks the setting, pauses
 and leases again and requires a fresh inspection showing the same running,
-unhealthy container. If it cannot confirm eligibility, it skips the restart.
+unhealthy container. If it cannot confirm eligibility, Activity records
+`skipped: true` in the job result. The notice reports that a restart was queued.
+
+After an interruption the API only looks up an existing watchdog request.
+It follows a restart the agent admitted. If inspection ended before reservation,
+or the agent confirms the key was never admitted after the deadline and grace
+period, the job ends as interrupted. A later sweep decides whether to try again.
 
 The watchdog allows three restart attempts per service in 60 minutes. An
 attempt refused as busy by the agent does not count. Other failures count,

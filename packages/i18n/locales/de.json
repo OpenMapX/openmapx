@@ -5914,7 +5914,7 @@
       "service-stopped": "Dienst {serviceId} ist gestoppt",
       "service-unverified": "OpenMapX kann den Container von {serviceId} nicht überprüfen",
       "service-crash-loop": "Dienst {serviceId} startet immer wieder neu",
-      "service-watchdog-restarted": "Der Watchdog hat {serviceId} neu gestartet",
+      "service-watchdog-restarted": "Der Watchdog hat einen Neustart für {serviceId} eingereiht",
       "service-watchdog-exhausted": "Der Watchdog hat es aufgegeben, {serviceId} neu zu starten",
       "storage-low": "Wenig Speicherplatz ({filesystems})",
       "job-failed": "{typeLabel} ist fehlgeschlagen",

@@ -464,7 +464,7 @@ describe("the watchdog in the sweep", () => {
       source: "operations",
       clearance: "acknowledge",
       occurrenceRef: "job-0",
-      title: "The watchdog restarted photon",
+      title: "The watchdog queued a restart for photon",
     });
     expect(s.store.observations.get("service-unhealthy:photon")).toMatchObject({
       badCount: 0,

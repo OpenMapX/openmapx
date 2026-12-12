@@ -123,7 +123,11 @@ describe("admin service authority split", () => {
 
     watchdogRestartStillWanted.mockResolvedValue(false);
     const skipped = watchdogJob();
-    await serviceRestart("photon", skipped);
+    await expect(serviceRestart("photon", skipped)).resolves.toEqual({
+      service: "photon",
+      action: "restart",
+      skipped: true,
+    });
     expect(watchdogRestartStillWanted).toHaveBeenCalledWith("photon", skipped);
     expect(executeAdminJobOperation).not.toHaveBeenCalled();
     expect(skipped.log).toHaveBeenCalledWith(
@@ -131,7 +135,10 @@ describe("admin service authority split", () => {
     );
 
     watchdogRestartStillWanted.mockResolvedValue(true);
-    await serviceRestart("photon", watchdogJob());
+    await expect(serviceRestart("photon", watchdogJob())).resolves.toEqual({
+      service: "photon",
+      action: "restart",
+    });
     expect(executeAdminJobOperation).toHaveBeenCalledTimes(1);
 
     watchdogRestartStillWanted.mockClear();

@@ -287,7 +287,7 @@ interface RunningJob {
   outcome: { state: "pending" | "resolved" | "rejected"; error?: unknown };
 }
 
-function startJob(action: (service: string, ctx: JobContext) => Promise<void>): RunningJob {
+function startJob(action: (service: string, ctx: JobContext) => Promise<unknown>): RunningJob {
   const controller = new AbortController();
   const log = vi.fn().mockResolvedValue(undefined);
   const ctx: JobContext = {

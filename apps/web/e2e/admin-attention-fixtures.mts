@@ -86,7 +86,7 @@ const operations = () => [
   item({
     key: "service-watchdog-restarted:photon",
     severity: "info",
-    title: "The watchdog restarted photon",
+    title: "The watchdog queued a restart for photon",
     detail: null,
     action: {
       label: "Open job",
