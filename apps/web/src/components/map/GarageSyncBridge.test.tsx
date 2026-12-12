@@ -141,6 +141,9 @@ describe("GarageSyncBridge", () => {
     await waitFor(() => expect(storage.map.get("openmapx:garage:vehicles")).toBeUndefined());
     expect(storage.map.get("openmapx:garage:imported-for")).toContain("user-1");
 
+    for (const [, init] of vi.mocked(fetch).mock.calls) {
+      expect(new Headers(init?.headers).get("x-openmapx-expected-user")).toBe("user-1");
+    }
     view.rerender(<GarageSyncBridge />);
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
   });
@@ -342,4 +345,17 @@ it("stops sync on a malformed creation receipt without clearing local data", asy
   expect(put).not.toHaveBeenCalled();
   expect(storage.map.get("openmapx:garage:vehicles")).toBeTruthy();
   expect(storage.map.get("openmapx:garage:imported-for")).toBeUndefined();
+});
+
+it("retries an empty garage marker after a refused write on mount", () => {
+  storage.map.clear();
+  session.value = { user: { id: "a" } };
+  const write = vi.spyOn(storage, "setString").mockImplementationOnce(() => {
+    throw new DOMException("full", "QuotaExceededError");
+  });
+  render(<GarageSyncBridge />, { wrapper }).unmount();
+  expect(storage.map.size).toBe(0);
+  render(<GarageSyncBridge />, { wrapper });
+  expect(write).toHaveBeenCalledTimes(2);
+  expect(fetch).not.toHaveBeenCalled();
 });

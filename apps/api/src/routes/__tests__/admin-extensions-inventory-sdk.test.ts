@@ -352,16 +352,20 @@ describe("authoritative inventory through real store, route and generated SDK", 
       expect(ports.fetch).not.toHaveBeenCalled();
     },
   );
-  it("does not treat malformed response output as optional enrichment failure", async () => {
+  it.each([42, null, ["2.0.0"]])("ignores malformed cached version %j", async (version) => {
     ports.values.set(
       catalogKey,
       JSON.stringify({
-        entries: [{ id: installed.id, name: "Catalog", version: 42 }],
+        entries: [{ id: installed.id, name: "Catalog", version }],
         killSwitch: { removed: [], critical: [] },
         sourcesKey: defaultSourcesKey,
         defaultSourceRead: "latest",
       }),
     );
+    await expectInventory(null, null);
+  });
+  it("does not treat malformed local response output as optional enrichment failure", async () => {
+    ports.from.mockResolvedValueOnce([{ ...installed, installedVersion: 42 }]);
     expect(await sdk.listAdminInstalledExtensions(options)).toMatchObject({ status: 500 });
   });
 });

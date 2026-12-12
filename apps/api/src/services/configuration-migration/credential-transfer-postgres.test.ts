@@ -99,7 +99,14 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
           kind: stage.kind,
         }),
       ).rejects.toThrow();
-      await state.fixture.db.transaction((tx) => consumeMigrationStage(next, randomUUID(), tx));
+      const jobId = randomUUID();
+      await state.fixture.db.insert(adminJob).values({
+        id: jobId,
+        type: "credential.import",
+        status: "running",
+        createdByUserId: "migration-admin",
+      });
+      await state.fixture.db.transaction((tx) => consumeMigrationStage(next, jobId, tx));
       await expect(
         readMigrationStage({
           actorId: next.actorId,
@@ -115,9 +122,16 @@ describe.skipIf(process.env.OPENMAPX_RUN_DATABASE_TESTS !== "1")(
         kind: "migration",
         value: { settings: { "legal.hosting.locations": "synthetic" } },
       });
+      const jobId = randomUUID();
+      await state.fixture.db.insert(adminJob).values({
+        id: jobId,
+        type: "configuration.migration.apply",
+        status: "running",
+        createdByUserId: "migration-admin",
+      });
       await expect(
         state.fixture.db.transaction(async (tx) => {
-          await consumeMigrationStage(stage, randomUUID(), tx);
+          await consumeMigrationStage(stage, jobId, tx);
           throw Error("synthetic transaction failure");
         }),
       ).rejects.toThrow("synthetic transaction failure");

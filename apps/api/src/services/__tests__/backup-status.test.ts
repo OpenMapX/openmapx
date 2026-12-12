@@ -171,6 +171,7 @@ interface EntrySketch {
   scope?: string;
   createdAt?: string;
   totalBytes: number;
+  foreign?: boolean;
   corrupt?: boolean;
   restorable?: boolean;
 }
@@ -188,6 +189,7 @@ function entryOf(sketch: EntrySketch) {
     };
   return {
     backupId: sketch.backupId,
+    foreign: sketch.foreign,
     createdAt: sketch.createdAt ?? T1,
     expiresAt: "2027-01-08T04:00:00.000Z",
     release: null,
@@ -253,6 +255,19 @@ describe("the backup summary and status", () => {
     jobReads.readStaleFallbackSince.mockResolvedValue(null);
     jobReads.readRecentScheduledRuns.mockResolvedValue([]);
     jobReads.readActiveVerification.mockResolvedValue(null);
+  });
+
+  it("counts foreign storage without reporting it as a local success", async () => {
+    inventory([
+      { backupId: "import", foreign: true, createdAt: T2, totalBytes: 200 },
+      { backupId: "local", createdAt: T1, totalBytes: 100 },
+    ]);
+    await expect(readBackupSummary()).resolves.toMatchObject({
+      lastSucceededAt: T1,
+      newestInstanceBytes: 100,
+      count: 2,
+      totalBytes: 300,
+    });
   });
 
   it("summarises the inventory and the next slot", async () => {

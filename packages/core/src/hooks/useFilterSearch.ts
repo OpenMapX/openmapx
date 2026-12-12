@@ -1,11 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiClient } from "../api/client";
 import { API_ENDPOINTS } from "../api/endpoints";
-import { apiQueryRequestOptions, MAP_QUERY_POLICY } from "../api/queryPolicy";
+import { MAP_QUERY_POLICY } from "../api/queryPolicy";
 import { normalizeFilter, type OverpassFilter, type TagPredicate } from "../places/overpassFilter";
 import type { CategorySearchResponse } from "../types/category";
 import type { BoundingBox } from "../types/geometry";
-import { isAreaTooLarge } from "./useCategorySearch";
+import { categorySearchPolicy, poiRefreshInterval } from "./useCategorySearch";
 
 /**
  * Key, request and retry rule of one chain/filter search over one box, shared
@@ -25,10 +25,10 @@ export function filterSearchQueryOptions(filter: OverpassFilter, bbox: BoundingB
           east: bbox.east,
           ...(lang && { lang }),
         },
-        apiQueryRequestOptions(signal, MAP_QUERY_POLICY),
+        categorySearchPolicy.request(signal),
       ),
     gcTime: MAP_QUERY_POLICY.gcTime,
-    retry: (failureCount: number, error: unknown) => failureCount < 2 && !isAreaTooLarge(error),
+    retry: categorySearchPolicy.retry,
   };
 }
 
@@ -40,6 +40,7 @@ export function useFilterSearch(
   filter: OverpassFilter | null,
   bbox: BoundingBox | null,
   lang?: string,
+  surface: "explore" | "background" = "background",
 ) {
   return useQuery({
     ...filterSearchQueryOptions(filter ?? NO_FILTER, bbox ?? DISABLED_BBOX, lang),
@@ -51,6 +52,7 @@ export function useFilterSearch(
     ],
     enabled: filter !== null && filter.selectors.length > 0 && bbox !== null,
     staleTime: 30_000,
-    refetchInterval: 60_000,
+    // Background consumers such as navigation have no smaller-area action.
+    refetchInterval: surface === "explore" ? poiRefreshInterval : 60_000,
   });
 }

@@ -33,7 +33,12 @@ export function useFilteredCategoryResults() {
     isError: categoryIsError,
     error: categoryError,
     refetch: refetchCategory,
-  } = useCategorySearch(isAdHoc || isTransitCategory ? null : activeCategory, searchBbox);
+  } = useCategorySearch(
+    isAdHoc || isTransitCategory ? null : activeCategory,
+    searchBbox,
+    undefined,
+    "explore",
+  );
 
   const {
     data: filterResponse,
@@ -41,7 +46,7 @@ export function useFilteredCategoryResults() {
     isError: filterIsError,
     error: filterError,
     refetch: refetchFilter,
-  } = useFilterSearch(isAdHoc ? adHocFilter : null, searchBbox);
+  } = useFilterSearch(isAdHoc ? adHocFilter : null, searchBbox, undefined, "explore");
 
   const openingHoursFilter = useOpeningHoursStore((s) => s.openingHoursFilter);
   const openAtDay = useOpeningHoursStore((s) => s.openAtDay);

@@ -1156,6 +1156,84 @@ describe("ops-agent trusted configuration runtime", () => {
     );
   });
 
+  it.each([null, 18, 19])("re-enables a retained volume with candidate major %s", async (major) => {
+    const paths = fixture();
+    const alpha = service("alpha");
+    alpha.manifest.volumes = [{ name: "data", mountAt: "/data" }];
+    await services.commitConfigurationGeneration({
+      infraDir: paths.infraDir,
+      services: [alpha],
+      input: { ...payload({ serviceConfigs: [], integrationConfigs: [] }), selectedRoots: [] },
+    });
+    let present = major === 19;
+    const runtime = createUnavailableRuntime();
+    const execFile = vi.fn(async (_file: string, args: readonly string[]) => {
+      if (args[0] === "volume") return { stdout: "openmapx_data", stderr: "" };
+      if (args[1] === "pull") present = true;
+      if (args[1] === "inspect" && !present) throw Error("No such image");
+      if (args.includes("{{json .Config.Env}}"))
+        return { stdout: JSON.stringify(major ? ["PG_MAJOR=" + major] : []), stderr: "" };
+      return { stdout: args[0] === "run" ? "18" : "", stderr: "" };
+    });
+    installTrustedConfigurationRuntime(runtime, {
+      services: [alpha],
+      integrationSchemas: new Map(),
+      infraDir: paths.infraDir,
+      env: {},
+      execFile,
+    });
+    const operation = {
+      ...(await configurationSource(runtime, paths.infraDir)),
+      expectedCurrentRevisionId: services.currentConfigurationGeneration(paths.infraDir),
+      kind: "stack.render" as const,
+      revisionId: `cfg1_${"r".repeat(43)}`,
+      payloadDigest: "d".repeat(64),
+    };
+    const emitLog = vi.fn();
+    const result = await dispatchOpsOperation(runtime, operation, {
+      execution: testExecution(),
+      signal: new AbortController().signal,
+      emitLog,
+      claim: claim(operation, payload({ serviceConfigs: [], integrationConfigs: [] })),
+    });
+    expect(
+      emitLog.mock.calls.filter(([, line]) => line.includes("Pulling example/alpha:1")),
+    ).toHaveLength(major === 19 ? 0 : 1);
+    if (major !== 19) {
+      expect(result).toMatchObject({ outcome: "committed" });
+      expect(execFile.mock.calls.map(([, args]) => args)).toContainEqual([
+        "image",
+        "pull",
+        "example/alpha:1",
+      ]);
+      expect(execFile.mock.calls.some(([, args]) => args[0] === "run")).toBe(major === 18);
+      return;
+    }
+    expect(result).toMatchObject({ outcome: "not_committed" });
+    const refused = operation.revisionId;
+    const inspect = {
+      kind: "configuration.failure.inspect" as const,
+      attemptedRevisionId: refused,
+    };
+    await expect(
+      dispatchOpsOperation(runtime, inspect, {
+        execution: testExecution(),
+        signal: new AbortController().signal,
+        emitLog: vi.fn(),
+        claim: {
+          fingerprint: opsOperationFingerprint(inspect),
+          operation: inspect,
+          source: "registry",
+          capability: { revisionId: refused, values: {} },
+        },
+      }),
+    ).resolves.toEqual({
+      attemptedRevisionId: refused,
+      problem: expect.stringMatching(/alpha.*18.*19.*Back up and migrate/),
+      missingSettings: null,
+    });
+  });
+
   it("holds a PostgreSQL service at the current generation's image while its volume holds only the previous major", async () => {
     const paths = fixture();
     select(paths.infraDir, ["postgis"]);

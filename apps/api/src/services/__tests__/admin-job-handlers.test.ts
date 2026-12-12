@@ -45,13 +45,18 @@ const inventory = vi.hoisted(() => ({
   backups: [] as Array<{
     backupId: string;
     scope?: string;
+    foreign?: boolean;
+    incompatibleKeys?: boolean;
+    checks?: { integrity: { ok: boolean } };
     corrupt?: boolean;
     corruptReason?: string;
   }>,
   read: vi.fn(),
   invalidate: vi.fn(),
 }));
+vi.mock("../release-status", () => ({ readReleaseStatus: async () => ({ open: false }) }));
 vi.mock("../backup-status", () => ({
+  readBackupSettings: async () => ({ keepLocal: 1 }),
   readBackupInventory: (...args: unknown[]) => {
     inventory.read(...args);
     return Promise.resolve({ backups: inventory.backups, instanceId: INSTANCE });
@@ -123,6 +128,15 @@ function agentCalls(kind: string) {
   return runAdminOperationMock.mock.calls
     .map((call) => call[1] as { kind: string })
     .filter((operation) => operation.kind === kind);
+}
+
+function retentionEntries(name: string, ok = true) {
+  return [name, "new"].map((backupId, i) => ({
+    backupId,
+    createdAt: `2026-12-0${i + 1}T00:00:00Z`,
+    labels: { "openmapx.purpose": "scheduled" },
+    checks: { integrity: { ok: i === 0 || ok } },
+  }));
 }
 
 describe("admin job handlers", () => {
@@ -207,7 +221,17 @@ describe("admin job handlers", () => {
       expect(agentCalls("backup.create")).toEqual([]);
     });
 
+    it("rechecks a queued retention delete when the replacement failed verification", async () => {
+      runAdminOperationMock.mockClear();
+      inventory.backups = retentionEntries("good", false);
+      await handleBackupOperationJob(
+        backupCtx({ operation: "delete", name: "good", reason: "retention" }),
+      );
+      expect(agentCalls("backup.delete")).toEqual([]);
+    });
+
     it("deletes for retention and says so in the result", async () => {
+      inventory.backups = retentionEntries("2026-12-01T04-23-00Z");
       runAdminOperationMock.mockClear();
       await expect(
         handleBackupOperationJob(
@@ -351,6 +375,7 @@ describe("admin job handlers", () => {
     it("keeps the target's copies when count retention deletes a local backup", async () => {
       beforeEachCase();
       stored(`${INSTANCE}.b1.omxbackup.json`);
+      inventory.backups = retentionEntries("b1");
       await handleBackupOperationJob(
         backupCtx({ operation: "delete", name: "b1", reason: "retention" }),
       );
@@ -474,6 +499,9 @@ describe("admin job handlers", () => {
       [{ corrupt: true, corruptReason: "missing_manifest" }, "missing_manifest"],
       [{ corrupt: true, corruptReason: "missing_file", scope: "instance" }, "missing_file"],
       [{ scope: "services" }, "scope services"],
+      [{ scope: "instance", foreign: true }, "another instance"],
+      [{ scope: "instance", incompatibleKeys: true }, "incompatible keys"],
+      [{ scope: "instance", checks: { integrity: { ok: false } } }, "failed integrity check"],
     ])(
       "fails when an entry that is not a usable instance backup holds the slot's name: %o",
       async (entry, reason) => {
@@ -506,6 +534,33 @@ describe("admin job handlers", () => {
   });
 
   describe("backup verification", () => {
+    const restorePayload = {
+      name: "nightly",
+      level: "restore",
+      manifestWithoutExpirySha256: "a".repeat(64),
+    };
+
+    it("binds the test to the selected manifest and excludes a replacement from failures", async () => {
+      const ctx = backupCtx(restorePayload);
+      runAdminOperationMock.mockResolvedValueOnce({
+        integrity: null,
+        restoreTestCancelled: "replacement",
+      });
+      const failure = await handleBackupVerifyJob(ctx).catch((error: Error) => error);
+      expect(runAdminOperationMock).toHaveBeenCalledWith(
+        ctx,
+        {
+          kind: "backup.verify",
+          backupId: "nightly",
+          level: "restore",
+          manifestWithoutExpirySha256: "a".repeat(64),
+        },
+        "admin-job.backup.verify",
+      );
+      expect(failure).toBeInstanceOf(AdminJobFailure);
+      expect(interruptedJobError((failure as Error).message)).toBe(true);
+    });
+
     it("asks the agent to verify the named backup at the given level", async () => {
       runAdminOperationMock.mockClear();
       runAdminOperationMock.mockResolvedValueOnce({
@@ -543,9 +598,9 @@ describe("admin job handlers", () => {
       "ends a verification an update cancelled %s as interrupted by update, which no failure count includes",
       async (_when, integrity) => {
         runAdminOperationMock.mockResolvedValueOnce({ integrity, restoreTestCancelled: "update" });
-        const failure = (await handleBackupVerifyJob(
-          backupCtx({ name: "nightly", level: "restore" }),
-        ).catch((error: unknown) => error)) as InstanceType<typeof AdminJobFailure>;
+        const failure = (await handleBackupVerifyJob(backupCtx(restorePayload)).catch(
+          (error: unknown) => error,
+        )) as InstanceType<typeof AdminJobFailure>;
         expect(failure).toBeInstanceOf(AdminJobFailure);
         expect(failure.message).toBe("interrupted by update");
         expect(failure.result).toEqual({
@@ -571,9 +626,7 @@ describe("admin job handlers", () => {
       "fails a verification cancelled %s, never reporting it as passed",
       async (_when, integrity, reason, cause) => {
         runAdminOperationMock.mockResolvedValueOnce({ integrity, restoreTestCancelled: reason });
-        await expect(
-          handleBackupVerifyJob(backupCtx({ name: "nightly", level: "restore" })),
-        ).rejects.toMatchObject({
+        await expect(handleBackupVerifyJob(backupCtx(restorePayload))).rejects.toMatchObject({
           message: `The verification of backup nightly was cancelled by ${cause}`,
           result: {
             backupId: "nightly",
@@ -589,9 +642,9 @@ describe("admin job handlers", () => {
       interruption.now = "update";
       try {
         runAdminOperationMock.mockRejectedValueOnce(new Error("The operations agent is busy"));
-        await expect(
-          handleBackupVerifyJob(backupCtx({ name: "nightly", level: "restore" })),
-        ).rejects.toThrow(/^interrupted by update$/);
+        await expect(handleBackupVerifyJob(backupCtx(restorePayload))).rejects.toThrow(
+          /^interrupted by update$/,
+        );
         // An integrity check is not cut short by an update's prepare; its failure is its own.
         runAdminOperationMock.mockRejectedValueOnce(new Error("The operations agent is busy"));
         await expect(
@@ -608,9 +661,9 @@ describe("admin job handlers", () => {
         interruption.now = active;
         try {
           runAdminOperationMock.mockRejectedValueOnce(new Error("Backup not found: nightly"));
-          await expect(
-            handleBackupVerifyJob(backupCtx({ name: "nightly", level: "restore" })),
-          ).rejects.toThrow("Backup not found: nightly");
+          await expect(handleBackupVerifyJob(backupCtx(restorePayload))).rejects.toThrow(
+            "Backup not found: nightly",
+          );
         } finally {
           interruption.now = null;
         }
@@ -623,16 +676,14 @@ describe("admin job handlers", () => {
         const { JobObservationPending } = await import("../admin-job-failure");
         const pending = new JobObservationPending("transport");
         runAdminOperationMock.mockRejectedValueOnce(pending);
-        await expect(
-          handleBackupVerifyJob(backupCtx({ name: "nightly", level: "restore" })),
-        ).rejects.toBe(pending);
+        await expect(handleBackupVerifyJob(backupCtx(restorePayload))).rejects.toBe(pending);
         const controller = new AbortController();
         controller.abort();
         const aborted = new Error("cancelled");
         runAdminOperationMock.mockRejectedValueOnce(aborted);
         await expect(
           handleBackupVerifyJob({
-            ...backupCtx({ name: "nightly", level: "restore" }),
+            ...backupCtx(restorePayload),
             signal: controller.signal,
           }),
         ).rejects.toBe(aborted);

@@ -155,6 +155,8 @@ export const adminServiceBackupSchema = z.strictObject({
     })
     .optional(),
   /** Whether this release can restore the whole backup. */
+  foreign: z.boolean().optional(),
+  incompatibleKeys: z.boolean().optional(),
   restorable: z.boolean().optional(),
   /** The extensions an instance backup recorded. */
   extensions: z.array(z.strictObject({ id: z.string(), version: z.string() })).optional(),

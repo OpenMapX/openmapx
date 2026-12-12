@@ -64,6 +64,7 @@ interface ConflationLinkRow {
 async function buildConflationLinkMap(
   ctx: HostIntegrationContext,
   osmResults: PoiSearchResult[],
+  signal?: AbortSignal,
 ): Promise<Map<string, string> | undefined> {
   if (!ctx.db) return undefined;
 
@@ -90,7 +91,9 @@ async function buildConflationLinkMap(
         WHERE (osm_type, osm_id) IN (${parsed.map((_, i) => `($${i * 2 + 1},$${i * 2 + 2})`).join(",")})
           AND ${currentOvertureSnapshot("link", parsed.length * 2 + 1)}`,
       [...parsed.flatMap((p) => [p.type, p.id]), OVERTURE_PLACES_SCHEMA_VERSION],
+      { signal },
     );
+    signal?.throwIfAborted();
     if (!Array.isArray(rows) || rows.length === 0) return undefined;
     const map = new Map<string, string>();
     for (const row of rows) {
@@ -98,6 +101,7 @@ async function buildConflationLinkMap(
     }
     return map.size > 0 ? map : undefined;
   } catch {
+    signal?.throwIfAborted();
     return undefined;
   }
 }
@@ -132,14 +136,22 @@ interface ProviderRun {
 const EMPTY_RUN: ProviderRun = { results: [], partial: false, truncated: false };
 const FAILED_RUN: ProviderRun = { results: [], partial: true, truncated: false };
 
+interface SearchOptions {
+  lang?: string;
+  signal?: AbortSignal;
+}
+
 async function runWithShrink(
   fn: (bbox: BoundingBox) => Promise<PoiSearchReturn>,
   bbox: BoundingBox,
+  signal?: AbortSignal,
 ): Promise<ProviderRun> {
   let currentBbox = bbox;
   for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
     try {
       const outcome = toPoiSearchOutcome(await fn(currentBbox));
+      signal?.throwIfAborted();
       return {
         results: outcome.results,
         partial: attempt > 0,
@@ -198,7 +210,7 @@ export function createPoiSearchOrchestrator(ctx: HostIntegrationContext) {
   async function search(
     category: unknown,
     bbox: BoundingBox,
-    options?: { lang?: string },
+    { lang, signal }: SearchOptions = {},
   ): Promise<PoiSearchResponse> {
     if (typeof category !== "string" || category.length === 0) {
       throw httpError(400, "Missing or invalid category");
@@ -228,9 +240,9 @@ export function createPoiSearchOrchestrator(ctx: HostIntegrationContext) {
     if (matching.length === 1 && onlyProvider) {
       const provider = onlyProvider;
       const run = await runWithShrink(
-        (currentBbox) =>
-          provider.search(lookupCategory, currentBbox, { lang: options?.lang, osmTags }),
+        (currentBbox) => provider.search(lookupCategory, currentBbox, { lang, signal, osmTags }),
         bbox,
+        signal,
       );
       return finalize(run, bbox);
     }
@@ -248,11 +260,14 @@ export function createPoiSearchOrchestrator(ctx: HostIntegrationContext) {
       ? runWithShrink(
           (currentBbox) =>
             baseProvider.search(lookupCategory, currentBbox, {
-              lang: options?.lang,
+              lang,
+              signal,
               osmTags,
             }),
           bbox,
+          signal,
         ).catch((err: unknown) => {
+          signal?.throwIfAborted();
           if (err instanceof OverpassTimeoutError) throw err;
           return FAILED_RUN;
         })
@@ -262,8 +277,9 @@ export function createPoiSearchOrchestrator(ctx: HostIntegrationContext) {
     const augmentPromise = Promise.all(
       augmentProviders.map((p) =>
         runWithShrink(
-          (currentBbox) => p.search(lookupCategory, currentBbox, { lang: options?.lang, osmTags }),
+          (currentBbox) => p.search(lookupCategory, currentBbox, { lang, signal, osmTags }),
           bbox,
+          signal,
         ).catch(() => FAILED_RUN),
       ),
     );
@@ -271,10 +287,11 @@ export function createPoiSearchOrchestrator(ctx: HostIntegrationContext) {
     const [base, augmentSettled] = await Promise.all([
       basePromise.then(async (baseResult) => ({
         baseResult,
-        linkMap: await buildConflationLinkMap(ctx, baseResult.results),
+        linkMap: await buildConflationLinkMap(ctx, baseResult.results, signal),
       })),
       augmentPromise,
     ]);
+    signal?.throwIfAborted();
     const { baseResult, linkMap } = base;
     const osmResults = baseResult.results;
     const augmentResults = augmentSettled.flatMap((s) => s.results);
@@ -298,7 +315,7 @@ export function createPoiSearchOrchestrator(ctx: HostIntegrationContext) {
   async function searchText(
     query: unknown,
     bbox: BoundingBox,
-    options?: { lang?: string },
+    { lang, signal }: SearchOptions = {},
   ): Promise<PoiSearchResponse> {
     if (typeof query !== "string" || query.trim().length === 0) {
       throw httpError(400, "Missing or empty query");
@@ -310,8 +327,9 @@ export function createPoiSearchOrchestrator(ctx: HostIntegrationContext) {
     }
 
     const run = await runWithShrink(
-      (currentBbox) => searchTextFn.call(provider, query, currentBbox, { lang: options?.lang }),
+      (currentBbox) => searchTextFn.call(provider, query, currentBbox, { lang, signal }),
       bbox,
+      signal,
     );
     return finalize(run, bbox);
   }
@@ -320,7 +338,7 @@ export function createPoiSearchOrchestrator(ctx: HostIntegrationContext) {
     category: unknown,
     attributes: Record<string, string>,
     bbox: BoundingBox,
-    options?: { lang?: string },
+    { lang, signal }: SearchOptions = {},
   ): Promise<PoiSearchResponse> {
     if (typeof category !== "string" || category.length === 0) {
       throw Object.assign(new Error("Missing or invalid category"), { statusCode: 400 });
@@ -337,10 +355,9 @@ export function createPoiSearchOrchestrator(ctx: HostIntegrationContext) {
 
     const run = await runWithShrink(
       (currentBbox) =>
-        searchFilteredFn.call(provider, category, attributes, currentBbox, {
-          lang: options?.lang,
-        }),
+        searchFilteredFn.call(provider, category, attributes, currentBbox, { lang, signal }),
       bbox,
+      signal,
     );
     return finalize(run, bbox);
   }
@@ -348,7 +365,7 @@ export function createPoiSearchOrchestrator(ctx: HostIntegrationContext) {
   async function searchByFilter(
     filter: OverpassFilter,
     bbox: BoundingBox,
-    options?: { lang?: string },
+    { lang, signal }: SearchOptions = {},
   ): Promise<PoiSearchResponse & { relaxed: TagPredicate[] }> {
     const provider = getProviders().find((p) => typeof p.searchByFilter === "function");
     const searchByFilterFn = provider?.searchByFilter;
@@ -358,8 +375,9 @@ export function createPoiSearchOrchestrator(ctx: HostIntegrationContext) {
 
     const runFilter = (f: OverpassFilter) =>
       runWithShrink(
-        (currentBbox) => searchByFilterFn.call(provider, f, currentBbox, { lang: options?.lang }),
+        (currentBbox) => searchByFilterFn.call(provider, f, currentBbox, { lang, signal }),
         bbox,
+        signal,
       );
 
     const full = await runFilter(filter);

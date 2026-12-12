@@ -204,6 +204,7 @@ function writeBackup(
   });
   const manifest: BackupManifest = {
     formatVersion: 1,
+    instanceId: "4c1f3a52-8d0e-4b7a-9e21-6f5d8c3b2a10",
     name: backupId,
     createdAt,
     expiresAt: coreServices.backupRetentionExpiry(createdAt, 30),

@@ -48,6 +48,10 @@ it("retains full and empty receipts through the actual events HTTP serializer an
         return JSON.parse(value);
       },
     },
+    getRoadConditionsPolicySnapshot: async () => ({
+      revision: "policy-a",
+      disallowedSourceIds: [],
+    }),
     getProviderOrder: () => [],
     getIntegrationsByDomain: () => [
       {
@@ -92,7 +96,7 @@ it("retains full and empty receipts through the actual events HTTP serializer an
     expect(retained.statusCode).toBe(200);
     expect(retained.json().features[0].properties.contributors).toEqual(expected);
     expect(acquisitions).toBe(1);
-    expect([...cached.keys()][0]).toContain("situations-contributors-v3:");
+    expect([...cached.keys()][0]).toContain("situations-contributors-v4:policy-a:");
   } finally {
     await app.close();
     resetIntegrationRoutes();

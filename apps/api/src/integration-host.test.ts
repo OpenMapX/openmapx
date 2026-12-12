@@ -2732,6 +2732,39 @@ describe("initIntegrations — loader", () => {
         expect(getDisabledExtensionMocks().disabledExtensionIntegrationIds).not.toHaveBeenCalled();
       });
 
+      it("holds competing reloads until the enabled owner is committed", async () => {
+        writeInstalled("demo", recording("updated integration"));
+        let enabled = false;
+        setDisabledExtensionResolver(
+          async (activating?: string) =>
+            new Set(enabled || activating === "bundle" ? [] : ["demo"]),
+        );
+        await initIntegrations(makeApp(), [installed()]);
+        const update = reloadIntegrations(undefined, "bundle", async () => {
+          expect(getIntegration("demo")?.loadState).toBe("loaded");
+          await new Promise((resolve) => setImmediate(resolve));
+          enabled = true;
+        });
+        await Promise.all([update, reloadIntegrations()]);
+        expect(getIntegration("demo")?.loadState).toBe("loaded");
+      });
+
+      it("activates only the updating owner and restores the disabled state on rollback", async () => {
+        writeInstalled("demo", recording("updated integration"));
+        writeInstalled("off", recording("another disabled owner"));
+        setDisabledExtensionResolver(
+          async (activating?: string) =>
+            new Set(activating === "bundle" ? ["off"] : ["demo", "off"]),
+        );
+        await initIntegrations(makeApp(), [installed()]);
+        expect(getIntegration("demo")?.loadState).toBe("disabled");
+        await reloadIntegrations(undefined, "bundle");
+        expect(getIntegration("demo")?.loadState).toBe("loaded");
+        expect(getIntegration("off")?.loadState).toBe("disabled");
+        await reloadIntegrations();
+        expect(getIntegration("demo")?.loadState).toBe("disabled");
+      });
+
       it("loads an integration again once its extension is enabled and the host reloads", async () => {
         writeInstalled(
           "demo",

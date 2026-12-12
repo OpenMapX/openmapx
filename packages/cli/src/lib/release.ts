@@ -163,6 +163,15 @@ export function touchesReleasePinnedServices(serviceIds: readonly string[]): boo
   return serviceIds.some((id) => (RELEASE_PINNED_SERVICE_IDS as readonly string[]).includes(id));
 }
 
+/** Clearing a pin does not turn an installed database into a clean bootstrap. */
+function assertRecoverySelection(infraDir: string, manifest: ReleaseManifest): void {
+  const required = coreServices.readRecoveryRelease(infraDir);
+  if (required && required.manifestDigest !== coreServices.releaseManifestDigest(manifest))
+    throw Error(
+      `Restore the retained release ${required.release} first (manifest ${required.manifestDigest}). Use openmapx update apply or openmapx control rollback to change releases.`,
+    );
+}
+
 /**
  * The release a start renders: the applied generation's pins, else, at
  * bootstrap, the release the configured selection resolves to now. Null under
@@ -183,6 +192,7 @@ export async function releaseForStart(
   } catch (error) {
     throw new Error(unpinnedReleaseWarning((error as Error).message));
   }
+  assertRecoverySelection(infraDir, candidate.manifest);
   await assertCoordinatorSelection(candidate.manifest, opts.docker ?? defaultDocker);
   coreServices.cacheReleaseManifest(infraDir, candidate.manifest, {
     ociDigest: candidate.ociDigest,
@@ -203,7 +213,8 @@ export function unpinnedReleaseWarning(reason: string): string {
 /** What the applied generation pins, read locally without the registry. */
 export function releaseStatusLines(infraDir = repoPaths().infraDir): string[] {
   const applied = coreServices.readAppliedRelease(infraDir);
-  const disabled = appliedReleaseChannel(infraDir).kind === "disabled";
+  const selection = coreServices.readAppliedReleaseSelection(infraDir);
+  const disabled = selection.kind === "local";
   if (!applied)
     return [
       disabled
@@ -211,7 +222,7 @@ export function releaseStatusLines(infraDir = repoPaths().infraDir): string[] {
         : "The applied configuration pins no release. Run `openmapx compose release`.",
     ];
   return [
-    `Configured selection: ${process.env.OPENMAPX_RELEASE ?? "stable"}; the pins stay until a release is selected or cleared.`,
+    `Configured selection: ${disabled ? "local" : selection.selector}; the pins stay until a release is selected or cleared.`,
     ...(disabled ? ["Release resolution disabled; the applied pins still apply."] : []),
     `Pinned release: ${applied.manifest.release} (manifest ${applied.manifestDigest})`,
     ...coreServices.RELEASE_IMAGE_NAMES.map((name) => `${name}: ${applied.manifest.images[name]}`),
@@ -219,7 +230,7 @@ export function releaseStatusLines(infraDir = repoPaths().infraDir): string[] {
   ];
 }
 
-/** Resolves a release and reports how its pins differ from the applied ones; nothing is written. */
+/** Validates and caches a bootstrap or recovery selection without changing applied pins. */
 export async function selectRelease(
   opts: {
     resolve?: () => Promise<ReleaseManifest>;
@@ -234,6 +245,11 @@ export async function selectRelease(
   const { manifest, ociDigest } = opts.resolve
     ? { manifest: await opts.resolve(), ociDigest: null }
     : await resolveConfiguredCandidate(opts.docker ?? defaultDocker, infraDir);
+  if (applied && coreServices.releaseManifestDigest(manifest) !== applied.manifestDigest)
+    throw Error(
+      "The applied configuration pins a different release manifest. Use openmapx update apply or openmapx control rollback.",
+    );
+  if (!applied) assertRecoverySelection(infraDir, manifest);
   await assertCoordinatorSelection(manifest, opts.docker ?? defaultDocker);
   coreServices.cacheReleaseManifest(infraDir, manifest, {
     ociDigest,
@@ -256,6 +272,10 @@ export async function selectRelease(
 export async function assertReleaseClearable(
   opts: { docker?: ReleaseDockerRunner; infraDir?: string } = {},
 ): Promise<string | null> {
+  if (process.env.OPENMAPX_LAUNCHER_VERSION !== undefined)
+    throw Error(
+      "The launcher requires a pinned release. To use local images, run pnpm openmapx compose release --clear from a source checkout.",
+    );
   const applied = coreServices.readAppliedRelease(opts.infraDir ?? repoPaths().infraDir);
   if (!applied) return null;
   const current = await inspectCoordinator(opts.docker ?? defaultDocker);

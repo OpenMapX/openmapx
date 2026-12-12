@@ -19,6 +19,7 @@ import {
   REPORT_SERVICE_LOG_LINES,
   type ReportInput,
   servicesNeedingLogs,
+  trimDiagnosticsReport,
   type updateSummarySchema,
 } from "./report";
 
@@ -643,7 +644,30 @@ describe("diagnostics report", () => {
     );
     expect(report.omitted[0]).toMatch(/^logs\.services\.svc-0: shortened from 199 to \d+ lines/);
     expect(report.omitted).toHaveLength(200);
+    const smaller = trimDiagnosticsReport(report, Buffer.byteLength(JSON.stringify(report)) - 1);
+    expect(smaller.omitted.at(-1)).toBe(report.omitted.at(-1));
     expect(report.omitted.at(-1)).toMatch(/^omitted: \d+ more entries left out$/);
+  });
+
+  it("keeps the original API count and omission total across repeated trims", () => {
+    const report = buildDiagnosticsReport({
+      ...input(),
+      serviceLogs: {},
+      apiLogs: Array.from({ length: 4 }, () => ({
+        time: at,
+        level: "warn",
+        source: "jobs",
+        message: "x".repeat(300),
+      })),
+      omitted: Array.from({ length: 210 }, (_, i) => `note ${i}`),
+    });
+    const trim = (value: DiagnosticsReport) =>
+      trimDiagnosticsReport(value, Buffer.byteLength(JSON.stringify(value)) - 1);
+    const final = trim(trim(report));
+    expect(final.omitted.filter((note) => note.startsWith("logs.api: shortened"))).toEqual([
+      "logs.api: shortened from 4 to 1 entries to fit 2 MiB",
+    ]);
+    expect(final.omitted.at(-1)).toBe("omitted: 12 more entries left out");
   });
 
   it("chooses the services whose logs are included", () => {

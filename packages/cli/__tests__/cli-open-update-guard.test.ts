@@ -53,7 +53,7 @@ function write(name: string, value: unknown) {
 }
 
 /** An update from v1.0.1 to v1.0.2 whose apply attempt ended with `outcome`. */
-function update(outcome: ReleaseOutcome) {
+function update(outcome: ReleaseOutcome, backupId: string | null = "pre-update-0193") {
   const record: ReleaseUpdateRecord = {
     version: 1,
     updateId: U,
@@ -67,7 +67,7 @@ function update(outcome: ReleaseOutcome) {
       agentImageId: `sha256:${"3".repeat(64)}`,
     },
     to: candidateOf(releaseWith({}, "v1.0.2")),
-    backupId: "pre-update-0193",
+    backupId,
     createdAt: new Date().toISOString(),
   };
   write("update.json", record);
@@ -191,6 +191,13 @@ const admitted: [string, string[]][] = [
 ];
 
 describe("host commands while an update is open", () => {
+  it("only offers finish without a pre-update backup", async () => {
+    update("unknown", null);
+    const result = await guardedProgram()(["compose", "up"]);
+    expect(result.error).toContain("openmapx update finish");
+    expect(result.error).not.toContain("openmapx update revert");
+  });
+
   it.each(refused)(
     "refuses %s %s before it runs, naming the update and both ways out",
     async (...args) => {

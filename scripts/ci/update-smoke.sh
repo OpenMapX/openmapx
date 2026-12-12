@@ -62,8 +62,9 @@
 #                              engine-data-format:postgis is raised, and only
 #                              the guard's probe ever starts the new image
 #   real_previous_release      N is the published stable release from GHCR and
-#                              N+1 this checkout's build; skipped while
-#                              release-manifest:stable does not resolve
+#                              N+1 this checkout's build; skipped only while
+#                              UPDATE_SMOKE_PRELAUNCH=1 and the registry
+#                              reports release-manifest:stable as unknown
 #
 # Docker reaches a registry at 127.0.0.1 without a trusted certificate, and a
 # reference without a port matches the service manifests' image pattern, which
@@ -1042,7 +1043,8 @@ case_real_previous_release() {
   # Only a manifest the registry does not know is skipped; a rate limit, an
   # authentication or a network error fails the case.
   if ! inspect_error="$(docker manifest inspect "$stable" 2>&1 >/dev/null)"; then
-    if grep -qiE "manifest unknown|no such manifest|not found" <<<"$inspect_error"; then
+    if [[ "${UPDATE_SMOKE_PRELAUNCH:-}" == 1 &&
+      ( "$inspect_error" == "no such manifest: $stable" || "$inspect_error" == "manifest unknown" ) ]]; then
       echo "::notice title=update-smoke::Skipped the published-release case: $stable does not resolve yet"
       return 0
     fi
@@ -1272,8 +1274,7 @@ update_exit() {
   stop_registry_forwarder
   stop_loopback_registry
   docker rm --force "$registry_name" >/dev/null 2>&1 || true
-  (exit "$status")
-  on_exit
+  on_exit "$status"
 }
 
 update_main() {
@@ -1283,8 +1284,7 @@ update_main() {
     command -v "$tool" >/dev/null || fail "$tool is required"
   done
   docker info >/dev/null 2>&1 || fail "the Docker daemon is not reachable"
-  [[ ! -e "$env_file" ]] || fail "$env_file already exists; this check only runs on a fresh checkout"
-  [[ -z "$(project_containers)" ]] || fail "the compose project '$project' already has containers"
+  require_fresh_project
 
   work="$(mktemp -d)"
   trap update_exit EXIT

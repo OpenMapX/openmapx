@@ -11,6 +11,7 @@ export type ExtensionInstallSetting =
 export interface ExtensionInstallPayload extends Record<string, unknown> {
   manifest: coreServices.ExtensionManifest;
   sourceUrl?: string;
+  catalogUrl?: string;
   sourceTrust: "built-in" | "verified" | "community";
   actorId?: string;
   /** The fingerprint of the review the administrator confirmed. */
@@ -108,6 +109,12 @@ export function normalizeExtensionInstallPayload(
       typeof payload.sourceUrl === "string"
         ? coreServices.canonicalExtensionLocator(payload.sourceUrl)
         : undefined;
+    if (payload.catalogUrl !== undefined && typeof payload.catalogUrl !== "string")
+      throw new InvalidExtensionInstallPayloadError();
+    const catalogUrl =
+      payload.catalogUrl === undefined
+        ? undefined
+        : coreServices.canonicalExtensionLocator(payload.catalogUrl);
     const sourceTrust =
       payload.sourceTrust === "built-in" || payload.sourceTrust === "verified"
         ? payload.sourceTrust
@@ -116,6 +123,7 @@ export function normalizeExtensionInstallPayload(
     return {
       manifest,
       ...(sourceUrl === undefined ? {} : { sourceUrl }),
+      ...(catalogUrl === undefined ? {} : { catalogUrl }),
       sourceTrust,
       ...(typeof payload.actorId === "string" ? { actorId: payload.actorId } : {}),
       ...(typeof payload.confirmation === "string" && /^[a-f0-9]{64}$/.test(payload.confirmation)

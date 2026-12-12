@@ -24,8 +24,9 @@ import {
   endAttempt,
   messageOf,
   pendingServices,
+  unrecordedCommit,
 } from "./apply";
-import { type HelperClock, systemClock } from "./attempt";
+import { commitRevisionId, type HelperClock, systemClock } from "./attempt";
 import { leftoverMigrations, stoppedApiContainer } from "./migrate";
 import { candidateHead, readDecidingFingerprint } from "./outcome";
 
@@ -40,13 +41,70 @@ export async function continueFinish(
   options: { resumed: boolean },
 ): Promise<ReleaseOutcome> {
   run.restoreOnFailure = false;
-  const committed = earlier?.committedRevisionId ?? null;
+  let committed = earlier?.committedRevisionId ?? null;
   const recorded = earlier?.fingerprintBefore ?? null;
+  if (
+    committed === null &&
+    earlier &&
+    !earlier.failedService &&
+    earlier.services.every((service) => service.phase === "observed")
+  ) {
+    try {
+      const current = coreServices.currentConfigurationGeneration(run.infraDir);
+      const attempts = coreServices.listReleaseAttempts(run.infraDir, run.update.updateId);
+      const history = attempts.slice(0, -1);
+      if (
+        attempts.at(-1)?.attemptId === run.attemptId &&
+        history[0]?.mode === "apply" &&
+        history.some((attempt) => attempt.attemptId === earlier.attemptId) &&
+        // Recovery attempts keep the checkpoint until their first effect.
+        history.slice(1).every((attempt) => attempt.mode !== "apply")
+      ) {
+        const retained = new Set(coreServices.retainedRevisionIds(run.infraDir));
+        if (
+          current === run.update.from.revisionId &&
+          (earlier.phase === "verifying" || (earlier.phase === "rendering" && recorded)) &&
+          history.every((attempt) => {
+            const id = commitRevisionId(run.update.updateId, attempt.attemptId);
+            if (earlier.services.some((service) => service.generation === id)) return false;
+            // Rendering saves a complete directory before switching the pointer.
+            return (
+              !retained.has(id) ||
+              (earlier.phase === "rendering" &&
+                (attempt.mode === "apply" || attempt.mode === "resolve") &&
+                unrecordedCommit(run.infraDir, run.update, id))
+            );
+          })
+        ) {
+          if (recorded) {
+            const now = await readDecidingFingerprint(run.infraDir, run.update, run.clock);
+            if (!now || !coreServices.sameFingerprint(recorded, now))
+              return endAttempt(
+                run,
+                "unknown",
+                "Check database availability and migration state, then retry openmapx update finish.",
+              );
+          }
+          return endAttempt(run, "contained", earlier.message);
+        }
+        if (
+          current &&
+          earlier.phase === "rendering" &&
+          unrecordedCommit(run.infraDir, run.update, current)
+        ) {
+          committed = current;
+          run.progress.record({ phase: "committed", committedRevisionId: committed });
+        }
+      }
+    } catch (error) {
+      return endAttempt(run, "unknown", messageOf(error));
+    }
+  }
   if (committed === null)
     return endAttempt(
       run,
       "unknown",
-      "The update committed no configuration generation, so there is nothing to finish",
+      "No safe commit was identified, so there is nothing to finish. Run openmapx update status and check the recorded generation and database before retrying.",
     );
   if (recorded === null)
     return endAttempt(run, "unknown", "The update recorded no database fingerprint");
@@ -57,14 +115,12 @@ export async function continueFinish(
   let leftovers: boolean;
   try {
     const current = coreServices.currentConfigurationGeneration(run.infraDir);
-    if (current !== committed) {
-      run.lease.forward();
-      run.signal.throwIfAborted();
-      await coreServices.makeGenerationCurrent(run.infraDir, committed, {
-        expectedCurrentRevisionId: current,
-        env: readInfraEnv(run.rootDir),
-      });
-    }
+    run.lease.forward();
+    run.signal.throwIfAborted();
+    await coreServices.makeGenerationCurrent(run.infraDir, committed, {
+      expectedCurrentRevisionId: current,
+      env: readInfraEnv(run.rootDir),
+    });
     run.progress.record({
       phase: "committed",
       committedRevisionId: committed,

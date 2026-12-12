@@ -1,14 +1,32 @@
 "use client";
 
 import type { LabeledPlace, SavedList, SavedPlace } from "@openmapx/core";
-import { STORAGE_KEYS, sessionOwner, useSession } from "@openmapx/core";
+import { STORAGE_KEYS, useSavedOwner } from "@openmapx/core";
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { idbDelete, idbGet, idbSet } from "@/lib/idbStore";
+import { localStorageAdapter } from "@/lib/storage";
+import { useMarkMirrorAvailable } from "@/providers/SessionAuthorityBoundary";
 
 export const SAVED_PLACES_MIRROR_KEY = STORAGE_KEYS.savedPlacesMirror.key;
 /** Version of the stored mirror record; a record of any other version is dropped. */
 export const SAVED_PLACES_MIRROR_VERSION = 1;
+const generationKey = STORAGE_KEYS.savedMirrorGeneration.key;
+
+// Account deletion clears local storage. A later sign-in creates a fresh token,
+// so even a suspended writer cannot regain permission after missing that event.
+function writerGeneration() {
+  const existing = localStorageAdapter.getString(generationKey);
+  if (existing) return existing;
+  try {
+    const generation = crypto.randomUUID();
+    localStorageAdapter.setString(generationKey, generation);
+    return generation;
+  } catch {
+    return null;
+  }
+}
+
 const MIRROR_KEY = SAVED_PLACES_MIRROR_KEY;
 const SAVED_QUERY_ROOTS = ["savedLists", "labeledPlaces", "savedListPlaces", "savedCheck"];
 
@@ -25,15 +43,15 @@ interface SavedMirror {
 }
 
 /** Drop the cached saved-data queries (memory only). */
-function removeSavedQueries(queryClient: QueryClient): void {
+function removeSavedQueries(queryClient: QueryClient, owner: string | false): void {
   for (const root of SAVED_QUERY_ROOTS) {
-    queryClient.removeQueries({ queryKey: [root] });
+    queryClient.removeQueries({ queryKey: [root, owner] });
   }
 }
 
 /** Drop the persisted mirror and the cached saved-data queries. */
 function dropSavedCaches(queryClient: QueryClient): Promise<void> {
-  removeSavedQueries(queryClient);
+  removeSavedQueries(queryClient, false);
   return idbDelete(MIRROR_KEY);
 }
 
@@ -55,8 +73,9 @@ function dropSavedCaches(queryClient: QueryClient): Promise<void> {
  */
 export function SavedPlacesMirror(): null {
   const queryClient = useQueryClient();
-  const owner = sessionOwner(useSession());
-  const prevOwnerRef = useRef<string | null | undefined>(undefined);
+  const owner = useSavedOwner();
+  const markMirrorAvailable = useMarkMirrorAvailable();
+  const prevOwnerRef = useRef<string | null | false | undefined>(undefined);
 
   useEffect(() => {
     const prev = prevOwnerRef.current;
@@ -69,13 +88,28 @@ export function SavedPlacesMirror(): null {
     const deletedListIds = new Set<string>();
     let writeTimer: ReturnType<typeof setTimeout> | null = null;
 
+    const generation = userId ? writerGeneration() : null;
+    const current = () =>
+      !cancelled &&
+      prevOwnerRef.current === userId &&
+      generation !== null &&
+      localStorageAdapter.getString(generationKey) === generation;
+    const onStorage = (event: StorageEvent) => {
+      if ((event.key === null || (userId && event.key === generationKey)) && !current()) {
+        cancelled = true;
+        if (writeTimer) clearTimeout(writeTimer);
+        if (owner !== null) removeSavedQueries(queryClient, owner);
+      }
+    };
+    window.addEventListener("storage", onStorage);
     const scheduleWrite = () => {
-      if (!userId || writeTimer) return;
+      if (!userId || writeTimer || !current()) return;
       writeTimer = setTimeout(() => {
         writeTimer = null;
+        if (!current()) return;
         mirror.userId = userId;
         const stored: StoredSavedMirror = { ...mirror, version: SAVED_PLACES_MIRROR_VERSION };
-        void idbSet(MIRROR_KEY, stored);
+        void idbSet(MIRROR_KEY, stored, current);
       }, 1000);
     };
 
@@ -100,7 +134,11 @@ export function SavedPlacesMirror(): null {
       }
       const record = await idbGet<Partial<StoredSavedMirror>>(MIRROR_KEY);
       if (cancelled || !record) return;
-      if (record.version !== SAVED_PLACES_MIRROR_VERSION) {
+      if (
+        record.version !== SAVED_PLACES_MIRROR_VERSION ||
+        typeof record.userId !== "string" ||
+        !record.userId
+      ) {
         await idbDelete(MIRROR_KEY);
         return;
       }
@@ -110,17 +148,22 @@ export function SavedPlacesMirror(): null {
         await dropSavedCaches(queryClient);
         return;
       }
+      if (owner === false) markMirrorAvailable?.(record.userId);
       // Network results may have arrived while IndexedDB was reading. Preserve
       // current cache data before merging/seeding the older stored snapshot.
       const lists =
-        queryClient.getQueryData<SavedList[]>(["savedLists"]) ?? mirror.lists ?? stored.lists;
+        queryClient.getQueryData<SavedList[]>(["savedLists", owner]) ??
+        mirror.lists ??
+        stored.lists;
       const labels =
-        queryClient.getQueryData<LabeledPlace[]>(["labeledPlaces"]) ??
+        queryClient.getQueryData<LabeledPlace[]>(["labeledPlaces", owner]) ??
         mirror.labels ??
         stored.labels;
       const listPlaces = { ...stored.listPlaces, ...mirror.listPlaces };
-      for (const query of queryClient.getQueryCache().findAll({ queryKey: ["savedListPlaces"] })) {
-        const id = query.queryKey[1];
+      for (const query of queryClient
+        .getQueryCache()
+        .findAll({ queryKey: ["savedListPlaces", owner] })) {
+        const id = query.queryKey[2];
         if (typeof id === "string" && query.state.data !== undefined) {
           listPlaces[id] = query.state.data as SavedPlace[];
         }
@@ -129,15 +172,15 @@ export function SavedPlacesMirror(): null {
       if (lists) updateLists(lists);
       // Seed the cache only where it's still empty, so fresher network data is
       // never clobbered.
-      if (mirror.lists && queryClient.getQueryData(["savedLists"]) === undefined) {
-        queryClient.setQueryData(["savedLists"], mirror.lists);
+      if (mirror.lists && queryClient.getQueryData(["savedLists", owner]) === undefined) {
+        queryClient.setQueryData(["savedLists", owner], mirror.lists);
       }
-      if (mirror.labels && queryClient.getQueryData(["labeledPlaces"]) === undefined) {
-        queryClient.setQueryData(["labeledPlaces"], mirror.labels);
+      if (mirror.labels && queryClient.getQueryData(["labeledPlaces", owner]) === undefined) {
+        queryClient.setQueryData(["labeledPlaces", owner], mirror.labels);
       }
       for (const [listId, places] of Object.entries(mirror.listPlaces ?? {})) {
-        if (queryClient.getQueryData(["savedListPlaces", listId]) === undefined) {
-          queryClient.setQueryData(["savedListPlaces", listId], places);
+        if (queryClient.getQueryData(["savedListPlaces", owner, listId]) === undefined) {
+          queryClient.setQueryData(["savedListPlaces", owner, listId], places);
         }
       }
       scheduleWrite();
@@ -150,6 +193,7 @@ export function SavedPlacesMirror(): null {
       // Observer changes, invalidations and GC carry old data, not fresh results.
       if (event.type !== "updated" || event.action.type !== "success") return;
       const key = event.query.queryKey;
+      if (key[1] !== userId) return;
       const root = key[0];
       if (root !== "savedLists" && root !== "labeledPlaces" && root !== "savedListPlaces") return;
       if (event.query.state.status !== "success") return;
@@ -157,12 +201,12 @@ export function SavedPlacesMirror(): null {
         updateLists(event.query.state.data as SavedList[]);
       } else if (root === "labeledPlaces") {
         mirror.labels = event.query.state.data as LabeledPlace[];
-      } else if (typeof key[1] === "string") {
+      } else if (typeof key[2] === "string") {
         // A late result for a deleted list must not revive its offline places.
-        if (deletedListIds.has(key[1])) return;
+        if (deletedListIds.has(key[2])) return;
         mirror.listPlaces = {
           ...(mirror.listPlaces ?? {}),
-          [key[1]]: event.query.state.data as SavedPlace[],
+          [key[2]]: event.query.state.data as SavedPlace[],
         };
       }
       scheduleWrite();
@@ -171,13 +215,14 @@ export function SavedPlacesMirror(): null {
     return () => {
       cancelled = true;
       if (writeTimer) clearTimeout(writeTimer);
+      window.removeEventListener("storage", onStorage);
       unsubscribe();
       // This signed-in owner is ending (sign-out, account switch, impersonation).
       // Release their saved data from memory; the next instance decides about the
       // IndexedDB copy (kept offline for the same user, dropped otherwise).
-      if (userId) removeSavedQueries(queryClient);
+      if (owner !== null) removeSavedQueries(queryClient, owner);
     };
-  }, [queryClient, owner]);
+  }, [queryClient, owner, markMirrorAvailable]);
 
   return null;
 }

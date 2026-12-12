@@ -10,6 +10,11 @@ Signed-in users can keep their own places on the map. The **Save** button on any
 [place card](./places.md) adds that place to a list, and the **Saved** panel, opened from the main menu, lets you manage them. Saving is tied to
 your account, so your lists follow you across devices.
 
+On an offline start, the browser can show the last saved copy while it checks
+your session. Once the session resolves, only the signed-in account can use
+its copy. A confirmed sign-out removes the copy. Account edits require a
+connection. If an edit fails offline, try again when connected.
+
 ## Lists and labels
 
 The Saved panel has two tabs:
@@ -86,7 +91,8 @@ Places are sent in batches of up to 2,000. A batch that would take the account
 past its saved-place limit, or a new list beyond the list limit, is refused as a
 whole, and the summary names the limit. The server also limits how many import
 batches one account can send in a short time; a large import then pauses and
-continues automatically.
+continues automatically. Closing the import or switching sessions stops
+remaining batches and retries. Batches already accepted stay saved.
 
 ## Exporting a list
 

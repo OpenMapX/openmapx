@@ -6,9 +6,14 @@ import {
   safeFetchJson,
   safeFetchText,
 } from "@openmapx/core/server";
+import { semverSchema } from "@openmapx/extension-contracts";
 import { reservedIdError } from "@openmapx/extension-contracts/identifiers";
-import { satisfiesWebPlatformVersion } from "@openmapx/extension-contracts/platform";
+import {
+  platformVersionSchema,
+  satisfiesWebPlatformVersion,
+} from "@openmapx/extension-contracts/platform";
 import { PLATFORM_VERSION, satisfiesPlatformVersion } from "@openmapx/integration-framework";
+import z from "zod/v4";
 import { db } from "../db";
 import {
   type InstalledExtensionRow,
@@ -28,6 +33,7 @@ import {
   type CatalogSourceMode,
   type DefaultCatalogSource,
   defaultCatalogSource,
+  LATEST_CATALOG_URL,
   listOperatorSources,
   removeOperatorSource,
   sourcesKey,
@@ -79,6 +85,8 @@ export interface ExtensionCatalogEntry {
   lastUpdated?: string;
   /** URL of the authoritative extension.json (the components to install). */
   manifest?: string;
+  /** Canonical document that supplied the entry, assigned only by the store. */
+  catalogUrl?: string;
   /** Inline components (alternative to a separate manifest file). */
   services?: ExtensionManifest["services"];
   integrations?: ExtensionManifest["integrations"];
@@ -233,15 +241,23 @@ function hasSupportedSchemaVersion(document: Record<string, unknown>): boolean {
   return document.schemaVersion === CATALOG_SCHEMA_VERSION;
 }
 
-function isCatalogEntryList(value: unknown): value is ExtensionCatalogEntry[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (entry) =>
-        isCatalogRecord(entry) && typeof entry.id === "string" && typeof entry.name === "string",
-    )
-  );
-}
+// A malformed requirement must remain incompatible, even on an older cache hit.
+// Only an absent requirement permits any protocol.
+const catalogProtocol = platformVersionSchema.optional().catch("");
+const catalogEntries = z.array(
+  z.looseObject({
+    id: z.string(),
+    name: z.string(),
+    // Keep opaque strings for exact manifest binding. They never compare as updates.
+    version: z.string().optional().catch(undefined),
+    minPlatform: catalogProtocol,
+    minWebPlatform: catalogProtocol,
+    summary: z.string().optional().catch(undefined),
+    author: z.string().optional().catch(undefined),
+    tags: z.array(z.string()).optional().catch(undefined),
+    categories: z.array(z.string()).optional().catch(undefined),
+  }),
+);
 
 const MAX_CHANGELOG_LENGTH = 2048;
 
@@ -262,6 +278,7 @@ function normalizedHttpsLink(value: unknown): string | null {
 
 function normalizeCatalogEntry(entry: ExtensionCatalogEntry): ExtensionCatalogEntry {
   const normalized: ExtensionCatalogEntry = { ...entry };
+  delete normalized.catalogUrl;
   // A changelog is display data; a link the store would not render is dropped
   // rather than refusing the entry. Clients get the parsed form, never the raw text.
   const changelog = normalizedHttpsLink(entry.changelog);
@@ -338,15 +355,16 @@ async function fetchCatalogFromUrl(url: string): Promise<FetchedCatalog> {
   if (
     !isCatalogRecord(data) ||
     !hasSupportedSchemaVersion(data) ||
-    (Object.hasOwn(data, "extensions") && !isCatalogEntryList(data.extensions)) ||
     (Object.hasOwn(data, "removed") && !isCatalogControlList(data.removed, false)) ||
     (Object.hasOwn(data, "critical") && !isCatalogControlList(data.critical, true))
   ) {
     throw new ExtensionStoreError("catalog_acquisition_failed");
   }
-  const obj = data as { extensions?: ExtensionCatalogEntry[] } & CatalogControl;
+  const parsed = catalogEntries.safeParse(Object.hasOwn(data, "extensions") ? data.extensions : []);
+  if (!parsed.success) throw new ExtensionStoreError("catalog_acquisition_failed");
+  const obj = data as CatalogControl;
   return {
-    entries: (obj.extensions ?? []).map(normalizeCatalogEntry),
+    entries: parsed.data.map(normalizeCatalogEntry),
     control: { removed: obj.removed, critical: obj.critical },
   };
 }
@@ -367,12 +385,11 @@ export async function fetchManifestMeta(url: string): Promise<ManifestMeta | nul
       platform?: unknown;
       webPlatform?: unknown;
     }>(url, EXTENSION_FETCH_OPTIONS);
-    const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
-    const webPlatform = text(data.webPlatform);
+    const webPlatform = catalogProtocol.parse(data.webPlatform);
     return {
-      version: text(data.version),
-      platform: text(data.platform),
-      ...(webPlatform ? { webPlatform } : {}),
+      version: semverSchema.optional().catch(undefined).parse(data.version),
+      platform: catalogProtocol.parse(data.platform),
+      ...(webPlatform !== undefined ? { webPlatform } : {}),
     };
   } catch {
     return null;
@@ -407,8 +424,8 @@ export async function applyLiveVersions(
       if (entry.trust === "verified") return;
       const meta = await fetchMeta(entry.manifest);
       if (meta?.version) entry.version = meta.version;
-      if (meta?.platform) entry.minPlatform = meta.platform;
-      if (meta?.webPlatform) entry.minWebPlatform = meta.webPlatform;
+      if (meta?.platform !== undefined) entry.minPlatform = meta.platform;
+      if (meta?.webPlatform !== undefined) entry.minWebPlatform = meta.webPlatform;
     }),
   );
 }
@@ -458,11 +475,10 @@ function logCatalogFailure(url: string, err: unknown): void {
  */
 async function fetchDefaultCatalog(source: DefaultCatalogSource): Promise<{
   fetched: FetchedCatalog;
-  url: string;
   read: Exclude<CachedCatalog["defaultSourceRead"], "unavailable">;
 } | null> {
   try {
-    return { fetched: await fetchCatalogFromUrl(source.url), url: source.url, read: source.mode };
+    return { fetched: await fetchCatalogFromUrl(source.url), read: source.mode };
   } catch (err) {
     logCatalogFailure(source.url, err);
   }
@@ -470,7 +486,6 @@ async function fetchDefaultCatalog(source: DefaultCatalogSource): Promise<{
   try {
     return {
       fetched: await fetchCatalogFromUrl(source.fallbackUrl),
-      url: source.fallbackUrl,
       read: "pinned-fallback",
     };
   } catch (err) {
@@ -516,6 +531,7 @@ async function buildCatalog(
       const resolved = resolveEntryTrust(source, entry);
       entries.push({
         ...entry,
+        catalogUrl: normalizeExtensionLocator(source.url),
         trust: resolved.trust,
         // A verified entry's authorized version and digest come from the
         // catalog entry that pins the manifest, not from whatever the
@@ -540,7 +556,11 @@ async function buildCatalog(
   const fromDefault = await fetchDefaultCatalog(defaultSource);
   if (fromDefault)
     add(
-      { url: fromDefault.url, label: DEFAULT_SOURCE_LABEL, isDefault: true },
+      {
+        url: defaultSource.mode === "override" ? defaultSource.url : LATEST_CATALOG_URL,
+        label: DEFAULT_SOURCE_LABEL,
+        isDefault: true,
+      },
       fromDefault.fetched,
     );
   else acquisitionFailed = true;
@@ -677,12 +697,10 @@ function cachedCatalogFor(observed: string, key: string): CachedCatalog | null {
   if (!isCatalogRecord(parsed) || parsed.sourcesKey !== key) return null;
   try {
     const cached = parsed as unknown as CachedCatalog;
+    const entries = catalogEntries.safeParse(cached.entries);
     if (
       !DEFAULT_SOURCE_READS.has(cached.defaultSourceRead) ||
-      !Array.isArray(cached.entries) ||
-      !cached.entries.every(
-        (entry) => entry && typeof entry.id === "string" && typeof entry.name === "string",
-      ) ||
+      !entries.success ||
       !Array.isArray(cached.killSwitch.removed) ||
       !cached.killSwitch.removed.every(
         (item) =>
@@ -704,7 +722,7 @@ function cachedCatalogFor(observed: string, key: string): CachedCatalog | null {
     ) {
       throw new Error();
     }
-    return cached;
+    return { ...cached, entries: entries.data };
   } catch {
     throw new ExtensionStoreError("invalid_catalog_snapshot");
   }
@@ -847,8 +865,16 @@ export async function resolveDirectExtensionManifest(url: string): Promise<Exten
 }
 
 export function isExtensionCompatible(entry: ExtensionCatalogEntry): boolean {
-  if (entry.minPlatform && !satisfiesPlatformVersion(entry.minPlatform)) return false;
-  if (entry.minWebPlatform && !satisfiesWebPlatformVersion(entry.minWebPlatform)) return false;
+  if (
+    entry.minPlatform !== undefined &&
+    (typeof entry.minPlatform !== "string" || !satisfiesPlatformVersion(entry.minPlatform))
+  )
+    return false;
+  if (
+    entry.minWebPlatform !== undefined &&
+    (typeof entry.minWebPlatform !== "string" || !satisfiesWebPlatformVersion(entry.minWebPlatform))
+  )
+    return false;
   return true;
 }
 

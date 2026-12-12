@@ -5,6 +5,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { idbClear } from "./idbStore";
 import { readIntegrationStorageOwners } from "./integrationStorageOwners";
 import { createOfflinePackageStorage } from "./offlineAreas";
+import { disableRecentMapDataAfterDeletion } from "./recentMapDataCache";
 import { isAppShellCacheName } from "./swCaches";
 
 interface CacheStorageCleanup {
@@ -130,6 +131,7 @@ export async function clearPrivateDeviceData(options: AccountDeletionCleanupOpti
 
   const cacheStorage = options.cacheStorage ?? (typeof caches === "undefined" ? undefined : caches);
   const tasks: Array<Promise<unknown>> = [
+    disableRecentMapDataAfterDeletion(),
     (options.clearIdb ?? idbClear)(),
     (options.clearOfflinePackages ?? removeOfflinePackages)(),
     (options.clearExtensionDatabases ?? (() => deleteExtensionDatabases(integrationIds)))(),

@@ -59,7 +59,10 @@ export async function describeShell(options: ShellBridgeOptions): Promise<ShellD
     shellBuild: nativeBuildVersion ?? "0",
     platform: Platform.OS === "android" ? "android" : "ios",
     // Only Android Auto reads them; iOS has no car app and must not store saved places.
-    capabilities: { ...capabilities, carDestinations: Platform.OS === "android" },
+    capabilities: {
+      ...capabilities,
+      carDestinations: Platform.OS === "android",
+    },
     permission: (await options.permission?.()) ?? "not-determined",
     locationDriver: "expo",
     activeSession: (await options.activeSession?.()) ?? null,
@@ -84,7 +87,11 @@ export function createShellBridge(options: ShellBridgeOptions): ShellBridge {
     inject: options.inject,
     dispatch: async (message) => {
       if (message.type === "destinations.update") {
-        await receiveCarDestinations(options.webOrigin, message.payload);
+        const { preserveSaved, ...payload } = message.payload;
+        await receiveCarDestinations(options.webOrigin, payload, preserveSaved);
+        if (registry.isCurrent(message.channelNonce)) {
+          bridge.send("destinations.updated", {}, { forMessageId: message.messageId });
+        }
         return;
       }
       if (options.dispatch) {

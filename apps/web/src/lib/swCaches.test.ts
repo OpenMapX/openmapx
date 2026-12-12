@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { CACHE_STORAGE_NAMES } from "@openmapx/core/storage-keys";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import openApiDocument from "../../../api/openapi.json";
+import { RECENT_MAP_DATA_CACHE_NAMES } from "./recentMapExpirations";
 import { createNavigationRuntimeRoute } from "./serviceWorkerNavigation";
 import {
   appShellCacheNames,
@@ -511,4 +513,11 @@ describe("tile caches", () => {
     // The worker names no tile cache by a literal that could drift from the constant.
     expect(worker).not.toMatch(/cacheName: "(?:map-tiles|vector-tiles|[a-z-]*-tiles)"/);
   });
+});
+
+it("keeps category search network-only and its former cache cleanup-only", () => {
+  const worker = readFileSync(join(import.meta.dirname, "../sw.ts"), "utf8");
+  expect(isNetworkOnlyApiPath("/api/places/search")).toBe(true);
+  expect(worker).not.toContain("cacheName: CACHE_STORAGE_NAMES.apiCategorySearch");
+  expect(RECENT_MAP_DATA_CACHE_NAMES).toContain(CACHE_STORAGE_NAMES.apiCategorySearch);
 });

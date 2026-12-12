@@ -200,3 +200,25 @@ describe("applyGroup", () => {
     expect(calls).toBe(2);
   });
 });
+
+it("detaches a retained layer before retiring its old source", () => {
+  const fake = createFakeMap({ styleLoaded: true });
+  const remove = fake.map.removeSource.bind(fake.map);
+  fake.map.removeSource = (id: string) => {
+    if ([...fake.state.layers.values()].some((layer) => layer.source === id)) return fake.map;
+    return remove(id);
+  };
+  const applied = applyGroup(fake.map, group(EMPTY_FC), emptyApplied());
+  const next = applyGroup(
+    fake.map,
+    {
+      sources: { replacement: { type: "geojson", data: EMPTY_FC } },
+      layers: [{ id: "g-layer", type: "circle", source: "replacement", slot: "overlay-points" }],
+    },
+    applied,
+  );
+  expect(fake.state.sources.has("g-src")).toBe(false);
+  expect(fake.state.layers.get("g-layer")?.source).toBe("replacement");
+  applyGroup(fake.map, null, next);
+  expect(fake.state.sources.size).toBe(0);
+});

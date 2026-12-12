@@ -2,14 +2,18 @@ import type { ExtensionDisabledReason } from "@openmapx/core/api-contracts";
 import { services as coreServices } from "@openmapx/core/server";
 import {
   type ComponentRequirement,
+  extensionManifestRequirement,
   HOST_PLATFORM_VERSIONS,
   type HostPlatformVersions,
   type Incompatibility,
+  type IntegrationProtocols,
   incompatibleRequirements,
+  integrationRequirement,
 } from "@openmapx/extension-contracts/platform";
 import { getIntegration } from "../integration-host";
 import { processLogger } from "../process-logger";
-import { getServiceSelectionSummary, type ServiceSelectionSummary } from "./admin-cli";
+import { getServiceSelectionSummary } from "./admin-cli";
+import { readServicesInspect } from "./agent-read-cache";
 import { raiseAttention, resolveAttention } from "./attention";
 import {
   type CommunityServicesSnapshot,
@@ -25,48 +29,6 @@ import {
 import { jobRunner } from "./job-runner";
 import { readReleaseStatus } from "./release-status";
 import { getServiceRegistry } from "./service-registry";
-
-/**
- * Why this release cannot run an installed integration, or null when it can.
- * Passed as it is to the integration loader's compatibility resolver. The web
- * protocol is compared only for an integration that ships web code; one that
- * states no protocol needs one this release cannot satisfy.
- */
-export function integrationIncompatibility(manifest: IntegrationProtocols): Incompatibility | null {
-  return incompatibleRequirements([integrationRequirement(manifest)])[0] ?? null;
-}
-
-interface IntegrationProtocols {
-  id: string;
-  platform?: string;
-  webPlatform?: string;
-  frontend?: { entry?: string };
-}
-
-function integrationRequirement(manifest: IntegrationProtocols): ComponentRequirement {
-  return {
-    kind: "integration",
-    id: manifest.id,
-    platform: manifest.platform ?? "",
-    ...(manifest.frontend?.entry ? { webPlatform: manifest.webPlatform ?? "" } : {}),
-  };
-}
-
-/**
- * What an extension's own `extension.json` requires: its `platform`, and its
- * `webPlatform` only when it declares one. A manifest that states no platform
- * requires one no release provides.
- */
-export function extensionManifestRequirement(id: string, manifest: unknown): ComponentRequirement {
-  const declared =
-    manifest && typeof manifest === "object" ? (manifest as Record<string, unknown>) : {};
-  return {
-    kind: "extension",
-    id,
-    platform: typeof declared.platform === "string" ? declared.platform : "",
-    ...(typeof declared.webPlatform === "string" ? { webPlatform: declared.webPlatform } : {}),
-  };
-}
 
 /**
  * What the extension and each of its components require, from what this
@@ -193,7 +155,7 @@ export interface IncompatibleExtension {
 /** The installed catalogue extensions this release cannot run, with every reason. */
 export async function findIncompatibleExtensions(): Promise<IncompatibleExtension[]> {
   const community = await readCommunityServices();
-  return (await assessInstalledExtensions(community, new Set()))
+  return (await assessInstalledExtensions(community))
     .filter(({ problems }) => problems.length > 0)
     .map(({ extension, problems }) => ({
       id: extension.id,
@@ -204,17 +166,15 @@ export async function findIncompatibleExtensions(): Promise<IncompatibleExtensio
 }
 
 /**
- * Every installed catalogue extension outside `skipped` with what this
+ * Every installed catalogue extension with what this
  * release cannot run of it, compared from one inventory read, so an extension
  * is judged once however many of its components are affected.
  */
 async function assessInstalledExtensions(
   community: CommunityInventory,
-  skipped: ReadonlySet<string>,
 ): Promise<Array<{ extension: InstalledExtension; problems: Incompatibility[] }>> {
   const assessed: Array<{ extension: InstalledExtension; problems: Incompatibility[] }> = [];
   for (const { id } of await installedExtensionManifests()) {
-    if (skipped.has(id)) continue;
     const extension = await installedExtensionRecord(id);
     if (extension?.installationKind !== "catalog") continue;
     const problems = incompatibleRequirements(
@@ -232,40 +192,23 @@ function incompatibilityDetail(problem: Incompatibility): string {
   return `${subject} needs ${problem.reason} ${problem.required}; this release provides ${HOST_PLATFORM_VERSIONS[problem.reason]}. ${advice}`;
 }
 
-const RETIRED_SELECTION_ATTENTION_KEY = "extension-selection-retired";
+const ENVIRONMENT_SELECTION_ATTENTION_KEY = "extension-selection-retired";
 
-/** The retired services the operator's environment selection names. */
-function retiredEnvironmentRoots(
-  selection: ServiceSelectionSummary,
-  community: CommunityInventory,
-): string[] {
-  if (selection.source !== "env") return [];
-  const retired = new Set(community.incompatible.map((entry) => entry.serviceId));
-  return selection.selectedRoots.filter((id) => retired.has(id));
-}
-
-/**
- * The agent drops services this release cannot run from a selection file at
- * start, but cannot rewrite the operator's environment; until the variable is
- * edited, the agent refuses every configuration render. The agent reads the
- * variable when its container is created, so a restart keeps the old value;
- * the host CLI passes `.env` to Compose, which recreates the agent with the
- * edited one, and its own render leaves retired services out.
- */
-async function reportRetiredEnvironmentSelection(named: readonly string[]): Promise<void> {
+/** The agent cannot rewrite the operator's environment selection. */
+async function reportEnvironmentSelection(named: readonly string[]): Promise<void> {
   if (named.length === 0) {
-    await resolveAttention(RETIRED_SELECTION_ATTENTION_KEY);
+    await resolveAttention(ENVIRONMENT_SELECTION_ATTENTION_KEY);
     return;
   }
   const variable = coreServices.SERVICE_SELECTION_ENV;
   await raiseAttention({
-    key: RETIRED_SELECTION_ATTENTION_KEY,
+    key: ENVIRONMENT_SELECTION_ATTENTION_KEY,
     severity: "critical",
     source: "extensions",
     code: "extension-selection-retired",
     params: { variable },
-    title: `${variable} names services this release cannot run`,
-    detail: `Remove ${named.join(", ")} from ${variable} in infra/docker/.env (or remove the variable, so the selection saved on the Services page applies), then run "openmapx compose up" on the host. It recreates the operations agent with the edited value; a restart keeps the old one. Until then every configuration change is refused, an extension's disable included.`,
+    title: `${variable} names disabled or incompatible services`,
+    detail: `Remove ${named.join(", ")} from ${variable} in infra/docker/.env (or remove the variable, so the selection saved on the Services page applies), then run "openmapx compose up" on the host. It recreates the operations agent with the edited value; a restart keeps the old one. Retired services block configuration changes. Disabled services still selected can start again.`,
     action: { label: "Open Services", href: "/admin/system/services" },
   });
 }
@@ -305,8 +248,6 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
     // report on may be open.
     const release = await readReleaseStatus();
     if ("unavailable" in release || release.open) return notNow;
-    const community = await readCommunityServices();
-    const selection = await getServiceSelectionSummary(getServiceRegistry());
     const result: ExtensionReconciliation = { disabled: [], resumed: [], retry: false };
     const attempt = async (what: string, action: () => Promise<unknown>): Promise<boolean> => {
       try {
@@ -318,25 +259,51 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
         return false;
       }
     };
-    const namedRetired = retiredEnvironmentRoots(selection, community);
-    await attempt("The service selection's attention item could not be updated", () =>
-      reportRetiredEnvironmentSelection(namedRetired),
+    // A missing service observation cannot tell us whether integrations still serve.
+    const unavailable = (error: unknown) => {
+      result.retry = true;
+      processLogger.warn(
+        { component: "extension-reconciliation", err: error },
+        "Service observation unavailable",
+      );
+      return undefined;
+    };
+    const community = await readCommunityServices().catch(unavailable);
+    const selection = await Promise.resolve()
+      .then(() => getServiceSelectionSummary(getServiceRegistry()))
+      .catch(unavailable);
+    const selected = new Set(selection?.selectedRoots);
+    const environment = selection?.source === "env";
+    const blockedRoots = new Set(
+      environment ? community?.incompatible.map(({ serviceId }) => serviceId) : [],
     );
-    // Checked again until the operator has edited the variable, so the item
-    // clears soon after. An enabled incompatible extension is still disabled
-    // once below (committing disabled and removing its container); excluding
-    // `namedRetired` from `roots` stops subsequent runs from re-queuing a
-    // resuming disable every five minutes while renders remain refused.
-    if (namedRetired.length > 0) result.retry = true;
-    const roots = new Set(selection.selectedRoots.filter((id) => !namedRetired.includes(id)));
+    const disabledServices = new Set<string>();
     const leftContainers = new Set(
-      community.incompatible.filter((entry) => entry.hasContainer).map((entry) => entry.serviceId),
+      (community?.incompatible ?? [])
+        .filter((entry) => entry.hasContainer)
+        .map((entry) => entry.serviceId),
     );
-    const disable = (id: string, reason: ExtensionDisabledReason, advisoryKey?: string) =>
+    const inspection = await readServicesInspect();
+    if (inspection.ok) {
+      for (const service of inspection.result.services)
+        if (service.containerId) leftContainers.add(service.serviceId);
+    } else result.retry = true;
+    const disable = (
+      id: string,
+      reason: ExtensionDisabledReason,
+      advisoryKey?: string,
+      resumeOnly = false,
+    ) =>
       attempt(`The disable of extension ${id} could not be queued`, () =>
         jobRunner.enqueue(
           "extension.disable",
-          { id, actorId: null, reason, ...(advisoryKey ? { advisoryKey } : {}) },
+          {
+            id,
+            actorId: null,
+            reason,
+            ...(advisoryKey ? { advisoryKey } : {}),
+            ...(resumeOnly ? { resumeOnly } : {}),
+          },
           null,
         ),
       );
@@ -348,41 +315,49 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
     // An extension whose only job is a disable (the revocation check's, say)
     // still gets its item, but no second disable.
     const disabling = await activeExtensionJobIds({ types: ["extension.disable"] });
+    const changing = await activeExtensionJobIds({
+      types: ["extension.install", "extension.remove", "extension.enable", "extension.purge"],
+    });
     for (const { extension, problems } of await assessInstalledExtensions(
-      community,
-      await activeExtensionJobIds({
-        types: ["extension.install", "extension.remove", "extension.enable", "extension.purge"],
-      }),
+      community ?? { services: [], incompatible: [] },
     )) {
       const { id } = extension;
+      // Selection warnings apply even while another job owns the extension.
+      if (!extension.enabled) {
+        for (const { kind, componentId } of extension.components) {
+          if (kind !== "service") continue;
+          if (environment) blockedRoots.add(componentId);
+          if (selection?.effectiveIds.includes(componentId)) disabledServices.add(componentId);
+        }
+      }
+      if (changing.has(id)) continue;
       const [problem] = problems;
       const attentionKey = `extension-incompatible:${id}`;
-      await attempt(`The attention item of extension ${id} could not be updated`, () =>
-        problem
-          ? raiseAttention({
-              key: attentionKey,
-              severity: "warning",
-              source: "extensions",
-              code: "extension-incompatible",
-              params: { name: extension.name },
-              title: `${extension.name} is disabled: this OpenMapX version cannot run it`,
-              detail: incompatibilityDetail(problem),
-              action: { label: "Open extensions", href: "/admin/extensions" },
-            })
-          : resolveAttention(attentionKey),
-      );
+      // Keep the previous notice when an unobserved service might still be incompatible.
+      if (problem || community || !extension.components.some(({ kind }) => kind === "service"))
+        await attempt(`The attention item of extension ${id} could not be updated`, () =>
+          problem
+            ? raiseAttention({
+                key: attentionKey,
+                severity: "warning",
+                source: "extensions",
+                code: "extension-incompatible",
+                params: { name: extension.name },
+                title: `${extension.name} is disabled: this OpenMapX version cannot run it`,
+                detail: incompatibilityDetail(problem),
+                action: { label: "Open extensions", href: "/admin/extensions" },
+              })
+            : resolveAttention(attentionKey),
+        );
       if (disabling.has(id)) continue;
       if (extension.enabled) {
         if (problem && (await disable(id, "incompatible"))) result.disabled.push(id);
         continue;
       }
-      // Disabled, yet something of it still runs or is still selected. With
-      // nothing left, no job is queued, so a disable that failed for good is
-      // not queued again on every run.
-      const unfinished = extension.components.some(
-        (component) =>
-          component.kind === "service" &&
-          (roots.has(component.componentId) || leftContainers.has(component.componentId)),
+      const unfinished = extension.components.some(({ kind, componentId }) =>
+        kind === "integration"
+          ? getIntegration(componentId)?.loadState === "loaded"
+          : leftContainers.has(componentId) || (!environment && selected.has(componentId)),
       );
       if (unfinished) {
         let reason: ExtensionDisabledReason = problem ? "incompatible" : "admin";
@@ -397,8 +372,41 @@ async function reconcileNow(): Promise<ExtensionReconciliation> {
             }
           }
         }
-        if (await disable(id, reason, advisoryKey)) result.resumed.push(id);
+        if ((await activeExtensionJobIds()).has(id)) continue;
+        if (await disable(id, reason, advisoryKey, true)) result.resumed.push(id);
       }
+    }
+    if (selection) {
+      const named = selection.selectedRoots.filter((root) => blockedRoots.has(root));
+      if (named.length) result.retry = true;
+      if (named.length || community || !environment)
+        await attempt("The service selection's attention item could not be updated", () =>
+          reportEnvironmentSelection(named),
+        );
+      await attempt("The service dependency notice could not be updated", async () => {
+        const key = "extension-selection-dependency";
+        if (!disabledServices.size) return resolveAttention(key);
+        const services = getServiceRegistry().list();
+        const blockers: string[] = [];
+        for (const root of selected) {
+          const { enabledIds } = coreServices.expandServiceSelection(services, [root]);
+          const dependencies = [...disabledServices].filter(
+            (id) => id !== root && enabledIds.has(id),
+          );
+          if (dependencies.length) blockers.push(`${root} requires ${dependencies.join(", ")}`);
+        }
+        if (!blockers.length) return resolveAttention(key);
+        await raiseAttention({
+          key,
+          code: key,
+          params: {},
+          severity: "warning",
+          source: "extensions",
+          title: "Selected services require disabled extension services",
+          detail: `${blockers.join(". ")}. Remove the dependent services from the selection to keep the disabled services from starting again.`,
+          action: { label: "Open Services", href: "/admin/system/services" },
+        });
+      });
     }
     return result;
   } catch (error) {
@@ -419,7 +427,7 @@ let reconciliationGeneration = 0;
 
 /**
  * Reconciles once now and again every five minutes for as long as a run could
- * not finish its work; the daily revocation check runs it from then on.
+ * not finish its work; the periodic revocation check runs it from then on.
  */
 export function startExtensionReconciliation(): void {
   if (reconciliationStarted) return;

@@ -2,12 +2,11 @@
  * Which extension a name belongs to. An extension claims its service and
  * integration ids and the database roles and schemas its services request;
  * the claim outlives a kept-data uninstall, so a later extension cannot take
- * over what the first one left behind. A claim is bound to its source too: a
- * verified extension to the catalogue, a community one to the repository (or
- * publisher) it came from, so a manifest of the same id from elsewhere is
- * refused as well.
+ * over what the first one left behind. The extension id is bound to the trust level and
+ * the full catalog document or direct manifest URL. Community service,
+ * role and schema claims also retain the service repository.
  */
-import { assertAllowedGitUrl, type services as coreServices } from "@openmapx/core/server";
+import { assertAllowedGitUrl, services as coreServices } from "@openmapx/core/server";
 import { reservedIdError } from "@openmapx/extension-contracts/identifiers";
 import { planDatabaseRoles } from "@openmapx/extension-contracts/service";
 import { and, asc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
@@ -39,6 +38,7 @@ export interface NameClaim {
 }
 
 const CLAIM_LABELS: Record<ClaimKind, string> = {
+  extension: "Extension id",
   service: "Service id",
   integration: "Integration id",
   "database-role": "Database role",
@@ -59,18 +59,11 @@ function assertClaimIds(extensionId: string, claims: readonly NameClaim[]): void
       assertExtensionIdRoutable(claim.name);
 }
 
-/**
- * Who publishes a community extension's integrations: the host and first two
- * path segments of its manifest's address (an owner and a repository on the
- * hosts extensions are published from), or `local` without an address. A
- * verified extension's publisher is the catalogue.
- */
-export function publisherKey(sourceTrust: ExtensionTrust, sourceUrl: string | undefined): string {
-  if (sourceTrust !== "community") return VERIFIED_SOURCE;
-  if (!sourceUrl) return "local";
-  const url = new URL(sourceUrl);
-  const segments = url.pathname.split("/").filter((segment) => segment !== "");
-  return [`${url.protocol}//${url.host}`, ...segments.slice(0, 2)].join("/");
+/** Catalogs may move a manifest between releases. Direct installs have only the manifest URL. */
+export function publisherKey(sourceUrl?: string, catalogUrl?: string): string {
+  if (catalogUrl !== undefined)
+    return `catalog:${coreServices.canonicalExtensionLocator(catalogUrl)}`;
+  return sourceUrl === undefined ? "local" : coreServices.canonicalExtensionLocator(sourceUrl);
 }
 
 function claimOrder(left: NameClaim, right: NameClaim): number {
@@ -80,22 +73,33 @@ function claimOrder(left: NameClaim, right: NameClaim): number {
 
 /** The claims an extension makes: its components, and the roles and schemas its services request. Sorted by kind, then name. */
 export function extensionNameClaims(
-  opts: { manifest: ExtensionManifest; sourceUrl?: string; sourceTrust: ExtensionTrust },
+  opts: {
+    manifest: ExtensionManifest;
+    sourceUrl?: string;
+    catalogUrl?: string;
+    sourceTrust: ExtensionTrust;
+  },
   services: ReadonlyMap<string, ServiceManifest>,
 ): NameClaim[] {
   const community = opts.sourceTrust === "community";
+  const publisher = publisherKey(opts.sourceUrl, opts.catalogUrl);
   const repositoryOf = new Map(
     (opts.manifest.services ?? []).map((component) => [
       component.service,
       community ? assertAllowedGitUrl(component.repo).canonical : VERIFIED_SOURCE,
     ]),
   );
-  const claims: NameClaim[] = [];
+  const claims: NameClaim[] = [
+    {
+      kind: "extension",
+      name: opts.manifest.id,
+      source: JSON.stringify([opts.sourceTrust, publisher]),
+    },
+  ];
   for (const [serviceId, source] of repositoryOf)
     claims.push({ kind: "service", name: serviceId, source });
-  const integrationSource = publisherKey(opts.sourceTrust, opts.sourceUrl);
   for (const integration of opts.manifest.integrations ?? [])
-    claims.push({ kind: "integration", name: integration.id, source: integrationSource });
+    claims.push({ kind: "integration", name: integration.id, source: publisher });
 
   const requesting = [...repositoryOf.keys()]
     .map((serviceId) => services.get(serviceId))
@@ -146,6 +150,10 @@ function claimRefusals(
     const label = `${CLAIM_LABELS[claim.kind]} "${claim.name}"`;
     if (row.extensionId !== extensionId)
       refusals.push(`${label} belongs to extension "${row.extensionId}"`);
+    else if (claim.kind === "extension" && row.source !== claim.source)
+      refusals.push(
+        `${label} has data from a different or unknown publisher. Install from the same source or purge the kept data first.`,
+      );
     else if (row.source !== claim.source)
       refusals.push(
         `${label} was installed by extension "${row.extensionId}" from ${row.source}; this manifest comes from ${claim.source}`,

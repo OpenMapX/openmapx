@@ -205,6 +205,9 @@ of catalog availability. A directory without an owner record shows its source as
 unknown; to manage it from the admin panel, install it again with **Install
 integration** so its provenance is recorded.
 
+After a rollback, an integration that requires a newer protocol stays disabled.
+You can still inspect its digest and remove it if its files and ownership pass validation.
+
 **Remove** requires confirmation of the reviewed content digest. The agent keeps
 the original directory in quarantine until reload and ownership bookkeeping
 complete. If CLI already removed the files, removal verifies their absence under
@@ -271,12 +274,14 @@ openmapx extensions preview <id> --session-file "$SESSION"
 openmapx extensions update <id> --confirmation <fingerprint> --session-file "$SESSION"
 ```
 
-Without `--confirmation`, an update is queued directly, and its job refuses it,
-before anything changes, when it adds a grant, a host port, a required
-setting or an integration, adds code that runs in the API or in the browser to
-an integration that had none, or comes from a source of another trust level;
-the failure names what was added. With `--confirmation`, the update is checked
-against that review before it is queued. By default an update first takes a
+Without `--confirmation`, an update is queued directly. Before making any changes,
+the job refuses an update that adds a grant, a host port, a required setting,
+a new recipient of an existing secret or an integration. It also refuses an
+update that adds API or browser code to an integration that had none. The failure names what was added, including the
+keys of secrets with new recipients. Restoring a retained secret after a version that omitted it or declared it as plain also requires confirmation. A change of trust level is a publisher change
+and is refused even with confirmation. With `--confirmation`, the update is checked
+against that review before it is queued. A recipient is a component and field
+or a capability. Check all targets before confirming. By default an update first takes a
 backup named `pre-extension-update-<job id>` of the OpenMapX database and of the
 backup-enabled volumes of the extension's services.
 
@@ -686,6 +691,10 @@ Extension, service and integration ids are lowercase slugs of at most 48
 characters (`^[a-z0-9]+(-[a-z0-9]+)*$`), and a verified entry's `version` is a
 semantic version.
 
+For search, `summary` and `author` are strings and `tags` and `categories` are
+arrays of strings. The store ignores each malformed optional field and keeps
+the rest of the entry.
+
 An entry may also carry:
 
 - `"prerelease": true` marks a pre-release. Whether an entry is a pre-release
@@ -739,8 +748,19 @@ A storage or refresh error is not evidence that the catalog is empty.
   **Update** is offered when the catalog's version is higher than the installed
   one by semantic-version order. An entry that is pinned anew at the same
   version offers no update, and a version that is not a semantic version on
-  either side leaves the comparison unknown. Updating a disabled extension
-  enables it.
+  either side leaves the comparison unknown. Malformed catalog protocol requirements count as incompatible, and a missing version does not hide installed extensions. Updating a disabled extension
+  enables it. The job loads its integrations before committing, unless safe
+  mode is active. Other reloads wait for that commit. If loading fails, the previous version stays disabled.
+  If a version removes a service or integration, uninstall the
+  extension first, then install the new version. Updates must keep the original
+  publisher and trust level. For a catalog install, the full catalog document
+  URL identifies the publisher, even if the entry links to a separate manifest.
+  The same catalog can point to a new manifest URL. For a direct install, the
+  full canonical manifest URL identifies the publisher. Changing its path or
+  switching to a catalog requires removing the extension and purging its data.
+  The default catalog keeps the same publisher across latest,
+  pinned and fallback reads. An override uses its own URL. If another source
+  takes over the same ID, restore the original source before updating. Confirmation cannot override a publisher change.
 - **Settings** of an extension are entered in its install or update review.
   Afterwards, **Settings** on its row under **Installed** opens them; the API
   route is `PUT /api/admin/extensions/<id>/settings` (with an `Idempotency-Key`
@@ -757,15 +777,32 @@ A storage or refresh error is not evidence that the catalog is empty.
 **Disable** leaves the extension installed and stops it: its integrations are
 left out of every load and its service containers are removed. Its data,
 settings, repositories and the access you approved at install stay. The API
-records the disabled state before it asks the operations agent for anything, so
-the integrations stay out even when the agent cannot be reached; the API
-finishes a disable that stopped half way on its own, at its next start or with
-the daily check.
+records the disabled state before it asks the operations agent for anything.
+If a reload fails, the previous integrations can still serve requests. A
+security advisory then reports the pending disable. At startup and every five
+minutes, the API retries a disable if an integration is still loaded, a service
+container remains, or the agent can remove a directly selected service from
+the selection. A queued retry skips extensions you have enabled or removed.
+Integration teardown can retry even if service inventory or selection is
+unavailable. The agent checks ownership before removal and treats an absent
+container as already removed. Cleanup of known containers does not depend on
+a successful status check or a readable service selection. If the agent refuses
+one removal, the job attempts the others and reports the first refusal in
+**Activity**. A refusal or an unreadable selection stops the job before it
+changes the selection or renders the configuration.
+
+The admin overview names selected services that still require a disabled
+service. Remove those dependent services from the selection to prevent them
+from restarting it. The warning stays while the dependency exists, even during
+a disable job. If you use `OPENMAPX_ENABLED_SERVICES`, the agent cannot change
+it. Remove disabled services and their dependent roots from the variable in
+`infra/docker/.env`, then run `openmapx compose up` on the host to recreate
+the agent with the edited selection.
 
 **Enable** starts it again as a job: it selects and starts the extension's
 required services, waits until they are healthy and loads its integrations.
-Enabling grants nothing new. When a service does not start or become healthy,
-the job removes what it started and leaves the extension disabled. Erasure
+Enabling grants nothing new. If a service fails to start or become healthy, or an integration is missing or fails setup,
+the job removes what it started and leaves the extension disabled. Safe mode deliberately defers integration loading. Erasure
 requests that arrived while it was disabled run once its integrations load.
 Enable is refused for an extension this OpenMapX version cannot run (update or
 uninstall it instead), and needs an acknowledgement for one a security advisory
@@ -784,12 +821,15 @@ what happens to its data, in the dialog or with `--keep-data` or
 `--remove-data`; there is no default, and the API refuses a request without the
 choice.
 
-| Choice          | What it does                                                                                                                                                                                                                                                                                                         |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Keep data**   | Keeps its named volumes, its settings and generated secrets, its stored configuration and credentials, its database roles with their schemas, its integrations' database schemas, and the names it claimed. Installing an extension with the same id again finds them; no other extension can take those names.      |
-| **Remove data** | Deletes all of that: the volumes, the database roles and every schema they were given, the integrations' schemas and bookkeeping, the settings and generated secrets, the stored configuration and credentials, and the name claims. Erasure requests still owed over that data are settled by deleting it. No undo. |
+| Choice          | What it does                                                                                                                                                                                                                                                                                                                                                               |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Keep data**   | Keeps its named volumes, its settings and generated secrets, its stored configuration and credentials, its database roles with their schemas, its integrations' database schemas, and the names it claimed. Reinstalling the same id requires the original publisher and trust level, even if all component names change. To switch publishers, purge the kept data first. |
+| **Remove data** | Deletes all of that: the volumes, the database roles and every schema they were given, the integrations' schemas and bookkeeping, the settings and generated secrets, the stored configuration and credentials, and the name claims. Erasure requests still owed over that data are settled by deleting it. No undo.                                                       |
 
 **Keep data** also preserves anonymous volumes created by the container image. **Remove data** and purge delete those the operations agent recorded when removing the extension's containers. Review already detached, unrecorded volumes manually.
+
+A volume with the exact project-qualified name or Compose volume label of
+a built-in service is protected. A shared suffix alone does not block removal.
 
 Neither choice touches backups made earlier, the audit trail or the jobs in
 **Activity**. A backup made before the removal still contains the data.
@@ -849,7 +889,8 @@ uninstalls anything and never deletes data:
 | `removed`                                        | A warning item **… was withdrawn from the catalogue**. The extension keeps running; it can no longer be updated from the catalog.                                                                              |
 
 The instance reads the feed once a day, at a time that varies between
-instances, and applies what it last read at every start. Two settings under
+instances, and applies what it last read at every start and every five minutes.
+Browsing can refresh the stored copy without delaying enforcement. Two settings under
 **Admin → Settings** control this:
 
 - **Disable an installed extension on a critical advisory**

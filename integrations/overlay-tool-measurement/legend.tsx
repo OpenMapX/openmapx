@@ -43,8 +43,12 @@ function computePerimeter(points: LngLat[]): number {
  * Redo stays on its keyboard shortcut.
  */
 export function MeasurementToolbar() {
+  const active = useMeasurementStore((s) => s.isActive);
+  return active ? <MeasurementControls /> : null;
+}
+
+function MeasurementControls() {
   const t = useTranslations("measurement");
-  const isActive = useMeasurementStore((s) => s.isActive);
   const mode = useMeasurementStore((s) => s.mode);
   const points = useMeasurementStore((s) => s.points);
   const unitSystem = useMeasurementStore((s) => s.unitSystem);
@@ -72,8 +76,6 @@ export function MeasurementToolbar() {
       }),
     };
   }, [points, mode, unitSystem, isFinalized, t]);
-
-  if (!isActive) return null;
 
   const hint =
     mode === "polygon" && points.length >= 3

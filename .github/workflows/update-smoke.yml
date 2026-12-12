@@ -118,6 +118,8 @@ jobs:
           UPDATE_SMOKE_DIAGNOSTICS_DIR: ${{ runner.temp }}/update-smoke-diagnostics
           UPDATE_SMOKE_INCOMPATIBLE_EXTENSION: ""
           UPDATE_SMOKE_LIFECYCLE: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '' }}
+          # Remove this exception at the first stable release. A missing stable tag must then fail.
+          UPDATE_SMOKE_PRELAUNCH: "1"
           UPDATE_SMOKE_CASES: ${{ matrix.cases }}
         run: bash scripts/ci/update-smoke.sh
 

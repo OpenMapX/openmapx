@@ -1,0 +1,2 @@
+ALTER TABLE "extension_name_claim" DROP CONSTRAINT "extension_name_claim_kind_check";--> statement-breakpoint
+ALTER TABLE "extension_name_claim" ADD CONSTRAINT "extension_name_claim_kind_check" CHECK ("extension_name_claim"."kind" in ('extension', 'service', 'integration', 'database-role', 'database-schema'));

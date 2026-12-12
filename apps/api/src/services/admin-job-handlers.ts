@@ -12,7 +12,12 @@ import { JobOwnershipLost } from "./admin-job-state";
 import { getAdminOperation, parseAdminOperationInput } from "./admin-operation-catalog";
 import { assertKnownServiceIds, assertRegion } from "./admin-operation-input";
 import { activeBackupInterruption } from "./backup-interruption";
-import { invalidateBackupInventory, readBackupInventory } from "./backup-status";
+import { planLocalCountRetention, retentionCandidate } from "./backup-retention-plan";
+import {
+  invalidateBackupInventory,
+  readBackupInventory,
+  readBackupSettings,
+} from "./backup-status";
 import { deleteTargetCopy } from "./backup-targets/delete-copy";
 import { invalidateTargetListing } from "./backup-targets/listing";
 import {
@@ -21,9 +26,10 @@ import {
   targetNotSetUp,
 } from "./backup-targets/registry";
 import { UNKNOWN_INSTANCE_ID_MESSAGE } from "./backup-targets/retention";
-import { INTERRUPTED_BY_UPDATE } from "./job-interruption";
+import { INTERRUPTED_BY_REPLACEMENT, INTERRUPTED_BY_UPDATE } from "./job-interruption";
 import { type JobContext, jobRunner } from "./job-runner";
 import { ApiOpsError, OpsObservationPending } from "./ops-client";
+import { readReleaseStatus } from "./release-status";
 import { checkpointServiceBatch, finishServiceBatch } from "./service-batch-result";
 import {
   applyCoordinatorService,
@@ -277,6 +283,24 @@ async function runBackupOperation(ctx: JobContext): Promise<Record<string, unkno
       if (payload.reason !== undefined && payload.reason !== "retention")
         throw new Error(`Unsupported backup delete reason: ${String(payload.reason)}`);
       const locations = deleteLocations(payload.locations, payload.reason === "retention");
+      if (payload.reason === "retention") {
+        const [inventory, settings, status] = await Promise.all([
+          readBackupInventory({ maxAgeMs: 0 }),
+          readBackupSettings(),
+          readReleaseStatus(),
+        ]);
+        if (
+          "unavailable" in status ||
+          !planLocalCountRetention({
+            backups: inventory.backups.map(retentionCandidate),
+            keepLocal: settings.keepLocal,
+            openUpdateBackupId: status.open ? (status.update?.backupId ?? null) : null,
+          }).includes(backupId)
+        ) {
+          await ctx.log("Skipped deletion because current retention no longer confirms it");
+          return { operation: op, backupId, skipped: true };
+        }
+      }
       // The target's copy goes first: when the target was named, a failure
       // there leaves the local backup, so the delete can be asked for again.
       const onTarget = locations.includes("target")
@@ -334,16 +358,23 @@ export async function handleBackupScheduleJob(
     const inventory = await readBackupInventory({ maxAgeMs: 0 });
     const existing = inventory.backups.find((backup) => backup.backupId === backupId);
     if (existing) {
-      if (existing.corrupt !== true && existing.scope === "instance") {
+      const reason = existing.corrupt
+        ? (existing.corruptReason ?? "corrupt")
+        : existing.foreign
+          ? "another instance"
+          : existing.incompatibleKeys
+            ? "incompatible keys"
+            : existing.checks?.integrity?.ok === false
+              ? "failed integrity check"
+              : existing.scope !== "instance"
+                ? `scope ${existing.scope ?? "unknown"}`
+                : null;
+      if (!reason) {
         await ctx.log(`The backup ${backupId} of this slot exists already`);
         return { backupId, slot };
       }
-      const reason =
-        existing.corrupt === true
-          ? (existing.corruptReason ?? "corrupt")
-          : `scope ${existing.scope ?? "unknown"}`;
       throw new Error(
-        `The entry ${backupId} holds this slot's name but is not a usable instance backup (${reason}); delete it so the slot can be backed up`,
+        `The entry ${backupId} holds this slot's name but is not a usable instance backup (${reason}); secure the existing backup and free the name before retrying`,
       );
     }
     const result = await executeAdminJobOperation(
@@ -392,18 +423,30 @@ const VERIFY_CANCELLATION_CAUSE = {
  */
 export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<string, unknown>> {
   try {
-    const payload = ctx.payload as { name?: unknown; level?: unknown };
+    const payload = ctx.payload as {
+      name?: unknown;
+      level?: unknown;
+      manifestWithoutExpirySha256?: unknown;
+    };
     const backupId = nonEmptyString(payload.name);
     if (!backupId) throw new Error("A backup verification requires name");
     assertValidBackupName(backupId);
     const level = payload.level;
     if (level !== "integrity" && level !== "restore")
       throw new Error(`Unsupported backup verification level: ${String(level)}`);
+    const digest = payload.manifestWithoutExpirySha256;
+    if (level === "restore" && typeof digest !== "string")
+      throw new Error("A restore test requires the selected manifest digest");
     let result: OpsResultFor<"backup.verify">;
     try {
       result = await executeAdminJobOperation(
         ctx,
-        { kind: "backup.verify", backupId, level },
+        {
+          kind: "backup.verify",
+          backupId,
+          level,
+          ...(typeof digest === "string" ? { manifestWithoutExpirySha256: digest } : {}),
+        },
         "admin-job.backup.verify",
       );
     } catch (error) {
@@ -426,6 +469,8 @@ export async function handleBackupVerifyJob(ctx: JobContext): Promise<Record<str
     };
     // A cancelled run tested nothing, and may not have read the backup at all.
     // An update's prepare cancels it routinely: that is an interruption, not a failure.
+    if (result.restoreTestCancelled === "replacement")
+      throw new AdminJobFailure(INTERRUPTED_BY_REPLACEMENT, outcome);
     if (result.restoreTestCancelled === "update")
       throw new AdminJobFailure(INTERRUPTED_BY_UPDATE, outcome);
     if (result.restoreTestCancelled)

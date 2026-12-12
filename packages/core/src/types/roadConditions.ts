@@ -303,7 +303,7 @@ export interface RoadFlowSegment {
   freeFlowSpeedKph?: number;
   /** 0..~1.2 */
   speedRatio?: number;
-  los: "free_flow" | "heavy" | "queuing" | "stationary" | "unknown";
+  los: "free_flow" | "heavy" | "queuing" | "stationary" | "blocked" | "unknown";
   confidence: "measured" | "estimated" | "typical" | "unknown";
   direction: "f" | "b";
   /** ref */

@@ -21,7 +21,7 @@ import type { Command } from "commander";
 import { RESTORE_TEST_LOCK_NAME } from "../lib/backup-restore-test";
 import { completeCliCommand } from "../lib/control-context";
 import { settleMaintenanceFence } from "../lib/control-resolve";
-import { dockerCompose, dockerComposeStream } from "../lib/docker";
+import { dockerCompose, dockerComposeStream, engineDocker } from "../lib/docker";
 import { applyGeneratedHardlinksBeforeStart } from "../lib/hardlinks";
 import { leasedHostEffect } from "../lib/host-effect";
 import { environmentWarning } from "../lib/host-release-attempt";
@@ -483,13 +483,16 @@ export function registerControlCommands(program: Command): void {
       log.warn(
         "Rolling back returns to that configuration and reverts every configuration change made since: the release selection, the selected services, service configuration and secrets. Services it does not select keep running; stop them with `openmapx services stop <id>`.",
       );
-      assertDatabaseAllowsRollback(
-        plan,
-        await services.readDatabaseFingerprint(infraDir, {
-          run: cliComposeRunner(),
-          retryForMs: 0,
-        }),
-      );
+      const checkDatabase = async () => {
+        assertDatabaseAllowsRollback(
+          plan,
+          await services.readDatabaseFingerprint(infraDir, {
+            run: cliComposeRunner(),
+            retryForMs: 0,
+          }),
+        );
+      };
+      await checkDatabase();
       for (const line of environmentWarning(infraDir, plan.targetRevisionId)) log.warn(line);
       if (!options.yes) {
         log.info("Nothing was changed. Run again with --yes to roll back.");
@@ -503,11 +506,36 @@ export function registerControlCommands(program: Command): void {
           "all",
           async () => {
             await pullRollbackImages(infraDir, plan.targetRevisionId, (line) => log.info(line));
+            await services.assertRollbackEngineMajors(
+              infraDir,
+              plan.targetRevisionId,
+              engineDocker,
+            );
+            const open = openUpdateRefusal(infraDir, "control rollback");
+            if (open) throw Error(open);
+            await checkDatabase();
             // Renders nothing: the services run the bytes that configuration ran with.
-            const moved = await services.makeGenerationCurrent(infraDir, plan.targetRevisionId, {
-              env: readInfraEnv(),
-              expectedCurrentRevisionId: plan.currentRevisionId,
-            });
+            let moved: Awaited<ReturnType<typeof services.makeGenerationCurrent>>;
+            try {
+              moved = await services.makeGenerationCurrent(infraDir, plan.targetRevisionId, {
+                env: readInfraEnv(),
+                expectedCurrentRevisionId: plan.currentRevisionId,
+              });
+            } catch (error) {
+              if (
+                !(
+                  error instanceof services.ConfigurationGenerationError &&
+                  error.result.outcome === "committed"
+                )
+              )
+                throw error;
+              failure = errorMessage(error);
+              log.err(failure);
+              log.err(
+                "The pointer moved but publication failed. Fix the cause, restore the current generation's service selection, settle the rollback as shown below, then run openmapx compose up to regenerate routes and start services. Do not run rollback again.",
+              );
+              return 1;
+            }
             log.ok(`The previous configuration is current again → ${plan.targetRevisionId}`);
             const recovery =
               "Fix the cause, settle the rollback as the next line says, then run `openmapx compose up` to start the services. Do not run rollback again, which would look for a release older than the one now current.";

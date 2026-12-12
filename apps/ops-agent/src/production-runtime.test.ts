@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   existsSync,
@@ -122,9 +123,8 @@ describe("assembled production service authority", () => {
     },
   );
 
-  it("clears only the exact pinned release by rendering a generation without it, without Docker mutation", async () => {
-    const host = await fixture();
-    const manifest: services.ReleaseManifest = {
+  function checkedPin(): services.ReleaseManifest {
+    return {
       schemaVersion: 1,
       release: "checked-pin",
       images: Object.fromEntries(
@@ -135,6 +135,45 @@ describe("assembled production service authority", () => {
       ) as services.ReleaseManifest["images"],
       ...releaseProvenance(),
     };
+  }
+
+  it("keeps a held engine when refusing an admin pin clear", async () => {
+    const host = await fixture();
+    const db = host.loaded.find((s) => s.manifest.id === "postgis");
+    assert.isDefined(db);
+    db.manifest.volumes = [{ name: "pgdata", mountAt: "/var/lib/postgresql" }];
+    db.manifest.container.tag = "19";
+    const hold = {
+      serviceId: "postgis",
+      imageMajor: 19,
+      foundMajors: [18],
+      heldImage: "example/postgis:18",
+    };
+    await services.commitConfigurationGeneration({
+      infraDir: host.infraDir,
+      services: services.holdServices(host.loaded, [hold]),
+      engineHolds: [hold],
+      input: {
+        ...services.readAppliedConfiguration(host.infraDir),
+        domain: "example.test",
+        selectedRoots: ["postgis"],
+      },
+      release: checkedPin(),
+    });
+    const operation = { kind: "release.clear", releaseId: "checked-pin" } as const;
+    await expect(
+      dispatchOpsOperation(host.runtime, operation, await host.context(operation)),
+    ).rejects.toThrow("pnpm openmapx compose release --clear");
+    expect(services.readEngineHolds(host.infraDir)).toEqual([hold]);
+    expect(
+      services.readGenerationServiceVolumes(host.infraDir, currentRevision(host.infraDir)).postgis
+        ?.image,
+    ).toBe(hold.heldImage);
+  });
+
+  it("keeps the launcher usable after an admin pin clear is refused", async () => {
+    const host = await fixture();
+    const manifest = checkedPin();
     await services.commitConfigurationGeneration({
       infraDir: host.infraDir,
       services: host.loaded,
@@ -156,25 +195,24 @@ describe("assembled production service authority", () => {
       "checked-pin",
     );
     const pinned = services.currentConfigurationGeneration(host.infraDir);
-    const changed = { kind: "release.clear", releaseId: "different-pin" } as OpsOperation;
+    const operation = { kind: "release.clear", releaseId: "checked-pin" } as const;
     await expect(
-      dispatchOpsOperation(host.runtime, changed, await host.context(changed)),
-    ).rejects.toThrow(/changed/);
-    expect(services.currentConfigurationGeneration(host.infraDir)).toBe(pinned);
-    const operation = { kind: "release.clear", releaseId: "checked-pin" } as OpsOperation;
-    expect(
-      await dispatchOpsOperation(host.runtime, operation, await host.context(operation)),
-    ).toEqual({ releaseId: "checked-pin", cleared: true });
-    const cleared = services.currentConfigurationGeneration(host.infraDir);
-    expect(cleared).not.toBe(pinned);
-    expect(services.readAppliedRelease(host.infraDir)).toBeNull();
-    // A generation without pins has no release to roll back from.
-    assert.isNotNull(cleared);
-    assert.isNotNull(pinned);
-    expect(services.readPreviousReleaseGeneration(host.infraDir, cleared)).toBeNull();
-    expect(services.readGenerationRelease(host.infraDir, pinned)?.manifest.release).toBe(
-      "checked-pin",
+      dispatchOpsOperation(host.runtime, operation, await host.context(operation)),
+    ).rejects.toThrow("pnpm openmapx compose release --clear");
+    expect(currentRevision(host.infraDir)).toBe(pinned);
+    const bin = join(host.root, "launcher-bin");
+    mkdirSync(bin);
+    writeFileSync(join(bin, "docker"), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
+    writeFileSync(join(bin, "ls"), "#!/bin/sh\nexec /bin/ls -ldn .\n", { mode: 0o755 });
+    const launcher = fileURLToPath(
+      new URL("../../../packages/cli/launcher/openmapx", import.meta.url),
     );
+    const args = execFileSync("sh", [launcher, "update", "status"], {
+      cwd: host.root,
+      env: { PATH: `${bin}:/bin:/usr/bin` },
+      encoding: "utf8",
+    });
+    expect(args.split("\n")).toContain(manifest.images["ops-agent"]);
     expect(
       host.calls.some(
         (args) =>

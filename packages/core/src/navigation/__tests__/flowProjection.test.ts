@@ -97,6 +97,14 @@ function segment(
 }
 
 describe("projectFlowToRoute", () => {
+  it("ranks a reported closure above stationary traffic even at zero speed", () => {
+    const route = northRoute(1000);
+    const queue = segment(route, { id: "queue", los: "stationary", speedRatio: 0 });
+    const closure = segment(route, { id: "closure", los: "blocked" });
+    expect(projectFlowToRoute([queue, closure], route)).toMatchObject([{ los: "blocked" }]);
+    expect(flowSeverityRank("blocked")).toBeGreaterThan(flowSeverityRank("stationary", 0));
+  });
+
   it("projects an on-route segment to its along-route offsets", () => {
     const route = northRoute(2000);
     const spans = projectFlowToRoute(
@@ -776,8 +784,8 @@ describe("projectFlowToRoute against direct Turf snapping", () => {
         const from = Math.floor(rand() * 60);
         const length = 5 + Math.floor(rand() * 15);
         const drift = (rand() - 0.5) * 40;
-        const los = (["free_flow", "heavy", "queuing", "stationary"] as const)[
-          Math.floor(rand() * 4)
+        const los = (["free_flow", "heavy", "queuing", "stationary", "blocked"] as const)[
+          Math.floor(rand() * 5)
         ];
         segments.push(
           segment(
@@ -793,7 +801,7 @@ describe("projectFlowToRoute against direct Turf snapping", () => {
   });
 });
 
-const RANDOM_LOS = ["free_flow", "unknown", "heavy", "queuing", "stationary"] as const;
+const RANDOM_LOS = ["free_flow", "unknown", "heavy", "queuing", "stationary", "blocked"] as const;
 
 function randomRawSpan(
   rand: () => number,

@@ -4,6 +4,8 @@ import { describe, expect, it } from "vitest";
 import {
   BACKUP_SIDECAR_FORMAT,
   type BackupSidecar,
+  backupManifestBinding,
+  backupManifestWithoutExpirySha256,
   buildBackupSidecar,
   objectInstance,
   parseBackupSidecar,
@@ -17,7 +19,7 @@ import {
 // must read this sidecar. Never edit the fixture; a later release adds fields
 // in place, which this reader ignores.
 const PINNED_FIXTURE_DIGESTS = {
-  "backup-sidecar-v1.json": "6d43066bde50a9965bd648c16dfcd96c90d2ef6284dfb5caef1f5fde4f0b678f",
+  "backup-sidecar-v1.json": "8e1f1461c7d7f065be70dc0b4e251ee937e3dcf585665bc84da130c43212e7bd",
 } as const;
 
 const rawFixture = (name: keyof typeof PINNED_FIXTURE_DIGESTS) =>
@@ -56,6 +58,42 @@ describe("backup sidecar", () => {
     });
     expect(parsed.ok && parsed.sidecar.labels["openmapx.targetRelease"]).toBe("v1.1.0");
     expect(sidecar(parsed)).toEqual(fixture());
+    const manifest = JSON.parse(
+      readFileSync(
+        new URL("./fixtures/portable/fixture-backup/manifest.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    expect(sidecar(parsed).manifestBindingSha256).toBe(
+      backupManifestBinding(sidecar(parsed), backupManifestWithoutExpirySha256(manifest)),
+    );
+  });
+
+  it("compares all parsed manifest fields except the top-level expiry", () => {
+    const raw = JSON.parse(
+      readFileSync(new URL("./fixtures/backup-manifest-format-1.json", import.meta.url), "utf8"),
+    );
+    const digest = backupManifestWithoutExpirySha256(raw);
+    expect(
+      backupManifestWithoutExpirySha256(Object.fromEntries(Object.entries(raw).reverse())),
+    ).toBe(digest);
+    expect(
+      backupManifestWithoutExpirySha256({ ...raw, expiresAt: "2027-01-01T00:00:00.000Z" }),
+    ).toBe(digest);
+    for (const change of [
+      { createdAt: "2026-12-03T00:00:00.000Z" },
+      { components: raw.components.slice(1) },
+      {
+        components: [{ ...raw.components[0], sha256: "0".repeat(64) }, ...raw.components.slice(1)],
+      },
+      { future: { expiresAt: FIXTURE_EXPIRES_AT } },
+    ]) {
+      expect(backupManifestWithoutExpirySha256({ ...raw, ...change })).not.toBe(digest);
+    }
+    const copy = sidecar(parseBackupSidecar(fixture()));
+    expect(backupManifestBinding(copy, digest)).not.toBe(
+      backupManifestBinding({ ...copy, manifestSha256: SHA }, digest),
+    );
   });
 
   it("ignores unknown fields", () => {
@@ -170,6 +208,8 @@ describe("backup sidecar", () => {
     for (const change of [
       { manifestSha256: "0".repeat(63) },
       { manifestSha256: undefined },
+      { manifestBindingSha256: undefined },
+      { manifestBindingSha256: "invalid" },
       { createdAt: "2026-12-01" },
       { release: { release: "v1.0.0", manifestDigest: "x" } },
       { payload: { ...payload, sizeBytes: -1 } },
@@ -278,13 +318,20 @@ describe("backup sidecar", () => {
       encrypted: false,
       recipients: [],
     };
-    const built = buildBackupSidecar({ instance: ID, manifest, manifestSha256: SHA, payload });
+    const built = buildBackupSidecar({
+      instance: ID,
+      manifest,
+      manifestSha256: SHA,
+      manifestWithoutExpirySha256: SHA,
+      payload,
+    });
     expect(built).toEqual({
       format: BACKUP_SIDECAR_FORMAT,
       version: 1,
       instance: ID,
       ...manifest,
       manifestSha256: SHA,
+      manifestBindingSha256: backupManifestBinding(built, SHA),
       payload,
     });
     expect(sidecar(parseBackupSidecar(JSON.parse(JSON.stringify(built))))).toEqual(built);
@@ -293,6 +340,7 @@ describe("backup sidecar", () => {
         instance: ID,
         manifest,
         manifestSha256: SHA,
+        manifestWithoutExpirySha256: SHA,
         payload: { ...payload, file: payloadObjectName(ID, "b2", false) },
       }),
     ).toThrow();

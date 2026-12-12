@@ -1,5 +1,8 @@
 "use client";
 import {
+  getStorage,
+  STORAGE_KEYS,
+  sessionOwner,
   useCarSavedPlaces,
   useDirectionsStore,
   useNavigationStore,
@@ -14,9 +17,20 @@ import { useMobileRuntimeContext } from "./MobileRuntimeProvider";
 
 /** Publishes only coordinate-bearing saved data, never cookies or account credentials. */
 export function CarDestinationsPublisher() {
-  const delivered = useRef<{ client: unknown; json: string } | null>(null);
+  const delivery = useRef<{
+    client: unknown;
+    json: string;
+    timer?: ReturnType<typeof setTimeout>;
+  } | null>(null);
+  useEffect(
+    () => () => {
+      clearTimeout(delivery.current?.timer);
+      delivery.current = null;
+    },
+    [],
+  );
   const runtime = useMobileRuntimeContext();
-  const { data: session, isPending } = useSession();
+  const account = sessionOwner(useSession());
   const { data: labels } = useCarSavedPlaces(
     runtime.state === "native-compatible" && !!runtime.handshake?.capabilities.carDestinations,
   );
@@ -26,15 +40,23 @@ export function CarDestinationsPublisher() {
   const directions = useDirectionsStore((s) => s.linkedRouteDefaults ?? s);
   const navigation = useNavigationStore();
   useEffect(() => {
-    if (isPending) return;
-    const account = session?.user?.id ?? null;
-    const scopedRecent = scopeRecentDestinations(account);
+    const client = runtime.client;
+    const scopedRecent = account === undefined ? [] : scopeRecentDestinations(account);
     if (
-      isPending ||
+      account === undefined ||
+      !client ||
       runtime.state !== "native-compatible" ||
       !runtime.handshake?.capabilities.carDestinations
-    )
+    ) {
+      clearTimeout(delivery.current?.timer);
+      delivery.current = null;
       return;
+    }
+    // The session boundary remounts this component, and recent history may
+    // already be scoped to the new user before the bridge negotiates.
+    const key = STORAGE_KEYS.carDestinationsAccount.key;
+    const pending = !!account && labels === undefined;
+    const preserveSaved = pending && getStorage().getString(key) === account;
     const saved = account
       ? (labels ?? [])
           .flatMap((place) => {
@@ -50,7 +72,7 @@ export function CarDestinationsPublisher() {
     const payload = carDestinationsSchema.parse({
       account,
       saved,
-      recent: scopedRecent === recent ? recent : [],
+      recent: !pending && scopedRecent === recent ? recent : [],
       locale: locale === "de" ? "de" : "en",
       units: settings.units,
       avoidHighways: directions.avoidHighways,
@@ -61,10 +83,27 @@ export function CarDestinationsPublisher() {
       keepScreenOn: navigation.keepScreenOn,
       voiceTiming: settings.voiceGuidanceTiming,
     });
-    const json = JSON.stringify(payload);
-    if (delivered.current?.client === runtime.client && delivered.current.json === json) return;
-    runtime.client?.send("destinations.update", payload);
-    delivered.current = { client: runtime.client, json };
-  }, [runtime, session, isPending, labels, recent, locale, settings, directions, navigation]);
+    const json = JSON.stringify([payload, preserveSaved]);
+    if (delivery.current?.client === client && delivery.current.json === json) return;
+    clearTimeout(delivery.current?.timer);
+    const current: NonNullable<typeof delivery.current> = { client, json };
+    delivery.current = current;
+    const publish = async () => {
+      try {
+        await client.request("destinations.update", { ...payload, preserveSaved });
+      } catch {
+        if (delivery.current === current) current.timer = setTimeout(publish, 2000);
+        return;
+      }
+      if (delivery.current !== current) return;
+      try {
+        if (account) getStorage().setString(key, account);
+        else getStorage().remove(key);
+      } catch {
+        // An unknown marker forces replacement on the next mount.
+      }
+    };
+    void publish();
+  }, [runtime, account, labels, recent, locale, settings, directions, navigation]);
   return null;
 }

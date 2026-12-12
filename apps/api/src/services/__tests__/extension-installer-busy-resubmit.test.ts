@@ -41,7 +41,17 @@ vi.mock("../extension-store", async (importOriginal) => ({
 
 vi.mock("../../integration-host", () => ({
   getIntegration: vi.fn(),
-  reloadIntegrations: vi.fn().mockResolvedValue({ message: "ok", reloaded: 0, enabled: 0 }),
+  reloadIntegrations: vi.fn(
+    async (
+      _context: unknown,
+      _id: unknown,
+      commit?: Parameters<typeof import("../../integration-host").reloadIntegrations>[2],
+    ) => {
+      const result = { message: "ok", reloaded: 0, enabled: 0 };
+      await commit?.(result);
+      return result;
+    },
+  ),
   failedIntegrationLoads: vi.fn().mockReturnValue([]),
   heldBackIntegrationLoads: vi.fn().mockReturnValue([]),
 }));
@@ -71,7 +81,6 @@ vi.mock("../agent-integrations", () => ({
 vi.mock("../extension-settings", async (actual) => ({
   ...(await actual<typeof import("../extension-settings")>()),
   installedExtensionManifest: vi.fn(async () => null),
-  installedExtensionTrust: vi.fn(async () => null),
   readExtensionSettingRows: vi.fn(async () => []),
   stageExtensionSettings: vi.fn(async () => []),
   deleteExtensionSettings: vi.fn(async () => undefined),

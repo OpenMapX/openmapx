@@ -1,15 +1,17 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { itemAt } from "@openmapx/core/item-at";
 import {
   isValidRequestTransition,
   REQUEST_STATUSES,
   type RequestStatus,
 } from "@openmapx/core/privacy";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import Fastify from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminActionReauthentication } from "../account/admin-reauthentication";
 import {
+  adminActionReauthentication,
   dataSubjectRequest,
   dataSubjectRequestEvent,
   dataSubjectRequestTask,
@@ -268,6 +270,8 @@ suite("privacy case administration on PostgreSQL", () => {
         expect(first.statusCode, first.body).toBe(202);
         expect(second.statusCode, second.body).toBe(202);
         expect(second.json().request.id).toBe(first.json().request.id);
+        const changed = await post(server, key, body(`${randomUUID()}@example.test`));
+        expect(changed.statusCode).toBe(409);
         expect(await caseCount()).toBe(before + 1);
         const events = await fixture.db
           .select()
@@ -628,6 +632,56 @@ suite("privacy case administration on PostgreSQL", () => {
     };
   }
 
+  it("leaves the proof unspent when a complete export is refused during collection", async () => {
+    const row = await caseIn("in_progress");
+    await fixture.db
+      .update(dataSubjectRequest)
+      .set({ userId: ACTOR })
+      .where(eq(dataSubjectRequest.id, row.id));
+    const headers = await exportProof(row.id);
+    const server = await app();
+    const dispose = vi.fn(async () => {});
+    const prepare = vi
+      .spyOn(await import("./subject-export"), "prepareSubjectExport")
+      .mockImplementationOnce(async () => {
+        await service().recordDecision({
+          requestId: row.id,
+          version: row.version,
+          decision: "refused",
+          reasonCode: "identity-not-confirmed",
+          actorId: ACTOR,
+          idempotencyKey: `refuse-${row.id}`,
+        });
+        return {
+          filename: "test.zip",
+          extensionsLeftOut: [],
+          dispose,
+          write: async (sink) => {
+            sink.end("PK");
+          },
+        };
+      });
+    try {
+      const response = await server.inject({
+        method: "POST",
+        url: `/api/privacy/admin/requests/${row.id}/export`,
+        headers,
+        payload: {},
+      });
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toMatchObject({ code: "REQUEST_NOT_ACTIVE" });
+      expect(dispose).toHaveBeenCalledOnce();
+      const [proof] = await fixture.db
+        .select()
+        .from(adminActionReauthentication)
+        .where(eq(adminActionReauthentication.id, headers["x-admin-reauth-proof"]));
+      expect(proof?.consumedAt).toBeNull();
+    } finally {
+      prepare.mockRestore();
+      await server.close();
+    }
+  });
+
   it("offers the administrator export only for assisted requests", async () => {
     const subjectId = `self-service-subject-${randomUUID()}`;
     await fixture.db
@@ -707,7 +761,20 @@ suite("privacy case administration on PostgreSQL", () => {
     }
   });
 
-  it("reports an unreadable locator as a failure, not as an unknown subject", async () => {
+  it.each([
+    {
+      code: "SUBJECT_LOCATOR_UNREADABLE",
+      reason: "subject-locator-unreadable",
+      statusCode: 503,
+      error: "Service Unavailable",
+    },
+    {
+      code: "SUBJECT_LOCATOR_CONFLICT",
+      reason: "subject-locator-conflict",
+      statusCode: 409,
+      error: "Conflict",
+    },
+  ])("blocks administrator delivery with $code", async ({ code, reason, statusCode, error }) => {
     const subjectId = `locator-subject-${randomUUID()}`;
     const created = await service().create({
       channel: "post",
@@ -724,11 +791,21 @@ suite("privacy case administration on PostgreSQL", () => {
       actorId: ACTOR,
       idempotencyKey: `verify-${created.id}`,
     });
-    // The secrets key changed since the locator was stored.
-    vi.stubEnv("OPENMAPX_SECRETS_KEY", Buffer.alloc(32, 10).toString("base64url"));
+    if (code === "SUBJECT_LOCATOR_CONFLICT") {
+      const linked = randomUUID();
+      await fixture.db
+        .insert(user)
+        .values({ id: linked, name: "Linked", email: `${linked}@example.test` });
+      await fixture.db
+        .update(dataSubjectRequest)
+        .set({ userId: linked })
+        .where(eq(dataSubjectRequest.id, created.id));
+    } else {
+      vi.stubEnv("OPENMAPX_SECRETS_KEY", Buffer.alloc(32, 10).toString("base64url"));
+    }
     const row = await service().getById(created.id);
     expect(() => service().subjectUserId(row)).toThrow(
-      expect.objectContaining({ code: "SUBJECT_LOCATOR_UNREADABLE", statusCode: 503 }),
+      expect.objectContaining({ code, statusCode }),
     );
     const server = await app();
     try {
@@ -739,7 +816,7 @@ suite("privacy case administration on PostgreSQL", () => {
       expect(detail.statusCode).toBe(200);
       expect(detail.json().capabilities).toMatchObject({
         export: false,
-        reasons: { export: "subject-locator-unreadable" },
+        reasons: { export: reason },
       });
       const exported = await server.inject({
         method: "POST",
@@ -747,14 +824,59 @@ suite("privacy case administration on PostgreSQL", () => {
         headers: await exportProof(created.id),
         payload: {},
       });
-      expect(exported.statusCode).toBe(503);
+      expect(exported.statusCode).toBe(statusCode);
       expect(exported.json()).toEqual({
-        error: "Service Unavailable",
-        code: "SUBJECT_LOCATOR_UNREADABLE",
+        error,
+        code,
       });
     } finally {
       await server.close();
     }
+  });
+
+  it("checks migrated account digests after the account links are cleared", async () => {
+    const migration = readFileSync(
+      new URL("../db/migrations/0003_privacy_case_integrity.sql", import.meta.url),
+      "utf8",
+    );
+    const backfill = migration
+      .split("--> statement-breakpoint")
+      .find((statement) => statement.includes("SET legacy_link_digest"));
+    if (!backfill) throw new Error("Missing account digest backfill");
+
+    const linked = `linked-ä-${randomUUID()}`;
+    const open = (locator: string) =>
+      service().create({
+        channel: "post",
+        kind: "access",
+        subject: { locatorType: "user_id", locator, accountState: "inaccessible" },
+        actorUserId: ACTOR,
+      });
+    const matching = await open(linked);
+    const conflicting = await open(randomUUID());
+    await fixture.db.transaction(async (tx) => {
+      // Recreate old links without applying the migration to unrelated fixture data.
+      await tx.execute(sql`
+        CREATE TEMP TABLE data_subject_request ON COMMIT DROP AS
+        SELECT * FROM public.data_subject_request WHERE id IN (${matching.id}, ${conflicting.id})
+      `);
+      await tx.execute(sql`UPDATE pg_temp.data_subject_request SET user_id = ${linked}`);
+      await tx.execute(sql.raw(backfill));
+      const rows = await tx
+        .update(dataSubjectRequest)
+        .set({ userId: null })
+        .where(eq(dataSubjectRequest.userId, linked))
+        .returning();
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        expect(row.legacyLinkDigest).toMatch(/^[a-f0-9]{64}$/);
+        if (row.id === matching.id) expect(service().subjectUserId(row)).toBe(linked);
+        else
+          expect(() => service().subjectUserId(row)).toThrow(
+            expect.objectContaining({ code: "SUBJECT_LOCATOR_CONFLICT", statusCode: 409 }),
+          );
+      }
+    });
   });
 
   it("refuses a locator copied into another case", async () => {

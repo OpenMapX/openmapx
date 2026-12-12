@@ -62,10 +62,15 @@ import {
   validateArtifactMetadata as validatePortableArtifactMetadata,
 } from "@openmapx/extension-contracts/artifact";
 import { componentIdSchema, isComponentId } from "@openmapx/extension-contracts/identifiers";
+import {
+  HOST_PLATFORM_VERSIONS,
+  type IntegrationProtocols,
+  integrationIncompatibility,
+  PLATFORM_VERSION,
+} from "@openmapx/extension-contracts/platform";
 import z from "zod/v4";
 import { createDeterministicTarGz, deterministicTarSize } from "./deterministic-tar";
 import { validateManifest } from "./manifest";
-import { PLATFORM_VERSION, satisfiesPlatformVersion } from "./platform";
 
 /** Every integration this module installs, validates or packages is a community one. */
 const COMMUNITY = { firstParty: false } as const;
@@ -863,13 +868,19 @@ export function createIntegrationArtifactPreparation(options: {
   }
 }
 function validatePreparedIntegration(directory: string, rootDir: string): Record<string, unknown> {
+  const manifest = validateIntegrationContents(directory, rootDir);
+  assertCompatibleManifestProtocol(manifest);
+  return manifest;
+}
+
+// Inventory and removal must still work when a rollback disables an installed integration.
+function validateIntegrationContents(directory: string, rootDir: string): Record<string, unknown> {
   assertManifestFile(directory);
   const manifest = readManifest(directory);
   if (!manifest || typeof manifest.id !== "string")
     throw Error("Source has no manifest.json with a string id");
   const validation = validateManifest(manifest, COMMUNITY);
   if (!validation.valid) throw Error(`Manifest validation failed: ${validation.errors.join("; ")}`);
-  assertCompatibleManifestProtocol(manifest);
   assertSafeId(manifest.id);
   assertDoesNotShadowBuiltIn(rootDir, manifest.id);
   resolveLayerSelectorPreview(directory, manifest);
@@ -1445,7 +1456,7 @@ export function inspectLockedIntegrationComponent(
   const state = describeIntegrationComponentLock(lock);
   const fingerprint = currentIntegrationFingerprint(state.rootDir, state.id, signal);
   if (!fingerprint) throw Error("Integration directory is missing");
-  const manifest = validatePreparedIntegration(
+  const manifest = validateIntegrationContents(
     resolveInstallTarget(state.rootDir, state.id),
     state.rootDir,
   );
@@ -1460,7 +1471,7 @@ export function inspectDeclarativeIntegrationDirectory(
 ) {
   const stat = lstatSync(directory, { bigint: true });
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw Error("Unsafe integration directory");
-  const manifest = validatePreparedIntegration(directory, rootDir),
+  const manifest = validateIntegrationContents(directory, rootDir),
     value = fingerprintPreparedDirectory(directory, signal, false),
     after = lstatSync(directory, { bigint: true });
   if (stat.dev !== after.dev || stat.ino !== after.ino)
@@ -2895,9 +2906,10 @@ export function integrationBackendBundlePath(directory: string): string {
 }
 
 function assertCompatibleManifestProtocol(manifest: Record<string, unknown>): void {
-  if (typeof manifest.platform !== "string" || !satisfiesPlatformVersion(manifest.platform)) {
+  const problem = integrationIncompatibility(manifest as unknown as IntegrationProtocols);
+  if (problem) {
     throw new Error(
-      `Extension protocol ${String(manifest.platform)} is not compatible with ${PLATFORM_VERSION}`,
+      `Extension ${problem.reason === "webPlatform" ? "web " : ""}protocol ${problem.required} is not compatible with ${HOST_PLATFORM_VERSIONS[problem.reason]}`,
     );
   }
 }

@@ -1,5 +1,8 @@
+import tzLookup from "@photostructure/tz-lookup";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildOpeningHoursInfo, isAlwaysOpen, isOpenNow, parseOpeningHours } from "./openingHours";
+
+vi.mock("@photostructure/tz-lookup", { spy: true });
 
 // Berlin (CEST = UTC+2 in May). The schedule is evaluated against the place's
 // local wall-clock, not the server's (which is UTC in production).
@@ -8,6 +11,17 @@ const HOURS = "Mo-Su 06:30-23:00";
 
 describe("parseOpeningHours — place-local timezone", () => {
   afterEach(() => vi.useRealTimers());
+
+  it("uses one place-local clock reading for status and the forward week across the DST jump", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-03-29T01:15:00Z")); // Sunday 03:15 in Berlin.
+    vi.mocked(tzLookup).mockClear();
+    const info = buildOpeningHoursInfo("Su 03:00-05:00", BERLIN);
+    expect(info?.status?.isOpen).toBe(true);
+    expect(info?.status?.nextChange).toMatchObject({ at: "05:00" });
+    expect(info?.weekBitmap.slice(0, 2)).toBe("18");
+    expect(tzLookup).toHaveBeenCalledTimes(1);
+  });
 
   it.each([
     ["Ciudad Juárez", 31.6904, -106.4245, "2026-11-21T12:30:00Z", "06:30-23:00", false],

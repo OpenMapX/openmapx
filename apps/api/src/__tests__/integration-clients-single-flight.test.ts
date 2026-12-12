@@ -3,6 +3,9 @@ import { runWithProviderDeadline } from "@openmapx/integration-framework";
 import {
   createMockIntegrationContext,
   createNoopLogger,
+  createRecordingReply,
+  fakeHttpClient,
+  routeRequest,
 } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setup as setupEnturGeocoding } from "../../../../integrations/geocoding-entur/index.js";
@@ -338,6 +341,85 @@ describe("integration cache single-flight", () => {
     expect(sharedValues.get("int:search-suggestions:berlin")).toBe(
       JSON.stringify({ suggestions: ["complete"], partial: false }),
     );
+  });
+
+  it("shares national RIS work only within the same setup and cache epoch", async () => {
+    const { setup } = await import("../../../../integrations/live-transit-db-ris/index.js");
+    const gate = deferred();
+    let posts = 0;
+    const http = fakeHttpClient(async ({ url }) => {
+      const firstPair = ++posts <= 2;
+      if (firstPair) await gate.promise;
+      const west = url.includes("/emulated");
+      return {
+        positions: [
+          {
+            journeyID: firstPair ? "before" : "after",
+            latitude: west ? 50 : 52.52,
+            longitude: west ? 8 : 13.405,
+          },
+        ],
+      };
+    });
+    function positions(clientId: string) {
+      const ctx = createMockIntegrationContext({
+        id: "live-transit-db-ris",
+        config: { clientId, apiKey: "fake" },
+        cache: createCacheClient("live-transit-db-ris"),
+        http,
+      });
+      setup(ctx);
+      const provider = ctx.registered.realtime[0];
+      if (!provider?.getVehiclePositions) throw new Error("Missing RIS provider");
+      return provider.getVehiclePositions.bind(provider);
+    }
+    const get = positions("first");
+    const east = get([13, 52, 14, 53]);
+    const west = get([7, 49, 9, 51]);
+    try {
+      await vi.waitFor(() => expect(posts).toBe(2));
+      await cacheInvalidation.invalidate(["int:overlay-live-transit:*"], async () => {});
+      const fresh = Promise.all([get([13, 52, 14, 53]), positions("second")([13, 52, 14, 53])]);
+      await vi.waitFor(() => expect(posts).toBe(6));
+      expect((await fresh)[0].data).toMatchObject([{ tripId: "ris:after" }]);
+    } finally {
+      gate.resolve();
+    }
+    expect((await east).data).toMatchObject([{ positionKind: "observed", lng: 13.405 }]);
+    expect((await west).data).toMatchObject([{ positionKind: "interpolated", lng: 8 }]);
+    await get([13, 52, 14, 53]);
+    expect(posts).toBe(8);
+    expect(sharedTtls.size).toBe(0);
+  });
+
+  it("shares a cold marine grid cell and returns each caller's coordinates on cold and warm reads", async () => {
+    const { setup } = await import("../../../../integrations/knowledge-marine-weather/index");
+    const ctx = createMockIntegrationContext({ cache: createCacheClient("marine-test") });
+    setup(ctx);
+    const handler = ctx.registered.routes.find((r) => r.path === "/marine")?.handler;
+    if (!handler) throw new Error("Missing marine route");
+    const fetch = vi.fn(async () =>
+      Response.json({ hourly: { time: ["2026-06-14T00:00"], wave_height: [1] } }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const request = async (lat: number) => {
+      const { reply, result } = createRecordingReply();
+      await handler(routeRequest({ query: { lat: String(lat), lng: "8" } }), reply);
+      expect(result.status).toBe(200);
+      return result.body;
+    };
+    // A standard host cache fill adds jitter. Forecasts have a fixed
+    // maximum age even when that jitter would lengthen the TTL.
+    vi.spyOn(Math, "random").mockReturnValue(0.99);
+    const [first, second] = await Promise.all([request(54.001), request(54.002)]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect([...sharedTtls.values()]).toEqual([1800]);
+    expect(first).toMatchObject({ location: { lat: 54.001, lng: 8 } });
+    expect(second).toMatchObject({ location: { lat: 54.002, lng: 8 } });
+    expect(await request(54.003)).toMatchObject({ location: { lat: 54.003, lng: 8 } });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await request(54.1);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it("performs one upstream GET for concurrent HTTP-cache misses", async () => {

@@ -136,6 +136,7 @@ const siblingKeys = [
   "account-deletion-blocked:",
   "subject-erasure-pending:",
   "extension-selection-retired",
+  "extension-selection-dependency",
   "extension-incompatible:",
   "extension-rollback:",
   "capability-consumer-apply:",

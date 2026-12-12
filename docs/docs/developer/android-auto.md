@@ -171,15 +171,26 @@ labels up to 160, finite WGS84 `[longitude, latitude]` coordinates, locale/units
 captured routing/voice preferences. The destinations payload has a 64 KiB ceiling.
 Query-only recent searches are not given invented coordinates.
 
-Saved places are account-keyed; recent selections are scoped to the current
-account. The shell stores **one current instance/account projection** in SQLite,
-not a multi-account history. New updates replace the row, explicit empty lists
-clear lists, sign-out removes saved places and switches recent scope, and reading
-for another compiled instance deletes the old row. An account change clears
-native preview/results and cancels outstanding planning. This cache contains
-place labels, coordinates and an account identifier: it is personal data, even
-though cookies and credentials never cross this bridge. Clearing depends on
-receiving an update; the cache is not an independent authentication session.
+An unanswered session lookup leaves recent history and the car cache alone.
+While saved places are loading or unavailable, the page asks the shell to
+preserve destinations only when the last confirmed web account matches.
+The shell also checks the stored SQLite owner. A missing marker or a mismatch
+clears both lists while saved places are unavailable. Each update includes
+`preserveSaved`. The page records the owner only after the correlated
+`destinations.updated` reply confirms persistence and publication. Failed
+requests retry while current.
+
+The shell stores one current instance and account in SQLite. New updates
+replace the row. Sign-out removes saved places and switches recent scope.
+On an owner change or an explicit clear, the shell immediately revokes replay
+and sends empty lists to the car, even during a previous SQLite write. Writes
+finish in order, but a superseded update cannot publish or confirm the old
+destinations. If replacement fails, reconnecting cannot replay
+the old row. After a process restart, the car starts empty until the phone
+page confirms ownership and the shell successfully publishes an update.
+An account change also clears native preview and results and cancels outstanding
+planning. The cache contains labels, coordinates and an account identifier.
+It depends on phone updates to learn of a session change.
 
 The host list obeys its content limit. Search goes to the compiled instance's
 public geocoding API with omitted credentials, a 350 ms debounce, cancellation,

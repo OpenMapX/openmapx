@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -25,7 +26,6 @@ import { releaseProvenance } from "../../core/src/services/__fixtures__/release-
 import {
   backupReleaseSelector,
   dependentClosure,
-  journalSourceBackup,
   type RestoreInstanceDeps,
   type RestoreInstanceInput,
   reexecuteInBackupRelease,
@@ -100,7 +100,10 @@ function healthyFacts(overrides: Partial<CheckFacts> = {}): CheckFacts {
   };
 }
 /** The release the backup's selector resolves to. */
-const RELEASE_MANIFEST = { release: "v1.0.0" } as unknown as coreServices.ReleaseManifest;
+const RELEASE_MANIFEST = {
+  release: "v1.0.0",
+  databaseMigrationHead: { tag: "0000_baseline", when: 2000 },
+} as unknown as coreServices.ReleaseManifest;
 
 /** A trapped `process.exit`: the process is gone, so nothing after it runs. */
 class ProcessExit extends Error {
@@ -229,6 +232,8 @@ beforeEach(() => {
     mkdirSync(join(infra, name), { recursive: true });
     chmodSync(join(infra, name), mode);
   }
+  writeFileSync(join(root, "instance", "pnpm-workspace.yaml"), "packages: []\n");
+  mkdirSync(join(root, "instance", "services"));
   saved = Object.fromEntries(LAUNCHER_VARIABLES.map((name) => [name, process.env[name]]));
   for (const name of LAUNCHER_VARIABLES) delete process.env[name];
   // By default the run is already in the backup's release.
@@ -409,6 +414,7 @@ function run(
   return restoreInstance(
     {
       infraDir: infra,
+      releaseRepository: coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
       name: "b1",
       resume: false,
       yes: true,
@@ -480,6 +486,12 @@ async function addBackup(name: string, options: BackupOptions = {}) {
   mkdirSync(source, { recursive: true });
   writeFileSync(join(source, ".env"), options.env ?? KIT_ENV, { mode: 0o600 });
   const keys = writeRecoveryKitSources(source, options.keys);
+  mkdirSync(join(source, "state"), { recursive: true });
+  writeFileSync(
+    join(source, coreServices.INSTANCE_ID_FILE),
+    "11111111-1111-4111-8111-111111111111",
+    { mode: 0o600 },
+  );
   if (options.selection) {
     const selection = coreServices.serviceSelectionPath(source);
     mkdirSync(dirname(selection), { recursive: true, mode: 0o700 });
@@ -496,7 +508,7 @@ async function addBackup(name: string, options: BackupOptions = {}) {
   const directory = join(infra, "backups", name);
   mkdirSync(directory, { mode: 0o700 });
   const kitFile = join(directory, "recovery-kit.tar");
-  const { journal } = await coreServices.writeRecoveryKit(source, kitFile);
+  const { journal, instanceId } = await coreServices.writeRecoveryKit(source, kitFile);
   if (options.kitPlatform !== undefined || options.kitConfiguration !== undefined) {
     const { entries } = await coreServices.readRecoveryKit(kitFile);
     const replaced = [...entries.values()]
@@ -557,6 +569,7 @@ async function addBackup(name: string, options: BackupOptions = {}) {
   });
   const manifest = {
     formatVersion: 1,
+    instanceId,
     name,
     createdAt,
     expiresAt: options.expiresAt ?? coreServices.backupRetentionExpiry(createdAt, 36500),
@@ -566,7 +579,7 @@ async function addBackup(name: string, options: BackupOptions = {}) {
       options.release === undefined
         ? { release: "v1.0.0", manifestDigest: MANIFEST_DIGEST, ociDigest: OCI_DIGEST }
         : options.release,
-    databaseMigration: null,
+    databaseMigration: { tag: null, when: 2000 },
     keys: {
       secretsKey: sha256(keys.secretsKey),
       erasureJournalKey: sha256(keys.erasureJournalKey),
@@ -653,21 +666,27 @@ function ustar(entries: ReadonlyArray<{ path: string; mode: number; bytes: Buffe
 }
 
 describe("the release switch", () => {
-  it("re-executes by registry digest with the kit's manifest repository and passes its exit code through", async () => {
+  it("re-executes by registry digest only with an explicitly trusted custom repository and passes its exit code through", async () => {
     process.env.OPENMAPX_LAUNCHER_RELEASE = `sha256:${"b".repeat(64)}`;
     await addBackup("b1", {
       env: `${KIT_ENV}OPENMAPX_RELEASE_MANIFEST_REPOSITORY=registry.example/ns/release-manifest\n`,
     });
-    const reexecute = vi.fn(async () => {
-      expect(process.env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY).toBe(
-        "registry.example/ns/release-manifest",
-      );
-      return 3;
-    });
-    await expect(run({ reexecute })).resolves.toBe(3);
-    expect(reexecute).toHaveBeenCalledWith(`sha256:${OCI_DIGEST}`, ARGV, {
-      manifestDigest: `sha256:${MANIFEST_DIGEST}`,
-    });
+    const reexecute = vi.fn(async () => 3);
+    await expect(run({ reexecute })).resolves.toBe(1);
+    expect(printed()).toContain("--release-repository");
+    expect(reexecute).not.toHaveBeenCalled();
+    const releaseRepository = "registry.example/ns/release-manifest";
+    await expect(run({ reexecute, releaseRepository })).resolves.toBe(3);
+    expect(process.env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY).toBeUndefined();
+    expect(reexecute).toHaveBeenCalledWith(
+      `sha256:${OCI_DIGEST}`,
+      [...ARGV, "--release-repository", releaseRepository],
+      {
+        repository: releaseRepository,
+        migrationWhen: 2000,
+        manifestDigest: `sha256:${MANIFEST_DIGEST}`,
+      },
+    );
     expect(existsSync(join(infra, RESTORE_INSTANCE_STATE_FILE))).toBe(false);
     expect(printed()).not.toContain("kit-database-password");
   });
@@ -689,6 +708,8 @@ describe("the release switch", () => {
     const reexecute = vi.fn(async () => 0);
     await run({ reexecute });
     expect(reexecute).toHaveBeenCalledWith("v1.0.0", ARGV, {
+      repository: coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
+      migrationWhen: 2000,
       manifestDigest: `sha256:${MANIFEST_DIGEST}`,
     });
     expect(() => backupReleaseSelector({ release: "main-0123abc", ociDigest: null })).toThrow(
@@ -728,6 +749,17 @@ describe("the release switch", () => {
     );
     expect(existsSync(join(infra, RESTORE_INSTANCE_STATE_FILE))).toBe(false);
   });
+
+  it.each([false, true])(
+    "refuses local backup under launcher before writing state (flag %s)",
+    async (localRelease) => {
+      await addBackup("b1", { release: null });
+      await expect(run({ localRelease })).resolves.toBe(1);
+      expect(printed()).toContain("pnpm openmapx backup restore-instance b1 --local-release");
+      expect(existsSync(join(infra, RESTORE_INSTANCE_STATE_FILE))).toBe(false);
+      expectNoKitFiles();
+    },
+  );
 
   it("refuses a local-release backup without the flag and restores it with the flag", async () => {
     delete process.env.OPENMAPX_LAUNCHER_VERSION;
@@ -916,6 +948,20 @@ describe("step 2", () => {
       join(infra, "backups", "b1", "recovery-kit.tar"),
     );
     expect(coreServices.readInstanceId(infra)).toBe(kit.instanceId);
+    const rebuilt = coreServices.parseBackupManifest(
+      JSON.parse(readFileSync(join(infra, "backups/b1/manifest.json"), "utf8")),
+      "b1",
+    );
+    expect(
+      coreServices.backupOwnership(
+        rebuilt,
+        coreServices.readInstanceId(infra),
+        coreServices.readBackupKeyFingerprints(infra),
+      ),
+    ).toEqual({
+      foreign: false,
+      incompatibleKeys: false,
+    });
 
     const owner = statSync(join(root, "instance"));
     expect(envOf()).toMatchObject({
@@ -1108,6 +1154,7 @@ describe("step 2", () => {
     });
     const journal = (source: string) =>
       readFileSync(join(source, "data", "erasure", "journal.jsonl"));
+    rmSync(join(newer.directory, "postgis__openmapx-pgdata.dump"));
     expect(journal(newer.source)).not.toEqual(journal(older.source));
     const ask = vi.fn(async () => true);
     await run({ name: "older-restored", ask });
@@ -1117,11 +1164,43 @@ describe("step 2", () => {
       journal(newer.source),
     );
     expect(printed()).toContain("newer-journal");
-    expect(journalSourceBackup(infra)).toEqual({
-      name: "newer-journal",
-      createdAt: expect.any(String),
-    });
   });
+
+  it("skips a newer journal of a different instance", async () => {
+    await addBackup("b1", { createdAt: new Date(Date.now() - 3 * DAY).toISOString() });
+    await addBackup("other-instance", {
+      prepare: async (source) => {
+        writeFileSync(
+          join(source, coreServices.INSTANCE_ID_FILE),
+          "22222222-2222-4222-8222-222222222222",
+        );
+      },
+    });
+    await run();
+    expect(printed()).not.toContain("other-instance");
+  });
+
+  it("refuses a renamed journal candidate before writing", async () => {
+    await addBackup("b1", { createdAt: new Date(Date.now() - 3 * DAY).toISOString() });
+    const newer = await addBackup("newer-journal");
+    renameSync(newer.directory, `${newer.directory}-copy`);
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain("newer-journal-copy");
+    expectUnfenced();
+  });
+
+  it.each(["recovery-kit.tar", "manifest.json"])(
+    "refuses a missing newest %s before writing",
+    async (file) => {
+      await addBackup("b1", { createdAt: new Date(Date.now() - 3 * DAY).toISOString() });
+      const newer = await addBackup("newer-journal");
+      rmSync(join(newer.directory, file));
+      await expect(run()).resolves.toBe(1);
+      expect(printed()).toContain("newer-journal");
+      expect(printed()).toContain(file);
+      expectUnfenced();
+    },
+  );
 
   it("refuses a newer backup of another key set as the journal's source before writing", async () => {
     await addBackup("older-restored", { createdAt: new Date(Date.now() - 3 * DAY).toISOString() });
@@ -1510,6 +1589,19 @@ describe("steps 4 to 9", () => {
     expect(renderCalls[0]).not.toHaveProperty("configuration");
   });
 
+  it("refuses a schema newer than the pinned release before any write", async () => {
+    const { directory } = await addBackup("b1");
+    const path = join(directory, "manifest.json");
+    const manifest = JSON.parse(readFileSync(path, "utf8"));
+    manifest.databaseMigration = { tag: null, when: 2001 };
+    writeFileSync(path, JSON.stringify(manifest));
+    await expect(run()).resolves.toBe(1);
+    expect(printed()).toContain("newer than");
+    expect(printed()).toContain("compatible release");
+    expectUnfenced();
+    expect(renderCalls).toEqual([]);
+  });
+
   it("refuses a release whose canonical digest differs from the backup's before rendering", async () => {
     await addBackup("b1");
     resolvedDigest = `sha256:${"9".repeat(64)}`;
@@ -1518,7 +1610,7 @@ describe("steps 4 to 9", () => {
       `The release sha256:${OCI_DIGEST} resolves to the canonical digest sha256:${"9".repeat(64)}, not the backup's sha256:${MANIFEST_DIGEST}`,
     );
     expect(renderCalls).toEqual([]);
-    expect(stepsDone()).toEqual(["1", "2", "3"]);
+    expectUnfenced();
     expect(leases.held.size).toBe(0);
   });
 
@@ -1969,8 +2061,8 @@ describe("reexecuteInBackupRelease", () => {
     ...releaseProvenance(),
     product: { version: "1.0.0" },
   });
-  const canonical = (manifest: unknown) =>
-    `sha256:${coreServices.releaseManifestDigest(coreServices.parseReleaseManifest(JSON.stringify(manifest)))}`;
+  const canonical = (manifest: unknown, prefix = "ghcr.io/openmapx") =>
+    `sha256:${coreServices.releaseManifestDigest(coreServices.parseReleaseManifest(JSON.stringify(manifest), prefix))}`;
 
   /** A registry serving `manifest` under the registry digest `sha("1")`. */
   function registry(manifest: unknown) {
@@ -1990,14 +2082,18 @@ describe("reexecuteInBackupRelease", () => {
     return { docker, calls };
   }
 
-  it("resolves in the manifest repository the process names and runs the verified image", async () => {
-    process.env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY = "registry.example.org/fork/release-manifest";
+  it("resolves in the manifest repository the operator names and runs the verified image", async () => {
+    process.env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY =
+      "registry.example.org/other/release-manifest";
     const manifest = releaseManifest("registry.example.org/fork");
     const { docker, calls } = registry(manifest);
     const pull = vi.fn(async () => undefined);
     const runImage = vi.fn(async () => 7);
     const injected = { docker, pull, run: runImage };
-    const options = { manifestDigest: canonical(manifest) };
+    const options = {
+      manifestDigest: canonical(manifest, "registry.example.org/fork"),
+      repository: "registry.example.org/fork/release-manifest",
+    };
     await expect(reexecuteInBackupRelease(sha("1"), ARGV, options, injected)).resolves.toBe(7);
     expect(calls[0]).toEqual([
       "image",
@@ -2007,19 +2103,30 @@ describe("reexecuteInBackupRelease", () => {
     expect(pull).toHaveBeenCalledWith(`registry.example.org/fork/ops-agent@${sha("d")}`);
     expect(runImage).toHaveBeenCalledWith({
       image: `registry.example.org/fork/ops-agent@${sha("d")}`,
-      release: canonical(manifest),
+      release: canonical(manifest, "registry.example.org/fork"),
       argv: ARGV,
     });
   });
 
-  it("falls back to the default repository for an empty value", async () => {
+  it("refuses a newer database schema before pulling or running the release image", async () => {
     const manifest = releaseManifest("ghcr.io/openmapx");
-    const manifestDigest = canonical(manifest);
-    process.env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY = "";
-    const { docker, calls } = registry(manifest);
-    const injected = { docker, pull: async () => undefined, run: async () => 0 };
-    await reexecuteInBackupRelease(sha("1"), ARGV, { manifestDigest }, injected);
-    expect(calls[0]).toEqual(["image", "pull", `ghcr.io/openmapx/release-manifest@${sha("1")}`]);
+    const { docker } = registry(manifest);
+    const pull = vi.fn(async () => undefined);
+    const run = vi.fn(async () => 0);
+    await expect(
+      reexecuteInBackupRelease(
+        sha("1"),
+        ARGV,
+        {
+          repository: coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
+          manifestDigest: canonical(manifest),
+          migrationWhen: manifest.databaseMigrationHead.when + 1,
+        },
+        { docker, pull, run },
+      ),
+    ).rejects.toThrow("newer than the selected release");
+    expect(pull).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
   });
 
   it("refuses a manifest of another canonical digest before pulling its image", async () => {
@@ -2029,7 +2136,12 @@ describe("reexecuteInBackupRelease", () => {
     const runImage = vi.fn(async () => 0);
     const injected = { docker, pull, run: runImage };
     await expect(
-      reexecuteInBackupRelease(sha("1"), ARGV, { manifestDigest: sha("0") }, injected),
+      reexecuteInBackupRelease(
+        sha("1"),
+        ARGV,
+        { manifestDigest: sha("0"), repository: coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY },
+        injected,
+      ),
     ).rejects.toThrow(`not ${sha("0")}; nothing was re-executed`);
     expect(pull).not.toHaveBeenCalled();
     expect(runImage).not.toHaveBeenCalled();
@@ -2038,12 +2150,18 @@ describe("reexecuteInBackupRelease", () => {
 
 describe("registerRestoreInstanceCommand", () => {
   it("offers restore-instance with --resume, --yes and --local-release", () => {
+    process.env.OPENMAPX_RELEASE_MANIFEST_REPOSITORY =
+      "registry.example/untrusted/release-manifest";
     const program = new Command();
     const backup = program.command("backup");
     registerRestoreInstanceCommand(backup);
     const command = backup.commands.find((entry) => entry.name() === "restore-instance");
+    expect(command?.opts().releaseRepository).toBe(
+      coreServices.DEFAULT_RELEASE_MANIFEST_REPOSITORY,
+    );
     expect(command?.registeredArguments.map((argument) => argument.name())).toEqual(["name"]);
     expect(command?.options.map((option) => option.long)).toEqual([
+      "--release-repository",
       "--resume",
       "--yes",
       "--local-release",

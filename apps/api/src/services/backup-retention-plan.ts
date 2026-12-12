@@ -1,10 +1,28 @@
-import type { services } from "@openmapx/core/server";
+import { services } from "@openmapx/core/server";
+
+import type { BackupInventory } from "./backup-inventory";
+
+export function retentionCandidate(entry: BackupInventory["backups"][number]): RetentionCandidate {
+  const labels = entry.labels ?? {};
+  const extension = Object.hasOwn(labels, services.BACKUP_RESERVED_LABELS.extension)
+    ? labels[services.BACKUP_RESERVED_LABELS.extension]
+    : undefined;
+  return {
+    name: entry.backupId,
+    createdAt: entry.createdAt,
+    purpose: services.backupPurposeOf(labels),
+    extensionId: extension ?? null,
+    foreign: entry.foreign === true || entry.incompatibleKeys === true,
+    corrupt: entry.corrupt === true || entry.checks?.integrity?.ok === false,
+  };
+}
 
 export interface RetentionCandidate {
   name: string;
   createdAt: string;
   purpose: services.BackupPurpose;
   extensionId: string | null;
+  foreign?: boolean;
   corrupt: boolean;
 }
 
@@ -46,7 +64,8 @@ export function planLocalCountRetention(input: {
     Number.isInteger(input.keepLocal) && input.keepLocal >= 1 ? input.keepLocal : null;
   const groups = new Map<string, { keep: number; members: RetentionCandidate[] }>();
   for (const candidate of input.backups) {
-    if (candidate.corrupt || candidate.name === input.openUpdateBackupId) continue;
+    if (candidate.foreign || candidate.corrupt || candidate.name === input.openUpdateBackupId)
+      continue;
     if (Number.isNaN(Date.parse(candidate.createdAt))) continue;
     if (candidate.purpose === "scheduled" && keepScheduled === null) continue;
     const key = groupKey(candidate);

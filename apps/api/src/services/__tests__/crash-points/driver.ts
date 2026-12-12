@@ -1460,6 +1460,23 @@ export class CrashHost {
     await this.waitReady(up.map((container) => roleOf(container.service as string)));
   }
 
+  /** Make publication of the service selection fail until the obstruction is removed. */
+  blockSelectionWrite(): () => void {
+    const path = services.serviceSelectionPath(this.infraDir);
+    rmSync(path, { force: true });
+    mkdirSync(path);
+    return () => rmSync(path, { recursive: true });
+  }
+
+  selectionMatchesCurrent(): boolean {
+    const current = join(
+      this.infraDir,
+      services.CURRENT_CONFIGURATION,
+      services.SERVICE_SELECTION_FILE,
+    );
+    return readFileSync(current).equals(readFileSync(services.serviceSelectionPath(this.infraDir)));
+  }
+
   /** The configuration generation the host's pointer names now. */
   currentRevision(): string | null {
     return services.currentConfigurationGeneration(this.infraDir);

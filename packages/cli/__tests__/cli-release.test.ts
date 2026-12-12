@@ -128,6 +128,7 @@ describe("local release visibility", () => {
     const pinned = releaseStatusLines(
       await pinnedInfra(services.parseReleaseManifest(manifestJson)),
     ).join("\n");
+    expect(pinned).toContain("Configured selection: local;");
     expect(pinned).toContain("the applied pins still apply");
     expect(pinned).toContain("Pinned release: deadbeef");
   });
@@ -258,12 +259,16 @@ it("uses the applied UI selector on each invocation without changing process env
     await services.commitConfigurationGeneration({
       infraDir,
       services: [],
+      release: services.parseReleaseManifest(manifestJson),
       input: {
         ...input,
         platform: { version: 1, releaseSelector: { source: "database", value: "main" } },
       },
     });
-    await checkRelease({ docker });
+    const checked = await checkRelease({ docker });
+    expect(releaseStatusLines(infraDir).join("\n")).toContain(
+      `Configured selection: ${checked.configuredSelector};`,
+    );
     expect(docker).toHaveBeenCalledWith([
       "image",
       "pull",

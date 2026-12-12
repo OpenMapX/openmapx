@@ -6,6 +6,7 @@ import { integrationManifestSchema, type UpstreamRuntime } from "@openmapx/integ
 import {
   createMockIntegrationContext,
   createNoopLogger,
+  createPassthroughCache,
 } from "@openmapx/integration-framework/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHttpClient } from "../../integration-clients";
@@ -47,6 +48,7 @@ function createCtx(integrationId: string, config: Record<string, unknown> = {}) 
   return {
     ctx: {
       config,
+      cache: createPassthroughCache(),
       manifest: loadManifest(integrationId),
       onActivate: (activate: () => void) => activate(),
       registerRealtimeProvider: (nextProvider: unknown) => {

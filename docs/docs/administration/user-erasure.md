@@ -54,14 +54,21 @@ account that keeps failing does not hold up the others.
 
 The administration's attention list shows "Erasure pending in _extension_"
 whenever records are waiting and the extension either failed to erase (with
-how many accounts wait, how often erasing failed and the last error) or
+how many accounts wait, how often erasing failed and the latest failure code when available) or
 cannot erase now (with the reason, for example that it is disabled or failed
 to load, and how many accounts wait). The item disappears once nothing is
-pending for that extension. The record holds only the deleted account's ID
-and the extension. It is removed without an erase in two cases only: the
-extension runs without a handler (an update dropped it), or its data is
-removed. The API log then says how many owed erasures were dropped and why,
-and the item is resolved.
+pending for that extension. The record holds the deleted account's ID,
+extension, request time, attempt count and a host-defined failure code.
+`erase_failed` means the handler failed, `erase_timeout` means the deadline
+passed and `erase_stalled` means that call is still pending at retry.
+The host omits the handler's error text from both the record and the item.
+The process log reports the integration ID, failure code and error class.
+These diagnostics stay out of the admin log. The upgrade clears older error
+text without resetting attempt counts.
+
+The record is removed without an erase only when the extension runs without
+a handler (an update dropped it) or its data is removed. The API log then
+says how many owed erasures were dropped and why, and the item is resolved.
 
 If an extension's foreign key refuses an account deletion, the deletion is
 rolled back and the account stays unchanged; the person is told that an
@@ -113,14 +120,20 @@ extension's data (from its `ext_<id>` schema, or by repairing the extension (a
 disabled extension is enabled again with **Enable** under
 **Admin → Extensions → Installed**) and letting the person download again),
 then resolve the task. The
-API log has one line per extension left out, with the case id and the
-reason.
+API log has one line per extension left out, with the case ID, integration ID
+and warning code. For export failures the API logs a fixed cause code and
+omits the extension's exception text. The cause `timed_out` means the
+handler missed its deadline. A later attempt logs `previous_call_pending`
+if the same handler is still running.
 The **Download browser data** action is a separate local JSON supplement: it
 contains only an allowlisted preference snapshot and offline-map metadata, not
 cookies, sessions, credentials, caches or raw map archives.
 
 Account deletion keeps the privacy case records, which are needed to account
 for the response, and marks every request of the deleted account as such.
+This includes cases that reference the account only for preservation. Deletion
+increments the case version, updates the timestamp and clears the account
+references. Reload a case before acting on an older version.
 Nothing else about the case survives: there is no stored archive or evidence
 file to delete. A restore replays the same change for an account deleted after
 the snapshot.
@@ -132,7 +145,12 @@ A request for data held in backups is answered manually with the
 
 Keep `RETENTION_BACKUP_DAYS` aligned with the period disclosed in your privacy
 notice (default 30). The operations agent prunes at startup and daily, every
-successful backup also prunes, and restore refuses expired archives. Restore
+successful backup also prunes, and ordinary restore refuses expired archives.
+If release update history is unreadable, local expiry pruning stops to protect
+recovery backups and expired copies can remain until you repair the records
+and rerun pruning.
+An interrupted release revert can keep and restore its pre-update backup past
+expiry until the database restore completes. Resume it promptly. Restore
 also verifies the journal/key binding, refuses a backup older than journal
 coverage, and replays every retained erasure request after loading the OpenMapX
 database: it deletes each matching account row as `openmapx_api`, which runs

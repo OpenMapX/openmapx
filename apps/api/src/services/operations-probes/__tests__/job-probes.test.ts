@@ -97,6 +97,21 @@ describe("jobReadings", () => {
     });
   });
 
+  it("includes cancellation pending recovery", () => {
+    expect(
+      jobReadings(
+        [
+          row({
+            status: "cancel_pending",
+            finishedAt: null,
+            observationReason: "recovery_required",
+          }),
+        ],
+        NOW,
+        new Set(),
+      ).readings,
+    ).toMatchObject([{ key: "job-recovery-required:j1" }]);
+  });
   it("raises recovery per job, for parked admin jobs and interrupted data jobs", () => {
     const out = jobReadings(
       [

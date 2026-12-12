@@ -1,3 +1,5 @@
+import { IntegrationRegistry } from "@openmapx/integration-framework";
+import { IntegrationRegistryContext } from "@openmapx/integration-framework/react";
 import { act, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFakeMap, expectStyleSwapIsLossless, nth } from "@/test";
@@ -92,6 +94,36 @@ describe("RouteTrafficLayer", () => {
   afterEach(() => {
     useNavigationStore.getState().stopNavigation();
     drawn.mode = "driving";
+  });
+
+  it("only observes route flow while a registered integration could supply it", () => {
+    const host = {
+      id: "road-conditions",
+      name: "Conditions",
+      domains: ["road-conditions"],
+      isBuiltIn: true,
+      enabled: true,
+    };
+    const installed = { ...host, id: "new-provider", isBuiltIn: false };
+    const layer = (enabled: boolean) => (
+      <IntegrationRegistryContext.Provider
+        value={new IntegrationRegistry([host, { ...installed, enabled }])}
+      >
+        <RouteTrafficLayer />
+      </IntegrationRegistryContext.Provider>
+    );
+    useRouteFlow.mockClear();
+    const { rerender } = render(layer(false));
+    expect(useRouteFlow).not.toHaveBeenCalled();
+    rerender(layer(true));
+    expect(useRouteFlow).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ id: "r0" })]),
+      true,
+    );
+    useRouteFlow.mockClear();
+    rerender(layer(false));
+    expect(useRouteFlow).not.toHaveBeenCalled();
+    expect(fake.state.layers.has("route-traffic-active")).toBe(false);
   });
 
   it("paints bands sliced from the active route", () => {

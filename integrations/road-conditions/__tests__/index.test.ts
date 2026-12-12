@@ -34,6 +34,7 @@ function handlerFor(routes: Map<string, Handler>, path: string): Handler {
  * total-aggregation-failure paths.
  */
 function eventsHarness(opts?: {
+  disallowed?: Set<string>;
   providers?: RoadConditionsProvider[];
   withCache?: <T>(key: string, ttl: number, fn: () => Promise<T>) => Promise<T>;
 }) {
@@ -55,6 +56,10 @@ function eventsHarness(opts?: {
         return opts?.withCache ? opts.withCache(key, ttl, fn) : fn();
       },
     },
+    getRoadConditionsPolicySnapshot: async () => ({
+      revision: JSON.stringify([...(opts?.disallowed ?? [])]),
+      disallowedSourceIds: [...(opts?.disallowed ?? [])],
+    }),
     getProviderOrder: () => [],
     getIntegrationsByDomain: () => integrations,
     log: { warn() {}, error() {}, info() {}, debug() {} },
@@ -140,6 +145,7 @@ function flowSegment(
  * and per-route failure isolation.
  */
 function flowRouteHarness(opts?: {
+  disallowed?: Set<string>;
   providers?: RoadConditionsProvider[];
   withCache?: <T>(key: string, ttl: number, fn: () => Promise<T>) => Promise<T>;
 }) {
@@ -152,6 +158,7 @@ function flowRouteHarness(opts?: {
     registerRoute(_method: string, path: string, handler: Handler) {
       routes.set(path, handler);
     },
+    getDisallowedSourceIds: async () => opts?.disallowed ?? new Set(),
     cache: {
       withCache:
         opts?.withCache ?? (async <T>(_key: string, _ttl: number, fn: () => Promise<T>) => fn()),
@@ -164,21 +171,24 @@ function flowRouteHarness(opts?: {
   setup(ctx);
 
   return {
-    async post(body: unknown) {
+    async post(body: unknown, path = "/flow-along-route") {
       let status = 200;
       let resBody: unknown;
-      await handlerFor(routes, "/flow-along-route")(
-        { query: {}, body },
+      const headers: Record<string, string> = {};
+      await handlerFor(routes, path)(
+        { query: { bbox: "7,49,9,51" }, body },
         {
           status: (code) => {
             status = code;
             return { send: (b: unknown) => (resBody = b) };
           },
-          header: () => {},
+          header: (key, value) => {
+            headers[key] = value;
+          },
           send: (b: unknown) => (resBody = b),
         },
       );
-      return { status, body: resBody };
+      return { status, body: resBody, headers };
     },
   };
 }
@@ -398,6 +408,55 @@ describe("GET /events reply cap", () => {
   });
 });
 
+it.each(["/flow", "/flow-along-route"])(
+  "applies changed contributor exclusions to cached %s",
+  async (path) => {
+    const disallowed = new Set<string>();
+    const cache = new Map<string, unknown>();
+    const source = "road-conditions-openconditions";
+    const harness = flowRouteHarness({
+      disallowed,
+      providers: [
+        flowProvider(source, async () => [
+          flowSegment({
+            id: "jam",
+            source,
+            currentSpeedKph: 35,
+            fieldContributors: {
+              currentSpeedKph: [{ sourceId: "de-bw-autobahn-flow", name: "Autobahn" }],
+            },
+          }),
+        ]),
+      ],
+      async withCache<T>(key: string, _ttl: number, fn: () => Promise<T>) {
+        if (!cache.has(key)) cache.set(key, await fn());
+        return cache.get(key) as T;
+      },
+    });
+    const request = {
+      routes: [
+        {
+          id: "r0",
+          geometry: [
+            [8, 50],
+            [8, 50.01],
+          ],
+        },
+      ],
+    };
+    const empty =
+      path === "/flow"
+        ? { type: "FeatureCollection", features: [] }
+        : { routes: [{ id: "r0", spans: [] }] };
+    const first = await harness.post(request, path);
+    expect(first.status).toBe(200);
+    if (path === "/flow") expect(first.headers["Cache-Control"]).toBe("public, max-age=60");
+    expect(first.body).not.toEqual(empty);
+    disallowed.add("de-bw-autobahn-flow");
+    expect((await harness.post(request, path)).body).toEqual(empty);
+  },
+);
+
 describe("POST /flow-along-route", () => {
   it("rejects a malformed body with 400", async () => {
     const harness = flowRouteHarness();
@@ -406,7 +465,14 @@ describe("POST /flow-along-route", () => {
   });
 
   it("returns one entry per submitted route when no provider has flow", async () => {
-    const harness = flowRouteHarness();
+    let cacheReads = 0;
+    const harness = flowRouteHarness({
+      providers: [eventsProvider("events", async () => [])],
+      withCache: async (_key, _ttl, fn) => {
+        cacheReads++;
+        return fn();
+      },
+    });
     const { body } = await harness.post({
       routes: [
         {
@@ -431,6 +497,7 @@ describe("POST /flow-along-route", () => {
         { id: "r1", spans: [] },
       ],
     });
+    expect(cacheReads).toBe(0);
   });
 
   it("drops a free-flow span and an unknown span, keeping neither on the wire", async () => {
@@ -490,7 +557,7 @@ describe("POST /flow-along-route", () => {
     // Simulate a failure that has nothing to do with any provider (e.g. a
     // cache backend error) for r0's cache key specifically, so a pass on r1
     // in the same request proves the failure is scoped to one route.
-    const failingKey = `conditions:query:flowroute:v2:${routeFingerprint(r0Geometry)}`;
+    const failingKey = `conditions:query:flowroute:v3:[]:${routeFingerprint(r0Geometry)}`;
     let failuresInjected = 0;
     const harness = flowRouteHarness({
       providers: [
@@ -794,4 +861,37 @@ describe("GET /bindings", () => {
       body: detail,
     });
   });
+});
+
+it("removes cached events when a routing evidence child becomes excluded", async () => {
+  const disallowed = new Set<string>();
+  const cache = new Map<string, unknown>();
+  const exclusions: string[][] = [];
+  const h = eventsHarness({
+    disallowed,
+    providers: [
+      eventsProvider("roads", async (_, opts) => {
+        exclusions.push([...(opts?.excludedSourceIds ?? [])]);
+        return [
+          event({
+            id: "incident",
+            routingEvidence: {
+              e: { source_id: "s", child_source_id: "child" } as NonNullable<
+                RoadConditionEvent["routingEvidence"]
+              >[string],
+            },
+          }),
+        ];
+      }),
+    ],
+    async withCache<T>(key: string, _ttl: number, fn: () => Promise<T>) {
+      if (!cache.has(key)) cache.set(key, await fn());
+      return cache.get(key) as T;
+    },
+  });
+  const query = { bbox: "13.39,52.49,13.41,52.51" };
+  expect((await h.get(query)).body).toMatchObject({ features: [{ id: "incident" }] });
+  disallowed.add("child");
+  expect((await h.get(query)).body).toMatchObject({ features: [] });
+  expect(exclusions).toEqual([[], ["child"]]);
 });

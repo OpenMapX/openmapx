@@ -63,10 +63,14 @@ export async function idbGet<T = unknown>(key: string): Promise<T | undefined> {
   }
 }
 
-export async function idbSet(key: string, value: unknown): Promise<void> {
+export async function idbSet(key: string, value: unknown, current?: () => boolean): Promise<void> {
   if (!idbSupported()) return;
   try {
-    await withStore("readwrite", (s) => s.put(value as never, key));
+    await withStore("readwrite", (s) => {
+      // Check after opening the transaction so a delayed writer cannot replace a newer snapshot.
+      if (current && !current()) throw new Error("Stale write");
+      return s.put(value as never, key);
+    });
   } catch {
     // best-effort — quota errors etc. must never break the caller
   }
@@ -81,11 +85,8 @@ export async function idbDelete(key: string): Promise<void> {
   }
 }
 
+/** Explicit account deletion must report a failed transaction to the user. */
 export async function idbClear(): Promise<void> {
   if (!idbSupported()) return;
-  try {
-    await withStore("readwrite", (store) => store.clear());
-  } catch {
-    // Best-effort cleanup after the server has already deleted the account.
-  }
+  await withStore("readwrite", (store) => store.clear());
 }

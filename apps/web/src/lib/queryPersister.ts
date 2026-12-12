@@ -3,8 +3,10 @@
 import type { PersistedClient, Persister } from "@tanstack/react-query-persist-client";
 import { idbDelete, idbGet, idbSet } from "./idbStore";
 import {
+  currentQueryCacheBuster,
   getRecentMapDataCacheGeneration,
   isRecentMapDataCacheEnabled,
+  QUERY_CACHE_BUSTER,
   subscribeRecentMapDataCacheChanges,
 } from "./recentMapDataCache";
 
@@ -21,7 +23,11 @@ export function createIdbPersister(key: string): Persister {
   return {
     async persistClient(client: PersistedClient) {
       if (!isRecentMapDataCacheEnabled()) return;
-      await idbSet(key, client);
+      await idbSet(
+        key,
+        client,
+        () => isRecentMapDataCacheEnabled() && client.buster === currentQueryCacheBuster(),
+      );
     },
 
     async restoreClient() {
@@ -34,12 +40,14 @@ export function createIdbPersister(key: string): Persister {
       try {
         const client = await idbGet<PersistedClient>(key);
         if (
+          !client ||
+          client.buster !== currentQueryCacheBuster() ||
           !isRecentMapDataCacheEnabled() ||
           generation !== getRecentMapDataCacheGeneration() ||
           removal !== removalGeneration
         )
           return undefined;
-        return client ?? undefined;
+        return { ...client, buster: QUERY_CACHE_BUSTER };
       } finally {
         unsubscribe();
       }

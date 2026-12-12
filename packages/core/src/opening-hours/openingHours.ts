@@ -194,39 +194,45 @@ export function parseOpeningHours(
   if (!raw) return null;
 
   try {
-    const oh = new opening_hours(raw, buildNominatim(location));
-    const now = placeNow(location);
-    const isOpen = oh.getState(now);
-    const isUnknown = oh.getUnknown(now);
-    const comment = oh.getComment(now);
-    const nextChange = nextChangeWithin(oh, now);
-
-    // When the current state is unknown (ambiguous hours like "by appointment",
-    // cinema showtimes, etc.), don't state a definitive "Open" or "Closed"
-    if (isUnknown) {
-      return {
-        isOpen: false,
-        isUnknown: true,
-        text: comment || raw,
-        comment: comment ?? undefined,
-        isWeekStable: oh.isWeekStable(),
-      };
-    }
-
-    return {
-      isOpen,
-      // Absent when nothing changes within a year: always open, or always closed.
-      nextChange: nextChange ? describeChange(nextChange, now, isOpen) : undefined,
-      weekSchedule: buildWeekSchedule(oh, now),
-      comment: comment ?? undefined,
-      isWeekStable: oh.isWeekStable(),
-    };
+    return evaluateStatus(
+      new opening_hours(raw, buildNominatim(location)),
+      placeNow(location),
+      raw,
+    );
   } catch {
     // Unevaluable opening_hours value — malformed syntax, or a selector we
     // can't resolve here (a `PH` rule needs a country code we may not have).
     // Show the raw value rather than a definite "Closed" we can't stand behind.
     return { isOpen: false, isUnknown: true, text: raw };
   }
+}
+
+function evaluateStatus(oh: opening_hours, now: Date, raw: string): OpeningHoursStatus {
+  const isOpen = oh.getState(now);
+  const isUnknown = oh.getUnknown(now);
+  const comment = oh.getComment(now);
+  const nextChange = nextChangeWithin(oh, now);
+
+  // When the current state is unknown (ambiguous hours like "by appointment",
+  // cinema showtimes, etc.), don't state a definitive "Open" or "Closed"
+  if (isUnknown) {
+    return {
+      isOpen: false,
+      isUnknown: true,
+      text: comment || raw,
+      comment: comment ?? undefined,
+      isWeekStable: oh.isWeekStable(),
+    };
+  }
+
+  return {
+    isOpen,
+    // Absent when nothing changes within a year: always open, or always closed.
+    nextChange: nextChange ? describeChange(nextChange, now, isOpen) : undefined,
+    weekSchedule: buildWeekSchedule(oh, now),
+    comment: comment ?? undefined,
+    isWeekStable: oh.isWeekStable(),
+  };
 }
 
 /**
@@ -292,32 +298,53 @@ function alwaysOpen(oh: opening_hours, now: Date): boolean {
  * exception). Forward-only evaluation matches the prior behavior the
  * client filter expects.
  */
-function buildWeekBitmap(oh: opening_hours, now: Date): string {
+function buildWeekBitmap(oh: opening_hours, now: Date, raw: string): string {
   const bits = new Uint8Array(21);
   const nowDay = now.getDay();
   const nowHour = now.getHours();
 
-  for (let i = 0; i < 168; i++) {
-    const dayIdx = Math.floor(i / 24);
-    const hour = i % 24;
-    // Roll same-day slots whose hour has already passed forward by a week
-    // so the bit always represents a future state. `hour <= nowHour` covers
-    // the current hour too — "open_now" is its own filter, so an "open_at"
-    // pick of today's current hour is forward-looking by intent.
-    let daysAhead = (dayIdx - nowDay + 7) % 7;
-    if (daysAhead === 0 && hour <= nowHour) daysAhead = 7;
+  // Only trust the parser's next check within a day for fixed clock ranges
+  // with simple day selectors. Open ends with fallbacks and calendar periods
+  // across DST can change before that hint. Sample all other rules hourly.
+  const simpleHours =
+    raw === "24/7" || /^(?:Mo|Tu|We|Th|Fr|Sa|Su|PH|off|open|closed|[0-9:, ;-])+$/i.test(raw);
+
+  // Start at the next hour so today's current hour rolls to next week.
+  let nextCheck = -Infinity;
+  let previous = now;
+  let open = false;
+  for (let offset = 1; offset <= 168; offset++) {
+    const hour = nowHour + offset;
+    const localHour = hour % 24;
     const t = new Date(now);
-    t.setDate(t.getDate() + daysAhead);
-    t.setHours(hour, 0, 0, 0);
-    try {
-      if (oh.getState(t) && !oh.getUnknown(t)) {
-        const byteIdx = i >> 3;
-        const bitInByte = 7 - (i & 7); // MSB-first
-        const cur = bits[byteIdx] ?? 0;
-        bits[byteIdx] = cur | (1 << bitInByte);
+    t.setDate(now.getDate() + Math.floor(hour / 24));
+    t.setHours(localHour, 0, 0, 0);
+
+    // Stay within one civil day and UTC offset. Date can normalize a
+    // missing hour forward, so even successive slots can go backwards.
+    // A positive comparison also rejects an invalid next-check date.
+    const reusePrevious =
+      simpleHours &&
+      localHour !== 0 &&
+      t.getTime() < nextCheck &&
+      t.getTimezoneOffset() === previous.getTimezoneOffset() &&
+      t >= previous;
+    if (!reusePrevious) {
+      try {
+        const [state, change, unknown] = oh.getStatePair(t);
+        open = state && !unknown;
+        nextCheck = change?.getTime() ?? Infinity;
+      } catch {
+        // Leave just this bit clear and try again at the next hour.
+        open = false;
+        nextCheck = -Infinity;
       }
-    } catch {
-      // Ignore hour-level evaluation errors; leave bit at 0.
+    }
+    previous = t;
+    if (open) {
+      const i = (nowDay * 24 + hour) % 168;
+      const byteIdx = i >> 3;
+      bits[byteIdx] = (bits[byteIdx] ?? 0) | (1 << (7 - (i & 7)));
     }
   }
 
@@ -336,16 +363,21 @@ export function buildOpeningHoursInfo(
   location?: LocationContext,
 ): OpeningHoursInfo | undefined {
   if (!raw) return undefined;
-  const status = parseOpeningHours(raw, location);
-  let always = false;
+  let status: OpeningHoursStatus = { isOpen: false, isUnknown: true, text: raw };
   let weekBitmap = "";
   try {
     const oh = new opening_hours(raw, buildNominatim(location));
     const now = placeNow(location);
-    always = alwaysOpen(oh, now);
-    weekBitmap = buildWeekBitmap(oh, now);
+    try {
+      status = evaluateStatus(oh, now, raw);
+    } catch {
+      // A failed interval or next-change calculation need not invalidate
+      // every independently evaluated hour in the forward week.
+    }
+    weekBitmap = buildWeekBitmap(oh, now, raw);
   } catch {
-    // Leave defaults — status already reflects the parse failure.
+    // Invalid schedule or missing jurisdiction. Keep the raw hours visible.
   }
-  return { status, isAlwaysOpen: always, weekBitmap };
+  // The status already checked for a change over the same one-year horizon.
+  return { status, isAlwaysOpen: status.isOpen && !status.nextChange, weekBitmap };
 }

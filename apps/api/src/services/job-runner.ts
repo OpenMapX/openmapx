@@ -101,6 +101,27 @@ export interface JobContext {
   protocol?: AdminJobProtocol;
 }
 
+// These handlers reserve every operation under the running row lock
+// before dispatch. The cancel_pending write fences any later reservation.
+function directJobBeforeDispatch(job: typeof adminJob.$inferSelect): boolean {
+  const action = (job.payload as { action?: unknown } | null)?.action;
+  if (
+    !(job.type === "service.batch.run" && (action === "stop" || action === "restart")) &&
+    !["service.stop", "service.restart", "service.core.restart", "data.operation.run"].includes(
+      job.type,
+    )
+  )
+    return false;
+  const checkpoint = jobCheckpoint(job.result, job.protocol);
+  const projection = readProjection(job.protocol, checkpoint);
+  return (
+    Object.keys(projection.operations).length === 0 &&
+    Object.keys(projection.steps).length === 0 &&
+    checkpoint?._dataExecutions === undefined &&
+    checkpoint?._standalone === undefined
+  );
+}
+
 function cancellationReceiptContext(job: typeof adminJob.$inferSelect): JobContext {
   const context: JobContext = {
     jobId: job.id,
@@ -195,12 +216,30 @@ export const AGENT_RECOVERABLE_ADMIN_JOB_TYPES = [
 
 /** Administrative job types that are redone rather than parked for observation after an interruption. */
 export const RESTART_FAILS_ADMIN_JOB_TYPES = [
+  "integration.reload",
   "system.diagnostics.collect",
   "backup.copy.run",
   "backup.verify.run",
 ] as const satisfies readonly AdminJobType[];
 
 export { INTERRUPTED_BY_RESTART_ERROR };
+
+function interruptionFields(finishedAt: Date) {
+  return {
+    status: "failed" as const,
+    error: INTERRUPTED_BY_RESTART_ERROR,
+    finishedAt,
+    result: sql`coalesce(${adminJob.result}, '{}'::jsonb) - 'observation'`,
+    protocol: settleManagedOperationsProtocol(),
+  };
+}
+
+function interruptibleJobs() {
+  return and(
+    adminJobStatusIn(adminJob.status, ["running", "cancel_pending"]),
+    inArray(adminJob.type, [...RESTART_FAILS_ADMIN_JOB_TYPES]),
+  );
+}
 
 /**
  * A backup delete recovered after a restart without a recorded agent
@@ -581,6 +620,7 @@ class AdminJobRunner {
     } finally {
       clearInterval(heartbeat);
       this.active.delete(job.id);
+      this.schedulePump();
     }
   }
 
@@ -964,6 +1004,10 @@ class AdminJobRunner {
   }
 
   async cancel(jobId: string): Promise<boolean> {
+    return (await this.requestCancellation(jobId)) === true;
+  }
+
+  async requestCancellation(jobId: string): Promise<boolean | "pending" | "running-reload"> {
     const canceledAt = new Date();
     const queued = await db
       .update(adminJob)
@@ -987,12 +1031,26 @@ class AdminJobRunner {
         and(
           eq(adminJob.id, jobId),
           inArray(adminJob.status, ["running", "cancel_pending"]),
+          not(eq(adminJob.type, "integration.reload")),
           // Its unfinished rollback holds changes only it can settle.
           not(extensionJobPendingRecovery()),
         ),
       )
       .returning();
-    if (!job) return false;
+    if (!job) {
+      const [reload] = await db
+        .select({ id: adminJob.id })
+        .from(adminJob)
+        .where(
+          and(
+            eq(adminJob.id, jobId),
+            eq(adminJob.type, "integration.reload"),
+            inArray(adminJob.status, ["running", "cancel_pending"]),
+          ),
+        )
+        .limit(1);
+      return reload ? "running-reload" : false;
+    }
     this.announce(jobId, "cancel_pending");
     const activeRun = this.activeRuns.get(jobId);
     // Stops only this observer/forward handler. Backend containment is independently verified.
@@ -1009,21 +1067,18 @@ class AdminJobRunner {
       /* The job's next run sends the same abandonment. */
     }
     try {
-      outcome = await cancelAdminJobOperations(
-        context.checkpointResult,
-        context.protocol,
-        undefined,
-        {
-          context,
-          jobId,
-          onEvidence: async (evidence) => {
-            await db
-              .update(adminJob)
-              .set(mergeJobCheckpoint(evidence))
-              .where(jobOwnership(jobId, readJobExecution(job.protocol), ["cancel_pending"]));
-          },
-        },
-      );
+      outcome = directJobBeforeDispatch(job)
+        ? "canceled"
+        : await cancelAdminJobOperations(context.checkpointResult, context.protocol, undefined, {
+            context,
+            jobId,
+            onEvidence: async (evidence) => {
+              await db
+                .update(adminJob)
+                .set(mergeJobCheckpoint(evidence))
+                .where(jobOwnership(jobId, readJobExecution(job.protocol), ["cancel_pending"]));
+            },
+          });
     } catch {
       /* Retain intent. */
     }
@@ -1056,7 +1111,7 @@ class AdminJobRunner {
       }
       return false;
     };
-    if (outcome !== "canceled") return await alreadyEndedRestartFail();
+    if (outcome !== "canceled") return (await alreadyEndedRestartFail()) || "pending";
     const finishedAt = new Date();
     const rows = await db
       .update(adminJob)
@@ -1072,7 +1127,7 @@ class AdminJobRunner {
         ),
       )
       .returning({ id: adminJob.id, result: adminJob.result });
-    if (rows.length === 0) return await alreadyEndedRestartFail();
+    if (rows.length === 0) return (await alreadyEndedRestartFail()) || "pending";
     this.announce(jobId, "cancelled", {
       finishedAt: finishedAt.toISOString(),
       result: rows[0]?.result as Record<string, unknown> | null,
@@ -1098,21 +1153,7 @@ class AdminJobRunner {
    */
   async initialize(): Promise<void> {
     // Interrupted jobs that are redone fail plainly instead of being parked for observation.
-    await db
-      .update(adminJob)
-      .set({
-        status: "failed",
-        error: INTERRUPTED_BY_RESTART_ERROR,
-        finishedAt: new Date(),
-        result: sql`coalesce(${adminJob.result}, '{}'::jsonb) - 'observation'`,
-        protocol: settleManagedOperationsProtocol(),
-      })
-      .where(
-        and(
-          adminJobStatusIn(adminJob.status, ["running", "cancel_pending"]),
-          inArray(adminJob.type, [...RESTART_FAILS_ADMIN_JOB_TYPES]),
-        ),
-      );
+    await db.update(adminJob).set(interruptionFields(new Date())).where(interruptibleJobs());
 
     // Startup marks interrupted observers due; no handler is requeued/replayed.
     await db
@@ -1522,13 +1563,7 @@ class AdminJobRunner {
           const finishedAt = new Date();
           const rows = await db
             .update(adminJob)
-            .set({
-              status: "failed",
-              error: INTERRUPTED_BY_RESTART_ERROR,
-              finishedAt,
-              result: sql`coalesce(${adminJob.result}, '{}'::jsonb) - 'observation'`,
-              protocol: settleManagedOperationsProtocol(),
-            })
+            .set(interruptionFields(finishedAt))
             .where(jobOwnership(jobId, execution, ["running", "cancel_pending"]))
             .returning({ id: adminJob.id, result: adminJob.result });
           if (rows[0])
@@ -1697,24 +1732,26 @@ class AdminJobRunner {
                     ? "artifactTransfer.import"
                     : "artifactTransfer.validate"),
             );
-          const outcome = await cancelAdminJobOperations(original, current.protocol, undefined, {
-            context: ctx,
-            jobId,
-            signal,
-            onEvidence: async (evidence) => {
-              ctx.checkpointResult = { ...ctx.checkpointResult, ...evidence };
-              await db
-                .update(adminJob)
-                .set(mergeJobCheckpoint(evidence))
-                .where(jobOwnership(jobId, execution, ["cancel_pending"]));
-            },
-          }).catch((error) => {
-            // Failed artifact canonicals require a durable purpose copy BEFORE
-            // ACK. Let only their fixed read-only handler obtain that copy.
-            if (artifactObservation && error instanceof JobObservationPending)
-              return "pending" as const;
-            throw error;
-          });
+          const outcome = directJobBeforeDispatch(current)
+            ? "canceled"
+            : await cancelAdminJobOperations(original, current.protocol, undefined, {
+                context: ctx,
+                jobId,
+                signal,
+                onEvidence: async (evidence) => {
+                  ctx.checkpointResult = { ...ctx.checkpointResult, ...evidence };
+                  await db
+                    .update(adminJob)
+                    .set(mergeJobCheckpoint(evidence))
+                    .where(jobOwnership(jobId, execution, ["cancel_pending"]));
+                },
+              }).catch((error) => {
+                // Failed artifact canonicals require a durable purpose copy BEFORE
+                // ACK. Let only their fixed read-only handler obtain that copy.
+                if (artifactObservation && error instanceof JobObservationPending)
+                  return "pending" as const;
+                throw error;
+              });
           if (outcome === "pending") {
             if (artifactObservation) ctx.observationOnly = true; // The fixed handler can only rejoin an already-admitted identity.
             if (
@@ -1764,6 +1801,12 @@ class AdminJobRunner {
             .returning({ id: adminJob.id });
           if (!rows.length) return;
         }
+        if (
+          type === "service.restart" &&
+          executionPayload.initiator === "watchdog" &&
+          directJobBeforeDispatch(current)
+        )
+          throw new AdminJobFailure(INTERRUPTED_BY_RESTART_ERROR, {});
       }
       const result = await handler(ctx);
       // A failed terminal write is uncertainty, not a handler failure. Never
@@ -1810,6 +1853,40 @@ class AdminJobRunner {
     const limit = options.limit ?? 32;
     if (!Number.isInteger(limit) || limit < 1 || limit > 32)
       throw new Error("Invalid reconciliation limit");
+    // A failed terminal write can outlive the handler and its heartbeat.
+    // Recheck both the owner and lease at publication, in case either changed.
+    const expired = and(
+      interruptibleJobs(),
+      sql`${adminJob.protocol}->>'observationLeaseUntil' <= ${new Date().toISOString()}`,
+    );
+    const abandoned = await db
+      .select({ id: adminJob.id, protocol: adminJob.protocol })
+      .from(adminJob)
+      .where(expired)
+      .orderBy(asc(adminJob.createdAt))
+      .limit(limit);
+    for (const job of abandoned) {
+      if (signal?.aborted) return;
+      if (this.active.has(job.id) || this.unmeteredActive.has(job.id)) continue;
+      const finishedAt = new Date();
+      const rows = await db
+        .update(adminJob)
+        .set(interruptionFields(finishedAt))
+        .where(
+          and(
+            expired,
+            jobOwnership(job.id, readJobExecution(job.protocol), ["running", "cancel_pending"]),
+          ),
+        )
+        .returning({ id: adminJob.id });
+      if (rows.length) {
+        this.announce(job.id, "failed", {
+          error: INTERRUPTED_BY_RESTART_ERROR,
+          finishedAt: finishedAt.toISOString(),
+        });
+        this.schedulePump();
+      }
+    }
     const due = await db
       .select()
       .from(adminJob)

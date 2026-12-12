@@ -41,13 +41,7 @@ import {
 import { restoreBackup } from "../lib/backup-restore";
 import { readInfraEnv } from "../lib/infra-env";
 import { type AttemptRun, beginAttempt, endAttempt, messageOf } from "./apply";
-import {
-  earlierRevertStep,
-  type HelperClock,
-  type RevertStep,
-  revertPhaseOf,
-  systemClock,
-} from "./attempt";
+import { type HelperClock, systemClock } from "./attempt";
 import { stackContainers } from "./plan";
 import { helperDocker, inspectListedContainers } from "./render";
 import { observeVerified, rollbackServices, soakServices } from "./replace";
@@ -84,10 +78,8 @@ const NOT_MEASURED =
  * The phase a revert attempt, or a `resolve` of one, carries until it enters
  * its first step: the revert's phase the earlier progress records, so an
  * attempt that ends before its first step (a refusal, a failed check, a
- * kill) keeps the step the revert reached; `started` when no revert recorded
- * it. When the attempt files cannot be read, whose phase the earlier
- * progress records is not known: it is kept as it is, and `unreadable` tells
- * the caller to end the attempt as unknown.
+ * kill) keeps the revert step or the apply checkpoint. If the attempt files
+ * cannot be read, keep the phase and end the attempt as unknown.
  */
 export function keptRevertPhase(
   infraDir: string,
@@ -97,7 +89,11 @@ export function keptRevertPhase(
   return {
     phase: (earlier) => {
       try {
-        return revertPhaseOf(infraDir, updateId, earlier) ?? "started";
+        return (
+          coreServices.revertPhaseOf(infraDir, updateId, earlier) ??
+          coreServices.preCommitPhase(earlier) ??
+          "started"
+        );
       } catch {
         unreadable = true;
         return earlier?.phase ?? "started";
@@ -186,7 +182,10 @@ export function revertRefusal(input: {
   if (!input.restored) {
     const backupId = update.backupId;
     if (backupId === null)
-      return { code: "no_backup", message: "The update has no pre-update backup to revert to" };
+      return {
+        code: "no_backup",
+        message: "The update has no pre-update backup to revert to. Run openmapx update finish.",
+      };
     const rootDir = dirname(dirname(infraDir));
     let manifest: BackupManifest;
     try {
@@ -199,7 +198,10 @@ export function revertRefusal(input: {
       };
     }
     const { expiresAt } = manifest;
-    if (Date.parse(expiresAt) <= input.now.getTime())
+    if (
+      Date.parse(expiresAt) <= input.now.getTime() &&
+      coreServices.requiredRevertBackup(infraDir) !== backupId
+    )
       return {
         code: "backup_expired",
         message: `The backup ${backupId} expired at ${expiresAt}`,
@@ -349,7 +351,7 @@ function observe(run: AttemptRun, serviceIds: readonly string[]): void {
  */
 export async function continueRevert(
   run: AttemptRun,
-  fromStep: RevertStep,
+  fromStep: coreServices.RevertStep,
 ): Promise<ReleaseOutcome> {
   const { infraDir, update, lease, progress, clock } = run;
   const originalRevisionId = update.from.revisionId;
@@ -360,18 +362,15 @@ export async function continueRevert(
     phase = next;
     progress.record({ phase });
   };
-  const started: string[] = [];
   try {
     if (fromStep <= 1) {
       enter("reverting");
       const current = coreServices.currentConfigurationGeneration(infraDir);
-      if (current !== originalRevisionId) {
-        lease.restoring();
-        await coreServices.makeGenerationCurrent(infraDir, originalRevisionId, {
-          expectedCurrentRevisionId: current,
-          env: readInfraEnv(run.rootDir),
-        });
-      }
+      lease.restoring();
+      await coreServices.makeGenerationCurrent(infraDir, originalRevisionId, {
+        expectedCurrentRevisionId: current,
+        env: readInfraEnv(run.rootDir),
+      });
     }
     if (fromStep <= 2) {
       enter("revert-engines");
@@ -397,6 +396,7 @@ export async function continueRevert(
       await coreServices.withBackupStoreLock(infraDir, () =>
         restoreBackup(infraDir, {
           backupId,
+          ...(fromStep > 1 ? { resumingRevert: true } : {}),
           serviceIds: [POSTGIS],
           stopRunning: true,
           leaveStopped: true,
@@ -420,39 +420,36 @@ export async function continueRevert(
       if (!recreated) throw Error("a service could not be recreated from the original generation");
     }
     const enabled = coreServices.readAppliedComposeServiceIds(infraDir, originalRevisionId);
-    if (fromStep <= 5) {
-      enter("revert-start");
-      const running = await runningServiceIds();
-      const stopped = enabled.filter((id) => !running.has(id));
-      if (stopped.length > 0) {
-        lease.restoring();
-        await helperDocker([
-          ...coreServices.stackComposeArgs({
+    // A service started before an interrupted soak may have stopped again.
+    enter("revert-start");
+    const running = await runningServiceIds();
+    const stopped = enabled.filter((id) => !running.has(id));
+    if (stopped.length > 0) {
+      lease.restoring();
+      for (const id of stopped) progress.recordService(id, "revert_started");
+      await helperDocker([
+        ...coreServices.stackComposeArgs({
+          infraDir,
+          composePath: coreServices.configurationGenerationComposeFile(
             infraDir,
-            composePath: coreServices.configurationGenerationComposeFile(
-              infraDir,
-              originalRevisionId,
-            ),
-          }),
-          "up",
-          "-d",
-          "--no-deps",
-          "--pull",
-          "never",
-          ...stopped,
-        ]);
-        started.push(...stopped);
-      }
+            originalRevisionId,
+          ),
+        }),
+        "up",
+        "-d",
+        "--no-deps",
+        "--pull",
+        "never",
+        ...stopped,
+      ]);
     }
     if (run.signal.aborted) throw Error("The revert was stopped");
     phase = "soaking";
     const original = new Set(enabled);
-    const recreated = progress.current.services
-      .filter((service) => service.phase === "rolled_back")
+    const restored = progress.current.services
+      .filter((service) => service.phase === "rolled_back" || service.phase === "revert_started")
       .map((service) => service.id);
-    const soaked = [...new Set([...PINNED, ...recreated, ...started])].filter((id) =>
-      original.has(id),
-    );
+    const soaked = [...new Set([...PINNED, ...restored])].filter((id) => original.has(id));
     observe(run, soaked);
     const verified = await observeVerified(soaked, clock);
     const soak = await soakServices({
@@ -483,7 +480,7 @@ export async function runRevertMode(input: {
   attempt: ReleaseAttemptRecord;
   update: ReleaseUpdateRecord;
   signal: AbortSignal;
-  fromStep?: RevertStep;
+  fromStep?: coreServices.RevertStep;
   clock?: HelperClock;
 }): Promise<ReleaseOutcome> {
   const { update } = input;
@@ -498,9 +495,10 @@ export async function runRevertMode(input: {
   });
   if (unreadable) return endAttempt(run, "unknown", "The update's progress is unreadable");
   if (kept.unreadable()) return endAttempt(run, "unknown", UNREADABLE_ATTEMPTS);
-  let fromStep: RevertStep;
+  let fromStep: coreServices.RevertStep;
   try {
-    fromStep = input.fromStep ?? earlierRevertStep(run.infraDir, update.updateId, earlier);
+    fromStep =
+      input.fromStep ?? coreServices.earlierRevertStep(run.infraDir, update.updateId, earlier);
   } catch (error) {
     return endAttempt(run, "unknown", messageOf(error));
   }
@@ -519,7 +517,7 @@ export async function runRevertMode(input: {
  */
 export async function revertPreflight(
   run: AttemptRun,
-  fromStep: RevertStep,
+  fromStep: coreServices.RevertStep,
 ): Promise<ReleaseOutcome | null> {
   const { infraDir, update } = run;
   const originalRevisionId = update.from.revisionId;

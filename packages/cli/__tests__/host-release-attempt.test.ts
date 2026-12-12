@@ -761,7 +761,7 @@ describe("the in-process host attempt", () => {
     expect(attemptFiles()).toEqual(["attempt-1.json"]);
   });
 
-  it("asks before a revert unless --yes, and changes nothing when it is declined", async () => {
+  function writeBackup() {
     const backups = join(infraDir, "backups", "pre-update-0193");
     mkdirSync(backups, { recursive: true, mode: 0o700 });
     writeFileSync(
@@ -775,6 +775,25 @@ describe("the in-process host attempt", () => {
       ),
       { mode: 0o600 },
     );
+  }
+
+  it("refuses a stale confirmation after a competing finish", async () => {
+    writeBackup();
+    const d = deps({
+      confirm: async () => {
+        await runHostReleaseAttempt(attemptInput("finish"), deps().value);
+        return true;
+      },
+    });
+    await expect(
+      runHostReleaseAttempt({ ...attemptInput("revert"), yes: false }, d.value),
+    ).rejects.toThrow(/changed/);
+    expect(d.runMode).not.toHaveBeenCalled();
+    expect(attemptFiles()).toHaveLength(2);
+  });
+
+  it("asks before a revert unless --yes, and changes nothing when it is declined", async () => {
+    writeBackup();
     const confirm = vi.fn(async () => false);
     const d = deps({ confirm });
     await expect(

@@ -6,6 +6,7 @@ interface Installed {
   name: string;
   installedVersion: string;
   enabled: boolean;
+  components?: Array<{ kind: string; componentId: string }>;
 }
 
 const settings = vi.hoisted(() => new Map<string, boolean>());
@@ -25,6 +26,7 @@ vi.mock("../extension-revocations", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../extension-revocations")>();
   return { advisoryKey: actual.advisoryKey, advisoryText: actual.advisoryText, readRevocations };
 });
+vi.mock("../../integration-host", () => ({ getIntegration: () => ({ loadState: "loaded" }) }));
 vi.mock("../extension-policy", () => ({
   readExtensionPolicy: async () => ({
     catalogSource: "latest",
@@ -41,7 +43,7 @@ vi.mock("../extension-state", () => ({
 // The catalogue is never read: only the feed acts on installed copies.
 vi.mock("../extension-store", () => ({
   listInstalledExtensions: async () =>
-    installedList.value.map((row) => ({ ...row, components: [] })),
+    installedList.value.map((row) => ({ components: [], ...row })),
   getKillSwitch: getCatalogCached,
   getExtensionCatalog: getCatalogCached,
   getCatalogListing: getCatalogCached,
@@ -193,6 +195,24 @@ describe("enforcing the revocation feed on installed copies", () => {
     acks.set("maps", new Set([key]));
     feed({ critical: [["maps", { ...advisory, reason: "credential theft and more" }]] });
     await expect(enforceRevocations()).resolves.toMatchObject({ disabled: ["maps"] });
+  });
+
+  it("warns when disabled code still serves during a pending teardown", async () => {
+    installed([
+      {
+        id: "maps",
+        name: "Maps",
+        installedVersion: "1.2.0",
+        enabled: false,
+        components: [{ kind: "integration", componentId: "layer" }],
+      },
+    ]);
+    await enforceRevocations();
+    expect(raiseAttention).toHaveBeenCalledWith(
+      expect.objectContaining({
+        detail: expect.stringMatching(/still loaded/),
+      }),
+    );
   });
 
   it("raises the item but queues no job for an extension that is already disabled", async () => {
@@ -537,6 +557,27 @@ describe("the daily revocation check", () => {
     expect(runCheck).toHaveBeenCalledTimes(2);
   });
 
+  it("applies browsed snapshots to installed extensions and retries held jobs without network reads", async () => {
+    setting("extensions.revocationCheck", false);
+    let now = 0;
+    registerExtensionRevocationCheck({ nowMs: () => now, random: () => 0 });
+    for (let browse = 1; browse <= 3; browse++) {
+      now += 43_200_000;
+      feed(browse === 3 ? { critical: [["maps", advisory]] } : {}, { fetchedAtMs: now });
+      if (browse === 3) activeExtensionJobIds.mockResolvedValue(new Set(["maps"]));
+      await registered()?.run({ signal });
+    }
+    activeExtensionJobIds.mockResolvedValue(new Set());
+    now += 300_000;
+    await registered()?.run({ signal });
+    expect(enqueue).toHaveBeenCalledWith(
+      "extension.disable",
+      expect.objectContaining({ id: "maps" }),
+      null,
+    );
+    expect(readRevocations).not.toHaveBeenCalledWith({ maxAgeMs: 0 });
+  });
+
   it("draws its jitter once per process", async () => {
     const random = vi.fn(() => 0.25);
     registerExtensionRevocationCheck({ nowMs: () => 0, random, runCheck });
@@ -598,6 +639,6 @@ describe("the daily revocation check", () => {
     expect(runTimes).toHaveLength(2);
     const [firstRun, secondRun] = runTimes;
     expect((secondRun ?? 0) - (firstRun ?? 0)).toBeGreaterThanOrEqual(86_400_000);
-    expect(reconcileExtensionState).toHaveBeenCalledTimes(2);
+    expect(reconcileExtensionState).toHaveBeenCalledTimes(576);
   });
 });

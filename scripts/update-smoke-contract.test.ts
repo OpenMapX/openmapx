@@ -31,6 +31,29 @@ const workflow = parse(workflowText) as {
 };
 const script = readFileSync(resolve(root, "scripts/ci/update-smoke.sh"), "utf8");
 
+it("cleans up after an update failure and returns the original status", () => {
+  const result = spawnSync(
+    "bash",
+    [
+      "-c",
+      `
+    source scripts/ci/update-smoke.sh
+    dump_diagnostics() { :; }
+    stop_registry_forwarder() { :; }
+    stop_loopback_registry() { :; }
+    docker() { :; }
+    print_diagnostics() { :; }
+    reset_project() { echo cleaned; }
+    trap update_exit EXIT
+    exit 7
+  `,
+    ],
+    { cwd: root, encoding: "utf8" },
+  );
+  expect(result.status).toBe(7);
+  expect(result.stdout).toContain("cleaned");
+});
+
 const lifecycleCases = [
   "migration",
   "failing_migration",
@@ -216,13 +239,36 @@ describe("update smoke script", () => {
     );
   });
 
-  it("skips the published-release case only while the stable manifest is not found", () => {
-    const body = caseBody(script, "real_previous_release");
-    expect(body).toContain("release-manifest:stable");
-    expect(body).toMatch(/[Ss]kip/);
-    expect(body).toContain("manifest unknown");
-    expect(body).toContain("::notice title=update-smoke::");
-    expect(body).toContain('fail "could not inspect $stable');
+  it.each([
+    ["1", "no such manifest: ghcr.io/openmapx/release-manifest:stable", 0],
+    ["", "no such manifest: ghcr.io/openmapx/release-manifest:stable", 1],
+    ["1", "manifest unknown", 0],
+    [
+      "1",
+      "credential helper not found\nno such manifest: ghcr.io/openmapx/release-manifest:stable",
+      1,
+    ],
+    ["1", "manifest unknown: permission denied", 1],
+    ["1", "no such manifest: other", 1],
+  ])("limits stable skips to prelaunch (%s, %s)", (flag, message, status) => {
+    const result = spawnSync(
+      "bash",
+      [
+        "-c",
+        `
+      source scripts/ci/update-smoke.sh
+      docker() { echo "$MESSAGE" >&2; return 1; }
+      case_real_previous_release
+    `,
+      ],
+      {
+        cwd: root,
+        encoding: "utf8",
+        env: { ...process.env, MESSAGE: message, UPDATE_SMOKE_PRELAUNCH: flag },
+      },
+    );
+    expect(result.status).toBe(status);
+    expect(result.stdout.includes("::notice")).toBe(status === 0);
   });
 
   it("reads the update status through a launcher the installed ops-agent image prints", () => {

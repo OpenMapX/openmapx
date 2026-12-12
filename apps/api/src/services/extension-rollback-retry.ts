@@ -41,7 +41,7 @@ export function extensionJobPendingRecovery(): SQL {
   return sql`(${and(
     eq(adminJob.type, "extension.install"),
     inArray(adminJob.status, [...RECOVERY_STATUSES]),
-    sql`${adminJob.result}->'rollback'->>'outcome' = 'incomplete'`,
+    sql`${adminJob.result}->'rollback'->>'outcome' IS NOT DISTINCT FROM 'incomplete'`,
   )})`;
 }
 const pendingRecovery = extensionJobPendingRecovery;

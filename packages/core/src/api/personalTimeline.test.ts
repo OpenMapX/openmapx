@@ -251,9 +251,9 @@ describe("personal timeline API", () => {
     await testTimelineConnection();
     await disconnectTimeline();
 
-    expect(put).toHaveBeenCalledWith(API_ENDPOINTS.timelineConnection, request);
-    expect(post).toHaveBeenCalledWith(API_ENDPOINTS.timelineConnectionTest, {});
-    expect(deleteRequest).toHaveBeenCalledWith(API_ENDPOINTS.timelineConnection);
+    expect(put).toHaveBeenCalledWith(API_ENDPOINTS.timelineConnection, request, {});
+    expect(post).toHaveBeenCalledWith(API_ENDPOINTS.timelineConnectionTest, {}, {});
+    expect(deleteRequest).toHaveBeenCalledWith(API_ENDPOINTS.timelineConnection, {});
   });
 
   it("URL-encodes the calendar date as one path segment", async () => {

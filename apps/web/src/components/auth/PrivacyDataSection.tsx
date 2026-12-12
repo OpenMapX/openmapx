@@ -21,6 +21,7 @@ import {
   type PrivacyRequestView,
   requestPrivacyExport,
   STORAGE_KEYS,
+  SUBJECT_LOCATOR_CONFLICT,
   withdrawPrivacyDataRequest,
 } from "@openmapx/core";
 import { acceptsWithdrawal } from "@openmapx/core/privacy";
@@ -160,12 +161,12 @@ export const PrivacyDataSection = forwardRef<
         }
         if (response.status === 409 || response.status === 503) {
           const body = (await response.json().catch(() => null)) as { code?: string } | null;
-          const message =
-            body?.code === EXPORT_IN_PROGRESS
-              ? t("privacyData.exportInProgress")
-              : body?.code === PRIVACY_SERVICE_UNAVAILABLE
-                ? t("privacyData.exportUnavailable")
-                : null;
+          let message: string | undefined;
+          if (body?.code === SUBJECT_LOCATOR_CONFLICT)
+            message = t("privacyData.exportContactOperator");
+          else if (body?.code === EXPORT_IN_PROGRESS) message = t("privacyData.exportInProgress");
+          else if (body?.code === PRIVACY_SERVICE_UNAVAILABLE)
+            message = t("privacyData.exportUnavailable");
           if (message) {
             if (retry) writePendingExport(null);
             if (mounted.current) setError(message);

@@ -387,17 +387,7 @@ describe("ambient generation lifecycle", () => {
     expect(test.map.off).toHaveBeenCalled();
   });
   it("registers combined publication for rendered receipt selection and releases it when a refresh disables it", async () => {
-    // Capture the one-minute discovery timer; testing-library's own polling needs real timers.
-    const refreshTicks: (() => void)[] = [];
-    const realSetInterval = globalThis.setInterval;
-    const interval = vi.spyOn(globalThis, "setInterval").mockImplementation(((
-      handler: () => void,
-      delay?: number,
-    ) => {
-      if (delay !== 60_000) return realSetInterval(handler, delay);
-      refreshTicks.push(handler);
-      return 0 as unknown as ReturnType<typeof setInterval>;
-    }) as typeof setInterval);
+    vi.useFakeTimers();
     try {
       const combined = {
         ...manifest,
@@ -417,32 +407,25 @@ describe("ambient generation lifecycle", () => {
         vi.fn(async () => ({ ok: true, json: async () => ({ manifest: next }) })),
       );
       render(<AmbientPlacesLayer />);
-      await waitFor(() => expect(test.group).not.toBeNull());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(test.group).not.toBeNull();
       expect(test.attribution.mock.lastCall?.[2]).toBe(true);
 
       next = { ...combined, enabled: false };
       await act(async () => {
-        refreshTicks.at(-1)?.();
+        await vi.advanceTimersByTimeAsync(60_000);
       });
-      await waitFor(() => expect(test.group).toBeNull());
+      expect(test.group).toBeNull();
       expect(test.attribution.mock.lastCall?.[2]).toBe(false);
     } finally {
-      interval.mockRestore();
+      vi.useRealTimers();
     }
   });
   it("removes rendered places once the last-known publication ages out and refresh hangs", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-14T12:00:00Z"));
-    const refreshTicks: (() => void)[] = [];
-    const realSetInterval = globalThis.setInterval;
-    const interval = vi.spyOn(globalThis, "setInterval").mockImplementation(((
-      handler: () => void,
-      delay?: number,
-    ) => {
-      if (delay !== 60_000) return realSetInterval(handler, delay);
-      refreshTicks.push(handler);
-      return 0 as unknown as ReturnType<typeof setInterval>;
-    }) as typeof setInterval);
     try {
       const aged = new Date(Date.now() - 89 * 86_400_000).toISOString();
       const published = {
@@ -456,17 +439,19 @@ describe("ambient generation lifecycle", () => {
         .mockImplementation(() => new Promise(() => {}));
       vi.stubGlobal("fetch", fetches);
       render(<AmbientPlacesLayer />);
-      await waitFor(() => expect(test.group).not.toBeNull());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(test.group).not.toBeNull();
 
       vi.setSystemTime(Date.now() + 2 * 86_400_000);
       await act(async () => {
-        refreshTicks.at(-1)?.();
+        await vi.advanceTimersByTimeAsync(60_000);
       });
       expect(fetches).toHaveBeenCalledTimes(2);
-      await waitFor(() => expect(test.group).toBeNull());
+      expect(test.group).toBeNull();
       expect(test.attribution.mock.lastCall?.[2]).toBe(false);
     } finally {
-      interval.mockRestore();
       vi.useRealTimers();
     }
   });

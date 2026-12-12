@@ -38,7 +38,15 @@ vi.mock("./extension-store", () => ({
 }));
 vi.mock("../integration-host", () => ({
   getAllIntegrations: () => [],
-  reloadIntegrations: async () => ({ message: "ok", reloaded: 1, enabled: 1 }),
+  reloadIntegrations: async (
+    _context: unknown,
+    _id: unknown,
+    commit?: Parameters<typeof import("../integration-host").reloadIntegrations>[2],
+  ) => {
+    const result = { message: "ok", reloaded: 1, enabled: 1 };
+    await commit?.(result);
+    return result;
+  },
   failedIntegrationLoads: () => [],
   heldBackIntegrationLoads: () => [],
 }));

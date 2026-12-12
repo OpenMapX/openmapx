@@ -61,10 +61,13 @@ vi.stubGlobal("IntersectionObserver", StubIntersectionObserver);
 // Sections the overview loads on its own. The place has no tide station, marine
 // forecast or crawled menu (204), no delivery platform serves it, and the
 // current weather is still loading when a test looks.
+const marineRequests: string[] = [];
 const unmockedFetch = globalThis.fetch;
 beforeEach(() => {
+  marineRequests.length = 0;
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const { pathname } = new URL(String(input), "http://localhost");
+    if (/\/(tides|marine)$/.test(pathname)) marineRequests.push(pathname);
     if (
       /^\/api\/integrations\/knowledge-[a-z-]+\/(tides|marine)$/.test(pathname) ||
       pathname === "/api/integrations/restaurants/menu"
@@ -161,6 +164,21 @@ describe("OSM contribution entry placement", () => {
     renderOverview({ ...ENRICHED, ids: {} } as unknown as Place);
     const props = entryProps.mock.calls[0]?.[0] as Record<string, unknown>;
     expect(props.osmId).toBeUndefined();
+  });
+
+  it("waits for business conditions before looking up water data and reuses the answers", async () => {
+    renderOverview(ENRICHED);
+    const conditions = screen.getByRole("button", { name: "conditions" });
+    expect(marineRequests).toEqual([]);
+    fireEvent.click(conditions);
+    await waitFor(() =>
+      expect(marineRequests.some((path) => path.includes("knowledge-tides-ioc"))).toBe(true),
+    );
+    expect(marineRequests.filter((path) => path.endsWith("/marine"))).toHaveLength(1);
+    const count = marineRequests.length;
+    fireEvent.click(conditions);
+    fireEvent.click(conditions);
+    expect(marineRequests).toHaveLength(count);
   });
 
   it("groups conditions for a business and keeps weather and air quality lazy and independent", () => {
@@ -340,6 +358,8 @@ describe("visit order", () => {
     renderOverview({ ...ENRICHED, primaryScheme: "openseamap-harbour" } as unknown as Place);
     expect(screen.getByRole("button", { name: "currentWeather" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "conditions" })).not.toBeInTheDocument();
+    expect(marineRequests.some((path) => path.endsWith("/tides"))).toBe(true);
+    expect(marineRequests.some((path) => path.endsWith("/marine"))).toBe(true);
   });
 
   it("places OSM-only business email before weather without duplicating a contact already in Overview", () => {

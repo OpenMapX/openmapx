@@ -24,9 +24,11 @@ import {
   StaleWhileRevalidate,
   type Strategy,
 } from "serwist";
+import { clearRecentMapExpirations, RECENT_MAP_DATA_CACHE_NAMES } from "./lib/recentMapExpirations";
 import { createNavigationRuntimeRoute } from "./lib/serviceWorkerNavigation";
 import {
   APP_SHELL_CACHE_PREFIX,
+  canRememberDirections,
   INTEGRATION_FILES_CACHE,
   isBundledScriptFontPath,
   isDirectionsApiPath,
@@ -81,15 +83,6 @@ const MAPLIBRE_RUNTIME_ASSETS = [
 ] as const;
 const OPTIONAL_BUNDLED_MAP_ASSETS = ["/styles/sprite@2x.json", "/styles/sprite@2x.png"] as const;
 const APP_SHELL_URLS = [OFFLINE_URL, "/manifest.webmanifest", ...BUNDLED_MAP_ASSETS];
-const RECENT_MAP_DATA_CACHE_NAMES = [
-  CACHE_STORAGE_NAMES.apiGeodata,
-  CACHE_STORAGE_NAMES.apiCategorySearch,
-  CACHE_STORAGE_NAMES.apiAutocomplete,
-  CACHE_STORAGE_NAMES.apiWeather,
-  CACHE_STORAGE_NAMES.apiPhotos,
-  CACHE_STORAGE_NAMES.apiLandmarkCells,
-  CACHE_STORAGE_NAMES.apiLandmarkModels,
-] as const;
 
 /** Keep only responses the server allows to be stored (`no-store` answers stay out). */
 const storableOnly = {
@@ -101,37 +94,51 @@ const RECENT_MAP_DATA_CACHE_PREFERENCE_URL = "/__openmapx/recent-map-data-cache-
 
 let recentMapDataCacheEnabled: boolean | null = null;
 
-function clearRecentMapDataRuntimeCaches(): Promise<boolean[]> {
-  return Promise.all(RECENT_MAP_DATA_CACHE_NAMES.map((name) => caches.delete(name)));
-}
+let preferenceGeneration = 0;
+let preferenceWrites = Promise.resolve();
+const pendingWrites = new Set<Promise<void>>();
 
 async function readRecentMapDataCachePreference(): Promise<boolean> {
   if (recentMapDataCacheEnabled !== null) return recentMapDataCacheEnabled;
-
-  if (!(await caches.has(RECENT_MAP_DATA_CACHE_PREFERENCE_CACHE))) {
-    recentMapDataCacheEnabled = false;
-    return false;
-  }
-
-  const cache = await caches.open(RECENT_MAP_DATA_CACHE_PREFERENCE_CACHE);
-  const response = await cache.match(RECENT_MAP_DATA_CACHE_PREFERENCE_URL);
-  recentMapDataCacheEnabled = response ? (await response.text()) === "true" : false;
-  return recentMapDataCacheEnabled;
+  const generation = preferenceGeneration;
+  const response = await caches.match(RECENT_MAP_DATA_CACHE_PREFERENCE_URL, {
+    cacheName: RECENT_MAP_DATA_CACHE_PREFERENCE_CACHE,
+  });
+  const enabled = (await response?.text()) === "true";
+  if (generation !== preferenceGeneration) return false;
+  recentMapDataCacheEnabled = enabled;
+  return enabled;
 }
 
-async function writeRecentMapDataCachePreference(enabled: boolean): Promise<void> {
-  recentMapDataCacheEnabled = enabled;
+function writeRecentMapDataCachePreference(enabled: boolean, clear: boolean): Promise<void> {
+  const generation = ++preferenceGeneration;
+  // Bypass caching during changes, including while an older clear drains.
+  recentMapDataCacheEnabled = false;
+  const write = preferenceWrites.then(async () => {
+    if (!enabled) await caches.delete(RECENT_MAP_DATA_CACHE_PREFERENCE_CACHE);
+    if (clear || !enabled) {
+      await Promise.allSettled(pendingWrites);
+      await Promise.all([
+        clearRecentMapExpirations(),
+        ...RECENT_MAP_DATA_CACHE_NAMES.map((name) => caches.delete(name)),
+      ]);
+    }
+    if (enabled) {
+      const cache = await caches.open(RECENT_MAP_DATA_CACHE_PREFERENCE_CACHE);
+      await cache.put(RECENT_MAP_DATA_CACHE_PREFERENCE_URL, new Response("true"));
+    }
+    if (generation === preferenceGeneration) recentMapDataCacheEnabled = enabled;
+  });
+  preferenceWrites = write.catch(() => {});
+  return write;
+}
 
-  if (enabled) {
-    const cache = await caches.open(RECENT_MAP_DATA_CACHE_PREFERENCE_CACHE);
-    await cache.put(RECENT_MAP_DATA_CACHE_PREFERENCE_URL, new Response("true"));
-    return;
+// A timeout cache hit can win Serwist's race before fetchAndCachePut starts
+// its write. Include the losing network branch in handleAll's completion.
+class RecentNetworkFirst extends NetworkFirst {
+  override _getNetworkPromise(options: Parameters<NetworkFirst["_getNetworkPromise"]>[0]) {
+    return options.handler.waitUntil(super._getNetworkPromise(options));
   }
-
-  await Promise.all([
-    caches.delete(RECENT_MAP_DATA_CACHE_PREFERENCE_CACHE),
-    clearRecentMapDataRuntimeCaches(),
-  ]);
 }
 
 /** Package font assets are small, explicit Cache Storage entries. */
@@ -156,11 +163,16 @@ async function matchOfflineGlyph(request: Request): Promise<Response | null> {
 
 function withRecentMapDataCache(strategy: Strategy): RouteHandlerCallback {
   return async (options: RouteHandlerCallbackOptions) => {
-    if (!(await readRecentMapDataCachePreference())) {
+    const generation = preferenceGeneration;
+    if (!(await readRecentMapDataCachePreference()) || generation !== preferenceGeneration) {
       return fetch(options.request);
     }
 
-    return strategy.handle(options);
+    const [response, done] = strategy.handleAll(options);
+    pendingWrites.add(done);
+    const release = () => pendingWrites.delete(done);
+    void done.then(release, release);
+    return response;
   };
 }
 
@@ -245,7 +257,13 @@ const serwist = new Serwist({
       {
         matcher: ({ request, url }: { request: Request; url: URL }) =>
           url.pathname.startsWith("/api/") &&
-          (request.method !== "GET" || isNetworkOnlyApiPath(url.pathname)),
+          (request.method !== "GET" ||
+            isNetworkOnlyApiPath(url.pathname) ||
+            (isDirectionsApiPath(url.pathname) &&
+              !canRememberDirections(
+                url.searchParams.get("mode"),
+                url.searchParams.has("avoidClosures"),
+              ))),
         handler: ({ request }: { request: Request }) => fetch(request),
       },
 
@@ -390,7 +408,7 @@ const serwist = new Serwist({
       {
         matcher: ({ url }: { url: URL }) => isDirectionsApiPath(url.pathname),
         handler: withRecentMapDataCache(
-          new NetworkFirst({
+          new RecentNetworkFirst({
             cacheName: CACHE_STORAGE_NAMES.apiGeodata,
             plugins: [
               {
@@ -420,22 +438,10 @@ const serwist = new Serwist({
         matcher: ({ url }: { url: URL }) =>
           /\/api\/places\//.test(url.pathname) && !url.pathname.includes("/places/search"),
         handler: withRecentMapDataCache(
-          new NetworkFirst({
+          new RecentNetworkFirst({
             cacheName: CACHE_STORAGE_NAMES.apiGeodata,
             networkTimeoutSeconds: 5,
             plugins: [new ExpirationPlugin({ maxEntries: 500, maxAgeSeconds: 24 * 60 * 60 })],
-          }),
-        ),
-      },
-
-      // Category search — NetworkFirst (contains live fuel prices)
-      {
-        matcher: /\/api\/places\/search/,
-        handler: withRecentMapDataCache(
-          new NetworkFirst({
-            cacheName: CACHE_STORAGE_NAMES.apiCategorySearch,
-            networkTimeoutSeconds: 5,
-            plugins: [new ExpirationPlugin({ maxEntries: 100, maxAgeSeconds: 5 * 60 })],
           }),
         ),
       },
@@ -444,7 +450,7 @@ const serwist = new Serwist({
       {
         matcher: /\/api\/integrations\/geocoding\/autocomplete/,
         handler: withRecentMapDataCache(
-          new NetworkFirst({
+          new RecentNetworkFirst({
             cacheName: CACHE_STORAGE_NAMES.apiAutocomplete,
             networkTimeoutSeconds: 3,
             plugins: [new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 60 * 60 })],
@@ -539,7 +545,16 @@ self.addEventListener("message", (event) => {
   }
 
   if (event.data?.type === "SET_RECENT_MAP_DATA_CACHE_ENABLED") {
-    event.waitUntil(writeRecentMapDataCachePreference(event.data.enabled === true));
+    const port = event.ports[0];
+    event.waitUntil(
+      writeRecentMapDataCachePreference(
+        event.data.enabled === true,
+        event.data.clear === true,
+      ).then(
+        () => port?.postMessage({ ok: true }),
+        () => port?.postMessage({ ok: false }),
+      ),
+    );
   }
 });
 

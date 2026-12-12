@@ -21,6 +21,7 @@ vi.mock("../../privacy/session-assurance.js", () => ({ hasFreshAssurance: async 
 vi.mock("../../privacy/request-service.js", () => ({ PrivacyRequestService: class {} }));
 vi.mock("../../privacy/subject-export.js", () => ({ prepareSubjectExport }));
 
+import { PrivacyRequestError } from "../../privacy/errors.js";
 import { createPrivacyExportAdmission } from "../../privacy/export-admission.js";
 import { privacyRequestsRoute } from "../privacy-requests.js";
 
@@ -66,6 +67,7 @@ function fakeService() {
       id: `request-${input.userId}`,
       userId: input.userId,
     })),
+    assertExportDelivery: vi.fn(async () => {}),
     finishExport: vi.fn(async () => ({})),
     recordExportFailure: vi.fn(async () => {}),
   };
@@ -107,6 +109,7 @@ async function exportApp(
     prefix: "/api",
     // The route only calls the export methods on the service.
     service: service as never,
+    database: { transaction: (run: (tx: unknown) => unknown) => run({}) } as never,
     exportAdmission: createPrivacyExportAdmission(maxConcurrent),
     ...(exportStreamLimits ? { exportStreamLimits } : {}),
   });
@@ -174,6 +177,24 @@ afterEach(async () => {
 });
 
 describe("POST /api/privacy/export admission", () => {
+  it("disposes a complete archive refused during collection without sending bytes", async () => {
+    const { service } = await exportApp();
+    const prepared = { ...instantExport(), extensionsLeftOut: [], dispose: vi.fn(async () => {}) };
+    prepareSubjectExport.mockImplementationOnce(async () => {
+      service.assertExportDelivery.mockRejectedValueOnce(
+        new PrivacyRequestError("REQUEST_NOT_ACTIVE", 409),
+      );
+      return prepared;
+    });
+    const response = await inject("alice");
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toMatchObject({ code: "REQUEST_NOT_ACTIVE" });
+    expect(prepared.dispose).toHaveBeenCalledOnce();
+    expect(service.finishExport).not.toHaveBeenCalled();
+    prepareSubjectExport.mockResolvedValueOnce(instantExport());
+    expect((await inject("alice")).statusCode).toBe(200);
+  });
+
   it("refuses a second export for the same account while the first is streaming, then accepts a retry", async () => {
     const { service, port } = await exportApp();
     const held = heldExport();

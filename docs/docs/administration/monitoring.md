@@ -205,9 +205,14 @@ Notices are the items whose `clearance` is `acknowledge`. The core services are
 | `backup-restored`                            | info, notice                                            | The instance was restored from a backup; everything after it is gone                                                                             | Acknowledged                                                      |
 | `extension-incompatible:<id>`                | warning                                                 | An extension was disabled because this release cannot run it                                                                                     | The extension is updated, enabled or removed                      |
 | `extension-rollback:<jobId>`                 | critical                                                | A failed install or update of an extension is not undone yet                                                                                     | The rollback completes                                            |
-| `extension-selection-retired`                | critical                                                | `OPENMAPX_ENABLED_SERVICES` names services this release cannot run                                                                               | The variable is corrected                                         |
+| `extension-selection-retired`                | critical                                                | `OPENMAPX_ENABLED_SERVICES` names disabled or incompatible services                                                                              | The variable is corrected                                         |
+| `extension-selection-dependency`             | warning                                                 | A selected service requires a disabled extension service                                                                                         | The selection no longer requires a disabled service               |
 | `extension-withdrawn:<id>`                   | warning                                                 | An installed extension was withdrawn from the catalogue                                                                                          | The catalogue lists it again, or it is removed                    |
 | `extension-advisory:<id>`                    | warning or critical                                     | A security advisory names an installed extension                                                                                                 | The advisory no longer applies                                    |
+
+If the backup inventory is unavailable, the filesystem that holds backups
+can still raise a low-space warning. It needs a successful inventory read
+before free space can count toward clearing the warning.
 
 ## Notifications
 
@@ -233,7 +238,8 @@ records each test as `attention.test_notification.send`. When no mail
 provider is configured, the page says so and links to the email settings.
 
 When an item is raised or becomes more severe, a notification is due five
-minutes later. It is not sent when, by then:
+minutes later. If an item clears and returns, the new occurrence gets its own
+five-minute delay. It is not sent when, by then:
 
 - the item is gone, acknowledged or less severe, or rose further (one message
   at the higher severity goes out instead);
@@ -248,12 +254,16 @@ when an item clears; the badge shows open items. A notification carries the
 item's severity and title, with personal data and links removed, never its
 detail.
 
-Notifications that are due together go out as one message per channel. A failed
+Notifications that are due together go out as one message per channel.
+Email and webhook delivery run concurrently. Each batch has four minutes to
+send. A timeout counts as a failed attempt. A failed
 send is retried after 1, 2, 4 and 8 minutes; delivery is at least once, so a
 receiver can get a repeat. After the last retry the item
 `notification-delivery-failing:<channel>` is raised and sent on the other
-channel only. It ends with the next successful send or test notification on
-that channel, or when that channel or all notifications are turned off.
+channel only. The item ends with the next successful send or test notification
+on that channel, or when that channel or all notifications are turned off.
+If the API cannot raise the item, it logs a warning for that channel and
+continues dispatching notifications.
 
 ### Email
 
@@ -337,11 +347,22 @@ Manager, PostGIS or Redis, a service that is leased (or depends on a leased
 one), or a service whose restart is already queued or running. It does
 nothing while monitoring is paused, an update is open, or an update, converge,
 revert or scheduled backup is queued or running. Each restart needs three
-fresh unhealthy readings.
+fresh unhealthy readings. Before dispatch, the job checks the setting, pauses
+and leases again and requires a fresh inspection showing the same running,
+unhealthy container. If it cannot confirm eligibility, Activity records
+`skipped: true` in the job result. The notice reports that a restart was queued.
 
-A service is restarted at most three times in 60 minutes. A restart the agent
-refused as busy does not count; every other failure does, and so does a queued
-restart that finds the service no longer running and restarts nothing. When
+After an interruption the API only looks up an existing watchdog request.
+It follows a restart the agent admitted. If inspection ended before reservation,
+or the agent confirms the key was never admitted after the deadline and grace
+period, the job ends as interrupted. A later sweep decides whether to try again.
+
+The watchdog allows three restart attempts per service in 60 minutes. An
+attempt the agent explicitly refuses as busy ends immediately and does not
+count. A sweep clears the matching notice while the job is within 60 minutes
+of creation. Other failures count,
+including a queued restart that starts but skips the restart because it cannot
+confirm eligibility. The job log explains why it skipped. When
 the service is still unhealthy after the last allowed restart, the critical item
 `service-watchdog-exhausted:<id>` is raised and the watchdog leaves the service
 alone until it has been healthy for ten readings, the watchdog is switched off,
@@ -369,11 +390,13 @@ builds the report on the host from Docker and the files alone: container
 state, statistics, storage, the checks and the failing services' logs. The
 parts that need the API read as unavailable.
 
-The report is one JSON document of at most 2 MiB: release and images, host,
+The report is one JSON document of at most 2 MiB, measured in the downloaded
+encoding. It contains release and images, host,
 services, checks, storage, attention items, failed jobs of the last 30 days,
 extensions, the update and backup summaries, up to 200 log lines of each
 failing service and up to 500 API warnings and errors of the last 24 hours.
-Every free text passes a filter that removes secrets, personal data, links,
+When logs are shortened to fit, each shortening note gives the original and
+final counts. Every free text passes a filter that removes secrets, personal data, links,
 the instance's paths and its domain, and the logs of geocoders, Dawarich and
 local AI are left out entirely.
 
@@ -463,6 +486,10 @@ it to scroll back. Two things worth knowing about retention:
 - `warn`, `error` and `fatal` entries are also submitted to `app_log` on a
   best-effort basis. Database unavailability can lose persisted entries; logs
   are not a guaranteed audit or delivery channel.
+
+For both log stores, the API accepts `since` from 0 through 8640000000000000
+milliseconds since the Unix epoch. Dates from year 10000 through that upper
+limit are valid for stored logs too. An out-of-range timestamp returns HTTP 400.
 
 The switch above the filters chooses between the two: **Since last restart, all
 levels** reads the ring buffer, and **Stored warnings and errors** reads
@@ -966,7 +993,21 @@ The server writes the trail independently of the client. Its operational limits 
   removes it from the entries that name it, with the IP address and browser of
   its own actions.
 
-The **Jobs** tab lists running and recently finished background operations with their logs. A daily prune deletes finished admin jobs after the admin-job retention (`RETENTION_ADMIN_JOB_DAYS`,
+The **Jobs** tab lists running and recently finished background operations with their logs.
+Only queued and running application jobs can offer cancellation. An extension
+install with an unfinished rollback requires recovery instead. An integration
+reload can be cancelled only while queued. When it starts, live Activity
+receives a new snapshot with `cancelable: false`. Cancellation returns HTTP 409. At startup or after an abandoned claim expires, the API
+marks the reload interrupted without replaying it.
+A successful cancellation request records intent. A running job can remain
+`cancel_pending` until the API confirms its operations have stopped. A direct
+stop, restart (including a core service) or data operation cancelled before
+admission ends without dispatch. This also applies to a bulk stop or restart
+cancelled before its first service reservation. If the
+database was unavailable when diagnostics, backup copy or verification ended,
+the runner marks the abandoned job interrupted after its lease expires.
+
+A daily prune deletes finished admin jobs after the admin-job retention (`RETENTION_ADMIN_JOB_DAYS`,
 default 30). Finished data-manager jobs, with their stages and the account that started
 them, are deleted 90 days after they finished; this period is fixed and matches
 the privacy catalogue. A finished job that the Data Manager has not yet cleared
@@ -1022,8 +1063,13 @@ polling.
 
 ### Configuration-only jobs
 
-Compose generation, image staging, release-pin clearing and backup pruning use
+Compose generation, image staging and backup pruning use
 retained Activity jobs. A lost response should be retried with the same request
 key. Pending observation means the original outcome is still being checked; it
 does not authorize a replacement operation. A generated revision can be committed
 while hardlink application fails, and generation alone does not restart containers.
+
+Clearing a release pin never queues an Activity job. The admin API refuses
+this request on every installation. On a source installation, follow the
+[checkout procedure](./platform-configuration.md#clear-the-release-pin)
+and run `pnpm openmapx compose release --clear` from the checkout.

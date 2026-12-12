@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { uuidv7 } from "@openmapx/core/ids/uuidv7";
 import {
   ACTIVE_REQUEST_STATUSES,
@@ -27,6 +28,7 @@ import {
   dataSubjectRequestNotification,
   dataSubjectRequestPreservation,
   dataSubjectRequestTask,
+  user,
 } from "../db/schema.js";
 import { isUniqueViolation } from "../db/unique-violation.js";
 import { adminRecipients } from "../services/admin-recipients.js";
@@ -40,6 +42,7 @@ import {
   findIdempotentCreate,
   findIdempotentEvent,
   idempotencyFingerprint,
+  PrivacyIdempotencyError,
 } from "./idempotency.js";
 import { withPreservationRetentionLock } from "./preservation.js";
 import {
@@ -200,10 +203,21 @@ export class PrivacyRequestService {
 
   /** The exact account whose data an export contains, or null when an
    * assisted case names someone only by email or another reference. */
-  subjectUserId(request: Pick<RequestRow, "id" | "userId" | "locatorType"> & StoredLocator) {
-    if (request.userId) return request.userId;
-    if (request.locatorType !== "user_id" || request.locatorCiphertext === null) return null;
-    return decodeLocator(request.id, request);
+  subjectUserId(
+    request: Pick<RequestRow, "id" | "userId" | "locatorType" | "legacyLinkDigest"> & StoredLocator,
+  ) {
+    if (request.locatorType !== "user_id" || request.locatorCiphertext === null)
+      return request.userId;
+    const locator = decodeLocator(request.id, request);
+    // Deletion clears the link. Older links may disagree with the sealed locator.
+    if (
+      (request.userId !== null && request.userId !== locator) ||
+      (request.legacyLinkDigest &&
+        request.legacyLinkDigest !==
+          createHash("sha256").update(`${request.id}:${locator}`).digest("hex"))
+    )
+      throw new PrivacyRequestError("SUBJECT_LOCATOR_CONFLICT", 409);
+    return locator;
   }
 
   private async activeRequestFor(userId: string, kind: RequestRow["kind"]) {
@@ -230,7 +244,7 @@ export class PrivacyRequestService {
     if (selfService && Math.abs(now.getTime() - requestedReceivedAt.getTime()) > 5 * 60_000)
       throw new PrivacyRequestError("RECEIPT_TIME_MUST_BE_CURRENT", 400);
     const receivedAt = selfService ? now : requestedReceivedAt;
-    if (parsed.userId) {
+    if (parsed.userId && (selfService || !parsed.idempotencyKey)) {
       const existing = await this.activeRequestFor(parsed.userId, parsed.kind);
       if (existing) return existing;
     }
@@ -277,14 +291,37 @@ export class PrivacyRequestService {
             operationDigest: createDigest,
           });
           if (previous) {
+            if (!selfService) {
+              const [original] = await tx
+                .select()
+                .from(dataSubjectRequest)
+                .where(eq(dataSubjectRequest.id, previous.requestId))
+                .limit(1);
+              if (!original || decodeLocator(original.id, original) !== locatorValue)
+                throw new PrivacyIdempotencyError();
+            }
             resultId = previous.requestId;
             return;
           }
+        }
+        let preservationUserId: string | null = null;
+        if (
+          !parsed.userId &&
+          locatorType === "user_id" &&
+          parsed.subject?.accountState !== "deleted"
+        ) {
+          const [account] = await tx
+            .select({ id: user.id })
+            .from(user)
+            .where(eq(user.id, locatorValue))
+            .for("key share");
+          preservationUserId = account?.id ?? null;
         }
         const [created] = await tx
           .insert(dataSubjectRequest)
           .values({
             id: requestId,
+            preservationUserId,
             kind: parsed.kind,
             channel: parsed.channel,
             userId: parsed.userId,
@@ -438,8 +475,8 @@ export class PrivacyRequestService {
     return rows[0];
   }
 
-  async openTaskCount(requestId: string): Promise<number> {
-    const rows = await this.database
+  private async hasOpenTask(tx: Transaction, requestId: string): Promise<boolean> {
+    const rows = await tx
       .select({ id: dataSubjectRequestTask.id })
       .from(dataSubjectRequestTask)
       .where(
@@ -447,8 +484,9 @@ export class PrivacyRequestService {
           eq(dataSubjectRequestTask.requestId, requestId),
           eq(dataSubjectRequestTask.status, "open"),
         ),
-      );
-    return rows.length;
+      )
+      .limit(1);
+    return rows.length > 0;
   }
 
   /**
@@ -664,19 +702,8 @@ export class PrivacyRequestService {
         // Work on a case starts only once the requester's identity is known.
         if (input.decision === "in_progress" && !current.identityMethod)
           throw new PrivacyRequestError("IDENTITY_REQUIRED", 409);
-        if (input.decision === "completed") {
-          const [openTask] = await tx
-            .select({ id: dataSubjectRequestTask.id })
-            .from(dataSubjectRequestTask)
-            .where(
-              and(
-                eq(dataSubjectRequestTask.requestId, current.id),
-                eq(dataSubjectRequestTask.status, "open"),
-              ),
-            )
-            .limit(1);
-          if (openTask) throw new PrivacyRequestError("TASKS_UNRESOLVED", 409);
-        }
+        if (input.decision === "completed" && (await this.hasOpenTask(tx, current.id)))
+          throw new PrivacyRequestError("TASKS_UNRESOLVED", 409);
         return this.applyTransition(tx, current, {
           to: input.decision,
           actor: { kind: "admin", id: input.actorId },
@@ -846,6 +873,8 @@ export class PrivacyRequestService {
       locale: input.locale,
       timeZone: input.timeZone,
     });
+    if (this.subjectUserId(request) !== input.userId)
+      throw new PrivacyRequestError("SUBJECT_LOCATOR_CONFLICT", 409);
     if (!acceptsSelfServiceExport(request.status))
       throw new PrivacyRequestError("REQUEST_NOT_ACTIVE", 409);
     if (request.status !== "in_progress") {
@@ -895,6 +924,18 @@ export class PrivacyRequestService {
     return this.recordExportEvent(request, "export_started", { kind: "admin", id: actorId });
   }
 
+  /** A case may complete while collection runs. Only refusal stops delivery. */
+  async assertExportDelivery(tx: Transaction, requestId: string): Promise<void> {
+    const [current] = await tx
+      .select({ status: dataSubjectRequest.status })
+      .from(dataSubjectRequest)
+      .where(eq(dataSubjectRequest.id, requestId))
+      .for("update")
+      .limit(1);
+    if (!current) throw new PrivacyRequestError("REQUEST_NOT_FOUND", 404);
+    if (current.status === "refused") throw new PrivacyRequestError("REQUEST_NOT_ACTIVE", 409);
+  }
+
   /**
    * Record that every byte of an export reached the client. A self-service
    * request completes when no operator-held source is still open; otherwise
@@ -907,12 +948,7 @@ export class PrivacyRequestService {
       "export_delivered",
       actor,
     );
-    if (
-      actor.kind !== "subject" ||
-      request.status !== "in_progress" ||
-      (await this.openTaskCount(requestId)) > 0
-    )
-      return request;
+    if (actor.kind !== "subject" || request.status !== "in_progress") return request;
     return this.database.transaction(async (tx) => {
       const [current] = await tx
         .select()
@@ -920,7 +956,8 @@ export class PrivacyRequestService {
         .where(eq(dataSubjectRequest.id, requestId))
         .for("update")
         .limit(1);
-      if (!current || current.status !== "in_progress") return current ?? request;
+      if (current?.status !== "in_progress") return current ?? request;
+      if (await this.hasOpenTask(tx, requestId)) return current;
       return this.applyTransition(tx, current, {
         to: "completed",
         actor,

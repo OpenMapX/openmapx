@@ -2,11 +2,13 @@ import type { FormEvent } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useAccountSettingsStore } from "@/stores/accountSettingsStore";
 import { act, render, screen, userEvent } from "@/test";
+import { AccountCleanupNotice } from "./AccountCleanupNotice";
 
 vi.mock("next-intl", async () => (await import("@/test/intl")).mockNextIntl());
 
 const sessionState = { current: { data: null as unknown, isPending: false } };
-vi.mock("@openmapx/core", () => ({
+vi.mock("@openmapx/core", async (original) => ({
+  ...(await original<typeof import("@openmapx/core")>()),
   useSession: () => sessionState.current,
   getInitials: () => "AB",
   proxyImageUrl: (url: string) => url,
@@ -29,6 +31,7 @@ vi.mock("./AccountMenu", () => ({
     </div>
   ),
 }));
+let finishDeletion: (incomplete: boolean) => void;
 const accountSettingsLoads = vi.hoisted(() => ({ current: 0 }));
 vi.mock("./AccountSettingsDialog", () => {
   accountSettingsLoads.current += 1;
@@ -36,19 +39,23 @@ vi.mock("./AccountSettingsDialog", () => {
     AccountSettingsDialog: ({
       open,
       initialSection,
+      onAccountDeleted,
       user,
     }: {
       open: boolean;
       initialSection: string | null;
+      onAccountDeleted: (incomplete: boolean) => void;
       user: { id: string };
-    }) =>
-      open ? (
+    }) => {
+      finishDeletion = onAccountDeleted;
+      return open ? (
         <div
           data-testid="account-settings-dialog"
           data-section={initialSection ?? ""}
           data-user-id={user.id}
         />
-      ) : null,
+      ) : null;
+    },
   };
 });
 vi.mock("./ResetPasswordDialog", () => ({ ResetPasswordDialog: () => null }));
@@ -58,9 +65,12 @@ const { SessionAuthorityBoundary } = await import("@/providers/SessionAuthorityB
 
 function AuthorityBoundAvatar() {
   return (
-    <SessionAuthorityBoundary>
-      <AccountAvatarButton />
-    </SessionAuthorityBoundary>
+    <>
+      <AccountCleanupNotice />
+      <SessionAuthorityBoundary>
+        <AccountAvatarButton />
+      </SessionAuthorityBoundary>
+    </>
   );
 }
 
@@ -169,4 +179,17 @@ describe("AccountAvatarButton", () => {
     expect(screen.queryByText("Alice")).toBeNull();
     expect(useAccountSettingsStore.getState()).toMatchObject({ open: false, section: null });
   });
+});
+
+it("shows a late cleanup failure after sign-out remounts the avatar", async () => {
+  sessionState.current = { data: signedInSession("a", "s"), isPending: false };
+  const view = render(<AuthorityBoundAvatar />);
+  act(() => useAccountSettingsStore.getState().show());
+  await screen.findByTestId("account-settings-dialog");
+  const pending = finishDeletion;
+  sessionState.current = { data: null, isPending: false };
+  view.rerender(<AuthorityBoundAvatar />);
+  expect(screen.queryByTestId("account-settings-dialog")).toBeNull();
+  act(() => pending(true));
+  expect(screen.getByText("account.deviceCleanupIncomplete")).toBeInTheDocument();
 });

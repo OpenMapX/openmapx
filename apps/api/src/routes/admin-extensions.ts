@@ -279,9 +279,20 @@ function approvedGrantIds(preview: Review["preview"]) {
   );
 }
 
+function catalogSource(entry: ExtensionCatalogEntry) {
+  if (!entry.catalogUrl)
+    throw new ExtensionInstallRequestError("The catalog source is missing. Refresh the catalog.");
+  const catalogUrl = normalizeExtensionLocator(entry.catalogUrl);
+  return {
+    sourceUrl: entry.manifest ? normalizeExtensionLocator(entry.manifest) : catalogUrl,
+    catalogUrl,
+  };
+}
+
 async function resolveInstallRequest(body: AdminExtensionPreviewRequest): Promise<{
   manifest: coreServices.ExtensionManifest;
   sourceUrl?: string;
+  catalogUrl?: string;
   sourceTrust: "verified" | "community";
   catalogChangelog?: string;
 }> {
@@ -292,7 +303,7 @@ async function resolveInstallRequest(body: AdminExtensionPreviewRequest): Promis
     assertAdmission(entry, kill);
     return {
       manifest: await resolveExtensionManifest(entry),
-      sourceUrl: entry.manifest ? normalizeExtensionLocator(entry.manifest) : undefined,
+      ...catalogSource(entry),
       sourceTrust: entry.trust === "verified" ? "verified" : "community",
       ...(entry.changelog ? { catalogChangelog: entry.changelog } : {}),
     };
@@ -404,7 +415,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
     });
 
     return {
-      entries: entries.map((e) => {
+      entries: entries.map(({ catalogUrl: _catalogUrl, ...e }) => {
         const inst = installedMap.get(e.id);
         return {
           ...e,
@@ -455,8 +466,9 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
       );
     }
 
+    const { catalogUrl: _catalogUrl, ...detail } = entry;
     return {
-      ...entry,
+      ...detail,
       componentList: components,
       compatible: isExtensionCompatible(entry),
       platformVersion: PLATFORM_VERSION,
@@ -591,6 +603,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
         normalizeExtensionInstallPayload({
           manifest,
           sourceUrl,
+          catalogUrl: resolved.catalogUrl,
           sourceTrust,
           actorId: adminSession.user.id,
           confirmation: body.confirmation,
@@ -650,7 +663,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
         assertAdmission(entry, await getKillSwitch(ADMISSION_READ));
         resolved = {
           manifest: await resolveExtensionManifest(entry),
-          sourceUrl: entry.manifest ? normalizeExtensionLocator(entry.manifest) : undefined,
+          ...catalogSource(entry),
           sourceTrust: entry.trust === "verified" ? "verified" : "community",
           ...(entry.changelog ? { catalogChangelog: entry.changelog } : {}),
         };
@@ -698,6 +711,7 @@ export async function adminExtensionsRoute(app: FastifyInstance): Promise<void> 
         normalizeExtensionInstallPayload({
           manifest,
           sourceUrl,
+          catalogUrl: resolved.catalogUrl,
           sourceTrust,
           actorId: adminSession.user.id,
           ...(body.confirmation === undefined ? {} : { confirmation: body.confirmation }),

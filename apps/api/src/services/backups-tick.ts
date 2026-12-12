@@ -42,10 +42,10 @@ import {
   SCHEDULED_RUNS_READ,
   type TickJob,
 } from "./backup-job-reads";
-import { planLocalCountRetention, type RetentionCandidate } from "./backup-retention-plan";
+import { planLocalCountRetention, retentionCandidate } from "./backup-retention-plan";
 import { isoWeekStart, mostRecentSlot, tickWaitsFor, updateActive } from "./backup-schedule";
 import { readBackupInventory, readBackupSettings } from "./backup-status";
-import { readTargetListing } from "./backup-targets/listing";
+import { matchesCopy, readTargetListing } from "./backup-targets/listing";
 import { activeBackupTarget, targetNotSetUp } from "./backup-targets/registry";
 import { readTargetRuns, type StoredTargetRun } from "./backup-targets/retention";
 import { jobRunner } from "./job-runner";
@@ -122,11 +122,8 @@ export interface BackupsTickDeps {
   activeTargetId(): string | null;
   /** Whether the enabled target still waits for settings or credentials. */
   activeTargetNotSetUp(): boolean;
-  /**
-   * The names of this instance's sidecar objects on the enabled target, from
-   * the cached listing, readable or not; null when the target cannot be listed.
-   */
-  targetSidecarObjects(): Promise<ReadonlySet<string> | null>;
+  /** Complete pairs by sidecar object name, or null when the listing is unavailable. */
+  targetSidecarObjects(): Promise<ReadonlyMap<string, services.BackupSidecar> | null>;
   /** How many copies of `name` failed, not counting those a restart or an update cut short. */
   failedCopies(name: string): Promise<number>;
   /** Finished `backup.copy.run` jobs, newest first, at most `limit`. */
@@ -192,12 +189,12 @@ export function backupsTickDeps(): BackupsTickDeps {
       // A target that cannot be listed is reported by its retention run, not here.
       const listing = await readTargetListing().catch(() => null);
       if (listing === null) return null;
-      return new Set([
-        ...listing.sidecars.map((sidecar) =>
+      return new Map(
+        listing.sidecars.map((sidecar) => [
           services.sidecarObjectName(sidecar.instance, sidecar.name),
-        ),
-        ...listing.unreadable.map((entry) => entry.object),
-      ]);
+          sidecar,
+        ]),
+      );
     },
     failedCopies: readFailedCopyCount,
     recentCopyRuns: readRecentCopyRuns,
@@ -234,20 +231,6 @@ function holdsRetentionBack(job: TickJob): boolean {
   );
 }
 
-function retentionCandidate(entry: BackupInventory["backups"][number]): RetentionCandidate {
-  const labels = entry.labels ?? {};
-  const extension = Object.hasOwn(labels, services.BACKUP_RESERVED_LABELS.extension)
-    ? labels[services.BACKUP_RESERVED_LABELS.extension]
-    : undefined;
-  return {
-    name: entry.backupId,
-    createdAt: entry.createdAt,
-    purpose: services.backupPurposeOf(labels),
-    extensionId: extension ?? null,
-    corrupt: entry.corrupt === true,
-  };
-}
-
 /**
  * Whether the slot is earlier than the instance's setup. The catch-up covers
  * downtime, so a fresh install's first scheduled backup runs at its first slot
@@ -275,7 +258,14 @@ function newestCopyable(
 ): BackupInventory["backups"][number] | null {
   let newest: BackupInventory["backups"][number] | null = null;
   for (const entry of backups) {
-    if (entry.scope !== "instance" || entry.corrupt === true) continue;
+    if (
+      entry.scope !== "instance" ||
+      entry.foreign === true ||
+      entry.incompatibleKeys === true ||
+      entry.corrupt === true ||
+      entry.checks?.integrity?.ok === false
+    )
+      continue;
     const at = Date.parse(entry.createdAt);
     if (Number.isNaN(at)) continue;
     if (newest === null || at > Date.parse(newest.createdAt)) newest = entry;
@@ -298,7 +288,7 @@ function isLongBackupJob(job: TickJob): boolean {
 }
 
 /**
- * The copy step: the newest instance backup without this instance's sidecar
+ * The copy step: the newest instance backup without a matching copy
  * on the target is copied, unless a copy or restore test, an update or a
  * configuration handoff is active, or two copies of it failed. Copies a
  * restart, an update, a handoff, a restore or a deletion cut short do not
@@ -317,7 +307,8 @@ async function enqueueCopy(
   if (current.some(holdsCopyBack) || updateActive({ activeJobs: current, releaseOpen })) return;
   const sidecars = await deps.targetSidecarObjects();
   if (sidecars === null || signal.aborted) return;
-  if (sidecars.has(services.sidecarObjectName(instanceId, newest.backupId))) return;
+  const copy = sidecars.get(services.sidecarObjectName(instanceId, newest.backupId));
+  if (copy && matchesCopy(newest, copy)) return;
   if ((await deps.failedCopies(newest.backupId)) >= COPY_FAILURE_LIMIT) return;
   try {
     await deps.enqueue("backup.copy.run", { name: newest.backupId }, null);
@@ -330,7 +321,13 @@ async function enqueueCopy(
 function oldestInstanceBackupAt(backups: BackupInventory["backups"]): string | null {
   let oldest: number | null = null;
   for (const entry of backups) {
-    if (entry.scope !== "instance" || entry.corrupt === true) continue;
+    if (
+      entry.scope !== "instance" ||
+      entry.foreign ||
+      entry.incompatibleKeys ||
+      entry.corrupt === true
+    )
+      continue;
     const at = Date.parse(entry.createdAt);
     if (!Number.isNaN(at) && (oldest === null || at < oldest)) oldest = at;
   }
@@ -369,8 +366,8 @@ const WEEK_MS = 7 * 86_400_000;
  * skipped; the list outlives the backups it tested, so deleting the tested
  * backup does not test again), while a test runs, while a copy, a
  * verification, a configuration handoff or an update is active, or once two
- * restore-level verifications failed this week (those a restart or an update
- * cut short do not count). An agent that reports no restore tests is left
+ * restore-level verifications failed this week (interrupted jobs
+ * do not count). An agent that reports no restore tests is left
  * alone.
  */
 async function enqueueWeeklyRestoreTest(
@@ -396,7 +393,15 @@ async function enqueueWeeklyRestoreTest(
   const current = await deps.activeJobs();
   if (current.some(holdsCopyBack) || updateActive({ activeJobs: current, releaseOpen })) return;
   try {
-    await deps.enqueue("backup.verify.run", { name: newest.backupId, level: "restore" }, null);
+    await deps.enqueue(
+      "backup.verify.run",
+      {
+        name: newest.backupId,
+        level: "restore",
+        manifestWithoutExpirySha256: newest.manifestWithoutExpirySha256,
+      },
+      null,
+    );
   } catch (error) {
     // Another copy or verification was queued since: one long job at a time.
     if (!(error instanceof ActiveMaintenanceConflict)) throw error;

@@ -642,6 +642,7 @@ describe("readBackupManifest", () => {
     mkdirSync(dir, { recursive: true });
     const manifest: BackupManifest = {
       formatVersion: 1,
+      instanceId: "4c1f3a52-8d0e-4b7a-9e21-6f5d8c3b2a10",
       name: "atomic",
       createdAt: "2026-04-19T00:00:00.000Z",
       expiresAt: "2026-05-19T00:00:00.000Z",
@@ -772,6 +773,7 @@ describe("readBackupManifest", () => {
   it("accepts a complete portable manifest and drops what it does not know", () => {
     const manifest: BackupManifest = {
       formatVersion: 1,
+      instanceId: "4c1f3a52-8d0e-4b7a-9e21-6f5d8c3b2a10",
       name: "complete",
       createdAt: "2026-04-19T00:00:00Z",
       expiresAt: "2026-05-19T00:00:00Z",
@@ -1450,6 +1452,7 @@ describe("backup volume modes", () => {
 
   it("restores pg_dump volumes while running, then stops and restarts only for tar volumes", async () => {
     const dir = writeBackup("mixed-restore", {
+      scope: "services",
       name: "mixed-restore",
       createdAt: "2026-04-19T00:00:00Z",
       services: [{ id: "timeline", version: "2.3.4" }],
@@ -1500,6 +1503,7 @@ describe("backup volume modes", () => {
 
   it("keeps the API offline from account-database restore through erasure replay", async () => {
     const dir = writeBackup("protected-restore", {
+      scope: "services",
       name: "protected-restore",
       createdAt: new Date().toISOString(),
       services: [{ id: "postgis" }, { id: "timeline" }],
@@ -1580,6 +1584,7 @@ describe("backup volume modes", () => {
     "refuses an archive with an entry of %s before dropping anything",
     async (_case, roles, error) => {
       const dir = writeBackup("refused-owner", {
+        scope: "services",
         name: "refused-owner",
         createdAt: new Date().toISOString(),
         services: [{ id: "timeline" }],
@@ -1630,6 +1635,7 @@ describe("backup volume modes", () => {
 
   it("keeps the live database and restarts the API when a restore pass fails", async () => {
     const dir = writeBackup("failed-pass", {
+      scope: "services",
       name: "failed-pass",
       createdAt: new Date().toISOString(),
       services: [{ id: "postgis" }],
@@ -1690,6 +1696,7 @@ describe("backup volume modes", () => {
 
   it("refuses a plain-SQL database backup before anything is stopped", async () => {
     const dir = writeBackup("plain-platform", {
+      scope: "services",
       name: "plain-platform",
       createdAt: new Date().toISOString(),
       services: [{ id: "postgis" }],
@@ -1723,6 +1730,7 @@ describe("backup volume modes", () => {
 
   it("restarts and probes a mixed-mode database service before delayed erasure replay", async () => {
     const dir = writeBackup("mixed-protected-restore", {
+      scope: "services",
       name: "mixed-protected-restore",
       createdAt: new Date().toISOString(),
       services: [{ id: "postgis" }],
@@ -1787,6 +1795,7 @@ describe("backup volume modes", () => {
 
   it("sends erased identities through psql stdin and deletes them as the API role", async () => {
     const dir = writeBackup("stdin-erasure-replay", {
+      scope: "services",
       name: "stdin-erasure-replay",
       createdAt: new Date().toISOString(),
       services: [{ id: "postgis" }],
@@ -1884,6 +1893,7 @@ describe("backup volume modes", () => {
 
   it("revalidates the journal binding after stopping the API and before replacing the database", async () => {
     const dir = writeBackup("swapped-journal-key", {
+      scope: "services",
       name: "swapped-journal-key",
       createdAt: new Date().toISOString(),
       services: [{ id: "postgis" }],
@@ -2089,6 +2099,7 @@ describe("preflightRestore", () => {
   it("refuses a database with migrations newer than the running schema", () => {
     writeCheckoutJournal([{ tag: "0000_baseline", when: 1000 }]);
     writeBackup("snap2", {
+      scope: "services",
       name: "snap2",
       createdAt: "2026-04-19T00:00:00Z",
       databaseMigration: { tag: "0001_next", when: 2000 },
@@ -2104,6 +2115,7 @@ describe("preflightRestore", () => {
       { tag: "0001_next", when: 2000 },
     ]);
     writeBackup("snap3", {
+      scope: "services",
       name: "snap3",
       createdAt: "2026-04-19T00:00:00Z",
       databaseMigration: { tag: "0000_baseline", when: 1000 },
@@ -2116,6 +2128,7 @@ describe("preflightRestore", () => {
 
   it("does not compare schemas when the restore leaves the API database alone", () => {
     writeBackup("snap4", {
+      scope: "services",
       name: "snap4",
       createdAt: "2026-04-19T00:00:00Z",
       databaseMigration: { tag: "0001_next", when: 2000 },
@@ -2131,6 +2144,7 @@ describe("preflightRestore", () => {
   it("compares with the journal the CLI was built with where there is no checkout", () => {
     // The operations agent mounts no API source; this CLI's own journal stands in.
     writeBackup("snap6", {
+      scope: "services",
       name: "snap6",
       createdAt: "2026-04-19T00:00:00Z",
       databaseMigration: { tag: null, when: Number.MAX_SAFE_INTEGER },
@@ -2220,6 +2234,27 @@ describe("restore data-protection preflight", () => {
         now: new Date("2026-08-31T00:00:00.000Z"),
       }),
     ).not.toThrow();
+  });
+
+  it("still requires erasure coverage when resuming an expired revert backup", () => {
+    const opts = {
+      rootDir: tmp,
+      retentionDays: 30,
+      now: new Date("2026-08-31T00:00:00.000Z"),
+      requiredRevertBackup: "protected",
+    };
+    expect(() =>
+      validateRestoreDataProtection(protectedManifest("2026-07-01T00:00:00.000Z"), opts),
+    ).not.toThrow();
+    expect(() =>
+      validateRestoreDataProtection(protectedManifest("1999-07-01T00:00:00.000Z"), opts),
+    ).toThrow(/coverage/i);
+    expect(() =>
+      validateRestoreDataProtection(protectedManifest("2026-07-01T00:00:00.000Z"), {
+        ...opts,
+        requiredRevertBackup: "another",
+      }),
+    ).toThrow(/retention/i);
   });
 
   it("rejects expired backups and backups predating journal coverage", () => {

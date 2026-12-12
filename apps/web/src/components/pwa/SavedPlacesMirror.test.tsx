@@ -1,6 +1,8 @@
+import "fake-indexeddb/auto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearPrivateDeviceData } from "@/lib/accountDeletionCleanup";
 
 const storage = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), remove: vi.fn() }));
 vi.mock("@/lib/idbStore", () => ({
@@ -15,6 +17,9 @@ const signedInU1 = (): SessionState => ({
   error: null,
 });
 const auth = vi.hoisted(() => ({ current: null as unknown }));
+vi.mock("../../../../../packages/core/src/auth/useSession", () => ({
+  useSession: () => auth.current,
+}));
 vi.mock("@openmapx/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openmapx/core")>()),
   useSession: () => auth.current,
@@ -50,9 +55,9 @@ function tree(client: QueryClient) {
   );
 }
 function expectNoSavedData(client: QueryClient) {
-  expect(client.getQueryData(["savedLists"])).toBeUndefined();
-  expect(client.getQueryData(["labeledPlaces"])).toBeUndefined();
-  expect(client.getQueryData(["savedListPlaces", "u1-list"])).toBeUndefined();
+  expect(client.getQueryData(["savedLists", "u1"])).toBeUndefined();
+  expect(client.getQueryData(["labeledPlaces", "u1"])).toBeUndefined();
+  expect(client.getQueryData(["savedListPlaces", "u1", "u1-list"])).toBeUndefined();
 }
 
 beforeEach(() => {
@@ -62,6 +67,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("saved-list mirror cleanup", () => {
@@ -85,7 +91,7 @@ describe("saved-list mirror cleanup", () => {
         );
       else storage.get.mockResolvedValue(stored);
       const client = new QueryClient();
-      client.setQueryData(["savedLists"], stored.lists);
+      client.setQueryData(["savedLists", "u1"], stored.lists);
       const view = render(
         <QueryClientProvider client={client}>
           <SavedPlacesMirror />
@@ -95,18 +101,19 @@ describe("saved-list mirror cleanup", () => {
         await Promise.resolve();
       });
       await act(async () => {
-        client.setQueryData(["savedListPlaces", "l2"], [{ id: "new-p2" }]);
-        await client.invalidateQueries({ queryKey: ["savedLists"] });
+        client.setQueryData(["savedListPlaces", "u1", "l2"], [{ id: "new-p2" }]);
+        await client.invalidateQueries({ queryKey: ["savedLists", "u1"] });
         if (duringHydration) {
           finishRead(stored);
           await Promise.resolve();
         }
-        client.setQueryData(["savedLists"], [{ id: "l1" }, { id: "l2" }]);
+        client.setQueryData(["savedLists", "u1"], [{ id: "l1" }, { id: "l2" }]);
         await vi.advanceTimersByTimeAsync(1000);
       });
       expect(storage.set).toHaveBeenCalledWith(
         SAVED_PLACES_MIRROR_KEY,
         expect.objectContaining({ listPlaces: { l1: [{ id: "p1" }], l2: [{ id: "new-p2" }] } }),
+        expect.any(Function),
       );
       view.unmount();
       client.clear();
@@ -126,9 +133,9 @@ describe("saved-list mirror cleanup", () => {
       );
       const client = new QueryClient();
       const publishCurrent = () => {
-        client.setQueryData(["savedLists"], [{ id: "l2" }]);
-        client.setQueryData(["savedListPlaces", "l2"], [{ id: "fresh-p2" }]);
-        client.setQueryData(["labeledPlaces"], [{ id: "fresh-label" }]);
+        client.setQueryData(["savedLists", "u1"], [{ id: "l2" }]);
+        client.setQueryData(["savedListPlaces", "u1", "l2"], [{ id: "fresh-p2" }]);
+        client.setQueryData(["labeledPlaces", "u1"], [{ id: "fresh-label" }]);
       };
       if (!duringHydration) publishCurrent();
       const view = render(
@@ -147,8 +154,8 @@ describe("saved-list mirror cleanup", () => {
         });
         await Promise.resolve();
       });
-      expect(client.getQueryData(["savedListPlaces", "l1"])).toBeUndefined();
-      expect(client.getQueryData(["savedListPlaces", "l2"])).toEqual([{ id: "fresh-p2" }]);
+      expect(client.getQueryData(["savedListPlaces", "u1", "l1"])).toBeUndefined();
+      expect(client.getQueryData(["savedListPlaces", "u1", "l2"])).toEqual([{ id: "fresh-p2" }]);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1000);
       });
@@ -159,6 +166,7 @@ describe("saved-list mirror cleanup", () => {
           labels: [{ id: "fresh-label" }],
           listPlaces: { l2: [{ id: "fresh-p2" }] },
         }),
+        expect.any(Function),
       );
       view.unmount();
       client.clear();
@@ -183,7 +191,7 @@ describe("saved-list mirror cleanup", () => {
       await Promise.resolve();
     });
     act(() => {
-      client.removeQueries({ queryKey: ["savedListPlaces", "l1"], exact: true });
+      client.removeQueries({ queryKey: ["savedListPlaces", "u1", "l1"], exact: true });
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
@@ -191,6 +199,7 @@ describe("saved-list mirror cleanup", () => {
     expect(storage.set).toHaveBeenCalledWith(
       SAVED_PLACES_MIRROR_KEY,
       expect.objectContaining({ lists: [{ id: "l1" }], listPlaces: { l1: [{ id: "p1" }] } }),
+      expect.any(Function),
     );
     view.unmount();
     client.clear();
@@ -213,12 +222,12 @@ describe("saved-list mirror cleanup", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(client.getQueryData(["savedListPlaces", "l2"])).toEqual([{ id: "p2" }]);
+    expect(client.getQueryData(["savedListPlaces", "u1", "l2"])).toEqual([{ id: "p2" }]);
     act(() => {
-      client.setQueryData(["savedLists"], [{ id: "l2" }]);
-      client.removeQueries({ queryKey: ["savedListPlaces", "l1"], exact: true });
+      client.setQueryData(["savedLists", "u1"], [{ id: "l2" }]);
+      client.removeQueries({ queryKey: ["savedListPlaces", "u1", "l1"], exact: true });
       // An old query finishing after the list refresh cannot revive its mirror.
-      client.setQueryData(["savedListPlaces", "l1"], [{ id: "late-p1" }]);
+      client.setQueryData(["savedListPlaces", "u1", "l1"], [{ id: "late-p1" }]);
     });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
@@ -226,6 +235,7 @@ describe("saved-list mirror cleanup", () => {
     expect(storage.set).toHaveBeenCalledWith(
       SAVED_PLACES_MIRROR_KEY,
       expect.objectContaining({ lists: [{ id: "l2" }], listPlaces: { l2: [{ id: "p2" }] } }),
+      expect.any(Function),
     );
     view.unmount();
     client.clear();
@@ -258,10 +268,10 @@ it("hydrates and persists exact saved/label field receipts including authoritati
   await act(async () => {
     await Promise.resolve();
   });
-  expect(client.getQueryData(["savedListPlaces", "l1"])).toEqual([saved]);
-  expect(client.getQueryData(["labeledPlaces"])).toEqual([label]);
+  expect(client.getQueryData(["savedListPlaces", "u1", "l1"])).toEqual([saved]);
+  expect(client.getQueryData(["labeledPlaces", "u1"])).toEqual([label]);
   await act(async () => {
-    client.setQueryData(["savedListPlaces", "l1"], [{ ...saved, note: "My note" }]);
+    client.setQueryData(["savedListPlaces", "u1", "l1"], [{ ...saved, note: "My note" }]);
     await vi.advanceTimersByTimeAsync(1000);
   });
   expect(storage.set).toHaveBeenCalledWith(
@@ -270,6 +280,7 @@ it("hydrates and persists exact saved/label field receipts including authoritati
       listPlaces: { l1: [{ ...saved, note: "My note" }] },
       labels: [label],
     }),
+    expect.any(Function),
   );
   view.unmount();
   client.clear();
@@ -285,12 +296,14 @@ describe("saved-data ownership across sessions", () => {
     auth.current = signedIn("u1", "s1");
     storage.get.mockResolvedValue(u1Mirror());
     const client = new QueryClient();
-    client.setQueryData(["labeledPlaces"], u1Mirror().labels);
-    client.setQueryData(["savedLists"], u1Mirror().lists);
+    client.setQueryData(["labeledPlaces", "u1"], u1Mirror().labels);
+    client.setQueryData(["savedLists", "u1"], u1Mirror().lists);
     const view = render(tree(client));
     await flush();
+    window.history.replaceState(null, "", "/?panel=place&placeName=Home");
     auth.current = signedOut();
     await rerender(view, client);
+    expect(window.location.search).toBe("");
     expectNoSavedData(client);
     expect(storage.remove).toHaveBeenCalledWith(SAVED_PLACES_MIRROR_KEY);
     view.unmount();
@@ -315,12 +328,13 @@ describe("saved-data ownership across sessions", () => {
     const view = render(tree(client));
     await flush();
     await act(async () => {
-      client.setQueryData(["savedLists"], [{ id: "l1" }]);
+      client.setQueryData(["savedLists", "u1"], [{ id: "l1" }]);
       await vi.advanceTimersByTimeAsync(1000);
     });
     expect(storage.set).toHaveBeenCalledWith(
       SAVED_PLACES_MIRROR_KEY,
       expect.objectContaining({ version: 1, userId: "u1", lists: [{ id: "l1" }] }),
+      expect.any(Function),
     );
     view.unmount();
     client.clear();
@@ -358,9 +372,11 @@ describe("saved-data ownership across sessions", () => {
     const view = render(tree(client));
     await flush();
     // A pending lookup is unknown, so the offline copy is shown meanwhile.
-    expect(client.getQueryData(["labeledPlaces"])).toEqual(u1Mirror().labels);
+    expect(client.getQueryData(["labeledPlaces", false])).toEqual(u1Mirror().labels);
+    window.history.replaceState(null, "", "/?panel=place&placeName=Home");
     auth.current = signedOut();
     await rerender(view, client);
+    expect(window.location.search).toBe("");
     expectNoSavedData(client);
     expect(storage.remove).toHaveBeenCalledWith(SAVED_PLACES_MIRROR_KEY);
     view.unmount();
@@ -376,8 +392,8 @@ describe("saved-data ownership across sessions", () => {
       auth.current = signedIn("u1", "s1");
       storage.get.mockResolvedValue(u1Mirror());
       const client = new QueryClient();
-      client.setQueryData(["labeledPlaces"], u1Mirror().labels);
-      client.setQueryData(["savedLists"], u1Mirror().lists);
+      client.setQueryData(["labeledPlaces", "u1"], u1Mirror().labels);
+      client.setQueryData(["savedLists", "u1"], u1Mirror().lists);
       const view = render(tree(client));
       await flush();
       if (signOutFirst) {
@@ -406,13 +422,13 @@ describe("saved-data ownership across sessions", () => {
     },
   );
 
-  it("an unowned stored mirror is not seeded for a signed-in user", async () => {
-    auth.current = signedIn("u2", "s2");
+  it.each([true, false])("does not seed an unowned mirror (pending %s)", async (pending) => {
+    auth.current = pending ? { data: null, isPending: true, error: null } : signedIn("u2", "s2");
     storage.get.mockResolvedValue({ ...u1Mirror(), userId: undefined });
     const client = new QueryClient();
     const view = render(tree(client));
     await flush();
-    expectNoSavedData(client);
+    expect(client.getQueryData(["labeledPlaces", pending ? false : "u2"])).toBeUndefined();
     expect(storage.remove).toHaveBeenCalledWith(SAVED_PLACES_MIRROR_KEY);
     view.unmount();
     client.clear();
@@ -424,8 +440,8 @@ describe("saved-data ownership across sessions", () => {
     const client = new QueryClient();
     const view = render(tree(client));
     await flush();
-    expect(client.getQueryData(["labeledPlaces"])).toEqual(u1Mirror().labels);
-    expect(client.getQueryData(["savedLists"])).toEqual(u1Mirror().lists);
+    expect(client.getQueryData(["labeledPlaces", false])).toEqual(u1Mirror().labels);
+    expect(client.getQueryData(["savedLists", false])).toEqual(u1Mirror().lists);
     expect(storage.remove).not.toHaveBeenCalled();
     view.unmount();
     client.clear();
@@ -437,8 +453,8 @@ describe("saved-data ownership across sessions", () => {
     const client = new QueryClient();
     const view = render(tree(client));
     await flush();
-    expect(client.getQueryData(["labeledPlaces"])).toEqual(u1Mirror().labels);
-    expect(client.getQueryData(["savedLists"])).toEqual(u1Mirror().lists);
+    expect(client.getQueryData(["labeledPlaces", false])).toEqual(u1Mirror().labels);
+    expect(client.getQueryData(["savedLists", false])).toEqual(u1Mirror().lists);
     expect(storage.remove).not.toHaveBeenCalled();
     view.unmount();
     client.clear();
@@ -450,9 +466,9 @@ describe("saved-data ownership across sessions", () => {
     const client = new QueryClient();
     const view = render(tree(client));
     await flush();
-    expect(client.getQueryData(["labeledPlaces"])).toEqual(u1Mirror().labels);
-    expect(client.getQueryData(["savedLists"])).toEqual(u1Mirror().lists);
-    expect(client.getQueryData(["savedListPlaces", "u1-list"])).toEqual(
+    expect(client.getQueryData(["labeledPlaces", "u1"])).toEqual(u1Mirror().labels);
+    expect(client.getQueryData(["savedLists", "u1"])).toEqual(u1Mirror().lists);
+    expect(client.getQueryData(["savedListPlaces", "u1", "u1-list"])).toEqual(
       u1Mirror().listPlaces["u1-list"],
     );
     expect(storage.remove).not.toHaveBeenCalled();
@@ -460,3 +476,64 @@ describe("saved-data ownership across sessions", () => {
     client.clear();
   });
 });
+
+it.each([true, false])(
+  "isolates the mounted label observer on account change (pending %s)",
+  async (pending) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise<Response>(() => {}));
+    const { useLabeledPlaces } = await import("@openmapx/core");
+    auth.current = pending ? { data: null, isPending: true } : signedInU1();
+    storage.get.mockResolvedValue(u1Mirror());
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const seen: unknown[] = [];
+    function Labels() {
+      const { data } = useLabeledPlaces();
+      seen.push(data);
+      return <span>{data?.[0]?.id}</span>;
+    }
+    const app = () => (
+      <QueryClientProvider client={client}>
+        <SessionAuthorityBoundary>
+          <SavedPlacesMirror />
+          <Labels />
+        </SessionAuthorityBoundary>
+      </QueryClientProvider>
+    );
+    const view = render(app());
+    await view.findByText("u1-home");
+    seen.length = 0;
+    auth.current = signedIn("u2", "s2");
+    view.rerender(app());
+    await flush();
+    expect(seen).not.toContainEqual(u1Mirror().labels);
+    view.unmount();
+    client.clear();
+  },
+);
+
+it.each(["before event", "after event", "during write"])(
+  "prevents a second tab restoring deleted labels %s",
+  async (timing) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    storage.get.mockResolvedValue(u1Mirror());
+    const client = new QueryClient();
+    const view = render(tree(client));
+    await flush();
+    if (timing === "during write") await vi.advanceTimersByTimeAsync(1000);
+    // Account deletion clears local storage in the other tab.
+    await clearPrivateDeviceData({
+      queryClient: new QueryClient(),
+      clearIdb: async () => {},
+      clearOfflinePackages: async () => {},
+      clearExtensionDatabases: async () => {},
+    });
+    if (timing === "after event") window.dispatchEvent(new StorageEvent("storage", { key: null }));
+    await vi.advanceTimersByTimeAsync(1000);
+    if (timing === "during write") {
+      const current = storage.set.mock.calls[0]?.[2];
+      expect(current?.()).toBe(false);
+    } else expect(storage.set).not.toHaveBeenCalled();
+    view.unmount();
+    client.clear();
+  },
+);

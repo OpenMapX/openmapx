@@ -3,7 +3,7 @@ import { createRedisUpstreamRuntime, type UpstreamRedisClient } from "../index";
 
 function runtime(evalCommand: UpstreamRedisClient["eval"]) {
   return createRedisUpstreamRuntime(
-    { get: async () => null, set: async () => "OK", del: async () => 0, eval: evalCommand },
+    { get: async () => null, set: async () => "OK", eval: evalCommand },
     { namespace: "test", integrationId: "one" },
   );
 }

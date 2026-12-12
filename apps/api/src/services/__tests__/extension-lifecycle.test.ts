@@ -31,8 +31,8 @@ const communityServices = vi.hoisted(() => ({
   incompatible: [] as Array<Record<string, unknown>>,
 }));
 const selection = vi.hoisted(() => ({
+  source: "file",
   selectedRoots: [] as string[],
-  effectiveIds: [] as string[],
 }));
 
 // Off by default: each step runs at once. A test of a resumed job turns it on,
@@ -188,6 +188,8 @@ vi.mock("../community-repositories", () => ({
     return structuredClone(communityServices);
   }),
 }));
+const inspect = vi.hoisted(() => vi.fn());
+vi.mock("../agent-read-cache", () => ({ readServicesInspect: inspect }));
 vi.mock("../admin-cli", () => ({
   getServiceSelectionSummary: vi.fn(async () => structuredClone(selection)),
 }));
@@ -202,6 +204,8 @@ vi.mock("../service-registry", () => ({
   initServiceRegistry: vi.fn(async () => undefined),
 }));
 vi.mock("../../integration-host", () => ({
+  failedIntegrationLoads: vi.fn(() => []),
+  heldBackIntegrationLoads: vi.fn(() => []),
   reloadIntegrations: vi.fn(async () => {
     state.order.push("reloadIntegrations");
     return { message: "ok", reloaded: 1, enabled: 1 };
@@ -220,9 +224,14 @@ vi.mock("../capability-consumers", () => ({
   }),
 }));
 
-import { reloadIntegrations } from "../../integration-host";
+import {
+  failedIntegrationLoads,
+  heldBackIntegrationLoads,
+  reloadIntegrations,
+} from "../../integration-host";
 import { writeAuditLog } from "../../utils/audit-log";
 import { dockerComposeAction } from "../../utils/docker-compose";
+import { getServiceSelectionSummary } from "../admin-cli";
 import { JobObservationPending } from "../admin-job-failure";
 import { renderAndPersistCompose, serviceStart } from "../admin-ops";
 import { resolveAttention } from "../attention";
@@ -307,8 +316,9 @@ beforeEach(() => {
     { manifest: { id: "maps-geocoder" } },
   ];
   communityServices.incompatible = [];
+  inspect.mockResolvedValue({ ok: false });
+  selection.source = "file";
   selection.selectedRoots = ["api", "web", "maps-tiles", "maps-geocoder"];
-  selection.effectiveIds = ["api", "web", "postgis", "maps-tiles", "maps-geocoder"];
   journal.on = false;
   journal.steps.clear();
   feedDocument.removed = [];
@@ -416,7 +426,7 @@ describe("disableExtension", () => {
     }
   });
 
-  it("removes each selected service container, deselects them and renders once", async () => {
+  it("removes selected services without inspection, deselects them and renders once", async () => {
     await disableExtension(ctx, { id: "maps", actorId: "u1", reason: "admin" });
     expect(vi.mocked(dockerComposeAction).mock.calls.map(([svc, action]) => [svc, action])).toEqual(
       [
@@ -442,7 +452,15 @@ describe("disableExtension", () => {
     ]);
   });
 
-  it("removes a service this release only knows as incompatible, and renders although the roots do not name it", async () => {
+  it("removes containers without writing environment roots", async () => {
+    selection.source = "env";
+    await disableExtension(ctx, { id: "maps", actorId: null, reason: "admin" });
+    expect(dockerComposeAction).toHaveBeenCalledTimes(2);
+    expect(state.appliedRoots).toEqual([]);
+    expect(renderAndPersistCompose).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes a retired service without inspection and renders although the roots do not name it", async () => {
     communityServices.incompatible = [
       {
         repository: REPO,
@@ -479,7 +497,6 @@ describe("disableExtension", () => {
       },
     ].map((entry) => ({ requiredPlatform: "9.0", reason: "platform", ...entry }));
     selection.selectedRoots = ["api", "web"];
-    selection.effectiveIds = ["api", "web"];
 
     await disableExtension(ctx, { id: "maps", actorId: null, reason: "incompatible" });
     expect(vi.mocked(dockerComposeAction).mock.calls.map(([svc]) => svc)).toEqual(["maps-tiles"]);
@@ -494,25 +511,31 @@ describe("disableExtension", () => {
     expect(state.enabled.get("other")).toBe(false);
   });
 
-  it("disabling an extension whose services are already deselected removes nothing and succeeds", async () => {
+  it("requests idempotent removal even for absent deselected services", async () => {
     state.enabled.set("maps", false);
     selection.selectedRoots = ["api", "web"];
-    selection.effectiveIds = ["api", "web"];
     await expect(
       disableExtension(ctx, { id: "maps", actorId: null, reason: "admin" }),
     ).resolves.toMatchObject({ id: "maps" });
-    expect(dockerComposeAction).not.toHaveBeenCalled();
+    expect(vi.mocked(dockerComposeAction).mock.calls.map(([id, action]) => [id, action])).toEqual([
+      ["maps-tiles", "remove"],
+      ["maps-geocoder", "remove"],
+    ]);
+    expect(state.order).not.toContain("applySelectionRoots");
   });
 
   it("changes nothing more when it runs a second time", async () => {
     await disableExtension(ctx, { id: "maps", actorId: "u1", reason: "admin" });
     selection.selectedRoots = ["api", "web"];
-    selection.effectiveIds = ["api", "web", "postgis"];
     vi.clearAllMocks();
     await expect(
       disableExtension(ctx, { id: "maps", actorId: "u1", reason: "admin" }),
     ).resolves.toEqual({ id: "maps", services: 2, integrations: 1 });
-    expect(dockerComposeAction).not.toHaveBeenCalled();
+    expect(vi.mocked(dockerComposeAction).mock.calls.map(([id, action]) => [id, action])).toEqual([
+      ["maps-tiles", "remove"],
+      ["maps-geocoder", "remove"],
+    ]);
+    expect(state.appliedRoots).toHaveLength(1);
     expect(state.enabled.get("maps")).toBe(false);
   });
 
@@ -571,6 +594,50 @@ describe("disableExtension", () => {
     expect(state.order).not.toContain("setExtensionEnabled");
   });
 
+  it("removes a verified sibling after a refusal and reports the first diagnostic", async () => {
+    selection.selectedRoots = ["api", "web"];
+    vi.mocked(dockerComposeAction).mockRejectedValueOnce(
+      new ApiOpsError("runtime", {
+        diagnostics: {
+          tail: [{ stream: "stderr", message: "Verify maps-tiles on the host" }],
+          truncated: false,
+        },
+      }),
+    );
+    await expect(
+      disableExtension(ctx, { id: "maps", actorId: null, reason: "admin" }),
+    ).rejects.toThrow("Verify maps-tiles on the host");
+    expect(dockerComposeAction).toHaveBeenNthCalledWith(
+      2,
+      "maps-geocoder",
+      "remove",
+      expect.anything(),
+    );
+    expect(getServiceSelectionSummary).not.toHaveBeenCalled();
+    expect(renderAndPersistCompose).not.toHaveBeenCalled();
+  });
+
+  it.each([new JobObservationPending("transport"), new ApiOpsError("recovery_required")])(
+    "stops removal immediately for an unsettled operation (%s)",
+    async (error) => {
+      vi.mocked(dockerComposeAction).mockRejectedValueOnce(error);
+      await expect(
+        disableExtension(ctx, { id: "maps", actorId: null, reason: "admin" }),
+      ).rejects.toBe(error);
+      expect(dockerComposeAction).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("removes known containers before a failed selection read without writing roots", async () => {
+    vi.mocked(getServiceSelectionSummary).mockRejectedValueOnce(new Error("selection unreadable"));
+    await expect(
+      disableExtension(ctx, { id: "maps", actorId: null, reason: "admin" }),
+    ).rejects.toThrow("selection unreadable");
+    expect(dockerComposeAction).toHaveBeenCalledTimes(2);
+    expect(state.appliedRoots).toEqual([]);
+    expect(renderAndPersistCompose).not.toHaveBeenCalled();
+  });
+
   it("fails with the host instruction when the agent cannot verify a container it would remove", async () => {
     const instruction =
       'The container "openmapx-maps-tiles" of the retired service "maps-tiles" cannot be verified as one this installation created. Remove it on the host (docker rm -f openmapx-maps-tiles), then retry.';
@@ -599,6 +666,20 @@ describe("disableExtension", () => {
 });
 
 describe("handleExtensionDisableJob", () => {
+  it.each(["enabled", "removed"])("skips a queued retry after the owner was %s", async (change) => {
+    if (change === "removed") state.extensions.delete("wx");
+    await expect(
+      handleExtensionDisableJob({
+        ...ctx,
+        payload: { id: "wx", actorId: null, reason: "admin", resumeOnly: true },
+      } as JobContext),
+    ).resolves.toMatchObject({ id: "wx", skipped: true });
+    expect(withExtensionChangeLock).toHaveBeenCalled();
+    expect(setExtensionEnabled).not.toHaveBeenCalled();
+    expect(reloadIntegrations).not.toHaveBeenCalled();
+    expect(writeAuditLog).not.toHaveBeenCalled();
+  });
+
   it("disables the extension its payload names", async () => {
     await expect(
       handleExtensionDisableJob({
@@ -647,7 +728,6 @@ describe("enableExtension", () => {
     state.enabled.set("maps", false);
     state.enabled.set("wx", false);
     selection.selectedRoots = ["api", "web"];
-    selection.effectiveIds = ["api", "web", "postgis"];
   });
 
   it("refuses to enable an extension this release cannot run", async () => {
@@ -1007,6 +1087,56 @@ describe("enableExtension", () => {
       ],
       expect.anything(),
     );
+  });
+
+  it.each(["setup", "import"] as const)(
+    "undoes enable after a resolved reload with failure during %s",
+    async (phase) => {
+      vi.mocked(failedIntegrationLoads).mockReturnValueOnce([
+        { id: "maps-overlay", phase, message: "unavailable" },
+      ]);
+      await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+        "maps-overlay",
+      );
+      expect(failedIntegrationLoads).toHaveBeenCalledWith(["maps-overlay"]);
+      expect(state.enabled.get("maps")).toBe(false);
+      expect(dockerComposeAction).toHaveBeenCalledWith("maps-tiles", "remove", expect.anything());
+      expect(resolveAttention).not.toHaveBeenCalled();
+    },
+  );
+
+  it("removes a deselected container left by a failed enable undo", async () => {
+    vi.mocked(failedIntegrationLoads).mockReturnValueOnce([
+      { id: "maps-overlay", phase: "setup", message: "unavailable" },
+    ]);
+    vi.mocked(dockerComposeAction)
+      .mockImplementationOnce(async () => ({ exitCode: 0, stdout: "", stderr: "" }))
+      .mockImplementationOnce(async () => ({ exitCode: 0, stdout: "", stderr: "" }))
+      .mockRejectedValueOnce(new Error("remove failed"));
+    await expect(enableExtension(ctx, { id: "maps", actorId: "u1" })).rejects.toThrow(
+      "unavailable",
+    );
+    expect(state.enabled.get("maps")).toBe(false);
+    expect(state.appliedRoots.at(-1)).toEqual(["api", "web"]);
+    vi.clearAllMocks();
+    await disableExtension(ctx, { id: "maps", actorId: null, reason: "admin" });
+    expect(dockerComposeAction).toHaveBeenCalledWith("maps-tiles", "remove", expect.anything());
+  });
+
+  it("rejects disabled holds but honors safe mode on enable", async () => {
+    vi.mocked(heldBackIntegrationLoads).mockReturnValueOnce([
+      { id: "wx-forecast", loadState: "disabled", message: "still disabled" },
+    ]);
+    await expect(enableExtension(ctx, { id: "wx", actorId: "u1" })).rejects.toThrow(
+      "still disabled",
+    );
+    expect(state.enabled.get("wx")).toBe(false);
+    vi.mocked(heldBackIntegrationLoads).mockReturnValueOnce([
+      { id: "wx-forecast", loadState: "safe-mode", message: "safe mode" },
+    ]);
+    await enableExtension(ctx, { id: "wx", actorId: "u1" });
+    expect(state.enabled.get("wx")).toBe(true);
+    expect(ctx.log).toHaveBeenCalledWith("safe mode");
   });
 
   it("goes back to disabled when the integrations cannot be reloaded", async () => {

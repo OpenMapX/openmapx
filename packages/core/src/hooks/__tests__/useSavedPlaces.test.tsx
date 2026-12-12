@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createQueryWrapper, createTestQueryClient } from "../../test/queryWrapper";
@@ -49,6 +50,26 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 describe("saved query acquisition", () => {
+  it("keeps another cookie owner's lists out of the signed-in cache", async () => {
+    vi.stubGlobal("fetch", async (_input: string, init: RequestInit) => {
+      const owner = new Headers(init.headers).get("x-openmapx-expected-user");
+      return owner !== null && owner !== "u2"
+        ? Response.json({ error: "Session changed" }, { status: 401 })
+        : Response.json({ lists: [list()] });
+    });
+    const client = createTestQueryClient();
+    const { result, unmount } = renderHook(() => useSavedLists(), {
+      wrapper: createQueryWrapper(client),
+    });
+    try {
+      await waitFor(() => expect(result.current.isFetched).toBe(true));
+      expect(result.current.error).toMatchObject({ status: 401 });
+      expect(client.getQueryData(["savedLists", "u1"])).toBeUndefined();
+    } finally {
+      unmount();
+      client.clear();
+    }
+  });
   it("imports places and invalidates lists, target places and membership", async () => {
     const response = {
       listId: "0193e4a0-0000-7000-8000-000000000001",
@@ -60,14 +81,15 @@ describe("saved query acquisition", () => {
     respond((url, init) => {
       expect(url.pathname).toBe("/api/saved/lists/import");
       expect(init.method).toBe("POST");
+      expect(new Headers(init.headers).get("x-openmapx-expected-user")).toBe("u1");
       wire = JSON.parse(String(init.body));
       return response;
     });
     const client = createTestQueryClient();
     for (const key of [
-      ["savedLists"],
-      ["savedListPlaces", "0193e4a0-0000-7000-8000-000000000001"],
-      ["savedCheck", "p1"],
+      ["savedLists", "u1"],
+      ["savedListPlaces", "u1", "0193e4a0-0000-7000-8000-000000000001"],
+      ["savedCheck", "u1", "p1"],
     ])
       client.setQueryData(key, []);
     const { result, unmount } = renderHook(() => useImportPlaces(), {
@@ -80,9 +102,9 @@ describe("saved query acquisition", () => {
       });
       expect(wire).toEqual(payload);
       for (const key of [
-        ["savedLists"],
-        ["savedListPlaces", "0193e4a0-0000-7000-8000-000000000001"],
-        ["savedCheck", "p1"],
+        ["savedLists", "u1"],
+        ["savedListPlaces", "u1", "0193e4a0-0000-7000-8000-000000000001"],
+        ["savedCheck", "u1", "p1"],
       ])
         expect(client.getQueryState(key)?.isInvalidated).toBe(true);
     } finally {
@@ -144,13 +166,13 @@ describe("saved query acquisition", () => {
         throw new Error("Unexpected saved request");
       });
       const client = createTestQueryClient();
-      client.setQueryDefaults(["savedListPlaces"], { gcTime: Infinity });
+      client.setQueryDefaults(["savedListPlaces", "u1"], { gcTime: Infinity });
       client.setQueryData(
-        ["savedListPlaces", "0193e4a0-0000-7000-8000-000000000001"],
+        ["savedListPlaces", "u1", "0193e4a0-0000-7000-8000-000000000001"],
         [{ id: "deleted-place" }],
       );
       client.setQueryData(
-        ["savedListPlaces", "0193e4a0-0000-7000-8000-000000000002"],
+        ["savedListPlaces", "u1", "0193e4a0-0000-7000-8000-000000000002"],
         [{ id: "retained-place" }],
       );
       const { result, unmount } = renderHook(
@@ -172,10 +194,10 @@ describe("saved query acquisition", () => {
         );
         await waitFor(() => expect(result.current.membership.data).toEqual(remaining));
         expect(
-          client.getQueryData(["savedListPlaces", "0193e4a0-0000-7000-8000-000000000001"]),
+          client.getQueryData(["savedListPlaces", "u1", "0193e4a0-0000-7000-8000-000000000001"]),
         ).toBeUndefined();
         expect(
-          client.getQueryData(["savedListPlaces", "0193e4a0-0000-7000-8000-000000000002"]),
+          client.getQueryData(["savedListPlaces", "u1", "0193e4a0-0000-7000-8000-000000000002"]),
         ).toEqual([{ id: "retained-place" }]);
       } finally {
         unmount();
@@ -281,10 +303,35 @@ describe("saved query acquisition", () => {
     });
     try {
       await waitFor(() => expect(result.current.isError).toBe(true));
-      expect(client.getQueryData(["savedLists"])).toBeUndefined();
+      expect(client.getQueryData(["savedLists", "u1"])).toBeUndefined();
     } finally {
       unmount();
       client.clear();
     }
   });
+});
+
+it("rejects offline imports without replay on reconnect", async () => {
+  const fetch = respond(() => ({}));
+  const client = createTestQueryClient();
+  const { result, unmount } = renderHook(() => useImportPlaces(), {
+    wrapper: createQueryWrapper(client),
+  });
+  onlineManager.setOnline(false);
+  try {
+    act(() =>
+      result.current.mutate({
+        target: { name: "Private" },
+        places: [{ name: "Home", lat: 52, lng: 13 }],
+      }),
+    );
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    onlineManager.setOnline(true);
+    await client.resumePausedMutations();
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    unmount();
+    client.clear();
+    onlineManager.setOnline(true);
+  }
 });

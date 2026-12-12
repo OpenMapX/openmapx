@@ -5,6 +5,7 @@ import { account as accountTable } from "../db/schema";
 import { hasFreshAssurance } from "../privacy/session-assurance";
 import { sendMail } from "../utils/email";
 import { emailChangeNoticeEmail } from "../utils/emailTemplates";
+import { adminSignInRefusal } from "./admin-session-policy";
 import { type AuthDatabase, currentAuthDatabase } from "./auth-database";
 
 /**
@@ -56,7 +57,7 @@ export function isReservedInvalidAddress(address: string): boolean {
 
 export interface CredentialChangeSession {
   session: { id: string; userId: string; impersonatedBy?: string | null };
-  user: { id: string; twoFactorEnabled?: boolean | null };
+  user: { id: string; role?: string | null; twoFactorEnabled?: boolean | null };
 }
 
 export interface CredentialChangeDeps {
@@ -91,6 +92,12 @@ export async function enforceCredentialChangePolicy(
   request: { path: string; body: unknown },
   deps: CredentialChangeDeps,
 ): Promise<void> {
+  if (request.path.startsWith("/admin/")) {
+    const current = await deps.loadSession();
+    const message = current && (await adminSignInRefusal(current));
+    if (message) throw new APIError("FORBIDDEN", { code: "TWO_FACTOR_REQUIRED", message });
+    return;
+  }
   if (!IMPERSONATION_REFUSED_PATHS.has(request.path)) return;
   const current = await deps.loadSession();
   if (!current) return;

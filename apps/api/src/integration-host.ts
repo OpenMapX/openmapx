@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   type ActivationTransactionScope,
@@ -34,10 +34,7 @@ import type {
   BackupTargetProvider,
   SendingHttpClient,
 } from "@openmapx/integration-framework/backup-target";
-import {
-  integrationBackendBundlePath,
-  resolveLayerSelectorPreview,
-} from "@openmapx/integration-framework/installer";
+import { integrationBackendBundlePath } from "@openmapx/integration-framework/installer";
 import { parseLicensing } from "@openmapx/mobility-core/licensing";
 import {
   beginPlaceResolverStaging,
@@ -118,10 +115,7 @@ import {
 } from "./services/backup-targets/registry";
 import { loadAllBindingsByIntegration } from "./services/capability-bindings";
 import { disabledExtensionIntegrationIds } from "./services/installed-extension-state";
-import {
-  executeAllIntegrationHealthChecks,
-  getCachedIntegrationHealthSnapshot,
-} from "./services/integration-health";
+import { executeAllIntegrationHealthChecks } from "./services/integration-health";
 import {
   integrationRuntimeEvidence,
   stageIntegrationRuntimeEvidence,
@@ -640,11 +634,14 @@ function refreshAttributionFromRegistry(): Promise<void> {
   return attributionRefresh;
 }
 
-/** The live integration other than `id` that declares `sourceId`, if any. */
-function otherDeclarer(id: string, sourceId: string): string | undefined {
-  for (const other of integrations.values()) {
+function otherDeclarer(
+  id: string,
+  sourceId: string,
+  owners: Iterable<{ manifest: IntegrationManifest }>,
+): string | undefined {
+  for (const { manifest: other } of owners) {
     if (other.id === id) continue;
-    if (other.manifest.dataSources?.some((ds) => ds.sourceId === sourceId)) return other.id;
+    if (other.dataSources?.some((ds) => ds.sourceId === sourceId)) return other.id;
   }
   return undefined;
 }
@@ -661,6 +658,7 @@ function setRuntimeDataSources(
   integration: LoadedIntegration,
   log: Logger,
   list: IntegrationDataSource[],
+  incoming?: ReadonlyMap<string, { manifest: IntegrationManifest }>,
 ): IntegrationDataSource[] {
   const { manifest } = integration;
   if (manifest.runtimeDataSources !== true) {
@@ -687,7 +685,8 @@ function setRuntimeDataSources(
       log.warn(`Dropping runtime data source ${label}: duplicate sourceId`);
       continue;
     }
-    const declarer = otherDeclarer(integration.id, result.dataSource.sourceId);
+    const owners = incoming?.size ? incoming : integrations;
+    const declarer = otherDeclarer(integration.id, result.dataSource.sourceId, owners.values());
     if (declarer !== undefined) {
       log.warn(
         `Dropping runtime data source ${label} of ${integration.id}: integration ${declarer} already declares it`,
@@ -717,10 +716,12 @@ export interface IntegrationIncompatibility {
  * The integration ids whose extension an operator disabled. `null` restores
  * the default, which reads `installed_extension.enabled`.
  */
-let disabledExtensionResolver: (() => Promise<ReadonlySet<string>>) | null = null;
+let disabledExtensionResolver:
+  | ((activatingExtensionId?: string) => Promise<ReadonlySet<string>>)
+  | null = null;
 
 export function setDisabledExtensionResolver(
-  fn: (() => Promise<ReadonlySet<string>>) | null,
+  fn: ((activatingExtensionId?: string) => Promise<ReadonlySet<string>>) | null,
 ): void {
   disabledExtensionResolver = fn;
 }
@@ -787,7 +788,7 @@ function withinGateDeadline<T>(read: () => Promise<T>): Promise<T> {
  */
 async function readInstalledLoadGates(
   sorted: DiscoveredManifest[],
-  options: { retry: boolean },
+  options: { retry: boolean; activatingExtensionId?: string },
 ): Promise<ReadonlyMap<string, InstalledLoadGate>> {
   const installed = sorted.filter(
     ({ manifest, isBuiltIn }) =>
@@ -800,8 +801,10 @@ async function readInstalledLoadGates(
     return gates;
   }
   const read = async () => {
-    const disabled = await withinGateDeadline(
-      disabledExtensionResolver ?? (() => disabledExtensionIntegrationIds()),
+    const disabled = await withinGateDeadline(() =>
+      disabledExtensionResolver
+        ? disabledExtensionResolver(options.activatingExtensionId)
+        : disabledExtensionIntegrationIds(undefined, options.activatingExtensionId),
     );
     const incompatibility = compatibilityResolver ?? platformIncompatibility;
     const result = new Map<string, InstalledLoadGate>();
@@ -936,6 +939,7 @@ function buildIntegrationContext(args: {
   integrationsByDomain: (domain: string) => LoadedIntegration[];
   /** The generation's provider order of each orchestrator integration, by its id. */
   providerOrders: ReadonlyMap<string, readonly string[]>;
+  incoming?: ReadonlyMap<string, { manifest: IntegrationManifest }>;
   activationScope: ActivationTransactionScope;
 }): HostIntegrationContext {
   const {
@@ -1057,7 +1061,7 @@ function buildIntegrationContext(args: {
     ),
     setDataSources: live(
       "setDataSources",
-      (list) => setRuntimeDataSources(integration, log, list),
+      (list) => setRuntimeDataSources(integration, log, list, args.incoming),
       () => [],
     ),
     emit: live(
@@ -1765,6 +1769,49 @@ export function heldBackIntegrationLoads(
   return held;
 }
 
+function incomingManifests(
+  sorted: DiscoveredManifest[],
+  log: FastifyInstance["log"],
+  previousIntegrations: readonly LoadedIntegration[] = [],
+) {
+  // Reserve static sources before any setup. Runtime declarations update these same manifests.
+  const incoming = new Map<
+    string,
+    Omit<DiscoveredManifest, "manifest"> & { manifest: IntegrationManifest }
+  >();
+  for (const item of sorted) {
+    const { manifest: raw, directory, isBuiltIn } = item;
+    const validation = validateManifest(raw, { firstParty: isBuiltIn });
+    if (!validation.valid) {
+      const replacesActiveIntegration = previousIntegrations.some(
+        (integration) => integration.directory === directory,
+      );
+      log[replacesActiveIntegration ? "error" : "warn"](
+        { id: raw.id, errors: validation.errors },
+        `${replacesActiveIntegration ? "Cannot stage" : "Skipping"} integration ${raw.id}: manifest validation failed`,
+      );
+      if (replacesActiveIntegration) {
+        throw new Error(
+          `Integration ${raw.id} manifest validation failed: ${validation.errors.join("; ")}`,
+        );
+      }
+      continue;
+    }
+
+    const manifest = raw as IntegrationManifest;
+    const id = manifest.id;
+
+    if (incoming.has(id)) {
+      log.warn(`Skipping duplicate integration: ${id}`);
+      continue;
+    }
+
+    incoming.set(id, { ...item, manifest });
+  }
+
+  return incoming;
+}
+
 export async function initIntegrations(
   // biome-ignore lint/suspicious/noExplicitAny: accept any Fastify logger variant
   fastify: FastifyInstance<any, any, any, any>,
@@ -1880,24 +1927,8 @@ export async function initIntegrations(
   );
   providerOrders = orders;
 
-  for (const { manifest: raw, directory, isBuiltIn, extensionId } of sorted) {
-    const validation = validateManifest(raw, { firstParty: isBuiltIn });
-    if (!validation.valid) {
-      fastify.log.warn(
-        { id: raw.id, errors: validation.errors },
-        `Skipping integration ${raw.id}: manifest validation failed`,
-      );
-      continue;
-    }
-
-    const manifest = raw as IntegrationManifest;
-    const id = manifest.id;
-
-    if (integrations.has(id)) {
-      fastify.log.warn(`Skipping duplicate integration: ${id}`);
-      continue;
-    }
-
+  const incoming = incomingManifests(sorted, fastify.log);
+  for (const [id, { manifest, directory, isBuiltIn, extensionId }] of incoming) {
     const config = await configOf(manifest, directory);
     warnInvalidConfig(manifest, config, id, (msg) => fastify.log.warn(msg));
 
@@ -1965,6 +1996,7 @@ export async function initIntegrations(
         ),
       ),
       integrationsByDomain: getIntegrationsByDomain,
+      incoming,
       providerOrders: orders,
       activationScope,
     });
@@ -2009,6 +2041,7 @@ export async function initIntegrations(
     }
   }
 
+  incoming.clear();
   retainDescribedFileSets(integrations.values());
   // The integrations that loaded go live now, and their tasks with them.
   integrationScheduler().activate([...integrations.keys()]);
@@ -2017,67 +2050,6 @@ export async function initIntegrations(
   // supplied their sources during setup, so re-index from the live registry.
   await refreshAttributionFromRegistry();
   await refreshSubjectDataHandlers();
-
-  const warnedPreviewIds = new Set<string>();
-  fastify.get<{ Params: { id: string } }>("/api/integrations/:id/preview", async (req, reply) => {
-    const integration = integrations.get(req.params.id);
-    if (!integration?.enabled) {
-      return reply.status(404).send({ error: "Not found" });
-    }
-
-    let previewPath: string | null;
-    try {
-      previewPath = resolveLayerSelectorPreview(
-        integration.directory,
-        integration.manifest as Record<string, unknown>,
-      );
-    } catch (error) {
-      if (!warnedPreviewIds.has(integration.id)) {
-        warnedPreviewIds.add(integration.id);
-        fastify.log.warn(
-          { integrationId: integration.id, err: error },
-          "Integration layer preview is unavailable",
-        );
-      }
-      return reply.status(404).send({ error: "Not found" });
-    }
-    if (!previewPath) {
-      return reply.status(404).send({ error: "Not found" });
-    }
-
-    const bytes = readIntegrationFile(
-      integration.directory,
-      relative(realpathSync(integration.directory), previewPath),
-    );
-    if (!bytes) {
-      return reply.status(404).send({ error: "Not found" });
-    }
-    const etag = `"${createHash("sha256").update(bytes).digest("hex")}"`;
-    reply.header("Content-Type", "image/svg+xml; charset=utf-8");
-    reply.header("X-Content-Type-Options", "nosniff");
-    reply.header("Cross-Origin-Resource-Policy", "cross-origin");
-    reply.header(
-      "Content-Security-Policy",
-      "default-src 'none'; script-src 'none'; connect-src 'none'; img-src 'none'; style-src 'unsafe-inline'; sandbox",
-    );
-    reply.header("Cache-Control", "public, max-age=0, must-revalidate");
-    reply.header("ETag", etag);
-    if (req.headers["if-none-match"] === etag) {
-      return reply.status(304).send();
-    }
-    return reply.send(bytes);
-  });
-
-  // Public status reads are deliberately cache-only. The background scheduler
-  // below and the authenticated admin sweep are the only full-check callers.
-  fastify.get("/api/integrations/health", () => {
-    const all = Array.from(integrations.values()).filter((i) => i.enabled);
-    const snapshot = getCachedIntegrationHealthSnapshot(all);
-    return {
-      timestamp: new Date(snapshot.updatedAt ?? Date.now()).toISOString(),
-      services: snapshot.results,
-    };
-  });
 
   registerIntegrationRouteDispatcher(fastify, integrations);
 
@@ -2279,15 +2251,23 @@ let pendingReload: Promise<ReloadResult> | null = null;
  */
 export async function reloadIntegrations(
   context?: AdministrativeConfigurationReadContext,
+  activatingExtensionId?: string,
+  commitActivation?: (result: ReloadResult) => Promise<void>,
 ): Promise<ReloadResult> {
-  if (context) {
-    assertAdministrativeConfigurationRead(context);
-    // Each committed candidate receives its own exact pass. Coalescing it with
-    // another caller's snapshot could publish a different desired generation.
+  if (context || activatingExtensionId || commitActivation) {
+    if (context) assertAdministrativeConfigurationRead(context);
+    // Give each candidate its own pass so coalescing cannot replace its
+    // configuration snapshot or its temporarily enabled extension owner.
     while (activeReload) await activeReload.catch(() => undefined);
-    activeReload = doReloadIntegrations(context).finally(() => {
-      activeReload = null;
-    });
+    // Keep competing passes out until the validated owner is enabled in storage.
+    activeReload = doReloadIntegrations(context, activatingExtensionId)
+      .then(async (result) => {
+        await commitActivation?.(result);
+        return result;
+      })
+      .finally(() => {
+        activeReload = null;
+      });
     return activeReload;
   }
   if (!activeReload) {
@@ -2315,6 +2295,7 @@ export async function reloadIntegrations(
  */
 async function doReloadIntegrations(
   context?: AdministrativeConfigurationReadContext,
+  activatingExtensionId?: string,
 ): Promise<ReloadResult> {
   const generationId = randomUUID();
   if (!_fastify) throw new Error("Integration host not initialized");
@@ -2369,7 +2350,7 @@ async function doReloadIntegrations(
       _fastify.log.debug("Service registry unavailable during reload");
     }
 
-    const gates = await readInstalledLoadGates(sorted, { retry: false });
+    const gates = await readInstalledLoadGates(sorted, { retry: false, activatingExtensionId });
     const { configOf, orders: stagedProviderOrders } = await prepareGenerationConfig(
       sorted,
       context
@@ -2379,32 +2360,8 @@ async function doReloadIntegrations(
       gates,
     );
 
-    for (const { manifest: raw, directory, isBuiltIn, extensionId } of sorted) {
-      const validation = validateManifest(raw, { firstParty: isBuiltIn });
-      if (!validation.valid) {
-        const replacesActiveIntegration = previousIntegrations.some(
-          (integration) => integration.directory === directory,
-        );
-        _fastify.log[replacesActiveIntegration ? "error" : "warn"](
-          { id: raw.id, errors: validation.errors },
-          `${replacesActiveIntegration ? "Cannot stage" : "Skipping"} integration ${raw.id}: manifest validation failed`,
-        );
-        if (replacesActiveIntegration) {
-          throw new Error(
-            `Integration ${raw.id} manifest validation failed: ${validation.errors.join("; ")}`,
-          );
-        }
-        continue;
-      }
-
-      const manifest = raw as IntegrationManifest;
-      const id = manifest.id;
-
-      if (next.has(id)) {
-        _fastify.log.warn(`Skipping duplicate integration: ${id}`);
-        continue;
-      }
-
+    const incoming = incomingManifests(sorted, _fastify.log, previousIntegrations);
+    for (const [id, { manifest, directory, isBuiltIn, extensionId }] of incoming) {
       const config = await configOf(manifest, directory);
       const log = createLogger(id, _fastify);
       const cache = createCacheClient(id);
@@ -2474,6 +2431,7 @@ async function doReloadIntegrations(
           Array.from(next.values()).filter(
             (candidate) => candidate.enabled && candidate.manifest.domains.includes(domain),
           ),
+        incoming,
         providerOrders: stagedProviderOrders,
         activationScope,
       });
@@ -2508,6 +2466,7 @@ async function doReloadIntegrations(
     activationScope.activate();
     integrations.clear();
     for (const [id, integration] of next) integrations.set(id, integration);
+    incoming.clear();
     retainDescribedFileSets(integrations.values());
     providerOrders = stagedProviderOrders;
     commitIntegrationRouteStaging();
@@ -2539,6 +2498,8 @@ async function doReloadIntegrations(
     throw err;
   }
 
+  runIntegrationSourcesChangedHook();
+
   // Request-visible state is now committed. Refresh dependent indexes and
   // invalidate derived caches before retiring the previous generation. The
   // index reads the live registry, so it carries the lists runtime
@@ -2550,10 +2511,6 @@ async function doReloadIntegrations(
   _fastify.log.info(
     `Reloaded integrations: ${integrations.size} total (${enabledCount} enabled), was ${previousCount}`,
   );
-
-  // The data-use policy memoizes gated sets derived from the (now-rebuilt)
-  // registry; drop them so the next request re-derives against the new set.
-  runIntegrationSourcesChangedHook();
 
   for (const integration of previousIntegrations) {
     previousEventBus.emit({ type: "integration.unloaded", integrationId: integration.id });

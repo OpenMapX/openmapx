@@ -28,6 +28,7 @@ import {
   runRestoreTest,
 } from "../src/lib/backup-restore-test";
 import { formatOneManifest } from "./helpers/backup-manifest";
+import { writeRecoveryKitSources } from "./helpers/recovery-kit-sources";
 
 const GiB = 2 ** 30;
 const DUMP = "postgis__openmapx-pgdata.dump";
@@ -287,6 +288,31 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("the restore test", () => {
+  it("preserves a local pass through a full window of excluded manual tests", async () => {
+    writeRecoveryKitSources(infra);
+    const path = join(infra, "backups/b1/manifest.json");
+    const manifest = JSON.parse(readFileSync(path, "utf8"));
+    writeFileSync(
+      path,
+      JSON.stringify({
+        ...manifest,
+        instanceId: coreServices.ensureInstanceId(infra),
+        keys: coreServices.readBackupKeyFingerprints(infra),
+      }),
+    );
+    const local = await test(recordedDocker());
+    expect(local?.ok).toBe(true);
+    writeBackup("import");
+    let last: coreServices.RestoreTestResult | null = null;
+    for (let i = 0; i < coreServices.BACKUP_RESTORE_TESTS_MAX; i++) {
+      last = await test(recordedDocker(), { backupId: "import" });
+    }
+    const record = coreServices.readBackupChecks(infra);
+    expect(record.restoreTests).toEqual([local]);
+    expect(record.lastExcludedRestoreTest).toEqual(last);
+    expect(record.backups.import?.restoreTest).toMatchObject({ at: last?.at, ok: true });
+  });
+
   it("restores the platform dump into a throwaway container without network or secrets", async () => {
     const docker = recordedDocker();
     const result = await test(docker);
@@ -329,8 +355,11 @@ describe("the restore test", () => {
     expect(docker.containers.size).toBe(0);
     expect(docker.volumes.size).toBe(0);
     const record = coreServices.readBackupChecks(infra);
-    expect(record.restoreTests[0]).toMatchObject({ backup: "b1", ok: true });
-    expect(record.restoreTests[0]).not.toHaveProperty("reason");
+    expect(record.lastExcludedRestoreTest).toMatchObject({
+      backup: "b1",
+      ok: true,
+    });
+    expect(record.lastExcludedRestoreTest).not.toHaveProperty("reason");
     expect(record.backups.b1?.restoreTest).toMatchObject({ ok: true, skipped: null });
   });
 
@@ -353,7 +382,7 @@ describe("the restore test", () => {
     expect(roots[0]?.docker).toBe("/");
     expect(docker.verbs()).not.toContain("run");
     expect(docker.verbs()).not.toContain("volume create");
-    expect(coreServices.readBackupChecks(infra).restoreTests[0]).toMatchObject({
+    expect(coreServices.readBackupChecks(infra).lastExcludedRestoreTest).toMatchObject({
       backup: "b1",
       skipped: "disk",
     });
@@ -387,7 +416,9 @@ describe("the restore test", () => {
       message: "pg_restore exited with code 1",
       reason: "restore_failed",
     });
-    expect(coreServices.readBackupChecks(infra).restoreTests[0]?.reason).toBe("restore_failed");
+    expect(coreServices.readBackupChecks(infra).lastExcludedRestoreTest?.reason).toBe(
+      "restore_failed",
+    );
     expect(docker.verbs()).toContain("volume rm");
     expect(docker.verbs().slice(-2)).toEqual(["rm", "volume rm"]);
     expect(coreServices.readBackupChecks(infra).backups.b1?.restoreTest?.ok).toBe(false);
@@ -428,7 +459,7 @@ describe("the restore test", () => {
     });
     expect(docker.verbs()).not.toContain("volume create");
     expect(docker.verbs()).not.toContain("run");
-    expect(coreServices.readBackupChecks(infra).restoreTests[0]).toMatchObject({
+    expect(coreServices.readBackupChecks(infra).lastExcludedRestoreTest).toMatchObject({
       backup: "b1",
       ok: false,
       message: "The postgis image is not present on this host",

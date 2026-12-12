@@ -706,7 +706,11 @@ function readLiteralUnion(sourceId: string): string[] {
 }
 
 describe("production authority inventory", () => {
-  it("compares the exact bidirectional process-callsite/effect/owner set", () => {
+  // Parsing production TypeScript in the API, Data Manager and core can exceed
+  // the default timeout on busy runners.
+  it("compares the exact bidirectional process-callsite/effect/owner set", {
+    timeout: 60_000,
+  }, () => {
     expect(inventory.schemaVersion).toBe(2);
     const { callSites, exemptedLoaders } = discoverProcessCallSites();
     expect(callSites).toEqual([...inventory.callSites].sort());

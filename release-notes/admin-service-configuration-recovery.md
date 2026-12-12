@@ -12,12 +12,12 @@ top-level fields and malformed values are rejected before the requested effect:
   deliberate empty selection; an omitted field, `null`, a scalar, or invalid
   array members are rejected.
 - `POST /api/admin/services/{id}/action` accepts only an `action` of `start`,
-  `stop`, or `restart`. `POST /api/admin/services/bulk-action` accepts `action`,
-  `serviceIds`, and optional
-  boolean `continueOnError`: `start`, `stop`, `restart`, and `update` require a
-  nonempty array of nonblank service IDs. The `build` alternative also accepts
-  optional boolean `all` and string `region`, and requires a nonempty
-  `serviceIds` array or `all: true`.
+  `stop`, `restart`, or `apply`. For `POST /api/admin/services/bulk-action`,
+  select services using `serviceIds`, `presetIds`, or both. The `start`, `stop`,
+  `restart`, and `update` actions require a nonempty selection. Only `update`
+  accepts the boolean `noDeps`. Only `build` accepts the optional booleans
+  `continueOnError` and `all` and the string `region`. A build requires a
+  selection or `all: true`. Omit `continueOnError` entirely for other actions.
 - Credential writes (`PUT /api/admin/services/{id}/credentials/{key}`) accept
   only `{ "value": "nonblank secret" }`. The value must be a nonblank string;
   its bytes are preserved. Config writes (`POST /api/admin/services/{id}/config`)

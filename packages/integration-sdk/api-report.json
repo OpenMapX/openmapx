@@ -350,7 +350,7 @@
       },
       "PLATFORM_VERSION": {
         "kind": "const",
-        "signature": "\"1.0\""
+        "signature": "string"
       },
       "ParamlessRouteRequest": {
         "kind": "type",
@@ -2824,8 +2824,47 @@
           "body?": {
             "signature": "string | undefined"
           },
-          "fetchImplementation?": {
-            "signature": "FetchImplementation | undefined"
+          "headers?": {
+            "signature": "Record<string, string> | undefined"
+          },
+          "maxBytes?": {
+            "signature": "number | undefined"
+          },
+          "maxRedirects?": {
+            "signature": "number | undefined"
+          },
+          "method?": {
+            "signature": "string | undefined"
+          },
+          "signal?": {
+            "signature": "AbortSignal | undefined"
+          },
+          "timeoutMs?": {
+            "signature": "number | undefined"
+          }
+        },
+        "signature": "extends SafeFetchRequestOptions"
+      },
+      "SafeFetchRequestOptions": {
+        "kind": "interface",
+        "members": {
+          "acceptedContentTypeSubstrings?": {
+            "signature": "string[] | undefined"
+          },
+          "acceptedContentTypes?": {
+            "signature": "string[] | undefined"
+          },
+          "allowPrivateHosts?": {
+            "signature": "string[] | undefined"
+          },
+          "allowedRedirectHosts?": {
+            "signature": "string[] | undefined"
+          },
+          "allowedRedirectOrigin?": {
+            "signature": "string | undefined"
+          },
+          "body?": {
+            "signature": "string | undefined"
           },
           "headers?": {
             "signature": "Record<string, string> | undefined"
@@ -2839,8 +2878,47 @@
           "method?": {
             "signature": "string | undefined"
           },
-          "parseJson?": {
-            "signature": "boolean | undefined"
+          "signal?": {
+            "signature": "AbortSignal | undefined"
+          },
+          "timeoutMs?": {
+            "signature": "number | undefined"
+          }
+        },
+        "signature": ""
+      },
+      "SafeFetchTextOptions": {
+        "kind": "interface",
+        "members": {
+          "acceptedContentTypeSubstrings?": {
+            "signature": "string[] | undefined"
+          },
+          "acceptedContentTypes?": {
+            "signature": "string[] | undefined"
+          },
+          "allowPrivateHosts?": {
+            "signature": "string[] | undefined"
+          },
+          "allowedRedirectHosts?": {
+            "signature": "string[] | undefined"
+          },
+          "allowedRedirectOrigin?": {
+            "signature": "string | undefined"
+          },
+          "body?": {
+            "signature": "string | undefined"
+          },
+          "headers?": {
+            "signature": "Record<string, string> | undefined"
+          },
+          "maxBytes?": {
+            "signature": "number | undefined"
+          },
+          "maxRedirects?": {
+            "signature": "number | undefined"
+          },
+          "method?": {
+            "signature": "string | undefined"
           },
           "signal?": {
             "signature": "AbortSignal | undefined"
@@ -2852,7 +2930,11 @@
             "signature": "boolean | undefined"
           }
         },
-        "signature": ""
+        "signature": "extends SafeFetchRequestOptions"
+      },
+      "SafeTextResponse": {
+        "kind": "type",
+        "signature": "{ headers: Headers; status: number; text: string; finalUrl: string; }"
       },
       "USER_AGENT": {
         "kind": "const",
@@ -2912,11 +2994,11 @@
       },
       "safeFetchText": {
         "kind": "function",
-        "signature": "(url: string, opts?: Omit<SafeFetchJsonOptions, \"parseJson\">): Promise<string>"
+        "signature": "(url: string, opts?: SafeFetchTextOptions): Promise<string>"
       },
       "safeFetchTextResponse": {
         "kind": "function",
-        "signature": "(url: string, opts?: Omit<SafeFetchJsonOptions, \"parseJson\">): Promise<SafeTextResponse>"
+        "signature": "(url: string, opts?: SafeFetchTextOptions): Promise<SafeTextResponse>"
       }
     },
     "./knowledge": {
@@ -3982,16 +4064,16 @@
             "signature": "string"
           },
           "search": {
-            "signature": "(category: string, bbox: BoundingBox, options?: undefined | { lang?: string | undefined; filters?: Record<string, unknown> | undefined; osmTags?: Record<string, string> | undefined; }) => Promise<PoiSearchReturn>"
+            "signature": "(category: string, bbox: BoundingBox, options?: undefined | { signal?: AbortSignal | undefined; lang?: string | undefined; filters?: Record<string, unknown> | undefined; osmTags?: Record<string, string> | undefined; }) => Promise<PoiSearchReturn>"
           },
           "searchByFilter?": {
-            "signature": "((filter: OverpassFilter, bbox: BoundingBox, options?: undefined | { lang?: string | undefined; }) => Promise<PoiSearchReturn>) | undefined"
+            "signature": "((filter: OverpassFilter, bbox: BoundingBox, options?: undefined | { lang?: string | undefined; signal?: AbortSignal | undefined; }) => Promise<PoiSearchReturn>) | undefined"
           },
           "searchFiltered?": {
-            "signature": "((category: string, attributes: Record<string, string>, bbox: BoundingBox, options?: undefined | { lang?: string | undefined; }) => Promise<PoiSearchReturn>) | undefined"
+            "signature": "((category: string, attributes: Record<string, string>, bbox: BoundingBox, options?: undefined | { lang?: string | undefined; signal?: AbortSignal | undefined; }) => Promise<PoiSearchReturn>) | undefined"
           },
           "searchText?": {
-            "signature": "((query: string, bbox: BoundingBox, options?: undefined | { lang?: string | undefined; }) => Promise<PoiSearchReturn>) | undefined"
+            "signature": "((query: string, bbox: BoundingBox, options?: undefined | { lang?: string | undefined; signal?: AbortSignal | undefined; }) => Promise<PoiSearchReturn>) | undefined"
           }
         },
         "signature": ""
@@ -5449,7 +5531,7 @@
             "signature": "string"
           },
           "los": {
-            "signature": "\"free_flow\" | \"heavy\" | \"queuing\" | \"stationary\" | \"unknown\""
+            "signature": "\"blocked\" | \"free_flow\" | \"heavy\" | \"queuing\" | \"stationary\" | \"unknown\""
           },
           "observedAt?": {
             "signature": "string | undefined"
@@ -10740,10 +10822,6 @@
       },
       "signature": "extends CacheWriter"
     },
-    "FetchImplementation": {
-      "kind": "type",
-      "signature": "(input: URL | string, init?: (RequestInit & { dispatcher?: unknown; }) | undefined) => Promise<Response>"
-    },
     "FetchJsonOptions": {
       "kind": "interface",
       "members": {
@@ -11642,7 +11720,7 @@
     },
     "RequestJsonOptions": {
       "kind": "type",
-      "signature": "{ label?: string | undefined; headers?: Record<string, string> | undefined; signal?: AbortSignal | undefined; maxBytes?: number | undefined; timeoutMs?: number | undefined; errorMessage?: ((info: { status: number; statusText: string; url: string; body?: string | undefined; }) => string) | undefined; userAgent?: null | string | undefined; init?: Omit<RequestInit, \"headers\" | \"signal\"> | undefined; }"
+      "signature": "{ label?: string | undefined; headers?: Record<string, string> | undefined; signal?: AbortSignal | undefined; timeoutMs?: number | undefined; maxBytes?: number | undefined; errorMessage?: ((info: { status: number; statusText: string; url: string; body?: string | undefined; }) => string) | undefined; userAgent?: null | string | undefined; init?: Omit<RequestInit, \"headers\" | \"signal\"> | undefined; }"
     },
     "RequestJsonScope": {
       "kind": "interface",
@@ -11994,10 +12072,6 @@
         }
       },
       "signature": "<T>"
-    },
-    "SafeTextResponse": {
-      "kind": "type",
-      "signature": "{ headers: Headers; status: number; text: string; finalUrl: string; }"
     },
     "ScheduleViolation": {
       "kind": "type",

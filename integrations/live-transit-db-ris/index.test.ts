@@ -74,6 +74,16 @@ describe("live-transit-db-ris setup", () => {
 });
 
 describe("getVehiclePositions", () => {
+  it("releases a failed pair so the next viewport can recover", async () => {
+    const provider = registerProvider();
+    mockFetch.mockRejectedValue(new Error("offline"));
+    const failed = await provider.getVehiclePositions([13, 52, 14, 53]);
+    expect(failed.data).toEqual([]);
+    mockPositions({ positions: [liveEntry()] }, { positions: [] });
+    const recovered = await provider.getVehiclePositions([13, 52, 14, 53]);
+    expect(recovered.data).toHaveLength(1);
+  });
+
   it("maps a live journey position into a rail LiveTransitVehicle", async () => {
     mockPositions({ positions: [liveEntry()] }, { positions: [] });
 

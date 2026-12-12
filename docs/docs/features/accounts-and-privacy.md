@@ -14,9 +14,13 @@ any email verification requested by the instance. External sign-in providers
 appear only when the operator has configured them; using one redirects your
 browser to that provider.
 
-If verification or password-reset mail does not arrive, check spam folders and
+OpenMapX queues verification, password-reset and email-code messages in memory.
+A successful request does not confirm delivery. If the server restarts before
+delivery, request another message. If mail still does not arrive, check spam folders and
 contact the instance operator. Account support and email delivery are managed by
-that instance.
+that instance. Operators can check the application log for the mail provider,
+error class and available status codes. The failure entry omits message content
+and recipient addresses.
 
 ## Manage sign-in and recovery
 
@@ -36,6 +40,16 @@ repeat the change. With two-factor authentication on, sign in with your password
 and second factor; a passkey or provider sign-in is not enough for these
 changes. After an email change, the previous address receives a short notice
 that the address was changed.
+
+If you administer an instance and have two-factor authentication enabled,
+signing in through OpenStreetMap or Mapillary gives you ordinary account
+access only. This also applies when the session has no recorded sign-in method,
+and to a session that signed in with a password before you enabled two-factor
+authentication.
+The mobile app keeps the browser session and its sign-in method.
+For administration, including managed OAuth client changes, sign in with your password and second factor
+or use a passkey. Actions that require a fresh password and second factor
+still require both.
 
 Account authentication and review-key protection are separate. Resetting your
 OpenMapX password does not recover a forgotten Mangrove signing-key passphrase.

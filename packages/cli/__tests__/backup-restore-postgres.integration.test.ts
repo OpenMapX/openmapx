@@ -510,6 +510,7 @@ async function createDatabaseBackup(name: string, includeScratch = false): Promi
     });
   }
   const manifest = formatOneManifest({
+    scope: "services",
     name,
     createdAt: new Date().toISOString(),
     keys: backupKeys(),
