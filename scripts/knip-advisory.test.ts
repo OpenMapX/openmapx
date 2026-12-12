@@ -1,6 +1,29 @@
 import { expect, it } from "vitest";
 import advisory from "./knip-advisory.mjs";
 
+it("excludes whole directory names anywhere in a path and file suffixes only at the end", () => {
+  const files = [
+    "apps/api/src/__tests__/nested/helper.ts",
+    "packages/core/src/generated/nested/client.ts",
+    "apps/web/src/card.test.tsx",
+    "apps/api/src/route.spec.js",
+    "packages/core/src/client.generated.ts",
+    "packages/core/src/client.d.ts",
+    "apps/api/src/testing-tools/helper.ts",
+    "packages/core/src/regenerated/client.ts",
+    "apps/web/src/card.test.tsx/entry.ts",
+    "apps/api/src/route.spec.js.map.ts",
+  ];
+  const exports = Object.fromEntries(files.map((file) => [file, { symbol: {} }]));
+  const result = advisory({ issues: { files: {}, exports, types: {} }, counters: {} });
+  expect(Object.keys(result.issues.exports)).toEqual([
+    "apps/api/src/testing-tools/helper.ts",
+    "packages/core/src/regenerated/client.ts",
+    "apps/web/src/card.test.tsx/entry.ts",
+    "apps/api/src/route.spec.js.map.ts",
+  ]);
+});
+
 it("keeps test-backed production gaps without treating registered modules and SDKs as private", () => {
   const files = [
     "apps/api/src/unwired.ts",

@@ -16,11 +16,12 @@ function internal(file) {
     return false;
   if (packages.some(({ directory }) => path.startsWith(`${directory}/`))) return false;
   if (
-    /(?:^|\/)(?:test|__tests__|__fixtures__|fixtures|testing|generated|_template|templates|scripts|e2e|migrations)\/|\.(?:test|spec|generated|d)\.[jt]sx?$/.test(
+    /\/(?:test|__tests__|__fixtures__|fixtures|testing|generated|_template|templates|scripts|e2e|migrations)\//.test(
       path,
     )
   )
     return false;
+  if (/\.(?:test|spec|generated|d)\.[jt]sx?$/.test(path)) return false;
   if (
     /^integrations\/[^/]+\/(?:index|map-layer|legend|panel|map-control|validate-config)\.tsx?$/.test(
       path,
