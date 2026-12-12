@@ -99,7 +99,8 @@ export function SessionAuthorityBoundary({ children }: { children: ReactNode }) 
 
   // A signed-in response without both exact identifiers is not a safe
   // authority, and a pending refresh must not expose a half-resolved session.
-  if (changing || (signedIn && (isPending || authorityKey === null))) return null;
+  const refreshing = isPending && (signedIn || typeof previousAuthority === "string");
+  if (changing || refreshing || (signedIn && authorityKey === null)) return null;
 
   const value: SettledSessionAuthority = signedIn
     ? { authorityKey, data: session ?? null, isPending: false }
