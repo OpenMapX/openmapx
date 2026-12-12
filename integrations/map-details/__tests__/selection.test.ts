@@ -168,7 +168,10 @@ describe("instance selection", () => {
     let largest = 0;
     try {
       selection = selectInstances(cells, camera, { trees: 3, furniture: 1 }, 17);
-      largest = Math.max(0, ...sort.mock.contexts.map((array) => array.length));
+      largest = Math.max(
+        0,
+        ...sort.mock.contexts.filter(Array.isArray).map((array) => array.length),
+      );
     } finally {
       sort.mockRestore();
     }
