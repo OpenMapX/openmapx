@@ -359,10 +359,10 @@ describe("GET /marine caching", () => {
     await invoke({ lat: "50.78", lng: "6.08" }, cache);
 
     expect(Object.fromEntries(cache.ttls)).toEqual({
-      "marine:utc-v1:54.00,8.00": 30 * 60,
-      "marine:utc-v1:50.78,6.08": 60 * 60,
+      "marine:utc-v2:54.00,8.00": 30 * 60,
+      "marine:utc-v2:50.78,6.08": 60 * 60,
     });
-    expect(cache.values.get("marine:utc-v1:50.78,6.08")).toEqual({ notFound: true });
+    expect(cache.values.get("marine:utc-v2:50.78,6.08")).toEqual({ notFound: true });
   });
 
   it("does not cache a failed upstream call and serves the recovered answer next", async () => {
@@ -380,7 +380,7 @@ describe("GET /marine caching", () => {
     expect(recovered.statusCode).toBe(200);
     expect(recovered.payload).toHaveProperty("current");
     expect(mockFetch).toHaveBeenCalledTimes(2);
-    expect(cache.ttls.get("marine:utc-v1:54.00,8.00")).toBe(30 * 60);
+    expect(cache.ttls.get("marine:utc-v2:54.00,8.00")).toBe(30 * 60);
   });
 
   it("does not cache a network error", async () => {
@@ -402,7 +402,7 @@ describe("GET /marine caching", () => {
     const reply = await invoke({ lat: "50.78", lng: "6.08" }, cache);
 
     expect(reply.statusCode).toBe(204);
-    expect(cache.values.get("marine:utc-v1:50.78,6.08")).toEqual({ notFound: true });
-    expect(cache.ttls.get("marine:utc-v1:50.78,6.08")).toBe(60 * 60);
+    expect(cache.values.get("marine:utc-v2:50.78,6.08")).toEqual({ notFound: true });
+    expect(cache.ttls.get("marine:utc-v2:50.78,6.08")).toBe(60 * 60);
   });
 });
