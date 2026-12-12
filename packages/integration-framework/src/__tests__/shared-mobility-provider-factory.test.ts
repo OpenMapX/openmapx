@@ -181,6 +181,7 @@ describe("createSharedMobilityProvider", () => {
     const result = await shared.search(BBOX);
 
     expect(result.data).toHaveLength(2);
+    expect(result).not.toHaveProperty("partial");
     expect(warn).toHaveBeenCalledWith("[car-sharing] Entur enrichment failed", expect.any(Error));
   });
 

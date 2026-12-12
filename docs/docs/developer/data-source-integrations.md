@@ -280,8 +280,15 @@ Provide the raw `systemId` and `nativeId` for exact matches. The merge uses
 `providerId` when the system ID is absent. Vehicles require that exact match.
 Stations also support a coordinate grid and nearby name matching within the
 same system, provider or legacy source. A match can fill missing metadata
-without replacing MOTIS availability, location or return rules. Only retained
+without replacing MOTIS availability, location or return rules. A reserved or
+disabled vehicle in the snapshot excludes its exact counterpart in direct feeds.
+Web, Android and iOS rental links fill gaps independently. Only retained
 fields add contributor receipts.
+
+When the orchestrator marks the inventory partial because a snapshot is incomplete
+or an adapter failed or timed out, search reports `unavailable`. The route returns
+the remaining results with `Cache-Control: no-store`. A successful Transitous
+fallback can still supply a complete snapshot.
 
 :::tip[Large datasets belong in an external ingest extension]
 When an upstream returns a whole national registry in one request, do not fetch
