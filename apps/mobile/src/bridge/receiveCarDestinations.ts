@@ -10,6 +10,9 @@ import {
 // A SQLite row alone cannot authorize replay, including after process restart.
 let confirmed: { instance: string; value: CarDestinations } | null = null;
 
+let generation = 0;
+let destinationWrites = Promise.resolve();
+
 export function readCarDestinations(instance: string): CarDestinations | null {
   return confirmed?.instance === instance ? confirmed.value : null;
 }
@@ -22,29 +25,47 @@ export async function receiveCarDestinations(
 ): Promise<void> {
   const value = carDestinationsSchema.parse(input);
   const car = nativeCar();
-  if (!car) {
-    confirmed = null;
-    throw new Error("Android Auto unavailable");
-  }
-  if (
+  const revoke =
+    !car ||
     readCarDestinations(instance)?.account !== value.account ||
-    (!preserveSaved && !value.saved.length && !value.recent.length)
-  ) {
+    (!preserveSaved && !value.saved.length && !value.recent.length);
+  if (revoke) {
+    generation++;
     confirmed = null;
-    await car.destinations(JSON.stringify({ ...value, saved: [], recent: [] }));
   }
-  const database = await getDatabase();
-  if (value.account === null) value.saved = [];
-  else if (preserveSaved) {
-    const stored = await storedCarDestinations(instance);
-    const matching = stored?.account === value.account ? stored : null;
-    value.saved = matching?.saved ?? [];
-    value.recent = matching?.recent ?? [];
-  }
-  await database.runAsync(UPSERT_CAR_DESTINATIONS, [instance, JSON.stringify(value)]);
-  await car.destinations(JSON.stringify(value));
-  confirmed = { instance, value };
+  if (!car) throw new Error("Android Auto unavailable");
+
+  const ownerGeneration = generation;
+  const requireCurrent = () => {
+    if (ownerGeneration !== generation) throw new Error("Destinations superseded");
+  };
+  // Clear the screen immediately. Even a failed clear must wait for the prior
+  // write to settle before the next SQLite operation can start.
+  const clear = revoke
+    ? car.destinations(JSON.stringify({ ...value, saved: [], recent: [] }))
+    : undefined;
+  const write = Promise.allSettled([destinationWrites, clear]).then(async ([, cleared]) => {
+    if (cleared.status === "rejected") throw cleared.reason;
+    const database = await getDatabase();
+    if (value.account === null) value.saved = [];
+    else if (preserveSaved) {
+      const stored = await storedCarDestinations(instance);
+      const matching = stored?.account === value.account ? stored : null;
+      value.saved = matching?.saved ?? [];
+      value.recent = matching?.recent ?? [];
+    }
+    await database.runAsync(UPSERT_CAR_DESTINATIONS, [instance, JSON.stringify(value)]);
+    requireCurrent();
+    if (!revoke || value.saved.length || value.recent.length) {
+      await car.destinations(JSON.stringify(value));
+      requireCurrent();
+    }
+    confirmed = { instance, value };
+  });
+  destinationWrites = write;
+  return write;
 }
+
 async function storedCarDestinations(instance: string): Promise<CarDestinations | null> {
   const database = await getDatabase();
   await database.runAsync(DELETE_OTHER_INSTANCE_CAR_DESTINATIONS, [instance]);

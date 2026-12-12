@@ -72,7 +72,6 @@ export async function describeShell(options: ShellBridgeOptions): Promise<ShellD
 export function createShellBridge(options: ShellBridgeOptions): ShellBridge {
   const registry = new ChannelRegistry();
   let messageCounter = 0;
-  let destinationWrites = Promise.resolve();
 
   let bridge: NativeBridge;
   bridge = new NativeBridge({
@@ -89,12 +88,7 @@ export function createShellBridge(options: ShellBridgeOptions): ShellBridge {
     dispatch: async (message) => {
       if (message.type === "destinations.update") {
         const { preserveSaved, ...payload } = message.payload;
-        // A slow owner check must never finish after a newer account replaces it.
-        const write = destinationWrites.then(() =>
-          receiveCarDestinations(options.webOrigin, payload, preserveSaved),
-        );
-        destinationWrites = write.catch(() => {});
-        await write;
+        await receiveCarDestinations(options.webOrigin, payload, preserveSaved);
         if (registry.isCurrent(message.channelNonce)) {
           bridge.send("destinations.updated", {}, { forMessageId: message.messageId });
         }

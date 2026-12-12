@@ -182,8 +182,10 @@ requests retry while current.
 
 The shell stores one current instance and account in SQLite. New updates
 replace the row. Sign-out removes saved places and switches recent scope.
-On an owner change or an explicit clear, the shell clears the car screen
-before writing to SQLite. If replacement fails, reconnecting cannot replay
+On an owner change or an explicit clear, the shell immediately revokes replay
+and sends empty lists to the car, even during a previous SQLite write. Writes
+finish in order, but a superseded update cannot publish or confirm the old
+destinations. If replacement fails, reconnecting cannot replay
 the old row. After a process restart, the car starts empty until the phone
 page confirms ownership and the shell successfully publishes an update.
 An account change also clears native preview and results and cancels outstanding
