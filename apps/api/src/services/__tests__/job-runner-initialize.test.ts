@@ -104,6 +104,10 @@ describe("job runner restart initialization", () => {
     );
     expect(failing).toBeGreaterThanOrEqual(0);
     expect(failing).toBeLessThan(transport);
+    const filter = new PgDialect().sqlToQuery(dbMock.conditions[failing] as SQL);
+    expect(filter.sql).toContain(`"status" IN ('running', 'cancel_pending')`);
+    expect(filter.sql).toContain('"type" in');
+    expect(filter.params).toContain("system.diagnostics.collect");
     expect(dbMock.updates[failing]?.finishedAt).toBeInstanceOf(Date);
     const protocol = dbMock.updates[failing]?.protocol;
     expect(isSql(protocol)).toBe(true);

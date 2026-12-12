@@ -23,7 +23,7 @@ const DATABASE_LINE = new RegExp(
 
 export function isDroppedLine(serviceId: string | null, line: string): boolean {
   if (line.length > MAX_DIAGNOSTIC_LINE_LENGTH) return true;
-  const normalized = normalizeDiagnosticLine(line);
+  const normalized = normalizeDiagnosticLine(line).replace(/[\p{Cf}\p{M}]/gu, " ");
   return (
     REQUEST_LINE.test(normalized) ||
     DATABASE_LINE.test(normalized) ||

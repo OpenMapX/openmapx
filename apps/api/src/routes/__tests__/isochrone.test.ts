@@ -1,3 +1,4 @@
+import { RoutingAdmissionDeniedError } from "@integrations/routing/provider-admission";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -148,6 +149,14 @@ describe("GET /isochrone", () => {
     expect(res.statusCode).toBe(400);
     const body = res.json();
     expect(body.error).toBe("Maximum 4 contours per request");
+  });
+
+  it("returns the engine budget refusal without caching it", async () => {
+    mockIsochrone.mockRejectedValueOnce(new RoutingAdmissionDeniedError(42));
+    const res = await app.inject({ method: "GET", url: `/isochrone?${qs(VALID_PARAMS)}` });
+    expect(res.statusCode).toBe(429);
+    expect(res.headers["retry-after"]).toBe("42");
+    expect(res.headers["cache-control"]).toBe("no-store");
   });
 
   it("returns 502 with no-cache on upstream error", async () => {

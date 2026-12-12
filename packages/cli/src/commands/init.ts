@@ -155,7 +155,7 @@ export function initInstance(instance: string, options: InitOptions): { envFile:
       dockerGid = (options.dockerGid ?? socketGroup)();
     } catch (error) {
       throw new Error(
-        `The group of the Docker socket ${DOCKER_SOCKET} cannot be read (${(error as Error).message}), so infra/docker/.env would lack DOCKER_GID. Run openmapx init where Docker runs, or create infra/docker/.env by hand from .env.example with DOCKER_GID set to the socket's group (stat -c %g ${DOCKER_SOCKET} on the host) and run openmapx init ${instance} --no-env.`,
+        `The group of the Docker socket ${DOCKER_SOCKET} cannot be read (${(error as Error).message}), so infra/docker/.env would lack DOCKER_GID. Run openmapx init where Docker runs, or create infra/docker/.env by hand from .env.example with DOCKER_GID set to the socket's group (Linux: stat -c %g ${DOCKER_SOCKET}, macOS: stat -f %g ${DOCKER_SOCKET}) and run openmapx init ${instance} --no-env.`,
       );
     }
     example = instanceEnvironment(embeddedEnvironmentExample(), instance, owner, dockerGid);

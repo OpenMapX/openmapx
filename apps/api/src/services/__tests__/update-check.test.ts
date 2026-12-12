@@ -437,15 +437,42 @@ describe("a run of the update check", () => {
         diagnostics: {
           tail: [
             { stream: "stdout", message: "Pulling the release manifest" },
-            { stream: "stderr", message: "manifest unknown: release-manifest:stable" },
+            { stream: "stderr", message: "manifest unknown: release-manifest:stable password=abc" },
           ],
           truncated: false,
         },
       },
     };
     await runUpdateCheck({ signal });
-    expect(store.row?.lastError).toBe("manifest unknown: release-manifest:stable (runtime)");
+    expect(store.row?.lastError).toContain("manifest unknown: release-manifest:stable");
+    expect(store.row?.lastError).not.toContain("abc");
     expect(store.row?.lastError).not.toContain("Operations request failed");
+  });
+
+  it("keeps the public error and class when the filter drops the diagnostic", async () => {
+    due();
+    agent.jobStatus = {
+      state: "failed",
+      errorClass: "runtime",
+      failureResult: {
+        diagnostics: {
+          tail: [{ stream: "stderr", message: "DETAIL: private" }],
+          truncated: false,
+        },
+      },
+    };
+    await runUpdateCheck({ signal });
+    expect(store.row?.lastError).toBe(`${OPS_PUBLIC_ERROR_MESSAGES.runtime} (runtime)`);
+  });
+
+  it("uses the API message for expired requests with a dropped diagnostic", async () => {
+    const { ApiOpsError } = await import("../ops-client");
+    due();
+    agent.resolveError = new ApiOpsError("expired", {
+      diagnostics: { tail: [{ stream: "stderr", message: "DETAIL: private" }], truncated: false },
+    });
+    await runUpdateCheck({ signal });
+    expect(store.row?.lastError).toBe("Operations request failed (expired)");
   });
 
   it("writes last_error and keeps last_success_at on failure", async () => {

@@ -101,6 +101,30 @@ afterEach(() => {
 });
 
 describe("revocation feed", () => {
+  it("bounds the wait for a hanging feed to five seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), ms);
+        return controller.signal;
+      });
+      fetchSpy.mockImplementationOnce(
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init.signal.addEventListener("abort", () => reject(init.signal.reason));
+          }),
+      );
+      const finished = vi.fn();
+      const read = readRevocations({ maxAgeMs: 0 }).then(finished);
+      await vi.advanceTimersByTimeAsync(5_001);
+      expect(finished).toHaveBeenCalledOnce();
+      await read;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("denies the entries a fresh feed lists and reports the data as current", async () => {
     serveFeed(() =>
       jsonResponse(

@@ -484,7 +484,7 @@ function inventoryEntry(
   rootDir: string,
   backupId: string,
   record: coreServices.BackupCheckRecord,
-): BackupInventoryEntry {
+): BackupInventoryEntry | null {
   let parsed: ParsedBackupManifest;
   let children: DescriptorDirectoryEntry[];
   try {
@@ -495,6 +495,7 @@ function inventoryEntry(
       return corruptEntry(backupId, "missing_manifest");
     parsed = parseManifest(rootDir, backupId);
   } catch {
+    if (storeEntryAbsent(rootDir, backupId)) return null;
     return corruptEntry(backupId, "invalid_manifest");
   }
   const { manifest } = parsed;
@@ -560,26 +561,33 @@ function inspectBackupInventory(
   const following = cursor === undefined ? listed : listed.filter((name) => name > cursor);
   const limit = page.limit ?? OPS_MAX_BACKUP_INVENTORY_ENTRIES;
   const backups: BackupInventoryEntry[] = [];
+  let more = false;
   let entryBytes = 0;
   for (const name of following) {
-    if (backups.length >= limit) break;
+    if (backups.length >= limit) {
+      more = true;
+      break;
+    }
     const entry = unsafe.has(name)
       ? corruptEntry(name, "unsafe_entry")
       : inventoryEntry(rootDir, name, record);
+    if (!entry) continue;
     // The entry and, after the first, the comma that separates it.
     const bytes = Buffer.byteLength(JSON.stringify(entry)) + (backups.length > 0 ? 1 : 0);
     if (
       backups.length > 0 &&
       entryBytes + bytes + OPS_BACKUP_LIST_ENVELOPE_RESERVE_BYTES > OPS_MAX_RESULT_BYTES
-    )
+    ) {
+      more = true;
       break;
+    }
     backups.push(entry);
     entryBytes += bytes;
   }
   const last = backups.at(-1);
   return {
     backups,
-    nextCursor: last !== undefined && backups.length < following.length ? last.backupId : null,
+    nextCursor: more && last ? last.backupId : null,
     warningCount: strays,
     importLeftovers,
     ...store,

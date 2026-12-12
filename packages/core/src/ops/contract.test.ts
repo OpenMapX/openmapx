@@ -825,6 +825,18 @@ describe("ops contract", () => {
     });
   });
 
+  it("carries verified mount names on removal and accepts older agents without them", () => {
+    const result = { changed: true, retainedVolumes: ["demo-data"] };
+    expect(parseOpsResult("service.remove", result)).toEqual(result);
+    expect(parseReceivedOpsResult("service.remove", result)).toEqual(result);
+    expect(parseReceivedOpsResult("service.remove", { changed: false })).toEqual({
+      changed: false,
+    });
+    expect(() =>
+      parseOpsResult("service.remove", { ...result, retainedVolumes: ["../x"] }),
+    ).toThrow();
+  });
+
   it("retains short operation budgets and expands long build budgets", () => {
     for (const [kind, timeoutMs] of [
       ["docker.status", 5_000],

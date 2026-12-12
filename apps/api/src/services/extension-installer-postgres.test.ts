@@ -147,6 +147,7 @@ vi.mock("./community-repositories", () => ({
   removeServiceRepository: async () => ({ removed: true }),
 }));
 vi.mock("./service-registry", () => ({
+  restoreEnabledServiceIds: () => undefined,
   getServiceRegistry: () => ({
     list: () => [{ manifest: demoManifest("demo"), isBuiltIn: false, enabled: false }],
     get: (id: string) => ({

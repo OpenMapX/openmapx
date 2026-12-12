@@ -1,3 +1,5 @@
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { isComponentId } from "@openmapx/core/component-id";
 import { services } from "@openmapx/core/server";
 import type { OpsRuntime } from "./runtime";
@@ -10,6 +12,7 @@ type ExecFile = (
 ) => Promise<{ stdout: string; stderr: string }>;
 
 export interface ExtensionResourcesRuntimeOptions {
+  infraDir?: string;
   execFile: ExecFile;
   loadAuthority(): Promise<TrustedConfigurationAuthoritySnapshot>;
 }
@@ -22,6 +25,45 @@ const DOCKER_OBJECT_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$/;
 const COMPOSE_PROJECT_LABEL = "com.docker.compose.project";
 /** The name a Compose file gives a volume, which Compose records on it. */
 const COMPOSE_VOLUME_LABEL = "com.docker.compose.volume";
+const ANONYMOUS = "com.docker.volume.anonymous";
+
+function mountDirectory(infraDir: string, extensionId: string): string {
+  if (!isComponentId(extensionId)) throw new Error("Invalid extension owner");
+  return join(services.agentStatePaths(infraDir).directory, "anonymous-volumes", extensionId);
+}
+
+function anonymous(labels: string): boolean {
+  const parsed = JSON.parse(labels);
+  return parsed?.[ANONYMOUS] === "" && Object.keys(parsed).length === 1;
+}
+
+/** Before removing a verified container, retain Docker's anonymous mount identities for purge. */
+export async function rememberExtensionMounts(
+  infraDir: string,
+  extensionId: string,
+  containerId: string,
+  run: (args: string[]) => Promise<{ stdout: string }>,
+): Promise<string[]> {
+  const directory = mountDirectory(infraDir, extensionId);
+  const mounts = JSON.parse(
+    (await run(["container", "inspect", "--format", "{{json .Mounts}}", containerId])).stdout,
+  );
+  if (!Array.isArray(mounts) || mounts.length > MAX_LISTED)
+    throw new Error("Docker returned unexpected mounts");
+  const retained = new Set<string>();
+  for (const mount of mounts) {
+    if (mount.Type !== "volume") continue;
+    const name = mount.Name;
+    if (typeof name !== "string" || !DOCKER_OBJECT_NAME.test(name))
+      throw new Error("Docker returned an invalid volume");
+    retained.add(name);
+    const labels = await run(["volume", "inspect", "--format", "{{json .Labels}}", name]);
+    if (!anonymous(labels.stdout)) continue;
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    await writeFile(join(directory, name), "", { mode: 0o600, flush: true });
+  }
+  return [...retained].sort();
+}
 
 function lines(stdout: string): string[] {
   return stdout
@@ -266,7 +308,55 @@ export function installExtensionResourcesRuntime(
       .filter((service) => service.isBuiltIn)
       .flatMap((service) => (service.manifest.volumes ?? []).map((volume) => volume.name));
     const keep = new Set(operation.keep ?? []);
-    for (const name of await ownedVolumes(operation.extensionId, signal)) {
+    const names = new Set(await ownedVolumes(operation.extensionId, signal));
+    // Rollbacks supply a keep list, even when empty. Only a data purge may
+    // erase anonymous volumes remembered across disables and kept uninstalls.
+    const directory =
+      options.infraDir && !operation.keep
+        ? mountDirectory(options.infraDir, operation.extensionId)
+        : undefined;
+    const recorded = directory
+      ? await readdir(directory).catch((error) => {
+          if (error.code === "ENOENT") return [];
+          throw error;
+        })
+      : [];
+    if (directory && recorded.length) {
+      const existing = new Set(
+        lines(
+          await docker(
+            ["volume", "ls", "--format", "{{.Name}}", "--filter", `label=${ANONYMOUS}`],
+            signal,
+          ),
+        ),
+      );
+      for (const name of recorded) {
+        if (!DOCKER_OBJECT_NAME.test(name)) throw new Error("Invalid recorded mount");
+        if (!existing.has(name)) {
+          await rm(join(directory, name), { force: true });
+          continue;
+        }
+        let labels: string;
+        try {
+          labels = await docker(
+            ["volume", "inspect", "--format", "{{json .Labels}}", name],
+            signal,
+          );
+        } catch (error) {
+          // The contained runner strips stderr. Confirm absence before forgetting ownership.
+          signal.throwIfAborted();
+          const listed = await docker(
+            ["volume", "ls", "--format", "{{.Name}}", "--filter", `name=${name}`],
+            signal,
+          );
+          if (lines(listed).includes(name)) throw error;
+          await rm(join(directory, name), { force: true });
+          continue;
+        }
+        if (anonymous(labels)) names.add(name);
+      }
+    }
+    for (const name of names) {
       if (keep.has(name)) continue;
       // A label is only a claim; a built-in's volume is never an extension's.
       if (builtInVolumes.some((volume) => name.endsWith(volume))) {
@@ -279,6 +369,7 @@ export function installExtensionResourcesRuntime(
         continue;
       }
       await docker(["volume", "rm", name], signal, DOCKER_REMOVE_TIMEOUT_MS);
+      if (directory && recorded.includes(name)) await rm(join(directory, name), { force: true });
       result.removed.push(name);
     }
     return result;

@@ -214,7 +214,7 @@ export async function resolvePublicConnectionAddresses(
 ): Promise<FetchConnectionAddress[]> {
   validatePublicUrl(url.toString());
   throwIfAborted(signal);
-  const resolution = resolvePublicHostOrThrow(url.hostname);
+  const resolution = resolvePublicAddresses(url.hostname);
   return signal ? abortable(resolution, signal) : resolution;
 }
 
@@ -379,7 +379,7 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
   const remainingOperationMs = Math.max(1, operationDeadlineAt - Date.now());
   const timeoutSignal = AbortSignal.timeout(remainingOperationMs);
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeoutSignal]) : timeoutSignal;
-  await abortable(resolvePublicHostOrThrow(opts.url.hostname), signal);
+  await abortable(resolvePublicAddresses(opts.url.hostname), signal);
   const pinnedTransport = createPinnedFetchTransport();
 
   const fetchOpts: FetchWithRedirectsOptions = {
@@ -395,7 +395,7 @@ export async function safeDownload(options: SafeDownloadOptions): Promise<SafeDo
     resolveConnectionAddresses: async (nextUrl) => {
       throwIfAborted(signal);
       assertAllowedDownloadUrl(nextUrl);
-      return abortable(resolvePublicHostOrThrow(nextUrl.hostname), signal);
+      return abortable(resolvePublicAddresses(nextUrl.hostname), signal);
     },
     pinnedFetchImplementation: pinnedTransport.fetch,
     releaseResponse: (response, options) =>
@@ -631,20 +631,6 @@ export interface SafeStatusResponse {
 }
 
 /**
- * Resolve `hostname` and reject private targets, rethrowing without the
- * resolved IP so an operator-facing error never echoes an internal address.
- */
-async function resolvePublicHostOrThrow(hostname: string): Promise<FetchConnectionAddress[]> {
-  try {
-    return await resolvePublicAddresses(hostname);
-  } catch {
-    throw new Error(
-      `URL host "${hostname}" is not allowed (private, internal, or unresolvable address)`,
-    );
-  }
-}
-
-/**
  * Hostnames an operator has explicitly declared safe to fetch even though they
  * resolve to a private address. Self-hosters legitimately run feed mirrors on a
  * LAN or CGNAT address; a hard public-IP requirement would break them, so the
@@ -837,7 +823,7 @@ async function consumeSafeFetchResponse<T>(
       signal: operationSignal,
       cancelBody: () => cancelUnconsumedBody(operationDeadlineAt),
       openBodyReader: () => {
-        if (!response?.body) throw new Error(`Empty response body for ${finalUrl}`);
+        if (!response?.body) throw new Error(`Empty response body from ${finalHostname}`);
         if (reader) throw new Error("Response body reader already acquired");
         reader = response.body.getReader();
         return reader;
@@ -1011,7 +997,7 @@ export async function safeFetchJsonResponse<T = unknown>(
           (!accepted.includes(contentType) &&
             !acceptedSubstrings.some((value) => contentType.includes(value)))
         ) {
-          throw new Error(`Unexpected response content type for ${finalUrl}`);
+          throw new Error(`Unexpected response content type from ${new URL(finalUrl).hostname}`);
         }
       }
 
@@ -1056,7 +1042,7 @@ export async function safeFetchJsonResponse<T = unknown>(
           finalUrl,
         };
       } catch {
-        throw new Error(`Invalid JSON response from ${finalUrl}`);
+        throw new Error(`Invalid JSON response from ${new URL(finalUrl).hostname}`);
       }
     },
   );

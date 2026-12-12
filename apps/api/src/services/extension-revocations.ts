@@ -196,6 +196,7 @@ async function fetchFeed(): Promise<RevocationDocument | null> {
     const parsed = parseRevocationFeed(
       await safeFetchJson<unknown>(EXTENSION_REVOCATION_FEED_URL, {
         ...EXTENSION_FETCH_OPTIONS,
+        timeoutMs: 5_000,
         maxBytes: MAX_FEED_BYTES,
       }),
     );

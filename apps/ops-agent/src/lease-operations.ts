@@ -58,12 +58,16 @@ export async function runLeaseOperation(
     } catch (error) {
       if (!(error instanceof TargetBusyError)) throw error;
       const { leaseId, owner, ownerKind, state } = error.holder;
+      const holder = leaseRecordSchema
+        .pick({ leaseId: true, owner: true, ownerKind: true, state: true })
+        .safeParse({ leaseId, owner, ownerKind, state });
+      // A newer or unreadable holder still fences the target. Refuse the
+      // request as busy without inventing fields for the strict result.
+      if (!holder.success) throw error;
       return {
         outcome: "busy",
         target: error.target,
-        holder: leaseRecordSchema
-          .pick({ leaseId: true, owner: true, ownerKind: true, state: true })
-          .parse({ leaseId, owner, ownerKind, state }),
+        holder: holder.data,
       };
     }
   }

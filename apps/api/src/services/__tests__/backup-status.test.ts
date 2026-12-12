@@ -550,6 +550,15 @@ describe("the applied backup retention", () => {
     expect(listCalls()).toHaveLength(2);
   });
 
+  it("ignores an unavailable retention reading overtaken by invalidation", async () => {
+    executeAndWait.mockRejectedValueOnce(new Error("offline"));
+    const pending = readBackupRetentionDays();
+    invalidateBackupInventory();
+    await pending;
+    executeAndWait.mockResolvedValueOnce({ ...page([]), retentionDays: 60 });
+    await expect(readBackupRetentionDays()).resolves.toEqual({ days: 60, source: "agent" });
+  });
+
   it("asks again at once after an invalidation", async () => {
     executeAndWait.mockImplementation(async () => ({ ...page([]), retentionDays: null }));
     await readBackupRetentionDays();

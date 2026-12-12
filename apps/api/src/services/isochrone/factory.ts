@@ -1,5 +1,10 @@
+import { routingAdmissionFor } from "@integrations/routing/provider-admission";
 import { collectOrderedProviders, type RoutingProvider } from "@openmapx/integration-framework";
-import { getIntegrationsByDomain, getProviderOrder } from "../../integration-host.js";
+import {
+  getIntegration,
+  getIntegrationsByDomain,
+  getProviderOrder,
+} from "../../integration-host.js";
 
 /**
  * The first routing engine in the operator's order that offers isochrones,
@@ -10,11 +15,14 @@ export function getIsochroneProvider(): {
   integrationId: string;
   isochrone: NonNullable<RoutingProvider["getIsochrone"]>;
 } | null {
+  const routing = getIntegration("routing");
+  const admission = routing?.enabled && routingAdmissionFor(routing.config);
+  if (!admission) return null;
   for (const { integrationId, provider } of collectOrderedProviders<RoutingProvider>(
     { getProviderOrder, getIntegrationsByDomain },
     "routing",
   )) {
-    const getIsochrone = provider.getIsochrone;
+    const getIsochrone = admission.admitted(provider, integrationId).getIsochrone;
     if (typeof getIsochrone !== "function") continue;
     return {
       integrationId,

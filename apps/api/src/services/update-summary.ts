@@ -18,7 +18,7 @@ const SUMMARY_INSPECT_TIMEOUT_MS = 15_000;
  *   last attempt. `outcome` is `checking` while that attempt's registry
  *   request is in flight, `succeeded` when the last success is not older
  *   than the attempt, else `failed`. `lastSuccessAt` is the last success, or
- *   null. `error` is the error of the last finished attempt when it failed,
+ *   null. `error` is null while checking, otherwise the latest failure,
  *   at most 1000 characters, the agent's public message or its own
  *   diagnostic line with URLs, tokens and addresses blanked; a success
  *   clears it. `selector` is the channel of the applied platform
@@ -118,7 +118,7 @@ function checkState(row: UpdateCheckRow | null | "unreadable"): UpdateCheckState
             at: lastAttemptAt.toISOString(),
             outcome: checkOutcome(row, lastAttemptAt),
             lastSuccessAt: row.lastSuccessAt?.toISOString() ?? null,
-            error: row.lastError,
+            error: row.resolveOperationKey ? null : row.lastError,
           }
         : null,
     lastAttemptAt,

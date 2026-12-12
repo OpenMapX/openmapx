@@ -327,6 +327,7 @@ let reportedUnparseablePlatformConfiguration = false;
  * `BACKUP_INVENTORY_CACHE_MS`.
  */
 async function agentRetentionDays(): Promise<number | null> {
+  const readGeneration = generation;
   if (
     agentRetentionUnknownSince !== null &&
     Date.now() - agentRetentionUnknownSince < BACKUP_INVENTORY_CACHE_MS
@@ -352,7 +353,7 @@ async function agentRetentionDays(): Promise<number | null> {
   } finally {
     clearTimeout(timer);
   }
-  agentRetentionUnknownSince = days === null ? Date.now() : null;
+  if (readGeneration === generation) agentRetentionUnknownSince = days === null ? Date.now() : null;
   return days;
 }
 

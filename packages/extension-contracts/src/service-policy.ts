@@ -2,6 +2,39 @@ import { databaseRequestProblems } from "./database-requests";
 import { hostPathProblems } from "./service-grants";
 import type { ManifestProvenance, ServiceManifest } from "./service-types";
 
+// Linux capabilities allowed for declaration. Restricted to a known set so
+// community services can't smuggle arbitrary strings into docker compose.
+export const ALLOWED_CAPS: ReadonlySet<string> = new Set([
+  "AUDIT_WRITE",
+  "CHOWN",
+  "DAC_OVERRIDE",
+  "DAC_READ_SEARCH",
+  "FOWNER",
+  "FSETID",
+  "IPC_LOCK",
+  "KILL",
+  "MKNOD",
+  "NET_ADMIN",
+  "NET_BIND_SERVICE",
+  "NET_RAW",
+  "SETFCAP",
+  "SETGID",
+  "SETPCAP",
+  "SETUID",
+  "SYS_ADMIN",
+  "SYS_CHROOT",
+  "SYS_PTRACE",
+  "SYS_TIME",
+]);
+
+export function capAddProblem(caps: readonly string[]): string | undefined {
+  if (caps.includes("ALL")) return "cap_add_all_forbidden: request individual Linux capabilities";
+  if (caps.some((cap) => !ALLOWED_CAPS.has(cap))) {
+    return "capAdd entries must be a known Linux capability (uppercase, e.g. NET_ADMIN)";
+  }
+  return undefined;
+}
+
 // Compose-variable references are resolved from the deployment environment when
 // Docker Compose starts the stack, not when OpenMapX renders it.
 const COMPOSE_VAR_REFERENCE_REGEX = /^\$(\{[^{}]+\}|[A-Za-z_][A-Za-z0-9_]*)/;
@@ -104,6 +137,8 @@ export function checkManifestSandbox(m: ServiceManifest, provenance: ManifestPro
     );
   }
   if (!hostPrivilegesAllowed) {
+    const problem = capAddProblem(m.container.capAdd ?? []);
+    if (problem) errors.push(`container.capAdd: ${problem}`);
     const properties = m.configSchema?.properties;
     if (
       properties &&

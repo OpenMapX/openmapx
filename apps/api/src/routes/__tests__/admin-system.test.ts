@@ -339,7 +339,7 @@ describe("admin system routes", () => {
       expect(scheduledUpdateCheckAt).toHaveBeenCalledWith(new Date("2026-12-08T05:00:00.000Z"));
     });
 
-    it("reports a running check as checking and keeps the last finished attempt's error", async () => {
+    it("reports a running check without the last finished attempt's error", async () => {
       checkRow.mockResolvedValueOnce({
         lastAttemptAt: new Date("2026-12-08T05:00:00.000Z"),
         lastSuccessAt: null,
@@ -352,7 +352,7 @@ describe("admin system routes", () => {
         at: "2026-12-08T05:00:00.000Z",
         outcome: "checking",
         lastSuccessAt: null,
-        error: "The registry did not answer",
+        error: null,
       });
     });
 

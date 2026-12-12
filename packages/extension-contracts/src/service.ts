@@ -13,7 +13,12 @@ import { componentIdSchema, reservedIdError } from "./identifiers";
 import { platformVersionSchema } from "./platform";
 import { isValidSecretKey, SECRET_KEY_RE } from "./secret-key";
 import { semverSchema } from "./semver";
-import { checkManifestSandbox, isComposeVarReference } from "./service-policy";
+import {
+  ALLOWED_CAPS,
+  capAddProblem,
+  checkManifestSandbox,
+  isComposeVarReference,
+} from "./service-policy";
 import type { ManifestProvenance, ServiceManifest, ServiceRequests } from "./service-types";
 
 const IMAGE_REGEX = /^[a-z0-9]([a-z0-9._\-/])*$/;
@@ -100,31 +105,6 @@ const INFRA_BIND_SOURCE_REGEX = /^@infra:[^\s]+$/;
 export function isInfraBindSource(s: string): boolean {
   return INFRA_BIND_SOURCE_REGEX.test(s);
 }
-
-// Linux capabilities allowed for declaration. Restricted to a known set so
-// community services can't smuggle arbitrary strings into docker compose.
-const ALLOWED_CAPS = new Set([
-  "AUDIT_WRITE",
-  "CHOWN",
-  "DAC_OVERRIDE",
-  "DAC_READ_SEARCH",
-  "FOWNER",
-  "FSETID",
-  "IPC_LOCK",
-  "KILL",
-  "MKNOD",
-  "NET_ADMIN",
-  "NET_BIND_SERVICE",
-  "NET_RAW",
-  "SETFCAP",
-  "SETGID",
-  "SETPCAP",
-  "SETUID",
-  "SYS_ADMIN",
-  "SYS_CHROOT",
-  "SYS_PTRACE",
-  "SYS_TIME",
-]);
 
 function pathHasParentEscape(path: string): boolean {
   return path.split("/").includes("..");
@@ -356,10 +336,10 @@ const containerSchema = z.strictObject({
   shmSize: z.string().optional(),
   capAdd: z
     .array(z.string())
-    .refine(
-      (caps) => caps.every((c) => ALLOWED_CAPS.has(c)),
-      "capAdd entries must be a known Linux capability (uppercase, e.g. NET_ADMIN)",
-    )
+    .superRefine((caps, ctx) => {
+      const message = capAddProblem(caps);
+      if (message) ctx.addIssue({ code: "custom", message });
+    })
     .optional(),
   capDrop: z
     .array(z.string())

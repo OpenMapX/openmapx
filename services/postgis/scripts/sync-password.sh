@@ -332,6 +332,7 @@ CREATE OR REPLACE FUNCTION openmapx_guard.refuse_code()
   SET search_path = pg_catalog
 AS \$\$
 BEGIN
+  -- The same list guards each command inside a CREATE SCHEMA in check_ddl.
   IF (current_user = '${DATA_MANAGER_ROLE}' AND tg_tag NOT IN (
       'CREATE SCHEMA', 'ALTER SCHEMA', 'DROP SCHEMA',
       'CREATE TABLE', 'CREATE TABLE AS', 'ALTER TABLE', 'DROP TABLE',
@@ -357,7 +358,16 @@ DECLARE
   command record;
   extension_tag text;
 BEGIN
-  FOR command IN SELECT object_type, object_identity FROM pg_event_trigger_ddl_commands() LOOP
+  FOR command IN SELECT object_type, object_identity, command_tag FROM pg_event_trigger_ddl_commands() LOOP
+    -- CREATE SCHEMA can include commands that share its top-level trigger tag.
+    -- The same list as refuse_code's.
+    IF current_user = '${DATA_MANAGER_ROLE}' AND command.command_tag NOT IN (
+        'CREATE SCHEMA', 'ALTER SCHEMA', 'DROP SCHEMA',
+        'CREATE TABLE', 'CREATE TABLE AS', 'ALTER TABLE', 'DROP TABLE',
+        'CREATE INDEX', 'ALTER INDEX', 'DROP INDEX',
+        'CREATE SEQUENCE', 'ALTER SEQUENCE', 'DROP SEQUENCE') THEN
+      RAISE EXCEPTION '% may not run %', current_user, command.command_tag USING ERRCODE = 'insufficient_privilege';
+    END IF;
     -- Each role creates only the schemas it needs, so neither can take a name
     -- another component trusts, such as a role's name or the schemas the
     -- tile server's functions read. No schema for one of Overture's

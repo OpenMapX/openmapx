@@ -8,11 +8,17 @@ import {
 
 const host = vi.hoisted(() => ({
   activeIntegrationTasks: vi.fn<() => Map<string, Set<string>> | undefined>(),
+  getProviderOrder: vi.fn(() => ["selected"]),
+  getIntegrationsByDomain: vi.fn(() => [
+    { id: "other", providers: new Map([["geocoding", [{}]]]) },
+  ]),
   getAllIntegrations: vi.fn(() => [{ id: "demo", enabled: true }]),
   taskRuns: [] as Array<{ integration_id: string; task_name: string; statuses: string[] }>,
 }));
 
 vi.mock("../../../integration-host", () => ({
+  getProviderOrder: host.getProviderOrder,
+  getIntegrationsByDomain: host.getIntegrationsByDomain,
   activeIntegrationTasks: host.activeIntegrationTasks,
   getAllIntegrations: host.getAllIntegrations,
 }));
@@ -160,6 +166,50 @@ describe("integrationReadings", () => {
 });
 
 describe("createIntegrationProbe", () => {
+  it("gathers only loaded geocoders in the selection", async () => {
+    const probe = createIntegrationProbe();
+    const harness = createSweepHarness();
+    const integrations = [
+      { id: "geocoding", enabled: true },
+      { id: "selected", enabled: false },
+      { id: "other", enabled: true },
+    ];
+    host.getAllIntegrations.mockReturnValueOnce(integrations).mockReturnValueOnce(integrations);
+    await harness.run([probe]);
+    expect(harness.raised.map((item) => item.key)).toEqual(["geocoding-empty"]);
+    host.getProviderOrder.mockReturnValueOnce(["other"]);
+    await harness.run([probe]);
+    expect(harness.resolved).toEqual(["geocoding-empty"]);
+  });
+
+  it("links an incompatible integration to its detail page", async () => {
+    const probe = createIntegrationProbe(async () =>
+      base({ integrations: [{ id: "demo", enabled: false, loadState: "incompatible" }] }),
+    );
+    const harness = createSweepHarness();
+    await harness.run([probe]);
+    expect(harness.raised).toMatchObject([
+      { key: "integration-load-failed:demo", action: { href: "/admin/integrations/demo" } },
+    ]);
+  });
+
+  it("raises load and selection failures and clears both on recovery", async () => {
+    let failed = true;
+    const probe = createIntegrationProbe(async () =>
+      base({
+        integrations: [{ id: "demo", enabled: !failed, loadState: failed ? "failed" : "loaded" }],
+        geocodingEmpty: failed,
+      }),
+    );
+    const harness = createSweepHarness();
+    await harness.run([probe]);
+    const keys = ["integration-load-failed:demo", "geocoding-empty"];
+    expect(harness.raised.map((item) => item.key)).toEqual(keys);
+    failed = false;
+    await harness.run([probe]);
+    expect(harness.resolved.sort()).toEqual(keys.sort());
+  });
+
   it("raises after five down readings and resolves after three up readings", async () => {
     let status = "down";
     const probe = createIntegrationProbe(async () => base({ health: () => ({ status }) }));

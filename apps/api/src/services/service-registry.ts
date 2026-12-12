@@ -13,7 +13,7 @@ const {
 } = services;
 type IntegrationManifestRequires = NonNullable<services.IntegrationRequirement[] | undefined>;
 
-let registry: InstanceType<typeof ServiceRegistry> | null = null;
+let registry: ApiServiceRegistry | null = null;
 const warnings: string[] = [];
 
 /**
@@ -185,6 +185,12 @@ async function refreshCommunityServices(): Promise<void> {
 /** The repository a community service was installed from, as the operations agent reports it. */
 export function communityServiceRepository(serviceId: string): string | undefined {
   return lastCommunityServices?.repositoryByService.get(serviceId);
+}
+
+/** Restore job-local IDs without losing unloaded services or changing the reload policy. */
+export function restoreEnabledServiceIds(ids: readonly string[]): void {
+  if (!registry) throw new Error("Service registry not initialized");
+  registry.applyInitialEnabledIds(new Set([...appliedIds, ...ids]));
 }
 
 export function getServiceRegistry(): InstanceType<typeof ServiceRegistry> {

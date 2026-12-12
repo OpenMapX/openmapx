@@ -519,6 +519,14 @@ describe("extension data removal", () => {
     ]);
   });
 
+  it("distinguishes an empty rollback baseline from purging all retained data", async () => {
+    removalResults();
+    await removeExtensionVolumes("demo-ext", { ...options, keep: [] });
+    expect(lastCall("extensionVolumes.remove")).toHaveProperty("keep", []);
+    await removeExtensionVolumes("demo-ext", options);
+    expect(lastCall("extensionVolumes.remove")).not.toHaveProperty("keep");
+  });
+
   it("names a volume that is still in use or belongs to the platform", async () => {
     agent.result("extensionVolumes.remove", { removed: [], inUse: ["v1"], platformOwned: [] });
     await expect(removeExtensionVolumes("demo-ext", options)).rejects.toThrow(

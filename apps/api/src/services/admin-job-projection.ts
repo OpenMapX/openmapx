@@ -56,6 +56,8 @@ export interface ProjectedOperation {
   failureResult?: OpsFailureResult;
   diagnostics?: ProcessDiagnostics;
   errorClass?: string;
+  /** Cancellation established that this reservation was never admitted. */
+  canceledBeforeAdmission?: true;
   mirrorStopped?: boolean;
   cursor: number;
   events: number;
@@ -223,8 +225,14 @@ export function readProjection(protocol: unknown, result?: unknown): OpsProjecti
     }
     if (parsed && parsed.kind !== operation.kind)
       throw new JobObservationPending("invalid_identity");
+    const { canceledBeforeAdmission, ...fields } = operation;
     operations[key] = {
-      ...operation,
+      ...fields,
+      ...(canceledBeforeAdmission === true &&
+      operation.phase === "refused" &&
+      operation.errorClass === "expired"
+        ? { canceledBeforeAdmission: true }
+        : {}),
       ...(parsed ? { operation: parsed } : {}),
     } as ProjectedOperation;
   }

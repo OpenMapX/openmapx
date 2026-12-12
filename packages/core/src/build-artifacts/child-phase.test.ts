@@ -578,10 +578,9 @@ it("binds one same-slot identity across actual filesystem processes", async () =
     for (const result of results)
       if (result.ok) expect(result.child).toEqual(bound);
       else {
-        // A process that finds its peer holding the row's writer guard past
-        // the wait refuses. A refusal never authorizes a new identity; the
-        // fresh retry below must observe the winner exactly.
-        expect(result.error).toMatch(/busy|writer/);
+        // A peer can replace the row during an optimistic read before the
+        // writer guard. The fresh bind below must recover the exact winner.
+        expect(result.error).toMatch(/busy|writer|^Error: Regular file changed during read$/);
       }
     expect(
       await control.bindControlChildPhase(f.authority, { phase: "stop-primary", ordinal: 0 }),

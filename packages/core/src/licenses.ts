@@ -44,12 +44,13 @@ export interface ScanLicensesOptions {
    * roots themselves are not emitted as notices.
    */
   rootPackageJsonPaths: string[];
-  /**
-   * Skip packages whose name starts with any of these prefixes — used to
-   * exclude workspace packages from the notice list (they're not third-party
-   * dependencies and have no separate license obligation).
-   */
+  /** Omit matching packages' own notices but continue scanning their dependencies. */
   skipNamePrefixes?: string[];
+  /**
+   * Skip matching packages and their dependency subtrees. Dependencies
+   * reachable through another package are still included.
+   */
+  skipSubtreeNamePrefixes?: string[];
   /** Include local and private dependencies when their code is redistributed in an artifact. */
   includeLocalPackages?: boolean;
   /**
@@ -158,6 +159,8 @@ export function scanLicenses(opts: ScanLicensesOptions): LicenseNotice[] {
     const pkgName = pkg.name ?? name;
     const pkgVersion = pkg.version ?? "";
     const pkgDir = dirname(realPath);
+
+    if (opts.skipSubtreeNamePrefixes?.some((prefix) => pkgName.startsWith(prefix))) continue;
 
     const isSkipped =
       skipPrefixes.some((prefix) => pkgName.startsWith(prefix)) ||

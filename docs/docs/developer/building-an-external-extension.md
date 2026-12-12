@@ -235,8 +235,10 @@ total deadline. `allowPrivateHosts` is an explicit exception for an authorized
 private feed mirror, not a default for arbitrary configuration. When credentials
 are sent, supply `allowedRedirectHosts` and, for same-origin credentials,
 `allowedRedirectOrigin`; the private-address guard alone does not stop credential
-forwarding. Avoid credentials in URLs. Raw `fetch` is refused by the provider
-HTTP gate. The other lint gate requires captured cache writes through a writer
+forwarding. Avoid credentials in URLs. The provider HTTP gate refuses raw `fetch`
+and direct runtime imports of `http`, `https`, `http2` (including their `node:`
+forms), `undici`, `axios`, `got` and `node-fetch`. It also checks literal
+`process.getBuiltinModule` calls. The other lint gate requires captured cache writes through a writer
 from `captureCacheWriter` (in-tree code may also use `withCache`), so results retain their source receipts.
 
 ### Routing maneuvers
@@ -529,7 +531,13 @@ task tests; these unit fakes do not establish host/browser integration behavior.
 ## Services
 
 Services run in containers with their own network, a required literal memory
-limit, 512-process limit, `no-new-privileges` and `NET_RAW` dropped by default.
+limit, a 512-process limit, `no-new-privileges` and no Linux capabilities by default.
+Set file ownership when building the image and start as a non-root user.
+If a capability is essential, request it by name in `container.capAdd`, for
+example `["CHOWN"]`. The install review lists each name and the security rating
+reflects its risk. `ALL` is forbidden in `capAdd`. Compose keeps
+`cap_drop: ["ALL"]` even when it adds approved names back through `cap_add`.
+
 Every access beyond the default requires an administrator-approved grant:
 
 | Request                         | Grant identifier                                   |
@@ -634,7 +642,10 @@ openmapx-ext package . --out ../my-weather.tar.gz
 openmapx-ext check-install ../my-weather.tar.gz
 ```
 
-`validate` follows `build` because declared bundles must exist. Lint exceptions
+`validate` follows `build` because declared bundles must exist. Without a backend
+entry, lint checks only for deprecated SDK use in TypeScript, TSX and JSX files
+under `src/`. Direct HTTP client imports and raw `fetch` use both count toward
+the `raw-fetch` exception. Lint exceptions
 live in `openmapx-lint.json` at the project root: `providerHttp` entries name
 `raw-fetch`, `credentialed-fetch-json` or `null-island`; `cacheWrites` entries
 cover captured-cache exceptions. Each needs an exact positive `count` and a

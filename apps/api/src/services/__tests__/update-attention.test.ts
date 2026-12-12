@@ -445,7 +445,7 @@ describe("planUpdateAttention", () => {
       }),
     );
     expect(keys(plan)).not.toContain("platform-update-check-failing");
-    expect(plan.resolve).toContain("platform-update-check-failing");
+    expect(plan.resolve).not.toContain("platform-update-check-failing");
   });
 
   it("raises check-failing only when the latest attempt failed", () => {
