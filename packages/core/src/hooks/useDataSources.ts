@@ -75,6 +75,28 @@ function partialRefetchInterval(query: {
   return data?.partial && dataUpdateCount <= PARTIAL_REFETCHES ? PARTIAL_REFETCH_MS : false;
 }
 
+function mapParameters(
+  bbox: BoundingBox | null,
+  filters: Record<string, unknown>,
+  options?: DataSourceMapContextSelection,
+) {
+  if (!bbox) throw new Error("bbox is required");
+  const params: Record<string, string> = {
+    south: String(bbox.south),
+    west: String(bbox.west),
+    north: String(bbox.north),
+    east: String(bbox.east),
+  };
+  for (const [key, values] of Object.entries({ filters, options })) {
+    if (!values) continue;
+    const active = Object.entries(values).filter(([, value]) =>
+      Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null,
+    );
+    if (active.length) params[key] = JSON.stringify(Object.fromEntries(active));
+  }
+  return params;
+}
+
 /** The query for one data-source search of a box, shared by every caller that reads it. */
 export function dataSourceSearchQueryOptions(
   sourceId: string | null,
@@ -84,22 +106,7 @@ export function dataSourceSearchQueryOptions(
   return {
     queryKey: ["data-source-search", sourceId, bbox, filters] as const,
     queryFn: ({ signal }: { signal: AbortSignal }) => {
-      if (!bbox) throw new Error("bbox is required");
-      const params: Record<string, string> = {
-        south: String(bbox.south),
-        west: String(bbox.west),
-        north: String(bbox.north),
-        east: String(bbox.east),
-      };
-      const activeFilters = Object.fromEntries(
-        Object.entries(filters).filter(([, v]) => {
-          if (Array.isArray(v)) return v.length > 0;
-          return v !== undefined && v !== null;
-        }),
-      );
-      if (Object.keys(activeFilters).length > 0) {
-        params.filters = JSON.stringify(activeFilters);
-      }
+      const params = mapParameters(bbox, filters);
       return apiClient.get<DataSourceSearchEnvelope>(
         `${API_ENDPOINTS.dataSourceSearch}/${sourceId}/search`,
         params,
@@ -164,31 +171,7 @@ export function useDataSourceMapContext(
   const query = useQuery({
     queryKey: ["data-source-map-context", sourceId, bbox, filters, options],
     queryFn: ({ signal }) => {
-      if (!bbox) throw new Error("bbox is required");
-      const params: Record<string, string> = {
-        south: String(bbox.south),
-        west: String(bbox.west),
-        north: String(bbox.north),
-        east: String(bbox.east),
-      };
-      const activeFilters = Object.fromEntries(
-        Object.entries(filters).filter(([, v]) => {
-          if (Array.isArray(v)) return v.length > 0;
-          return v !== undefined && v !== null;
-        }),
-      );
-      if (Object.keys(activeFilters).length > 0) {
-        params.filters = JSON.stringify(activeFilters);
-      }
-      const activeOptions = Object.fromEntries(
-        Object.entries(options).filter(([, v]) => {
-          if (Array.isArray(v)) return v.length > 0;
-          return v !== undefined && v !== null;
-        }),
-      );
-      if (Object.keys(activeOptions).length > 0) {
-        params.options = JSON.stringify(activeOptions);
-      }
+      const params = mapParameters(bbox, filters, options);
       return apiClient.get<MobilityEnvelope<DataSourceMapContext | null>>(
         `${API_ENDPOINTS.dataSourceDetail}/${sourceId}/map-context`,
         params,

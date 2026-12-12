@@ -64,6 +64,7 @@ export const API_ENDPOINTS = {
   transitFacilities: "/api/integrations/transit/stops/:id/facilities",
   transitStopAlerts: "/api/integrations/transit/stops/:id/alerts",
   transitRoutes: "/api/integrations/transit/routes",
+  transitRoute: "/api/integrations/transit/routes/:id",
   transitRouteStops: "/api/integrations/transit/routes/:id/stops",
   transitRouteAlerts: "/api/integrations/transit/routes/:id/alerts",
   transitRouteLive: "/api/integrations/transit/routes/:id/live",
@@ -95,10 +96,6 @@ export const API_ENDPOINTS = {
   hikingDetail: "/api/integrations/overlay-hiking/hiking/details",
   hikingGeometry: "/api/integrations/overlay-hiking/hiking/geometry",
   hikingShelters: "/api/integrations/overlay-hiking/hiking/shelters",
-  savedLists: "/api/saved/lists",
-  savedPlaces: "/api/saved/places",
-  savedLabels: "/api/saved/labels",
-  savedCheck: "/api/saved/check",
   // Public resolve is `${base}/${token}`; rotate is `${base}/${id}/rotate`.
   timelineConnection: "/api/timeline/connection",
   timelineConnectionTest: "/api/timeline/connection/test",
@@ -114,3 +111,15 @@ export const API_ENDPOINTS = {
   privacyDataRequests: "/api/privacy/data-requests",
   privacyExport: "/api/privacy/export",
 } as const;
+
+type TransitIdPath = Extract<
+  (typeof API_ENDPOINTS)[keyof typeof API_ENDPOINTS],
+  `/api/integrations/transit/${string}/:id${string}`
+>;
+
+/** IDs include provider prefixes, and may contain slashes or percent signs.
+ * Only interpolate an unencoded ID, once, at the HTTP boundary. */
+export function transitPath(template: TransitIdPath, id: string | null): string {
+  if (id === null) throw new Error("Missing transit identifier");
+  return template.replace(":id", encodeURIComponent(id));
+}
