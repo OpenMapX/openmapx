@@ -2845,6 +2845,48 @@
         },
         "signature": "extends SafeFetchRequestOptions"
       },
+      "SafeFetchRequestOptions": {
+        "kind": "interface",
+        "members": {
+          "acceptedContentTypeSubstrings?": {
+            "signature": "string[] | undefined"
+          },
+          "acceptedContentTypes?": {
+            "signature": "string[] | undefined"
+          },
+          "allowPrivateHosts?": {
+            "signature": "string[] | undefined"
+          },
+          "allowedRedirectHosts?": {
+            "signature": "string[] | undefined"
+          },
+          "allowedRedirectOrigin?": {
+            "signature": "string | undefined"
+          },
+          "body?": {
+            "signature": "string | undefined"
+          },
+          "headers?": {
+            "signature": "Record<string, string> | undefined"
+          },
+          "maxBytes?": {
+            "signature": "number | undefined"
+          },
+          "maxRedirects?": {
+            "signature": "number | undefined"
+          },
+          "method?": {
+            "signature": "string | undefined"
+          },
+          "signal?": {
+            "signature": "AbortSignal | undefined"
+          },
+          "timeoutMs?": {
+            "signature": "number | undefined"
+          }
+        },
+        "signature": ""
+      },
       "SafeFetchTextOptions": {
         "kind": "interface",
         "members": {
@@ -12009,48 +12051,6 @@
     "RoutingProviderErrorCode": {
       "kind": "type",
       "signature": "\"unsupported-exclusions\""
-    },
-    "SafeFetchRequestOptions": {
-      "kind": "interface",
-      "members": {
-        "acceptedContentTypeSubstrings?": {
-          "signature": "string[] | undefined"
-        },
-        "acceptedContentTypes?": {
-          "signature": "string[] | undefined"
-        },
-        "allowPrivateHosts?": {
-          "signature": "string[] | undefined"
-        },
-        "allowedRedirectHosts?": {
-          "signature": "string[] | undefined"
-        },
-        "allowedRedirectOrigin?": {
-          "signature": "string | undefined"
-        },
-        "body?": {
-          "signature": "string | undefined"
-        },
-        "headers?": {
-          "signature": "Record<string, string> | undefined"
-        },
-        "maxBytes?": {
-          "signature": "number | undefined"
-        },
-        "maxRedirects?": {
-          "signature": "number | undefined"
-        },
-        "method?": {
-          "signature": "string | undefined"
-        },
-        "signal?": {
-          "signature": "AbortSignal | undefined"
-        },
-        "timeoutMs?": {
-          "signature": "number | undefined"
-        }
-      },
-      "signature": ""
     },
     "SafeJsonResponse": {
       "kind": "interface",

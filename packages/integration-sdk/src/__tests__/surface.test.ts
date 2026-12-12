@@ -202,6 +202,8 @@ describe("integration SDK surface", () => {
     ] as const) {
       expect(http[helper].signature).toContain(`opts?: ${options}`);
       expect(http).toHaveProperty(options);
+      const base = http[options].signature?.match(/^extends (\w+)/)?.[1];
+      if (base) expect(http).toHaveProperty(base);
     }
     expect(http).toHaveProperty("SafeTextResponse");
   });

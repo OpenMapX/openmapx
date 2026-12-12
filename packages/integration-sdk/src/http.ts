@@ -21,7 +21,12 @@ export {
 } from "@openmapx/integration-framework/provider-execution";
 export { captureCacheWriter } from "@openmapx/mobility-core/cache-writer";
 
-export type { SafeFetchJsonOptions, SafeFetchTextOptions, SafeTextResponse };
+export type {
+  SafeFetchJsonOptions,
+  SafeFetchRequestOptions,
+  SafeFetchTextOptions,
+  SafeTextResponse,
+};
 
 interface SafeFetchJsonOptions extends SafeFetchRequestOptions {}
 
