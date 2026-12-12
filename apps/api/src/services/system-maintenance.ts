@@ -1,3 +1,4 @@
+import { DIAGNOSTICS_REPORT_MAX_BYTES, trimDiagnosticsReport } from "@openmapx/core/diagnostics";
 import { executeAdminJobOperation } from "./admin-job-ops";
 import { collectDiagnosticsReport, storedReportBytes } from "./diagnostics-report";
 import { summarizeDiagnosticsReport } from "./diagnostics-report-summary";
@@ -48,16 +49,23 @@ export async function handleSystemDiagnosticsJob(
 ): Promise<Record<string, unknown>> {
   await ctx.log("Running deep service and in-network probes…");
   if ((ctx.payload as { report?: boolean })?.report === true) {
-    const report = await collectDiagnosticsReport(ctx);
+    let report = await collectDiagnosticsReport(ctx);
     // A cancelled collection degrades its sections instead of throwing; keep
     // that partial report out of a succeeded job.
     ctx.signal.throwIfAborted();
+    let bytes = await storedReportBytes(report);
+    while (bytes > DIAGNOSTICS_REPORT_MAX_BYTES) {
+      ctx.signal.throwIfAborted();
+      const excess = bytes - DIAGNOSTICS_REPORT_MAX_BYTES;
+      report = trimDiagnosticsReport(report, Buffer.byteLength(JSON.stringify(report)) - excess);
+      bytes = await storedReportBytes(report);
+    }
     return {
       operation: "diagnostics",
       ok: Array.isArray(report.checks) && report.checks.every((check) => check.status !== "fail"),
       checks: Array.isArray(report.checks) ? report.checks : [],
       report,
-      reportSummary: summarizeDiagnosticsReport(report, await storedReportBytes(report)),
+      reportSummary: summarizeDiagnosticsReport(report, bytes),
     };
   }
   const result = await executeAdminJobOperation(
